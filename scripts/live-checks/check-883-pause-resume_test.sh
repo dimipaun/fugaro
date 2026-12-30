@@ -355,6 +355,16 @@ test_a_pool_the_installation_does_not_define_stops_the_check() {
   expect_status "$status" 2 "a pool the installation does not define"
   expect_row "$out" premise FAIL "a pool the installation does not define"
   expect_contains "$out" "does not define the pool team-a" "a pool the installation does not define"
+  expect_contains "$out" "fugaro accounts pool add --shared team-a" "a pool the installation does not define"
+}
+
+test_a_pool_named_like_the_empty_listing_is_not_defined() {
+  case_dir pool_named_shared
+  printf 'pools for project test (offline)\n\nshared pools: none\n' >"$answers/pools.txt"
+  run883 --pool shared
+  expect_status "$status" 2 "a pool named shared on an empty listing"
+  expect_row "$out" premise FAIL "a pool named shared on an empty listing"
+  expect_contains "$out" "does not define the pool shared" "a pool named shared on an empty listing"
 }
 
 test_a_launch_that_is_refused_stops_the_check() {
@@ -672,6 +682,7 @@ t test_an_installation_flag_whose_project_is_another_stops_the_check
 t test_a_policy_without_pause_settings_stops_the_check
 t test_a_policy_read_that_does_not_answer_stops_the_check
 t test_a_pool_the_installation_does_not_define_stops_the_check
+t test_a_pool_named_like_the_empty_listing_is_not_defined
 t test_a_launch_that_is_refused_stops_the_check
 t test_a_run_that_ends_without_pausing_leaves_the_row_unverified
 t test_a_pause_nobody_resumes_leaves_the_row_unverified

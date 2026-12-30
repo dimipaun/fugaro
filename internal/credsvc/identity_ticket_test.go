@@ -811,14 +811,14 @@ func rs1Catalog(marked bool) string {
 // admitted for a repository the policy really gives a profile job.
 func rs1PolicyNode(mapping string, catalogMarked bool) string {
 	return `{
-			"version": 9,
+			"version": 16,
 			"budget": ` + testBudgetDoc + `,
 			"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 			"accounts": {
 				"default": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]}
 			},
 			"credentials": {"fallback": "auto"},
-			"profiles": {
+			"job_shapes": {
 				"standard": ` + rs1ProfileDoc("github", testRepo) + `,
 				"strict": ` + rs1ProfileDoc("github", testRepo) + `,
 				"elsewhere": ` + rs1ProfileDoc("bitbucket", "bitbucket/"+testRepoPath) + `
@@ -1044,8 +1044,8 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 		ask.ProfileJob = gcp.ProfileJobName("standard", testProfileDefault)
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 		e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
-		if !strings.HasSuffix(e.Message, refusalProfile) {
-			t.Errorf("the refusal is %q, want it to end %q", e.Message, refusalProfile)
+		if !strings.HasSuffix(e.Message, refusalJobShape) {
+			t.Errorf("the refusal is %q, want it to end %q", e.Message, refusalJobShape)
 		}
 		f.nothingWritten(t)
 	})
@@ -1320,14 +1320,14 @@ func TestProfileJobsForAreDeployedJobs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := decodeTestPolicy(t, tc.doc)
 			deployed := map[profileJob]bool{}
-			for _, name := range p.ProfileNames() {
+			for _, name := range p.JobShapeNames() {
 				for _, entry := range p.ProfileJobEntries() {
 					deployed[profileJob{Profile: name, Entry: entry}] = true
 				}
 			}
 			var want []profileJob
 			if tc.entry != "" {
-				for _, name := range p.ProfileNames() {
+				for _, name := range p.JobShapeNames() {
 					if ok, err := p.Admits(name, tc.repo); err == nil && ok {
 						want = append(want, profileJob{Profile: name, Entry: tc.entry})
 					}
@@ -1399,8 +1399,8 @@ func TestTicketRefusesAnUnadmittingProfileWithItsOwnReason(t *testing.T) {
 	ask.ProfileJob = gcp.ProfileJobName("standard", testProfileDefault)
 	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 	e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
-	if !strings.HasSuffix(e.Message, refusalProfile) {
-		t.Errorf("the refusal is %q, want it to end %q", e.Message, refusalProfile)
+	if !strings.HasSuffix(e.Message, refusalJobShape) {
+		t.Errorf("the refusal is %q, want it to end %q", e.Message, refusalJobShape)
 	}
 }
 

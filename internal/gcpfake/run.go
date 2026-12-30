@@ -56,6 +56,9 @@ type Run struct {
 	// read, which is what doctor's launch-route-jobs check degrades on. Set it
 	// before the fake serves.
 	FailPolicyOf map[string]int
+	// FailGetOf makes jobs get of the jobs it names answer that HTTP status.
+	// Set it before the fake serves.
+	FailGetOf map[string]int
 	// ConflictOnSet, by job name, is how many jobs:setIamPolicy calls answer
 	// 409 (and move the etag, as a concurrent writer would) before one lands.
 	ConflictOnSet map[string]int
@@ -940,6 +943,10 @@ func (f *Run) testJobPermissions(w http.ResponseWriter, r *http.Request, p strin
 // task timeout when set).
 func (f *Run) getJob(w http.ResponseWriter, p string) {
 	project, region, name, _ := jobPath(p)
+	if code := f.FailGetOf[name]; code != 0 {
+		writeError(w, code, http.StatusText(code), "injected failure")
+		return
+	}
 	if f.faults.GetStatus != 0 {
 		msg := f.faults.GetError
 		if msg == "" {

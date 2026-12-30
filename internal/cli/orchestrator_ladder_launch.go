@@ -31,8 +31,13 @@ func (l *orchestratorLadderLauncher) LaunchLadder(ctx context.Context, req orche
 	default:
 		return followUpRefused(userErr("the ladder cannot launch recipe %s for item %s", oneLine(req.Recipe), oneLine(w.ID)))
 	}
-	env := l.base.env
 	ctx = withServiceReadCache(withoutCheckout(ctx))
+	fresh, err := l.base.forLaunch(ctx)
+	if err != nil {
+		return followUpBusy(err)
+	}
+	l = &orchestratorLadderLauncher{base: fresh, merge: l.merge}
+	env := fresh.env
 	slug, err := env.repoSlug(w.Repo, checkoutOf(ctx, w.Repo))
 	if err != nil {
 		return followUpBusy(err)
@@ -74,7 +79,14 @@ func (l *orchestratorLadderLauncher) LaunchLadder(ctx context.Context, req orche
 	spec.Recipe, spec.PR, spec.Context = req.Recipe, pr, pins
 	base := *l.base
 	base.engine = req.Engine
-	err = (&orchestratorFollowUpLauncher{base: &base}).LaunchFollowUp(ctx, orchestrator.FollowUpRequest{Item: w, RunID: req.RunID, Spec: spec})
+	follow := orchestrator.FollowUpRequest{Item: w, RunID: req.RunID, Spec: spec}
+	if req.Recipe == orchestrator.RecipeEscalate {
+		follow.Retry = true
+		if follow.Own, err = l.ownRuns(ctx, w); err != nil {
+			return followUpBusy(err)
+		}
+	}
+	err = (&orchestratorFollowUpLauncher{base: &base}).LaunchFollowUp(ctx, follow)
 	// The ladder has no 24h block for a wait, so what is refused for the item
 	// itself must not read as one.
 	var item *orchestrator.ItemRefused
@@ -82,6 +94,27 @@ func (l *orchestratorLadderLauncher) LaunchLadder(ctx context.Context, req orche
 		return followUpRefused(item)
 	}
 	return err
+}
+
+// ownRuns is every run the state records for w, from the node that carries it:
+// two may hold an item of one ID, and the run tells them apart.
+func (l *orchestratorLadderLauncher) ownRuns(ctx context.Context, w orchestrator.WorkItem) ([]string, error) {
+	var state orchestrator.State
+	for _, node := range l.base.nodes {
+		s, _, err := node.Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if it, ok := s.Item(w.ID); ok && it.RunID == w.RunID {
+			state = s
+			break
+		}
+	}
+	own := itemRunIDs(state, w)
+	if w.Escalation != nil {
+		own = append(own, w.Escalation.RunID)
+	}
+	return own, nil
 }
 
 // pins is the item's context as a task holds it: a ref pinned to its commit.

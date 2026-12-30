@@ -22,25 +22,25 @@ const (
 	SourceRepo    = "repo"
 )
 
-// SourceProfile is the source of a value a profile set.
-func SourceProfile(name string) string { return "profile " + name }
+// SourceTemplate is the source of a value a template set.
+func SourceTemplate(name string) string { return "template " + name }
 
 // IsLayerSource is whether src names the project layer rather than the
-// repository's own file: SourceProject, or a SourceProfile of one of the
-// layer's profiles. SourceDefault and SourceRepo are not.
+// repository's own file: SourceProject, or a SourceTemplate of one of the
+// layer's templates. SourceDefault and SourceRepo are not.
 func IsLayerSource(src string) bool {
-	return src == SourceProject || strings.HasPrefix(src, "profile ")
+	return src == SourceProject || strings.HasPrefix(src, "template ")
 }
 
 // CodeNeedsLayer is the Code of a problem that only a project layer can
-// solve: a profile named, or no workflows, with no layer given.
+// solve: a template named, or no workflows, with no layer given.
 const CodeNeedsLayer = "needs_project_layer"
 
 // Resolution says how a config was resolved.
 type Resolution struct {
 	// Sources maps each key a layer set (a fugaro.yaml path, with real
 	// workflow names; a list is one key) to its source: SourceProject,
-	// SourceRepo or SourceProfile(name). A key in no layer is a default.
+	// SourceRepo or SourceTemplate(name). A key in no layer is a default.
 	Sources map[string]string
 	// LayerSHA256 is the project layer's sha256, "" without one.
 	LayerSHA256 string
@@ -76,7 +76,7 @@ type Resolution struct {
 	Unchecked []string
 	// IgnoredKeys is every key the repository's file wrote that the resolution
 	// drops rather than honours, in path order, each with the sentence a person
-	// reads: today a workflow's resources: block, whose sizing the profile it
+	// reads: today a workflow's resources: block, whose sizing the template it
 	// starts from decides (D3421). It is Lifted's sibling for the keys whose
 	// value the project's own document never states, and, as there, the drop is
 	// in every resolution, both arms and every ref, so a key here is in no
@@ -117,10 +117,10 @@ func (c *Config) SHA256() string {
 
 // Resolve is a repository's fugaro.yaml resolved over the project layer l
 // and Fugaro's defaults (docs/layered-config/spec.md §4): for every key,
-// the repository's value, else its workflow's profile's, else the project
+// the repository's value, else its workflow's template's, else the project
 // layer's defaults', else Fugaro's default. Maps merge key by key; a
 // scalar or a list is replaced whole; null is "not set here". A nil l is
-// Parse as before 0.6.0, except that naming a profile, or a key YAML reads
+// Parse as before 0.6.0, except that naming a template, or a key YAML reads
 // as other than a string (1:, true:, null:), is an error.
 //
 // The merge works on YAML nodes, never on decoded values: a value reaches
@@ -196,7 +196,7 @@ func resolve(data []byte, l *ProjectRepos, refuseLifted, keepRetired bool) (*Con
 	// file the drop left.
 	//
 	// The ignored keys go the same way, on the tree the lift left (D3421): a
-	// repository's workflows.*.resources decides nothing, and the profile the
+	// repository's workflows.*.resources decides nothing, and the template the
 	// workflow starts from sizes it in both arms — so a file resolved with no
 	// layer is still the config Parse reads, byte for byte.
 	droppedTree, lifted := dropLiftedKeys(tree)
@@ -253,7 +253,7 @@ func resolve(data []byte, l *ProjectRepos, refuseLifted, keepRetired bool) (*Con
 	}
 	res := &Resolution{Sources: map[string]string{}, LayerSHA256: l.SHA256, Lifted: lifted, Retired: retired, IgnoredKeys: append(slices.Clone(ignored), l.ignored...)}
 	m := &mergeState{sources: res.Sources}
-	merged, profileOf, ps := layerMerge(tree, repo, l, m)
+	merged, templateOf, ps := layerMerge(tree, repo, l, m)
 	if len(ps) > 0 {
 		return nil, nil, ps
 	}
@@ -271,7 +271,7 @@ func resolve(data []byte, l *ProjectRepos, refuseLifted, keepRetired bool) (*Con
 	c.RepoRigor = repo.Rigor
 	applyDefaults(c)
 	if ps := Validate(c); len(ps) > 0 {
-		return nil, nil, annotate(ps, res, profileOf)
+		return nil, nil, annotate(ps, res, templateOf)
 	}
 	res.Ignored, res.Unchecked = m.record()
 	out := c
@@ -324,12 +324,12 @@ func layerMerge(tree map[string]any, repo *Config, l *ProjectRepos, m *mergeStat
 	delete(top, "workflows")
 	overlay(merged, top, "", SourceRepo, m)
 	dropLayerRigorRepos(merged, m.sources)
-	wfs, profileOf, ps := resolveWorkflows(tree, repo, l, m)
+	wfs, templateOf, ps := resolveWorkflows(tree, repo, l, m)
 	if len(ps) > 0 {
 		return nil, nil, ps
 	}
 	merged["workflows"] = wfs
-	return merged, profileOf, nil
+	return merged, templateOf, nil
 }
 
 // setRepoOwn fills the fields a resolved config carries about the repository's
@@ -394,17 +394,17 @@ func setsIgnoredWritten(c *Config, written map[string]any) {
 // layerlessProblems are the keys that need a project layer when there is
 // none.
 func layerlessProblems(c *Config) []Problem {
-	why := "profiles come from the project layer (" + ReposKey + " in the runs bucket of gcp_project), and none applies"
+	why := "templates come from the project layer (" + ReposKey + " in the runs bucket of gcp_project), and none applies"
 	if c.GCPProject == "" {
-		why = "profiles come from the project layer, which applies only to a fugaro.yaml with gcp_project:"
+		why = "templates come from the project layer, which applies only to a fugaro.yaml with gcp_project:"
 	}
 	var ps []Problem
-	if c.Profile != "" {
-		ps = append(ps, Problem{Path: "profile", Message: fmt.Sprintf("names profile %q, but %s", c.Profile, why), Code: CodeNeedsLayer})
+	if c.Template != "" {
+		ps = append(ps, Problem{Path: "template", Message: fmt.Sprintf("names template %q, but %s", c.Template, why), Code: CodeNeedsLayer})
 	}
 	for _, name := range sortedKeys(c.Workflows) {
-		if p := c.Workflows[name].Profile; p != "" {
-			ps = append(ps, Problem{Path: "workflows." + showKey(name) + ".profile", Message: fmt.Sprintf("names profile %q, but %s", p, why), Code: CodeNeedsLayer})
+		if p := c.Workflows[name].Template; p != "" {
+			ps = append(ps, Problem{Path: "workflows." + showKey(name) + ".template", Message: fmt.Sprintf("names template %q, but %s", p, why), Code: CodeNeedsLayer})
 		}
 	}
 	return ps
@@ -436,13 +436,13 @@ func anchorProblems(c *Config, l *ProjectRepos) []Problem {
 	return ps
 }
 
-// resolveWorkflows builds the merged workflows: and says which profile
+// resolveWorkflows builds the merged workflows: and says which template
 // each workflow took ("" for none).
 func resolveWorkflows(tree map[string]any, repo *Config, l *ProjectRepos, m *mergeState) (map[string]any, map[string]string, []Problem) {
-	profiles, _ := l.tree["profiles"].(map[string]any)
-	names := strings.Join(sortedKeys(profiles), ", ")
-	profileTree := func(name string) (map[string]any, bool) {
-		p, ok := profiles[name].(map[string]any)
+	templates, _ := l.tree["templates"].(map[string]any)
+	names := strings.Join(sortedKeys(templates), ", ")
+	templateTree := func(name string) (map[string]any, bool) {
+		p, ok := templates[name].(map[string]any)
 		if !ok {
 			return nil, false
 		}
@@ -450,59 +450,59 @@ func resolveWorkflows(tree map[string]any, repo *Config, l *ProjectRepos, m *mer
 		delete(q, "description")
 		return q, true
 	}
-	out, profileOf := map[string]any{}, map[string]string{}
+	out, templateOf := map[string]any{}, map[string]string{}
 	wm, _ := tree["workflows"].(map[string]any)
 	if len(wm) == 0 {
-		name, from := repo.Profile, SourceRepo
+		name, from := repo.Template, SourceRepo
 		if name == "" {
-			name, from = l.DefaultProfile, SourceProject
+			name, from = l.DefaultTemplate, SourceProject
 		}
 		if name == "" {
-			return nil, nil, []Problem{{Path: "workflows", Message: fmt.Sprintf("must define at least one workflow, or name a profile with profile: (project %s's layer has no default_profile; its profiles: %s)", l.Project, names)}}
+			return nil, nil, []Problem{{Path: "workflows", Message: fmt.Sprintf("must define at least one workflow, or name a template with template: (project %s's layer has no default_template; its templates: %s)", l.Project, names)}}
 		}
-		p, ok := profileTree(name)
+		p, ok := templateTree(name)
 		if !ok {
-			return nil, nil, []Problem{{Path: "profile", Message: fmt.Sprintf("names profile %q, which project %s's layer does not have (its profiles: %s)", name, l.Project, names)}}
+			return nil, nil, []Problem{{Path: "template", Message: fmt.Sprintf("names template %q, which project %s's layer does not have (its templates: %s)", name, l.Project, names)}}
 		}
 		path := "workflows." + ImplicitWorkflow
 		w := map[string]any{}
-		overlay(w, p, path, SourceProfile(name), m)
-		w["profile"] = name
-		m.sources[path+".profile"] = from
-		out[ImplicitWorkflow], profileOf[ImplicitWorkflow] = w, name
-		return out, profileOf, nil
+		overlay(w, p, path, SourceTemplate(name), m)
+		w["template"] = name
+		m.sources[path+".template"] = from
+		out[ImplicitWorkflow], templateOf[ImplicitWorkflow] = w, name
+		return out, templateOf, nil
 	}
-	if repo.Profile != "" {
-		return nil, nil, []Problem{{Path: "profile", Message: "applies only to a fugaro.yaml with no workflows:; name each workflow's profile with workflows.<name>.profile"}}
+	if repo.Template != "" {
+		return nil, nil, []Problem{{Path: "template", Message: "applies only to a fugaro.yaml with no workflows:; name each workflow's template with workflows.<name>.template"}}
 	}
 	var ps []Problem
 	for _, name := range sortedKeys(wm) {
 		rw, _ := wm[name].(map[string]any)
 		// path matches Validate's own Problem.Path (validate.go uses
-		// showKey(name) too), so annotate's lookups into src and profileOf
+		// showKey(name) too), so annotate's lookups into src and templateOf
 		// by path still find a workflow name with a control or bidi
 		// character in it.
 		path := "workflows." + showKey(name)
 		w := map[string]any{}
-		if pname := repo.Workflows[name].Profile; pname != "" {
-			p, ok := profileTree(pname)
+		if pname := repo.Workflows[name].Template; pname != "" {
+			p, ok := templateTree(pname)
 			if !ok {
-				ps = append(ps, Problem{Path: path + ".profile", Message: fmt.Sprintf("names profile %q, which project %s's layer does not have (its profiles: %s)", pname, l.Project, names)})
+				ps = append(ps, Problem{Path: path + ".template", Message: fmt.Sprintf("names template %q, which project %s's layer does not have (its templates: %s)", pname, l.Project, names)})
 				continue
 			}
 			// The inline escape hatch: a repository Dockerfile replaces the
-			// profile's generated-image settings. dockerfile: "" names no
+			// template's generated-image settings. dockerfile: "" names no
 			// Dockerfile, so it leaves them.
 			if repo.Workflows[name].Dockerfile != "" {
 				delete(p, "image")
 			}
-			overlay(w, p, path, SourceProfile(pname), m)
-			profileOf[showKey(name)] = pname
+			overlay(w, p, path, SourceTemplate(pname), m)
+			templateOf[showKey(name)] = pname
 		}
 		overlay(w, rw, path, SourceRepo, m)
 		out[name] = w
 	}
-	return out, profileOf, ps
+	return out, templateOf, ps
 }
 
 // overlay merges src into dst at path: maps key by key, anything else
@@ -1036,7 +1036,7 @@ func visionKey(agent any) bool {
 //
 // The walk is the repository file's own, and only its own: workflows.<name>.ab
 // is InRepo (config.Scopes), so a project layer that wrote the key is refused
-// by the layer's own loader before any image is judged, and a profile cannot
+// by the layer's own loader before any image is judged, and a template cannot
 // carry it into a resolution at all.
 func setsWorkflowAB(tree map[string]any) []string {
 	wfs, ok := tree["workflows"].(map[string]any)
@@ -1224,8 +1224,8 @@ func (g *expansion) plain(n *yaml.Node) (*yaml.Node, *Problem) {
 }
 
 // annotate says, on each problem of a resolved config, which layer set the
-// value, or that neither the repository nor the workflow's profile did.
-func annotate(ps []Problem, r *Resolution, profileOf map[string]string) []Problem {
+// value, or that neither the repository nor the workflow's template did.
+func annotate(ps []Problem, r *Resolution, templateOf map[string]string) []Problem {
 	for i, p := range ps {
 		if p.Path == "" {
 			continue
@@ -1235,8 +1235,8 @@ func annotate(ps []Problem, r *Resolution, profileOf map[string]string) []Proble
 			ps[i].Message += " (set by " + src + ")"
 		case src == SourceDefault:
 			parts := strings.SplitN(p.Path, ".", 3)
-			if len(parts) >= 2 && parts[0] == "workflows" && profileOf[parts[1]] != "" {
-				ps[i].Message += fmt.Sprintf(" (set neither by the repository nor by profile %s)", profileOf[parts[1]])
+			if len(parts) >= 2 && parts[0] == "workflows" && templateOf[parts[1]] != "" {
+				ps[i].Message += fmt.Sprintf(" (set neither by the repository nor by template %s)", templateOf[parts[1]])
 			}
 		}
 	}

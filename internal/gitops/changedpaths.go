@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 )
@@ -93,8 +92,7 @@ func (r *Repo) MergeBase(ctx context.Context, a, b string) (string, error) {
 		}
 	}
 	var out bytes.Buffer
-	env := append(r.processEnv(), "GIT_GRAFT_FILE="+os.DevNull)
-	if err := r.gitRun(ctx, env, noHooks, nil, &out, "-c", "core.commitGraph=false", "--no-replace-objects", "merge-base", "--end-of-options", a, b); err != nil {
+	if err := r.readTrueHistory(ctx, &out, "merge-base", "--end-of-options", a, b); err != nil {
 		return "", err
 	}
 	sha := strings.TrimSpace(out.String())

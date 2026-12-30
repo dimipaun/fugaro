@@ -801,3 +801,52 @@ func TestMemberRemoveMobile(t *testing.T) {
 		t.Error("somebody else's phone was removed")
 	}
 }
+
+// TestMemberGrantsWriteRecordsWhomItLowers: the member's update removes the
+// grants of whoever lost a project role, and refuses to for anybody unrecorded.
+func TestMemberGrantsWriteRecordsWhomItLowers(t *testing.T) {
+	r := wu4New(t)
+	repos := accesslib.Scope{Kind: accesslib.ScopeRepos, Repos: []string{"github/acme/*"}}
+	held := []accesslib.Grant{
+		wu4Grant("gone@example.com", accesslib.RoleAdmin, wu4ProjectScope()),
+		wu4Grant("kept@example.com", accesslib.RoleOperator, wu4ProjectScope()),
+		wu4Grant("lowered@example.com", accesslib.RoleAdmin, wu4ProjectScope()),
+		wu4Grant("raised@example.com", accesslib.RoleOperator, wu4ProjectScope()),
+		wu4Grant("repo@example.com", accesslib.RoleAdmin, repos),
+	}
+	if err := accesslib.MarkMigrated(t.Context(), r.client); err != nil {
+		t.Fatal(err)
+	}
+	r.db.Set(accesslib.PathNode, accessNodeDoc(held...))
+	doc, err := r.ops.ReadGrants(t.Context(), r.m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ops.WriteGrants(t.Context(), r.m, doc, wu4Grants(t, held[1],
+		wu4Grant("lowered@example.com", accesslib.RoleOperator, wu4ProjectScope()),
+		wu4Grant("raised@example.com", accesslib.RoleAdmin, wu4ProjectScope()))); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(removedRecord(t, r.db), " "); got != "user:gone@example.com user:lowered@example.com" {
+		t.Errorf("recorded %q, want the two who lost a project role", got)
+	}
+}
+
+// TestMemberGrantsWriteStopsWhereTheRecordFails: a roster lowered with no record
+// would stop the member's next update.
+func TestMemberGrantsWriteStopsWhereTheRecordFails(t *testing.T) {
+	r := wu4New(t)
+	kept := wu4Grant("kept@example.com", accesslib.RoleAdmin, wu4ProjectScope())
+	r.db.Set(accesslib.PathNode, accessNodeDoc(kept, wu4Grant("gone@example.com", accesslib.RoleAdmin, wu4ProjectScope())))
+	doc, err := r.ops.ReadGrants(t.Context(), r.m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.db.Deny(PathRemoved)
+	if err := r.ops.WriteGrants(t.Context(), r.m, doc, wu4Grants(t, kept)); err == nil {
+		t.Fatal("the roster was written with the removal unrecorded")
+	}
+	if after, err := r.ops.ReadGrants(t.Context(), r.m); err != nil || string(after.Raw) != string(doc.Raw) {
+		t.Errorf("the roster moved: %v\n%s", err, after.Raw)
+	}
+}

@@ -860,3 +860,111 @@ test('a check and a pairing of one project never rotate its token at once', asyn
   assert.equal((await later).ok, true);
   assert.equal(sent('refresh').at(-1).body.refresh_token, SESSION.refresh_token);
 });
+
+test('a project’s database is read with its session’s token, and a fresh one only when asked', async (t) => {
+  const now = await build(t);
+  await pairs(now);
+  const refreshes = () => now.names().filter((name) => name === 'refresh').length;
+  assert.equal((await now.projects.access(PROJECT)).ok, true);
+  const before = refreshes();
+  const access = { ok: true, databaseUrl: SESSION.database_url, idToken: 'synthetic-device-token' };
+  assert.deepEqual(await now.projects.access(PROJECT), access);
+  assert.equal(refreshes(), before);
+  assert.deepEqual(await now.projects.access(PROJECT, { fresh: true }), access);
+  assert.equal(refreshes(), before + 1);
+  // After a restart too, with no list read first.
+  const later = await restart(t, now);
+  assert.deepEqual(await later.projects.access(PROJECT), access);
+
+  now.routes.refresh = () => answer(403, { code: 'mobile_disabled' });
+  assert.deepEqual(await now.projects.access(PROJECT, { fresh: true }), { ok: false, code: 'mobile_disabled' });
+  now.routes.refresh = () => answer(403, { code: 'device_revoked' });
+  assert.deepEqual(await now.projects.access(PROJECT, { fresh: true }), { ok: false, code: 'device_revoked' });
+  assert.deepEqual(await now.projects.access(PROJECT), { ok: false, code: 'signed-out' });
+  assert.deepEqual(await now.projects.access('fugaro-none'), { ok: false, code: 'absent' });
+});
+
+test('a pairing waits for a fresh token that is under way', async (t) => {
+  const now = await build(t);
+  await pairs(now);
+  assert.equal((await now.projects.access(PROJECT)).ok, true);
+  let release;
+  now.routes.refresh = () => new Promise((resolve) => {
+    release = () => resolve({ status: 200, text: async () => refreshAnswer() });
+  });
+  const fresh = now.projects.access(PROJECT, { fresh: true });
+  await until(() => release !== undefined, 'the refresh');
+  // A later one, which has its token at once, does not hide it.
+  await now.projects.access(PROJECT);
+  let begun = false;
+  const beginning = now.projects.begin(ENDPOINT).then((pairing) => {
+    begun = true;
+    return pairing;
+  });
+  for (let i = 0; i < 20; i += 1) await tick();
+  assert.equal(begun, false);
+  release();
+  assert.equal((await fresh).ok, true);
+  // ... and one that comes during the pairing waits for its end.
+  const { end } = await beginning;
+  let answered = false;
+  const during = now.projects.access(PROJECT).then((one) => {
+    answered = one.ok;
+  });
+  for (let i = 0; i < 20; i += 1) await tick();
+  assert.equal(answered, false);
+  end();
+  await during;
+  assert.equal(answered, true);
+});
+
+test('after a restart too, a project paired again is read with the new pairing’s session', async (t) => {
+  const first = await build(t);
+  await pairs(first);
+  const now = await restart(t, first);
+  now.pairing.open(linkOf({ fill: 8 }));
+  await now.pairing.proceed();
+  now.routes.pair = () => answer(200, { ...SESSION, refresh_token: 'synthetic-second-pairing' });
+  const pairAnswer = held(now.routes);
+  const accepting = now.pairing.accept();
+  await until(() => now.pairing.state().sent, 'the pair request');
+  const reading = now.projects.access(PROJECT);
+  for (let i = 0; i < 20; i += 1) await tick();
+  const refreshed = () => now.asked.filter(({ route }) => route === 'refresh').map(({ body }) => body.refresh_token);
+  assert.deepEqual(refreshed(), []);
+  pairAnswer();
+  await accepting;
+  assert.equal((await reading).ok, true);
+  assert.deepEqual(refreshed(), ['synthetic-second-pairing']);
+});
+
+test('the project’s public key is kept with the pairing, checked at each start, and goes with it', async (t) => {
+  const now = await build(t);
+  await pairs(now);
+  const key = SESSION.consumer_public_key;
+  assert.equal(now.projects.signer(PROJECT).consumerKey, key);
+  assert.equal(now.projects.signer('fugaro-none'), null);
+  await now.projects.check(PROJECT);
+  const opened = async () => {
+    const later = await restart(t, now);
+    await later.projects.all();
+    return later.projects.signer(PROJECT);
+  };
+  const first = await opened();
+  assert.equal(first.consumerKey, key);
+  assert.equal(first.session.project_id, PROJECT);
+  const { details } = await now.projectStore.details(PROJECT);
+  // One the pairing did not pin, none at all as an older app saved it, and no key.
+  for (const other of [encodeBase64url(new Uint8Array(32).fill(4)), undefined, 'damaged', 7]) {
+    await now.projectStore.putDetails(PROJECT, { ...details, consumer_public_key: other });
+    const again = await opened();
+    assert.equal(again.consumerKey, null, String(other));
+    assert.ok(again.session, 'the project is still read');
+  }
+  // Pairing again replaces it.
+  assert.equal(await pairs(now, { fill: 8 }), STEPS.PAIRED);
+  assert.equal((await opened()).consumerKey, key);
+  await now.projects.remove(PROJECT);
+  assert.equal(now.projects.signer(PROJECT), null);
+  assert.deepEqual(now.port.keys(), []);
+});

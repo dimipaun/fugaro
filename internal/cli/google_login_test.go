@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -171,5 +172,22 @@ func TestServiceReadRefusalKeepsTheMintsFix(t *testing.T) {
 				t.Errorf("%s: %q does not say %q", name, err, want)
 			}
 		}
+	}
+}
+
+// A first setup has no config when the door checks the login, so runInit checks
+// it again once the flags have made one, before anything reaches Google.
+func TestFirstSetupChecksTheGoogleLogin(t *testing.T) {
+	dir := firstRunEnv(t)
+	calls := stubGoogleToken(t, errNoGoogleLogin)
+	_, _, err := executeStdin(t, "", "setup", "--config-only", "--gcp-project", "proj-1234", "--region", "us-east5", "--name", "aurora")
+	if ExitCode(err) != ExitUserError || err == nil || err.Error() != "not signed in to Google: run gcloud auth application-default login" {
+		t.Fatalf("exit %d, err %v", ExitCode(err), err)
+	}
+	if *calls != 1 {
+		t.Errorf("%d refreshes, want one", *calls)
+	}
+	if found, _ := filepath.Glob(filepath.Join(dir, "projects", "*")); len(found) != 0 {
+		t.Errorf("the refused run wrote %v", found)
 	}
 }

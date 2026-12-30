@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 )
@@ -244,6 +246,7 @@ func (f *mailboxFixture) consumer(t *testing.T, holder string) *mailboxConsumer 
 	return &mailboxConsumer{
 		lc: lc, db: db, ledger: ledger, memory: memory, pairings: pairings,
 		held: map[string]mailbox.LeaseRun{}, holder: holder, out: &strings.Builder{},
+		expired: map[string]bool{},
 	}
 }
 
@@ -263,17 +266,34 @@ func (f *mailboxFixture) offers(t *testing.T) *[]mailboxOffer {
 }
 
 // cancels replaces this CLI's own cancel path with a recorder: the path itself
-// opens the operator's cloud and a backend, which no test here has.
+// opens the operator's cloud and a backend, which no test here has. The run is
+// one of accessRepoA, and the phone is an operator's there.
 func (f *mailboxFixture) cancels(t *testing.T) *[]string {
 	t.Helper()
 	cancelled := &[]string{}
 	prev := mailboxCancelRun
-	mailboxCancelRun = func(_ context.Context, _ *mailboxConsumer, runID string) error {
-		*cancelled = append(*cancelled, runID)
-		return nil
+	mailboxCancelRun = func(_ context.Context, _ *mailboxConsumer, ref string) (mailbox.ActionAnswer, error) {
+		*cancelled = append(*cancelled, ref)
+		return mailbox.AnswerCancelled, nil
 	}
-	t.Cleanup(func() { mailboxCancelRun = prev })
+	prevRepo := mailboxRunRepo
+	mailboxRunRepo = func(_ context.Context, _ *mailboxConsumer, runID string) (string, string, error) {
+		return runID, accessRepoA, nil
+	}
+	t.Cleanup(func() { mailboxCancelRun, mailboxRunRepo = prev, prevRepo })
+	f.phoneOf(t, accessOperator, accesslib.RoleOperator, accessRepoA)
 	return cancelled
+}
+
+// phoneOf makes the fixture's phone member's, and member's one grant the whole
+// roster.
+func (f *mailboxFixture) phoneOf(t *testing.T, member string, role accesslib.Role, scope string) {
+	t.Helper()
+	// The node's own role is admin throughout: nothing may be decided by it.
+	f.db.Set(rules.PathDevices+"/"+mailboxUID, map[string]any{
+		"name": "phone", "email": strings.TrimPrefix(member, "user:"), "role": "admin", "at": "2026-12-01T00:00:00Z",
+	})
+	f.db.Set(accesslib.PathNode, accessNodeDoc(userStored(t, member, role, scope)))
 }
 
 // promptMemory opens the consumer's own state for this fixture's project, the

@@ -189,7 +189,7 @@ func projectTokenSvc(t *testing.T, fake *projectsFake) *svc {
 	s := personProjectsSvc(t, fake)
 	key := config.BitbucketTokenKey("core")
 	s.src.docs = [][]byte{append(s.src.docs[0], []byte(key+": "+fakeCred(t, "core")+"\n")...)}
-	s.policy.shared = decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`, "allow_repos": ["bitbucket/acme/core/*"],
+	s.policy.shared = decodeTestPolicy(t, `{"version": 16, "budget": `+testBudgetDoc+`, "allow_repos": ["bitbucket/acme/core/*"],
 		"bitbucket_token": {"allow_repos": ["bitbucket/acme/app"]},
 		"bitbucket_tokens": {"entries": [{"name": "`+key+`", "type": "project", "project_uuid": "{p3}", "coverage": ["bitbucket/acme/*"]}]}}`)
 	return s
@@ -266,7 +266,7 @@ func TestPersonProjectsHeldTokenHiddenLikeMissing(t *testing.T) {
 					s := projectTokenSvc(t, newProjectsFake())
 					core := config.BitbucketTokenKey("core")
 					s.src.docs = [][]byte{append(s.src.docs[0], []byte(libs+": "+fakeCred(t, "libs")+"\n")...)}
-					s.policy.shared = decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`, "allow_repos": ["bitbucket/acme/core/*"],
+					s.policy.shared = decodeTestPolicy(t, `{"version": 16, "budget": `+testBudgetDoc+`, "allow_repos": ["bitbucket/acme/core/*"],
 						"bitbucket_token": {"allow_repos": ["bitbucket/acme/*"]},
 						"bitbucket_tokens": {"entries": [
 							{"name": "`+core+`", "type": "project", "project_uuid": "{p3}", "coverage": ["bitbucket/acme/*"]},
@@ -342,7 +342,7 @@ func TestHeldNonesDropsStaleHold(t *testing.T) {
 // which UUID the key names now, so that doctor can name the moved pin.
 func TestPersonProjectsMovedPin(t *testing.T) {
 	s := personProjectsSvc(t, newProjectsFake())
-	s.policy.shared = decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`, `+projectsPolicyDoc+
+	s.policy.shared = decodeTestPolicy(t, `{"version": 16, "budget": `+testBudgetDoc+`, `+projectsPolicyDoc+
 		`, "bitbucket_project_pins": {"acme%2Fcore": "{gone}"}}`)
 	ans := s.personProjectsCall(t, creds.PersonProjectsRequest{
 		Repositories: []string{"bitbucket/acme/app"},

@@ -64,7 +64,7 @@ const projectsPolicyDoc = `"allow_repos": ["bitbucket/acme/core/*"],
 func projectsSvc(t *testing.T, fake *projectsFake, mutate ...func(*svc, *Config)) *svc {
 	t.Helper()
 	return newSvcWith(t, func(s *svc, cfg *Config) {
-		pol := &fakePolicy{shared: decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`, `+projectsPolicyDoc+`}`), sharedFound: true}
+		pol := &fakePolicy{shared: decodeTestPolicy(t, `{"version": 16, "budget": `+testBudgetDoc+`, `+projectsPolicyDoc+`}`), sharedFound: true}
 		cfg.Policy, s.policy = pol, pol
 		cfg.Client = &http.Client{Transport: fake}
 		s.src.docs = [][]byte{append(mintBundleDoc(t), []byte(config.BitbucketSecret+": "+fakeCred(t, "bb")+"\n")...)}

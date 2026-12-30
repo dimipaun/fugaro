@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -34,6 +35,7 @@ import (
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/policy"
+	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runmsg"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -397,7 +399,7 @@ func newRunsShowCmd() *cobra.Command {
 			"reported as one that could not be read (limits_read false) rather than as a chain\n" +
 			"that bounds nothing (limits_read true, an empty limits).\n\n" +
 			"--json prints {version, repo, run, status, outcome, pr, chain, run_count,\n" +
-			"enforced, limits_read, limits[], halt, waits_on[], bumped[]}: status is the run as runs ls judges\n" +
+			"enforced, limits_read, limits[], halt, waits_on[], superseded[], bumped[]}: status is the run as runs ls judges\n" +
 			"it, outcome the record's ending (absent while the run is going) and pr the\n" +
 			"pull request the run is on (absent when there is none), each limit a\n" +
 			"{dimension, limit, used, remaining, source} whose amounts are in the\n" +
@@ -485,6 +487,7 @@ func runRunsShow(cmd *cobra.Command, o *runsShowOptions, ref string) error {
 		doc.InheritedVerify = inheritedVerifyOf(rec, red)
 		doc.showInherited = runner.ShownInherited(rec, rec.Verify) != nil
 		doc.WaitsOn, doc.Bumped = waitsOnOf(rec, red), bumpedOf(rec, red)
+		doc.Superseded = supersededOf(ctx, env, s, row.PR, rec, red, warn)
 	}
 	// A paused run's cause is on the credentials service's own node and nowhere
 	// the runs bucket holds (contract-pause, C3), so the node is read here, once,
@@ -585,6 +588,15 @@ type runsShowDoc struct {
 	// upstreams the run built on and the prerelease pins it replaced.
 	WaitsOn []runstore.WaitsOn `json:"waits_on,omitempty"`
 	Bumped  []runstore.Bump    `json:"bumped,omitempty"`
+	// Superseded is read off the upstreams' records now, not this run's.
+	Superseded []SupersededPin `json:"superseded,omitempty"`
+}
+
+// SupersededPin is a waits_on version whose upstream now holds another, By.
+type SupersededPin struct {
+	Publication string `json:"publication"`
+	Version     string `json:"version"`
+	By          string `json:"by"`
 }
 
 // PausedRun is what `runs show` prints about a run the credentials service
@@ -734,6 +746,9 @@ func printRunsShow(w io.Writer, doc *runsShowDoc) error {
 		fmt.Fprintf(w, "Waits on: %s#%d (publication %s %s)\n",
 			safetext.Field(u.Repo), u.PR, safetext.Field(u.Publication), safetext.Field(u.Version))
 	}
+	for _, p := range doc.Superseded {
+		fmt.Fprintf(w, "Superseded: %s %s by %s\n", safetext.Field(p.Publication), safetext.Field(p.Version), safetext.Field(p.By))
+	}
 	if err := writeChainLimits(w, &doc.ChainLimits); err != nil {
 		return err
 	}
@@ -778,6 +793,102 @@ func waitsOnOf(rec *runstore.Record, red func(string) string) []runstore.WaitsOn
 	for i := range out {
 		u := &out[i]
 		u.Repo, u.Publication, u.Version, u.Run = red(u.Repo), red(u.Publication), red(u.Version), red(u.Run)
+	}
+	return out
+}
+
+// maxSupersededChecks caps the waits_on entries supersededOf works through:
+// each may cost reads, and the job writes the list.
+const maxSupersededChecks = 20
+
+// supersededOf is rec's pins whose upstream holds another version now (D5502),
+// redacted like waitsOnOf. An upstream it cannot read, or this caller has no
+// role in, adds nothing: the note is a courtesy. pr is the pull request s's
+// run is on.
+func supersededOf(ctx context.Context, env *cloudEnv, s *runstore.Store, pr int, rec *runstore.Record, red func(string) string, warn io.Writer) []SupersededPin {
+	ctx = withoutCheckout(ctx)
+	waits := rec.WaitsOn
+	if n := len(waits) - maxSupersededChecks; n > 0 {
+		waits = waits[:maxSupersededChecks]
+		fmt.Fprintf(warn, "note: checked %d waits_on versions for a newer one; %d more were not checked\n", maxSupersededChecks, n)
+	}
+	// upstreamRecord's own warning is about a daemon's waiting dependents.
+	view := &orchestratorRunView{bucket: env.bucket.Bucket, env: env, warn: io.Discard}
+	mayRead := map[string]bool{}
+	type upstream struct{ repo, run string }
+	records := map[upstream]*runstore.Record{}
+	later := sync.OnceValue(func() []runstore.Bump { return laterBumps(ctx, env, s, pr) })
+	var out []SupersededPin
+	for _, u := range waits {
+		replaced := func(b runstore.Bump) bool { return b.Name == u.Publication && b.From == u.Version }
+		if slices.ContainsFunc(rec.Bumped, replaced) {
+			continue
+		}
+		may, judged := mayRead[u.Repo]
+		if !judged {
+			may = mayReadUpstream(ctx, env, u.Repo)
+			mayRead[u.Repo] = may
+		}
+		if !may {
+			continue
+		}
+		key := upstream{u.Repo, u.Run}
+		up, read := records[key]
+		if !read {
+			// An error leaves up nil, which adds nothing below.
+			up, _ = view.upstreamRecord(ctx, u.Repo, []string{u.Run})
+			records[key] = up
+		}
+		// A ready run older than the pin's own supersedes nothing.
+		if up == nil || up.RunID < u.Run {
+			continue
+		}
+		p, found, err := up.FindPublication(u.Publication)
+		if err != nil || !found || p.Version == u.Version ||
+			p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused ||
+			slices.ContainsFunc(later(), replaced) {
+			continue
+		}
+		out = append(out, SupersededPin{Publication: red(u.Publication), Version: red(u.Version), By: red(p.Version)})
+	}
+	return out
+}
+
+// mayReadUpstream reports whether this caller has a role in the upstream repo.
+func mayReadUpstream(ctx context.Context, env *cloudEnv, repo string) bool {
+	slug, err := env.repoSlug(repo, checkoutOf(ctx, repo))
+	if err != nil {
+		return false
+	}
+	canonical, ok := accessRunRepo(slug, repo)
+	return ok && requireAccess(ctx, env, accesslib.ActionViewRepo, canonical, "nothing was read") == nil
+}
+
+// prEntries is the run index's entries of pull request pr of the repository slug.
+func prEntries(ctx context.Context, env *cloudEnv, slug string, pr int) ([]runindex.Entry, error) {
+	idx, err := runIndexReader(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	page, err := idx.List(ctx, runindex.Filter{Slugs: []string{slug}, PR: pr})
+	return page.Entries, err
+}
+
+// laterBumps is what the runs after s's on pull request pr replaced.
+//
+// shortcut: read off the run index alone, so a bump shows after the next fold
+// (15 minutes); read the runs themselves if that ever misleads.
+func laterBumps(ctx context.Context, env *cloudEnv, s *runstore.Store, pr int) []runstore.Bump {
+	if pr <= 0 {
+		return nil
+	}
+	// An error leaves none: the note is a courtesy.
+	entries, _ := prEntries(ctx, env, s.Slug(), pr)
+	var out []runstore.Bump
+	for _, e := range entries {
+		if e.Record != nil && e.RunID > s.RunID() {
+			out = append(out, e.Record.Bumped...)
+		}
 	}
 	return out
 }

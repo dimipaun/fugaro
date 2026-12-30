@@ -31,9 +31,9 @@ import (
 const launchSecretRepo = "acme/other"
 
 // launchSecretWorkflowYAML is the checkout's fugaro.yaml: svc starts from the
-// layer's svc profile and declares the one secret this check reads.
+// layer's svc template and declares the one secret this check reads.
 const launchSecretWorkflowYAML = minimalAnchored +
-	"workflows:\n  svc: { profile: svc, secrets: [{name: deploy-token, env: DEPLOY_TOKEN}] }\n"
+	"workflows:\n  svc: { template: svc, secrets: [{name: deploy-token, env: DEPLOY_TOKEN}] }\n"
 
 // launchSecretWorld is a launch fixture of launchSecretRepo whose svc workflow
 // declares deploy-token, ready to be launched from its own checkout. It returns

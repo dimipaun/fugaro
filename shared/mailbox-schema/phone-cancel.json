@@ -1,0 +1,23 @@
+{
+  "about": "The cancel a paired phone writes to its inbox, signed with a fixed test key. The app's test (mobile/src/connection/cancel.test.js) writes exactly this record, and the consumer's (internal/mailbox/verify_test.go) accepts it.",
+  "public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "record": {
+    "id": "message-1",
+    "sender": "m~phone-one",
+    "text": "Cancel run 20261229-120000-1f2a.",
+    "at": 1764000000000,
+    "kind": "action",
+    "action": {
+      "id": "action-1",
+      "verb": "cancel",
+      "target": {
+        "run": "20261229-120000-1f2a"
+      },
+      "confirmation": {
+        "id": "confirmation-1",
+        "at": 1764000000000
+      }
+    },
+    "sig": "AFX2P_pxgeFuY4B7ZhQHRJ2ImDGVgU3ay9OI6BbVLghn2VGWYloFgU76vfbxv1Dgo1f81N7zY8BJ8-jXqcQADw"
+  }
+}

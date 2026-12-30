@@ -42,7 +42,7 @@ func doctorMobileChecks(ctx context.Context, db *rtdb.Client, lc *localcfg.Confi
 	if !p.MobileSync() {
 		return []doctorCheck{{ID: doctorMobileID, OK: true, Severity: "info",
 			Problem: fmt.Sprintf("phone access is on for project %s and mobile.sync is off: the identity project stores no paired-project list, so a new device of the same person pairs again by reading a QR code", lc.Name),
-			Fix:     "nothing to do. A paired phone removes the entry stored before; one that stays can be forgotten in the app"}}
+			Fix:     "nothing to do. A paired phone removes its entry; one with another address or key stays until forgotten in the app. Its phone can re-save it"}}
 	}
 	return []doctorCheck{{ID: doctorMobileID, OK: true, Severity: "info",
 		Problem: fmt.Sprintf("phone access is on for project %s and so is mobile.sync: the identity project stores each signed-in person's list of paired projects — the opaque project ids and endpoints, and which identity paired each one — encrypted with a Cloud KMS key that only that person's own function decrypts, with readable names and everything else staying on the phone", lc.Name),

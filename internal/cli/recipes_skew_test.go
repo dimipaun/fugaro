@@ -676,10 +676,10 @@ func configSkewLevelsHead(level string) string {
 // Mutation (gate on launchFileConfig alone, as the gate was first wired): the
 // 0.20.0 launch below succeeds with the layer's level running.
 
-// TestRecipesSkewRefusesTheNoneModelInALayerWithNoDefaultProfile: the
+// TestRecipesSkewRefusesTheNoneModelInALayerWithNoDefaultTemplate: the
 // configuration a launch outside a checkout resolves is the task's own layer
 // over a synthetic anchor (launchLayerConfig), and that anchor carries no
-// workflow of its own: a layer that names no default_profile therefore does not
+// workflow of its own: a layer that names no default_template therefore does not
 // resolve over it, and the resolution's failure is not a reason to read nothing.
 // The layer is text the run reads — the file at the ref resolves it once the run
 // has one — so the gate that reads the text has to see it: without that, a level
@@ -948,7 +948,7 @@ const visionSkewHead = "version: 1\nproject: aurora\ngit: { provider: github, ba
 // gate's reader from the resolved value: the layer's text writes the key, an
 // older runner's KnownFields decoder refuses it whatever it holds, and
 // ProjectLayer.SetsDefault answers false for a null while the gate has to fire.
-const visionSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: github }\n  agent: { models: { vision: } }\nprofiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
+const visionSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: github }\n  agent: { models: { vision: } }\ntemplates:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_template: svc\n"
 
 // TestVisionSinceRefusesAnOlderImage is visionSince's launch gate and V3's red
 // step: before it, a task whose job image predates the release launched against

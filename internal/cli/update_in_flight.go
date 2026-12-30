@@ -449,9 +449,9 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 	if gone := e.enginesRemovedNow(ctx, db); len(gone) > 0 {
 		steps = append(steps, inFlightStep{line: enginesRemovedInFlightLine(gone)})
 	}
-	if e.profileProviderGoes(ctx, db) {
+	if e.jobShapeProviderGoes(ctx, db) {
 		steps = append(steps, inFlightStep{
-			line: "profiles: a run that starts on an image of an earlier release is refused until the rebuild"})
+			line: "job_shapes: a run that starts on an image of an earlier release is refused until the rebuild"})
 	}
 	if e.credentialsWindowOpens(ctx, db) {
 		steps = append(steps, inFlightStep{
@@ -683,12 +683,12 @@ func (e *initEngine) holdRemovals(ctx context.Context, fresh bool) {
 	e.lc.SetRemovalHold(e.removalHold)
 }
 
-// profileProviderGoes is whether this update takes a profile's provider, or a
+// jobShapeProviderGoes is whether this update takes a profile's provider, or a
 // per-forge default profile, out of the published node (job-model P4): a run of
 // the release behind that bootstraps after it matches no profile to its
 // repository's forge, and is refused at admission until its job's image is
 // rebuilt. A run past bootstrap is not reached.
-func (e *initEngine) profileProviderGoes(ctx context.Context, db *rtdb.Client) bool {
+func (e *initEngine) jobShapeProviderGoes(ctx context.Context, db *rtdb.Client) bool {
 	if len(e.forgeDefaultsGone) > 0 {
 		return true
 	}
@@ -696,7 +696,12 @@ func (e *initEngine) profileProviderGoes(ctx context.Context, db *rtdb.Client) b
 	if err != nil || !found {
 		return false
 	}
-	_, removed, err := projectpolicy.RemoveRetiredProfileKeys(raw)
+	// The removal reads the node the policy stage leaves, so the node every
+	// installation holds here is carried forward first.
+	if raw, _, err = projectpolicy.Migrate(raw); err != nil {
+		return false
+	}
+	_, removed, err := projectpolicy.RemoveRetiredJobShapeKeys(raw)
 	return err == nil && slices.Contains(removed, "provider")
 }
 

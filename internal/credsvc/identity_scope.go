@@ -513,7 +513,7 @@ type profileJob struct {
 // pairShared's own gate — projectpolicy.Admits, the profile defined and the
 // project's allow_repos as ONE verdict — and not the profile's own list read
 // alone, which "would admit every repository the project denies while the
-// profile's own list is the wider of the two" (ProfileAllowRepos' words).
+// profile's own list is the wider of the two" (JobShapeAllowRepos' words).
 // The reading is live from the node the service already serves calls from, for
 // pairShared's reason: a repository the project never enrolled is not one any
 // profile job of this installation runs.
@@ -542,12 +542,12 @@ func workflowJobsFor(p *projectpolicy.Policy, canonical, workflow string) []prof
 		return nil
 	}
 	var out []profileJob
-	for _, name := range p.ProfileNames() {
+	for _, name := range p.JobShapeNames() {
 		admitted, err := p.Admits(name, canonical)
 		if err != nil || !admitted {
 			// A profile the policy does not admit the repository on is not one
 			// of its jobs. The error is Admits' own (a profile the node does
-			// not define), and ProfileNames cannot produce one: this function
+			// not define), and JobShapeNames cannot produce one: this function
 			// answers a set of pairs, and the node's readability is the
 			// route's own question, asked where the policy is read.
 			continue
@@ -563,7 +563,7 @@ func workflowJobsFor(p *projectpolicy.Policy, canonical, workflow string) []prof
 // (D4667): each names its cause and the one that `fugaro update` settles says so.
 const (
 	refusalJobNotMapped = "this repository's runs are not launched on that profile job: run fugaro update"
-	refusalProfile      = "that profile does not admit this repository"
+	refusalJobShape     = "that job shape does not admit this repository"
 	refusalRunJob       = "the run's profile job is not one its repository maps to: run fugaro update"
 )
 
@@ -577,13 +577,13 @@ func profileJobRefusal(ctx context.Context, r projectpolicy.ProjectResolver, p *
 	if p == nil || job == "" || len(entries) == 0 {
 		return refusalJobNotMapped, nil
 	}
-	for _, name := range p.ProfileNames() {
+	for _, name := range p.JobShapeNames() {
 		if gcp.ProfileJobName(name, entries[0]) != job {
 			continue
 		}
 		// name is a defined profile, so an error is the resolver's.
 		if admitted, err := p.AdmitsIn(ctx, r, name, canonical); err != nil || !admitted {
-			return refusalProfile, err
+			return refusalJobShape, err
 		}
 		return "", nil
 	}

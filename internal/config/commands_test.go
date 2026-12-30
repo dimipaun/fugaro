@@ -188,13 +188,13 @@ func TestV2StringRefused(t *testing.T) {
 	}
 }
 
-// TestV2EmptyListClearsProfileLint: `[]` on lint, fix, render and probe means
-// unset, so a version-2 workflow clears a command its profile sets (D3954).
-func TestV2EmptyListClearsProfileLint(t *testing.T) {
+// TestV2EmptyListClearsTemplateLint: `[]` on lint, fix, render and probe means
+// unset, so a version-2 workflow clears a command its template sets (D3954).
+func TestV2EmptyListClearsTemplateLint(t *testing.T) {
 	const layer = `version: 1
 project: acme
 gcp_project: acme-fugaro
-profiles:
+templates:
   java-service:
     commands: { build: ./gradlew assemble, test: ./gradlew test, lint: ./gradlew check }
 `
@@ -208,7 +208,7 @@ gcp_project: acme-fugaro
 git: { provider: github }
 workflows:
   server:
-    profile: java-service
+    template: java-service
     commands:
       lint: []
 `
@@ -218,10 +218,10 @@ workflows:
 	}
 	c := cfg.Workflows["server"].Commands
 	if c.Lint != "" {
-		t.Errorf("lint = %q, want the empty list to clear the profile's", c.Lint)
+		t.Errorf("lint = %q, want the empty list to clear the template's", c.Lint)
 	}
 	if c.Build != "./gradlew assemble" {
-		t.Errorf("build = %q, want the profile's value kept", c.Build)
+		t.Errorf("build = %q, want the template's value kept", c.Build)
 	}
 }
 
@@ -240,12 +240,12 @@ func TestV2EmptyBuildAccepted(t *testing.T) {
 	}
 }
 
-// TestProfileBuildClearedByEmptyList: `build: []` clears a profile's build.
-func TestProfileBuildClearedByEmptyList(t *testing.T) {
+// TestTemplateBuildClearedByEmptyList: `build: []` clears a template's build.
+func TestTemplateBuildClearedByEmptyList(t *testing.T) {
 	const layer = `version: 1
 project: acme
 gcp_project: acme-fugaro
-profiles:
+templates:
   java-service:
     commands: { build: ./gradlew assemble, test: ./gradlew test }
 `
@@ -259,7 +259,7 @@ gcp_project: acme-fugaro
 git: { provider: github }
 workflows:
   server:
-    profile: java-service
+    template: java-service
     commands:
       build: []
 `
@@ -359,11 +359,11 @@ func TestPreflightRefusesBadItems(t *testing.T) {
 	}
 }
 
-// A profile's list is replaced by a repository's, so a profile may set none.
-func TestPreflightRefusedInProfile(t *testing.T) {
-	_, ps := ParseProjectRepos([]byte("version: 2\nproject: aurora\nprofiles:\n  p:\n    commands:\n      test: [make test]\n      preflight: [make]\n"), testAnchor)
-	if !hasProblem(ps, "profiles.p.commands.preflight", "", 0) {
-		t.Errorf("problems = %v, want one at profiles.p.commands.preflight", ps)
+// A template's list is replaced by a repository's, so a template may set none.
+func TestPreflightRefusedInTemplate(t *testing.T) {
+	_, ps := ParseProjectRepos([]byte("version: 2\nproject: aurora\ntemplates:\n  p:\n    commands:\n      test: [make test]\n      preflight: [make]\n"), testAnchor)
+	if !hasProblem(ps, "templates.p.commands.preflight", "", 0) {
+		t.Errorf("problems = %v, want one at templates.p.commands.preflight", ps)
 	}
 }
 

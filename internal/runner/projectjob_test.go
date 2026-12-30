@@ -50,7 +50,7 @@ func cloudRunExecution(job string) string {
 // this is the only cloud job a fixture places a run in unless it is about
 // another shape on purpose (projectjob_test.go's own nodes).
 func fixtureProfileJob() string {
-	return gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	return gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)
 }
 
 // projectJob is one run's job identity as a fixture builds it: the name the
@@ -87,7 +87,7 @@ func (j projectJob) jobName() string {
 // config.ProjectJobAccounts computes for it is the empty account alone — on
 // the fixture's repository.
 func projectJobOf() projectJob {
-	return projectJob{profile: projectpolicy.DefaultProfileName, provider: "github", entry: config.DefaultCatalogEntry, slugRepo: "acme/app"}
+	return projectJob{profile: projectpolicy.DefaultJobShapeName, provider: "github", entry: config.DefaultCatalogEntry, slugRepo: "acme/app"}
 }
 
 // projectRun is newBK re-homed on a run in a shared project job (plan task
@@ -187,7 +187,7 @@ func profileJobRun(t *testing.T, profile, entry, cfg, mode, capUSD, policy strin
 
 // profileShape is a profile's resources as a policy node spells them. A
 // profile must name cpu, memory and a timeout class, and they must be the shape
-// Cloud Run accepts (projectpolicy.validProfiles, gcp.CheckResources); nothing
+// Cloud Run accepts (projectpolicy.validJobShapes, gcp.CheckResources); nothing
 // in this file is about them, so one fixture carries them for every policy
 // below.
 const profileShape = `"cpu":2,"memory":"4Gi","timeout_class":"6h"`
@@ -202,7 +202,7 @@ const profileShape = `"cpu":2,"memory":"4Gi","timeout_class":"6h"`
 // project's), each
 // written as the JSON array an operator's node would carry.
 func projectPolicyFor(project, profile string) string {
-	return projectPolicyNamed(projectpolicy.DefaultProfileName, project, profile)
+	return projectPolicyNamed(projectpolicy.DefaultJobShapeName, project, profile)
 }
 
 // projectPolicyServingProvider is projectPolicyFor with the default profile
@@ -210,7 +210,7 @@ func projectPolicyFor(project, profile string) string {
 // profile pins (projectpolicy.Admits), so a fixture whose run is for a
 // bitbucket repository needs a node whose default profile serves bitbucket.
 func projectPolicyServingProvider(provider, project string) string {
-	return `{"version":9,"allow_repos":` + project + `,"profiles":{"` + projectpolicy.DefaultProfileName +
+	return `{"version":16,"allow_repos":` + project + `,"job_shapes":{"` + projectpolicy.DefaultJobShapeName +
 		`":{"provider":"` + provider + `",` + profileShape + `}}}`
 }
 
@@ -232,11 +232,11 @@ func projectPolicyNamed(name, project, profile string) string {
 		own = `,"allow_repos":` + profile
 	}
 	profiles := `"` + name + `":{"provider":"github"` + own + `,` + profileShape + `}`
-	if name != projectpolicy.DefaultProfileName {
+	if name != projectpolicy.DefaultJobShapeName {
 		// The node must define the default profile whatever else it holds.
-		profiles = `"` + projectpolicy.DefaultProfileName + `":{"provider":"github",` + profileShape + `},` + profiles
+		profiles = `"` + projectpolicy.DefaultJobShapeName + `":{"provider":"github",` + profileShape + `},` + profiles
 	}
-	return `{"version":9,"allow_repos":` + project + `,"profiles":{` + profiles + `}}`
+	return `{"version":16,"allow_repos":` + project + `,"job_shapes":{` + profiles + `}}`
 }
 
 // projectPolicyCloning is projectPolicyFor plus the one clone_urls entry the
@@ -247,8 +247,8 @@ func projectPolicyNamed(name, project, profile string) string {
 // one (projectpolicy's CloneURLs) — so the fixture publishes what a real
 // publish publishes.
 func projectPolicyCloning(project, url string) string {
-	return `{"version":9,"allow_repos":` + project + `,"clone_urls":{"github%2Facme%2Fapp":"` + url + `"},` +
-		`"profiles":{"standard":{"provider":"github",` + profileShape + `}}}`
+	return `{"version":16,"allow_repos":` + project + `,"clone_urls":{"github%2Facme%2Fapp":"` + url + `"},` +
+		`"job_shapes":{"standard":{"provider":"github",` + profileShape + `}}}`
 }
 
 // projectPolicyMapped is projectPolicyFor plus the workflow_images mapping the
@@ -259,8 +259,8 @@ func projectPolicyCloning(project, url string) string {
 // (projectpolicy's WorkflowImages) — so the fixture publishes what a real
 // publish publishes.
 func projectPolicyMapped(project, entry string) string {
-	return `{"version":9,"allow_repos":` + project + `,"workflow_images":{"github%2Facme%2Fapp%2Fapp":"` + entry + `"},` +
-		`"profiles":{"standard":{"provider":"github",` + profileShape + `}}}`
+	return `{"version":16,"allow_repos":` + project + `,"workflow_images":{"github%2Facme%2Fapp%2Fapp":"` + entry + `"},` +
+		`"job_shapes":{"standard":{"provider":"github",` + profileShape + `}}}`
 }
 
 // projectPolicyClass is projectPolicyFor with the standard profile's timeout
@@ -405,7 +405,7 @@ func TestProjectJobRunsWhenTheProfileAdmitsTheRepository(t *testing.T) {
 // default entry, which is the job every workflow that maps nothing runs on
 // (F13) and the one an installation that has migrated no workflow already
 // deploys; and a second profile's job, selected by the workflow the way a
-// launch selects one (job_profile), which is the profile axis. Then the two
+// launch selects one (job_shape), which is the profile axis. Then the two
 // refusals that keep the placement a match and not a guess: an entry no mapping
 // names is not a job of this project's policy, and the launcher's provider
 // claim cannot put a forge on a job whose name holds none — it may only refuse.
@@ -421,13 +421,13 @@ func TestRunnerPlacesByProfileEntry(t *testing.T) {
 		heavy  = "heavy"
 	)
 	t.Run("the pair the workflow mapping names", func(t *testing.T) {
-		b := profileJobRun(t, projectpolicy.DefaultProfileName, mapped, gwConfig(t, ""), "off", "",
+		b := profileJobRun(t, projectpolicy.DefaultJobShapeName, mapped, gwConfig(t, ""), "off", "",
 			projectPolicyMapped(`["github/acme/*"]`, mapped))
 		projectHost(t, b)
 		projectSucceeded(t, b)
 	})
 	t.Run("the default entry, on a project that maps no workflow", func(t *testing.T) {
-		b := profileJobRun(t, projectpolicy.DefaultProfileName, config.DefaultCatalogEntry, gwConfig(t, ""), "off", "",
+		b := profileJobRun(t, projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry, gwConfig(t, ""), "off", "",
 			projectPolicyFor(`["github/acme/*"]`, ""))
 		projectHost(t, b)
 		projectSucceeded(t, b)
@@ -439,34 +439,34 @@ func TestRunnerPlacesByProfileEntry(t *testing.T) {
 		projectSucceeded(t, b)
 	})
 	t.Run("an entry no mapping names is not a job of this project", func(t *testing.T) {
-		b := profileJobRun(t, projectpolicy.DefaultProfileName, "node", gwConfig(t, ""), "off", "",
+		b := profileJobRun(t, projectpolicy.DefaultJobShapeName, "node", gwConfig(t, ""), "off", "",
 			projectPolicyMapped(`["github/acme/*"]`, mapped))
 		projectHost(t, b)
 		rec, err := b.run(t)
 		refusedAdmission(t, b, rec, err,
-			gcp.ProfileJobName(projectpolicy.DefaultProfileName, "node"),
+			gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, "node"),
 			"not a profile job of this policy")
 	})
 	t.Run("the launcher's provider claim may only refuse", func(t *testing.T) {
-		b := profileJobRun(t, projectpolicy.DefaultProfileName, config.DefaultCatalogEntry, gwConfig(t, ""), "off", "",
+		b := profileJobRun(t, projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry, gwConfig(t, ""), "off", "",
 			projectPolicyFor(`["github/acme/*"]`, ""))
 		b.deps.ProviderKind = "bitbucket"
 		projectHost(t, b)
 		rec, err := b.run(t)
 		refusedAdmission(t, b, rec, err,
 			"bitbucket", runner.GitProviderEnv, "profile job",
-			gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry),
+			gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry),
 			"may only tighten")
 	})
 }
 
 // selectingProfile is the fixture's config with the workflow selecting a job
 // profile by name: the selection a launch computes the job's name from and the
-// one checkJobProfile holds the job a run is in to.
+// one checkJobShape holds the job a run is in to.
 func selectingProfile(t *testing.T, name string) string {
 	t.Helper()
 	base := gwConfig(t, "")
-	cfg := strings.Replace(base, "    commands:", "    job_profile: "+name+"\n    commands:", 1)
+	cfg := strings.Replace(base, "    commands:", "    job_shape: "+name+"\n    commands:", 1)
 	if cfg == base {
 		t.Fatal("the fixture's workflow no longer writes commands:")
 	}
@@ -1053,7 +1053,7 @@ func TestProjectJobBindsTheSlugToTheJobsRepository(t *testing.T) {
 // requires every account it lists to cover it — so the two lists here are the
 // same one repository.
 func projectPolicyServing(account string) string {
-	return `{"version":9,"allow_repos":["github/acme/app"],"profiles":{"standard":{"provider":"github",` +
+	return `{"version":16,"allow_repos":["github/acme/app"],"job_shapes":{"standard":{"provider":"github",` +
 		`"claude_accounts":["` + account + `"],"allow_repos":["github/acme/app"],` + profileShape + `}},` +
 		`"accounts":{"` + account + `":{"allow_repos":["github/acme/app"]}}}`
 }
@@ -1097,7 +1097,7 @@ func refusedBeforeTheAgent(t *testing.T, b *bk, rec *runstore.Record, err error,
 	}
 }
 
-// TestDefaultProfileServesEveryForge: a workflow that names no job profile
+// TestDefaultProfileServesEveryForge: a workflow that names no job shape
 // runs on standard whatever its repository's forge (job-model P4), and the job
 // name a launcher computes from that answer is one this package's candidate
 // set places. A node that still writes a provider, or a standard-<provider>
@@ -1106,14 +1106,14 @@ func refusedBeforeTheAgent(t *testing.T, b *bk, rec *runstore.Record, err error,
 // It is the runner's half of the agreement C1 requires (contract.md: the
 // launcher and the runner's candidate logic "must agree name for name").
 func TestDefaultProfileServesEveryForge(t *testing.T) {
-	const legacy = `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
-		`"profiles":{"standard":{"provider":"github",` + profileShape + `},` +
+	const legacy = `{"version":16,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
+		`"job_shapes":{"standard":{"provider":"github",` + profileShape + `},` +
 		`"standard-bitbucket":{"provider":"bitbucket",` + profileShape + `}}}`
 	for _, tc := range []struct {
 		name   string
 		policy string
 	}{
-		{"a profile that names no provider", `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],"profiles":{"standard":{` + profileShape + `}}}`},
+		{"a profile that names no provider", `{"version":16,"allow_repos":["github/acme/*","bitbucket/acme/*"],"job_shapes":{"standard":{` + profileShape + `}}}`},
 		{"a node a release behind wrote", legacy},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1121,9 +1121,9 @@ func TestDefaultProfileServesEveryForge(t *testing.T) {
 			if err != nil || !found || p == nil {
 				t.Fatalf("the fixture's policy node does not decode: %v", err)
 			}
-			got := runner.ProjectJobDefaultProfile(p)
-			if got != projectpolicy.DefaultProfileName {
-				t.Fatalf("the default profile is %q, want %s", got, projectpolicy.DefaultProfileName)
+			got := runner.ProjectJobDefaultJobShape(p)
+			if got != projectpolicy.DefaultJobShapeName {
+				t.Fatalf("the default profile is %q, want %s", got, projectpolicy.DefaultJobShapeName)
 			}
 			for _, c := range []string{"github/acme/app", "bitbucket/acme/app"} {
 				if ok, err := p.Admits(got, c); err != nil || !ok {
@@ -1136,14 +1136,14 @@ func TestDefaultProfileServesEveryForge(t *testing.T) {
 			}
 		})
 	}
-	if got := runner.ProjectJobDefaultProfile(nil); got != "" {
+	if got := runner.ProjectJobDefaultJobShape(nil); got != "" {
 		t.Fatalf("a project that published no policy resolves the default profile %q", got)
 	}
-	none, _, err := projectpolicy.Decode([]byte(`{"version":9,"allow_repos":["github/acme/*"]}`))
+	none, _, err := projectpolicy.Decode([]byte(`{"version":16,"allow_repos":["github/acme/*"]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := runner.ProjectJobDefaultProfile(none); got != "" {
+	if got := runner.ProjectJobDefaultJobShape(none); got != "" {
 		t.Fatalf("a policy with no profiles resolves the default profile %q", got)
 	}
 }

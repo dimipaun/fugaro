@@ -44,7 +44,7 @@ func TestImageEgressRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, found, err := Decode([]byte(`{"version": 9, "image_egress": ` + string(raw) + `}`))
+	p, found, err := Decode([]byte(`{"version": 16, "image_egress": ` + string(raw) + `}`))
 	if err != nil || !found {
 		t.Fatalf("Decode = (%v, %v, %v), want the node read", p, found, err)
 	}
@@ -65,7 +65,7 @@ func TestImageEgressRoundTrip(t *testing.T) {
 	}
 	// An empty block is no block: a project that declares no host writes no
 	// member, and the two spellings read the same way.
-	q, found, err := Decode([]byte(`{"version": 9, "image_egress": {}}`))
+	q, found, err := Decode([]byte(`{"version": 16, "image_egress": {}}`))
 	if err != nil || !found {
 		t.Fatalf("Decode of a written empty block = (%v, %v, %v), want the node read", q, found, err)
 	}
@@ -76,32 +76,32 @@ func TestImageEgressRoundTrip(t *testing.T) {
 	for _, tc := range []struct{ name, node, want string }{
 		{
 			"a wildcard",
-			`{"version": 9, "image_egress": {"api": ["*.example.com"]}}`,
+			`{"version": 16, "image_egress": {"api": ["*.example.com"]}}`,
 			"every target must be a lower-case DNS name",
 		},
 		{
 			"an IP literal",
-			`{"version": 9, "image_egress": {"api": ["10.0.0.1"]}}`,
+			`{"version": 16, "image_egress": {"api": ["10.0.0.1"]}}`,
 			"every target must be a lower-case DNS name",
 		},
 		{
 			"a port of zero",
-			`{"version": 9, "image_egress": {"api": ["registry.example.com:0"]}}`,
+			`{"version": 16, "image_egress": {"api": ["registry.example.com:0"]}}`,
 			"every target must be a lower-case DNS name",
 		},
 		{
 			"an upper-case host",
-			`{"version": 9, "image_egress": {"api": ["Registry.example.com"]}}`,
+			`{"version": 16, "image_egress": {"api": ["Registry.example.com"]}}`,
 			"every target must be a lower-case DNS name",
 		},
 		{
 			"an entry that names no host",
-			`{"version": 9, "image_egress": {"api": []}}`,
+			`{"version": 16, "image_egress": {"api": []}}`,
 			"names at least one host",
 		},
 		{
 			"a key that is not a catalog entry name",
-			`{"version": 9, "image_egress": {"API Image": ["registry.example.com"]}}`,
+			`{"version": 16, "image_egress": {"API Image": ["registry.example.com"]}}`,
 			"must be a catalog entry name",
 		},
 	} {
@@ -120,7 +120,7 @@ func TestImageEgressRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Decode([]byte(`{"version": 9, "image_egress": ` + string(rawLong) + `}`)); err == nil {
+	if _, _, err := Decode([]byte(`{"version": 16, "image_egress": ` + string(rawLong) + `}`)); err == nil {
 		t.Errorf("Decode of an entry with 65 targets = %v, want the refusal: R1 bounds a list at 64", err)
 	}
 }
@@ -143,7 +143,7 @@ func TestImageEgressIsAnUnknownKeyToAnOlderReader(t *testing.T) {
 		preKey[k] = v
 	}
 	delete(preKey, "image_egress")
-	q, found, err := decodeWithKeys([]byte(`{"version": 9, "base_branch": "main", `+
+	q, found, err := decodeWithKeys([]byte(`{"version": 16, "base_branch": "main", `+
 		`"image_egress": {"api": ["registry.example.com"]}}`), preKey)
 	if err != nil || !found || q == nil {
 		t.Fatalf("the reader of the release behind refused the node: (%v, %v, %v) — a run in flight would stop on it", q, found, err)
@@ -158,7 +158,7 @@ func TestImageEgressIsAnUnknownKeyToAnOlderReader(t *testing.T) {
 	// The member shape is the one that does not hold: an entry carrying
 	// `egress` is refused by the strict decode of the whole policy, which is
 	// what F6 is about and why the fact travels top-level.
-	_, _, err = Decode([]byte(`{"version": 9, "image_catalog": {"entries": [` +
+	_, _, err = Decode([]byte(`{"version": 16, "image_catalog": {"entries": [` +
 		`{"name": "api", "tags": ["node"], "source": {"kind": "inline", "inline": "FROM node:24\n"}, "egress": ["registry.example.com"]}]}}`))
 	if err == nil || !strings.Contains(err.Error(), "egress") {
 		t.Fatalf("Decode of an entry carrying egress = %v, want the unknown-member refusal: an entry member is what a reader of the release behind refuses whole", err)

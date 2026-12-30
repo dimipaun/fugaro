@@ -111,8 +111,8 @@ var settingsFamilyCommands = map[string]string{
 //
 // The names are spec §4.4's, and where they are not, the decision that put
 // them here is named beside them. The project layer's own block is spelled with
-// the `layer.` prefix (SD14), so §4.4's `default_profile` is
-// `layer.default_profile` in the registry and its `defaults.git.*` is
+// the `layer.` prefix (SD14), so §4.4's `default_template` is
+// `layer.default_template` in the registry and its `defaults.git.*` is
 // `layer.defaults.git.*`; the registry's spelling is the one listed, because a
 // name the registry does not hold is refused before this list is reached.
 //
@@ -147,21 +147,21 @@ var settingsGenericKeys = map[string]bool{
 	// afterwards is the same write followed by a rebuild notice — the key has no
 	// cross-key rule (the resolver reads the boolean and nothing beside it), so
 	// a family for it would be a command that does what this one does.
-	"bake_repos":            true,
-	"base_branch":           true,
-	"max_parallel":          true,
-	"local_runs.max_jobs":   true,
-	"local_runs.mode":       true,
-	"local_runs.repos.*":    true,
-	"readonly_paths":        true,
-	"merge.rules":           true,
-	"merge.tests":           true,
-	"merge.method":          true,
-	"update_check":          true,
-	mobileEnabledKey:        true,
-	"commit_name":           true,
-	"commit_email":          true,
-	"layer.default_profile": true,
+	"bake_repos":             true,
+	"base_branch":            true,
+	"max_parallel":           true,
+	"local_runs.max_jobs":    true,
+	"local_runs.mode":        true,
+	"local_runs.repos.*":     true,
+	"readonly_paths":         true,
+	"merge.rules":            true,
+	"merge.tests":            true,
+	"merge.method":           true,
+	"update_check":           true,
+	mobileEnabledKey:         true,
+	"commit_name":            true,
+	"commit_email":           true,
+	"layer.default_template": true,
 	// D873's account choice (spec §11.1). They are here by name because they
 	// are not §4.4's list: §4.4 predates them, and a registry row no list
 	// carries is a key nobody can write.
@@ -213,90 +213,90 @@ var settingsGenericKeys = map[string]bool{
 	"escalation.modes.*.r2_after_hours":    true,
 	"escalation.modes.*.r2_after_attempts": true,
 	"escalation.modes.*.r3_after_hours":    true,
-	// A repository's workflows.* (37 rows) and the project layer's profiles.*
+	// A repository's workflows.* (37 rows) and the project layer's templates.*
 	// (36), in the registry's own order.
-	"workflows.*.profile":                            true,
-	"workflows.*.job_profile":                        true,
-	"workflows.*.base":                               true,
-	"workflows.*.checkout":                           true,
-	"workflows.*.image.node":                         true,
-	"workflows.*.image.jdk":                          true,
-	"workflows.*.image.apt":                          true,
-	"workflows.*.image.setup":                        true,
-	"workflows.*.image.skip_build_scripts":           true,
-	"workflows.*.image.tools":                        true,
-	"workflows.*.image.key_files":                    true,
-	"workflows.*.dockerfile":                         true,
-	"workflows.*.commands.build":                     true,
-	"workflows.*.commands.test":                      true,
-	"workflows.*.commands.lint":                      true,
-	"workflows.*.commands.preflight":                 true,
-	"workflows.*.commands.fix":                       true,
-	"workflows.*.commands.render":                    true,
-	"workflows.*.commands.probe":                     true,
-	"workflows.*.commands.rerun_failed":              true,
-	"workflows.*.commands.reports":                   true,
-	"workflows.*.cache":                              true,
-	"workflows.*.secrets":                            true,
-	"workflows.*.resources.cpu":                      true,
-	"workflows.*.resources.memory":                   true,
-	"workflows.*.timeouts.total":                     true,
-	"workflows.*.timeouts.stage":                     true,
-	"workflows.*.timeouts.verify":                    true,
-	"workflows.*.timeouts.render":                    true,
-	"workflows.*.timeouts.finalize_reserve":          true,
-	"workflows.*.rebuild.check":                      true,
-	"workflows.*.rebuild.max_age":                    true,
-	"workflows.*.rebuild.lockfiles":                  true,
-	"workflows.*.rebuild.base":                       true,
-	"workflows.*.rebuild.paths":                      true,
-	"workflows.*.inputs.max_files":                   true,
-	"workflows.*.inputs.max_bytes":                   true,
-	"workflows.*.inputs.max_total_bytes":             true,
-	"workflows.*.test_selection.loop_budget":         true,
-	"workflows.*.test_selection.final_budget":        true,
-	"workflows.*.test_selection.full_ci.workflow":    true,
-	"workflows.*.known_failures.workflow":            true,
-	"workflows.*.known_failures.max":                 true,
-	"layer.profiles.*.description":                   true,
-	"layer.profiles.*.base":                          true,
-	"layer.profiles.*.image.node":                    true,
-	"layer.profiles.*.image.jdk":                     true,
-	"layer.profiles.*.image.apt":                     true,
-	"layer.profiles.*.image.setup":                   true,
-	"layer.profiles.*.image.skip_build_scripts":      true,
-	"layer.profiles.*.image.tools":                   true,
-	"layer.profiles.*.image.key_files":               true,
-	"layer.profiles.*.commands.build":                true,
-	"layer.profiles.*.commands.test":                 true,
-	"layer.profiles.*.commands.lint":                 true,
-	"layer.profiles.*.commands.fix":                  true,
-	"layer.profiles.*.commands.render":               true,
-	"layer.profiles.*.commands.probe":                true,
-	"layer.profiles.*.commands.rerun_failed.command": true,
-	"layer.profiles.*.commands.rerun_failed.each":    true,
-	"layer.profiles.*.commands.reports":              true,
-	"layer.profiles.*.cache.*.key":                   true,
-	"layer.profiles.*.cache.*.paths":                 true,
-	"layer.profiles.*.cache.*.rollover":              true,
-	"layer.profiles.*.cache.*.warm":                  true,
-	"layer.profiles.*.cache.*.shards":                true,
-	"layer.profiles.*.resources.cpu":                 true,
-	"layer.profiles.*.resources.memory":              true,
-	"layer.profiles.*.timeouts.total":                true,
-	"layer.profiles.*.timeouts.stage":                true,
-	"layer.profiles.*.timeouts.verify":               true,
-	"layer.profiles.*.timeouts.render":               true,
-	"layer.profiles.*.timeouts.finalize_reserve":     true,
-	"layer.profiles.*.rebuild.check":                 true,
-	"layer.profiles.*.rebuild.max_age":               true,
-	"layer.profiles.*.rebuild.lockfiles":             true,
-	"layer.profiles.*.rebuild.base":                  true,
-	"layer.profiles.*.rebuild.paths":                 true,
-	"layer.profiles.*.inputs.max_files":              true,
-	"layer.profiles.*.inputs.max_bytes":              true,
-	"layer.profiles.*.inputs.max_total_bytes":        true,
-	"layer.profiles.*.checkout":                      true,
+	"workflows.*.template":                            true,
+	"workflows.*.job_shape":                           true,
+	"workflows.*.base":                                true,
+	"workflows.*.checkout":                            true,
+	"workflows.*.image.node":                          true,
+	"workflows.*.image.jdk":                           true,
+	"workflows.*.image.apt":                           true,
+	"workflows.*.image.setup":                         true,
+	"workflows.*.image.skip_build_scripts":            true,
+	"workflows.*.image.tools":                         true,
+	"workflows.*.image.key_files":                     true,
+	"workflows.*.dockerfile":                          true,
+	"workflows.*.commands.build":                      true,
+	"workflows.*.commands.test":                       true,
+	"workflows.*.commands.lint":                       true,
+	"workflows.*.commands.preflight":                  true,
+	"workflows.*.commands.fix":                        true,
+	"workflows.*.commands.render":                     true,
+	"workflows.*.commands.probe":                      true,
+	"workflows.*.commands.rerun_failed":               true,
+	"workflows.*.commands.reports":                    true,
+	"workflows.*.cache":                               true,
+	"workflows.*.secrets":                             true,
+	"workflows.*.resources.cpu":                       true,
+	"workflows.*.resources.memory":                    true,
+	"workflows.*.timeouts.total":                      true,
+	"workflows.*.timeouts.stage":                      true,
+	"workflows.*.timeouts.verify":                     true,
+	"workflows.*.timeouts.render":                     true,
+	"workflows.*.timeouts.finalize_reserve":           true,
+	"workflows.*.rebuild.check":                       true,
+	"workflows.*.rebuild.max_age":                     true,
+	"workflows.*.rebuild.lockfiles":                   true,
+	"workflows.*.rebuild.base":                        true,
+	"workflows.*.rebuild.paths":                       true,
+	"workflows.*.inputs.max_files":                    true,
+	"workflows.*.inputs.max_bytes":                    true,
+	"workflows.*.inputs.max_total_bytes":              true,
+	"workflows.*.test_selection.loop_budget":          true,
+	"workflows.*.test_selection.final_budget":         true,
+	"workflows.*.test_selection.full_ci.workflow":     true,
+	"workflows.*.known_failures.workflow":             true,
+	"workflows.*.known_failures.max":                  true,
+	"layer.templates.*.description":                   true,
+	"layer.templates.*.base":                          true,
+	"layer.templates.*.image.node":                    true,
+	"layer.templates.*.image.jdk":                     true,
+	"layer.templates.*.image.apt":                     true,
+	"layer.templates.*.image.setup":                   true,
+	"layer.templates.*.image.skip_build_scripts":      true,
+	"layer.templates.*.image.tools":                   true,
+	"layer.templates.*.image.key_files":               true,
+	"layer.templates.*.commands.build":                true,
+	"layer.templates.*.commands.test":                 true,
+	"layer.templates.*.commands.lint":                 true,
+	"layer.templates.*.commands.fix":                  true,
+	"layer.templates.*.commands.render":               true,
+	"layer.templates.*.commands.probe":                true,
+	"layer.templates.*.commands.rerun_failed.command": true,
+	"layer.templates.*.commands.rerun_failed.each":    true,
+	"layer.templates.*.commands.reports":              true,
+	"layer.templates.*.cache.*.key":                   true,
+	"layer.templates.*.cache.*.paths":                 true,
+	"layer.templates.*.cache.*.rollover":              true,
+	"layer.templates.*.cache.*.warm":                  true,
+	"layer.templates.*.cache.*.shards":                true,
+	"layer.templates.*.resources.cpu":                 true,
+	"layer.templates.*.resources.memory":              true,
+	"layer.templates.*.timeouts.total":                true,
+	"layer.templates.*.timeouts.stage":                true,
+	"layer.templates.*.timeouts.verify":               true,
+	"layer.templates.*.timeouts.render":               true,
+	"layer.templates.*.timeouts.finalize_reserve":     true,
+	"layer.templates.*.rebuild.check":                 true,
+	"layer.templates.*.rebuild.max_age":               true,
+	"layer.templates.*.rebuild.lockfiles":             true,
+	"layer.templates.*.rebuild.base":                  true,
+	"layer.templates.*.rebuild.paths":                 true,
+	"layer.templates.*.inputs.max_files":              true,
+	"layer.templates.*.inputs.max_bytes":              true,
+	"layer.templates.*.inputs.max_total_bytes":        true,
+	"layer.templates.*.checkout":                      true,
 	// The layer's ab.* is the third block D1161 names. Its rows are the models
 	// family's today, and the family refusal is asked before this list, so
 	// listing them changes no answer: they are here because the block is this
@@ -317,15 +317,15 @@ var settingsGenericKeys = map[string]bool{
 	// `defaults.agent` and `defaults.git` need no entry here: the
 	// `layer.defaults.` prefix below covers them, which is §4.4's own spelling
 	// of that block.
-	"layer.ab":                               true,
-	"layer.profiles.*.commands.rerun_failed": true,
-	"layer.profiles.*.cache":                 true,
-	// A profile's workflow secrets (R10 of docs/project-wide-repo-keys) are the
+	"layer.ab": true,
+	"layer.templates.*.commands.rerun_failed": true,
+	"layer.templates.*.cache":                 true,
+	// A template's workflow secrets (R10 of docs/project-wide-repo-keys) are the
 	// block the owner declares a shared secret through, one word deeper than a
 	// repository's own: the entry pair is the spelling that grows it, and the
-	// registry spells its members by their leaves (`layer.profiles.*.secrets.*.
+	// registry spells its members by their leaves (`layer.templates.*.secrets.*.
 	// name`), so the block is what this list names.
-	"layer.profiles.*.secrets": true,
+	"layer.templates.*.secrets": true,
 	// The four members of a repository's entry a person writes (G10, D1173):
 	// a map of scalars and one list, which is the shape §2 reaches, so they are
 	// this path's rather than `fugaro project repos set`'s. The two members of
@@ -632,7 +632,7 @@ runs them later.`,
 	f.StringVar(&o.remove, "remove", "", "remove an item from a string-list key")
 	f.StringArrayVar(&o.addEntry, "add-entry", nil, "add one entry to a map or an object list (field=value, once per member the entry has)")
 	f.StringArrayVar(&o.removeEntry, "remove-entry", nil, "remove one entry from a map or an object list (the member's name, or the key field's value)")
-	f.BoolVar(&o.executableChanges, "executable-changes", false, "allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a profile's commands or image steps (both run as shell in every run of the repositories that take them)")
+	f.BoolVar(&o.executableChanges, "executable-changes", false, "allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them)")
 	f.BoolVar(&o.dryRun, "dry-run", false, "print what the edit would do and write nothing")
 	f.BoolVar(&o.jsonOut, "json", false, "print the dry run's document (with --dry-run)")
 	return cmd
@@ -692,7 +692,7 @@ the steps: ` + "`fugaro apply`" + ` runs them later.`,
 	f.StringVar(&o.layer, "layer", "", "the layer to write ("+strings.Join(settingsWriteLayers, ", ")+")")
 	f.StringVar(&o.repo, "repo", "", "the repository whose fugaro.yaml to edit (owner/name, or a path inside its checkout)")
 	f.BoolVar(&o.ask, "ask", false, "in a project whose marks say it is managed, ask the confirmation this removal would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed; refused beside --dry-run and --json")
-	f.BoolVar(&o.executableChanges, "executable-changes", false, "allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a profile's commands or image steps (both run as shell in every run of the repositories that take them)")
+	f.BoolVar(&o.executableChanges, "executable-changes", false, "allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them)")
 	f.BoolVar(&o.dryRun, "dry-run", false, "print what the edit would do and write nothing")
 	f.BoolVar(&o.jsonOut, "json", false, "print the dry run's document (with --dry-run)")
 	return cmd
@@ -768,7 +768,7 @@ func settingsRefuseRow(key, registry string, row settings.Row, remove bool) (set
 			if w, ok := settingsRefusalWriter(key); ok {
 				return settings.Row{}, userErr("%s", settingsRefusalNamesTheWriter(key, row, w))
 			}
-			return settings.Row{}, userErr("%s is written by %s, not by the generic path: settings set writes no route, price, rigor mode, floor, account, job profile, credential, clone URL, image map, binary admission or workspace key", key, family)
+			return settings.Row{}, userErr("%s is written by %s, not by the generic path: settings set writes no route, price, rigor mode, floor, account, job shape, credential, clone URL, image map, binary admission or workspace key", key, family)
 		}
 	}
 	if strings.Contains(key, "*") {
@@ -803,7 +803,7 @@ func settingsRefuseRow(key, registry string, row settings.Row, remove bool) (set
 		if w, ok := settingsRefusalWriter(key); ok {
 			return settings.Row{}, userErr("%s", settingsRefusalNamesTheWriter(key, row, w))
 		}
-		return settings.Row{}, userErr("%s is not a key the generic path writes: settings set writes spec §4.4's settings (the budget scalars, base_branch, max_parallel, update_check, watch.*, commit_name, commit_email, agent.*, git.*, followup.*, governance.*, default_profile, clone_urls.* and the layer's defaults.*), the account choice (default_claude_account, claude_account_auto, stages.<stage>.claude_account), the pools' subscription switch (subscription_spread) and a repository's workflows.<name>.* and the project layer's profiles.<name>.*, and refuses the installation's own plumbing — an endpoint, a terraform switch, a generation counter, name or runs_bucket — however it is spelled", key)
+		return settings.Row{}, userErr("%s is not a key the generic path writes: settings set writes spec §4.4's settings (the budget scalars, base_branch, max_parallel, update_check, watch.*, commit_name, commit_email, agent.*, git.*, followup.*, governance.*, default_template, clone_urls.* and the layer's defaults.*), the account choice (default_claude_account, claude_account_auto, stages.<stage>.claude_account), the pools' subscription switch (subscription_spread) and a repository's workflows.<name>.* and the project layer's templates.<name>.*, and refuses the installation's own plumbing — an endpoint, a terraform switch, a generation counter, name or runs_bucket — however it is spelled", key)
 	}
 	return row, nil
 }
@@ -895,7 +895,7 @@ func settingsWriteLayerSpellings(row settings.Row) []string {
 // spelling is what the allowlist and the row's own sentences name.
 //
 // Only a wildcard row the allowlist carries is matched, which is how
-// `stages.*.claude_account`, the D1161 blocks (`workflows.*.*`, `profiles.*.*`)
+// `stages.*.claude_account`, the D1161 blocks (`workflows.*.*`, `templates.*.*`)
 // and the four `repos.*` members a person writes (D1173) are reachable at all.
 // The registry's other wildcard rows — the models family's `providers.*.*` and
 // `model_prices.*.*`, the rigor family's `layer.defaults.rigor.areas.*.*`, the
@@ -1258,7 +1258,7 @@ var settingsLayerDefaultsBlocks = []string{"agent", "git", "planning", "rigor"}
 // settingsLayerKeyPath is where a key lands in the project layer file, from the
 // spelling the command was given (D2606). The long spelling (`layer.` prefixed)
 // already names the file's own path, and so does a key the file keeps at its
-// top level (governance.*, security.patterns, the profiles a family writes);
+// top level (governance.*, security.patterns, the templates a family writes);
 // the short spelling of a repository key names the block its key lives in
 // without saying so, and is mapped into `defaults` here — in the ONE resolver,
 // so `agent.x --layer project` and `layer.defaults.agent.x --layer project`
@@ -1612,33 +1612,33 @@ var settingsEntryBlocks = map[string]settingsEntryBlock{
 	},
 	"workflows.*.cache": {kind: settingsEntryList},
 	// The project layer's blocks (G4, D1175, spec §3.6): `defaults.*`'s three,
-	// its `ab` and the profile blocks a repository's own file has too. Their
+	// its `ab` and the template blocks a repository's own file has too. Their
 	// leaves are the rows the registry holds one at a time
 	// (`layer.defaults.agent.model`, `layer.ab.rate`,
-	// `layer.profiles.*.commands.rerun_failed.command`), so the block a person
+	// `layer.templates.*.commands.rerun_failed.command`), so the block a person
 	// writes an entry of is a row settingsWriteLookup does not find and
 	// settingsEntryRow builds from them — which is why the block's layers
 	// are the leaves' own and not a second answer here.
-	"layer.defaults.agent":                   {kind: settingsEntryMap},
-	"layer.defaults.git":                     {kind: settingsEntryMap},
-	"layer.defaults.rigor":                   {kind: settingsEntryMap},
-	"layer.ab":                               {kind: settingsEntryMap},
-	"layer.profiles.*.commands.rerun_failed": {kind: settingsEntryMap},
+	"layer.defaults.agent":                    {kind: settingsEntryMap},
+	"layer.defaults.git":                      {kind: settingsEntryMap},
+	"layer.defaults.rigor":                    {kind: settingsEntryMap},
+	"layer.ab":                                {kind: settingsEntryMap},
+	"layer.templates.*.commands.rerun_failed": {kind: settingsEntryMap},
 	// The layer's cache is a repository's cache one word deeper, and its entry
 	// has no key field for the same reason (D1163, spec §2.2): the field that
 	// names a cache entry holds a list of files, so the keyed lookup this pair
 	// writes through could never find one. It is in the table so the refusal a
 	// person gets is that sentence rather than "takes no entry".
-	"layer.profiles.*.cache": {kind: settingsEntryList},
-	// A profile's workflow secrets (R10 of docs/project-wide-repo-keys): the
+	"layer.templates.*.cache": {kind: settingsEntryList},
+	// A template's workflow secrets (R10 of docs/project-wide-repo-keys): the
 	// same block a repository's file carries, one word deeper, addressed by the
-	// same `name` field (B0 gives a profile's `secrets` the repository file's
+	// same `name` field (B0 gives a template's `secrets` the repository file's
 	// shape and checks). An entry added here hands every run that takes the
-	// profile a credential it did not reach before, so the block widens exactly
+	// template a credential it did not reach before, so the block widens exactly
 	// as a repository's own `workflows.*.secrets` does.
-	"layer.profiles.*.secrets": {
+	"layer.templates.*.secrets": {
 		kind: settingsEntryList, keyField: "name", widens: true,
-		widensWhy: "this hands every run that takes the profile a credential it did not reach before: a profile's secret is mounted into the job's environment",
+		widensWhy: "this hands every run that takes the template a credential it did not reach before: a template's secret is mounted into the job's environment",
 	},
 	// The orchestrator's decision-model map (R1 of docs/config-ownership): a
 	// class's model is one member of a map, which is the shape --add-entry
@@ -1687,9 +1687,9 @@ var settingsEntryBlockOrder = []string{
 	"layer.defaults.git",
 	"layer.defaults.rigor",
 	"layer.ab",
-	"layer.profiles.*.commands.rerun_failed",
-	"layer.profiles.*.cache",
-	"layer.profiles.*.secrets",
+	"layer.templates.*.commands.rerun_failed",
+	"layer.templates.*.cache",
+	"layer.templates.*.secrets",
 	"orchestrator.decision_model_per_class",
 	"mobile_allow",
 }
@@ -1745,7 +1745,7 @@ func settingsEntryBlockPattern(key string) (string, settingsEntryBlock, bool) {
 // The blocks the registry spells by their leaves are the exception D1175 writes
 // down, and the project layer's are the ones it names. The registry states
 // their members leaf by leaf — `layer.ab.rate`,
-// `layer.profiles.*.commands.rerun_failed.command` — and holds no row for the
+// `layer.templates.*.commands.rerun_failed.command` — and holds no row for the
 // block a person names, because a block is a shape and not a key. So the row is
 // built from the leaves here and handed to the same refusals as any other
 // (settingsRefuseRow), which is what keeps one answer to what the generic path
@@ -2968,7 +2968,7 @@ func settingsFollowupFallThrough(ctx context.Context, lc *localcfg.Config, aimed
 // The flag is the owner's word for a write that changes what runs as shell
 // (D3455), and AG3 keeps it theirs. Without it a repository write that moves an
 // executable key is refused (workflowExecutableGate), so a session that could
-// pass it would reach exactly the class the layer's profiles rule refuses, by
+// pass it would reach exactly the class the layer's templates rule refuses, by
 // spelling the same write at --layer repo instead. It is asked before the
 // document is read, and for a dry run too: the flag is not a preview's to hold,
 // and a dry run needs none (workflowExecutableGate answers before it looks).
@@ -3887,7 +3887,7 @@ func settingsChainPublishes(store settings.Store, key string) bool {
 // key a project-layer edit names, in a coding agent's session.
 //
 // It is the layer file's own answer rather than the session fence's: this file
-// decides which profile every repository of the project runs under, so a session
+// decides which template every repository of the project runs under, so a session
 // that reaches for its governance block, its budget or the agent's token reads
 // the rule it hit — the sentence `fugaro config publish` answers with — instead
 // of "run this yourself at your own terminal", which is what every other layer

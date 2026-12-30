@@ -47,7 +47,7 @@ func TestOlderReaderIgnoresConfigMirror(t *testing.T) {
 		pre[k] = v
 	}
 	delete(pre, "config_mirror")
-	q, found, err := decodeWithKeys([]byte(`{"version": 9, "base_branch": "main", "config_mirror": {"repo": "a/b"}}`), pre)
+	q, found, err := decodeWithKeys([]byte(`{"version": 16, "base_branch": "main", "config_mirror": {"repo": "a/b"}}`), pre)
 	if err != nil || !found || q == nil || q.BaseBranch != "main" {
 		t.Fatalf("the reader behind refused the node: (%v, %v, %v)", q, found, err)
 	}

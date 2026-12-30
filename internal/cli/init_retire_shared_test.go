@@ -179,6 +179,14 @@ func newSharedRetireRig(t *testing.T, o sharedRetireOpts) *sharedRetireRig {
 // forgetRetiredRoot reads after the apply.
 const emptyStateDoc = `{"format_version":"1.0","values":{"root_module":{"resources":[]}}}`
 
+// shapesKey is the key a policy node of version writes its job shapes under.
+func shapesKey(version int) string {
+	if version < 16 {
+		return "profiles"
+	}
+	return "job_shapes"
+}
+
 // publishMigratedNode is the published node of a project whose shared jobs
 // serve this repository: the rules marker, the profile that admits it (M6),
 // and — where the installation forwards the token — the bitbucket_token block
@@ -189,8 +197,8 @@ func publishMigratedNode(t *testing.T, db *gcpfake.RTDB, version int, proxy bool
 	node := map[string]any{
 		"version":     version,
 		"allow_repos": repos,
-		"profiles": map[string]any{
-			projectpolicy.DefaultProfileName: map[string]any{
+		shapesKey(version): map[string]any{
+			projectpolicy.DefaultJobShapeName: map[string]any{
 				"provider": "bitbucket", "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
 				"allow_repos": repos,
 			},

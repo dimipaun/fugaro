@@ -176,7 +176,7 @@ func (e *cloudEnv) launchConfigWhereTheTreeGivesNone(ctx context.Context, spec *
 	if err != nil {
 		return nil, policyReadErr(err)
 	}
-	if !found || p == nil || len(p.Profiles) == 0 {
+	if !found || p == nil || len(p.JobShapes) == 0 {
 		return nil, nil
 	}
 	return e.launchDocumentAtTheRef(ctx, spec)
@@ -347,7 +347,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	}
 	provider := e.repoProvider(spec.Repo, co)
 	profile, entry, err := resolveProfileJobWith(e.lc, p, spec.Workflow, w, provider, spec.Repo, func(profile string) error {
-		return profileAdmissionRefusal(ctx, e.bbProjectsOf(), e.noteProjects, p, profile, provider, spec.Repo)
+		return jobShapeAdmissionRefusal(ctx, e.bbProjectsOf(), e.noteProjects, p, profile, provider, spec.Repo)
 	})
 	if err != nil {
 		return nil, err
@@ -394,32 +394,32 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 func resolveProfileJob(ctx context.Context, lc *localcfg.Config, projects projectpolicy.ProjectResolver, p *projectpolicy.Policy, workflow string, w config.Workflow, provider, repo string) (profile, entry string, err error) {
 	return resolveProfileJobWith(lc, p, workflow, w, provider, repo, func(profile string) error {
 		// A failed lookup is noted by the row's allow-list line, not refused here.
-		return profileAdmissionRefusal(ctx, projects, func(error) {}, p, profile, provider, repo)
+		return jobShapeAdmissionRefusal(ctx, projects, func(error) {}, p, profile, provider, repo)
 	})
 }
 
 // resolveProfileJobWith is resolveProfileJob with the profile's admission
 // judged by admit.
 func resolveProfileJobWith(lc *localcfg.Config, p *projectpolicy.Policy, workflow string, w config.Workflow, provider, repo string, admit func(profile string) error) (profile, entry string, err error) {
-	// A workflow that names no job profile runs on the default profile, the
+	// A workflow that names no job shape runs on the default one, the
 	// rule the runner's candidate logic answers with the same function
-	// (internal/runner's ProjectJobDefaultProfile), so the two cannot resolve
+	// (internal/runner's ProjectJobDefaultJobShape), so the two cannot resolve
 	// one repository's workflow onto two profiles. A resolution of no profile
 	// — the policy defines no default — is the choice of the per-repository
 	// job (contract.md).
-	profile = w.JobProfile
+	profile = w.JobShape
 	if profile == "" {
-		profile = runner.ProjectJobDefaultProfile(p)
+		profile = runner.ProjectJobDefaultJobShape(p)
 	}
 	if profile == "" {
 		return "", "", noProfileJobRefusal(repo, workflow)
 	}
-	if _, err := p.ProfileFor(profile); err != nil {
+	if _, err := p.JobShapeFor(profile); err != nil {
 		// A profile the policy does not define is refused here, at the job
 		// decision, with the same words a workflow no profile names gets: an
 		// explicit selection the policy does not define would otherwise halt
 		// the run at the runner's own check (internal/runner's
-		// checkJobProfile, task 3.1), past the claim and the budget token.
+		// checkJobShape, task 3.1), past the claim and the budget token.
 		return "", "", noProfileJobRefusal(repo, workflow)
 	}
 	// A profile serves every forge, but a repository on a forge no shared job
@@ -431,7 +431,7 @@ func resolveProfileJobWith(lc *localcfg.Config, p *projectpolicy.Policy, workflo
 	}
 	// The repository must be admitted to the profile, not only to the
 	// project's allow_repos the launch gate checked (run_allowlist.go's
-	// profileAdmissionRefusal, the launcher's half of the profile admission
+	// jobShapeAdmissionRefusal, the launcher's half of the profile admission
 	// the runner makes at run start). This is the first point at which the
 	// launcher knows which profile that is, and the profile's list can be the
 	// narrower of the two, so a repository whose own fugaro.yaml selects a
@@ -703,7 +703,7 @@ func (e *cloudEnv) repoConfigAtTheRef(ctx context.Context, spec *task.Spec) (*co
 	cfg, err := resolveRepoConfig(ctx, data)
 	if err != nil {
 		// The read answered and the document does not resolve — a file that
-		// names a profile of no layer, a layer that no longer parses. It is
+		// names a template of no layer, a layer that no longer parses. It is
 		// D905's "a read that fails is a refusal": nothing was launched, and
 		// the fix is what `fugaro validate` reports against the file. It is
 		// this repository's own document, so it is marked as a skip a daemon
@@ -1062,7 +1062,7 @@ func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) (
 // policy did not choose is worse than a refusal. Nothing of the launch
 // happened, and the message says so, as every other gate of this decision does.
 func cannotReadConfigAtRef(repo, ref string, cause error) error {
-	return userErr("fugaro run --repo %s cannot tell which Cloud Run job it targets: %s's fugaro.yaml at %s could not be read out of this checkout (%s). A workflow's `checkout:` kind and its `job_profile` are read from that file at the ref the run checks out, which is the document the run itself resolves after cloning it — so a launch cannot decide the job from another ref, or from the working tree. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. A ref this checkout does not hold can be fetched or checked out; a document that does not resolve is what fugaro validate reports", repo, repo, oneLineCLI(ref), oneLineCLI(cause.Error()))
+	return userErr("fugaro run --repo %s cannot tell which Cloud Run job it targets: %s's fugaro.yaml at %s could not be read out of this checkout (%s). A workflow's `checkout:` kind and its `job_shape` are read from that file at the ref the run checks out, which is the document the run itself resolves after cloning it — so a launch cannot decide the job from another ref, or from the working tree. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. A ref this checkout does not hold can be fetched or checked out; a document that does not resolve is what fugaro validate reports", repo, repo, oneLineCLI(ref), oneLineCLI(cause.Error()))
 }
 
 // launchDocumentKey is the context key withLaunchDocument installs.
@@ -1458,6 +1458,6 @@ var errNoConfigAtRef = errors.New("no fugaro.yaml at it")
 // per-repository job it has always had: D2304 leaves the job model to the
 // profile and not to the checkout mode.
 func checkProjectJobAuthUnknown(repo, why string) error {
-	return userErr("cannot tell which Claude credential a run of %s would use on the shared project job its workflow selects, so nothing was launched: %s. A run resolves its credential from the fugaro.yaml at the ref it checks out, over the project layer its own task carries (project_layer in task.json), and this launch is judged on that same layer with that same fugaro.yaml — read at that ref out of your checkout's git objects, never out of the working tree — rather than on a guess: a shared job holds the credential its profile was deployed with — the account segment of its own name — so a launch whose credential cannot be resolved is refused instead of started on a job that may not be able to serve it. Fix what the message names, or keep this repository on its own per-repository job: a repository the published policy serves no profile for keeps the job it has always had. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called",
+	return userErr("cannot tell which Claude credential a run of %s would use on the shared project job its workflow selects, so nothing was launched: %s. A run resolves its credential from the fugaro.yaml at the ref it checks out, over the project layer its own task carries (project_layer in task.json), and this launch is judged on that same layer with that same fugaro.yaml — read at that ref out of your checkout's git objects, never out of the working tree — rather than on a guess: a shared job holds the credential its job shape was deployed with — the account segment of its own name — so a launch whose credential cannot be resolved is refused instead of started on a job that may not be able to serve it. Fix what the message names, or keep this repository on its own per-repository job: a repository the published policy serves no job shape for keeps the job it has always had. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called",
 		repo, why)
 }

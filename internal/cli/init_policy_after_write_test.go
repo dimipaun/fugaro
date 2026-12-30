@@ -198,7 +198,7 @@ func convergeDerived(n map[string]any, more ...string) map[string]any {
 	n = rigDerived(n)
 	reach := map[string]any{"allow_repos": append([]string{"bitbucket/acme/sandbox"}, more...)}
 	n["accounts"] = map[string]any{config.AnthropicKeyAccount: reach, config.ProviderKeyAccount: reach}
-	n["profiles"] = map[string]any{"standard": map[string]any{"cpu": 4, "memory": "8Gi"}}
+	n["job_shapes"] = map[string]any{"standard": map[string]any{"cpu": 4, "memory": "8Gi"}}
 	n["verifier_accounts"] = []string{"fugaro-verifier@proj-1234.iam.gserviceaccount.com"}
 	return n
 }

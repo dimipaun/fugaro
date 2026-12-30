@@ -14,7 +14,7 @@ import (
 // retired job, and no placement adopts an identity from it (J5d-b13).
 func TestAPerAccountJobNameIsRefusedUnderAPolicyThatDefinesItsProfile(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
-	p := policyOf(map[string]config.JobProfile{"standard": profileOf("github", "acme-personal")})
+	p := policyOf(map[string]config.JobShape{"standard": profileOf("github", "acme-personal")})
 	job := testutil.ProjectJobNamed("standard", "github", "acme-personal")
 	r := identityRun(t, job, slug, nil, p, true)
 	if _, _, _, err := r.jobIdentity(context.Background()); err == nil || !strings.Contains(err.Error(), job) {

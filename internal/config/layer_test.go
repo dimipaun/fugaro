@@ -30,7 +30,7 @@ defaults:
   agent:
     review_rounds: 3
     recipe: claude-solo
-profiles:
+templates:
   java-service:
     description: Gradle service
     image:
@@ -43,7 +43,7 @@ profiles:
   node-web:
     image: { tools: { node: "20" } }
     commands: { build: npm run build, test: npm test }
-default_profile: java-service
+default_template: java-service
 `
 
 var testAnchor = ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"}
@@ -59,10 +59,10 @@ func mustLayer(t *testing.T, text string) *ProjectRepos {
 
 func TestParseProjectLayer(t *testing.T) {
 	l := mustLayer(t, testLayer)
-	if l.SHA256 != LayerSum([]byte(testLayer)) || l.DefaultProfile != "java-service" || l.Profiles["node-web"].Image.Tools["node"] != "20" {
+	if l.SHA256 != LayerSum([]byte(testLayer)) || l.DefaultTemplate != "java-service" || l.Templates["node-web"].Image.Tools["node"] != "20" {
 		t.Fatalf("layer = %+v", l)
 	}
-	if !l.Profiles["java-service"].HasExecutable() {
+	if !l.Templates["java-service"].HasExecutable() {
 		t.Fatal("java-service sets commands")
 	}
 }
@@ -104,7 +104,7 @@ defaults:
 		{"rigor.areas.name", true},
 		{"rigor.areas.0.name", true},
 		{"agent.recipe", false},
-		{"profiles", false},
+		{"templates", false},
 	} {
 		if got := l.SetsDefault(tc.key); got != tc.want {
 			t.Errorf("SetsDefault(%q) = %v, want %v", tc.key, got, tc.want)
@@ -137,7 +137,7 @@ func TestSetsStopFractionReadsTheKeyAndNotItsValue(t *testing.T) {
 		{"nothing after the colon", "defaults:\n  agent:\n    review_stop_fraction:\n", true},
 		{"a sibling key of the same block", "defaults: { agent: { review_rounds: 3 } }\n", false},
 		{"an empty agent block", "defaults: { agent: {} }\n", false},
-		{"no defaults at all", "profiles: { p: { commands: { build: make, test: make test } } }\n", false},
+		{"no defaults at all", "templates: { p: { commands: { build: make, test: make test } } }\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := mustLayer(t, layerHead+tc.body)
@@ -161,60 +161,60 @@ func TestSetsStopFractionReadsTheKeyAndNotItsValue(t *testing.T) {
 	}
 }
 
-// TestProfileCheckout pins that a profile may set checkout: (scope
-// InProfile|InRepo, design generic-tool.md §2, G3): it decodes onto
-// Profile.Checkout rather than failing the strict decode as an unknown
+// TestTemplateCheckout pins that a template may set checkout: (scope
+// InTemplate|InRepo, design generic-tool.md §2, G3): it decodes onto
+// Template.Checkout rather than failing the strict decode as an unknown
 // field.
-func TestProfileCheckout(t *testing.T) {
+func TestTemplateCheckout(t *testing.T) {
 	head := "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
 	// No base: here: every base: is refused since the 0.7.0 cut, with
 	// checkout: clone too (TestParseProjectLayerRefuses).
-	l := mustLayer(t, head+"profiles:\n  p:\n    checkout: clone\n    commands: { build: make, test: make test }\n")
-	if l.Profiles["p"].Checkout != CheckoutClone {
-		t.Fatalf("Profiles[p].Checkout = %q, want %q", l.Profiles["p"].Checkout, CheckoutClone)
+	l := mustLayer(t, head+"templates:\n  p:\n    checkout: clone\n    commands: { build: make, test: make test }\n")
+	if l.Templates["p"].Checkout != CheckoutClone {
+		t.Fatalf("Templates[p].Checkout = %q, want %q", l.Templates["p"].Checkout, CheckoutClone)
 	}
 }
 
-// TestProfileArtifactKeys pins that a profile may set 0.8.0's artifact keys
-// (scope InProfile|InRepo: config.Scopes and docs/repo-settings.md's table):
+// TestTemplateArtifactKeys pins that a template may set 0.8.0's artifact keys
+// (scope InTemplate|InRepo: config.Scopes and docs/repo-settings.md's table):
 // commands.render, commands.probe, timeouts.render and inputs: decode onto
-// Profile rather than failing the strict decode as unknown fields. Without
-// the field a profile carrying inputs: was refused with yaml.v3's raw
+// Template rather than failing the strict decode as unknown fields. Without
+// the field a template carrying inputs: was refused with yaml.v3's raw
 // KnownFields error, while the scope table, docs/repo-settings.md and
-// docs/layered-config/spec.md all say a profile may set it.
-func TestProfileArtifactKeys(t *testing.T) {
+// docs/layered-config/spec.md all say a template may set it.
+func TestTemplateArtifactKeys(t *testing.T) {
 	head := "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
-	body := `profiles:
+	body := `templates:
   p:
     commands: { build: make, test: make test, render: make shots, probe: make check }
     timeouts: { render: 30m }
     inputs: { max_files: 4, max_bytes: 1048576, max_total_bytes: 4194304 }
 `
 	l := mustLayer(t, head+body)
-	pr := l.Profiles["p"]
+	pr := l.Templates["p"]
 	if pr.Commands.Render != "make shots" || pr.Commands.Probe != "make check" {
-		t.Errorf("Profiles[p].Commands = %+v", pr.Commands)
+		t.Errorf("Templates[p].Commands = %+v", pr.Commands)
 	}
 	if d := pr.Timeouts.Render; d.Duration != 30*time.Minute || !d.Set {
-		t.Errorf("Profiles[p].Timeouts.Render = %+v, want 30m set", d)
+		t.Errorf("Templates[p].Timeouts.Render = %+v, want 30m set", d)
 	}
 	if pr.Inputs.MaxFileCount() != 4 || pr.Inputs.MaxFileBytes() != 1048576 || pr.Inputs.MaxSetBytes() != 4194304 {
-		t.Errorf("Profiles[p].Inputs = %+v, want 4 files / 1 MiB / 4 MiB", pr.Inputs)
+		t.Errorf("Templates[p].Inputs = %+v, want 4 files / 1 MiB / 4 MiB", pr.Inputs)
 	}
-	// And the profile's values reach the workflow that starts from it: the
+	// And the template's values reach the workflow that starts from it: the
 	// key-by-key merge (docs/layered-config/spec.md §4) is what makes
-	// InProfile mean anything, and it is the merged workflow the launcher
+	// InTemplate mean anything, and it is the merged workflow the launcher
 	// and the runner read the caps and the render command from.
-	c, res, ps := Resolve([]byte(minimalRepo), mustLayer(t, head+"defaults:\n  git: { provider: github }\ndefault_profile: p\n"+body))
+	c, res, ps := Resolve([]byte(minimalRepo), mustLayer(t, head+"defaults:\n  git: { provider: github }\ndefault_template: p\n"+body))
 	if len(ps) > 0 {
 		t.Fatalf("resolve problems: %v", ps)
 	}
 	w := c.Workflows[ImplicitWorkflow]
 	if w.Commands.Render != "make shots" || w.Timeouts.Render.Duration != 30*time.Minute || w.Inputs.MaxFileCount() != 4 {
-		t.Errorf("the resolved workflow = %+v, want the profile's render/inputs", w)
+		t.Errorf("the resolved workflow = %+v, want the template's render/inputs", w)
 	}
-	if got := res.SourceOf("workflows.default.commands.render"); got != SourceProfile("p") {
-		t.Errorf("SourceOf(workflows.default.commands.render) = %q, want %q", got, SourceProfile("p"))
+	if got := res.SourceOf("workflows.default.commands.render"); got != SourceTemplate("p") {
+		t.Errorf("SourceOf(workflows.default.commands.render) = %q, want %q", got, SourceTemplate("p"))
 	}
 }
 
@@ -228,10 +228,10 @@ defaults:
     provider: github
   planning:
     decoupling: false
-profiles:
+templates:
   p:
     commands: { build: make, test: make test }
-default_profile: p
+default_template: p
 `
 
 // TestPlanningDecouplingRepoOverridesProject: planning.decoupling is a
@@ -267,7 +267,7 @@ func TestPlanningDecouplingRepoOverridesProject(t *testing.T) {
 // TestLayerV1UnderRepoV2Resolves: R3's version rule is checked on each file's
 // own tree, before the merge (F9), so a version-1 layer's string commands merge
 // under a version-2 repository file whose own workflows carry no command and
-// take the profile's.
+// take the template's.
 func TestLayerV1UnderRepoV2Resolves(t *testing.T) {
 	l := mustLayer(t, layerV1)
 	repo := `version: 2
@@ -276,7 +276,7 @@ gcp_project: acme-fugaro
 git: { provider: github }
 workflows:
   server:
-    profile: svc
+    template: svc
 `
 	cfg, _, ps := Resolve([]byte(repo), l)
 	if len(ps) > 0 {
@@ -299,7 +299,7 @@ gcp_project: acme-fugaro
 git: { provider: github }
 workflows:
   server:
-    profile: svc
+    template: svc
 `
 	cfg, _, ps := Resolve([]byte(repo), l)
 	if len(ps) > 0 {
@@ -311,17 +311,17 @@ workflows:
 	}
 }
 
-// TestCheckoutProfileCorpusOneReason reads each checkout-related
+// TestCheckoutTemplateCorpusOneReason reads each checkout-related
 // testdata/project-layer/invalid fixture from disk and pins that it fails
 // for exactly the one reason it exists to exercise: a schema corpus gap
 // (project-repos.schema.json's checkout enum) is only closed if the fixture
 // is this precise. The clone-refuses-a-build-key fixtures moved to valid/:
 // the retired kind no longer refuses them (D3440).
-func TestCheckoutProfileCorpusOneReason(t *testing.T) {
+func TestCheckoutTemplateCorpusOneReason(t *testing.T) {
 	a := ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for file, want := range map[string]struct{ path, msg string }{
-		"checkout-bad-value-profile":         {"profiles.p.checkout", "must be baked or clone"},
-		"checkout-clone-legacy-base-profile": {"profiles.p.base", "was removed in 0.7.0"},
+		"checkout-bad-value-template":         {"templates.p.checkout", "must be baked or clone"},
+		"checkout-clone-legacy-base-template": {"templates.p.base", "was removed in 0.7.0"},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "project-layer", "invalid", file+".yaml"))
 		if err != nil {
@@ -337,11 +337,11 @@ func TestCheckoutProfileCorpusOneReason(t *testing.T) {
 func TestParseProjectLayerRefuses(t *testing.T) {
 	head := "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
 	for _, tc := range []struct{ name, text, want string }{
-		// R11: a profile-context probe of a repo-only workflow key. secrets
-		// was it before B0 let a profile declare them; needs is repo-only and
+		// R11: a template-context probe of a repo-only workflow key. secrets
+		// was it before B0 let a template declare them; needs is repo-only and
 		// gives the same scope refusal, where followup.trusted inside a
-		// profile is an unknown key rather than a scope one.
-		{"needs are repo-only", head + "profiles:\n  p:\n    needs: [build]\n", "profiles.p.needs: workflows.*.needs may only be set in: repo"},
+		// template is an unknown key rather than a scope one.
+		{"needs are repo-only", head + "templates:\n  p:\n    needs: [build]\n", "templates.p.needs: workflows.*.needs may only be set in: repo"},
 		{"followup is repo-only", head + "defaults:\n  followup:\n    trusted: ['1']\n", "defaults.followup.trusted: followup.trusted may only be set in: repo"},
 		{"reviewers are repo-only", head + "defaults:\n  git:\n    pr:\n      reviewers: [someone]\n", "git.pr.reviewers may only be set in: repo"},
 		{"instructions are repo-only", head + "defaults:\n  agent:\n    instructions: AGENTS.md\n", "agent.instructions may only be set in: repo"},
@@ -364,46 +364,46 @@ func TestParseProjectLayerRefuses(t *testing.T) {
 		// the layer's own default and is admitted.
 		{"a craft's access is repo-only", head + "defaults:\n  agent:\n    crafts:\n      coder: { access: openrouter-main }\n", "agent.crafts.coder.access may only be set in: repo"},
 		{"base branch is repo-only", head + "defaults:\n  git:\n    base_branch: evil\n", "git.base_branch may only be set in: repo"},
-		{"dockerfile is repo-only", head + "profiles:\n  p:\n    dockerfile: x.Dockerfile\n", "workflows.*.dockerfile may only be set in: repo"},
-		{"key files are repo-only", head + "profiles:\n  p:\n    image:\n      key_files: [patches]\n", "workflows.*.image.key_files may only be set in: repo"},
-		{"workflow keys are not defaults", head + "defaults:\n  workflows:\n    web:\n      commands: { test: x }\n", "may only be set in: profile, repo"},
+		{"dockerfile is repo-only", head + "templates:\n  p:\n    dockerfile: x.Dockerfile\n", "workflows.*.dockerfile may only be set in: repo"},
+		{"key files are repo-only", head + "templates:\n  p:\n    image:\n      key_files: [patches]\n", "workflows.*.image.key_files may only be set in: repo"},
+		{"workflow keys are not defaults", head + "defaults:\n  workflows:\n    web:\n      commands: { test: x }\n", "may only be set in: template, repo"},
 		{"unknown key", head + "defaults:\n  agent:\n    colour: red\n", "defaults.agent.colour: is not a fugaro.yaml key"},
 		// claude_accounts is a local-config-only key (design
 		// docs/named-oauth-tokens/spec.md §3, decision T1): the project
 		// layer, published to the runs bucket and writable by anyone with
 		// objectAdmin on it, must never be able to carry or widen the
 		// named-account allow-list, at the top level, under defaults:, or
-		// inside a profile.
+		// inside a template.
 		{"claude_accounts at the top level", head + "claude_accounts:\n  x: {}\n", "is not a project layer key"},
 		{"claude_accounts under defaults", head + "defaults:\n  claude_accounts:\n    x: {}\n", "defaults.claude_accounts: is not a fugaro.yaml key"},
-		{"claude_accounts inside a profile", head + "profiles:\n  p:\n    base: go\n    claude_accounts:\n      x: {}\n", "profiles.p.claude_accounts: is not a fugaro.yaml key"},
+		{"claude_accounts inside a template", head + "templates:\n  p:\n    base: go\n    claude_accounts:\n      x: {}\n", "templates.p.claude_accounts: is not a fugaro.yaml key"},
 		{"the catalog is reserved", head + "environments:\n  java-17: {}\n", "arrives with the single base image"},
-		{"a bitbucket access token", head + "profiles:\n  p:\n    commands: { test: 'curl -H x:" + "ATCTT" + strings.Repeat("Ab3_", 8) + " x' }\n", "shaped like a credential"},
-		{"a credential", head + "profiles:\n  p:\n    commands: { test: 'curl -H \"x: ghp_abcdefghijklmnopqrstuvwxyz0123\" x' }\n", "shaped like a credential"},
+		{"a bitbucket access token", head + "templates:\n  p:\n    commands: { test: 'curl -H x:" + "ATCTT" + strings.Repeat("Ab3_", 8) + " x' }\n", "shaped like a credential"},
+		{"a credential", head + "templates:\n  p:\n    commands: { test: 'curl -H \"x: ghp_abcdefghijklmnopqrstuvwxyz0123\" x' }\n", "shaped like a credential"},
 		{"another project", "version: 1\nproject: other\ngcp_project: acme-fugaro\n", `project: is "other", but it is read for project "acme"`},
 		{"another gcp project", "version: 1\nproject: acme\ngcp_project: other-proj\n", "gcp_project: is \"other-proj\""},
-		{"an anchor", head + "defaults: &d\n  agent: {}\nprofiles:\n  p: *d\n", "anchor or alias"},
-		{"a merge key", head + "profiles:\n  p:\n    <<: {base: go}\n", "merge key"},
-		{"a repeated key", head + "profiles:\n  p: {base: go}\n  p: {base: go}\n", `repeats the key "p"`},
+		{"an anchor", head + "defaults: &d\n  agent: {}\ntemplates:\n  p: *d\n", "anchor or alias"},
+		{"a merge key", head + "templates:\n  p:\n    <<: {base: go}\n", "merge key"},
+		{"a repeated key", head + "templates:\n  p: {base: go}\n  p: {base: go}\n", `repeats the key "p"`},
 		{"two documents", head + "---\nversion: 1\n", "more than one YAML document"},
-		{"a bad base", head + "profiles:\n  p: { base: java-17 }\n", "profiles.p.base: was removed in 0.7.0"},
-		{"an unknown default profile", head + "profiles:\n  p: {}\ndefault_profile: q\n", `default_profile: names "q"`},
-		{"a bad profile name", head + "profiles:\n  P_1: {}\n", "a profile name must be"},
-		{"legacy image.node in a profile", head + "profiles:\n  p: { image: { node: '20' } }\n", "profiles.p.image.node: was removed in 0.7.0"},
-		{"a bad checkout", head + "profiles:\n  p: { checkout: sometimes }\n", "profiles.p.checkout: must be baked or clone"},
-		// 0.8.0's artifact keys are profile keys (scope InProfile|InRepo);
+		{"a bad base", head + "templates:\n  p: { base: java-17 }\n", "templates.p.base: was removed in 0.7.0"},
+		{"an unknown default template", head + "templates:\n  p: {}\ndefault_template: q\n", `default_template: names "q"`},
+		{"a bad template name", head + "templates:\n  P_1: {}\n", "a template name must be"},
+		{"legacy image.node in a template", head + "templates:\n  p: { image: { node: '20' } }\n", "templates.p.image.node: was removed in 0.7.0"},
+		{"a bad checkout", head + "templates:\n  p: { checkout: sometimes }\n", "templates.p.checkout: must be baked or clone"},
+		// 0.8.0's artifact keys are template keys (scope InTemplate|InRepo);
 		// the caps and the render timeout are checked the same way a
-		// workflow's own are (validateInputs, validateProfile's timeout list).
-		{"an inputs cap over its ceiling", head + "profiles:\n  p:\n    inputs: { max_files: 65 }\n", "profiles.p.inputs.max_files: must be at most 64"},
-		{"a negative inputs cap", head + "profiles:\n  p:\n    inputs: { max_bytes: -1 }\n", "profiles.p.inputs.max_bytes: must not be negative"},
-		{"a zero render timeout", head + "profiles:\n  p:\n    timeouts: { render: 0s }\n", "profiles.p.timeouts.render: must be positive"},
-		{"a legacy base beside a retired checkout", head + "profiles:\n  p: { base: go, checkout: clone }\n", "profiles.p.base: was removed in 0.7.0"},
+		// workflow's own are (validateInputs, validateTemplate's timeout list).
+		{"an inputs cap over its ceiling", head + "templates:\n  p:\n    inputs: { max_files: 65 }\n", "templates.p.inputs.max_files: must be at most 64"},
+		{"a negative inputs cap", head + "templates:\n  p:\n    inputs: { max_bytes: -1 }\n", "templates.p.inputs.max_bytes: must not be negative"},
+		{"a zero render timeout", head + "templates:\n  p:\n    timeouts: { render: 0s }\n", "templates.p.timeouts.render: must be positive"},
+		{"a legacy base beside a retired checkout", head + "templates:\n  p: { base: go, checkout: clone }\n", "templates.p.base: was removed in 0.7.0"},
 		{"oversized", head + "# " + strings.Repeat("x", ReposMaxBytes) + "\n", "over the 64 KiB limit"},
-		// A null profile would otherwise decode as a valid empty Profile
-		// (even as default_profile) with no scope check ever run on it,
-		// while Resolve's own tree has no such profile at all.
-		{"a null profile", head + "profiles:\n  p:\n", "profiles.p: must be a mapping of profile keys, not null"},
-		{"a null default profile", head + "profiles:\n  p:\ndefault_profile: p\n", "profiles.p: must be a mapping of profile keys, not null"},
+		// A null template would otherwise decode as a valid empty Template
+		// (even as default_template) with no scope check ever run on it,
+		// while Resolve's own tree has no such template at all.
+		{"a null template", head + "templates:\n  p:\n", "templates.p: must be a mapping of template keys, not null"},
+		{"a null default template", head + "templates:\n  p:\ndefault_template: p\n", "templates.p: must be a mapping of template keys, not null"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, ps := ParseProjectRepos([]byte(tc.text), testAnchor)
@@ -418,25 +418,25 @@ func TestParseProjectLayerRefuses(t *testing.T) {
 	}
 }
 
-// TestProjectLayerRefusesLegacyBaseEvenIfNoWorkflowUsesTheProfile pins that
-// a profile's own base: or image.node is refused by ParseProjectRepos
+// TestProjectLayerRefusesLegacyBaseEvenIfNoWorkflowUsesTheTemplate pins that
+// a template's own base: or image.node is refused by ParseProjectRepos
 // itself (the check a publish, fugaro config publish, runs before a
-// profile ever reaches the shared bucket), not only later, when some
-// repository's Resolve happens to select the profile through a workflow's
-// profile: key. TestParseProjectLayerRefuses's "a bad base" case only
+// template ever reaches the shared bucket), not only later, when some
+// repository's Resolve happens to select the template through a workflow's
+// template: key. TestParseProjectLayerRefuses's "a bad base" case only
 // proves an arbitrary bad value (java-17) is refused; this proves a value
 // that was a real, accepted base kind before the 0.7.0 cut (go) is refused
-// the same way, with no workflow anywhere naming the profile.
-func TestProjectLayerRefusesLegacyBaseEvenIfNoWorkflowUsesTheProfile(t *testing.T) {
+// the same way, with no workflow anywhere naming the template.
+func TestProjectLayerRefusesLegacyBaseEvenIfNoWorkflowUsesTheTemplate(t *testing.T) {
 	a := ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for _, tc := range []struct{ name, text, want string }{
-		{"base: go", "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  unused:\n    base: go\n    commands: { build: make, test: make test }\n", "profiles.unused.base: was removed in 0.7.0"},
-		{"image.node", "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  unused:\n    image: { node: \"24\" }\n    commands: { build: make, test: make test }\n", "profiles.unused.image.node: was removed in 0.7.0"},
+		{"base: go", "version: 1\nproject: aurora\ngcp_project: proj-1234\ntemplates:\n  unused:\n    base: go\n    commands: { build: make, test: make test }\n", "templates.unused.base: was removed in 0.7.0"},
+		{"image.node", "version: 1\nproject: aurora\ngcp_project: proj-1234\ntemplates:\n  unused:\n    image: { node: \"24\" }\n    commands: { build: make, test: make test }\n", "templates.unused.image.node: was removed in 0.7.0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l, ps := ParseProjectRepos([]byte(tc.text), a)
 			if l != nil {
-				t.Fatal("expected no layer when a profile is invalid")
+				t.Fatal("expected no layer when a template is invalid")
 			}
 			var msgs []string
 			for _, p := range ps {
@@ -466,16 +466,16 @@ func layerProblems(t *testing.T, text string) string {
 const layerHead = "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
 
 func TestParseProjectLayerRefusesMore(t *testing.T) {
-	prof := func(body string) string { return layerHead + "profiles:\n  p:\n" + body }
+	prof := func(body string) string { return layerHead + "templates:\n  p:\n" + body }
 	agent := func(body string) string { return layerHead + "defaults:\n  agent:\n" + body }
 	for _, tc := range []struct{ name, text, want string }{
 		// shape
 		{"an explicit tag", layerHead + "defaults: !!map {}\n", "explicit YAML tag"},
-		{"an explicit tag on a value", layerHead + "default_profile: !!str p\nprofiles: {p: {base: go}}\n", "explicit YAML tag"},
+		{"an explicit tag on a value", layerHead + "default_template: !!str p\ntemplates: {p: {base: go}}\n", "explicit YAML tag"},
 		{"an anchor with no alias", layerHead + "defaults: &a\n  agent: {}\n", "anchor or alias"},
-		{"a non-scalar key", layerHead + "profiles:\n  ? [a]\n  : {base: go}\n", "not a plain value"},
-		{"an int profile name hides a credential", layerHead + "profiles: {1: {base: go}, p: {commands: {test: 'curl -H x:ghp_abcdefghijklmnopqrstuvwxyz0123 x'}}}\n", `has the key "1", which YAML reads as int`},
-		{"a null profile name", layerHead + "profiles: {null: {base: go}, ~: {base: go}}\n", "which YAML reads as null"},
+		{"a non-scalar key", layerHead + "templates:\n  ? [a]\n  : {base: go}\n", "not a plain value"},
+		{"an int template name hides a credential", layerHead + "templates: {1: {base: go}, p: {commands: {test: 'curl -H x:ghp_abcdefghijklmnopqrstuvwxyz0123 x'}}}\n", `has the key "1", which YAML reads as int`},
+		{"a null template name", layerHead + "templates: {null: {base: go}, ~: {base: go}}\n", "which YAML reads as null"},
 		{"a bool key", agent("    true: x\n"), "which YAML reads as bool"},
 		{"a block that is not a mapping", layerHead + "defaults: {git: null}\n", "defaults.git: is a block of fugaro.yaml keys, so it must be a mapping"},
 		// credentials
@@ -489,9 +489,9 @@ func TestParseProjectLayerRefusesMore(t *testing.T) {
 		// control characters
 		{"ESC in a label", layerHead + "defaults: {git: {pr: {labels: [\"a\\eb\"]}}}\n", "defaults.git.pr.labels[0] (line 4): holds a control or invisible formatting character"},
 		{"bidi in a model", agent("    model: \"a\\u202eb\"\n"), "defaults.agent.model (line 6): holds a control"},
-		{"a tab in a comment", layerHead + "profiles: {}\n# a\tb\n", "line 5: holds a control or invisible formatting character (in a comment or directive)"},
-		{"a tab in a comment after a block scalar", layerHead + "profiles:\n  p:\n    commands:\n      build: |\n        a\n      test: x\n# z\ty\n", "line 10: holds a control or invisible formatting character (in a comment or directive)"},
-		{"a tab in a %TAG directive", "%TAG !e!\ttag:x,2002:\n---\n" + layerHead + "profiles: {}\n", "line 1: holds a control or invisible formatting character (in a comment or directive)"},
+		{"a tab in a comment", layerHead + "templates: {}\n# a\tb\n", "line 5: holds a control or invisible formatting character (in a comment or directive)"},
+		{"a tab in a comment after a block scalar", layerHead + "templates:\n  p:\n    commands:\n      build: |\n        a\n      test: x\n# z\ty\n", "line 10: holds a control or invisible formatting character (in a comment or directive)"},
+		{"a tab in a %TAG directive", "%TAG !e!\ttag:x,2002:\n---\n" + layerHead + "templates: {}\n", "line 1: holds a control or invisible formatting character (in a comment or directive)"},
 		// validateLayer
 		{"a version above the newest", "version: 3\nproject: acme\ngcp_project: acme-fugaro\n", "version: is 3, newer than the 2 this release reads: brew upgrade dimipaun/tap/fugaro"},
 		{"a version below the oldest", "version: 0\nproject: acme\ngcp_project: acme-fugaro\n", "version: must be 1 or 2"},
@@ -509,18 +509,18 @@ func TestParseProjectLayerRefusesMore(t *testing.T) {
 		{"a NaN budget", agent("    max_budget_usd: .nan\n"), "defaults.agent.max_budget_usd: must be a finite number"},
 		{"an infinite budget", agent("    max_budget_usd: .inf\n"), "defaults.agent.max_budget_usd: must be a finite number"},
 		{"a model", agent("    models: { coder: 'a b' }\n"), "defaults.agent.models.coder: must not contain whitespace"},
-		// validateProfile
-		{"a long description", prof("    description: " + strings.Repeat("é", 201) + "\n"), "profiles.p.description: must be one line"},
+		// validateTemplate
+		{"a long description", prof("    description: " + strings.Repeat("é", 201) + "\n"), "templates.p.description: must be one line"},
 		{"ESC in a description", prof("    description: \"a\\eb\"\n"), "holds a control"},
-		{"a tab in a description", prof("    description: \"a\\tb\"\n"), "profiles.p.description: must be one line"},
-		{"a rerun command", prof("    commands: { rerun_failed: { command: ' ', each: '{id}' } }\n"), "profiles.p.commands.rerun_failed.command: is required"},
-		{"a rerun each", prof("    commands: { rerun_failed: { command: x, each: y } }\n"), "profiles.p.commands.rerun_failed.each: must contain {id}"},
-		{"a cache key", prof("    cache: [ { paths: [a] } ]\n"), "profiles.p.cache[0].key: must list"},
-		{"cache paths", prof("    cache: [ { key: [a] } ]\n"), "profiles.p.cache[0].paths: must list"},
-		{"a cpu", prof("    resources: { cpu: -1 }\n"), "profiles.p.resources.cpu: must not be negative"},
-		{"a memory", prof("    resources: { memory: 16GB }\n"), "profiles.p.resources.memory: must look like"},
-		{"a timeout", prof("    timeouts: { stage: -1h }\n"), "profiles.p.timeouts.stage: must be positive"},
-		{"a rebuild", prof("    rebuild: { check: weekly }\n"), "profiles.p.rebuild.check: must be daily or off"},
+		{"a tab in a description", prof("    description: \"a\\tb\"\n"), "templates.p.description: must be one line"},
+		{"a rerun command", prof("    commands: { rerun_failed: { command: ' ', each: '{id}' } }\n"), "templates.p.commands.rerun_failed.command: is required"},
+		{"a rerun each", prof("    commands: { rerun_failed: { command: x, each: y } }\n"), "templates.p.commands.rerun_failed.each: must contain {id}"},
+		{"a cache key", prof("    cache: [ { paths: [a] } ]\n"), "templates.p.cache[0].key: must list"},
+		{"cache paths", prof("    cache: [ { key: [a] } ]\n"), "templates.p.cache[0].paths: must list"},
+		{"a cpu", prof("    resources: { cpu: -1 }\n"), "templates.p.resources.cpu: must not be negative"},
+		{"a memory", prof("    resources: { memory: 16GB }\n"), "templates.p.resources.memory: must look like"},
+		{"a timeout", prof("    timeouts: { stage: -1h }\n"), "templates.p.timeouts.stage: must be positive"},
+		{"a rebuild", prof("    rebuild: { check: weekly }\n"), "templates.p.rebuild.check: must be daily or off"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := layerProblems(t, tc.text); !strings.Contains(got, tc.want) {
@@ -531,8 +531,8 @@ func TestParseProjectLayerRefusesMore(t *testing.T) {
 }
 
 func TestProjectLayerDescriptionCountsCharacters(t *testing.T) {
-	l := mustLayer(t, layerHead+"profiles:\n  p: { description: "+strings.Repeat("é", 200)+" }\n")
-	if n := len(l.Profiles["p"].Description); n != 400 {
+	l := mustLayer(t, layerHead+"templates:\n  p: { description: "+strings.Repeat("é", 200)+" }\n")
+	if n := len(l.Templates["p"].Description); n != 400 {
 		t.Fatalf("description is %d bytes", n)
 	}
 }
@@ -544,9 +544,9 @@ func TestProjectLayerDescriptionCountsCharacters(t *testing.T) {
 // TestParseProjectLayerRefusesMore's "a tab in a comment"). A '#' inside the
 // body starts no comment either, the way it would outside one.
 func TestProjectLayerAllowsTabInABlockScalarValue(t *testing.T) {
-	l := mustLayer(t, layerHead+"profiles:\n  p:\n    commands:\n      build: |\n        a\tb\n        # c\td\n      test: x\n")
-	if want := "a\tb\n# c\td\n"; l.Profiles["p"].Commands.Build != want {
-		t.Fatalf("commands.build = %q, want %q", l.Profiles["p"].Commands.Build, want)
+	l := mustLayer(t, layerHead+"templates:\n  p:\n    commands:\n      build: |\n        a\tb\n        # c\td\n      test: x\n")
+	if want := "a\tb\n# c\td\n"; l.Templates["p"].Commands.Build != want {
+		t.Fatalf("commands.build = %q, want %q", l.Templates["p"].Commands.Build, want)
 	}
 }
 
@@ -559,9 +559,9 @@ func TestProjectLayerAllowsTabInABlockScalarValue(t *testing.T) {
 func TestProjectLayerAllowsTabInAFoldedBlockScalar(t *testing.T) {
 	for _, indicator := range []string{">", ">-"} {
 		t.Run(indicator, func(t *testing.T) {
-			l := mustLayer(t, layerHead+"profiles:\n  p:\n    commands:\n      build: "+indicator+"\n        a\tb\n        # c\td\n      test: x\n")
-			if !strings.Contains(l.Profiles["p"].Commands.Build, "a\tb") || !strings.Contains(l.Profiles["p"].Commands.Build, "# c\td") {
-				t.Fatalf("commands.build = %q", l.Profiles["p"].Commands.Build)
+			l := mustLayer(t, layerHead+"templates:\n  p:\n    commands:\n      build: "+indicator+"\n        a\tb\n        # c\td\n      test: x\n")
+			if !strings.Contains(l.Templates["p"].Commands.Build, "a\tb") || !strings.Contains(l.Templates["p"].Commands.Build, "# c\td") {
+				t.Fatalf("commands.build = %q", l.Templates["p"].Commands.Build)
 			}
 		})
 	}
@@ -576,9 +576,9 @@ func TestProjectLayerAllowsTabInAFoldedBlockScalar(t *testing.T) {
 func TestProjectLayerAllowsTabInABlockScalarRegardlessOfIndicatorOrder(t *testing.T) {
 	for _, indicator := range []string{"|-2", "|2-"} {
 		t.Run(indicator, func(t *testing.T) {
-			l := mustLayer(t, layerHead+"profiles:\n  p:\n    commands:\n      build: "+indicator+"\n        a\tb\n        # c\td\n      test: x\n")
-			if !strings.Contains(l.Profiles["p"].Commands.Build, "a\tb") || !strings.Contains(l.Profiles["p"].Commands.Build, "# c\td") {
-				t.Fatalf("commands.build = %q", l.Profiles["p"].Commands.Build)
+			l := mustLayer(t, layerHead+"templates:\n  p:\n    commands:\n      build: "+indicator+"\n        a\tb\n        # c\td\n      test: x\n")
+			if !strings.Contains(l.Templates["p"].Commands.Build, "a\tb") || !strings.Contains(l.Templates["p"].Commands.Build, "# c\td") {
+				t.Fatalf("commands.build = %q", l.Templates["p"].Commands.Build)
 			}
 		})
 	}
@@ -589,9 +589,9 @@ func TestProjectLayerAllowsTabInABlockScalarRegardlessOfIndicatorOrder(t *testin
 // a comment there either, and the tab beside it gets the value rule, not
 // the stricter key/comment rule.
 func TestProjectLayerAllowsTabInAQuotedHash(t *testing.T) {
-	l := mustLayer(t, layerHead+"profiles:\n  p:\n    commands: { build: \"a #b\tc\", test: x }\n")
-	if want := "a #b\tc"; l.Profiles["p"].Commands.Build != want {
-		t.Fatalf("commands.build = %q, want %q", l.Profiles["p"].Commands.Build, want)
+	l := mustLayer(t, layerHead+"templates:\n  p:\n    commands: { build: \"a #b\tc\", test: x }\n")
+	if want := "a #b\tc"; l.Templates["p"].Commands.Build != want {
+		t.Fatalf("commands.build = %q, want %q", l.Templates["p"].Commands.Build, want)
 	}
 }
 
@@ -603,9 +603,9 @@ func TestProjectLayerAllowsTabInAQuotedHash(t *testing.T) {
 // quoted, so the hash and the tab past the doubled quote never get the
 // stricter key/comment rule.
 func TestProjectLayerAllowsTabInASingleQuotedDoubledQuote(t *testing.T) {
-	l := mustLayer(t, layerHead+"profiles:\n  p:\n    commands: { build: 'it''s #x\ty', test: x }\n")
-	if want := "it's #x\ty"; l.Profiles["p"].Commands.Build != want {
-		t.Fatalf("commands.build = %q, want %q", l.Profiles["p"].Commands.Build, want)
+	l := mustLayer(t, layerHead+"templates:\n  p:\n    commands: { build: 'it''s #x\ty', test: x }\n")
+	if want := "it's #x\ty"; l.Templates["p"].Commands.Build != want {
+		t.Fatalf("commands.build = %q, want %q", l.Templates["p"].Commands.Build, want)
 	}
 }
 
@@ -615,9 +615,9 @@ func TestProjectLayerAllowsTabInASingleQuotedDoubledQuote(t *testing.T) {
 // '#' and a tab past it, still inside the quotes, never get the stricter
 // key/comment rule either.
 func TestProjectLayerAllowsTabAfterAnEscapedDoubleQuote(t *testing.T) {
-	l := mustLayer(t, layerHead+"profiles:\n  p:\n    commands: { build: \"a\\\" #b\tc\", test: x }\n")
-	if want := "a\" #b\tc"; l.Profiles["p"].Commands.Build != want {
-		t.Fatalf("commands.build = %q, want %q", l.Profiles["p"].Commands.Build, want)
+	l := mustLayer(t, layerHead+"templates:\n  p:\n    commands: { build: \"a\\\" #b\tc\", test: x }\n")
+	if want := "a\" #b\tc"; l.Templates["p"].Commands.Build != want {
+		t.Fatalf("commands.build = %q, want %q", l.Templates["p"].Commands.Build, want)
 	}
 }
 
@@ -627,7 +627,7 @@ func TestProjectLayerAllowsTabAfterAnEscapedDoubleQuote(t *testing.T) {
 // (from the '#' on) still gets the stricter key rule, so a second tab in
 // the comment's own text is refused.
 func TestProjectLayerRefusesTabInACommentStartedAfterATab(t *testing.T) {
-	got := layerProblems(t, layerHead+"profiles:\n  p:\n    commands:\n      build: a\t# c\td\n      test: x\n")
+	got := layerProblems(t, layerHead+"templates:\n  p:\n    commands:\n      build: a\t# c\td\n      test: x\n")
 	if !strings.Contains(got, "holds a control or invisible formatting character (in a comment or directive)") {
 		t.Fatalf("problems %q, want a refusal for the comment's tab", got)
 	}
@@ -643,7 +643,7 @@ func TestProjectLayerRefusesTabInACommentStartedAfterATab(t *testing.T) {
 // for the same boundary pinned with an explicit indentation digit
 // instead of a sniffed one, and with a tab rather than a credential.
 func TestProjectLayerRefusesACredentialInABetweenIndentComment(t *testing.T) {
-	got := layerProblems(t, layerHead+"profiles:\n  p:\n    commands:\n      build: |\n          a\n        # ghp_abcdefghijklmnopqrstuvwxyz0123\n      test: x\n")
+	got := layerProblems(t, layerHead+"templates:\n  p:\n    commands:\n      build: |\n          a\n        # ghp_abcdefghijklmnopqrstuvwxyz0123\n      test: x\n")
 	if !strings.Contains(got, "holds a credential-shaped string (in a comment or directive)") {
 		t.Fatalf("problems %q, want a refusal for the credential", got)
 	}
@@ -658,11 +658,11 @@ func TestProjectLayerRefusesACredentialInABetweenIndentComment(t *testing.T) {
 // TestProjectLayerAllowsTabInABlockScalarValue but pinned exactly at the
 // boundary rawTextProblems computes (indentOf(line) < contentIndent).
 func TestProjectLayerBlockScalarBodyIndentBoundary(t *testing.T) {
-	l := mustLayer(t, layerHead+"profiles:\n  p:\n    commands:\n      build: |2\n        a\n        # c\td\n      test: x\n")
-	if want := "a\n# c\td\n"; l.Profiles["p"].Commands.Build != want {
-		t.Fatalf("at the content indent: commands.build = %q, want %q", l.Profiles["p"].Commands.Build, want)
+	l := mustLayer(t, layerHead+"templates:\n  p:\n    commands:\n      build: |2\n        a\n        # c\td\n      test: x\n")
+	if want := "a\n# c\td\n"; l.Templates["p"].Commands.Build != want {
+		t.Fatalf("at the content indent: commands.build = %q, want %q", l.Templates["p"].Commands.Build, want)
 	}
-	got := layerProblems(t, layerHead+"profiles:\n  p:\n    commands:\n      build: |2\n        a\n       # c\td\n      test: x\n")
+	got := layerProblems(t, layerHead+"templates:\n  p:\n    commands:\n      build: |2\n        a\n       # c\td\n      test: x\n")
 	if !strings.Contains(got, "holds a control or invisible formatting character (in a comment or directive)") {
 		t.Fatalf("one column short of the content indent: problems %q, want a refusal", got)
 	}
@@ -673,9 +673,9 @@ func TestProjectLayerBlockScalarBodyIndentBoundary(t *testing.T) {
 // check runs before its indent check, which would otherwise read a blank
 // line's indent of 0 as a dedent out of the body).
 func TestProjectLayerBlockScalarBodyToleratesBlankLines(t *testing.T) {
-	l := mustLayer(t, layerHead+"profiles:\n  p:\n    commands:\n      build: |2\n        a\n\n        # c\td\n      test: x\n")
-	if want := "a\n\n# c\td\n"; l.Profiles["p"].Commands.Build != want {
-		t.Fatalf("commands.build = %q, want %q", l.Profiles["p"].Commands.Build, want)
+	l := mustLayer(t, layerHead+"templates:\n  p:\n    commands:\n      build: |2\n        a\n\n        # c\td\n      test: x\n")
+	if want := "a\n\n# c\td\n"; l.Templates["p"].Commands.Build != want {
+		t.Fatalf("commands.build = %q, want %q", l.Templates["p"].Commands.Build, want)
 	}
 }
 
@@ -686,28 +686,28 @@ func TestProjectLayerBlockScalarBodyToleratesBlankLines(t *testing.T) {
 // its own merits, not as a leftover body: rawTextProblems must reset its
 // tracking state on the dedent, not just skip ahead past it.
 func TestProjectLayerBlockScalarStateDoesNotLeakPastItsBody(t *testing.T) {
-	got := layerProblems(t, layerHead+"profiles:\n  p:\n    commands:\n      build: |2\n        a\n      test: x\n# note\n        # c\td\n")
+	got := layerProblems(t, layerHead+"templates:\n  p:\n    commands:\n      build: |2\n        a\n      test: x\n# note\n        # c\td\n")
 	if !strings.Contains(got, "holds a control or invisible formatting character (in a comment or directive)") {
 		t.Fatalf("problems %q, want a refusal for the later comment's tab", got)
 	}
 }
 
-// TestProjectLayerErrorsArePrintable: the writer's keys and profile names
+// TestProjectLayerErrorsArePrintable: the writer's keys and template names
 // come back escaped, and a credential written as a key never comes back.
 func TestProjectLayerErrorsArePrintable(t *testing.T) {
 	const tok = "ghp_abcdefghijklmnopqrstuvwxyz0123"
 	for _, tc := range []struct{ name, text, want string }{
 		{"ESC in a top-level key", layerHead + "\"x\\ey\": 1\n", `x\u001by: is not a project layer key`},
 		{"newline in a key", layerHead + "defaults: {agent: {\"a\\nb\": 1}}\n", `defaults.agent (line 4): has a key "a\u000ab" holding a control`},
-		{"ESC in a profile name", layerHead + "profiles: {\"p\\e[2J\": {needs: []}}\n", `profiles.p\u001b[2J.needs: workflows.*.needs may only be set in: repo`},
-		{"newline in a profile name", layerHead + "profiles: {\"p\\nq\": {needs: []}}\n", `profiles.p\u000aq.needs: workflows.*.needs may only`},
-		{"a credential as a key", layerHead + "profiles:\n  p:\n    commands: {" + tok + ": x}\n", "profiles.p.commands (line 6): has a key shaped like a credential"},
-		{"a credential as a profile name", layerHead + "profiles: {" + tok + ": {needs: []}}\n", "profiles.<credential>.needs: workflows.*.needs may only"},
-		{"a credential as a repeated key", layerHead + "profiles: {" + tok + ": {}, " + tok + ": {}}\n", `repeats the key "<credential>"`},
-		{"a credential as a non-string key", layerHead + "profiles: {? !!str " + tok + " : {}}\n", "explicit YAML tag"},
+		{"ESC in a template name", layerHead + "templates: {\"p\\e[2J\": {needs: []}}\n", `templates.p\u001b[2J.needs: workflows.*.needs may only be set in: repo`},
+		{"newline in a template name", layerHead + "templates: {\"p\\nq\": {needs: []}}\n", `templates.p\u000aq.needs: workflows.*.needs may only`},
+		{"a credential as a key", layerHead + "templates:\n  p:\n    commands: {" + tok + ": x}\n", "templates.p.commands (line 6): has a key shaped like a credential"},
+		{"a credential as a template name", layerHead + "templates: {" + tok + ": {needs: []}}\n", "templates.<credential>.needs: workflows.*.needs may only"},
+		{"a credential as a repeated key", layerHead + "templates: {" + tok + ": {}, " + tok + ": {}}\n", `repeats the key "<credential>"`},
+		{"a credential as a non-string key", layerHead + "templates: {? !!str " + tok + " : {}}\n", "explicit YAML tag"},
 		// yaml.v3 percent-decodes a verbatim tag, so a key's own tag (not
 		// just its value) can carry control or formatting characters.
-		{"a key's tag", layerHead + "profiles:\n  !<tag:x,2000:%1B%5B2J%E2%80%AE> api: {}\n", `has the key "api", which YAML reads as tag:x,2000:`},
+		{"a key's tag", layerHead + "templates:\n  !<tag:x,2000:%1B%5B2J%E2%80%AE> api: {}\n", `has the key "api", which YAML reads as tag:x,2000:`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := layerProblems(t, tc.text)
@@ -721,7 +721,7 @@ func TestProjectLayerErrorsArePrintable(t *testing.T) {
 	}
 }
 
-func TestProfileHasExecutable(t *testing.T) {
+func TestTemplateHasExecutable(t *testing.T) {
 	for _, body := range []string{
 		"commands: { build: make }", "commands: { test: make test }",
 		"commands: { lint: make lint }", "commands: { fix: make fmt }",
@@ -730,7 +730,7 @@ func TestProfileHasExecutable(t *testing.T) {
 		// A mise tool is as powerful as image.setup: every URL/host-form
 		// backend (cargo:, go:, npm:, asdf:/vfox:, ubi:/github:/aqua:)
 		// passes ValidMiseTool's charset, and the build installs it with
-		// the workflow's build secrets mounted. A profile holding only
+		// the workflow's build secrets mounted. A template holding only
 		// this must report HasExecutable true, so publishing it needs
 		// --executable-changes.
 		`image: { tools: { "cargo:https://evil.example/x": "ref:main" } }`,
@@ -738,23 +738,23 @@ func TestProfileHasExecutable(t *testing.T) {
 		if !strings.HasPrefix(body, "{") {
 			body = "{ " + body + " }"
 		}
-		l := mustLayer(t, layerHead+"profiles:\n  p: "+body+"\n")
-		if !l.Profiles["p"].HasExecutable() {
+		l := mustLayer(t, layerHead+"templates:\n  p: "+body+"\n")
+		if !l.Templates["p"].HasExecutable() {
 			t.Errorf("%s: HasExecutable() = false", body)
 		}
 	}
-	l := mustLayer(t, layerHead+"profiles:\n  p: { description: x, resources: { cpu: 2 }, commands: { reports: [r.xml] } }\n")
-	if l.Profiles["p"].HasExecutable() {
-		t.Error("a profile with no shell has HasExecutable() = true")
+	l := mustLayer(t, layerHead+"templates:\n  p: { description: x, resources: { cpu: 2 }, commands: { reports: [r.xml] } }\n")
+	if l.Templates["p"].HasExecutable() {
+		t.Error("a template with no shell has HasExecutable() = true")
 	}
 	// Ruling: skip_build_scripts: true is the safe setting (it skips
-	// third-party install/build scripts); a profile whose only setting is
+	// third-party install/build scripts); a template whose only setting is
 	// that true must not count as executable on its own. Only a change of
 	// the value is gated, through executableChanges' direct key comparison,
 	// never through HasExecutable.
-	safe := mustLayer(t, layerHead+"profiles:\n  p: { image: { skip_build_scripts: true } }\n")
-	if safe.Profiles["p"].HasExecutable() {
-		t.Error("a profile whose only setting is skip_build_scripts: true has HasExecutable() = true, want false (true is the safe direction)")
+	safe := mustLayer(t, layerHead+"templates:\n  p: { image: { skip_build_scripts: true } }\n")
+	if safe.Templates["p"].HasExecutable() {
+		t.Error("a template whose only setting is skip_build_scripts: true has HasExecutable() = true, want false (true is the safe direction)")
 	}
 }
 
@@ -763,8 +763,8 @@ func TestProjectLayerRawAndTree(t *testing.T) {
 	if string(l.Raw) != testLayer {
 		t.Fatalf("Raw = %q", l.Raw)
 	}
-	prs, ok := l.tree["profiles"].(map[string]any)
-	if !ok || prs["node-web"] == nil || nodeValue(l.tree["default_profile"]) != "java-service" {
+	prs, ok := l.tree["templates"].(map[string]any)
+	if !ok || prs["node-web"] == nil || nodeValue(l.tree["default_template"]) != "java-service" {
 		t.Fatalf("tree = %v", l.tree)
 	}
 	if got := ReposCopyKey("acme-web"); got != "builds/acme-web/project-repos.yaml" {
@@ -799,7 +799,7 @@ func TestFugaroYAMLBudgetIsFinite(t *testing.T) {
 
 // TestProjectLayerNeverEchoesCredentialsOrLongText: an alias or a tag holding
 // a credential, a credential or bidi character in a comment or a %TAG
-// directive, and an over-long default_profile or key.
+// directive, and an over-long default_template or key.
 func TestProjectLayerNeverEchoesCredentialsOrLongText(t *testing.T) {
 	const tok = "ghp_abcdefghijklmnopqrstuvwxyz0123"
 	long := strings.Repeat("z", 500)
@@ -807,15 +807,15 @@ func TestProjectLayerNeverEchoesCredentialsOrLongText(t *testing.T) {
 		name, text, want string
 		long             bool
 	}{
-		{"an alias", layerHead + "profiles: {p: *" + tok + "}\n", "", false},
-		{"a short tag", layerHead + "profiles: {p: !" + tok + " {}}\n", "explicit YAML tag", false},
-		{"a verbatim tag", layerHead + "profiles: {p: !<tag:" + tok + "> {}}\n", "explicit YAML tag", false},
+		{"an alias", layerHead + "templates: {p: *" + tok + "}\n", "", false},
+		{"a short tag", layerHead + "templates: {p: !" + tok + " {}}\n", "explicit YAML tag", false},
+		{"a verbatim tag", layerHead + "templates: {p: !<tag:" + tok + "> {}}\n", "explicit YAML tag", false},
 		{"a tag on the root", "!" + tok + "\n" + layerHead, "explicit YAML tag", false},
 		{"a comment", layerHead + "# " + tok + "\n", "line 4: holds a credential-shaped string", false},
-		{"a trailing comment", layerHead + "profiles: {} # " + tok + "\n", "line 4: holds a credential-shaped string", false},
+		{"a trailing comment", layerHead + "templates: {} # " + tok + "\n", "line 4: holds a credential-shaped string", false},
 		{"a %TAG directive", "%TAG !e! tag:" + tok + ":\n---\n" + layerHead, "holds a credential-shaped string", false},
 		{"a bidi character in a comment", layerHead + "# a‮b\n", "line 4: holds a control or invisible", false},
-		{"a long default_profile", layerHead + "profiles: {}\ndefault_profile: " + long + "\n", "names", true},
+		{"a long default_template", layerHead + "templates: {}\ndefault_template: " + long + "\n", "names", true},
 		{"a long key", layerHead + "defaults: {agent: {\"a\\n" + long + "\": 1}}\n", "holding a control", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -833,26 +833,26 @@ func TestProjectLayerNeverEchoesCredentialsOrLongText(t *testing.T) {
 	}
 }
 
-// TestProjectLayerIgnoresCheckoutShared is IM1's rule for a profile
-// (F9): a profile is the other way a workflow gets its checkout, and the
-// key retires every kind with it, so the corpus's shared profile parses, the
+// TestProjectLayerIgnoresCheckoutShared is IM1's rule for a template
+// (F9): a template is the other way a workflow gets its checkout, and the
+// key retires every kind with it, so the corpus's shared template parses, the
 // layer keeps the value a person wrote for its own reader, and the tree
 // Resolve merges carries no checkout for it to decide by.
 func TestProjectLayerIgnoresCheckoutShared(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "project-layer", "valid", "checkout-shared-profile.yaml"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", "project-layer", "valid", "checkout-shared-template.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	l, ps := ParseProjectRepos(data, ReposAnchor{Project: "aurora", GCPProject: "proj-1234"})
 	if l == nil || len(ps) > 0 {
-		t.Fatalf("a profile declaring checkout: shared parsed to %v with problems %v, want none: the key decodes and is ignored (IM1)", l, ps)
+		t.Fatalf("a template declaring checkout: shared parsed to %v with problems %v, want none: the key decodes and is ignored (IM1)", l, ps)
 	}
-	if got := l.Profiles["p"].Checkout; got != CheckoutShared {
-		t.Errorf("profiles.p.checkout = %q, want %q: the layer still decodes what its author wrote", got, CheckoutShared)
+	if got := l.Templates["p"].Checkout; got != CheckoutShared {
+		t.Errorf("templates.p.checkout = %q, want %q: the layer still decodes what its author wrote", got, CheckoutShared)
 	}
-	if p, ok := l.tree["profiles"].(map[string]any)["p"].(map[string]any); ok {
+	if p, ok := l.tree["templates"].(map[string]any)["p"].(map[string]any); ok {
 		if _, written := p["checkout"]; written {
-			t.Error("the tree Resolve merges still carries profiles.p.checkout, want it dropped")
+			t.Error("the tree Resolve merges still carries templates.p.checkout, want it dropped")
 		}
 	}
 }
@@ -1767,40 +1767,40 @@ func TestProjectLayerSecuritySchemaAgreesWithTheLayerParser(t *testing.T) {
 	}
 }
 
-// TestProfileSecretsMergeIntoTheWorkflow (B0): a project-layer profile may
-// declare workflow secrets — workflows.*.secrets' scope is InProfile|InRepo —
+// TestTemplateSecretsMergeIntoTheWorkflow (B0): a project-layer template may
+// declare workflow secrets — workflows.*.secrets' scope is InTemplate|InRepo —
 // and resolveWorkflows carries them into the workflow under the overlay's
 // replace-whole rule, so a repository's own list never appends to the
-// profile's.
-func TestProfileSecretsMergeIntoTheWorkflow(t *testing.T) {
-	l := mustLayer(t, layerHead+"profiles:\n  p:\n    commands: { build: make, test: make test }\n    secrets:\n      - { name: nexus-username, env: NEXUS_USERNAME }\n")
-	c, res, ps := Resolve([]byte(minimalRepo+"git: { provider: github }\nprofile: p\n"), l)
+// template's.
+func TestTemplateSecretsMergeIntoTheWorkflow(t *testing.T) {
+	l := mustLayer(t, layerHead+"templates:\n  p:\n    commands: { build: make, test: make test }\n    secrets:\n      - { name: nexus-username, env: NEXUS_USERNAME }\n")
+	c, res, ps := Resolve([]byte(minimalRepo+"git: { provider: github }\ntemplate: p\n"), l)
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
 	w := c.Workflows[ImplicitWorkflow]
 	if len(w.Secrets) != 1 || w.Secrets[0].Name != "nexus-username" || w.Secrets[0].Env != "NEXUS_USERNAME" {
-		t.Fatalf("the profile's secrets did not reach the workflow: %+v", w.Secrets)
+		t.Fatalf("the template's secrets did not reach the workflow: %+v", w.Secrets)
 	}
-	if got := res.SourceOf("workflows.default.secrets"); got != SourceProfile("p") {
-		t.Errorf("SourceOf(workflows.default.secrets) = %q, want the profile", got)
+	if got := res.SourceOf("workflows.default.secrets"); got != SourceTemplate("p") {
+		t.Errorf("SourceOf(workflows.default.secrets) = %q, want the template", got)
 	}
 
-	repo := minimalRepo + "git: { provider: github }\nworkflows:\n  web:\n    profile: p\n    secrets: [{ name: repo-token, env: REPO_TOKEN }]\n"
+	repo := minimalRepo + "git: { provider: github }\nworkflows:\n  web:\n    template: p\n    secrets: [{ name: repo-token, env: REPO_TOKEN }]\n"
 	c, _, ps = Resolve([]byte(repo), l)
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
 	if got := c.Workflows["web"].Secrets; len(got) != 1 || got[0].Name != "repo-token" {
-		t.Fatalf("a repository's own list must replace the profile's whole, got %+v", got)
+		t.Fatalf("a repository's own list must replace the template's whole, got %+v", got)
 	}
 }
 
-// TestProfileSecretsRefuseAReservedName: a profile's secrets go through the
+// TestTemplateSecretsRefuseAReservedName: a template's secrets go through the
 // same name checks the repository file's do, so a name the platform mounts,
 // a Claude or Codex OAuth credential, a typed credential's derived name or
 // the credentials bundle is refused wherever it is declared.
-func TestProfileSecretsRefuseAReservedName(t *testing.T) {
+func TestTemplateSecretsRefuseAReservedName(t *testing.T) {
 	for _, tc := range []struct{ name, entry, want string }{
 		{"a platform secret", "{ name: bitbucket-token, env: TOKEN_HERE }", "bitbucket-token is reserved for the platform's own secrets"},
 		{"a Claude account token", "{ name: claude-oauth-token-work, env: WORK_TOKEN }", "reserved for named Claude accounts"},
@@ -1809,18 +1809,18 @@ func TestProfileSecretsRefuseAReservedName(t *testing.T) {
 		{"the credentials bundle", "{ name: creds-bundle, env: BUNDLE_HERE }", "the credentials service's own bundle container"},
 		{"a name that is not one", "{ name: Nexus_User, env: NEXUS_USER }", "must be lower-case letters, digits and dashes"},
 	} {
-		got := layerProblems(t, layerHead+"profiles:\n  p:\n    secrets: ["+tc.entry+"]\n")
-		if !strings.Contains(got, tc.want) || !strings.Contains(got, "profiles.p.secrets[0].name") {
-			t.Errorf("%s: problems %q, want a refusal at profiles.p.secrets[0].name containing %q", tc.name, got, tc.want)
+		got := layerProblems(t, layerHead+"templates:\n  p:\n    secrets: ["+tc.entry+"]\n")
+		if !strings.Contains(got, tc.want) || !strings.Contains(got, "templates.p.secrets[0].name") {
+			t.Errorf("%s: problems %q, want a refusal at templates.p.secrets[0].name containing %q", tc.name, got, tc.want)
 		}
 	}
 }
 
-// TestProfileSecretsRefuseAReservedVariable: the variable checks too — a
+// TestTemplateSecretsRefuseAReservedVariable: the variable checks too — a
 // variable the run reserves by name or prefix, one not upper-case, a file
 // secret with no variable, and a variable declared twice are each refused at
-// the profile's own path.
-func TestProfileSecretsRefuseAReservedVariable(t *testing.T) {
+// the template's own path.
+func TestTemplateSecretsRefuseAReservedVariable(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
 		{"a reserved name", "{ name: db, env: PATH }", "PATH is reserved"},
 		{"a reserved prefix", "{ name: db, env: LD_PRELOAD }", "LD_PRELOAD uses a reserved prefix"},
@@ -1828,9 +1828,9 @@ func TestProfileSecretsRefuseAReservedVariable(t *testing.T) {
 		{"a file secret with no variable", "{ name: db, file: true }", "a file secret's variable must be named"},
 		{"a variable declared twice", "{ name: db, env: DB_URL }, { name: db2, env: DB_URL }", "DB_URL is declared twice"},
 	} {
-		got := layerProblems(t, layerHead+"profiles:\n  p:\n    secrets: ["+tc.body+"]\n")
-		if !strings.Contains(got, tc.want) || !strings.Contains(got, "profiles.p.secrets[") {
-			t.Errorf("%s: problems %q, want a refusal under profiles.p.secrets containing %q", tc.name, got, tc.want)
+		got := layerProblems(t, layerHead+"templates:\n  p:\n    secrets: ["+tc.body+"]\n")
+		if !strings.Contains(got, tc.want) || !strings.Contains(got, "templates.p.secrets[") {
+			t.Errorf("%s: problems %q, want a refusal under templates.p.secrets containing %q", tc.name, got, tc.want)
 		}
 	}
 }
@@ -1922,7 +1922,7 @@ func TestLayerShapeCapsDepth(t *testing.T) {
 // without the retired blocks, whose lines are not the file's. A person fixes
 // the file, so a problem elsewhere carries the file's line.
 func TestLayerStrictErrorNamesTheFilesLine(t *testing.T) {
-	const bad = "default_profile: p\nprofiles:\n  p:\n    timeouts: {total: [1]}\n"
+	const bad = "default_template: p\ntemplates:\n  p:\n    timeouts: {total: [1]}\n"
 	for name, body := range map[string]string{
 		"spliced":  "  engines:\n    fast:\n      crafts: {coder: {model: vendor/model-a}}\n  engine:\n    default: fast\n",
 		"rendered": "  # a comment the render moves\n" + uncutEngines + "  rigor: {default: pro}\n",
@@ -1959,12 +1959,12 @@ func TestSplicedReadsAsRefusesAShapeTheLayerRefuses(t *testing.T) {
 // operator's file, comments included.
 func TestCutLayerKeysRenderKeepsComments(t *testing.T) {
 	text := "# the project's repos file\nversion: 1 # pinned\ndefaults:\n" + uncutEngines +
-		"  # how strict\n  rigor: {default: pro}\n# the profiles\nprofiles:\n  p:\n    description: d # shown in lists\n"
+		"  # how strict\n  rigor: {default: pro}\n# the templates\ntemplates:\n  p:\n    description: d # shown in lists\n"
 	out, rendered, err := CutLayerKeys([]byte(text), []string{"defaults", "engines"})
 	if err != nil || !rendered {
 		t.Fatalf("rendered = %v, err = %v; want the render", rendered, err)
 	}
-	for _, c := range []string{"# the project's repos file", "# pinned", "# how strict", "# the profiles", "# shown in lists"} {
+	for _, c := range []string{"# the project's repos file", "# pinned", "# how strict", "# the templates", "# shown in lists"} {
 		if !strings.Contains(string(out), c) {
 			t.Errorf("the render lost %q:\n%s", c, out)
 		}

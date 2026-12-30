@@ -629,7 +629,7 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.engine, "engine", "", "start this run from an engine of the project's catalog, by name: the models its crafts name, resolved against the published policy node, which always beats the project's own craft models. A name the published catalog does not hold is refused before anything is written; a --pr follow-up keeps the engine its PR's runs recorded unless this is given")
 	f.StringVar(&o.verifyRun, "verify-run", "", "scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own")
 	f.StringVar(&o.verifyPackages, "verify-packages", "", "the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe")
-	f.StringArrayVar(&o.publish, "publish", nil, "publish this publication of the workflow (fugaro.yaml publications) once the run is ready: repeatable. A follow-up keeps its pull request's list unless it names its own")
+	f.StringArrayVar(&o.publish, "publish", nil, "publish this publication of the workflow (fugaro.yaml publications) once the run is ready, or when the agent asks if the entry sets publish_at: on_request (repeatable). A follow-up publishes only at its end, and keeps its pull request's list unless it names its own")
 	f.StringArrayVar(&o.publicationFrom, "publication-from", nil, "build against a version an earlier run published, as <run-id>:<name>: repeatable. The name must be published or reused in that run's record. A follow-up keeps its pull request's list unless it names its own")
 	f.StringArrayVar(&o.releaseBump, "release-bump", nil, "replace a publication input's pin with its upstream's released version, by publication name: repeatable, with --pr and no TEXT. The upstream is added to --context; before the release the run ends release_pending, so run it again")
 	f.StringArrayVar(&o.envFlags, "env", nil, "set a variable for a sharded workflow, as NAME=VALUE: repeatable. Each name is matched against a test or build shard's when.env, and each value reaches test shards' commands alone — never the agent's environment, build or lint. A malformed pair, a name Fugaro sets or one that changes how a run behaves, and a name a workflow secret uses are each refused. The values are not secrets: they sit in the task in plain text, so anyone who may read the run's task may read them. A --pr follow-up keeps its chain's variables unless it names its own")
@@ -995,6 +995,7 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	} else if len(o.repos) > 1 {
 		return userErr("--repo names one repository, and %d were given: use --fan-out (independent runs) or --change-set (linked)", len(o.repos))
 	}
+	o.cloud.launch = true
 	env, err := openCloud(ctx, o.cloud)
 	if err != nil {
 		return err
@@ -1229,6 +1230,10 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 			}
 			text = findings + text
 		}
+		// A review's findings and --promote's text are not the person's words.
+		if o.reviewRun == "" && (o.ownerRuled != "" || text != "" && o.promote == "") {
+			ctx = withPersonInstructed(ctx)
+		}
 		slug, spec, reused, err = prSpec(ctx, env, o, text, total, cmd.ErrOrStderr())
 		// A stored task that is this same launch keeps what it was launched
 		// with, and a fresh one carries the two fields now: a follow-up
@@ -1401,11 +1406,17 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 	if !tier.Known(spec.Tier) {
 		tierName = string(tier.Medium)
 	}
+	// The queue is this person's, so the approval is under the name their
+	// daemon knows, whatever email this checkout sets.
+	by, err := queuePerson(ctx, t.lc)
+	if err != nil {
+		by = spec.RequestedBy
+	}
 	item := orchestrator.LaunchItem{
 		RunID: spec.RunID, Title: spec.TitleLine(), Repo: spec.Repo, Brief: spec.Task,
-		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: spec.RequestedBy,
+		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: by,
 	}
-	next, _, err := orchestrator.RegisterLaunch(state, item, now)
+	next, itemID, err := orchestrator.RegisterLaunch(state, item, now)
 	if err != nil {
 		failed(err)
 		return
@@ -1419,6 +1430,10 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 	if err := t.node.Save(ctx, next, etag); err != nil {
 		failed(err)
 		return
+	}
+	// The launch that spends the approval's last attempt clears it.
+	if w, ok := next.Item(itemID); ok && w.Approved != nil {
+		fmt.Fprintln(warn, "If it fails, a running orchestrator retries it once, unless the pull request has moved on.")
 	}
 	appendAudit(ctx, t.db, t.id, orchestrator.ChangeEntries(t.node.Path(), state, next, orchestrator.ActorPerson), warn)
 }
@@ -3773,8 +3788,8 @@ func resolvedRefConfig(env *cloudEnv, spec *task.Spec, data []byte) *config.Conf
 }
 
 // forgeRefConfig is cascadeRefConfig for a launch with no checkout: the same
-// document, read at the forge as the job decision reads it. Only
-// slipCredentialNames asks it.
+// document, read at the forge as the job decision reads it. slipCredentialNames,
+// launchRunModels and launchSelectorModel ask it.
 func forgeRefConfig(ctx context.Context, env *cloudEnv, spec *task.Spec) *config.Config {
 	if spec.Ref == "" || checkoutRoot(ctx, spec.Repo) != "" {
 		return nil
@@ -4132,7 +4147,7 @@ func printRecipeNote(warn io.Writer, rr *resolvedRecipe, explicit bool) {
 //     question too) — so this gate and the execution cannot disagree about
 //     whether the job was handed the service. Deciding the job here is what
 //     makes the pair one, and it puts the job decision's own refusals (a
-//     policy this CLI cannot read, profileAdmissionRefusal, the account axis)
+//     policy this CLI cannot read, jobShapeAdmissionRefusal, the account axis)
 //     on this gate as well, a moment earlier than the launch makes them and
 //     still before the claim and before any write: what a gate refuses leaves
 //     no more behind than what the launch refuses.
@@ -5584,8 +5599,8 @@ func repoJobGoneRefusal(ctx context.Context, env *cloudEnv, slug string, spec *t
 	if deployed {
 		return nil
 	}
-	if profile := unservedProfileFix(ctx, env, spec); profile != "" {
-		return userErr("no shared job serves %s: add profiles.%s to the project settings", pluginwire.Printable(spec.Repo), pluginwire.Printable(profile))
+	if profile := unservedJobShapeFix(ctx, env, spec); profile != "" {
+		return userErr("no shared job serves %s: add job_shapes.%s to the project settings", pluginwire.Printable(spec.Repo), pluginwire.Printable(profile))
 	}
 	return userErr("job %s is gone: run `fugaro update`, then launch again", name)
 }
@@ -5625,12 +5640,12 @@ func projectJobMissingRefusal(ctx context.Context, env *cloudEnv, spec *task.Spe
 	return userErr("%s needs the %s job: run `fugaro update` in its checkout", pluginwire.Printable(spec.Repo), job.Entry)
 }
 
-// unservedProfileFix is the profile to add for a repository no deployed
-// shared-job profile serves, the fix noteUnservedRepo names: the default
-// profile projectpolicy.ProfileToAdd says the project has yet to define. "" when a profile serves the repository — and "" when
+// unservedJobShapeFix is the profile to add for a repository no deployed
+// shared job shape serves, the fix noteUnservedRepo names: the default
+// profile projectpolicy.JobShapeToAdd says the project has yet to define. "" when a profile serves the repository — and "" when
 // the policy or the provider cannot be read, so the caller names `fugaro
 // update`, the command that publishes the node the profiles are read from.
-func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
+func unservedJobShapeFix(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
 	p, found, err := env.policy.read(ctx, env.lc)
 	if err != nil || !found || p == nil {
 		return ""
@@ -5642,7 +5657,20 @@ func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) str
 	if infra.SharedRepo(p, provider, spec.Repo) {
 		return ""
 	}
-	return projectpolicy.ProfileToAdd(p.Profiles)
+	return projectpolicy.JobShapeToAdd(p.JobShapes)
+}
+
+type personInstructedKey struct{}
+
+// withPersonInstructed marks this one launch as asked for in a person's own
+// words. On the context, so that a launcher that says nothing writes no mark.
+func withPersonInstructed(ctx context.Context) context.Context {
+	return context.WithValue(ctx, personInstructedKey{}, true)
+}
+
+func personInstructed(ctx context.Context) bool {
+	marked, _ := ctx.Value(personInstructedKey{}).(bool)
+	return marked
 }
 
 // launchRun starts spec's execution, stored under slug, at most once, however many CLIs race
@@ -5757,7 +5785,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// this installation was never asked for. The launch stops here, before the
 	// claim, as the account gate's refusals do.
 	if job == nil && config.AxisNonAccountValue(spec.OAuthToken) {
-		return res, userErr("this launch names %s (%s) as the run's own account, but the value is not a Claude account and a per-repository job carries no account segment: the shared project job of a profile that lists it is the job it names, and a repository reaches one only when the published policy serves a profile for its provider. Nothing was launched: have the published policy serve this repository from a profile of its provider, or launch without --token",
+		return res, userErr("this launch names %s (%s) as the run's own account, but the value is not a Claude account and a per-repository job carries no account segment: the shared project job of a job shape that lists it is the job it names, and a repository reaches one only when the published policy serves a job shape for its provider. Nothing was launched: have the published policy serve this repository from a job shape of its provider, or launch without --token",
 			nonAccountPhrase(spec.OAuthToken), spec.OAuthToken)
 	}
 	// A named Claude account cannot run on a per-repository job (JX6, F48): the
@@ -6223,7 +6251,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	}
 	// The backend the launch actually used, from the seam, as above: be is
 	// env.be, or this machine's Docker for a local launch.
-	l := &runstore.Launch{Version: 1, RunID: spec.RunID, Backend: launchBackend(be), Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL, LaunchedBy: spec.RequestedBy, PlanTask: spec.PlanTask, LaunchedAt: now.UTC()}
+	l := &runstore.Launch{Version: 1, RunID: spec.RunID, Backend: launchBackend(be), Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL, LaunchedBy: spec.RequestedBy, PlanTask: spec.PlanTask, LaunchedAt: now.UTC(), PersonInstructed: personInstructed(ctx)}
 	if err := s.WriteLaunch(hctx, l); errors.Is(err, runstore.ErrExists) {
 		theirs, rerr := s.ReadLaunch(hctx)
 		if rerr != nil {
@@ -6421,7 +6449,7 @@ func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, mode 
 		if !installed {
 			return nil
 		}
-		_, declared := lc.Profiles[sharedProfile]
+		_, declared := lc.JobShapes[sharedProfile]
 		// Every job reaches the address (R1, G11): a profile the service does
 		// not serve is told where it is and keeps its own mounts.
 		if !declared || !infra.CredentialsServiceServesProfile(lc) {
@@ -6537,6 +6565,14 @@ func (e *multiplePoolsError) Error() string {
 type noPoolError struct{ line string }
 
 func (e *noPoolError) Error() string { return e.line }
+
+// gonePoolError refuses a launch the routing leaves only pools that are not
+// published.
+type gonePoolError struct{ pools []string }
+
+func (e *gonePoolError) Error() string {
+	return fmt.Sprintf("the pool %q is not published; ask an operator to check the routing", strings.Join(e.pools, ", "))
+}
 
 // noSlipError refuses a launch that requires a pool and cannot have a slip.
 type noSlipError struct{ cause string }
@@ -6722,6 +6758,7 @@ func launchSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, ac
 // claim.
 func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, account, serviceURL string) ([]string, error) {
 	required := env.requiresPool(ctx, spec)
+	table := env.routes(ctx)
 	names, why := slipCredentialNames(ctx, env, spec)
 	if why != "" {
 		if required {
@@ -6765,7 +6802,7 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		// Read before the two lists below join the set: neither the diagnose
 		// model's sources nor the selector's may cost the launch the slip the
 		// run's own models have (#7147).
-		needed = chainGrantSources(env.routes(ctx), models, spec.Repo)
+		needed = chainGrantSources(env.routes(ctx), launchCalledModels(ctx, env, spec), spec.Repo)
 		// The model the run's diagnose step calls, where its recipe holds that
 		// step: the table may route it to a source no other model of the run
 		// reaches, and a grant that left that source out is the diagnosis
@@ -6800,6 +6837,22 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	if err != nil && sctx.Err() == nil && spec.Resumes == "" && len(needed) < len(req.Sources) {
 		req.Sources = needed
 		ans, err = slipGrant(sctx, serviceURL, req)
+	}
+	if err != nil && sctx.Err() == nil && spec.Resumes == "" && !errors.Is(err, errSlipRouteAbsent) {
+		// A change published since this launch read its config: asked once more over
+		// the new table, and again only if that too is replaced meanwhile.
+		if now := env.rereadRouting(sctx, table); now != nil {
+			if err := now.chainRoutingGate(ctx, spec); err != nil {
+				return nil, err
+			}
+			return runSlipEnv(ctx, now, spec, slug, account, serviceURL)
+		}
+		// The service's own word on the launcher's pool names what they can fix.
+		if !errors.As(err, new(*multiplePoolsError)) && !errors.As(err, new(*noPoolError)) {
+			if gone, stranded := env.gonePools(ctx, table, launchCalledModels(ctx, env, spec), spec.Repo); stranded {
+				return nil, userErr("%w", &gonePoolError{gone})
+			}
+		}
 	}
 	if spec.Resumes == "" {
 		// An ordinary launch's slip is never fatal: the run is the one this
@@ -6903,7 +6956,7 @@ func slipCredentialNames(ctx context.Context, env *cloudEnv, spec *task.Spec) ([
 			len(chainGrantSources(env.routes(ctx), launchRunModels(ctx, env, spec), spec.Repo)) == 0 {
 			// The service refuses every call of a slip that covers no source,
 			// where a run with no slip is served the project's own.
-			return nil, "no source of its models can be named without a checkout"
+			return nil, "no source of its models can be named: no model it is known to call is in model_routing"
 		}
 	}
 	if co == nil {
@@ -6949,11 +7002,9 @@ func launchCraftModelLayers(env *cloudEnv, co *config.Config) []craft.Layer {
 // override a task carries (task.Overrides.Model), which is the lowest rung of
 // the same ladder (D1660) and which no flag of this launcher writes.
 //
-// It is the set the project's routing table is judged against at launch (R22):
-// a model the table does not route is a run with no source to be served from,
-// refused before anything is written. It is also the set the run's grant is
-// read from — the entries these models resolve to are the sources the grant
-// asks for (chainGrantSources).
+// It is the set the run's grant is read from: the entries these models resolve
+// to are the sources the grant asks for (chainGrantSources). What the routing
+// table is judged against at launch (R22) is launchCalledModels, a part of it.
 //
 // Each rung is read from the document the run's own resolution reads, resolved
 // over the installation's config: the crafts through the same two layers
@@ -6962,14 +7013,51 @@ func launchCraftModelLayers(env *cloudEnv, co *config.Config) []craft.Layer {
 // resolves them with (launchLevelModels), so the launcher and the runner cannot
 // disagree about what one configuration means.
 func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []string {
+	return launchModels(ctx, env, spec, nil)
+}
+
+// launchCalledModels are the models of launchRunModels a launch may be refused
+// over: without the merge judge's where the recipe never judges, and for a review
+// the reviewer's and the background model alone. A recipe that cannot be read, or
+// a review whose own model is not known, keeps every model.
+func launchCalledModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []string {
+	rcp, unknown := launchRecipeForLevels(ctx, spec)
+	if unknown {
+		return launchRunModels(ctx, env, spec)
+	}
+	return launchModels(ctx, env, spec, &calledBy{rcp})
+}
+
+// calledBy narrows launchModels to what one recipe calls; a nil *calledBy keeps
+// every model, and a nil recipe is the catalog's default.
+type calledBy struct{ rcp *recipe.Recipe }
+
+func (c *calledBy) review() bool { return c != nil && c.rcp != nil && c.rcp.Mode == recipe.ModeReview }
+
+// craft reports whether the recipe calls model as craft name's.
+func (c *calledBy) craft(cfg *config.Config, providers map[string]config.ModelProvider, name, model string) bool {
+	switch {
+	case c == nil:
+		return true
+	case !c.review():
+		return name != config.CraftMergeJudge || c.rcp != nil && recipe.UsesMergeJudge(c.rcp)
+	case name == config.CraftCoder:
+		// A provider coder's model is every stage's background model.
+		agent := cfg.Agent
+		agent.Models.Coder = model
+		return c.rcp.ReviewerIsCoder || config.EffectiveBackground(agent, providers) == model
+	}
+	return name == config.CraftSeniorReview
+}
+
+func launchModels(ctx context.Context, env *cloudEnv, spec *task.Spec, only *calledBy) []string {
 	cfg := launchLevelsConfig(ctx, env, spec)
-	// A resume with no checkout takes its models from the file at the ref, where
-	// the project layer's apply: a resume with no grant leaves its pause unmarked
-	// and is refused at its launch (D5181).
-	if spec.Resumes != "" {
-		if co := forgeRefConfig(ctx, env, spec); co != nil {
-			cfg = co
-		}
+	// A launch with no checkout takes its models from the file at the ref, where
+	// the project layer's apply: one that knows none asks for no slip, and a pool
+	// serves only under a slip (D5181, #7365).
+	co := forgeRefConfig(ctx, env, spec)
+	if co != nil {
+		cfg = co
 	}
 	if cfg == nil {
 		return nil
@@ -6980,24 +7068,37 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 			models = append(models, model)
 		}
 	}
-	levels, roles := launchLevelModels(ctx, env, spec, cfg)
+	providers, _, _ := layerRoutes(env.lc, cfg.Layer, spec.Repo)
+	called := func(craftName, model string) bool { return only.craft(cfg, providers, craftName, model) }
+	levels, roles, reviewer := launchLevelModels(ctx, env, spec, cfg, called)
+	if only.review() && reviewer == "" {
+		return launchRunModels(ctx, env, spec)
+	}
 	for _, model := range levels {
 		add(model)
 	}
 	eff, _ := craft.Resolve(launchCraftModelLayers(env, cfg), false)
 	for _, name := range config.CraftNames {
 		for _, model := range eff[name].Models.Or(eff[name].Model) {
-			add(model)
+			if called(name, model) {
+				add(model)
+			}
 		}
 	}
-	for _, model := range cfg.Agent.PinnedModels() {
-		add(model)
+	if only.review() {
+		add(config.EffectiveBackground(cfg.Agent, providers))
+	} else {
+		for _, model := range cfg.Agent.PinnedModels() {
+			add(model)
+		}
+		add(cfg.Agent.Model)
 	}
-	add(cfg.Agent.Model)
-	add(spec.Overrides.Model)
+	if called(config.CraftCoder, spec.Overrides.Model) {
+		add(spec.Overrides.Model)
+	}
 	// Alone and with no file read, these are not the run's models but the few
 	// this launch happens to know: a slip for them would refuse all the others.
-	if len(models) > 0 || launchFileConfig(ctx, env, spec) != nil {
+	if len(models) > 0 || co != nil || launchFileConfig(ctx, env, spec) != nil {
 		for _, model := range roles {
 			add(model)
 		}
@@ -7043,7 +7144,11 @@ func launchDiagnoseModel(ctx context.Context, env *cloudEnv, spec *task.Spec) st
 // none. It is no model of launchRunModels: a failed selector call leaves the
 // run its tests, so no gate may refuse a launch over it.
 func launchSelectorModel(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
-	cfg := launchLevelsConfig(ctx, env, spec)
+	// The workflow's test_selection is the file's, wherever launchRunModels read it.
+	cfg := forgeRefConfig(ctx, env, spec)
+	if cfg == nil {
+		cfg = launchLevelsConfig(ctx, env, spec)
+	}
 	if cfg == nil {
 		return ""
 	}
@@ -7065,25 +7170,35 @@ func launchSelectorModel(ctx context.Context, env *cloudEnv, spec *task.Spec) st
 // refused before its grant — so the configuration's own level blocks stand in
 // and this read asks about no model the refusal did not already cover.
 //
-// roles is that resolution's models of the crafts no level runs.
-func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config) (models, roles []string) {
+// roles is that resolution's models of the crafts no level runs, and reviewer the
+// model level 2 resolved to. called leaves out a craft's model the run never calls.
+func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, called func(craftName, model string) bool) (models, roles []string, reviewer string) {
 	recipe, _ := launchRecipeForLevels(ctx, spec)
 	r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard, false)
 	// The engine's write overwrites a running level's model and its coder fills a role, so its models are called whatever the resolution returns.
-	models = r.listed
+	add := func(craftName string, listed []string) {
+		for _, model := range listed {
+			if called(craftName, model) {
+				models = append(models, model)
+			}
+		}
+	}
+	for _, cn := range config.CraftNames {
+		add(cn, r.listed[cn])
+	}
 	for _, cn := range config.CraftNames {
 		c := r.lineup.Of(cn)
-		models = append(models, c.Models.Or(c.Model)...)
+		add(cn, c.Models.Or(c.Model))
 	}
 	if r.err == nil {
-		return append(models, r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model), r.roles
+		return append(models, r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model), r.roles, r.levels.L2.Model
 	}
 	for _, level := range []*config.LevelSetting{cfg.Agent.Levels.L1, cfg.Agent.Levels.L2, cfg.Agent.Levels.L3} {
 		if level != nil {
 			models = append(models, level.Model)
 		}
 	}
-	return models, r.roles
+	return models, r.roles, ""
 }
 
 // chainGrantSources are the sources of the table this run's grant covers: every
@@ -7160,10 +7275,20 @@ func chainRequiresPool(table routing.Table, models []string, repo string) bool {
 }
 
 // requiresPool is chainRequiresPool for one launch. A resume never does: its
-// pool is the paused run's (D3191).
+// pool is the paused run's (D3191). A launch whose models could not be read
+// does where every entry of the table is the launcher's pool alone.
 func (e *cloudEnv) requiresPool(ctx context.Context, spec *task.Spec) bool {
-	return spec.Resumes == "" && e.lc != nil && len(e.lc.ModelRouting) > 0 &&
-		chainRequiresPool(e.routes(ctx), launchRunModels(ctx, e, spec), spec.Repo)
+	if spec.Resumes != "" || e.lc == nil || len(e.lc.ModelRouting) == 0 {
+		return false
+	}
+	table, models := e.routes(ctx), launchCalledModels(ctx, e, spec)
+	if len(models) > 0 {
+		return chainRequiresPool(table, models, spec.Repo)
+	}
+	return len(table) > 0 && !slices.ContainsFunc(table, func(entry routing.Entry) bool {
+		// A pattern resolves to its own entry.
+		return !chainRequiresPool(table, []string{entry.Match}, spec.Repo)
+	})
 }
 
 // poolGate refuses a `--pool` no chain can resolve (CS12, D3176 as amended):
@@ -7174,7 +7299,7 @@ func (e *cloudEnv) requiresPool(ctx context.Context, spec *task.Spec) bool {
 // earlier, wherever it is written (claudeAccountFor).
 //
 // It runs after chainRoutingGate, which refuses a model no entry of the table
-// matches: the two read one table and one set of models (launchRunModels).
+// matches; this reads every model, so it refuses no name the grant could use.
 func (e *cloudEnv) poolGate(ctx context.Context, o *runOptions, spec *task.Spec) error {
 	if o == nil || o.pool == "" {
 		return nil

@@ -58,8 +58,8 @@ func newOrchestratorImportCmd() *cobra.Command {
 			"(fugaro orchestrator patch). An approval it carries is recorded with that\n" +
 			"person's name, and it binds the digest the dump gives: a dump that approves\n" +
 			"a spec the item no longer has is refused.\n\n" +
-			"--name imports into one of the project's named orchestrators instead of the\n" +
-			"project's own: `--name night` writes `<project>~night`'s plan and state nodes.",
+			"--name imports into one of the project's named orchestrators instead of your\n" +
+			"own: `--name night` writes `<project>~night`'s plan and state nodes.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runOrchestratorImport(cmd, &o) },
 	}
@@ -240,7 +240,7 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	if err := requireOwnBudgetDB(ctx, lc, db, "nothing was written"); err != nil {
 		return err
 	}
-	id, err := orchestratorIDFor(lc, o.name)
+	id, err := orchestratorIDFor(ctx, lc, o.name)
 	if err != nil {
 		return err
 	}

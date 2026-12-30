@@ -29,6 +29,10 @@
 // that names no credentials service has no address to send anything to, and the
 // command refuses in its own words later.
 //
+// Two callers ask it themselves, whatever the verdict: the daemon before it uses
+// a published config (openDaemonBudget), and a launch of a long process each
+// time it reads that config again (cloudEnv.readConfig).
+//
 // WHAT AN UNREADABLE ANSWER DOES. An answer that could not be read at all -- a
 // permission the caller lacks, a transport the network dropped -- is one stderr
 // note, and the command goes on. That is not a hole in the fence: a writer of
@@ -62,8 +66,10 @@ import (
 	"strings"
 
 	"google.golang.org/api/googleapi"
+	"google.golang.org/api/option"
 	runapi "google.golang.org/api/run/v2"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -134,7 +140,11 @@ func installationCredentialsServiceURI(ctx context.Context, lc *localcfg.Config)
 	if lc == nil || lc.GCPProject == "" || lc.Region == "" {
 		return "", errors.New("the project or region is not known")
 	}
-	svc, err := runapi.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Run)...)
+	opts, err := gcp.RetryReads(ctx, lc.Endpoints.NoAuth, doctorAPIOpts(lc, "")...)
+	if err != nil {
+		return "", fmt.Errorf("the Cloud Run client could not be built (%s)", oneLineCLI(err.Error()))
+	}
+	svc, err := runapi.NewService(ctx, append(opts, option.WithEndpoint(lc.Endpoints.Run))...)
 	if err != nil {
 		return "", fmt.Errorf("the Cloud Run client could not be built (%s)", oneLineCLI(err.Error()))
 	}

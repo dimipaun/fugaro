@@ -325,7 +325,7 @@ func validateCheckout(p string, w Workflow) []Problem {
 	default:
 		// The doubled "or" is deliberate: this enum names all three values it
 		// accepts, and internal/config/layer_test.go pins the "must be baked
-		// or clone" prefix of the same message for a profile's checkout:.
+		// or clone" prefix of the same message for a template's checkout:.
 		add(p+".checkout", "must be baked or clone or shared; shared runs a shared dependency-layer image and clones the source at launch")
 		return ps
 	}

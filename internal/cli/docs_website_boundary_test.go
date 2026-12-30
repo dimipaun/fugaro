@@ -1311,6 +1311,11 @@ func TestWebsiteCanonicalHostAppearsOnlyInSiteYaml(t *testing.T) {
 		if hit.file == websiteFactsPath {
 			continue
 		}
+		// The app's own host, which site.yaml lists apart (#7342): it does not
+		// move with the site.
+		if !strings.Contains(strings.ReplaceAll(hit.text, "join."+host, ""), host) {
+			continue
+		}
 		// The Subscription Terms are generated from a document under docs/, and
 		// three clauses name the Licensor's own address: 29.1 where they are
 		// published, the privacy notice's URL and the notice email. That is the

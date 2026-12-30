@@ -11,6 +11,8 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+
+	"google.golang.org/api/googleapi"
 )
 
 const sweepRun = "20261107-090000-abcd"
@@ -322,9 +324,10 @@ func TestSweepHeldWorkIsNotOverdue(t *testing.T) {
 				}
 			}
 		}},
-		"a pause":    {by: "a question", state: func(s *orchestrator.State) { s.Decisions = append(s.Decisions, pause) }},
-		"a claim":    {by: "another orchestrator", set: func(h *sweepHarness) { h.tick.Claims = heldElsewhere{} }},
-		"the switch": {by: "switched off", set: func(h *sweepHarness) { h.tick.Caps.KillSwitch = true }},
+		"a pause":          {by: "a question", state: func(s *orchestrator.State) { s.Decisions = append(s.Decisions, pause) }},
+		"a claim":          {by: "another orchestrator", set: func(h *sweepHarness) { h.tick.Claims = heldElsewhere{} }},
+		"another approver": {by: "a daemon of owner", set: func(h *sweepHarness) { h.tick.Caps.Approvers = []string{"someone@example.com"} }},
+		"the switch":       {by: "switched off", set: func(h *sweepHarness) { h.tick.Caps.KillSwitch = true }},
 		"a person's hold": {by: "a person", state: func(s *orchestrator.State) {
 			s.Facts = map[string]orchestrator.Fact{orchestrator.HoldFactKey("wi-1"): {Value: "wait", By: orchestrator.Person}}
 		}},
@@ -603,5 +606,39 @@ func TestSweepCountsOnlyTheHoldThatAsks(t *testing.T) {
 				t.Errorf("two hours in: %+v, questions %+v, want held and no question", got, h.questions())
 			}
 		})
+	}
+}
+
+type countedExecutions struct {
+	asked *int
+	err   error
+}
+
+func (e countedExecutions) RunGoing(context.Context, string) (bool, error) {
+	*e.asked++
+	return false, e.err
+}
+
+// In an outage one abandoned attempt asks the platform, and the others are held
+// by the breaker it opens. None is closed.
+func TestSweepAsksAPlatformThatIsDownOnce(t *testing.T) {
+	now := o6Now()
+	a, ia := o6OpenItem("wi-1", sweepRun, now.Add(-time.Hour), now.Add(-time.Hour))
+	b, ib := o6OpenItem("wi-2", "20261107-090000-bcde", now.Add(-time.Hour), now.Add(-time.Hour))
+	a.Title, b.Title = "edited since", "edited since"
+	h := newSweep(t, newHarness(t, tickState(t, now, []orchestrator.WorkItem{a, b}, []orchestrator.Intent{ia, ib}), now), now)
+	h.tick.Breakers = &orchestrator.Breakers{Now: func() time.Time { return h.clock.at }}
+	asked := 0
+	h.tick.Executions = countedExecutions{&asked, orchestrator.TagDep(orchestrator.DepCloudRun, &googleapi.Error{Code: 503})}
+	if err := h.cycle(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if asked != 1 {
+		t.Errorf("the platform was asked %d times in one cycle, want once", asked)
+	}
+	for _, it := range h.state().Intents {
+		if it.Outcome != "" {
+			t.Errorf("the attempt %s was closed as %s", it.ID, it.Outcome)
+		}
 	}
 }

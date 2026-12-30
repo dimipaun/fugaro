@@ -131,7 +131,7 @@ func TestDocsCredentialsRunbookSaysWhatTheLaunchWires(t *testing.T) {
 		"the launch wires the service",
 		"FUGARO_CREDENTIALS_SERVICE_URL",
 		"a per-repository job of a repository whose root has been re-applied with the switch on carries its address",
-		"so does the shared project job a switched profile sends its runs to",
+		"so does the shared project job a switched job shape sends its runs to",
 		"shared project job",
 		"byte for byte what it was",
 		"A *told* shared job is admitted by the published policy",

@@ -254,7 +254,7 @@ func (e *initEngine) foldBacklog(ctx context.Context) {
 	// The fold is the project's own orchestrator's backlog: `fugaro update` knows
 	// no names, and the node it writes is the one the login unit it installs
 	// drives.
-	id, err := orchestratorID(e.lc)
+	id, err := orchestratorID(ctx, e.lc)
 	if err != nil {
 		r.warn(fmt.Sprintf("%s was not folded into the backlog: %s", backlog.Dir, safetext.FieldErr(err)))
 		return

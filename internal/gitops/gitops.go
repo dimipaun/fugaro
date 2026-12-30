@@ -173,7 +173,23 @@ type Repo struct {
 	// (a core.fsmonitor command or a filter driver an agent wrote into
 	// .git/config), whether they come from the process or from Env.
 	StripEnv []string
+	// WaitDelay replaces gitWaitDelay when it is set.
+	WaitDelay time.Duration
+	// fence and confined are set by confine alone.
+	fence    []string
+	confined bool
 }
+
+// confine is r for git commands that a live agent can make run its own: they
+// start under fence, with no credential in their environment.
+func (r *Repo) confine(fence []string) *Repo {
+	c := *r
+	c.fence, c.confined = fence, true
+	return &c
+}
+
+// confinedEnv is an allow-list: the runner's environment holds secrets the agent does not have.
+var confinedEnv = []string{"HOME", "PATH", "TMPDIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH"}
 
 // Open returns the checkout at dir.
 func Open(dir string, env []string) (*Repo, error) {
@@ -321,6 +337,12 @@ func (r *Repo) Environ() []string { return r.processEnv() }
 // processEnv is the environment of every git call: the process's, then Env.
 func (r *Repo) processEnv() []string {
 	env := append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), r.Env...)
+	if r.confined {
+		return slices.DeleteFunc(append(env, "GIT_NO_LAZY_FETCH=1"), func(kv string) bool {
+			k, _, _ := strings.Cut(kv, "=")
+			return !slices.Contains(confinedEnv, k)
+		})
+	}
 	// A provider key (FUGARO_PROVIDER_KEY_*) is the gateway's alone, and the
 	// budget marker is the run's: no git call, and nothing git runs, ever sees
 	// either, whatever StripEnv says. The marker is a secret as soon as the
@@ -422,11 +444,11 @@ func (r *Repo) gitRun(ctx context.Context, env, prefix []string, in io.Reader, o
 	if err != nil {
 		return err
 	}
-	cmd.WaitDelay = gitWaitDelay
+	cmd.WaitDelay = cmp.Or(r.WaitDelay, gitWaitDelay)
 	cmd.Stdin = in
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = out, &stderr
-	err = cmd.Run()
+	err = runCmd(ctx, cmd, r.fence)
 	if err != nil && errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil && cmd.ProcessState != nil && cmd.ProcessState.Success() {
 		// git itself exited 0; WaitDelay fired only because a leaked
 		// descendant still held the output pipe open. git had already
@@ -759,13 +781,84 @@ func (r *Repo) Worktree(ctx context.Context, rev, dir string) error {
 	if _, err := r.git(ctx, withLFSFiltersOff("fetch", "--quiet", "origin", rev)...); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("removing %s before adding it as a worktree: %w", dir, err)
+	return r.addWorktree(ctx, "FETCH_HEAD", dir)
+}
+
+// LocalWorktree adds sha, a commit already in the checkout, as a detached
+// worktree at dir, replacing what is there. It fetches nothing, and LFS files
+// stay pointers. git runs under fence, an argv prefix that may be empty, with
+// no credential: a live agent can plant a command after Harden looked.
+func (r *Repo) LocalWorktree(ctx context.Context, fence []string, sha, dir string) error {
+	if !ValidCommitSHA(sha) {
+		return fmt.Errorf("adding a worktree at %s: not a full commit hash", safetext.OneLine(sha))
 	}
-	if _, err := r.git(ctx, "worktree", "prune"); err != nil {
+	r = r.confine(fence)
+	if err := r.addWorktree(ctx, sha, dir, "--no-checkout"); err != nil {
 		return err
 	}
-	_, err := r.git(ctx, withLFSFiltersOff("worktree", "add", "--quiet", "--detach", dir, "FETCH_HEAD")...)
+	return r.fillWorktree(ctx, sha, dir)
+}
+
+// fillWorktree writes sha's files, and the index, of the empty worktree at
+// dir. git runs on a new, empty repository that borrows only the checkout's
+// objects: the agent can write the checkout's config and info/attributes, and
+// either changes what a file's bytes become.
+func (r *Repo) fillWorktree(ctx context.Context, sha, dir string) error {
+	w := *r
+	w.Dir = dir
+	paths, err := w.git(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index", "--git-path", "objects")
+	if err != nil {
+		return err
+	}
+	index, objects, _ := strings.Cut(paths, "\n")
+	own, err := os.MkdirTemp("", "fugaro-checkout-")
+	if err != nil {
+		return fmt.Errorf("making a repository for the checkout: %w", err)
+	}
+	defer os.RemoveAll(own)
+	format := "sha1"
+	if len(sha) == 64 {
+		format = "sha256"
+	}
+	if _, err := w.git(ctx, "init", "--quiet", "--bare", "--template=", "--object-format="+format, own); err != nil {
+		return err
+	}
+	env, prefix := w.trueHistory()
+	env = append(env, "GIT_DIR="+own, "GIT_WORK_TREE="+dir, "GIT_OBJECT_DIRECTORY="+objects, "GIT_INDEX_FILE="+index)
+	return w.gitRun(ctx, env, prefix, nil, nil, withLFSFiltersOff("-c", "core.attributesFile="+os.DevNull, "read-tree", "--reset", "-u", sha)...)
+}
+
+func (r *Repo) addWorktree(ctx context.Context, rev, dir string, opts ...string) error {
+	if err := r.removeWorktree(ctx, dir); err != nil {
+		return err
+	}
+	// The agent can write refs/replace and a sparse checkout: another tree, or part of one.
+	args := append([]string{"-c", "core.sparseCheckout=false", "--no-replace-objects", "worktree", "add", "--quiet", "--detach"}, opts...)
+	_, err := r.git(ctx, withLFSFiltersOff(append(args, dir, rev)...)...)
+	return err
+}
+
+// RemoveWorktree removes the worktree at dir and its administration. A dir
+// that is no worktree, or is not there, is no error. git runs as LocalWorktree's
+// does, and a cancelled ctx does not stop it.
+func (r *Repo) RemoveWorktree(ctx context.Context, fence []string, dir string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), removeWorktreeTimeout)
+	defer cancel()
+	return r.confine(fence).removeWorktree(ctx, dir)
+}
+
+const removeWorktreeTimeout = 30 * time.Second
+
+func (r *Repo) removeWorktree(ctx context.Context, dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("removing the worktree %s: %w", dir, err)
+	}
+	// Not prune: it empties whatever a link the agent put in .git/worktrees names.
+	// Twice --force, as a git killed inside `worktree add` leaves its entry locked.
+	_, err := r.git(ctx, "worktree", "remove", "--force", "--force", dir)
+	if exitCode(err) == 128 { // no such worktree
+		return nil
+	}
 	return err
 }
 
@@ -1828,6 +1921,9 @@ var ErrForeignTip = errors.New("something else pushed to the branch")
 // ErrBranchGone means PushExisting found no remote branch to update.
 var ErrBranchGone = errors.New("the branch no longer exists on origin")
 
+// ErrLFSUpload means a push stopped at its LFS objects, before the ref moved.
+var ErrLFSUpload = errors.New("uploading LFS objects")
+
 // RemoteTip returns the commit branch points at on origin, or "" when
 // origin has no such branch. It can run while the agent controls .git/config,
 // so it reads origin's URL under PushFastForward's checks.
@@ -1843,7 +1939,8 @@ func (r *Repo) RemoteTip(ctx context.Context, branch string) (string, error) {
 	return tip, hideURL(err, url)
 }
 
-// Push pushes HEAD to the run branch on origin. The agent may already have
+// Push pushes sha, the full ID of the commit the caller checked, to the run
+// branch on origin: HEAD can have moved since. The agent may already have
 // pushed the branch and then amended or rebased it, so the push is forced,
 // but under a lease: the remote branch is overwritten only if it is absent
 // or its tip is a commit that belongs to this run (see tipBelongsToRun). A
@@ -1851,9 +1948,12 @@ func (r *Repo) RemoteTip(ctx context.Context, branch string) (string, error) {
 // fugaro/ branches are ever pushed, so the base branch cannot be touched,
 // and the suffix is validated as a real branch name so the refspec can't be
 // used to reach some other ref.
-func (r *Repo) Push(ctx context.Context, branch string) error {
+func (r *Repo) Push(ctx context.Context, branch, sha string) error {
 	if err := checkRunBranch(ctx, r, branch); err != nil {
 		return err
+	}
+	if !IsFullSHA(sha) {
+		return fmt.Errorf("refusing to push %q: not a full commit SHA", sha)
 	}
 	ref := "refs/heads/" + branch
 	tip, err := r.remoteTip(ctx, ref)
@@ -1869,15 +1969,19 @@ func (r *Repo) Push(ctx context.Context, branch string) error {
 			return fmt.Errorf("%s on origin is at %s, a commit this run never had: %w, so it is not overwritten", branch, tip, ErrForeignTip)
 		}
 	}
-	head, err := r.HeadSHA(ctx)
-	if err != nil {
+	if err := r.pushLFS(ctx, ref, sha, tip); err != nil {
 		return err
 	}
-	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
-		return err
-	}
-	_, err = r.git(ctx, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", "HEAD:"+ref)
-	return classified(err)
+	return classified(r.pushCommit(ctx, ref, sha, tip))
+}
+
+// pushCommit pushes sha to ref, leased on tip. git sends the commits it walks,
+// so they must be the ones the guards read (trueHistory).
+func (r *Repo) pushCommit(ctx context.Context, ref, sha, tip string) error {
+	env, prefix := r.trueHistory()
+	return r.withHistory(ctx, func() error {
+		return r.gitRun(ctx, env, prefix, nil, nil, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", sha+":"+ref)
+	})
 }
 
 // pushLFS uploads the LFS objects sha reaches and tip does not, before the
@@ -1899,17 +2003,19 @@ func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
 		return err
 	}
 	// The endpoint goes in the prefix, which an error never prints.
-	prefix := append(slices.Clone(noHooks), "-c", "lfs.locksverify=false")
+	env, prefix := r.trueHistory()
+	prefix = append(prefix, "-c", "lfs.locksverify=false")
 	if endpoint != "" {
 		prefix = append(prefix, "-c", "lfs.pushurl="+endpoint)
 	}
-	var out bytes.Buffer
-	if err := r.gitRun(ctx, r.processEnv(), prefix, strings.NewReader(ref+" "+sha+" "+ref+" "+tip+"\n"), &out, "lfs", "pre-push", "origin"); err != nil {
+	if err := r.withHistory(ctx, func() error {
+		return r.gitRun(ctx, env, prefix, strings.NewReader(ref+" "+sha+" "+ref+" "+tip+"\n"), io.Discard, "lfs", "pre-push", "origin")
+	}); err != nil {
 		msg := strings.TrimSpace(err.Error())
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 			msg = msg[i+1:]
 		}
-		return fmt.Errorf("uploading LFS objects: %s", msg)
+		return fmt.Errorf("%w: %s", ErrLFSUpload, msg)
 	}
 	return nil
 }
@@ -1945,7 +2051,8 @@ func (r *Repo) lfsPushEndpoint(ctx context.Context) (string, error) {
 // usesLFS reports whether any .gitattributes in sha's tree names the lfs
 // filter.
 func (r *Repo) usesLFS(ctx context.Context, sha string) (bool, error) {
-	_, err := r.git(ctx, "grep", "-q", "-F", "filter=lfs", sha, "--", ".gitattributes", ":(glob)**/.gitattributes")
+	env, prefix := r.trueHistory()
+	err := r.gitRun(ctx, env, prefix, nil, nil, "grep", "-q", "-F", "filter=lfs", sha, "--", ".gitattributes", ":(glob)**/.gitattributes")
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
 		return false, nil
@@ -1953,17 +2060,20 @@ func (r *Repo) usesLFS(ctx context.Context, sha string) (bool, error) {
 	return err == nil, err
 }
 
-// PushExisting pushes HEAD to a branch that must still be on origin at
-// expected, the commit the run started from, as a follow-up's is. When
+// PushExisting pushes sha, as Push takes it, to a branch that must still be on
+// origin at expected, the commit the run started from, as a follow-up's is. When
 // the remote branch is gone (its pull request was merged and the branch
 // deleted) it refuses with ErrBranchGone rather than recreate it. When it
-// is anywhere but expected, or HEAD itself (a retried push), someone else
+// is anywhere but expected, or sha itself (a retried push), someone else
 // pushed to it, even a rewind to an older commit, and it refuses with
 // ErrForeignTip. The lease is on the tip it checked, so a change between
 // the check and the push fails the push too.
-func (r *Repo) PushExisting(ctx context.Context, branch, expected string) error {
+func (r *Repo) PushExisting(ctx context.Context, branch, sha, expected string) error {
 	if err := checkRunBranch(ctx, r, branch); err != nil {
 		return err
+	}
+	if !IsFullSHA(sha) {
+		return fmt.Errorf("refusing to push %q: not a full commit SHA", sha)
 	}
 	ref := "refs/heads/" + branch
 	tip, err := r.remoteTip(ctx, ref)
@@ -1973,17 +2083,13 @@ func (r *Repo) PushExisting(ctx context.Context, branch, expected string) error 
 	if tip == "" {
 		return fmt.Errorf("%s no longer exists on origin; not recreating it: %w", branch, ErrBranchGone)
 	}
-	head, err := r.HeadSHA(ctx)
-	if err != nil {
-		return err
-	}
-	if expected == "" || (tip != expected && tip != head) {
+	if expected == "" || (tip != expected && tip != sha) {
 		return fmt.Errorf("%s on origin is at %s, not %s where this run started: %w, so it is not overwritten", branch, tip, expected, ErrForeignTip)
 	}
-	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
+	if err := r.pushLFS(ctx, ref, sha, tip); err != nil {
 		return err
 	}
-	if _, err = r.git(ctx, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", "HEAD:"+ref); err != nil {
+	if err = r.pushCommit(ctx, ref, sha, tip); err != nil {
 		// A push that landed after the check fails the lease: that is
 		// someone else's push, like one the check saw.
 		now, rerr := r.remoteTip(ctx, ref)

@@ -4,6 +4,8 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,9 +16,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/routing"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 func TestChainRequiresPool(t *testing.T) {
@@ -236,20 +245,219 @@ func TestPoolRequiredWithAnUnreadableFileAnswersAsBefore(t *testing.T) {
 	}
 }
 
+// poolOnlyNoModel is a pool-only installation whose own config names no model:
+// only the repository's file does.
+func poolOnlyNoModel(t *testing.T, table string) *slipLaunchRig {
+	t.Helper()
+	return newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
+		f.appendConfig(t, "model_routing:\n"+table)
+		projectJobCheckoutYAML(t, cascadeLaunchYAML)
+	})
+}
+
+const poolOnlyRoute = "  - {match: \"claude-*\", chain: [{kind: launcher-pool}]}\n"
+
+// The daemon launches with no checkout, and the project layer's models resolve
+// only over the file at the ref: a pool-only launch still gets its slip (#7365).
+func TestALaunchWithNoCheckoutReadsItsModelsAtTheRef(t *testing.T) {
+	r := poolOnlyNoModel(t, poolOnlyRoute)
+	layer := "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  agent:\n    models:\n      coder: claude-sonnet-5-5\n"
+	r.spec.ProjectLayer = &task.ProjectLayer{SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(layer))), YAML: layer}
+	// A layer applies to a file that names its project and GCP project.
+	serveRepoFile(t, strings.Replace(cascadeLaunchYAML, "project: aurora\n", "project: aurora\ngcp_project: proj-1234\n", 1), nil)
+	t.Chdir(t.TempDir())
+	if env := r.launch(t, grantSlip); !slices.Contains(env, envSlip+"="+fakeSlipID) {
+		t.Fatalf("the launch handed the job %v and said %q, want its slip", env, r.warned)
+	}
+	if !r.req.PoolRequired || !slices.Equal(r.req.Sources, []creds.GrantSource{{Kind: string(routing.KindLauncherPool)}}) {
+		t.Errorf("the grant call asked %+v, want the launcher's pool, required", r.req)
+	}
+}
+
+// With no model known, a launch is refused where the table has no other source,
+// and starts with no slip and a warning where it may have one.
+func TestALaunchThatKnowsNoModelIsRefusedOnAPoolOnlyTable(t *testing.T) {
+	ask := func(t *testing.T, table string) (*slipLaunchRig, []string, error) {
+		r := poolOnlyNoModel(t, table)
+		serveRepoFile(t, "", errors.New("the forge did not answer"))
+		t.Chdir(t.TempDir())
+		env, err := runSlipEnv(context.Background(), r.env, r.spec, appSlug, "a@p.iam.gserviceaccount.com", launchCredsURL)
+		return r, env, err
+	}
+	var held *noSlipError
+	if _, _, err := ask(t, poolOnlyRoute); !errors.As(err, &held) {
+		t.Errorf("a pool-only table answered %v, want the refusal the daemon holds the launch on", err)
+	}
+	r, env, err := ask(t, poolOnlyRoute+"  - {match: \"other-*\", chain: [{kind: anthropic}]}\n")
+	if err != nil || env != nil || !strings.Contains(r.warned.String(), "without a slip") {
+		t.Errorf("a table with another source answered %v, %v saying %q, want no slip and the warning", env, err, r.warned)
+	}
+}
+
 // The service refuses every call of a slip that covers no source, so a launch
 // that can name none keeps the project's own sources by asking for no slip.
 func TestASlipThatWouldCoverNoSourceIsNotAskedFor(t *testing.T) {
-	r := newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
-		f.appendConfig(t, "model_routing:\n  - {match: \"claude-*\", chain: [{kind: launcher-pool}, {kind: anthropic}]}\n")
-		projectJobCheckoutYAML(t, cascadeLaunchYAML)
-	})
+	r := poolOnlyNoModel(t, "  - {match: \"other-*\", chain: [{kind: launcher-pool}, {kind: anthropic}]}\n")
 	serveRepoFile(t, cascadeLaunchYAML, nil)
 	t.Chdir(t.TempDir())
-	if models := launchRunModels(context.Background(), r.env, r.spec); len(models) != 0 {
-		t.Fatalf("the fixture's launch reads the models %v, want none", models)
+	env, err := runSlipEnv(context.Background(), r.env, r.spec, appSlug, "a@p.iam.gserviceaccount.com", launchCredsURL)
+	if err != nil || env != nil || !strings.Contains(r.warned.String(), "no source of its models") {
+		t.Errorf("answered %v, %v saying %q, want no slip and the warning", env, err, r.warned)
 	}
-	env := r.launch(t, grantSlip)
-	if r.calls != 0 || slices.Contains(env, envSlip+"="+fakeSlipID) || !strings.Contains(r.warned.String(), "no source of its models") {
-		t.Errorf("made %d grant calls, handed %v, said %q", r.calls, env, r.warned)
+}
+
+const gonePoolTable = "model_routing:\n  - {match: \"claude-*\", chain: [{kind: launcher-pool}, {kind: pool, pool: subscription}]}\ncrafts:\n  coder: {model: claude-sonnet-5-5}\n"
+
+// gonePoolRig is a launch whose routing names a pool the policy does not hold.
+func gonePoolRig(t *testing.T, table string) *slipLaunchRig {
+	t.Helper()
+	return newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
+		f.appendConfig(t, table)
+		projectJobCheckoutYAML(t, cascadeLaunchYAML)
+	})
+}
+
+func refusePools(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+	for _, s := range req.Sources {
+		if s.Pool != "" {
+			return credsvc.SlipGrantResponse{}, errors.New("the installation's credentials service refused the grant call (400)")
+		}
 	}
+	return grantSlip(req)
+}
+
+func TestARunLeftOnlyAGonePoolIsNotStarted(t *testing.T) {
+	gonePoolRig(t, gonePoolTable).refused(t, `the pool "subscription" is not published; ask an operator to check the routing`, refusePools)
+}
+
+// Another source that needs no slip keeps the launch going, with the warning.
+func TestAGonePoolBesideAnotherSourceStillLaunches(t *testing.T) {
+	r := gonePoolRig(t, strings.Replace(gonePoolTable, "pool: subscription}", "pool: subscription}, {kind: anthropic, admit: [acme/app]}", 1))
+	r.launch(t, refusePools)
+	if !strings.Contains(r.warned.String(), "slip was not granted") {
+		t.Errorf("the launch said %q, want the warning", r.warned)
+	}
+}
+
+// A review never calls its coder, so only a gone pool of the reviewer's stops it.
+func TestAReviewIsNotRefusedOverItsCodersGonePool(t *testing.T) {
+	r := gonePoolRig(t, "model_routing:\n"+
+		"  - {match: \"claude-sonnet-*\", chain: [{kind: launcher-pool}, {kind: pool, pool: subscription}]}\n"+
+		"  - {match: \"claude-opus-*\", chain: [{kind: launcher-pool}, {kind: pool, pool: subscription}, {kind: anthropic, admit: [acme/app]}]}\n")
+	// As on a machine whose own config states the crafts it published.
+	crafts := config.Crafts{Coder: config.Craft{Model: "claude-sonnet-5-5"}, SeniorReview: config.Craft{Model: "claude-opus-5-5"}}
+	p, _, err := r.env.policy.read(t.Context(), r.env.lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Crafts, r.env.lc.Crafts = &crafts, crafts
+	text, _ := recipe.CatalogText("review-only")
+	r.spec.Recipe = &task.Recipe{Name: "review-only", Source: string(recipe.SourceCatalog), YAML: string(text)}
+	r.launch(t, refusePools)
+	if !strings.Contains(r.warned.String(), "slip was not granted") {
+		t.Errorf("the launch said %q, want the warning", r.warned)
+	}
+}
+
+// A refused slip over the published config reads it again and asks once more.
+func TestARefusedSlipIsAskedAgainOverTheNewRouting(t *testing.T) {
+	r := gonePoolRig(t, gonePoolTable)
+	r.env.lc.MarkPublished()
+	r.f.run.AddServiceURI(infra.CredentialsServiceName, launchCredsURL)
+	prev := sharedFetch
+	t.Cleanup(func() { sharedFetch = prev })
+	reads := 0
+	sharedFetch = func(ctx context.Context, _ func(string) string, _ time.Time, _, _ string) (*localcfg.Config, string, error) {
+		if reads++; !skipsFreshCache(ctx) {
+			t.Error("the second read may answer from the cache")
+		}
+		now := *r.env.lc
+		now.ModelRouting = routing.Table{{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindLauncherPool}}}}
+		return &now, "", nil
+	}
+	if env := r.launch(t, refusePools); !slices.Contains(env, envSlip+"="+fakeSlipID) {
+		t.Errorf("the launch handed the job %v, want its slip", env)
+	}
+	if r.calls != 2 || reads != 1 || !r.req.PoolRequired {
+		t.Errorf("%d grant calls and %d reads, the last asking %+v; want 2, 1 and pool_required", r.calls, reads, r.req)
+	}
+}
+
+// The second ask is over the whole new config: a coder model published with its
+// route is the one the slip covers.
+func TestARefusedSlipIsAskedAgainOverTheNewCrafts(t *testing.T) {
+	r := gonePoolRig(t, gonePoolTable)
+	r.env.lc.MarkPublished()
+	r.f.run.AddServiceURI(infra.CredentialsServiceName, launchCredsURL)
+	prev := sharedFetch
+	t.Cleanup(func() { sharedFetch = prev })
+	sharedFetch = func(context.Context, func(string) string, time.Time, string, string) (*localcfg.Config, string, error) {
+		now := *r.env.lc
+		now.Crafts.Coder.Model = "new/coder"
+		now.ModelRouting = routing.Table{
+			{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindLauncherPool}}},
+			{Match: "new/*", Chain: []routing.Source{{Kind: routing.KindAnthropic, Admit: []string{"acme/app"}}}},
+		}
+		return &now, "", nil
+	}
+	r.launch(t, refusePools)
+	if want := (creds.GrantSource{Kind: string(routing.KindAnthropic)}); !slices.Contains(r.req.Sources, want) {
+		t.Errorf("the last ask covers %+v, want the new coder's %+v among them", r.req.Sources, want)
+	}
+}
+
+// Only a launch over the published config has another one to read: an edit of a
+// local file is the next launch's.
+func TestARefusedSlipOverALocalFileReadsNothingAgain(t *testing.T) {
+	r := gonePoolRig(t, gonePoolTable)
+	r.f.rewriteConfig(t, ", {kind: pool, pool: subscription}", "")
+	r.refused(t, "is not published", refusePools)
+}
+
+// Gone is judged by the policy as it stands, not by the launch's first read.
+func TestAGonePoolIsJudgedByTheCurrentPolicy(t *testing.T) {
+	r := gonePoolRig(t, gonePoolTable)
+	p, _, err := r.env.policy.read(t.Context(), r.env.lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.CraftPools = []config.Pool{{Name: "subscription"}}
+	r.refused(t, "is not published", refusePools)
+}
+
+// A live pool beside a gone one still serves the run.
+func TestALivePoolBesideAGoneOneStillLaunches(t *testing.T) {
+	r := gonePoolRig(t, strings.Replace(gonePoolTable, "pool: subscription}", "pool: subscription}, {kind: pool, pool: live}", 1))
+	publishPools(t, r.f.db, "live")
+	r.launch(t, refusePools)
+	if !strings.Contains(r.warned.String(), "slip was not granted") {
+		t.Errorf("the launch said %q, want the warning", r.warned)
+	}
+}
+
+// What the service says of the launcher's own pool is what they can fix.
+func TestAGonePoolHidesNoBetterRefusal(t *testing.T) {
+	for want, refusal := range map[string]error{
+		"you have no pool": &noPoolError{"you have no pool"},
+		"--pool NAME":      &multiplePoolsError{pools: []string{"a", "b"}},
+	} {
+		gonePoolRig(t, gonePoolTable).refused(t, want, func(credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+			return credsvc.SlipGrantResponse{}, refusal
+		})
+	}
+}
+
+// publishPools publishes a policy holding these pools.
+func publishPools(t *testing.T, db *gcpfake.RTDB, names ...string) {
+	t.Helper()
+	var node map[string]any
+	if err := json.Unmarshal([]byte(projectJobPolicy), &node); err != nil {
+		t.Fatal(err)
+	}
+	var pools []any
+	for _, name := range names {
+		pools = append(pools, map[string]any{"name": name, "owner": "test@example.com", "strategy": "round-robin", "members": []any{}})
+	}
+	node["craft_pools"] = pools
+	db.Set(projectpolicy.PathShared(), node)
 }

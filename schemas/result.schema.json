@@ -250,7 +250,7 @@
         }
       }
     },
-    "memory_limit_bytes": { "type": "integer", "minimum": 1, "description": "The memory of the run's job profile, in bytes. Absent for a run on no profile job or whose policy could not say." },
+    "memory_limit_bytes": { "type": "integer", "minimum": 1, "description": "The memory of the run's job shape, in bytes. Absent for a run on no profile job or whose policy could not say." },
     "switches": {
       "type": "array",
       "description": "The run's switch log (D140): every credential switch the credentials service reported on one of this run's calls, in the order the gateway settled the answers that carried them. Names and reason words of the service's contract, never a credential value, and nothing reads it to decide anything. Absent for a run that never switched, and in records written before this field existed.",
@@ -295,7 +295,9 @@
         "authors": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 }, "description": "Display name to the number of that author's comments used." },
         "untrusted_authors": { "type": "array", "maxItems": 20, "items": { "type": "string" }, "description": "Display names whose comments were dropped as untrusted, sorted." },
         "untrusted_author_count": { "type": "integer", "minimum": 0, "description": "How many distinct untrusted authors were dropped, those beyond the 20 named included." },
-        "omitted": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 }, "description": "Comments left out, by reason." }
+        "omitted": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 }, "description": "Comments left out, by reason." },
+        "person_commits": { "type": "array", "items": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" }, "description": "The branch's commits no run made, full names, oldest first; after a rewrite the old names and the new. Empty is none, absent is unknown." },
+        "person_commits_unsure": { "type": "boolean", "description": "The list rests on a doubt (an unreadable record, a head no longer on the branch), so it may name a run's own commits." }
       }
     },
     "halt": {
@@ -463,6 +465,7 @@
     },
     "pushed_head": { "type": "string", "minLength": 1, "description": "The commit the run pushed, set right after a successful push." },
     "pushing_head": { "type": "string", "minLength": 1, "description": "The commit a push was about to send, saved before it and cleared once its result is known: a run that ended with one stopped during its push, which may have landed." },
+    "cut_head": { "type": "string", "minLength": 1, "description": "The commit of a push that failed without a refusal (cut short, or a dropped connection) and that the branch did not show while the run could still look: it may have landed since. Cleared by a later push that landed." },
     "finalize_reserve_s": { "type": "number", "exclusiveMinimum": 0, "description": "The workflow's timeouts.finalize_reserve at the task's ref, overrides applied, in seconds; cancel floors its grace with it." },
     "reviewed": {
       "type": "array",
@@ -826,7 +829,7 @@
               "summary": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The reviewer's own summary of the finding, clipped to 200 runes (runstore.MaxToleratedTitle) and redacted by the runner. It is the one piece of the finding's text the record carries, and the line the follow-up task and the report show." },
               "reason": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The one-line why the deferral took effect, clipped to 200 runes (runstore.MaxTriageLine): the judge's reason, the table's sentence or the cap's." },
               "group": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The key that puts this deferral in the same follow-up task as the others that carry it, clipped to 200 runes (runstore.MaxTriageLine). Absent for a finding that is its own task (T-TR10)." },
-              "source": { "enum": ["agent", "table", "fail_safe", "cap"], "description": "Where the deferral came from (runstore.TriageSource): the judge's word, the table's tolerance, or the cap's. The same four values `triage`'s entries carry, so one vocabulary serves both blocks; `fail_safe` is in it for that reason and cannot occur here — a failed or unreadable call blocks every finding the table blocks (D1846), so it defers nothing." }
+              "source": { "enum": ["agent", "table", "fail_safe", "cap", "person"], "description": "Where the deferral came from (runstore.TriageSource): the judge's word, the table's tolerance, the cap's, or `person` — a finding about the task's scope on a file only a person's commits changed (docs/persons-commits), which `fugaro followups` never files and no `triage` entry carries. The other four are the values `triage`'s entries carry; `fail_safe` is in it for that reason and cannot occur here — a failed or unreadable call blocks every finding the table blocks (D1846), so it defers nothing." }
             }
           }
         },

@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { SPEND_STATEMENT } from './spend.js';
+import { SPEND_NOTICE, SPEND_STATEMENT } from './spend.js';
 
 const PAGE_SOURCE = readFileSync(
   join(import.meta.dirname, '..', '..', '..', 'website', 'src', 'pages', 'privacy.astro'),
@@ -94,4 +94,9 @@ test('the sentence names the operator\'s account and not Fugaro\'s caps', () => 
     SPEND_STATEMENT.includes('your own model account') && SPEND_STATEMENT.includes('not to Fugaro\'s caps'),
     'the spend sentence does not say whose account the conversation is billed to and whose caps do not cover it (D116)',
   );
+});
+
+test('the About page’s short text says the same two facts', () => {
+  assert.match(SPEND_NOTICE, /your own model account/);
+  assert.match(SPEND_NOTICE, /Fugaro’s spending limits don’t cover it yet/);
 });

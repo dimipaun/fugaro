@@ -776,7 +776,8 @@ func (s *enginesMoveStage) unrouted(ctx context.Context) (ask func(model string)
 	}, ""
 }
 
-// publishedNode is the policy node as published.
+// publishedNode is the policy node as published, carried forward: this stage
+// runs before the one that migrates it.
 func (s *enginesMoveStage) publishedNode(ctx context.Context) (*projectpolicy.Policy, error) {
 	lc, db, err := budgetDBFor(ctx, s.e.lc)
 	if err != nil {
@@ -789,7 +790,7 @@ func (s *enginesMoveStage) publishedNode(ctx context.Context) (*projectpolicy.Po
 	if !found {
 		return &projectpolicy.Policy{}, nil
 	}
-	p, _, err := projectpolicy.Decode(raw)
+	p, _, err := projectpolicy.DecodeCarriedForward(raw)
 	if err != nil || p == nil {
 		return nil, cmp.Or(err, errors.New("the policy node is empty"))
 	}

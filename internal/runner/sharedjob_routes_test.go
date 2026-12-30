@@ -17,8 +17,8 @@ import (
 // policy publish` writes them (internal/cli's policyProviders copies the
 // operator's own providers block into the node whole).
 func sharedJobPolicy(baseURL string) string {
-	return strings.Replace(projectPolicyFor(`["github/acme/*"]`, ""), `{"version":9,`,
-		`{"version":9,"providers":{"openrouter":{"kind":"anthropic-compat","base_url":"`+baseURL+`","auth":"bearer","secret":"openrouter-api-key","models":["deepseek/*"]}},`+
+	return strings.Replace(projectPolicyFor(`["github/acme/*"]`, ""), `{"version":16,`,
+		`{"version":16,"providers":{"openrouter":{"kind":"anthropic-compat","base_url":"`+baseURL+`","auth":"bearer","secret":"openrouter-api-key","models":["deepseek/*"]}},`+
 			`"model_prices":{"`+deepseek+`":{"input_per_m":1,"output_per_m":2}},`, 1)
 }
 

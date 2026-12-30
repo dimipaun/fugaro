@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/diagnoseagent"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // auroraShared is validShared for project aurora in GCP project proj-1234.
@@ -403,5 +405,31 @@ func TestTheGCPProjectEnvIsTheThirdResortForAContainerJob(t *testing.T) {
 	}
 	if len(fetched) != 1 || fetched[0] != "proj-1234" {
 		t.Fatalf("--gcp-project did not win over $FUGARO_GCP_PROJECT: fetched %v", fetched)
+	}
+}
+
+// Only a command that starts runs reads past a fresh cache.
+func TestOnlyALaunchSelectsPastTheFreshCache(t *testing.T) {
+	f := sharedEnd2End(t)
+	dir := gitCheckout(t, filepath.Join(f.dir, "app"), "version: 1\nproject: aurora\ngcp_project: proj-1234\n")
+	testutil.Git(t, dir, "remote", "add", "origin", "https://github.com/acme/app.git")
+	t.Chdir(dir)
+	fetch, id := sharedFetch, recentRunID(t, 0, "abcd")
+	var past []bool
+	sharedFetch = func(ctx context.Context, getenv func(string) string, now time.Time, name, gcp string) (*localcfg.Config, string, error) {
+		past = append(past, skipsFreshCache(ctx))
+		return fetch(ctx, getenv, now, name, gcp)
+	}
+	for _, args := range [][]string{{"runs", "ls"}, {"run", "fix it"}, {"resume", id}, {"review", "--pr", "7"}, {"followups", id}, {"followups", id, "--launch"}} {
+		past = nil
+		_, _, _ = execute(t, args...)
+		if want := args[0] != "runs" && (args[0] != "followups" || len(args) == 3); len(past) == 0 || past[0] != want {
+			t.Errorf("fugaro %s selected with past-the-cache %v, want %v", args, past, want)
+		}
+	}
+	past = nil
+	_, _ = troubleshootPlanJob(t.Context(), diagnoseagent.Evidence{}, cloudOptions{})
+	if len(past) == 0 || !past[0] {
+		t.Errorf("a cloud diagnosis selected with past-the-cache %v, want true", past)
 	}
 }

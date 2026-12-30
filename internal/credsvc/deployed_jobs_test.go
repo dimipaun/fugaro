@@ -26,7 +26,7 @@ build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }
 user: test@example.com
 repos:
   acme/webapp: { provider: github, base_branch: main, workflows: [web], github_app_id: "123456789" }
-profiles:
+job_shapes:
   standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h }
   strict: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h }
 image_catalog:
@@ -40,7 +40,7 @@ repo_images:
   github/acme/webapp: node
 `
 	const profile = `{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h", "allow_repos": ["github/acme/webapp", "github/acme/other"]}`
-	node := `{"version": 9, "allow_repos": ["github/acme/webapp", "github/acme/other"], "profiles": {"standard": ` + profile + `, "strict": ` + profile + `},
+	node := `{"version": 16, "allow_repos": ["github/acme/webapp", "github/acme/other"], "job_shapes": {"standard": ` + profile + `, "strict": ` + profile + `},
 		"image_catalog": {"entries": [
 			{"name": "go", "default": true, "source": {"kind": "image", "image": "ghcr.io/acme/go:1"}},
 			{"name": "node", "source": {"kind": "image", "image": "ghcr.io/acme/node:1"}}]},

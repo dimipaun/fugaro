@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See mobile/LICENSE.md for the terms.
-// The pairing screens' tree: the first screen's part (`home`) and one page per
-// step (`page`), in the accounts screen's style and in the phone's own scheme.
+// The pairing screens' tree: one page per step (`page`), in the phone's own scheme.
 
 import { ACTIONS, STEPS } from './controller.js';
-import { STYLES, createKit } from './kit.js';
+import { STYLES, createKit } from '../kit/index.js';
 
 /** The element names, in one place so a test can look them up. */
 export const PAIRING_SCREEN = Object.freeze({
-  HOME: 'pairing-home',
   SCAN: 'pairing-scan',
-  ACCOUNTS: 'pairing-accounts',
   ROOT: 'pairing-root',
   BACK: 'pairing-back',
   TITLE: 'pairing-title',
@@ -46,7 +43,7 @@ const ACTION_LABELS = Object.freeze({
 const localTime = (time) => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 /**
- * Build the two trees, as functions of the controller's state and the phone's
+ * Build the tree, as a function of the controller's state and the phone's
  * scheme. `Camera` is the scanner's own component, or null when the build has none.
  */
 export function createPairingScreen({ React, View, Text, Pressable, ScrollView, pairing, Camera = null }) {
@@ -143,17 +140,6 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
   }
 
   return Object.freeze({
-    /** The first screen's part: what to do with an invitation, and the way to the accounts. */
-    home(scheme) {
-      const { C, button, say } = kit(scheme);
-      return h(
-        View,
-        { type: S.HOME, key: S.HOME, style: [STYLES.home, { backgroundColor: C.page }] },
-        say('how', 'Have an invitation? Open its link on this phone.'),
-        pairing.canScan ? button(S.SCAN, 'Scan a code', () => pairing.scan(), true) : null,
-        button(S.ACCOUNTS, 'Accounts', () => pairing.openAccounts()),
-      );
-    },
     /** The same page as one sentence, for iOS, which does not read a live region. */
     spoken: (state) => (state.step === STEPS.HOME ? '' : [state.notice, titleOf(state), statusOf(state)].filter(Boolean).join('. ')),
     /** The page of the step the state is at. */

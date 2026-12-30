@@ -1,6 +1,8 @@
 package orchestrator
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -51,6 +53,31 @@ type Caps struct {
 	// switches without being written to. What the fold costs is that the caps
 	// alone do not say which switch is thrown; whoever built them does.
 	KillSwitch bool
+	// Approvers are the names the person this daemon runs as approves work
+	// under. A run starts under that person's name and token, so an item
+	// somebody else approved is not started here. Nil fences nothing: the
+	// resident service starts a run as the person its task names.
+	Approvers []string
+}
+
+// notMine is who approved an item when that is somebody other than the person
+// this daemon runs as, and "" for an item it may start.
+func (c Caps) notMine(w WorkItem) string {
+	by := w.SpentApprovalBy
+	if w.Approved != nil {
+		by = w.Approved.By
+	}
+	// shortcut: an approval spent before schema 8 names nobody and is let
+	// through; drop this once no node can still hold one.
+	if c.Approvers == nil || by == "" {
+		return ""
+	}
+	for _, me := range c.Approvers {
+		if strings.EqualFold(cleanLine(me, MaxActorNameRunes), by) {
+			return ""
+		}
+	}
+	return by
 }
 
 // CapsOf builds the guardrails a cycle plans under from the project's
@@ -141,6 +168,22 @@ func CountsOfAll(states []State, now time.Time) Counts {
 		c = c.Plus(CountsOf(s, now))
 	}
 	return c
+}
+
+// own is the states without the work a teammate's daemon starts: the backlog is
+// everybody's, and each person's runs take their own slots.
+func (c Caps) own(states []State) []State {
+	out := make([]State, 0, len(states))
+	for _, s := range states {
+		theirs := map[string]bool{}
+		for _, w := range s.WorkItems {
+			theirs[w.ID] = c.notMine(w) != ""
+		}
+		s.WorkItems = slices.DeleteFunc(slices.Clone(s.WorkItems), func(w WorkItem) bool { return theirs[w.ID] })
+		s.Intents = slices.DeleteFunc(slices.Clone(s.Intents), func(it Intent) bool { return theirs[IntentItem(it.ID)] })
+		out = append(out, s)
+	}
+	return out
 }
 
 // Room reports whether one more run may start beside the ones this cycle has

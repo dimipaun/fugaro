@@ -359,6 +359,9 @@ func planNode(s State, view RunView, caps Caps, now time.Time, counts Counts, pl
 			// spends nothing a cap is there to bound. A waiting bump is the
 			// exception: it was not counted as running, so it takes a slot.
 			if a, ok := recovery(s, view, w, it, now); ok {
+				if a.Kind == ActionReissue && caps.notMine(w) != "" {
+					continue
+				}
 				if a.Kind == ActionReissue && it.isBump() {
 					if s.Holds(w.ID) || held[claimKey(s.AgentID, w)] || counts.Running+planned+1 > caps.MaxRunning {
 						continue
@@ -370,7 +373,7 @@ func planNode(s State, view RunView, caps Caps, now time.Time, counts Counts, pl
 			continue
 		}
 		a, ok := nextAttempt(s, other, w)
-		if !ok {
+		if !ok || caps.notMine(w) != "" {
 			continue
 		}
 		if held[claimKey(s.AgentID, w)] {
@@ -538,7 +541,8 @@ func LadderLaunch(s State, w WorkItem, view RunView, caps Caps, now time.Time) (
 	if w.Escalation == nil || w.Escalation.Rung != escalation.R1 || (w.Bump != nil && !w.Bump.Bumped) {
 		return Action{}, false
 	}
-	if !startable(w.Phase) || !dependenciesDone(s, w) {
+	// Waits for `review`, unlike rungs 0 and 2: nothing starts a resume yet, so none can be shown to keep its pinned version.
+	if !startable(w.Phase) || !dependenciesDone(s, w) || caps.notMine(w) != "" {
 		return Action{}, false
 	}
 	if _, open := openIntentOf(s, w.ID); open {
@@ -830,9 +834,14 @@ func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID
 		return s, fmt.Errorf("%w: item %q: this starter has no follow-up launcher", ErrInvalid, safetext.OneLine(spec.ItemID))
 	}
 	w, _ := s.Item(spec.ItemID)
-	err := d.FollowUp.LaunchFollowUp(ctx, FollowUpRequest{Item: w, RunID: runID, Spec: spec})
+	own := runIDsOf(s, w)
+	if w.Escalation != nil {
+		own = append(own, w.Escalation.RunID)
+	}
+	first := retried(s, spec.ItemID, intentID)
+	err := d.FollowUp.LaunchFollowUp(ctx, FollowUpRequest{Item: w, RunID: runID, Spec: spec, Retry: first != "", First: first, Own: own})
 	if errors.Is(err, ErrFollowUpRefused) {
-		return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: safetext.OneLine(err.Error())}, now)
+		return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpRefused.Error()+": "))}, now)
 	}
 	if errors.Is(err, ErrFollowUpBusy) {
 		if it, ok := openIntentOf(s, spec.ItemID); ok && now.Sub(it.At) >= followUpBusyLimit {
@@ -840,6 +849,21 @@ func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID
 		}
 	}
 	return d.refused(ctx, s, spec, intentID, now, err)
+}
+
+// retried is the run of the first attempt under an intent's approval, or "" when
+// the intent is that attempt. A release bump retries nothing: it starts on a
+// pull request whatever moved it.
+func retried(s State, itemID, intentID string) string {
+	for _, it := range s.Intents {
+		if it.ID == intentID {
+			attempts, _, _ := approvalAttempts(s, itemID, it.ApprovalAt)
+			if slices.IndexFunc(attempts, func(a Intent) bool { return a.ID == intentID }) > 0 {
+				return attempts[0].RunID
+			}
+		}
+	}
+	return ""
 }
 
 // refused blocks the item of a launch refused as ItemRefused and hands back
@@ -868,6 +892,7 @@ func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, []Pub
 		if err != nil {
 			return nil, err
 		}
+		rec = usableIn(up.Phase, rec)
 		records[up.ID] = rec
 		return rec, nil
 	}
@@ -921,7 +946,7 @@ func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, []Pub
 		if !ok {
 			return nil, nil, fmt.Errorf("its upstream %s is not an item", id)
 		}
-		if up.Phase != PhaseReview && up.Phase != PhaseDone {
+		if up.Phase != PhaseRunning && up.Phase != PhaseReview && up.Phase != PhaseDone {
 			return nil, nil, fmt.Errorf("its upstream %s is %s", id, up.Phase)
 		}
 		if slices.ContainsFunc(inputs, func(in PublicationInput) bool { return in.Name == name }) {
@@ -932,7 +957,7 @@ func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, []Pub
 			return nil, nil, err
 		}
 		if rec == nil {
-			return nil, nil, fmt.Errorf("its upstream %s has no ready run", id)
+			return nil, nil, fmt.Errorf("its upstream %s has no run to take %s from", id, name)
 		}
 		p, found, err := rec.FindPublication(name)
 		if err != nil {

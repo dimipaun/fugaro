@@ -31,7 +31,7 @@ import (
 func publishEngines(t *testing.T, f *cloudFixture, body string) {
 	t.Helper()
 	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(
-		`{"version":9,"allow_repos":["*"],`+body+`}`)))
+		`{"version":16,"allow_repos":["*"],`+body+`}`)))
 }
 
 // runEngineRepoYAML is the file the engine launch tests check out: a
@@ -321,8 +321,8 @@ func TestFollowUpRemovedEngineIsRefused(t *testing.T) {
 	}
 }
 
-// TestLaunchRunModelsCarryTheEnginesModels: the grant, the routing gate and the
-// pool gate read launchRunModels, so an engine's coder model and a level craft
+// TestLaunchRunModelsCarryTheEnginesModels: the grant and the pool gate
+// read launchRunModels, so an engine's coder model and a level craft
 // model it writes over a level's own must be in it: a grant without the source
 // of one is refused by the credentials service mid-run, after the job is paid.
 func TestLaunchRunModelsCarryTheEnginesModels(t *testing.T) {

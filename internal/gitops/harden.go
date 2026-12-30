@@ -35,6 +35,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/dimipaun/fugaro/internal/procgroup"
 	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
@@ -76,7 +77,7 @@ func (r *Repo) Command(ctx context.Context, env []string, args ...string) (*exec
 	// The listing also reads the global file the commands will not, so that a
 	// filter there is refused and not ignored.
 	list := slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return kv == "GIT_CONFIG_GLOBAL="+os.DevNull })
-	if err := sanitize(ctx, r.Dir, list, env, map[string]bool{}); err != nil {
+	if err := sanitize(ctx, r.fence, r.Dir, list, env, map[string]bool{}); err != nil {
 		return nil, fmt.Errorf("refusing git: %w", err)
 	}
 	return rawGit(ctx, r.Dir, env, args...), nil
@@ -184,6 +185,25 @@ func rawGit(ctx context.Context, dir string, env []string, args ...string) *exec
 	return cmd
 }
 
+// runCmd runs a command rawGit or Command built, under fence when there is one.
+func runCmd(ctx context.Context, cmd *exec.Cmd, fence []string) error {
+	if len(fence) == 0 || cmd.Err != nil {
+		return cmd.Run()
+	}
+	// The whole group: killing the fence's first process alone would leave git running.
+	code, err := procgroup.Run(ctx, procgroup.Cmd{Name: cmd.Path, Args: cmd.Args[1:], Fence: fence, Dir: cmd.Dir, Env: cmd.Env,
+		Stdin: cmd.Stdin, Stdout: cmd.Stdout, Stderr: cmd.Stderr, Grace: gitWaitDelay})
+	if err == nil && code != 0 {
+		err = fencedExit(code)
+	}
+	return err
+}
+
+// fencedExit is a fenced git's failure, as exec.ExitError is another's.
+type fencedExit int
+
+func (e fencedExit) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+
 // runsACommand reports whether git or git-lfs may run a command key names.
 func runsACommand(key, value string) bool {
 	parts := strings.Split(key, ".")
@@ -262,7 +282,7 @@ func isDriver(key string) bool {
 // sanitize removes the command-running and transport keys from dir's repository
 // configuration, and from that of each gitlink checked out below it: git
 // status and diff run a git of their own in those.
-func sanitize(ctx context.Context, dir string, listEnv, env []string, seen map[string]bool) error {
+func sanitize(ctx context.Context, fence []string, dir string, listEnv, env []string, seen map[string]bool) error {
 	if _, err := os.Lstat(filepath.Join(dir, ".git")); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -277,7 +297,7 @@ func sanitize(ctx context.Context, dir string, listEnv, env []string, seen map[s
 		var out, stderr bytes.Buffer
 		cmd := rawGit(ctx, dir, env, args...)
 		cmd.Stdout, cmd.Stderr = &out, &stderr
-		if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		if err := runCmd(ctx, cmd, fence); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 		}
 		return out.Bytes(), nil
@@ -319,7 +339,7 @@ func sanitize(ctx context.Context, dir string, listEnv, env []string, seen map[s
 	}
 	for _, e := range strings.Split(string(index), "\x00") {
 		if meta, path, ok := strings.Cut(e, "\t"); ok && strings.HasPrefix(meta, "160000 ") {
-			if err := sanitize(ctx, filepath.Join(dir, path), listEnv, env, seen); err != nil {
+			if err := sanitize(ctx, fence, filepath.Join(dir, path), listEnv, env, seen); err != nil {
 				return err
 			}
 		}

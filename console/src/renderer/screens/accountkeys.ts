@@ -249,7 +249,7 @@ function textAt(raw: unknown): string | null {
  * `.claude_account`, or null for a key of any other shape. It is the only thing
  * that decides whether a row is one of this section's subjects, so the read's
  * neighbours in the registry -- `claude_accounts.*.allow_data_to`,
- * `job_profiles.*.claude_accounts`, `claude_account_auto` -- are matched by
+ * `job_shapes.*.claude_accounts`, `claude_account_auto` -- are matched by
  * neither the prefix nor the suffix and are ignored. */
 function stageOf(key: string): string | null {
   if (!key.startsWith(STAGE_KEY_PREFIX) || !key.endsWith(STAGE_KEY_SUFFIX)) return null

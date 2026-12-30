@@ -891,20 +891,20 @@ type secretLister struct {
 	projectOut []gcp.SecretInfo
 	projectRun bool
 	// workflowOut is the project's workflow secrets (fugaro_p_<name>), read
-	// once for the run like projectOut.
+	// once for the run like projectOut. A failure is kept too: every name of
+	// every repository asks. It lasts one reading of the stage and no longer,
+	// because a first setup enables Secret Manager between two of them.
 	workflowOut map[string]gcp.SecretInfo
+	workflowErr error
 	workflowRun bool
 }
 
 func (l *secretLister) workflowList(ctx context.Context) (map[string]gcp.SecretInfo, error) {
 	if !l.workflowRun {
-		var err error
-		if l.workflowOut, err = workflowSecretContainers(ctx, l.st); err != nil {
-			return nil, err
-		}
+		l.workflowOut, l.workflowErr = workflowSecretContainers(ctx, l.st)
 		l.workflowRun = true
 	}
-	return l.workflowOut, nil
+	return l.workflowOut, l.workflowErr
 }
 
 // projectList is the installation's own containers, read once.
@@ -940,6 +940,12 @@ func (s *secretsStage) findIn(ctx context.Context, l *secretLister, tg *secretTa
 	var out []string
 	var workflow map[string]gcp.SecretInfo
 	for _, name := range tg.wanted {
+		if _, wf := s.e.lc.WorkflowSecrets[name]; wf && s.scopeIn(tg, name) {
+			// A failed listing is the lookup below's to answer, where it matters.
+			if held, err := l.workflowList(ctx); err == nil {
+				s.warnNewestOff(name, held[name])
+			}
+		}
 		if has(list, gcp.SecretID(tg.slug, name)) || s.bundleHoldsGit(ctx, name) {
 			continue
 		}
@@ -962,6 +968,23 @@ func (s *secretsStage) findIn(ctx context.Context, l *secretLister, tg *secretTa
 		out = append(out, name)
 	}
 	return out, nil
+}
+
+// warnNewestOff says once that a stored workflow secret cannot be read, because
+// the service reads the newest version whatever its state. It is a warning and
+// not a missing name: a missing name stops the update's repository stage. With
+// no enabled version at all the name is missing, or the update's own copy step
+// fills it, so nothing is said here. The command names its scope: the checkout
+// update runs from may not be one the entry admits.
+func (s *secretsStage) warnNewestOff(name string, w gcp.SecretInfo) {
+	if !w.NewestOff || w.Latest == "" {
+		return
+	}
+	s.e.r.warnOnce("newest off "+name, newestOffLine(name))
+}
+
+func newestOffLine(name string) string {
+	return fmt.Sprintf("%s: run `%s secrets set %s --project-wide`", newestOffText([]string{pluginwire.Printable(name)}), selfCommand(), quoteWord(name))
 }
 
 // bundleHoldsGit is whether a git credential is stored in the credentials

@@ -49,22 +49,22 @@ const (
 // cloud layers; `job` and `branch` are levels `WINS` may name but no `--layer`
 // selects, so no row lists them.
 const (
-	LayerDefault = "default"
-	LayerProject = "project"
-	LayerProfile = "profile"
-	LayerRepo    = "repo"
-	LayerFlag    = "flag"
-	LayerLocal   = "local"
-	LayerShared  = "shared"
-	LayerPolicy  = "policy"
-	LayerCaps    = "caps"
-	LayerEnv     = "env"
+	LayerDefault  = "default"
+	LayerProject  = "project"
+	LayerTemplate = "template"
+	LayerRepo     = "repo"
+	LayerFlag     = "flag"
+	LayerLocal    = "local"
+	LayerShared   = "shared"
+	LayerPolicy   = "policy"
+	LayerCaps     = "caps"
+	LayerEnv      = "env"
 )
 
 // Layers is the closed vocabulary `--layer` accepts, in the order the
 // synopsis prints it.
 var Layers = []string{
-	LayerDefault, LayerProject, LayerProfile, LayerRepo, LayerFlag,
+	LayerDefault, LayerProject, LayerTemplate, LayerRepo, LayerFlag,
 	LayerLocal, LayerShared, LayerPolicy, LayerCaps, LayerEnv,
 }
 
@@ -190,7 +190,7 @@ var yamlMeta = map[string]Row{
 	"version":     {Owner: "config init", Default: unset("the file is refused (version: 1 is required)")},
 	"project":     {Owner: "config init", Default: unset("the file is refused (project: is required)")},
 	"gcp_project": {Owner: "config init", Default: unset("the installation's GCP project")},
-	"profile":     {Owner: "config init", Default: unset("the project layer's default_profile")},
+	"template":    {Owner: "config init", Default: unset("the project layer's default_template")},
 
 	"git.provider":    {Default: unset("the local config's repos.<owner/name>.provider")},
 	"git.base_branch": {Default: value(config.DefaultBaseBranch, "config.DefaultBaseBranch")},
@@ -358,8 +358,8 @@ var yamlMeta = map[string]Row{
 	"governance.stage_timeout":      {Merge: Tighten, Default: unset("Fugaro's own stage timeouts")},
 	"governance.tiers":              {Merge: Tighten, Default: unset("Fugaro's own tiers")},
 
-	"workflows.*.profile":                  {Default: unset("the project layer's default_profile")},
-	"workflows.*.job_profile":              {Default: unset("the project policy's default job profile"), Doc: "docs/repo-settings.md"},
+	"workflows.*.template":                 {Default: unset("the project layer's default_template")},
+	"workflows.*.job_shape":                {Default: unset("the project policy's default job shape"), Doc: "docs/repo-settings.md"},
 	"workflows.*.base":                     {Default: unset("none; the key was removed in 0.7.0"), Doc: config.MigrationDoc},
 	"workflows.*.checkout":                 {Default: value(config.CheckoutBaked, "config.CheckoutBaked")},
 	"workflows.*.image.node":               {Default: unset("none; the key was removed in 0.7.0"), Doc: config.MigrationDoc},
@@ -585,8 +585,8 @@ func scopeLayers(in config.Scope) []string {
 	if in&config.InProject != 0 {
 		out = append(out, LayerProject)
 	}
-	if in&config.InProfile != 0 {
-		out = append(out, LayerProfile)
+	if in&config.InTemplate != 0 {
+		out = append(out, LayerTemplate)
 	}
 	if in&config.InRepo != 0 {
 		out = append(out, LayerRepo)
@@ -849,21 +849,20 @@ func locLocal(key, def, owner, doc string) Row {
 // its absence means and who may write it; TestRegistryCoversEveryConfigField
 // walks config.ProjectRepos and fails on a field with no row here.
 //
-// The layer's own block names are prefixed `layer.` (SD14): the project
-// layer's `profiles.<n>` is a workflow profile and the local config's is a job
-// profile, and one key may not mean two things.
+// The layer's own block names are prefixed `layer.` (SD14): the local config
+// has keys of the same name, and one key may not mean two things.
 var layerRows = []Row{
 	// The layer file's own header. Owner `config` for security.patterns'
 	// reason (D1515): the file is the editor and `fugaro config publish`
 	// carries it, while the generic path refuses all three — its allowlist
 	// carries the keys a person edits a published layer through, and a header
 	// is what a file is opened with rather than a key an edit lands on.
-	// `default_profile` beside them is the generic path's, which is the
+	// `default_template` beside them is the generic path's, which is the
 	// difference the owner column is for.
 	layerRow("version", "the file is refused (version: is required)", "config", docLayer),
 	layerRow("project", "the file is refused (project: is required)", "config", docLayer),
 	layerRow("gcp_project", "the installation's GCP project", "config", docLayer),
-	layerRow("default_profile", "the layer's own profile block is refused without one", "settings set", docLayer),
+	layerRow("default_template", "the layer's own template block is refused without one", "settings set", docLayer),
 	layerRow("claude_models", "every Claude model the project's accounts may serve", "models", docModels),
 
 	layerRow("defaults.git.provider", "none", "settings set", docLayer),
@@ -949,55 +948,56 @@ var layerRows = []Row{
 	// says (docs/contract-first-decoupling, D1813).
 	layerRow("defaults.planning.decoupling", "true", "settings set", docLayer),
 
-	layerRow("profiles.*.description", "none", "settings set", docLayer),
-	layerRow("profiles.*.base", "none; the key was removed in 0.7.0", "settings set", config.MigrationDoc),
-	layerRow("profiles.*.image.node", "none; the key was removed in 0.7.0", "settings set", config.MigrationDoc),
-	layerRow("profiles.*.image.jdk", "none; the key was removed in 0.7.0", "settings set", config.MigrationDoc),
-	layerRow("profiles.*.image.apt", "none", "settings set", docLayer),
-	layerRow("profiles.*.image.setup", "none", "settings set", docLayer),
-	layerRow("profiles.*.image.skip_build_scripts", "false: the dependency install and build scripts run", "settings set", docLayer),
-	layerRow("profiles.*.image.tools", "none", "settings set", docLayer),
-	layerRow("profiles.*.image.key_files", "none", "settings set", docLayer),
-	layerRow("profiles.*.commands.build", "none", "settings set", docLayer),
-	layerRow("profiles.*.commands.test", "none", "settings set", docLayer),
-	layerRow("profiles.*.commands.lint", "none", "settings set", docLayer),
-	layerRow("profiles.*.commands.fix", "none", "settings set", docLayer),
-	layerRow("profiles.*.commands.render", "none", "settings set", docLayer),
-	layerRow("profiles.*.commands.probe", "none", "settings set", docLayer),
-	layerRow("profiles.*.commands.rerun_failed.command", "none", "settings set", docLayer),
-	layerRow("profiles.*.commands.rerun_failed.each", "none", "settings set", docLayer),
-	layerRow("profiles.*.commands.reports", "the built-in report globs", "settings set", docLayer),
-	layerRow("profiles.*.secrets.*.name", "none", "settings set", docLayer),
-	layerRow("profiles.*.secrets.*.env", "none", "settings set", docLayer),
-	layerRow("profiles.*.secrets.*.file", "false", "settings set", docLayer),
-	layerRow("profiles.*.publications.*.names", "none", "config", docLayer),
-	layerRow("profiles.*.publications.*.build", "none", "config", docLayer),
-	layerRow("profiles.*.publications.*.version", "none", "config", docLayer),
-	layerRow("profiles.*.publications.*.released", "none", "config", docLayer),
-	layerRow("profiles.*.publications.*.secrets.*.name", "none", "config", docLayer),
-	layerRow("profiles.*.publications.*.secrets.*.env", "none", "config", docLayer),
-	layerRow("profiles.*.publications.*.secrets.*.file", "false", "config", docLayer),
-	layerRow("profiles.*.cache.*.key", "none", "settings set", docLayer),
-	layerRow("profiles.*.cache.*.paths", "none", "settings set", docLayer),
-	layerRow("profiles.*.cache.*.rollover", "month", "settings set", docLayer),
-	layerRow("profiles.*.cache.*.warm", "none", "settings set", docLayer),
-	layerRow("profiles.*.cache.*.shards", "none", "settings set", docLayer),
-	layerRow("profiles.*.resources.cpu", "4", "settings set", docLayer),
-	layerRow("profiles.*.resources.memory", "8Gi", "settings set", docLayer),
-	layerRow("profiles.*.timeouts.total", "the workflow's own", "settings set", docLayer),
-	layerRow("profiles.*.timeouts.stage", "the workflow's own", "settings set", docLayer),
-	layerRow("profiles.*.timeouts.verify", "the workflow's own", "settings set", docLayer),
-	layerRow("profiles.*.timeouts.render", "the workflow's own", "settings set", docLayer),
-	layerRow("profiles.*.timeouts.finalize_reserve", "the workflow's own", "settings set", docLayer),
-	layerRow("profiles.*.rebuild.check", "the rebuild rule's own default", "settings set", docLayer),
-	layerRow("profiles.*.rebuild.max_age", "the rebuild rule's own default", "settings set", docLayer),
-	layerRow("profiles.*.rebuild.lockfiles", "the rebuild rule's own default", "settings set", docLayer),
-	layerRow("profiles.*.rebuild.base", "the rebuild rule's own default", "settings set", docLayer),
-	layerRow("profiles.*.rebuild.paths", "the rebuild rule's own default", "settings set", docLayer),
-	layerRow("profiles.*.inputs.max_files", "the built-in cap", "settings set", docLayer),
-	layerRow("profiles.*.inputs.max_bytes", "the built-in cap", "settings set", docLayer),
-	layerRow("profiles.*.inputs.max_total_bytes", "the built-in cap", "settings set", docLayer),
-	layerRow("profiles.*.checkout", "baked", "settings set", docLayer),
+	layerRow("templates.*.description", "none", "settings set", docLayer),
+	layerRow("templates.*.base", "none; the key was removed in 0.7.0", "settings set", config.MigrationDoc),
+	layerRow("templates.*.image.node", "none; the key was removed in 0.7.0", "settings set", config.MigrationDoc),
+	layerRow("templates.*.image.jdk", "none; the key was removed in 0.7.0", "settings set", config.MigrationDoc),
+	layerRow("templates.*.image.apt", "none", "settings set", docLayer),
+	layerRow("templates.*.image.setup", "none", "settings set", docLayer),
+	layerRow("templates.*.image.skip_build_scripts", "false: the dependency install and build scripts run", "settings set", docLayer),
+	layerRow("templates.*.image.tools", "none", "settings set", docLayer),
+	layerRow("templates.*.image.key_files", "none", "settings set", docLayer),
+	layerRow("templates.*.commands.build", "none", "settings set", docLayer),
+	layerRow("templates.*.commands.test", "none", "settings set", docLayer),
+	layerRow("templates.*.commands.lint", "none", "settings set", docLayer),
+	layerRow("templates.*.commands.fix", "none", "settings set", docLayer),
+	layerRow("templates.*.commands.render", "none", "settings set", docLayer),
+	layerRow("templates.*.commands.probe", "none", "settings set", docLayer),
+	layerRow("templates.*.commands.rerun_failed.command", "none", "settings set", docLayer),
+	layerRow("templates.*.commands.rerun_failed.each", "none", "settings set", docLayer),
+	layerRow("templates.*.commands.reports", "the built-in report globs", "settings set", docLayer),
+	layerRow("templates.*.secrets.*.name", "none", "settings set", docLayer),
+	layerRow("templates.*.secrets.*.env", "none", "settings set", docLayer),
+	layerRow("templates.*.secrets.*.file", "false", "settings set", docLayer),
+	layerRow("templates.*.publications.*.names", "none", "config", docLayer),
+	layerRow("templates.*.publications.*.build", "none", "config", docLayer),
+	layerRow("templates.*.publications.*.version", "none", "config", docLayer),
+	layerRow("templates.*.publications.*.released", "none", "config", docLayer),
+	layerRow("templates.*.publications.*.publish_at", "ready", "config", docLayer),
+	layerRow("templates.*.publications.*.secrets.*.name", "none", "config", docLayer),
+	layerRow("templates.*.publications.*.secrets.*.env", "none", "config", docLayer),
+	layerRow("templates.*.publications.*.secrets.*.file", "false", "config", docLayer),
+	layerRow("templates.*.cache.*.key", "none", "settings set", docLayer),
+	layerRow("templates.*.cache.*.paths", "none", "settings set", docLayer),
+	layerRow("templates.*.cache.*.rollover", "month", "settings set", docLayer),
+	layerRow("templates.*.cache.*.warm", "none", "settings set", docLayer),
+	layerRow("templates.*.cache.*.shards", "none", "settings set", docLayer),
+	layerRow("templates.*.resources.cpu", "4", "settings set", docLayer),
+	layerRow("templates.*.resources.memory", "8Gi", "settings set", docLayer),
+	layerRow("templates.*.timeouts.total", "the workflow's own", "settings set", docLayer),
+	layerRow("templates.*.timeouts.stage", "the workflow's own", "settings set", docLayer),
+	layerRow("templates.*.timeouts.verify", "the workflow's own", "settings set", docLayer),
+	layerRow("templates.*.timeouts.render", "the workflow's own", "settings set", docLayer),
+	layerRow("templates.*.timeouts.finalize_reserve", "the workflow's own", "settings set", docLayer),
+	layerRow("templates.*.rebuild.check", "the rebuild rule's own default", "settings set", docLayer),
+	layerRow("templates.*.rebuild.max_age", "the rebuild rule's own default", "settings set", docLayer),
+	layerRow("templates.*.rebuild.lockfiles", "the rebuild rule's own default", "settings set", docLayer),
+	layerRow("templates.*.rebuild.base", "the rebuild rule's own default", "settings set", docLayer),
+	layerRow("templates.*.rebuild.paths", "the rebuild rule's own default", "settings set", docLayer),
+	layerRow("templates.*.inputs.max_files", "the built-in cap", "settings set", docLayer),
+	layerRow("templates.*.inputs.max_bytes", "the built-in cap", "settings set", docLayer),
+	layerRow("templates.*.inputs.max_total_bytes", "the built-in cap", "settings set", docLayer),
+	layerRow("templates.*.checkout", "baked", "settings set", docLayer),
 
 	layerRow("governance.review_ratio", "every review", "settings set", docLayer),
 	layerRow("governance.review_floor_calls", "none", "settings set", docLayer),
@@ -1449,8 +1449,8 @@ var localRows = []Row{
 	loc("workflow_secrets.*.allow_data_to", "nobody", "secrets", docSetup),
 	loc("workflow_secrets.*.proxy", "none: read by nothing", "secrets", docSetup),
 
-	loc("job_profiles.*.cpu", "the workflow's own", "project", docSetup),
-	loc("job_profiles.*.memory", "the workflow's own", "project", docSetup),
+	loc("job_shapes.*.cpu", "the workflow's own", "project", docSetup),
+	loc("job_shapes.*.memory", "the workflow's own", "project", docSetup),
 
 	loc("watch.burn_alert_usd_per_hour", "Fugaro's own alert threshold", "settings set", docSetup),
 	loc("mailbox.keychain_item", "the keychain item the subscription design names", "secrets", docSetup),
@@ -2186,7 +2186,7 @@ func blockAmong(out []Row, key string) bool {
 // spelling holds other rows below it, so a write of it as one value is a write
 // of a shape and not of a setting. `governance.stage_timeout` is one against
 // its three stages, `governance.tiers` against its four, and the layer file's
-// own `layer.profiles.*` against the profile the pattern covers.
+// own `layer.templates.*` against the template the pattern covers.
 //
 // The read keeps the row — a person reading `fugaro settings` wants to see the
 // block and what it holds — and the write refuses it rather than failing at the

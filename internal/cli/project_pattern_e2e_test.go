@@ -70,7 +70,7 @@ func TestProjectPatternEndToEnd(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			lb := newLaunchBudget(t, "enforce")
-			publishPolicy(t, lb, `{"version":9,"allow_repos":["bitbucket/workspace-a/core/*"],
+			publishPolicy(t, lb, `{"version":16,"allow_repos":["bitbucket/workspace-a/core/*"],
 				"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/*"]},
 				"bitbucket_project_pins":{"workspace-a%2Fcore":"{p1}"}}`)
 			db, err := rtdb.New(lb.db.URL, rtdb.Auth{IDToken: func() string { return "" }})

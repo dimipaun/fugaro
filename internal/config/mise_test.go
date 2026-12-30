@@ -99,7 +99,7 @@ func TestMiseConfigFilesIgnoresASymlinkInConfD(t *testing.T) {
 
 // TestBadBaseMessageConsistency pins that an unknown base: gives the exact
 // same message at the repo's workflows.*.base (validate.go) and the project
-// layer's profiles.*.base (layer.go): both share the Bases list, and a
+// layer's templates.*.base (layer.go): both share the Bases list, and a
 // change to one message without the other is the inconsistency a reviewer
 // found once already.
 func TestBadBaseMessageConsistency(t *testing.T) {
@@ -114,18 +114,18 @@ func TestBadBaseMessageConsistency(t *testing.T) {
 	if workflowMsg == "" {
 		t.Fatalf("no workflows.app.base problem in %v", ps)
 	}
-	_, lps := ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\nprofiles:\n  p: { base: bogus }\n"), testAnchor)
-	profileMsg := ""
+	_, lps := ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ntemplates:\n  p: { base: bogus }\n"), testAnchor)
+	templateMsg := ""
 	for _, p := range lps {
-		if p.Path == "profiles.p.base" {
-			profileMsg = p.Message
+		if p.Path == "templates.p.base" {
+			templateMsg = p.Message
 		}
 	}
-	if profileMsg == "" {
-		t.Fatalf("no profiles.p.base problem in %v", lps)
+	if templateMsg == "" {
+		t.Fatalf("no templates.p.base problem in %v", lps)
 	}
-	if workflowMsg != profileMsg {
-		t.Errorf("workflow base message %q != profile base message %q", workflowMsg, profileMsg)
+	if workflowMsg != templateMsg {
+		t.Errorf("workflow base message %q != template base message %q", workflowMsg, templateMsg)
 	}
 }
 

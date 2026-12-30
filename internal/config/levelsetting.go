@@ -88,7 +88,7 @@ type LevelSetting struct {
 	// but it is the one key that says "this level runs" beside a `model:
 	// none`, and a block that says both things is refused rather than read
 	// (validate). Only the mapping node can tell them apart, the way
-	// JobProfile.allowReposWritten does for allow_repos.
+	// JobShape.allowReposWritten does for allow_repos.
 	noneFalse bool
 }
 
@@ -165,7 +165,7 @@ var levelSettingJSONKeys = func() map[string]bool {
 // The refusal is normally the decoder's own (Decoder.KnownFields), but known
 // fields are a property of a Decoder while decoding through a Node — the only
 // way to see the `none` key itself, written true or false — is always lenient,
-// so the check is repeated here, with the same message (JobProfile.UnmarshalYAML
+// so the check is repeated here, with the same message (JobShape.UnmarshalYAML
 // does the same for a profiles entry). Both it and the `none` key are read from
 // the mapping the decoder itself decodes from: a block that merges an anchor
 // (`<<: *base`) ends up with the anchor's keys, so they are keys of the block

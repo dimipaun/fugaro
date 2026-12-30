@@ -77,13 +77,13 @@ func commitReportsSpec(reports ...task.InputFile) *task.Spec {
 // refused at bootstrap (AB2, D3009), and these tests are about the designation.
 func commitReportsPolicy(repo, dir string) string {
 	if repo == "" {
-		return `{"version":10,"budget":{"mode":"observe"}}`
+		return `{"version":16,"budget":{"mode":"observe"}}`
 	}
 	block := fmt.Sprintf(`{"repo":%q`, repo)
 	if dir != "" {
 		block += fmt.Sprintf(`,"dir":%q`, dir)
 	}
-	return `{"version":10,"budget":{"mode":"observe"},"reports_commit":` + block + `}}`
+	return `{"version":16,"budget":{"mode":"observe"},"reports_commit":` + block + `}}`
 }
 
 // commitReportsObject writes one stored report into the run's own prefix, where

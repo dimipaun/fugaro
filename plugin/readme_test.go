@@ -3,7 +3,7 @@ package plugin_test
 // Docs tests (plan T7): the README's Getting started is the two steps of the
 // brief, and nothing in the repository still names a retired per-command
 // skill (the plugin has nine: setup, working, routing, parallelism, update,
-// orchestrator, images, spec-to-pr and landing — images project-level, from
+// orchestrator, images, refine-spec and landing — images project-level, from
 // docs/image-setup-skill, and the landing one the owner's ruling of
 // 2026-11-13).
 

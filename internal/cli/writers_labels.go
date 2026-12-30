@@ -151,7 +151,7 @@ const (
 	reasonWorkflowImages = "`fugaro update` writes it as it maps each workflow with an image definition onto a catalog entry (IM7): no settings command writes an entry"
 )
 
-const reasonPublications = "a profile's publications in the project layer file: a person writes them and `fugaro config publish` carries them; no command writes one"
+const reasonPublications = "a template's publications in the project layer file: a person writes them and `fugaro config publish` carries them; no command writes one"
 
 const reasonLevelEffort = "a level's effort is ignored: the review craft's effort decides (`fugaro models use crafts.<craft>.effort`)"
 
@@ -247,19 +247,20 @@ var settingsLabelRows = []settingsLabelRow{
 	{"terraform.operators", labelPlumbing, reasonTerraform},
 	{"terraform.registry_cleanup", labelPlumbing, reasonTerraform},
 	{"terraform.state_bucket", labelPlumbing, reasonTerraform},
-	{"user", labelFile, "the person the installation belongs to, stated in the local config: no command writes it"},
+	{"user", labelFile, "the person the installation belongs to, stated in the local config: `fugaro update` writes it when nothing else names them"},
 	{"workflow_images", labelPlumbing, reasonWorkflowImages},
 	{"gcp_project", labelPlumbing, "`fugaro project repos add` writes the line into an existing fugaro.yaml in the repository's own checkout: the repository file's own GCP project"},
-	{"profile", labelFile, "the profile the repository file selects: `fugaro config init --profile` writes it when it creates the file, and no command sets it afterwards"},
+	{"template", labelFile, "the template the repository file selects: `fugaro config init --template` writes it when it creates the file, and no command sets it afterwards"},
 	{"project", labelFile, "the repository file's project name: `fugaro config init` writes it when it creates the file, and no command sets it afterwards"},
 	{"version", labelFile, "the repository file's own schema version: `fugaro config init` writes it when it creates the file, and no command sets it afterwards"},
-	{"layer.profiles.*.publications.*.build", labelFile, reasonPublications},
-	{"layer.profiles.*.publications.*.names", labelFile, reasonPublications},
-	{"layer.profiles.*.publications.*.secrets.*.env", labelFile, reasonPublications},
-	{"layer.profiles.*.publications.*.secrets.*.file", labelFile, reasonPublications},
-	{"layer.profiles.*.publications.*.secrets.*.name", labelFile, reasonPublications},
-	{"layer.profiles.*.publications.*.released", labelFile, reasonPublications},
-	{"layer.profiles.*.publications.*.version", labelFile, reasonPublications},
+	{"layer.templates.*.publications.*.build", labelFile, reasonPublications},
+	{"layer.templates.*.publications.*.names", labelFile, reasonPublications},
+	{"layer.templates.*.publications.*.secrets.*.env", labelFile, reasonPublications},
+	{"layer.templates.*.publications.*.secrets.*.file", labelFile, reasonPublications},
+	{"layer.templates.*.publications.*.secrets.*.name", labelFile, reasonPublications},
+	{"layer.templates.*.publications.*.publish_at", labelFile, reasonPublications},
+	{"layer.templates.*.publications.*.released", labelFile, reasonPublications},
+	{"layer.templates.*.publications.*.version", labelFile, reasonPublications},
 	{"layer.gcp_project", labelFile, "the project layer file's GCP project: the layer is published from a file a person writes, and no command sets it"},
 	{"layer.preflight", labelFile, "the project layer file's preflight list: a person writes it and `fugaro config publish` carries it"},
 	{"layer.project", labelFile, "the project layer file's project name: the layer is published from a file a person writes, and no command sets it"},

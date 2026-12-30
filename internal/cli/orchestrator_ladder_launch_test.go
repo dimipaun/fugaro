@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,9 @@ func TestLaunchLadderRebaseFollowsUp(t *testing.T) {
 	if got.Recipe == nil || got.Recipe.Name != "rebase" || got.PR != 7 || got.Branch != "fugaro/"+rootID || got.Title != "land the daemon" {
 		t.Fatalf("task = %+v", got)
 	}
+	if launchRecordOf(t, f.cloudFixture, fuID).PersonInstructed {
+		t.Error("the ladder's launch says a person's own words asked for it")
+	}
 	if n := len(f.run.Executions()); n != 1 {
 		t.Fatalf("%d executions", n)
 	}
@@ -46,7 +50,7 @@ func TestLaunchLadderRebaseFollowsUp(t *testing.T) {
 
 func TestLaunchLadderEscalateNamesTheEngine(t *testing.T) {
 	f, l, req := ladderFixture(t)
-	publishPolicy(t, f.launchBudgetFixture, withLaunchJob(`{"version":9,"allow_repos":["*"],`+engineCatalog+`}`))
+	publishPolicy(t, f.launchBudgetFixture, withLaunchJob(`{"version":16,"allow_repos":["*"],`+engineCatalog+`}`))
 	req.Recipe, req.Engine = orchestrator.RecipeEscalate, "fast"
 	if err := l.LaunchLadder(context.Background(), req); err != nil {
 		t.Fatal(err)
@@ -168,7 +172,7 @@ func TestLaunchLadderReviewRunsInTheReviewJob(t *testing.T) {
 func TestLaunchLadderReviewRefusesAPermanentError(t *testing.T) {
 	f, l, req := ladderFixture(t)
 	req.Recipe = reviewOnlyRecipe
-	l.base.env.lc.CredentialsService = nil
+	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "credentials_service:")
 	service := l.LaunchLadder(context.Background(), req)
 	if !errors.Is(service, orchestrator.ErrFollowUpRefused) {
 		t.Errorf("no service: %v, want a refusal", service)

@@ -33,7 +33,7 @@ func yamlPaths(t reflect.Type, prefix string) []string {
 		// subtree: config.Duration writes "90m" and carries its two fields for
 		// the parser, so max_age is a leaf the registry needs a row for. Walking
 		// into it instead found no tagged field and returned nothing at all,
-		// which is how layer.profiles.*.rebuild.max_age stayed out of the table.
+		// which is how layer.templates.*.rebuild.max_age stayed out of the table.
 		return []string{prefix}
 	}
 	var out []string
@@ -47,14 +47,10 @@ func yamlPaths(t reflect.Type, prefix string) []string {
 		if prefix != "" {
 			path = prefix + "." + tag
 		}
-		// The local config's profiles: block holds job profiles, and the
-		// project layer's holds workflow profiles (SD14): one key may not
-		// mean two things. Its version: and gcp_project: are the same case —
-		// a fugaro.yaml key already has each name — and carry the prefix the
-		// registry's local rows of those two use.
+		// The local config's version: and gcp_project: carry the prefix the
+		// registry's local rows of those two use: a fugaro.yaml key already has
+		// each name.
 		switch path {
-		case "profiles":
-			path = "job_profiles"
 		case "version", "gcp_project":
 			path = "local." + path
 		}
@@ -295,7 +291,7 @@ func TestRegistryFugaroYAMLKeysMatchConfigScopes(t *testing.T) {
 		}
 		scope, listed := config.ScopeOf(r.Key)
 		for _, l := range r.Layers {
-			if l != LayerProject && l != LayerProfile && l != LayerRepo && l != LayerFlag {
+			if l != LayerProject && l != LayerTemplate && l != LayerRepo && l != LayerFlag {
 				continue
 			}
 			if listed && slices.Contains(scopeLayers(scope.In), l) {
@@ -394,7 +390,7 @@ var (
 		"agent.oauth_token":               "a credential identity, not a credential",
 		"budget.token_signer":             "a service account name, not key material",
 		"workflows.*.secrets":             "a list of Secret Manager names",
-		"layer.profiles.*.secrets":        "a list of Secret Manager names",
+		"layer.templates.*.secrets":       "a list of Secret Manager names",
 		"batch.secrets":                   "a map of Secret Manager names",
 		"providers.*.secret":              "a Secret Manager name",
 		"project_secrets.*.allow_data_to": "a list of destinations, not a credential",

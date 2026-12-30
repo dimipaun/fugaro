@@ -94,7 +94,10 @@ func splitProviderPrefix(value string) (provider, ownerName string) {
 func repoArgPrefixed(ctx context.Context, o cloudOptions, value, provider, ownerName string) (string, error) {
 	opts := o
 	opts.sharedOK = false
-	lc, _ := selectedProjectErr(ctx, opts, resolveCheckout)
+	lc, err := selectedProjectErr(ctx, opts, resolveCheckout)
+	if err != nil {
+		return "", userErr("%v", err)
+	}
 	entry, known := lc.RepoFor(ownerName)
 	if !known {
 		return "", userErr("--repo %s: %s is not in the project's repositories: add it with fugaro project repos add", safetext.Field(value), safetext.Field(ownerName))

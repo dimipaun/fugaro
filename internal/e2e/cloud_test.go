@@ -1574,9 +1574,9 @@ func TestCloudBranchRaisesCapIsClamped(t *testing.T) {
 // which every launch and every run in a job needs (J5d-a).
 func publishProfilePolicy(db *gcpfake.RTDB) {
 	db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["github/acme/*"],`+
+	db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"allow_repos":["github/acme/*"],`+
 		`"workflow_images":{"github%2Facme%2Fapp%2F`+cloudWorkflow+`":"`+cloudEntry+`"},`+
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`))
+		`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`))
 }
 
 // cloneRewrite writes a global git config that lands the https URL a run in a

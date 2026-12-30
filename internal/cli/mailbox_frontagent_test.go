@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -1020,5 +1022,24 @@ func TestMailboxFrontAgentUnreadablePolicySaysNothing(t *testing.T) {
 	}
 	if out := f.db.Value("mailbox/" + mailboxUID + "/outbox"); out != nil {
 		t.Fatalf("a turn under an unreadable policy said something: %v", out)
+	}
+}
+
+// A consumer runs for days, so its launch reads the published config again,
+// past the cache.
+func TestMailboxFrontAgentHandoffReadsTheConfigAgain(t *testing.T) {
+	f := newCloudFixture(t)
+	handed, _, _ := mailboxFrontAgentBrief(frontAgentGoAnswer("# Task: docs refactor\nMove the guide.", "acme/app", string(rigor.Default), "act-1e5b9c4470da8327", mailboxNowMs()))
+	env := fileEnv(t, f)
+	env.lc.MarkPublished()
+	prev := sharedFetch
+	t.Cleanup(func() { sharedFetch = prev })
+	past := false
+	sharedFetch = func(ctx context.Context, _ func(string) string, _ time.Time, _, _ string) (*localcfg.Config, string, error) {
+		past = skipsFreshCache(ctx)
+		return nil, "", errors.New("the bucket refused the read")
+	}
+	if _, err := launchBriefFromMailbox(t.Context(), &mailboxConsumer{lc: env.lc, env: env}, handed); err == nil || !strings.Contains(err.Error(), "the bucket refused the read") || !past {
+		t.Errorf("the handoff answered %v, past the cache %v; want the read's refusal", err, past)
 	}
 }

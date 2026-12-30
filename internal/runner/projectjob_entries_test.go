@@ -20,7 +20,7 @@ import (
 // rather than the marked default, and the team candidate is missing and the base
 // one is there — the two sides of the launch disagree.
 func TestProfileJobCandidatesIncludeTheDefaultEntry(t *testing.T) {
-	p := policyOf(map[string]config.JobProfile{"standard": profileOf("github")})
+	p := policyOf(map[string]config.JobShape{"standard": profileOf("github")})
 	p.ImageCatalog = &config.Catalog{Entries: []config.Entry{
 		{Name: config.DefaultCatalogEntry, Source: config.Source{Kind: config.SourceImage, Image: "ghcr.io/acme/base:1.0"}},
 		{Name: "team", Default: true, Source: config.Source{Kind: config.SourceImage, Image: "ghcr.io/acme/team:1.0"}},

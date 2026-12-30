@@ -75,7 +75,7 @@ func TestProjectLayerOfAnchorsOnTheConfig(t *testing.T) {
 		t.Fatalf("unreachable = %+v, %q, %v", layer, note, err)
 	}
 	layerRead = read
-	writeBucketFile(t, f, config.ReposKey, "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles: [1]\n")
+	writeBucketFile(t, f, config.ReposKey, "version: 1\nproject: aurora\ngcp_project: proj-1234\ntemplates: [1]\n")
 	if _, _, err := ProjectReposOf(context.Background(), lc); err == nil || !strings.Contains(err.Error(), "is invalid") {
 		t.Fatalf("an invalid published layer = %v, want the read's own refusal", err)
 	}
@@ -266,7 +266,7 @@ func TestResolveFugaroYAMLMinimal(t *testing.T) {
 	if err != nil || len(rf.Problems) > 0 {
 		t.Fatalf("%v %v", err, rf.Problems)
 	}
-	if rf.Cfg.Workflows[config.ImplicitWorkflow].Commands.Test != "sh test.sh" || rf.Res.SourceOf("workflows.default.commands.test") != "profile svc" {
+	if rf.Cfg.Workflows[config.ImplicitWorkflow].Commands.Test != "sh test.sh" || rf.Res.SourceOf("workflows.default.commands.test") != "template svc" {
 		t.Fatalf("resolved %+v", rf.Cfg.Workflows)
 	}
 }

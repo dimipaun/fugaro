@@ -930,7 +930,7 @@ func TestCensusNamesInitMatchesBothSpellingsAndTheOtherCommand(t *testing.T) {
 		{"a bare flag, wrapped across a // marker", "// and a marker above this\n// binary says so. init\n// --firebase-project deploys the rules\n", true},
 		{"a bare flag, expect-digest", "Plan's expect digest (init --expect-digest) pins one\n", true},
 		{"the other command alone", "fugaro config init writes the minimal fugaro.yaml\n", false},
-		{"the other command with one of its flags", "fugaro config init --profile svc writes it\n", false},
+		{"the other command with one of its flags", "fugaro config init --template svc writes it\n", false},
 		{"the other command, with the retired one beside it", "fugaro config init writes it; the old text said init --repo\n", true},
 		{"neither spelling", "fugaro setup --repo and fugaro update --firebase-project\n", false},
 		{"a flag with no init in front", "fugaro setup --create-project\n", false},

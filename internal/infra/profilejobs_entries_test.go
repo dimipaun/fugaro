@@ -63,7 +63,7 @@ func TestProfileJobsBuildFromTheEffectiveCatalog(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			profiles := slices.Sorted(maps.Keys(lc.Profiles))
+			profiles := slices.Sorted(maps.Keys(lc.JobShapes))
 			if len(jobs) != len(profiles) {
 				t.Fatalf("%d jobs, want one per profile for the catalog's marked default: %v", len(jobs), slices.Sorted(maps.Keys(jobs)))
 			}
@@ -93,7 +93,7 @@ func TestProfileJobsNoCatalogKeepsBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profiles := slices.Sorted(maps.Keys(lc.Profiles))
+	profiles := slices.Sorted(maps.Keys(lc.JobShapes))
 	if len(jobs) != len(profiles) {
 		t.Fatalf("%d jobs, want one per profile for the base entry alone: %v", len(jobs), slices.Sorted(maps.Keys(jobs)))
 	}
@@ -150,7 +150,7 @@ func TestProfileJobsRepoImagesFromTheNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile := slices.Sorted(maps.Keys(lc.Profiles))[0]
+	profile := slices.Sorted(maps.Keys(lc.JobShapes))[0]
 	if _, ok := jobs[gcp.ProfileJobName(profile, config.DefaultCatalogEntry)]; !ok {
 		t.Errorf("no base job for the entry the node maps a repository to: the set is %v", slices.Sorted(maps.Keys(jobs)))
 	}

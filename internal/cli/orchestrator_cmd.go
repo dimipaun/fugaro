@@ -2,6 +2,11 @@ package cli
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -75,7 +80,7 @@ func openOrchestratorShard(ctx context.Context, o cloudOptions, shard orchestrat
 	if err != nil {
 		return nil, err
 	}
-	id, err := orchestratorIDFor(lc, name)
+	id, err := orchestratorIDFor(ctx, lc, name)
 	if err != nil {
 		return nil, err
 	}
@@ -102,12 +107,37 @@ func orchestratorNodeShard(db orchestrator.CAS, id string, shard orchestrator.Sh
 }
 
 // orchestratorID is the orchestrator a command acts on when it was given no
-// --name: the selected project's own orchestrator, whose id is the project's
-// name.
-func orchestratorID(lc *localcfg.Config) (string, error) { return orchestratorIDFor(lc, "") }
+// --name: the person's own one of the selected project (#7364).
+func orchestratorID(ctx context.Context, lc *localcfg.Config) (string, error) {
+	return orchestratorIDFor(ctx, lc, "")
+}
 
-// orchestratorIDFor is the orchestrator a command acts on: the selected
-// project's own when name is empty, and one of its named orchestrators —
+// queuePerson is who this machine's own orchestrator belongs to. A checkout's
+// own email never answers, because a session in any checkout and the login unit
+// in none must all name one queue. For the same reason git is asked outside any
+// repository: an includeIf on one would answer there and nowhere else.
+func queuePerson(ctx context.Context, lc *localcfg.Config) (string, error) {
+	if lc.User != "" {
+		return lc.User, nil
+	}
+	cmd := exec.CommandContext(ctx, "git", "config", "--global", "--includes", "user.email")
+	cmd.Dir = "/"
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_DIR=") })
+	cmd.WaitDelay = 5 * time.Second
+	if out, err := cmd.Output(); err == nil {
+		if me := strings.TrimSpace(string(out)); me != "" {
+			return me, nil
+		}
+	}
+	file := "the local config"
+	if p := policyConfigPath(lc); p != "" {
+		file = localcfg.LocalHalfPath(p)
+	}
+	return "", userErr("cannot tell whose queue to use: add `user: <email>` to %s", file)
+}
+
+// orchestratorIDFor is the orchestrator a command acts on: the person's own of
+// the selected project when name is empty, and one of its named orchestrators —
 // `<project>~<name>` (D3207) — when --name was given. The project half comes
 // from the selection and never from the flag, so a command can act on a named
 // orchestrator of the project it is in and on no other.
@@ -123,9 +153,20 @@ func orchestratorID(lc *localcfg.Config) (string, error) { return orchestratorID
 // named id. Until then the two refusals are the two cases — the project that
 // cannot name an id, and the name this release cannot address — and each says
 // which rule said no rather than leaving a command to fail at the database.
-func orchestratorIDFor(lc *localcfg.Config, name string) (string, error) {
-	id := lc.Name
-	if name != "" {
+func orchestratorIDFor(ctx context.Context, lc *localcfg.Config, name string) (string, error) {
+	if _, err := orchestrator.PathState(lc.Name); err != nil {
+		return "", userErr("%v: project %s cannot name an orchestrator", err, safetext.Field(lc.Name))
+	}
+	var id string
+	if name == "" {
+		me, err := queuePerson(ctx, lc)
+		if err != nil {
+			return "", userErr("%v", err)
+		}
+		if id, err = orchestrator.PersonalOrchestratorID(lc.Name, me); err != nil {
+			return "", userErr("%v", err)
+		}
+	} else {
 		named, err := orchestrator.NamedOrchestratorID(lc.Name, name)
 		if err != nil {
 			return "", userErr("%v", err)
@@ -133,9 +174,6 @@ func orchestratorIDFor(lc *localcfg.Config, name string) (string, error) {
 		id = named
 	}
 	if _, err := orchestrator.PathState(id); err != nil {
-		if name == "" {
-			return "", userErr("%v: the orchestrator id is the project's name, and project %s cannot name one", err, safetext.Field(lc.Name))
-		}
 		return "", userErr("%v: `--name %s` names the orchestrator %s, and this release cannot address a named one — the paths under `orchestrator/` are built with the rule that admits a project's own id alone, so nothing is read and nothing is written for it", err, safetext.Field(name), safetext.Field(id))
 	}
 	return id, nil
@@ -151,7 +189,7 @@ const orchestratorNameFlag = "name"
 // answer to "is this the same flag" (C-ORCH, D3206, D3207).
 func addOrchestratorNameFlag(cmd *cobra.Command, name *string) {
 	cmd.Flags().StringVar(name, orchestratorNameFlag, "",
-		"which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own")
+		"which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own")
 }
 
 // orchestratorStateCommand is the command a refusal sends a reader to for the
@@ -184,7 +222,7 @@ func selectOrchestratorProject(ctx context.Context, o cloudOptions, name string)
 	if err != nil {
 		return nil, "", err
 	}
-	id, err := orchestratorIDFor(lc, name)
+	id, err := orchestratorIDFor(ctx, lc, name)
 	if err != nil {
 		return nil, "", err
 	}
@@ -201,7 +239,7 @@ func newOrchestratorCmd() *cobra.Command {
 		Long: "Read the project's orchestrator state, its audit log, and write the typed\n" +
 			"patch a person or a session may write. The state is the document the\n" +
 			"project's daemon keeps in its Firebase Realtime Database\n" +
-			"(orchestrator/<project>/{state,lease,audit}), and this command acts as\n" +
+			"(orchestrator/<id>/{state,lease,audit}), and this command acts as\n" +
 			"the person the Application Default Credentials belong to, so the\n" +
 			"database's own roles decide what it may read and write.\n\n" +
 			"state prints the generated summary of the live node; --brief prints only\n" +
@@ -215,7 +253,7 @@ func newOrchestratorCmd() *cobra.Command {
 			"work items of the plan's own node, or the one-time session dump,\n" +
 			"validated as a patch and refused the daemon's own bookkeeping: a plan's\n" +
 			"items arrive unapproved, and a dump lands what a session may land.\n\n" +
-			"A command acts on the project's own orchestrator unless --name names one\n" +
+			"A command acts on your own orchestrator of the project unless --name names one\n" +
 			"of its named ones: `--name night` is the orchestrator `<project>~night`,\n" +
 			"with its own node and its own daemon, and the project half is always the\n" +
 			"project this session is in.\n\n" +

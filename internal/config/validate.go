@@ -118,8 +118,8 @@ func Validate(c *Config) []Problem {
 	case !ProjectNameRE.MatchString(c.Project):
 		add("project", "must be a project name: 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit")
 	}
-	if c.Profile != "" && !ProjectNameRE.MatchString(c.Profile) {
-		add("profile", "must be a profile name: 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit")
+	if c.Template != "" && !ProjectNameRE.MatchString(c.Template) {
+		add("template", "must be a template name: 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit")
 	}
 	if c.GCPProject != "" && !GCPProjectRE.MatchString(c.GCPProject) {
 		add("gcp_project", "must be a GCP project ID: 6 to 30 of a-z, 0-9 and '-', starting with a letter")
@@ -181,7 +181,7 @@ func Validate(c *Config) []Problem {
 	// matches ClaudeAccountNameRE and is well inside the length cap, and what
 	// refuses it is the platform already holding a credential under it
 	// (reservedClaudeAccountName), the same refusal claude_accounts' own keys
-	// and a profile's claude_accounts entry get.
+	// and a job shape's claude_accounts entry get.
 	switch {
 	case c.Agent.OAuthToken == "":
 	case c.Agent.OAuthToken == DefaultClaudeAccount:
@@ -261,15 +261,15 @@ func Validate(c *Config) []Problem {
 		if !WorkflowNameRE.MatchString(name) {
 			add(p, "workflow name must match %s", WorkflowNameRE)
 		}
-		if w.Profile != "" && !ProjectNameRE.MatchString(w.Profile) {
-			add(p+".profile", "must be a profile name: 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit")
+		if w.Template != "" && !ProjectNameRE.MatchString(w.Template) {
+			add(p+".template", "must be a template name: 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit")
 		}
-		// The job profile is a policy profile name, held to the same rule the
-		// policy holds its own names to (projectpolicy.ValidProfileName): a
+		// The job shape is a job shape name, held to the same rule the
+		// policy holds its own names to (projectpolicy.ValidJobShapeName): a
 		// name this refuses could never be defined in a policy, so the
 		// selection would be refused at run start instead of here.
-		if w.JobProfile != "" && !ProjectNameRE.MatchString(w.JobProfile) {
-			add(p+".job_profile", "must be a job profile name: 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit (it names a profile of the project policy)")
+		if w.JobShape != "" && !ProjectNameRE.MatchString(w.JobShape) {
+			add(p+".job_shape", "must be a job shape name: 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit (it names a job shape of the project policy)")
 		}
 		// The workflow's own ask for an A/B reviewer arm: a review level or
 		// nothing, and never the coder (ab.go).
@@ -367,7 +367,7 @@ func validateTestBudgets(p string, s TestSelection) []Problem {
 }
 
 // validateCacheEntry holds one cache entry to the rules a workflow's and a
-// profile's entry share: a key and at least one path, and a rollover of week,
+// template's entry share: a key and at least one path, and a rollover of week,
 // month or none (R2). One function, so the two readers cannot drift.
 func validateCacheEntry(p string, ce CacheEntry) []Problem {
 	var ps []Problem
@@ -1147,7 +1147,7 @@ func CheckModelID(m string) string {
 // It is exported for the surfaces outside this package that carry an account
 // name — a task spec's oauth_token (internal/task) — so each of them asks the
 // same predicate instead of keeping a copy of the name. The surfaces inside
-// this package (claude_accounts' own keys, a profile's claude_accounts entry)
+// this package (claude_accounts' own keys, a job shape's claude_accounts entry)
 // call reservedClaudeAccountName directly.
 //
 // It is declared at the end of this file rather than beside the Validate
@@ -1173,7 +1173,7 @@ const ReservedClaudeAccountNameMessage = reservedAccountNameMessage
 var EnvNameRE = envNameRE
 
 // publicationSecretOverlaps refuses a publication secret that a secrets list
-// also gives the agent: the same name in any workflow or profile (the value
+// also gives the agent: the same name in any workflow or template (the value
 // leaks whatever variable or file carries it), or the same variable in its own.
 func publicationSecretOverlaps(prefix string, workflows map[string][]Secret, pubs map[string][]Publication) []Problem {
 	var ps []Problem
@@ -1235,6 +1235,13 @@ func validatePublications(p string, pubs []Publication) []Problem {
 				}
 			}
 		}
+		if pub.PublishAt != "" && pub.PublishAt != PublishReady && !pub.OnRequest() {
+			add(at+".publish_at", "must be one of %s, %s", PublishOnRequest, PublishReady)
+		}
+		// The build runs beside a live agent, which could open the secret's file.
+		if j := slices.IndexFunc(pub.Secrets, func(s Secret) bool { return s.File }); j >= 0 && pub.OnRequest() {
+			add(at+".publish_at", "%s cannot go with secrets[%d].file: true, which the agent could read: pass the secret as a variable", PublishOnRequest, j)
+		}
 		ps = append(ps, validateWorkflowSecrets(at, pub.Secrets)...)
 	}
 	return ps
@@ -1242,10 +1249,10 @@ func validatePublications(p string, pubs []Publication) []Problem {
 
 // validateWorkflowSecrets checks the secrets a workflow declares at p — its
 // name and the variable it maps to — for both a repository's own merged
-// workflow and a project-layer profile: R11's flip lets a profile declare
+// workflow and a project-layer template: R11's flip lets a template declare
 // them, and B0 keeps the two on one rule rather than a second, weaker copy.
-// The path it reports is p+"secrets[i]", so a profile's entry reads as
-// profiles.<name>.secrets[0] and a workflow's as workflows.<name>.secrets[0].
+// The path it reports is p+"secrets[i]", so a template's entry reads as
+// templates.<name>.secrets[0] and a workflow's as workflows.<name>.secrets[0].
 func validateWorkflowSecrets(p string, secrets []Secret) []Problem {
 	var ps []Problem
 	add := func(path, format string, args ...any) {

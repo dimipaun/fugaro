@@ -919,7 +919,7 @@ func TestAModelWithNoPriceIsRefused(t *testing.T) {
 // to the project and impossible for the workspace to price.
 func wsUnpricedPolicyDoc(model string) string {
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": {"mode": "enforce", "per_run_usd": 5, "allowed_models": ["` + model + `"]},
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 		"accounts": {

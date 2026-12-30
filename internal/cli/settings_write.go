@@ -472,7 +472,7 @@ func announceSettingsWrite(cmd *cobra.Command, managed bool, what string) error 
 
 // settingsLocalFile is the selected local project config and the file it lives
 // in: what every family that edits the person's own dotfile writes — `models
-// add` and `models rm`, `workspace add`, `project profile` and `project
+// add` and `models rm`, `workspace add`, `project job-shape` and `project
 // routing`. A project selected from a layer and with no file of its own has
 // nothing to edit, which is a refusal and not an empty edit. what names the
 // commands in that refusal, so each family's sentence names its own commands
@@ -606,10 +606,10 @@ var settingsCommandKeys = map[string]bool{
 }
 
 // settingsCommandLeaf is the command a path names, and whether it names one: the
-// keys R5 gives the list form — a workflow's commands and a profile's, in the
+// keys R5 gives the list form — a workflow's commands and a template's, in the
 // two spellings a path has (workflows.<name>.commands.<key> in a
-// repository's file, profiles.<name>.commands.<key> in the project layer, which
-// a registry row spells layer.profiles.<key>). The key is the answer and not a
+// repository's file, templates.<name>.commands.<key> in the project layer, which
+// a registry row spells layer.templates.<key>). The key is the answer and not a
 // membership of settingsGenericKeys: that allowlist also holds rerun_failed and
 // reports, which are keys of this block and not commands of it.
 func settingsCommandLeaf(path []string) (string, bool) {
@@ -617,7 +617,7 @@ func settingsCommandLeaf(path []string) (string, bool) {
 		return "", false
 	}
 	switch path[0] {
-	case "workflows", "profiles":
+	case "workflows", "templates":
 		return path[3], true
 	}
 	return "", false

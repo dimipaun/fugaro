@@ -42,12 +42,11 @@ import (
 // secret.
 
 const (
-	// The two orchestrators of one project these tests drive: `fugaro` is the
-	// project's own node and `fugaro~night` a named one (D3206, D3207). Both
-	// are ids C-ORCH admits and nothing more: a claim is keyed by, and read
-	// back through, an orchestrator id, which is not agentRE (that carries no
-	// `~` until CG1a).
-	cg4First = "fugaro"
+	// The two orchestrators of one project these tests drive (D3206, D3207).
+	// Neither is the project's own id: nothing but a daemon of an earlier
+	// release drives that one, and an item it still holds is no one else's to
+	// start (Claim.Take).
+	cg4First = "fugaro~day"
 	cg4Rival = "fugaro~night"
 
 	// cg4Second is the project's other orchestrator where a cycle is driven
@@ -416,6 +415,30 @@ func TestAClaimSkipIsInFlightNotEmpty(t *testing.T) {
 		if rep.Outcome != orchestrator.CycleInFlight {
 			t.Fatalf("the loser's cycle %d reads as %s, and a cycle whose work is going on another orchestration is in flight rather than empty (D3209)", i, rep.Outcome)
 		}
+	}
+}
+
+// An item the project's old queue still holds waits for a person's update, so
+// the cycle says so; one another orchestrator works needs nobody.
+func TestTheCycleSaysWhyAnItemOfTheOldQueueWaits(t *testing.T) {
+	now := o6Now()
+	item := cg4PlanItem("wi-1", now.Add(-time.Minute))
+
+	f := gcpfake.NewRTDB(t)
+	o := cg4OrchestratorAt(t, f, cg4First, "demo", now, item, "20261107-120000-aaaa")
+	cg4SeedNode(t, rtdbClient(t, f), "fugaro", orchestrator.PlanShard("demo"), o6Node(t, now, item))
+	rep := o.step()
+	if rep.Skipped != 1 || rep.Carried != 0 || len(rep.OldQueue) != 1 || rep.OldQueue[0] != "wi-1" {
+		t.Errorf("skipped %d, carried %d, and the cycle names %v", rep.Skipped, rep.Carried, rep.OldQueue)
+	}
+
+	f = gcpfake.NewRTDB(t)
+	o = cg4OrchestratorAt(t, f, cg4First, "demo", now, item, "20261107-120000-aaaa")
+	if ok, err := cg4Claim(t, rtdbClient(t, f), cg4Rival, clockAt(now)).Take(t.Context(), cg4Ref(t, cg4Rival)); err != nil || !ok {
+		t.Fatalf("the rival's take: %v (%v)", ok, err)
+	}
+	if rep := o.step(); rep.Skipped != 1 || len(rep.OldQueue) != 0 {
+		t.Errorf("skipped %d for a rival's item, and the cycle names %v", rep.Skipped, rep.OldQueue)
 	}
 }
 

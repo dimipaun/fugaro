@@ -430,7 +430,7 @@ func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
 	for _, want := range []string{
 		// A profile serves no account, and a launch selects none: the routing
 		// table picks the credential, and --token is refused naming --pool.
-		"**A job profile is cpu and memory** (job-model P5)",
+		"**A job shape is cpu and memory** (job-model P5)",
 		"a launch selects no account: a run's credential is the routing table's",
 		"`fugaro run --token` is refused naming `--pool`",
 	} {
@@ -522,11 +522,12 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // publishes, LM21, and VersionSince[12] = "0.36.0", the version that carries the
 // pause switch, R11, VersionSince[13] = "0.38.0", the version whose pause is
 // an on-exhausted list, D3853, and VersionSince[14] = "0.40.0", the version
-// whose account reach may be a workspace pattern, D3935, and
+// whose account reach may be a workspace pattern, D3935,
 // VersionSince[15] = "0.41.0", the version whose account record states
-// allow_data_to alone, D3800), so the sentence must
+// allow_data_to alone, D3800, and VersionSince[16] = "0.53.0", the version that
+// says job_shapes, D5492), so the sentence must
 // name the version and release this tree writes. The paragraph now leads with
-// version 15 and keeps version 14 as the node that came before it, which is what
+// version 16 and keeps version 15 as the node that came before it, which is what
 // the table says.
 //
 // The version the page names is read from the constants rather than typed
@@ -536,17 +537,16 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // value any constant holds — the bump moves it by hand, and this test is what
 // makes that hand move fail loudly when it is not made.
 //
-// Mutation (verified, run and restored): put back the clause the bump
-// replaced — "the release that lets an account reach a whole workspace" for
-// "the release whose account record states `allow_data_to` alone" — and this
-// test fails naming the sentence it wants.
+// Mutation: put back the clause the bump replaced — "the release whose account
+// record states `allow_data_to` alone" for "the release whose node says
+// `job_shapes`" — and this test fails naming the sentence it wants.
 func TestDocsProjectLayerStatesThePolicyVersionItShips(t *testing.T) {
 	doc := readDoc(t, "docs/repo-settings.md")
 	rel, ok := projectpolicy.VersionRelease(projectpolicy.Version)
 	if !ok {
 		t.Fatalf("projectpolicy.VersionSince has no row for Version %d, and this page names the release each version came in", projectpolicy.Version)
 	}
-	want := fmt.Sprintf("**The policy is version %d from fugaro %s, the release whose account record states `allow_data_to` alone**", projectpolicy.Version, rel)
+	want := fmt.Sprintf("**The policy is version %d from fugaro %s, the release whose node says `job_shapes`**", projectpolicy.Version, rel)
 	if !strings.Contains(doc, want) {
 		t.Errorf("docs/repo-settings.md does not say %q: the page describes the node this release writes, and projectpolicy.Version/%d is that node", want, projectpolicy.Version)
 	}
@@ -743,7 +743,7 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 		"model_grades",
 		"crafts", "craft_credentials", "craft_pools",
 		"routing",
-		"profiles",
+		"job_shapes",
 		"reports_commit",
 	}
 	if !slices.Equal(keys, want) {
@@ -837,7 +837,7 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	doc := readDoc(t, "docs/repo-settings.md")
 	for _, want := range []string{
-		"A publish writes no per-repository record; an account serves every repository the project admits, and nothing a profile or a repository names narrows it",
+		"A publish writes no per-repository record; an account serves every repository the project admits, and nothing a job shape or a repository names narrows it",
 		"The diff also **warns** when the node it wrote carries a member an older",
 		"`routing.claude.via: cascade`, which stops those **and**",
 		"refuses to **turn the credentials cascade off**",

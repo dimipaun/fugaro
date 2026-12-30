@@ -20,7 +20,7 @@ func orchestratorSizeNode(t *testing.T, bytes int) orchestrator.State {
 	s := orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
 		Rev:           3,
-		AgentID:       "aurora",
+		AgentID:       orchestratorTestID,
 		Role:          orchestrator.RoleOrchestrator,
 		Goal:          "keep the repository's pull requests moving without a person watching",
 		Facts:         map[string]orchestrator.Fact{},
@@ -46,14 +46,14 @@ func twoDigits(i int) string {
 // not be read is an unknown rather than a pass.
 func TestDoctorNamesAStateNodeCloseToItsCap(t *testing.T) {
 	ctx := context.Background()
-	path, err := orchestrator.PathState("aurora")
+	path, err := orchestrator.PathState(orchestratorTestID)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	full := orchestratorSizeNode(t, orchestrator.MaxStateBytes*92/100)
 	store := &fakeOrchestratorStore{docs: map[string]string{path: mustJSON(t, full)}, at: time.Now()}
-	c := doctorOrchestratorSize(ctx, store, "aurora")
+	c := doctorOrchestratorSize(ctx, store, orchestratorTestID)
 	if c.OK || c.Severity != "info" {
 		t.Fatalf("a node at 92%% of its cap: %+v, want an info line", c)
 	}
@@ -79,13 +79,13 @@ func TestDoctorNamesAStateNodeCloseToItsCap(t *testing.T) {
 	// A node with room: nothing to report.
 	roomy := orchestratorSizeNode(t, orchestrator.MaxStateBytes*10/100)
 	store = &fakeOrchestratorStore{docs: map[string]string{path: mustJSON(t, roomy)}, at: time.Now()}
-	if c := doctorOrchestratorSize(ctx, store, "aurora"); !c.OK {
+	if c := doctorOrchestratorSize(ctx, store, orchestratorTestID); !c.OK {
 		t.Errorf("a node at 10%% of its cap: %+v, want an ok check", c)
 	}
 
 	// A node that could not be read: an unknown, never an ok.
 	store = &fakeOrchestratorStore{errs: map[string]error{path: errors.New("no answer")}, at: time.Now()}
-	c = doctorOrchestratorSize(ctx, store, "aurora")
+	c = doctorOrchestratorSize(ctx, store, orchestratorTestID)
 	if c.OK || !c.unread {
 		t.Errorf("a node that could not be read: %+v, want an unread check", c)
 	}

@@ -125,7 +125,7 @@ func noTerminalNode(t *testing.T, extra, plant string, args ...string) (map[stri
 	r, db := afterWriteFixture(t)
 	node := rigDerived(v3Node(nil))
 	var published map[string]any
-	if err := json.Unmarshal([]byte(`{"allow_repos":["github/acme/app"],"budget":{"mode":"enforce","per_run_usd":5},"version":15`+extra+`}`), &published); err != nil {
+	if err := json.Unmarshal([]byte(`{"allow_repos":["github/acme/app"],"budget":{"mode":"enforce","per_run_usd":5},"version":16`+extra+`}`), &published); err != nil {
 		t.Fatal(err)
 	}
 	maps.Copy(node, published)
@@ -274,7 +274,7 @@ claude_accounts:
 default_claude_account: team-a
 stages:
   review: { claude_account: team-a }
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -299,7 +299,7 @@ func choiceRig(t *testing.T) *addRig {
 	node["default_claude_account"] = "team-a"
 	node["claude_account_stages"] = map[string]any{"review": "team-a"}
 	node["accounts"] = map[string]any{"anthropic-api-key--project": reach, "provider-key--project": reach, "team-a": reach, "team-b": reach}
-	node["profiles"] = map[string]any{"standard": map[string]any{"cpu": 2, "memory": "8Gi"}}
+	node["job_shapes"] = map[string]any{"standard": map[string]any{"cpu": 2, "memory": "8Gi"}}
 	node["verifier_accounts"] = []any{"fugaro-verifier@proj-1234.iam.gserviceaccount.com"}
 	node["craft_credentials"] = []any{map[string]any{"name": "team-a", "type": "claude-oauth"}, map[string]any{"name": "team-b", "type": "claude-oauth"}}
 	r.db.Set(projectpolicy.PathShared(), node)
@@ -326,7 +326,7 @@ func TestNoTerminalGrantPublishesOnlyTheNamedOne(t *testing.T) {
 	node := rigDerived(v3Node(nil))
 	var published map[string]any
 	if err := json.Unmarshal([]byte(`{"allow_repos":["github/acme/app"],"budget":{"mode":"enforce","per_run_usd":5},
-		"craft_credentials":[{"name":"a","type":"claude-oauth"},{"name":"b","type":"claude-oauth"}],"version":15}`), &published); err != nil {
+		"craft_credentials":[{"name":"a","type":"claude-oauth"},{"name":"b","type":"claude-oauth"}],"version":16}`), &published); err != nil {
 		t.Fatal(err)
 	}
 	maps.Copy(node, published)

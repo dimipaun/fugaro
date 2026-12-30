@@ -129,7 +129,7 @@ base_images: {base: ` + sharedJobE2ERegion + `-docker.pkg.dev/` + sharedJobE2EGC
 credentials_service: { url: ` + sharedJobE2EServiceURL + ` }
 project_secrets:
   ` + config.AnthropicSecret + `: { allow_data_to: [` + sharedJobE2EGithubRepo + `, ` + sharedJobE2EBitbucketRepo + `] }
-profiles:
+job_shapes:
   standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h }
   standard-bitbucket: { provider: bitbucket, cpu: 4, memory: 16Gi, timeout_class: 12h }
 `
@@ -156,7 +156,7 @@ func sharedJobE2EPolicy(githubRepos, bitbucketRepos string) string {
 	return `{"version":` + strconv.Itoa(projectpolicy.Version) + `,"allow_repos":` + project + `,` +
 		`"budget":{"mode":"observe","per_run_usd":20},` +
 		`"bitbucket_token":{"proxy":true,"allow_repos":` + bitbucketRepos + `},` +
-		`"profiles":{` +
+		`"job_shapes":{` +
 		`"standard":{"provider":"github","allow_repos":` + githubRepos + `,` +
 		`"cpu":2,"memory":"8Gi","timeout_class":"6h"},` +
 		`"standard-bitbucket":{"provider":"bitbucket","allow_repos":` + bitbucketRepos + `,` +
@@ -227,7 +227,7 @@ func sharedJobE2EUp(t *testing.T, provider, repo, policy string) *sharedJobE2E {
 	if err != nil {
 		t.Fatalf("the deployer refused the fixture's installation: %v", err)
 	}
-	profile := projectpolicy.DefaultProfileName
+	profile := projectpolicy.DefaultJobShapeName
 	job, ok := jobs[gcp.ProfileJobName(profile, config.DefaultCatalogEntry)]
 	if !ok {
 		t.Fatalf("the installation deploys no profile job for %s (it deploys %v): a run has no job to be in",

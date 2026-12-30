@@ -161,7 +161,7 @@ func TestDoctorLayerChecksDistrustsARewrittenOrigin(t *testing.T) {
 }
 
 // TestDoctorImageConfigNamesEachDifferingSource: when two different image
-// leaves come from two different sources (one from the profile, one
+// leaves come from two different sources (one from the template, one
 // overridden directly in the repository), imageConfigChecks' message must
 // name both sources, never silently attribute the whole thing to just one
 // of them. (base: is always removed in 0.7.0 now, so it can never itself be
@@ -171,7 +171,7 @@ func TestDoctorLayerChecksDistrustsARewrittenOrigin(t *testing.T) {
 // res.SourceOf(...base); if s := res.SourceOf(...image); s !=
 // SourceDefault { from = s }` form, and this test fails: the message says
 // only "its base comes from repo" (one image leaf's source silently
-// overwrote base's, and the other leaf's source, profile svc, is never
+// overwrote base's, and the other leaf's source, template svc, is never
 // named at all).
 func TestDoctorImageConfigNamesEachDifferingSource(t *testing.T) {
 	f := newCloudFixture(t)
@@ -182,14 +182,14 @@ gcp_project: proj-1234
 defaults:
   git: { provider: github }
   agent: {}
-profiles:
+templates:
   svc:
     image: { apt: [git] }
     commands: { build: sh build.sh, test: sh test.sh }
-default_profile: svc
+default_template: svc
 `
 	publishedLayer(t, f, layer)
-	dir := layerCheckout(t, f, minimalAnchored+"git: { provider: github }\nworkflows:\n  default: { profile: svc, image: { setup: [\"echo hi\"] } }\n")
+	dir := layerCheckout(t, f, minimalAnchored+"git: { provider: github }\nworkflows:\n  default: { template: svc, image: { setup: [\"echo hi\"] } }\n")
 	slug := mustSlug("github", "acme/other")
 	data, _ := json.Marshal(imagecheck.Record{Version: 1, Repo: "acme/other", Workflow: config.ImplicitWorkflow, ImageConfigHash: strings.Repeat("0", 64)})
 	writeBucketFile(t, f, imagecheck.RecordKey(slug, config.ImplicitWorkflow), string(data))
@@ -198,7 +198,7 @@ default_profile: svc
 	rf := resolvedLayerFixture(t, ctx, lc, dir)
 
 	c := layerCheck(doctorLayerChecks(ctx, lc, dir, rf), "image-config-"+config.ImplicitWorkflow)
-	if c == nil || !strings.Contains(c.Problem, "its base comes from default") || !strings.Contains(c.Problem, "its image settings from profile svc, repo") {
+	if c == nil || !strings.Contains(c.Problem, "its base comes from default") || !strings.Contains(c.Problem, "its image settings from repo, template svc") {
 		t.Fatalf("check %+v", c)
 	}
 }
@@ -342,15 +342,15 @@ func TestDoctorLayerUnknownWhenBucketUnreachable(t *testing.T) {
 //
 // Mutation (run, restore): reverse the sorted slice before joining it
 // (`s := slices.Sorted(...); slices.Reverse(s)`), and this test fails: the
-// message lists "repo, profile zzz" instead of "profile zzz, repo".
+// message lists "template zzz, repo" instead of "repo, template zzz".
 func TestImageConfigReasonSortsMultipleSources(t *testing.T) {
 	res := &config.Resolution{Sources: map[string]string{
 		"workflows.default.base":        config.SourceDefault,
 		"workflows.default.image.apt":   "repo",
-		"workflows.default.image.setup": config.SourceProfile("zzz"),
+		"workflows.default.image.setup": config.SourceTemplate("zzz"),
 	}}
 	got := imageConfigReason(res, "default")
-	want := "its base comes from default and its image settings from profile zzz, repo"
+	want := "its base comes from default and its image settings from repo, template zzz"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}

@@ -696,3 +696,19 @@ func TestRedactURLDropsASchemeLessUserinfo(t *testing.T) {
 		t.Errorf("RedactURL = %q", got)
 	}
 }
+
+// A start is a write: repeating one the API answered with an outage or a quota
+// could start a second execution.
+func TestStartJobIsSentOnce(t *testing.T) {
+	for _, status := range []int{429, 500, 503} {
+		b, fr, _ := newTestBackend(t)
+		fr.AddJob(historyJob, "1", "2Gi")
+		fr.FailRunWith = status
+		if _, err := b.StartJob(t.Context(), historyJob, nil); err == nil {
+			t.Fatalf("HTTP %d: no error", status)
+		}
+		if n := len(fr.RunRequests()); n != 1 {
+			t.Errorf("HTTP %d: the start was sent %d times, want once", status, n)
+		}
+	}
+}

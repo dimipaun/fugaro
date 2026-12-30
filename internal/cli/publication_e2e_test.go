@@ -25,11 +25,16 @@ import (
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
-type scriptedSteps []sharedJobE2EStep
+// scriptedSteps answers each agent call with the next step, the last one for
+// every call after it, and counts the calls.
+type scriptedSteps struct {
+	steps []sharedJobE2EStep
+	calls int
+}
 
 func (s *scriptedSteps) Run(ctx context.Context, req agent.Request) (agent.Result, error) {
-	step := (*s)[0]
-	*s = (*s)[1:]
+	step := s.steps[min(s.calls, len(s.steps)-1)]
+	s.calls++
 	return step(nil, ctx, req)
 }
 
@@ -38,13 +43,19 @@ func (s *scriptedSteps) Run(ctx context.Context, req agent.Request) (agent.Resul
 // model pins, which the launch fixture publishes none of.
 func runStoredTask(t *testing.T, spec *task.Spec, cfg string) *runstore.Record {
 	t.Helper()
+	bucket := memblob.OpenBucket(nil)
+	t.Cleanup(func() { _ = bucket.Close() })
+	return runStoredTaskIn(t, runstore.Open(bucket, appSlug, spec.RunID), spec, cfg, func(agent.Request) {})
+}
+
+// runStoredTaskIn is runStoredTask with its record kept in store, and working
+// called as the implement stage starts.
+func runStoredTaskIn(t *testing.T, store *runstore.Store, spec *task.Spec, cfg string, working func(agent.Request)) *runstore.Record {
+	t.Helper()
 	files := testutil.FixtureFiles(t)
 	var layer string
 	files["fugaro.yaml"], layer = testutil.FixturePins(cfg, config.LiftedKeyPaths())
 	remote := testutil.NewRemote(t, files)
-	bucket := memblob.OpenBucket(nil)
-	t.Cleanup(func() { _ = bucket.Close() })
-	store := runstore.Open(bucket, appSlug, spec.RunID)
 	spec.ProjectLayer = &task.ProjectLayer{YAML: layer, SHA256: config.LayerSum([]byte(layer)), Generation: 1}
 	if err := store.WriteTask(context.Background(), spec); err != nil {
 		t.Fatal(err)
@@ -54,8 +65,9 @@ func runStoredTask(t *testing.T, spec *task.Spec, cfg string) *runstore.Record {
 	if err := os.Mkdir(managed, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	steps := scriptedSteps{
+	steps := scriptedSteps{steps: []sharedJobE2EStep{
 		func(_ *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+			working(req)
 			res, err := implement("feature")(t, ctx, req)
 			body := "# Add feature\n\n## Verification\n\n- ok\n\n## Open risks\n\n- none\n\n## Revert plan\n\n- revert\n\n## Morning note\n\n- none\n"
 			if werr := os.WriteFile(filepath.Join(envValue(req.Env, "FUGARO_STATE_DIR"), "pr.md"), []byte(body), 0o644); werr != nil {
@@ -66,7 +78,7 @@ func runStoredTask(t *testing.T, spec *task.Spec, cfg string) *runstore.Record {
 		func(_ *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
 			return review("ship", 0)(t, ctx, req)
 		},
-	}
+	}}
 	budget := testutil.NewBudget(t)
 	rec, err := runner.Run(context.Background(), runner.Deps{
 		Store: store, OpenProvider: gitprov.Static(&fake.Provider{Repo: spec.Repo, Remote: remote}), Agent: &steps,
@@ -78,6 +90,13 @@ func runStoredTask(t *testing.T, spec *task.Spec, cfg string) *runstore.Record {
 	})
 	if err != nil || rec.Outcome != runstore.OutcomeReady {
 		t.Fatalf("run %s: %+v, %v", spec.RunID, rec, err)
+	}
+	want := 2 // one implement, one review
+	if spec.Recipe != nil {
+		want = 3 // the daemon launches with standard, whose first line reviews too
+	}
+	if steps.calls != want {
+		t.Errorf("run %s called the agent %d times, want %d", spec.RunID, steps.calls, want)
 	}
 	return rec
 }

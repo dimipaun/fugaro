@@ -15,8 +15,7 @@ import (
 )
 
 // layerKeyPrefix is the project layer's own block in the registry (SD14): the
-// layer's `profiles.<n>` is a workflow profile and the local config's is a job
-// profile, and one key may not mean two things.
+// local config has keys of the same name, and one key may not mean two things.
 const layerKeyPrefix = "layer."
 
 // layerSide is the read's layer half (S4): this machine's own layer file, the

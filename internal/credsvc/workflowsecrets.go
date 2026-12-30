@@ -67,7 +67,7 @@ package credsvc
 // whole gate. The repository is still the verified run identity's and the
 // workflow decides nothing (D3333 makes the repository the unit), so a run of
 // repository X is served every name the record admits for X, whatever a file or a
-// layer profile declares (F19, R9).
+// layer template declares (F19, R9).
 //
 // For VERSION 1 the record above is a FALLBACK, and for one state only: a code
 // host that could not be reached. A host that answered — with a file this release
@@ -961,7 +961,7 @@ func (s *Server) workflowSecretFromRecord(ctx context.Context, w http.ResponseWr
 // does not enter (R7, superseding D3459 for this version): the project record's
 // rule is the whole gate. D3333 makes the REPOSITORY the unit, so every workflow
 // of an admitted repository may fetch the name and the job account still decides
-// which repository that is; a layer profile may declare the name, and a run of
+// which repository that is; a layer template may declare the name, and a run of
 // repository X is served every name the record admits for X. A name the record
 // leaves out is refused with ErrorWorkflowSecretNotAllowed — the one answer the
 // runner falls back to version 1 on (credsvc.ErrorWorkflowSecretNotAllowed),

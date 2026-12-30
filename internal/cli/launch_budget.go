@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -730,13 +731,66 @@ func (e *cloudEnv) routes(ctx context.Context) routing.Table {
 	if e.lc == nil || len(e.lc.ModelRouting) == 0 {
 		return nil
 	}
+	table := e.lc.ModelRouting
 	p, found, err := e.policy.read(ctx, e.lc)
 	if err != nil || !found || p == nil {
-		return e.lc.ModelRouting
+		return table
 	}
 	// The table alone: a run reads the policy's crafts and engines, whatever this
 	// file states or removes and has not published.
-	return withKeptRoutes(&localcfg.Config{ModelRouting: e.lc.ModelRouting}, p).ModelRouting
+	return withKeptRoutes(&localcfg.Config{ModelRouting: table}, p).ModelRouting
+}
+
+// rereadRouting reads the published config again and returns the launch over it,
+// its policy included, where that routes by another table than used, the one a
+// refused slip was asked over; nil otherwise. Only a launch over the published
+// config has anything to read again; a failed read changes nothing.
+func (e *cloudEnv) rereadRouting(ctx context.Context, used routing.Table) *cloudEnv {
+	if e.lc == nil || !e.lc.Published() || len(used) == 0 {
+		return nil
+	}
+	lc, err := e.readConfig(ctx)
+	if err != nil || len(lc.ModelRouting) == 0 {
+		return nil
+	}
+	now := e.withConfig(lc)
+	if reflect.DeepEqual(used, now.routes(ctx)) {
+		return nil
+	}
+	return now
+}
+
+// gonePools are the pools table sends one of models to that the published policy
+// does not hold, and whether that leaves one of the models nothing but the
+// launcher's pool, which serves no run without a slip. The policy is read now:
+// the launch's own read may be older than the pool.
+func (e *cloudEnv) gonePools(ctx context.Context, table routing.Table, models []string, repo string) (gone []string, stranded bool) {
+	p, found, err := projectPolicyRead(ctx, e.lc)
+	if err != nil || !found || p == nil {
+		return nil, false
+	}
+	for _, model := range models {
+		sources := chainGrantSources(table, []string{model}, repo)
+		lost, usable := false, false
+		for _, s := range sources {
+			switch routing.Kind(s.Kind) {
+			case routing.KindLauncherPool:
+			case routing.KindPool:
+				if _, ok := craftPoolNamed(p, s.Pool); ok {
+					usable = true
+					continue
+				}
+				lost = true
+				if !slices.Contains(gone, s.Pool) {
+					gone = append(gone, s.Pool)
+				}
+			default:
+				usable = true
+			}
+		}
+		stranded = stranded || lost && !usable
+	}
+	return gone, stranded
 }
 
 // chainRoutingGate refuses a launch of a repository whose project publishes a
@@ -746,9 +800,8 @@ func (e *cloudEnv) routes(ctx context.Context) routing.Table {
 // the run that cannot start.
 //
 // It reads the project's table (the local config's `model_routing`, the
-// document `fugaro update` publishes from, CS11) and the models the rungs can
-// choose, the same two the launch's grant is read from (launchRunModels), so
-// the sources asked for and the refusal are one answer.
+// document `fugaro update` publishes from, CS11) and the models the run's recipe
+// calls (launchCalledModels), which the launch's grant always covers.
 //
 // A repository the table does not serve is not judged either: a project that
 // publishes no table and one whose every source is admitted to another
@@ -761,12 +814,19 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 		return nil
 	}
 	table := e.routes(ctx)
-	for _, model := range launchRunModels(ctx, e, spec) {
+	for _, model := range launchCalledModels(ctx, e, spec) {
 		if _, err := routing.Resolve(table, model); errors.Is(err, routing.ErrNoEntry) {
-			return userErr("no model_routing entry matches %s: this run has no source to be served from, so add one with fugaro routing set", oneLineCLI(model))
+			return userErr("%w", &noRouteError{model})
 		}
 	}
 	return nil
+}
+
+// noRouteError refuses a launch over a model no entry of the table matches.
+type noRouteError struct{ model string }
+
+func (e *noRouteError) Error() string {
+	return fmt.Sprintf("no model_routing entry matches %s: this run has no source to be served from, so add one with fugaro routing set", oneLineCLI(e.model))
 }
 
 // warnEmptyPools is D5127: one line per pool where a model the launch reads has

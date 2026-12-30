@@ -69,9 +69,9 @@ type projectJobFixture struct {
 // workflow the mapping does not name has no job to launch on at all
 // (noProfileJobRefusal): a launch test's world is the migrated one, and a test
 // that wants the refusal publishes a policy without the key.
-const projectJobPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
+const projectJobPolicy = `{"version":16,"allow_repos":["github/acme/*"],` +
 	`"workflow_images":{"` + projectJobMappedKey + `":"` + projectJobMappedEntry + `"},` +
-	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
+	`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 
 // projectJobTimeout is the profile's task timeout: what a project job's
 // execution is bounded by, and so what the launcher's own reads of the job
@@ -88,8 +88,8 @@ const projectJobWorkflowTotal = 5 * time.Minute
 // repository it does not admit is refused before anything is read, which is a
 // different test's subject. The profile stays the github one, so the repository
 // resolves no profile of its provider and keeps its per-repository job.
-const projectJobBitbucketPolicy = `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/sandbox"],` +
-	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
+const projectJobBitbucketPolicy = `{"version":16,"allow_repos":["github/acme/*","bitbucket/acme/sandbox"],` +
+	`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 
 // projectJobCascadePolicy is projectJobPolicy with the project's cascade
 // switch turned on and the allow-list a cascade run needs: O2's spelling of the
@@ -99,8 +99,8 @@ const projectJobBitbucketPolicy = `{"version":9,"allow_repos":["github/acme/*","
 // own refusal went with the auth the launch no longer reads, R1/D3762).
 // The budget node's mode is the one that keeps the gateway on, because a
 // cascade run holds no model credential of its own (D143).
-const projectJobCascadePolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
-	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}},` +
+const projectJobCascadePolicy = `{"version":16,"allow_repos":["github/acme/*"],` +
+	`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}},` +
 	`"routing":{"claude":{"via":"cascade"}},` +
 	`"budget":{"mode":"observe","allowed_models":["claude-sonnet-5-5"]}}`
 
@@ -468,10 +468,10 @@ func mappedPolicy(t *testing.T, policy, provider, repo string) string {
 	}
 	key = strings.ReplaceAll(key, "/", "%2F")
 	mapping := `"workflow_images":{"` + key + `":"` + projectJobMappedEntry + `"},`
-	if !strings.Contains(policy, `"profiles":`) {
+	if !strings.Contains(policy, `"job_shapes":`) {
 		t.Fatalf("the policy %s names no profiles block for the mapping to go before", policy)
 	}
-	return strings.Replace(policy, `"profiles":`, mapping+`"profiles":`, 1)
+	return strings.Replace(policy, `"job_shapes":`, mapping+`"job_shapes":`, 1)
 }
 
 // TestTimeoutFromWorkflow is J3's second acceptance, and F7's change: the job a
@@ -730,8 +730,8 @@ const projectJobAccountConfig = "claude_accounts:\n" +
 // and the accounts block carries one exact list per account — the document that
 // says which repositories each token may be used by, derived at publish from
 // the local config above (projectpolicy.DeriveOwnAccounts).
-const projectJobAccountsPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
-	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
+const projectJobAccountsPolicy = `{"version":16,"allow_repos":["github/acme/*"],` +
+	`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 	`"claude_accounts":["acme-personal","default"],"allow_repos":["github/acme/app"]}},` +
 	`"accounts":{"acme-personal":{"allow_repos":["github/acme/app"]},` +
 	`"default":{"allow_repos":["github/acme/app"]}}}`
@@ -740,7 +740,7 @@ const projectJobAccountsPolicy = `{"version":9,"allow_repos":["github/acme/*"],`
 // profile serves the two accounts, spelled as the fixture's own line is: the
 // accounts it lists, and its own exact allow_repos, which is what a profile
 // that lists accounts must write.
-const projectJobServingProfile = "profiles: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, allow_repos: [github/acme/app], claude_accounts: [acme-personal, default] } }\n"
+const projectJobServingProfile = "job_shapes: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, allow_repos: [github/acme/app], claude_accounts: [acme-personal, default] } }\n"
 
 // newProjectJobAccountFixture is newProjectJobFixture with the accounts
 // configured and no profile serving them: the state of an installation that has
@@ -782,9 +782,9 @@ func rewriteProfileLine(t *testing.T, f *cloudFixture, profile string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profiles := regexp.MustCompile(`(?m)^profiles: .*\n`)
+	profiles := regexp.MustCompile(`(?m)^job_shapes: .*\n`)
 	if !profiles.Match(data) {
-		t.Fatalf("the fixture's local config declares no profiles:\n%s", data)
+		t.Fatalf("the fixture's local config declares no job_shapes:\n%s", data)
 	}
 	if err := os.WriteFile(path, profiles.ReplaceAllLiteral(data, []byte(profile)), 0o600); err != nil {
 		t.Fatal(err)
@@ -807,7 +807,7 @@ func launchedProjectJob(t *testing.T, f *projectJobFixture) (profile, provider, 
 	last := calls[len(calls)-1]
 	if p := fixturePublishedPolicy(t, f.launchBudgetFixture); p != nil {
 		if prof, _, ok := runner.ProfileJobOfPolicy(p, last.Job); ok {
-			if _, err := p.ProfileFor(prof); err != nil {
+			if _, err := p.JobShapeFor(prof); err != nil {
 				t.Fatalf("the job the launch ran (%s) names the profile %s, which the fixture's policy does not define", last.Job, prof)
 			}
 			// A profile job serves every forge; the provider is the launched
@@ -862,13 +862,13 @@ func TestNonOAuthNeverTargetsAccountJob(t *testing.T) {
 
 // projectJobLegacyPolicy is the node a project publishes while it is still on
 // jobs of its own: the allow-list and nothing else, with no profiles block at
-// all. A launch resolves no job profile over it — runner.ProjectJobDefaultProfile
+// all. A launch resolves no job shape over it — runner.ProjectJobDefaultJobShape
 // answers "" for a provider the policy serves no profile for — so every
 // workflow of such a project keeps the per-repository job it has always had,
 // whatever its checkout says (D2304). It is the state a project is in before
 // `fugaro update` writes its default profile (S5), and the one a launch has to
 // keep invisible.
-const projectJobLegacyPolicy = `{"version":9,"allow_repos":["github/acme/*"]}`
+const projectJobLegacyPolicy = `{"version":16,"allow_repos":["github/acme/*"]}`
 
 // projectJobProviderKeyProfile is the profiles block of a project whose
 // standard profile serves the account axis's SECOND non-account value: the
@@ -877,7 +877,7 @@ const projectJobLegacyPolicy = `{"version":9,"allow_repos":["github/acme/*"]}`
 // its name is the value itself and nothing is mounted on it — and that job's
 // review-only variant is the pairing a review served by the provider key runs
 // in. The list is exact, as a profile that names accounts must write it (D3).
-const projectJobProviderKeyProfile = "profiles: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, allow_repos: [github/acme/app], claude_accounts: [" + config.ProviderKeyAccount + "] } }\n"
+const projectJobProviderKeyProfile = "job_shapes: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, allow_repos: [github/acme/app], claude_accounts: [" + config.ProviderKeyAccount + "] } }\n"
 
 // projectJobProviderKeyPolicy is the node that project publishes: the profile
 // above, and the accounts block entry the provider key must have for any of
@@ -886,8 +886,8 @@ const projectJobProviderKeyProfile = "profiles: { standard: { provider: github, 
 // sentinel: the two values are two credentials, and a node that keyed one of
 // them by the other's name would admit a repository to a key its job is not
 // the one for.
-const projectJobProviderKeyPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
-	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
+const projectJobProviderKeyPolicy = `{"version":16,"allow_repos":["github/acme/*"],` +
+	`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 	`"allow_repos":["github/acme/app"],"claude_accounts":["` + config.ProviderKeyAccount + `"]}},` +
 	`"accounts":{"` + config.ProviderKeyAccount + `":{"allow_repos":["github/acme/app"]}}}`
 
@@ -970,8 +970,8 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 // the claim, minted the budget token and reached Cloud Run on a job that does
 // not exist, and every run of the profile halted with cannotPlaceJob, which
 // blames a stale module version instead of the profile.
-const projectJobReservedTokenPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
-	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
+const projectJobReservedTokenPolicy = `{"version":16,"allow_repos":["github/acme/*"],` +
+	`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 	`"secrets":["claude-oauth-token"]}}}`
 
 // TestReadViewsRefuseAGoneExecution is the #460 review's D1: a run's own
@@ -1036,11 +1036,11 @@ func TestReadViewsRefuseAGoneExecution(t *testing.T) {
 func TestLaunchProfileAllowReposDoesNotNarrowAdmission(t *testing.T) {
 	f := newProjectJobFixture(t)
 	const shape = `"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"`
-	publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/*"],`+
+	publishPolicy(t, f.launchBudgetFixture, `{"version":16,"allow_repos":["github/acme/*"],`+
 		`"workflow_images":{"`+projectJobMappedKey+`":"`+projectJobMappedEntry+`"},`+
-		`"profiles":{"standard":{`+shape+`},"restricted":{`+shape+`,"allow_repos":["github/acme/other"]}}}`)
+		`"job_shapes":{"standard":{`+shape+`},"restricted":{`+shape+`,"allow_repos":["github/acme/other"]}}}`)
 	f.run.AddProjectJob(gcp.ProfileJobName("restricted", projectJobMappedEntry), "restricted", "github", "", "2", "4Gi")
-	yaml := strings.Replace(projectJobRepoYAML, "  web:\n", "  web:\n    job_profile: restricted\n", 1)
+	yaml := strings.Replace(projectJobRepoYAML, "  web:\n", "  web:\n    job_shape: restricted\n", 1)
 	projectJobCheckoutYAML(t, yaml)
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261017-110000-cccc", "Add a feature"); err != nil {
 		t.Fatalf("launch of a repository the project admits and the profile's list omits: %v", err)
@@ -1095,8 +1095,8 @@ func TestLaunchRefusesABitbucketProfileWithNoSharedJob(t *testing.T) {
 	// github standard profile, and the Bitbucket one a Bitbucket workflow
 	// selects. The project admits the Bitbucket repository, and the Bitbucket
 	// profile admits it too — nothing below is about an admission.
-	publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],`+
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"},`+
+	publishPolicy(t, f.launchBudgetFixture, `{"version":16,"allow_repos":["github/acme/*","bitbucket/acme/*"],`+
+		`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"},`+
 		`"standard-bitbucket":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`)
 	// The job a buggy launcher would compute, added to the fake so the failure
 	// is the assertion below and not an unknown-job error: no installation
@@ -1110,9 +1110,9 @@ func TestLaunchRefusesABitbucketProfileWithNoSharedJob(t *testing.T) {
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@bitbucket.org:acme/bb.git")
 	yaml := strings.Replace(projectJobRepoYAML, "provider: github", "provider: bitbucket", 1)
-	yaml = strings.Replace(yaml, "  web:\n", "  web:\n    job_profile: standard-bitbucket\n", 1)
-	if !strings.Contains(yaml, "job_profile: standard-bitbucket") {
-		t.Fatal("the fixture has no web: workflow to put a job_profile under")
+	yaml = strings.Replace(yaml, "  web:\n", "  web:\n    job_shape: standard-bitbucket\n", 1)
+	if !strings.Contains(yaml, "job_shape: standard-bitbucket") {
+		t.Fatal("the fixture has no web: workflow to put a job_shape under")
 	}
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": yaml})
 	t.Chdir(dir)
@@ -1303,13 +1303,13 @@ func withholdSharedJobProvider(t *testing.T, provider string) {
 // provider, and the second provider's own default, named by the provider.
 const (
 	bitbucketProfile  = "standard-bitbucket"
-	githubFirstPolicy = `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
+	githubFirstPolicy = `{"version":16,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
 		`"workflow_images":{"bitbucket/acme/bb/web":"` + projectJobMappedEntry + `","` + projectJobMappedKey + `":"` + projectJobMappedEntry + `"},` +
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"},` +
+		`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"},` +
 		`"standard-bitbucket":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
-	bitbucketFirstPolicy = `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
+	bitbucketFirstPolicy = `{"version":16,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
 		`"workflow_images":{"bitbucket/acme/bb/web":"` + projectJobMappedEntry + `","` + projectJobMappedKey + `":"` + projectJobMappedEntry + `"},` +
-		`"profiles":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h"},` +
+		`"job_shapes":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h"},` +
 		`"standard-github":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 )
 
@@ -1374,7 +1374,7 @@ func TestLaunchProjectJobServesBitbucket(t *testing.T) {
 	// A baked workflow's job runs the repository's own derived image, so the
 	// policy's image gate judges that image's build record.
 	writeBuildRecord(t, f.cloudFixture, mustSlug("bitbucket", bbRepo), "web", nodeRelease)
-	bitbucketCheckout(t, bbRepo, "    job_profile: "+bitbucketProfile+"\n")
+	bitbucketCheckout(t, bbRepo, "    job_shape: "+bitbucketProfile+"\n")
 
 	if _, _, err := execute(t, "run", "--repo", bbRepo, "--run-id", "20261114-130002-cccc", "Add a feature"); err != nil {
 		t.Fatalf("a launch of a Bitbucket repository on a project that deploys one job for it: %v", err)
@@ -1386,10 +1386,10 @@ func TestLaunchProjectJobServesBitbucket(t *testing.T) {
 }
 
 // TestUnnamedWorkflowResolvesTheProfileOfItsProvider: a workflow that names no
-// job profile runs on `standard` whatever its repository's forge (job-model
+// job shape runs on `standard` whatever its repository's forge (job-model
 // P4), even where the policy still defines a `standard-<provider>` profile a
 // release behind wrote. The rule is the runner's too (internal/runner's
-// ProjectJobDefaultProfile, which this launcher calls and
+// ProjectJobDefaultJobShape, which this launcher calls and
 // TestRunnerCandidatesMatchTheLauncher holds to the candidate set).
 //
 // Mutation (run, restore): resolve an unnamed workflow to the forge's
@@ -1522,7 +1522,7 @@ func TestRunRepoWithoutItsCheckoutIsRefusedWithNoProfiles(t *testing.T) {
 		}},
 		{"a policy that defines no profiles", func(t *testing.T) *launchBudgetFixture {
 			f := newProjectJobFixture(t)
-			publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/*"],"profiles":{}}`)
+			publishPolicy(t, f.launchBudgetFixture, `{"version":16,"allow_repos":["github/acme/*"],"job_shapes":{}}`)
 			return f.launchBudgetFixture
 		}},
 	} {
@@ -2006,7 +2006,7 @@ func TestSharedJobIsGatedOnTheAddressAlone(t *testing.T) {
 	// D3900): every job reaches the service, so --context passes there.
 	f = newProjectJobFixture(t)
 	projectJobCheckoutYAML(t, projectJobRepoYAML)
-	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "profiles:")
+	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "job_shapes:")
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261116-090003-bbbb", "--context", "acme/other", "Add a feature"); err != nil {
 		t.Fatalf("a --context launch on an undeclared profile's shared job: %v", err)
 	}
@@ -2913,9 +2913,9 @@ func TestServiceReadSelectsTheProfileTheRefNames(t *testing.T) {
 	f.run.AddJobEnv(fast, map[string]string{envCredentialsServiceURL: launchCredsURL})
 
 	s := newServiceReadFixture(t)
-	s.document = strings.Replace(projectJobRepoYAML, "  web:\n    checkout: clone\n", "  web:\n    checkout: clone\n    job_profile: fast\n", 1)
-	if !strings.Contains(s.document, "job_profile: fast") {
-		t.Fatal("the fixture has no web: workflow to put a job_profile under")
+	s.document = strings.Replace(projectJobRepoYAML, "  web:\n    checkout: clone\n", "  web:\n    checkout: clone\n    job_shape: fast\n", 1)
+	if !strings.Contains(s.document, "job_shape: fast") {
+		t.Fatal("the fixture has no web: workflow to put a job_shape under")
 	}
 	s.use(t, f.cloudFixture)
 	isolateCache(t)
@@ -2926,7 +2926,7 @@ func TestServiceReadSelectsTheProfileTheRefNames(t *testing.T) {
 		t.Fatalf("launch: %v", err)
 	}
 	if profile, provider, _ := launchedProjectJob(t, f); profile != "fast" || provider != "github" {
-		t.Fatalf("the launch ran on %s/%s, want the fast/github job the ref's job_profile names", profile, provider)
+		t.Fatalf("the launch ran on %s/%s, want the fast/github job the ref's job_shape names", profile, provider)
 	}
 }
 
@@ -2985,9 +2985,9 @@ func projectJobRefSelectsFast(t *testing.T, f *projectJobFixture) *serviceReadFi
 	f.run.AddJobEnv(fast, map[string]string{envCredentialsServiceURL: launchCredsURL})
 	s := newServiceReadFixture(t)
 	s.document = strings.Replace(projectJobRepoYAML, "  web:\n    checkout: clone\n",
-		"  web:\n    checkout: clone\n    job_profile: fast\n", 1)
-	if !strings.Contains(s.document, "job_profile: fast") {
-		t.Fatal("the fixture has no web: workflow to put a job_profile under")
+		"  web:\n    checkout: clone\n    job_shape: fast\n", 1)
+	if !strings.Contains(s.document, "job_shape: fast") {
+		t.Fatal("the fixture has no web: workflow to put a job_shape under")
 	}
 	s.use(t, f.cloudFixture)
 	return s
@@ -3048,7 +3048,7 @@ func TestRetryOfARunThatNeverLaunchedFallsThroughToTheOtherSources(t *testing.T)
 // not: a name out of the runs bucket, placed as it stands. The profile it
 // belongs to is never re-judged here — the same launch reading the document
 // would be refused, because the profile the ref selects does not admit this
-// repository (profileAdmissionRefusal) — and what judges the run is the
+// repository (jobShapeAdmissionRefusal) — and what judges the run is the
 // runner's own placement check, which reads the ref's fugaro.yaml after
 // cloning and halts rather than widening (spec.md §8, §12). Red against main,
 // where the follow-up is refused before any execution exists.
@@ -3058,7 +3058,7 @@ func TestRetryOfARunThatNeverLaunchedFallsThroughToTheOtherSources(t *testing.T)
 func TestRecordedJobIsNotTrustedForItsProfile(t *testing.T) {
 	f := newProjectJobFixture(t)
 	publishPolicy(t, f.launchBudgetFixture, fmt.Sprintf(`{"version":%d,"allow_repos":["github/acme/*"],`, projectpolicy.Version)+
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",`+
+		`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",`+
 		`"allow_repos":["github/acme/other"]}}}`)
 	s := newServiceReadFixture(t)
 	s.use(t, f.cloudFixture)

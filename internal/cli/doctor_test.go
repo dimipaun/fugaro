@@ -23,9 +23,11 @@ import (
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/pricing/catalog"
+	"github.com/dimipaun/fugaro/internal/secretname"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -1164,7 +1166,7 @@ func claudeAccountsRig(t *testing.T) *doctorRig {
 func claudeAccountsServedRig(t *testing.T) *doctorRig {
 	t.Helper()
 	r := claudeAccountsRig(t)
-	addClaudeAccounts(t, r, "profiles:\n  standard: { provider: github, claude_accounts: [acme-personal] }\n")
+	addClaudeAccounts(t, r, "job_shapes:\n  standard: { provider: github, claude_accounts: [acme-personal] }\n")
 	return r
 }
 
@@ -1774,6 +1776,41 @@ func TestDoctorProjectSecretStoredPassesWithEitherCopy(t *testing.T) {
 	}
 	if out := string(r.sm.Latest(gcp.SecretID(slug, "github-app-key"))); out != "" {
 		t.Fatalf("a repository copy exists: %q", out)
+	}
+}
+
+// A workflow secret the project stores as fugaro_p_<name> is stored, and one
+// whose container has no version is still missing (#7362).
+func TestDoctorProjectSecretStoredCountsAWorkflowSecret(t *testing.T) {
+	for _, stored := range []bool{true, false} {
+		r := newDoctorRig(t)
+		dir := checkoutWith(t, map[string]string{"fugaro.yaml": checkoutYAML("github", "oauth", "aurora", ", secrets: [{ name: registry-password, env: REGISTRY_PASSWORD }]")})
+		testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
+		addLocalLines(t, r, projectSecretsConfig+"workflow_secrets:\n  registry-password:\n    allow_data_to: [acme/app]\n")
+		putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
+		id, err := secretname.Project("registry-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var value []byte
+		if stored {
+			value = []byte("stored")
+		}
+		r.sm.Seed(id, map[string]string{intake.LabelScope: string(intake.ScopeShared), intake.LabelWorkflowSecret: intake.WorkflowSecretMarker}, value)
+
+		out, _, _ := execute(t, "doctor", "--json")
+		var o doctorOutput
+		if err := json.Unmarshal([]byte(out), &o); err != nil {
+			t.Fatalf("json: %v\n%s", err, out)
+		}
+		c, ok := doctorCheckByID(o.Checks, "project-secret-stored")
+		if !ok || c.OK != stored || (!stored && !strings.Contains(c.Problem, "registry-password")) {
+			t.Errorf("stored=%v: project-secret-stored = %+v", stored, c)
+		}
+		scope, ok := doctorCheckByID(o.Checks, "secret-scope")
+		if !ok || strings.Contains(scope.Problem, "registry-password — project scope") != stored {
+			t.Errorf("stored=%v: secret-scope = %+v", stored, scope)
+		}
 	}
 }
 
@@ -2673,6 +2710,55 @@ func TestDoctorPrintsNoAuth(t *testing.T) {
 	for _, c := range o.Checks {
 		if strings.Contains(c.Problem, "agent.auth") || strings.Contains(c.Fix, "agent.auth") {
 			t.Errorf("check %s named agent.auth: problem %q, fix %q", c.ID, c.Problem, c.Fix)
+		}
+	}
+}
+
+// retireVersion disables or destroys (act) one version of a container in the
+// fake, as an operator does by hand.
+func retireVersion(t *testing.T, sm *gcpfake.Secrets, id, version, act string) {
+	t.Helper()
+	resp, err := http.Post(sm.URL+"/v1/projects/proj-1234/secrets/"+id+"/versions/"+version+":"+act, "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%s version %s of %s: %s", act, version, id, resp.Status)
+	}
+}
+
+// The credentials service reads a workflow secret's newest version whatever its
+// state, so an older enabled version, or a project copy, is no pass (#7401).
+func TestDoctorFlagsAWorkflowSecretWhoseNewestVersionIsOff(t *testing.T) {
+	for _, act := range []string{"disable", "destroy"} {
+		r := newDoctorRig(t)
+		dir := checkoutWith(t, map[string]string{"fugaro.yaml": checkoutYAML("github", "oauth", "aurora", ", secrets: [{ name: registry-password, env: REGISTRY_PASSWORD }]")})
+		testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
+		addLocalLines(t, r, projectSecretsConfig+"workflow_secrets:\n  registry-password:\n    allow_data_to: [acme/app]\n")
+		putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
+		putProjectSecret(t, r.sm, "aurora", "registry-password", []byte("project-value"))
+		id, err := secretname.Project("registry-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.sm.Seed(id, map[string]string{intake.LabelScope: string(intake.ScopeShared), intake.LabelWorkflowSecret: intake.WorkflowSecretMarker}, []byte("stored-one"))
+		r.sm.AddVersion(id, []byte("stored-two"))
+		retireVersion(t, r.sm, id, "2", act)
+
+		out, _, _ := execute(t, "doctor", "--json")
+		var o doctorOutput
+		if err := json.Unmarshal([]byte(out), &o); err != nil {
+			t.Fatalf("json: %v\n%s", err, out)
+		}
+		c, ok := doctorCheckByID(o.Checks, "project-secret-stored")
+		if !ok || c.OK || c.Severity != "" || len(c.Problem) > 140 ||
+			!strings.Contains(c.Problem, "newest version of registry-password is disabled or destroyed") ||
+			!strings.HasSuffix(c.Fix, " secrets set registry-password") {
+			t.Errorf("%s: project-secret-stored = %+v", act, c)
+		}
+		if strings.Contains(out, "stored-one") || strings.Contains(out, "stored-two") {
+			t.Errorf("%s: doctor printed a value", act)
 		}
 	}
 }

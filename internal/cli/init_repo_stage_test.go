@@ -587,8 +587,8 @@ func publishSharedNodeAt(t *testing.T, db *gcpfake.RTDB, version int, provider s
 	db.Set(projectpolicy.PathShared(), map[string]any{
 		"version":     version,
 		"allow_repos": repos,
-		"profiles": map[string]any{
-			projectpolicy.DefaultProfileName: map[string]any{
+		shapesKey(version): map[string]any{
+			projectpolicy.DefaultJobShapeName: map[string]any{
 				"provider": provider, "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
 				"allow_repos": repos,
 			},
@@ -710,7 +710,7 @@ func TestRepoEngineAppliesNoRepoRoot(t *testing.T) {
 		t.Errorf("stage = %+v, want the enrolment as the stage's own outcome", st)
 	}
 	joined := strings.Join(e.r.res.Warnings, "\n")
-	if !strings.Contains(joined, "acme/sandbox runs on no shared profile") {
+	if !strings.Contains(joined, "acme/sandbox runs on no shared job shape") {
 		t.Errorf("a repository no profile admits is not named: %v", e.r.res.Warnings)
 	}
 	lc, err := localcfg.Load(r.cfg)

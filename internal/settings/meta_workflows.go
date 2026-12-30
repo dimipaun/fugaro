@@ -33,15 +33,15 @@ func registerWorkflowMeta() {
 		}
 	}
 
-	each("workflows.*.profile", Meta{
-		Label:       "Profile",
-		Description: "The project layer's profile this workflow starts from, which the workflow's own keys override field by field.",
+	each("workflows.*.template", Meta{
+		Label:       "Template",
+		Description: "The project layer's template this workflow starts from, which the workflow's own keys override field by field.",
 		Group:       GroupWorkflows,
 		Type:        TypeString,
 	})
-	each("workflows.*.job_profile", Meta{
-		Label:       "Job profile",
-		Description: "The published policy's job profile this workflow runs on, which sets the Cloud Run job's own shape.",
+	each("workflows.*.job_shape", Meta{
+		Label:       "Job shape",
+		Description: "The published policy's job shape this workflow runs on, which sets the Cloud Run job's own shape.",
 		Group:       GroupWorkflows,
 		Type:        TypeString,
 	})

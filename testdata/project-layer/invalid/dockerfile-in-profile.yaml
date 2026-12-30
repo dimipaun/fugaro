@@ -1,5 +1,0 @@
-version: 1
-project: aurora
-gcp_project: proj-1234
-profiles:
-  p: { dockerfile: x.Dockerfile }

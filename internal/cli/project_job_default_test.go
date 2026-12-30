@@ -30,8 +30,8 @@ import (
 // repository the allow-list admits only by a pattern is launched from without
 // any mapping at all (F9). allow is the policy's allow_repos, as JSON.
 func unmappedPolicy(allow string) string {
-	return `{"version":9,"allow_repos":[` + allow + `],"workflow_images":{},` +
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
+	return `{"version":16,"allow_repos":[` + allow + `],"workflow_images":{},` +
+		`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 }
 
 // newUnmappedProjectJobFixture is newProjectJobFixture with the base entry's
@@ -195,9 +195,9 @@ func TestRefusalNamesAllowReposOnlyForPatternRepo(t *testing.T) {
 // and the mapping a workflow would be keyed by is not written yet. key and
 // entry are the map's pair, as JSON.
 func unmappedRepoImagesPolicy(allow, key, entry string) string {
-	return `{"version":9,"allow_repos":[` + allow + `],"workflow_images":{},` +
+	return `{"version":16,"allow_repos":[` + allow + `],"workflow_images":{},` +
 		`"repo_images":{"` + key + `":"` + entry + `"},` +
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
+		`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 }
 
 // TestBaseJobImageIsTheDeployedOne holds the launcher's answer to the
@@ -239,7 +239,7 @@ func TestBaseJobImageIsTheDeployedOne(t *testing.T) {
 				Name: "aurora", GCPProject: "proj-1234", Region: "us-east5",
 				BaseImages:   map[string]string{config.BaseKind: baseImage},
 				ImageCatalog: tc.cat,
-				Profiles:     map[string]config.JobProfile{"standard": {}},
+				JobShapes:    map[string]config.JobShape{"standard": {}},
 			}
 			req := jobImageRequest(lc, nil, config.Workflow{}, "github", "acme/app")
 			entry, _, err := jobImageEntry(req, jobImageDefaultEntry(req.Catalog, req.Backend))
@@ -300,7 +300,7 @@ const unmappedDefaultBaseCatalogYAML = `image_catalog:
 func publishMarkedDefaultNode(t *testing.T, f *projectJobFixture) {
 	t.Helper()
 	const src = `"source":{"kind":"inline","inline":"ARG FUGARO_BASE\nFROM ${FUGARO_BASE}\n"}`
-	publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/app"],"workflow_images":{},`+
+	publishPolicy(t, f.launchBudgetFixture, `{"version":16,"allow_repos":["github/acme/app"],"workflow_images":{},`+
 		`"image_catalog":{"entries":[{"name":"base",`+src+`},{"name":"node",`+src+`,"default":true}]},`+
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`)
+		`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`)
 }

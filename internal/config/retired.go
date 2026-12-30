@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -76,7 +77,7 @@ func RetiredKeyNotes(data []byte, doc Scope) []RetiredKeyNote {
 		return nil
 	}
 	tree, _ := docTree(&node)
-	// Only defaults: holds fugaro.yaml keys in a project layer; profiles: and
+	// Only defaults: holds fugaro.yaml keys in a project layer; templates: and
 	// the layer's other top-level keys are the layer's own.
 	prefix := ""
 	if doc == InProject {
@@ -138,6 +139,67 @@ func RefusesRetiredKeys(ps []Problem) bool {
 	return false
 }
 
+// CodeRenamedKey is the Code of the problem of a key that has a new name.
+const CodeRenamedKey = "renamed_key"
+
+// RefusesRenamedKeys reports whether any of ps is a renamed key's refusal, so a
+// reader that falls back over an invalid file refuses this one instead.
+func RefusesRenamedKeys(ps []Problem) bool {
+	return slices.ContainsFunc(ps, func(p Problem) bool { return p.Code == CodeRenamedKey })
+}
+
+// renamedLayerKeys are the project layer's old key names, each with its new one:
+// refused by name, never read, so no reader sees "no templates" where the
+// document says profiles.
+var renamedLayerKeys = map[string]string{"profiles": "templates", "default_profile": "default_template"}
+
+// renamedKeyProblems refuses every old key name a fugaro.yaml still writes, one
+// problem per key and all at once, each at its own line. A document it cannot
+// read answers none: the strict decode refuses that one.
+func renamedKeyProblems(data []byte) []Problem {
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 {
+		return nil
+	}
+	// The tree is what the strict decode reads, so a key that arrives by a merge
+	// key or an alias is found too.
+	tree, ps := docTree(&doc)
+	if len(ps) > 0 {
+		return nil
+	}
+	check := func(path string, m map[string]any, n *yaml.Node, old, now string) {
+		if _, ok := m[old]; ok {
+			ps = append(ps, Problem{Path: path + old, Line: keyLine(n, old), Message: "is now " + now + ": rename it in fugaro.yaml", Code: CodeRenamedKey})
+		}
+	}
+	root := doc.Content[0]
+	check("", tree, root, "profile", "template")
+	wm, _ := tree["workflows"].(map[string]any)
+	for _, name := range sortedKeys(wm) {
+		if w, ok := wm[name].(map[string]any); ok {
+			path, n := "workflows."+showKey(name)+".", mappingValue(mappingValue(root, "workflows"), name)
+			check(path, w, n, "profile", "template")
+			check(path, w, n, "job_profile", "job_shape")
+		}
+	}
+	return ps
+}
+
+// keyLine is the line n's own mapping writes key at, 0 for one a merge key
+// brings in.
+func keyLine(n *yaml.Node, key string) int {
+	if n == nil {
+		return 0
+	}
+	n = deref(n)
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if k := deref(n.Content[i]); k.Value == key {
+			return n.Content[i].Line
+		}
+	}
+	return 0
+}
+
 // dropRetiredKeys is tree with every retired key a repository's file writes
 // removed (R2 of docs/credentials-belong-to-models/reconciliation.md, X2):
 // release 2 reads the key as ignored on any ref but the default branch, so no
@@ -187,7 +249,7 @@ func dropRetired(m map[string]any, path string) ([]RetiredKeyNote, bool) {
 // reads. It is RetiredKeyNote's sibling for the other half of the keys a file
 // may no longer decide — the ones with no home in the project's own document —
 // and the two are never the same key: an ignored key's value comes from a
-// profile, which a repository picks and never writes (D3421).
+// template, which a repository picks and never writes (D3421).
 type IgnoredKeyNote struct {
 	// Path is the key's path as the file writes it: the block the person
 	// deletes ("workflows.api.resources") or the leaf they take out
@@ -199,7 +261,7 @@ type IgnoredKeyNote struct {
 
 // dropIgnoredKeys is tree with every key a repository's file may no longer
 // decide removed, and the note of each, in workflow order: the
-// workflows.*.resources block, whose sizing the profile the workflow starts
+// workflows.*.resources block, whose sizing the template the workflow starts
 // from decides (D3421), and workflows.*.checkout, whose every kind retired —
 // the runner fetches a usable bake or clones (D3440), and the job's image is
 // its catalog entry's, so the key decides nothing (IM1, F9).
@@ -208,8 +270,8 @@ type IgnoredKeyNote struct {
 // is a copy and tree itself stays as it was written, so Resolve judges a file's
 // problems on the file as written and merges the copy. The two lists differ in
 // where the value goes — a lifted key's home is the project's own document, an
-// ignored key's is the profile the workflow starts from — which is why the note
-// names that profile rather than a defaults: path.
+// ignored key's is the template the workflow starts from — which is why the note
+// names that template rather than a defaults: path.
 func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 	out := copyTree(tree)
 	wm, _ := out["workflows"].(map[string]any)
@@ -223,7 +285,7 @@ func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 			delete(w, "resources")
 			notes = append(notes, IgnoredKeyNote{
 				Path: "workflows." + name + ".resources",
-				Why:  resourcesIgnored(name, profileNamed(w)),
+				Why:  resourcesIgnored(name, templateNamed(w)),
 			})
 		}
 		// Every kind is dropped: IM1 retires the key's job-image role, so
@@ -315,10 +377,10 @@ func scalarText(v any) string {
 	return n.Value
 }
 
-// profileNamed is the profile a workflow of a repository's file starts from as
+// templateNamed is the template a workflow of a repository's file starts from as
 // the file wrote it, "" for a workflow that names none.
-func profileNamed(w map[string]any) string {
-	n, ok := w["profile"].(*yaml.Node)
+func templateNamed(w map[string]any) string {
+	n, ok := w["template"].(*yaml.Node)
 	if !ok || n.Kind != yaml.ScalarNode {
 		return ""
 	}
@@ -326,15 +388,15 @@ func profileNamed(w map[string]any) string {
 }
 
 // resourcesIgnored is the one sentence a repository's workflows.*.resources
-// earns: the block is read and decides nothing, and the profile the workflow
-// starts from sizes it (D3421). A workflow that names no profile is sized by
-// Fugaro's defaults, and the note names no profile rather than one that decides
+// earns: the block is read and decides nothing, and the template the workflow
+// starts from sizes it (D3421). A workflow that names no template is sized by
+// Fugaro's defaults, and the note names no template rather than one that decides
 // nothing of that workflow's.
-func resourcesIgnored(workflow, profile string) string {
-	if profile == "" {
+func resourcesIgnored(workflow, template string) string {
+	if template == "" {
 		return "workflows." + workflow + ".resources is ignored: Fugaro's defaults size this workflow"
 	}
-	return "workflows." + workflow + ".resources is ignored: profile " + profile + " sizes this workflow"
+	return "workflows." + workflow + ".resources is ignored: template " + template + " sizes this workflow"
 }
 
 // checkoutIgnored is the one sentence a repository's workflows.*.checkout

@@ -11,6 +11,15 @@ type FollowUpRequest struct {
 	Item  WorkItem
 	RunID string
 	Spec  Spec
+	// Retry asks for the run only on a pull request nobody else moved: it is a
+	// further attempt under one approval, or the ladder's escalate.
+	Retry bool
+	// First is the run of the first attempt under the approval a further attempt
+	// spends: the commit it started from is one the person's approval stands on.
+	// It is empty for the ladder's escalate.
+	First string
+	// Own is every run the state records for the item, which Retry is judged by.
+	Own []string
 }
 
 // ErrFollowUpRefused is a launcher's refusal to follow the pull request up: the

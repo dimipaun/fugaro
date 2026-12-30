@@ -41,6 +41,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | credentials-service | not counted | owner-run Check 92 (91, 94, 95 and 99 waived 2026-12-27) |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | doctor-by-role | 5/5 | owner-run Check 1290, after `fugaro update` on 0.50.0 (#6660); decisions D5300–D5309; docs/doctor-by-role |
+| early-publish | 10/10 | owner-run Checks 1830 and 1831, after the release that ships it and `fugaro update`; D5500–D5503 answered; docs/early-publish |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
 | escalation-ladder-switch-on | 22/22 | owner-run Checks 540, 541 and 1450, and 231 reopened, after `fugaro update` on 0.52.0 (542 passed 2026-12-27); docs/escalation-ladder-switch-on |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
@@ -119,6 +120,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | Spec | Merged | Left |
 | --- | --- | --- |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; steps 2 to 6 passed 2026-12-29, step 7 is due after 23:55 UTC that day. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
+| rename-profile | 4/11 | S1; then U1, D1 and K1; then U2 and D2; then N1; no release may be cut before S1 and U1 are on `main`; owner-run Check 1820, after the release; D5490–D5497 answered; docs/rename-profile |
 
 ## To do or parked
 
@@ -231,6 +233,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | person-identity-header | none (2/2; Check 1500 waived 2026-12-27); docs/person-identity-header |
 | personal-pools-default | none (15/15; Check 1520 passed 2026-12-24); docs/personal-pools-default |
 | personal-tokens-only | none (8/8, the four queued-pool tasks included; released in 0.49.0); docs/personal-tokens-only |
+| persons-commits | none (5/5); known limits in #7429, two owner questions in #7394 and #7415; docs/persons-commits |
 | plugin-user-scope | none (released in 0.23.0) |
 | post-review-triage | none (Checks 490 and 491 passed 2026-12-23; 492 waived) |
 | pr-description | none (7/7; no live check); docs/pr-description |

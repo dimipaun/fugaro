@@ -165,6 +165,9 @@ func (r *run) afterStage(ctx context.Context, stage string) {
 		}
 	}()
 	r.noteVerify()
+	// Deferred, so it follows every branch below: one of them opens the draft
+	// an early publish waits for.
+	defer r.boundaryPublish(ctx, stage)
 	if ctx.Err() != nil || r.pr.gone {
 		return
 	}
@@ -193,8 +196,8 @@ func (r *run) afterStage(ctx context.Context, stage string) {
 	r.statusUpdate(ctx, stage, false)
 }
 
-// pushBranch pushes HEAD (sha) with the run's current credentials, on a
-// bound of its own. A failure is the caller's to warn about; finalize
+// pushBranch pushes sha, HEAD as the caller read it, with the run's current
+// credentials, on a bound of its own. A failure is the caller's to warn about; finalize
 // pushes again.
 func (r *run) pushBranch(ctx context.Context, sha string) error {
 	if r.shadow {
@@ -217,7 +220,7 @@ func (r *run) pushBranch(ctx context.Context, sha string) error {
 	}
 	pctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
-	return r.push(pctx, sha, func() error { return r.repo.Push(pctx, r.rec.Branch) })
+	return r.push(pctx, sha, func() error { return r.repo.Push(pctx, r.rec.Branch, sha) })
 }
 
 // refreshForPush refreshes the git credentials for a mid-run push, on a
@@ -975,6 +978,13 @@ func toleratedPart(pol FindingsPolicy, last runstore.ReviewSummary) string {
 	if !pol.tolerates(&last) || (last.Tier == runstore.TierFirst && !pol.acceptsAtStop(&last)) {
 		return ""
 	}
+	onPerson := ""
+	if pol.Person > 0 {
+		onPerson = fmt.Sprintf(", %d on a person's commits", pol.Person)
+		if pol.Person == pol.through() {
+			return onPerson
+		}
+	}
 	labels := make([]string, 0, len(pol.Tolerated))
 	for _, s := range pol.Tolerated {
 		labels = append(labels, string(s.Label()))
@@ -992,7 +1002,7 @@ func toleratedPart(pol FindingsPolicy, last runstore.ReviewSummary) string {
 		}
 		part = ", accepted at " + inlineText(string(pol.Mode)) + " (" + inlineText(pol.AtStop) + ")"
 	}
-	return part + " (" + inlineText(strings.Join(labels, ", ")) + ")"
+	return onPerson + part + " (" + inlineText(strings.Join(labels, ", ")) + ")"
 }
 
 // checkpointReportPart is the section's checkpoint report, written when a
@@ -1309,11 +1319,15 @@ func (r *run) writeChangeSetMember(ctx context.Context, pr gitprov.PR, verdict, 
 // section as a whole is redacted where it is written (settleText), which is
 // what keeps a secret a record carries out of the pull request's body.
 func (r *run) deferredPart() string {
-	df := r.rec.Deferred
-	if df == nil || len(df.Findings) == 0 {
-		return ""
+	df, person := r.rec.Deferred.Split()
+	out := ""
+	if df != nil && len(df.Findings) > 0 {
+		out = "**Deferred (follow-ups)**\n" + deferralLines(df) + followupsLine(r.rec.RunID)
 	}
-	return "**Deferred (follow-ups)**\n" + deferralLines(df) + followupsLine(r.rec.RunID)
+	if person != nil {
+		out += "**" + personDeferralsHead + "**\n" + deferralLines(person)
+	}
+	return out
 }
 
 // ownerWaiting reports whether the run ended waiting on the owner's decisions

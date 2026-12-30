@@ -70,6 +70,16 @@ type followState struct {
 	// was in, and not the first one. Empty for every ordinary follow-up, which
 	// starts at implement as it always has.
 	resumedStage string
+	// personCommits are the branch's commits no run made, as they were named
+	// at the start, oldest first; personCommitsUnsure says the list may name a
+	// run's own (readPersonCommits).
+	personCommits       []string
+	personCommitsUnsure bool
+	// personFindings is what deferPersonFindings set aside, every round's.
+	personFindings []Finding
+	// implemented is what the implement stage left, nil when it did not end or
+	// could not be read (noteImplemented).
+	implemented *implementedTree
 }
 
 // followupFile is where a follow-up's agent writes its account.
@@ -243,7 +253,8 @@ func (r *run) readBaseFile(ctx context.Context, rev, rel string) (string, error)
 }
 
 // checkPullRequest makes sure the follow-up may touch the pull request: the
-// repository is private (or its base config allows public ones), and the
+// repository is private (or its base config allows public ones, or this is
+// a resume, which reads no comments), and the
 // pull request is open, from this branch of this repository, at the
 // commit checked out. Only then are the pull request and the follow-up
 // recorded, in one save.
@@ -260,7 +271,7 @@ func (r *run) checkPullRequest(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("reading the repository: %w", err)
 	}
-	if !repoInfo.Private && !r.cfg.Followup.AllowPublic {
+	if !repoInfo.Private && !r.cfg.Followup.AllowPublic && r.spec.Resumes == "" {
 		return fmt.Errorf("follow-ups on a public repository need followup.allow_public in fugaro.yaml on %s or in the project config", r.spec.Ref)
 	}
 	pr, err := r.provider.PullRequest(ctx, n)
@@ -349,6 +360,9 @@ func (r *run) prepareFollowUp(ctx context.Context) error {
 		return fmt.Errorf("reading PR #%d's comments: %w", n, err)
 	}
 	if err := r.checkStale(ctx, all, prevRec); err != nil {
+		return err
+	}
+	if err := r.readPersonCommits(ctx, prevRec); err != nil {
 		return err
 	}
 	since := r.since(ctx, prev, prevTask, prevRec)
@@ -485,7 +499,8 @@ func (r *run) promptData() followup.PromptData {
 		// changing what the owner settled. It is the newest one of the chain,
 		// which is the answer this run's work is held to; the rulings behind it
 		// answered questions this run is not asked to touch.
-		OwnerRuled: r.rulingText(),
+		OwnerRuled:    r.rulingText(),
+		PersonCommits: f.personCommits,
 	}
 }
 
@@ -589,9 +604,13 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 	if rej := r.workflowGuard(ctx); rej != nil {
 		return true, r.endRefused(ctx, rej, n, records)
 	}
-	err = r.push(ctx, r.rec.HeadSHA, func() error { return r.repo.PushExisting(ctx, branch, r.follow.startSHA) })
+	err = r.push(ctx, r.rec.HeadSHA, func() error { return r.repo.PushExisting(ctx, branch, r.rec.HeadSHA, r.follow.startSHA) })
 	if errors.Is(err, errCancelNow) {
 		r.endCancelNow(ctx, records)
+		return true, nil
+	}
+	if errors.Is(err, errUndone) {
+		r.endUndone(ctx, err, records)
 		return true, nil
 	}
 	switch rejected := r.asRefusal(err); {
@@ -732,6 +751,7 @@ func (r *run) storeEnded(ctx context.Context, records []verify.Record) {
 	// — so a message written since the last poll is recorded pending rather
 	// than lost (F18, D2944). finalize does its own for the endings that do.
 	r.finalReadMessages(context.WithoutCancel(ctx))
+	r.settleEarlyPublish(ctx, "")
 	r.updateCost()
 	var fu *FollowUpSection
 	if r.follow != nil {

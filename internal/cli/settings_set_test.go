@@ -1113,8 +1113,8 @@ func settingsWriteLayerFile(t *testing.T, extra string) string {
 // TestSettingsGenericKeyIsSpec44sAllowlist: the generic path writes spec §4.4's
 // names and the two decisions that widened the list, and nothing else. The
 // names are spelled the way the registry spells them: the project layer's own
-// block carries the `layer.` prefix (SD14), so §4.4's `default_profile` and
-// `defaults.git.*` are `layer.default_profile` and `layer.defaults.git.*` here,
+// block carries the `layer.` prefix (SD14), so §4.4's `default_template` and
+// `defaults.git.*` are `layer.default_template` and `layer.defaults.git.*` here,
 // and a wildcard block is spelled by its pattern (D1161).
 //
 // `credentials.` left this list with K1 (D2613): §4.4 hands the name to this
@@ -1138,14 +1138,14 @@ func TestSettingsGenericKeyIsSpec44sAllowlist(t *testing.T) {
 		"git.base_branch", "git.pr.labels",
 		"followup.trusted", "followup.allow_public",
 		"governance.review_ratio", "governance.stage_budget", "layer.governance.review_ratio",
-		"layer.default_profile", "layer.defaults.git.provider", "layer.defaults.agent.review_rounds",
+		"layer.default_template", "layer.defaults.git.provider", "layer.defaults.agent.review_rounds",
 		"clone_urls.github",
 		// D1179: the four rows of a repository's own budget block are one set.
 		"budget.mode", "budget.per_day_usd",
 		// D1161: the wildcard blocks this design manages, in the registry's
 		// spelling — the pattern, not a concrete spelling of it.
 		"workflows.*.commands.test", "workflows.*.image.apt", "workflows.*.secrets",
-		"layer.profiles.*.image.apt", "layer.profiles.*.cache.*.key", "layer.profiles.*.secrets", "layer.ab.rate",
+		"layer.templates.*.image.apt", "layer.templates.*.cache.*.key", "layer.templates.*.secrets", "layer.ab.rate",
 		// D1173 (G10): the four rows of a repository's own entry that a person
 		// writes are the generic path's; the machine-written vertex and
 		// credentials_service_ready beside them stay the project family's.
@@ -1604,14 +1604,14 @@ func TestSettingsSetConcreteWildcardKeyWrites(t *testing.T) {
 // the property the plan decides here: nothing enumerates a wildcard block's
 // concrete spellings, so writing one key of a block the document does not hold
 // **creates the block** rather than refusing an unknown name. The layer file
-// carries no profile of its own, so the write to it is the case.
+// carries no template of its own, so the write to it is the case.
 func TestSettingsSetConcreteWildcardKeyCreatesTheBlock(t *testing.T) {
 	settingsWriteHome(t)
 	path := settingsWriteLayerFile(t, "")
 	before := readFileString(t, path)
 	noTerminal(t)
 
-	out, _, err := execute(t, "settings", "set", "layer.profiles.svc.description", "the service profile", "--layer", "project")
+	out, _, err := execute(t, "settings", "set", "layer.templates.svc.description", "the service template", "--layer", "project")
 	if err != nil {
 		t.Fatalf("writing one key of a block the layer file does not hold was refused: %v\n%s", err, out)
 	}
@@ -1624,7 +1624,7 @@ func TestSettingsSetConcreteWildcardKeyCreatesTheBlock(t *testing.T) {
 	if len(ps) > 0 {
 		t.Fatalf("the layer file the write produced does not read back: %s", ps[0].String())
 	}
-	if got := layer.Profiles["svc"].Description; got != "the service profile" {
+	if got := layer.Templates["svc"].Description; got != "the service template" {
 		t.Errorf("the created block's description is %q, want the value the write named", got)
 	}
 	if !strings.Contains(readFileString(t, path), "version: 1") || !strings.Contains(readFileString(t, path), "project: aurora") {
@@ -2321,7 +2321,7 @@ func TestSettingsSetRepoLayerChecksTheRepoFlag(t *testing.T) {
 		want string
 	}{
 		{"a repo with a local write", []string{"settings", "set", "commit_name", "person-1", "--layer", "local", "--repo", "owner/repo-a"}, "--layer repo"},
-		{"a repo with a layer write", []string{"settings", "set", "layer.default_profile", "svc", "--layer", "project", "--repo", "owner/repo-a"}, "--layer repo"},
+		{"a repo with a layer write", []string{"settings", "set", "layer.default_template", "svc", "--layer", "project", "--repo", "owner/repo-a"}, "--layer repo"},
 		{"a repo that is not owner/name", []string{"settings", "set", "git.base_branch", "develop", "--layer", "repo", "--repo", "notarepo"}, "owner/name"},
 		{"a repo with no remembered checkout", []string{"settings", "set", "git.base_branch", "develop", "--layer", "repo", "--repo", "owner/repo-a"}, "remembered"},
 	}
@@ -2395,11 +2395,11 @@ func TestSettingsSetReparsesTheRepoAndLayerDocuments(t *testing.T) {
 		t.Error("the refused write changed fugaro.yaml")
 	}
 
-	layerPath := settingsWriteLayerFile(t, "profiles:\n  svc:\n    cpu: \"1\"\n")
+	layerPath := settingsWriteLayerFile(t, "templates:\n  svc:\n    cpu: \"1\"\n")
 	layerBefore := readFileString(t, layerPath)
-	_, _, err = execute(t, "settings", "set", "layer.default_profile", "nosuchprofile", "--layer", "project")
+	_, _, err = execute(t, "settings", "set", "layer.default_template", "nosuchtemplate", "--layer", "project")
 	if err == nil {
-		t.Fatal("settings set wrote a default profile the layer's loader refuses")
+		t.Fatal("settings set wrote a default template the layer's loader refuses")
 	}
 	if !strings.Contains(err.Error(), "would not read back") {
 		t.Errorf("the refusal is not the loader's: %v", err)
@@ -3186,41 +3186,41 @@ func TestSettingsSetWritesThePauseSteps(t *testing.T) {
 	}
 }
 
-// TestSettingsLayerProfileSecretsRow: B5 of docs/project-wide-repo-keys. A
-// profile's workflow secrets are a settings row the owner writes exactly as a
+// TestSettingsLayerTemplateSecretsRow: B5 of docs/project-wide-repo-keys. A
+// template's workflow secrets are a settings row the owner writes exactly as a
 // repository's own `workflows.*.secrets` is — an object list keyed by `name`,
 // one word deeper (R10 of the reconciliation, F20) — and one that widens as
 // that block does: an entry added here mounts a credential into every run that
-// takes the profile. The registry carries the block's leaves and no row of the
+// takes the template. The registry carries the block's leaves and no row of the
 // block itself, so the row the write is about is the one settingsEntryRow
 // builds from them, and the entry table is what says an entry of the block may
 // be written at all (D1175).
-func TestSettingsLayerProfileSecretsRow(t *testing.T) {
-	block, ok := settingsEntryBlocks["layer.profiles.*.secrets"]
+func TestSettingsLayerTemplateSecretsRow(t *testing.T) {
+	block, ok := settingsEntryBlocks["layer.templates.*.secrets"]
 	if !ok {
-		t.Fatal("the entry table names no layer.profiles.*.secrets, so an entry write of the block is refused as one no row names")
+		t.Fatal("the entry table names no layer.templates.*.secrets, so an entry write of the block is refused as one no row names")
 	}
 	if block.kind != settingsEntryList || block.keyField != "name" {
-		t.Errorf("the block is %+v, and a profile's secrets are an object list addressed by `name`, the shape B0 gives it", block)
+		t.Errorf("the block is %+v, and a template's secrets are an object list addressed by `name`, the shape B0 gives it", block)
 	}
 	if !block.widens || block.widensWhy == "" {
-		t.Errorf("the block is widening=%v with why %q, and mounting a credential into every run that takes the profile widens what those runs reach", block.widens, block.widensWhy)
+		t.Errorf("the block is widening=%v with why %q, and mounting a credential into every run that takes the template widens what those runs reach", block.widens, block.widensWhy)
 	}
-	if !slices.Contains(settingsEntryBlockOrder, "layer.profiles.*.secrets") {
+	if !slices.Contains(settingsEntryBlockOrder, "layer.templates.*.secrets") {
 		t.Error("the block is not in the lookup's own order, so the walk never reaches it")
 	}
 
-	// A profile secret is published only once the installation config has its
+	// A template secret is published only once the installation config has its
 	// workflow_secrets entry (the config publish refuses one without), so the
 	// write's own publish step needs it to be live.
 	settingsWriteHomeWith(t, "workflow_secrets:\n  ci-token: { allow_data_to: [acme/app] }\n")
-	path := settingsWriteLayerFile(t, settingsLayerProfiles)
+	path := settingsWriteLayerFile(t, settingsLayerTemplates)
 	before := readFileString(t, path)
 	noTerminal(t)
 
-	doc := settingsDryRunDoc(t, "settings", "set", "layer.profiles.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "project")
-	if doc.Key != "layer.profiles.web.secrets" || doc.Layer != "project" {
-		t.Errorf("the document names %s at layer %s, and the edit was the profile's secrets block at layer project", doc.Key, doc.Layer)
+	doc := settingsDryRunDoc(t, "settings", "set", "layer.templates.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "project")
+	if doc.Key != "layer.templates.web.secrets" || doc.Layer != "project" {
+		t.Errorf("the document names %s at layer %s, and the edit was the template's secrets block at layer project", doc.Key, doc.Layer)
 	}
 	if !doc.Widening || doc.Why != block.widensWhy {
 		t.Errorf("the document classifies the entry as widening=%v with why %q, want the block's own %q", doc.Widening, doc.Why, block.widensWhy)
@@ -3230,48 +3230,48 @@ func TestSettingsLayerProfileSecretsRow(t *testing.T) {
 	}
 	settingsNoBackup(t, path)
 
-	out, _, err := execute(t, "settings", "set", "layer.profiles.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "project")
+	out, _, err := execute(t, "settings", "set", "layer.templates.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "project")
 	if err != nil {
-		t.Fatalf("adding a profile's secrets entry was refused: %v\n%s", err, out)
+		t.Fatalf("adding a template's secrets entry was refused: %v\n%s", err, out)
 	}
 	l := parseLayerOrFatal(t, readFileString(t, path))
-	secrets := l.Profiles["web"].Secrets
+	secrets := l.Templates["web"].Secrets
 	if len(secrets) != 1 || secrets[0].Name != "ci-token" || secrets[0].Env != "CI_TOKEN" {
-		t.Errorf("the profile holds %+v, want the one entry the write named", secrets)
+		t.Errorf("the template holds %+v, want the one entry the write named", secrets)
 	}
 }
 
-// TestAgentSessionRefusedLayerProfileSecrets: R10 of docs/project-wide-repo-keys
-// — the one fence this row needs is the one the project layer's profiles
-// already carry. A coding agent's session is refused every `layer.profiles.*`
-// write by settingsProfilesRefusal (spec §4.2's executable-key guard), and a
-// profile's secrets are a member of that block like any other. The entry
+// TestAgentSessionRefusedLayerTemplateSecrets: R10 of docs/project-wide-repo-keys
+// — the one fence this row needs is the one the project layer's templates
+// already carry. A coding agent's session is refused every `layer.templates.*`
+// write by settingsTemplatesRefusal (spec §4.2's executable-key guard), and a
+// template's secrets are a member of that block like any other. The entry
 // mechanism opens no door of its own (D1180): the write reaches the managed
-// gate, the profiles rule stops it there, and the refusal is recorded like every
+// gate, the templates rule stops it there, and the refusal is recorded like every
 // other (D1025), with the file untouched.
-func TestAgentSessionRefusedLayerProfileSecrets(t *testing.T) {
+func TestAgentSessionRefusedLayerTemplateSecrets(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
-	path := settingsManagedLayerFile(t, minimalAnchored+settingsLayerProfiles)
+	path := settingsManagedLayerFile(t, minimalAnchored+settingsLayerTemplates)
 	before := readFileString(t, path)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "set", "layer.profiles.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "project")
+	out, _, err := execute(t, "settings", "set", "layer.templates.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "project")
 	if err == nil {
-		t.Fatalf("a session wrote a profile's secrets:\n%s", out)
+		t.Fatalf("a session wrote a template's secrets:\n%s", out)
 	}
 	if !errors.Is(err, managedmode.ErrNotConverged) {
 		t.Fatalf("the entry write was not refused by the gate: %v", err)
 	}
 	if readFileString(t, path) != before {
-		t.Error("the layer file changed under a refused profile-secrets entry")
+		t.Error("the layer file changed under a refused template-secrets entry")
 	}
 	recs := r.audits(t)
 	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
 		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
 	}
-	if !slices.ContainsFunc(recs[0].Rules, func(s string) bool { return strings.Contains(s, settingsProfilesRule) }) {
-		t.Errorf("the record names %v, and the rule that refused is the project layer's profiles one (%q)", recs[0].Rules, settingsProfilesRule)
+	if !slices.ContainsFunc(recs[0].Rules, func(s string) bool { return strings.Contains(s, settingsTemplatesRule) }) {
+		t.Errorf("the record names %v, and the rule that refused is the project layer's templates one (%q)", recs[0].Rules, settingsTemplatesRule)
 	}
 }
 

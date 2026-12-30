@@ -285,7 +285,7 @@ func contextCascadeSharedPolicy() string {
 	return `{"version":` + jsonInt(projectpolicy.Version) + `,"allow_repos":["github/acme/*"],` +
 		`"routing":{"claude":{"via":"cascade"}},` +
 		`"budget":{"mode":"enforce","per_run_usd":5,"allowed_models":["claude-sonnet-5-5"]},` +
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
+		`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 }
 
 // TestRunContextRefusedWithNoPolicy: with no policy published no workflow has a

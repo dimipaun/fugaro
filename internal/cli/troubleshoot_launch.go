@@ -121,6 +121,7 @@ func troubleshootPlanJob(ctx context.Context, ev diagnoseagent.Evidence, co clou
 	if err != nil {
 		return troubleshootCloudJob{}, userErr("the cloud diagnosis runs as a job of the repository this machine is in, and this directory is not a checkout of one: run `fugaro troubleshoot` from that repository's checkout, where the failed command ran, or log this machine in to Claude and the local diagnosis answers here instead")
 	}
+	co.launch = true
 	env, err := openCloud(ctx, co)
 	if err != nil {
 		return troubleshootCloudJob{}, err

@@ -103,6 +103,7 @@ test('a new phone is told what the account has, and brings it back with a key of
   const [opened] = await later.projects.all();
   assert.equal(opened.project_id, PROJECT);
   assert.equal(opened.identity, ID);
+  assert.equal(later.projects.signer(PROJECT).consumerKey, SESSION.consumer_public_key);
   assert.equal((await later.projects.check(PROJECT)).role, 'operator');
   assert.equal(later.names().includes('restore'), false, 'a restart needs no second restore');
 });

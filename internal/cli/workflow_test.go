@@ -485,8 +485,8 @@ func TestWorkflowAddInAManagedProjectFilesTheAdmissionAtTheOwnersTerminal(t *tes
 // config.Parse with no project layer (settingsReadDocument). Two shapes a real
 // repository has fall outside it: a file that defines no workflow at all (the
 // file `config init` anchors a repository with, which takes its workflow from
-// the project layer's default_profile, or gets its first one from `setup`), and
-// a file whose workflow names a profile (the layered repository §3.7 is about).
+// the project layer's default_template, or gets its first one from `setup`), and
+// a file whose workflow names a template (the layered repository §3.7 is about).
 // Neither is a rule of this command, and both are refused before a byte is
 // written; the test is here so the boundary is visible in the suite rather than
 // only in a report.
@@ -502,9 +502,9 @@ func TestWorkflowAddRefusesAFileTheSettingsPathCannotRead(t *testing.T) {
 			"must define at least one workflow",
 		},
 		{
-			"a workflow that names a profile",
-			"version: 1\nproject: aurora\ngcp_project: proj-1234\ngit:\n  provider: github\nworkflows:\n  web:\n    profile: svc\n    commands:\n      build: go build ./...\n      test: go test ./...\n",
-			"profiles come from the project layer",
+			"a workflow that names a template",
+			"version: 1\nproject: aurora\ngcp_project: proj-1234\ngit:\n  provider: github\nworkflows:\n  web:\n    template: svc\n    commands:\n      build: go build ./...\n      test: go test ./...\n",
+			"templates come from the project layer",
 		},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
@@ -527,8 +527,8 @@ func TestWorkflowAddRefusesAFileTheSettingsPathCannotRead(t *testing.T) {
 
 // TestWorkflowHelpOffersOnlyKeysARepositoryFileCanHold is the boundary above read
 // from the other side: the keys the help prints as examples have to be keys this
-// write takes, and `profile` is not one of them — a repository's file naming a
-// profile is exactly the file the settings read refuses, so an example printing it
+// write takes, and `template` is not one of them — a repository's file naming a
+// template is exactly the file the settings read refuses, so an example printing it
 // is a command the CLI declines with the loader's own sentence. The examples are
 // also where a person writes their first block, and the keys the suite itself
 // writes are the ones the examples print (workflowAddDocs,
@@ -541,8 +541,8 @@ func TestWorkflowHelpOffersOnlyKeysARepositoryFileCanHold(t *testing.T) {
 		{"workflow", newWorkflowCmd().Long},
 		{"workflow add", newWorkflowAddCmd().Long},
 	} {
-		if strings.Contains(tc.help, "profile") {
-			t.Errorf("`fugaro %s`'s help names profile: a repository's file that names one is a file this write path's read refuses (profiles come from the project layer), so it is not a key of a block a repository holds", tc.command)
+		if strings.Contains(tc.help, "template") {
+			t.Errorf("`fugaro %s`'s help names template: a repository's file that names one is a file this write path's read refuses (templates come from the project layer), so it is not a key of a block a repository holds", tc.command)
 		}
 		if !strings.Contains(tc.help, "commands.test") {
 			t.Errorf("`fugaro %s`'s help prints no example of a block's own key, and its examples are what a person copies:\n%s", tc.command, tc.help)

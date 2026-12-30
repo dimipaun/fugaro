@@ -71,7 +71,7 @@ type recordFake struct {
 	reads int
 }
 
-func (r *recordFake) State(context.Context) (orchestrator.State, error) {
+func (r *recordFake) State(_ context.Context, _ string) (orchestrator.State, error) {
 	r.reads++
 	if r.err != nil {
 		return orchestrator.State{}, r.err

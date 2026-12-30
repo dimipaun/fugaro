@@ -12,7 +12,7 @@ package cli
 // What it pins, and why each one is worth a test rather than a promise:
 //
 //   - **The four documents exist and each says what it is.** The folder's
-//     shape is the spec-to-pr one (a spec, a reconciliation, a plan, a
+//     shape is the refine-spec one (a spec, a reconciliation, a plan, a
 //     README), and a reader arriving from the issue must find all four.
 //   - **Every status line says the build landed (W7).** The folder was a
 //     design while it was a plan, and its documents said so; the build is now

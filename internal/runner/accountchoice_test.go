@@ -36,7 +36,7 @@ func autoNode(t *testing.T, auto string, names ...string) string {
 	for _, name := range names {
 		block[name] = map[string]any{"allow_repos": []string{"github/acme/app"}}
 	}
-	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}, "profiles": policyProfiles()}
+	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}, "job_shapes": policyJobShapes()}
 	if auto != "" {
 		doc["claude_account_auto"] = json.RawMessage(auto)
 	}
@@ -47,12 +47,12 @@ func autoNode(t *testing.T, auto string, names ...string) string {
 	return string(b)
 }
 
-// policyProfiles is the profile block every walk test's node carries: the
+// policyJobShapes is the profile block every walk test's node carries: the
 // fixture run is in a profile job (J5d-a), and a policy that defines no profile
 // computes no profile job for it to be placed in.
-func policyProfiles() map[string]any {
+func policyJobShapes() map[string]any {
 	return map[string]any{
-		projectpolicy.DefaultProfileName: json.RawMessage(`{"provider":"github",` + profileShape + `}`),
+		projectpolicy.DefaultJobShapeName: json.RawMessage(`{"provider":"github",` + profileShape + `}`),
 	}
 }
 
@@ -94,7 +94,7 @@ func autoNodeAdmitting(t *testing.T, auto string, repos map[string][]string) str
 	for name, list := range repos {
 		block[name] = map[string]any{"allow_repos": list}
 	}
-	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}, "profiles": policyProfiles()}
+	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}, "job_shapes": policyJobShapes()}
 	if auto != "" {
 		doc["claude_account_auto"] = json.RawMessage(auto)
 	}

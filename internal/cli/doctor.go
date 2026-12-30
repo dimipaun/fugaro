@@ -44,6 +44,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/secretname"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/updatecheck"
 	"github.com/dimipaun/fugaro/internal/versionstamp"
@@ -629,6 +630,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 		go func() {
 			defer wg.Done()
 			sh.projSM, sh.projSecrets, sh.projOK = doctorProjectSecrets(c, lc)
+			sh.workflowSecrets, sh.workflowOK = doctorWorkflowSecrets(c, lc, sh.projSM)
 		}()
 		sh.repoSecrets = doctorSecrets(cmd, lc)
 		wg.Wait()
@@ -1264,6 +1266,28 @@ func doctorProjectSecrets(ctx context.Context, lc *localcfg.Config) (sm *gcp.Sec
 	return client, list, true
 }
 
+// doctorWorkflowSecrets lists the fugaro_p_<name> containers of the names
+// workflow_secrets holds, each given its logical name as a label because the
+// intake writes none. ok is false when the listing failed.
+func doctorWorkflowSecrets(ctx context.Context, lc *localcfg.Config, sm *gcp.Secrets) (out []gcp.SecretInfo, ok bool) {
+	if len(lc.WorkflowSecrets) == 0 {
+		return nil, true
+	}
+	if sm == nil {
+		return nil, false
+	}
+	stored, err := workflowSecretContainers(ctx, sm)
+	if err != nil {
+		return nil, false
+	}
+	for _, name := range slices.Sorted(maps.Keys(lc.WorkflowSecrets)) {
+		if s, held := stored[name]; held {
+			out = append(out, gcp.SecretInfo{ID: s.ID, Labels: map[string]string{gcp.LabelSecret: name}, Latest: s.Latest, NewestOff: s.NewestOff})
+		}
+	}
+	return out, true
+}
+
 // doctorManagedSet is every container Fugaro manages in the project — the
 // project-wide ones and each repository's own, whoever onboarded it — by the
 // logical names they carry, and whether that listing answered.
@@ -1437,9 +1461,14 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 			have[name] = true
 		}
 	}
-	var missing, cmds, optionalMissing, optionalCmds, unknown, copied []string
+	var missing, cmds, optionalMissing, optionalCmds, unknown, copied, off, offCmds []string
 	var bundleRun *initRun
 	for _, name := range names {
+		if workflowSecretOff(project, name) {
+			off = append(off, pluginwire.Printable(name))
+			offCmds = append(offCmds, selfCommand()+" secrets set "+quoteWord(name))
+			continue
+		}
 		// A git credential lives in the bundle since G21, and runs read only
 		// the bundle: it is the answer, and a container copy is not.
 		if infra.GitCredFix("", name, quoteWord) != "" && lc != nil && lc.CredentialsService != nil {
@@ -1492,6 +1521,10 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 			Problem: fmt.Sprintf("%s may use %s project-wide, and neither its own container nor the project's holds an enabled version: no run of a workflow mounting one can start",
 				printableRepo, strings.Join(missing, ", ")),
 			Fix: strings.Join(cmds, ", or ")})
+	case len(off) > 0:
+		out = append(out, doctorCheck{ID: "project-secret-stored",
+			Problem: newestOffText(off) + ", so no run can read it",
+			Fix:     strings.Join(offCmds, ", and ")})
 	case len(copied) > 0:
 		out = append(out, doctorCheck{ID: "project-secret-stored",
 			Problem: fmt.Sprintf("%s holds %s in a container only, and runs read the credentials bundle", printableRepo, strings.Join(copied, ", ")),
@@ -1511,6 +1544,18 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 			Fix: strings.Join(optionalCmds, ", or ")})
 	}
 	return out
+}
+
+// workflowSecretOff is whether the container the credentials service reads name
+// from has a newest version it cannot read. An older enabled version, or
+// another copy of the name, does not help: the service reads neither.
+func workflowSecretOff(list []gcp.SecretInfo, name string) bool {
+	id, err := secretname.Project(name)
+	return err == nil && slices.ContainsFunc(list, func(s gcp.SecretInfo) bool { return s.ID == id && s.NewestOff })
+}
+
+func newestOffText(names []string) string {
+	return "the newest version of " + strings.Join(names, ", ") + " is disabled or destroyed"
 }
 
 // projectSecretEnabledFromEntries is projectSecretEnabled over doctor's own
@@ -2201,7 +2246,9 @@ func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, retired []stri
 	// And the orchestrator state node's own size: a node close to its cap is the
 	// state the daemon stalls in, and the one line that says where the room has
 	// to come from is `fugaro orchestrator state --sizes` (doctor_orchestrator_size.go).
-	checks = append(checks, doctorOrchestratorSize(ctx, db, lc.Name))
+	if id, err := orchestratorID(ctx, lc); err == nil {
+		checks = append(checks, doctorOrchestratorSize(ctx, db, id))
+	}
 	// The node is read through projectpolicy.Read, the reader a run uses
 	// (design §5(3)), not with a plain Get: with no marker, or one below
 	// PolicyRulesVersion, no run reads the policy however the node is written, and a
@@ -3085,9 +3132,15 @@ func doctorRulesSkew(ctx context.Context, db *rtdb.Client, lc *localcfg.Config) 
 		// tag a signing device carries and the typed launch it sends are new to
 		// it (mobile identity-pairing task J5r), and a signature-generation
 		// marker already has those shapes and only the shaped task a launch may
-		// carry is new to it (mobile plan task P5.4.3).
+		// carry is new to it (mobile plan task P5.4.3); a brief-generation marker
+		// lacks the phone's read of the live runs, and a live-runs-generation one
+		// only the phone-access switch.
 		adds := "the mailbox, the device binding and the coordinator's read grant"
 		switch {
+		case gen >= rulesLiveRunsGeneration:
+			adds = "the phone-access switch"
+		case gen >= rulesBriefGeneration:
+			adds = "the paired phone's read of the live runs"
 		case gen >= rulesSignatureGeneration:
 			adds = "the shaped task a launch may carry"
 		case gen >= rulesLaunchGeneration:

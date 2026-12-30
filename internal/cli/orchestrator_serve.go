@@ -705,8 +705,7 @@ const orchestratorTickPath = "/tick"
 // after the two reads above it never is.
 type orchestratorStore interface {
 	orchestrator.CAS
-	orchestrator.Reader
-	ServerNow() (time.Time, bool)
+	orchestrator.ShardDB
 }
 
 // residentOrchestrator is the resident orchestrator as the host serves it: the
@@ -792,6 +791,7 @@ func (s *residentOrchestrator) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	attrs := []any{
 		"process", orchestratorProcessName, "orchestrator", pass.Orchestrator,
 		"rev", pass.Rev, "items", pass.Items, "intents", pass.Intents,
+		"queues", pass.Queues, "queue_items", pass.QueueItems, "queue_intents", pass.QueueIntents,
 		"lease_holder", pass.LeaseHolder, "lease_at", pass.LeaseAt,
 		"unreported", pass.Unreported, "carried", pass.Carried, "left", pass.Left,
 		"resumed", pass.Resumed,
@@ -835,6 +835,13 @@ type orchestratorPass struct {
 	SchemaVersion int   `json:"schema_version"`
 	Items         int   `json:"items"`
 	Intents       int   `json:"intents"`
+	// Queues is how many queues of the project this pass read, and the two
+	// beside it are what they hold together: Rev, Items and Intents are the
+	// project's own node, which is about empty now that each person has a queue
+	// (#7364). All three are 0 for a pass that read nothing of the plan (carry).
+	Queues       int `json:"queues"`
+	QueueItems   int `json:"queue_items"`
+	QueueIntents int `json:"queue_intents"`
 	// LeaseHolder is the daemon holding this id, empty when nobody does, and
 	// LeaseAt is the server clock of its last beat as RFC 3339: both are read
 	// from the store, never remembered, because the lease is the fence two
@@ -1000,7 +1007,7 @@ func (s *residentOrchestrator) tick(ctx context.Context) (orchestratorPass, erro
 		// (D1230), and neither is a revision's.
 		pass.LeaseAt = claim.At.UTC().Format(time.RFC3339)
 	}
-	s.carry(ctx, state, &pass)
+	s.carry(ctx, &pass)
 	s.consume(ctx, &pass)
 	return pass, nil
 }
@@ -1116,7 +1123,7 @@ func (s *residentOrchestrator) consume(ctx context.Context, pass *orchestratorPa
 // bound (internal/orchestrator's resident_launch.go says what the empty view can
 // and cannot tell a caller). Nothing else about the read is apart: the items,
 // the caps and the breaker are Plan's own.
-func (s *residentOrchestrator) carry(ctx context.Context, state orchestrator.State, pass *orchestratorPass) {
+func (s *residentOrchestrator) carry(ctx context.Context, pass *orchestratorPass) {
 	now, ok := s.db.ServerNow()
 	if !ok {
 		s.log.Warn("the database's clock could not be read, so this tick read nothing of the plan",
@@ -1165,9 +1172,23 @@ func (s *residentOrchestrator) carry(ctx context.Context, state orchestrator.Sta
 	// the record travels with the launcher for the one call the carrying makes
 	// and nowhere else — the service holds no state a second tick of one
 	// instance could write, and nothing here outlives the pass.
-	out := orchestrator.ResidentCarry(ctx, orchestrator.Starter{Launcher: residentPass{launch: s.launch, state: state}, FollowUp: residentPass{launch: s.launch, state: state}, Upstream: s.upstream}, state, orchestrator.RunView{}, caps, now)
-	pass.Unreported, pass.Carried, pass.Left = out.Read, out.Carried, out.Left
-	for _, err := range out.Refused {
+	// Every person's queue is the project's to carry, so an attempt a closed
+	// laptop left unstarted still starts.
+	states, err := orchestrator.ReadProjectStates(ctx, s.db, s.id, orchestrator.RoleOrchestrator)
+	if err != nil {
+		s.log.Warn("the tick could not read every queue of the project",
+			"process", orchestratorProcessName, "orchestrator", s.id, "error", oneLine(err.Error()))
+	}
+	var refused []error
+	pass.Queues = len(states)
+	for _, state := range states {
+		pass.QueueItems, pass.QueueIntents = pass.QueueItems+len(state.WorkItems), pass.QueueIntents+len(state.Intents)
+		by := residentPass{launch: s.launch, state: state}
+		out := orchestrator.ResidentCarry(ctx, orchestrator.Starter{Launcher: by, FollowUp: by, Upstream: s.upstream}, state, orchestrator.RunView{}, caps, now)
+		pass.Unreported, pass.Carried, pass.Left = pass.Unreported+out.Read, pass.Carried+out.Carried, pass.Left+out.Left
+		refused = append(refused, out.Refused...)
+	}
+	for _, err := range refused {
 		// One line per attempt a launcher refused, and it names the run: the
 		// error beside these attributes is the launcher's own sentence, and
 		// the launcher's sentences name the record they were refused for

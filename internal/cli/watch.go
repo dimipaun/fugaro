@@ -363,7 +363,7 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 			pauses = watch.PausesOf(nodes, facts)
 		}
 		d.Paused = func() watch.Pauses { return pauses }
-		if id, err := orchestratorID(lc); err == nil {
+		if id, err := orchestratorID(ctx, lc); err == nil {
 			now, ok := db.ServerNow()
 			if !ok {
 				now = budgetNow().UTC()
@@ -385,7 +385,7 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	psrc := startPauseSource(ctx, db, qsrc.Facts)
 	defer psrc.Wait()
 	d.Paused = psrc.Get
-	if id, err := orchestratorID(lc); err == nil {
+	if id, err := orchestratorID(ctx, lc); err == nil {
 		osrc := watch.StartOrchestrator(ctx, db, id)
 		// Cancel here too: this defer runs before the cancel above.
 		defer func() { cancel(); osrc.Wait() }()

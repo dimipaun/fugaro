@@ -157,11 +157,15 @@ func (r *run) rebaseStep(ctx context.Context) {
 			"%s moved during the tests after the rebase: nothing was pushed", branch), []verify.Record{rec})
 		return
 	}
-	switch err := r.push(ctx, head, func() error { return r.repo.PushExisting(ctx, branch, r.follow.startSHA) }); {
+	switch err := r.push(ctx, head, func() error { return r.repo.PushExisting(ctx, branch, head, r.follow.startSHA) }); {
 	case err == nil:
 	case errors.Is(err, errCancelNow):
 		r.rec.HeadSHA, r.skipPR = head, true
 		r.endCancelNow(ctx, []verify.Record{rec})
+		return
+	case errors.Is(err, errUndone):
+		r.rec.HeadSHA = head
+		r.endUndone(ctx, err, []verify.Record{rec})
 		return
 	case errors.Is(err, gitops.ErrBranchGone):
 		r.endRebase(ctx, runstore.StatusFailed, failure.BranchMoved, fmt.Sprintf(
@@ -255,31 +259,41 @@ func conflicted(paths []string) string {
 	}
 }
 
-// endRebase records the ending of a rebase run that pushed nothing: the
+// endRebase records the ending of a rebase run whose push did not succeed: the
 // record's status, outcome none and reason, skipPR (a rebase run opens no
-// pull request, and this one has nothing to say about the branch it left
-// where it was) and the stored report, with the tests' own record beside the
-// log tail when the step got as far as running them.
+// pull request, and this one says in the reason what its push did, or may have
+// done, to the branch) and the stored report, with the tests' own record beside
+// the log tail when the step got as far as running them.
 func (r *run) endRebase(ctx context.Context, status runstore.Status, class failure.Class, reason string, records []verify.Record) {
+	// A push that failed can still have landed (push settles it): the ending
+	// says so, or that nobody could tell.
+	landed := ""
+	if h := r.rec.PushedHead; h != "" {
+		r.rec.HeadSHA, landed = h, "; "+shortSHA(h)+" was pushed"
+	} else if h := r.rec.PushingHead; h != "" {
+		landed = "; " + shortSHA(h) + " may have landed"
+	}
 	// A halt or a cancel that landed while the step ran is what happened to
 	// this run, not the failure the step met on its way out (a git call a
 	// kill interrupted, a test run a cancel ended). The check gate's own
 	// commands end the same way, and for the same reason.
 	if h := r.haltValue(); h != nil {
-		r.endHalted(ctx, h)
+		r.endHalted(ctx, h, landed)
 		return
 	}
 	if errors.Is(context.Cause(ctx), ErrCancelled) && r.markCancelled() {
-		r.endCancelled(ctx, "cancelled during the rebase step")
+		r.endCancelled(ctx, "cancelled during the rebase step"+landed)
 		return
 	}
 	// The SIGTERM of a cancel can land before the watcher reads the marker.
-	if errors.Is(ctx.Err(), context.Canceled) && r.cancelMarked(ctx) && r.markCancelled() {
-		r.endCancelled(ctx, cancelNowPrefix+" during the rebase step")
-		return
+	if errors.Is(ctx.Err(), context.Canceled) {
+		if by := r.cancelledBy(ctx); by != "" && r.markCancelled() {
+			r.endCancelled(ctx, by+" during the rebase step"+landed)
+			return
+		}
 	}
-	r.recordEnd(status, runstore.OutcomeNone, class, r.redact(reason))
+	r.recordEnd(status, runstore.OutcomeNone, class, r.redact(reason)+landed)
 	r.skipPR = true
-	r.d.Log.Warn("the rebase run ended without pushing", "status", string(status), "reason", r.rec.Reason)
+	r.d.Log.Warn("the rebase run did not finish", "status", string(status), "reason", r.rec.Reason)
 	r.storeEnded(ctx, records)
 }

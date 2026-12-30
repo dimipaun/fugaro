@@ -17,7 +17,7 @@ const noDockerLine = "- This job has no Docker daemon: do not add tests that nee
 // written as /state so two runs' prompts compare.
 func cloudCalls(t *testing.T, env ...string) []agent.Request {
 	t.Helper()
-	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":9,"allow_repos":["github/acme/*"]}`)
+	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":16,"allow_repos":["github/acme/*"]}`)
 	b.deps.Env = append(filterEnv(b.deps.Env, "DOCKER_HOST"), env...)
 	rec, err := b.run(t, implement("feature"), review("changes", 1), fixStep, review("ship", 0))
 	if err != nil || rec.Status != runstore.StatusSucceeded {

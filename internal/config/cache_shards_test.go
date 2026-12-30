@@ -46,25 +46,25 @@ func TestCacheEntryShardsShape(t *testing.T) {
 	}
 }
 
-// TestProfileCacheShards: a profile's entry takes the same key under the same
+// TestTemplateCacheShards: a template's entry takes the same key under the same
 // shape rules.
-func TestProfileCacheShards(t *testing.T) {
+func TestTemplateCacheShards(t *testing.T) {
 	prof := func(entry string) string {
-		return layerHead + "profiles:\n  p:\n    cache: [ " + entry + " ]\n"
+		return layerHead + "templates:\n  p:\n    cache: [ " + entry + " ]\n"
 	}
 	l := mustLayer(t, prof("{ key: [go.sum], paths: [~/go/pkg/mod], shards: [app-a] }"))
-	if got := l.Profiles["p"].Cache[0].Shards; len(got) != 1 || got[0] != "app-a" {
-		t.Errorf("profile Shards = %v, want [app-a]", got)
+	if got := l.Templates["p"].Cache[0].Shards; len(got) != 1 || got[0] != "app-a" {
+		t.Errorf("template Shards = %v, want [app-a]", got)
 	}
-	if got := layerProblems(t, prof("{ key: [go.sum], paths: [~/go/pkg/mod], shards: [] }")); !strings.Contains(got, "profiles.p.cache[0].shards: must list at least one shard") {
-		t.Errorf("empty profile shards: got %q", got)
+	if got := layerProblems(t, prof("{ key: [go.sum], paths: [~/go/pkg/mod], shards: [] }")); !strings.Contains(got, "templates.p.cache[0].shards: must list at least one shard") {
+		t.Errorf("empty template shards: got %q", got)
 	}
 }
 
-// TestMergedProfileCacheShardsNeverRefused: a profile's entry naming a shard
-// the repository's test list lacks still resolves, because the profile and the
+// TestMergedTemplateCacheShardsNeverRefused: a template's entry naming a shard
+// the repository's test list lacks still resolves, because the template and the
 // repository come from different documents (D4303).
-func TestMergedProfileCacheShardsNeverRefused(t *testing.T) {
+func TestMergedTemplateCacheShardsNeverRefused(t *testing.T) {
 	cfg, problems := Parse([]byte(shardsEntry(", shards: [app-z]")))
 	if len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)

@@ -15,7 +15,7 @@ import (
 // Version 2 was the node whose runner enforced a profile's allow_repos and
 // bound a run of a project job to its profile. Version 3 named Claude accounts
 // (profiles.<p>.claude_accounts and the accounts block's allow_repos). Both
-// profile keys are retired (config.RetiredJobProfileKeys) and nothing reads
+// profile keys are retired (config.RetiredJobShapeKeys) and nothing reads
 // them now; the numbers stay so a node at 2 or 3 still migrates forward.
 //
 // Version 4 (bitbucket-workspace-token, plan task T2.1 as amended by
@@ -255,7 +255,13 @@ import (
 // accountOf) — so it keeps its bytes while `fugaro update`'s policy stage moves
 // it in place, and the member it carries there is the one a publish from this
 // release stops writing.
-const Version = 15
+//
+// Version 16 (rename-profile, D5492 of docs/rename-profile/reconciliation.md)
+// renames the node's `profiles` to `job_shapes`. **The step from 15 is not
+// shape-free**: a reader that tolerated a version-15 node would find no job
+// shapes in it, so a strict read refuses one until `fugaro update` migrates it,
+// and a version-16 node that says `profiles` is refused by name.
+const Version = 16
 
 // VersionSince names, for each policy version, the fugaro release that
 // introduced it: 1 is the model itself (0.8.0, internal/cli's policySince), 2
@@ -267,9 +273,10 @@ const Version = 15
 // (0.26.0), 11 the version an identity-issuing installation publishes
 // (0.30.0), 12 the version that carries the pause switch (0.36.0), 13 the
 // version that makes the pause an on-exhausted list (0.38.0), 14 the version
-// whose account reach may be a workspace pattern (0.40.0) and 15 the version
-// whose account record states allow_data_to alone (0.41.0). It sits beside
-// Version because a bump of Version adds its row in the same change
+// whose account reach may be a workspace pattern (0.40.0), 15 the version
+// whose account record states allow_data_to alone (0.41.0) and 16 the version
+// that says job_shapes (0.53.0). It sits beside Version because a bump of
+// Version adds its row in the same change
 // (TestVersionSinceCoversEveryVersion fails until it does), and it is
 // read by every message about a node *ahead* of its reader (SkewSentence, so
 // the launch gate, the CLI's other reads, `fugaro project policy`, doctor and
@@ -297,6 +304,7 @@ var VersionSince = map[int]string{
 	13: "0.38.0",
 	14: "0.40.0",
 	15: "0.41.0",
+	16: "0.53.0",
 }
 
 // VersionRelease is the release that introduced policy version v, and false
@@ -748,7 +756,25 @@ const PolicyRulesVersion = 1
 // mailbox no run writes, so a run that bootstrapped under the release behind
 // keeps its records, its ledger and its counters, and every write it makes
 // still lands (docs/design/update-in-flight.md).
-const RulesVersion = 12
+//
+// Generation 13 lets a paired phone read the live-run list: `/agents` carries
+// `.read: USER` (the owner's answer of 2026-12-29, which reopens for this one
+// family what the mobile plan's tension (b1) had struck). The grant sits on the
+// family and not on a run because the app has no other way to learn a run's
+// id. It is a read grant, so it bumps for generation 4's and 8's reason: a
+// phone under the older document is refused the list outright, and an older
+// binary under an equal marker would redeploy its own document over this one.
+// No write moves, so a run in flight keeps every one it makes
+// (TestUpdateConvergesTheLiveRunListFromThePreviousGeneration).
+//
+// Generation 14 admits a paired phone only while the project's phone-access
+// switch is on (issue #7357), so an app someone altered loses the database with
+// the switch. It bumps because an older binary under an equal marker would
+// redeploy its own document and give that access back. Only phones carry the
+// claim it narrows, so no run's read or write moves, and the update writes the
+// switch an older release's choice became before it deploys this document
+// (TestUpdateKeepsAPhoneConnectedAcrossTheSwitchRule).
+const RulesVersion = 14
 
 // VersionError is the refusal of a node written in a version this Fugaro does
 // not understand. It carries both versions, so each side prints its own

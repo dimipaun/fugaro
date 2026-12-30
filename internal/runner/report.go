@@ -768,7 +768,10 @@ func toleratedSection(rec *runstore.Record) string {
 		// nothing.
 		last = decidingRound(rec.Reviews, ac.Round)
 	}
-	if last == nil || tf.Total != last.Findings {
+	// The record's count also holds the findings about a person's commit, which
+	// no mode tolerates, so a round that has some is whole when the run is ready.
+	_, person := rec.Deferred.Split()
+	if last == nil || tf.Total != last.Findings && (person == nil || rec.Outcome != runstore.OutcomeReady) {
 		return ""
 	}
 	var b strings.Builder
@@ -813,12 +816,20 @@ func toleratedSection(rec *runstore.Record) string {
 // — and for a block holding no entry, which a hand-edited record can carry: a
 // section over an empty list would claim a decision no run made.
 func deferralsSection(rec *runstore.Record) string {
-	df := rec.Deferred
-	if df == nil || len(df.Findings) == 0 {
-		return ""
+	df, person := rec.Deferred.Split()
+	out := ""
+	if df != nil && len(df.Findings) > 0 {
+		out = "#### Deferred (follow-ups)\n\n" + deferralLines(df) + "\n" + followupsLine(rec.RunID) + "\n"
 	}
-	return "#### Deferred (follow-ups)\n\n" + deferralLines(df) + "\n" + followupsLine(rec.RunID) + "\n"
+	if person != nil {
+		out += "#### " + personDeferralsHead + "\n\n" + deferralLines(person) + "\n"
+	}
+	return out
 }
+
+// personDeferralsHead heads the findings about a person's commits, which are
+// listed apart because `fugaro followups` files the other list and not this.
+const personDeferralsHead = "On a person's commits (not filed as follow-ups)"
 
 // deferralLines is one line per finding whose deferral took effect: the key it
 // is known by (the one a follow-up task carries), the reviewer's own summary
@@ -1038,7 +1049,8 @@ func ShownInherited(rec *runstore.Record, own []verify.Record) *runstore.Inherit
 // PublicationLines is one `name version status` line per publication of a
 // record, in its order, each value through esc. The record is a file the run's
 // job wrote, so a name listed twice keeps both entries, marked: neither is the
-// one to believe.
+// one to believe. A usable entry's reason follows it: a later commit was not
+// published.
 func PublicationLines(pubs []runstore.Publication, esc func(string) string) []string {
 	seen := map[string]int{}
 	for _, p := range pubs {
@@ -1057,6 +1069,9 @@ func PublicationLines(pubs []runstore.Publication, esc func(string) string) []st
 		lines[i] = show(p.Name) + " " + show(p.Version) + " " + show(string(p.Status))
 		if seen[safetext.Field(p.Name)] > 1 {
 			lines[i] += " (name listed more than once)"
+		}
+		if publicationGood(p) && safetext.Field(p.Reason) != "" {
+			lines[i] += ": " + esc(p.Reason)
 		}
 	}
 	return lines

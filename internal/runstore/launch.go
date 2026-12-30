@@ -36,6 +36,12 @@ type Launch struct {
 	// an id that fails it) and never an authorization input (the plan's
 	// constraint C3).
 	PlanTask string `json:"plan_task,omitempty"`
+	// PersonInstructed is whether a person's own words asked for this follow-up,
+	// so its implement stage may undo what a person committed. Absent grants
+	// nothing. It is here and not in the task, whose decoder is strict. The
+	// job's service account can write this object, so a run could forge it: that
+	// only lets its implement stage undo a commit, as every stage once could.
+	PersonInstructed bool `json:"person_instructed,omitempty"`
 }
 
 // WriteLaunch stores launch.json once; a second write returns ErrExists.

@@ -20,7 +20,7 @@ func TestSkewMessagesShareTheSentence(t *testing.T) {
 			t.Errorf("%s does not start with Skew: %q", name, msg)
 		}
 	}
-	if Version != 15 {
+	if Version != 16 {
 		t.Errorf("Version = %d: a version bump needs the plan's skew handling, this test and the CLI's", Version)
 	}
 }
@@ -355,5 +355,35 @@ func TestReadsVersionIsTheShapeFreeWalk(t *testing.T) {
 		if _, ok := migrators[v]; !ok {
 			t.Errorf("shapeFreeSteps names version %d and the chain has no step for it: a version a reader admits must be one a publish can move forward", v)
 		}
+	}
+}
+
+// TestVersion16RefusesProfiles: the retired key is refused naming the new one,
+// for every reader, and never read as a node with no job shapes.
+func TestVersion16RefusesProfiles(t *testing.T) {
+	const shapes = `{"standard": {"cpu": 2, "memory": "4Gi"}}`
+	for _, body := range []string{
+		`"profiles": ` + shapes,
+		`"Profiles": ` + shapes,
+		`"profiles": {}`,
+		`"profiles": null`,
+		`"profiles": ` + shapes + `, "job_shapes": ` + shapes,
+	} {
+		raw := []byte(`{"version": 16, "allow_repos": ["github/acme/app"], ` + body + `}`)
+		for name, read := range map[string]func([]byte) (*Policy, bool, error){
+			"Decode": Decode, "DecodeStrict": DecodeStrict, "DecodeCarriedForward": DecodeCarriedForward, "DecodeCarriedForwardShapeFree": DecodeCarriedForwardShapeFree,
+		} {
+			p, found, err := read(raw)
+			if err == nil || p != nil || !found {
+				t.Fatalf("%s(%s) = (%v, %v, %v), want a refusal", name, body, p, found, err)
+			}
+			if !strings.Contains(err.Error(), "profiles is now job_shapes") {
+				t.Errorf("%s(%s): %v does not name job_shapes", name, body, err)
+			}
+		}
+	}
+	p, _, err := Decode([]byte(`{"version": 16, "job_shapes": ` + shapes + `}`))
+	if err != nil || len(p.JobShapes) != 1 {
+		t.Fatalf("Decode of job_shapes = (%+v, %v), want the one shape", p, err)
 	}
 }

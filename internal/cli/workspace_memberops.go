@@ -180,7 +180,7 @@ func (o *WorkspaceMemberOps) ReadGrants(ctx context.Context, m workspace.MemberT
 
 // WriteGrants writes the member's roster, conditional on doc.ETag, and refuses
 // an installation whose own lists have not been migrated (see this file's own
-// doc).
+// doc). Whoever it leaves with a lower project role is recorded as removed first.
 func (o *WorkspaceMemberOps) WriteGrants(ctx context.Context, m workspace.MemberTarget, doc workspace.MemberDoc, raw []byte) error {
 	grants, err := accesslib.Decode(raw)
 	if err != nil {
@@ -197,6 +197,19 @@ func (o *WorkspaceMemberOps) WriteGrants(ctx context.Context, m workspace.Member
 		}
 		if !migrated {
 			return userErr("nothing was written: member project %s has no grants node at %s yet and no migration marker at %s, so its own IAM lists have never been migrated into the node. Its next `fugaro update` derives those lists FROM the node, and a node written now would hold this change and nobody else, so every launcher and operator that installation names would lose their grant in that run. The member's own machine runs `fugaro update` first — which migrates the installation's lists into the node — and this is run again after it", safetext.Field(m.Project), accesslib.PathNode, accesslib.PathMigrated)
+		}
+	}
+	if doc.Found {
+		held, err := accesslib.Decode(doc.Raw)
+		if err != nil {
+			return userErr("nothing was written: member project %s's grants node at %s cannot be read: %v", safetext.Field(m.Project), accesslib.PathNode, err)
+		}
+		// Recorded here, where every workspace command's write passes: the member's
+		// update refuses to remove the grants of somebody the record does not name.
+		for _, member := range loweredMembers(held, grants) {
+			if err := recordMemberRemoval(ctx, nil, db, member); err != nil {
+				return err
+			}
 		}
 	}
 	if err := accesslib.WriteIfMatch(ctx, db, grants, doc.ETag); err != nil {

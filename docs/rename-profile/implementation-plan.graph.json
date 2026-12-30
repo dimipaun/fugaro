@@ -1,0 +1,333 @@
+{
+ "schema_version": 3,
+ "plan": "docs/rename-profile/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "H1",
+   "title": "rename a top-level key in a YAML text",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/yamledit/rename.go",
+     "internal/yamledit/rename_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C1",
+   "title": "the console's settings groups say Templates",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "console/src/renderer/screens/projects.ts",
+     "console/src/renderer/screens/accountkeys.ts",
+     "console/docs/json-contract.md",
+     "console/test/unit/projects.test.ts"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "the policy's member is `job_shapes`, version 16",
+   "run": null,
+   "version": null,
+   "size": 4,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/**",
+     "internal/cli/project_cmd.go",
+     "internal/cli/update_engines_move.go",
+     "docs/release.md",
+     "docs/repo-settings.md",
+     "internal/cli/docs_project_layer_test.go",
+     "internal/cli/update_in_flight.go",
+     "internal/credsvc/*_test.go",
+     "internal/runner/*_test.go",
+     "ee/ab/launch_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T1",
+   "title": "the workflow template",
+   "run": null,
+   "version": null,
+   "size": 6,
+   "tier": "large",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/**",
+     "internal/settings/**",
+     "internal/cli/config_init.go",
+     "internal/cli/run_layer.go",
+     "internal/cli/config_show.go",
+     "internal/cli/settings_read.go",
+     "internal/cli/settings_write.go",
+     "internal/cli/project_cmd.go",
+     "internal/runner/*_test.go",
+     "testdata/config/layered/**",
+     "testdata/project-layer/**",
+     "schemas/**",
+     "ee/ab/launch_test.go",
+     "ee/governance/runner_test.go",
+     "plugin/skills/setup/**",
+     "docs/repo-settings.md",
+     "website/content/cli-reference.md",
+     "scripts/live-checks/lib/fugaro-surface.tsv"
+    ]
+   }
+  },
+  {
+   "id": "S1",
+   "title": "the job shape",
+   "run": null,
+   "version": null,
+   "size": 6,
+   "tier": "large",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/**",
+     "internal/localcfg/**",
+     "internal/projectpolicy/**",
+     "internal/settings/**",
+     "internal/infra/spec.go",
+     "internal/runner/**",
+     "internal/cli/project_job_shape.go",
+     "internal/cli/project_cmd.go",
+     "internal/cli/project_repos_set.go",
+     "internal/cli/unadmitted_repos.go",
+     "internal/cli/retired.go",
+     "schemas/**",
+     "plugin/skills/**",
+     "plugin/setup_skill_test.go",
+     "internal/cli/projectcfg_publish.go",
+     "internal/cli/update_profile_keys.go",
+     "internal/cli/settings_read.go",
+     "internal/cli/settings_write.go",
+     "internal/cli/config_rollback.go",
+     "internal/cli/project.go",
+     "internal/cli/config_status.go",
+     "website/content/cli-reference.md",
+     "scripts/live-checks/lib/fugaro-surface.tsv"
+    ]
+   }
+  },
+  {
+   "id": "U1",
+   "title": "`fugaro update` renames this machine's files",
+   "run": null,
+   "version": null,
+   "size": 4,
+   "tier": "large",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_rename_profiles.go",
+     "internal/cli/update_rename_profiles_test.go",
+     "internal/cli/init.go",
+     "internal/cli/update.go",
+     "internal/cli/update_stamp_guard.go",
+     "internal/cli/update_pin.go",
+     "internal/cli/update_check.go",
+     "internal/cli/init_stages.go",
+     "internal/cli/restore.go",
+     "internal/localcfg/configfile.go",
+     "internal/localcfg/localcfg.go",
+     "internal/cli/project.go",
+     "internal/cli/init_install.go",
+     "internal/cli/init_inputs.go",
+     "internal/cli/sharedcfg.go",
+     "internal/cli/agentview.go",
+     "internal/cli/config_status.go",
+     "internal/cli/update_layer_routing.go",
+     "internal/cli/update_repos_move.go"
+    ]
+   }
+  },
+  {
+   "id": "U2",
+   "title": "`fugaro update` publishes the renamed documents",
+   "run": null,
+   "version": null,
+   "size": 4,
+   "tier": "large",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/projectcfg_publish.go",
+     "internal/cli/config_publish.go",
+     "internal/cli/config_publish_managed.go",
+     "internal/cli/init_layer_stage.go",
+     "internal/cli/update_layer_routing.go",
+     "internal/cli/update_repos_read.go",
+     "internal/cli/update_in_flight.go",
+     "internal/cli/update_in_flight_test.go",
+     "internal/cli/update_publish_renamed_test.go",
+     "internal/cli/update_engines_move.go",
+     "docs/design/update-in-flight.md",
+     "docs/releases/v0.53.0.md"
+    ]
+   }
+  },
+  {
+   "id": "D1",
+   "title": "the documents",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/docs_project_wide_git_test.go",
+     "README.md",
+     "docs/artifact-runs.md",
+     "website/src/pages/docs.astro",
+     "website/data/compatibility.yaml",
+     "docs/repo-settings.md",
+     "docs/base-image.md",
+     "docs/checkout.md",
+     "docs/git-providers.md",
+     "docs/project-claude-accounts.md",
+     "docs/recipes.md",
+     "docs/multi-model.md",
+     "docs/backends.md",
+     "docs/policy-migration.md",
+     "docs/design/v1.md"
+    ]
+   }
+  },
+  {
+   "id": "D2",
+   "title": "SECURITY.md",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/docs_project_wide_git_test.go",
+     "SECURITY.md",
+     "website/content/security.md"
+    ]
+   }
+  },
+  {
+   "id": "K1",
+   "title": "the live-check scripts, and Check 1820",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/*.sh",
+     "scripts/live-checks/lib/allow/**",
+     "scripts/live-checks/lib/test-selector.sh",
+     "scripts/live_checks_test.go",
+     "docs/gcp-live-checklist.md",
+     "docs/periodic-reviews/README.md",
+     "docs/coordinator/README.md"
+    ]
+   }
+  },
+  {
+   "id": "N1",
+   "title": "a test that keeps the word out",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/docs_no_profile_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T1",
+   "needs": "P1",
+   "reason": "shared files: project_cmd.go and the policy fixtures"
+  },
+  {
+   "task": "S1",
+   "needs": "T1",
+   "reason": "one refusal mechanism, and shared files: config.go, scope.go, registry.go, the schemas, the skills"
+  },
+  {
+   "task": "U1",
+   "needs": "H1",
+   "reason": "it calls RenameKey"
+  },
+  {
+   "task": "U1",
+   "needs": "S1",
+   "reason": "it proves the refused old names are gone after the update"
+  },
+  {
+   "task": "U2",
+   "needs": "U1",
+   "reason": "it calls its functions and starts from its renamed files"
+  },
+  {
+   "task": "D1",
+   "needs": "S1",
+   "reason": "the CLI must have the names the docs tests check"
+  },
+  {
+   "task": "D2",
+   "needs": "D1",
+   "reason": "docs_project_wide_git_test.go pins sentences of both documents"
+  },
+  {
+   "task": "K1",
+   "needs": "S1",
+   "reason": "the scripts call its commands"
+  },
+  {
+   "task": "N1",
+   "needs": "C1",
+   "reason": "it reads what this task changes"
+  },
+  {
+   "task": "N1",
+   "needs": "U2",
+   "reason": "it reads what this task changes"
+  },
+  {
+   "task": "N1",
+   "needs": "D1",
+   "reason": "it reads what this task changes"
+  },
+  {
+   "task": "N1",
+   "needs": "D2",
+   "reason": "it reads what this task changes"
+  },
+  {
+   "task": "N1",
+   "needs": "K1",
+   "reason": "it reads what this task changes"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

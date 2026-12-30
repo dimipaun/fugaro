@@ -46,6 +46,9 @@ type cloudOptions struct {
 	// sharedOK lets a missing local config fall back to the shared config
 	// published to the runs bucket. Only selectProject sets it.
 	sharedOK bool
+	// launch is a command that starts runs: it reads the published shared config
+	// from the bucket, never from a cached copy the bucket could contradict (#7372).
+	launch bool
 	// originDir is the checkout whose origin may select a project config
 	// ("" is the working directory's): a command about a checkout other than
 	// the working directory's sets it.
@@ -139,11 +142,86 @@ type cloudEnv struct {
 	launchService *localcfg.Config
 	// noSlip is why this launch asks for no slip, empty on one that may.
 	noSlip string
+	// ofLaunch marks an env forLaunch made: its config was read for this launch.
+	ofLaunch bool
+	// ranLocal says some config this process launched over let runs start on this
+	// machine, so one may be going here whatever the config says now.
+	ranLocal bool
 	// personResume is set by `fugaro resume` and nowhere else (resume.go): this
 	// launch is the pause's own launcher starting the run that continues it by
 	// hand. Its identity ticket names the pause only where the run keeps context
 	// repositories (launchTicketRequest).
 	personResume bool
+}
+
+// forLaunch is e for one launch of a process that outlives its config: the
+// config and the policy are read again, over the clients e holds. An env already
+// read for this launch, and one whose config came from nowhere, is itself.
+func (e *cloudEnv) forLaunch(ctx context.Context) (*cloudEnv, error) {
+	if e.ofLaunch || e.lc == nil || !e.lc.Published() && e.lc.Path() == "" {
+		return e, nil
+	}
+	lc, err := e.readConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Opened on e, which closes it. One that cannot be opened is its reader's to report.
+	_, _ = e.recordBucket(ctx)
+	e.ranLocal = e.ranLocal || e.lc.LocalRuns.MaxJobs > 0 || lc.LocalRuns.MaxJobs > 0
+	fresh := e.withConfig(lc)
+	fresh.ofLaunch = true
+	return fresh, nil
+}
+
+// readConfig is e's config as it stands now, in the region the clients were
+// opened for. One that names another installation than they serve is refused,
+// and so is a published one whose credentials service is not this
+// installation's own: checked at every read, as the address may change again.
+func (e *cloudEnv) readConfig(ctx context.Context) (*localcfg.Config, error) {
+	var lc *localcfg.Config
+	var err error
+	if e.lc.Published() {
+		if lc, _, err = sharedFetch(withoutFreshCache(ctx), os.Getenv, time.Now(), e.lc.Name, e.lc.GCPProject); err == nil {
+			lc.MarkPublished()
+		}
+	} else {
+		lc, err = localcfg.Load(e.lc.Path())
+	}
+	if err != nil {
+		return nil, err
+	}
+	if lc.Name != e.lc.Name || lc.GCPProject != e.lc.GCPProject || lc.BucketURL() != e.lc.BucketURL() || lc.Backend() != e.lc.Backend() || budgetDatabaseURL(lc) != budgetDatabaseURL(e.lc) {
+		return nil, userErr("the config of project %s now names another installation: restart this command", e.lc.Name)
+	}
+	if err := lc.Override("", e.lc.Region); err != nil {
+		return nil, userErr("%v", err)
+	}
+	if lc.Published() {
+		if err := verifyInstallationServiceAddress(ctx, lc, launchWarn); err != nil {
+			return nil, err
+		}
+	}
+	return lc, nil
+}
+
+// budgetDatabaseURL is the database lc's budget lives in, "" for none.
+func budgetDatabaseURL(lc *localcfg.Config) string {
+	if lc.Budget == nil {
+		return ""
+	}
+	return lc.Budget.RTDBURL
+}
+
+// withConfig is e over lc, with no policy read yet. It is built field by field,
+// as e's locks cannot be copied: a new field of cloudEnv is added here too.
+func (e *cloudEnv) withConfig(lc *localcfg.Config) *cloudEnv {
+	return &cloudEnv{
+		lc: lc, bucket: e.bucket, be: e.be, gcp: e.gcp, records: e.records,
+		enrolledInRun: e.enrolledInRun, noBudgetCheck: e.noBudgetCheck, noPersonalToken: e.noPersonalToken,
+		configFlag: e.configFlag, runPool: e.runPool, launchWarn: e.launchWarn, stageAccountNote: e.stageAccountNote,
+		issuerAttempt: e.issuerAttempt, identity: e.identity, ciIdentity: e.ciIdentity,
+		launchService: e.launchService, noSlip: e.noSlip, personResume: e.personResume, ofLaunch: e.ofLaunch, ranLocal: e.ranLocal,
+	}
 }
 
 // openRecordBucket opens the bucket build records are read from. Tests

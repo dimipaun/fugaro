@@ -1143,7 +1143,7 @@ func TestAgentOf(t *testing.T) {
 			// The file a launch most often reads: one that needs the project
 			// layer for its workflow, which no plain Resolve could answer for.
 			why:    "a file that needs a layer",
-			data:   "version: 1\nproject: example\ngcp_project: proj-1234\nagent: { auth: oauth, oauth_token: acme-personal }\nworkflows:\n  app: { profile: p, commands: { build: b } }\n",
+			data:   "version: 1\nproject: example\ngcp_project: proj-1234\nagent: { auth: oauth, oauth_token: acme-personal }\nworkflows:\n  app: { template: p, commands: { build: b } }\n",
 			wantOK: true,
 		},
 		{
@@ -1177,37 +1177,37 @@ func TestAgentOf(t *testing.T) {
 	}
 }
 
-const profileBase = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  web: { commands: { build: make, test: make test } }\n"
+const templateBase = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  web: { commands: { build: make, test: make test } }\n"
 
-func TestProfileKeysDecode(t *testing.T) {
+func TestTemplateKeysDecode(t *testing.T) {
 	var c Config
-	dec := yaml.NewDecoder(strings.NewReader(strings.Replace(profileBase, "  web: {", "  web: { profile: java-service,", 1) + "profile: node-web\n"))
+	dec := yaml.NewDecoder(strings.NewReader(strings.Replace(templateBase, "  web: {", "  web: { template: java-service,", 1) + "template: node-web\n"))
 	dec.KnownFields(true)
 	if err := dec.Decode(&c); err != nil {
 		t.Fatal(err)
 	}
-	if c.Profile != "node-web" || c.Workflows["web"].Profile != "java-service" {
-		t.Fatalf("decoded %q, %q", c.Profile, c.Workflows["web"].Profile)
+	if c.Template != "node-web" || c.Workflows["web"].Template != "java-service" {
+		t.Fatalf("decoded %q, %q", c.Template, c.Workflows["web"].Template)
 	}
 }
 
-func TestValidateProfileNames(t *testing.T) {
-	c, ps := Parse([]byte(profileBase))
+func TestValidateTemplateNames(t *testing.T) {
+	c, ps := Parse([]byte(templateBase))
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
-	c.Profile = "Bad_Name"
+	c.Template = "Bad_Name"
 	w := c.Workflows["web"]
-	w.Profile = "also bad!"
+	w.Template = "also bad!"
 	c.Workflows["web"] = w
 	var paths []string
 	for _, p := range Validate(c) {
-		if strings.Contains(p.Message, "must be a profile name") {
+		if strings.Contains(p.Message, "must be a template name") {
 			paths = append(paths, p.Path)
 		}
 	}
-	if strings.Join(paths, ",") != "profile,workflows.web.profile" {
-		t.Fatalf("profile problems at %v", paths)
+	if strings.Join(paths, ",") != "template,workflows.web.template" {
+		t.Fatalf("template problems at %v", paths)
 	}
 }
 
@@ -1478,7 +1478,7 @@ func TestAdversarialRoundsDefaultAndBounds(t *testing.T) {
 
 // TestRetiredWorkflowKeysWarn (IM1, F9, R3): the five keys a repository's file
 // may no longer decide decode and are ignored, each with one warning naming
-// the job profile and the catalog entry the workflow runs on, and nothing
+// the job shape and the catalog entry the workflow runs on, and nothing
 // refused — an unmigrated branch still runs. The warning is the one AS7's
 // catalog.IgnoredRepoKeys prints (this file's IgnoredWorkflowKeys is the
 // sentence both read), so `fugaro validate` and `fugaro update` say the same
@@ -1494,7 +1494,7 @@ git:
   provider: github
 workflows:
   web:
-    job_profile: big
+    job_shape: big
     checkout: shared
     image: { apt: [libvips-dev], setup: ["make deps"] }
     resources: { cpu: 4, memory: 8Gi }
@@ -1520,7 +1520,7 @@ workflows:
 		workflow string
 		want     []string
 	}{
-		{"web", []string{"image:", "checkout:", "resources:", "rebuild:", "profile big", "entry " + DefaultCatalogEntry, "fugaro image add"}},
+		{"web", []string{"image:", "checkout:", "resources:", "rebuild:", "job shape big", "entry " + DefaultCatalogEntry, "fugaro image add"}},
 		{"api", []string{"rebuild:", "entry webkit", "fugaro image add"}},
 		{"docs", []string{"dockerfile:", "entry " + DefaultCatalogEntry, "fugaro image add"}},
 		// A written checkout: is the drop's own condition, whatever kind it
@@ -1558,8 +1558,8 @@ workflows:
 		t.Fatalf("problems = %v, want none", problems)
 	}
 	warns := IgnoredWorkflowKeys(plain.Workflows["server"])
-	if len(warns) != 1 || !strings.Contains(warns[0], "profile "+DefaultJobProfile) || !strings.Contains(warns[0], "entry "+DefaultCatalogEntry) {
-		t.Errorf("warnings = %v, want one naming the default profile %q and entry %q", warns, DefaultJobProfile, DefaultCatalogEntry)
+	if len(warns) != 1 || !strings.Contains(warns[0], "job shape "+DefaultJobShape) || !strings.Contains(warns[0], "entry "+DefaultCatalogEntry) {
+		t.Errorf("warnings = %v, want one naming the default job shape %q and entry %q", warns, DefaultJobShape, DefaultCatalogEntry)
 	}
 
 	// A workflow that writes none of them is warned about nothing.

@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	profiledYAML   = "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github, base_branch: main }\nworkflows:\n  web: { profile: svc }\n"
+	templatedYAML  = "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github, base_branch: main }\nworkflows:\n  web: { template: svc }\n"
 	unanchoredYAML = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\nworkflows:\n  web: { commands: { build: sh b.sh, test: sh t.sh } }\n"
 )
 
@@ -46,7 +46,7 @@ func layerRepos(t *testing.T) (*localcfg.Config, map[string]gitprov.Provider) {
 		"acme/free": {Provider: gitprov.KindGitHub, BaseBranch: "main"},
 	})
 	return lc, map[string]gitprov.Provider{
-		"github/acme/app":  held("acme/app", nil, profiledYAML),
+		"github/acme/app":  held("acme/app", nil, templatedYAML),
 		"github/acme/free": held("acme/free", nil, unanchoredYAML),
 	}
 }
@@ -60,7 +60,7 @@ func layerViewOf(views []repoView, repo string) repoView {
 	return repoView{}
 }
 
-func TestEnrolledReadResolvesAProfileFromThePublishedLayer(t *testing.T) {
+func TestEnrolledReadResolvesATemplateFromThePublishedLayer(t *testing.T) {
 	lc, repos := layerRepos(t)
 	stubEnrolledRead(t, nil, enrolledFakeOpener(repos))
 	calls := stubLayerRead(t, publishedTestLayer(t), nil)

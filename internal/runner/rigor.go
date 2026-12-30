@@ -254,6 +254,11 @@ func (r *run) baseRigor(ctx context.Context) (rigor.Config, string, error) {
 	if err := liftedRefusal(out.Problems); err != nil {
 		return rigor.Config{}, "", err
 	}
+	if config.RefusesRenamedKeys(out.Problems) {
+		// Falling back would drop the base's own switches, review_against_task
+		// among them.
+		return rigor.Config{}, "", endClass{failure.ConfigInvalid, fmt.Errorf("%s's fugaro.yaml: %s", rev, problemsText(out.Problems))}
+	}
 	if onlyRetiredRefused(out.Problems) {
 		// The launcher is the judge of a retired key on the default branch; a run
 		// that reached here still reads the file's rigor, triage and review

@@ -18,6 +18,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -69,7 +70,17 @@ func (f *launcherFixture) launcher(t *testing.T) *orchestratorLauncher {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = env.bucket.Close() })
-	return &orchestratorLauncher{env: env, stderr: io.Discard, started: &launchInFlight{}}
+	return &orchestratorLauncher{env: env, stderr: io.Discard, started: &launchInFlight{}, pullRequest: hostHead(pushedByRun)}
+}
+
+// pushedByRun is the head prRecord's runs pushed.
+const pushedByRun = "1111111111111111111111111111111111111111"
+
+// hostHead is a host whose pull requests are all at head.
+func hostHead(head string) func(context.Context, string, int) (gitprov.PRInfo, error) {
+	return func(context.Context, string, int) (gitprov.PRInfo, error) {
+		return gitprov.PRInfo{State: gitprov.PROpen, HeadSHA: head}, nil
+	}
 }
 
 // runStore is one run's store in the fixture's bucket.
@@ -154,7 +165,7 @@ func TestRunLauncherRunsThePolicyGate(t *testing.T) {
 	ctx := context.Background()
 	// A policy that admits a different repository: what refuses below is the
 	// allow-list and not the budget, which the fixture leaves enforcing.
-	publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/other"]}`)
+	publishPolicy(t, f.launchBudgetFixture, `{"version":16,"allow_repos":["github/acme/other"]}`)
 	l := f.launcher(t)
 	spec := orchestrator.Spec{ItemID: "wi-1", Title: "land the daemon", Repo: "acme/app", Recipe: "standard", Brief: "This is the launch the policy refuses."}
 	const runID = "20261109-101500-abcd"
@@ -304,7 +315,7 @@ type launcherProfilesFixture struct {
 func newLauncherProfilesFixture(t *testing.T) *launcherProfilesFixture {
 	t.Helper()
 	f := newLauncherFixture(t)
-	f.appendConfig(t, "profiles: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h } }\n")
+	f.appendConfig(t, "job_shapes: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h } }\n")
 	publishPolicy(t, f.launchBudgetFixture, projectJobPolicy)
 	job := testutil.ProjectJobNamed("standard", "github", "")
 	f.run.AddProjectJob(job, "standard", "github", "", "2", "4Gi")

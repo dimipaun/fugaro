@@ -185,6 +185,7 @@ func runFollowUps(cmd *cobra.Command, o cloudOptions, ref string, launch bool, m
 	if max < 1 {
 		return userErr("--max %d: a call that files nothing is not a cap; ask for 1 or more", max)
 	}
+	o.launch = launch
 	env, err := openCloud(ctx, o)
 	if err != nil {
 		return err
@@ -236,9 +237,11 @@ func runFollowUps(cmd *cobra.Command, o cloudOptions, ref string, launch bool, m
 	// nothing, and asking about one is a question with an answer.
 	findings := []runstore.DeferredFinding{}
 	total := 0
-	if rec.Deferred != nil {
-		total = rec.Deferred.Total
-		if d := runstore.NewDeferred(rec.Deferred.Findings); d != nil {
+	// A finding about a person's commit is not work to file: its follow-up would
+	// be a first run told to replace what the person did (docs/persons-commits).
+	if deferred, _ := rec.Deferred.Split(); deferred != nil {
+		total = deferred.Total
+		if d := runstore.NewDeferred(deferred.Findings); d != nil {
 			findings = d.Findings
 		}
 	}

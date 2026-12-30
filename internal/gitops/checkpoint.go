@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // ErrNotFastForward means the run branch on origin is not an ancestor of
@@ -133,8 +135,12 @@ func (r *Repo) PushFastForward(ctx context.Context, branch, sha string) error {
 		pushFFSeam()
 	}
 	// No --force of any kind, and sha is plain hex, so no "+" either: the
-	// remote itself refuses a non-fast-forward.
-	_, err = r.git(ctx, "-c", "protocol.ext.allow=never", "push", "--quiet", "--", url, sha+":"+ref)
+	// remote itself refuses a non-fast-forward. trueHistory: git sends the
+	// commits it walks, so they must be the ones ScanRange read.
+	env, prefix := r.trueHistory()
+	err = r.withHistory(ctx, func() error {
+		return r.gitRun(ctx, env, prefix, nil, nil, "-c", "protocol.ext.allow=never", "push", "--quiet", "--", url, sha+":"+ref)
+	})
 	if err == nil {
 		return nil
 	}
@@ -193,22 +199,22 @@ func plainRef(s string) bool {
 	return true
 }
 
-// errUnsafeURL is a remote URL git could read as an option, or one that
+// errUnsafeURL refuses a remote URL git could read as an option, or one that
 // holds a character no URL has.
-var errUnsafeURL = errors.New("origin's URL looks like an option or holds a newline or NUL")
+var errUnsafeURL = errors.New("refusing origin's URL")
 
 func checkPushURL(url string) error {
 	if url == "" || strings.HasPrefix(url, "-") || strings.ContainsAny(url, "\n\r\x00") {
-		return fmt.Errorf("refusing to push: %w", errUnsafeURL)
+		return fmt.Errorf("%w: it looks like an option or holds a newline or NUL", errUnsafeURL)
 	}
 	if i := strings.Index(url, "::"); i > 0 && transportName(url[:i]) {
-		return fmt.Errorf("refusing to push: %w: a transport helper", errUnsafeURL)
+		return fmt.Errorf("%w: a transport helper", errUnsafeURL)
 	}
 	if scheme, _, ok := strings.Cut(url, "://"); ok && !strings.ContainsAny(scheme, "/@") {
 		switch strings.ToLower(scheme) {
 		case "https", "http", "ssh", "git", "file":
 		default:
-			return fmt.Errorf("refusing to push: %w: scheme %q", errUnsafeURL, scheme)
+			return fmt.Errorf("%w: scheme %q", errUnsafeURL, scheme)
 		}
 	}
 	return nil
@@ -270,11 +276,67 @@ func (r *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 	return r.isAncestor(ctx, a, b)
 }
 
+// trueHistory is the environment and prefix of a git that reads each commit's
+// parents and tree from the commit itself: the agent can write a graft, a
+// replacement ref, a commit-graph, a bitmap and .git/shallow, which each can
+// say otherwise. An empty GIT_SHALLOW_FILE is no boundary at all: a walk that
+// needs what a shallow checkout lacks fails until withHistory fetches it.
+func (r *Repo) trueHistory() (env, prefix []string) {
+	return append(r.processEnv(), "GIT_GRAFT_FILE="+os.DevNull, "GIT_SHALLOW_FILE="),
+		append(slices.Clone(noHooks), "-c", "core.commitGraph=false", "-c", "pack.useBitmaps=false",
+			// Any graft file, the empty one too, gets git's hint, which would start every error.
+			"-c", "advice.graftFileDeprecated=false", "--no-replace-objects")
+}
+
+// readTrueHistory runs a git that reads trueHistory into out (withHistory).
+func (r *Repo) readTrueHistory(ctx context.Context, out *bytes.Buffer, args ...string) error {
+	env, prefix := r.trueHistory()
+	return r.withHistory(ctx, func() error {
+		out.Reset()
+		return r.gitRun(ctx, env, prefix, nil, out, args...)
+	})
+}
+
+// historyFetchTimeout bounds withHistory's fetches, so that a silent host
+// cannot use up a stage; tests shorten it.
+var historyFetchTimeout = 2 * time.Minute
+
+// missingCommit is how git, whatever its language, names a commit it lacks.
+const missingCommit = "Could not read "
+
+// withHistory runs run, and again when it failed for a commit a shallow
+// checkout lacks: after a fetch of what origin's default branch gained, which
+// is all a push needs when only that moved, then after one of the whole
+// history. Neither moves a ref.
+func (r *Repo) withHistory(ctx context.Context, run func() error) error {
+	err := run()
+	if err == nil || !strings.Contains(err.Error(), missingCommit) {
+		return err
+	}
+	if shallow, serr := r.git(ctx, "rev-parse", "--is-shallow-repository"); serr != nil || shallow != "true" {
+		return err
+	}
+	fctx, cancel := context.WithTimeout(ctx, historyFetchTimeout)
+	defer cancel()
+	for _, depth := range [][]string{nil, {"--unshallow"}} {
+		args := slices.Concat([]string{"fetch", "--quiet"}, depth, []string{"--refmap=", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "origin", "HEAD"})
+		if _, ferr := r.git(fctx, args...); ferr != nil {
+			return fmt.Errorf("%w; fetching the history the checkout lacks: %v", err, ferr)
+		}
+		if err = run(); err == nil || !strings.Contains(err.Error(), missingCommit) {
+			return err
+		}
+	}
+	return err
+}
+
 // isAncestor reports whether a is an ancestor of b (or b itself). A commit
 // the checkout does not have is no ancestor. Any other failure, a
 // cancelled context or a timeout among them, is an error, never a "no".
+// The agent can forge an ancestry with a replacement ref, a graft or a
+// commit-graph: none is read (trueHistory).
 func (r *Repo) isAncestor(ctx context.Context, a, b string) (bool, error) {
-	_, err := r.git(ctx, "merge-base", "--is-ancestor", "--end-of-options", a, b)
+	err := r.readTrueHistory(ctx, new(bytes.Buffer), "merge-base", "--is-ancestor", "--end-of-options", a, b)
 	switch {
 	case err == nil:
 		return true, nil
@@ -286,7 +348,7 @@ func (r *Repo) isAncestor(ctx context.Context, a, b string) (bool, error) {
 	// git fails (128) on a commit it does not have, on either side (origin's
 	// tip may be one nobody fetched): no ancestor. Anything else is an error.
 	for _, c := range []string{a, b} {
-		if _, cerr := r.git(ctx, "cat-file", "-e", "--end-of-options", c+"^{commit}"); cerr != nil {
+		if _, cerr := r.git(ctx, "--no-replace-objects", "cat-file", "-e", "--end-of-options", c+"^{commit}"); cerr != nil {
 			if ctx.Err() == nil && exitCode(cerr) > 0 {
 				return false, nil
 			}
@@ -302,6 +364,10 @@ func exitCode(err error) int {
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		return ee.ExitCode()
+	}
+	var fe fencedExit
+	if errors.As(err, &fe) {
+		return int(fe)
 	}
 	return -1
 }

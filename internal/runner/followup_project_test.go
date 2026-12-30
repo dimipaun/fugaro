@@ -26,7 +26,7 @@ func publishedFollowupNode(t *testing.T, block config.Followup) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return `{"version":9,"followup":` + string(member) + `}`
+	return `{"version":16,"followup":` + string(member) + `}`
 }
 
 // TestProjectFollowupReachesTheRunner (A5, R1/R2): the owner's local followup

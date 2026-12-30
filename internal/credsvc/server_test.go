@@ -102,7 +102,7 @@ func testPolicyDocWith(fallback string) string {
 // exactly the case the intersection exists for.
 func testPolicyDocAccounts(fallback, accounts string) string {
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 		"accounts": {
@@ -120,7 +120,7 @@ func testPolicyDocAccounts(fallback, accounts string) string {
 // and the project does not.
 func testPolicyDocAllowRepos(allowRepos, accounts string) string {
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ` + allowRepos + `,
 		"accounts": {
@@ -137,7 +137,7 @@ func testPolicyDocAllowRepos(allowRepos, accounts string) string {
 // without ever reaching into the block.
 func testPolicyDocNoCredentials() string {
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 		"accounts": {
@@ -153,7 +153,7 @@ func testPolicyDocNoCredentials() string {
 // by dropping a field from testBudgetDoc: the absent key is the case.
 func testPolicyDocNoAllowList() string {
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": {"mode": "enforce", "per_run_usd": 5},
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 		"accounts": {
@@ -170,7 +170,7 @@ func testPolicyDocNoAllowList() string {
 // and 0 is the written "no cap at all" rather than the absent key's one.
 func testPolicyDocControls(fallback string, stops bool, concurrency int) string {
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 		"accounts": {
@@ -187,8 +187,8 @@ func decodeTestPolicy(t *testing.T, doc string) *projectpolicy.Policy {
 	// The fixture's caller is a profile job, and the service serves it only for
 	// a repository the policy maps to a profile job: a document that spells no
 	// profile gets the one mapping the fixture's repository runs on.
-	if !strings.Contains(doc, `"profiles"`) && !strings.Contains(doc, `"image_catalog"`) && !strings.Contains(doc, `"image_map"`) && strings.HasPrefix(strings.TrimSpace(doc), "{") {
-		doc = strings.Replace(doc, "{", `{"profiles": {"standard": `+rs1ProfileDoc("github", "github/acme/*")+`, "elsewhere": `+rs1ProfileDoc("bitbucket", "bitbucket/workspace-a/*", "bitbucket/acme/*", "bitbucket/"+patternWorkspace+"/*")+`}, "image_catalog": {"entries": [`+rs1Catalog(true)+`]}, `+rs1Mapping+`,`, 1)
+	if !strings.Contains(doc, `"job_shapes"`) && !strings.Contains(doc, `"image_catalog"`) && !strings.Contains(doc, `"image_map"`) && strings.HasPrefix(strings.TrimSpace(doc), "{") {
+		doc = strings.Replace(doc, "{", `{"job_shapes": {"standard": `+rs1ProfileDoc("github", "github/acme/*")+`, "elsewhere": `+rs1ProfileDoc("bitbucket", "bitbucket/workspace-a/*", "bitbucket/acme/*", "bitbucket/"+patternWorkspace+"/*")+`}, "image_catalog": {"entries": [`+rs1Catalog(true)+`]}, `+rs1Mapping+`,`, 1)
 	}
 	p, found, err := projectpolicy.Decode([]byte(doc))
 	if err != nil {

@@ -181,9 +181,8 @@ import { STORE_CODES } from './store.js';
  * `kind`, so the consumer reads it as a command, and a retry more than six
  * hours after the utterance is still made by the phone and refused at the other
  * end as a `replay`. (An action record does carry `kind: 'action'` -- P6.10,
- * D169 -- but `send` writes it once and forgets it, so it is never retried and
- * never meets this window on a second attempt; it is judged by the consumer's
- * action rules instead.) The phone cannot know better: `windowMs` is the consumer's
+ * D169 -- but nothing here retries it: it is judged by the consumer's action
+ * rules instead.) The phone cannot know better: `windowMs` is the consumer's
  * setting (P1.1 takes it per state) and the phone is not its reader. So the 72
  * h here bounds the PHONE's effort and matches the mailbox's retention -- the
  * facts of it, in the plan's O5 and D118 -- and `client.test.js` holds both
@@ -609,6 +608,10 @@ export function createMailboxClient(options = {}) {
 
   /** Every id this client has minted, so an id source cannot reuse one. */
   const minted = new Set();
+  // The actions whose write did not land, or may have, by the action's own id.
+  // Never re-sent by this file: a caller that sends the same action again, on a
+  // person's press, writes the same record, which is carried out at most once.
+  const unlanded = new Map();
   /** The messages the outbox has not answered: id -> { record, landed }. */
   const outbound = new Map();
   /** The outbox ids this client has spoken, and the ones it has acked. */
@@ -883,6 +886,12 @@ export function createMailboxClient(options = {}) {
       return spokenRefusal(verdict, { text: body.text, at, keepText: !isAction });
     }
 
+    const kept = isAction ? unlanded.get(opts.action?.id) : undefined;
+    if (kept !== undefined) {
+      if (JSON.stringify(kept.action) !== JSON.stringify(opts.action)) return refuse(CLIENT_CODES.ID_CONFLICT, 'action.id');
+      return writeAction(kept);
+    }
+
     const id = newId();
     if (!isDatabaseKey(id)) return refuse(CLIENT_CODES.BAD_ID, 'newId');
 
@@ -935,6 +944,7 @@ export function createMailboxClient(options = {}) {
       return spokenRefusal(still, { text: body.text, at, keepText: !isAction });
     }
     minted.add(id);
+    if (isAction) return writeAction(record);
 
     const written = await store.write(paths.inboxMessage(id), record);
     // `exists` is a landed write: the template denies a re-write of a node that
@@ -942,11 +952,7 @@ export function createMailboxClient(options = {}) {
     // reconnect case -- is denied rather than accepted, and the message the
     // consumer will read IS this one.
     if (written.ok || written.code === STORE_CODES.EXISTS) {
-      // **An action is written and then forgotten**, never remembered for a
-      // retry: D167's "a destructive action record is never queued at all". It
-      // is not in `outbound`, so `flush` cannot re-send it, `pending()` cannot
-      // offer it and nothing here will ever write it a second time.
-      if (!isAction) outbound.set(id, { record, landed: true });
+      outbound.set(id, { record, landed: true });
       return Object.freeze({ ok: true, id, at, text: body.text });
     }
     // It did not land. The record is kept VERBATIM for `flush` -- never
@@ -954,10 +960,25 @@ export function createMailboxClient(options = {}) {
     // a new `at`") -- and the refusal carries the code the screen switches on.
     // It is in `pending()`, NOT in `unsent()`: the gate accepted this one, and
     // the client re-delivers it itself (see `pending()` above).
-    // An ACTION is the exception, and the exception is the rule above: a write
-    // that did not land is reported and dropped, and the owner confirms again.
-    if (!isAction) outbound.set(id, { record, landed: false });
+    outbound.set(id, { record, landed: false });
     return refuse(written.code, written.field);
+  }
+
+  /**
+   * Write one action's record. **It is never queued** (D167): it is not in
+   * `outbound`, so `flush` cannot re-send it and `pending()` cannot offer it. A
+   * refusal carries the message's `id`, because a write with no answer may have
+   * landed, and what the consumer then answers names that id.
+   */
+  async function writeAction(record) {
+    const { id, at, text } = record;
+    const written = await store.write(paths.inboxMessage(id), record);
+    if (written.ok || written.code === STORE_CODES.EXISTS) {
+      unlanded.delete(record.action.id);
+      return Object.freeze({ ok: true, id, at, text });
+    }
+    unlanded.set(record.action.id, record);
+    return Object.freeze({ ...refuse(written.code, written.field), id });
   }
 
   /**
@@ -1237,9 +1258,11 @@ export function createMailboxClient(options = {}) {
    * `heartbeat-unreadable` -- never `live`, because a heartbeat nobody could
    * read is not evidence that anything is running.
    *
+   * @param {object} [options]
+   * @param {string[]} [options.awaited] read only the answers to these messages
    * @returns {Promise<object>} the poll report (see `README.md`), or a refusal
    */
-  async function poll() {
+  async function poll({ awaited } = {}) {
     const nowMs = clock();
     if (nowMs === null) return refuse(CLIENT_CODES.BAD_CLOCK, 'now');
     // **No connection, no pass at all** (P6.10): the re-sends would go into the
@@ -1255,7 +1278,10 @@ export function createMailboxClient(options = {}) {
 
     const out = await store.read(paths.outbox);
     if (!out.ok) return refuse(out.code, 'outbox');
-    const listed = readOutbox(out.value);
+    // A signature is slow to check, and a full outbox would hold the app: a read
+    // for the answers to `awaited` leaves out what can't be one before any is checked.
+    const listed = readOutbox(out.value).filter(({ record, valid }) => awaited === undefined
+      || (valid.ok && record.sender === from && record.kind === 'answer' && awaited.includes(record.reply_to)));
 
     const beat = await store.read(paths.heartbeat);
     const heartbeat = beat.ok ? validateHeartbeat(beat.value) : null;
@@ -1275,6 +1301,7 @@ export function createMailboxClient(options = {}) {
 
     const dropped = [];
     const speakable = [];
+    const answers = [];
     listed.forEach((entry, index) => {
       if (!entry.valid.ok) {
         dropped.push(Object.freeze({ id: entry.id, code: entry.valid.code, field: entry.valid.field }));
@@ -1295,6 +1322,7 @@ export function createMailboxClient(options = {}) {
       // stops re-delivering it. Only a VERIFIED reply does that: an unverified
       // one must not be a forger's way of making the phone give up.
       if (typeof entry.record.reply_to === 'string') outbound.delete(entry.record.reply_to);
+      if (entry.record.kind === 'answer') answers.push(entry.record);
       // `acked` is this phone's own write, in a previous run or before a
       // restart: a message it has already spoken is not spoken again.
       if (entry.record.acked === true) return;
@@ -1356,6 +1384,8 @@ export function createMailboxClient(options = {}) {
       failed: flushed.failed,
       expired: flushed.expired,
       outstanding: flushed.outstanding,
+      // Verified, and acknowledged ones among them: a screen matches one by its `reply_to`.
+      answers: freezeList(answers),
       spoken: freezeList(spokenNow),
       acked: freezeList(ackedNow),
       ackFailed: freezeList(ackFailed),
@@ -1510,7 +1540,7 @@ export function createMailboxClient(options = {}) {
     register: (options) => serial(() => register(options)),
     licenceRefusal: (text, options) => serial(() => licenceRefusal(text, options)),
     flush: () => serial(() => flush()),
-    poll: () => serial(() => poll()),
+    poll: (options) => serial(() => poll(options)),
     pending,
     unsent: unsentText,
   });

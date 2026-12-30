@@ -107,4 +107,4 @@ A repository copy no longer wins over the project's; the project's copy is the o
 
 ## Minimal file or full file?
 
-With a project layer and a fitting profile, the minimal file keeps the repository on the project's settings: a profile change reaches it without a pull request. A full file is for a repository whose build or image is its own. Never copy a profile's values into `fugaro.yaml`; that would stop it from following the profile.
+With a project layer and a fitting template, the minimal file keeps the repository on the project's settings: a template change reaches it without a pull request. A full file is for a repository whose build or image is its own. Never copy a template's values into `fugaro.yaml`; that would stop it from following the template.

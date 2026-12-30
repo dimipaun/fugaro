@@ -513,20 +513,27 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 func (l *orchestratorPauseLauncher) resume(ctx context.Context, req orchestrator.ResumeRequest) (string, error) {
 	ctx = withoutCheckout(ctx)
 	ctx = withServiceReadCache(ctx)
+	base, err := l.env.forLaunch(ctx)
+	if err != nil {
+		return "", err
+	}
+	own := *l
+	own.env, l = base, &own
 	slug, ts, err := retrySpec(ctx, l.env, req.Slug+"/"+req.Run)
 	if err != nil {
 		return "", resumeTaskErr(err, req.Run)
 	}
-	// A service has no git config for Me to read, so the launch is made as the
-	// person the task names; on a copy, as one tick's env serves every resume.
+	// The launch is made as the person the task names, whoever this daemon runs
+	// as: it is that person's run (#7364). A copy, as one tick's env serves every
+	// resume.
 	lc := l.env.lc
-	if lc.User == "" {
-		if ts.RequestedBy == "" {
-			return "", userErr("run %s/%s names nobody who asked for it, so a resume cannot mint its identity; resume it with fugaro resume %s/%s", safetext.Field(slug), task.ShortRun(req.Run), safetext.Field(slug), task.ShortRun(req.Run))
-		}
+	me, _ := lc.Me(ctx)
+	if ts.RequestedBy != "" {
 		c := *lc
 		c.User = ts.RequestedBy
 		lc = &c
+	} else if lc.User == "" {
+		return "", userErr("run %s/%s names nobody who asked for it, so a resume cannot mint its identity; resume it with fugaro resume %s/%s", safetext.Field(slug), task.ShortRun(req.Run), safetext.Field(slug), task.ShortRun(req.Run))
 	}
 	rec, err := runstore.Open(l.env.bucket.Bucket, slug, req.Run).ReadRecord(ctx)
 	if err != nil {
@@ -556,6 +563,9 @@ func (l *orchestratorPauseLauncher) resume(ctx context.Context, req orchestrator
 	// against the policy as it stands at its own launch, read once for this launch
 	// and kept nowhere (policyReadOnce.read's own rule: one launch, one policy).
 	env := l.resumeEnv(lc)
+	// The workspace grants the token of whoever this machine is logged in as,
+	// which is not the token of somebody else's run.
+	env.noPersonalToken = env.noPersonalToken || !strings.EqualFold(me, ts.RequestedBy)
 	// The service grants no slip on a service account's pause, and refuses a
 	// daemon with no identity of its own only after the grant, which has spent the
 	// pause by then.
@@ -591,7 +601,7 @@ func (l *orchestratorPauseLauncher) resumeEnv(lc *localcfg.Config) *cloudEnv {
 		lc: lc, bucket: e.bucket, be: e.be, gcp: e.gcp, records: e.records,
 		noBudgetCheck: e.noBudgetCheck, noPersonalToken: e.noPersonalToken,
 		runPool: e.runPool, stageAccountNote: e.stageAccountNote,
-		launchService: e.launchService, identity: l.identity,
+		launchService: e.launchService, identity: l.identity, ranLocal: e.ranLocal,
 	}
 }
 

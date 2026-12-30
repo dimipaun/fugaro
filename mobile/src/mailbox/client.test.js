@@ -2154,10 +2154,22 @@ test('an action record is written once and never queued', async () => {
   assert.equal(h.store.writes().length, 1, 'flush never re-sends an action');
 });
 
-test('an action whose write did not land is dropped, not retried', async () => {
+test('the same action sent again is the same record, and another under its id is refused', async () => {
+  const h = await harness({ db: new MemoryMailboxStore({ failWrites: true }) });
+  const refused = await h.client.send('cancel the docs refactor', { action: actionRecord(T0) });
+  assert.deepEqual([refused.ok, refused.id], [false, 'm-1']);
+  const other = { ...actionRecord(T0), target: { run: '20261229-120000-9c0d' } };
+  assert.deepEqual(await h.client.send('cancel another', { action: other }), refuse(CLIENT_CODES.ID_CONFLICT, 'action.id'));
+  h.db.setFailures({ failWrites: false });
+  assert.equal((await h.client.send('cancel the docs refactor', { action: actionRecord(T0) })).id, 'm-1');
+  const [first, second] = h.store.writes();
+  assert.equal(h.store.writes().length, 2);
+  assert.deepEqual(second, first);
+});
+
+test('an action whose write did not land is not retried by itself', async () => {
   // The same rule from the other side: an action that reaches the store and is
-  // refused is REPORTED and forgotten. The owner confirms again (P6.2), which
-  // is a new action id and a new confirmation -- not a silent retry of this one.
+  // refused is REPORTED, and nothing here sends it again.
   const h = await harness({ db: new MemoryMailboxStore({ failWrites: true }) });
   const refused = await h.client.send('cancel the docs refactor', { action: actionRecord(T0) });
   assert.equal(refused.ok, false);
@@ -2934,6 +2946,32 @@ test('a session-paired phone drops a reply the pinned key does not vouch for, an
     assert.deepEqual(report.dropped, [{ id: 'r-1', code: CLIENT_CODES.FORGED, field: 'sig' }], what);
     assert.deepEqual(h.store.writes(), [], what);
   }
+});
+
+test('a read for awaited answers verifies those alone, and still believes only a signed one', async () => {
+  let verified = 0;
+  const verifySignature = (...asked) => { verified += 1; return consumerVerify(...asked); };
+  const h = await harness({ session: signingSession().session, verifySignature });
+  const answer = (id, over = {}) => ({ id, sender: UID, text: 'done', at: T0 - 1_000, kind: 'answer', reply_to: 'm-1', ...over });
+  for (let i = 0; i < 50; i += 1) await h.db.write(`${OUTBOX}/other-${i}`, consumerSigned(answer(`other-${i}`, { reply_to: 'm-9' }), 'outbox'));
+  await h.db.write(`${OUTBOX}/r-a`, consumerSigned(answer('r-a', { sender: 'another' }), 'outbox'));
+  await h.db.write(`${OUTBOX}/r-b`, { ...consumerSigned(answer('r-b'), 'outbox'), extra: 1 });
+  await h.db.write(`${OUTBOX}/r-c`, consumerSigned({ id: 'r-c', sender: UID, text: 'done', at: T0 - 1_000 }, 'outbox'));
+  const checks = async (options) => {
+    verified = 0;
+    return [(await h.client.poll(options)).answers.map(({ id }) => id), verified];
+  };
+  // The heartbeat is the one that is left.
+  assert.deepEqual(await checks({ awaited: ['m-1'] }), [[], 1]);
+  assert.deepEqual(await checks({ awaited: [] }), [[], 1]);
+  await h.db.write(`${OUTBOX}/r-d`, consumerSigned(answer('r-d'), 'outbox', OTHER_CONSUMER));
+  assert.deepEqual(await checks({ awaited: ['m-1'] }), [[], 2]);
+  await h.db.write(`${OUTBOX}/r-1`, consumerSigned(answer('r-1'), 'outbox'));
+  assert.deepEqual(await checks({ awaited: ['m-1'] }), [['r-1'], 3]);
+  // A read of everything checks everything, as before.
+  const [all, checked] = await checks();
+  assert.equal(all.length, 51);
+  assert.ok(checked > 50);
 });
 
 test('a heartbeat the pinned key does not vouch for leaves a session-paired phone unverified', async () => {

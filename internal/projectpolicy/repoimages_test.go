@@ -68,7 +68,7 @@ func TestRepoImagesRoundTrip(t *testing.T) {
 // serves nothing because no repository is enrolled at a provider that does not
 // exist. It is the writers, not this reader, that refuse it (R10).
 func TestRepoImagesDecodeKeepsAnUnknownProvider(t *testing.T) {
-	p, found, err := Decode([]byte(`{"version": 10,"repo_images":{"gitlab/acme/app":"go"}}`))
+	p, found, err := Decode([]byte(`{"version": 16,"repo_images":{"gitlab/acme/app":"go"}}`))
 	if err != nil || !found {
 		t.Fatalf("Decode = (%v, %v, %v), want a node it reads: a provider this release does not serve is kept, not refused (R10)", p, found, err)
 	}
@@ -79,7 +79,7 @@ func TestRepoImagesDecodeKeepsAnUnknownProvider(t *testing.T) {
 		t.Errorf("UnknownKeys = %v, want none: repo_images is a member of this release", p.UnknownKeys)
 	}
 
-	nested, found, err := Decode([]byte(`{"version": 10,"repo_images":{"acme/team/app":"go"}}`))
+	nested, found, err := Decode([]byte(`{"version": 16,"repo_images":{"acme/team/app":"go"}}`))
 	if err != nil || !found {
 		t.Fatalf("Decode = (%v, %v, %v), want the nested old-form key read: acme has a provider's shape, and refusing it would refuse a node a later release may have written for real (R10)", nested, found, err)
 	}
@@ -108,7 +108,7 @@ func TestValidRepoImagesRefusesABadShape(t *testing.T) {
 		{"a value that is not an entry name", `{"github/acme/app":"Go_Image"}`, "catalog entry"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, found, err := Decode([]byte(`{"version": 10,"repo_images":` + tc.block + `}`))
+			p, found, err := Decode([]byte(`{"version": 16,"repo_images":` + tc.block + `}`))
 			if err == nil {
 				t.Fatalf("Decode(%s) = (%v, %v, nil), want a refusal", tc.block, p, found)
 			}
@@ -130,7 +130,7 @@ func TestValidRepoImagesRefusesABadShape(t *testing.T) {
 		{"one spelling, written twice", `{"github%2Facme%2Fapp":"go","github%2Facme%2Fapp":"legacy"}`, "twice"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, found, err := Decode([]byte(`{"version": 10,"repo_images":` + tc.block + `}`))
+			p, found, err := Decode([]byte(`{"version": 16,"repo_images":` + tc.block + `}`))
 			if err == nil {
 				t.Fatalf("Decode(%s) = (%v, %v, nil), want a refusal: a repository mapped twice runs whichever image the keys happened to be read in", tc.block, p, found)
 			}
@@ -148,7 +148,7 @@ func TestValidRepoImagesRefusesABadShape(t *testing.T) {
 		`{"github/acme/app":"go"}`,
 		`{"github/acme/app":"go","bitbucket/acme/app":"legacy"}`,
 	} {
-		if _, _, err := Decode([]byte(`{"version": 10,"repo_images":` + block + `}`)); err != nil {
+		if _, _, err := Decode([]byte(`{"version": 16,"repo_images":` + block + `}`)); err != nil {
 			t.Errorf("Decode(%s) = %v, want it read", block, err)
 		}
 	}
@@ -213,24 +213,24 @@ func TestEffectiveRepoImagesPerMember(t *testing.T) {
 	}{
 		{
 			name:           "the new member alone",
-			node:           `{"version":10,"repo_images":{"github%2Facme%2Fapp":"go"}}`,
+			node:           `{"version":16,"repo_images":{"github%2Facme%2Fapp":"go"}}`,
 			want:           map[string]string{"github/acme/app": "go"},
 			fromRepoImages: true,
 		},
 		{
 			name: "the legacy member alone",
-			node: `{"version":10,"image_map":{"acme/app":"go"}}`,
+			node: `{"version":16,"image_map":{"acme/app":"go"}}`,
 			want: map[string]string{"acme/app": "go"},
 		},
 		{
 			name:           "both members, the new one wins",
-			node:           `{"version":10,"repo_images":{"github%2Facme%2Fapp":"go"},"image_map":{"acme/app":"legacy"}}`,
+			node:           `{"version":16,"repo_images":{"github%2Facme%2Fapp":"go"},"image_map":{"acme/app":"legacy"}}`,
 			want:           map[string]string{"github/acme/app": "go"},
 			fromRepoImages: true,
 		},
 		{
 			name: "neither member",
-			node: `{"version":10}`,
+			node: `{"version":16}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

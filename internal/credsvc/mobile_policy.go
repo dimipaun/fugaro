@@ -220,13 +220,6 @@ func (p mobilePolicy) CrashReports(ctx context.Context, _ string) (bool, error) 
 // answered beside the role is the roster's own spelling. A roster that spells one
 // address two ways is an error, so nobody is admitted by either.
 func mobileRosterMember(ctx context.Context, records MobileRecords, implicit []string, address string) (string, accesslib.Role, error) {
-	member, err := accesslib.Member(address)
-	if err != nil {
-		// An address no member can be built from is one the roster can never
-		// name, which is not_a_member and not a failure: it is the answer for a
-		// provider that mints addresses this installation's grants cannot hold.
-		return "", accesslib.RoleNone, nil
-	}
 	in := accesslib.Input{Implicit: implicit}
 	if records != nil {
 		node, err := records.Read(ctx)
@@ -237,16 +230,11 @@ func mobileRosterMember(ctx context.Context, records MobileRecords, implicit []s
 			in.Grants = node.Grants
 		}
 	}
-	found, err := accesslib.FindMember(in, member)
+	in, found, err := accesslib.Place(in, address)
 	if err != nil {
 		return "", accesslib.RoleNone, fmt.Errorf("credsvc: a mobile caller could not be matched: %w", err)
 	}
-	role := accesslib.EffectiveAtProject(in, found)
-	if slices.ContainsFunc(implicit, func(m string) bool { return accesslib.SameAddress(m, member) }) {
-		// found is the grant's spelling, and the machine may list the owner under another.
-		role = accesslib.RoleAdmin
-	}
-	return strings.TrimPrefix(found, "user:"), role, nil
+	return strings.TrimPrefix(found, "user:"), accesslib.EffectiveAtProject(in, found), nil
 }
 
 // recorded refuses an identity that is not the one this project accepted first

@@ -36,7 +36,7 @@ func doctorRepoBoundJobs(sel localcfg.Selection, lc *localcfg.Config) []doctorCh
 	for _, j := range jobs {
 		out = append(out, doctorCheck{ID: "repo-bound-jobs", Severity: "info",
 			Problem: repoBoundJobLine(j),
-			Fix:     "run " + selfCommand() + " update: it writes the default profile for the repository's provider and deploys the shared job it names"})
+			Fix:     "run " + selfCommand() + " update: it writes the default job shape for the repository's provider and deploys the shared job it names"})
 	}
 	return out
 }

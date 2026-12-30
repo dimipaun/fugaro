@@ -182,7 +182,7 @@ var writerGapsPath = func() string {
 // and documents spell. A segment with no entry is probed at "conformance".
 var writerProbeNames = map[string]string{
 	"workflows":                  "web",
-	"layer.profiles":             "web",
+	"layer.templates":            "web",
 	"stages":                     "review",
 	"escalation.modes":           "pro",
 	"repos":                      "acme/web",
@@ -354,11 +354,11 @@ func writerLocalBudget(db *gcpfake.RTDB, home string) string {
 }
 
 // writerLayerYAML is this machine's layer file, the body under the header
-// settingsLayerOwnLayerFile writes: one profile the project defaults to, holding
+// settingsLayerOwnLayerFile writes: one template the project defaults to, holding
 // the commands and image steps a project publishes — so a layer row is written
-// into a profile a person could have written, and a key the loader cross-checks
+// into a template a person could have written, and a key the loader cross-checks
 // against a neighbour finds it.
-const writerLayerYAML = `profiles:
+const writerLayerYAML = `templates:
   web:
     commands:
       test: go test ./...
@@ -366,7 +366,7 @@ const writerLayerYAML = `profiles:
       apt:
         - git
   svc: {}
-default_profile: web
+default_template: web
 `
 
 // writerLocalAccounts is the account the installation declares, which the

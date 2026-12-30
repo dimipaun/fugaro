@@ -39,17 +39,17 @@ const testProjectLayerAgent = "  agent: { " + testProjectLayerRoles + " }\n"
 // test that writes an agent key of its own beside them (layerWithRoles).
 const testProjectLayerRoles = "model: claude-sonnet-5-5, models: { reviewer: claude-opus-5, background: claude-haiku-4-5 }"
 
-// testProjectLayer is aurora's project layer in the cloud fixture: profile
+// testProjectLayer is aurora's project layer in the cloud fixture: template
 // svc is recipeCheckout's workflow svc.
 const testProjectLayer = `version: 1
 project: aurora
 gcp_project: proj-1234
 defaults:
   git: { provider: github }
-` + testProjectLayerAgent + `profiles:
+` + testProjectLayerAgent + `templates:
   svc:
     commands: { build: sh build.sh, test: sh test.sh }
-default_profile: svc
+default_template: svc
 `
 
 const minimalAnchored = "version: 1\nproject: aurora\ngcp_project: proj-1234\n"
@@ -106,18 +106,18 @@ func layerWithDefaults(extra string) string {
 	return strings.Replace(testProjectLayer, testProjectLayerAgent, testProjectLayerAgent+extra, 1)
 }
 
-// layerWithProfiles is testProjectLayer with extra profile blocks (two-space
-// indented under profiles:, like svc) added to it: a repository's
+// layerWithTemplates is testProjectLayer with extra template blocks (two-space
+// indented under templates:, like svc) added to it: a repository's
 // workflows.*.resources is read and ignored (D3421), so a fixture whose case
-// is about a sizing publishes it as a profile and has the workflow start from
-// that profile. It fails rather than returning the layer unchanged when the
+// is about a sizing publishes it as a template and has the workflow start from
+// that template. It fails rather than returning the layer unchanged when the
 // needle no longer matches, as layerReplacing does.
-func layerWithProfiles(t *testing.T, extra string) string {
+func layerWithTemplates(t *testing.T, extra string) string {
 	t.Helper()
-	const svcProfile = "  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\n"
-	out := strings.Replace(testProjectLayer, svcProfile, svcProfile+extra, 1)
+	const svcTemplate = "  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\n"
+	out := strings.Replace(testProjectLayer, svcTemplate, svcTemplate+extra, 1)
 	if out == testProjectLayer {
-		t.Fatalf("the project layer fixture no longer carries %q: the rewrite matched nothing", svcProfile)
+		t.Fatalf("the project layer fixture no longer carries %q: the rewrite matched nothing", svcTemplate)
 	}
 	return out
 }

@@ -61,7 +61,7 @@ import (
 // three files: `fugaro rigor set` (the project layer file, which is the one
 // layer its keys have since R15); `fugaro workflow add|rm` (a repository's
 // fugaro.yaml); and, in this machine's own project
-// config, `project repos set`, `project routing set`, `project profile
+// config, `project repos set`, `project routing set`, `project job-shape
 // set|add|rm`, `models add|rm`, `rigor floor`, `accounts …`, `secrets …`,
 // `workspace` and `project clone-url`. `fugaro models use` is not one of them:
 // it asks this gate for both the layers it writes, so a repository-scoped admin

@@ -58,6 +58,7 @@ type checkpointState struct {
 	warned    map[string]bool // warnings already logged, by kind
 	openTries int             // checkpoint pushes that tried to open the draft
 	pushes    int             // checkpoint pushes made
+	landed    bool            // the stage ended before a landed push's afterCheckpoint was done: the boundary owes it
 }
 
 // checkpointsOn reports whether this run checkpoints: a first run, with a
@@ -85,7 +86,8 @@ func (r *run) checkpointsOn() bool {
 // returns its stop, which cancels it and waits for it: nothing of it runs
 // once stop returns. stop is safe to call more than once.
 func (r *run) startCheckpoints(stageCtx context.Context, stage string) (stop func()) {
-	if !r.checkpointsOn() || r.ckpt.stopped {
+	// With no more pushes the poll still records an early build's result.
+	if !r.checkpointsOn() || (r.ckpt.stopped && r.early.build == nil) {
 		return func() {}
 	}
 	if r.ckpt.sched == nil {
@@ -203,7 +205,14 @@ func (r *run) checkpointTick(ctx context.Context, stage string) {
 			r.d.Log.Error("a checkpoint panicked; carrying on", "stage", stage, "panic", r.redact(fmt.Sprint(p)))
 		}
 	}()
+	if r.recordEarlyPublish() {
+		r.save(ctx)
+	}
 	if r.checkpointBlocked(ctx) {
+		return
+	}
+	r.takePublishRequest(ctx, stage, true)
+	if r.ckpt.stopped {
 		return
 	}
 	sha, ok := r.checkpointTip(ctx)
@@ -253,6 +262,9 @@ func (r *run) checkpointPush(ctx context.Context, stage, sha string, during bool
 		return
 	}
 	err := r.pushCheckpoint(ctx, sha)
+	if r.rec.PushedHead == sha { // landed, whatever the push itself said
+		err = nil
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, gitops.ErrNotFastForward):
@@ -274,6 +286,10 @@ func (r *run) checkpointPush(ctx context.Context, stage, sha string, during bool
 	r.ckpt.sched.pushed(now)
 	r.ckpt.pushes++
 	r.d.Log.Info("checkpoint pushed", "stage", stage, "sha", shortSHA(sha), "n", r.ckpt.pushes, "boundary", !during)
+	if ctx.Err() != nil {
+		r.ckpt.landed = true
+		return
+	}
 	r.afterCheckpoint(ctx, stage, during)
 }
 
@@ -297,8 +313,13 @@ func (r *run) boundaryCheckpoint(ctx context.Context, stage string) {
 	if !r.checkpointsOn() || r.checkpointBlocked(ctx) {
 		return
 	}
+	landed := r.ckpt.landed
+	r.ckpt.landed = false
 	sha, ok := r.checkpointTip(ctx)
 	if !ok || sha == r.rec.PushedHead {
+		if landed { // a busy checkout does not hold back the draft
+			r.afterCheckpoint(ctx, stage, false)
+		}
 		return
 	}
 	r.checkpointPush(ctx, stage, sha, false)
@@ -319,6 +340,11 @@ func (r *run) afterCheckpoint(ctx context.Context, stage string, during bool) {
 		}
 		r.ckpt.openTries++
 		r.openDraftPR(ctx, stage, during)
+		if ctx.Err() != nil && r.rec.PR == nil {
+			// The stage's end cut this try short: the boundary makes it again.
+			r.ckpt.openTries--
+			r.ckpt.landed = true
+		}
 		return
 	}
 	r.statusUpdate(ctx, stage, during)

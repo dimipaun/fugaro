@@ -20,7 +20,7 @@ import (
 )
 
 // updateDefaultProfileTests is where S5's own tests live: `fugaro update` writes
-// the default job profile of every provider a project uses into the local
+// the default job shape of every provider a project uses into the local
 // config before the installation stage plans (docs/shared-jobs-default,
 // reconciliation R1 and R8, decision D2310), so that the same update deploys
 // the shared job its policy stage publishes.
@@ -64,14 +64,14 @@ func TestUpdateDeploysTheDefaultProfilesJobInTheSameUpdate(t *testing.T) {
 	r := newConvergeRig(t, currentNode()) // doctor appends policy-vs-jobs only for a node it reads, and that check is this fixture's staleness
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 
-	want := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	want := gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)
 	jobs := installationProfileJobs(t, r)
 	if _, ok := jobs[want]; !ok {
 		t.Fatalf("the same update deployed no %s job, so a GitHub run naming no profile has no shared job to land on: %v\n%s",
 			want, slices.Sorted(maps.Keys(jobs)), out)
 	}
-	if _, ok := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; !ok {
-		t.Errorf("the local config carries no %s, want the profile the job above was deployed from", projectpolicy.DefaultProfileName)
+	if _, ok := updatedConfig(t).JobShapes[projectpolicy.DefaultJobShapeName]; !ok {
+		t.Errorf("the local config carries no %s, want the profile the job above was deployed from", projectpolicy.DefaultJobShapeName)
 	}
 	// The node's profile is the config's in the shape a run reads out of the
 	// policy (cpu, memory), so a node that names the profile and
@@ -80,14 +80,14 @@ func TestUpdateDeploysTheDefaultProfilesJobInTheSameUpdate(t *testing.T) {
 	// keys (timeout_class and the admissions) leave the node in the same update
 	// (P2), so they are not compared here: the job is deployed from the config's
 	// own profile, and this release's readers default a profile that names no
-	// class (ProfileFor).
-	node, ok := convergeNode(t, r).Profiles[projectpolicy.DefaultProfileName]
+	// class (JobShapeFor).
+	node, ok := convergeNode(t, r).JobShapes[projectpolicy.DefaultJobShapeName]
 	if !ok {
 		t.Errorf("the policy this update published defines no %s profile, so the job it deployed and the node a run reads disagree:\n%s",
-			projectpolicy.DefaultProfileName, out)
-	} else if written := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; node.CPU != written.CPU || node.Memory != written.Memory {
+			projectpolicy.DefaultJobShapeName, out)
+	} else if written := updatedConfig(t).JobShapes[projectpolicy.DefaultJobShapeName]; node.CPU != written.CPU || node.Memory != written.Memory {
 		t.Errorf("the node's profiles.%s is\n%+v\nwant the profile this same run wrote to the local config, in the shape a run reads:\n%+v\n%s",
-			projectpolicy.DefaultProfileName, node.JobProfile, written, out)
+			projectpolicy.DefaultJobShapeName, node.JobShape, written, out)
 	}
 }
 
@@ -100,13 +100,13 @@ func TestUpdateCreatesOneDefaultProfileForEveryForge(t *testing.T) {
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 	lc := updatedConfig(t)
 
-	if _, ok := lc.Profiles[projectpolicy.DefaultProfileName]; !ok {
-		t.Fatalf("no %s profile was written:\n%s", projectpolicy.DefaultProfileName, readFileString(t, installationConfigPath()))
+	if _, ok := lc.JobShapes[projectpolicy.DefaultJobShapeName]; !ok {
+		t.Fatalf("no %s profile was written:\n%s", projectpolicy.DefaultJobShapeName, readFileString(t, installationConfigPath()))
 	}
-	if names := slices.Sorted(maps.Keys(lc.Profiles)); !slices.Equal(names, []string{projectpolicy.DefaultProfileName}) {
-		t.Errorf("the update wrote the profiles %v, want %s alone: a profile serves every forge", names, projectpolicy.DefaultProfileName)
+	if names := slices.Sorted(maps.Keys(lc.JobShapes)); !slices.Equal(names, []string{projectpolicy.DefaultJobShapeName}) {
+		t.Errorf("the update wrote the profiles %v, want %s alone: a profile serves every forge", names, projectpolicy.DefaultJobShapeName)
 	}
-	if !strings.Contains(out, "wrote the default profile standard ") {
+	if !strings.Contains(out, "wrote the default job shape standard ") {
 		t.Errorf("the update does not print the profile it wrote:\n%s", out)
 	}
 }
@@ -117,7 +117,7 @@ func TestUpdateCreatesOneDefaultProfileForEveryForge(t *testing.T) {
 // writes no per-forge default beside it (job-model P4).
 func TestUpdateNeverRewritesAnEditedProfile(t *testing.T) {
 	r := newConvergeRig(t, currentNode()) // doctor appends policy-vs-jobs only for a node it reads, and that check is this fixture's staleness
-	r.appendConfig(t, "profiles:\n"+
+	r.appendConfig(t, "job_shapes:\n"+
 		"  standard:\n"+
 		"    provider: github\n"+
 		"    cpu: 2\n"+
@@ -132,10 +132,10 @@ func TestUpdateNeverRewritesAnEditedProfile(t *testing.T) {
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 
 	lc := updatedConfig(t)
-	if pr := lc.Profiles[projectpolicy.DefaultProfileName]; pr.CPU != 2 || pr.Memory != "4Gi" {
+	if pr := lc.JobShapes[projectpolicy.DefaultJobShapeName]; pr.CPU != 2 || pr.Memory != "4Gi" {
 		t.Errorf("the operator's profile was rewritten to %+v:\n%s", pr, out)
 	}
-	if _, ok := lc.Profiles[projectpolicy.DefaultProfileName+"-bitbucket"]; ok {
+	if _, ok := lc.JobShapes[projectpolicy.DefaultJobShapeName+"-bitbucket"]; ok {
 		t.Errorf("the update wrote a per-forge default beside standard, which serves every forge:\n%s", out)
 	}
 }
@@ -146,7 +146,7 @@ func TestUpdateNeverRewritesAnEditedProfile(t *testing.T) {
 func TestUpdateDefaultProfileIsIdempotent(t *testing.T) {
 	r := newConvergeRig(t, currentNode()) // doctor appends policy-vs-jobs only for a node it reads, and that check is this fixture's staleness
 	first := convergeOn(t, r, []string{"policy-vs-jobs"})
-	before := updatedConfig(t).Profiles
+	before := updatedConfig(t).JobShapes
 
 	// The checkout the first run wrote its pin removal into is committed first,
 	// the way the person's own step after an update leaves it: the repository
@@ -165,13 +165,13 @@ func TestUpdateDefaultProfileIsIdempotent(t *testing.T) {
 	if stepLineOf(reportLines(out+errOut), initflow.Repository) == "" {
 		t.Errorf("the second update's account says nothing about the repository stage having run, so this test may not have run the door whole:\n%s%s", out, errOut)
 	}
-	if after := updatedConfig(t).Profiles; !reflect.DeepEqual(before, after) {
+	if after := updatedConfig(t).JobShapes; !reflect.DeepEqual(before, after) {
 		t.Errorf("the second update changed the profiles the file carries:\n--- before\n%+v\n--- after\n%+v", before, after)
 	}
-	if strings.Contains(out, "wrote the default profile") {
+	if strings.Contains(out, "wrote the default job shape") {
 		t.Errorf("the second update says it wrote a profile it had already written:\n%s", out)
 	}
-	if !strings.Contains(first, "wrote the default profile") {
+	if !strings.Contains(first, "wrote the default job shape") {
 		t.Errorf("the first update does not say what it wrote:\n%s", first)
 	}
 }
@@ -189,11 +189,11 @@ func TestUpdatePreviousVersionConverges(t *testing.T) {
 		t.Fatalf("the published node is version %d after one update, want this binary's %d", got, projectpolicy.Version)
 	}
 	lc := updatedConfig(t)
-	name := projectpolicy.DefaultProfileName
-	if got := slices.Sorted(maps.Keys(lc.Profiles)); !slices.Equal(got, []string{name}) {
+	name := projectpolicy.DefaultJobShapeName
+	if got := slices.Sorted(maps.Keys(lc.JobShapes)); !slices.Equal(got, []string{name}) {
 		t.Errorf("the migrated installation carries profiles %v, want only %s: it serves every forge", got, name)
 	}
-	if _, ok := convergeNode(t, r).Profiles[name]; !ok {
+	if _, ok := convergeNode(t, r).JobShapes[name]; !ok {
 		t.Errorf("the migration left profiles.%s out of the node the same update published:\n%s", name, out)
 	}
 }
@@ -230,11 +230,11 @@ func TestUpdateKeepsTheDefaultProfilesJobWhenTheConfigCannotComposeIt(t *testing
 	if _, errOut, err := executeStdin(t, "", "update"); err != nil {
 		t.Fatalf("the run that wrote the default profile and deployed its job failed: %v\n%s", err, errOut)
 	}
-	name := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	name := gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)
 	deployed, _ := r.tfvars(t)[infra.ProfileJobsKey].(map[string]any)[name].(map[string]any)
 	if deployed == nil {
 		t.Fatalf("the update that wrote profiles.%s deployed no %s job: %v",
-			projectpolicy.DefaultProfileName, name, r.tfvars(t)[infra.ProfileJobsKey])
+			projectpolicy.DefaultJobShapeName, name, r.tfvars(t)[infra.ProfileJobsKey])
 	}
 	// The repository moves to Bitbucket and the config records no App ID at
 	// all, which is one of the two ordinary acts that leave the profile with
@@ -254,9 +254,9 @@ func TestUpdateKeepsTheDefaultProfilesJobWhenTheConfigCannotComposeIt(t *testing
 		t.Errorf("the job the installation holds is\n%v\nwant it unchanged from\n%v\nthe job the record holds is the job the state holds, and a document that rewrites it is a plan that replaces it\n%s",
 			kept, deployed, s)
 	}
-	if pr, ok := localConfigOf(t, r).Profiles[projectpolicy.DefaultProfileName]; !ok {
+	if pr, ok := localConfigOf(t, r).JobShapes[projectpolicy.DefaultJobShapeName]; !ok {
 		t.Errorf("the update dropped profiles.%s from the local config: %+v. The profile is the operator's file's, and the job it deployed is kept, so the file keeps both",
-			projectpolicy.DefaultProfileName, pr)
+			projectpolicy.DefaultJobShapeName, pr)
 	}
 }
 
@@ -296,11 +296,11 @@ func TestUpdateKeepsTheDefaultProfilesJobWhenTheConfigCannotComposeIt(t *testing
 func TestUpdateKeepsTheDefaultProfilesJobThroughTheRepositoryStage(t *testing.T) {
 	r := newConvergeRig(t, currentNode()) // doctor appends policy-vs-jobs only for a node it reads, and that check is this fixture's staleness
 	convergeOn(t, r, []string{"policy-vs-jobs"})
-	name := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	name := gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)
 	deployed := installationProfileJobs(t, r)
 	if _, ok := deployed[name]; !ok {
 		t.Fatalf("the update that wrote profiles.%s deployed no %s job: %v",
-			projectpolicy.DefaultProfileName, name, slices.Sorted(maps.Keys(deployed)))
+			projectpolicy.DefaultJobShapeName, name, slices.Sorted(maps.Keys(deployed)))
 	}
 
 	commit(t, r.root, "the run's own change to the checkout")

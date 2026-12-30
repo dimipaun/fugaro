@@ -167,7 +167,7 @@ func (c *cycle) stalled(ctx context.Context) error {
 // reader itself reports as Read false.
 func (c *cycle) stalledItem(ctx context.Context, id string) error {
 	w, ok := c.state.Item(id)
-	if !ok || w.Phase.Done() {
+	if !ok || w.Phase.Done() || c.tick.Caps.notMine(w) != "" {
 		return nil
 	}
 	if _, open := openIntentOf(c.state, w.ID); open {
@@ -319,7 +319,7 @@ func (c *cycle) stalledFollowUp(ctx context.Context, w WorkItem, read StalledRea
 	if errors.Is(err, ErrItemClaimed) {
 		// Another orchestrator holds the item: the same skip the plan's own
 		// actions take (carry), counted the same way and spending no room.
-		c.rep.Skipped++
+		c.skipClaimed(w.ID, err)
 		c.note(w.ID, err)
 		c.held[claimKey(c.state.AgentID, w)] = true
 		return nil

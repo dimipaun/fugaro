@@ -146,6 +146,8 @@ export class IdentityStore {
   #now;
   /** id -> { idToken, expiresAt }, coherent with the stored session. */
   #tokens = new Map();
+  /** id -> { token, answer }, the renewal under way and the refresh token it presented. */
+  #renewals = new Map();
   /**
    * The tail of the queue every mutating call runs on, as the account store's
    * is: each of them reads a store, decides, and writes it back, so two
@@ -457,9 +459,12 @@ export class IdentityStore {
    * refresh token, so the successor is written back before the token is
    * answered, and a write that failed is a refusal rather than a cached token
    * (a value the store did not take is not remembered).
+   *
+   * The request runs outside the queue, so no other account and no removal waits
+   * on a stalled one. Calls that meet share it.
    */
   async idToken(id) {
-    return this.#serial(async () => {
+    const step = await this.#serial(async () => {
       const read = await this.#read();
       if (!read.ok) return read;
       const record = read.records.find((candidate) => candidate.id === id);
@@ -470,7 +475,28 @@ export class IdentityStore {
       }
       const issued = await this.#tokenOf(id);
       if (!issued.ok) return issued;
-      const renewed = await this.#refresh({ apiKey: this.#apiKey, refreshToken: issued.token });
+      const { token } = issued;
+      if (this.#renewals.get(id)?.token !== token) this.#renewals.set(id, { token, answer: this.#renew(id, token) });
+      // Not the promise itself, which the queue would wait for.
+      return this.#renewals.get(id);
+    });
+    if (step.answer === undefined) return step;
+    let answer;
+    try {
+      answer = await step.answer;
+    } finally {
+      // Before asking again, or the retry would find this same settled answer.
+      if (this.#renewals.get(id) === step) this.#renewals.delete(id);
+    }
+    // Null when the session it renewed was not the one held when it answered.
+    return answer ?? this.idToken(id);
+  }
+
+  /** Renew one stored session, and keep the answer only if that session is still the one held. */
+  async #renew(id, token) {
+    const renewed = await this.#refresh({ apiKey: this.#apiKey, refreshToken: token });
+    return this.#serial(async () => {
+      if ((await this.#tokenOf(id)).token !== token) return null;
       if (!renewed.ok) return renewed;
       const stored = await this.#sessions.put(id, renewed.tokens.refreshToken);
       if (!stored.ok) return refuse(IDENTITY_CODES.STORE_FAILED, 'session');

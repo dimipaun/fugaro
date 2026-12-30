@@ -61,7 +61,7 @@ func (r *run) notePeakMemory() {
 	}
 }
 
-// memoryLimit is the memory of the run's job profile, nil when the run has
+// memoryLimit is the memory of the run's job shape, nil when the run has
 // none or the policy cannot say.
 func (r *run) memoryLimit(ctx context.Context) *int64 {
 	if r.job.Profile == "" {
@@ -71,7 +71,7 @@ func (r *run) memoryLimit(ctx context.Context) *int64 {
 	if err != nil || p == nil {
 		return nil
 	}
-	cur, err := p.ProfileFor(r.job.Profile)
+	cur, err := p.JobShapeFor(r.job.Profile)
 	if err != nil {
 		return nil
 	}
@@ -133,18 +133,18 @@ func (r *run) countedKills() int {
 	return r.memoryKills
 }
 
-// memoryReason names the size of the job's profile and the smallest profile
+// memoryReason names the size of the job's job shape and the smallest job shape
 // with more memory. A run on no profile job, or whose policy cannot say, names
 // no size.
 func (r *run) memoryReason(ctx context.Context) string {
 	size, larger := "", ""
 	if p, _, err := r.projectPolicy(ctx); err == nil && p != nil && r.job.Profile != "" {
-		if cur, err := p.ProfileFor(r.job.Profile); err == nil {
+		if cur, err := p.JobShapeFor(r.job.Profile); err == nil {
 			if have, err := backend.MemoryGiB(cur.Memory); err == nil {
-				size = fmt.Sprintf(" (%s, job profile %s)", cur.Memory, r.job.Profile)
+				size = fmt.Sprintf(" (%s, job shape %s)", cur.Memory, r.job.Profile)
 				least := 0.0
-				for _, name := range p.ProfileNames() {
-					m, err := backend.MemoryGiB(p.Profiles[name].Memory)
+				for _, name := range p.JobShapeNames() {
+					m, err := backend.MemoryGiB(p.JobShapes[name].Memory)
 					if err == nil && m > have && (least == 0 || m < least) {
 						least, larger = m, name
 					}
@@ -153,13 +153,13 @@ func (r *run) memoryReason(ctx context.Context) string {
 		}
 	}
 	line := func() string {
-		s := "The tests ran out of memory" + size + ": give the workflow a larger job_profile"
+		s := "The tests ran out of memory" + size + ": give the workflow a larger job_shape"
 		if larger != "" {
 			s += ", such as " + larger
 		}
 		return pluginwire.PrintableN(r.redact(s+"."), 400)
 	}
-	// Two 40-character profile names do not fit: drop the suggestion, not its end.
+	// Two 40-character job shape names do not fit: drop the suggestion, not its end.
 	if len(line()) > noDockerReasonRunes {
 		larger = ""
 	}

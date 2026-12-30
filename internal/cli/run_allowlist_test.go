@@ -45,7 +45,7 @@ func withLaunchJob(policy string) string {
 	}
 	var version int
 	_ = json.Unmarshal(doc["version"], &version)
-	if version < 9 || version > projectpolicy.Version {
+	if version != projectpolicy.Version {
 		// A node of another version is the state a test of the version gate
 		// publishes, and keys it did not write would date it differently.
 		return policy
@@ -53,8 +53,8 @@ func withLaunchJob(policy string) string {
 	if _, ok := doc["workflow_images"]; !ok {
 		doc["workflow_images"] = json.RawMessage(launchFixtureMapping)
 	}
-	if _, ok := doc["profiles"]; !ok {
-		doc["profiles"] = json.RawMessage(`{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`)
+	if _, ok := doc["job_shapes"]; !ok {
+		doc["job_shapes"] = json.RawMessage(`{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`)
 	}
 	out, err := json.Marshal(doc)
 	if err != nil {
@@ -130,7 +130,7 @@ func TestLaunchPolicyGatesRefusesASlugOfAnotherRepository(t *testing.T) {
 	f := newLaunchBudget(t, "off")
 	// The allow-list admits every repository, so what refuses below is the
 	// binding and not the policy.
-	publishPolicy(t, f, `{"version":9,"allow_repos":["*"]}`)
+	publishPolicy(t, f, `{"version":16,"allow_repos":["*"]}`)
 	// fileEnv and not memEnv: the gate now judges the job image as well, from
 	// the fixture's record bucket, and a memory bucket has no build record in
 	// it — a launch would be refused as one onto an image nobody has built.
@@ -196,7 +196,7 @@ func TestProviderKindsAgreeWithTheConfigsList(t *testing.T) {
 // is the only reason an operator sees it now rather than as a failed run.
 func TestRunRefusesBeforeLaunch(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
-	publishPolicy(t, f, `{"version":9,"allow_repos":["github/other/*"]}`)
+	publishPolicy(t, f, `{"version":16,"allow_repos":["github/other/*"]}`)
 	_, _, err := runBudget(t)
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v (exit %d), want a user error", err, ExitCode(err))
@@ -351,7 +351,7 @@ func TestRunRefusesUnderAPolicyOfThePolicyGeneration(t *testing.T) {
 // batch the policy refuses.
 func TestRunAttemptsRefusesBeforeAnyLaunch(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
-	publishPolicy(t, f, `{"version":9,"allow_repos":["github/other/*"]}`)
+	publishPolicy(t, f, `{"version":16,"allow_repos":["github/other/*"]}`)
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--attempts", "2", "Add a feature")
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v (exit %d), want a user error from the policy gate", err, ExitCode(err))

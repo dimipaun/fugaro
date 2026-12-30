@@ -22,10 +22,14 @@ import (
 	"cloud.google.com/go/kms/apiv1"
 	"github.com/spf13/cobra"
 	"google.golang.org/api/option"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
@@ -33,6 +37,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -223,6 +228,18 @@ const mailboxCodeNotExecutable = mailbox.Code("not-executable")
 // printed.
 const mailboxCodeActionFailed = mailbox.Code("action-failed")
 
+// mailboxCodeRoleRefused and mailboxCodeRoleUnchecked are the two ways the role
+// of the phone's own person stops a cancel or a merge: it does not reach the
+// repository, or it could not be read.
+const (
+	mailboxCodeRoleRefused   = mailbox.Code(mailbox.AnswerRoleRefused)
+	mailboxCodeRoleUnchecked = mailbox.Code(mailbox.AnswerRoleUnchecked)
+)
+
+// mailboxCodeUnanswerable is a cancel or a merge whose id leaves no room for its
+// answer's key.
+const mailboxCodeUnanswerable = mailbox.Code("unanswerable")
+
 // mailboxCancelGrace, mailboxCancelFinalize and mailboxCancelPoll are the cancel
 // path's own defaults (internal/cli/cancel.go's flags), which a cancel that
 // arrives from the phone is run with: the operator's own command, with the
@@ -242,8 +259,9 @@ const (
 // was, because "something happened" is not the fact the operator asked about.
 const (
 	mailboxOutcomePerformed = "performed"
-	mailboxOutcomeCancelled = "cancelled"
-	mailboxOutcomeMerged    = "merged"
+	// A cancel or a merge reports the code of the answer the phone was given.
+	mailboxOutcomeCancelled = string(mailbox.AnswerCancelled)
+	mailboxOutcomeMerged    = string(mailbox.AnswerMerged)
 	// mailboxOutcomeRegistered is what `acted[]` reports for a registration
 	// this consumer applied to the push node (P5.2.4). A registration is
 	// neither of the two things the other outcomes name — no message was
@@ -425,22 +443,137 @@ var mailboxHandOff = func(context.Context, mailboxOffer) error { return nil }
 var mailboxCancelRun = cancelFromMailbox
 
 // cancelFromMailbox runs `fugaro cancel RUN` in-process, against the operator's
-// own cloud and with cancel's own defaults, and reports what it did in the
-// pass's own line rather than a second document. It opens the environment the
-// cancel needs on the first confirmed cancel and keeps it for the life of the
-// consumer: a cancel is rare, and re-opening a backend and a bucket per pass
-// would spend the operator's calls on nothing.
-func cancelFromMailbox(ctx context.Context, c *mailboxConsumer, runID string) error {
+// own cloud and with cancel's own defaults, and answers how it ended. The error
+// is the pass's to print; the answer beside it is the phone's either way.
+//
+// The login's own role is asked for here as well as inside cancelRun, so that
+// its refusal is told apart from a cancel that failed.
+func cancelFromMailbox(ctx context.Context, c *mailboxConsumer, ref string) (mailbox.ActionAnswer, error) {
 	env, err := c.cloud(ctx)
 	if err != nil {
-		return err
+		return mailbox.AnswerFailed, err
+	}
+	slug, id, err := runstore.ParseRef(ref)
+	if err != nil {
+		return mailbox.AnswerFailed, err
+	}
+	s := runstore.Open(env.bucket.Bucket, slug, id)
+	if err := requireRunAccess(ctx, env, accesslib.ActionCancel, s, "nothing was cancelled"); err != nil {
+		return mailbox.AnswerLoginRefused, err
 	}
 	o := &cancelOptions{
+		cloud:        c.options,
 		grace:        mailboxCancelGrace,
 		finalizeWait: mailboxCancelFinalize,
 		poll:         mailboxCancelPoll,
+		asJSON:       true,
+		confirmStop:  true,
 	}
-	return cancelRun(ctx, env, o, runID, io.Discard, io.Discard, nil)
+	var out bytes.Buffer
+	if err := cancelRun(ctx, env, o, ref, &out, io.Discard, nil); err != nil {
+		// The marker is what stops the runner, so a failure after it was
+		// written is a cancel that was asked for.
+		if asked, readErr := s.CancelRequested(ctx); readErr == nil && !asked {
+			return mailbox.AnswerFailed, err
+		}
+		return mailbox.AnswerCancelUnconfirmed, err
+	}
+	var result cancelResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		return mailbox.AnswerCancelUnconfirmed, fmt.Errorf("reading the cancel's own result: %w", err)
+	}
+	answer := mailboxCancelAnswer(result)
+	if answer == mailbox.AnswerCancelled && result.Status != cancelPauseCancelled {
+		// A run that suspended itself while the cancel waited has ended too, and
+		// the orchestrator may resume it.
+		if rec, err := absent(s.ReadRecord(ctx)); err != nil || rec != nil && rec.Status == runstore.StatusPaused {
+			return mailbox.AnswerCancelUnconfirmed, nil
+		}
+	}
+	return answer, nil
+}
+
+// mailboxCancelAnswer is a cancel's result as the phone is told it.
+func mailboxCancelAnswer(r cancelResult) mailbox.ActionAnswer {
+	switch r.Status {
+	case cancelFinalized, cancelCancelled, cancelPauseCancelled:
+		return mailbox.AnswerCancelled
+	case cancelAlreadyFinished:
+		return mailbox.AnswerAlreadyFinished
+	case cancelNotLaunched:
+		return mailbox.AnswerNeverStarted
+	case cancelUnfinalized:
+		if r.Marker {
+			return mailbox.AnswerCancelled
+		}
+		return mailbox.AnswerAlreadyFinished
+	}
+	return mailbox.AnswerCancelUnconfirmed
+}
+
+// mailboxRunRepo finds the run a cancel names: its full reference, and the
+// canonical repository it is judged at ("" when nothing names one). It is a
+// variable for the reason mailboxCancelRun is.
+var mailboxRunRepo = func(ctx context.Context, c *mailboxConsumer, runID string) (ref, repo string, err error) {
+	env, err := c.cloud(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	slug, id, err := resolveRun(ctx, env, runID, resolveRunOptions{out: io.Discard, errOut: io.Discard, asJSON: true, activeOnly: true})
+	if err != nil {
+		return "", "", err
+	}
+	repo, _ = runAccessRepo(ctx, env, runstore.Open(env.bucket.Bucket, slug, id))
+	return slug + "/" + id, repo, nil
+}
+
+// phoneMaySteer reports whether the person a phone belongs to may cancel or
+// merge in repo, by the roster as it is now. The role on the device node is not
+// read: it is the pairing's, and the roster may have changed since. An error is
+// a question left unanswered, and the caller refuses on it: unlike the login's
+// own check (accessStoredGrants), an outage here admits nobody.
+func (c *mailboxConsumer) phoneMaySteer(ctx context.Context, uid, repo string) (bool, error) {
+	var device struct {
+		Email string `json:"email"`
+	}
+	if _, err := c.db.Get(ctx, rules.PathDevices+"/"+uid, &device); err != nil {
+		return false, fmt.Errorf("reading the phone's device node: %w", err)
+	}
+	if device.Email == "" {
+		return false, errors.New("the phone's device node names no person: pair the phone again")
+	}
+	node, err := accesslib.Read(ctx, c.db)
+	if err != nil {
+		return false, err
+	}
+	// The config names the implicit admins, and one taken off it while this
+	// command runs must not keep the right.
+	options := c.options
+	options.stderr = func() io.Writer { return io.Discard }
+	_, lc, err := selectProject(ctx, options)
+	if err != nil {
+		return false, fmt.Errorf("reading the project's config: %w", err)
+	}
+	if lc.Name != c.lc.Name {
+		return false, fmt.Errorf("the config now selects project %s, not %s", lc.Name, c.lc.Name)
+	}
+	// A fresh environment, so the policy is the one published now.
+	env := &cloudEnv{lc: lc}
+	// accessAllowRepos reads a policy it cannot have as "every repository".
+	if _, _, err := env.policy.read(ctx, lc); err != nil {
+		return false, err
+	}
+	in := accesslib.Input{Grants: node.Grants, Implicit: userImplicitAdmins(lc)}
+	in.AllowRepos, in.ProjectPins = accessAllowRepos(ctx, env)
+	in, person, err := accesslib.Place(in, device.Email)
+	if err != nil {
+		return false, err
+	}
+	if repo == "" {
+		return accesslib.EffectiveAtProject(in, person).AtLeast(accesslib.RoleOperator), nil
+	}
+	// Merging has no action of its own: it takes the role cancelling does.
+	return accesslib.AllowedIn(ctx, env.bbProjectsOf(), in, person, accesslib.ActionCancel, repo)
 }
 
 // mailboxGH is the `gh` the consumer runs a merge with, and it is a variable for
@@ -510,8 +643,8 @@ var mailboxConsumerSigners = func(ctx context.Context, lc *localcfg.Config) (mai
 }
 
 // mailboxKMSOptions are the client options the consumer's signing key is reached
-// with: the caller's own ADC — the operator's login, no key file and no
-// credential in the environment, which is U12's open question at the owner — the
+// with: the caller's own ADC — a project admin's login, whose grant on the key is
+// mailbox_key.tf's mailbox_admin_signer, no key file, no credential in the environment — the
 // installation's project as the quota project, and the same two switches the
 // doctor's own API clients take, so an installation that fakes its endpoints is
 // not one this client reaches Google with.
@@ -524,6 +657,9 @@ func mailboxKMSOptions(lc *localcfg.Config) []option.ClientOption {
 	}
 	return opts
 }
+
+// mailboxMayNotSign is what a login Cloud KMS refuses the consumer's key reads.
+const mailboxMayNotSign = "this login may not sign answers to phones; only an admin in `fugaro user ls` may. Newly an admin: have a project owner run `fugaro update`"
 
 // mailboxNow is this process's own clock. The pass reads it for exactly two
 // things: the instant a take is decided at when the database has not answered
@@ -572,7 +708,10 @@ func newMailboxCmd() *cobra.Command {
 			"confirmation's own time, and its ids not already spent, which outlives a\n" +
 			"restart. A cancel runs this CLI's own cancel path; a merge re-reads the pull\n" +
 			"request's head and refuses one that moved since the confirmation read it\n" +
-			"back. A launch and a read-only report are the allowance D128's amendment\n" +
+			"back. Both need the phone's own person to hold operator or admin in that\n" +
+			"repository on the project's roster at that moment, beside the login this\n" +
+			"command runs as, and each is answered with how it ended.\n" +
+			"A launch and a read-only report are the allowance D128's amendment\n" +
 			"names, and destructive free text is refused rather than acted on.\n" +
 			"\n" +
 			"Both directions of the wire are MAC-covered. Every inbox message is verified\n" +
@@ -592,7 +731,7 @@ func newMailboxCmd() *cobra.Command {
 			"The write needs roles/firebasedatabase.admin, the role a pairing needs, since\n" +
 			"every node under config/admin is the operator's own credential's and no\n" +
 			"client token's: where the credential does not hold it, or the database cannot\n" +
-			"be reached, the pass stops and says so rather than pretending the phone\n" +
+			"be reached, the pass says so and goes on rather than pretending the phone\n" +
 			"registered — and the delivery is not consumed, so the first pass after the\n" +
 			"role is granted or the outage ends writes the node.\n" +
 			"\n" +
@@ -619,7 +758,8 @@ func newMailboxCmd() *cobra.Command {
 			"tmp+rename: it holds the deliveries this consumer has consumed, and it is\n" +
 			"what stops a restart from acting on one twice. The ledger is committed before\n" +
 			"an action is performed, never after. Beside it, pending.json holds the action\n" +
-			"and confirmation ids this machine has spent, the questions it is holding and\n" +
+			"and confirmation ids this machine has spent, the answers a phone is still\n" +
+			"owed, the questions it is holding and\n" +
 			"the non-destructive answer each is owed when its time is up: an expiry is\n" +
 			"decided on this consumer's own clock, and the answer is handed over once.\n" +
 			"\n" +
@@ -907,6 +1047,8 @@ func runMailbox(cmd *cobra.Command, o *mailboxOptions) error {
 		held:        map[string]mailbox.LeaseRun{},
 		holder:      mailboxBoot(),
 		noHeartbeat: o.noHeartbeat,
+		options:     o.cloudOptions,
+		expired:     map[string]bool{},
 		out:         cmd.OutOrStdout(),
 		asJSON:      o.asJSON,
 	}
@@ -917,7 +1059,7 @@ func runMailbox(cmd *cobra.Command, o *mailboxOptions) error {
 	}()
 	for {
 		verdict, err := c.cycle(ctx)
-		if err != nil {
+		if err != nil && (o.once || !verdict.served) {
 			return err
 		}
 		if o.once {
@@ -970,6 +1112,9 @@ type mailboxVerdict struct {
 	duplicates    int
 	refused       int
 	actionRefused int
+	// served is whether any pairing's pass got through its inbox. A loop goes on
+	// while one does, so one phone cannot end it for the others.
+	served bool
 }
 
 // performed is clause 2: what the pass did, in the words §7's loop uses — a
@@ -986,6 +1131,7 @@ func (v *mailboxVerdict) add(other mailboxVerdict) {
 	v.duplicates += other.duplicates
 	v.refused += other.refused
 	v.actionRefused += other.actionRefused
+	v.served = v.served || other.served
 }
 
 // mailboxConsumer is the running consumer: one pass over each configured
@@ -1006,8 +1152,13 @@ type mailboxConsumer struct {
 	held        map[string]mailbox.LeaseRun
 	holder      string
 	noHeartbeat bool
-	out         io.Writer
-	asJSON      bool
+	// options is the project selection the command was started with.
+	options cloudOptions
+	// expired is the messages this process has told a phone came too late. The
+	// ledger holds no record of one, so every pass reads it again.
+	expired map[string]bool
+	out     io.Writer
+	asJSON  bool
 	// env is the operator's cloud, opened on the first confirmed action that
 	// needs it and kept for the life of the consumer (cancelFromMailbox).
 	env *cloudEnv
@@ -1043,17 +1194,29 @@ func (c *mailboxConsumer) cloud(ctx context.Context) (*cloudEnv, error) {
 // still a fact about the config.
 func (c *mailboxConsumer) cycle(ctx context.Context) (mailboxVerdict, error) {
 	total := mailboxVerdict{}
+	var failed error
 	for _, pairing := range c.pairings {
 		pass, err := c.pass(ctx, pairing)
-		if err != nil {
-			return total, err
-		}
+		left := errors.As(err, new(mailboxLeft))
+		pass.verdict.served = err == nil || left
 		total.add(pass.verdict)
+		if err != nil {
+			if failed == nil {
+				failed = err
+			}
+			if len(c.pairings) == 1 && !left {
+				break
+			}
+			if pass.at == "" {
+				pass.at = time.UnixMilli(c.now()).UTC().Format(time.RFC3339)
+			}
+			pass.notes = append(pass.notes, err.Error())
+		}
 		if err := c.report(pass); err != nil {
 			return total, err
 		}
 	}
-	return total, nil
+	return total, failed
 }
 
 // mailboxPass is one pass over one pairing: what it did, and the document it is
@@ -1219,6 +1382,15 @@ func (c *mailboxConsumer) pass(ctx context.Context, pairing mailboxPairing) (mai
 		// way (O6) is verified by its node's public key, and the consumer's own
 		// key for its replies and its heartbeat is J5c's KMS signer.
 		pass.lease = mailboxLease{State: string(mailbox.LeaseLost)}
+		if status.Code(err) == codes.PermissionDenied {
+			note := mailboxMayNotSign
+			// Any other denial, the quota project's for one, keeps its own words.
+			if !strings.Contains(err.Error(), "useToSign") {
+				note = "the heartbeat could not be signed, so nothing was acted on: " + safetext.OneLine(err.Error())
+			}
+			pass.notes = append(pass.notes, note)
+			return pass, nil
+		}
 		pass.notes = append(pass.notes, fmt.Sprintf("the heartbeat for %s could not be signed, so no lease was taken and nothing was acted on", pairing.uid))
 		return pass, nil
 	case errors.Is(err, mailbox.ErrLeaseContention):
@@ -1239,20 +1411,36 @@ func (c *mailboxConsumer) pass(ctx context.Context, pairing mailboxPairing) (mai
 		return pass, nil
 	}
 
+	if err := c.memory.PruneOwed(now); err != nil {
+		pass.notes = append(pass.notes, fmt.Sprintf("this machine's prompt memory could not be written (%v)", err))
+	}
+	c.payOwed(ctx, pairing, &pass)
 	items, err := c.readInbox(ctx, pairing.uid)
 	if err != nil {
 		return pass, err
 	}
+	var left error
 	for _, item := range items {
-		if err := c.deliver(ctx, pairing, run.Lease, &pass, item); err != nil {
+		err := c.deliver(ctx, pairing, run.Lease, &pass, item)
+		if err != nil && !errors.As(err, new(mailboxLeft)) {
 			return pass, err
+		}
+		if left == nil {
+			left = err
 		}
 	}
 	if err := c.produce(ctx, pairing, &pass); err != nil {
 		return pass, err
 	}
-	return pass, nil
+	return pass, left
 }
+
+// mailboxLeft is the error of one message left for the next pass: nothing was
+// done for it and the ledger does not hold it, so the messages after it are
+// still served.
+type mailboxLeft struct{ error }
+
+func (e mailboxLeft) Unwrap() error { return e.error }
 
 // drop is a pairing this consumer cannot serve a pass for: no lease is asked
 // for and nothing is read, because there is no key to verify a message with or
@@ -1553,6 +1741,9 @@ func (c *mailboxConsumer) deliver(ctx context.Context, pairing mailboxPairing, l
 	}
 	if result.Refusal != nil {
 		pass.refuse(message.ID, result.Refusal.Code, false)
+		if result.Refusal.Code == mailbox.CodeReplay {
+			c.answerExpired(ctx, pairing, message, pass, now)
+		}
 		return nil
 	}
 	switch result.Outcome {
@@ -1563,6 +1754,9 @@ func (c *mailboxConsumer) deliver(ctx context.Context, pairing mailboxPairing, l
 		// Consumed once and performed for nothing: the reply is still owed (M2),
 		// and it says that nothing happened.
 		pass.refuse(result.Entry.ID, mailbox.Code(mailbox.OutcomeStalePending), false)
+		if mailboxSteers(message) {
+			return c.answerAction(ctx, pairing, message, pass, mailbox.AnswerExpired)
+		}
 		return c.reply(ctx, pairing, message, pass, mailboxStaleReply)
 	case mailbox.OutcomeActed:
 		// The runner above saw it: it either performed the delivery or refused
@@ -1704,14 +1898,36 @@ func (c *mailboxConsumer) runAnswer(ctx context.Context, pairing mailboxPairing,
 // machine's memory, and only then run — cancel through this CLI's own cancel
 // path, merge as `gh pr merge` under the operator's own `gh` login.
 //
-// **The spending is what makes an action at-most-once, and it happens before
-// anything runs.** The confirmation's id is spent first: it is the id that
+// **The role is the phone's own person's, and it is read here**, against the
+// roster as it is now (phoneMaySteer); cancel's own path then judges the login
+// this command runs as, and `gh` judges its own. A role refusal spends the
+// record's ids, so a copy of it is worth nothing once the person is granted
+// more; a role that could not be read spends nothing, because every copy is
+// judged again before anything runs.
+//
+// **The spending is what makes an action at-most-once on this machine, and it
+// happens before anything runs.** The confirmation's id is spent first: it is the id that
 // authorises *whatever* record carries it, so a crash between the two spends
 // leaves a confirmation that cannot authorise a second action — the fail-closed
 // side of the two. The cost is stated: an action that fails after its id was
 // spent cannot be retried from the same record, and the owner gives a new
 // confirmation.
+//
+// **Another computer has its own ledger and spent ids**, so what tells it a
+// message was dealt with is the answer in the outbox, read before anything else:
+// one that is there makes the message a duplicate, and one that cannot be read
+// leaves it for the next pass. A computer that died before it answered is the
+// case this does not cover, and its action can then run a second time.
+//
+// **Every end of a cancel or a merge is answered**, and what is owed is written
+// down before the step it describes: a process that dies in the middle answers
+// at its next start with what it knew.
 func (c *mailboxConsumer) runAction(ctx context.Context, pairing mailboxPairing, message *mailbox.Message, entry mailbox.LedgerEntry, pass *mailboxPass) error {
+	if mailboxSteers(message) {
+		if proceed, err := c.claimAnswer(ctx, pairing, message, entry, pass); err != nil || !proceed {
+			return err
+		}
+	}
 	now := c.now()
 	record, refusal := mailbox.ConfirmValidateAction(message.Action, mailbox.ConfirmActionOptions{
 		Now:               now,
@@ -1720,24 +1936,37 @@ func (c *mailboxConsumer) runAction(ctx context.Context, pairing mailboxPairing,
 	})
 	if refusal != nil {
 		pass.refuse(entry.ID, refusal.Code, true)
-		return nil
+		if refusal.Code == mailbox.CodeReplay {
+			return c.answerAction(ctx, pairing, message, pass, mailbox.AnswerExpired)
+		}
+		return c.answerAction(ctx, pairing, message, pass, mailbox.AnswerInvalid)
 	}
 	if c.memory.Spent(mailbox.ConfirmLedgerConfirmation, record.Confirmation.ID) {
 		pass.refuse(entry.ID, mailbox.CodeConfirmReplayedConfirmation, true)
-		return nil
+		return c.answerAction(ctx, pairing, message, pass, mailbox.AnswerAlreadyUsed)
 	}
 	if c.memory.Spent(mailbox.ConfirmLedgerAction, record.ID) {
 		pass.refuse(entry.ID, mailbox.CodeConfirmReplayedAction, true)
-		return nil
+		return c.answerAction(ctx, pairing, message, pass, mailbox.AnswerAlreadyUsed)
 	}
-	switch record.Verb {
-	case mailbox.ConfirmVerbCancel, mailbox.ConfirmVerbMerge:
-	default:
+	if !mailboxSteers(message) {
 		// A record that validated and that this process has nothing to run for.
 		// The verb it happens for is `confirm`, whose action is the
 		// orchestrator's own: there is no argv here to run it with.
 		pass.refuse(entry.ID, mailboxCodeNotExecutable, true)
 		return nil
+	}
+	ref, repo, err := c.actionTarget(ctx, record)
+	if err != nil {
+		pass.refuse(entry.ID, mailboxCodeActionFailed, true)
+		pass.notes = append(pass.notes, fmt.Sprintf("the %s of %s did not run: %v", record.Verb, mailboxTargetName(record), err))
+		return c.answerAction(ctx, pairing, message, pass, mailbox.AnswerFailed)
+	}
+	allowed, err := c.phoneMaySteer(ctx, pairing.uid, repo)
+	if err != nil {
+		pass.refuse(entry.ID, mailboxCodeRoleUnchecked, true)
+		pass.notes = append(pass.notes, fmt.Sprintf("the %s of %s did not run: the role of phone %s could not be checked: %v", record.Verb, mailboxTargetName(record), pairing.uid, err))
+		return c.answerAction(ctx, pairing, message, pass, mailbox.AnswerRoleUnchecked)
 	}
 	for _, spend := range []struct{ kind, id string }{
 		{mailbox.ConfirmLedgerConfirmation, record.Confirmation.ID},
@@ -1747,27 +1976,191 @@ func (c *mailboxConsumer) runAction(ctx context.Context, pairing mailboxPairing,
 			return userErr("this machine's prompt memory could not be written (%v); nothing was run and the %s %s is not spent, so the action is still pending on the record's own terms", err, spend.kind, spend.id)
 		}
 	}
-	outcome := mailboxOutcomeCancelled
+	if !allowed {
+		pass.refuse(entry.ID, mailboxCodeRoleRefused, true)
+		return c.answerAction(ctx, pairing, message, pass, mailbox.AnswerRoleRefused)
+	}
+	unconfirmed := mailbox.AnswerCancelUnconfirmed
+	if record.Verb == mailbox.ConfirmVerbMerge {
+		unconfirmed = mailbox.AnswerMergeUnconfirmed
+	}
+	if err := c.owe(pairing, message, unconfirmed); err != nil {
+		return err
+	}
+	var answer mailbox.ActionAnswer
 	var runErr error
-	switch record.Verb {
-	case mailbox.ConfirmVerbCancel:
-		runErr = mailboxCancelRun(ctx, c, record.Target.RunID)
-	case mailbox.ConfirmVerbMerge:
-		outcome = mailboxOutcomeMerged
-		runErr = c.merge(ctx, record)
-	}
-	if errors.Is(runErr, errMailboxHeadMoved) {
+	c.keepingLeases(ctx, func() {
+		if record.Verb == mailbox.ConfirmVerbCancel {
+			answer, runErr = mailboxCancelRun(ctx, c, ref)
+			return
+		}
+		answer, runErr = c.merge(ctx, record)
+	})
+	switch {
+	case answer == mailbox.AnswerHeadMoved:
 		pass.refuse(entry.ID, mailboxCodeHeadMoved, true)
-		return nil
-	}
-	if runErr != nil {
+	case runErr != nil:
 		pass.refuse(entry.ID, mailboxCodeActionFailed, true)
-		pass.notes = append(pass.notes, fmt.Sprintf("the %s the record of %s asked for did not run: %v; its confirmation is spent, so it takes a new confirmation rather than a retry of this record", record.Verb, mailboxTargetName(record), runErr))
+		pass.notes = append(pass.notes, fmt.Sprintf("the %s of %s failed: %v; its confirmation is spent, so it takes a new confirmation rather than a retry of this record", record.Verb, mailboxTargetName(record), runErr))
+	default:
+		pass.verdict.actions++
+		pass.acted = append(pass.acted, mailboxActed{ID: entry.ID, Kind: mailboxKindAction, Outcome: string(answer)})
+	}
+	return c.answerAction(ctx, pairing, message, pass, answer)
+}
+
+// mailboxSteers reports whether a message asks for a cancel or a merge, the two
+// actions this consumer runs and answers.
+func mailboxSteers(message *mailbox.Message) bool {
+	return message.Kind == mailboxKindAction && message.Action != nil &&
+		(message.Action.Verb == mailbox.ConfirmVerbCancel || message.Action.Verb == mailbox.ConfirmVerbMerge)
+}
+
+// claimAnswer reports whether a cancel or a merge is this computer's to deal
+// with, and owes it its first answer. A message whose answer has no key in the
+// outbox is refused unrun: nothing could tell its phone, or another computer,
+// what became of it.
+func (c *mailboxConsumer) claimAnswer(ctx context.Context, pairing mailboxPairing, message *mailbox.Message, entry mailbox.LedgerEntry, pass *mailboxPass) (bool, error) {
+	path, err := mailbox.OutboxPath(pairing.uid, mailbox.ReplyID(message.ID))
+	if err != nil {
+		pass.refuse(entry.ID, mailboxCodeUnanswerable, true)
+		pass.notes = append(pass.notes, fmt.Sprintf("%s was not run, because its answer could not be addressed: %v", entry.ID, err))
+		return false, nil
+	}
+	answered, err := c.db.Get(ctx, path, new(any))
+	if err != nil {
+		return false, c.leave(entry, dbErr(c.lc, err, false))
+	}
+	if answered {
+		pass.verdict.duplicates++
+		pass.refuse(entry.ID, mailboxCodeDuplicate, false)
+		return false, nil
+	}
+	if err := c.owe(pairing, message, mailbox.AnswerRoleUnchecked); err != nil {
+		return false, c.leave(entry, err)
+	}
+	return true, nil
+}
+
+// leave takes an action nothing has run for back out of the ledger, so the next
+// pass reads it again.
+func (c *mailboxConsumer) leave(entry mailbox.LedgerEntry, cause error) error {
+	if err := c.ledger.Retract(entry.Sender, entry.ID); err != nil {
+		return userErr("%s was not run (%v), and the ledger could not be written (%v), so it is used up without an answer", entry.ID, cause, err)
+	}
+	return remote(mailboxLeft{fmt.Errorf("%s was not run and is left for the next pass: %w", entry.ID, cause)})
+}
+
+// actionTarget is what a record is judged at: the run a cancel names, in full,
+// and the canonical repository of the run or of the pull request. A merge is
+// `gh`'s, so its repository is a GitHub one.
+func (c *mailboxConsumer) actionTarget(ctx context.Context, record *mailbox.ConfirmRecord) (ref, repo string, err error) {
+	if record.Verb == mailbox.ConfirmVerbCancel {
+		return mailboxRunRepo(ctx, c, record.Target.RunID)
+	}
+	repo, err = projectpolicy.Canonical(gitprov.KindGitHub, record.Target.Repo)
+	return "", repo, err
+}
+
+// owe records what a phone is owed for its cancel or merge.
+func (c *mailboxConsumer) owe(pairing mailboxPairing, message *mailbox.Message, answer mailbox.ActionAnswer) error {
+	if err := c.memory.Owe(mailbox.ConfirmOwed{ID: message.ID, Mailbox: pairing.uid, At: c.now(), Answer: answer}); err != nil {
+		return userErr("this machine's prompt memory could not be written (%v), so the answer owed for %s is not recorded", err, message.ID)
+	}
+	return nil
+}
+
+// answerAction owes a cancel or a merge its answer and sends it. An answer the
+// outbox does not take is a note and not a failure: the action has ended, and
+// the next pass sends what is owed (payOwed). It does not count as something the
+// pass performed, so a pass that only refused still exits 1.
+func (c *mailboxConsumer) answerAction(ctx context.Context, pairing mailboxPairing, message *mailbox.Message, pass *mailboxPass, answer mailbox.ActionAnswer) error {
+	if !mailboxSteers(message) {
 		return nil
 	}
-	pass.verdict.actions++
-	pass.acted = append(pass.acted, mailboxActed{ID: entry.ID, Kind: mailboxKindAction, Outcome: outcome})
+	if err := c.owe(pairing, message, answer); err != nil {
+		return err
+	}
+	c.payOwed(ctx, pairing, pass)
 	return nil
+}
+
+// payOwed writes the answers this mailbox is owed. The outbox is create-only
+// and the id is the message's, so a second attempt never writes a second answer.
+// Nothing here is an error: an answer that cannot be sent is a note, and neither
+// the answers after it nor the inbox wait for it. One that never can be is
+// dropped.
+func (c *mailboxConsumer) payOwed(ctx context.Context, pairing mailboxPairing, pass *mailboxPass) {
+	for _, owed := range c.memory.Owed(pairing.uid) {
+		sent, err := c.writeAnswer(ctx, pairing, owed.ID, pass, owed.Answer.Text())
+		if err != nil {
+			pass.notes = append(pass.notes, fmt.Sprintf("the answer to %s is owed: %v", owed.ID, err))
+			continue
+		}
+		if _, err := mailbox.OutboxPath(pairing.uid, mailbox.ReplyID(owed.ID)); err == nil && !sent {
+			continue
+		}
+		if err := c.memory.Paid(pairing.uid, owed.ID, c.now()); err != nil {
+			pass.notes = append(pass.notes, fmt.Sprintf("the answer to %s is still marked owed: this machine's prompt memory could not be written (%v)", owed.ID, err))
+		}
+	}
+}
+
+// answerExpired tells a phone its cancel or merge came too late, once per
+// process. The ledger refuses such a message without recording it, so this
+// leaves alone one it did consume (that was answered when it ran) and one old
+// enough for its record to be gone.
+func (c *mailboxConsumer) answerExpired(ctx context.Context, pairing mailboxPairing, message *mailbox.Message, pass *mailboxPass, now int64) {
+	key := pairing.uid + "/" + message.ID
+	if _, err := mailbox.OutboxPath(pairing.uid, mailbox.ReplyID(message.ID)); err != nil {
+		return
+	}
+	if !mailboxSteers(message) || c.expired[key] || c.ledger.Holds(message.Sender, message.ID) || now-message.At > mailboxPromptTtlMs {
+		return
+	}
+	sent, err := c.writeAnswer(ctx, pairing, message.ID, pass, mailbox.AnswerExpired.Text())
+	if err != nil {
+		pass.notes = append(pass.notes, fmt.Sprintf("the answer to %s is owed: %v", message.ID, err))
+	}
+	if sent {
+		c.expired[key] = true
+	}
+}
+
+// mailboxLeaseEvery is how often a long action renews the heartbeats, which is
+// the interval a phone's presence rule expects.
+var mailboxLeaseEvery = time.Duration(mailbox.PresenceDefaultIntervalMs) * time.Millisecond
+
+// keepingLeases runs act, which may wait minutes for a runner to stop, and
+// renews every lease this consumer holds until it returns: without it every
+// phone reads this computer as gone, and another consumer may take the mailbox.
+// act must not touch c.held.
+func (c *mailboxConsumer) keepingLeases(ctx context.Context, act func()) {
+	renewing, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(mailboxLeaseEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-renewing.Done():
+				return
+			case <-tick.C:
+			}
+			for _, pairing := range c.pairings {
+				if _, held := c.held[pairing.uid]; held {
+					// A failed renewal is the next pass's to report.
+					_, _ = c.leaseFor(renewing, pairing, c.now())
+				}
+			}
+		}
+	}()
+	defer func() {
+		stop()
+		<-done
+	}()
+	act()
 }
 
 // runRegistration applies §3.5 (b)'s registration-and-preferences message
@@ -1879,7 +2272,7 @@ func (c *mailboxConsumer) registrationOwed(entry mailbox.LedgerEntry, cause erro
 	if err := c.ledger.Retract(entry.Sender, entry.ID); err != nil {
 		return userErr("the registration %s was not applied (%v), and this machine's mailbox ledger would not take the write that offers it again (%v), so the delivery is consumed and the account keeps the push node it has until the phone registers again", entry.ID, cause, err)
 	}
-	return remote(fmt.Errorf("the registration %s was not applied and is not consumed, so the next pass applies it again: %w", entry.ID, cause))
+	return remote(mailboxLeft{fmt.Errorf("the registration %s was not applied and is not consumed, so the next pass applies it again: %w", entry.ID, cause)})
 }
 
 // pairedDevice answers whether the account this pairing serves still has a
@@ -1963,24 +2356,46 @@ func mailboxPrefsNode(prefs *mailbox.Prefs) map[string]any {
 // made atomic: the check above and the merge are two calls, and the SHA in the
 // flag is the one the *server* compares at the merge, so a push that lands
 // between them is refused by GitHub rather than merged.
-func (c *mailboxConsumer) merge(ctx context.Context, record *mailbox.ConfirmRecord) error {
+func (c *mailboxConsumer) merge(ctx context.Context, record *mailbox.ConfirmRecord) (mailbox.ActionAnswer, error) {
 	number := strconv.FormatInt(record.Target.PR, 10)
-	head, err := c.gh(ctx, "pr", "view", number, "--repo", record.Target.Repo, "--json", "headRefOid")
+	view, err := c.pullRequest(ctx, record, "headRefOid")
 	if err != nil {
-		return err
-	}
-	var view struct {
-		HeadOID string `json:"headRefOid"`
-	}
-	if err := json.Unmarshal([]byte(head), &view); err != nil {
-		return fmt.Errorf("reading the head of %s#%s: %w", record.Target.Repo, number, err)
+		return mailbox.AnswerFailed, err
 	}
 	if !strings.EqualFold(strings.TrimSpace(view.HeadOID), record.Target.HeadSHA) {
-		return errMailboxHeadMoved
+		return mailbox.AnswerHeadMoved, errMailboxHeadMoved
 	}
-	_, err = c.gh(ctx, "pr", "merge", number, "--repo", record.Target.Repo,
+	_, mergeErr := c.gh(ctx, "pr", "merge", number, "--repo", record.Target.Repo,
 		"--squash", "--match-head-commit", record.Target.HeadSHA)
-	return err
+	// `gh` exits 0 for a merge it only queued, and can fail after GitHub merged,
+	// so the pull request says which it was.
+	after, err := c.pullRequest(ctx, record, "state")
+	switch {
+	case err == nil && after.State == "MERGED":
+		return mailbox.AnswerMerged, nil
+	case err != nil || mergeErr == nil:
+		return mailbox.AnswerMergeUnconfirmed, mergeErr
+	}
+	return mailbox.AnswerFailed, mergeErr
+}
+
+// mailboxPullRequest is the fields of a pull request the merge reads.
+type mailboxPullRequest struct {
+	HeadOID string `json:"headRefOid"`
+	State   string `json:"state"`
+}
+
+func (c *mailboxConsumer) pullRequest(ctx context.Context, record *mailbox.ConfirmRecord, field string) (mailboxPullRequest, error) {
+	var view mailboxPullRequest
+	number := strconv.FormatInt(record.Target.PR, 10)
+	out, err := c.gh(ctx, "pr", "view", number, "--repo", record.Target.Repo, "--json", field)
+	if err != nil {
+		return view, err
+	}
+	if err := json.Unmarshal([]byte(out), &view); err != nil {
+		return view, fmt.Errorf("reading the %s of %s#%s: %w", field, record.Target.Repo, number, err)
+	}
+	return view, nil
 }
 
 // gh runs one `gh` subcommand for a merge and answers its stdout. The output is
@@ -2105,26 +2520,39 @@ func mailboxTargetName(record *mailbox.ConfirmRecord) string {
 // row — and nothing is recorded for it, so the reply is owed again on the next
 // pass.
 func (c *mailboxConsumer) reply(ctx context.Context, pairing mailboxPairing, message *mailbox.Message, pass *mailboxPass, text string) error {
-	id := mailbox.ReplyID(message.ID)
+	sent, err := c.writeAnswer(ctx, pairing, message.ID, pass, text)
+	if sent {
+		pass.verdict.replied++
+	}
+	return err
+}
+
+// writeAnswer writes one answer to the message replyTo, and reports whether the
+// outbox now holds one. An answer the outbox has no key for is a note: the id is
+// the phone's own, and an error would stop every other message over it.
+func (c *mailboxConsumer) writeAnswer(ctx context.Context, pairing mailboxPairing, replyTo string, pass *mailboxPass, text string) (bool, error) {
+	id := mailbox.ReplyID(replyTo)
+	if _, err := mailbox.OutboxPath(pairing.uid, id); err != nil {
+		pass.notes = append(pass.notes, fmt.Sprintf("%s was not answered: %v", replyTo, err))
+		return false, nil
+	}
 	run, err := mailbox.WriteReply(ctx, c.db, pairing.signer, mailbox.Reply{
 		ID:      id,
 		Sender:  pairing.uid,
 		Text:    text,
 		At:      c.now(),
 		Kind:    "answer",
-		ReplyTo: message.ID,
+		ReplyTo: replyTo,
 	})
 	if err != nil {
-		return dbErr(c.lc, err, true)
+		return false, dbErr(c.lc, err, true)
 	}
-	switch run.Verdict {
-	case mailbox.ReplyWritten, mailbox.ReplyPresent:
-		pass.verdict.replied++
-		pass.replied = append(pass.replied, mailboxReplied{ID: id, For: message.ID})
-	case mailbox.ReplyRefused:
-		pass.notes = append(pass.notes, fmt.Sprintf("the reply owed for %s could not be signed, so nothing was written to the outbox and it is owed again on the next pass", message.ID))
+	if run.Verdict == mailbox.ReplyRefused {
+		pass.notes = append(pass.notes, fmt.Sprintf("the reply owed for %s could not be signed, so nothing was written to the outbox and it is owed again on the next pass", replyTo))
+		return false, nil
 	}
-	return nil
+	pass.replied = append(pass.replied, mailboxReplied{ID: id, For: replyTo})
+	return true, nil
 }
 
 // refuse records one refusal against a message: its id, and the module's own
@@ -3421,6 +3849,9 @@ func launchBriefFromMailbox(ctx context.Context, c *mailboxConsumer, b mailboxBr
 	}
 	env, err := c.cloud(ctx)
 	if err != nil {
+		return "", err
+	}
+	if env, err = env.forLaunch(ctx); err != nil {
 		return "", err
 	}
 	return launchBrief(ctx, env, b)

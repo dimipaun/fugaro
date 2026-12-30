@@ -612,7 +612,7 @@ func offlineImageConfigWorkflows(ctx context.Context, root string, cfg *config.C
 
 // imageConfigChecks names each workflow (with a generated image) whose build
 // record's image-config hash is not the hash of what it resolves to now:
-// typically a profile's base or image settings changed.
+// typically a template's base or image settings changed.
 //
 // A workflow the project's image catalog speaks for is not one of them
 // (catalogImageChecks judges those): its jobs run the catalog entry's image,
@@ -947,8 +947,8 @@ var imageLeafKeys = []string{"base", "image.apt", "image.setup", "image.skip_bui
 // imageConfigReason names where a workflow's image-affecting settings come
 // from, for imageConfigChecks' message: base's own source first, then every
 // other distinct non-default source among the rest of imageLeafKeys (at
-// most one more in practice: a workflow has one profile and one repo
-// override, so sources are limited to SourceRepo and one SourceProfile).
+// most one more in practice: a workflow has one template and one repo
+// override, so sources are limited to SourceRepo and one SourceTemplate).
 func imageConfigReason(res *config.Resolution, name string) string {
 	baseFrom := res.SourceOf("workflows." + name + ".base")
 	others := map[string]bool{}

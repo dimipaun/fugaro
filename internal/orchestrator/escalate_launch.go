@@ -396,7 +396,7 @@ func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]time
 // and a write replaces the node the item came from.
 func (c *cycle) ladderItem(ctx context.Context, turn ladderTurn, blocked map[string]bool) error {
 	w, ok := c.state.Item(turn.id)
-	if !ok || w.Phase != PhaseFailed {
+	if !ok || w.Phase != PhaseFailed || c.tick.Caps.notMine(w) != "" {
 		return nil
 	}
 	read := turn.read
@@ -1086,6 +1086,16 @@ func ladderTransition(w WorkItem, step escalation.Step) string {
 		return name + "-" + strconv.Itoa(len(heads)+1)
 	}
 	return name
+}
+
+// LadderRunLines are the ids of every log line that can name a rebase or an
+// escalate of the item: what ladderTransition writes for rungs 0 and 2.
+func LadderRunLines(itemID string) []string {
+	lines := []string{EntryID(itemID, "ladder-r2")}
+	for n := range escalation.MaxRebases {
+		lines = append(lines, EntryID(itemID, "ladder-r0-"+strconv.Itoa(n+1)))
+	}
+	return lines
 }
 
 // ladderUnreadableQuestion is what a person is asked about an item whose runs

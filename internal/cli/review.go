@@ -180,6 +180,7 @@ func runReviewLaunch(cmd *cobra.Command, o *reviewOptions) error {
 	if err := reviewSpecFlagsRefusal(o.codeOnly, o.specFile, recipe.ModeReview); err != nil {
 		return err
 	}
+	o.cloud.launch = true
 	env, err := openCloud(ctx, o.cloud)
 	if err != nil {
 		return err

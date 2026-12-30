@@ -10,9 +10,9 @@ import (
 
 func TestScopeOf(t *testing.T) {
 	for path, want := range map[string]Scope{
-		"workflows.web.commands.test":                 InProfile | InRepo,
-		"workflows.web.commands.rerun_failed.command": InProfile | InRepo,
-		"workflows.web.secrets":                       InProfile | InRepo,
+		"workflows.web.commands.test":                 InTemplate | InRepo,
+		"workflows.web.commands.rerun_failed.command": InTemplate | InRepo,
+		"workflows.web.secrets":                       InTemplate | InRepo,
 		"git.provider":                                InProject | InRepo,
 		// agent.model is B3's move: the project sets it for every repository of
 		// it and `--model` is the one override left to a run, so the
@@ -34,7 +34,7 @@ func TestScopeOf(t *testing.T) {
 
 // TestScopesIncludesCompression pins agent.compression's scope (design
 // headroom-compression.md §4, decision P11's fourth edit): the project layer
-// and a profile are the same launcher-writable bucket object agent.oauth_token
+// and a template are the same launcher-writable bucket object agent.oauth_token
 // already distrusts, so neither may set it — and the row must exist at all, or
 // the project layer would treat the key as unknown instead of out of scope. A
 // repository's file is refused too (F16: the launcher's compression gate admits
@@ -115,33 +115,33 @@ func TestScopesGoldenTableNamesTheVisionKey(t *testing.T) {
 	}
 }
 
-// TestScopeRefusesTheVisionKeyInAProfile (V1, D2003): the vision slot is a
-// project and repository key and not a profile's. A profile is the launcher's
+// TestScopeRefusesTheVisionKeyInATemplate (V1, D2003): the vision slot is a
+// project and repository key and not a template's. A template is the launcher's
 // template for one run of one workflow (docs/layered-config/spec.md §5), and
 // which model stands in for a stage that cannot read an image is the
 // repository's decision about its own runs — so the project layer refuses the
-// key inside profiles:, at the profile that wrote it.
-func TestScopeRefusesTheVisionKeyInAProfile(t *testing.T) {
+// key inside templates:, at the template that wrote it.
+func TestScopeRefusesTheVisionKeyInATemplate(t *testing.T) {
 	const doc = `
 version: 1
 project: example
 gcp_project: example-1a2b3c
-profiles:
+templates:
   p:
     agent:
       models:
         vision: deepseek/deepseek-v4.1-flash
 `
 	row, ok := ScopeOf("agent.models.vision")
-	if !ok || row.In&InProfile != 0 {
-		t.Errorf("ScopeOf(agent.models.vision) = %v %v, want a row without the profile scope", row.In, ok)
+	if !ok || row.In&InTemplate != 0 {
+		t.Errorf("ScopeOf(agent.models.vision) = %v %v, want a row without the template scope", row.In, ok)
 	}
 	_, ps := ParseProjectRepos([]byte(doc), ReposAnchor{Project: "example", GCPProject: "example-1a2b3c"})
-	if len(ps) != 1 || ps[0].Path != "profiles.p.agent" {
-		t.Fatalf("a profile that sets a vision model: problems = %v, want one at profiles.p.agent", ps)
+	if len(ps) != 1 || ps[0].Path != "templates.p.agent" {
+		t.Fatalf("a template that sets a vision model: problems = %v, want one at templates.p.agent", ps)
 	}
 	if !strings.Contains(ps[0].Message, "is not a fugaro.yaml key") {
-		t.Errorf("the refusal reads %q, want the profile-key one", ps[0].Message)
+		t.Errorf("the refusal reads %q, want the template-key one", ps[0].Message)
 	}
 }
 
@@ -156,7 +156,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"version":     InRepo,
 		"project":     InRepo,
 		"gcp_project": InRepo,
-		"profile":     InRepo,
+		"template":    InRepo,
 
 		"git.provider":                 InProject | InRepo,
 		"git.base_branch":              InRepo,
@@ -295,46 +295,46 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"governance.stage_timeout":      InProject | InRepo,
 		"governance.tiers":              InProject | InRepo,
 
-		"workflows.*.profile":                   InRepo,
-		"workflows.*.job_profile":               InRepo,
-		"workflows.*.base":                      InProfile | InRepo,
-		"workflows.*.image.node":                InProfile | InRepo,
+		"workflows.*.template":                  InRepo,
+		"workflows.*.job_shape":                 InRepo,
+		"workflows.*.base":                      InTemplate | InRepo,
+		"workflows.*.image.node":                InTemplate | InRepo,
 		"workflows.*.image.jdk":                 InRepo,
-		"workflows.*.image.apt":                 InProfile | InRepo,
-		"workflows.*.image.setup":               InProfile | InRepo,
-		"workflows.*.image.skip_build_scripts":  InProfile | InRepo,
-		"workflows.*.checkout":                  InProfile | InRepo,
-		"workflows.*.image.tools":               InProfile | InRepo,
+		"workflows.*.image.apt":                 InTemplate | InRepo,
+		"workflows.*.image.setup":               InTemplate | InRepo,
+		"workflows.*.image.skip_build_scripts":  InTemplate | InRepo,
+		"workflows.*.checkout":                  InTemplate | InRepo,
+		"workflows.*.image.tools":               InTemplate | InRepo,
 		"workflows.*.image.key_files":           InRepo,
 		"workflows.*.dockerfile":                InRepo,
-		"workflows.*.commands.build":            InProfile | InRepo,
-		"workflows.*.commands.test":             InProfile | InRepo,
-		"workflows.*.commands.lint":             InProfile | InRepo,
-		"workflows.*.commands.fix":              InProfile | InRepo,
-		"workflows.*.commands.render":           InProfile | InRepo,
-		"workflows.*.commands.probe":            InProfile | InRepo,
+		"workflows.*.commands.build":            InTemplate | InRepo,
+		"workflows.*.commands.test":             InTemplate | InRepo,
+		"workflows.*.commands.lint":             InTemplate | InRepo,
+		"workflows.*.commands.fix":              InTemplate | InRepo,
+		"workflows.*.commands.render":           InTemplate | InRepo,
+		"workflows.*.commands.probe":            InTemplate | InRepo,
 		"workflows.*.commands.preflight":        InRepo,
-		"workflows.*.commands.rerun_failed":     InProfile | InRepo,
-		"workflows.*.commands.reports":          InProfile | InRepo,
-		"workflows.*.cache":                     InProfile | InRepo,
-		"workflows.*.secrets":                   InProfile | InRepo,
-		"workflows.*.publications":              InProfile | InRepo,
-		"workflows.*.resources.cpu":             InProfile | InRepo,
-		"workflows.*.resources.memory":          InProfile | InRepo,
-		"workflows.*.timeouts.total":            InProfile | InRepo | InOverride,
-		"workflows.*.timeouts.stage":            InProfile | InRepo,
-		"workflows.*.timeouts.verify":           InProfile | InRepo,
-		"workflows.*.timeouts.render":           InProfile | InRepo,
-		"workflows.*.timeouts.finalize_reserve": InProfile | InRepo,
-		"workflows.*.rebuild.check":             InProfile | InRepo,
-		"workflows.*.rebuild.max_age":           InProfile | InRepo,
-		"workflows.*.rebuild.lockfiles":         InProfile | InRepo,
-		"workflows.*.rebuild.base":              InProfile | InRepo,
-		"workflows.*.rebuild.paths":             InProfile | InRepo,
+		"workflows.*.commands.rerun_failed":     InTemplate | InRepo,
+		"workflows.*.commands.reports":          InTemplate | InRepo,
+		"workflows.*.cache":                     InTemplate | InRepo,
+		"workflows.*.secrets":                   InTemplate | InRepo,
+		"workflows.*.publications":              InTemplate | InRepo,
+		"workflows.*.resources.cpu":             InTemplate | InRepo,
+		"workflows.*.resources.memory":          InTemplate | InRepo,
+		"workflows.*.timeouts.total":            InTemplate | InRepo | InOverride,
+		"workflows.*.timeouts.stage":            InTemplate | InRepo,
+		"workflows.*.timeouts.verify":           InTemplate | InRepo,
+		"workflows.*.timeouts.render":           InTemplate | InRepo,
+		"workflows.*.timeouts.finalize_reserve": InTemplate | InRepo,
+		"workflows.*.rebuild.check":             InTemplate | InRepo,
+		"workflows.*.rebuild.max_age":           InTemplate | InRepo,
+		"workflows.*.rebuild.lockfiles":         InTemplate | InRepo,
+		"workflows.*.rebuild.base":              InTemplate | InRepo,
+		"workflows.*.rebuild.paths":             InTemplate | InRepo,
 
-		"workflows.*.inputs.max_files":       InProfile | InRepo,
-		"workflows.*.inputs.max_bytes":       InProfile | InRepo,
-		"workflows.*.inputs.max_total_bytes": InProfile | InRepo,
+		"workflows.*.inputs.max_files":       InTemplate | InRepo,
+		"workflows.*.inputs.max_bytes":       InTemplate | InRepo,
+		"workflows.*.inputs.max_total_bytes": InTemplate | InRepo,
 
 		"workflows.*.test_selection.loop_budget":      InRepo,
 		"workflows.*.test_selection.final_budget":     InRepo,
@@ -385,7 +385,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 	}
 }
 
-// TestExecutableKeys pins decision L7 option A: the keys a profile may set
+// TestExecutableKeys pins decision L7 option A: the keys a template may set
 // that run as shell, in the job or in the image build.
 func TestExecutableKeys(t *testing.T) {
 	want := []string{

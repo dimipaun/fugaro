@@ -630,9 +630,10 @@ PY
 
 # pool_defined FILE NAME prints `yes` when the pool listing has a NAME column
 # entry for NAME, `no` otherwise. `fugaro accounts pool ls` prints a table, and
-# this reads the table's own first column.
+# this reads the first column of its rows only: the sentence it prints in place
+# of a table starts with a word that can be a pool's name.
 pool_defined() { # pool_defined <file> <name>
-  if awk -v want="$2" '$1 == want { found = 1 } END { exit !found }' "$1" 2>/dev/null; then
+  if awk -v want="$2" 'NF == 0 { rows = 0 } rows && $1 == want { found = 1 } $1 == "NAME" { rows = 1 } END { exit !found }' "$1" 2>/dev/null; then
     printf 'yes'
   else
     printf 'no'
@@ -723,7 +724,7 @@ step_premise() {
     stop "the pools could not be read"
   fi
   if [ "$(pool_defined "$SCRATCH/pools.out" "$POOL")" = no ]; then
-    fact premise FAIL "${PROJECT} does not define the pool ${POOL}: 'fugaro accounts pool ls' names no such pool, and a launch naming a pool the installation has not got is refused before any chain of it resolves (D3176). Its pools are the listing's own NAME column. Declare it with 'fugaro accounts pool add ${POOL} <member...>', or name one of the pools the listing prints"
+    fact premise FAIL "${PROJECT} does not define the pool ${POOL}: 'fugaro accounts pool ls' names no such pool, and a launch naming a pool the installation has not got is refused before any chain of it resolves (D3176). Its pools are the listing's own NAME column. Declare it with 'fugaro accounts pool add --shared ${POOL} <member...>', or name one of the pools the listing prints"
     stop "the installation does not define the pool"
   fi
 

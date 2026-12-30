@@ -144,7 +144,7 @@ func newLocalWorld(t *testing.T) *localWorld {
 	t.Cleanup(func() {
 		localDocker, localRelayEnsure, localArch, localPullToken = prevRun, prevRelay, prevArch, prevToken
 	})
-	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(`{"version":9,"allow_repos":["*"],"local_runs":{"mode":"no-secrets"}}`)))
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(`{"version":16,"allow_repos":["*"],"local_runs":{"mode":"no-secrets"}}`)))
 	f.run.SetJob(w.job, nil, "us-east5-docker.pkg.dev/proj-1234/"+gcp.SharedRegistryRepoID()+"/catalog-"+projectJobMappedEntry+":latest")
 	f.run.SetJobTimeout(w.job, projectJobTimeout+backend.TaskTimeoutSlack)
 	key, err := gcp.CatalogRecordKey(projectJobMappedEntry)
@@ -354,7 +354,7 @@ func TestPlaceLocallyNeedsDockerIsCloud(t *testing.T) {
 	f := newCloudFixture(t)
 	projectJobCheckoutYAML(t, strings.Replace(localYAML, "    checkout: clone\n", "    checkout: clone\n    needs: [docker]\n", 1))
 	f.appendConfig(t, "local_runs:\n  max_jobs: 1\n")
-	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(`{"version":9,"allow_repos":["*"],"local_runs":{"mode":"no-secrets"}}`)))
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(`{"version":16,"allow_repos":["*"],"local_runs":{"mode":"no-secrets"}}`)))
 	env := fileEnv(t, f)
 	spec := raceSpec(t, env)
 	spec.Ref = "main"

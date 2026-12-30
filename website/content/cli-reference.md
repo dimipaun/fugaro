@@ -2282,7 +2282,7 @@ Subcommands:
 - `fugaro config history` -- List the published generations of the repo settings and project config, newest first
 - `fugaro config init` -- Write the minimal fugaro.yaml of a repository whose project publishes a repo settings
 - `fugaro config list` -- List the Fugaro installations this machine has
-- `fugaro config publish` -- Publish the repo settings: defaults and profiles for every repository of the project (fugaro/project-repos.yaml in the runs bucket)
+- `fugaro config publish` -- Publish the repo settings: defaults and templates for every repository of the project (fugaro/project-repos.yaml in the runs bucket)
 - `fugaro config pull` -- Merge the published repo settings and project config into this machine's files
 - `fugaro config repos` -- Print the repo settings published for this checkout's project
 - `fugaro config rollback` -- Publish an earlier generation of the repo settings or project config again, as a new generation
@@ -2364,9 +2364,9 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for init |
-| `--profile` | string | "" | no | the repo settings' profile to use (default: its default_profile) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--template` | string | "" | no | the repo settings' template to use (default: its default_template) |
 
 Subcommands:
 
@@ -2413,7 +2413,7 @@ This command has no subcommands.
 
 ## `fugaro config publish`
 
-Publish the repo settings: defaults and profiles for every repository of the project (fugaro/project-repos.yaml in the runs bucket)
+Publish the repo settings: defaults and templates for every repository of the project (fugaro/project-repos.yaml in the runs bucket)
 
 Publish the repo settings. FILE defaults to this project's one local repo settings file (<config home>/fugaro/projects/<project>.repos.yaml), which is the file the owner edits and the file fugaro update publishes: the argument is only for publishing a layer kept somewhere else.
 
@@ -2424,7 +2424,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--executable-changes` | bool | `false` | no | allow a change to a profile's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it |
+| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for publish |
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
@@ -2488,7 +2488,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--document` | string | "" | no | layer or project (default: project) |
-| `--executable-changes` | bool | `false` | no | allow a change to a profile's commands or image steps, or the project's preflight (they run as shell in every repository they apply to) |
+| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to) |
 | `-h`, `--help` | bool | `false` | no | help for rollback |
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 
@@ -3945,7 +3945,7 @@ have cost.
 whose runs this machine cannot all read has no age and no cost, which the
 document writes as null and the table as unknown.
 
---name reads one of the project's named orchestrators instead of the project's
+--name reads one of the project's named orchestrators instead of your
 own: `--name night` reads the ledger of `<project>~night`'s items.
 
 Usage: `fugaro escalation ls`
@@ -3958,7 +3958,7 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for ls |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -3980,7 +3980,7 @@ the head each one was decided at.
 whose runs this machine cannot all read has no age and no cost, which the
 document writes as null and the table as unknown.
 
---name reads one of the project's named orchestrators instead of the project's
+--name reads one of the project's named orchestrators instead of your
 own: `--name night` reads an item of `<project>~night`.
 
 Usage: `fugaro escalation show ITEM`
@@ -3993,7 +3993,7 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for show |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -5784,7 +5784,10 @@ confirmation present and inside the six-hour window measured from the
 confirmation's own time, and its ids not already spent, which outlives a
 restart. A cancel runs this CLI's own cancel path; a merge re-reads the pull
 request's head and refuses one that moved since the confirmation read it
-back. A launch and a read-only report are the allowance D128's amendment
+back. Both need the phone's own person to hold operator or admin in that
+repository on the project's roster at that moment, beside the login this
+command runs as, and each is answered with how it ended.
+A launch and a read-only report are the allowance D128's amendment
 names, and destructive free text is refused rather than acted on.
 
 Both directions of the wire are MAC-covered. Every inbox message is verified
@@ -5804,7 +5807,7 @@ platform and the time it was written and leaves the rest of the node alone.
 The write needs roles/firebasedatabase.admin, the role a pairing needs, since
 every node under config/admin is the operator's own credential's and no
 client token's: where the credential does not hold it, or the database cannot
-be reached, the pass stops and says so rather than pretending the phone
+be reached, the pass says so and goes on rather than pretending the phone
 registered — and the delivery is not consumed, so the first pass after the
 role is granted or the outage ends writes the node.
 
@@ -5831,7 +5834,8 @@ $XDG_STATE_HOME/fugaro/mailbox/<project>/ledger.json, written 0o600 by
 tmp+rename: it holds the deliveries this consumer has consumed, and it is
 what stops a restart from acting on one twice. The ledger is committed before
 an action is performed, never after. Beside it, pending.json holds the action
-and confirmation ids this machine has spent, the questions it is holding and
+and confirmation ids this machine has spent, the answers a phone is still
+owed, the questions it is holding and
 the non-destructive answer each is owed when its time is up: an expiry is
 decided on this consumer's own clock, and the answer is handed over once.
 
@@ -6578,7 +6582,7 @@ Read and patch the project's orchestrator state
 Read the project's orchestrator state, its audit log, and write the typed
 patch a person or a session may write. The state is the document the
 project's daemon keeps in its Firebase Realtime Database
-(orchestrator/<project>/{state,lease,audit}), and this command acts as
+(orchestrator/<id>/{state,lease,audit}), and this command acts as
 the person the Application Default Credentials belong to, so the
 database's own roles decide what it may read and write.
 
@@ -6594,7 +6598,7 @@ work items of the plan's own node, or the one-time session dump,
 validated as a patch and refused the daemon's own bookkeeping: a plan's
 items arrive unapproved, and a dump lands what a session may land.
 
-A command acts on the project's own orchestrator unless --name names one
+A command acts on your own orchestrator of the project unless --name names one
 of its named ones: `--name night` is the orchestrator `<project>~night`,
 with its own node and its own daemon, and the project half is always the
 project this session is in.
@@ -6651,7 +6655,7 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for answer |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -6694,7 +6698,7 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for reset |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -6723,8 +6727,8 @@ no confirmation and nothing waits on stdin.
 plan's items live in — and --backlog the standing backlog's, each beside the
 state node and each with its own size target (D2735). Give at most one of them.
 
---name compacts one of the project's named orchestrators instead of the
-project's own: `--name night` compacts `<project>~night`.
+--name compacts one of the project's named orchestrators instead of your
+own: `--name night` compacts `<project>~night`.
 
 Usage: `fugaro orchestrator compact`
 
@@ -6738,7 +6742,7 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for compact |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--plan` | string | "" | no | compact one imported plan's node, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
@@ -6756,7 +6760,7 @@ oldest first. --since takes a duration (1h, 30m) and keeps the entries the
 database's own clock puts inside it. --json prints a versioned document
 (schemas/orchestrator-output.schema.json).
 
---name reads one of the project's named orchestrators instead of the project's
+--name reads one of the project's named orchestrators instead of your
 own: `--name night` reads `<project>~night`'s log, which is the log its own
 daemon writes.
 
@@ -6770,7 +6774,7 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for events |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--since` | string | "" | no | only entries newer than this duration, such as 1h or 30m |
@@ -6799,7 +6803,7 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for health |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -6842,8 +6846,8 @@ adoption mark are the daemon's, and a dump carrying one is refused whole
 person's name, and it binds the digest the dump gives: a dump that approves
 a spec the item no longer has is refused.
 
---name imports into one of the project's named orchestrators instead of the
-project's own: `--name night` writes `<project>~night`'s plan and state nodes.
+--name imports into one of the project's named orchestrators instead of your
+own: `--name night` writes `<project>~night`'s plan and state nodes.
 
 Usage: `fugaro orchestrator import`
 
@@ -6856,7 +6860,7 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for import |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--plan` | string | "" | no | the plan to import, as its folder under docs/ (docs/<plan>): reads its implementation-plan.graph.json into the plan's node |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
@@ -6887,12 +6891,12 @@ machine that has none too, at your own terminal and asking nothing, so no
 release needs this command as an operator step. It writes no state and
 migrates none: the daemon's own start-up does that.
 
-One unit is one orchestrator: this writes the project's own unless --name
+One unit is one orchestrator: this writes your own unless --name
 names one of its named ones, whose unit runs `orchestrator run --name
 <name>` and whose file is a file of its own. Installing one leaves the
-others running, so a machine may keep the project's own orchestrator and
+others running, so a machine may keep your own orchestrator and
 any number of named ones side by side (D3206, D3207); `fugaro update`
-writes the project's own and never touches a named one.
+writes your own and never touches a named one.
 
 It asks nothing. The unit is a file under your own home, and whoever can
 run this can write it by hand, so a typed word would keep nothing out; a
@@ -6906,7 +6910,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for install |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 
 Subcommands:
 
@@ -6917,7 +6921,7 @@ This command has no subcommands.
 List the installation's orchestrators
 
 List the orchestrators this installation has: every id whose node exists in
-the project's database — the project's own, and a named one as
+the project's database — each person's own and each named one, as
 `<project>~<name>` — with the principal driving it, the holder of its lease
 and when that holder last beat, and every cached brief this machine holds,
 with the time the daemon wrote it. An orchestrator this machine runs — one
@@ -6926,7 +6930,7 @@ A cached brief of an id nothing is beating any more is marked stale: the
 daemon that wrote it has stopped driving the id, so no cycle is rewriting
 it. --json prints a versioned document
 (schemas/orchestrator-output.schema.json), whose entries carry the id's name
-half (`name`, empty for the project's own orchestrator) and its driver
+half (`name`, empty for the project's own) and its driver
 beside the fields the table prints — an empty driver is an id with no
 driver node to read, which is unknown and not "nobody drives this".
 
@@ -7031,7 +7035,7 @@ takes the same flags and prints the revision to build on. A running item is
 cancelled only when its run never started or has ended.
 
 --name lands the document on one of the project's named orchestrators instead of
-the project's own: `--name night` writes `<project>~night`'s nodes.
+your own: `--name night` writes `<project>~night`'s nodes.
 
 Usage: `fugaro orchestrator patch`
 
@@ -7045,7 +7049,7 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for patch |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--plan` | string | "" | no | cancel or archive items of one imported plan's node, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
@@ -7072,7 +7076,7 @@ release does not read is reported as an update being due rather than
 touched. Run it in the foreground to watch it; the login unit is what keeps
 it running (fugaro setup installs it).
 
-One process drives one orchestrator: the project's own unless --name
+One process drives one orchestrator: your own unless --name
 names one of its named ones, whose id is `<project>~<name>`.
 
 --all drives the same id for every project of this machine that opts in
@@ -7094,7 +7098,7 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for run |
 | `--interval` | duration | `30s` | no | how long to wait between cycles when the node says nothing moved |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--once` | bool | `false` | no | run one cycle and exit, releasing the lease, instead of driving the id until it is stopped |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
@@ -7118,7 +7122,7 @@ says so rather than reading the node. --json prints a versioned document
 --plan reads one imported plan's node instead, and --backlog the standing
 backlog's: the items `fugaro orchestrator patch` changes under the same flag.
 
---name reads one of the project's named orchestrators instead of the project's
+--name reads one of the project's named orchestrators instead of your
 own: `--name night` reads `<project>~night`, its node and its cached brief.
 
 Usage: `fugaro orchestrator state`
@@ -7133,7 +7137,7 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for state |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--offline` | bool | `false` | no | print the brief the daemon cached at session start, reaching no network (goes with --brief) |
 | `--plan` | string | "" | no | read one imported plan's node, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
@@ -7155,8 +7159,8 @@ whole of what it looks at, and `fugaro doctor` reports the same drift as
 an update being due.
 
 --name reports the unit of one of the project's named orchestrators rather
-than the project's own; `fugaro doctor` and `fugaro update` know the
-project's own alone.
+than your own; `fugaro doctor` and `fugaro update` know your
+own alone.
 
 Usage: `fugaro orchestrator status`
 
@@ -7165,7 +7169,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for status |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 
 Subcommands:
 
@@ -7181,7 +7185,7 @@ unit takes away code that runs at every login rather than adding it, and
 `fugaro orchestrator install` writes it back, asking nothing too.
 
 One unit per name, so --name removes the named one's unit and no --name
-the project's own; a unit of another name is left running. The daemon a
+your own; a unit of another name is left running. The daemon a
 unit starts serves every project this machine opts in, so removing one
 stops that daemon for all of them.
 
@@ -7197,7 +7201,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for uninstall |
-| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 
 Subcommands:
 
@@ -7590,10 +7594,10 @@ Subcommands:
 - `fugaro project clone-url` -- The clone URL each of the project's repositories clones from
 - `fugaro project destroy` -- Delete a project: what Fugaro made in the cloud, and this machine's files
 - `fugaro project issue-sync` -- Feed the project's backlog from its repositories' GitHub issues
+- `fugaro project job-shape` -- The project's job shapes: the shapes its jobs are deployed as
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
-- `fugaro project profile` -- The project's job profiles: the shapes its jobs are deployed as
 - `fugaro project repos` -- The project's repositories: what is enrolled, and what each one is missing
 - `fugaro project routing` -- The project's Claude routing switch: where a run's Claude calls go
 - `fugaro project show` -- Show the effective project: caps, policy, allow-list, repositories running now
@@ -7959,6 +7963,169 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro project job-shape`
+
+The project's job shapes: the shapes its jobs are deployed as
+
+Usage: `fugaro project job-shape`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for job-shape |
+
+Subcommands:
+
+- `fugaro project job-shape add` -- Define a job shape: the shape a workflow's job is deployed as
+- `fugaro project job-shape ls` -- List this project's job shapes, and the jobs each one maps to
+- `fugaro project job-shape rm` -- Remove a job shape no workflow selects
+- `fugaro project job-shape set` -- Change one key of one job shape
+- `fugaro project job-shape show` -- Show one job shape of this project
+
+## `fugaro project job-shape add`
+
+Define a job shape: the shape a workflow's job is deployed as
+
+Define a job shape in this project's own config.
+
+The two values are the job's whole shape and both are required: a job shape
+missing one of them describes no job at all. A job shape serves every forge.
+
+The job shape is checked against the same rules the publisher applies to the
+published policy, so what it writes is what `fugaro update` will deploy: the
+name and the Cloud Run shape of cpu and memory. A config that
+carries a job_shapes: block must define standard, which is the job shape every
+workflow that names none runs on.
+
+The block reaches a run through the published policy, so the change is
+deployed by `fugaro update`, which publishes it and deploys the jobs.
+
+Only the keys it writes are rewritten: every comment and every other key of
+the file is kept.
+
+Usage: `fugaro project job-shape add NAME --cpu N --memory M`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--cpu` | int | `0` | no | the vCPUs the job's Cloud Run task gets |
+| `-h`, `--help` | bool | `false` | no | help for add |
+| `--memory` | string | "" | no | the memory the job's task gets, for example 4Gi |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project job-shape ls`
+
+List this project's job shapes, and the jobs each one maps to
+
+List the job shapes this project's own config defines.
+
+Each line is one job shape: the Cloud Run shape its job is deployed as. The line after it says which jobs it maps to.
+
+A config with no job_shapes: block defines none, and a policy built from it
+sets no job shape at all — every workflow then runs on the job its own
+environment names.
+
+The read is offline: it opens this machine's project config and nothing else.
+
+Usage: `fugaro project job-shape ls [--json]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--json` | bool | `false` | no | print machine-readable output |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project job-shape rm`
+
+Remove a job shape no workflow selects
+
+Remove a job shape from this project's own config.
+
+The removal is refused while a workflow this machine can read selects the
+job shape: a workflow whose job_shape the published policy does not define
+has every run refused at start, one run at a time, at the launcher rather
+than here. Change the workflow's job_shape first, then remove the job shape.
+
+A repository this machine holds no checkout for cannot be read, so it is
+named as unread rather than assumed: a workflow of one may still select the
+job shape, and its next run says so.
+
+Removing the last job shape takes the job_shapes: block with it, which is how a
+config says it sets no job shape at all. Only the keys it removes are
+rewritten: every comment and every other key of the file is kept.
+
+Usage: `fugaro project job-shape rm NAME`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project job-shape set`
+
+Change one key of one job shape
+
+Change one key of one job shape in this project's own config.
+
+KEY is one of the job shape's own keys — cpu, memory — and VALUE is
+what it becomes.
+
+Every other key and every comment of the file is kept. The edited block is
+held to the rules the publisher applies to the published policy, so a job shape
+this writes is one `fugaro update` publishes.
+
+Usage: `fugaro project job-shape set NAME KEY VALUE`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for set |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project job-shape show`
+
+Show one job shape of this project
+
+Show one job shape of this project's own config, with the jobs it maps to.
+
+Without NAME it shows standard, the job shape every workflow that names none
+runs on (a policy that carries job shapes must define it, which is why a
+config that sets no job shape at all is refused here rather than shown empty).
+
+The read is offline: it opens this machine's project config and nothing else.
+
+Usage: `fugaro project job-shape show [NAME] [--json]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for show |
+| `--json` | bool | `false` | no | print machine-readable output |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro project lease`
 
 Show the update lease: who holds it, how old it is, what it pinned
@@ -8101,7 +8268,7 @@ also refuses a node written by a newer Fugaro.
 allow_repos is seeded from this machine's repos: map and from the shared
 config's repository list, and only when the node is absent or --seed-repos is
 passed: a later publish never re-adds a name an operator removed. It is never
-seeded from the bucket's runs/<slug>/ prefixes, which every run of a profile
+seeded from the bucket's runs/<slug>/ prefixes, which every run of a job shape
 can write.
 
 --delete removes the policy (the children first, the shared node last, so a
@@ -8173,169 +8340,6 @@ Subcommands:
 
 This command has no subcommands.
 
-## `fugaro project profile`
-
-The project's job profiles: the shapes its jobs are deployed as
-
-Usage: `fugaro project profile`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for profile |
-
-Subcommands:
-
-- `fugaro project profile add` -- Define a job profile: the shape a workflow's job is deployed as
-- `fugaro project profile ls` -- List this project's job profiles, and the jobs each one maps to
-- `fugaro project profile rm` -- Remove a job profile no workflow selects
-- `fugaro project profile set` -- Change one key of one job profile
-- `fugaro project profile show` -- Show one job profile of this project
-
-## `fugaro project profile add`
-
-Define a job profile: the shape a workflow's job is deployed as
-
-Define a job profile in this project's own config.
-
-The two values are the job's whole shape and both are required: a profile
-missing one of them describes no job at all. A profile serves every forge.
-
-The profile is checked against the same rules the publisher applies to the
-published policy, so what it writes is what `fugaro update` will deploy: the
-name and the Cloud Run shape of cpu and memory. A config that
-carries a profiles: block must define standard, which is the profile every
-workflow that names none runs on.
-
-The block reaches a run through the published policy, so the change is
-deployed by `fugaro update`, which publishes it and deploys the jobs.
-
-Only the keys it writes are rewritten: every comment and every other key of
-the file is kept.
-
-Usage: `fugaro project profile add NAME --cpu N --memory M`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `--cpu` | int | `0` | no | the vCPUs the job's Cloud Run task gets |
-| `-h`, `--help` | bool | `false` | no | help for add |
-| `--memory` | string | "" | no | the memory the job's task gets, for example 4Gi |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro project profile ls`
-
-List this project's job profiles, and the jobs each one maps to
-
-List the job profiles this project's own config defines.
-
-Each line is one profile: the Cloud Run shape its job is deployed as. The line after it says which jobs it maps to.
-
-A config with no profiles: block defines none, and a policy built from it
-sets no profile at all — every workflow then runs on the job its own
-environment names.
-
-The read is offline: it opens this machine's project config and nothing else.
-
-Usage: `fugaro project profile ls [--json]`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for ls |
-| `--json` | bool | `false` | no | print machine-readable output |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro project profile rm`
-
-Remove a job profile no workflow selects
-
-Remove a job profile from this project's own config.
-
-The removal is refused while a workflow this machine can read selects the
-profile: a workflow whose job_profile the published policy does not define
-has every run refused at start, one run at a time, at the launcher rather
-than here. Change the workflow's job_profile first, then remove the profile.
-
-A repository this machine holds no checkout for cannot be read, so it is
-named as unread rather than assumed: a workflow of one may still select the
-profile, and its next run says so.
-
-Removing the last profile takes the profiles: block with it, which is how a
-config says it sets no profile at all. Only the keys it removes are
-rewritten: every comment and every other key of the file is kept.
-
-Usage: `fugaro project profile rm NAME`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for rm |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro project profile set`
-
-Change one key of one job profile
-
-Change one key of one job profile in this project's own config.
-
-KEY is one of the profile's own keys — cpu, memory — and VALUE is
-what it becomes.
-
-Every other key and every comment of the file is kept. The edited block is
-held to the rules the publisher applies to the published policy, so a profile
-this writes is one `fugaro update` publishes.
-
-Usage: `fugaro project profile set NAME KEY VALUE`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for set |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro project profile show`
-
-Show one job profile of this project
-
-Show one job profile of this project's own config, with the jobs it maps to.
-
-Without NAME it shows standard, the profile every workflow that names none
-runs on (a policy that carries profiles must define it, which is why a
-config that sets no profile at all is refused here rather than shown empty).
-
-The read is offline: it opens this machine's project config and nothing else.
-
-Usage: `fugaro project profile show [NAME] [--json]`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for show |
-| `--json` | bool | `false` | no | print machine-readable output |
-
-Subcommands:
-
-This command has no subcommands.
-
 ## `fugaro project repos`
 
 The project's repositories: what is enrolled, and what each one is missing
@@ -8364,7 +8368,7 @@ Subcommands:
 - `fugaro project repos add` -- Enroll a repository: one plan for the whole enrolment
 - `fugaro project repos ls` -- List the allow-list and the repositories that have run here
 - `fugaro project repos rm` -- Un-enroll a repository: remove its enrolment and its jobs
-- `fugaro project repos set` -- Write a repository's workflow selection or a job profile, in this machine's project config
+- `fugaro project repos set` -- Write a repository's workflow selection or a job shape, in this machine's project config
 - `fugaro project repos status` -- Whether a repository can run: the enrolment's rows, each failing one naming its fix
 
 ## `fugaro project repos add`
@@ -8545,13 +8549,13 @@ This command has no subcommands.
 
 ## `fugaro project repos set`
 
-Write a repository's workflow selection or a job profile, in this machine's project config
+Write a repository's workflow selection or a job shape, in this machine's project config
 
 Write one of the two shapes the generic writer cannot express, in this
 machine's project config:
 
     fugaro project repos set acme/app --workflows web,docs
-    fugaro project repos set --job-profile gpu --cpu 4 --memory 8Gi
+    fugaro project repos set --job-shape gpu --cpu 4 --memory 8Gi
 
 A repository's workflows selection says which of the repository's own workflows
 this project runs, and it is written WHOLE: the names given are the selection,
@@ -8560,13 +8564,13 @@ project's config lists (fugaro update onboards one); a name it does not
 list is refused, because a selection stored under a name nothing looks up is a
 line nobody sees fail.
 
-A job profile is what a Cloud Run job is deployed as, addressed by name
-(D1163): the keys are cpu and memory, and the flags below write them. A profile
+A job shape is what a Cloud Run job is deployed as, addressed by name
+(D1163): the keys are cpu and memory, and the flags below write them. A job shape
 serves every forge. The block is created when the config does not hold one
-under that name, and a NEW profile names both --cpu and --memory.
+under that name, and a NEW job shape names both --cpu and --memory.
 
-What a profile's values owe — a cpu/memory shape Cloud Run serves — is the policy's own rule
-(projectpolicy.validProfiles), applied by fugaro project policy publish and read
+What a job shape's values owe — a cpu/memory shape Cloud Run serves — is the policy's own rule
+(projectpolicy.validJobShapes), applied by fugaro project policy publish and read
 back by every run; this command writes the file and refuses only what the file
 itself would not read.
 
@@ -8579,14 +8583,14 @@ The write and the publish are one act, through the same chain fugaro settings
 set runs for a key it writes: the keys land in this machine's project config and
 the policy node they are served from is published by this same command, so no
 second command is needed. A repository's workflows selection is a key the
-generic writer spells too; a profile's keys are not, and the generic path
+generic writer spells too; a job shape's keys are not, and the generic path
 refuses them and names this command's family instead (D853). --no-apply saves
 the write and leaves the publish to fugaro apply.
 
 This write is a person's own: a coding agent's session is refused it, in a
 managed project by that project's gate.
 
-Usage: `fugaro project repos set (REPO --workflows NAME[,NAME...]) | (--job-profile NAME [members])`
+Usage: `fugaro project repos set (REPO --workflows NAME[,NAME...]) | (--job-shape NAME [members])`
 
 Flags:
 
@@ -8594,10 +8598,10 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this write would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--cpu` | int | `0` | no | profiles.NAME.cpu: the Cloud Run cpu count the job is deployed with |
+| `--cpu` | int | `0` | no | job_shapes.NAME.cpu: the Cloud Run cpu count the job is deployed with |
 | `-h`, `--help` | bool | `false` | no | help for set |
-| `--job-profile` | string | "" | no | the job profile to write, by name; with it, the members below write the block's keys |
-| `--memory` | string | "" | no | profiles.NAME.memory: the Cloud Run memory the job is deployed with, e.g. 4Gi |
+| `--job-shape` | string | "" | no | the job shape to write, by name; with it, the members below write the block's keys |
+| `--memory` | string | "" | no | job_shapes.NAME.memory: the Cloud Run memory the job is deployed with, e.g. 4Gi |
 | `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 | `--workflows` | stringSlice | `[]` | no | repos.REPO.workflows: which of the repository's own workflows this project runs, comma-separated; the selection is written whole |
@@ -10219,7 +10223,7 @@ Flags:
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--promote` | bool | `false` | no | raise the area named as this launch's one argument to the mode given with --mode, instead of running a task of your own: the run reads that area's backlog items and its code, works at the mode asked for, and closes the items it pays down (the ones whose code its own diff changes, and no others). The area is a rule this repository's own fugaro.yaml declares (rigor.areas), and its paths are the launch's declared paths, so --path is refused with it; a mode below the level the area already resolves to is refused, and equal is allowed; hotfix is never a target. Needs --mode and a checkout of the repository in the working directory |
 | `--publication-from` | stringArray | `[]` | no | build against a version an earlier run published, as <run-id>:<name>: repeatable. The name must be published or reused in that run's record. A follow-up keeps its pull request's list unless it names its own |
-| `--publish` | stringArray | `[]` | no | publish this publication of the workflow (fugaro.yaml publications) once the run is ready: repeatable. A follow-up keeps its pull request's list unless it names its own |
+| `--publish` | stringArray | `[]` | no | publish this publication of the workflow (fugaro.yaml publications) once the run is ready, or when the agent asks if the entry sets publish_at: on_request (repeatable). A follow-up publishes only at its end, and keeps its pull request's list unless it names its own |
 | `--recipe` | string | "" | no | the recipe (task loop) to run: .fugaro/recipes/NAME.yaml, the project's, or the catalog's (ab-judge, commit-reports, default, escalate, lint-fix, merge-judge, pick, premium, rebase, review-only, run-digest, solo, standard, test-and-fix, troubleshoot); default: agent.recipe in fugaro.yaml, else default; a follow-up (--pr) keeps its previous run's |
 | `--ref` | string | "" | no | base branch or ref the run is cut from (default: the branch this checkout is on, when origin has it and it is not the base branch; else the base branch (fugaro.yaml git.base_branch, then the local config's, then the project's base_branch, then main)) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
@@ -10644,7 +10648,7 @@ reported as one that could not be read (limits_read false) rather than as a chai
 that bounds nothing (limits_read true, an empty limits).
 
 --json prints {version, repo, run, status, outcome, pr, chain, run_count,
-enforced, limits_read, limits[], halt, waits_on[], bumped[]}: status is the run as runs ls judges
+enforced, limits_read, limits[], halt, waits_on[], superseded[], bumped[]}: status is the run as runs ls judges
 it, outcome the record's ending (absent while the run is going) and pr the
 pull request the run is on (absent when there is none), each limit a
 {dimension, limit, used, remaining, source} whose amounts are in the
@@ -11242,7 +11246,7 @@ your local config's project_secrets block allow-lists, a named Claude account's
 token, or a secret a workflow declares that your local config's
 workflow_secrets block lists at least one repository for. --project-wide is accepted as a synonym of that default, so existing
 scripts keep working. Inside a shared job there is no IAM boundary between
-repositories: the profile is the boundary. What the project copy reaches is
+repositories: the job shape is the boundary. What the project copy reaches is
 the name's own entry, and the store says which: a reserved name with no
 project_secrets entry, and a model provider's key, reach every
 enrolled repository, while an entry that
@@ -11702,7 +11706,7 @@ workflow key.
 
 The layers are read in this order, loosest first:
 
-  default < project (the project layer's defaults:) < profile < repo < flag
+  default < project (the project layer's defaults:) < template < repo < flag
   caps.defaults < caps.repo
   the deployed ceiling < policy (the published node) < project < repo < branch
 
@@ -11723,7 +11727,7 @@ Flags:
 | `--grep` | string | "" | no | show only the rows whose key or a rendered column matches this regexp |
 | `-h`, `--help` | bool | `false` | no | help for settings |
 | `--json` | bool | `false` | no | print the versioned document |
-| `--layer` | stringSlice | `[]` | no | read only these layers (default, project, profile, repo, flag, local, shared, policy, caps, env) |
+| `--layer` | stringSlice | `[]` | no | read only these layers (default, project, template, repo, flag, local, shared, policy, caps, env) |
 | `--offline` | bool | `false` | no | read the offline layers only |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 | `--repo` | string | "" | no | read this repository's fugaro.yaml (owner/name, or a path inside its checkout) |
@@ -11904,7 +11908,7 @@ Flags:
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this write would otherwise get (the y/N) instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back — a widening is the owner's own step and is asked nothing with or without it (D1552). Refused where nobody can answer them (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
-| `--executable-changes` | bool | `false` | no | allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a profile's commands or image steps (both run as shell in every run of the repositories that take them) |
+| `--executable-changes` | bool | `false` | no | allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them) |
 | `-h`, `--help` | bool | `false` | no | help for set |
 | `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |
@@ -11962,7 +11966,7 @@ Flags:
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this removal would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed; refused beside --dry-run and --json |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
-| `--executable-changes` | bool | `false` | no | allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a profile's commands or image steps (both run as shell in every run of the repositories that take them) |
+| `--executable-changes` | bool | `false` | no | allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them) |
 | `-h`, `--help` | bool | `false` | no | help for unset |
 | `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |

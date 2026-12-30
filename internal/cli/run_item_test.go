@@ -235,6 +235,47 @@ func TestARunLaunchRecordsAnItemOnlyIntoItsOwnDatabase(t *testing.T) {
 	}
 }
 
+// TestALaunchSaysItIsRetried: a launch recorded as a work item says on stderr
+// that it is retried, and one that was not recorded promises nothing.
+func TestALaunchSaysItIsRetried(t *testing.T) {
+	const line = "If it fails, a running orchestrator retries it once, unless the pull request has moved on.\n"
+	for _, c := range []struct {
+		name    string
+		adopted bool
+		extra   []string
+		want    int
+	}{
+		{"recorded", true, nil, 1},
+		{"recorded, --json", true, []string{"--json"}, 1},
+		{"not recorded", false, nil, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			if c.adopted {
+				adoptedBudget(t, f)
+			}
+			writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
+			args := append([]string{"run", "--repo", "acme/app", "--run-id", "20261201-120000-a1b2"}, c.extra...)
+			out, errOut, err := execute(t, append(args, "Fix the flaky test")...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := len(launchItems(t, f).WorkItems); n != c.want {
+				t.Fatalf("%d work items, want %d", n, c.want)
+			}
+			if n := strings.Count(errOut, line); n != c.want {
+				t.Errorf("stderr has the line %d times, want %d:\n%s", n, c.want, errOut)
+			}
+			if strings.Contains(out, "retries it once") {
+				t.Errorf("the line is on stdout:\n%s", out)
+			}
+			if len(c.extra) > 0 && !json.Valid([]byte(out)) {
+				t.Errorf("stdout is not one JSON document:\n%s", out)
+			}
+		})
+	}
+}
+
 // itemApprover is the person the seeded item's approval names: a name no launch
 // gives, so a case can tell an approval a person gave from the implicit one.
 const itemApprover = "the person who read it"
@@ -270,4 +311,45 @@ func seedApprovedItem(t *testing.T, f *cloudFixture, id string) orchestrator.Sta
 	}
 	f.ledgerDB.Set(orchestratorPath(t, orchestrator.StateNode), json.RawMessage(raw))
 	return s
+}
+
+// The launch that spends the approval's last attempt is not retried, so it
+// promises no retry.
+func TestTheLastAttemptPromisesNoRetry(t *testing.T) {
+	f := newCloudFixture(t)
+	adoptedBudget(t, f)
+	const runID = "20261201-120000-b3c4"
+	s := seedApprovedItem(t, f, runID)
+	w := s.WorkItems[0]
+	first, digest, at := "20261201-110000-a1b2", orchestrator.SpecDigest(w), w.Approved.At
+	failed, ended, queued := orchestrator.OutcomeFailed, orchestrator.PhaseFailed, orchestrator.PhaseQueued
+	for _, op := range []orchestrator.WorkItemOp{
+		{ID: runID, Intent: &orchestrator.IntentOp{ID: orchestrator.IntentID(runID, 1), RunID: &first, SpecDigest: &digest, ApprovalAt: &at}},
+		{ID: runID, Intent: &orchestrator.IntentOp{ID: orchestrator.IntentID(runID, 1), Outcome: &failed}},
+		{ID: runID, Phase: &ended},
+		{ID: runID, Phase: &queued},
+	} {
+		next, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{{Op: orchestrator.OpWorkItemUpsert, WorkItem: &op}}},
+			orchestrator.Actor{Class: orchestrator.Daemon, Now: orchestratorTestNow})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s = next
+	}
+	raw, err := orchestrator.EncodeState(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ledgerDB.Set(orchestratorPath(t, orchestrator.StateNode), json.RawMessage(raw))
+	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
+	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--run-id", runID, "Fix the flaky test")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if w := launchItems(t, f).WorkItems[0]; w.RunID != runID || w.Attempts != 2 || w.Approved != nil {
+		t.Fatalf("the launch is not the approval's last attempt: %+v\n%s", w, errOut)
+	}
+	if strings.Contains(errOut, "retries it once") {
+		t.Errorf("the launch promises a retry nothing makes:\n%s", errOut)
+	}
 }

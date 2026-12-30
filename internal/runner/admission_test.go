@@ -40,7 +40,7 @@ func admissionRun(t *testing.T, kind, slugRepo, mode, capUSD, policy string, scr
 
 // admissionRunCfg is admissionRun with the repository's own fugaro.yaml given
 // by the caller, for a test that needs a config the fixture does not have (a
-// workflow's job_profile selection is the one so far).
+// workflow's job_shape selection is the one so far).
 func admissionRunCfg(t *testing.T, kind, slugRepo, mode, capUSD, cfg, policy string, script ...anthropicfake.Reply) *bk {
 	t.Helper()
 	b := newBK(t, cfg, mode, capUSD, script...)
@@ -196,7 +196,7 @@ func countAuths(b *bk) *int {
 // alone again. The run then goes on to clone and this test fails on the
 // credential counter and on the reason.
 func TestAdmissionRefusesAnUnclaimedProcessWithNoExecution(t *testing.T) {
-	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":9,"allow_repos":["github/acme/*"]}`)
+	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":16,"allow_repos":["github/acme/*"]}`)
 	b.deps.Execution = ""
 	b.deps.Local = false
 	// A cloud run carries its project (checkProject refuses one without it
@@ -213,7 +213,7 @@ func TestAdmissionRefusesAnUnclaimedProcessWithNoExecution(t *testing.T) {
 // launcher-overridable (12a item 2), so a value that could change which
 // repository this run is for is exactly what must not be obeyed.
 func TestRunnerIgnoresAnOverriddenProviderEnvAmongAgreeingKinds(t *testing.T) {
-	const policy = `{"version":9,"allow_repos":["github/acme/*"]}`
+	const policy = `{"version":16,"allow_repos":["github/acme/*"]}`
 	t.Run("the agreeing kind runs", func(t *testing.T) {
 		b := admissionRun(t, "github", "acme/app", "off", "", policy)
 		b.deps.ProviderKind = "github"
@@ -241,7 +241,7 @@ func TestRunnerIgnoresAnOverriddenProviderEnvAmongAgreeingKinds(t *testing.T) {
 }
 
 func TestRunnerRefusesSlugMismatch(t *testing.T) {
-	b := admissionRun(t, "github", "acme/other", "off", "", `{"version":9,"allow_repos":["*"]}`)
+	b := admissionRun(t, "github", "acme/other", "off", "", `{"version":16,"allow_repos":["*"]}`)
 	rec, err := b.run(t)
 	refusedAdmission(t, b, rec, err, b.deps.Store.Slug(), "acme/app", "provider kind")
 }
@@ -249,7 +249,7 @@ func TestRunnerRefusesSlugMismatch(t *testing.T) {
 // A published policy that does not admit the run's repository stops the run:
 // the project's owner has said which repositories may run here.
 func TestRunnerRefusesSlugNotInAllowList(t *testing.T) {
-	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":9,"allow_repos":["github/other/*","bitbucket/acme/*"]}`)
+	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":16,"allow_repos":["github/other/*","bitbucket/acme/*"]}`)
 	rec, err := b.run(t)
 	refusedAdmission(t, b, rec, err, "github/acme/app", "allow_repos", "github/other/*", "fugaro project repos add")
 }
@@ -271,7 +271,7 @@ func TestRunnerRefusesSlugNotInAllowList(t *testing.T) {
 // rather than at github.com.
 func TestRunnerChecksBeforeTheTokenAndTheLease(t *testing.T) {
 	t.Run("a per-repository job", func(t *testing.T) {
-		b := admissionRun(t, "github", "acme/app", "enforce", "50", `{"version":9,"allow_repos":["github/other/*"]}`)
+		b := admissionRun(t, "github", "acme/app", "enforce", "50", `{"version":16,"allow_repos":["github/other/*"]}`)
 		rec, err := b.run(t)
 		refusedAdmission(t, b, rec, err, "github/acme/app", "fugaro project repos add")
 	})
@@ -297,7 +297,7 @@ func TestRunnerChecksBeforeTheTokenAndTheLease(t *testing.T) {
 // (`if false && err != nil`). This test fails on the counter — the run opens
 // its provider and only then halts — and no other test does.
 func TestRunnerRefusesAnUnreadablePolicyBeforeAnyCredential(t *testing.T) {
-	b := admissionRun(t, "github", "acme/app", "enforce", "50", `{"version":9,"allow_repos":["github/acme/*"]}`)
+	b := admissionRun(t, "github", "acme/app", "enforce", "50", `{"version":16,"allow_repos":["github/acme/*"]}`)
 	b.db.DenyRead(projectpolicy.PathShared())
 	rec, err := b.run(t)
 	refusedAdmission(t, b, rec, err, "could not be read", projectpolicy.PathShared(), "older than the marker", "does not start on a ceiling the policy did not set")
@@ -334,7 +334,7 @@ func TestRunnerTellsADuplicateApartBeforeAdmission(t *testing.T) {
 }
 
 func TestEmptyAllowListInAPublishedPolicyDeniesEverything(t *testing.T) {
-	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":9,"allow_repos":[]}`)
+	b := admissionRun(t, "github", "acme/app", "off", "", `{"version":16,"allow_repos":[]}`)
 	rec, err := b.run(t)
 	refusedAdmission(t, b, rec, err, "github/acme/app", "empty", "admits no repository at all", "fugaro project repos add")
 }

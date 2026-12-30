@@ -12,7 +12,7 @@ import (
 
 const minimalRepo = "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
 
-func TestResolveMinimalTakesTheDefaultProfile(t *testing.T) {
+func TestResolveMinimalTakesTheDefaultTemplate(t *testing.T) {
 	l := mustLayer(t, testLayer)
 	c, res, ps := Resolve([]byte(minimalRepo), l)
 	if len(ps) > 0 {
@@ -25,7 +25,7 @@ func TestResolveMinimalTakesTheDefaultProfile(t *testing.T) {
 	if !ok || len(c.Workflows) != 1 {
 		t.Fatalf("workflows = %v", c.Workflows)
 	}
-	if w.Commands.Test != "./gradlew test" || w.Profile != "java-service" ||
+	if w.Commands.Test != "./gradlew test" || w.Template != "java-service" ||
 		w.Timeouts.Total.Duration != 2*time.Hour || w.Timeouts.Stage.Duration != 60*time.Minute {
 		t.Fatalf("workflow = %+v", w)
 	}
@@ -37,11 +37,11 @@ func TestResolveMinimalTakesTheDefaultProfile(t *testing.T) {
 		"git.provider":                       SourceProject,
 		"git.pr.labels":                      SourceProject,
 		"git.base_branch":                    SourceDefault,
-		"workflows.default.commands.test":    SourceProfile("java-service"),
-		"workflows.default.profile":          SourceProject,
+		"workflows.default.commands.test":    SourceTemplate("java-service"),
+		"workflows.default.template":         SourceProject,
 		"workflows.default.timeouts.stage":   SourceDefault,
-		"workflows.default.resources.memory": SourceProfile("java-service"),
-		"workflows.default.image.apt":        SourceProfile("java-service"),
+		"workflows.default.resources.memory": SourceTemplate("java-service"),
+		"workflows.default.image.apt":        SourceTemplate("java-service"),
 		"workflows.default.rebuild.check":    SourceDefault,
 		"agent.first_line_rounds":            SourceDefault,
 	} {
@@ -138,20 +138,20 @@ func TestResolveTable(t *testing.T) {
 			want: map[string]want{"git.pr.labels": {"fugaro", SourceProject}},
 		},
 		{
-			name: "profile: picks another profile",
-			repo: minimalRepo + "profile: node-web\n",
+			name: "template: picks another template",
+			repo: minimalRepo + "template: node-web\n",
 			get: map[string]func(*Config) string{
 				"workflows.default.image.tools.node": func(c *Config) string { return c.Workflows["default"].Image.Tools["node"] },
-				"workflows.default.profile":          func(c *Config) string { return c.Workflows["default"].Profile },
+				"workflows.default.template":         func(c *Config) string { return c.Workflows["default"].Template },
 			},
 			want: map[string]want{
-				"workflows.default.image.tools.node": {"20", SourceProfile("node-web")},
-				"workflows.default.profile":          {"node-web", SourceRepo},
+				"workflows.default.image.tools.node": {"20", SourceTemplate("node-web")},
+				"workflows.default.template":         {"node-web", SourceRepo},
 			},
 		},
 		{
-			name: "a workflow overrides one field of its profile",
-			repo: minimalRepo + "workflows:\n  api:\n    profile: java-service\n    commands:\n      test: ./gradlew test -x slow\n    resources: { memory: 8Gi }\n",
+			name: "a workflow overrides one field of its template",
+			repo: minimalRepo + "workflows:\n  api:\n    template: java-service\n    commands:\n      test: ./gradlew test -x slow\n    resources: { memory: 8Gi }\n",
 			get: map[string]func(*Config) string{
 				"workflows.api.commands.test":    func(c *Config) string { return c.Workflows["api"].Commands.Test },
 				"workflows.api.commands.build":   func(c *Config) string { return c.Workflows["api"].Commands.Build },
@@ -160,16 +160,16 @@ func TestResolveTable(t *testing.T) {
 			},
 			want: map[string]want{
 				"workflows.api.commands.test":  {"./gradlew test -x slow", SourceRepo},
-				"workflows.api.commands.build": {"./gradlew assemble", SourceProfile("java-service")},
-				// The resources: block beside them is the profile's, not the
+				"workflows.api.commands.build": {"./gradlew assemble", SourceTemplate("java-service")},
+				// The resources: block beside them is the template's, not the
 				// file's: a repository's workflows.*.resources is read and
 				// ignored (D3421, TestRetiredWorkflowResources).
-				"workflows.api.resources.cpu":    {"4", SourceProfile("java-service")},
-				"workflows.api.resources.memory": {"16Gi", SourceProfile("java-service")},
+				"workflows.api.resources.cpu":    {"4", SourceTemplate("java-service")},
+				"workflows.api.resources.memory": {"16Gi", SourceTemplate("java-service")},
 			},
 		},
 		{
-			name: "a workflow without profile: takes nothing from any profile",
+			name: "a workflow without template: takes nothing from any template",
 			repo: minimalRepo + "workflows:\n  web:\n    commands: { build: make, test: make test }\n",
 			get: map[string]func(*Config) string{
 				"workflows.web.resources.memory": func(c *Config) string { return c.Workflows["web"].Resources.Memory },
@@ -181,8 +181,8 @@ func TestResolveTable(t *testing.T) {
 			},
 		},
 		{
-			name: "a repository Dockerfile replaces the profile's image settings",
-			repo: minimalRepo + "workflows:\n  api:\n    profile: java-service\n    dockerfile: .fugaro/api.Dockerfile\n",
+			name: "a repository Dockerfile replaces the template's image settings",
+			repo: minimalRepo + "workflows:\n  api:\n    template: java-service\n    dockerfile: .fugaro/api.Dockerfile\n",
 			get: map[string]func(*Config) string{
 				"workflows.api.image.apt":  func(c *Config) string { return strings.Join(c.Workflows["api"].Image.Apt, ",") },
 				"workflows.api.dockerfile": func(c *Config) string { return c.Workflows["api"].Dockerfile },
@@ -211,22 +211,22 @@ func TestResolveTable(t *testing.T) {
 }
 
 func TestResolveProblemsNameTheLayer(t *testing.T) {
-	l := mustLayer(t, strings.Replace(testLayer, "default_profile:", "  bare: {}\ndefault_profile:", 1))
-	// A profile whose timeout pair only the merged workflow can be judged on:
-	// the profile is valid alone — validateProfile checks each timeout is
+	l := mustLayer(t, strings.Replace(testLayer, "default_template:", "  bare: {}\ndefault_template:", 1))
+	// A template whose timeout pair only the merged workflow can be judged on:
+	// the template is valid alone — validateTemplate checks each timeout is
 	// positive, not that the reserve fits the total — and the problem is the
-	// workflow's own, at a path the profile set.
-	shortLayer := mustLayer(t, strings.Replace(testLayer, "default_profile:", "  short: { timeouts: { total: 1m, finalize_reserve: 5m } }\ndefault_profile:", 1))
+	// workflow's own, at a path the template set.
+	shortLayer := mustLayer(t, strings.Replace(testLayer, "default_template:", "  short: { timeouts: { total: 1m, finalize_reserve: 5m } }\ndefault_template:", 1))
 	for _, tc := range []struct {
 		name, repo, want string
 		layer            *ProjectRepos
 	}{
-		{"an unknown profile", minimalRepo + "profile: nope\n", `profile: names profile "nope", which project acme's layer does not have (its profiles: bare, java-service, node-web)`, nil},
-		{"profile: beside workflows:", minimalRepo + "profile: node-web\nworkflows:\n  web: { commands: { build: a, test: b } }\n", "applies only to a fugaro.yaml with no workflows:", nil},
-		{"a value the repository set says nothing more", minimalRepo + "workflows:\n  api:\n    profile: node-web\n    commands: { test: '' }\n", "workflows.api.commands.test: is required; ", nil},
-		{"a value the profile set names the profile", minimalRepo + "workflows:\n  api:\n    profile: short\n", "workflows.api.timeouts.finalize_reserve: must be shorter than timeouts.total (set by profile short)", shortLayer},
-		{"a value neither set names the profile", minimalRepo + "workflows:\n  api:\n    profile: bare\n", "workflows.api.commands.test: is required (set neither by the repository nor by profile bare)", nil},
-		{"a value the profile set names the profile for a bidi workflow name", minimalRepo + "workflows:\n  \"a\\u202eb\":\n    profile: bare\n", "commands.test: is required (set neither by the repository nor by profile bare)", nil},
+		{"an unknown template", minimalRepo + "template: nope\n", `template: names template "nope", which project acme's layer does not have (its templates: bare, java-service, node-web)`, nil},
+		{"template: beside workflows:", minimalRepo + "template: node-web\nworkflows:\n  web: { commands: { build: a, test: b } }\n", "applies only to a fugaro.yaml with no workflows:", nil},
+		{"a value the repository set says nothing more", minimalRepo + "workflows:\n  api:\n    template: node-web\n    commands: { test: '' }\n", "workflows.api.commands.test: is required; ", nil},
+		{"a value the template set names the template", minimalRepo + "workflows:\n  api:\n    template: short\n", "workflows.api.timeouts.finalize_reserve: must be shorter than timeouts.total (set by template short)", shortLayer},
+		{"a value neither set names the template", minimalRepo + "workflows:\n  api:\n    template: bare\n", "workflows.api.commands.test: is required (set neither by the repository nor by template bare)", nil},
+		{"a value the template set names the template for a bidi workflow name", minimalRepo + "workflows:\n  \"a\\u202eb\":\n    template: bare\n", "commands.test: is required (set neither by the repository nor by template bare)", nil},
 		{"another project's layer", "version: 1\nproject: other\ngcp_project: acme-fugaro\n", `the project layer given is project "acme"'s`, nil},
 		{"an unanchored file", "version: 1\nproject: acme\n", "the project layer applies only to a fugaro.yaml whose gcp_project: names it", nil},
 	} {
@@ -262,9 +262,9 @@ func TestResolveWithoutLayerIsParse(t *testing.T) {
 			t.Errorf("%s: %v", f, ps)
 		}
 	}
-	_, _, ps := Resolve([]byte(minimalRepo+"profile: x\n"), nil)
+	_, _, ps := Resolve([]byte(minimalRepo+"template: x\n"), nil)
 	if len(ps) != 1 || ps[0].Code != CodeNeedsLayer {
-		t.Fatalf("a profile with no layer: %v", ps)
+		t.Fatalf("a template with no layer: %v", ps)
 	}
 	_, _, ps = Resolve([]byte(minimalRepo+"git: { provider: github }\n"), nil)
 	if len(ps) == 0 || !strings.Contains(ps[len(ps)-1].Message, "takes one from project acme's layer") || ps[len(ps)-1].Code != CodeNeedsLayer {
@@ -446,8 +446,8 @@ func TestResolveKeepsLiterals(t *testing.T) {
 	}
 	l := mustLayer(t, strings.Replace(strings.Replace(strings.Replace(testLayer, "labels: [fugaro]", "labels: [1.10, 0x10]", 1),
 		"build: npm run build, test: npm test", "build: 1e3, test: 010", 1),
-		"default_profile:", "  lit:\n    commands:\n      build: >\n        folded  text\n          more\n"+
-			"      test: |+\n        a\n\ndefault_profile:", 1))
+		"default_template:", "  lit:\n    commands:\n      build: >\n        folded  text\n          more\n"+
+			"      test: |+\n        a\n\ndefault_template:", 1))
 	c, _, ps := Resolve([]byte(literalsRepo), l)
 	if len(ps) > 0 {
 		t.Fatal(ps)
@@ -481,7 +481,7 @@ func TestResolveKeepsLiterals(t *testing.T) {
 			t.Errorf("%s: commands = %+v, want %+v (Parse)", name, got, w)
 		}
 	}
-	c, _, ps = Resolve([]byte(minimalRepo+"git:\n  base_branch: 2026-10-08\nprofile: node-web\n"), l)
+	c, _, ps = Resolve([]byte(minimalRepo+"git:\n  base_branch: 2026-10-08\ntemplate: node-web\n"), l)
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
@@ -489,16 +489,16 @@ func TestResolveKeepsLiterals(t *testing.T) {
 	if c.Git.BaseBranch != "2026-10-08" || strings.Join(c.Git.PR.Labels, ",") != "1.10,0x10" || w.Commands.Build != "1e3" || w.Commands.Test != "010" {
 		t.Fatalf("layer values changed: %q %q %+v", c.Git.BaseBranch, c.Git.PR.Labels, w.Commands)
 	}
-	// The layer side: a profile's own folded and literal scalars must reach
+	// The layer side: a template's own folded and literal scalars must reach
 	// the resolved config exactly as the layer's own strict decode read
-	// them (l.Profiles, which never merges nodes either).
-	c, _, ps = Resolve([]byte(minimalRepo+"profile: lit\n"), l)
+	// them (l.Templates, which never merges nodes either).
+	c, _, ps = Resolve([]byte(minimalRepo+"template: lit\n"), l)
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
-	got, wantLit := c.Workflows[ImplicitWorkflow].Commands, l.Profiles["lit"].Commands
+	got, wantLit := c.Workflows[ImplicitWorkflow].Commands, l.Templates["lit"].Commands
 	if got.Build != wantLit.Build || got.Test != wantLit.Test {
-		t.Fatalf("layer profile commands = %+v, want %+v (the layer's own decode)", got, wantLit)
+		t.Fatalf("layer template commands = %+v, want %+v (the layer's own decode)", got, wantLit)
 	}
 }
 
@@ -533,8 +533,8 @@ func TestResolveEscapesNames(t *testing.T) {
 		l          *ProjectRepos
 	}{
 		{"no layer hint", "version: 1\nproject: \"ac\\e[31mme\\u202e\"\ngcp_project: acme-fugaro\n", nil},
-		{"profile with no layer", minimalRepo + "workflows:\n  \"a\\e[2Jb\\u202e\":\n    profile: x\n", nil},
-		{"unknown profile", minimalRepo + "workflows:\n  \"a\\e[2Jb\\u202e\":\n    profile: nope\n", l},
+		{"template with no layer", minimalRepo + "workflows:\n  \"a\\e[2Jb\\u202e\":\n    template: x\n", nil},
+		{"unknown template", minimalRepo + "workflows:\n  \"a\\e[2Jb\\u202e\":\n    template: nope\n", l},
 		{"workflow name", minimalRepo + "git: { provider: github }\nworkflows:\n  \"a\\e[2Jb\\u202e\": { commands: { build: a, test: b } }\n", nil},
 		// yaml.v3 percent-decodes a verbatim tag, so a key's own tag (not
 		// just its value) can carry control or formatting characters.
@@ -556,15 +556,15 @@ func TestResolveEscapesNames(t *testing.T) {
 
 func TestResolveSourceOfListsAndAncestors(t *testing.T) {
 	l := mustLayer(t, testLayer)
-	_, res, ps := Resolve([]byte(minimalRepo+"workflows:\n  api:\n    profile: java-service\n    cache: [{ key: [a], paths: [b] }]\n"), l)
+	_, res, ps := Resolve([]byte(minimalRepo+"workflows:\n  api:\n    template: java-service\n    cache: [{ key: [a], paths: [b] }]\n"), l)
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
 	for path, want := range map[string]string{
 		"git.pr.labels[0]":              SourceProject,
 		"workflows.api.cache[0].key[0]": SourceRepo,
-		"workflows.api.image.apt[0]":    SourceProfile("java-service"),
-		"workflows.api.commands.test.x": SourceProfile("java-service"),
+		"workflows.api.image.apt[0]":    SourceTemplate("java-service"),
+		"workflows.api.commands.test.x": SourceTemplate("java-service"),
 		"workflows.api.cache":           SourceRepo,
 		"workflows.api.timeouts.stage":  SourceDefault,
 	} {
@@ -574,55 +574,55 @@ func TestResolveSourceOfListsAndAncestors(t *testing.T) {
 	}
 }
 
-// TestResolveEmptyDockerfileKeepsTheProfileImage: dockerfile: "" names no
-// Dockerfile, so it does not drop the profile's image: block.
-func TestResolveEmptyDockerfileKeepsTheProfileImage(t *testing.T) {
-	c, res, ps := Resolve([]byte(minimalRepo+"workflows:\n  api:\n    profile: java-service\n    dockerfile: \"\"\n"), mustLayer(t, testLayer))
+// TestResolveEmptyDockerfileKeepsTheTemplateImage: dockerfile: "" names no
+// Dockerfile, so it does not drop the template's image: block.
+func TestResolveEmptyDockerfileKeepsTheTemplateImage(t *testing.T) {
+	c, res, ps := Resolve([]byte(minimalRepo+"workflows:\n  api:\n    template: java-service\n    dockerfile: \"\"\n"), mustLayer(t, testLayer))
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
-	if got := strings.Join(c.Workflows["api"].Image.Apt, ","); got != "graphviz" || res.SourceOf("workflows.api.image.apt") != SourceProfile("java-service") {
+	if got := strings.Join(c.Workflows["api"].Image.Apt, ","); got != "graphviz" || res.SourceOf("workflows.api.image.apt") != SourceTemplate("java-service") {
 		t.Fatalf("image.apt = %q from %s", got, res.SourceOf("workflows.api.image.apt"))
 	}
 }
 
-// TestResolveWorkflowProfileAllDigits: an unquoted all-digit profile name
+// TestResolveWorkflowTemplateAllDigits: an unquoted all-digit template name
 // (such as 12345) decodes as a YAML int in the plain tree, but is a valid
-// profile name (ProjectNameRE); Resolve must read it through the
-// strict-typed Config.Workflows[name].Profile, not an untyped assertion
+// template name (ProjectNameRE); Resolve must read it through the
+// strict-typed Config.Workflows[name].Template, not an untyped assertion
 // on the tree, so an unknown one is reported rather than silently treated
-// as no profile (which would surface as unrelated "commands.test is
+// as no template (which would surface as unrelated "commands.test is
 // required" errors instead).
-func TestResolveWorkflowProfileAllDigits(t *testing.T) {
+func TestResolveWorkflowTemplateAllDigits(t *testing.T) {
 	l := mustLayer(t, testLayer)
-	_, _, ps := Resolve([]byte(minimalRepo+"workflows:\n  api:\n    profile: 12345\n"), l)
+	_, _, ps := Resolve([]byte(minimalRepo+"workflows:\n  api:\n    template: 12345\n"), l)
 	var msgs []string
 	for _, p := range ps {
 		msgs = append(msgs, p.String())
 	}
-	want := `workflows.api.profile: names profile "12345", which project acme's layer does not have (its profiles: java-service, node-web)`
+	want := `workflows.api.template: names template "12345", which project acme's layer does not have (its templates: java-service, node-web)`
 	if got := strings.Join(msgs, "; "); !strings.Contains(got, want) {
 		t.Fatalf("problems %q, want %q", got, want)
 	}
 }
 
-// TestResolveEmptyWorkflowsBlockFallsBackToProfile: an explicit
+// TestResolveEmptyWorkflowsBlockFallsBackToTemplate: an explicit
 // `workflows: {}` must be treated the same as omitting workflows: or
 // writing `workflows:` with no value, taking the implicit workflow from
-// profile: or the project's default_profile, not merged as a (valid but
+// template: or the project's default_template, not merged as a (valid but
 // empty) workflows: map that only later fails Validate's generic
 // "must define at least one workflow", losing the project-layer hint.
-func TestResolveEmptyWorkflowsBlockFallsBackToProfile(t *testing.T) {
+func TestResolveEmptyWorkflowsBlockFallsBackToTemplate(t *testing.T) {
 	l := mustLayer(t, testLayer)
 	c, res, ps := Resolve([]byte(minimalRepo+"workflows: {}\n"), l)
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
 	w, ok := c.Workflows[ImplicitWorkflow]
-	if !ok || len(c.Workflows) != 1 || w.Profile != "java-service" {
+	if !ok || len(c.Workflows) != 1 || w.Template != "java-service" {
 		t.Fatalf("workflows = %v", c.Workflows)
 	}
-	if got := res.SourceOf("workflows.default.profile"); got != SourceProject {
+	if got := res.SourceOf("workflows.default.template"); got != SourceProject {
 		t.Fatalf("source = %q, want %q", got, SourceProject)
 	}
 }
@@ -647,20 +647,20 @@ func btoa(b bool) string {
 	return "false"
 }
 
-// TestResolveDropsAProfilesRetiredCheckout pins that a profile's checkout
+// TestResolveDropsATemplatesRetiredCheckout pins that a template's checkout
 // retires with the repository's (D3440): ParseProjectRepos drops the two
 // retired values, baked and clone, from the tree Resolve merges, so the
-// profile's value reaches nothing and the workflow resolves to the baked
+// template's value reaches nothing and the workflow resolves to the baked
 // default.
-func TestResolveDropsAProfilesRetiredCheckout(t *testing.T) {
+func TestResolveDropsATemplatesRetiredCheckout(t *testing.T) {
 	head := "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
-	l := mustLayer(t, head+"profiles:\n  p:\n    checkout: clone\n    commands: { build: make, test: make test }\n")
-	c, res, ps := Resolve([]byte(minimalRepo+"git: { provider: github }\nprofile: p\n"), l)
+	l := mustLayer(t, head+"templates:\n  p:\n    checkout: clone\n    commands: { build: make, test: make test }\n")
+	c, res, ps := Resolve([]byte(minimalRepo+"git: { provider: github }\ntemplate: p\n"), l)
 	if len(ps) > 0 {
 		t.Fatalf("problems: %v", ps)
 	}
 	if w := c.Workflows[ImplicitWorkflow]; w.Checkout != CheckoutBaked {
-		t.Fatalf("Checkout = %q, want %q (a profile's retired checkout must decide nothing)", w.Checkout, CheckoutBaked)
+		t.Fatalf("Checkout = %q, want %q (a template's retired checkout must decide nothing)", w.Checkout, CheckoutBaked)
 	}
 	if got := res.SourceOf("workflows.default.checkout"); got != SourceDefault {
 		t.Fatalf("SourceOf(checkout) = %q, want %q", got, SourceDefault)

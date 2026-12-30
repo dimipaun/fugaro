@@ -119,7 +119,9 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		// The O13 mailbox authority a compromise of the public service gains.
 		"**The mailbox authority a compromise of that service gains (O13).**",
 		"plant a key on a device node and gain that device's mailbox authority",
-		"the consumer's role check, the caps and deleting the node remain the controls",
+		"the caps and deleting the node remain the controls",
+		"The consumer's role check is not one of them",
+		"to hold `operator` or `admin` in that repository on the roster at that moment",
 		// The O7 pinned root key and root-signed key set.
 		"**The pinned root key and the signed key set (O7).**",
 		"a fetched set is accepted only inside an envelope the root key signed",
@@ -157,7 +159,8 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"**`mobile.enabled`** switch is off",
 		"`mobile_disabled`",
 		"**Turning phone access off pauses every phone and deletes nothing of theirs.**",
-		"**It does not cut off a tampered phone**",
+		"**A tampered phone loses the database too**",
+		"the database rules admit a phone only while the switch is on",
 		// The strict switch, which is the per-project answer to F8.
 		"**The strict switch, and what it does not close.**",
 		"`mobile.strict_new_device`",

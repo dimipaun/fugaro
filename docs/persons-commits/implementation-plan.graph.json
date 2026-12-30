@@ -1,0 +1,145 @@
+{
+ "schema_version": 3,
+ "plan": "docs/persons-commits/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "a retry starts only on an untouched pull request",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/followup_launch.go",
+     "internal/orchestrator/launch.go",
+     "internal/orchestrator/retry_pr_test.go",
+     "internal/cli/orchestrator_followup.go",
+     "internal/cli/orchestrator_followup_test.go",
+     "internal/cli/orchestrator_launcher.go",
+     "internal/cli/orchestrator_launcher_test.go",
+     "internal/cli/orchestrator_ladder_launch.go",
+     "internal/cli/orchestrator_run.go",
+     "plugin/skills/working/reference/followup.md"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "fugaro run says it retries, and marks a person's own text",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/run_item_test.go",
+     "internal/cli/resume_task.go",
+     "internal/cli/followup_test.go",
+     "internal/cli/followup_resume_nopr_test.go",
+     "internal/runstore/launch.go",
+     "plugin/skills/working/reference/launch.md"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "know which commits are a person's",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/personcommits.go",
+     "internal/runner/personcommits_test.go",
+     "internal/runner/followup.go",
+     "internal/runner/session.go",
+     "internal/runner/cancelnow.go",
+     "internal/runner/runner.go",
+     "internal/runstore/runstore.go",
+     "schemas/result.schema.json",
+     "schemas/schemas_test.go",
+     "internal/followup/prompt.go",
+     "internal/followup/prompt_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "never push over a person's commit",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitops/undone.go",
+     "internal/gitops/undone_test.go",
+     "internal/runner/undone.go",
+     "internal/runner/undone_test.go",
+     "internal/runner/cancelnow.go",
+     "internal/runner/followup.go",
+     "internal/runner/rebase.go",
+     "internal/runner/suspend.go",
+     "internal/runner/runner.go",
+     "plugin/skills/working/reference/followup.md"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "a person's commit is not out of scope",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/personfindings.go",
+     "internal/runner/personfindings_test.go",
+     "internal/runner/triage_stage.go",
+     "internal/runner/outcome.go",
+     "internal/runner/report.go",
+     "internal/runner/prflow.go",
+     "internal/runstore/runstore.go",
+     "internal/runstore/runstore_test.go",
+     "schemas/result.schema.json",
+     "internal/cli/followups.go",
+     "internal/cli/followups_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T4",
+   "needs": "T3",
+   "reason": "it checks the list T3 builds, and shares followup.go, cancelnow.go and runner.go"
+  },
+  {
+   "task": "T4",
+   "needs": "T2",
+   "reason": "it reads one field of the launch record; a contract would shorten nothing, as T4 waits for T3"
+  },
+  {
+   "task": "T4",
+   "needs": "T1",
+   "reason": "one file: followup.md of the working skill"
+  },
+  {
+   "task": "T5",
+   "needs": "T3",
+   "reason": "it reads the list T3 builds, and shares runstore.go and result.schema.json"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

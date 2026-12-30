@@ -88,7 +88,7 @@ func chainPolicyDoc(t *testing.T, pools ...config.Pool) string {
 			"` + testPoolCredential + `": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]},
 			"` + testSecondPoolCredential + `": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]}`
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 		"accounts": {
@@ -133,11 +133,11 @@ func chainProfileDoc(t *testing.T, accounts []string, pools ...config.Pool) stri
 	}
 	profile := `{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h", "allow_repos": ` +
 		string(repos) + `, "claude_accounts": ` + string(names) + `}`
-	profiles, err := json.Marshal(map[string]json.RawMessage{config.DefaultJobProfile: json.RawMessage(profile)})
+	profiles, err := json.Marshal(map[string]json.RawMessage{config.DefaultJobShape: json.RawMessage(profile)})
 	if err != nil {
 		t.Fatalf("the test's own profiles block does not marshal: %v", err)
 	}
-	node["profiles"] = profiles
+	node["job_shapes"] = profiles
 	doc, err := json.Marshal(node)
 	if err != nil {
 		t.Fatalf("the test's own policy document does not marshal: %v", err)
@@ -1121,6 +1121,14 @@ func TestARunWithNoSlipIsServedTheProjectsSources(t *testing.T) {
 				t.Errorf("grantCovers(nil, %s) = %v, want %v: a run with no slip is served the project's sources its "+
 					"repository is admitted to, and the launcher's pool is the one kind it does not have", tc.kind, got, tc.want)
 			}
+		}
+	})
+
+	t.Run("no slip and the launcher's pool alone: nothing to offer, not an unread state", func(t *testing.T) {
+		alone := chainFixture(t, routing.Table{{Match: testModel, Chain: []routing.Source{{Kind: routing.KindLauncherPool}}}}, pool)
+		w := alone.walk(t, callBody("no-slip"), nil)
+		if _, _, err := w.next(context.Background(), nil); !errors.Is(err, creds.ErrNoCandidates) {
+			t.Errorf("the walk answered %v, want ErrNoCandidates, which is refused as %s", err, ErrorNoCandidateCredentials)
 		}
 	})
 }

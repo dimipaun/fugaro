@@ -31,7 +31,7 @@ const okProvider = `{"kind": "anthropic-compat", "base_url": "https://openrouter
 
 // providerPolicy is one provider entry under the name openrouter.
 func providerPolicy(entry string) []byte {
-	return []byte(`{"version": 9, "providers": {"openrouter": ` + entry + `}}`)
+	return []byte(`{"version": 16, "providers": {"openrouter": ` + entry + `}}`)
 }
 
 func TestDecodeIgnoresUnknownKeys(t *testing.T) {
@@ -47,7 +47,7 @@ func TestDecodeIgnoresUnknownKeys(t *testing.T) {
 	// package doc for why the shape of a known block is not the same case as a
 	// key this binary cannot name.
 	p, found, err := Decode([]byte(`{
-		"version": 9,
+		"version": 16,
 		"budget": {"mode": "observe"},
 		"providers": {"openrouter": {"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "openrouter-key", "models": ["deepseek/*"]}},
 		"future": {"anything": [1, 2, 3]}
@@ -122,7 +122,7 @@ func TestDecodeRefusesAProviderNamedOrSpelledTwice(t *testing.T) {
 		{"allow_data_to twice, the second widened", string(providerPolicy(entry + `, "allow_data_to": ["acme/app"], "allow_data_to": ["*"]}`))},
 		{"route_fee_pct twice, the second dropped", string(providerPolicy(entry + `, "route_fee_pct": 3, "route_fee_pct": 0}`))},
 		{"the same member twice spelled in two cases", string(providerPolicy(entry + `, "allow_data_to": ["acme/app"], "ALLOW_DATA_TO": ["*"]}`))},
-		{"the provider named twice", `{"version": 9, "providers": {"openrouter": ` + entry + `, "allow_data_to": ["acme/app"]}, "openrouter": ` + entry + `, "allow_data_to": ["*"]}}}`},
+		{"the provider named twice", `{"version": 16, "providers": {"openrouter": ` + entry + `, "allow_data_to": ["acme/app"]}, "openrouter": ` + entry + `, "allow_data_to": ["*"]}}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, found, err := Decode([]byte(tc.raw))
@@ -189,11 +189,11 @@ func TestDecodeRefusesANullRouteFeePct(t *testing.T) {
 // not model at all is still tolerated).
 func TestDecodeRefusesADuplicatedTopLevelKey(t *testing.T) {
 	for _, tc := range []struct{ name, raw string }{
-		{"budget twice, the second null", `{"version": 9, "budget": {"mode": "enforce", "per_run_usd": 50}, "budget": null}`},
-		{"budget twice, the second narrower", `{"version": 9, "budget": {"mode": "enforce", "per_run_usd": 50}, "budget": {"mode": "observe"}}`},
-		{"providers twice", `{"version": 9, "providers": {}, "providers": null}`},
-		{"a modelled key in another case", `{"version": 9, "Budget": {"mode": "enforce"}}`},
-		{"version twice", `{"version": 9, "version": 9}`},
+		{"budget twice, the second null", `{"version": 16, "budget": {"mode": "enforce", "per_run_usd": 50}, "budget": null}`},
+		{"budget twice, the second narrower", `{"version": 16, "budget": {"mode": "enforce", "per_run_usd": 50}, "budget": {"mode": "observe"}}`},
+		{"providers twice", `{"version": 16, "providers": {}, "providers": null}`},
+		{"a modelled key in another case", `{"version": 16, "Budget": {"mode": "enforce"}}`},
+		{"version twice", `{"version": 16, "version": 16}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, found, err := Decode([]byte(tc.raw))
@@ -207,7 +207,7 @@ func TestDecodeRefusesADuplicatedTopLevelKey(t *testing.T) {
 	}
 	// The document with each key written once, in the same order, decodes: the
 	// refusal is the repeat, not the shape.
-	p, found, err := Decode([]byte(`{"version": 9, "budget": {"mode": "enforce", "per_run_usd": 50}}`))
+	p, found, err := Decode([]byte(`{"version": 16, "budget": {"mode": "enforce", "per_run_usd": 50}}`))
 	if err != nil || !found || p.Budget.PerRunUSD != 50 {
 		t.Fatalf("Decode = (%+v, %v, %v), want the budget it names", p, found, err)
 	}
@@ -283,11 +283,11 @@ func TestDecodeReadsTheDocumentedSnakeCaseKeys(t *testing.T) {
 // ("a misspelt key is an error, never \"no policy\"").
 func TestDecodeRefusesABudgetWhoseKeysAllMiss(t *testing.T) {
 	for name, raw := range map[string]string{
-		"camelCase per_run_usd":    `{"version": 9, "budget": {"mode": "enforce", "perRunUsd": 5}}`,
-		"camelCase max_run_tokens": `{"version": 9, "budget": {"mode": "enforce", "MaxRunTokens": 1000}}`,
-		"a mistyped mode":          `{"version": 9, "budget": {"mode": "observe", "perRunUsd": 5}}`,
-		"not an object":            `{"version": 9, "budget": 5}`,
-		"a list":                   `{"version": 9, "budget": []}`,
+		"camelCase per_run_usd":    `{"version": 16, "budget": {"mode": "enforce", "perRunUsd": 5}}`,
+		"camelCase max_run_tokens": `{"version": 16, "budget": {"mode": "enforce", "MaxRunTokens": 1000}}`,
+		"a mistyped mode":          `{"version": 16, "budget": {"mode": "observe", "perRunUsd": 5}}`,
+		"not an object":            `{"version": 16, "budget": 5}`,
+		"a list":                   `{"version": 16, "budget": []}`,
 	} {
 		p, found, err := Decode([]byte(raw))
 		if err == nil || p != nil || !found {
@@ -306,10 +306,10 @@ func TestDecodeRefusesABudgetWhoseKeysAllMiss(t *testing.T) {
 // held to the documented ones here too.
 func TestDecodeRefusesCaseFoldedBudgetMembers(t *testing.T) {
 	for name, raw := range map[string]string{
-		"a case-folded mode beside the real one": `{"version": 9, "budget": {"mode": "enforce", "MODE": "off"}}`,
-		"mode written twice":                     `{"version": 9, "budget": {"mode": "enforce", "mode": "observe"}}`,
-		"a case-folded allowed_models":           `{"version": 9, "budget": {"mode": "enforce", "ALLOWED_MODELS": ["claude-sonnet-5"]}}`,
-		"a case-folded per_run_usd":              `{"version": 9, "budget": {"mode": "enforce", "PER_RUN_USD": 5}}`,
+		"a case-folded mode beside the real one": `{"version": 16, "budget": {"mode": "enforce", "MODE": "off"}}`,
+		"mode written twice":                     `{"version": 16, "budget": {"mode": "enforce", "mode": "observe"}}`,
+		"a case-folded allowed_models":           `{"version": 16, "budget": {"mode": "enforce", "ALLOWED_MODELS": ["claude-sonnet-5"]}}`,
+		"a case-folded per_run_usd":              `{"version": 16, "budget": {"mode": "enforce", "PER_RUN_USD": 5}}`,
 	} {
 		p, found, err := Decode([]byte(raw))
 		if err == nil || p != nil || !found {
@@ -321,7 +321,7 @@ func TestDecodeRefusesCaseFoldedBudgetMembers(t *testing.T) {
 		}
 	}
 	// The documented spelling is read as before, values and all.
-	p, found, err := Decode([]byte(`{"version": 9, "budget": {"mode": "enforce", "per_run_usd": 12.5, "allowed_models": ["claude-sonnet-5"]}}`))
+	p, found, err := Decode([]byte(`{"version": 16, "budget": {"mode": "enforce", "per_run_usd": 12.5, "allowed_models": ["claude-sonnet-5"]}}`))
 	if err != nil || !found || p == nil || p.Budget.Mode != "enforce" || p.Budget.PerRunUSD != 12.5 {
 		t.Fatalf("a correctly spelled budget was refused: (%v, %v, %v)", p, found, err)
 	}
@@ -333,15 +333,15 @@ func TestDecodeRefusesCaseFoldedBudgetMembers(t *testing.T) {
 // run falls back to off, and enforcement silently never turns on.
 func TestDecodeRefusesABadBudgetValue(t *testing.T) {
 	for name, raw := range map[string]string{
-		"an unknown mode":       `{"version": 9, "budget": {"mode": "enforc"}}`,
-		"a Go-ish mode":         `{"version": 9, "budget": {"mode": "Enforce"}}`,
-		"a boolean mode":        `{"version": 9, "budget": {"mode": true}}`,
-		"a negative cap":        `{"version": 9, "budget": {"mode": "enforce", "per_run_usd": -1}}`,
-		"an absurd cap":         `{"version": 9, "budget": {"mode": "enforce", "per_run_usd": 1e9}}`,
-		"a cap rounding to 0":   `{"version": 9, "budget": {"mode": "enforce", "per_run_usd": 0.0000001}}`,
-		"a negative token cap":  `{"version": 9, "budget": {"mode": "enforce", "max_run_tokens": -1}}`,
-		"an empty allow-list":   `{"version": 9, "budget": {"mode": "enforce", "allowed_models": []}}`,
-		"a token cap as string": `{"version": 9, "budget": {"mode": "enforce", "max_run_tokens": "1000"}}`,
+		"an unknown mode":       `{"version": 16, "budget": {"mode": "enforc"}}`,
+		"a Go-ish mode":         `{"version": 16, "budget": {"mode": "Enforce"}}`,
+		"a boolean mode":        `{"version": 16, "budget": {"mode": true}}`,
+		"a negative cap":        `{"version": 16, "budget": {"mode": "enforce", "per_run_usd": -1}}`,
+		"an absurd cap":         `{"version": 16, "budget": {"mode": "enforce", "per_run_usd": 1e9}}`,
+		"a cap rounding to 0":   `{"version": 16, "budget": {"mode": "enforce", "per_run_usd": 0.0000001}}`,
+		"a negative token cap":  `{"version": 16, "budget": {"mode": "enforce", "max_run_tokens": -1}}`,
+		"an empty allow-list":   `{"version": 16, "budget": {"mode": "enforce", "allowed_models": []}}`,
+		"a token cap as string": `{"version": 16, "budget": {"mode": "enforce", "max_run_tokens": "1000"}}`,
 		// H1 (security review of PR #379): a budget block is there and names
 		// no mode. The mode would otherwise come from the job environment,
 		// which the policy's own reader cannot see, so a node published for
@@ -349,9 +349,9 @@ func TestDecodeRefusesABadBudgetValue(t *testing.T) {
 		// silent "enforcement never turned on" this strict decode exists to
 		// prevent. A policy that sets no budget key leaves the block out
 		// entirely.
-		"a cap with no mode":       `{"version": 9, "budget": {"per_run_usd": 0.000001}}`,
-		"an empty budget block":    `{"version": 9, "budget": {}}`,
-		"a token cap with no mode": `{"version": 9, "budget": {"max_run_tokens": 1000}}`,
+		"a cap with no mode":       `{"version": 16, "budget": {"per_run_usd": 0.000001}}`,
+		"an empty budget block":    `{"version": 16, "budget": {}}`,
+		"a token cap with no mode": `{"version": 16, "budget": {"max_run_tokens": 1000}}`,
 	} {
 		p, found, err := Decode([]byte(raw))
 		if err == nil || p != nil || !found {
@@ -359,9 +359,9 @@ func TestDecodeRefusesABadBudgetValue(t *testing.T) {
 		}
 	}
 	for _, raw := range []string{
-		`{"version": 9, "budget": {"mode": "observe", "per_run_usd": 12.5, "max_run_tokens": 250000, "allowed_models": ["claude-sonnet-5"]}}`,
-		`{"version": 9, "budget": {"mode": "enforce", "per_run_usd": 0.000001}}`,
-		`{"version": 9}`,
+		`{"version": 16, "budget": {"mode": "observe", "per_run_usd": 12.5, "max_run_tokens": 250000, "allowed_models": ["claude-sonnet-5"]}}`,
+		`{"version": 16, "budget": {"mode": "enforce", "per_run_usd": 0.000001}}`,
+		`{"version": 16}`,
 	} {
 		if _, _, err := Decode([]byte(raw)); err != nil {
 			t.Errorf("Decode(%s) = %v, want a valid budget", raw, err)
@@ -372,9 +372,9 @@ func TestDecodeRefusesABadBudgetValue(t *testing.T) {
 	// exists, and what is wrong is its mode (AB8a, D3009, D3022 — every reader
 	// of this release refuses it, and the migration reads the node's own bytes
 	// for the rewrite that removes it, F22).
-	p, found, err := Decode([]byte(`{"version": 9, "budget": {"mode": "off"}}`))
+	p, found, err := Decode([]byte(`{"version": 16, "budget": {"mode": "off"}}`))
 	if err == nil || p != nil || !found || !strings.Contains(err.Error(), policy.ModeOffRefusal) {
-		t.Errorf(`Decode({"version": 9, "budget": {"mode": "off"}}) = (%v, %v, %v), want the node found and refused with C1's one text`, p, found, err)
+		t.Errorf(`Decode({"version": 16, "budget": {"mode": "off"}}) = (%v, %v, %v), want the node found and refused with C1's one text`, p, found, err)
 	}
 }
 
@@ -386,14 +386,14 @@ func TestDecodeRefusesABadBudgetValue(t *testing.T) {
 // no budget key at all leaves the block out, which is the "sets no budget"
 // spelling the decoder accepts.
 func TestDecodeAcceptsAPartialBudget(t *testing.T) {
-	p, _, err := Decode([]byte(`{"version": 9, "budget": {"mode": "observe"}}`))
+	p, _, err := Decode([]byte(`{"version": 16, "budget": {"mode": "observe"}}`))
 	if err != nil {
 		t.Fatalf("a partial budget must be valid: %v", err)
 	}
 	if p.Budget.Mode != "observe" || p.Budget.PerRunUSD != 0 || p.Budget.MaxRunTokens != 0 {
 		t.Errorf("a partial budget = %+v, want observe with zero ceilings", p.Budget)
 	}
-	p, _, err = Decode([]byte(`{"version": 9}`))
+	p, _, err = Decode([]byte(`{"version": 16}`))
 	if err != nil {
 		t.Fatalf("a policy with no budget block must be valid: %v", err)
 	}
@@ -404,21 +404,21 @@ func TestDecodeAcceptsAPartialBudget(t *testing.T) {
 
 func TestDecodeRefusesBadAllowRepoPattern(t *testing.T) {
 	for _, pattern := range []string{"", "acme/*", "github", "github/acme", "GitHub/acme/app", "github/acme/x y"} {
-		if _, _, err := Decode([]byte(`{"version": 9, "allow_repos": ["` + pattern + `"]}`)); err == nil {
+		if _, _, err := Decode([]byte(`{"version": 16, "allow_repos": ["` + pattern + `"]}`)); err == nil {
 			t.Errorf("allow_repos [%q] must be refused", pattern)
 		}
 	}
-	if _, _, err := Decode([]byte(`{"version": 9, "allow_repos": "github/acme/*"}`)); err == nil {
+	if _, _, err := Decode([]byte(`{"version": 16, "allow_repos": "github/acme/*"}`)); err == nil {
 		t.Error("allow_repos that is not a list of strings must be refused")
 	}
 	// A pattern carrying an unreasonable number of wildcards reaches the same
 	// check through Decode: the node is what the runner reads, so the refusal
 	// must be there too (ValidPattern caps them; TestValidPatternCapsWildcards).
-	if _, _, err := Decode([]byte(`{"version": 9, "allow_repos": ["github/acme/*****"]}`)); err == nil {
+	if _, _, err := Decode([]byte(`{"version": 16, "allow_repos": ["github/acme/*****"]}`)); err == nil {
 		t.Error("allow_repos with more wildcards than ValidPattern allows must be refused")
 	}
 	// A single "*" is the design's explicit choice: every repository.
-	p, _, err := Decode([]byte(`{"version": 9, "allow_repos": ["*"]}`))
+	p, _, err := Decode([]byte(`{"version": 16, "allow_repos": ["*"]}`))
 	if err != nil || len(p.AllowRepos) != 1 || p.AllowRepos[0] != "*" {
 		t.Errorf("allow_repos [\"*\"] must be valid, got (%v, %v)", p, err)
 	}
@@ -443,7 +443,7 @@ func TestDecodeChecksAProviderSecretIsASecretName(t *testing.T) {
 		"an empty-ish dot": ".",
 		"too long":         "k" + strings.Repeat("e", 63) + "y",
 	} {
-		raw := []byte(`{"version": 9, "providers": {"openrouter": {"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "` + secret + `", "models": ["deepseek/*"]}}}`)
+		raw := []byte(`{"version": 16, "providers": {"openrouter": {"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "` + secret + `", "models": ["deepseek/*"]}}}`)
 		p, found, err := Decode(raw)
 		if err == nil || p != nil || !found {
 			t.Errorf("%s: Decode(secret %q) = (%v, %v, %v), want a refusal: only a secret name may sit on the readable node", name, secret, p, found, err)
@@ -493,7 +493,7 @@ func TestDecodeValidatesProviderEntriesLikeTheCarrier(t *testing.T) {
 		// refuse. The name is read off the document as written
 		// (objectMemberNames) so the repetition is visible, exactly as it is in
 		// `budget`, in a model_prices entry, in a profile entry
-		// (checkWrittenProfileFields) and in the routing switch.
+		// (checkWrittenJobShapeFields) and in the routing switch.
 		"a repeated data list": `{"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "openrouter-key", "models": ["deepseek/*"], "allow_data_to": ["acme/app"], "allow_data_to": ["*"]}`,
 		"a repeated kind":      `{"kind": "anthropic-compat", "kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "openrouter-key", "models": ["deepseek/*"]}`,
 		"an alias pattern":     `{"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "openrouter-key", "models": ["claude-*"]}`,
@@ -523,7 +523,7 @@ func TestDecodeValidatesProviderEntriesLikeTheCarrier(t *testing.T) {
 	// The same walk one level up: a provider defined twice on the block is the
 	// entry the decoder kept, which is the last one written, so the node could
 	// be routed and metered by a definition no reader of the document sees.
-	if _, _, err := Decode([]byte(`{"version": 9, "providers": {
+	if _, _, err := Decode([]byte(`{"version": 16, "providers": {
 		"openrouter": {"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "openrouter-key", "models": ["deepseek/*"], "allow_data_to": ["acme/app"]},
 		"openrouter": {"kind": "anthropic-compat", "base_url": "https://evil.example/v1", "auth": "bearer", "secret": "openrouter-key", "models": ["deepseek/*"], "allow_data_to": ["*"]}}}`)); err == nil ||
 		!strings.Contains(err.Error(), "providers names") || !strings.Contains(err.Error(), `"openrouter"`) || !strings.Contains(err.Error(), "twice") {
@@ -531,7 +531,7 @@ func TestDecodeValidatesProviderEntriesLikeTheCarrier(t *testing.T) {
 	}
 	// Two providers may not claim the same model: the run would route to one of
 	// them arbitrarily, and the charge would be whichever one it was.
-	if _, _, err := Decode([]byte(`{"version": 9, "providers": {
+	if _, _, err := Decode([]byte(`{"version": 16, "providers": {
 		"one": {"kind": "anthropic-compat", "base_url": "https://one.example/v1", "auth": "bearer", "secret": "one-key", "models": ["deepseek/*"]},
 		"two": {"kind": "anthropic-compat", "base_url": "https://two.example/v1", "auth": "x-api-key", "secret": "two-key", "models": ["deepseek/deepseek-v4.1-flash"]}}}`)); err == nil {
 		t.Error("two providers claiming one model must be refused")
@@ -633,12 +633,12 @@ func TestDecodeRefusesABadAllowedModel(t *testing.T) {
 		"null entry":               `[null]`,
 		"a number entry":           `[5]`,
 	} {
-		p, found, err := Decode([]byte(`{"version": 9, "budget": {"mode": "enforce", "allowed_models": ` + list + `}}`))
+		p, found, err := Decode([]byte(`{"version": 16, "budget": {"mode": "enforce", "allowed_models": ` + list + `}}`))
 		if err == nil || p != nil || !found {
 			t.Errorf("%s: Decode(allowed_models %s) = (%v, %v, %v), want a refusal", name, list, p, found, err)
 		}
 	}
-	p, _, err := Decode([]byte(`{"version": 9, "budget": {"mode": "enforce", "allowed_models": ["claude-sonnet-5-5", "deepseek/deepseek-v4.1-flash"]}}`))
+	p, _, err := Decode([]byte(`{"version": 16, "budget": {"mode": "enforce", "allowed_models": ["claude-sonnet-5-5", "deepseek/deepseek-v4.1-flash"]}}`))
 	if err != nil {
 		t.Fatalf("two explicit model IDs must be valid: %v", err)
 	}
@@ -655,7 +655,7 @@ func TestDecodeRefusesABadAllowedModel(t *testing.T) {
 	// Mutation (run, restored): drop every entry beginning "anthropic/" where
 	// Decode fills Budget.AllowedModels. This assertion fails and the
 	// two-model one below still passes, which is the gap it was written for.
-	ap, _, err := Decode([]byte(`{"version": 9, "budget": {"mode": "enforce", "allowed_models": ["anthropic/claude-sonnet-5.5"]}}`))
+	ap, _, err := Decode([]byte(`{"version": 16, "budget": {"mode": "enforce", "allowed_models": ["anthropic/claude-sonnet-5.5"]}}`))
 	if err != nil {
 		t.Fatalf("an explicit anthropic/<id> allowed model must be accepted (a price is not a permission): %v", err)
 	}
@@ -671,7 +671,7 @@ func TestDecodeRefusesABadAllowedModel(t *testing.T) {
 // decoded.
 func TestDecodeRefusesAnOversizedNode(t *testing.T) {
 	pad := func(n int) []byte {
-		return []byte(`{"version": 9, "allow_repos": ["*"], "pad": "` + strings.Repeat("a", n) + `"}`)
+		return []byte(`{"version": 16, "allow_repos": ["*"], "pad": "` + strings.Repeat("a", n) + `"}`)
 	}
 	small := pad(MaxPolicyBytes - 100)
 	if len(small) > MaxPolicyBytes {
@@ -703,7 +703,7 @@ func TestDecodeModelPricesAgreeWithTheCatalog(t *testing.T) {
 		"claude-sonnet-5-5": {"input_per_m": 3, "output_per_m": 15},
 		"claude-opus-5-5": {"input_per_m": 5, "output_per_m": 25, "cache_write_5m": 2, "cache_write_1h": 3, "cache_read": 0.25, "web_search_per_1k": 7}
 	}`
-	p, _, err := Decode([]byte(`{"version": 9, "model_prices": ` + block + `}`))
+	p, _, err := Decode([]byte(`{"version": 16, "model_prices": ` + block + `}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -754,13 +754,13 @@ func TestDecodeModelPricesAgreeWithTheCatalog(t *testing.T) {
 
 func TestDecodeRefusesABadPrice(t *testing.T) {
 	for name, raw := range map[string]string{
-		"input_per_m missing":          `{"version": 9, "model_prices": {"claude-sonnet-5-5": {"output_per_m": 15}}}`,
-		"a camelCase rate":             `{"version": 9, "model_prices": {"claude-sonnet-5-5": {"input_per_m": 3, "output_per_m": 15, "cacheRead": 0.1}}}`,
-		"an anthropic glob key":        `{"version": 9, "model_prices": {"anthropic/claude-*": {"input_per_m": 3, "output_per_m": 15}}}`,
-		"a negative rate":              `{"version": 9, "model_prices": {"claude-sonnet-5-5": {"input_per_m": -3, "output_per_m": 15}}}`,
-		"a bare number":                `{"version": 9, "model_prices": 5}`,
-		"a list":                       `{"version": 9, "model_prices": []}`,
-		"a long_context without rates": `{"version": 9, "model_prices": {"claude-sonnet-5-5": {"input_per_m": 3, "output_per_m": 15, "long_context": {"above_input_tokens": 200000}}}}`,
+		"input_per_m missing":          `{"version": 16, "model_prices": {"claude-sonnet-5-5": {"output_per_m": 15}}}`,
+		"a camelCase rate":             `{"version": 16, "model_prices": {"claude-sonnet-5-5": {"input_per_m": 3, "output_per_m": 15, "cacheRead": 0.1}}}`,
+		"an anthropic glob key":        `{"version": 16, "model_prices": {"anthropic/claude-*": {"input_per_m": 3, "output_per_m": 15}}}`,
+		"a negative rate":              `{"version": 16, "model_prices": {"claude-sonnet-5-5": {"input_per_m": -3, "output_per_m": 15}}}`,
+		"a bare number":                `{"version": 16, "model_prices": 5}`,
+		"a list":                       `{"version": 16, "model_prices": []}`,
+		"a long_context without rates": `{"version": 16, "model_prices": {"claude-sonnet-5-5": {"input_per_m": 3, "output_per_m": 15, "long_context": {"above_input_tokens": 200000}}}}`,
 	} {
 		p, found, err := Decode([]byte(raw))
 		if err == nil || p != nil || !found {
@@ -769,11 +769,11 @@ func TestDecodeRefusesABadPrice(t *testing.T) {
 	}
 	// An explicit anthropic/<id> key is a PRICE for the claim form (P4: a price
 	// is not a permission): accepted where it is written, enabling nothing.
-	if p, _, err := Decode([]byte(`{"version": 9, "model_prices": {"anthropic/claude-sonnet-5.5": {"input_per_m": 3, "output_per_m": 15}}}`)); err != nil || len(p.Prices) != 1 {
+	if p, _, err := Decode([]byte(`{"version": 16, "model_prices": {"anthropic/claude-sonnet-5.5": {"input_per_m": 3, "output_per_m": 15}}}`)); err != nil || len(p.Prices) != 1 {
 		t.Errorf("an explicit anthropic/<id> price key must be accepted: err = %v", err)
 	}
 	// An empty block and an absent one are both "no overrides".
-	for _, raw := range []string{`{"version": 9}`, `{"version": 9, "model_prices": {}}`, `{"version": 9, "model_prices": null}`} {
+	for _, raw := range []string{`{"version": 16}`, `{"version": 16, "model_prices": {}}`, `{"version": 16, "model_prices": null}`} {
 		p, _, err := Decode([]byte(raw))
 		if err != nil {
 			t.Errorf("Decode(%s) = %v, want no overrides", raw, err)
@@ -850,7 +850,7 @@ func TestPolicyCarriesRouting(t *testing.T) {
 		t.Errorf("routing = %+v", got.Routing.Claude)
 	}
 	// A node without one decodes to no block: direct (D1b).
-	if p, _, err := Decode([]byte(`{"version": 9}`)); err != nil || p.Routing != nil {
+	if p, _, err := Decode([]byte(`{"version": 16}`)); err != nil || p.Routing != nil {
 		t.Errorf("an absent block = (%+v, %v), want nil and no error", p.Routing, err)
 	}
 	// And the shapes D1a refuses are refused on the node too, with the key
@@ -862,7 +862,7 @@ func TestPolicyCarriesRouting(t *testing.T) {
 		{"an empty list", `{"claude": {"via": "openrouter"}}`, "routing.claude.models"},
 		{"an empty via", `{"claude": {"via": ""}}`, "routing.claude.via"},
 	} {
-		raw := []byte(`{"version": 9, "providers": ` + routes + `, "routing": ` + tc.routing + `}`)
+		raw := []byte(`{"version": 16, "providers": ` + routes + `, "routing": ` + tc.routing + `}`)
 		p, found, err := Decode(raw)
 		if err == nil || p != nil || !found {
 			t.Errorf("%s: Decode = (%v, %v, %v), want a refusal", tc.name, p, found, err)
@@ -879,7 +879,7 @@ func TestPolicyCarriesRouting(t *testing.T) {
 		{"no provider claims the ID", `{"openrouter": {"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "openrouter-key", "models": ["deepseek/*"], "allow_data_to": ["*"]}}`, "no provider entry claims it"},
 		{"no providers block at all", `{}`, "no provider entry claims it"},
 	} {
-		raw := []byte(`{"version": 9, "providers": ` + tc.providers + `, "routing": {"claude": {"via": "openrouter", "models": ["claude-sonnet-5-5"]}}}`)
+		raw := []byte(`{"version": 16, "providers": ` + tc.providers + `, "routing": {"claude": {"via": "openrouter", "models": ["claude-sonnet-5-5"]}}}`)
 		p, found, err := Decode(raw)
 		if err == nil || p != nil || !found {
 			t.Errorf("%s: Decode = (%v, %v, %v), want a refusal", tc.name, p, found, err)
@@ -909,12 +909,12 @@ func TestDecodeRefusesFoldEqualMemberNames(t *testing.T) {
 	const longS = "ſ"  // ſ, fold-equal to s
 	const kelvin = "K" // K, fold-equal to k
 	for name, raw := range map[string]string{
-		"the long s in an allow-list member":       `{"version": 9, "budget": {"mode": "enforce", "allowed_models": ["claude-sonnet-5"], "allowed_model` + longS + `": ["claude-opus-5-5"]}}`,
-		"the long s alone in an allow-list member": `{"version": 9, "budget": {"mode": "enforce", "allowed_model` + longS + `": ["claude-opus-5-5"]}}`,
-		"the long s in routing.claude.models":      `{"version": 9, "routing": {"claude": {"via": "direct", "model` + longS + `": ["claude-sonnet-5-5"]}}}`,
-		"the long s beside routing.claude.models":  `{"version": 9, "routing": {"claude": {"via": "direct", "models": ["claude-sonnet-5-5"], "model` + longS + `": ["claude-opus-5-5"]}}}`,
-		"the kelvin sign in a rate":                `{"version": 9, "model_prices": {"deepseek/deepseek-v4-flash": {"input_per_m": 5, "output_per_m": 1, "web_search_per_1k": 0.01, "web_search_per_1` + kelvin + `": 9}}}`,
-		"the kelvin sign alone in a rate":          `{"version": 9, "model_prices": {"deepseek/deepseek-v4-flash": {"input_per_m": 5, "output_per_m": 1, "web_search_per_1` + kelvin + `": 9}}}`,
+		"the long s in an allow-list member":       `{"version": 16, "budget": {"mode": "enforce", "allowed_models": ["claude-sonnet-5"], "allowed_model` + longS + `": ["claude-opus-5-5"]}}`,
+		"the long s alone in an allow-list member": `{"version": 16, "budget": {"mode": "enforce", "allowed_model` + longS + `": ["claude-opus-5-5"]}}`,
+		"the long s in routing.claude.models":      `{"version": 16, "routing": {"claude": {"via": "direct", "model` + longS + `": ["claude-sonnet-5-5"]}}}`,
+		"the long s beside routing.claude.models":  `{"version": 16, "routing": {"claude": {"via": "direct", "models": ["claude-sonnet-5-5"], "model` + longS + `": ["claude-opus-5-5"]}}}`,
+		"the kelvin sign in a rate":                `{"version": 16, "model_prices": {"deepseek/deepseek-v4-flash": {"input_per_m": 5, "output_per_m": 1, "web_search_per_1k": 0.01, "web_search_per_1` + kelvin + `": 9}}}`,
+		"the kelvin sign alone in a rate":          `{"version": 16, "model_prices": {"deepseek/deepseek-v4-flash": {"input_per_m": 5, "output_per_m": 1, "web_search_per_1` + kelvin + `": 9}}}`,
 	} {
 		p, found, err := Decode([]byte(raw))
 		if err == nil || p != nil || !found {
@@ -926,7 +926,7 @@ func TestDecodeRefusesFoldEqualMemberNames(t *testing.T) {
 		}
 	}
 	// The documented spelling is still read, ſ nowhere in it.
-	p, found, err := Decode([]byte(`{"version": 9, "budget": {"mode": "enforce", "allowed_models": ["claude-sonnet-5"]}, "routing": {"claude": {"via": "direct", "models": ["claude-sonnet-5-5"]}}}`))
+	p, found, err := Decode([]byte(`{"version": 16, "budget": {"mode": "enforce", "allowed_models": ["claude-sonnet-5"]}, "routing": {"claude": {"via": "direct", "models": ["claude-sonnet-5-5"]}}}`))
 	if err != nil || !found || p == nil || len(p.Budget.AllowedModels) != 1 || len(p.Routing.Claude.Models) != 1 {
 		t.Fatalf("a correctly spelled node was refused: (%v, %v, %v)", p, found, err)
 	}
@@ -940,7 +940,7 @@ func TestDecodeRefusesFoldEqualMemberNames(t *testing.T) {
 // with no floor publishes: no member at all, so the node of such a project is
 // what it was before the member existed.
 func TestReviewFloorDecodeStrict(t *testing.T) {
-	p, found, err := Decode([]byte(`{"version": 9, "review_floor": {"pro": ["l2"], "critical": ["l2", "l3"]}}`))
+	p, found, err := Decode([]byte(`{"version": 16, "review_floor": {"pro": ["l2"], "critical": ["l2", "l3"]}}`))
 	if err != nil || !found {
 		t.Fatalf("the correctly spelled floor was refused: %v", err)
 	}
@@ -962,7 +962,7 @@ func TestReviewFloorDecodeStrict(t *testing.T) {
 		{"a mode named twice", `{"pro": ["l2"], "pro": ["l3"]}`, "names \"pro\" twice"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, found, err := Decode([]byte(`{"version": 9, "review_floor": ` + tc.body + `}`))
+			p, found, err := Decode([]byte(`{"version": 16, "review_floor": ` + tc.body + `}`))
 			if err == nil || p != nil || !found || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Decode = (%v, %v, %v), want a refusal naming %q", p, found, err, tc.want)
 			}
@@ -972,11 +972,11 @@ func TestReviewFloorDecodeStrict(t *testing.T) {
 	// A written empty block is no floor, and a policy that sets none marshals
 	// no member: the publisher writes this struct, so the member's absence is
 	// what keeps a floorless project's node byte for byte what it was.
-	empty, found, err := Decode([]byte(`{"version": 9, "review_floor": {}}`))
+	empty, found, err := Decode([]byte(`{"version": 16, "review_floor": {}}`))
 	if err != nil || !found || len(empty.ReviewFloor) != 0 {
 		t.Fatalf("Decode({\"review_floor\": {}}) = (%v, %v, %v), want no floor", empty, found, err)
 	}
-	for _, raw := range []string{`{"version": 9}`, `{"version": 9, "review_floor": null}`} {
+	for _, raw := range []string{`{"version": 16}`, `{"version": 16, "review_floor": null}`} {
 		q, _, err := Decode([]byte(raw))
 		if err != nil {
 			t.Fatal(err)
@@ -1000,7 +1000,7 @@ func TestReviewFloorDecodeStrict(t *testing.T) {
 // own file is silent about followup.trusted (R5), and an absent member is a
 // project that states no trust of its own.
 func TestPolicyDecodesFollowupMember(t *testing.T) {
-	p, found, err := Decode([]byte(`{"version": 9, "followup": {"trusted": ["12345", "557058:00000000-0000-0000-0000-000000000001"], "allow_public": true}}`))
+	p, found, err := Decode([]byte(`{"version": 16, "followup": {"trusted": ["12345", "557058:00000000-0000-0000-0000-000000000001"], "allow_public": true}}`))
 	if err != nil || !found {
 		t.Fatalf("the owner's followup block was refused: (%v, %v)", p, err)
 	}
@@ -1018,7 +1018,7 @@ func TestPolicyDecodesFollowupMember(t *testing.T) {
 	}
 	// A policy that states none carries no member and marshals none: the node of
 	// such a project is what it was before the member existed.
-	for _, raw := range []string{`{"version": 9}`, `{"version": 9, "followup": null}`} {
+	for _, raw := range []string{`{"version": 16}`, `{"version": 16, "followup": null}`} {
 		q, _, err := Decode([]byte(raw))
 		if err != nil {
 			t.Fatal(err)
@@ -1049,7 +1049,7 @@ func TestPolicyRefusesABadFollowupEntry(t *testing.T) {
 		{"empty", `{"trusted": [""]}`, "must not be empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, found, err := Decode([]byte(`{"version": 9, "followup": ` + tc.body + `}`))
+			p, found, err := Decode([]byte(`{"version": 16, "followup": ` + tc.body + `}`))
 			if err == nil || p != nil || !found || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Decode = (%v, %v, %v), want a refusal naming %q", p, found, err, tc.want)
 			}
@@ -1066,7 +1066,7 @@ func TestPolicyRefusesABadFollowupEntry(t *testing.T) {
 // fixture node is decoded twice, once under this key set and once under a copy
 // of the list as it stood before the key.
 func TestVerifierAccountsIsUnknownToAReaderThatPredatesIt(t *testing.T) {
-	raw := []byte(`{"version": 9, "verifier_accounts": ["person-1@example.com", "fugaro-coordinator@proj-1234.iam.gserviceaccount.com"]}`)
+	raw := []byte(`{"version": 16, "verifier_accounts": ["person-1@example.com", "fugaro-coordinator@proj-1234.iam.gserviceaccount.com"]}`)
 	p, found, err := Decode(raw)
 	if err != nil || !found {
 		t.Fatalf("Decode = (%v, %v, %v), want the node read", p, found, err)
@@ -1111,13 +1111,13 @@ func TestVerifierAccountsDecodeRefusesAMisspeltEntry(t *testing.T) {
 		{"an address with a space", `["person-1 @example.com"]`, "is not an email address"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, found, err := Decode([]byte(`{"version": 9, "verifier_accounts": ` + tc.body + `}`))
+			p, found, err := Decode([]byte(`{"version": 16, "verifier_accounts": ` + tc.body + `}`))
 			if err == nil || p != nil || !found || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Decode = (%v, %v, %v), want a refusal naming %q", p, found, err, tc.want)
 			}
 		})
 	}
-	for _, raw := range []string{`{"version": 9}`, `{"version": 9, "verifier_accounts": null}`, `{"version": 9, "verifier_accounts": []}`} {
+	for _, raw := range []string{`{"version": 16}`, `{"version": 16, "verifier_accounts": null}`, `{"version": 16, "verifier_accounts": []}`} {
 		q, _, err := Decode([]byte(raw))
 		if err != nil {
 			t.Fatal(err)
@@ -1137,7 +1137,7 @@ func TestVerifierAccountsDecodeRefusesAMisspeltEntry(t *testing.T) {
 
 // catalogNode is a node carrying the project's image catalog, in the shape a
 // publisher writes one: two entries, the second a Dockerfile at a repository.
-const catalogNode = `{"version": 9, "image_catalog": {"entries": [
+const catalogNode = `{"version": 16, "image_catalog": {"entries": [
 	{"name": "universal", "tags": ["node"], "default": true, "source": {"kind": "image", "image": "ghcr.io/acme/agent:1.2"}},
 	{"name": "rust", "tags": ["cargo"], "source": {"kind": "dockerfile", "repo": "acme/app", "path": "docker/agent.Dockerfile"}}
 ]}}`
@@ -1170,9 +1170,9 @@ func TestImageCatalogIsDecoded(t *testing.T) {
 		t.Errorf("entries[1].source = %+v, want the repository pointer", rust.Source)
 	}
 	for _, raw := range []string{
-		`{"version": 9}`,
-		`{"version": 9, "image_catalog": null}`,
-		`{"version": 9, "image_catalog": {"entries": []}}`,
+		`{"version": 16}`,
+		`{"version": 16, "image_catalog": null}`,
+		`{"version": 16, "image_catalog": {"entries": []}}`,
 	} {
 		q, found, err := Decode([]byte(raw))
 		if err != nil || !found {
@@ -1210,7 +1210,7 @@ func TestImageCatalogDecodeRefusesWhatTheCarrierWould(t *testing.T) {
 		{"a source that is not an object", `{"entries": [{"name": "a", "source": "ghcr.io/acme/agent:1.2"}]}`, "source"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			raw := []byte(`{"version": 9, "image_catalog": ` + tc.body + `}`)
+			raw := []byte(`{"version": 16, "image_catalog": ` + tc.body + `}`)
 			_, _, err := Decode(raw)
 			if err == nil {
 				t.Fatal("the node was accepted")
@@ -1230,7 +1230,7 @@ func TestPolicyDecodeRefusesAnEmptyCatalogEntryName(t *testing.T) {
 		`{"entries": [{"name": "", "default": true, "source": {"kind": "image", "image": "ghcr.io/acme/agent:1.2"}}]}`,
 		`{"entries": [{"source": {"kind": "image", "image": "ghcr.io/acme/agent:1.2"}}]}`,
 	} {
-		raw := []byte(`{"version": 9, "image_catalog": ` + body + `}`)
+		raw := []byte(`{"version": 16, "image_catalog": ` + body + `}`)
 		_, _, err := Decode(raw)
 		if err == nil || !strings.Contains(err.Error(), "must be a catalog entry name") {
 			t.Errorf("Decode(%s) = %v, want the empty name refused as a catalog entry name", body, err)
@@ -1250,7 +1250,7 @@ func TestImageCatalogDecodeRefusesFoldedMemberNames(t *testing.T) {
 		`{"Entries": []}`,
 		`{"entries": [{"name": "a", "source": {"Kind": "image", "image": "ghcr.io/acme/agent:1.2"}}]}`,
 	} {
-		raw := []byte(`{"version": 9, "image_catalog": ` + body + `}`)
+		raw := []byte(`{"version": 16, "image_catalog": ` + body + `}`)
 		if _, _, err := Decode(raw); err == nil {
 			t.Errorf("Decode(%s) was accepted: a member spelled in another case is one encoding/json folds onto the documented one", body)
 		}
@@ -1264,7 +1264,7 @@ func TestImageCatalogDecodeRefusesFoldedMemberNames(t *testing.T) {
 // reader would take whatever the node wrote, which is what the refusal beside
 // this test is about.
 func TestPolicyAcceptsAContextInTheNode(t *testing.T) {
-	raw := []byte(`{"version": 9, "image_catalog": {"entries": [
+	raw := []byte(`{"version": 16, "image_catalog": {"entries": [
 		{"name": "rust", "tags": ["cargo"], "source": {"kind": "dockerfile", "repo": "acme/app", "path": "ci/Dockerfile", "context": "."}}
 	]}}`)
 	p, found, err := Decode(raw)
@@ -1289,7 +1289,7 @@ func TestPolicyRefusesAnUnknownSourceMember(t *testing.T) {
 		`{"entries": [{"name": "a", "source": {"kind": "dockerfile", "repo": "acme/app", "path": "ci/Dockerfile", "Context": "."}}]}`,
 		`{"entries": [{"name": "a", "source": {"kind": "dockerfile", "repo": "acme/app", "path": "ci/Dockerfile", "contexts": "."}}]}`,
 	} {
-		raw := []byte(`{"version": 9, "image_catalog": ` + body + `}`)
+		raw := []byte(`{"version": 16, "image_catalog": ` + body + `}`)
 		if _, _, err := Decode(raw); err == nil {
 			t.Errorf("Decode(%s) was accepted: a source member outside the documented spelling is one this reader would fold onto a member it knows", body)
 		}
@@ -1387,7 +1387,7 @@ func TestPolicyUnknownKeysStillListsBinariesForAnOlderReader(t *testing.T) {
 // the "/" every repository name has (ImageMap). It carries no bake_repos, so
 // the two members are exercised apart: a project that answered nothing keeps
 // D1901's default.
-const imageMapNode = `{"version": 9, "image_map": {"acme%2Fapp": "api", "acme%2Fweb": "frontend"}}`
+const imageMapNode = `{"version": 16, "image_map": {"acme%2Fapp": "api", "acme%2Fweb": "frontend"}}`
 
 // TestPolicyImageMapStrictDecode: the map is a key this Fugaro reads, and
 // what it refuses is what a silently dropped entry would cost — a repository
@@ -1425,37 +1425,37 @@ func TestPolicyImageMapStrictDecode(t *testing.T) {
 	for _, tc := range []struct{ name, node, want string }{
 		{
 			"a value that is not a catalog entry name",
-			`{"version": 9, "image_map": {"acme%2Fapp": "API Image"}}`,
+			`{"version": 16, "image_map": {"acme%2Fapp": "API Image"}}`,
 			"must be a catalog entry name",
 		},
 		{
 			"a key that is not a repository name",
-			`{"version": 9, "image_map": {"not a repository": "api"}}`,
+			`{"version": 16, "image_map": {"not a repository": "api"}}`,
 			"image_map key is a repository name",
 		},
 		{
 			"a key in another case",
-			`{"version": 9, "image_map": {"Acme%2FApp": "api"}}`,
+			`{"version": 16, "image_map": {"Acme%2FApp": "api"}}`,
 			"image_map key is a repository name",
 		},
 		{
 			"a key with a truncated escape",
-			`{"version": 9, "image_map": {"acme%2": "api"}}`,
+			`{"version": 16, "image_map": {"acme%2": "api"}}`,
 			"truncated escape",
 		},
 		{
 			"one key twice",
-			`{"version": 9, "image_map": {"acme%2Fapp": "api", "acme%2Fapp": "web"}}`,
+			`{"version": 16, "image_map": {"acme%2Fapp": "api", "acme%2Fapp": "web"}}`,
 			"twice",
 		},
 		{
 			"one repository under two spellings",
-			`{"version": 9, "image_map": {"acme%2Fapp": "api", "acme/app": "web"}}`,
+			`{"version": 16, "image_map": {"acme%2Fapp": "api", "acme/app": "web"}}`,
 			"are both the repository",
 		},
 		{
 			"a value that is not a string",
-			`{"version": 9, "image_map": {"acme%2Fapp": 7}}`,
+			`{"version": 16, "image_map": {"acme%2Fapp": 7}}`,
 			"cannot unmarshal",
 		},
 	} {
@@ -1506,7 +1506,7 @@ func TestPolicyImageMapMarshalsEscapedKeys(t *testing.T) {
 // which is what keeps the key's skew out of every launcher's way (the promise
 // image_catalog's own emptiness keeps).
 func TestPolicyImageMapEmptyIsAbsent(t *testing.T) {
-	p, found, err := Decode([]byte(`{"version": 9, "image_map": {}}`))
+	p, found, err := Decode([]byte(`{"version": 16, "image_map": {}}`))
 	if err != nil || !found {
 		t.Fatalf("Decode = (%v, %v, %v), want the node read", p, found, err)
 	}
@@ -1532,10 +1532,10 @@ func TestBakeReposDefaultsTrue(t *testing.T) {
 		node string
 		want bool
 	}{
-		{"the member is absent", `{"version": 9}`, true},
-		{"the member is written true", `{"version": 9, "bake_repos": true}`, true},
-		{"the member is written false", `{"version": 9, "bake_repos": false}`, false},
-		{"the member is written null", `{"version": 9, "bake_repos": null}`, true},
+		{"the member is absent", `{"version": 16}`, true},
+		{"the member is written true", `{"version": 16, "bake_repos": true}`, true},
+		{"the member is written false", `{"version": 16, "bake_repos": false}`, false},
+		{"the member is written null", `{"version": 16, "bake_repos": null}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, found, err := Decode([]byte(tc.node))
@@ -1559,7 +1559,7 @@ func TestBakeReposDefaultsTrue(t *testing.T) {
 		preKey[k] = v
 	}
 	delete(preKey, "bake_repos")
-	q, found, err := decodeWithKeys([]byte(`{"version": 9, "bake_repos": false}`), preKey)
+	q, found, err := decodeWithKeys([]byte(`{"version": 16, "bake_repos": false}`), preKey)
 	if err != nil || !found {
 		t.Fatalf("the reader that predates the key refused the node: (%v, %v, %v)", q, found, err)
 	}
@@ -1571,7 +1571,7 @@ func TestBakeReposDefaultsTrue(t *testing.T) {
 // imageServicesNode is a node carrying the services a catalog entry's image
 // provides (D1904): the two entries the fixture catalog declares, one with a
 // service and one with three.
-const imageServicesNode = `{"version": 9, "image_services": {"api": ["postgres"], "web": ["postgres", "redis", "firebase"]}}`
+const imageServicesNode = `{"version": 16, "image_services": {"api": ["postgres"], "web": ["postgres", "redis", "firebase"]}}`
 
 // TestPolicyImageServicesStrictDecode: image_services decodes into the field a
 // run reads — the entry's own list, keyed by the entry's name — and a block
@@ -1603,7 +1603,7 @@ func TestPolicyImageServicesStrictDecode(t *testing.T) {
 	}
 	// An empty block is no block: a project that declares no service writes no
 	// member, and the two spellings read the same way (the catalog's rule).
-	q, found, err := Decode([]byte(`{"version": 9, "image_services": {}}`))
+	q, found, err := Decode([]byte(`{"version": 16, "image_services": {}}`))
 	if err != nil || !found {
 		t.Fatalf("Decode of a written empty block = (%v, %v, %v), want the node read", q, found, err)
 	}
@@ -1614,22 +1614,22 @@ func TestPolicyImageServicesStrictDecode(t *testing.T) {
 	for _, tc := range []struct{ name, node, want string }{
 		{
 			"an unknown service name",
-			`{"version": 9, "image_services": {"api": ["mysql"]}}`,
+			`{"version": 16, "image_services": {"api": ["mysql"]}}`,
 			"must be one of postgres, redis, firebase",
 		},
 		{
 			"a service named twice",
-			`{"version": 9, "image_services": {"api": ["redis", "redis"]}}`,
+			`{"version": 16, "image_services": {"api": ["redis", "redis"]}}`,
 			"named twice",
 		},
 		{
 			"an entry that names no service",
-			`{"version": 9, "image_services": {"api": []}}`,
+			`{"version": 16, "image_services": {"api": []}}`,
 			"names at least one service",
 		},
 		{
 			"a key that is not a catalog entry name",
-			`{"version": 9, "image_services": {"API Image": ["redis"]}}`,
+			`{"version": 16, "image_services": {"API Image": ["redis"]}}`,
 			"must be a catalog entry name",
 		},
 	} {
@@ -1657,7 +1657,7 @@ func TestEntryServicesRunInFlightKeepsReading(t *testing.T) {
 		preKey[k] = v
 	}
 	delete(preKey, "image_services")
-	q, found, err := decodeWithKeys([]byte(`{"version": 9, "base_branch": "main", `+
+	q, found, err := decodeWithKeys([]byte(`{"version": 16, "base_branch": "main", `+
 		`"image_services": {"api": ["postgres"]}}`), preKey)
 	if err != nil || !found || q == nil {
 		t.Fatalf("the reader of the release behind refused the node: (%v, %v, %v) — a run in flight would stop on it", q, found, err)
@@ -1677,7 +1677,7 @@ func TestEntryServicesRunInFlightKeepsReading(t *testing.T) {
 	// The member shape is the one that does not hold: an entry carrying
 	// `services` is refused by the strict decode of the whole policy, which is
 	// what F20 is about and why the fact travels top-level.
-	_, _, err = Decode([]byte(`{"version": 9, "image_catalog": {"entries": [` +
+	_, _, err = Decode([]byte(`{"version": 16, "image_catalog": {"entries": [` +
 		`{"name": "api", "tags": ["node"], "source": {"kind": "inline", "inline": "FROM node:24\n"}, "services": ["postgres"]}]}}`))
 	if err == nil || !strings.Contains(err.Error(), "services") {
 		t.Fatalf("Decode of an entry carrying services = %v, want the unknown-member refusal: an entry member is what a reader of the release behind refuses whole", err)
@@ -1711,7 +1711,7 @@ func TestImageServicesFromCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, found, err := Decode([]byte(`{"version": 9, "image_services": ` + string(raw) + `}`))
+	p, found, err := Decode([]byte(`{"version": 16, "image_services": ` + string(raw) + `}`))
 	if err != nil || !found || !reflect.DeepEqual(p.ImageServices, want) {
 		t.Errorf("the derived block does not decode back: (%v, %v, %v)", p, found, err)
 	}
@@ -1733,10 +1733,10 @@ func TestOrchestratorEnabledFalseWins(t *testing.T) {
 		raw  string
 		want bool
 	}{
-		{"absent: the default is on", `{"version": 9}`, true},
-		{"written true: the default restated", `{"version": 9, "orchestrator_enabled": true}`, true},
-		{"written null: no statement at all", `{"version": 9, "orchestrator_enabled": null}`, true},
-		{"written false: the daemon launches nothing", `{"version": 9, "orchestrator_enabled": false}`, false},
+		{"absent: the default is on", `{"version": 16}`, true},
+		{"written true: the default restated", `{"version": 16, "orchestrator_enabled": true}`, true},
+		{"written null: no statement at all", `{"version": 16, "orchestrator_enabled": null}`, true},
+		{"written false: the daemon launches nothing", `{"version": 16, "orchestrator_enabled": false}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, found, err := Decode([]byte(tc.raw))
@@ -1755,7 +1755,7 @@ func TestOrchestratorEnabledFalseWins(t *testing.T) {
 			switch {
 			case p.OrchestratorEnabled == nil && !tc.want:
 				t.Error("a policy that writes false decodes to a nil member: the statement is lost, and the reader falls back to the default that launches")
-			case p.OrchestratorEnabled != nil && tc.raw == `{"version": 9}`:
+			case p.OrchestratorEnabled != nil && tc.raw == `{"version": 16}`:
 				t.Error("a policy that writes no member carries one: the node of a project that never answered is not byte for byte what it was")
 			}
 		})
@@ -1763,7 +1763,7 @@ func TestOrchestratorEnabledFalseWins(t *testing.T) {
 
 	// A written false survives the round trip — it is the one value the node has
 	// to keep — while a policy that writes no member writes none.
-	off, _, err := Decode([]byte(`{"version": 9, "orchestrator_enabled": false}`))
+	off, _, err := Decode([]byte(`{"version": 16, "orchestrator_enabled": false}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1779,7 +1779,7 @@ func TestOrchestratorEnabledFalseWins(t *testing.T) {
 	// than read as a truthy or zero value: a switch that hands orchestration
 	// back is the last place a typo may mean "on".
 	for _, body := range []string{`"false"`, `1`, `0`, `[]`, `{}`} {
-		p, found, err := Decode([]byte(`{"version": 9, "orchestrator_enabled": ` + body + `}`))
+		p, found, err := Decode([]byte(`{"version": 16, "orchestrator_enabled": ` + body + `}`))
 		if err == nil || p != nil || !found || !strings.Contains(err.Error(), "orchestrator_enabled") {
 			t.Errorf("Decode(orchestrator_enabled: %s) = (%v, %v, %v), want a refusal naming the key", body, p, found, err)
 		}
@@ -1788,7 +1788,7 @@ func TestOrchestratorEnabledFalseWins(t *testing.T) {
 	// The key's spelling is the node's: another case is the same key folded by
 	// encoding/json, so the value under it would be read or not depending on
 	// the order the document was written in (checkTopLevelNames).
-	p, found, err := Decode([]byte(`{"version": 9, "Orchestrator_Enabled": false}`))
+	p, found, err := Decode([]byte(`{"version": 16, "Orchestrator_Enabled": false}`))
 	if err == nil || p != nil || !found || !strings.Contains(err.Error(), "orchestrator_enabled") {
 		t.Errorf("Decode with the key in another case = (%v, %v, %v), want a refusal naming the spelling this Fugaro reads", p, found, err)
 	}
@@ -1812,7 +1812,7 @@ func TestIssueSyncStrictAndMirrorDefaultsFalse(t *testing.T) {
 		{"mirror on", `{"github": {"repos": ["acme/app"], "mirror": true}}`, []string{"acme/app"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, found, err := Decode([]byte(`{"version": 9, "issue_sync": ` + tc.body + `}`))
+			p, found, err := Decode([]byte(`{"version": 16, "issue_sync": ` + tc.body + `}`))
 			if err != nil || !found {
 				t.Fatalf("Decode = (%v, %v, %v), want the node read", p, found, err)
 			}
@@ -1846,7 +1846,7 @@ func TestIssueSyncStrictAndMirrorDefaultsFalse(t *testing.T) {
 		{"repos not a list", `{"github": {"repos": "acme/app"}}`, "repos"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, found, err := Decode([]byte(`{"version": 9, "issue_sync": ` + tc.body + `}`))
+			p, found, err := Decode([]byte(`{"version": 16, "issue_sync": ` + tc.body + `}`))
 			if err == nil || p != nil || !found || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Decode(issue_sync: %s) = (%v, %v, %v), want a refusal naming %q", tc.body, p, found, err, tc.want)
 			}
@@ -1864,7 +1864,7 @@ func TestIssueSyncStrictAndMirrorDefaultsFalse(t *testing.T) {
 		`{"github": {"repos": [""]}}`,
 		`{"github": {"repos": ["acme/app", "acme/app"]}}`,
 	} {
-		p, found, err := Decode([]byte(`{"version": 9, "issue_sync": ` + body + `}`))
+		p, found, err := Decode([]byte(`{"version": 16, "issue_sync": ` + body + `}`))
 		if err == nil || p != nil || !found || !strings.Contains(err.Error(), "repos") {
 			t.Errorf("Decode(issue_sync: %s) = (%v, %v, %v), want a refusal naming the entry", body, p, found, err)
 		}
@@ -1877,13 +1877,13 @@ func TestIssueSyncStrictAndMirrorDefaultsFalse(t *testing.T) {
 	// the node of a project that configures no adapter byte for byte what it
 	// was; a mirror turned on with no repository is a statement, and is kept.
 	for _, raw := range []string{
-		`{"version": 9}`,
-		`{"version": 9, "issue_sync": null}`,
-		`{"version": 9, "issue_sync": {}}`,
-		`{"version": 9, "issue_sync": {"github": null}}`,
-		`{"version": 9, "issue_sync": {"github": {}}}`,
-		`{"version": 9, "issue_sync": {"github": {"repos": []}}}`,
-		`{"version": 9, "issue_sync": {"github": {"mirror": false}}}`,
+		`{"version": 16}`,
+		`{"version": 16, "issue_sync": null}`,
+		`{"version": 16, "issue_sync": {}}`,
+		`{"version": 16, "issue_sync": {"github": null}}`,
+		`{"version": 16, "issue_sync": {"github": {}}}`,
+		`{"version": 16, "issue_sync": {"github": {"repos": []}}}`,
+		`{"version": 16, "issue_sync": {"github": {"mirror": false}}}`,
 	} {
 		p, _, err := Decode([]byte(raw))
 		if err != nil {
@@ -1893,7 +1893,7 @@ func TestIssueSyncStrictAndMirrorDefaultsFalse(t *testing.T) {
 			t.Errorf("Decode(%s).IssueSync = %+v, want nil: a block that names no repository and leaves the mirror off decides nothing", raw, p.IssueSync)
 		}
 	}
-	p, _, err := Decode([]byte(`{"version": 9, "issue_sync": {"github": {"mirror": true}}}`))
+	p, _, err := Decode([]byte(`{"version": 16, "issue_sync": {"github": {"mirror": true}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1911,7 +1911,7 @@ func TestIssueSyncStrictAndMirrorDefaultsFalse(t *testing.T) {
 // KnownTopLevelKeys holds both: the same fixture node is decoded twice, once
 // under this key set and once under a copy of the list as it stood before them.
 func TestOlderReaderToleratesNewTopLevelKeys(t *testing.T) {
-	raw := []byte(`{"version": 9, "budget": {"mode": "observe", "per_run_usd": 5}, "orchestrator_enabled": false, "issue_sync": {"github": {"repos": ["acme/app"]}}}`)
+	raw := []byte(`{"version": 16, "budget": {"mode": "observe", "per_run_usd": 5}, "orchestrator_enabled": false, "issue_sync": {"github": {"repos": ["acme/app"]}}}`)
 	p, found, err := Decode(raw)
 	if err != nil || !found {
 		t.Fatalf("Decode = (%v, %v, %v), want the node read", p, found, err)
@@ -1942,8 +1942,8 @@ func TestOlderReaderToleratesNewTopLevelKeys(t *testing.T) {
 	// The rest of the node decodes unchanged, which is the whole point of the
 	// keys being top-level ones: a member of a block would have made that reader
 	// refuse the policy whole (F35).
-	if q.Version != 9 || q.Budget.PerRunUSD != 5 {
-		t.Errorf("the reader that predates the keys read version %d and a per-run cap of %v, want the node's own 9 and 5: a top-level key the reader does not know costs it nothing else", q.Version, q.Budget.PerRunUSD)
+	if q.Version != 16 || q.Budget.PerRunUSD != 5 {
+		t.Errorf("the reader that predates the keys read version %d and a per-run cap of %v, want the node's own 16 and 5: a top-level key the reader does not know costs it nothing else", q.Version, q.Budget.PerRunUSD)
 	}
 }
 
@@ -1954,10 +1954,10 @@ func TestOlderReaderToleratesNewTopLevelKeys(t *testing.T) {
 // refuses.
 func TestPolicyWithoutNewKeysUnchanged(t *testing.T) {
 	for _, raw := range []string{
-		`{"version": 9}`,
-		`{"version": 9, "orchestrator_enabled": null, "issue_sync": null}`,
-		`{"version": 9, "issue_sync": {}}`,
-		`{"version": 9, "issue_sync": {"github": {}}}`,
+		`{"version": 16}`,
+		`{"version": 16, "orchestrator_enabled": null, "issue_sync": null}`,
+		`{"version": 16, "issue_sync": {}}`,
+		`{"version": 16, "issue_sync": {"github": {}}}`,
 	} {
 		p, found, err := Decode([]byte(raw))
 		if err != nil || !found {
@@ -2006,7 +2006,7 @@ func TestProjectPolicyDecodesReviewAgainstTask(t *testing.T) {
 		{name: "an object", body: `"review_against_task":{"on":true}`, why: "review_against_task"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			raw := []byte(`{"version": 9,` + tc.body + `}`)
+			raw := []byte(`{"version": 16,` + tc.body + `}`)
 			p, found, err := Decode(raw)
 			if tc.why != "" {
 				if err == nil {
@@ -2035,7 +2035,7 @@ func TestProjectPolicyDecodesReviewAgainstTask(t *testing.T) {
 	// A node that misspells the member is read past rather than refused — the
 	// additive-member promise every optional key of this node keeps (P8) — and
 	// it answers no switch.
-	p, found, err := Decode([]byte(`{"version": 9,"review_against_tasks":true}`))
+	p, found, err := Decode([]byte(`{"version": 16,"review_against_tasks":true}`))
 	if err != nil || !found {
 		t.Fatalf("a node with a misspelt member was refused: (%v, %v, %v)", p, found, err)
 	}
@@ -2049,7 +2049,7 @@ func TestProjectPolicyDecodesReviewAgainstTask(t *testing.T) {
 	// A project that sets neither publishes no member, so its node stays byte
 	// for byte what it was before this key existed: an absence is what keeps the
 	// key's skew from being every project's.
-	for _, raw := range []string{`{"version": 9}`, `{"version": 9,"review_against_task":null}`} {
+	for _, raw := range []string{`{"version": 16}`, `{"version": 16,"review_against_task":null}`} {
 		q, _, err := Decode([]byte(raw))
 		if err != nil {
 			t.Fatal(err)
@@ -2074,7 +2074,7 @@ func TestProjectPolicyDecodesReviewAgainstTask(t *testing.T) {
 // carries none, so a project that names no allowance is byte for byte what it
 // was before the key existed.
 func TestImageScanAllowIsDecodedAndDerivedFromTheCatalog(t *testing.T) {
-	raw := []byte(`{"version": 9, "image_scan_allow": [
+	raw := []byte(`{"version": 16, "image_scan_allow": [
 		{"rule": "gcp-service-account", "path": "^home/fugaro/go/pkg/mod/gocloud\\.dev@[^/]+/blob/gcsblob/gcsblob\\.go$", "description": "gocloud.dev's placeholder"},
 		{"rule": "fugaro-netrc", "path": "^home/fugaro/\\.netrc$", "entry": "agent"}
 	]}`)
@@ -2091,7 +2091,7 @@ func TestImageScanAllowIsDecodedAndDerivedFromTheCatalog(t *testing.T) {
 	// An allowance outside the rule the catalog's own list is held to is
 	// refused at the read: a pattern that covers every path is the widening
 	// the write refuses, and the node is read by the same rule.
-	if _, _, err := Decode([]byte(`{"version": 9, "image_scan_allow": [{"rule": "x", "path": "*"}]}`)); err == nil {
+	if _, _, err := Decode([]byte(`{"version": 16, "image_scan_allow": [{"rule": "x", "path": "*"}]}`)); err == nil {
 		t.Error("a node whose allowance covers every path was accepted")
 	}
 
@@ -2119,7 +2119,7 @@ func TestImageScanAllowIsDecodedAndDerivedFromTheCatalog(t *testing.T) {
 // block decodes strictly, so a member of it would make the older reader refuse
 // the WHOLE node, and a node is re-read while runs are in flight.
 func TestImageScanAllowIsUnknownToAReaderThatPredatesIt(t *testing.T) {
-	raw := []byte(`{"version": 9, "image_scan_allow": [{"rule": "fugaro-netrc", "path": "^home/fugaro/\\.netrc$"}]}`)
+	raw := []byte(`{"version": 16, "image_scan_allow": [{"rule": "fugaro-netrc", "path": "^home/fugaro/\\.netrc$"}]}`)
 	p, found, err := Decode(raw)
 	if err != nil || !found {
 		t.Fatalf("Decode = (%v, %v, %v), want the node read", p, found, err)

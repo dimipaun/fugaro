@@ -490,8 +490,8 @@ func layerPathKey(path []string) string { return "layer." + strings.Join(path, "
 
 // layerRegistryExact reports whether the registry knows this exact path: the
 // row a `settings set` would write for the same key in the same file. A row
-// whose key varies — `layer.profiles.*.commands.test` is the test command of any
-// profile — is matched by its pattern rather than by its spelling, through
+// whose key varies — `layer.templates.*.commands.test` is the test command of any
+// template — is matched by its pattern rather than by its spelling, through
 // internal/settings's own rule for that question.
 //
 // A rigor area rule's own keys are the one place the registry is not the whole
@@ -891,7 +891,7 @@ func layerLevelOff(prev, next *config.ProjectRepos) []string {
 // What is deliberately not judged here: `ab.judge_model` (which judge a pair
 // uses, not how many runs are sampled), `ab.exchange_rate` (a cost tolerance,
 // and the modes it names have shipped figures of their own) and
-// `profiles.*.inputs.*` (caps whose unset state is a built-in figure this
+// `templates.*.inputs.*` (caps whose unset state is a built-in figure this
 // command does not hold — the settings design's floor-and-ceiling rule is where
 // those are judged, and a comparison against a guessed default would refuse a
 // layer for a raise that never happened).

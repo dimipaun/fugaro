@@ -275,9 +275,9 @@ func TestValidateWarnsRenamedAgentRecipe(t *testing.T) {
 // and not by internal/config: an over-memory set is a killed container with
 // no result.json, not a clean failure.
 //
-// The memory the caps must fit is the profile's — a repository's
+// The memory the caps must fit is the template's — a repository's
 // workflows.*.resources is read and ignored (D3421) — so each case states it
-// in the project layer's profile and has the workflow start from that profile;
+// in the project layer's template and has the workflow start from that template;
 // a case that wrote the memory in the file would be judged at the default 8Gi
 // whatever it said.
 func TestOutputCapsMustFitTheWorkflowsMemory(t *testing.T) {
@@ -287,14 +287,14 @@ func TestOutputCapsMustFitTheWorkflowsMemory(t *testing.T) {
 		dir := t.TempDir()
 		yaml := "version: 1\nproject: example\ngcp_project: " + testutil.PinsGCPProject + "\n" +
 			"git: { provider: github, base_branch: main }\nagent:\n" +
-			"workflows:\n  app:\n    profile: sized\n" + commands
+			"workflows:\n  app:\n    template: sized\n" + commands
 		testutil.WriteFiles(t, dir, map[string]string{
 			"fugaro.yaml": yaml,
 			".fugaro/recipes/default.yaml": "version: 1\nname: default\nmode: artifact\noutputs: { globs: [out/*.png]" + outputs +
 				" }\nsteps:\n  - render: {}\n",
 		})
 		attachLayer(t, "example", "version: 1\nproject: example\ngcp_project: "+testutil.PinsGCPProject+"\n"+
-			"profiles:\n  sized:\n    commands: { build: \"true\", test: \"true\" }\n    resources: { memory: "+memory+" }\n")
+			"templates:\n  sized:\n    commands: { build: \"true\", test: \"true\" }\n    resources: { memory: "+memory+" }\n")
 		out, _, err := execute(t, "validate", "--json", filepath.Join(dir, "fugaro.yaml"))
 		var doc validateOutput
 		if jerr := json.Unmarshal([]byte(out), &doc); jerr != nil {

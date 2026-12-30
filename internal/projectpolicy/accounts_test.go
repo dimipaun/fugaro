@@ -19,7 +19,7 @@ func accountsNode(accounts, profiles string) string {
 		body += `,"accounts":` + accounts
 	}
 	if profiles != "" {
-		body += `,"profiles":` + profiles
+		body += `,"job_shapes":` + profiles
 	}
 	return "{" + body + "}"
 }
@@ -151,18 +151,15 @@ func TestAccountListExact(t *testing.T) {
 	}
 }
 
-// accountsNodeAt is accountsNode with the node's version spelled, so a test can
-// hold the pattern rule to the boundary D3935 draws: an account's reach may be
-// a workspace pattern at version 14 and stays exact below it.
-func accountsNodeAt(version int, accounts, profiles string) string {
-	body := `"version":` + itoa(version) + `,"budget":{"mode":"enforce"},"allow_repos":["github/acme/app"]`
-	if accounts != "" {
-		body += `,"accounts":` + accounts
+// accountsValidAt holds an accounts block to the rules of the version stated: a
+// node below version 16 is carried forward and never decoded as it stands.
+func accountsValidAt(t *testing.T, version int, accounts string) error {
+	t.Helper()
+	as, err := decodeAccountBlock(json.RawMessage(accounts))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if profiles != "" {
-		body += `,"profiles":` + profiles
-	}
-	return "{" + body + "}"
+	return validAccounts(as, false, version)
 }
 
 // TestAccountPatternAtVersion14: from policy version 14 an account's reach entry
@@ -180,9 +177,12 @@ func TestAccountPatternAtVersion14(t *testing.T) {
 		"a wildcard inside the name segment":   `{"ops":{"allow_data_to":["bitbucket/ws/api-*"]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, _, err := Decode([]byte(accountsNodeAt(14, accounts, "")))
-			if err != nil {
+			if err := accountsValidAt(t, 14, accounts); err != nil {
 				t.Fatalf("version 14 refused a workspace pattern: %v", err)
+			}
+			p, _, err := Decode([]byte(accountsNode(accounts, "")))
+			if err != nil {
+				t.Fatalf("version %d refused a workspace pattern: %v", Version, err)
 			}
 			got := p.Accounts["ops"].Reach()
 			if len(got) != 1 || !strings.Contains(got[0], "*") {
@@ -200,8 +200,8 @@ func TestAccountPatternAtVersion14(t *testing.T) {
 				t.Errorf("Reach %v does not admit bitbucket/ws/api-v2", got)
 			}
 			// The writer's gate takes the same node.
-			if _, err := decodeStrictNode(t, accountsNodeAt(14, accounts, "")); err != nil {
-				t.Errorf("the writer's gate refused a version-14 workspace pattern: %v", err)
+			if _, err := decodeStrictNode(t, accountsNode(accounts, "")); err != nil {
+				t.Errorf("the writer's gate refused a workspace pattern: %v", err)
 			}
 		})
 	}
@@ -218,7 +218,7 @@ func TestAccountPatternRefusedBelow14(t *testing.T) {
 		"a workspace pattern in the mirror":    `{"ops":{"allow_repos":["bitbucket/ws/*"]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := Decode([]byte(accountsNodeAt(13, accounts, "")))
+			err := accountsValidAt(t, 13, accounts)
 			if err == nil {
 				t.Fatalf("version 13 accepted %s", accounts)
 			}
@@ -244,7 +244,7 @@ func TestAccountWildcardOwnerRefused(t *testing.T) {
 	} {
 		for _, version := range []int{13, 14} {
 			t.Run(name+"/v"+itoa(version), func(t *testing.T) {
-				_, _, err := Decode([]byte(accountsNodeAt(version, tc.accounts, "")))
+				err := accountsValidAt(t, version, tc.accounts)
 				if err == nil {
 					t.Fatalf("version %d accepted %s", version, tc.accounts)
 				}
@@ -497,7 +497,7 @@ const coveredAccounts = `{"ops":{"allow_repos":["github/acme/app","github/acme/t
 
 // TestCheckWrittenAccountFieldsReturnsTheReadError: the member-spelling check
 // reads an entry as a map, and an entry it cannot read that way is an error —
-// the same error checkWrittenProfileFields returns for the profiles block, and
+// the same error checkWrittenJobShapeFields returns for the profiles block, and
 // never a check that quietly does not run. A spelling check skipped for the
 // entry it was written for is the check a case-folded or misspelt member walks
 // past, which is the whole failure the check exists to stop, and

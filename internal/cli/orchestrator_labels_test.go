@@ -499,7 +499,7 @@ func TestTickLabelsOnce(t *testing.T) {
 	f.seed(t, orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
 		Rev:           1,
-		AgentID:       "aurora",
+		AgentID:       orchestratorTestID,
 		Role:          orchestrator.RoleOrchestrator,
 		WorkItems:     []orchestrator.WorkItem{running, failed},
 		Intents: []orchestrator.Intent{
@@ -577,7 +577,7 @@ func TestTickLabelsFailedThenRetry(t *testing.T) {
 	f.seed(t, orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
 		Rev:           1,
-		AgentID:       "aurora",
+		AgentID:       orchestratorTestID,
 		Role:          orchestrator.RoleOrchestrator,
 		WorkItems:     []orchestrator.WorkItem{retried},
 		Intents: []orchestrator.Intent{

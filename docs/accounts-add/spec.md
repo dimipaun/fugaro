@@ -389,6 +389,7 @@ Removes an account. The inverse of `add`, in the order that cannot strand a runn
    confirmation before it goes, and the command **says plainly that
    deleting the secret does not revoke the token at the provider**: the token stays valid until it
    expires or the owner revokes it in Anthropic's own console, which no command here reaches (D866).
+   **Amended 2026-12-29 (#7354): the repository scan and its warning, described in the rest of this step, are gone: every `fugaro.yaml` key that named an account is retired. A session's `rm` is still refused.**
    A repository whose committed `fugaro.yaml`
    still names the account in `agent.oauth_token` is **warned about**, naming the repository and the
    run that will fail at launch — the shape D783 chose for `fugaro models rm`, and for the same reason:

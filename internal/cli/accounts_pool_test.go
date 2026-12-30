@@ -654,14 +654,43 @@ func TestPoolLsReadsAPoolAnEarlierReleaseWrote(t *testing.T) {
 	}
 }
 
+const accountsPoolLsProvider = `
+providers:
+  openrouter:
+    kind: anthropic-compat
+    base_url: https://openrouter.ai/api
+    auth: bearer
+    secret: openrouter-api-key
+    models: ["glm-*"]
+    allow_data_to: ["owner/repo-a"]
+`
+
 // A config with no shared pool is told to declare one only where its routing
 // names one.
 func TestPoolLsWithNoSharedPools(t *testing.T) {
 	const launcher = "\nmodel_routing:\n  - match: claude-*\n    chain:\n      - kind: launcher-pool\n"
+	unusable := func(name string) string {
+		return "shared pools: none, and no shared pool may be named " + name + ": change the source with fugaro routing set 'claude-*' SOURCE...\n"
+	}
+	twoBroken := func(names string) string {
+		return "shared pools: none, and no shared pool may be named " + names + ": edit model_routing in the project's config\n"
+	}
 	for name, c := range map[string]struct{ routing, want string }{
-		"no routing":          {"", "shared pools: none\n"},
-		"launcher-pool only":  {launcher, "shared pools: none (each run uses its launcher's own pool)\n"},
-		"a pool that is gone": {launcher + "      - kind: pool\n        pool: subs\n", "shared pools: none, but the routing names subs: declare it with fugaro accounts pool add --shared\n"},
+		"no routing":                       {"", "shared pools: none\n"},
+		"launcher-pool only":               {launcher, "shared pools: none (each run uses its launcher's own pool)\n"},
+		"a pool that is gone":              {launcher + "      - kind: pool\n        pool: subs\n", "shared pools: none, but the routing names subs: declare it with fugaro accounts pool add --shared subs MEMBER...\n"},
+		"two pools are gone":               {launcher + "      - kind: pool\n        pool: subs\n      - kind: pool\n        pool: spare\n", "shared pools: none, but the routing names subs, spare: declare them one by one: fugaro accounts pool add --shared subs MEMBER...\n"},
+		"launcher-pool, then the paid key": {launcher + "      - kind: anthropic\n", "shared pools: none\n"},
+		"a provider claims a model":        {launcher + accountsPoolLsProvider, "shared pools: none\n"},
+		"routing.claude's provider":        {launcher + strings.Replace(accountsPoolLsProvider, "glm-*", "anthropic/claude-sonnet-5.5", 1) + "routing:\n  claude:\n    via: openrouter\n    models: [claude-sonnet-5-5]\n", "shared pools: none\n"},
+		"the personal pool's name":         {launcher + "      - kind: pool\n        pool: mine\n", unusable("mine")},
+		"the default account's name":       {launcher + "      - kind: pool\n        pool: default\n", unusable("default")},
+		"the built-in credential's name":   {launcher + "      - kind: pool\n        pool: vertex\n", unusable("vertex")},
+		"a leading dash and a good name":   {launcher + "      - kind: pool\n        pool: subs\n      - kind: pool\n        pool: -bad\n", unusable("-bad")},
+		"a name with a space":              {launcher + "      - kind: pool\n        pool: my pool\n", unusable("my pool")},
+		"two entries name unusable pools":  {launcher + "      - kind: pool\n        pool: mine\n  - match: glm-*\n    chain:\n      - kind: pool\n        pool: default\n", twoBroken("mine, default")},
+		"an unusable and a missing pool":   {launcher + "      - kind: pool\n        pool: mine\n  - match: glm-*\n    chain:\n      - kind: pool\n        pool: subs\n", twoBroken("mine")},
+		"another entry's source":           {launcher + "  - match: glm-*\n    chain:\n      - kind: vertex\n", "shared pools: none\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			accountsPoolHomeWith(t, accountsPoolCredentials+c.routing)

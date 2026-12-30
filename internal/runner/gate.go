@@ -486,10 +486,11 @@ func (r *run) endCancelled(ctx context.Context, reason string) {
 // like an ordinary failure: status halted, outcome none — never succeeded
 // or infra_error, either of which would leave an internally contradictory
 // record once the top-level deferred code in Run also carries Record.Halt.
-// finalize, which still runs after, does nothing more (r.skipPR).
-func (r *run) endHalted(ctx context.Context, h *runstore.Halt) {
+// finalize, which still runs after, does nothing more (r.skipPR). note ends the
+// reason.
+func (r *run) endHalted(ctx context.Context, h *runstore.Halt, note string) {
 	r.rec.Halt = h
-	r.recordEnd(runstore.StatusHalted, runstore.OutcomeNone, haltClass(h.Reason), (&HaltError{*h}).Error())
+	r.recordEnd(runstore.StatusHalted, runstore.OutcomeNone, haltClass(h.Reason), (&HaltError{*h}).Error()+note)
 	r.skipPR = true
 	r.storeEnded(ctx, nil)
 	r.keepVerify(ctx)
@@ -629,10 +630,21 @@ func (r *run) finalVerify(ctx context.Context) {
 		tests = left
 	}
 	settings := r.verifySettings
-	whole := func(prev verify.Record) {
-		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Prev: &prev, Tests: tests}, what+" (run again whole)")
-	}
 	kills := r.countedKills()
+	// Memory killed the attempt and the run goes on: nothing was measured, so
+	// the whole runs again. A second kill stops the run, so this holds once.
+	killed := func(ok bool) bool {
+		return ok && r.countedKills() > kills && !r.stoppedForEnvironment() && r.haltValue() == nil && ctx.Err() == nil
+	}
+	whole := func(prev verify.Record) {
+		kills = r.countedKills()
+		o := verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Prev: &prev, Tests: tests}
+		again, ok := r.verifyAttempt(ctx, o, what+" (run again whole)")
+		if killed(ok) {
+			o.Prev = &again
+			r.verifyAttempt(ctx, o, what+" (run again whole)")
+		}
+	}
 	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Tests: tests}, what)
 	if !ok || rec.Good() || r.stoppedForEnvironment() || r.haltValue() != nil {
 		return
@@ -652,8 +664,7 @@ func (r *run) finalVerify(ctx context.Context) {
 		}
 		r.d.Log.Info("the final verify failed; rerunning the failed tests once", "failed", len(rec.Failed))
 		rerun, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Rerun: true, Settings: settings, Prev: &rec}, what+" (rerun of the failed tests)")
-		// Memory killed the rerun: nothing was measured, so the whole runs again.
-		if ok && r.countedKills() > kills && !r.stoppedForEnvironment() && r.haltValue() == nil && ctx.Err() == nil {
+		if killed(ok) {
 			whole(rerun)
 		}
 	}

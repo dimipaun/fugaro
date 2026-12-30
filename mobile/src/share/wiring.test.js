@@ -31,7 +31,10 @@ function wired(text) {
     composer: /createComposer\s*\(/.test(src),
     overComposer: /createShareReceiver\s*\(\s*\{\s*composer\s*\}\s*\)/.test(src),
     receive: /shareReceiver\.receive\s*\(\s*shareIntent\s*\)/.test(src),
-    drawn: /textScreen\b/.test(src) && /text:\s*composerBody\b/.test(src),
+    // `resetShareIntent` in the list loads the share again on every render, which hangs the app.
+    once: /\}, \[hasShareIntent, shareIntent\]\);/.test(src),
+    // The shell calls it on every screen (`src/app/root.test.js`), so a share that comes in the demo is not missed.
+    drawn: /createRoot\(\{[^]*?\buseShared,/.test(src),
     // The hook needs a subscribe that returns its teardown. `composer.subscribe`
     // answers C2's `{ok, unsubscribe}`, so handing it to `useSyncExternalStore`
     // straight would return the wrong thing and leak the listener past every
@@ -62,6 +65,7 @@ test('the checker is controlled: a source missing the hook is caught', () => {
   const planted = ENTRY.replace("import { useShareIntent } from 'expo-share-intent';", '');
   assert.equal(wired(planted).hook, false);
   assert.equal(wired(ENTRY).hook, true);
+  assert.equal(wired(ENTRY.replace('[hasShareIntent, shareIntent]', '[hasShareIntent, shareIntent, resetShareIntent]')).once, false);
   assert.equal(wired(ENTRY.replace('!isShareLink(url)', 'false')).gate, false);
   assert.equal(wired(ENTRY.replace('shareReceiver.receive(shareIntent)', 'noop()')).receive, false);
   // The teardown must be the door's, not `composer.subscribe` itself, and the

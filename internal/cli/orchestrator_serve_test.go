@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -360,6 +361,18 @@ func (f *fakeOrchestratorStore) GetETag(_ context.Context, path string, out any)
 	return "etag-1", true, err
 }
 
+func (f *fakeOrchestratorStore) Keys(_ context.Context, path string) ([]string, error) {
+	var out []string
+	for doc := range f.docs {
+		if rest, ok := strings.CutPrefix(doc, path+"/"); ok {
+			key, _, _ := strings.Cut(rest, "/")
+			out = append(out, key)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
 func (f *fakeOrchestratorStore) ServerNow() (time.Time, bool) { return f.at, !f.at.IsZero() }
 
 func (f *fakeOrchestratorStore) PutIfMatch(_ context.Context, path, _ string, _ any) error {
@@ -395,7 +408,7 @@ func tickForTest(t *testing.T, store *fakeOrchestratorStore, id string, launch o
 // package (DecodeState), and a document this test built with the writer's own
 // marshaller would agree with that decoder whatever either of them did.
 var residentStateDoc = `{
-	"schema_version": 7, "rev": 7, "agent_id": "aurora", "role": "orchestrator",
+	"schema_version": 8, "rev": 7, "agent_id": "aurora", "role": "orchestrator",
 	"goal": "ship the resident orchestrator",
 	"work_items": [{"id": "p5-1c", "title": "the resident service", "repo": "example/repo",
 		"recipe": "default", "rigor_tier": "medium", "brief": "a brief", "depends_on": [], "phase": "queued", "attempts": 1}],
@@ -441,6 +454,30 @@ func TestOrchestratorTickReadsTheNodeThePreviousPassLeft(t *testing.T) {
 	}
 	if !strings.Contains(logged, orchestratorPassLine) {
 		t.Errorf("the pass logged %q, and the line an operator reads to see a tick is %q", logged, orchestratorPassLine)
+	}
+}
+
+// Each person has a queue of their own, so the pass counts every queue's work
+// beside the project's own node, whose fields keep their meaning.
+func TestOrchestratorTickCountsEveryQueue(t *testing.T) {
+	store := &fakeOrchestratorStore{docs: map[string]string{}, at: time.Date(2026, 11, 17, 0, 1, 0, 0, time.UTC)}
+	for _, id := range []string{"aurora~a", "aurora~b"} {
+		path, err := orchestrator.PathState(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.docs[path] = strings.Replace(residentStateDoc, `"agent_id": "aurora"`, `"agent_id": "`+id+`"`, 1)
+	}
+	rec, _ := tickForTest(t, store, "aurora", &fakeResidentLauncher{})
+	var pass orchestratorPass
+	if err := json.Unmarshal(rec.Body.Bytes(), &pass); err != nil {
+		t.Fatal(err)
+	}
+	if pass.Rev != 0 || pass.Items != 0 || pass.Intents != 0 {
+		t.Errorf("rev, items and intents are the project's own node's, and read %+v", pass)
+	}
+	if pass.Queues != 3 || pass.QueueItems != 2 || pass.QueueIntents != 2 {
+		t.Errorf("the pass counted %+v, want 3 queues with 2 items and 2 intents", pass)
 	}
 }
 

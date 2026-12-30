@@ -47,12 +47,12 @@ func TestWorkflowGateSeesCacheWarm(t *testing.T) {
 }
 
 func TestWritersCacheIsExecutable(t *testing.T) {
-	for _, k := range []string{"workflows.*.cache", "layer.profiles.*.cache", "layer.profiles.*.cache.*.warm"} {
+	for _, k := range []string{"workflows.*.cache", "layer.templates.*.cache", "layer.templates.*.cache.*.warm"} {
 		if !writersExecutableKey(k) {
 			t.Errorf("%s is not executable", k)
 		}
 	}
-	if writersExecutableKey("layer.profiles.*.cache.*.paths") {
+	if writersExecutableKey("layer.templates.*.cache.*.paths") {
 		t.Error("paths is executable")
 	}
 }

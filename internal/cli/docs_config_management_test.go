@@ -457,8 +457,8 @@ const (
 // neither through the generic path.
 //
 // B0 of docs/project-wide-repo-keys/ is the last mover, by three rows and by
-// none: a project-layer profile gains `secrets`, whose three members
-// (`layer.profiles.*.secrets.*.name`, `.*.env`, `.*.file`) are the generic
+// none: a project-layer template gains `secrets`, whose three members
+// (`layer.templates.*.secrets.*.name`, `.*.env`, `.*.file`) are the generic
 // path's own, so the named half of the allowlist does not move.
 //
 // B1 of docs/engines/ is the last mover, by twenty-four rows and by eleven: the
@@ -471,7 +471,7 @@ const (
 // allowlist does not move and the rows without a writer move by the thirteen.
 // T1 of docs/cache-fallback-warm/ is the last mover, by two rows and by two: a
 // cache entry gains `rollover` and `warm` (F22), whose layer leaves
-// (`layer.profiles.*.cache.*.rollover` and `.*.warm`) the generic writer names,
+// (`layer.templates.*.cache.*.rollover` and `.*.warm`) the generic writer names,
 // so the registry and the named half of the allowlist move by the same two.
 //
 // T1 of docs/catalog-downloads-mirror/ then moved the registry by three rows and the
@@ -483,7 +483,7 @@ const (
 //
 // T1 of docs/cache-shards/ then moved the registry and the named half of the allowlist by
 // one each: a cache entry gains `shards`, whose layer leaf
-// (`layer.profiles.*.cache.*.shards`) the generic writer names.
+// (`layer.templates.*.cache.*.shards`) the generic writer names.
 //
 // T2 of docs/repos-add-bulk/ then moved the registry by two rows and the allowlist by none:
 // `exclude_repos` and `exclude_project_uuids` are the project file's own, and no name or
@@ -519,8 +519,11 @@ const (
 //
 // C1 of docs/craft-model-lists/ adds seven rows and none of the named half: a
 // craft's `models`, in `crafts` and in an engine.
+//
+// P1 of docs/early-publish/ adds one row and none of the named half:
+// `profiles.*.publications.*.publish_at`, written by hand.
 const (
-	cfmRegistryRows   = 625
+	cfmRegistryRows   = 626
 	cfmAllowlistNamed = 152
 )
 
@@ -1397,7 +1400,7 @@ var cfmGateAdmittedKeys = map[string][]cfmGateKey{
 		{spelling: "budget.per_day_usd", probe: "budget.per_day_usd"},
 	},
 	"`settings set --layer project` (§3.6)": {
-		{spelling: "layer.profiles.*", probe: "layer.profiles.web.commands.rerun_failed", entry: true},
+		{spelling: "layer.templates.*", probe: "layer.templates.web.commands.rerun_failed", entry: true},
 		{spelling: "layer.defaults.*", probe: "layer.defaults.agent.max_budget_usd"},
 		{spelling: "layer.ab", probe: "layer.ab", entry: true},
 	},

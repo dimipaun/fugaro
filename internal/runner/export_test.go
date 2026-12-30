@@ -26,6 +26,9 @@ import (
 // ToolchainHash exposes toolchainHash to the runner_test package.
 var ToolchainHash = toolchainHash
 
+// LateRunReads exposes lateRunReads to the runner_test package.
+const LateRunReads = lateRunReads
+
 // VerifyPart exposes verifyPart to the runner_test package.
 var VerifyPart = verifyPart
 
@@ -629,4 +632,44 @@ func SetMemoryRoot(t *testing.T, dir string) {
 	prev := memoryRoot
 	memoryRoot = dir
 	t.Cleanup(func() { memoryRoot = prev })
+}
+
+// PublishRequestFile is publishRequestFile, the file an agent's step writes.
+const PublishRequestFile = publishRequestFile
+
+// PublishRequestWarnings is publishRequestWarnings.
+const PublishRequestWarnings = publishRequestWarnings
+
+// SetEarlyPublishLimit bounds an early publish to d for the rest of t.
+func SetEarlyPublishLimit(t *testing.T, d time.Duration) {
+	prev := earlyPublishLimit
+	earlyPublishLimit = d
+	t.Cleanup(func() { earlyPublishLimit = prev })
+}
+
+// SetPublishGrace gives a stopped publish command d for the rest of t, and
+// returns the grace a real run gives it.
+func SetPublishGrace(t *testing.T, d time.Duration) time.Duration {
+	prev := publishGrace
+	publishGrace = d
+	t.Cleanup(func() { publishGrace = prev })
+	return prev
+}
+
+// FailPersonCheck makes every read of the check for people's commits fail with
+// err for the rest of t, and counts them.
+func FailPersonCheck(t *testing.T, err error) (reads func() int) {
+	n, u, w := 0, undone, worktreeTree
+	undone = func(*gitops.Repo, context.Context, []string, string, string, string) ([]gitops.UndoneChange, error) {
+		n++
+		return nil, err
+	}
+	worktreeTree = func(*gitops.Repo, context.Context) (string, error) { n++; return "", err }
+	t.Cleanup(func() { undone, worktreeTree = u, w })
+	return func() int { return n }
+}
+
+// UndoneRefusal is the reason of a refused push that undid commit in path.
+func UndoneRefusal(commit, path string) string {
+	return (&run{}).undoneRefusal("undid", commit, path, false).Error()
 }

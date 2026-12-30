@@ -576,6 +576,9 @@ func parseSharedDoc(data []byte, a SharedAnchor, project bool) (*localcfg.Config
 		return refuse("is not valid YAML: %v", err)
 	}
 	c, err := localcfg.Parse(data) // strict: an unknown key is refused here
+	if errors.Is(err, localcfg.ErrOldJobShapes) {
+		return nil, fmt.Errorf("%s: %w", what, localcfg.ErrOldJobShapes)
+	}
 	if err != nil {
 		// Parse and yaml.v3 echo keys and values as written: quoted, so
 		// the writer's text can't carry terminal escapes or newlines.
@@ -977,8 +980,8 @@ func checkSharedNode(n *yaml.Node) error {
 // fetchSharedConfig is project name's shared config, read from the runs
 // bucket of GCP project gcp (fugaro-runs-<gcp>) and validated
 // (ParseShared), through the cache (docs/shared-config/spec.md §6): a
-// cache entry of this very bucket is used as is for SharedFreshFor; after
-// that the bucket is read again, and only when it can't be reached at all
+// cache entry of this very bucket is used as is for SharedFreshFor, except by a
+// launch (withoutFreshCache); otherwise the bucket is read again, and only when it can't be reached at all
 // does an entry up to SharedOfflineFor old stand in, with note saying so.
 // Every other failure (no access, no marker, a marker of another project,
 // no object, an invalid one) drops the cache and is returned.
@@ -1009,7 +1012,7 @@ func fetchSharedConfig(ctx context.Context, getenv func(string) string, now time
 			// A cache that fails validation is never used again.
 			_ = localcfg.DropSharedCache(getenv, name)
 			ours = false
-		case cached.Fresh(now):
+		case cached.Fresh(now) && !skipsFreshCache(ctx):
 			return c, "", nil
 		}
 	}
@@ -1033,6 +1036,19 @@ func fetchSharedConfig(ctx context.Context, getenv func(string) string, now time
 		_ = localcfg.DropSharedCache(getenv, name)
 	}
 	return nil, "", err
+}
+
+type skipFreshCacheKey struct{}
+
+// withoutFreshCache makes fetchSharedConfig read the bucket whatever the cache's
+// age; an unreachable bucket still falls back to the cache.
+func withoutFreshCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, skipFreshCacheKey{}, true)
+}
+
+func skipsFreshCache(ctx context.Context) bool {
+	v, _ := ctx.Value(skipFreshCacheKey{}).(bool)
+	return v
 }
 
 // parseFetched reads a cached object as the object it was read from.

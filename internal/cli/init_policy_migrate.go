@@ -37,7 +37,7 @@ import (
 // (0.14.0 raised it to 4) left every installation holding an older node with
 // one way forward, 'fugaro project policy publish --delete' and a fresh
 // publish: a deletion, and one that loses every field the owner had edited into
-// the node by hand (allow_repos, clone_urls, routing, profiles, accounts,
+// the node by hand (allow_repos, clone_urls, routing, job shapes, accounts,
 // blocks no release models). The migration moves the node instead
 // (projectpolicy.Migrate) and adds what the version this Fugaro writes needs
 // and the node alone cannot state: the bitbucket_token block and
@@ -2055,10 +2055,10 @@ const (
 // returned node is the input byte for byte when there was nothing to add.
 //
 // It runs whether or not the migration would have refused, and before it: a
-// version-3 node whose profile mounts the project's Bitbucket credential is
+// version-3 node whose job shape mounts the project's Bitbucket credential is
 // refused by Migrate (the block that credential is bounded by is derived at
 // publish, and a step whose only input is the node cannot state it), but a node
-// with no profile mounting the token migrates cleanly without the block — and
+// with no job shape mounting the token migrates cleanly without the block — and
 // the migrated node is then read by every run of the project, where a block a
 // publish would have written is missing and the project's Bitbucket runs fail
 // closed. Both are the same omission and get the same answer.
@@ -3229,22 +3229,22 @@ func (s *policyMigrateStage) Verify(ctx context.Context) error {
 	return nil
 }
 
-// defaultProfile is the default profile `fugaro update` writes: the name it is
+// defaultJobShape is the default job shape `fugaro update` writes: the name it is
 // written under and the canonical repositories this project enrols.
-type defaultProfile struct {
+type defaultJobShape struct {
 	Name  string
 	Repos []string
 }
 
-// jobProfile is the profile as it is written: the resources every profile
+// jobShape is the job shape as it is written: the resources every job shape
 // must state.
-func (d defaultProfile) jobProfile() config.JobProfile {
-	return config.JobProfile{CPU: config.DefaultCPU, Memory: config.DefaultMemory}
+func (d defaultJobShape) jobShape() config.JobShape {
+	return config.JobShape{CPU: config.DefaultCPU, Memory: config.DefaultMemory}
 }
 
 // usedProviders is the providers this project's repositories use, in
 // config.Providers order, with each provider's repositories as canonical names
-// (R1: the default profile is the provider's, and allow_repos is derived from
+// (R1: the default job shape is the provider's, and allow_repos is derived from
 // the repositories the project enrols, which is how a run of one of them is
 // admitted).
 //
@@ -3253,7 +3253,7 @@ func (d defaultProfile) jobProfile() config.JobProfile {
 // (localcfg accepts such an entry, allowSourcesOf skips it for the same
 // reason), so this config does not say which default would serve it. A
 // provider outside config.Providers is left out too: no policy may define a
-// profile for it (projectpolicy.validProfiles), so writing one would make the
+// job shape for it (projectpolicy.validJobShapes), so writing one would make the
 // publish refuse the config the update had just written.
 func usedProviders(lc *localcfg.Config) ([]string, map[string][]string) {
 	repos := map[string][]string{}
@@ -3277,73 +3277,73 @@ func usedProviders(lc *localcfg.Config) ([]string, map[string][]string) {
 	return order, repos
 }
 
-// writtenDefaultProfiles is the default profile the block does not define yet:
-// DefaultProfileName, which serves every forge, when the project enrols a
-// repository and the config has no profile of that name. A name the config
+// writtenDefaultJobShapes is the default job shape the block does not define yet:
+// DefaultJobShapeName, which serves every forge, when the project enrols a
+// repository and the config has no job shape of that name. A name the config
 // already defines is never returned, whatever it holds (R1): an existing
-// profile is the operator's.
-func writtenDefaultProfiles(lc *localcfg.Config, providers []string, repos map[string][]string) []defaultProfile {
+// job shape is the operator's.
+func writtenDefaultJobShapes(lc *localcfg.Config, providers []string, repos map[string][]string) []defaultJobShape {
 	if len(providers) == 0 {
 		return nil
 	}
-	if _, ok := lc.Profiles[projectpolicy.DefaultProfileName]; ok {
+	if _, ok := lc.JobShapes[projectpolicy.DefaultJobShapeName]; ok {
 		return nil
 	}
 	var all []string
 	for _, p := range providers {
 		all = append(all, repos[p]...)
 	}
-	return []defaultProfile{{Name: projectpolicy.DefaultProfileName, Repos: all}}
+	return []defaultJobShape{{Name: projectpolicy.DefaultJobShapeName, Repos: all}}
 }
 
-// defaultProfileNames spells the profiles of a write as a person reads them in
-// the file: "profiles.standard, profiles.standard-bitbucket".
-func defaultProfileNames(defaults []defaultProfile) string {
-	return strings.Join(profileNames(defaults), ", ")
+// defaultJobShapeNames spells the job shapes of a write as a person reads them in
+// the file: "job_shapes.standard, job_shapes.standard-bitbucket".
+func defaultJobShapeNames(defaults []defaultJobShape) string {
+	return strings.Join(jobShapeNames(defaults), ", ")
 }
 
-// profileNames is those names as a list, for the one line a withheld write
+// jobShapeNames is those names as a list, for the one line a withheld write
 // prints: nameList is what caps it.
-func profileNames(defaults []defaultProfile) []string {
+func jobShapeNames(defaults []defaultJobShape) []string {
 	names := make([]string, len(defaults))
 	for i, d := range defaults {
-		names[i] = "profiles." + d.Name
+		names[i] = "job_shapes." + d.Name
 	}
 	return names
 }
 
-// createDefaultProfiles writes the default profile when this project enrols a
-// repository and the config does not define it yet, so that the installation stage — the one that turns profiles into
+// createDefaultJobShapes writes the default job shape when this project enrols a
+// repository and the config does not define it yet, so that the installation stage — the one that turns job shapes into
 // project jobs — deploys its job in this same `fugaro update` (S5, R1, D2310).
 //
 // It is the update door's and the enrolment's (which applies the installation
-// too): a profile describes a project that exists, and `fugaro setup` is a first
+// too): a job shape describes a project that exists, and `fugaro setup` is a first
 // run whose plan the operator reads before anything is created.
 //
 // The step is here, before the loop, and not a stage of its own: what it writes
 // is an input to the spec the installation stage plans, so the apply must carry
-// the profiles this run wrote (the same reason syncAccess is where it is), and
+// the job shapes this run wrote (the same reason syncAccess is where it is), and
 // it runs after makeOnboardingRepoEntry so that the repository this run onboards
 // counts among the providers in use.
 //
 // The project's default catalog entry is written in the same step and after the
-// profiles above, because the entry is written only when every repository this
+// job shapes above, because the entry is written only when every repository this
 // config lists is admitted by one of them (writeDefaultCatalogEntry).
-func (e *initEngine) createDefaultProfiles(ctx context.Context) {
+func (e *initEngine) createDefaultJobShapes(ctx context.Context) {
 	r, o := e.r, e.r.o
 	if e.lc == nil || !o.runsUpdatePreamble() || o.planOnly {
 		return
 	}
 	dropped := e.removeUnnamedForgeDefaults(ctx)
 	providers, repos := usedProviders(e.lc)
-	created := writtenDefaultProfiles(e.lc, providers, repos)
-	hadBlock := e.lc.Profiles != nil
+	created := writtenDefaultJobShapes(e.lc, providers, repos)
+	hadBlock := e.lc.JobShapes != nil
 	if len(created) > 0 {
 		if !hadBlock {
-			e.lc.Profiles = map[string]config.JobProfile{}
+			e.lc.JobShapes = map[string]config.JobShape{}
 		}
 		for _, d := range created {
-			e.lc.Profiles[d.Name] = d.jobProfile()
+			e.lc.JobShapes[d.Name] = d.jobShape()
 		}
 	}
 	// The entry joins the config before the spec below is composed, so the
@@ -3373,23 +3373,23 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 	// update` is the whole upgrade and must converge (CLAUDE.md), and a project
 	// whose GitHub repositories record two different App IDs has no shared
 	// GitHub job at all (infra.projectJobGitHubAppID refuses it), so a default
-	// profile written there would stop the run whole. Nothing is written in
+	// job shape written there would stop the run whole. Nothing is written in
 	// that case — the file keeps what the operator had, those repositories keep
 	// the per-repository jobs they run today, and the line says why, so the
-	// next update writes the profile once the reason is fixed.
+	// next update writes the job shape once the reason is fixed.
 	spec, err := installOptions(o, e.lc)
 	if err != nil {
 		for _, d := range created {
-			delete(e.lc.Profiles, d.Name)
+			delete(e.lc.JobShapes, d.Name)
 		}
 		if !hadBlock {
-			e.lc.Profiles = nil
+			e.lc.JobShapes = nil
 		}
 		for name, pr := range dropped {
-			if e.lc.Profiles == nil {
-				e.lc.Profiles = map[string]config.JobProfile{}
+			if e.lc.JobShapes == nil {
+				e.lc.JobShapes = map[string]config.JobShape{}
 			}
-			e.lc.Profiles[name] = pr
+			e.lc.JobShapes[name] = pr
 		}
 		// The node keeps what the local config kept, so the two agree.
 		e.forgeDefaultsGone = nil
@@ -3398,15 +3398,15 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 			return
 		}
 		r.withheld(
-			withheldLine("no default profile written: this config cannot compose ",
-				profileNames(created),
+			withheldLine("no default job shape written: this config cannot compose ",
+				jobShapeNames(created),
 				fmt.Sprintf("; a later %s writes it once fixed", selfCommand()+" update")),
-			fmt.Sprintf("no default profile was written (%s): %s",
-				defaultProfileNames(created), oneLineCLI(err.Error())))
+			fmt.Sprintf("no default job shape was written (%s): %s",
+				defaultJobShapeNames(created), oneLineCLI(err.Error())))
 		return
 	}
 	// The spec every stage below builds is the one this config now yields, so
-	// the installation stage plans and deploys the jobs of the profiles just
+	// the installation stage plans and deploys the jobs of the job shapes just
 	// written (the rebuild init_members.go's defaultMembers does for the
 	// members it discovered).
 	e.spec = spec
@@ -3415,7 +3415,7 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 			o.programPrefix(), strings.Join(slices.Sorted(maps.Keys(dropped)), ", "))
 	}
 	for _, d := range created {
-		fmt.Fprintf(r.w, "%swrote the default profile %s to the local config: a workflow that names no profile runs on it; it admits %s\n",
+		fmt.Fprintf(r.w, "%swrote the default job shape %s to the local config: a workflow that names no job shape runs on it; it admits %s\n",
 			o.programPrefix(), d.Name, strings.Join(d.Repos, ", "))
 	}
 }
@@ -3427,7 +3427,7 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 // launcher resolves a launch against, so the job set the deployer declares and
 // the job a launch lands on cannot come apart (F13).
 //
-// It is before the first stage for the reason createDefaultProfiles is: the
+// It is before the first stage for the reason createDefaultJobShapes is: the
 // spec every stage below builds carries the answer. The node goes through the
 // run's own memo, so the policy stage that rewrites a node the release behind
 // published is not read here as one this release refuses, and the read is made
@@ -3459,7 +3459,7 @@ func (r *initRun) settlePublishedCatalog(ctx context.Context, lc *localcfg.Confi
 const defaultCatalogEntryName = config.DefaultCatalogEntry
 
 // writeDefaultCatalogEntry writes the project's default catalog entry into the
-// local config, so that the shared project jobs of every profile have an image
+// local config, so that the shared project jobs of every job shape have an image
 // the project's own catalog names (internal/infra's projectJobImage resolves
 // exactly this entry for them, F21) and so that the project has a default an
 // operator can curate a baked image into.
@@ -3474,7 +3474,7 @@ const defaultCatalogEntryName = config.DefaultCatalogEntry
 // job whose repository names no image, so a project that keeps a per-repository
 // job for any reason would meet the deployer's refusal for a bare `checkout:
 // baked` workflow (internal/infra's unbuiltOnBaked, D1191) — and a repository
-// no profile admits is not on a shared job either, a repository this run read
+// no job shape admits is not on a shared job either, a repository this run read
 // no fugaro.yaml of cannot be judged, and one of the workflows it did read may
 // be such a workflow: the three states defaultCatalogEntryRefusal reads, over
 // every repository the project lists
@@ -3692,7 +3692,7 @@ const withheldLineMax = 140
 // tail with the names the write is about between them, cut to as many names as
 // leave the whole line within withheldLineMax characters
 // (nameList). The count is what holds the bound for a project that lists twenty
-// repositories or names two long profiles; what the line cuts is in the run's
+// repositories or names two long job shapes; what the line cuts is in the run's
 // log with the rest of the reason (initRun.withheld).
 func withheldLine(head string, names []string, tail string) string {
 	return head + nameList(names, withheldLineMax-len(head)-len(tail)) + tail
@@ -3773,7 +3773,7 @@ func (e *initEngine) defaultCatalogEntryRefusal(ctx context.Context, cat *config
 	repos, unlooked, lookupErr := unadmittedRepos(ctx, e.r.bbProjects(e.lc), e.lc, node)
 	if len(repos) > 0 {
 		return withheldLine("no default catalog entry written: this project does not admit ", repos, "; nothing to do"),
-			fmt.Sprintf("this project does not admit %s — a repository is admitted when the project's published allow_repos names it and a profile of its provider admits it — and a repository it does not admit runs on the per-repository job its own root deploys, so the entry would be the image of that job: a checkout: baked workflow of it that writes no image of its own is refused there (unbuiltOnBaked, D1191)",
+			fmt.Sprintf("this project does not admit %s — a repository is admitted when the project's published allow_repos names it and a job shape of its provider admits it — and a repository it does not admit runs on the per-repository job its own root deploys, so the entry would be the image of that job: a checkout: baked workflow of it that writes no image of its own is refused there (unbuiltOnBaked, D1191)",
 				strings.Join(repos, ", "))
 	}
 	if len(unlooked) > 0 {
@@ -3838,14 +3838,14 @@ func (e *initEngine) defaultCatalogEntryRefusal(ctx context.Context, cat *config
 }
 
 // unadmittedRepos is the repositories this project's config lists that no
-// profile of it admits, in the order the config names them: the repositories
+// job shape of it admits, in the order the config names them: the repositories
 // whose runs are per-repository ones.
 //
-// A repository is admitted when the project admits it on a profile —
+// A repository is admitted when the project admits it on a job shape —
 // projectpolicy.Admits' answer, which is the gate a run of a shared
 // job is held to (internal/runner's admissionCheck, and internal/credsvc's
 // pairShared on the serving side), read here on the config this run is about to
-// publish rather than on the node: the profile's own allow_repos when it names
+// publish rather than on the node: the job shape's own allow_repos when it names
 // one, and the project's own enrolment otherwise.
 func unadmittedRepos(ctx context.Context, projects *bbProjects, lc *localcfg.Config, node *projectpolicy.Policy) (out, unlooked []string, lookupErr error) {
 	_, used := usedProviders(lc)
@@ -3856,7 +3856,7 @@ func unadmittedRepos(ctx context.Context, projects *bbProjects, lc *localcfg.Con
 	}
 	for _, name := range config.Providers {
 		for _, canonical := range used[name] {
-			ok, err := admittedByAProfile(ctx, projects, lc, node, canonical)
+			ok, err := admittedByAJobShape(ctx, projects, lc, node, canonical)
 			switch {
 			case err != nil:
 				unlooked, lookupErr = append(unlooked, canonical), err
@@ -3923,27 +3923,27 @@ func unreadRepos(lc *localcfg.Config, views []repoView) []string {
 	return out
 }
 
-// admittedByAProfile reports whether the project admits the repository on a
-// profile, which is what projectpolicy.Admits answers: the project's own
-// enrolment (a profile's own list is not read, D4190), on any profile, since a
-// profile serves every forge.
+// admittedByAJobShape reports whether the project admits the repository on a
+// job shape, which is what projectpolicy.Admits answers: the project's own
+// enrolment (a job shape's own list is not read, D4190), on any job shape, since a
+// job shape serves every forge.
 //
 // The enrolment is the node's allow_repos, and reading it is not a formality: a
 // publish keeps the list the node holds and never re-seeds it from this config
 // (publishAllowRepos), so a repository this config lists and the node does not
 // admit is one whose runs every shared job refuses — the state `fugaro doctor`
 // reports as allow-list-uncovered — and it keeps the per-repository job its own
-// root deploys whatever the profiles say.
+// root deploys whatever the job shapes say.
 //
 // A node that is not there at all has no list to read, and this run's own
 // publish is what seeds one from the repositories this config lists
 // (publishAllowRepos seeds a node that is absent).
-func admittedByAProfile(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, node *projectpolicy.Policy, canonical string) (bool, error) {
+func admittedByAJobShape(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, node *projectpolicy.Policy, canonical string) (bool, error) {
 	if node != nil {
 		admitted, err := projectpolicy.AdmitRepoIn(ctx, projects, node.AllowRepos, node.BitbucketProjectPins, canonical)
 		if err != nil || !admitted {
 			return false, err
 		}
 	}
-	return len(lc.Profiles) > 0, nil
+	return len(lc.JobShapes) > 0, nil
 }

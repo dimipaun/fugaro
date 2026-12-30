@@ -35,7 +35,7 @@ func (r *run) releaseBump(ctx context.Context) bool {
 		version, listed, err := r.releasedVersion(ctx, r.spec.PublicationInputs[i])
 		switch {
 		case r.haltValue() != nil:
-			r.endHalted(ctx, r.haltValue())
+			r.endHalted(ctx, r.haltValue(), "")
 			return false
 		case errors.Is(context.Cause(ctx), ErrCancelled) && r.markCancelled():
 			r.endCancelled(ctx, "cancelled while reading the released version")
@@ -114,7 +114,7 @@ func (r *run) releasedVersion(ctx context.Context, in task.PublicationInput) (ve
 }
 
 // releasedCommands is the one released list the upstream's fugaro.yaml gives
-// the publication, over its workflows and the profiles they take; nil for none.
+// the publication, over its workflows and the templates they take; nil for none.
 func (r *run) releasedCommands(ctx context.Context, dir string, in task.PublicationInput) ([]string, error) {
 	repo, err := gitops.Open(dir, gitops.IdentityEnvFor(r.identity))
 	if err != nil {

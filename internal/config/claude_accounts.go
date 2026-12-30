@@ -472,7 +472,7 @@ func ValidateClaudeAccounts(accounts map[string]ClaudeAccount) []Problem {
 }
 
 // ValidClaudeAccountRef checks a name written where an account is REFERENCED
-// rather than defined — a profile's claude_accounts entry (JobProfile) — and
+// rather than defined — a profile's claude_accounts entry (JobShape) — and
 // returns "" for a valid one, else the sentence saying what is wrong with it.
 //
 // It is the shape half of ValidateClaudeAccounts' rule, spelled once so the

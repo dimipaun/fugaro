@@ -1585,7 +1585,7 @@ func TestRunnerGitSkipsRepoHooks(t *testing.T) {
 			if err := repo.CommitEmpty(ctx, "empty"); err != nil {
 				t.Fatal("CommitEmpty:", err)
 			}
-			if err := repo.Push(ctx, "fugaro/x"); err != nil {
+			if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 				t.Fatal("Push:", err)
 			}
 			head, _ := repo.HeadSHA(ctx)
@@ -1670,7 +1670,7 @@ func TestPushCreatesRemoteBranch(t *testing.T) {
 	if _, err := repo.CommitAll(ctx, "add a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	head, _ := repo.HeadSHA(ctx)
@@ -1691,7 +1691,7 @@ func TestPushOverwritesTheAgentsOwnPushAfterAmend(t *testing.T) {
 	// The agent pushes on its own, then amends the pushed commit.
 	testutil.Git(t, repo.Dir, "push", "--quiet", "origin", "HEAD:refs/heads/fugaro/x")
 	testutil.Git(t, repo.Dir, "commit", "--quiet", "--amend", "-m", "first, amended")
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x"), testutil.Git(t, repo.Dir, "rev-parse", "HEAD"); got != want {
@@ -1714,7 +1714,7 @@ func TestPushRefusesATipFromElsewhere(t *testing.T) {
 	testutil.Git(t, other, "push", "--quiet", "origin", "HEAD:refs/heads/fugaro/x")
 	theirs := testutil.Git(t, other, "rev-parse", "HEAD")
 
-	err := repo.Push(ctx, "fugaro/x")
+	err := repo.Push(ctx, "fugaro/x", headOf(repo))
 	if err == nil || !strings.Contains(err.Error(), "something else pushed") {
 		t.Fatalf("err = %v", err)
 	}
@@ -1744,7 +1744,7 @@ func TestPushRefusesATipFromElsewhereEvenAfterFetch(t *testing.T) {
 
 	testutil.Git(t, repo.Dir, "fetch", "--quiet", "origin")
 
-	err := repo.Push(ctx, "fugaro/x")
+	err := repo.Push(ctx, "fugaro/x", headOf(repo))
 	if err == nil || !strings.Contains(err.Error(), "something else pushed") {
 		t.Fatalf("err = %v", err)
 	}
@@ -1766,7 +1766,7 @@ func TestPushRefusesNonRunBranches(t *testing.T) {
 		"fugaro/x y", "fugaro/x..y", "fugaro/x.lock", "fugaro/x~1", "fugaro/x:y",
 	}
 	for _, b := range branches {
-		if err := repo.Push(ctx, b); err == nil || !strings.Contains(err.Error(), "refusing to push") {
+		if err := repo.Push(ctx, b, headOf(repo)); err == nil || !strings.Contains(err.Error(), "refusing to push") {
 			t.Errorf("Push(%q) err = %v", b, err)
 		}
 	}
@@ -1784,7 +1784,7 @@ func TestPushGuardAcceptsASluggedRunBranch(t *testing.T) {
 	if err := repo.CommitEmpty(ctx, "x"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Push(ctx, b); err != nil {
+	if err := repo.Push(ctx, b, headOf(repo)); err != nil {
 		t.Fatalf("Push(%q) = %v", b, err)
 	}
 	testutil.Git(t, remote, "rev-parse", "refs/heads/"+b)
@@ -1837,14 +1837,14 @@ func TestPushExistingUpdatesBranch(t *testing.T) {
 	if err := repo.CommitEmpty(ctx, "first"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	start, _ := repo.HeadSHA(ctx)
 	if err := repo.CommitEmpty(ctx, "second"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.PushExisting(ctx, "fugaro/x", start); err != nil {
+	if err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), start); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x"), testutil.Git(t, repo.Dir, "rev-parse", "HEAD"); got != want {
@@ -1861,7 +1861,7 @@ func TestPushExistingRefusesAbsentBranch(t *testing.T) {
 	if err := repo.CommitEmpty(ctx, "ours"); err != nil {
 		t.Fatal(err)
 	}
-	err := repo.PushExisting(ctx, "fugaro/x", start)
+	err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), start)
 	if !errors.Is(err, ErrBranchGone) || !strings.Contains(err.Error(), "fugaro/x no longer exists on origin; not recreating it") {
 		t.Fatalf("err = %v", err)
 	}
@@ -1878,7 +1878,7 @@ func TestPushForeignTipIsErrForeignTip(t *testing.T) {
 	if err := repo.CommitEmpty(ctx, "ours"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	start, _ := repo.HeadSHA(ctx)
@@ -1889,7 +1889,7 @@ func TestPushForeignTipIsErrForeignTip(t *testing.T) {
 	if err := repo.CommitEmpty(ctx, "ours again"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.PushExisting(ctx, "fugaro/x", start); !errors.Is(err, ErrForeignTip) {
+	if err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), start); !errors.Is(err, ErrForeignTip) {
 		t.Fatalf("err = %v, want ErrForeignTip", err)
 	}
 }
@@ -1901,6 +1901,23 @@ func TestRemoteTip(t *testing.T) {
 	}
 	if tip, err := repo.RemoteTip(ctx, "main"); err != nil || tip != testutil.Git(t, remote, "rev-parse", "refs/heads/main") {
 		t.Fatalf("RemoteTip(main) = %q, %v", tip, err)
+	}
+}
+
+// TestRemoteTipRefusesAnUnsafeOriginURL: the agent's .git/config cannot make
+// the read run a command, and the error does not call the read a push.
+func TestRemoteTipRefusesAnUnsafeOriginURL(t *testing.T) {
+	repo, _ := setup(t)
+	marker := filepath.Join(t.TempDir(), "ran")
+	testutil.Git(t, repo.Dir, "config", "protocol.ext.allow", "always")
+	for _, url := range []string{"--upload-pack=touch " + marker, "ext::sh -c 'touch " + marker + "'"} {
+		testutil.Git(t, repo.Dir, "config", "remote.origin.url", url)
+		if tip, err := repo.RemoteTip(ctx, "main"); tip != "" || !errors.Is(err, errUnsafeURL) || !strings.HasPrefix(err.Error(), "refusing origin's URL: ") || strings.Contains(err.Error(), "push") {
+			t.Errorf("url %q: RemoteTip = %q, %v", url, tip, err)
+		}
+	}
+	if exists(marker) {
+		t.Fatal("a command from origin's URL ran")
 	}
 }
 
@@ -1969,7 +1986,7 @@ func TestPushExistingRefusesRewoundBranch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	start, _ := repo.HeadSHA(ctx)
@@ -1981,7 +1998,7 @@ func TestPushExistingRefusesRewoundBranch(t *testing.T) {
 	if err := repo.CommitEmpty(ctx, "ours"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.PushExisting(ctx, "fugaro/x", start); !errors.Is(err, ErrForeignTip) {
+	if err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), start); !errors.Is(err, ErrForeignTip) {
 		t.Fatalf("err = %v, want ErrForeignTip", err)
 	}
 	if got := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x"); got != rewound {
@@ -1999,17 +2016,17 @@ func TestPushExistingAcceptsItsOwnEarlierPush(t *testing.T) {
 	if err := repo.CommitEmpty(ctx, "a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	start, _ := repo.HeadSHA(ctx)
 	if err := repo.CommitEmpty(ctx, "ours"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.PushExisting(ctx, "fugaro/x", start); err != nil {
+	if err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), start); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.PushExisting(ctx, "fugaro/x", start); err != nil {
+	if err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), start); err != nil {
 		t.Fatalf("a repeated push: %v", err)
 	}
 }
@@ -2028,7 +2045,7 @@ func TestPushExistingRaceIsForeignTip(t *testing.T) {
 		if err := repo.CommitEmpty(ctx, "a"); err != nil {
 			t.Fatal(err)
 		}
-		if err := repo.Push(ctx, "fugaro/x"); err != nil {
+		if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 			t.Fatal(err)
 		}
 		start, _ := repo.HeadSHA(ctx)
@@ -2043,7 +2060,7 @@ func TestPushExistingRaceIsForeignTip(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(remote, "hooks", "pre-receive"), []byte(hook), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		err := repo.PushExisting(ctx, "fugaro/x", start)
+		err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), start)
 		if err == nil || errors.Is(err, ErrForeignTip) != moves {
 			t.Fatalf("moves %v: err = %v", moves, err)
 		}
@@ -3261,7 +3278,7 @@ func TestDisablePushLeavesTheFetchAndRefusesThePush(t *testing.T) {
 		t.Fatal(err)
 	}
 	branch := RunBranchPrefix + "context-read-only"
-	if err := repo.Push(ctx, branch); err == nil {
+	if err := repo.Push(ctx, branch, headOf(repo)); err == nil {
 		t.Fatal("a push from a checkout whose push URL is disabled succeeded")
 	}
 	if refs := testutil.Git(t, remote, "for-each-ref", "--format=%(refname)"); strings.Contains(refs, branch) {

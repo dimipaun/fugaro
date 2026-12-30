@@ -3,7 +3,7 @@
 // The grant's fence (mobile plan, Task P3.2; D112's answer, tension (b1)).
 //
 // The plan's added test case for P3.2 is the first one here: **no request is
-// ever made for `agents/**` or `outcomes/**`**. That is a statement about the
+// ever made under `agents/` or for `outcomes/**`**; `agents` itself is granted. That is a statement about the
 // gate, so it is tested at the gate: the reader's own test
 // (`reader.test.js`) then watches a port that records every path it is handed,
 // which is the only way to prove the request was never *made* rather than
@@ -65,6 +65,7 @@ test('no path outside the four families is granted, and the denied ones are name
 
 test('every granted shape is granted, and nothing beside it is', () => {
   for (const path of [
+    'agents',
     'config/caps/global',
     'config/caps/defaults',
     'config/caps/repos/example-one-0123456789abcdef',
@@ -104,7 +105,11 @@ test('every granted shape is granted, and nothing beside it is', () => {
     'config/caps/./global',
     'config/caps/../kill/global',
     'config/caps/global/',
-    'agents',
+    'agents/',
+    'outcomes',
+    'outcomes/20401',
+    'runs',
+    'fugaro',
   ]) {
     assert.equal(isGranted(path), false, path);
   }

@@ -385,8 +385,8 @@ func newImplicitReviewFixture(t *testing.T) *projectJobFixture {
 // second case starts a review of a repository the project does not admit.
 func TestReviewIsAdmittedByTheProjectListAlone(t *testing.T) {
 	policy := func(project string) string {
-		return `{"version":9,"allow_repos":["` + project + `"],` +
-			`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
+		return `{"version":16,"allow_repos":["` + project + `"],` +
+			`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 			`"claude_accounts":["acme-personal","default"],"allow_repos":["github/acme/other"]}},` +
 			`"accounts":{"acme-personal":{"allow_repos":["github/acme/app","github/acme/other"]},` +
 			`"default":{"allow_repos":["github/acme/app","github/acme/other"]}}}`
@@ -1064,7 +1064,7 @@ func recordGitHubAppID(t *testing.T) {
 // pairs a review caller against when a job asks it for a credential.
 func reviewImplicitPolicy(t *testing.T, naming string) string {
 	t.Helper()
-	head := `{"version":9,`
+	head := `{"version":16,`
 	if naming != "" {
 		head += `"default_claude_account":"` + naming + `",`
 	}

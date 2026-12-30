@@ -149,7 +149,7 @@ func buildBody(t *testing.T, req buildRequestBody) string {
 // have written.
 func buildPolicyDoc() string {
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `", "bitbucket/` + testBitbucketRepo + `", "github/` + buildElsewhereRepo + `", "github/` + buildSecondOwnerRepo + `", "github/` + buildSecondOwnerOtherRepo + `"],
 		"accounts": {
@@ -1665,7 +1665,7 @@ func buildProviderPolicyDoc(t *testing.T, keys ...string) string {
 		block.WriteString(`"` + keys[i] + `": "` + keys[i+1] + `"`)
 	}
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 		"accounts": {

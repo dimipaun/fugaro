@@ -34,8 +34,8 @@ func decodeBitbucketNode(t *testing.T, parts ...string) (*Policy, error) {
 
 // bitbucketProfile is a Bitbucket shared job: the shape a profile that mounts
 // the token has to be, as a config carrier.
-func bitbucketProfile() config.JobProfile {
-	return config.JobProfile{
+func bitbucketProfile() config.JobShape {
+	return config.JobShape{
 		CPU:    2,
 		Memory: "4Gi",
 	}
@@ -298,7 +298,7 @@ func TestPolicyCarriesBitbucketAPIRoots(t *testing.T) {
 		t.Errorf("trimmed root = %q", got)
 	}
 	// No block at all is an empty list, never an error.
-	p, err = decodeBitbucketNode(t, `"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`)
+	p, err = decodeBitbucketNode(t, `"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`)
 	if err != nil {
 		t.Fatalf("a node without bitbucket_api_roots was refused: %v", err)
 	}

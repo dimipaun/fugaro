@@ -544,7 +544,7 @@ export const SETTINGS_GROUPS: readonly string[] = Object.freeze([
   'Budget',
   'Repositories',
   'Workflows',
-  'Profiles',
+  'Templates',
   'Credentials',
   'Reviews',
   'Follow-ups',

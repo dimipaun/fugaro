@@ -120,7 +120,7 @@ func rsE2EPolicyNode() string {
 		"allow_repos": ["bitbucket/acme/other", "github/acme/app"],
 		"accounts": {"default": {"allow_repos": ["bitbucket/acme/other", "github/acme/app"]}},
 		"credentials": {"fallback": "auto"},
-		"profiles": {
+		"job_shapes": {
 			"standard": {"cpu": 1, "memory": "2Gi"}
 		},
 		"image_catalog": {"entries": [

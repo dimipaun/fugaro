@@ -42,6 +42,9 @@
 // the five states. Nothing else about the vocabulary moves.
 export { AVAILABILITY_CODES, GAP_MARK, STATE, isFigure, isEmpty, measured, notional, shown, unavailable } from './availability.js';
 
+// The paired project's page: its plan is fixed and gated, so no path is composed here.
+export { projectPlan, readProject } from './project.js';
+
 export { FAMILIES, PATH_CODES, dayDate, dayKey, familyOf } from './paths.js';
 
 export {

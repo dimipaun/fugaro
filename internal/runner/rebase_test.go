@@ -290,6 +290,23 @@ func TestRebaseNamesAnUnfinishedSuite(t *testing.T) {
 	}
 }
 
+// TestRebaseNamesATimedOutVerify: the clock ended the tests, not a failure.
+func TestRebaseNamesATimedOutVerify(t *testing.T) {
+	cfg := strings.Replace(followUpYAML(t, ""), "verify: 1m", "verify: 5s", 1)
+	h := followUpHarness(t, cfg, nil, commitOnly("feature"), review("ship", 0))
+	commitToRemote(t, h.harness, func(dir string) {
+		testutil.WriteFiles(t, dir, map[string]string{"feature.txt": "the base's side\n", "test.sh": "sleep 60\n"})
+	})
+	h.followUpRecipe(t, followID, runID, "Put it back on main.", rebaseTask(t))
+	rec, err := h.run(t, resolveTheConflict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.FailureClass != failure.VerifyTimeout || !strings.HasPrefix(rec.Reason, runner.ReasonVerifyTimeout) || rec.PushedHead != "" {
+		t.Fatalf("rec = %+v, want the timeout and nothing pushed", rec)
+	}
+}
+
 // TestRebaseVerifyIgnoresARewrittenWorkflowFile: the resolving agent can write
 // the state directory, and must not choose the command behind the record.
 func TestRebaseVerifyIgnoresARewrittenWorkflowFile(t *testing.T) {
@@ -358,10 +375,11 @@ func TestRebaseCancelIsRecordedAsOne(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		now, sigterm bool
+		reason       string
 	}{
-		{"cancel --now before its SIGTERM", true, false},
-		{"cancel --now", true, true},
-		{"cancel past its grace", false, true},
+		{"cancel --now before its SIGTERM", true, false, "cancelled (stopped by fugaro cancel --now)"},
+		{"cancel --now", true, true, "cancelled (stopped by fugaro cancel --now)"},
+		{"cancel past its grace", false, true, "cancelled (stopped by fugaro cancel) during "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := followUpHarness(t, "", nil, commitOnly("feature"), review("ship", 0))
@@ -392,9 +410,48 @@ func TestRebaseCancelIsRecordedAsOne(t *testing.T) {
 				rec.Outcome != runstore.OutcomeNone || rec.PushedHead != "" || rec.PushingHead != "" {
 				t.Fatalf("rec = %+v, err = %v", rec, err)
 			}
+			if !strings.HasPrefix(rec.Reason, tc.reason) {
+				t.Fatalf("reason = %q, want it to start %q", rec.Reason, tc.reason)
+			}
 			if got := h.remoteTip(t); got != before {
 				t.Fatalf("the branch moved: %s -> %s", before, got)
 			}
 		})
+	}
+}
+
+// TestRebaseCancelDuringALandingPushRecordsIt: a SIGTERM once the host has the
+// rebased branch but before git returns ends the run cancelled, at the head it
+// pushed and saying so.
+func TestRebaseCancelDuringALandingPushRecordsIt(t *testing.T) {
+	h := followUpHarness(t, "", nil, commitOnly("feature"), review("ship", 0))
+	commitToRemote(t, h.harness, func(dir string) {
+		testutil.WriteFiles(t, dir, map[string]string{"feature.txt": "the base's side\n"})
+	})
+	h.followUpRecipe(t, followID, runID, "Put it back on main.", rebaseTask(t))
+	h.deps.CancelPoll = time.Hour
+	mark := filepath.Join(t.TempDir(), "landed")
+	hook := "#!/bin/sh\ntouch " + mark + "\nexec sleep 3 >/dev/null 2>&1\n"
+	if err := os.WriteFile(filepath.Join(h.remote, "hooks", "post-receive"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(mark); err == nil {
+				_ = h.store.RequestCancelNow(context.Background())
+				stop()
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	h.agent.steps = []step{resolveTheConflict}
+	rec, err := runner.Run(ctx, h.deps)
+	if err != nil || rec.Status != runstore.StatusCancelled {
+		t.Fatalf("rec = %+v, err = %v", rec, err)
+	}
+	if tip := h.remoteTip(t); rec.PushedHead != tip || rec.HeadSHA != tip || !strings.Contains(rec.Reason, tip[:7]+" was pushed") {
+		t.Fatalf("tip = %s, pushed_head = %s, head_sha = %s, reason = %q", tip, rec.PushedHead, rec.HeadSHA, rec.Reason)
 	}
 }

@@ -683,7 +683,10 @@ type run struct {
 	caches []cacheSlot // the cache entries restored, for writeback
 	// secretBuild is set once a build holds a publication secret: it may have
 	// written it under a cached path, which a later run's agent would restore.
+	// An early build sets it under lazyMu, where a lazy warm reads it.
 	secretBuild bool
+	// early is the early publishes' state (publish_early.go).
+	early earlyPublishState
 	// lazy holds the entries with shards, restored when a shard runs
 	// (cachelazy.go); lazyMu guards it and caches against the hook.
 	lazy      []cacheSlot
@@ -1265,10 +1268,15 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		// A local run has no duplicate to tell apart: its record is its own.
 		owned: d.Execution == "",
 	}
+	// Runs after the last save, which the deferred function below makes.
+	defer r.removeEarlyCheckout()
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("panic: %v", p)
 		}
+		// Before anything it could still use is closed, and before the record's
+		// last write: no early build outlives the run.
+		r.settleEarlyPublish(ctx, "")
 		// First, on every path out of here: the keep-warm beats are the two
 		// goroutines of this run that are not waited for anywhere else, and a
 		// request still in flight when the run ends is a request of a
@@ -1440,6 +1448,9 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		return nil, err
 	}
 	r.inheritVerifies(runCtx)
+	// Before the first agent stage, whose transcript is redacted of the values
+	// known when it starts.
+	r.fetchEarlySecrets(runCtx)
 	stopMessages := r.watchMessages(runCtx)
 	switch {
 	case r.artifact:
@@ -3416,7 +3427,7 @@ func clearStateDir(stateDir string) error {
 	if err := verify.ClearState(stateDir); err != nil {
 		return err
 	}
-	for _, name := range []string{prFile, followupFile, discoveredFile} {
+	for _, name := range []string{prFile, followupFile, discoveredFile, publishRequestFile} {
 		if err := os.Remove(filepath.Join(stateDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("removing stale %s: %w", name, err)
 		}
@@ -4230,10 +4241,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := spec.Apply(cfg, &wf); err != nil {
 		return fmt.Errorf("applying task overrides: %w", err)
 	}
-	// The workflow's job profile, once the config is resolved and the
+	// The workflow's job shape, once the config is resolved and the
 	// overrides are applied: the selection is a name the published policy must
 	// define (plan task 3.1 step 1, the fail-closed half).
-	if err := r.checkJobProfile(ctx, name, wf); err != nil {
+	if err := r.checkJobShape(ctx, name, wf); err != nil {
 		return err
 	}
 	// And the credential the job holds, against the one this run's own
@@ -4460,7 +4471,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// else here knows it -- the launch gate runs in the launcher, on the other
 	// side of the job.
 	if r.artifact && r.jobEnv(backend.BackendEnv) == backend.CloudBatch {
-		return fmt.Errorf("recipe %s is mode: artifact, which renders a deliverable into the run's bucket, and this run's job is on the cloud-batch backend: an artifact-producing run is never launched on it, because a Batch run's account is not per-repository -- the same run's inputs, artifacts and record would be readable and overwritable by every run on the profile (docs/artifact-runs/spec.md §8.5 and D11, plan 2026-10-19-compute-backend.md Global Constraint 13). Launch an artifact recipe on backend: cloud-run", rrec.Name)
+		return fmt.Errorf("recipe %s is mode: artifact, which renders a deliverable into the run's bucket, and this run's job is on the cloud-batch backend: an artifact-producing run is never launched on it, because a Batch run's account is not per-repository -- the same run's inputs, artifacts and record would be readable and overwritable by every run on the job shape (docs/artifact-runs/spec.md §8.5 and D11, plan 2026-10-19-compute-backend.md Global Constraint 13). Launch an artifact recipe on backend: cloud-run", rrec.Name)
 	}
 	// A task that attached files under a resolved recipe of another mode
 	// fails the run before its first step (design §8.2): the launcher
@@ -5415,6 +5426,7 @@ func (r *run) systemPromptData() PromptData {
 		// why denyBinaryReads' review half cannot reach it (D2014).
 		NoImageReads:      r.denyBinaryReads("implement"),
 		PublicationInputs: r.spec.PublicationInputs,
+		EarlyPublish:      r.earlyPublishNames(), // none in a follow-up, which a rebase always is
 		ReleaseBump:       r.spec.ReleaseBump, Released: r.released}
 	if k := r.spec.KnownFailures; k != nil {
 		r.knownNonce = cmp.Or(r.knownNonce, followup.NewNonce())
@@ -5530,7 +5542,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// plain cancel — a halt may have landed first and must not be
 			// lost as an infra_error.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			// A cancel landing mid-command (verify.Run / procgroup.Run)
@@ -5554,7 +5566,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// which checks haltValue() at its own top). A halt ends the run
 			// regardless of follow-up status.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			if r.follow == nil {
@@ -5588,6 +5600,9 @@ func (r *run) agentLoop(ctx context.Context) {
 		default:
 			req.Prompt = GatePrompt(req.Prompt, g)
 		}
+		if r.countedKills() > 0 {
+			req.Prompt += "\n\nThe check gate's tests ran out of memory."
+		}
 	}
 	// The digest step takes implement's place (digest.go, T3.2): a report run's
 	// work is the runner's own, so it starts no implement stage and no model
@@ -5603,7 +5618,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// A halt recorded while the step read or committed outranks the
 			// error, exactly as it does around the check gate.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			if errors.Is(context.Cause(ctx), ErrCancelled) && r.markCancelled() {
@@ -5620,7 +5635,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// review round follows this path to check it (g.Clean's own
 			// haltValue check is the same guard on the same race).
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 			}
 			return // nothing was due: the step ended the run with no pull request
 		}
@@ -5644,7 +5659,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// error, exactly as it does around the check gate and the digest
 			// step.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			if errors.Is(context.Cause(ctx), ErrCancelled) && r.markCancelled() {
@@ -5656,7 +5671,7 @@ func (r *run) agentLoop(ctx context.Context) {
 		}
 		if r.skipPR {
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 			}
 			return // nothing differed: the step ended the run with no pull request
 		}
@@ -5716,6 +5731,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			r.noteSession(req, res)
 			r.countTokens(res)
 		}
+		r.noteImplemented(ctx)
 		if !ok || r.capReached() {
 			return
 		}
@@ -5791,6 +5807,9 @@ func (r *run) agentLoop(ctx context.Context) {
 		// owner answered two rulings ago. All three levels are handed this one
 		// brief (reviewPromptWithFocus, AdversarialPrompt), so they all read it.
 		if add := followup.RulingAddendum(r.ownerRulings(), f.nonce, r.redactor()); add != "" {
+			tail += "\n\n" + add
+		}
+		if add := followup.PersonCommitsAddendum(f.personCommits, f.personCommitsUnsure, r.redactor()); add != "" {
 			tail += "\n\n" + add
 		}
 	}
@@ -7084,8 +7103,8 @@ func stageTimeoutKey(stage string) string {
 //
 // Source is the layer the run's own timeouts.stage came from, which is the
 // bound actually in force: the project layer's governance (the ceiling) when
-// its profile set it, the branch when either file set it, and the branch as
-// well when neither did — workflows.*.timeouts.stage is InProfile | InRepo, so
+// its template set it, the branch when either file set it, and the branch as
+// well when neither did — workflows.*.timeouts.stage is InTemplate | InRepo, so
 // the common case, Fugaro's own 40m default, has no layer that set it and is
 // recorded as the branch's, the layer the run's file would have said it in.
 // Value is the bound the layer in From asked for. From is the layer the
@@ -7977,30 +7996,37 @@ func (r *run) skippable(ctx, stageCtx context.Context) bool {
 	return ctx.Err() == nil && !r.budget.Exhausted() && !errors.Is(cause, ErrCancelled) && !errors.Is(cause, errSidecarDead)
 }
 
-// stageReason turns an "interrupted" stage reason into the cancel --now one
-// when the cancel marker is there: cancel --now writes the marker, then stops
+// stageReason turns an "interrupted" stage reason into the cancel's when
+// the cancel marker is there: cancel --now writes the marker, then stops
 // the execution, so the runner gets SIGTERM before its poll sees the marker.
 // Any other reason, and the recorded status, are left as they are.
 func (r *run) stageReason(ctx context.Context, name, reason string) string {
 	if !strings.HasPrefix(reason, interruptedPrefix) {
 		return reason
 	}
-	if r.cancelMarked(ctx) {
-		return cancelNowPrefix + " during " + name
+	if by := r.cancelledBy(ctx); by != "" {
+		return by + " during " + name
 	}
 	return reason
 }
 
-// cancelMarked reports whether the run was cancelled, reading the marker when
-// the watcher has not seen it, on a context a SIGTERM has not ended.
-func (r *run) cancelMarked(ctx context.Context) bool {
-	if r.isCancelled() {
-		return true
-	}
+// cancelledBy is how the reason of a run a cancel stopped starts, or "" for a
+// run nobody cancelled. The marker is read here, on a context a SIGTERM has not
+// ended, because the watcher may not have seen it.
+func (r *run) cancelledBy(ctx context.Context) string {
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusCallTimeout)
 	defer cancel()
-	marked, _ := r.d.Store.CancelRequested(cctx)
-	return marked
+	now, err := r.d.Store.CancelNowRequested(cctx)
+	if err != nil {
+		r.d.Log.Warn("reading the cancel marker failed; a cancel --now may be recorded as a plain one", "err", r.redact(err.Error()))
+	}
+	if now {
+		return cancelNowPrefix
+	}
+	if marked, _ := r.d.Store.CancelRequested(cctx); marked || r.isCancelled() {
+		return cancelPrefix
+	}
+	return ""
 }
 
 // keepTail remembers the failing stage's output for the draft PR (design
@@ -8449,7 +8475,7 @@ func (r *run) finalize(ctx context.Context) error {
 		}
 	} else if rej := r.workflowGuard(ctx); rej != nil {
 		return r.endRefused(ctx, rej, r.prNumber(), records)
-	} else if err := r.push(ctx, sha, func() error { return r.repo.Push(ctx, r.rec.Branch) }); err != nil {
+	} else if err := r.push(ctx, sha, func() error { return r.repo.Push(ctx, r.rec.Branch, sha) }); err != nil {
 		if errors.Is(err, errCancelNow) {
 			r.endCancelNow(ctx, records)
 			return nil

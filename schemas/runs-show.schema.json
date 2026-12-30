@@ -105,6 +105,19 @@
         }
       }
     },
+    "superseded": {
+      "type": "array",
+      "description": "The waits_on versions the upstream has since replaced, read from its run record now: `version` is the one this run pinned, `by` the one the upstream holds; strings are redacted. Only the first 20 waits_on entries are checked. Absent when there is none, or the upstream could not be read.",
+      "items": {
+        "type": "object",
+        "required": ["publication", "version", "by"],
+        "properties": {
+          "publication": {"type": "string"},
+          "version": {"type": "string"},
+          "by": {"type": "string"}
+        }
+      }
+    },
     "bumped": {
       "type": "array",
       "description": "The publication inputs whose prerelease pin the run replaced, as the run record states it; strings are redacted. `to` is absent when `by` is `agent`. Absent for a run that replaced none.",

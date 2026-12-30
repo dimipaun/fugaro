@@ -487,16 +487,16 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro invite cancel":         {args: []string{"someone@example.com"}},
 	"fugaro pair revoke":           {args: []string{"--uid", "uid-1"}},
 	"fugaro project issue-sync on": {args: []string{"acme/app"}},
-	"fugaro project profile add":   {args: []string{"standard", "--cpu", "2", "--memory", "4Gi"}},
-	"fugaro project profile rm":    {args: []string{"standard"}},
+	"fugaro project job-shape add": {args: []string{"standard", "--cpu", "2", "--memory", "4Gi"}},
+	"fugaro project job-shape rm":  {args: []string{"standard"}},
 	// The world's config defines no profiles, so this fixture stops at the
 	// command's own refusal — which is still its body, and the whole of what a
 	// bare run cannot reach.
-	"fugaro project profile set":  {args: []string{"standard", "cpu", "4"}},
-	"fugaro project repos add":    {args: []string{"acme/app"}},
-	"fugaro project repos rm":     {args: []string{"acme/app"}},
-	"fugaro project repos status": {args: []string{"github/acme/app"}},
-	"fugaro project routing set":  {args: []string{"claude", "--via", "direct"}},
+	"fugaro project job-shape set": {args: []string{"standard", "cpu", "4"}},
+	"fugaro project repos add":     {args: []string{"acme/app"}},
+	"fugaro project repos rm":      {args: []string{"acme/app"}},
+	"fugaro project repos status":  {args: []string{"github/acme/app"}},
+	"fugaro project routing set":   {args: []string{"claude", "--via", "direct"}},
 	// The table's two writes, over a world whose config carries no
 	// model_routing block: `set` appends the entry, and `rm` takes away the one
 	// its seed declares. Both are the local config's write path — the fence is
@@ -739,8 +739,8 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro project orchestrator on":  "refuses: the deployed rules here carry no policy marker",
 	"fugaro project policy publish":   "refuses: the deployed rules here carry no policy marker",
 	"fugaro project policy show":      "prints that this installation has published no policy",
-	"fugaro project profile ls":       "lists this world's config, which sets no profiles block, and says that it defines none",
-	"fugaro project profile show":     "refuses from inside its body: this world's config defines no standard profile for it to show",
+	"fugaro project job-shape ls":     "lists this world's config, which sets no profiles block, and says that it defines none",
+	"fugaro project job-shape show":   "refuses from inside its body: this world's config defines no standard profile for it to show",
 	"fugaro project repos ls":         "prints the no-project-config refusal",
 	"fugaro project repos set":        "prints the no-project-config refusal: this world selects no project, and the selection is read before either of the command's two shapes is",
 	"fugaro project routing show":     "prints this world's config's routing line: no switch is written there, which reads as the direct route",
