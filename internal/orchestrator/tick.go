@@ -2157,6 +2157,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 					c.rep.PinErr = errors.Join(c.rep.PinErr, err)
 				} else {
 					c.rep.Skipped++
+					c.holdLaunch(err)
 				}
 				// The slot the plan gave the action goes back to the cycle: the
 				// item was never started, so it must not hold room a launch

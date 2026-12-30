@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -415,6 +416,31 @@ func TestAClaimSkipIsInFlightNotEmpty(t *testing.T) {
 		if rep.Outcome != orchestrator.CycleInFlight {
 			t.Fatalf("the loser's cycle %d reads as %s, and a cycle whose work is going on another orchestration is in flight rather than empty (D3209)", i, rep.Outcome)
 		}
+	}
+}
+
+// An item the project's old queue still holds waits for a person's update, so
+// the cycle says so; one another orchestrator works needs nobody.
+func TestTheCycleSaysWhyAnItemOfTheOldQueueWaits(t *testing.T) {
+	now := o6Now()
+	item := cg4PlanItem("wi-1", now.Add(-time.Minute))
+
+	f := gcpfake.NewRTDB(t)
+	o := cg4OrchestratorAt(t, f, cg4First, "demo", now, item, "20261107-120000-aaaa")
+	cg4SeedNode(t, rtdbClient(t, f), "fugaro", orchestrator.PlanShard("demo"), o6Node(t, now, item))
+	rep := o.step()
+	if rep.Skipped != 1 || rep.Carried != 0 || len(rep.HeldErrs) != 1 ||
+		!strings.Contains(rep.HeldErrs[0].Error(), `the old queue still has "demo/A": run fugaro update`) {
+		t.Errorf("skipped %d, carried %d, and the cycle says %v", rep.Skipped, rep.Carried, rep.HeldErrs)
+	}
+
+	f = gcpfake.NewRTDB(t)
+	o = cg4OrchestratorAt(t, f, cg4First, "demo", now, item, "20261107-120000-aaaa")
+	if ok, err := cg4Claim(t, rtdbClient(t, f), cg4Rival, clockAt(now)).Take(t.Context(), cg4Ref(t, cg4Rival)); err != nil || !ok {
+		t.Fatalf("the rival's take: %v (%v)", ok, err)
+	}
+	if rep := o.step(); rep.Skipped != 1 || len(rep.HeldErrs) != 0 {
+		t.Errorf("skipped %d for a rival's item, and the cycle says %v", rep.Skipped, rep.HeldErrs)
 	}
 }
 

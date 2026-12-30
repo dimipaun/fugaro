@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -31,7 +32,8 @@ func TestUpdateMovesTheProjectsQueue(t *testing.T) {
 	}
 	old := residentNode(t, orchestratorTestNow, [2]string{"wi-1", residentLaunchRun})
 	state(orchestratorTestProject, old)
-	state(namedOrchestratorID, old)
+	// Another approval: the same one in both would be a cut-off move's copy.
+	state(namedOrchestratorID, residentNode(t, orchestratorTestNow.Add(-time.Hour), [2]string{"wi-1", residentLaunchRun}))
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "policy-older-than-binary", "repo-plugin-pin"})
 
@@ -55,6 +57,34 @@ func TestUpdateMovesTheProjectsQueue(t *testing.T) {
 	}
 	if w, ok := s.Item("wi-1"); !ok || w.RunID != residentLaunchRun || w.Approved == nil || w.Approved.By != "owner" || len(s.Intents) != 1 {
 		t.Errorf("the item, its run or its approval did not move whole: %+v", s)
+	}
+}
+
+// Another person's update died after it copied the queue: this one finishes that
+// move, and says where the work is.
+func TestUpdateFinishesAnotherPersonsMove(t *testing.T) {
+	r := newConvergeRig(t, v3Node(nil))
+	const theirs = orchestratorTestProject + "~them-example-com"
+	old := residentNode(t, orchestratorTestNow, [2]string{"wi-1", residentLaunchRun})
+	for _, id := range []string{orchestratorTestProject, theirs} {
+		path, err := orchestrator.PathState(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.db.Set(path, json.RawMessage(strings.Replace(old, `"agent_id":"aurora"`, `"agent_id":"`+id+`"`, 1)))
+	}
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "policy-older-than-binary", "repo-plugin-pin"})
+
+	if !strings.Contains(out, "moved 1 item(s) from the project's old queue to "+theirs+", where an earlier update was moving them") {
+		t.Errorf("the update does not say where the queue went:\n%s", out)
+	}
+	tree := objectOf(t, orchestratorSubtree(t, r.db))
+	for id, want := range map[string]bool{orchestratorTestProject: false, theirs: true, orchestratorTestProject + "~test-example-com": false} {
+		node, _ := tree[id].(map[string]any)
+		if got := node["state"] != nil; got != want {
+			t.Errorf("%s has a queue: %v, want %v", id, got, want)
+		}
 	}
 }
 

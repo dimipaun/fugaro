@@ -49,6 +49,29 @@ func MoveQueue(ctx context.Context, db QueueDB, from, to, role string, dry bool)
 	return moved, kept, errors.Join(errs...)
 }
 
+// MoveTarget is the queue a move of from's goes to: to, or the queue another
+// person's cut-off move already copied an item into, which an approval both
+// hold shows. Sent to a third queue, the item could start in two.
+func MoveTarget(ctx context.Context, db QueueDB, from, to, role string) string {
+	// A queue that cannot be read starts nothing, so it holds no move back.
+	states, _ := ReadProjectStates(ctx, db, from, role)
+	i := slices.IndexFunc(states, func(s State) bool { return s.AgentID == from })
+	if i < 0 {
+		return to
+	}
+	for _, s := range states {
+		if s.AgentID == from || s.AgentID == to {
+			continue
+		}
+		for _, w := range states[i].WorkItems {
+			if o, ok := s.Item(w.ID); ok && w.Approved != nil && reflect.DeepEqual(o.Approved, w.Approved) {
+				return s.AgentID
+			}
+		}
+	}
+	return to
+}
+
 func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shard, dry bool) ([]WorkItem, []string, error) {
 	src, err := NewNode(NodeOptions{DB: db, AgentID: from, Role: role, Shard: shard})
 	if err != nil {

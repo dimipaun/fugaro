@@ -95,10 +95,12 @@ func stalledDraft(pr int) orchestrator.StalledReading {
 
 // heldElsewhere is a claims seam another orchestrator holds every item of: what
 // the plan's own actions and the step's follow-up are both refused by.
-type heldElsewhere struct{}
+type heldElsewhere struct{ err error }
 
-func (heldElsewhere) Take(context.Context, orchestrator.ItemRef) (bool, error) { return false, nil }
-func (heldElsewhere) Refresh(context.Context, []orchestrator.Held) error       { return nil }
+func (h heldElsewhere) Take(context.Context, orchestrator.ItemRef) (bool, error) {
+	return false, h.err
+}
+func (heldElsewhere) Refresh(context.Context, []orchestrator.Held) error { return nil }
 
 // stalledShipped is a reading of one pull request whose last attempt left the
 // final commit verified and the review shipped — the rule's landing, or, with
@@ -319,7 +321,8 @@ func TestAFollowUpAnotherOrchestratorHoldsIsSkipped(t *testing.T) {
 	approvedAt := now.Add(-time.Hour)
 	w, it := o6FailedItem("wi-1", approvedAt, now.Add(-30*time.Minute))
 	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now, "20261107-120500-ff01")
-	h.tick.Claims = heldElsewhere{}
+	why := &orchestrator.LaunchHeld{Err: orchestrator.ErrItemClaimed, CycleGoesOn: true}
+	h.tick.Claims = heldElsewhere{err: why}
 	seams := &stalledSeams{read: stalledOnce(42, failure.VerifyTimeout)}
 	h.tick.Stalled = seams.seams()
 
@@ -333,6 +336,9 @@ func TestAFollowUpAnotherOrchestratorHoldsIsSkipped(t *testing.T) {
 	// out rather than being refused a second time.
 	if rep.Skipped != 1 {
 		t.Errorf("the cycle counted %d skip(s), and the follow-up is the one", rep.Skipped)
+	}
+	if len(rep.HeldErrs) != 1 || rep.HeldErrs[0] != error(why) {
+		t.Errorf("the cycle says %v, want why the item waits", rep.HeldErrs)
 	}
 	if len(seams.launch) != 0 || len(h.launcher.asked) != 0 {
 		t.Errorf("a held item was asked of the stalled launcher %v and the plan's %v", seams.launch, h.launcher.asked)

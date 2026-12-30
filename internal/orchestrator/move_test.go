@@ -345,6 +345,85 @@ func TestAnItemStillInTheOldQueueIsNotStarted(t *testing.T) {
 	}
 }
 
+// The hand-over of the claim comes before the delete, so a claim that is already
+// the new queue's does not say the old one has let the task go.
+func TestAHandedOverClaimWaitsForTheOldQueue(t *testing.T) {
+	r := newMoveRig(t)
+	db := rtdbClient(t, r.f)
+	task := workItemOf("demo-a")
+	task.PlanTask = cg4PlanTask
+	r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{task})
+	if ok, err := cg4Claim(t, db, moveFrom, clockAt(o6Now())).Take(t.Context(), cg4Ref(t, moveFrom)); err != nil || !ok {
+		t.Fatalf("the old queue's take: %v (%v)", ok, err)
+	}
+	mine := cg4Claim(t, db, moveTo, clockAt(o6Now()))
+	looked := false
+	if _, err := r.move(&raceDB{QueueDB: db, onDelete: func() {
+		looked = true
+		var doc struct{ Holder string }
+		if _, _, err := db.GetETag(t.Context(), cg4Path(t, moveTo), &doc); err != nil || doc.Holder != moveTo {
+			t.Fatalf("the claim is %q's before the delete (%v)", doc.Holder, err)
+		}
+		if ok, err := mine.Take(t.Context(), cg4Ref(t, moveTo)); ok || !errors.Is(err, orchestrator.ErrItemClaimed) {
+			t.Errorf("the task may start while the old queue holds it: %v (%v)", ok, err)
+		}
+	}}, false); err != nil || !looked {
+		t.Fatalf("the move: %v, looked %v", err, looked)
+	}
+	if ok, err := mine.Take(t.Context(), cg4Ref(t, moveTo)); err != nil || !ok {
+		t.Errorf("the task cannot start after the move: %v (%v)", ok, err)
+	}
+}
+
+// A's move died between its copy and its delete, and B updates next: B finishes
+// A's move, or the item would stand in both their queues.
+func TestMoveTargetFinishesACutOffMove(t *testing.T) {
+	const other = "aurora~b"
+	now := o6Now()
+	r := newMoveRig(t)
+	db := rtdbClient(t, r.f)
+	target := func(to string) string {
+		return orchestrator.MoveTarget(t.Context(), db, moveFrom, to, orchestrator.RoleOrchestrator)
+	}
+	item := o6ApprovedBy(workItemOf("wi-1"), now.Add(-time.Hour))
+	r.put(moveFrom, orchestrator.ShardState, []orchestrator.WorkItem{item, workItemOf("wi-2")})
+	// The same ids in a queue of its own are other work.
+	r.put("aurora~night", orchestrator.ShardState, []orchestrator.WorkItem{o6ApprovedBy(workItemOf("wi-1"), now), workItemOf("wi-2")})
+	if got := target(other); got != other {
+		t.Fatalf("a move nobody began goes to %s", got)
+	}
+
+	cut := errors.New("cut off")
+	if _, err := r.move(&cutDB{QueueDB: db, err: cut}, false); !errors.Is(err, cut) {
+		t.Fatalf("the move was not cut off: %v", err)
+	}
+	if got := target(moveTo); got != moveTo {
+		t.Errorf("the person's own next update moves to %s", got)
+	}
+	got := target(other)
+	if _, _, err := orchestrator.MoveQueue(t.Context(), db, moveFrom, got, orchestrator.RoleOrchestrator, false); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{moveFrom: "", moveTo: "wi-1 wi-2", other: ""} {
+		if held := r.ids(id, orchestrator.ShardState); held != want {
+			t.Errorf("%s holds %q, want %q", id, held, want)
+		}
+	}
+}
+
+// cutDB fails the delete, which is where a move that dies halfway stops.
+type cutDB struct {
+	orchestrator.QueueDB
+	err error
+}
+
+func (d *cutDB) PutIfMatch(ctx context.Context, path, etag string, v any) error {
+	if v == nil {
+		return d.err
+	}
+	return d.QueueDB.PutIfMatch(ctx, path, etag, v)
+}
+
 // A started plan task goes on in the queue it moved to, and stays closed to
 // everybody else.
 func TestMoveQueueHandsOverThePlansClaims(t *testing.T) {
