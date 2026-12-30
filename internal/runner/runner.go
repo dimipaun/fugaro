@@ -5424,6 +5424,7 @@ func (r *run) systemPromptData() PromptData {
 		// why denyBinaryReads' review half cannot reach it (D2014).
 		NoImageReads:      r.denyBinaryReads("implement"),
 		PublicationInputs: r.spec.PublicationInputs,
+		EarlyPublish:      r.earlyPublishNames(), // none in a follow-up, which a rebase always is
 		ReleaseBump:       r.spec.ReleaseBump, Released: r.released}
 	if k := r.spec.KnownFailures; k != nil {
 		r.knownNonce = cmp.Or(r.knownNonce, followup.NewNonce())
@@ -5496,9 +5497,7 @@ func (r *run) agentLoop(ctx context.Context) {
 		r.rebaseStep(ctx)
 		return
 	}
-	pd := r.systemPromptData()
-	pd.EarlyPublish = r.earlyPublishNames() // here alone: a fix or rebase stage shares systemPromptData
-	sys := SystemPrompt(pd, r.instructions, r.coderPersona())
+	sys := SystemPrompt(r.systemPromptData(), r.instructions, r.coderPersona())
 	req := agent.Request{Prompt: r.spec.Task, SessionID: agent.NewSessionID(), AppendSystemPrompt: sys}
 	var opts stageOpts
 	if f := r.follow; f != nil {
