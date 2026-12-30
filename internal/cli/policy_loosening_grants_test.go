@@ -215,6 +215,8 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 		return p
 	}
 	both, one := []string{"team-a", "team-b"}, []string{"team-b"}
+	narrowed := node(both, both)
+	narrowed.ModelRouting.Entries = append(narrowed.ModelRouting.Entries, routing.Entry{Match: "claude-opus-*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "team-a"}}})
 	for _, tc := range []struct {
 		name     string
 		old, new *projectpolicy.Policy
@@ -223,6 +225,7 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 		{"an account removed", node(both, both), node(one, one), false},
 		{"an account added", node(one, one), node(both, both), true},
 		{"an account swapped", node([]string{"team-a"}, one), node(one, one), true},
+		{"a narrower routing entry removed", narrowed, node(both, both), true},
 		{"a pool's user list dropped with a member", node(both, both, "a@example.com"), node(both, one), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

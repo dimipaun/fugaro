@@ -2625,6 +2625,10 @@ func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 		was, now := old.ModelRouting, new.ModelRouting
 		return was != nil && now != nil && was.MigratedRelease == now.MigratedRelease &&
 			poolsOnlyShrink(was.Pools, now.Pools) &&
+			// A removed entry's models go to the next broader one, which may hold more.
+			!slices.ContainsFunc(was.Entries, func(o routing.Entry) bool {
+				return !slices.ContainsFunc(now.Entries, func(e routing.Entry) bool { return e.Match == o.Match })
+			}) &&
 			!slices.ContainsFunc(now.Entries, func(e routing.Entry) bool {
 				i := slices.IndexFunc(was.Entries, func(o routing.Entry) bool { return o.Match == e.Match })
 				return i < 0 || !heldIn(was.Entries[i].Chain, e.Chain)
