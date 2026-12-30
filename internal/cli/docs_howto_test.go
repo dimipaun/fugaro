@@ -4,9 +4,12 @@ package cli
 
 import (
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // The operator how-tos the short setup page points at. docs/gcp-setup.md
@@ -122,4 +125,31 @@ func docSections(doc string) []string {
 		cur = append(cur, line)
 	}
 	return append(out, strings.Join(cur, "\n"))
+}
+
+// TestDocsProjectSkillsExamplesResolve: the how-to's two YAML examples, the
+// project layer's then a repository's, parse and resolve to the joined lists.
+func TestDocsProjectSkillsExamplesResolve(t *testing.T) {
+	const path = "docs/how-to/project-skills.md"
+	const head = "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
+	blocks := fencedYAML(t, path)
+	if len(blocks) != 2 {
+		t.Fatalf("%s has %d yaml blocks, want the project layer's and a repository's", path, len(blocks))
+	}
+	layer, ps := config.ParseProjectRepos([]byte(head+blocks[0]), config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	if len(ps) > 0 {
+		t.Fatalf("the project layer example: %v", ps)
+	}
+	repo := head + "git: { provider: github }\nworkflows:\n  app:\n    commands: { build: make, test: make test }\n" + blocks[1]
+	cfg, _, ps := config.Resolve([]byte(repo), layer)
+	if len(ps) > 0 {
+		t.Fatalf("the repository example: %v", ps)
+	}
+	want := map[string][]string{
+		config.CraftCoder:        {"project:go-style"},
+		config.CraftSeniorReview: {"edge-review"},
+	}
+	if got := cfg.Agent.CraftSkills; !reflect.DeepEqual(got, want) {
+		t.Errorf("the examples resolve to %v, want %v", got, want)
+	}
 }
