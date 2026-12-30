@@ -995,6 +995,7 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	} else if len(o.repos) > 1 {
 		return userErr("--repo names one repository, and %d were given: use --fan-out (independent runs) or --change-set (linked)", len(o.repos))
 	}
+	o.cloud.launch = true
 	env, err := openCloud(ctx, o.cloud)
 	if err != nil {
 		return err
@@ -6740,6 +6741,7 @@ func launchSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, ac
 // claim.
 func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, account, serviceURL string) ([]string, error) {
 	required := env.requiresPool(ctx, spec)
+	table := env.routes(ctx)
 	names, why := slipCredentialNames(ctx, env, spec)
 	if why != "" {
 		if required {
@@ -6818,6 +6820,19 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	if err != nil && sctx.Err() == nil && spec.Resumes == "" && len(needed) < len(req.Sources) {
 		req.Sources = needed
 		ans, err = slipGrant(sctx, serviceURL, req)
+	}
+	if err != nil && sctx.Err() == nil && spec.Resumes == "" && !errors.Is(err, errSlipRouteAbsent) {
+		// A change published since this launch read its config: asked once more over
+		// the new table, and again only if that too is replaced meanwhile.
+		if env.rereadRouting(sctx, table) {
+			if err := env.chainRoutingGate(ctx, spec); err != nil {
+				return nil, err
+			}
+			return runSlipEnv(ctx, env, spec, slug, account, serviceURL)
+		}
+		if gone, stranded := env.gonePools(ctx, table, launchRunModels(ctx, env, spec), spec.Repo); stranded {
+			return nil, userErr("the pool %q no longer exists; ask an operator to check the routing", strings.Join(gone, ", "))
+		}
 	}
 	if spec.Resumes == "" {
 		// An ordinary launch's slip is never fatal: the run is the one this

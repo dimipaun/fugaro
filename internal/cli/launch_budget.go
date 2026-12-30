@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -730,13 +732,65 @@ func (e *cloudEnv) routes(ctx context.Context) routing.Table {
 	if e.lc == nil || len(e.lc.ModelRouting) == 0 {
 		return nil
 	}
+	table := e.lc.ModelRouting
+	if t := e.reread.Load(); t != nil {
+		table = *t
+	}
 	p, found, err := e.policy.read(ctx, e.lc)
 	if err != nil || !found || p == nil {
-		return e.lc.ModelRouting
+		return table
 	}
 	// The table alone: a run reads the policy's crafts and engines, whatever this
 	// file states or removes and has not published.
-	return withKeptRoutes(&localcfg.Config{ModelRouting: e.lc.ModelRouting}, p).ModelRouting
+	return withKeptRoutes(&localcfg.Config{ModelRouting: table}, p).ModelRouting
+}
+
+// rereadRouting reads the published config again and reports whether routes now
+// answers another table than used, the one a refused slip was asked over. Only a
+// launch over the published config has anything to read again; a failed read
+// changes nothing.
+func (e *cloudEnv) rereadRouting(ctx context.Context, used routing.Table) bool {
+	if e.lc == nil || !e.lc.Published() || len(used) == 0 {
+		return false
+	}
+	lc, _, err := sharedFetch(withoutFreshCache(ctx), os.Getenv, time.Now(), e.lc.Name, e.lc.GCPProject)
+	if err != nil || len(lc.ModelRouting) == 0 {
+		return false
+	}
+	e.reread.Store(&lc.ModelRouting)
+	return !reflect.DeepEqual(used, e.routes(ctx))
+}
+
+// gonePools are the pools table sends one of models to that the published policy
+// does not hold, and whether that leaves one of the models nothing but the
+// launcher's pool, which serves no run without a slip.
+func (e *cloudEnv) gonePools(ctx context.Context, table routing.Table, models []string, repo string) (gone []string, stranded bool) {
+	p, found, err := e.policy.read(ctx, e.lc)
+	if err != nil || !found || p == nil {
+		return nil, false
+	}
+	for _, model := range models {
+		sources := chainGrantSources(table, []string{model}, repo)
+		lost, usable := false, false
+		for _, s := range sources {
+			switch routing.Kind(s.Kind) {
+			case routing.KindLauncherPool:
+			case routing.KindPool:
+				if _, ok := craftPoolNamed(p, s.Pool); ok {
+					usable = true
+					continue
+				}
+				lost = true
+				if !slices.Contains(gone, s.Pool) {
+					gone = append(gone, s.Pool)
+				}
+			default:
+				usable = true
+			}
+		}
+		stranded = stranded || lost && !usable
+	}
+	return gone, stranded
 }
 
 // chainRoutingGate refuses a launch of a repository whose project publishes a
