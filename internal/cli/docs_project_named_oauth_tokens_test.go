@@ -225,7 +225,7 @@ func TestDocsProjectNamedOAuthTokensStatusNamesTheReleasedCLI(t *testing.T) {
 //   - how a token is minted (claude setup-token, in the operator's own
 //     terminal) and stored project-wide, and that a repository copy does not
 //     reach a shared job;
-//   - the two declarations (claude_accounts, and the profile's
+//   - the two declarations (claude_accounts, and the job shape's
 //     claude_accounts field) and the rules publish enforces (D3's subset rule,
 //     exact allow_repos, D4's no API key beside them);
 //   - what `fugaro setup` deploys, and the version-3 rollout;
@@ -250,11 +250,11 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		"**per repository checkout**",
 		// What a named account is.
 		"`claude_accounts.<name>` in the project's local config",
-		"one Cloud Run job and one job service account per\n  `(profile, provider, account)`",
+		"one Cloud Run job and one job service account per\n  `(job shape, provider, account)`",
 		"`accounts.<name>.allow_data_to`",
 		// The account's own list, and the rule the credentials service applies
 		// at call time (no-repo-credential-tie R1): the reach is the account's
-		// own allow_data_to and nothing a repository or a profile names, and the
+		// own allow_data_to and nothing a repository or a job shape names, and the
 		// service reads no per-repository record.
 		"an account serves every repository the project admits",
 		"**The call-time rule (R1).**",
@@ -273,7 +273,7 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		"stored **project-wide**",
 		"fugaro secrets ls --project-wide",
 		// The declarations and the rules.
-		"profiles.<p>.claude_accounts",
+		"job_shapes.<shape>.claude_accounts",
 		"allow_data_to",
 		"**The subset rule (D3).**",
 		// Which way the rule bites: every listed account covers every admitted
@@ -392,7 +392,7 @@ func TestDocsProjectClaudeAccountsOneCommand(t *testing.T) {
 		// What the one command does, in the page's own words: the two
 		// declarations, the project-wide store, the converge.
 		"`claude_accounts.<name>` entry",
-		"`profiles.<p>.claude_accounts`",
+		"`job_shapes.<shape>.claude_accounts`",
 		"stored **project-wide**",
 		"stages `fugaro update` runs",
 	} {
@@ -549,12 +549,12 @@ func TestDocsProjectClaudeAccountsNoSecretShapes(t *testing.T) {
 // lives where the rest of the account axis does, in
 // docs/project-claude-accounts.md's §5, which states the order its four steps
 // run in. This pins the three things task 4 lists — the version-3 rollout, the
-// profile field and the project-wide storage step — against the page that
+// job shape field and the project-wide storage step — against the page that
 // carries them now.
 //
 // Mutation (verified, run and restored): delete the "Republish the policy, per
 // installation" step from the section — this fails naming it. The same holds
-// for the profile field's sentence and the project-wide storage step.
+// for the job shape field's sentence and the project-wide storage step.
 func TestDocsProjectClaudeAccountsGcpSetupRollout(t *testing.T) {
 	doc := readDoc(t, projectClaudeAccountsDoc)
 	// The section says the feature is in the released CLI: that must be true
@@ -562,9 +562,9 @@ func TestDocsProjectClaudeAccountsGcpSetupRollout(t *testing.T) {
 	releasedAtLeast(t, releasedFugaroVersion(t), "0.9.0")
 	for _, want := range []string{
 		"## 5. What `fugaro setup` deploys, and the version-3 rollout",
-		// The profile field, and the jobs it deploys.
+		// The job shape field, and the jobs it deploys.
 		"claude_accounts` in the project's local config",
-		"one Cloud Run job and one job service account per `(profile, provider, Claude account)`",
+		"one Cloud Run job and one job service account per `(job shape, provider, Claude account)`",
 		// The project-wide storage step.
 		"fugaro secrets set claude-oauth-token-<name>",
 		// The Version 3 rollout, in order.
@@ -583,7 +583,7 @@ func TestDocsProjectClaudeAccountsGcpSetupRollout(t *testing.T) {
 		"the fix is the image, not the policy.",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-claude-accounts.md no longer says %q: §5 is where the version-3 rollout, the profile field and the project-wide storage step live, and the order is what an operator who skipped this would otherwise find out at a failed run", want)
+			t.Errorf("docs/project-claude-accounts.md no longer says %q: §5 is where the version-3 rollout, the job shape field and the project-wide storage step live, and the order is what an operator who skipped this would otherwise find out at a failed run", want)
 		}
 	}
 	// The bare token's scope, tied to the code that decides it (the review of
@@ -669,7 +669,7 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 			"the check that would (the plan's own, `docs/project-centric/implementation-plan.md` Task 3.7)\n  has not been run",
 			// The other half: what the job does not carry.
 			"no `FUGARO_CHECKOUT` (which no run reads any more",
-			"only the profile's project-wide ones",
+			"only the job shape's project-wide ones",
 		}},
 		{"docs/repo-settings.md", layer, []string{
 			"**The provider gate is open (`projectJobGitHubAppID`).**",

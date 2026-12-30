@@ -64,7 +64,7 @@ What it writes, and where each field comes from:
 | --- | --- |
 | `boot_image` | the root's `preload_image` output — `projects/<project>/global/images/family/<family>` |
 | `network`, `subnetwork` | the root's outputs of the same names |
-| `service_account` | the project's own Fugaro run accounts (`infra.JobRunAccounts`), and **only** when there is exactly one: the block carries one account for every workflow of the installation, and a pick among several would put one profile's run under another profile's reach |
+| `service_account` | the project's own Fugaro run accounts (`infra.JobRunAccounts`), and **only** when there is exactly one: the block carries one account for every workflow of the installation, and a pick among several would put one job shape's run under another job shape's reach |
 | `image` | the config's own base image, when this installation's Artifact Registry serves it (see below) |
 | `machine_type`, `socket_gid`, `task_timeout`, `secrets` | not written: empty means the backend's own default or its refusal, and the gid's value is a fact about the boot image's build, which no root output carries (`infra.ComputeOutputs`). Set them by hand where you want them |
 
