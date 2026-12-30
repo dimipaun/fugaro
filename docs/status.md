@@ -42,6 +42,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | credentials-service | not counted | owner-run Check 92 (91, 94, 95 and 99 waived 2026-12-27) |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | doctor-by-role | 5/5 | owner-run Check 1290, after `fugaro update` on 0.50.0 (#6660); decisions D5300–D5309; docs/doctor-by-role |
+| early-publish | 10/10 | owner-run Checks 1830 and 1831, after the release that ships it and `fugaro update`; D5500–D5503 answered; docs/early-publish |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
 | escalation-ladder-switch-on | 22/22 | owner-run Checks 540, 541 and 1450, and 231 reopened, after `fugaro update` on 0.52.0 (542 passed 2026-12-27); docs/escalation-ladder-switch-on |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
@@ -126,7 +127,6 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 
 | Spec | State |
 | --- | --- |
-| early-publish | 0/10; all tasks approved 2026-12-29; D5500–D5503 answered; docs/early-publish |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | persons-commits | 0/5: plan only, no task approved; D5510 to D5512 answered; docs/persons-commits |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |

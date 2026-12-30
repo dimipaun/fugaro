@@ -1,6 +1,6 @@
 # Early publish: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: all 10 tasks approved by the owner 2026-12-29; nothing is merged yet.** Answers that shaped it: D5500 (`on_request` and `ready` only), D5501 (secrets as variables, never files), D5502 (a superseded downstream keeps its pin and shows a note), D5503 (a request file on the checkpoint poll, first runs only).
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: all 10 tasks merged 2026-12-29.** Answers that shaped it: D5500 (`on_request` and `ready` only), D5501 (secrets as variables, never files), D5502 (a superseded downstream keeps its pin and shows a note), D5503 (a request file on the checkpoint poll, first runs only).
 
 ## Conventions
 

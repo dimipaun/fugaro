@@ -1,6 +1,6 @@
 # Early publish
 
-**Status: all 10 tasks approved by the owner 2026-12-29; none merged.**
+**Status: all 10 tasks merged 2026-12-29; the owner's Checks 1830 and 1831 are left.**
 
 Owner: paulkore (issue #7370). Reconciled 2026-12-29 against `d6ebbcbf39`.
 
