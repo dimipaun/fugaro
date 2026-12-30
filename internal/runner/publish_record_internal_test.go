@@ -47,6 +47,36 @@ func TestPublishKeepsEarlySameVersion(t *testing.T) {
 	}
 }
 
+// TestPublishReusesAKeptEarlyEntry: the previous run kept its early entry since
+// its final commit gave the same version, so a follow-up at that final commit
+// builds nothing. At another commit it builds (D4874).
+func TestPublishReusesAKeptEarlyEntry(t *testing.T) {
+	for _, tc := range []struct {
+		commit, reason string
+		want           runstore.PublicationStatus
+	}{
+		{"abc", "", runstore.PublicationReused},
+		{"abc", "the final commit was not published: the version command exited 1", runstore.PublicationPublished},
+		{"def", "", runstore.PublicationPublished},
+	} {
+		r, early := earlyRun(t, "2.0.0")
+		prev := &runstore.Record{Version: 1, RunID: "run-1", Outcome: runstore.OutcomeReady, PushedHead: "abc", Publications: r.rec.Publications}
+		prev.Publications[0].Reason = tc.reason
+		if err := r.d.Store.Sibling("run-1").WriteRecord(context.Background(), prev); err != nil {
+			t.Fatal(err)
+		}
+		r.spec.PreviousRun, r.rec.PushedHead, r.rec.Publications = "run-1", tc.commit, nil
+		r.publish(context.Background())
+		p := onlyPublication(t, r)
+		if p.Status != tc.want || p.Commit != tc.commit || p.Version != "2.0.0" {
+			t.Errorf("at %s: publication = %+v, want %s", tc.commit, p, tc.want)
+		}
+		if tc.want == runstore.PublicationReused && !p.PublishedAt.Equal(*early.PublishedAt) {
+			t.Errorf("published at %v, want %v", p.PublishedAt, early.PublishedAt)
+		}
+	}
+}
+
 func TestPublishReplacesEarlyEntry(t *testing.T) {
 	for _, status := range []runstore.PublicationStatus{runstore.PublicationPublished, runstore.PublicationFailed} {
 		r, early := earlyRun(t, "1.0.0")

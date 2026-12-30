@@ -541,6 +541,7 @@ func LadderLaunch(s State, w WorkItem, view RunView, caps Caps, now time.Time) (
 	if w.Escalation == nil || w.Escalation.Rung != escalation.R1 || (w.Bump != nil && !w.Bump.Bumped) {
 		return Action{}, false
 	}
+	// Waits for `review`, unlike rungs 0 and 2: nothing starts a resume yet, so none can be shown to keep its pinned version.
 	if !startable(w.Phase) || !dependenciesDone(s, w) || caps.notMine(w) != "" {
 		return Action{}, false
 	}

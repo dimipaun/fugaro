@@ -22,6 +22,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"google.golang.org/api/googleapi"
+	"google.golang.org/api/option"
 	runapi "google.golang.org/api/run/v2"
 	secretmanager "google.golang.org/api/secretmanager/v1"
 	"gopkg.in/yaml.v3"
@@ -1508,7 +1509,11 @@ func servingCredentialsRelease(ctx context.Context, lc *localcfg.Config) (rel, i
 // any of the installation's services (the intake's own image is read through
 // it too). Its deployed and why answers are that function's.
 func servingImages(ctx context.Context, lc *localcfg.Config, service string) (images []string, deployed bool, why string) {
-	svc, err := runapi.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Run)...)
+	opts, err := gcp.RetryReads(ctx, lc.Endpoints.NoAuth, doctorAPIOpts(lc, "")...)
+	if err != nil {
+		return nil, false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
+	}
+	svc, err := runapi.NewService(ctx, append(opts, option.WithEndpoint(lc.Endpoints.Run))...)
 	if err != nil {
 		return nil, false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
 	}

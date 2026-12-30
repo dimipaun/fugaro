@@ -1268,6 +1268,8 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		// A local run has no duplicate to tell apart: its record is its own.
 		owned: d.Execution == "",
 	}
+	// Runs after the last save, which the deferred function below makes.
+	defer r.removeEarlyCheckout()
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("panic: %v", p)

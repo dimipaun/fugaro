@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -547,6 +548,95 @@ func TestEarlyPublishNewRequestReplaces(t *testing.T) {
 	}
 }
 
+// TestEarlyPublishNamesAtTwoCommits: one entry's names ask for two commits, at
+// once or one after the other: only the newest is built, for every name.
+func TestEarlyPublishNamesAtTwoCommits(t *testing.T) {
+	for _, together := range []bool{true, false} {
+		t.Run(fmt.Sprintf("together=%v", together), func(t *testing.T) {
+			dir := t.TempDir()
+			builds, checkout := filepath.Join(dir, "builds"), filepath.Join(dir, "checkout")
+			g := newEarlyRig(t, "git rev-parse HEAD >> "+builds+"; pwd > "+checkout)
+			var older, newer string
+			rec, err := g.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+				older, newer = commitWIP(t, req, "one"), commitWIP(t, req, "two")
+				if !together {
+					ask(t, req, map[string]string{"lib-client": newer})
+					g.pollUntilPublished(t, newer)
+				}
+				ask(t, req, map[string]string{"lib-api": older, "lib-client": newer})
+				g.pollUntilPublished(t, newer)
+				b, err := os.ReadFile(checkout)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// While it is there no request is taken.
+				eventually(t, "the checkout's removal", func() bool { return !exists(filepath.Dir(strings.TrimSpace(string(b)))) })
+				for range 3 {
+					g.tick()
+				}
+				return implement("feature")(t, ctx, req)
+			}, review("ship", 0))
+			mustReady(t, rec, err)
+			data, _ := os.ReadFile(builds)
+			if got, want := strings.Fields(string(data)), []string{newer, rec.PushedHead}; !slices.Equal(got, want) {
+				t.Errorf("built %q, want %q (older %s)", got, want, older)
+			}
+		})
+	}
+}
+
+// TestEarlyPublishFailedCommitAskedAgain: one line when the agent writes the
+// same request again, none while the old one only lies there.
+func TestEarlyPublishFailedCommitAskedAgain(t *testing.T) {
+	for _, again := range []bool{true, false} {
+		t.Run(fmt.Sprintf("again=%v", again), func(t *testing.T) {
+			g := newEarlyRig(t, "exit 3")
+			rec, err := g.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+				asked := map[string]string{"lib-api": commitWIP(t, req, "wip")}
+				ask(t, req, asked)
+				g.pollUntilPublished(t, asked["lib-api"])
+				g.tick()
+				if again {
+					ask(t, req, asked)
+				}
+				g.tick()
+				g.tick()
+				return implement("feature")(t, ctx, req)
+			}, review("ship", 0))
+			mustReady(t, rec, err)
+			want := 0
+			if again {
+				want = 1
+			}
+			if n := strings.Count(g.logs.String(), "its early publish failed"); n != want {
+				t.Errorf("%d log lines, want %d:\n%s", n, want, g.logs)
+			}
+		})
+	}
+}
+
+// TestEarlyPublishBadNamesLogBounded: an agent that keeps changing a bad name
+// does not fill the log.
+func TestEarlyPublishBadNamesLogBounded(t *testing.T) {
+	g := newEarlyRig(t, "true")
+	rec, err := g.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		sha := commitWIP(t, req, "wip")
+		for i := range 3 {
+			asked := map[string]string{}
+			for j := range 50 {
+				asked[fmt.Sprintf("nope-%d-%d", i, j)] = sha
+			}
+			ask(t, req, asked)
+			g.tick()
+		}
+		return implement("feature")(t, ctx, req)
+	}, review("ship", 0))
+	mustReady(t, rec, err)
+	if n := strings.Count(g.logs.String(), "msg=\"ignoring "); n != runner.PublishRequestWarnings+1 {
+		t.Errorf("%d log lines for 150 bad names, want %d", n, runner.PublishRequestWarnings+1)
+	}
+}
+
 // TestEarlyPublishFinalCommitDiffers: at the publish step a build of the final
 // commit is waited for and stands, and a build of another is stopped.
 func TestEarlyPublishFinalCommitDiffers(t *testing.T) {
@@ -631,7 +721,18 @@ func TestEarlyPublishStubbornBuildLeavesTimeToSave(t *testing.T) {
 		t.Errorf("a stopped publish command has %s of the container's %s", real, container)
 	}
 	started := filepath.Join(t.TempDir(), "started")
-	g := newEarlyRig(t, `trap "" TERM; touch `+started+`; while :; do sleep 0.05; done`)
+	checkout := filepath.Join(t.TempDir(), "checkout")
+	g := newEarlyRig(t, `trap "" TERM; pwd > `+checkout+`; touch `+started+`; while :; do sleep 0.05; done`)
+	var dir string
+	var lastSaveHadCheckout bool
+	runner.SetWriteRecord(t, func(s *runstore.Store, ctx context.Context, rec *runstore.Record) error {
+		if len(rec.Publications) > 0 {
+			b, _ := os.ReadFile(checkout)
+			dir = strings.TrimSpace(string(b))
+			lastSaveHadCheckout = exists(dir)
+		}
+		return s.WriteRecord(ctx, rec)
+	})
 	ctx, sigterm := context.WithCancel(context.Background())
 	defer sigterm()
 	var at time.Time
@@ -647,6 +748,12 @@ func TestEarlyPublishStubbornBuildLeavesTimeToSave(t *testing.T) {
 		t.Errorf("the last record was saved %s after SIGTERM", took)
 	}
 	g.wantStopped(t)
+	if !lastSaveHadCheckout {
+		t.Error("the checkout was removed before the last save")
+	}
+	if exists(dir) || strings.Contains(testutil.Git(t, g.deps.WorkDir, "worktree", "list"), "fugaro-publish-") {
+		t.Errorf("the worktree %s was left behind", dir)
+	}
 	if rec, err := g.store.ReadRecord(context.Background()); err != nil || rec.Status == runstore.StatusRunning {
 		t.Errorf("rec = %+v, err = %v", rec, err)
 	}

@@ -634,6 +634,9 @@ func SetMemoryRoot(t *testing.T, dir string) {
 // PublishRequestFile is publishRequestFile, the file an agent's step writes.
 const PublishRequestFile = publishRequestFile
 
+// PublishRequestWarnings is publishRequestWarnings.
+const PublishRequestWarnings = publishRequestWarnings
+
 // SetEarlyPublishLimit bounds an early publish to d for the rest of t.
 func SetEarlyPublishLimit(t *testing.T, d time.Duration) {
 	prev := earlyPublishLimit

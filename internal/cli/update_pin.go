@@ -17,6 +17,7 @@ import (
 	"google.golang.org/api/storage/v1"
 	"gopkg.in/yaml.v3"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -268,16 +269,11 @@ func agentViewStorage(ctx context.Context, lc *localcfg.Config) (*storage.Servic
 	if e.NoAuth && e.Storage == "" {
 		return nil, errors.New("endpoints: no_auth is set but the storage endpoint is not")
 	}
-	var opts []option.ClientOption
-	if e.Storage != "" {
-		opts = append(opts, option.WithEndpoint(e.Storage))
+	opts, err := gcp.RetryReads(ctx, e.NoAuth, doctorAPIOpts(lc, "")...)
+	if err != nil {
+		return nil, err
 	}
-	if e.NoAuth {
-		opts = append(opts, option.WithoutAuthentication())
-	} else {
-		opts = append(opts, option.WithQuotaProject(lc.GCPProject))
-	}
-	return storage.NewService(ctx, opts...)
+	return storage.NewService(ctx, append(opts, option.WithEndpoint(e.Storage))...)
 }
 
 // pullAgentView is the overlay setProject makes in a coding agent's session

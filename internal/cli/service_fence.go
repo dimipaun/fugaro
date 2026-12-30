@@ -62,8 +62,10 @@ import (
 	"strings"
 
 	"google.golang.org/api/googleapi"
+	"google.golang.org/api/option"
 	runapi "google.golang.org/api/run/v2"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -134,7 +136,11 @@ func installationCredentialsServiceURI(ctx context.Context, lc *localcfg.Config)
 	if lc == nil || lc.GCPProject == "" || lc.Region == "" {
 		return "", errors.New("the project or region is not known")
 	}
-	svc, err := runapi.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Run)...)
+	opts, err := gcp.RetryReads(ctx, lc.Endpoints.NoAuth, doctorAPIOpts(lc, "")...)
+	if err != nil {
+		return "", fmt.Errorf("the Cloud Run client could not be built (%s)", oneLineCLI(err.Error()))
+	}
+	svc, err := runapi.NewService(ctx, append(opts, option.WithEndpoint(lc.Endpoints.Run))...)
 	if err != nil {
 		return "", fmt.Errorf("the Cloud Run client could not be built (%s)", oneLineCLI(err.Error()))
 	}
