@@ -44,7 +44,7 @@ func TestIdentityScopeProfileAdmitsByProject(t *testing.T) {
 	if len(entries) == 0 {
 		t.Fatal("the policy gives the repository no entry")
 	}
-	job := gcp.ProfileJobName(projectpolicy.DefaultProfileName, entries[0])
+	job := gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, entries[0])
 	ask := func() (string, error) {
 		return profileJobRefusal(context.Background(), serviceProjects{newServer(), p}, p, inCore, "", job)
 	}
@@ -52,7 +52,7 @@ func TestIdentityScopeProfileAdmitsByProject(t *testing.T) {
 		t.Errorf("admitted = %q, %v", why, err)
 	}
 	answer.status = http.StatusForbidden
-	if why, err := ask(); why != refusalProfile || err != nil {
+	if why, err := ask(); why != refusalJobShape || err != nil {
 		t.Errorf("no project = %q, %v", why, err)
 	}
 	answer.status = http.StatusInternalServerError

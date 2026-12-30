@@ -52,7 +52,7 @@ func remoteHasObject(remote, oid string) bool {
 func TestPushUploadsLFSObjects(t *testing.T) {
 	repo, remote := lfsSetup(t)
 	oid := commitLFS(t, repo, "graph.bin", "graph one\n")
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	if !remoteHasObject(remote, oid) {
@@ -73,7 +73,7 @@ func TestPushUploadsLFSObjectsOfTrueHistory(t *testing.T) {
 			commit := localCommit(t, repo, map[string]string{"a.txt": "a\n"})
 			localCommit(t, repo, map[string]string{"b.txt": "b\n"})
 			forge(t, repo, commit, base)
-			if err := repo.Push(ctx, "fugaro/x"); err != nil {
+			if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 				t.Fatal(err)
 			}
 			if !remoteHasObject(remote, oid) {
@@ -94,7 +94,7 @@ func TestPushNoLFSNoUpload(t *testing.T) {
 	}
 	// No git-lfs on PATH: a tree with no LFS attributes must not need it.
 	t.Setenv("PATH", t.TempDir()+string(os.PathListSeparator)+gitOnlyPath(t))
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(remote, "lfs")); err == nil {
@@ -119,12 +119,12 @@ func gitOnlyPath(t *testing.T) string {
 func TestPushExistingUploadsLFS(t *testing.T) {
 	repo, remote := lfsSetup(t)
 	commitLFS(t, repo, "a.txt", "plain\n")
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	start, _ := repo.HeadSHA(ctx)
 	oid := commitLFS(t, repo, "graph.bin", "graph two\n")
-	if err := repo.PushExisting(ctx, "fugaro/x", start); err != nil {
+	if err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), start); err != nil {
 		t.Fatal(err)
 	}
 	if !remoteHasObject(remote, oid) {
@@ -140,7 +140,7 @@ func TestCheckpointThenFinalizeUploadsAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := commitLFS(t, repo, "two.bin", "finalize\n")
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	for _, oid := range []string{first, second} {
@@ -157,7 +157,7 @@ func TestLFSPushFailureFailsPush(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(repo.Dir, ".git", "lfs", "objects")); err != nil {
 		t.Fatal(err)
 	}
-	err := repo.Push(ctx, "fugaro/x")
+	err := repo.Push(ctx, "fugaro/x", headOf(repo))
 	if err == nil {
 		t.Fatal("a push whose LFS object is missing succeeded")
 	}
@@ -204,7 +204,7 @@ func TestLFSPushSendsRemoteRef(t *testing.T) {
 	commitLFS(t, repo, "graph.bin", "ref\n")
 	srv, refs, others := lfsServer(t)
 	testutil.Git(t, repo.Dir, "config", "lfs.url", srv.URL)
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -237,7 +237,7 @@ func TestLFSPushIgnoresCommittedPushURL(t *testing.T) {
 	if got := testutil.Git(t, repo.Dir, "config", "--local", "lfs.pushurl"); got != srv.URL {
 		t.Fatalf("lfs.pushurl = %q, want %q", got, srv.URL)
 	}
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -253,7 +253,7 @@ func TestLFSPushUnroutedIgnoresCommittedPushURL(t *testing.T) {
 	repo, remote := lfsSetup(t)
 	testutil.WriteFiles(t, repo.Dir, map[string]string{".lfsconfig": evilLFSConfig})
 	oid := commitLFS(t, repo, "graph.bin", "unrouted\n")
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	if !remoteHasObject(remote, oid) {

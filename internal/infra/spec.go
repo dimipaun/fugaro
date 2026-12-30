@@ -1167,7 +1167,7 @@ func SharedRepo(p *projectpolicy.Policy, provider, repo string) bool {
 	if err != nil {
 		return false
 	}
-	for _, name := range slices.Sorted(maps.Keys(p.Profiles)) {
+	for _, name := range slices.Sorted(maps.Keys(p.JobShapes)) {
 		if ok, err := p.Admits(name, canonical); err == nil && ok {
 			return true
 		}
@@ -1185,7 +1185,7 @@ func SharedRepoIn(ctx context.Context, r projectpolicy.ProjectResolver, p *proje
 	if err != nil {
 		return false, nil
 	}
-	for _, name := range slices.Sorted(maps.Keys(p.Profiles)) {
+	for _, name := range slices.Sorted(maps.Keys(p.JobShapes)) {
 		ok, err := p.AdmitsIn(ctx, r, name, canonical)
 		if err != nil || ok {
 			return ok, err

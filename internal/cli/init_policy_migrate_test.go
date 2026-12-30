@@ -1737,8 +1737,8 @@ func TestUpdateConvergesALocalConfigThatMountsTheBitbucketToken(t *testing.T) {
 	if got := nodeVersionOn(t, f.db); got != projectpolicy.Version {
 		t.Errorf("the node is version %d, want %d", got, projectpolicy.Version)
 	}
-	if _, ok := p.Profiles[projectpolicy.DefaultProfileName]; !ok {
-		t.Fatalf("profiles = %v, want the config's own", p.ProfileNames())
+	if _, ok := p.JobShapes[projectpolicy.DefaultJobShapeName]; !ok {
+		t.Fatalf("profiles = %v, want the config's own", p.JobShapeNames())
 	}
 }
 
@@ -1762,8 +1762,8 @@ func TestUpdateFirstPublishesALocalConfigThatMountsTheBitbucketToken(t *testing.
 	if p.ImageCatalog == nil {
 		t.Fatalf("the node carries no catalog, so this run never reached the first publish:\n%s", out)
 	}
-	if _, ok := p.Profiles[projectpolicy.DefaultProfileName]; !ok {
-		t.Fatalf("profiles = %v, want the config's own", p.ProfileNames())
+	if _, ok := p.JobShapes[projectpolicy.DefaultJobShapeName]; !ok {
+		t.Fatalf("profiles = %v, want the config's own", p.JobShapeNames())
 	}
 }
 
@@ -2585,7 +2585,7 @@ func firstPublishRigErr(t *testing.T, extra string, terminal bool, o *initOption
 // serves two providers publishes without a default for each (that repository
 // keeps its per-repository job), and one that defines both still publishes.
 func TestPublishNeedsNoDefaultPerProviderInUse(t *testing.T) {
-	const profiles = "profiles:\n" +
+	const profiles = "job_shapes:\n" +
 		"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h }\n" +
 		"  svc: { provider: bitbucket, cpu: 4, memory: 8Gi, timeout_class: 6h }\n"
 	// P3: a block that serves Bitbucket with no Bitbucket default publishes.
@@ -2593,7 +2593,7 @@ func TestPublishNeedsNoDefaultPerProviderInUse(t *testing.T) {
 	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatalf("publishing a block with no default for a served provider failed: %v\n%s", err, out)
 	}
-	if _, ok := publishedPolicy(t, f).Profiles["svc"]; !ok {
+	if _, ok := publishedPolicy(t, f).JobShapes["svc"]; !ok {
 		t.Error("the published node carries no profiles.svc")
 	}
 
@@ -2605,9 +2605,9 @@ func TestPublishNeedsNoDefaultPerProviderInUse(t *testing.T) {
 		t.Fatalf("publishing a block that defines a default for each provider it serves failed: %v", err)
 	}
 	p := publishedPolicy(t, defined)
-	for _, name := range []string{projectpolicy.DefaultProfileName, projectpolicy.DefaultProfileName + "-bitbucket"} {
-		if _, ok := p.Profiles[name]; !ok {
-			t.Errorf("the published node carries no profiles.%s: %v", name, p.ProfileNames())
+	for _, name := range []string{projectpolicy.DefaultJobShapeName, projectpolicy.DefaultJobShapeName + "-bitbucket"} {
+		if _, ok := p.JobShapes[name]; !ok {
+			t.Errorf("the published node carries no profiles.%s: %v", name, p.JobShapeNames())
 		}
 	}
 }

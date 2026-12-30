@@ -61,8 +61,8 @@ func reviewProxyPolicy() *projectpolicy.Policy {
 	return &projectpolicy.Policy{
 		Version:        projectpolicy.Version,
 		BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/acme/app"}, Proxy: true},
-		Profiles: map[string]projectpolicy.Profile{
-			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{}},
+		JobShapes: map[string]projectpolicy.JobShape{
+			projectpolicy.DefaultJobShapeName: {JobShape: config.JobShape{}},
 		},
 	}
 }
@@ -75,7 +75,7 @@ func reviewProxyPolicy() *projectpolicy.Policy {
 // today (this file's header), so the test names the job rather than deploying
 // it: what it pins is the runner's decision about a run that is in this job.
 func reviewProxyJob() string {
-	return gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	return gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)
 }
 
 // reviewProxyRun is a run in the review-only variant of the fixture profile's
@@ -129,8 +129,8 @@ func admitProjectProxyRun(t *testing.T, r *run, wantAccount string) *run {
 		t.Fatalf("the fixture's own run was not admitted to its job: %v", err)
 	}
 	provider := gitprov.KindBitbucket
-	if profile != projectpolicy.DefaultProfileName {
-		t.Fatalf("jobIdentity profile = %q, want %q", profile, projectpolicy.DefaultProfileName)
+	if profile != projectpolicy.DefaultJobShapeName {
+		t.Fatalf("jobIdentity profile = %q, want %q", profile, projectpolicy.DefaultJobShapeName)
 	}
 	p, found, err := r.projectPolicy(context.Background())
 	if err != nil {
@@ -266,7 +266,7 @@ func TestReviewVariantOnAProjectJobBootstrapsTheBitbucketProxy(t *testing.T) {
 // this test fails: the coding run is left unproxied with no token to fall back
 // to.
 func TestSharedCodingJobIsProxiedForTheSamePolicy(t *testing.T) {
-	job := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	job := gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)
 	r := admitProjectProxyRun(t, reviewProxyRun(t, "", job), "")
 	if !r.proxied {
 		t.Fatal("a shared coding run on a Bitbucket project job was not proxied: the job mounts no Bitbucket token (D2302), so the service's proxy is the only thing it can clone with")

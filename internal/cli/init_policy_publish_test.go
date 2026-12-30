@@ -2086,7 +2086,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 		return &localcfg.Config{
 			Budget:         &localcfg.Budget{Mode: "enforce", PerRunUSD: 5},
 			ClaudeAccounts: map[string]config.ClaudeAccount{"team-a": {AllowDataTo: []string{"owner/repo-a"}}},
-			Profiles:       map[string]config.JobProfile{"standard": {}},
+			JobShapes:      map[string]config.JobShape{"standard": {}},
 			// The enrollment is what makes the account's own list publishable: a
 			// repository's repos entry is the only place the local config names its
 			// provider, and an account whose allow_data_to names a repository the
@@ -2095,17 +2095,17 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 			Repos: map[string]localcfg.Repo{"owner/repo-a": {Provider: "github"}},
 		}
 	}
-	profile := func(mut func(*projectpolicy.Profile)) map[string]projectpolicy.Profile {
-		pr := projectpolicy.Profile{JobProfile: config.JobProfile{}}
+	profile := func(mut func(*projectpolicy.JobShape)) map[string]projectpolicy.JobShape {
+		pr := projectpolicy.JobShape{JobShape: config.JobShape{}}
 		if mut != nil {
 			mut(&pr)
 		}
-		return map[string]projectpolicy.Profile{"standard": pr}
+		return map[string]projectpolicy.JobShape{"standard": pr}
 	}
 	// The node is the one a publish of this config writes: the accounts the cases
 	// hand in, plus the axis's two non-account values, each reaching every
 	// repository the config enrolls (D3804).
-	node := func(accounts map[string]projectpolicy.Account, profiles map[string]projectpolicy.Profile) *projectpolicy.Policy {
+	node := func(accounts map[string]projectpolicy.Account, profiles map[string]projectpolicy.JobShape) *projectpolicy.Policy {
 		all := map[string]projectpolicy.Account{}
 		for name, acct := range accounts {
 			all[name] = acct
@@ -2117,7 +2117,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 			Version:            projectpolicy.Version,
 			Budget:             projectpolicy.Budget{Mode: "enforce", PerRunUSD: 5},
 			Accounts:           all,
-			Profiles:           profiles,
+			JobShapes:          profiles,
 			Mobile:             projectpolicy.DefaultMobile(),
 			MobileCrashReports: projectpolicy.MobileCrashReportsForPublish(nil),
 		}

@@ -43,6 +43,7 @@ export function createPasswordScreen({ React, View, Text, TextInput, Pressable, 
 
   const S = PASSWORD_SCREEN;
   const h = React.createElement;
+  const passwordField = { current: null };
 
   return function PasswordScreen(state, scheme) {
     const C = paletteOf(scheme);
@@ -95,12 +96,18 @@ export function createPasswordScreen({ React, View, Text, TextInput, Pressable, 
           autoComplete: 'email',
           // What iOS pairs with the password field to offer a saved login.
           textContentType: 'username',
-          ...(step === STEPS.RESET ? last : { returnKeyType: 'next' }),
+          ...(step === STEPS.RESET ? last : {
+            returnKeyType: 'next',
+            // The keyboard stays up as the focus moves.
+            submitBehavior: 'submit',
+            onSubmitEditing: () => passwordField.current?.focus(),
+          }),
         }),
         step === STEPS.RESET ? null : field({
           type: S.PASSWORD,
           // A new field per form: a platform reads the autofill kind once.
           key: `${S.PASSWORD}-${step}`,
+          ref: passwordField,
           label: 'Password',
           value: password,
           onChangeText: (text) => signIn.setPassword(text),

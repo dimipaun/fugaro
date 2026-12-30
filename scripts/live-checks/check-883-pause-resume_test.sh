@@ -355,6 +355,7 @@ test_a_pool_the_installation_does_not_define_stops_the_check() {
   expect_status "$status" 2 "a pool the installation does not define"
   expect_row "$out" premise FAIL "a pool the installation does not define"
   expect_contains "$out" "does not define the pool team-a" "a pool the installation does not define"
+  expect_contains "$out" "fugaro accounts pool add --shared team-a" "a pool the installation does not define"
 }
 
 test_a_pool_named_like_the_empty_listing_is_not_defined() {

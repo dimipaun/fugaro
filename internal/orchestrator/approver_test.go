@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/rigor"
 )
@@ -154,5 +155,64 @@ func TestATeammatesRunTakesNoneOfMySlots(t *testing.T) {
 		if w, _ := h.state().Item("wi-2"); w.Attempts != tc.want {
 			t.Errorf("as %v the cycle started wi-2 %d time(s), want %d", tc.me, w.Attempts, tc.want)
 		}
+	}
+}
+
+// The end of a teammate's backlog run is their daemon's to record and tell, until
+// the run's own limit has passed.
+func TestATeammatesBacklogRunIsTheirsToEnd(t *testing.T) {
+	now := o6Now()
+	const run = "20261107-090000-abcd"
+	for name, tc := range map[string]struct {
+		me       string
+		deadline time.Time
+		own      bool
+		folded   int
+		told     int
+	}{
+		"its approver's daemon":          {me: "owner", deadline: now.Add(time.Hour), folded: 1, told: 1},
+		"a teammate's":                   {me: "teammate", deadline: now.Add(time.Hour)},
+		"a teammate's, past the limit":   {me: "teammate", deadline: now.Add(-time.Minute), folded: 1},
+		"a teammate's, in the own queue": {me: "teammate", deadline: now.Add(time.Hour), own: true, folded: 1, told: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := gcpfake.NewRTDB(t)
+			db := rtdbClient(t, f)
+			w, it := o6OpenItem("wi-1", run, now.Add(-3*time.Hour), now.Add(-2*time.Hour))
+			held := o6Node(t, now, w)
+			held.Intents = []orchestrator.Intent{it}
+			main, backlog := o6Node(t, now), held
+			if tc.own {
+				main, backlog = held, o6Node(t, now)
+			}
+			sink := &tickSink{}
+			state := cg4SeedNode(t, db, moveTo, orchestrator.ShardState, main)
+			backlog.AgentID = moveFrom
+			shared, err := orchestrator.NewNode(orchestrator.NodeOptions{DB: db, AgentID: moveTo, Role: orchestrator.RoleOrchestrator, Shard: orchestrator.ShardBacklog})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, etag, err := shared.Load(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := shared.Save(t.Context(), backlog, etag); err != nil {
+				t.Fatal(err)
+			}
+			tick := &orchestrator.Tick{
+				Store: state, Nodes: []orchestrator.Store{shared},
+				Runs: &tickReader{reports: []orchestrator.RunReport{{
+					RunID: run, Started: true, Finished: true, Outcome: orchestrator.OutcomeSucceeded, Deadline: tc.deadline,
+				}}},
+				Launcher: &o6Launcher{}, Mint: (&o6Mint{t: t}).mint, Caps: capsFor(tc.me), Now: clockAt(now), Notifier: sink,
+			}
+			rep, err := tick.Step(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rep.Folded != tc.folded || len(sink.got) != tc.told {
+				t.Errorf("recorded %d end(s) and told %+v, want %d and %d", rep.Folded, sink.got, tc.folded, tc.told)
+			}
+		})
 	}
 }

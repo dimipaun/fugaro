@@ -315,7 +315,7 @@ type launcherProfilesFixture struct {
 func newLauncherProfilesFixture(t *testing.T) *launcherProfilesFixture {
 	t.Helper()
 	f := newLauncherFixture(t)
-	f.appendConfig(t, "profiles: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h } }\n")
+	f.appendConfig(t, "job_shapes: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h } }\n")
 	publishPolicy(t, f.launchBudgetFixture, projectJobPolicy)
 	job := testutil.ProjectJobNamed("standard", "github", "")
 	f.run.AddProjectJob(job, "standard", "github", "", "2", "4Gi")

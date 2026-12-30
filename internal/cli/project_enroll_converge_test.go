@@ -54,7 +54,7 @@ registry: us-east5-docker.pkg.dev/proj-1234/fugaro
 build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }
 user: test@example.com
 base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc }
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -602,8 +602,8 @@ func TestReposAddIsIdempotentOverACompletedEnrolment(t *testing.T) {
 	if after.ImageMap != nil {
 		t.Errorf("the second run left an image_map: block in this machine's config: %+v", after.ImageMap)
 	}
-	if !reflect.DeepEqual(after.Profiles, before.Profiles) {
-		t.Errorf("the second run changed the allow_repos the profiles carry:\n--- before\n%+v\n--- after\n%+v", before.Profiles, after.Profiles)
+	if !reflect.DeepEqual(after.JobShapes, before.JobShapes) {
+		t.Errorf("the second run changed the allow_repos the profiles carry:\n--- before\n%+v\n--- after\n%+v", before.JobShapes, after.JobShapes)
 	}
 	if got := r.nodeText(t); got != node {
 		t.Errorf("the second run rewrote the published node:\n--- before\n%s\n--- after\n%s", node, got)

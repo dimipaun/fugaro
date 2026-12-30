@@ -677,7 +677,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	// derivation's warnings are not this comparison's to print — the publish it
 	// sends the operator to prints them, and a row here would fire on every run
 	// without ever converging.
-	profiles := policyProfiles(lc)
+	profiles := policyJobShapes(lc)
 	accounts, _, err := projectpolicy.DeriveOwnAccountsAdmitting(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos(), p.AllowRepos)
 	if err != nil {
 		// The config names an account that cannot be published at all (one no
@@ -698,7 +698,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		out = append(out, policyDrift{Member: "accounts", Lines: accountDiffText(p.Accounts, accounts)})
 	}
 	for _, name := range slices.Sorted(maps.Keys(profiles)) {
-		if _, ok := p.Profiles[name]; !ok {
+		if _, ok := p.JobShapes[name]; !ok {
 			// The NAME is a difference a publish closes, and the only one in
 			// the block this comparison reports: a config that defines a
 			// profile the node does not carry is a profile nothing resolves —
@@ -2618,6 +2618,21 @@ func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 		for name, now := range new.Accounts {
 			if was, held := old.Accounts[name]; !held || jsonText(was) != jsonText(now) {
 				return false
+			}
+		}
+		// A run holding a removed account has no repository limit left where a stage names another (admitStageAccount).
+		stages := policyAccountValues(new)
+		if new.DefaultClaudeAccount == config.DefaultClaudeAccount {
+			delete(stages, "default_claude_account")
+		}
+		for name := range old.Accounts {
+			if _, kept := new.Accounts[name]; kept || name == config.DefaultClaudeAccount {
+				continue
+			}
+			for _, stage := range stages {
+				if stage != name {
+					return false
+				}
 			}
 		}
 		return true

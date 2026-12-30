@@ -45,7 +45,7 @@ stages:
   review: { claude_account: team-a }
 crafts:
   coder: { access: team-a }
-profiles:
+job_shapes:
   standard:
     provider: github
 repos:
@@ -231,7 +231,7 @@ stages:
 crafts:
   coder: { access: team-a }
   review: { access: team-a }
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2

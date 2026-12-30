@@ -46,12 +46,12 @@ func unadmittedEngine(t *testing.T, yaml string, allow []string) *initEngine {
 // TestUpdateNamesARetiredProfileEntryBeforeRemovingIt: the retired allow_repos
 // entry is named before P5's line says it left the file.
 func TestUpdateNamesARetiredProfileEntryBeforeRemovingIt(t *testing.T) {
-	e := unadmittedEngine(t, "profiles:\n  standard:\n    cpu: 1\n    allow_repos: [github/acme/other]\n", []string{"github/acme/app"})
+	e := unadmittedEngine(t, "job_shapes:\n  standard:\n    cpu: 1\n    allow_repos: [github/acme/other]\n", []string{"github/acme/app"})
 	e.nameUnadmittedRepos(t.Context())
-	e.removeRetiredLocalProfileKeys()
+	e.removeRetiredLocalJobShapeKeys()
 	out := e.r.w.(interface{ String() string }).String()
 	named := strings.Index(out, "fugaro project repos add github/acme/other --project ")
-	removed := strings.Index(out, "removed allow_repos from the local config's profiles")
+	removed := strings.Index(out, "removed allow_repos from the local config's job_shapes")
 	if named < 0 || removed < 0 || named > removed {
 		t.Errorf("want the refused entry named (at %d) before the removal (at %d):\n%s", named, removed, out)
 	}
@@ -61,7 +61,7 @@ func TestUpdateNamesARetiredProfileEntryBeforeRemovingIt(t *testing.T) {
 // pattern, in either source, gets no line. The rig's config also names bitbucket/acme/sandbox.
 func TestUpdateNamesNothingThePolicyAdmits(t *testing.T) {
 	for _, allow := range [][]string{{"github/acme/app", "github/acme/other", "bitbucket/acme/sandbox"}, {"github/acme/*", "bitbucket/acme/*"}, {"*"}} {
-		e := unadmittedEngine(t, "profiles:\n  standard:\n    allow_repos: [github/acme/other]\n", allow)
+		e := unadmittedEngine(t, "job_shapes:\n  standard:\n    allow_repos: [github/acme/other]\n", allow)
 		e.nameUnadmittedRepos(t.Context())
 		if w := e.r.res.Warnings; len(w) > 0 {
 			t.Errorf("allow_repos %v: update named %q", allow, w)
@@ -95,7 +95,7 @@ func TestDoctorUncoveredCoversARetiredProfileEntry(t *testing.T) {
 	if c := doctorAllowListUncovered(lc, nil, p); c != nil {
 		t.Fatalf("an admitted repos: entry was flagged: %+v", c)
 	}
-	retired := retiredProfileAllowRepos([]byte("profiles:\n  standard:\n    allow_repos: [github/acme/other]\n"))
+	retired := retiredJobShapeAllowRepos([]byte("job_shapes:\n  standard:\n    allow_repos: [github/acme/other]\n"))
 	if !slices.Equal(retired, []string{"github/acme/other"}) {
 		t.Fatalf("retired = %v", retired)
 	}

@@ -151,7 +151,7 @@ func runProjectRoutingShow(cmd *cobra.Command, jsonOut bool) error {
 	if jsonOut {
 		return writeJSON(cmd.OutOrStdout(), projectRoutingDocOf(sel.Path, lc.Routing))
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "routing %s: %s\n", projectProfileWhere(sel.Path), routingText(lc.Routing))
+	fmt.Fprintf(cmd.OutOrStdout(), "routing %s: %s\n", projectJobShapeWhere(sel.Path), routingText(lc.Routing))
 	return nil
 }
 
@@ -181,7 +181,7 @@ func runProjectRoutingSet(cmd *cobra.Command, target string, o *projectRoutingSe
 	want := have
 	switch {
 	case modelsSet:
-		want = projectProfileList(o.models)
+		want = projectJobShapeList(o.models)
 	case projectRoutingListless(o.via):
 		// The list a route carried goes with the route: it is the route's own
 		// opt-in, and leaving it behind would name models the switch does not

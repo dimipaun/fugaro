@@ -146,7 +146,7 @@ func TestPublishProfileAccountWithWorkspacePattern(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newProjectFixture(t, "claude_accounts:\n"+
 				"  ops: { allow_data_to: [acme/other] }\n"+
-				"profiles:\n"+
+				"job_shapes:\n"+
 				"  standard: { provider: bitbucket, cpu: 2, memory: 4Gi, timeout_class: 6h, claude_accounts: [ops]"+list+" }\n")
 			if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 				t.Fatalf("publishing a profile that lists an account with %s: %v", name, err)
@@ -171,7 +171,7 @@ func TestUpdateDoesNotStallOnAnAccountWithNoReach(t *testing.T) {
 			r := newConvergeRig(t, currentNode())
 			r.appendConfig(t, "claude_accounts:\n"+
 				"  ops: { allow_data_to: "+allow+" }\n"+
-				"profiles:\n"+
+				"job_shapes:\n"+
 				"  standard:\n"+
 				"    provider: github\n"+
 				"    cpu: 2\n"+
@@ -205,7 +205,7 @@ func TestUpdateDoesNotStallOnAnAccountWithNoReach(t *testing.T) {
 func TestReleaseBehindDecodesTheNodeWithAnUnservedAccount(t *testing.T) {
 	f := newProjectFixture(t, "claude_accounts:\n"+
 		"  ops: { allow_data_to: [acme/gone] }\n"+
-		"profiles:\n"+
+		"job_shapes:\n"+
 		"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, claude_accounts: [ops], allow_repos: [\"github/acme/app\"] }\n")
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatalf("the publish stalled: %v", err)
@@ -226,7 +226,7 @@ func TestPublishDropsAListedKeyTheBlockOmits(t *testing.T) {
 		Budget:         &localcfg.Budget{Mode: "observe"},
 		ProjectSecrets: map[string]config.ProjectSecret{config.AnthropicSecret: {AllowDataTo: []string{"acme/*"}}},
 		Repos:          map[string]localcfg.Repo{"acme/app": {Provider: "github"}},
-		Profiles: map[string]config.JobProfile{
+		JobShapes: map[string]config.JobShape{
 			"standard": {CPU: 2, Memory: "4Gi"},
 		},
 	}

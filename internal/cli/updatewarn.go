@@ -332,11 +332,11 @@ type repoBoundJob struct {
 // job that replaces it (M3, R3).
 //
 // The question is the launcher's own, and it is asked the way
-// launchProjectJobFor asks it: a workflow that names no job profile runs on the
+// launchProjectJobFor asks it: a workflow that names no job shape runs on the
 // default profile of its repository's provider (D2310, R8), and a provider the
 // profiles define none for is the choice of the per-repository job — the
 // JobChoice that carries no profile at all (contract.md). runner's
-// ProjectJobDefaultProfile is the one function both sides resolve that with, so
+// ProjectJobDefaultJobShape is the one function both sides resolve that with, so
 // the launcher and this cannot disagree about which repositories are still on
 // their own job.
 //
@@ -370,10 +370,10 @@ func repoBoundJobs(lc *localcfg.Config) []repoBoundJob {
 		return nil
 	}
 	// The policy is built from the config's own block and carries nothing else,
-	// which is all ProjectJobDefaultProfile reads: it answers from the profiles
+	// which is all ProjectJobDefaultJobShape reads: it answers from the profiles
 	// alone, so a policy with no version and no allow_repos answers it exactly
 	// as the published node would.
-	profiles := &projectpolicy.Policy{Profiles: policyProfiles(lc)}
+	profiles := &projectpolicy.Policy{JobShapes: policyJobShapes(lc)}
 	var out []repoBoundJob
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
 		provider := lc.Repos[name].Provider
@@ -383,10 +383,10 @@ func repoBoundJobs(lc *localcfg.Config) []repoBoundJob {
 		if _, err := projectpolicy.Canonical(provider, name); err != nil {
 			continue
 		}
-		if runner.ProjectJobDefaultProfile(profiles) != "" {
+		if runner.ProjectJobDefaultJobShape(profiles) != "" {
 			continue
 		}
-		out = append(out, repoBoundJob{Repo: name, Profile: projectpolicy.DefaultProfileName})
+		out = append(out, repoBoundJob{Repo: name, Profile: projectpolicy.DefaultJobShapeName})
 	}
 	return out
 }
@@ -395,7 +395,7 @@ func repoBoundJobs(lc *localcfg.Config) []repoBoundJob {
 // still on its per-repository job: what it runs on, that the model is being
 // retired, and the shared profile whose jobs replace it.
 func repoBoundJobLine(j repoBoundJob) string {
-	return fmt.Sprintf("%s still runs its workflows on a per-repository job, which is being retired: the shared jobs of profile %s replace it",
+	return fmt.Sprintf("%s still runs its workflows on a per-repository job, which is being retired: the shared jobs of job shape %s replace it",
 		pluginwire.Printable(j.Repo), pluginwire.Printable(j.Profile))
 }
 

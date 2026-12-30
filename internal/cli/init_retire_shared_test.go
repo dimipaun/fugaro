@@ -198,7 +198,7 @@ func publishMigratedNode(t *testing.T, db *gcpfake.RTDB, version int, proxy bool
 		"version":     version,
 		"allow_repos": repos,
 		shapesKey(version): map[string]any{
-			projectpolicy.DefaultProfileName: map[string]any{
+			projectpolicy.DefaultJobShapeName: map[string]any{
 				"provider": "bitbucket", "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
 				"allow_repos": repos,
 			},

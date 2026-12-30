@@ -261,7 +261,7 @@ func TestReposStatusJobGrantNamesTheSharedJobAccount(t *testing.T) {
 func TestReposStatusJobGrantEveryWorkflowJob(t *testing.T) {
 	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 		"  web: { commands: { build: sh build.sh, test: sh test.sh } }\n" +
-		"  ci: { job_profile: other, commands: { build: sh build.sh, test: sh test.sh } }\n"
+		"  ci: { job_shape: other, commands: { build: sh build.sh, test: sh test.sh } }\n"
 	jobGrantFixture(t, yaml, nil, nil, gcp.ProfileJobName("standard", "base"))
 	row := jobGrantRow(t)
 	if row.OK || row.Severity == "warning" || !strings.Contains(row.Problem, "ci") || strings.Contains(row.Problem, "web") {

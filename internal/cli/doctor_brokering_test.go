@@ -259,7 +259,7 @@ func checksByID(o doctorOutput, id string) []doctorCheck {
 // that the check reads the entry from the mapping rather than always the
 // catalog's default.
 func brokeringProfileJobConfigFor(entry string) string {
-	return "profiles: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n" +
+	return "job_shapes: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n" +
 		"workflow_images: { bitbucket/workspace-a/repo-a/app: " + entry + " }\n"
 }
 
@@ -2545,7 +2545,7 @@ func TestDoctorNamesLegacyOpenPools(t *testing.T) {
 func TestDoctorBrokeringChecksTheMarkedDefaultsJob(t *testing.T) {
 	r := newBrokeringRig(t)
 	r.serveTheRepository(t)
-	addLocalLines(t, r.doctorRig, "profiles: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n")
+	addLocalLines(t, r.doctorRig, "job_shapes: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n")
 	r.jobMountingToken(t, brokeringProfileJob())
 
 	o, err := r.doctor(t)
@@ -2555,5 +2555,51 @@ func TestDoctorBrokeringChecksTheMarkedDefaultsJob(t *testing.T) {
 	cs := checksByID(o, "bitbucket-direct")
 	if len(cs) != 1 || cs[0].OK || !strings.Contains(cs[0].Problem, brokeringProfileJob()) {
 		t.Fatalf("bitbucket-direct = %+v, want a warning naming the default entry's job", cs)
+	}
+}
+
+// An outage ends the job reads at the first one it refuses, and doctor names
+// what it did not check beside what it found.
+func TestDoctorBrokeringStopsReadingJobsInAnOutage(t *testing.T) {
+	job := brokeringProfileJobFor
+	for name, c := range map[string]struct {
+		fail            map[string]int
+		says, saysNever []string
+	}{
+		"the first read": {map[string]int{job("a"): 503},
+			[]string{job("a"), job("b"), job("c"), "could not be checked"}, []string{"the job was applied before"}},
+		"after a finding": {map[string]int{job("b"): 503},
+			[]string{job("a") + " still mounts", "; not checked: " + job("b"), job("c")}, nil},
+		"one job refused": {map[string]int{job("b"): 403},
+			[]string{job("a") + ", " + job("c") + " still mounts", "; not checked: " + job("b")}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newBrokeringRig(t)
+			r.serveTheRepository(t)
+			addLocalLines(t, r.doctorRig, "job_shapes: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n"+
+				"workflow_images: { bitbucket/workspace-a/repo-a/api: a, bitbucket/workspace-a/repo-a/app: b, bitbucket/workspace-a/repo-a/web: c }\n")
+			for _, entry := range []string{"a", "b", "c"} {
+				r.jobMountingToken(t, job(entry))
+			}
+			r.run.FailGetOf = c.fail
+			o, err := r.doctor(t)
+			if err != nil {
+				t.Fatalf("doctor: %v", err)
+			}
+			cs := checksByID(o, "bitbucket-direct")
+			if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
+				t.Fatalf("bitbucket-direct = %+v, want one warning", cs)
+			}
+			for _, want := range c.says {
+				if !strings.Contains(cs[0].Problem, want) {
+					t.Errorf("%q does not say %q", cs[0].Problem, want)
+				}
+			}
+			for _, never := range c.saysNever {
+				if strings.Contains(cs[0].Problem, never) {
+					t.Errorf("%q says %q", cs[0].Problem, never)
+				}
+			}
+		})
 	}
 }

@@ -134,6 +134,14 @@ func (s *Secrets) LatestEnabled(ctx context.Context, id string) (string, error) 
 	return strconv.Itoa(latest), nil
 }
 
+// NewestOff is whether id's newest version is disabled or destroyed: the
+// credentials service reads that version and no older one.
+func (s *Secrets) NewestOff(ctx context.Context, id string) (bool, error) {
+	info := SecretInfo{ID: id}
+	err := s.countVersions(ctx, &info)
+	return info.NewestOff, err
+}
+
 // DisableEnabledVersions turns every ENABLED version of secret id DISABLED and
 // answers how many it disabled. It is the reversible half of a retirement: the
 // container and its versions stay where they are, and an operator can enable a

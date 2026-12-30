@@ -19,7 +19,7 @@ import (
 // profileJobsProfilesLCBlock is the two profiles the profile-job tests are
 // built with: one of the size a shared job is usually given and one heavier,
 // so a job's cpu and memory are told apart from another's.
-const profileJobsProfilesLCBlock = `profiles:
+const profileJobsProfilesLCBlock = `job_shapes:
   standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h }
   heavy: { provider: github, cpu: 8, memory: 32Gi, timeout_class: 24h }
 `
@@ -87,7 +87,7 @@ func TestOneJobPerProfileEntry(t *testing.T) {
 	if want := []string{config.DefaultCatalogEntry, "fast"}; !slices.Equal(entries, want) {
 		t.Fatalf("the entry set is %q, want %q: the mapping's entry beside the catalog's default", entries, want)
 	}
-	profiles := slices.Sorted(maps.Keys(lc.Profiles))
+	profiles := slices.Sorted(maps.Keys(lc.JobShapes))
 	if len(jobs) != len(profiles)*len(entries) {
 		t.Fatalf("%d jobs, want one per (profile, entry): %d × %d = %d",
 			len(jobs), len(profiles), len(entries), len(profiles)*len(entries))
@@ -95,7 +95,7 @@ func TestOneJobPerProfileEntry(t *testing.T) {
 
 	env := projectJobEnv(lc, "fugaro-runs-proj-1234", false)
 	for _, profile := range profiles {
-		pr := lc.Profiles[profile]
+		pr := lc.JobShapes[profile]
 		for _, entry := range entries {
 			name := gcp.ProfileJobName(profile, entry)
 			job, ok := jobs[name]

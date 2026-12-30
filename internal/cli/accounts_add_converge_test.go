@@ -441,7 +441,7 @@ registry: us-east5-docker.pkg.dev/proj-1234/fugaro
 build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }
 user: test@example.com
 base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc }
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -603,9 +603,9 @@ func TestAccountsAddDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 	// The hold is not the profile's removal: the config still states it and the
 	// node this run published still names it, so a run of the project still
 	// resolves the profile it names.
-	if _, ok := r.addLocal(t).Profiles[projectpolicy.DefaultProfileName]; !ok {
+	if _, ok := r.addLocal(t).JobShapes[projectpolicy.DefaultJobShapeName]; !ok {
 		t.Errorf("the door dropped profiles.%s from the local config: %v",
-			projectpolicy.DefaultProfileName, slices.Sorted(maps.Keys(r.addLocal(t).Profiles)))
+			projectpolicy.DefaultJobShapeName, slices.Sorted(maps.Keys(r.addLocal(t).JobShapes)))
 	}
 	// The command's own work, which the hold does not touch.
 	if _, ok := r.addLocal(t).ClaudeAccounts["team-b"]; !ok {

@@ -740,7 +740,7 @@ claude_accounts:
       - acme/app
       - acme/repo-b
 
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -1077,7 +1077,7 @@ claude_accounts:
   team-a:
     allow_data_to:
       - owner/repo-a
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -1342,7 +1342,7 @@ func TestAccountsRmRefusesAFirstPolicyThatAdmitsNoRepository(t *testing.T) {
 	r, id := accountsRmLateRig(t, poolCheckLocal)
 	r.db.Set(projectpolicy.PathShared(), nil)
 	next := []byte(readFileString(t, r.cfg))
-	for _, path := range [][]string{{"repos"}, {"profiles", "standard", "allow_repos"}, {"policy_generation"}} {
+	for _, path := range [][]string{{"repos"}, {"job_shapes", "standard", "allow_repos"}, {"policy_generation"}} {
 		var err error
 		if next, err = yamledit.RemoveKeyWithOptions(next, path, yamledit.RemoveOptions{}); err != nil {
 			t.Fatal(err)

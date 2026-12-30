@@ -382,7 +382,7 @@ claude_accounts:
   team-a:
     allow_data_to:
       - owner/repo-a
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -1401,7 +1401,7 @@ func TestAccountsAddOpenRouterWritesTheBundle(t *testing.T) {
 	if got := r.sm.Latest(accountSecretID("team-a")); got != nil {
 		t.Errorf("the account's Claude token container holds %q: a key credential is not the account's token", got)
 	}
-	// A job profile serves no account, so no job of the credential's own exists
+	// A job shape serves no account, so no job of the credential's own exists
 	// and none mounts a token container for it.
 	jobs := r.projectJobs(t)
 	if _, ok := jobs[testutil.ProjectJobNamed("standard", "github", "team-a")]; ok {

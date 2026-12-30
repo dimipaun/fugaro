@@ -133,7 +133,7 @@ func chainProfileDoc(t *testing.T, accounts []string, pools ...config.Pool) stri
 	}
 	profile := `{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h", "allow_repos": ` +
 		string(repos) + `, "claude_accounts": ` + string(names) + `}`
-	profiles, err := json.Marshal(map[string]json.RawMessage{config.DefaultJobProfile: json.RawMessage(profile)})
+	profiles, err := json.Marshal(map[string]json.RawMessage{config.DefaultJobShape: json.RawMessage(profile)})
 	if err != nil {
 		t.Fatalf("the test's own profiles block does not marshal: %v", err)
 	}

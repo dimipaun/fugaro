@@ -53,7 +53,7 @@ import (
 //   - the allow-list is seeded from the operator's own repositories and the
 //     shared config's list, and from nothing else — never from the bucket's
 //     runs/<slug>/ prefixes (B3): a slug is not invertible, and under phase
-//     3's broadened runs/ grant every run of a profile can write those
+//     3's broadened runs/ grant every run of a job shape can write those
 //     prefixes, so a seed from there would let an enrolled repository enroll
 //     itself. `project show` and `project repos ls` print the repositories
 //     *running now* instead — the registry's runs in flight, which is all the
@@ -71,7 +71,7 @@ func newProjectCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newProjectPolicyCmd(), newProjectShowCmd(), newProjectReposCmd(), newProjectSyncCmd(), newProjectCloneURLCmd(),
-		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectTrustedCmd(), newProjectVerifiersCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectIssueSyncCmd(), newProjectUseCmd(), newProjectDestroyCmd())
+		newProjectJobShapeCmd(), newRetiredProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectTrustedCmd(), newProjectVerifiersCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectIssueSyncCmd(), newProjectUseCmd(), newProjectDestroyCmd())
 	return cmd
 }
 
@@ -115,7 +115,7 @@ func newProjectPolicyPublishCmd() *cobra.Command {
 			"allow_repos is seeded from this machine's repos: map and from the shared\n" +
 			"config's repository list, and only when the node is absent or --seed-repos is\n" +
 			"passed: a later publish never re-adds a name an operator removed. It is never\n" +
-			"seeded from the bucket's runs/<slug>/ prefixes, which every run of a profile\n" +
+			"seeded from the bucket's runs/<slug>/ prefixes, which every run of a job shape\n" +
 			"can write.\n\n" +
 			"--delete removes the policy (the children first, the shared node last, so a\n" +
 			"launch mid-delete still sees the policy and keeps its tighter ceiling) and\n" +
@@ -997,7 +997,7 @@ func seedDeclaredDevices(ctx context.Context, db *rtdb.Client, lc *localcfg.Conf
 // shared config's repository list, each converted with Canonical, and nothing
 // else. The bucket's runs/<slug>/ prefixes are deliberately not a source
 // (B3): a slug is not invertible without reading each run's task.json, and
-// every run of a profile can write those prefixes under phase 3's grant, so a
+// every run of a job shape can write those prefixes under phase 3's grant, so a
 // seed from them would enroll a repository the operator never named.
 //
 // The second return is where each entry came from, for the printed list.
@@ -1175,16 +1175,16 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	if lc.Budget == nil {
 		return nil, nil, false, userErr("project %s has no budget block, so there is no database to publish the policy in: run fugaro update --firebase-project %s", lc.Name, lc.GCPProject)
 	}
-	// A policy that carries profiles must define the one every workflow that
-	// names none runs on (projectpolicy.validProfiles applies the same rule to
+	// A policy that carries job shapes must define the one every workflow that
+	// names none runs on (projectpolicy.validJobShapes applies the same rule to
 	// the node, and checkPolicyBytes would refuse it there). It is
 	// refused here, before the node is built, so that the operator is told
-	// which file to fix: the alternative is a repository selecting a profile
+	// which file to fix: the alternative is a repository selecting a job shape
 	// nobody defined, which is refused at run start, one run at a time.
-	if len(lc.Profiles) > 0 {
-		if _, ok := lc.Profiles[projectpolicy.DefaultProfileName]; !ok {
-			return nil, nil, false, userErr("this project's config sets profiles: and does not define %q, the profile every workflow that names none runs on: a repository selecting it would have every run refused; define it in %s, or remove the profiles: block (a policy with no profiles block sets no profile at all)",
-				projectpolicy.DefaultProfileName, lc.Name)
+	if len(lc.JobShapes) > 0 {
+		if _, ok := lc.JobShapes[projectpolicy.DefaultJobShapeName]; !ok {
+			return nil, nil, false, userErr("this project's config sets job_shapes: and does not define %q, the job shape every workflow that names none runs on: a repository selecting it would have every run refused; define it in %s, or remove the job_shapes: block (a policy with no job_shapes block sets no job shape at all)",
+				projectpolicy.DefaultJobShapeName, lc.Name)
 		}
 	}
 	silent := lc.Routing == nil || lc.Routing.Claude == nil
@@ -1214,7 +1214,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// OWN claude_accounts.<name>.allow_data_to, qualified with the provider of
 	// the repository's own repos entry, plus the entries project_secrets
 	// carries for the default account and the account axis's two non-account
-	// values (DeriveOwnAccounts, D3804). No profile and no
+	// values (DeriveOwnAccounts, D3804). No job shape and no
 	// repos.<r>.claude_accounts widens it: a credential's reach is a property
 	// of the credential, not of the jobs it is mounted on. An account whose
 	// allow_data_to is empty is left out of the block, so the release behind —
@@ -1228,7 +1228,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// R3), and an owner nothing qualifies is left out with a warning the door
 	// prints (T6, F16). allow is the list this publish writes, so the pattern and
 	// the allow-list that qualifies it reach the node together.
-	profiles := policyProfiles(lc)
+	profiles := policyJobShapes(lc)
 	accounts, warns, err := projectpolicy.DeriveOwnAccountsAdmitting(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos(), allow)
 	if err != nil {
 		return nil, nil, false, userErr("%v", err)
@@ -1236,10 +1236,10 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// The Bitbucket block is derived the same way and for the same reason: it
 	// is the operator's project_secrets.bitbucket-token.allow_data_to, and no
 	// command writes it by hand (D473, D493). It is derived whether or not a
-	// profile mounts the token — a proxied run's job holds no credential at
+	// job shape mounts the token — a proxied run's job holds no credential at
 	// all and this block is its whole admission — so the derivation reads the
-	// profiles for nothing, and the two states that mean "this token reaches no
-	// repository" publish no block at all (DeriveBitbucketTokenFor). The profiles
+	// job shapes for nothing, and the two states that mean "this token reaches no
+	// repository" publish no block at all (DeriveBitbucketTokenFor). The job shapes
 	// are then judged against it by the node's own rule, in the same
 	// checkPolicyBytes call that judges them against the accounts block.
 	//
@@ -1554,7 +1554,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		BaseBranch:              lc.BaseBranch,
 		Providers:               policyProviders(lc),
 		Prices:                  pricesForPublish(lc, old),
-		Profiles:                profiles,
+		JobShapes:               profiles,
 		Accounts:                accounts,
 		BitbucketToken:          token,
 		BitbucketTokens:         tokens,
@@ -2702,36 +2702,36 @@ func policyProviders(lc *localcfg.Config) map[string]projectpolicy.Provider {
 	return out
 }
 
-// policyProfiles is the policy's job_shapes block, built from the operator's
+// policyJobShapes is the policy's job_shapes block, built from the operator's
 // config.
 //
 // Each entry is the operator's own carrier, copied whole, for the reason
-// policyProviders copies a provider whole: config.JobProfile is the one
-// declaration of the document (projectpolicy.Profile embeds it), so a copy by
+// policyProviders copies a provider whole: config.JobShape is the one
+// declaration of the document (projectpolicy.JobShape embeds it), so a copy by
 // name could only lose a key a later release adds.
 //
 // The block is published exactly as the file spells it, and the rules that
-// make it usable are the policy's own (projectpolicy.validProfiles, run by
-// checkPolicyBytes before anything is written): the default profile
+// make it usable are the policy's own (projectpolicy.validJobShapes, run by
+// checkPolicyBytes before anything is written): the default job shape
 // defined, every provider named and known, cpu/memory a Cloud Run shape, the
 // timeout within Cloud Run's ceiling, and every allow_repos pattern of the
-// profile's own provider. Refusing them here too would be a second copy of
+// job shape's own provider. Refusing them here too would be a second copy of
 // those rules to drift from — and the operator reads the refusal with the
-// profile's name in it either way.
+// job shape's name in it either way.
 //
-// A config that sets no profiles: publishes no block, and so drops the one
+// A config that sets no job_shapes: publishes no block, and so drops the one
 // the node carried — the same rule the providers, the prices and the budget
 // follow (the file is what a publish is built from), and the reason
-// printPolicyDiff prints a line per profile: the operator reads the loss
+// printPolicyDiff prints a line per job shape: the operator reads the loss
 // before it is written, rather than discovering it when a repository's
 // workflow is refused at run start.
-func policyProfiles(lc *localcfg.Config) map[string]projectpolicy.Profile {
-	if len(lc.Profiles) == 0 {
+func policyJobShapes(lc *localcfg.Config) map[string]projectpolicy.JobShape {
+	if len(lc.JobShapes) == 0 {
 		return nil
 	}
-	out := make(map[string]projectpolicy.Profile, len(lc.Profiles))
-	for name, jp := range lc.Profiles {
-		out[name] = projectpolicy.Profile{JobProfile: jp}
+	out := make(map[string]projectpolicy.JobShape, len(lc.JobShapes))
+	for name, jp := range lc.JobShapes {
+		out[name] = projectpolicy.JobShape{JobShape: jp}
 	}
 	return out
 }
@@ -3058,7 +3058,7 @@ func checkPolicyBytes(raw []byte) error {
 		// config, not this key: a block the file states is fixed in the file,
 		// while a block only the node holds has no local key to fix, and its ways
 		// out are the node itself or a fresh policy. (Security review m-1.)
-		return userErr("the policy this Fugaro would write is one it cannot read back, so nothing was written (%v): check the values it is built from — the budget block, the providers' models, model_prices, the profiles and the allow-list — with 'fugaro validate'. When the refusal names a credentials member, the block is this machine's own: the credential_cascade key its local config states, merged with the members the published node holds — or, when the file states no block, the node's own, which no local key reaches. Write the member in your own file ('fugaro validate' reads a repository's fugaro.yaml, not this key); when the file states no block there is no key to write, and the ways out are removing that member from the node by hand, or publishing with --delete to drop the policy and write a fresh one", err)
+		return userErr("the policy this Fugaro would write is one it cannot read back, so nothing was written (%v): check the values it is built from — the budget block, the providers' models, model_prices, the job shapes and the allow-list — with 'fugaro validate'. When the refusal names a credentials member, the block is this machine's own: the credential_cascade key its local config states, merged with the members the published node holds — or, when the file states no block, the node's own, which no local key reaches. Write the member in your own file ('fugaro validate' reads a repository's fugaro.yaml, not this key); when the file states no block there is no key to write, and the ways out are removing that member from the node by hand, or publishing with --delete to drop the policy and write a fresh one", err)
 	case !found || p == nil:
 		return userErr("the policy this Fugaro would write is one it cannot read back, so nothing was written: check the values it is built from with 'fugaro validate'")
 	}
@@ -3232,13 +3232,13 @@ func printPolicyDiff(out io.Writer, old, new *projectpolicy.Policy, sources map[
 	// published at all (#1657): the entries reach a run through this node, so
 	// the diff names them the way it names the providers and the prices.
 	diffLines(out, policyCatalogLines(old), policyCatalogLines(new))
-	// Profiles are the jobs this project deploys and the repositories each is
+	// Job shapes are the jobs this project deploys and the repositories each is
 	// admitted to, so a publish that changes one must say which: a line that
-	// only said "profiles: standard" would hide a widened allow_repos list or
-	// an upsized job, and one that said nothing at all would hide a profile
+	// only said "job_shapes: standard" would hide a widened allow_repos list or
+	// an upsized job, and one that said nothing at all would hide a job shape
 	// that stopped existing — which refuses the runs of every workflow that
 	// selected it.
-	diffLines(out, profileLines(old), profileLines(new))
+	diffLines(out, jobShapeLines(old), jobShapeLines(new))
 	// The accounts block is derived from the operator's config, and it is
 	// what decides which repositories may use which account's token (D3), so
 	// a change to it is a line an operator reading a publish must see: a count
@@ -3835,33 +3835,33 @@ func proxyText(proxy bool) string {
 	return "off (the jobs that mount this token hold it)"
 }
 
-// profileLines is one line per value of every profile, and one per job it
+// jobShapeLines is one line per value of every job shape, and one per job it
 // maps to, for the diff and for `policy show`. A nil policy (no node
-// published) has no profiles.
-func profileLines(p *projectpolicy.Policy) map[string]string {
+// published) has no job shapes.
+func jobShapeLines(p *projectpolicy.Policy) map[string]string {
 	if p == nil {
 		return nil
 	}
-	out := make(map[string]string, 2*len(p.Profiles))
-	for _, name := range p.ProfileNames() {
-		pr := p.Profiles[name]
-		out["profile "+name] = profileText(pr)
-		out["profile "+name+" jobs"] = profileJobsText(name)
+	out := make(map[string]string, 2*len(p.JobShapes))
+	for _, name := range p.JobShapeNames() {
+		pr := p.JobShapes[name]
+		out["job shape "+name] = jobShapeText(pr)
+		out["job shape "+name+" jobs"] = jobShapeJobsText(name)
 	}
 	return out
 }
 
-// profileText is a profile as one line: what the job is deployed as.
-func profileText(pr projectpolicy.Profile) string {
+// jobShapeText is a job shape as one line: what the job is deployed as.
+func jobShapeText(pr projectpolicy.JobShape) string {
 	return fmt.Sprintf("cpu %d, memory %s", pr.CPU, pr.Memory)
 }
 
-// profileJobsText is the jobs a profile maps to: one per (profile, catalog
+// jobShapeJobsText is the jobs a job shape maps to: one per (job shape, catalog
 // entry), each serving every forge (gcp.ProfileJobName). This prints the key
 // the name is built from rather than a spelling this command would have to
 // guess.
-func profileJobsText(name string) string {
-	return fmt.Sprintf("one job per (profile, catalog entry): (%s, <entry>)", name)
+func jobShapeJobsText(name string) string {
+	return fmt.Sprintf("one job per (job shape, catalog entry): (%s, <entry>)", name)
 }
 
 // diffLines prints what a write changes, one line per key: the keys the write
@@ -3919,7 +3919,7 @@ func allowDataToText(p projectpolicy.Provider) string {
 }
 
 // policyCatalogLines is one line per catalog entry, for the diff and for `policy
-// show` — one function for both, for the reason the provider and profile lines
+// show` — one function for both, for the reason the provider and job shape lines
 // are: a node that carries a catalog and a diff that does not print it read as
 // a publish that carried none, and a `policy show` that cannot print it is a
 // block nobody can audit (#1657). A node with no catalog has no lines.
@@ -4021,7 +4021,7 @@ func policyLines(p *projectpolicy.Policy) map[string]string {
 		"budget.max_run_tokens": fmt.Sprintf("%d", p.Budget.MaxRunTokens),
 		"allow_repos":           fmt.Sprintf("%v", nonNil(p.AllowRepos)),
 		"providers":             strings.Join(slices.Sorted(maps.Keys(p.Providers)), ", "),
-		"job_shapes":            profilesText(p),
+		"job_shapes":            jobShapesText(p),
 		"accounts":              accountsText(p),
 		"review_floor":          reviewFloorText(p),
 		"reports_commit":        reportsCommitText(p),
@@ -4100,13 +4100,13 @@ func reviewFloorText(p *projectpolicy.Policy) string {
 	return strings.Join(modes, "; ")
 }
 
-// profilesText is the policy's profile names as one line, for the diff's
-// summary row (the per-profile lines below it carry the values).
-func profilesText(p *projectpolicy.Policy) string {
-	if len(p.Profiles) == 0 {
+// jobShapesText is the policy's job shape names as one line, for the diff's
+// summary row (the per-job shape lines below it carry the values).
+func jobShapesText(p *projectpolicy.Policy) string {
+	if len(p.JobShapes) == 0 {
 		return "none (a workflow that selects one is refused at run start)"
 	}
-	return strings.Join(p.ProfileNames(), ", ")
+	return strings.Join(p.JobShapeNames(), ", ")
 }
 
 // accountsText is the policy's account names as one line, for the diff's
@@ -4611,12 +4611,12 @@ func printPolicy(out io.Writer, p *projectpolicy.Policy) {
 	for _, line := range slices.Sorted(maps.Keys(policyLines(p))) {
 		fmt.Fprintf(out, "  %s: %s\n", line, policyLines(p)[line])
 	}
-	// One line per profile, then the jobs it maps to: a reader of this command
+	// One line per job shape, then the jobs it maps to: a reader of this command
 	// is reading what the project deploys and who may run on it (§4.1).
-	for _, name := range p.ProfileNames() {
-		pr := p.Profiles[name]
-		fmt.Fprintf(out, "  profile %s: %s\n", name, profileText(pr))
-		fmt.Fprintf(out, "  profile %s jobs: %s\n", name, profileJobsText(name))
+	for _, name := range p.JobShapeNames() {
+		pr := p.JobShapes[name]
+		fmt.Fprintf(out, "  job shape %s: %s\n", name, jobShapeText(pr))
+		fmt.Fprintf(out, "  job shape %s jobs: %s\n", name, jobShapeJobsText(name))
 	}
 	// One line per account, then its repositories: what decides which
 	// repositories a run of an account's job may hold that account's token

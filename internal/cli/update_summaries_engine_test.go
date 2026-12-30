@@ -144,7 +144,7 @@ func TestEveryTailStepHasAGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	consts := map[string]string{"layerRoutingStep": layerRoutingStep, "profileKeysStep": profileKeysStep, "reviewSigningOrphansStep": reviewSigningOrphansStep, "mobileServiceStep": mobileServiceStep, "consumerKeyStep": consumerKeyStep, "macSweepStep": macSweepStep}
+	consts := map[string]string{"layerRoutingStep": layerRoutingStep, "jobShapeKeysStep": jobShapeKeysStep, "reviewSigningOrphansStep": reviewSigningOrphansStep, "mobileServiceStep": mobileServiceStep, "consumerKeyStep": consumerKeyStep, "macSweepStep": macSweepStep}
 	neverChange := []string{"Naming the values a release behind left", layerRoutingStep, reviewSigningOrphansStep, "Checking the orchestrator state's size"}
 	calls := regexp.MustCompile(`e\.tailStep\(("[^"]+"|\w+),`).FindAllStringSubmatch(string(src), -1)
 	if len(calls) != 20 {

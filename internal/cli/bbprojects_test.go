@@ -164,8 +164,8 @@ func TestUnadmittedReposHonoursProjectPatterns(t *testing.T) {
 	const a, b = "bitbucket/ws/a", "bitbucket/ws/b"
 	p := &projectpolicy.Policy{AllowRepos: []string{"bitbucket/ws/core/*"}}
 	lc := &localcfg.Config{
-		Repos:    map[string]localcfg.Repo{"ws/a": {Provider: "bitbucket"}, "ws/b": {Provider: "bitbucket"}},
-		Profiles: map[string]config.JobProfile{"default": {}},
+		Repos:     map[string]localcfg.Repo{"ws/a": {Provider: "bitbucket"}, "ws/b": {Provider: "bitbucket"}},
+		JobShapes: map[string]config.JobShape{"default": {}},
 	}
 	useFakeProjects(t, &fakeProjects{keys: map[string]string{a: "core", b: "archive"}})
 	got, unlooked, err := unadmittedRepos(context.Background(), newBBProjects(lc), lc, p)

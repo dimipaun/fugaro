@@ -87,7 +87,10 @@ func openCfgSession(ctx context.Context, only string) (*cfgSession, error) {
 	if only != "" && only != docLayer && only != docProject {
 		return nil, userErr("--document is layer or project")
 	}
-	lc := selectedProjectConfigReadOnly(ctx)
+	lc, err := selectedProjectErr(ctx, cloudOptions{}, resolveCheckout)
+	if err != nil {
+		return nil, userErr("%v", err)
+	}
 	if lc == nil {
 		return nil, userErr("no project selected: run this in a checkout of a project")
 	}
@@ -180,11 +183,7 @@ func (s *cfgSession) workingCopy(d *cfgDoc, base []byte) ([]byte, error) {
 func (s *cfgSession) check(d *cfgDoc, data []byte) error {
 	if d.name == docProject {
 		if err := checkProjectDocument(data, s.anchor); err != nil {
-			why := "is invalid"
-			if errors.Is(err, errProjectNewer) {
-				why = err.Error()
-			}
-			return userErr("the published project config %s; fugaro config rollback restores a valid one", why)
+			return userErr("the published project config%s", publishedProjectWhy(err))
 		}
 		return nil
 	}

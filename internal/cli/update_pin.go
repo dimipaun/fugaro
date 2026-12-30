@@ -227,6 +227,9 @@ func readAgentView(ctx context.Context, lc *localcfg.Config) (pub *localcfg.Conf
 		if errors.Is(err, errProjectNewer) {
 			return nil, 0, nil, false, err
 		}
+		if errors.Is(err, localcfg.ErrOldJobShapes) {
+			return nil, 0, nil, false, localcfg.ErrOldJobShapes
+		}
 		// The published text is unvalidated: no part of it is echoed.
 		return nil, 0, nil, false, errors.New("it is invalid")
 	}

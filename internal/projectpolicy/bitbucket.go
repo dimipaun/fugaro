@@ -43,7 +43,7 @@ type BitbucketToken struct {
 }
 
 // bitbucketTokenMembers is the member names the block is spelled with, read
-// from the struct's own json tags the way profileMembers is (carrierMembers),
+// from the struct's own json tags the way jobShapeMembers is (carrierMembers),
 // so a field this type gains is held to its spelling without a second list.
 var bitbucketTokenMembers = carrierMembers(reflect.TypeOf(BitbucketToken{}))
 

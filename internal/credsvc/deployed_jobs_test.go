@@ -26,7 +26,7 @@ build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }
 user: test@example.com
 repos:
   acme/webapp: { provider: github, base_branch: main, workflows: [web], github_app_id: "123456789" }
-profiles:
+job_shapes:
   standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h }
   strict: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h }
 image_catalog:

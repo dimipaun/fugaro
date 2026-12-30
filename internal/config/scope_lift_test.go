@@ -36,7 +36,7 @@ var (
 		"followup.trusted", "followup.allow_public",
 		"planning.decoupling",
 		"security.patterns",
-		"workflows.*.job_profile", "workflows.*.needs", "workflows.*.ab.reviewer_arm",
+		"workflows.*.job_shape", "workflows.*.needs", "workflows.*.ab.reviewer_arm",
 		"workflows.*.commands.build", "workflows.*.commands.test", "workflows.*.commands.lint",
 		"workflows.*.commands.fix", "workflows.*.commands.render", "workflows.*.commands.probe",
 		"workflows.*.commands.rerun_failed", "workflows.*.commands.reports",

@@ -603,21 +603,21 @@ var jsonCases = map[string]jsonCase{
 			return []string{"project", "policy", "show"}
 		},
 	},
-	"project profile ls": {
+	"project job-shape ls": {
 		reads: true,
 		run: func(t *testing.T) []string {
 			newBudgetFixture(t, "")
-			return []string{"project", "profile", "ls"}
+			return []string{"project", "job-shape", "ls"}
 		},
 	},
-	"project profile show": {
+	"project job-shape show": {
 		reads: true,
 		run: func(t *testing.T) []string {
 			// The world's own config defines no profiles, and the read refuses a
 			// name it has none of rather than printing an empty document, so
 			// this run needs the block a project with a profile carries.
-			modelsWriteHomeWith(t, projectProfileExtra)
-			return []string{"project", "profile", "show"}
+			modelsWriteHomeWith(t, projectJobShapeExtra)
+			return []string{"project", "job-shape", "show"}
 		},
 	},
 	"project repos ls": {

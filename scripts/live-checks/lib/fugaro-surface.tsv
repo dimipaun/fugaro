@@ -172,6 +172,12 @@ cmd	project destroy
 cmd	project issue-sync
 cmd	project issue-sync off
 cmd	project issue-sync on
+cmd	project job-shape
+cmd	project job-shape add
+cmd	project job-shape ls
+cmd	project job-shape rm
+cmd	project job-shape set
+cmd	project job-shape show
 cmd	project lease
 cmd	project lease break
 cmd	project orchestrator
@@ -180,12 +186,6 @@ cmd	project orchestrator on
 cmd	project policy
 cmd	project policy publish
 cmd	project policy show
-cmd	project profile
-cmd	project profile add
-cmd	project profile ls
-cmd	project profile rm
-cmd	project profile set
-cmd	project profile show
 cmd	project repos
 cmd	project repos add
 cmd	project repos ls
@@ -1205,6 +1205,17 @@ flag	project issue-sync on	value		--config
 flag	project issue-sync on	value		--gcp-project
 flag	project issue-sync on	value		--project
 flag	project issue-sync on	value		--region
+flag	project job-shape	bool	-h	--help
+flag	project job-shape	bool	-v	--verbose
+flag	project job-shape add	bool	-h	--help
+flag	project job-shape add	value		--cpu
+flag	project job-shape add	value		--memory
+flag	project job-shape ls	bool		--json
+flag	project job-shape ls	bool	-h	--help
+flag	project job-shape rm	bool	-h	--help
+flag	project job-shape set	bool	-h	--help
+flag	project job-shape show	bool		--json
+flag	project job-shape show	bool	-h	--help
 flag	project lease	bool		--json
 flag	project lease	bool	-h	--help
 flag	project lease	bool	-v	--verbose
@@ -1246,17 +1257,6 @@ flag	project policy show	value		--config
 flag	project policy show	value		--gcp-project
 flag	project policy show	value		--project
 flag	project policy show	value		--region
-flag	project profile	bool	-h	--help
-flag	project profile	bool	-v	--verbose
-flag	project profile add	bool	-h	--help
-flag	project profile add	value		--cpu
-flag	project profile add	value		--memory
-flag	project profile ls	bool		--json
-flag	project profile ls	bool	-h	--help
-flag	project profile rm	bool	-h	--help
-flag	project profile set	bool	-h	--help
-flag	project profile show	bool		--json
-flag	project profile show	bool	-h	--help
 flag	project repos	bool	-h	--help
 flag	project repos	bool	-v	--verbose
 flag	project repos add	bool		--allow-list-only
@@ -1282,7 +1282,7 @@ flag	project repos set	bool		--no-apply
 flag	project repos set	bool	-h	--help
 flag	project repos set	value		--config
 flag	project repos set	value		--cpu
-flag	project repos set	value		--job-profile
+flag	project repos set	value		--job-shape
 flag	project repos set	value		--memory
 flag	project repos set	value		--project
 flag	project repos set	value		--workflows
