@@ -20,6 +20,9 @@ import { PROJECTS_SCREEN } from '../projects-screen/index.js';
 import { DeviceKeyStore } from '../session/devicekey.js';
 import { FAKE_POLICY, fakeFetch } from '../session/fake.js';
 import { ProjectSessionStore } from '../session/refresh.js';
+import { PRIMITIVES, renderer, textsOf } from './fake.js';
+import { FIRST_SCREEN, createFirstScreen } from './first-screen.js';
+import { createPage } from './page.js';
 import { createPairingPages } from './pairing-pages.js';
 
 const ENDPOINT = 'https://mobile.example.test';
@@ -32,67 +35,6 @@ const LINK = `https://join.fugaro.dev/#${encodeBase64url(Buffer.from(JSON.string
   nonce: encodeBase64url(new Uint8Array(32).fill(7)),
   consumer_key_fingerprint: createHash('sha256').update(CONSUMER_KEY).digest('base64url'),
 })))}`;
-
-/** React's hooks and a tree of what is drawn: components mount, run effects and unmount by their place. */
-function renderer() {
-  const mounted = new Map();
-  let at = null;
-  const hook = (make) => {
-    const index = at.next++;
-    if (!(index in at.hooks)) at.hooks[index] = make();
-    return at.hooks[index];
-  };
-  const React = {
-    createElement: (type, props, ...children) => ({ type, props: { ...props, ...(children.length > 0 && { children: children.length === 1 ? children[0] : children }) } }),
-    useState: (first) => [hook(() => first), () => {}],
-    useMemo: (make, deps) => {
-      const held = hook(() => ({}));
-      if (held.deps?.some((dep, i) => dep !== deps[i]) !== false) Object.assign(held, { deps, value: make() });
-      return held.value;
-    },
-    useSyncExternalStore: (subscribe, state) => state(),
-    useEffect: (run, deps) => {
-      const held = hook(() => ({}));
-      if (held.deps !== undefined && held.deps.every((dep, i) => dep === deps[i])) return;
-      at.effects.push(() => {
-        held.stop?.();
-        held.stop = run();
-      });
-      held.deps = deps;
-    },
-  };
-  return {
-    React,
-    /** Draw `root`, a component, and answer every element drawn. */
-    draw(root) {
-      const seen = new Set();
-      const nodes = [];
-      const effects = [];
-      const walk = (node, path) => {
-        if (Array.isArray(node)) node.forEach((one, i) => walk(one, `${path}.${one?.props?.key ?? i}`));
-        if (node === null || typeof node !== 'object' || Array.isArray(node)) return;
-        if (typeof node.type !== 'function') {
-          nodes.push(node);
-          walk(node.props.children, `${path}/`);
-          return;
-        }
-        const place = `${path}<${node.type.name}>`;
-        seen.add(place);
-        if (!mounted.has(place)) mounted.set(place, { hooks: [] });
-        at = Object.assign(mounted.get(place), { next: 0, effects });
-        walk(node.type(node.props), place);
-      };
-      walk({ type: root, props: {} }, '');
-      for (const [place, { hooks }] of mounted) {
-        if (seen.has(place)) continue;
-        for (const held of hooks) held?.stop?.();
-        mounted.delete(place);
-      }
-      for (const run of effects) run();
-      return nodes;
-    },
-  };
-}
 
 async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } = {}) {
   const keychain = new MemorySecureStore();
@@ -123,18 +65,19 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
     return { remove: () => listeners.splice(listeners.indexOf(listener), 1) };
   };
   const native = {
-    ...Object.fromEntries(['Pressable', 'SafeAreaView', 'ScrollView', 'Text', 'TextInput', 'View'].map((name) => [name, { name }])),
+    ...PRIMITIVES,
     AccessibilityInfo: { announceForAccessibility: (text) => world.spoken.push(text) },
     AppState: { currentState: 'active', addEventListener: listen(world.active) },
     BackHandler: { addEventListener: listen(world.back) },
     Linking: {},
     Platform: { OS: os },
-    StatusBar: { currentHeight: 24 },
     useColorScheme: () => 'dark',
   };
   const pages = createPairingPages({
     React,
     native,
+    first: createFirstScreen({ ...native, React, onTryDemo() {} }),
+    shell: createPage({ ...native, React }),
     guard: (what, run) => () => {
       world.guarded.push(what);
       return run();
@@ -147,14 +90,14 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
     fetch,
     loadCamera: () => camera ?? assert.fail('no camera'),
   });
-  world.empty = null;
+  world.openAccounts = pages.openAccounts;
   world.demo = false;
   const Root = () => {
     // The demo is drawn in place of the first screen and of every page.
     if (world.demo) return null;
-    world.empty = pages.useEmpty();
-    const page = pages.usePage();
-    return React.createElement(native.View, null, pages.home(), page);
+    const pairing = pages.usePage();
+    const project = pages.useProjectPage();
+    return React.createElement(native.View, null, pages.home({ scheme: 'dark', onMenu() {} }), pairing ?? project);
   };
   world.draw = () => draw(Root);
   /** The drawn element a screen names `type`, once whatever is under way has settled. */
@@ -172,9 +115,7 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
 
 test('a start reads the paired project, opens its page and says so', async () => {
   const world = await build();
-  assert.equal(world.empty, null);
   await world.find(PROJECTS_SCREEN.ROOT);
-  assert.equal(world.empty, false);
   assert.match(world.spoken.join(), /fugaro-example/);
   // The phone's back control closes the page, and says that it was handled.
   assert.equal(world.back.length, 1);
@@ -185,14 +126,11 @@ test('a start reads the paired project, opens its page and says so', async () =>
   await world.find(PROJECTS_SCREEN.ROOT);
 });
 
-test('with nothing paired there is no page, and the shell may say so', async () => {
+test('with nothing paired the first screen is drawn, and offers nothing before the phone was read', async () => {
   const world = await build({ paired: false, os: 'android' });
-  assert.equal(world.draw().length > 0, true);
-  assert.equal(world.empty, false, 'not before the phone was read');
-  await world.find(PAIRING_SCREEN.ACCOUNTS);
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  world.draw();
-  assert.equal(world.empty, true);
+  world.gone(FIRST_SCREEN.TRY_DEMO);
+  world.gone(PROJECTS_SCREEN.LIST);
+  await world.find(FIRST_SCREEN.TRY_DEMO);
   assert.equal(world.back.length, 0);
   assert.deepEqual(world.spoken, [], 'Android reads the live region itself');
 });
@@ -205,7 +143,7 @@ test('a pairing link and the accounts each draw their page, and back leaves each
   assert.equal(world.back[0](), true);
   world.gone(PAIRING_SCREEN.PROCEED);
 
-  (await world.find(PAIRING_SCREEN.ACCOUNTS)).props.onPress();
+  world.openAccounts();
   (await world.find(ACCOUNTS_SCREEN.ADD)).props.onPress();
   world.gone(ACCOUNTS_SCREEN.ADD);
   world.back[0]();
@@ -217,10 +155,12 @@ test('a pairing link and the accounts each draw their page, and back leaves each
 test('a scan draws the camera, and a build without one offers none', async () => {
   const CameraView = { name: 'CameraView' };
   const world = await build({ paired: false, camera: { CameraView, Camera: { requestCameraPermissionsAsync: async () => ({ granted: true }) } } });
-  (await world.find(PAIRING_SCREEN.SCAN)).props.onPress();
+  (await world.find(FIRST_SCREEN.SCAN)).props.onPress();
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.ok(world.draw().some((node) => node.type === CameraView));
-  (await build({ paired: false })).gone(PAIRING_SCREEN.SCAN);
+  const without = await build({ paired: false });
+  await without.find(FIRST_SCREEN.TRY_DEMO);
+  without.gone(FIRST_SCREEN.SCAN);
 });
 
 /** `fakeFetch`, and the service's answers to an invitation for `fugaro-other`. */
@@ -250,6 +190,15 @@ function invitingFetch(asked = []) {
   };
 }
 
+test('a phone with a project lists it, and pairs another from there', async () => {
+  const world = await build({ camera: { CameraView: { name: 'CameraView' }, Camera: { requestCameraPermissionsAsync: async () => ({ granted: true }) } } });
+  (await world.find(PROJECTS_SCREEN.BACK)).props.onPress();
+  await world.find(PROJECTS_SCREEN.ROW);
+  world.gone(FIRST_SCREEN.TRY_DEMO);
+  (await world.find(PROJECTS_SCREEN.PAIR)).props.onPress();
+  await world.find(PAIRING_SCREEN.CAMERA);
+});
+
 test('a finished pairing leads to the project it paired', async () => {
   const world = await build({ fetch: invitingFetch() });
   (await world.find(PROJECTS_SCREEN.BACK)).props.onPress();
@@ -263,7 +212,8 @@ test('signing out everywhere tells the project and leaves nothing stored', async
   const asked = [];
   const world = await build({ fetch: invitingFetch(asked) });
   (await world.find(PROJECTS_SCREEN.BACK)).props.onPress();
-  for (const type of [PAIRING_SCREEN.ACCOUNTS, ACCOUNTS_SCREEN.SIGN_OUT, ACCOUNTS_SCREEN.CONFIRM]) (await world.find(type)).props.onPress();
+  world.openAccounts();
+  for (const type of [ACCOUNTS_SCREEN.SIGN_OUT, ACCOUNTS_SCREEN.CONFIRM]) (await world.find(type)).props.onPress();
   await world.find(ACCOUNTS_SCREEN.NOTICE);
   assert.ok(asked.includes('revoke-self'));
   assert.deepEqual(world.keychain.keys(), []);
@@ -291,7 +241,9 @@ test('every controller a press reaches is guarded', async () => {
     assert.ok(world.guarded.includes(what), `${type}: ${what}`);
   };
   await says('the projects', PROJECTS_SCREEN.BACK);
-  await says('pairing this phone', PAIRING_SCREEN.ACCOUNTS);
+  world.guarded.length = 0;
+  world.openAccounts();
+  assert.ok(world.guarded.includes('pairing this phone'));
   await says('the accounts', ACCOUNTS_SCREEN.SIGN_OUT);
   await says('the accounts', ACCOUNTS_SCREEN.CANCEL);
   await says('pairing this phone', ACCOUNTS_SCREEN.BACK);
@@ -313,7 +265,7 @@ test('coming back to the front asks the project again, once a minute at most', a
     if (url.endsWith('/refresh')) refreshes += 1;
     return answers[revoked ? 'revoked' : 'live'](url, init);
   } });
-  const states = () => world.draw().filter((node) => node.type.name === 'Text').map((node) => node.props.children);
+  const states = () => textsOf(world.draw());
   const until = async (word) => {
     for (let i = 0; i < 1000 && !states().includes(word); i += 1) await new Promise((resolve) => setImmediate(resolve));
     assert.ok(states().includes(word), word);
@@ -337,6 +289,6 @@ test('coming back to the front asks the project again, once a minute at most', a
 
 test('the entry mounts the pages', () => {
   const entry = readFileSync(new URL('../../index.js', import.meta.url), 'utf8');
-  const pieces = ['? createPairingPages({', "loadCamera: () => require('expo-camera'),", 'guard: startup.guard,', 'pairingScreen: pairingPages.home,', 'usePage: pairingPages.usePage,', 'useEmpty: pairingPages.useEmpty,'];
+  const pieces = ['? createPairingPages({', "loadCamera: () => require('expo-camera'),", 'guard: startup.guard,', 'home: pairingPages.home ??', 'usePage: pairingPages.usePage ??', 'useProjectPage: pairingPages.useProjectPage ??', 'onAccounts: pairingPages.openAccounts ??'];
   for (const piece of pieces) assert.ok(entry.includes(piece), piece);
 });

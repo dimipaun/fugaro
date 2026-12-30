@@ -1,159 +1,93 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See mobile/LICENSE.md for the terms.
-// The demo screen's tests (owner ruling of 2026-10-19).
-//
-// The screen draws the demo's state and nothing else, so these tests build the
-// state the way the app does -- the real controller, entered and confirmed --
-// and then read the tree. That is deliberate: a test with a hand-made state
-// object would pass just as well if the screen were drawing a fixture, and the
-// one thing this screen must never be is a picture of a run that did not
-// happen.
-//
-// What is asserted, in the order a reviewer reads it:
-//
-//   * the presence rule's reading, the sample installations and jobs;
-//   * the waiting question, with the answers offered and the safe one;
-//   * the destructive path: the machine's read-back (not the sample's
-//     sentence), the phase, the control, and the record the confirmation
-//     authorised -- then the refusal a second tap gets, which is shown BESIDE
-//     the record rather than instead of it;
-//   * the replies, with spoken and acked named separately.
+// The demo's screen, over the real controller, entered and confirmed: a state
+// made by hand would pass as well on a screen that drew a picture.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { readBack } from '../../../shared/confirm/index.js';
+import { PRIMITIVES, renderer, textsOf } from '../app/fake.js';
+import { createPage } from '../app/page.js';
 import { createDemoMode } from './index.js';
-import { CONFIRM_DESTRUCTIVE, DEMO_SCREEN, NOTHING_YET, createDemoScreen } from './screen.js';
-import { DEMO_BANNER, LEAVE_DEMO } from './index.js';
+import { DEMO_DESTRUCTIVE, DEMO_JOBS } from './sample.js';
+import { DEMO_SCREEN as S, NOT_CANCELLED, createDemoScreen } from './screen.js';
 
-function fakeReact() {
-  return {
-    createElement(type, props, ...children) {
-      return { type, props: props ?? null, children };
-    },
+async function enter(change = (state) => state) {
+  const { React, draw } = renderer();
+  const demo = createDemoMode();
+  await demo.enter();
+  const world = { back: null, left: 0, demo };
+  const native = {
+    ...PRIMITIVES,
+    AccessibilityInfo: {},
+    BackHandler: { addEventListener: (event, listener) => {
+      world.back = listener;
+      return { remove() {} };
+    } },
+    Platform: { OS: 'android' },
   };
+  const { Page } = createPage({ ...native, React });
+  const Demo = createDemoScreen({ ...native, React, Page, onConfirm: () => demo.confirm(), onLeave: () => { world.left += 1; } });
+  const nodes = () => draw(() => React.createElement(Demo, { state: change(demo.state()), scheme: 'dark' }));
+  world.of = (type) => nodes().filter((node) => node.props.type === type);
+  world.press = (type) => world.of(type)[0].props.onPress();
+  world.texts = () => textsOf(nodes());
+  return world;
 }
 
-const View = function View() {};
-const Text = function Text() {};
-const Pressable = function Pressable() {};
+const LIST = [
+  'demo-repo',
+  'Waiting for you', 'Cancel “Docs refactor”?', 'It’s still running in demo-repo',
+  'Running', 'Docs refactor', 'demo-repo', 'Running',
+  'Finished today', 'Nightly tests', 'demo-repo', 'Done', 'Release notes', 'demo-notes', 'Failed',
+];
 
-function screen(options = {}) {
-  return createDemoScreen({ React: fakeReact(), View, Text, Pressable, onConfirm: () => {}, ...options });
-}
-
-/** Everything the tree would show, as one string. */
-function render(node) {
-  const text = [];
-  const walk = (current) => {
-    if (typeof current === 'string') {
-      text.push(current);
-      return;
-    }
-    if (current === null || typeof current !== 'object') return;
-    if (current.type === Text) text.push(...current.children);
-    for (const child of current.children ?? []) walk(child);
-  };
-  walk(node);
-  return text.join('\n');
-}
-
-/** The nodes of one of this screen's types, in order. */
-function nodesOfType(node, type) {
-  const found = [];
-  const walk = (current) => {
-    if (current === null || typeof current !== 'object') return;
-    if (current.props?.type === type) found.push(current);
-    for (const child of current.children ?? []) walk(child);
-  };
-  walk(node);
-  return found;
-}
-
-test('the screen shows the app\'s own run: presence, the sample rows, the replies', async () => {
-  const demo = createDemoMode();
-  const state = await demo.enter();
-  const shown = render(screen()(state));
-
-  // P1.4's reading of the heartbeat, and the demo's agent.
-  assert.equal(shown.includes('Presence: live (Demo agent)'), true);
-  // The sample data, named as what it is.
-  assert.equal(shown.includes('Installation: Demo installation (demo-phone)'), true);
-  assert.equal(shown.includes('Installation: Demo installation (second phone) (demo-tablet)'), true);
-  assert.equal(shown.includes('Job: demo-run-7 on demo-repo -- Docs refactor -- running'), true);
-  assert.equal(shown.includes('Job: demo-run-5 on demo-notes -- Release notes -- failed'), true);
-  // The question P6.5 is holding, with the answers and the safe one.
-  assert.equal(shown.includes('Waiting question: Demo: deploy demo-repo to staging? [answers: yes, no; safe: no]'), true);
-  // The replies the client verified, spoke and acked -- all three facts.
-  assert.equal(shown.includes('Reply: Demo: two runs on demo-repo, one of them running. [spoken, acked]'), true);
-  // What the phone sent, with the ids the client minted.
-  assert.equal(shown.includes('Sent: Demo: what is running on demo-repo? [demo-utterance-1]'), true);
+test('the project reads as the approved drawing, in words and with no id', async () => {
+  const world = await enter();
+  assert.deepEqual(world.texts(), LIST);
+  assert.equal(world.texts().some((text) => /demo-run|:|\[/.test(text)), false);
+  world.back();
+  assert.equal(world.left, 1, 'the phone’s back control leaves the demo');
 });
 
-test('the destructive path shows the machine\'s read-back, then the record the confirmation made', async () => {
-  const demo = createDemoMode();
-  const entered = await demo.enter();
-  const before = render(screen()(entered));
-
-  // The read-back is P6.2's string, built from the resolved target -- not the
-  // command. A screen that showed the command twice would be a screen where the
-  // second pass says nothing the first did not.
-  assert.equal(before.includes(`Read back: ${readBack('cancel', entered.destructive.target)}`), true);
-  assert.equal(before.includes(`Read back: ${entered.destructive.command}`), false);
-  assert.equal(before.includes('Phase: pending'), true);
-  assert.equal(before.includes(CONFIRM_DESTRUCTIVE), true, 'the control is there to tap');
-  assert.equal(before.includes('Confirmed:'), false);
-
-  const after = render(screen()(await demo.confirm()));
-  assert.equal(after.includes('Confirmed: cancel demo-run-7 (demo-confirmation-1)'), true);
-  assert.equal(after.includes('Phase: idle'), true);
-
-  // A second tap is refused by the machine, and the screen shows the refusal
-  // BESIDE the record: the action was authorised, and this attempt was not. A
-  // screen that showed only the last verdict would tell the reviewer the
-  // opposite of one of the two.
-  const refused = render(screen()(await demo.confirm()));
-  assert.equal(refused.includes('Refused: no-pending-action (actionId)'), true);
-  assert.equal(refused.includes('Confirmed: cancel demo-run-7 (demo-confirmation-1)'), true);
-});
-
-test('the control is the demo\'s: pressing it is what confirms', async () => {
-  const demo = createDemoMode();
-  const state = await demo.enter();
-  let pressed = 0;
-  const shown = screen({ onConfirm: () => { pressed++; demo.confirm(); } })(state);
-  const controls = nodesOfType(shown, DEMO_SCREEN.CONFIRM);
-  assert.equal(controls.length, 1);
-  assert.equal(typeof controls[0].props.onPress, 'function');
-  controls[0].props.onPress();
-  assert.equal(pressed, 1);
-});
-
-test('the screen draws the demo\'s words, and never the banner\'s', async () => {
-  // The banner and the way out belong to the shell (`src/app/root.js`), and
-  // they are asserted there. The screen drawing them too would be two copies of
-  // the one sentence a reviewer must see on every screen.
-  const demo = createDemoMode();
-  const shown = render(screen()(await demo.enter()));
-  assert.equal(shown.includes(DEMO_BANNER), false);
-  assert.equal(shown.includes(LEAVE_DEMO), false);
-});
-
-test('an inactive demo draws nothing it does not have', () => {
-  // The screen is only reached while the demo is on (the shell chooses), but a
-  // screen that threw on an empty state would be a crash the day somebody
-  // renders it one frame early.
-  const shown = render(screen()(createDemoMode().state()));
-  assert.equal(shown.includes(NOTHING_YET), true);
-  assert.equal(shown.includes('Read back:'), false);
-  assert.equal(shown.includes('Confirmed:'), false);
-});
-
-test('a screen built without its pieces is refused, not defaulted', () => {
-  for (const broken of [{ React: undefined }, { View: undefined }, { Text: undefined }, { Pressable: undefined }, { onConfirm: undefined }]) {
-    assert.throws(() => screen(broken), TypeError, String(Object.keys(broken)[0]));
+test('cancelling is asked about first, names what the machine resolved, and can be left', async () => {
+  const world = await enter();
+  const target = DEMO_JOBS.find(({ runId }) => runId === world.demo.state().destructive.target.runId);
+  world.press(S.WAITING);
+  assert.deepEqual(world.texts(), [
+    '‹', 'Confirm', `Cancel “${target.title}”?`,
+    `The run stops now, in ${target.repo}. Work it already pushed stays on its branch.`,
+    'Cancel the run', 'Keep it running',
+  ]);
+  for (const leave of [() => world.press(S.KEEP), () => world.press(S.BACK), () => world.back()]) {
+    leave();
+    assert.deepEqual(world.texts(), LIST);
+    world.press(S.WAITING);
+    assert.ok(world.texts().includes('Confirm'));
   }
-  assert.throws(() => screen({ React: {} }), /React/);
-  assert.throws(() => screen({ onConfirm: 'confirm' }), /confirming/);
+  assert.equal(world.demo.state().destructive.confirmed, null);
+
+  await world.press(S.CONFIRM);
+  assert.equal(world.demo.state().destructive.confirmed.verb, DEMO_DESTRUCTIVE.verb);
+  assert.deepEqual(world.texts(), [
+    'demo-repo', '“Docs refactor” was cancelled.',
+    'Waiting for you', 'Nothing is waiting for you.',
+    'Running', 'Nothing is running.',
+    'Finished today', 'Docs refactor', 'demo-repo', 'Cancelled', 'Nightly tests', 'demo-repo', 'Done', 'Release notes', 'demo-notes', 'Failed',
+  ]);
+  await world.demo.confirm();
+  assert.ok(world.texts().includes('Cancelled'), 'a second tap is refused, and the first one still counts');
+});
+
+test('a refused confirmation says so, and stays on the page', async () => {
+  const world = await enter((state) => ({ ...state, destructive: { ...state.destructive, refusal: { code: 'c', field: 'f' } } }));
+  world.press(S.WAITING);
+  assert.ok(world.texts().includes(NOT_CANCELLED));
+  assert.equal(world.of(S.CONFIRM).length, 1);
+});
+
+test('a demo with no command waiting still draws', async () => {
+  const world = await enter((state) => ({ ...state, destructive: null }));
+  assert.ok(world.texts().includes('Nothing is waiting for you.'));
+  assert.equal(world.of(S.WAITING).length, 0);
 });
