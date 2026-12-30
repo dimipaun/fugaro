@@ -29,8 +29,12 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	if req.Spec.PR <= 0 {
 		return followUpRefused(userErr("the follow-up of item %s names no pull request", oneLine(req.Spec.ItemID)))
 	}
-	l := *f.base
 	ctx = withServiceReadCache(withoutCheckout(ctx))
+	l, err := f.base.forLaunch(ctx)
+	if err != nil {
+		// Held, not busy: a config nobody could read must not block the item at 24h.
+		return err
+	}
 	slug, err := l.env.repoSlug(req.Spec.Repo, checkoutOf(ctx, req.Spec.Repo))
 	if err != nil {
 		// Busy, so a repository gone from the local config reaches the 24h block.
