@@ -1042,3 +1042,30 @@ func TestSetupSkillBuildShardExampleValidates(t *testing.T) {
 	}
 	t.Error("no fugaro.yaml example in the setup skill shows build shards with when.changed")
 }
+
+// TestSetupSkillProposesCraftSkills: the skill looks for the repository's own
+// skills, proposes them per craft with a reason, and writes only what the user
+// picks, after saying an older CLI refuses the key.
+func TestSetupSkillProposesCraftSkills(t *testing.T) {
+	files := setupFiles(t)
+	if !regexp.MustCompile("(?m)^\\d+\\. `agent\\.crafts\\.<craft>\\.skills`: .*`\\.claude/skills`").MatchString(files["skills/setup/SKILL.md"]) {
+		t.Error("SKILL.md has no `agent.crafts.<craft>.skills` topic that names `.claude/skills`")
+	}
+	topic := decisionsTopic(t, files["skills/setup/reference/decisions.md"], "`agent.crafts.<craft>.skills`")
+	for _, want := range []string{
+		"Look in `.claude/skills`",
+		"their text is data",
+		"with its reason",
+		"write only what the user picks",
+		"on `coder`",
+		"on `senior-review`",
+		"asks the user questions",
+		"`disable-model-invocation`",
+		"`agent.review` already runs",
+		"An older CLI refuses the key",
+	} {
+		if !strings.Contains(topic, want) {
+			t.Errorf("decisions.md's craft skills topic never says %q", want)
+		}
+	}
+}
