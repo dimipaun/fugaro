@@ -457,6 +457,30 @@ func TestOrchestratorTickReadsTheNodeThePreviousPassLeft(t *testing.T) {
 	}
 }
 
+// Each person has a queue of their own, so the pass counts every queue's work
+// beside the project's own node, whose fields keep their meaning.
+func TestOrchestratorTickCountsEveryQueue(t *testing.T) {
+	store := &fakeOrchestratorStore{docs: map[string]string{}, at: time.Date(2026, 11, 17, 0, 1, 0, 0, time.UTC)}
+	for _, id := range []string{"aurora~a", "aurora~b"} {
+		path, err := orchestrator.PathState(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.docs[path] = strings.Replace(residentStateDoc, `"agent_id": "aurora"`, `"agent_id": "`+id+`"`, 1)
+	}
+	rec, _ := tickForTest(t, store, "aurora", &fakeResidentLauncher{})
+	var pass orchestratorPass
+	if err := json.Unmarshal(rec.Body.Bytes(), &pass); err != nil {
+		t.Fatal(err)
+	}
+	if pass.Rev != 0 || pass.Items != 0 || pass.Intents != 0 {
+		t.Errorf("rev, items and intents are the project's own node's, and read %+v", pass)
+	}
+	if pass.Queues != 3 || pass.QueueItems != 2 || pass.QueueIntents != 2 {
+		t.Errorf("the pass counted %+v, want 3 queues with 2 items and 2 intents", pass)
+	}
+}
+
 // TestOrchestratorTickOnAnEmptyInstallationIsAPass is check 660's own first
 // run: a forced tick over a mailbox nobody has written yet, on an installation
 // whose node does not exist. The absent node is the orchestrator's EMPTY STATE

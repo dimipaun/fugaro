@@ -3,6 +3,7 @@ package orchestrator_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -234,6 +235,116 @@ func TestMoveQueueTrimsHistory(t *testing.T) {
 	}
 }
 
+// A merged queue over a count cap drops its history, and only its history.
+func TestMoveQueueMakesRoomFromHistory(t *testing.T) {
+	now := o6Now()
+	old := now.Add(-30 * 24 * time.Hour)
+	fill := func(r moveRig, id string, items int, done bool) {
+		t.Helper()
+		var work []orchestrator.WorkItem
+		var its []orchestrator.Intent
+		for k := range items {
+			w := workItemOf(fmt.Sprintf("%s-%d", map[string]string{moveFrom: "old", moveTo: "new"}[id], k))
+			if done {
+				var it orchestrator.Intent
+				w, it = o6FailedItem(w.ID, old, old)
+				w.Phase, w.Approved = orchestrator.PhaseDone, nil
+				it.Outcome = orchestrator.OutcomeSucceeded
+				its = append(its, it)
+			}
+			work = append(work, w)
+		}
+		r.put(id, orchestrator.ShardState, work, its...)
+	}
+	r := newMoveRig(t)
+	fill(r, moveFrom, 60, true)
+	fill(r, moveTo, 60, false)
+	if _, err := r.move(rtdbClient(t, r.f), false); err != nil {
+		t.Fatalf("finished work held the move back: %v", err)
+	}
+	s, _, err := r.node(moveTo, orchestrator.ShardState).Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k := range 60 {
+		if _, ok := s.Item(fmt.Sprintf("new-%d", k)); !ok {
+			t.Fatalf("the move lost the live item new-%d", k)
+		}
+	}
+
+	// Finished work somebody takes up again while it moves is live work.
+	r = newMoveRig(t)
+	fill(r, moveFrom, 60, true)
+	fill(r, moveTo, 60, false)
+	db := &raceDB{QueueDB: rtdbClient(t, r.f), onDelete: func() {
+		if strings.Contains(r.ids(moveTo, orchestrator.ShardState)+" ", "old-50 ") {
+			t.Fatal("old-50 was not dropped, so nothing is tested")
+		}
+		s, _, err := r.node(moveFrom, orchestrator.ShardState).Load(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.WorkItems[50].Phase = orchestrator.PhaseQueued
+		r.put(moveFrom, orchestrator.ShardState, s.WorkItems, s.Intents...)
+	}}
+	if _, err := r.move(db, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.ids(moveTo, orchestrator.ShardState)+" ", "old-50 ") {
+		t.Error("the move lost an item that was queued again meanwhile")
+	}
+
+	r = newMoveRig(t)
+	fill(r, moveFrom, 60, false)
+	fill(r, moveTo, 60, false)
+	if _, err := r.move(rtdbClient(t, r.f), false); !errors.Is(err, orchestrator.ErrTooLarge) {
+		t.Fatalf("120 live items moved: %v", err)
+	}
+	if n := len(strings.Fields(r.ids(moveFrom, orchestrator.ShardState))); n != 60 {
+		t.Errorf("a refused move left %d of the old queue's 60 items", n)
+	}
+}
+
+// Between a move's copy and its delete both queues hold an item, and an earlier
+// release's daemon may still start it from the old one.
+func TestAnItemStillInTheOldQueueIsNotStarted(t *testing.T) {
+	r := newMoveRig(t)
+	db := rtdbClient(t, r.f)
+	task := workItemOf("demo-a")
+	task.PlanTask = cg4PlanTask
+	r.put(moveFrom, orchestrator.ShardState, []orchestrator.WorkItem{workItemOf("wi-1")})
+	r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{task})
+	take := func(owner, item string) (bool, error) {
+		return cg4Claim(t, db, moveTo, clockAt(o6Now())).Take(t.Context(), orchestrator.ItemRef{Orchestrator: owner, Item: item})
+	}
+	deletes := 0
+	between := &raceDB{QueueDB: db}
+	between.onDelete = func() {
+		deletes++
+		if got := r.ids(moveTo, orchestrator.ShardState); got != "wi-1" {
+			t.Fatalf("the copy is not there yet: %q", got)
+		}
+		for _, item := range []string{"wi-1", cg4PlanTask} {
+			if ok, err := take(moveTo, item); ok || !errors.Is(err, orchestrator.ErrItemClaimed) {
+				t.Errorf("%s may start while the old queue holds it: %v (%v)", item, ok, err)
+			}
+		}
+		for owner, item := range map[string]string{moveTo: "mine", moveFrom: "b-1"} {
+			if ok, err := take(owner, item); err != nil || !ok {
+				t.Errorf("%s of %s, which the old queue does not hold: %v (%v)", item, owner, ok, err)
+			}
+		}
+	}
+	if _, err := r.move(between, false); err != nil || deletes != 1 {
+		t.Fatalf("the move: %v, after %d looks", err, deletes)
+	}
+	for _, item := range []string{"wi-1", cg4PlanTask} {
+		if ok, err := take(moveTo, item); err != nil || !ok {
+			t.Errorf("%s cannot start after the move: %v (%v)", item, ok, err)
+		}
+	}
+}
+
 // A started plan task goes on in the queue it moved to, and stays closed to
 // everybody else.
 func TestMoveQueueHandsOverThePlansClaims(t *testing.T) {
@@ -286,7 +397,12 @@ func TestPersonalOrchestratorID(t *testing.T) {
 		"o'brien@example.com": "",
 		"o-brien@example.com": "",
 		"a.very.long.address.of.somebody@a-long-company-name.example.com": "",
-		"山田": "",
+		"山田":               "",
+		"dimi@lattica.com": "aurora~dimi-lattica-com",
+		"a@b.example.com":  "aurora~a-b-example-com",
+		"a.b@example.com":  "",
+		"a.b.example@com":  "",
+		"a@b@example.com":  "",
 	} {
 		id, err := orchestrator.PersonalOrchestratorID(moveFrom, person)
 		if err != nil || !orchestrator.ValidOrchestratorID(id) || want != "" && id != want {

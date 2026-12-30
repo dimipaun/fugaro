@@ -42,12 +42,11 @@ import (
 // secret.
 
 const (
-	// The two orchestrators of one project these tests drive: `fugaro` is the
-	// project's own node and `fugaro~night` a named one (D3206, D3207). Both
-	// are ids C-ORCH admits and nothing more: a claim is keyed by, and read
-	// back through, an orchestrator id, which is not agentRE (that carries no
-	// `~` until CG1a).
-	cg4First = "fugaro"
+	// The two orchestrators of one project these tests drive (D3206, D3207).
+	// Neither is the project's own id: nothing but a daemon of an earlier
+	// release drives that one, and an item it still holds is no one else's to
+	// start (Claim.Take).
+	cg4First = "fugaro~day"
 	cg4Rival = "fugaro~night"
 
 	// cg4Second is the project's other orchestrator where a cycle is driven
