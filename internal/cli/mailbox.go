@@ -3423,6 +3423,9 @@ func launchBriefFromMailbox(ctx context.Context, c *mailboxConsumer, b mailboxBr
 	if err != nil {
 		return "", err
 	}
+	if env, err = env.forLaunch(ctx); err != nil {
+		return "", err
+	}
 	return launchBrief(ctx, env, b)
 }
 

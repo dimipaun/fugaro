@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -31,7 +30,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
-	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
@@ -144,14 +142,71 @@ type cloudEnv struct {
 	launchService *localcfg.Config
 	// noSlip is why this launch asks for no slip, empty on one that may.
 	noSlip string
-	// reread is the published routing table read again after a refused slip
-	// (rereadRouting), which routes answers in place of the config's.
-	reread atomic.Pointer[routing.Table]
+	// ofLaunch marks an env forLaunch made: its config was read for this launch.
+	ofLaunch bool
+	// ranLocal says some config this process launched over let runs start on this
+	// machine, so one may be going here whatever the config says now.
+	ranLocal bool
 	// personResume is set by `fugaro resume` and nowhere else (resume.go): this
 	// launch is the pause's own launcher starting the run that continues it by
 	// hand. Its identity ticket names the pause only where the run keeps context
 	// repositories (launchTicketRequest).
 	personResume bool
+}
+
+// forLaunch is e for one launch of a process that outlives its config: the
+// config and the policy are read again, over the clients e holds. An env already
+// read for this launch, and one whose config came from nowhere, is itself.
+func (e *cloudEnv) forLaunch(ctx context.Context) (*cloudEnv, error) {
+	if e.ofLaunch || e.lc == nil || !e.lc.Published() && e.lc.Path() == "" {
+		return e, nil
+	}
+	lc, err := e.readConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Opened on e, which closes it. One that cannot be opened is its reader's to report.
+	_, _ = e.recordBucket(ctx)
+	e.ranLocal = e.ranLocal || e.lc.LocalRuns.MaxJobs > 0 || lc.LocalRuns.MaxJobs > 0
+	fresh := e.withConfig(lc)
+	fresh.ofLaunch = true
+	return fresh, nil
+}
+
+// readConfig is e's config as it stands now, in the region the clients were
+// opened for. One that names another installation than they serve is refused.
+func (e *cloudEnv) readConfig(ctx context.Context) (*localcfg.Config, error) {
+	var lc *localcfg.Config
+	var err error
+	if e.lc.Published() {
+		if lc, _, err = sharedFetch(withoutFreshCache(ctx), os.Getenv, time.Now(), e.lc.Name, e.lc.GCPProject); err == nil {
+			lc.MarkPublished()
+		}
+	} else {
+		lc, err = localcfg.Load(e.lc.Path())
+	}
+	if err != nil {
+		return nil, err
+	}
+	if lc.Name != e.lc.Name || lc.GCPProject != e.lc.GCPProject || lc.BucketURL() != e.lc.BucketURL() || lc.Backend() != e.lc.Backend() {
+		return nil, userErr("the config of project %s now names another installation: restart this command", e.lc.Name)
+	}
+	if err := lc.Override("", e.lc.Region); err != nil {
+		return nil, userErr("%v", err)
+	}
+	return lc, nil
+}
+
+// withConfig is e over lc, with no policy read yet. It is built field by field,
+// as e's locks cannot be copied: a new field of cloudEnv is added here too.
+func (e *cloudEnv) withConfig(lc *localcfg.Config) *cloudEnv {
+	return &cloudEnv{
+		lc: lc, bucket: e.bucket, be: e.be, gcp: e.gcp, records: e.records,
+		enrolledInRun: e.enrolledInRun, noBudgetCheck: e.noBudgetCheck, noPersonalToken: e.noPersonalToken,
+		configFlag: e.configFlag, runPool: e.runPool, launchWarn: e.launchWarn, stageAccountNote: e.stageAccountNote,
+		issuerAttempt: e.issuerAttempt, identity: e.identity, ciIdentity: e.ciIdentity,
+		launchService: e.launchService, noSlip: e.noSlip, personResume: e.personResume, ofLaunch: e.ofLaunch, ranLocal: e.ranLocal,
+	}
 }
 
 // openRecordBucket opens the bucket build records are read from. Tests

@@ -1450,7 +1450,7 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 		}
 		d.resetBreakers(ctx)
 		d.launcher.newCycle()
-		rep, err := orchestrator.StepWithCache(ctx, d.tick, d.cache)
+		rep, err := d.step(ctx)
 		d.report(rep, err)
 		d.writeHealth(ctx, err)
 		if err := d.desktop.Breakers(ctx, d.breakers.Snapshot()); err != nil {
@@ -1480,6 +1480,48 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// cycleBeatLimit is how long one cycle keeps its lease: a cycle that hangs must
+// lose it in the end, so another daemon can take the id.
+const cycleBeatLimit = 15 * time.Minute
+
+// step is one tick with the lease beaten while it runs, since a cycle that waits
+// on slow reads can outlast the lease. A beat that finds the lease lost ends the
+// tick, so nothing more is launched; any other failed beat is tried again.
+func (d *orchestratorDaemon) step(ctx context.Context) (orchestrator.Report, error) {
+	if d.beat <= 0 {
+		return orchestrator.StepWithCache(ctx, d.tick, d.cache)
+	}
+	sctx, cancel := context.WithCancelCause(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		beats := time.NewTicker(d.beat)
+		defer beats.Stop()
+		limit := time.NewTimer(cycleBeatLimit)
+		defer limit.Stop()
+		for {
+			select {
+			case <-sctx.Done():
+				return
+			case <-limit.C:
+				return
+			case <-beats.C:
+				if err := d.lease.Beat(sctx); errors.Is(err, orchestrator.ErrLeaseLost) {
+					cancel(err)
+					return
+				}
+			}
+		}
+	}()
+	rep, err := orchestrator.StepWithCache(sctx, d.tick, d.cache)
+	cancel(nil)
+	<-done
+	if lost := context.Cause(sctx); errors.Is(lost, orchestrator.ErrLeaseLost) {
+		err = lost
+	}
+	return rep, err
 }
 
 // resetBreakers applies what `orchestrator breaker reset` asked for.

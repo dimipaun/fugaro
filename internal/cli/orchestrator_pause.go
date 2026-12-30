@@ -513,6 +513,12 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 func (l *orchestratorPauseLauncher) resume(ctx context.Context, req orchestrator.ResumeRequest) (string, error) {
 	ctx = withoutCheckout(ctx)
 	ctx = withServiceReadCache(ctx)
+	base, err := l.env.forLaunch(ctx)
+	if err != nil {
+		return "", err
+	}
+	own := *l
+	own.env, l = base, &own
 	slug, ts, err := retrySpec(ctx, l.env, req.Slug+"/"+req.Run)
 	if err != nil {
 		return "", resumeTaskErr(err, req.Run)
