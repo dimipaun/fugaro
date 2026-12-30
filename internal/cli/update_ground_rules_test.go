@@ -277,7 +277,7 @@ func endToEndRig(t *testing.T, sibling, repo string) *enrolledRootsRig {
 // publishAsOwner puts on the node the members the owner's own update publishes
 // for the rig's config: an agent's update publishes none of them (#5928).
 func publishAsOwner(r *enrolledRootsRig) {
-	r.db.Set(projectpolicy.PathShared()+"/profiles/"+projectpolicy.DefaultProfileName+"/cpu", 4)
+	r.db.Set(projectpolicy.PathShared()+"/job_shapes/"+projectpolicy.DefaultProfileName+"/cpu", 4)
 	r.db.Set(projectpolicy.PathShared()+"/verifier_accounts", []any{"fugaro-verifier@proj-1234.iam.gserviceaccount.com"})
 	reach := map[string]any{"allow_data_to": []any{"bitbucket/acme/other", "bitbucket/acme/sandbox"}}
 	r.db.Set(projectpolicy.PathShared()+"/accounts", map[string]any{"anthropic-api-key--project": reach, "provider-key--project": reach})

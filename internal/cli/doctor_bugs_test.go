@@ -91,13 +91,13 @@ func TestDoctorDaemonStateIsItsOwnFinding(t *testing.T) {
 }
 
 func TestDoctorStateSizeUnderThresholdIsAPass(t *testing.T) {
-	path, err := orchestrator.PathState("aurora")
+	path, err := orchestrator.PathState(orchestratorTestID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	roomy := orchestratorSizeNode(t, orchestrator.MaxStateBytes*10/100)
 	store := &fakeOrchestratorStore{docs: map[string]string{path: mustJSON(t, roomy)}, at: time.Now()}
-	c := doctorOrchestratorSize(context.Background(), store, "aurora")
+	c := doctorOrchestratorSize(context.Background(), store, orchestratorTestID)
 	if !c.OK || c.Severity != "" || c.Problem != "" {
 		t.Fatalf("under the threshold: %+v, want a plain pass", c)
 	}
