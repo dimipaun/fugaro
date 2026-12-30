@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"cloud.google.com/go/kms/apiv1"
 	"cloud.google.com/go/kms/apiv1/kmspb"
@@ -346,6 +347,10 @@ var mailboxKeyInCloud = func(ctx context.Context, lc *localcfg.Config) (cloudMai
 	return k, nil
 }
 
+// mailboxKeyTimeout bounds that whole read: the library retries the two policy
+// reads for as long as Cloud KMS is unavailable.
+var mailboxKeyTimeout = time.Minute
+
 // mailboxKeyWrong is a key that was read and is not the installation's to adopt,
 // which trying again does not change.
 type mailboxKeyWrong struct{ why string }
@@ -360,7 +365,9 @@ func (r *initRun) adoptMailboxKey(ctx context.Context, st *tf.State, wd *infra.W
 	if infra.MailboxKeyInState(st) {
 		return nil
 	}
-	k, err := mailboxKeyInCloud(ctx, lc)
+	kctx, cancel := context.WithTimeout(ctx, mailboxKeyTimeout)
+	defer cancel()
+	k, err := mailboxKeyInCloud(kctx, lc)
 	if err != nil {
 		// Never adopted unread: the state then holds the key, and no later update
 		// looks at it again. Only the service's own step waits.
