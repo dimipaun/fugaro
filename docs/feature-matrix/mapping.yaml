@@ -180,6 +180,7 @@ features:
     specs:
       - upstream-handoff
       - prerelease-wait
+      - early-publish
   - id: bitbucket-project-access
     name: "Admit a whole Bitbucket project"
     explanation: "One pattern admits the repositories of one Bitbucket project and no other."
@@ -379,6 +380,14 @@ features:
     specs:
       - model-ab-testing
 excluded:
+  - spec: craft-skills
+    reason: "Not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: followup-trust
+    reason: "Not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: persons-commits
+    reason: "A safety rule for follow-ups and retries, not a capability of its own."
+  - spec: rename-profile
+    reason: "A rename of two settings, not a capability."
   - spec: craft-model-lists
     reason: "Lets a craft name several models and runs the cheapest: part of the model access feature, which is mapped."
   - spec: doctor-by-role
