@@ -285,6 +285,9 @@ func jsonTagNames(t *testing.T, recurse func(reflect.Type) bool, types ...reflec
 					walk(f.Type) // embedded: its keys are promoted into this shape
 					continue
 				}
+				if name == "-" {
+					continue // never encoded: the contract has nothing to name
+				}
 				t.Errorf("%s.%s carries no json key: the contract cannot name it", rt.Name(), f.Name)
 				continue
 			}
