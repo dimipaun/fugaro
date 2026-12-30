@@ -36,12 +36,12 @@ func TestRenameTopLevel(t *testing.T) {
 func TestReadOldNames(t *testing.T) {
 	const old = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles: {}\n"
 	parses := func() bool { _, ps := ParseProjectRepos([]byte(old), ReposAnchor{}); return len(ps) == 0 }
-	outer := ReadOldNames()
-	ReadOldNames()()
+	first, second := ReadOldNames(), ReadOldNames()
+	first()
 	if !ReadsOldNames() || !parses() {
-		t.Error("a nested use turned the outer one off")
+		t.Error("one command's end turned another's off")
 	}
-	outer()
+	second()
 	if ReadsOldNames() || parses() {
 		t.Error("the old names are read after the command that reads them")
 	}

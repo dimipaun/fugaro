@@ -10,19 +10,21 @@ import (
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
-var readOldNames atomic.Bool
+// readOldNames counts the commands that have it on: two may overlap and end in
+// either order.
+var readOldNames atomic.Int32
 
 // ReadOldNames makes this process's reads of the project config and the repo
 // settings take a key's old name, until the function it returns is called. Only
 // the commands that move an installation past the rename turn it on, and `budget
 // kill`; for every other one an old name is refused.
 func ReadOldNames() (done func()) {
-	was := readOldNames.Swap(true)
-	return func() { readOldNames.Store(was) }
+	readOldNames.Add(1)
+	return func() { readOldNames.Add(-1) }
 }
 
 // ReadsOldNames is whether ReadOldNames is on.
-func ReadsOldNames() bool { return readOldNames.Load() }
+func ReadsOldNames() bool { return readOldNames.Load() > 0 }
 
 // OldNameError is a document whose old key cannot be renamed for its author.
 type OldNameError struct {
