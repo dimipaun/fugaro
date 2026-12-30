@@ -3552,16 +3552,16 @@ func settingsSetWhat(key, value string) string {
 // runSettingsUnset is `settings unset`: remove the key from one layer so the
 // layer below decides again, never writing a default in its place (spec §4.3).
 // pruneEmptied removes the blocks an unset emptied: an empty test_selection
-// still turns selection on, and an empty known_failures or models is refused.
+// still turns selection on, an empty known_failures or models is refused, and
+// so is any empty block under the project layer's defaults.
 func pruneEmptied(data []byte, path []string) ([]byte, error) {
 	i := slices.IndexFunc(path, func(k string) bool { return k == "test_selection" || k == "known_failures" })
 	if m := slices.Index(path, "models"); i < 0 && m > 0 && path[m-1] == "agent" {
-		// The agent block goes too, and a layer's defaults above it; a
-		// workflow's entry stays.
+		// The agent block goes too; a workflow's entry stays.
 		i = m - 1
-		if path[0] == "defaults" {
-			i = 0
-		}
+	}
+	if path[0] == "defaults" {
+		i = 0
 	}
 	if i < 0 {
 		return data, nil
