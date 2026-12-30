@@ -148,6 +148,15 @@ func requireLaunchAccess(ctx context.Context, env *cloudEnv, action accesslib.Ac
 // a WIDER role than the repository's, so the refusal asked for a grant the
 // person did not need.
 func requireRunAccess(ctx context.Context, env *cloudEnv, action accesslib.Action, s *runstore.Store, what string) error {
+	if canonical, ok := runAccessRepo(ctx, env, s); ok {
+		return requireAccess(ctx, env, action, canonical, what)
+	}
+	return requireProjectAccess(ctx, env, action, s.Slug(), what)
+}
+
+// runAccessRepo is the canonical repository a located run is judged at. ok is
+// false when nothing names one, and project scope answers for it.
+func runAccessRepo(ctx context.Context, env *cloudEnv, s *runstore.Store) (canonical string, ok bool) {
 	// The run's own record and then its task, the two reads `runs show` makes
 	// (showRunRepo): a run whose task this build cannot read — the store is
 	// located by that object's presence, so such a run is reachable and its task
@@ -159,12 +168,9 @@ func requireRunAccess(ctx context.Context, env *cloudEnv, action accesslib.Actio
 	rec, _ := absent(s.ReadRecord(ctx))
 	repo, _ := showRunRepo(ctx, env, s, rec)
 	if canonical, ok := accessRunRepo(s.Slug(), repo); ok {
-		return requireAccess(ctx, env, action, canonical, what)
+		return canonical, true
 	}
-	if canonical, ok := accessSlugRepo(env.lc, s.Slug()); ok {
-		return requireAccess(ctx, env, action, canonical, what)
-	}
-	return requireProjectAccess(ctx, env, action, s.Slug(), what)
+	return accessSlugRepo(env.lc, s.Slug())
 }
 
 // requireProjectAccess is requireAccess for a subject nothing here can name as

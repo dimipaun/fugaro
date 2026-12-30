@@ -1718,6 +1718,9 @@ type confirmMemoryFile struct {
 	Now     int64           `json:"now"`
 	Spent   []ConfirmSpent  `json:"spent"`
 	Prompts []ConfirmPrompt `json:"prompts"`
+	// Owed is absent when nothing is owed, so the file is then one an earlier
+	// release reads.
+	Owed []ConfirmOwed `json:"owed,omitempty"`
 }
 
 // ConfirmMemory is the consumer's restart-surviving memory of the ids it has
@@ -1858,6 +1861,17 @@ func (m *ConfirmMemory) parse(data []byte) *Refusal {
 			return refuse(CodeConfirmInvalidMemory, "prompts")
 		}
 		seen[prompt.ID] = true
+	}
+	for _, owed := range file.Owed {
+		if _, refusal := confirmKeyID(owed.ID, "owed"); refusal != nil {
+			return refuse(CodeConfirmInvalidMemory, "owed")
+		}
+		if _, refusal := confirmKeyID(owed.Mailbox, "owed"); refusal != nil {
+			return refuse(CodeConfirmInvalidMemory, "owed")
+		}
+		if owed.At < 1 || owed.At > TimeMax || owed.Answer.Text() == "" {
+			return refuse(CodeConfirmInvalidMemory, "owed")
+		}
 	}
 	m.state = file
 	return nil
@@ -2076,7 +2090,8 @@ func confirmExpiryOf(prompt ConfirmPrompt) ConfirmExpiry {
 // older than the window (D118's TTL plus one sweep interval, so a replay cannot
 // outlive the memory of it), and a prompt that has been answered and is older
 // than the window. A prompt still to be answered is never dropped, however old:
-// dropping it would lose the safe answer it is owed.
+// dropping it would lose the safe answer it is owed. An answer still owed past
+// the window is dropped: nobody is waiting for it any more.
 func (m *ConfirmMemory) prune(state confirmMemoryFile, now int64) confirmMemoryFile {
 	cutoff := now - m.opts.RetentionMs
 	spent := make([]ConfirmSpent, 0, len(state.Spent))
@@ -2091,7 +2106,13 @@ func (m *ConfirmMemory) prune(state confirmMemoryFile, now int64) confirmMemoryF
 			prompts = append(prompts, prompt)
 		}
 	}
-	state.Spent, state.Prompts = spent, prompts
+	owed := make([]ConfirmOwed, 0, len(state.Owed))
+	for _, one := range state.Owed {
+		if one.At >= cutoff {
+			owed = append(owed, one)
+		}
+	}
+	state.Spent, state.Prompts, state.Owed = spent, prompts, owed
 	return state
 }
 
@@ -2113,7 +2134,7 @@ func (m *ConfirmMemory) commit(state confirmMemoryFile) error {
 	if prompts == nil {
 		prompts = []ConfirmPrompt{}
 	}
-	body, err := json.Marshal(confirmMemoryFile{Now: state.Now, Spent: spent, Prompts: prompts})
+	body, err := json.Marshal(confirmMemoryFile{Now: state.Now, Spent: spent, Prompts: prompts, Owed: state.Owed})
 	if err != nil {
 		return fmt.Errorf("mailbox: writing the consumer's memory: %w", err)
 	}

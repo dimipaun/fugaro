@@ -587,6 +587,12 @@ func (l *Ledger) Entries() []LedgerEntry {
 	return out
 }
 
+// Holds reports whether this ledger has consumed the delivery.
+func (l *Ledger) Holds(sender, id string) bool {
+	_, held := findEntry(l.state.seen, sender, id)
+	return held
+}
+
 // Path is where this ledger is, which is not a secret: it is the operator's own
 // state directory.
 func (l *Ledger) Path() string { return l.path }

@@ -34,6 +34,7 @@ import (
 	"testing"
 	"time"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -960,6 +961,7 @@ func mailboxFakeGH(t *testing.T, head string) (calls string) {
 func TestMailboxMergeRefusesAHeadThatMoved(t *testing.T) {
 	f := newMailboxFixture(t, "")
 	f.offers(t)
+	f.phoneOf(t, accessOperator, accesslib.RoleOperator, accessRepoA)
 	calls := mailboxFakeGH(t, "fedcba9876543210fedcba9876543210fedcba98")
 	at := mailboxNowMs()
 	f.writeRecord(t, "msg-1", mailboxActionExtra(
@@ -994,6 +996,7 @@ func TestMailboxMergeRefusesAHeadThatMoved(t *testing.T) {
 func TestMailboxMergeRunsGHAgainstTheConfirmedHead(t *testing.T) {
 	f := newMailboxFixture(t, "")
 	f.offers(t)
+	f.phoneOf(t, accessOperator, accesslib.RoleOperator, accessRepoA)
 	calls := mailboxFakeGH(t, mailboxHeadSHA)
 	at := mailboxNowMs()
 	f.writeRecord(t, "msg-1", mailboxActionExtra(
