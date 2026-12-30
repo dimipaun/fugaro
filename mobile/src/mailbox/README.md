@@ -180,6 +180,9 @@ with three mutations in the proof.
 
 ## Presence, and the one mapping between two modules
 
+`poll({ awaited })` reads only the answers to those message ids, and checks no
+other record's signature; what it returns is verified as ever.
+
 `poll()` returns `presence: { state, verified, reason, ageMs, agents }`. A
 heartbeat that is signed and fresh is `live`; stale and offline follow P1.4's
 bands. A heartbeat that is **unsigned, wrongly signed or signed for another
@@ -323,10 +326,10 @@ client.pending();  // [] -- nothing was queued
   the outbox is not the hazard -- P1.1's ledger answers it as a duplicate, and
   its window refuses it if it is too old.
 * **An action record is never queued.** `send(text, { action })` writes D169's
-  record once and forgets it: it is not in `outbound`, so `flush` cannot re-send
-  it, `pending()` cannot offer it and `unsent()` does not keep its text. A write
-  that did not land is reported and dropped; the owner confirms again (P6.2),
-  which is a new action id and a new confirmation, not a silent retry.
+  record once: it is not in `outbound`, so `flush` cannot re-send it, `pending()`
+  cannot offer it and `unsent()` does not keep its text. A write that did not
+  land is reported, with the message's id. Only a person tries again: sending the
+  same action id writes the same record, so it is carried out at most once.
 
 **Where the presence half of the gate comes from.** `poll()` is the only thing
 in the app that looks at the heartbeat, and it leaves the **raw look** behind
@@ -570,7 +573,7 @@ cost of the false refusal is a phone that cannot speak.
 ## The mutation proof
 
 ```sh
-mobile/src/mailbox/mutation-proof.sh     # 74 guards, one planted bug each
+mobile/src/mailbox/mutation-proof.sh     # 76 guards, one planted bug each
 ```
 
 Every mutation disables exactly one guard and must make that guard's own suite
@@ -622,6 +625,7 @@ than a claim.
 | D118's TTL check drops | `a message still pending at D118's TTL is dropped and reported` |
 | the outbox tag is not verified | the six tamper cases and `a tag made for another node` |
 | the heartbeat tag is not verified | `an unsigned heartbeat ... is offline with no agents` |
+| a read for awaited answers checks every record | `a read for awaited answers verifies those alone, and still believes only a signed one` |
 | the sender is not checked | `a record whose key and id disagree, or whose sender is another mailbox` |
 | a failed speak still acks (the `continue` drops) | `it acks nothing it has not spoken` |
 | the `spoken` set stops suppressing a second speak | `an ack that did not land is retried, and the message is not spoken a second time` |
@@ -652,7 +656,8 @@ than a claim.
 | a gated ACTION is not kept as unsent text | `a gated action is not kept as unsent text either` |
 | an action record is recognised as one | `an action record is written once and never queued` |
 | an action that landed is not put in the outbox queue | the same test |
-| an action whose write failed is not kept for a retry | `an action whose write did not land is dropped, not retried` |
+| an action whose write failed is not queued for a retry | `an action whose write did not land is not retried by itself` |
+| an action sent again is the same record | `the same action sent again is the same record, and another under its id is refused` |
 | `flush` writes nothing with no connection | `flush writes nothing while the connection is down, and keeps what it has` |
 | `poll` does nothing at all with no connection | `an offline poll does nothing at all, and hears nothing` |
 | a send refusal the gate did not make carries no sentence either | `a sentence comes from the gate alone, and every other refusal is bare` |

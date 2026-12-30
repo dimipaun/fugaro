@@ -9,6 +9,7 @@
 
 import { projectPlan, readProject } from '../feed/index.js';
 import { HTTP_CODES, bounded } from '../identity/http.js';
+import { STORE_CODES } from '../mailbox/index.js';
 import { SESSION_CODES } from '../session/index.js';
 
 /** What a snapshot's `status` can be. */
@@ -57,11 +58,11 @@ const DATABASE_RE = /^https:\/\/[a-z0-9][a-z0-9-]*\.(firebaseio\.com|[a-z0-9-]+\
 
 const LOADING = Object.freeze({ status: CONNECTION.LOADING, data: null, readAt: null });
 
-/** One node: `{ value }`, `{ denied: true }`, or `{ status }` for no usable answer. */
-async function readNode({ databaseUrl, idToken }, path, fetch, signal) {
+/** One node: `{ value }`, `{ denied: true }`, or `{ status }` for no usable answer. With `write`, a `{ method, body }`, it is written. */
+async function askNode({ databaseUrl, idToken }, path, fetch, signal, write) {
   const url = `${databaseUrl.replace(/\/$/, '')}/${path}.json?auth=${encodeURIComponent(idToken)}`;
   const answer = await bounded(
-    (abort) => fetch(url, { method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: abort }),
+    (abort) => fetch(url, { method: 'GET', ...write, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: abort }),
     { signal, maxBytes: MAX_NODE_BYTES },
   );
   if (!answer.ok) return { status: answer.code === HTTP_CODES.BAD_RESPONSE ? CONNECTION.UNREACHABLE : CONNECTION.OFFLINE };
@@ -83,7 +84,7 @@ async function readRound({ projectId, access, fetch, now, signal }) {
     if (!DATABASE_RE.test(held.databaseUrl)) break;
     const { day, paths } = projectPlan(now());
     const names = Object.keys(paths);
-    const answers = await Promise.all(names.map((name) => readNode(held, paths[name], fetch, signal)));
+    const answers = await Promise.all(names.map((name) => askNode(held, paths[name], fetch, signal)));
     const failed = answers.map(({ status }) => status).filter((status) => status !== undefined);
     if (failed.length > 0) return { status: failed.includes(CONNECTION.OFFLINE) ? CONNECTION.OFFLINE : CONNECTION.UNREACHABLE };
     const denied = names.filter((_, i) => answers[i].denied);
@@ -94,6 +95,42 @@ async function readRound({ projectId, access, fetch, now, signal }) {
     return { status: denied.length > 0 ? CONNECTION.NEEDS_UPDATE : CONNECTION.LIVE, data };
   }
   return { status: CONNECTION.UNREACHABLE };
+}
+
+/**
+ * One project's database as the mailbox client's store. A node the rules let the
+ * phone create once is denied when it is there, as when the network layer resent a
+ * write that had landed, and the phone cannot tell that from another refusal: so a
+ * denied write is `unknown`, and only one that was never asked for has failed.
+ *
+ * @param {object} options
+ * @param {Function} options.access asks for `{ ok, databaseUrl, idToken }`, as `createPairedProjects`' does for one project
+ * @param {Function} options.fetch the platform's `fetch`
+ */
+export function createProjectStore({ access, fetch }) {
+  /** The last answer, or null when no request could be made. */
+  async function ask(path, write) {
+    let answer = null;
+    for (const fresh of [false, true]) {
+      const held = await access({ fresh });
+      if (!held.ok || !DATABASE_RE.test(held.databaseUrl)) break;
+      answer = await askNode(held, path, fetch, undefined, write);
+      if (!answer.denied) break;
+    }
+    return answer;
+  }
+  const refuse = (code) => Object.freeze({ ok: false, code, field: 'store' });
+  return Object.freeze({
+    async read(path) {
+      const answer = await ask(path);
+      return answer !== null && 'value' in answer ? { ok: true, value: answer.value } : refuse(STORE_CODES.READ_FAILED);
+    },
+    async write(path, value) {
+      const answer = await ask(path, { method: 'PUT', body: JSON.stringify(value) });
+      if (answer === null) return refuse(STORE_CODES.WRITE_FAILED);
+      return 'value' in answer ? { ok: true } : refuse(STORE_CODES.UNKNOWN);
+    },
+  });
 }
 
 /**

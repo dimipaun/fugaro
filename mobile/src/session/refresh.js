@@ -523,11 +523,12 @@ export class ProjectSessionStore {
 
   /**
    * Write what a session needs besides its token to be opened again after a
-   * restart: the pairing answer's API key, database URL, role and policy.
+   * restart: the pairing answer's API key, database URL, role and policy, and the
+   * project's public key, which `projects.js` checks each time it is opened.
    */
-  async putDetails(projectId, { api_key, database_url, role, policy }) {
+  async putDetails(projectId, { api_key, database_url, role, policy, consumer_public_key }) {
     if (!isProjectKeyId(projectId)) return refuse(REFRESH_CODES.BAD_TOKEN, 'projectId');
-    const document = JSON.stringify({ api_key, database_url, role, policy });
+    const document = JSON.stringify({ api_key, database_url, role, policy, consumer_public_key });
     if (document.length > SECRET_VALUE_MAX || !/^[\x20-\x7e]+$/.test(document)) return refuse(REFRESH_CODES.BAD_CONFIG, 'details');
     try {
       await this.#port.setItem(`${PROJECT_DETAILS_PREFIX}${projectId}`, document);

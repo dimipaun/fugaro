@@ -3,6 +3,8 @@ package mailbox
 import (
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -279,6 +281,63 @@ func TestGateSignatureIsWhatALogLineSays(t *testing.T) {
 	for _, gate := range []*Gate{signature, mac} {
 		if got := gate.String(); strings.Contains(got, vectorKey(t)) {
 			t.Errorf("a gate's log line carries key material: %s", got)
+		}
+	}
+}
+
+// TestThePhonesOwnCancelIsAccepted reads the exact record the app writes, which
+// mobile/src/connection/cancel.test.js holds the app to: it passes the gate and
+// names the run, and neither another run nor another signature does.
+func TestThePhonesOwnCancelIsAccepted(t *testing.T) {
+	data, err := os.ReadFile("../../shared/mailbox-schema/phone-cancel.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vector struct {
+		PublicKey string          `json:"public_key"`
+		Record    json.RawMessage `json:"record"`
+	}
+	if err := json.Unmarshal(data, &vector); err != nil {
+		t.Fatal(err)
+	}
+	read := func() Record {
+		record, err := Decode(vector.Record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return record
+	}
+	now := time.UnixMilli(1764000000000)
+	gate, err := NewSignatureGate(vector.PublicKey, GateOptions{Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, refusal := gate.Verify(read())
+	if refusal != nil {
+		t.Fatalf("the gate refused the phone's cancel (%s at %q)", refusal.Code, refusal.Field)
+	}
+	record, refusal := ConfirmValidateAction(message.Action, ConfirmActionOptions{Now: now.UnixMilli()})
+	if refusal != nil {
+		t.Fatalf("the action was refused (%s at %q)", refusal.Code, refusal.Field)
+	}
+	if record.Verb != ConfirmVerbCancel || record.Target.RunID != "20261229-120000-1f2a" {
+		t.Errorf("the record is a %s of %q", record.Verb, record.Target.RunID)
+	}
+	for name, change := range map[string]func(Record){
+		"another run": func(r Record) {
+			action, _ := asObject(r["action"])
+			target, _ := asObject(action["target"])
+			target["run"] = "20261229-120000-9c0d"
+		},
+		"another signature": func(r Record) {
+			sig, _ := r["sig"].(string)
+			r["sig"] = "B" + sig[1:]
+		},
+	} {
+		changed := read()
+		change(changed)
+		if _, refusal := gate.Verify(changed); refusal == nil || refusal.Code != CodeBadSig {
+			t.Errorf("%s: the gate answered %v, want %s", name, refusal, CodeBadSig)
 		}
 	}
 }

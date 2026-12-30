@@ -241,6 +241,8 @@ run "D118's TTL stops the retry" \
 # 5. What it verifies before it speaks.
 run "the outbox tag is verified before anything is spoken" \
   "      if (verdicts.result.outbox[index] !== true) {" "      if (false) {"
+run "a read for awaited answers checks no other record" \
+  "      || (valid.ok && record.sender === from && record.kind === 'answer' && awaited.includes(record.reply_to)));" "      || true);"
 run "the heartbeat tag is verified before presence is reported" \
   "    if (verified !== true) {" "    if (false) {"
 run "the sender is this mailbox (P2.1's template)" \
@@ -303,10 +305,10 @@ run "flush refuses a clock that is not a time" \
     const nowMs = clock();
     if (false) return refuse(CLIENT_CODES.BAD_CLOCK, 'now');"
 run "poll refuses a clock that is not a time" \
-  "  async function poll() {
+  "  async function poll({ awaited } = {}) {
     const nowMs = clock();
     if (nowMs === null) return refuse(CLIENT_CODES.BAD_CLOCK, 'now');" \
-  "  async function poll() {
+  "  async function poll({ awaited } = {}) {
     const nowMs = clock();
     if (false) return refuse(CLIENT_CODES.BAD_CLOCK, 'now');"
 run "poll refuses an unusable key before it speaks" \
@@ -379,11 +381,14 @@ run "an action record is recognised as one" \
   "    const isAction = Object.hasOwn(opts, 'action');" \
   "    const isAction = false;"
 run "an action that landed is not put in the outbox queue" \
-  "      if (!isAction) outbound.set(id, { record, landed: true });" \
+  "      unlanded.delete(record.action.id);" \
   "      outbound.set(id, { record, landed: true });"
-run "an action whose write failed is not kept for a retry" \
-  "    if (!isAction) outbound.set(id, { record, landed: false });" \
+run "an action whose write failed is not queued for a retry" \
+  "    unlanded.set(record.action.id, record);" \
   "    outbound.set(id, { record, landed: false });"
+run "an action sent again is the same record" \
+  "      return writeAction(kept);" \
+  "      unlanded.delete(kept.action.id);"
 run "flush writes nothing with no connection" \
   "    const verdict = evaluateConnection(connection.isOnline());
     if (!verdict.ok) return refuse(verdict.code, verdict.field);" \
