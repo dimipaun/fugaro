@@ -101,7 +101,7 @@ export function createRunPage({ React, View, Text, Pressable, ScrollView, Page, 
     if (gone) heading = 'Last known';
     else if (aged) heading = 'At the last check';
     const said = [trouble, gone ? goneWords : null].filter((sentence) => sentence !== null);
-    const spoken = [`${titleOf(run)}.`, special === null || gone ? null : `${special}.`, ...said, failed ? notOpened : null].filter((part) => part !== null).join(' ');
+    const spoken = [`${titleOf(run)}.`, special === null || gone ? null : `${special}.`, ...said, failed && pull !== null ? notOpened : null].filter((part) => part !== null).join(' ');
 
     return h(Page, { onBack, spoken }, page(
       S.ROOT,
@@ -126,7 +126,7 @@ export function createRunPage({ React, View, Text, Pressable, ScrollView, Page, 
         ),
       ]),
       run.requestedBy === null ? null : facts([['Started by', run.requestedBy]]),
-      failed ? h(View, { key: 'failed' }, announce(notOpened)) : null,
+      failed && pull !== null ? h(View, { key: 'failed' }, announce(notOpened)) : null,
       pull === null ? null : button(S.PULL, 'Open the pull request', open),
     ));
   };

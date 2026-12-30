@@ -281,6 +281,8 @@ test('a run opens over its project, and back leaves only the run', async () => {
   world.back.at(-1)();
   world.gone(RUN_SCREEN.ROOT);
   assert.deepEqual(holder().props.style, { flex: 1 });
+  // Silent under the run, so it says itself again now.
+  assert.match(world.spoken.at(-1), /^fugaro-example\. Connected/);
   assert.equal(world.connections.state('fugaro-example').status, 'live');
 });
 
