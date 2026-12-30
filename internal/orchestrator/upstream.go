@@ -131,6 +131,7 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 		}
 		// Unreadable is not absent: the item waits, and the cycle goes on.
 		if got.err != nil {
+			c.unread(w, got.err)
 			wait = true
 			continue
 		}
@@ -152,21 +153,26 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 			published := found && (p.Status == runstore.PublicationPublished || p.Status == runstore.PublicationReused)
 			usable = usable && published
 			// A new run or the merge is a new question, so its miss starts over.
-			key := strings.Join([]string{c.nodeName(c.at), w.ID, id, name, string(up.Phase), up.RunID}, "/")
+			key := c.missingKey(w.ID) + strings.Join([]string{id, name, string(up.Phase), up.RunID}, "/")
 			if published {
 				delete(c.tick.missing, key)
 			}
 			switch {
 			case up.Phase == PhaseRunning:
 				// Missing or failed is not dead: the run may still publish it.
-			case up.Phase == PhaseReview && rec == nil:
-				// No ready run yet: a follow-up may still make one.
+			case up.Phase == PhaseReview && c.going(got.rec):
+				// A follow-up may still make it ready.
 				wait = true
 			case !found || p.Status == runstore.PublicationFailed:
-				if c.absent(key, through) {
+				if c.absent(w, key, through) {
 					return id + " has no publication " + name, false, nil
 				}
 				wait = true
+				if !through.IsZero() && c.now.Sub(through) > staleIndex {
+					c.unread(w, fmt.Errorf("the run index was last folded at %s", through.UTC().Format(time.RFC3339)))
+				} else if c.indexErr != nil {
+					c.unread(w, c.indexErr)
+				}
 			case !published:
 				wait = true
 			}
@@ -178,10 +184,34 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 	return "", wait, early
 }
 
+// missingKey starts the key of each of the bound node's item's misses.
+func (c *cycle) missingKey(itemID string) string { return c.nodeName(c.at) + "/" + itemID + "/" }
+
+// forgetMissing makes the item's next miss its first.
+func (c *cycle) forgetMissing(itemID string) {
+	maps.DeleteFunc(c.tick.missing, func(k string, _ time.Time) bool { return strings.HasPrefix(k, c.missingKey(itemID)) })
+}
+
+// going reports whether a record that says running is of a run inside its own
+// limit: a killed run's says so for ever.
+func (c *cycle) going(rec *runstore.Record) bool {
+	if rec == nil || rec.Status != runstore.StatusRunning {
+		return false
+	}
+	end := rec.StartedAt.Add(handMadeLimit)
+	if rec.Deadline != nil {
+		end = *rec.Deadline
+	}
+	return c.now.Before(end)
+}
+
 // absent reports whether an upstream's publication, missing from its runs as
 // read this cycle, is missing for good: the index of its later runs lags, so
 // only one folded through the first miss tells.
-func (c *cycle) absent(key string, through time.Time) bool {
+func (c *cycle) absent(w WorkItem, key string, through time.Time) bool {
+	if w.Phase == PhaseBlocked {
+		return false // a person has it, and its requeue looks afresh
+	}
 	since, seen := c.tick.missing[key]
 	if !seen {
 		if c.tick.missing == nil {
@@ -190,6 +220,17 @@ func (c *cycle) absent(key string, through time.Time) bool {
 		c.tick.missing[key] = c.now
 	}
 	return seen && through.After(since)
+}
+
+// staleIndex is two folds of the run index, which is folded every 15 minutes.
+const staleIndex = 30 * time.Minute
+
+// unread keeps why the bound node's item cannot be told what its upstream made.
+func (c *cycle) unread(w WorkItem, err error) {
+	if c.unreadUpstream == nil {
+		c.unreadUpstream = map[string]error{}
+	}
+	c.unreadUpstream[sweepKey(c.state.AgentID, w)] = err
 }
 
 const supersededEnd = "; the release bump will replace it"
@@ -335,9 +376,10 @@ func (c *cycle) upstream(ctx context.Context) error {
 	}
 	var through time.Time
 	// Read before any record, so a fold in between never makes a miss a fact.
+	c.indexErr = nil
 	if len(c.tick.missing) > 0 && c.tick.IndexedThrough != nil {
-		if at, err := c.tick.IndexedThrough(ctx); err == nil {
-			through = at
+		if through, c.indexErr = c.tick.IndexedThrough(ctx); c.indexErr != nil {
+			through = time.Time{}
 		}
 	}
 	read := map[string]upstreamAnswer{}
@@ -345,6 +387,9 @@ func (c *cycle) upstream(ctx context.Context) error {
 	var notes, clears []itemNote
 	var told []Notification
 	for _, w := range c.state.WorkItems {
+		if w.Phase.Done() || w.Phase == PhaseBlocked {
+			c.forgetMissing(w.ID)
+		}
 		if w.Phase.Done() || len(w.Upstreams()) == 0 {
 			continue
 		}
@@ -410,6 +455,11 @@ func (c *cycle) upstream(ctx context.Context) error {
 	}
 	if err := c.commit(ctx, next); err != nil {
 		return err
+	}
+	for _, op := range ops {
+		if op.WorkItem != nil {
+			c.forgetMissing(op.WorkItem.ID)
+		}
 	}
 	for _, n := range told {
 		c.say(ctx, n)

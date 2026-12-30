@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -181,8 +182,9 @@ func TestUpstreamIndexedThrough(t *testing.T) {
 		"never folded": {runindex.Summary{Complete: true}, time.Time{}},
 	} {
 		lsIndex(t, &indexFake{summary: tc.sum})
-		got, err := (&orchestratorRunView{env: &cloudEnv{}, warn: io.Discard}).indexedThrough(t.Context())
-		if err != nil || !got.Equal(tc.want) {
+		var log strings.Builder
+		got, err := (&orchestratorRunView{env: &cloudEnv{}, warn: &log}).indexedThrough(t.Context())
+		if !got.Equal(tc.want) || (err != nil) != tc.want.IsZero() || (log.Len() > 0) != tc.want.IsZero() {
 			t.Errorf("%s: %s, %v, want %s", name, got, err, tc.want)
 		}
 	}
@@ -234,5 +236,40 @@ func TestUpstreamRecordAsksForItsPullRequestAlone(t *testing.T) {
 	}
 	if got := idx.asked(); len(got) != 1 || got[0].PR != 7 || !slices.Equal(got[0].Slugs, []string{appSlug}) {
 		t.Errorf("the index was asked %+v", got)
+	}
+}
+
+// An entry is believed only as far as the run's own record agrees with it.
+func TestUpstreamRecordChecksTheRecordsPullRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pr   int // the later run's own record
+		was  runstore.Status
+		want string
+	}{
+		"another pull request":       {8, runstore.StatusSucceeded, supUp},
+		"ended since it was folded":  {7, runstore.StatusRunning, supFollow},
+		"folded as it stands, ready": {7, runstore.StatusSucceeded, supFollow},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			supPut(t, f, supUp, 7, runstore.StatusSucceeded, published("api", "2.0.0-a"))
+			supPut(t, f, supFollow, tc.pr, runstore.StatusSucceeded, published("api", "2.0.0-b"))
+			b, err := blob.OpenBucket(t.Context(), f.bucket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			folded := &runstore.Record{Status: tc.was}
+			if tc.was.Terminal() {
+				folded.Outcome = runstore.OutcomeReady
+			}
+			// The overlay settles the entry's status before the fold reads the record.
+			lsIndex(t, &indexFake{entries: []runindex.Entry{{RunID: supFollow, Slug: appSlug, PR: 7, Status: runstore.StatusSucceeded, Record: folded}}})
+			env := &cloudEnv{lc: &localcfg.Config{Repos: map[string]localcfg.Repo{"acme/app": {Provider: "github"}}}}
+			rec, err := (&orchestratorRunView{bucket: b, env: env, warn: io.Discard}).upstreamRecord(t.Context(), "acme/app", []string{supUp})
+			if err != nil || rec == nil || rec.RunID != tc.want {
+				t.Fatalf("answered %+v, %v, want %s", rec, err, tc.want)
+			}
+		})
 	}
 }

@@ -2181,7 +2181,8 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 	}
 	for _, e := range entries {
 		// A settled record never changes, so one that is not ready is not opened.
-		if e.Status.Terminal() && e.Record != nil && e.Record.Outcome != runstore.OutcomeReady {
+		// The entry's own status may be newer than the record folded into it.
+		if e.Record != nil && e.Record.Status.Terminal() && e.Record.Outcome != runstore.OutcomeReady {
 			continue
 		}
 		ids = append(ids, e.RunID)
@@ -2215,7 +2216,7 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 }
 
 // indexedThrough is orchestrator.Tick's: the moment every run that changed
-// before it is in the run index, zero for an index that is not whole.
+// before it is in the run index, an error for an index that is not whole.
 func (v *orchestratorRunView) indexedThrough(ctx context.Context) (_ time.Time, err error) {
 	defer func() {
 		if err != nil {
@@ -2227,8 +2228,11 @@ func (v *orchestratorRunView) indexedThrough(ctx context.Context) (_ time.Time, 
 		return time.Time{}, err
 	}
 	sum, err := idx.Summary(ctx)
-	if err != nil || !sum.Complete || sum.FoldedThrough == nil {
+	if err != nil {
 		return time.Time{}, err
+	}
+	if !sum.Complete || sum.FoldedThrough == nil {
+		return time.Time{}, errors.New("the run index is still being built")
 	}
 	return *sum.FoldedThrough, nil
 }
