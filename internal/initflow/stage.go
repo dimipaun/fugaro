@@ -1034,11 +1034,8 @@ func (e *AgentError) Error() string { return AgentRefusal(e.Marker) }
 // to type (CV1); Left turns the four into the left-for-you.
 //
 // Owner is the left-for-you of the one refusal whose remedy is a command the
-// reader already has (GateRefusedDelete): the flag that admits a refused
-// removal, the address the gate refused and the identity of the object it
-// takes away are the producer's to name — the door, the flag and the plan are
-// all its — so it is built whole there and carried here. Left hands it back
-// with the stage's name filled in.
+// reader already has (GateRefusedDelete): the producer builds it whole, and Left
+// hands it back with the stage's name filled in.
 type GatedError struct {
 	Reason  string
 	Err     error
@@ -1086,16 +1083,10 @@ const (
 	// which is what the reader is told rather than that a cover refused a
 	// shape it never saw.
 	GateRefusedUnread
-	// GateRefusedDelete is the plan removing a resource the reader's own
-	// --allow-delete would admit (tf.Listable): a delete or a replace is their
-	// decision and not a session's, and the command that carries it already
-	// exists (spec §4.3's "For the owner" sentence, which promises that
-	// command and the identity the plan's before view carries). So this
-	// refusal is neither the plan's "file an issue" — nothing is missing from
-	// Fugaro's tables, the owner simply has not approved the removal — nor the
-	// stage's prompt, which asks for a typing the gate never reaches: what it
-	// leaves is Owner, the producer's own command line. The plan's own
-	// section for it is §4.1's delete rule 1.
+	// GateRefusedDelete is the plan removing a person's grant whose removal
+	// nobody recorded (D3454). It is neither the plan's "file an issue" — nothing
+	// is missing from Fugaro's tables — nor the stage's prompt: what it leaves is
+	// Owner, the producer's own command, which records the removal.
 	GateRefusedDelete
 )
 
