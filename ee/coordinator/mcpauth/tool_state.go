@@ -74,11 +74,11 @@ const stateOutputVersion = 1
 // decides it is the database's and not this document's (orchestrator.PathState):
 // a client that renders the form from this schema asks for a name, and a name
 // the node could not carry is refused by the tool with the reason.
-var stateArgsSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"The orchestrator to read, which is the selected project's name"}},"required":["id"],"additionalProperties":false}`)
+var stateArgsSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"The orchestrator to read, as 'fugaro orchestrator ls' lists it: a person's own is <project>~<name>"}},"required":["id"],"additionalProperties":false}`)
 
 // eventsArgsSchema is the schema of get_events: the orchestrator to read and
 // how far back, in the shape `fugaro orchestrator events --since` takes.
-var eventsArgsSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"The orchestrator to read, which is the selected project's name"},"since":{"type":"string","description":"Only entries newer than this duration, such as 1h or 30m"}},"required":["id"],"additionalProperties":false}`)
+var eventsArgsSchema = json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"The orchestrator to read, as 'fugaro orchestrator ls' lists it: a person's own is <project>~<name>"},"since":{"type":"string","description":"Only entries newer than this duration, such as 1h or 30m"}},"required":["id"],"additionalProperties":false}`)
 
 // stateArgs is what get_state reads out of a call's arguments.
 type stateArgs struct {

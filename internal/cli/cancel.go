@@ -54,9 +54,12 @@ type cancelOptions struct {
 	finalizeWait time.Duration
 	poll         time.Duration
 	now, asJSON  bool
-	graceSet     bool          // --grace was given explicitly
-	floor        time.Duration // --grace-floor, when floorSet (tests only)
-	floorSet     bool
+	// confirmStop waits for the backend to say a cancelled execution has ended,
+	// as --now does, and calls one it did not see end "requested".
+	confirmStop bool
+	graceSet    bool          // --grace was given explicitly
+	floor       time.Duration // --grace-floor, when floorSet (tests only)
+	floorSet    bool
 }
 
 // cancelResult is what cancel reports.
@@ -96,7 +99,7 @@ type cancelResult struct {
 
 // nowStopWait bounds how long cancel --now waits for the execution it stopped
 // to end: Cloud Run gives the container seconds after its SIGTERM.
-const nowStopWait = 30 * time.Second
+var nowStopWait = 30 * time.Second
 
 // requestCancel writes the cancel marker, saying so when it is a --now one.
 func requestCancel(ctx context.Context, s *runstore.Store, now bool) error {
@@ -446,7 +449,7 @@ func cancelRun(ctx context.Context, env *cloudEnv, o *cancelOptions, arg string,
 		}
 		return remote(err)
 	}
-	if o.now {
+	if o.now || o.confirmStop {
 		stopped = awaitStopped(ctx, be, l.Execution, o.poll)
 	}
 	// The execution is now terminal (Cancelled): the one case cancel
@@ -458,7 +461,11 @@ func cancelRun(ctx context.Context, env *cloudEnv, o *cancelOptions, arg string,
 	if note != "" {
 		fmt.Fprint(errOut, note)
 	}
-	return emit(cancelResult{Run: ref, Status: cancelCancelled, Marker: marker, Hard: true, LockHeld: held})
+	status := cancelCancelled
+	if o.confirmStop && !stopped {
+		status = cancelRequested
+	}
+	return emit(cancelResult{Run: ref, Status: status, Marker: marker, Hard: true, LockHeld: held})
 }
 
 // awaitLaunch polls up to claimWait for the launch of a run whose claim is

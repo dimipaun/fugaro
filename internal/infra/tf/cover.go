@@ -668,10 +668,11 @@ var grantRules = map[string]map[string]who{
 	},
 	"google_kms_crypto_key_iam_member": {
 		// The consumer's signing key (mobile-identity-pairing plan task J6;
-		// O17): the ONE grant of this class in the tree, and it is the mailbox
-		// consumer's account on the installation's one key with the role that
+		// O17): the mailbox consumer's account and the project's admins (the
+		// owner, 2026-12-29) on the installation's one key, with the role that
 		// holds cloudkms.cryptoKeyVersions.useToSign alone (MailboxSignerRole).
-		// The bit is toOrchestrator and not toAccounts because the consumer IS
+		// toPeople is anyone listed; mailboxSignerGrant closes it to Admins.
+		// The account's bit is toOrchestrator and not toAccounts because it IS
 		// the resident orchestrator (P5.1; the design's §4.3 row the
 		// reconciliation pins as "signs its replies through J6's KMS signer"),
 		// and the account is a kind of its own for the reason
@@ -685,7 +686,7 @@ var grantRules = map[string]map[string]who{
 		// is why the cell is narrowed further by mailboxSignerGrant. That reads
 		// the target key, the role's project and the absence of a condition,
 		// and refuses anything but this installation's one key.
-		customKey + MailboxSignerRole: toOrchestrator,
+		customKey + MailboxSignerRole: toOrchestrator | toPeople,
 	},
 }
 
@@ -711,6 +712,10 @@ type Cover struct {
 	// Listed are the IAM members the review screen listed (launchers,
 	// operators, budget admins): the only people a plan may grant a role to.
 	Listed []string
+	// Admins are the project's admins, the members the installation root's
+	// `operators` names: the only people who may hold the mailbox signer's role
+	// (mailboxSignerGrant). Empty covers none.
+	Admins []string
 	// Registry is the Artifact Registry host of this run ("us-east5-docker.pkg.dev"),
 	// Region the Cloud Run region, Buckets the run's own storage buckets (the
 	// runs bucket) and Billing the billing account the review showed, if any.
@@ -3145,12 +3150,11 @@ func (c Cover) grant(rc ResourceChange, creates, createdSAIDs, heldSAIDs map[str
 		why = c.issuerMinterGrant(rc.Change)
 	}
 	// The consumer's signing grant (mobile-identity-pairing plan task J6; O17)
-	// is the one row of that class in the tree, and its TARGET is the whole of
-	// "the mailbox consumer's account only": the bit opens the cell to the
-	// resident orchestrator with MailboxSignerRole, and mailboxSignerGrant
-	// closes it again to this installation's one key, spelled out, with no
-	// condition. A plan that pointed the account's signing at another key of
-	// the project would otherwise be covered by the row alone.
+	// and the project's admins' are the rows of that class in the tree: the
+	// bits open the cell to the resident orchestrator and to listed people with
+	// MailboxSignerRole, and mailboxSignerGrant closes it again to the admins
+	// and to this installation's one key, spelled out, with no condition. A plan
+	// that pointed a signer at another key of the project would otherwise be covered by the row alone.
 	if why == "" && t == "google_kms_crypto_key_iam_member" {
 		why = c.mailboxSignerGrant(rc.Change)
 	}
@@ -3962,10 +3966,12 @@ func (c Cover) mobileMinterGrant(ch Change) string {
 }
 
 // mailboxSignerGrant is voiceProviderKeyGrant's shape one row over, and it is
-// the function that makes O17's "with signing granted to the mailbox consumer's
-// account only" a property of a plan rather than of the module's text: the
-// consumer's one grant is on THIS installation's one key, in this
-// installation's own project, under no condition, and on nothing else.
+// the function that makes "the consumer's account and the project's admins sign,
+// and nobody else" (O17, as amended 2026-12-29) a property of a plan rather than
+// of the module's text: each grant is on THIS installation's one key, in this
+// installation's own project, under no condition, and on nothing else, and a
+// person who holds it is one of Cover.Admins — never a launcher, a viewer or a
+// budget admin, whom the review screen lists too.
 //
 // Why the key is the check that matters here. The row already says the
 // consumer's account may hold the signer's role, and the role is the whole of
@@ -3995,6 +4001,10 @@ func (c Cover) mailboxSignerGrant(ch Change) string {
 	project := c.installationProject()
 	if project == "" {
 		return "grants the consumer's signing role in no project of this run"
+	}
+	if m := str(ch.After["member"]); !c.isOrchestratorMember(m) &&
+		(!slices.Contains(c.Admins, m) || !strings.HasPrefix(m, "user:") && !strings.HasPrefix(m, "group:")) {
+		return fmt.Sprintf("grants the consumer's signing role to %s, who is not one of the project's admins: only they and the resident orchestrator sign answers to phones", m)
 	}
 	// The role's OWN project, which roleKey does not decide: that lookup admits
 	// a custom role of any project of this run (Cover.Projects — the

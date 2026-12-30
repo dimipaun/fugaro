@@ -475,7 +475,7 @@ func theRunsConfirmation(t *testing.T, spec InstallationSpec) tf.Cover {
 	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+projectProfilesLCBlock)
 	c := tf.Cover{
 		Projects: []string{spec.Project}, Region: spec.Region, Buckets: []string{spec.RunsBucket},
-		Ghcr: GhcrRegistry, Listed: slices.Concat(spec.Launchers, spec.Operators),
+		Ghcr: GhcrRegistry, Listed: slices.Concat(spec.Launchers, spec.Operators), Admins: spec.Operators,
 	}
 	// The Firebase project too, which is what the run's own cover carries when
 	// the installation has one (init_review.go's cover appends

@@ -332,12 +332,24 @@ func TestALaunchIsJudgedOnTheModelsItsRecipeCalls(t *testing.T) {
 	}
 }
 
+// The role models name a provider coder too, so only this asks the clause alone.
+func TestAReviewCallsAProviderCoder(t *testing.T) {
+	providers := map[string]config.ModelProvider{"or": {Models: []string{"a/*"}}}
+	c := &calledBy{&recipe.Recipe{Mode: recipe.ModeReview}}
+	for model, want := range map[string]bool{"a/one": true, "c/one": false} {
+		if got := c.craft(&config.Config{}, providers, config.CraftCoder, model); got != want {
+			t.Errorf("a review calls the coder %s: %v, want %v", model, got, want)
+		}
+	}
+}
+
 // A second ask in a spent context fails for a reason of its own and hides the
 // real one, and a resume's grant takes a once-only mark.
 func TestTheGrantIsAskedOnceAfterATimeoutOrForAResume(t *testing.T) {
 	noAgentSession(t)
 	f := newCloudFixture(t)
 	configSkewCheckout(t, f, nodeCraftsYAML)
+	publishPools(t, f.budget.DB, "a", "d")
 	prevGrant, prevWarn := slipGrant, launchWarn
 	t.Cleanup(func() { slipGrant, launchWarn = prevGrant, prevWarn })
 	for name, tc := range map[string]struct {

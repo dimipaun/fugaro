@@ -24,6 +24,8 @@ import { PRIMITIVES, renderer, textsOf } from './fake.js';
 import { FIRST_SCREEN, createFirstScreen } from './first-screen.js';
 import { createPage } from './page.js';
 import { createPairingPages } from './pairing-pages.js';
+import { ACTION_ANSWERS } from '../../../shared/mailbox-answers/index.js';
+import { canonicalBytes } from '../../../shared/mailbox-schema/index.js';
 
 const ENDPOINT = 'https://mobile.example.test';
 const CONSUMER_KEY = new Uint8Array(32).fill(3);
@@ -47,7 +49,7 @@ test.afterEach(() => {
   }
 });
 
-async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } = {}) {
+async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera, consumerKey } = {}) {
   const keychain = new MemorySecureStore();
   const settings = new MemorySettingsStore();
   const identities = new IdentityStore({
@@ -64,8 +66,9 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
     const store = new ProjectSessionStore(keychain);
     await new DeviceKeyStore({ port: keychain, ed25519 }).create('fugaro-example');
     await store.put('fugaro-example', 'synthetic-project-refresh');
-    await store.putDetails('fugaro-example', { api_key: 'synthetic-api-key', database_url: FAKE_DATABASE_URL, role: 'operator', policy: FAKE_POLICY });
-    await new PairedListStore({ port: keychain }).put('google.com.g', [{ project_id: 'fugaro-example', endpoint: ENDPOINT, identity: 'google.com.g', consumer_key_fingerprint: 'Zm9vYmFyYmF6cXV1eC1ub3QtYS1jcmVkZW50aWFsLXRlc3Q', name: '' }]);
+    await store.putDetails('fugaro-example', { api_key: 'synthetic-api-key', database_url: FAKE_DATABASE_URL, role: 'operator', policy: FAKE_POLICY, consumer_public_key: consumerKey });
+    const pinned = consumerKey === undefined ? 'Zm9vYmFyYmF6cXV1eC1ub3QtYS1jcmVkZW50aWFsLXRlc3Q' : createHash('sha256').update(Buffer.from(consumerKey, 'base64url')).digest('base64url');
+    await new PairedListStore({ port: keychain }).put('google.com.g', [{ project_id: 'fugaro-example', endpoint: ENDPOINT, identity: 'google.com.g', consumer_key_fingerprint: pinned, name: '' }]);
   }
   // The identity store renews an account with the platform's own.
   globalThis.fetch = fetch;
@@ -102,6 +105,7 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
     loadCamera: () => camera ?? assert.fail('no camera'),
   });
   world.connections = pages.connections;
+  world.cancels = pages.cancels;
   world.asked = asked;
   worlds.push(world);
   world.openAccounts = pages.openAccounts;
@@ -284,6 +288,78 @@ test('a run opens over its project, and back leaves only the run', async () => {
   // Silent under the run, so it says itself again now.
   assert.match(world.spoken.at(-1), /^fugaro-example\. Connected/);
   assert.equal(world.connections.state('fugaro-example').status, 'live');
+});
+
+/** A phone on the page of a run it has cancelled, and what it `wrote`. */
+async function cancelled() {
+  const seed = new Uint8Array(32).fill(5);
+  const uid = 'm~phone-one';
+  const signed = (record, direction) => ({ ...record, sig: encodeBase64url(ed25519.sign(Buffer.from(canonicalBytes(record, direction)), seed)) });
+  const nodes = { agents: listed(), [`mailbox/${uid}/heartbeat`]: signed({ at: Date.now(), boot: 'boot-1' }, 'heartbeat') };
+  const others = fakeFetch({ idToken: `e30.${encodeBase64url(Buffer.from(JSON.stringify({ sub: uid })))}.synthetic` });
+  const database = readingFetch(nodes);
+  const wrote = [];
+  const world = await build({
+    consumerKey: encodeBase64url(ed25519.getPublicKey(seed)),
+    fetch: async (url, init) => {
+      if (init?.method !== 'PUT') return (url.startsWith(FAKE_DATABASE_URL) ? database : others)(url, init);
+      const record = JSON.parse(init.body);
+      wrote.push([new URL(url).pathname, record]);
+      nodes[`mailbox/${uid}/outbox`] = { [`r-${record.id}`]: signed({ id: `r-${record.id}`, sender: uid, text: ACTION_ANSWERS.cancelled, at: Date.now(), kind: 'answer', reply_to: record.id }, 'outbox') };
+      return { status: 200, text: async () => init.body };
+    },
+  });
+  const says = async (words) => {
+    for (let i = 0; i < 1000 && !textsOf(world.draw()).includes(words); i += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(textsOf(world.draw()).includes(words), words);
+  };
+  (await world.find(PROJECTS_SCREEN.RUN)).props.onPress();
+  for (let i = 0; i < 1000 && (await world.find(RUN_SCREEN.CANCEL)).props.disabled; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  (await world.find(RUN_SCREEN.CANCEL)).props.onPress();
+  (await world.find(RUN_SCREEN.CONFIRM)).props.onPress();
+  await says('Cancelled. The run has stopped.');
+  return { world, wrote, uid, says };
+}
+
+test('a run is cancelled from its page, by the project’s signed answer alone', async () => {
+  const { world, wrote, uid, says } = await cancelled();
+  world.gone(RUN_SCREEN.CANCEL);
+  assert.equal(wrote.length, 1);
+  const [[path, record]] = wrote;
+  assert.equal(path, `/mailbox/${uid}/inbox/${record.id}.json`);
+  assert.deepEqual(record.action.target, { run: '20261229-120000-1f2a' });
+  const phone = (await new DeviceKeyStore({ port: world.keychain, ed25519 }).publicKey('fugaro-example')).publicKey;
+  const { sig, ...rest } = record;
+  assert.equal(ed25519.verify(Buffer.from(sig, 'base64url'), Buffer.from(canonicalBytes(rest, 'inbox')), phone), true);
+  // Back on the list and in again, the answer is still there; and nothing listens on after leaving.
+  world.back.at(-1)();
+  world.draw();
+  (await world.find(PROJECTS_SCREEN.RUN)).props.onPress();
+  await says('Cancelled. The run has stopped.');
+  world.back.at(-1)();
+  world.draw();
+  world.back.at(-1)();
+  world.draw();
+  assert.equal(world.active.length, 1, 'only the home screen listens on');
+});
+
+test('a project that is removed, and a sign-out, forget the cancels at once', async () => {
+  const leaving = {
+    removal: [PROJECTS_SCREEN.REMOVE, PROJECTS_SCREEN.CONFIRM],
+    'sign-out': [ACCOUNTS_SCREEN.SIGN_OUT, ACCOUNTS_SCREEN.CONFIRM],
+  };
+  for (const [way, controls] of Object.entries(leaving)) {
+    const { world } = await cancelled();
+    const sent = () => world.cancels.state('fugaro-example', '20261229-120000-1f2a').sent;
+    world.back.at(-1)();
+    if (way === 'sign-out') world.openAccounts();
+    const [ask, confirm] = controls;
+    (await world.find(ask)).props.onPress();
+    const control = await world.find(confirm);
+    assert.equal(sent().code, 'cancelled', way);
+    control.props.onPress();
+    assert.equal(sent(), null, way);
+  }
 });
 
 test('access that ends takes an open run off the screen, and it does not come back by itself', async () => {

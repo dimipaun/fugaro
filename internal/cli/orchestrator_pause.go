@@ -513,6 +513,12 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 func (l *orchestratorPauseLauncher) resume(ctx context.Context, req orchestrator.ResumeRequest) (string, error) {
 	ctx = withoutCheckout(ctx)
 	ctx = withServiceReadCache(ctx)
+	base, err := l.env.forLaunch(ctx)
+	if err != nil {
+		return "", err
+	}
+	own := *l
+	own.env, l = base, &own
 	slug, ts, err := retrySpec(ctx, l.env, req.Slug+"/"+req.Run)
 	if err != nil {
 		return "", resumeTaskErr(err, req.Run)
@@ -595,7 +601,7 @@ func (l *orchestratorPauseLauncher) resumeEnv(lc *localcfg.Config) *cloudEnv {
 		lc: lc, bucket: e.bucket, be: e.be, gcp: e.gcp, records: e.records,
 		noBudgetCheck: e.noBudgetCheck, noPersonalToken: e.noPersonalToken,
 		runPool: e.runPool, stageAccountNote: e.stageAccountNote,
-		launchService: e.launchService, identity: l.identity,
+		launchService: e.launchService, identity: l.identity, ranLocal: e.ranLocal,
 	}
 }
 

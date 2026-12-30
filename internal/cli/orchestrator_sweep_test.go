@@ -6,15 +6,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
+
+	"google.golang.org/api/googleapi"
 )
 
 // TestSweepOverTheRealRunView: a run whose execution cannot be read is left
@@ -294,5 +298,50 @@ func TestAResumesTaskOutlivesAnotherLaunchsClaim(t *testing.T) {
 				t.Errorf("the claim is %+v, %v, want this launch's own released", c, err)
 			}
 		})
+	}
+}
+
+// An outage of the platform is Cloud Run's, so its breaker counts it.
+func TestRunGoingTagsAnOutage(t *testing.T) {
+	d := launchedExecutions{env: &cloudEnv{lc: &localcfg.Config{}, be: downBackend{}}}
+	_, err := d.RunGoing(context.Background(), "20261109-101500-abcd")
+	if got := orchestrator.ErrKind(err); got.Dependency != orchestrator.DepCloudRun || got.Kind != orchestrator.FailureInfrastructure {
+		t.Errorf("a list that answered 503: %+v (%v)", got, err)
+	}
+}
+
+type downBackend struct{ backend.Backend }
+
+func (downBackend) LongestTaskTimeout(context.Context) (time.Duration, error) { return time.Hour, nil }
+
+func (downBackend) List(context.Context, backend.ListFilter) ([]backend.Execution, error) {
+	return nil, &googleapi.Error{Code: 503}
+}
+
+// The config may let runs start here after the daemon did, and may stop: a run
+// a launch started here is still looked for here.
+func TestRunGoingLooksHereAfterALocalLaunch(t *testing.T) {
+	f := newLauncherFixture(t)
+	l := f.launcher(t)
+	f.appendConfig(t, "local_runs: { max_jobs: 1 }\n")
+	if _, err := l.forLaunch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.rewriteConfig(t, "local_runs: { max_jobs: 1 }\n", "")
+	fresh, err := l.forLaunch(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := localDocker
+	t.Cleanup(func() { localDocker = prev })
+	for name, env := range map[string]*cloudEnv{"the sweep": l.env, "a launch": fresh.env, "a resume": (&orchestratorPauseLauncher{env: fresh.env}).resumeEnv(fresh.env.lc)} {
+		asked := false
+		localDocker = func(context.Context, []string, io.Writer, io.Writer, ...string) error {
+			asked = true
+			return errors.New("down")
+		}
+		if _, err := (launchedExecutions{env: env}).RunGoing(t.Context(), "20261109-101500-abcd"); err == nil || !asked {
+			t.Errorf("%s: Docker asked %v, err %v; want its answer waited for", name, asked, err)
+		}
 	}
 }

@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,7 +19,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -323,7 +327,7 @@ func refusePools(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error
 }
 
 func TestARunLeftOnlyAGonePoolIsNotStarted(t *testing.T) {
-	gonePoolRig(t, gonePoolTable).refused(t, `the pool "subscription" no longer exists; ask an operator to check the routing`, refusePools)
+	gonePoolRig(t, gonePoolTable).refused(t, `the pool "subscription" is not published; ask an operator to check the routing`, refusePools)
 }
 
 // Another source that needs no slip keeps the launch going, with the warning.
@@ -359,6 +363,7 @@ func TestAReviewIsNotRefusedOverItsCodersGonePool(t *testing.T) {
 func TestARefusedSlipIsAskedAgainOverTheNewRouting(t *testing.T) {
 	r := gonePoolRig(t, gonePoolTable)
 	r.env.lc.MarkPublished()
+	r.f.run.AddServiceURI(infra.CredentialsServiceName, launchCredsURL)
 	prev := sharedFetch
 	t.Cleanup(func() { sharedFetch = prev })
 	reads := 0
@@ -366,7 +371,9 @@ func TestARefusedSlipIsAskedAgainOverTheNewRouting(t *testing.T) {
 		if reads++; !skipsFreshCache(ctx) {
 			t.Error("the second read may answer from the cache")
 		}
-		return &localcfg.Config{ModelRouting: routing.Table{{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindLauncherPool}}}}}, "", nil
+		now := *r.env.lc
+		now.ModelRouting = routing.Table{{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindLauncherPool}}}}
+		return &now, "", nil
 	}
 	if env := r.launch(t, refusePools); !slices.Contains(env, envSlip+"="+fakeSlipID) {
 		t.Errorf("the launch handed the job %v, want its slip", env)
@@ -374,4 +381,83 @@ func TestARefusedSlipIsAskedAgainOverTheNewRouting(t *testing.T) {
 	if r.calls != 2 || reads != 1 || !r.req.PoolRequired {
 		t.Errorf("%d grant calls and %d reads, the last asking %+v; want 2, 1 and pool_required", r.calls, reads, r.req)
 	}
+}
+
+// The second ask is over the whole new config: a coder model published with its
+// route is the one the slip covers.
+func TestARefusedSlipIsAskedAgainOverTheNewCrafts(t *testing.T) {
+	r := gonePoolRig(t, gonePoolTable)
+	r.env.lc.MarkPublished()
+	r.f.run.AddServiceURI(infra.CredentialsServiceName, launchCredsURL)
+	prev := sharedFetch
+	t.Cleanup(func() { sharedFetch = prev })
+	sharedFetch = func(context.Context, func(string) string, time.Time, string, string) (*localcfg.Config, string, error) {
+		now := *r.env.lc
+		now.Crafts.Coder.Model = "new/coder"
+		now.ModelRouting = routing.Table{
+			{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindLauncherPool}}},
+			{Match: "new/*", Chain: []routing.Source{{Kind: routing.KindAnthropic, Admit: []string{"acme/app"}}}},
+		}
+		return &now, "", nil
+	}
+	r.launch(t, refusePools)
+	if want := (creds.GrantSource{Kind: string(routing.KindAnthropic)}); !slices.Contains(r.req.Sources, want) {
+		t.Errorf("the last ask covers %+v, want the new coder's %+v among them", r.req.Sources, want)
+	}
+}
+
+// Only a launch over the published config has another one to read: an edit of a
+// local file is the next launch's.
+func TestARefusedSlipOverALocalFileReadsNothingAgain(t *testing.T) {
+	r := gonePoolRig(t, gonePoolTable)
+	r.f.rewriteConfig(t, ", {kind: pool, pool: subscription}", "")
+	r.refused(t, "is not published", refusePools)
+}
+
+// Gone is judged by the policy as it stands, not by the launch's first read.
+func TestAGonePoolIsJudgedByTheCurrentPolicy(t *testing.T) {
+	r := gonePoolRig(t, gonePoolTable)
+	p, _, err := r.env.policy.read(t.Context(), r.env.lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.CraftPools = []config.Pool{{Name: "subscription"}}
+	r.refused(t, "is not published", refusePools)
+}
+
+// A live pool beside a gone one still serves the run.
+func TestALivePoolBesideAGoneOneStillLaunches(t *testing.T) {
+	r := gonePoolRig(t, strings.Replace(gonePoolTable, "pool: subscription}", "pool: subscription}, {kind: pool, pool: live}", 1))
+	publishPools(t, r.f.db, "live")
+	r.launch(t, refusePools)
+	if !strings.Contains(r.warned.String(), "slip was not granted") {
+		t.Errorf("the launch said %q, want the warning", r.warned)
+	}
+}
+
+// What the service says of the launcher's own pool is what they can fix.
+func TestAGonePoolHidesNoBetterRefusal(t *testing.T) {
+	for want, refusal := range map[string]error{
+		"you have no pool": &noPoolError{"you have no pool"},
+		"--pool NAME":      &multiplePoolsError{pools: []string{"a", "b"}},
+	} {
+		gonePoolRig(t, gonePoolTable).refused(t, want, func(credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+			return credsvc.SlipGrantResponse{}, refusal
+		})
+	}
+}
+
+// publishPools publishes a policy holding these pools.
+func publishPools(t *testing.T, db *gcpfake.RTDB, names ...string) {
+	t.Helper()
+	var node map[string]any
+	if err := json.Unmarshal([]byte(projectJobPolicy), &node); err != nil {
+		t.Fatal(err)
+	}
+	var pools []any
+	for _, name := range names {
+		pools = append(pools, map[string]any{"name": name, "owner": "test@example.com", "strategy": "round-robin", "members": []any{}})
+	}
+	node["craft_pools"] = pools
+	db.Set(projectpolicy.PathShared(), node)
 }

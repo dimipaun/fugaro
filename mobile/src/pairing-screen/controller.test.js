@@ -937,3 +937,34 @@ test('after a restart too, a project paired again is read with the new pairingâ€
   assert.equal((await reading).ok, true);
   assert.deepEqual(refreshed(), ['synthetic-second-pairing']);
 });
+
+test('the projectâ€™s public key is kept with the pairing, checked at each start, and goes with it', async (t) => {
+  const now = await build(t);
+  await pairs(now);
+  const key = SESSION.consumer_public_key;
+  assert.equal(now.projects.signer(PROJECT).consumerKey, key);
+  assert.equal(now.projects.signer('fugaro-none'), null);
+  await now.projects.check(PROJECT);
+  const opened = async () => {
+    const later = await restart(t, now);
+    await later.projects.all();
+    return later.projects.signer(PROJECT);
+  };
+  const first = await opened();
+  assert.equal(first.consumerKey, key);
+  assert.equal(first.session.project_id, PROJECT);
+  const { details } = await now.projectStore.details(PROJECT);
+  // One the pairing did not pin, none at all as an older app saved it, and no key.
+  for (const other of [encodeBase64url(new Uint8Array(32).fill(4)), undefined, 'damaged', 7]) {
+    await now.projectStore.putDetails(PROJECT, { ...details, consumer_public_key: other });
+    const again = await opened();
+    assert.equal(again.consumerKey, null, String(other));
+    assert.ok(again.session, 'the project is still read');
+  }
+  // Pairing again replaces it.
+  assert.equal(await pairs(now, { fill: 8 }), STEPS.PAIRED);
+  assert.equal((await opened()).consumerKey, key);
+  await now.projects.remove(PROJECT);
+  assert.equal(now.projects.signer(PROJECT), null);
+  assert.deepEqual(now.port.keys(), []);
+});

@@ -31,8 +31,13 @@ func (l *orchestratorLadderLauncher) LaunchLadder(ctx context.Context, req orche
 	default:
 		return followUpRefused(userErr("the ladder cannot launch recipe %s for item %s", oneLine(req.Recipe), oneLine(w.ID)))
 	}
-	env := l.base.env
 	ctx = withServiceReadCache(withoutCheckout(ctx))
+	fresh, err := l.base.forLaunch(ctx)
+	if err != nil {
+		return followUpBusy(err)
+	}
+	l = &orchestratorLadderLauncher{base: fresh, merge: l.merge}
+	env := fresh.env
 	slug, err := env.repoSlug(w.Repo, checkoutOf(ctx, w.Repo))
 	if err != nil {
 		return followUpBusy(err)

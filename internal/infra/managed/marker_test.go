@@ -2841,6 +2841,10 @@ var runAccountGrants = setOf(
 	// sixth, and it adds a signature the phones verify to what it could do,
 	// nothing it could reach.
 	`google_kms_crypto_key_iam_member | "projects/${var.project}/roles/fugaroMailboxSigner" | crypto_key_id=local.mailbox_crypto_key_id | "serviceAccount:${var.orchestrator.account_id}@${var.project}.iam.gserviceaccount.com" | for_each= | perms=cloudkms.cryptoKeyVersions.useToSign`,
+	// The project's admins on the same key with the same one-permission role (the
+	// owner, 2026-12-29): var.operators' people and groups, who already write the
+	// marker themselves, so a signature adds no path to it.
+	`google_kms_crypto_key_iam_member | "projects/${var.project}/roles/fugaroMailboxSigner" | crypto_key_id=local.mailbox_crypto_key_id | each.value | for_each=toset(local.mailbox_admin_signers) [local.mailbox_admin_signers=local.mailbox_key_on || (local.mobile_on["key"] && local.mobile_on["role"]) ? [for m in var.operators : m if startswith(m, "user:") || startswith(m, "group:")] : []] | perms=cloudkms.cryptoKeyVersions.useToSign`,
 	// Reviewed for P5.1c's finding A (the resident tick's 401 reading its own
 	// node): the account's ONE grant on the Realtime Database, and the whole of
 	// what it reaches through it. The role is the tree's one-permission custom

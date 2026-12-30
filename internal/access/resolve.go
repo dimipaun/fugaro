@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -337,6 +338,25 @@ func FindMember(in Input, member string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// Place finds the person an address names on the roster, whatever the case of
+// either spelling. It returns the member to ask about and the input to ask
+// with, in which an implicit admin the machine spells another way is implicit
+// under that spelling too. "" is a person the roster does not name.
+func Place(in Input, address string) (Input, string, error) {
+	member, err := Member(address)
+	if err != nil {
+		return in, "", nil // an address no member can be built from is one no roster names
+	}
+	found, err := FindMember(in, member)
+	if err != nil {
+		return in, "", err
+	}
+	if !isImplicit(in, found) && slices.ContainsFunc(in.Implicit, func(m string) bool { return SameAddress(m, member) }) {
+		in.Implicit = append(slices.Clone(in.Implicit), found)
+	}
+	return in, found, nil
 }
 
 // SameAddress reports whether two addresses differ in case alone. One of them must

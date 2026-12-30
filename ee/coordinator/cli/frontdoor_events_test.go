@@ -41,11 +41,16 @@ func TestEventsAreReadOneWayByTheCLIAndTheFrontDoor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The CLI reads the queue of the person the fixture's config names (#7364).
+	id, err := orchestrator.PersonalOrchestratorID("aurora", "someone@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
 	// The log is written the way a run writes one: two entries, three and two
 	// minutes before the database's now, so --since has something on both sides
 	// of its cut to leave out and keep.
 	at := frontDoorEventsNow.Add(-3 * time.Minute)
-	audit, err := orchestrator.NewAudit(db, "aurora", func() (time.Time, bool) {
+	audit, err := orchestrator.NewAudit(db, id, func() (time.Time, bool) {
 		at = at.Add(time.Minute)
 		return at, true
 	})
@@ -78,8 +83,8 @@ func TestEventsAreReadOneWayByTheCLIAndTheFrontDoor(t *testing.T) {
 		cli   []string
 		wants []string
 	}{
-		{"the whole log", `{"id":"aurora"}`, nil, []string{"approved", "launched"}},
-		{"a cut at the server's clock", `{"id":"aurora","since":"1m30s"}`, []string{"--since", "1m30s"}, []string{"launched"}},
+		{"the whole log", `{"id":"` + id + `"}`, nil, []string{"approved", "launched"}},
+		{"a cut at the server's clock", `{"id":"` + id + `","since":"1m30s"}`, []string{"--since", "1m30s"}, []string{"launched"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"orchestrator", "events", "--json"}, tc.cli...)

@@ -54,6 +54,10 @@ requiring a well-formed one.
 
 `confirm/` (P6.2) is the spoken-confirmation state machine — the read-back, the fixed phrase, the timeout, the replay ledger and D128's refusals — with its own tests, its own mutation proof and `vectors.json` for P6.7's Go parity test; see `confirm/README.md`. It reuses `lease/`'s timestamp bound, recognises the phrase through `command/` (P6.1) and authorises `mailbox-schema/`'s action record (P6.3) field for field.
 
+`mailbox-answers/` is how a cancel or a merge the phone asked for ended: one exact sentence per
+code, which `actionAnswerCode` reads back. Go (`internal/mailbox/answers.go`) is held to the same
+`vectors.json`. No consumer in the app yet.
+
 `prompts/` (P6.5) is the prompt queue — queue by default, the count across accounts at a
 natural pause, "what's pending" per installation, expiry at D118's mailbox TTL, D173's two
 windows, the reminder schedule and the pending cap — and the interrupt policy: D160's set of

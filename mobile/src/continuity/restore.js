@@ -289,6 +289,7 @@ export function parseRestoreResponse({ status, body, consumerKeyFingerprint: pin
     refreshToken: parsed.refresh_token,
     customToken: parsed.custom_token,
     expiresIn: parsed.expires_in,
+    consumerPublicKey: parsed.consumer_public_key,
   });
 }
 
@@ -428,7 +429,7 @@ export async function restoreProject({
     entry: held,
     databaseUrl: parsed.databaseUrl,
     // What `ProjectSessionStore.putDetails` keeps, so that a restart opens it again.
-    details: Object.freeze({ api_key: parsed.apiKey, database_url: parsed.databaseUrl, role: parsed.role, policy: wirePolicyOf(created.session.policy) }),
+    details: Object.freeze({ api_key: parsed.apiKey, database_url: parsed.databaseUrl, role: parsed.role, policy: wirePolicyOf(created.session.policy), consumer_public_key: parsed.consumerPublicKey }),
   });
 }
 

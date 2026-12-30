@@ -233,3 +233,14 @@ func TestResumeNoPRKeepsTheDraftFallback(t *testing.T) {
 		t.Fatalf("rec = %+v, err = %v; want a draft", rec, err)
 	}
 }
+
+// TestResumeOnAPublicRepository: a resume reads no comments, so
+// followup.allow_public does not gate it.
+func TestResumeOnAPublicRepository(t *testing.T) {
+	h := followUpHarness(t, "", nil)
+	paused(t, h, "implement")
+	h.editState(t, func(st *fake.State) { st.Public = true })
+	h.followUpSpec(t, resumeTask(h, "Carry the change on"))
+	rec, err := h.run(t, implement("resumed"), review("ship", 0))
+	mustReady(t, rec, err)
+}

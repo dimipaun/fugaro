@@ -307,6 +307,7 @@ export function parsePairResponse({ status, body, consumerKeyFingerprint: pinned
     refreshToken: parsed.refresh_token,
     customToken: parsed.custom_token,
     expiresIn: parsed.expires_in,
+    consumerPublicKey: parsed.consumer_public_key,
   });
 }
 
@@ -562,6 +563,6 @@ async function pairOnce({
     entry,
     databaseUrl: parsed.databaseUrl,
     // What `ProjectSessionStore` keeps, to open the session again after a restart.
-    details: Object.freeze({ api_key: parsed.apiKey, database_url: parsed.databaseUrl, role: parsed.role, policy: wirePolicyOf(created.session.policy) }),
+    details: Object.freeze({ api_key: parsed.apiKey, database_url: parsed.databaseUrl, role: parsed.role, policy: wirePolicyOf(created.session.policy), consumer_public_key: parsed.consumerPublicKey }),
   });
 }
