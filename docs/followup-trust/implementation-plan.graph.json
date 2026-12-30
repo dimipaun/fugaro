@@ -1,0 +1,292 @@
+{
+ "schema_version": 3,
+ "plan": "docs/followup-trust/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "C1",
+   "title": "the shapes the parts share",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/trust.go",
+     "internal/gitprov/gitprov.go",
+     "internal/creds/followuptrust.go",
+     "internal/access/accounts.go",
+     "internal/access/accounts_test.go",
+     "docs/followup-trust/contract.md"
+    ]
+   }
+  },
+  {
+   "id": "T1",
+   "title": "every author's reason is shown",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/followup/trust.go",
+     "internal/followup/trust_test.go",
+     "internal/followup/select.go",
+     "internal/followup/select_test.go",
+     "internal/followup/snapshot.go",
+     "internal/followup/snapshot_test.go",
+     "internal/followup/prompt.go",
+     "internal/followup/prompt_test.go",
+     "internal/runner/followup.go",
+     "internal/runner/followup_test.go",
+     "internal/runner/report.go",
+     "internal/runstore/runstore.go",
+     "internal/runstore/runstore_test.go",
+     "schemas/result.schema.json",
+     "schemas/run-summary.schema.json",
+     "internal/cli/diagnose.go",
+     "internal/cli/diagnose_test.go",
+     "internal/e2e/cloud_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "GitHub says who can write",
+   "run": null,
+   "version": null,
+   "size": 1.5,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/github/trust.go",
+     "internal/gitprov/github/trust_test.go",
+     "internal/gitprov/github/comments.go",
+     "internal/gitprov/github/github.go",
+     "internal/gitprov/github/github_test.go",
+     "internal/gitprov/github/merge.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "Bitbucket says who reviews",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/bitbucket/trust.go",
+     "internal/gitprov/bitbucket/trust_test.go",
+     "internal/gitprov/bitbucket/comments.go",
+     "internal/gitprov/bitbucket/comments_test.go",
+     "internal/gitprov/bitbucket/testdata/default_reviewers.json",
+     "internal/gitproxy/rules.go",
+     "internal/gitproxy/rules_test.go",
+     "internal/credsvc/bitbucketproxy.go",
+     "internal/credsvc/bitbucketproxy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "link a person to their accounts",
+   "run": null,
+   "version": null,
+   "size": 2.5,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/access/accounts_write.go",
+     "internal/access/accounts_write_test.go",
+     "internal/cli/user_link.go",
+     "internal/cli/user_link_test.go",
+     "internal/cli/user.go",
+     "internal/cli/user_ls.go",
+     "internal/cli/root.go",
+     "internal/cli/report_exempt.go",
+     "internal/cli/report_census_test.go",
+     "internal/cli/report_json_fixtures_test.go",
+     "internal/cli/managed_require_test.go",
+     "internal/cli/noprompt_harness_test.go",
+     "internal/cli/docs_desktop_console_test.go",
+     "website/content/cli-reference.md",
+     "console/docs/json-contract.md"
+    ]
+   }
+  },
+  {
+   "id": "T6",
+   "title": "the service says who holds a role",
+   "run": null,
+   "version": null,
+   "size": 2.5,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/followuptrust.go",
+     "internal/credsvc/followuptrust_test.go",
+     "internal/credsvc/server.go",
+     "internal/credsvc/audit.go",
+     "internal/credsvc/wire.go",
+     "internal/credsvc/localruns_test.go",
+     "internal/credsvc/slip_test.go",
+     "internal/cli/credentials_serve.go",
+     "docs/local-runs/contract-local-claim.md",
+     ".claude/rules/credentials-service.md"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "a follow-up asks who counts",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/trust.go",
+     "internal/runner/trust_test.go",
+     "internal/runner/followup.go",
+     "internal/runner/report.go",
+     "internal/creds/followuptrust_client.go",
+     "internal/creds/followuptrust_client_test.go",
+     "internal/gitprov/fake/fake.go",
+     "SECURITY.md",
+     "website/content/security.md"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "the docs and the skills",
+   "run": null,
+   "version": null,
+   "size": 1.5,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/design/v1.md",
+     "docs/git-providers.md",
+     "docs/repo-settings.md",
+     "plugin/skills/working/SKILL.md",
+     "plugin/skills/working/reference/followup.md",
+     "plugin/skills/setup/SKILL.md",
+     "plugin/skills/setup/reference/decisions.md",
+     "docs/gcp-live-checklist.md",
+     "docs/releases/v*.md"
+    ]
+   }
+  },
+  {
+   "id": "I1",
+   "title": "the sides joined",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/user_link_e2e_test.go",
+     "internal/runner/trust_hosts_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O1",
+   "title": "Check 1850, owner-run",
+   "run": null,
+   "version": null,
+   "size": 0.1,
+   "tier": "trivial",
+   "footprint": {
+    "prediction": true,
+    "paths": []
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T2",
+   "needs": "C1",
+   "reason": "it implements TrustReader"
+  },
+  {
+   "task": "T3",
+   "needs": "C1",
+   "reason": "it implements TrustReader"
+  },
+  {
+   "task": "T3",
+   "needs": "O1",
+   "reason": "whether a real token may read the reviewers, and the fields the answer has"
+  },
+  {
+   "task": "T4",
+   "needs": "C1",
+   "reason": "it calls TrustReader and the route by the shapes the contract settles"
+  },
+  {
+   "task": "T4",
+   "needs": "T1",
+   "reason": "it calls Undecided and fills the reasons T1 shows, in the same files"
+  },
+  {
+   "task": "T5",
+   "needs": "C1",
+   "reason": "it writes the map whose shape the contract settles"
+  },
+  {
+   "task": "T6",
+   "needs": "C1",
+   "reason": "it reads the map and answers the wire the contract settles"
+  },
+  {
+   "task": "T7",
+   "needs": "T5",
+   "reason": "the plugin test checks the command the skills name"
+  },
+  {
+   "task": "I1",
+   "needs": "C1",
+   "reason": "it joins the sides of the contract"
+  },
+  {
+   "task": "I1",
+   "needs": "T2",
+   "reason": "the test reads the real GitHub adapter"
+  },
+  {
+   "task": "I1",
+   "needs": "T3",
+   "reason": "the test reads the real Bitbucket adapter"
+  },
+  {
+   "task": "I1",
+   "needs": "T4",
+   "reason": "the test asks through the real client"
+  },
+  {
+   "task": "I1",
+   "needs": "T5",
+   "reason": "the test links with the real command"
+  },
+  {
+   "task": "I1",
+   "needs": "T6",
+   "reason": "the test is answered by the real route"
+  }
+ ]
+}
