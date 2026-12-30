@@ -33,6 +33,12 @@ func secretsSetTogether(cmd *cobra.Command, o secretsOptions, names []string) er
 		return err
 	}
 	defer env.Close()
+	repo := ""
+	if !o.projectWide {
+		if repo, err = checkoutRepoOrEmpty(ctx); err != nil {
+			return err
+		}
+	}
 	for i, name := range names {
 		// The word is not quoted: a value typed in a name's place must not be echoed.
 		if len(env.lc.WorkflowSecrets[name].AllowDataTo) == 0 {
@@ -40,6 +46,10 @@ func secretsSetTogether(cmd *cobra.Command, o secretsOptions, names []string) er
 		}
 		if slices.Contains(names[:i], name) {
 			return userErr("name %d is given twice; nothing was stored", i+1)
+		}
+		// As with one name, a checkout the entry leaves out does not write the copy others read.
+		if repo != "" && !projectScopeName(env.lc, name, repo) {
+			return userErr("name %d is not shared with this checkout's repository; add --project-wide to store it for the others", i+1)
 		}
 	}
 	if err := accessGateProject(ctx, env.lc, nil, "nothing was written", "storing the project's copy of a secret"); err != nil {

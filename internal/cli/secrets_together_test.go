@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
@@ -28,10 +30,12 @@ const (
 func togetherFixture(t *testing.T, failing string) *[]intake.CreateRequest {
 	t.Helper()
 	secretsFixture(t)
+	appCheckout(t)
 	projectSecretFixture(t, "workflow_secrets:\n"+
 		"  registry-username: { allow_data_to: [acme/app] }\n"+
 		"  registry-password: { allow_data_to: [acme/app] }\n"+
 		"  for-nobody: { allow_data_to: [] }\n"+
+		"  for-web: { allow_data_to: [acme/web] }\n"+
 		"credentials_service:\n  url: "+intakeTestCredentialsURL+"\n")
 	sent := &[]intake.CreateRequest{}
 	prev := secretsIntakeDo
@@ -97,6 +101,7 @@ func TestSecretsSetTogetherStoresNothingItRefuses(t *testing.T) {
 		"a pasted value":       {[]string{"registry-username", togetherPass}, both, "name 2"},
 		"a pasted value first": {[]string{togetherPass, "registry-username"}, both, "name 1"},
 		"listed for nobody":    {[]string{"registry-username", "for-nobody"}, both, "name 2"},
+		"not this checkout's":  {[]string{"registry-username", "for-web"}, both, "name 2"},
 		"a name twice":         {[]string{"registry-username", "registry-username"}, both, "name 2"},
 		"too few lines":        {two, togetherUser + "\n", "1 line"},
 		"too many lines":       {two, both + "one-more\n", "2 names"},
@@ -132,6 +137,30 @@ func TestSecretsSetTogetherRefusesAnAgentSession(t *testing.T) {
 	_, _, err := executeStdin(t, togetherUser+"\n"+togetherPass+"\n", "secrets", "set", "registry-username", "registry-password")
 	if err == nil || len(*sent) != 0 {
 		t.Errorf("err = %v after %d stores, want a refusal and none", err, len(*sent))
+	}
+}
+
+func TestSecretsSetTogetherProjectWideNeedsNoCheckout(t *testing.T) {
+	sent := togetherFixture(t, "")
+	_, errOut, err := executeStdin(t, togetherUser+"\n"+togetherPass+"\n", "secrets", "set", "registry-username", "for-web", "--project-wide")
+	if err != nil || len(*sent) != 2 {
+		t.Errorf("err = %v after %d stores, want both (%s)", err, len(*sent), errOut)
+	}
+}
+
+func TestSecretsSetTogetherNeedsAProjectAdmin(t *testing.T) {
+	f := accessFixture(t, false)
+	sm := gcpfake.NewSecrets(t)
+	f.rewriteConfig(t, "endpoints: { no_auth: true }", "endpoints: { secret_manager: "+sm.URL+"/, no_auth: true }")
+	f.appendConfig(t, "workflow_secrets:\n  registry-username: { allow_data_to: [acme/app] }\n  registry-password: { allow_data_to: [acme/app] }\n"+
+		"credentials_service:\n  url: "+intakeTestCredentialsURL+"\n")
+	accessAs(t, f.db, accessAdminAddr,
+		userStored(t, accessMember(t, accessAdminAddr), accesslib.RoleAdmin, accessRepoCanon))
+	seen := fakeIntakeCalls(t, nil)
+	_, _, err := executeStdin(t, togetherUser+"\n"+togetherPass+"\n", "secrets", "set", "registry-username", "registry-password", "--project-wide")
+	accessRefused(t, err, "nothing was written", "admin at project scope", accessRepoCanon)
+	if len(*seen) != 0 {
+		t.Errorf("%d stores after the refusal", len(*seen))
 	}
 }
 

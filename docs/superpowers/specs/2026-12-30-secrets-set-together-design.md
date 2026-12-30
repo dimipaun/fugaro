@@ -14,7 +14,7 @@
 
 ## Behavior
 
-1. **Names.** With two or more, each must be in the project's `workflow_secrets` with a non-empty `allow_data_to`, and appear once. Otherwise nothing is asked for or stored. The refusal gives the position ("name 2"), never the word: it may be a pasted value.
+1. **Names.** With two or more, each must be in the project's `workflow_secrets` with a non-empty `allow_data_to`, and appear once. From a checkout whose repository a name does not list, `--project-wide` is needed, as with one name. Otherwise nothing is asked for or stored. The refusal gives the position ("name 2"), never the word: it may be a pasted value.
 2. **Flags.** `--project-wide`, `--json` and the project flags work. `--repo`, `--allow-data-to`, `--dry-run` and the record flags (such as `--expires`) are refused with several names.
 3. **Before any value is asked for:** the same access check, address check and agent-session refusal as for one name.
 4. **Values.** At a terminal, one hidden prompt per name, in order. Otherwise stdin holds one line per name, in order; a missing or extra line stores nothing. Every value is checked before the first is stored. Ctrl-C at any prompt stores nothing.
