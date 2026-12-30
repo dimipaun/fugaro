@@ -425,6 +425,44 @@ func TestARerunThatNamesNoTestKeepsTheFirstRunsName(t *testing.T) {
 	}
 }
 
+// TestALongSecretInTheFirstRunsNameLeavesNoFragment: the reason keeps only the
+// end of a long test name, and a cut secret no longer matches the redaction.
+func TestALongSecretInTheFirstRunsNameLeavesNoFragment(t *testing.T) {
+	const part = "Qz7"
+	secret := strings.Repeat(part, 40)
+	script := `#!/bin/sh
+fails=""
+case "$FUGARO_VERIFY_SCOPE" in run|retry)
+  mkdir -p build/test-results
+  body=""
+  [ "$FUGARO_VERIFY_SCOPE" = retry ] || body='<failure message="boom"/>'
+  name=alpha
+  [ "$FUGARO_VERIFY_SCOPE" = retry ] || name=leak` + secret + `
+  echo "<testsuite name=\"suite\"><testcase classname=\"pkg.Suite\" name=\"$name\">$body</testcase></testsuite>" > build/test-results/TEST-suite.xml
+  exit 1 ;;
+esac
+` + flakeSuite
+	h := flakeHarness(t, flakeCfg(t, "", true), script)
+	h.deps.Env = append(filterEnv(h.deps.Env, "ANTHROPIC_API_KEY"), "ANTHROPIC_API_KEY="+secret)
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "the first test run failed pkg.Suite.leak[REDACTED]; the rerun failed and named no failed test"
+	if rec.Reason != want {
+		t.Errorf("reason %q, want %q", rec.Reason, want)
+	}
+	fragment := strings.Repeat(part, 3)
+	for name, body := range allObjects(t, h.bucket) {
+		if strings.Contains(body, fragment) {
+			t.Errorf("%s holds a fragment of the secret", name)
+		}
+	}
+	if pr := onlyPR(t, h.provider); strings.Contains(pr.Title+pr.Body, fragment) {
+		t.Error("the pull request holds a fragment of the secret")
+	}
+}
+
 // TestFinalVerifyRunsAnUnfinishedSuiteAgain: a command that failed with every
 // reported test passed gets the second whole attempt.
 func TestFinalVerifyRunsAnUnfinishedSuiteAgain(t *testing.T) {
