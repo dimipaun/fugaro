@@ -33,6 +33,7 @@ The subtree's read rule covers both. Clients cannot write either.
 - `waiting` is every item the sweep times, in every node. `since` restarts when a hold begins or ends; held work is never overdue. A launch held by an earlier, cut launch of the same run stops counting as held after 24 hours, and is overdue; `ask_since` marks a `since` that counts such a hold.
 - `refused_reissues` counts the re-issues the item itself was refused, per run. An outage, a cap, a full project and a claim count for nothing. At three, past the ready deadline, the attempt ends and the item is `failed`.
 - An overdue item asks one `overdue-*` question on the state node, 20 at a time; the daemon closes it once the item moves on. An overdue `review` item is only shown.
+- An item in `upstream` waits because its upstream's runs, or the run index, cannot be looked up. After 30 minutes one question asks for all such items.
 - Answering the question about a run nothing can read marks its item `failed`.
 - A cycle that did not read every node leaves the counts and the list as they were.
 - Nothing is written without the lease.

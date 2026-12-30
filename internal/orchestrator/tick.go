@@ -66,6 +66,13 @@ type Tick struct {
 	// Upstream reads what an `@item:` or publications_from edge builds on; with
 	// none, such an item waits.
 	Upstream UpstreamRead
+	// IndexedThrough is the moment the run index Upstream finds later runs in
+	// is complete through, or an error where it does not tell. With none, an
+	// absent publication is waited for and never a question.
+	IndexedThrough func(context.Context) (time.Time, error)
+	// missing is when a cycle first found each publication absent, by node, item,
+	// entry and the upstream's phase and run. A restart forgets it, which only waits again.
+	missing map[string]time.Time
 	// Launcher starts one run for one attempt, under the run id the state has
 	// already recorded.
 	Launcher Launcher
@@ -638,6 +645,10 @@ type cycle struct {
 	swept   bool
 	// nodeCross is cross as each node's own upstream step left it, by node index.
 	nodeCross map[int]crossPhases
+	// unreadUpstream is why each item's upstream could not be looked up, by
+	// sweepKey, and indexErr why the run index does not say how far it goes.
+	unreadUpstream map[string]error
+	indexErr       error
 	// ladderSince is the busy clock of the item the ladder is on.
 	ladderSince time.Time
 }

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"gocloud.dev/blob"
 
@@ -34,14 +33,17 @@ func supPut(t *testing.T, f *cloudFixture, id string, pr int, status runstore.St
 		rec.Outcome = runstore.OutcomeReady
 	}
 	writeRecord(t, f, id, rec)
+}
+
+// supFold folds f's runs into the run index, as the history job does.
+func supFold(t *testing.T, f *cloudFixture) {
+	t.Helper()
 	b, err := blob.OpenBucket(context.Background(), f.bucket)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	if err := runstore.PutPRIndex(context.Background(), b, runstore.PRIndexEntry{RunID: id, Slug: appSlug, PR: pr, Kind: runstore.PRIndexFollowed, At: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	foldedIndex(t, b)
 }
 
 // supWait makes supDown a run that pinned waits and replaced bumped.
@@ -119,6 +121,7 @@ func TestRunsShowSupersededByAFollowUp(t *testing.T) {
 	supPut(t, f, supUp, 7, runstore.StatusSucceeded, published("api", "2.0.0-a"))
 	supPut(t, f, supFollow, 7, runstore.StatusSucceeded, published("api", "2.0.0-b"))
 	supWait(t, f, []runstore.WaitsOn{supPin("api", "2.0.0-a", supUp)})
+	supFold(t, f)
 	if lines, sup := supShow(t); !slices.Equal(lines, []string{"Superseded: api 2.0.0-a by 2.0.0-b"}) || len(sup) != 1 {
 		t.Errorf("a follow-up's version: %q, %+v", lines, sup)
 	}
@@ -126,6 +129,7 @@ func TestRunsShowSupersededByAFollowUp(t *testing.T) {
 	// The newest ready run is older than the one the pin came from.
 	supPut(t, f, "20261031-103000-dd44", 7, runstore.StatusFailed, published("api", "2.0.0-c"))
 	supWait(t, f, []runstore.WaitsOn{supPin("api", "2.0.0-c", "20261031-103000-dd44")})
+	supFold(t, f)
 	if lines, sup := supShow(t); len(lines) != 0 || len(sup) != 0 {
 		t.Errorf("an older run supersedes: %q, %+v", lines, sup)
 	}
@@ -142,14 +146,18 @@ func TestRunsShowSupersededBumpedLater(t *testing.T) {
 		return runindex.Entry{RunID: id, Slug: appSlug, PR: 9,
 			Record: &runstore.Record{Bumped: []runstore.Bump{{Name: "api", From: from, To: "2.0.0", By: runstore.BumpByReleased}}}}
 	}
+	otherPR, otherRepo := entry(later, "2.0.0-a"), entry(later, "2.0.0-a")
+	otherPR.PR, otherRepo.Slug = 10, mustSlug("github", "acme/lib")
 	for name, tc := range map[string]struct {
 		entry runindex.Entry
 		want  int
 	}{
-		"the pin":        {entry(later, "2.0.0-a"), 0},
-		"another pin":    {entry(later, "1.0.0-a"), 1},
-		"an earlier run": {entry(supFollow, "2.0.0-a"), 1},
-		"no record":      {runindex.Entry{RunID: later, Slug: appSlug, PR: 9}, 1},
+		"another pull request": {otherPR, 1},
+		"another repository":   {otherRepo, 1},
+		"the pin":              {entry(later, "2.0.0-a"), 0},
+		"another pin":          {entry(later, "1.0.0-a"), 1},
+		"an earlier run":       {entry(supFollow, "2.0.0-a"), 1},
+		"no record":            {runindex.Entry{RunID: later, Slug: appSlug, PR: 9}, 1},
 	} {
 		lsIndex(t, &indexFake{entries: []runindex.Entry{tc.entry}})
 		if lines, sup := supShow(t); len(lines) != tc.want || len(sup) != tc.want {
