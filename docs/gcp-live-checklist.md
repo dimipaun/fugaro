@@ -31700,7 +31700,7 @@ sh scripts/live-checks/check1810.sh
 
 ## Check 1830: a run publishes while its agent works (a sandbox repository that publishes a prerelease, never `belong`; run by you; NOT RUN)
 
-**NOT RUN.** [`docs/early-publish/`](early-publish/implementation-plan.md) **U1**. **Owner-run**, after the release carrying it and `fugaro update`. The repository's workflow has a publication `client-lib` with `publish_at: on_request` and a registry secret, as in [usage](upstream-handoff/usage.md#publish-early). `<A>` and `<B>` are the two runs' IDs.
+**NOT RUN.** [`docs/early-publish/`](early-publish/implementation-plan.md) **U1**. **Owner-run**, after the release carrying it and `fugaro update`. The repository's workflow has a publication `client-lib` with `publish_at: on_request` and a registry secret, as in [usage](upstream-handoff/usage.md#publish-early); `git.pr.checkpoints` and `git.pr.early_draft` are not off. `<A>` and `<B>` are the two runs' IDs.
 
 ```bash
 # === Check 1830: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -31712,9 +31712,9 @@ echo "Check 1830 ready"
 ```
 
 1. Write `/tmp/chk1830-a.md`: first line `# Task: Check 1830 upstream`, then a small change to the library, "Publish `client-lib` early, once that change is committed", and a second, longer change after it. Launch it: `fugaro run --title "Check 1830 upstream" --task-file /tmp/chk1830-a.md --publish client-lib`.
-2. While `<A>` runs, repeat `fugaro logs <A>` until it reports the publication. Write `/tmp/chk1830-b.md` (first line `# Task: Check 1830 downstream`, then any change that uses the library) and run `fugaro run --title "Check 1830 downstream" --task-file /tmp/chk1830-b.md --publication-from <A>:client-lib`. **FACT:** it starts, and `fugaro runs ls` shows `<A>` still running.
-3. When `<A>` has ended, search `fugaro logs <A>` and the transcripts under its folder in the runs bucket for the secret's value. **FACT:** neither holds it.
-4. **FACT:** `<A>` did not end out of memory.
+2. While `<A>` runs, repeat `fugaro runs show <A>` until its Publications section reads `client-lib <version> published`. Write `/tmp/chk1830-b.md` (first line `# Task: Check 1830 downstream`, then any change that uses the library) and run `fugaro run --title "Check 1830 downstream" --task-file /tmp/chk1830-b.md --publication-from <A>:client-lib`. **FACT:** it starts, and `fugaro runs ls` shows `<A>` still running.
+3. When `<A>` has ended, search `fugaro logs <A>` and the transcripts for the secret's value. Its pull request gives their path after `Transcripts and verify records:`, and `fugaro config show` the bucket (`runs_bucket`): `gcloud storage cat 'gs://<bucket>/<path>transcripts/*'`. **FACT:** neither holds it.
+4. `fugaro runs show <A>`. **FACT:** it did not end out of memory.
 
 **Passes when** steps 2 to 4 hold. **Fails when** the version appears only after `<A>` ends, the second launch is refused, or the value is found: then replace the secret at once.
 
@@ -31735,8 +31735,8 @@ fugaro config show 2>&1 | grep -qi belong && { echo "Check 1831 stopped: never b
 echo "Check 1831 ready"
 ```
 
-1. Queue and approve two items. A has `publish: [client-lib]` and a brief that says to publish early. B has `publications_from` naming A's item and `client-lib`, and no `@item:` context. **FACT:** B starts while A is still running.
-2. Let A change the library after that, in a fix round or at its end. **FACT:** `fugaro orchestrator state` shows B's note saying its version is superseded, and `fugaro runs show` on B's run prints a `Superseded:` line.
+1. Queue two items with `fugaro orchestrator patch -f <file>` (`work_item_upsert`), then approve both (`work_item_approve`). A has `publish: [client-lib]` and a brief that says to publish early, then to change the library and publish `client-lib` again. B has `publications_from` naming A's item and `client-lib`, and no `@item:` context. **FACT:** B starts while A is still running.
+2. Wait until `fugaro runs show` on A's run lists the second version. **FACT:** `fugaro orchestrator state` shows B's note saying its version is superseded, and `fugaro runs show` on B's run prints a `Superseded:` line.
 3. Merge A and release it. **FACT:** the bump replaces B's version with the released one, and B's note is gone.
 
 **Passes when** steps 1 to 3 hold. **Fails when** B waits for A's review, no note appears, or the bump finds no release: then `released` must answer for the replaced version too.
