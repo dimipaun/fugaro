@@ -18,6 +18,9 @@
      "internal/creds/followuptrust.go",
      "internal/access/accounts.go",
      "internal/access/accounts_test.go",
+     "internal/access/access.go",
+     "internal/gitprov/kinds_test.go",
+     "internal/budget/rules/access_test.go",
      "docs/followup-trust/contract.md"
     ]
    }
@@ -40,8 +43,10 @@
      "internal/followup/snapshot_test.go",
      "internal/followup/prompt.go",
      "internal/followup/prompt_test.go",
+     "internal/followup/testdata/prompt_*.golden",
      "internal/runner/followup.go",
      "internal/runner/followup_test.go",
+     "internal/runner/testdata/fucomment_*.md",
      "internal/runner/report.go",
      "internal/runstore/runstore.go",
      "internal/runstore/runstore_test.go",
@@ -86,6 +91,7 @@
      "internal/gitprov/bitbucket/trust_test.go",
      "internal/gitprov/bitbucket/comments.go",
      "internal/gitprov/bitbucket/comments_test.go",
+     "internal/gitprov/bitbucket/bitbucket_test.go",
      "internal/gitprov/bitbucket/testdata/default_reviewers.json",
      "internal/gitproxy/rules.go",
      "internal/gitproxy/rules_test.go",
@@ -110,6 +116,7 @@
      "internal/cli/user_link_test.go",
      "internal/cli/user.go",
      "internal/cli/user_ls.go",
+     "internal/cli/user_ls_me_test.go",
      "internal/cli/root.go",
      "internal/cli/report_exempt.go",
      "internal/cli/report_census_test.go",
@@ -119,7 +126,11 @@
      "internal/cli/docs_desktop_console_test.go",
      "website/content/cli-reference.md",
      "console/docs/json-contract.md",
-     "scripts/live-checks/lib/fugaro-surface.tsv"
+     "scripts/live-checks/lib/fugaro-surface.tsv",
+     "internal/gitprov/kinds_test.go",
+     "console/test/fixtures/members.json",
+     "console/src/main/ipc.ts",
+     "console/test/unit/ipc.test.ts"
     ]
    }
   },
@@ -187,6 +198,9 @@
      "docs/design/v1.md",
      "docs/git-providers.md",
      "docs/repo-settings.md",
+     "docs/dogfooding.md",
+     "internal/cli/run.go",
+     "website/content/cli-reference.md",
      "plugin/skills/working/SKILL.md",
      "plugin/skills/working/reference/followup.md",
      "plugin/skills/setup/SKILL.md",
