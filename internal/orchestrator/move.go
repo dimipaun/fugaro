@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -82,8 +83,12 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 		for _, w := range moved {
 			copied[w.ID] = true
 		}
-		for _, w := range s.WorkItems {
-			if err := handOverClaim(ctx, db, from, to, w); err != nil {
+		claims, err := shardClaims(ctx, db, from, s, shard)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, path := range claims {
+			if err := handOverClaim(ctx, db, from, to, path); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -98,17 +103,40 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 	return nil, nil, fmt.Errorf("%w: it was written during every attempt to move it", ErrStateMoved)
 }
 
-// handOverClaim gives from's claim of a plan task to to, which could never
-// start the task again otherwise (Claim.Take). Any other item's claim is keyed
-// by its orchestrator, so to takes a new one.
-func handOverClaim(ctx context.Context, db CAS, from, to string, w WorkItem) error {
-	if w.PlanTask == "" {
-		return nil
+// shardClaims is the claim of every plan task of one node: its items', and those
+// of the tasks it no longer carries, whose archived line does not name the plan
+// task. Any other item's claim is keyed by its orchestrator, so the target takes
+// a new one.
+func shardClaims(ctx context.Context, db QueueDB, from string, s State, shard Shard) ([]string, error) {
+	var tasks []string
+	for _, w := range s.WorkItems {
+		if w.PlanTask != "" {
+			tasks = append(tasks, w.PlanTask)
+		}
 	}
-	path, err := ClaimPath(ClaimRef(from, w))
+	keys, err := db.Keys(ctx, ClaimsRoot)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	for _, key := range keys {
+		if t, err := budget.Unkey(key); err == nil && isPlanTask(t) && LaunchShard(t) == shard && !slices.Contains(tasks, t) {
+			tasks = append(tasks, t)
+		}
+	}
+	paths := make([]string, 0, len(tasks))
+	for _, t := range tasks {
+		path, err := ClaimPath(ItemRef{Orchestrator: from, Item: t})
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, nil
+}
+
+// handOverClaim gives from's claim of a plan task to to, which could never
+// start the task again otherwise (Claim.Take).
+func handOverClaim(ctx context.Context, db CAS, from, to, path string) error {
 	c := Claim{db: db, agentID: from}
 	for range claimAttempts {
 		etag, doc, found, err := c.read(ctx, path)

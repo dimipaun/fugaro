@@ -788,10 +788,10 @@ func (d *orchestratorDaemon) migrate(ctx context.Context) error {
 func (d *orchestratorDaemon) adopt(ctx context.Context) {
 	// Until `fugaro update` moves the project's old queue, its items name runs
 	// this daemon would adopt a second time.
-	if old, err := orchestrator.ReadState(ctx, d.db, d.lc.Name, orchestrator.RoleOrchestrator); err != nil {
+	if old, kept, err := orchestrator.MoveQueue(ctx, d.db, d.lc.Name, d.id, orchestrator.RoleOrchestrator, true); err != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: the runs already in flight were not adopted: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 		return
-	} else if len(old.WorkItems) > 0 {
+	} else if len(old)+len(kept) > 0 {
 		fmt.Fprintf(d.warn, "orchestrator %s: the project's old queue is not moved yet: run fugaro update\n", safetext.Field(d.id))
 		return
 	}

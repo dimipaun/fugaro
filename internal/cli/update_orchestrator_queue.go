@@ -21,7 +21,7 @@ func (e *initEngine) moveOrchestratorQueue(ctx context.Context) {
 		return
 	}
 	fail := func(err error) {
-		r.warn(fmt.Sprintf("the project's old orchestrator queue was not moved to yours: %s", safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("the old orchestrator queue was not moved: %s", safetext.FieldErr(err)))
 	}
 	db, err := newBudgetClient(ctx, e.lc.Budget.RTDBURL, e.lc.Endpoints.NoAuth)
 	if err != nil {

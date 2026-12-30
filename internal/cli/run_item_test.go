@@ -312,3 +312,44 @@ func seedApprovedItem(t *testing.T, f *cloudFixture, id string) orchestrator.Sta
 	f.ledgerDB.Set(orchestratorPath(t, orchestrator.StateNode), json.RawMessage(raw))
 	return s
 }
+
+// The launch that spends the approval's last attempt is not retried, so it
+// promises no retry.
+func TestTheLastAttemptPromisesNoRetry(t *testing.T) {
+	f := newCloudFixture(t)
+	adoptedBudget(t, f)
+	const runID = "20261201-120000-b3c4"
+	s := seedApprovedItem(t, f, runID)
+	w := s.WorkItems[0]
+	first, digest, at := "20261201-110000-a1b2", orchestrator.SpecDigest(w), w.Approved.At
+	failed, ended, queued := orchestrator.OutcomeFailed, orchestrator.PhaseFailed, orchestrator.PhaseQueued
+	for _, op := range []orchestrator.WorkItemOp{
+		{ID: runID, Intent: &orchestrator.IntentOp{ID: orchestrator.IntentID(runID, 1), RunID: &first, SpecDigest: &digest, ApprovalAt: &at}},
+		{ID: runID, Intent: &orchestrator.IntentOp{ID: orchestrator.IntentID(runID, 1), Outcome: &failed}},
+		{ID: runID, Phase: &ended},
+		{ID: runID, Phase: &queued},
+	} {
+		next, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{{Op: orchestrator.OpWorkItemUpsert, WorkItem: &op}}},
+			orchestrator.Actor{Class: orchestrator.Daemon, Now: orchestratorTestNow})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s = next
+	}
+	raw, err := orchestrator.EncodeState(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ledgerDB.Set(orchestratorPath(t, orchestrator.StateNode), json.RawMessage(raw))
+	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
+	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--run-id", runID, "Fix the flaky test")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if w := launchItems(t, f).WorkItems[0]; w.RunID != runID || w.Attempts != 2 || w.Approved != nil {
+		t.Fatalf("the launch is not the approval's last attempt: %+v\n%s", w, errOut)
+	}
+	if strings.Contains(errOut, "retries it once") {
+		t.Errorf("the launch promises a retry nothing makes:\n%s", errOut)
+	}
+}

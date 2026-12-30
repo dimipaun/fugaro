@@ -808,7 +808,7 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	}
 	slug, ts, err := l.prepare(ctx, spec, brief, runID)
 	if err != nil {
-		return "", repoLaunchRefusal(spec, tagLaunchError(err))
+		return "", holdForPool(repoLaunchRefusal(spec, tagLaunchError(err)))
 	}
 	res, err := launchRun(ctx, l.env, slug, ts, time.Now())
 	if err != nil {
@@ -817,12 +817,14 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	return res.RunID, nil
 }
 
-// holdForPool marks a pool or slip refusal as one that holds the launch until it
-// lifts (D5047): it is about the daemon's operator, never the item.
+// holdForPool marks a pool, slip or routing refusal as one that holds the launch
+// until it lifts (D5047): it is about the daemon's operator or the project's
+// routing, never the item.
 func holdForPool(err error) error {
 	var none *noPoolError
 	var several *multiplePoolsError
 	var slip *noSlipError
+	var route *noRouteError
 	var by string
 	switch {
 	case errors.As(err, &none):
@@ -831,6 +833,8 @@ func holdForPool(err error) error {
 		by = "the operator's choice of pool: fugaro accounts pool designate NAME"
 	case errors.As(err, &slip):
 		by = "a slip: " + slip.cause
+	case errors.As(err, &route):
+		by = "a route for " + oneLineCLI(route.model) + ": fugaro routing set"
 	default:
 		return err
 	}

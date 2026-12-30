@@ -256,6 +256,9 @@ func TestRetryIsMarkedForTheGate(t *testing.T) {
 		if !req.Retry || !slices.Contains(req.Own, retryFirstRun) || !slices.Contains(req.Own, retryRun) || !slices.Contains(req.Own, "20261107-093000-dddd") {
 			t.Fatalf("follow-up %d: retry %v, own %v", i, req.Retry, req.Own)
 		}
+		if req.First != retryFirstRun {
+			t.Fatalf("follow-up %d: the approval's first attempt is %q, want %q", i, req.First, retryFirstRun)
+		}
 	}
 
 	h.reader.reports = append(h.reader.reports, orchestrator.RunReport{RunID: retryRun, Started: true, Finished: true, Outcome: orchestrator.OutcomeFailed})
@@ -263,7 +266,7 @@ func TestRetryIsMarkedForTheGate(t *testing.T) {
 	h.approveAgain(t)
 	h.step()
 	wantFollowed(t, h, f, 3, retryThirdRun)
-	if f.got[2].Retry {
+	if f.got[2].Retry || f.got[2].First != "" {
 		t.Fatal("the first attempt under a new approval is marked a retry")
 	}
 

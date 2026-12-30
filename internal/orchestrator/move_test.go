@@ -313,3 +313,39 @@ func TestReadProjectStatesKeepsTheReadableOnes(t *testing.T) {
 		t.Errorf("read %d states (%v), want the project's two readable ones and the error", len(states), err)
 	}
 }
+
+// An archived plan task has no item left to name it, so its claim is found by the
+// plan. A claim of another orchestrator, or of a plan that did not move, stays.
+func TestMoveQueueHandsOverAnArchivedTasksClaim(t *testing.T) {
+	r := newMoveRig(t)
+	db := rtdbClient(t, r.f)
+	n := r.node(moveFrom, orchestrator.PlanShard("demo"))
+	s, etag, err := n.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Archived, s.Rev = []orchestrator.Archived{{ID: "A", Outcome: "done", At: o6Now()}}, s.Rev+1
+	if err := n.Save(t.Context(), s, etag); err != nil {
+		t.Fatal(err)
+	}
+	take := func(id, item string) bool {
+		t.Helper()
+		ok, err := cg4Claim(t, db, id, clockAt(o6Now())).Take(t.Context(), orchestrator.ItemRef{Orchestrator: id, Item: item})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !take(moveFrom, cg4PlanTask) || !take("aurora~other", "demo/B") || !take(moveFrom, "elsewhere/A") {
+		t.Fatal("the fixture's claims were not taken")
+	}
+	if _, err := r.move(db, false); err != nil {
+		t.Fatal(err)
+	}
+	if !take(moveTo, cg4PlanTask) {
+		t.Error("the archived task cannot run again from the queue it moved to")
+	}
+	if take(moveTo, "demo/B") || take(moveTo, "elsewhere/A") {
+		t.Error("the move took a claim that was not the moved plan's")
+	}
+}

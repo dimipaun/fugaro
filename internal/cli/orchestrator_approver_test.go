@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,5 +163,37 @@ func TestARunIsAdoptedByItsOwnPersonsDaemon(t *testing.T) {
 		if _, got := l.runInFlight(t.Context(), "acme/app", appSlug, cs.runID); got != tc.want {
 			t.Errorf("a daemon of %v lists the run: %v, want %v", tc.mine, got, tc.want)
 		}
+	}
+}
+
+// The runs of the project's old queue wait for its move, in a plan's node as in
+// the state node. The shared backlog does not move, so it holds nothing back.
+func TestAdoptionWaitsForTheOldQueuesPlans(t *testing.T) {
+	f := newDaemonFixture(t)
+	d, _ := f.daemon(t, "")
+	var warned strings.Builder
+	d.warn = &warned
+	put := func(path string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := orchestrator.EncodeState(orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestProject,
+			Role: orchestrator.RoleOrchestrator, WorkItems: []orchestrator.WorkItem{approvedItem("wi-1", orchestratorTestNow)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.db.Set(path, json.RawMessage(raw))
+	}
+	const line = "old queue is not moved yet: run fugaro update"
+	put(orchestrator.PathBacklog(orchestratorTestProject))
+	d.adopt(t.Context())
+	if strings.Contains(warned.String(), line) {
+		t.Errorf("the backlog held adoption back: %s", warned.String())
+	}
+	put(orchestrator.PathPlan(orchestratorTestProject, "demo"))
+	d.adopt(t.Context())
+	if !strings.Contains(warned.String(), line) {
+		t.Errorf("adoption did not wait for the old plan's move: %q", warned.String())
 	}
 }

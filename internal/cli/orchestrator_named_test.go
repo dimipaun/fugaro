@@ -5,11 +5,13 @@ package cli
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // `--name` on the orchestrator commands (CG1b of docs/console-fixes, D3206,
@@ -376,5 +378,31 @@ func TestInstallUnitPerName(t *testing.T) {
 	}
 	if len(f.removes) != 0 {
 		t.Errorf("uninstall --name night unloaded %v, and there was no unit to unload", f.removes)
+	}
+}
+
+// A checkout's own email never names a queue: the login unit, which is in no
+// checkout, would find another one or none.
+func TestAQueueIsNeverNamedByTheCheckout(t *testing.T) {
+	dir := t.TempDir()
+	testutil.Git(t, dir, "init", "-q")
+	testutil.Git(t, dir, "config", "user.email", "checkout@example.com")
+	t.Chdir(dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	lc := &localcfg.Config{Version: localcfg.ConfigVersion, Name: orchestratorTestProject}
+	id, err := orchestratorID(t.Context(), lc)
+	if err == nil || !strings.Contains(err.Error(), "add `user: <email>` to the local config") || len(err.Error()) > 140 {
+		t.Errorf("resolved %q (%v), want one line naming the user setting", id, err)
+	}
+	if id, err := orchestratorIDFor(t.Context(), lc, "night"); err != nil || id != orchestratorTestProject+"~night" {
+		t.Errorf("--name night resolved to %q (%v), and it needs no person", id, err)
+	}
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, []byte("[user]\n\temail = someone@example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	if id, err := orchestratorID(t.Context(), lc); err != nil || id != orchestratorTestID {
+		t.Errorf("git's global email resolved to %q (%v), want %q", id, err, orchestratorTestID)
 	}
 }
