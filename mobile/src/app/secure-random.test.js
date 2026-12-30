@@ -34,6 +34,8 @@ test('a missing or broken source is a false, and is not installed', () => {
     throws: () => { throw new Error('no native module'); },
     'does nothing': () => {},
     repeats: (bytes) => bytes.fill(7),
+    'fills only the start': (bytes) => real(bytes.subarray(0, 31)),
+    'fills only the end': (bytes) => real(bytes.subarray(1)),
   };
   for (const [what, fill] of Object.entries(broken)) {
     const scope = {};

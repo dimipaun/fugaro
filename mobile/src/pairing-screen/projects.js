@@ -461,9 +461,10 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     /**
      * A pairing at `endpoint` begins. Until `end()` is called the project is not
      * asked and nothing is removed. `priorDeviceIdToken` is the ID token of the
-     * device it replaces, or undefined.
+     * device it replaces, or undefined. `signal` ends it too: it is aborted only
+     * while nothing was sent, and the old device's token can take long to come.
      */
-    async begin(endpoint) {
+    async begin(endpoint, signal) {
       while (holding !== null) await holding;
       const audience = audienceOf(endpoint);
       let over;
@@ -473,6 +474,8 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
         pairings.delete(pairing);
         over();
       };
+      signal?.addEventListener('abort', end, { once: true });
+      if (signal?.aborted) end();
       const held = [...live.values()].find((one) => audienceOf(one.endpoint) === audience);
       try {
         // One that began before this pairing may still be rotating the token.
