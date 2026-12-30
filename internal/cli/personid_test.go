@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,6 +45,7 @@ type personGcloudStub struct {
 	configErr   error
 	tokenOut    string
 	tokenErr    error
+	mu          sync.Mutex // doctor mints from several checks at once
 	args        [][]string
 }
 
@@ -57,7 +59,9 @@ func (s *personGcloudStub) use(t *testing.T) *personGcloudStub {
 		return "/usr/bin/" + reviewGcloudBin, nil
 	}
 	reviewGcloudRun = func(ctx context.Context, args ...string) ([]byte, error) {
+		s.mu.Lock()
 		s.args = append(s.args, args)
+		s.mu.Unlock()
 		if len(args) >= 2 && args[0] == "config" {
 			return []byte(s.configOut), s.configErr
 		}
