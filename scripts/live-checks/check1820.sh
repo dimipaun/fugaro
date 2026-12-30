@@ -104,6 +104,9 @@ git -C "$SANDBOX" fetch -q origin "$MAIN_REF" || stop "origin/$MAIN_REF of $SAND
 git -C "$SANDBOX" show "origin/$MAIN_REF:fugaro.yaml" >"$SCRATCH/main.yaml"
 ! grep -qE '^ *(job_)?profile:' "$SCRATCH/main.yaml" ||
   stop "origin/$MAIN_REF's fugaro.yaml sets profile or job_profile: use a sandbox repository that sets neither"
+# A project the file names wins over FUGARO_PROJECT, and the runs launch from this branch.
+named=$(sed -n 's/^project: *["'"'"']\{0,1\}\([a-z0-9-]*\).*/\1/p' "$SCRATCH/main.yaml")
+[ "${named:-sandbox}" = sandbox ] || stop "origin/$MAIN_REF is in project $named: Check $CHECK runs only on sandbox"
 STAMP=$(date -u +%Y%m%d-%H%M%S)
 
 # probe WHICH PERL PATTERN: pushes a branch off main whose fugaro.yaml PERL edited.

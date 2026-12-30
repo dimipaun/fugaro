@@ -276,6 +276,13 @@ test_refusals() {
   git -C "$dir/repo" commit -qam old && git -C "$dir/repo" push -q origin main
   exec_case
   expect_status "$rc" 2 old-file
+  new_case other-base
+  printf 'project: another\n' >>"$dir/repo/fugaro.yaml"
+  git -C "$dir/repo" commit -qam other && git -C "$dir/repo" push -q origin main
+  exec_case
+  expect_status "$rc" 2 other-base
+  expect_text "is in project another" other-base
+  ! grep -q '^fugaro \(run\|update\|project profile add\)' "$dir/log" || fail "other-base: something was written"
   local n
   for n in belong edge-devel-dimi edgeappinc another; do
     new_case forbidden-$n
