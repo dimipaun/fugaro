@@ -226,7 +226,7 @@ func (p *layerPlan) effortAnswer(lc *localcfg.Config) {
 	switch {
 	case p.exists:
 	case p.pubExists:
-		base, writeBase = p.published, true
+		base, writeBase = currentRepos(p.published), true
 	default:
 		return
 	}
@@ -492,7 +492,7 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 		switch {
 		case p.exists && !placeholder:
 		case p.pubExists:
-			base, writeBase = p.published, true
+			base, writeBase = currentRepos(p.published), true
 		default:
 			base, writeBase = layerRigorShell(lc), true
 		}
@@ -1007,7 +1007,7 @@ func (s *layerStage) seed(env initflow.Env, p *layerPlan) (initflow.Outcome, err
 	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
 		return initflow.Outcome{}, userErr("seeding %s: %v", p.path, err)
 	}
-	if err := writeFileAtomic(p.path, p.published); err != nil {
+	if err := writeFileAtomic(p.path, currentRepos(p.published)); err != nil {
 		return initflow.Outcome{}, userErr("seeding %s: %v", p.path, err)
 	}
 	if err := layerGenerationRecord(w, p.configPath, p.lc, p.gen); err != nil {
@@ -1180,7 +1180,7 @@ func (s *layerStage) reseed(env initflow.Env, p *layerPlan) (initflow.Outcome, e
 	if err != nil {
 		return initflow.Outcome{}, userErr("backing up %s before re-seeding it: %v", p.path, err)
 	}
-	if err := writeFileAtomic(p.path, p.published); err != nil {
+	if err := writeFileAtomic(p.path, currentRepos(p.published)); err != nil {
 		return initflow.Outcome{}, userErr("re-seeding %s: %v", p.path, err)
 	}
 	if err := layerGenerationRecord(out, p.configPath, p.lc, p.gen); err != nil {
@@ -1226,7 +1226,7 @@ func (s *layerStage) Verify(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("the local layer file was written but cannot be read back: %w", err)
 		}
-		if !bytes.Equal(data, p.published) {
+		if !bytes.Equal(data, currentRepos(p.published)) {
 			return errors.New("the local layer file is not the published project layer it was written from")
 		}
 		return nil

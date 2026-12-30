@@ -2,6 +2,7 @@ package runner_test
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"strings"
 	"testing"
@@ -18,7 +19,7 @@ const scopeSummary = "the task did not ask for this file"
 // person's commit lets it through. extra overrides its fields.
 func scopeFinding(file, scope string, extra map[string]any) map[string]any {
 	f := map[string]any{
-		"severity": "major", "file": file, "summary": scopeSummary, "scope": scope,
+		"severity": "high", "file": file, "summary": scopeSummary, "scope": scope,
 		"likelihood": 4, "impact": 4, "fix_cost": 2, "class": "maintainability",
 	}
 	maps.Copy(f, extra)
@@ -199,6 +200,32 @@ func TestAMixedFileIsHandledAsToday(t *testing.T) {
 			testutil.Git(t, dir, "mv", "feature.txt", "renamed.txt")
 			testutil.Git(t, dir, "commit", "--quiet", "-m", "Person renames feature.txt")
 		}, implement("one"), "renamed.txt"},
+		{"a person renames and rewrites a run's file", func(t *testing.T, dir string) {
+			testutil.Git(t, dir, "rm", "--quiet", "feature.txt")
+			testutil.WriteFiles(t, dir, map[string]string{"renamed.txt": "feature\nthe person\nadds more\n"})
+			testutil.Git(t, dir, "add", "-A")
+			testutil.Git(t, dir, "commit", "--quiet", "-m", "Person rewrites feature.txt")
+		}, implement("one"), "renamed.txt"},
+		{"a person copies a run's file, then deletes it", func(t *testing.T, dir string) {
+			testutil.WriteFiles(t, dir, map[string]string{"copied.txt": "feature\n"})
+			testutil.Git(t, dir, "add", "-A")
+			testutil.Git(t, dir, "commit", "--quiet", "-m", "Person copies feature.txt")
+			testutil.Git(t, dir, "rm", "--quiet", "feature.txt")
+			testutil.Git(t, dir, "commit", "--quiet", "-m", "Person deletes feature.txt")
+		}, implement("one"), "copied.txt"},
+		{"a person deletes a run's file, then adds it again", func(t *testing.T, dir string) {
+			testutil.Git(t, dir, "rm", "--quiet", "feature.txt")
+			testutil.Git(t, dir, "commit", "--quiet", "-m", "Person deletes feature.txt")
+			testutil.WriteFiles(t, dir, map[string]string{"again.txt": "feature\n"})
+			testutil.Git(t, dir, "add", "-A")
+			testutil.Git(t, dir, "commit", "--quiet", "-m", "Person adds it again")
+		}, implement("one"), "again.txt"},
+		{"a person renames a run's file twice", func(t *testing.T, dir string) {
+			testutil.Git(t, dir, "mv", "feature.txt", "once.txt")
+			testutil.Git(t, dir, "commit", "--quiet", "-m", "Person renames feature.txt")
+			testutil.Git(t, dir, "mv", "once.txt", "twice.txt")
+			testutil.Git(t, dir, "commit", "--quiet", "-m", "Person renames it again")
+		}, implement("one"), "twice.txt"},
 		{"this run amends the commit", func(t *testing.T, dir string) { addFile(t, dir, "a.txt") },
 			does("echo run >> a.txt && git commit -qa --amend --no-edit"), "a.txt"},
 	} {
@@ -212,4 +239,120 @@ func TestAMixedFileIsHandledAsToday(t *testing.T) {
 			wantAsToday(t, countStage(rec, "fix"), rec)
 		})
 	}
+}
+
+// openFindings is the last run's findings.json, as severity by path.
+func (h *fuHarness) openFindings(t *testing.T) map[string]string {
+	t.Helper()
+	data, err := h.store.ReadFile(context.Background(), runner.FindingsName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Findings []struct{ Severity, Path string }
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	open := map[string]string{}
+	for _, f := range doc.Findings {
+		if _, twice := open[f.Path]; twice {
+			t.Errorf("findings.json names the finding on %s twice: %s", f.Path, data)
+		}
+		open[f.Path] = f.Severity
+	}
+	return open
+}
+
+func wantOpen(t *testing.T, h *fuHarness, rec *runstore.Record, err error, want map[string]string) {
+	t.Helper()
+	if err != nil || rec.Outcome != runstore.OutcomeReady {
+		t.Fatalf("rec = %+v, err = %v; want ready", rec, err)
+	}
+	for path := range want {
+		if d := deferredOf(rec)[findingKeyOf(path, scopeSummary)]; d.Source != runstore.TriageSourcePerson {
+			t.Errorf("deferred = %+v, want the finding on %s under source person", rec.Deferred, path)
+		}
+	}
+	if got := h.openFindings(t); !maps.Equal(got, want) {
+		t.Errorf("findings.json = %v, want %v", got, want)
+	}
+}
+
+func TestPersonFindingsOfSeveralRounds(t *testing.T) {
+	on := func(file, severity string) map[string]any {
+		return scopeFinding(file, "beyond", map[string]any{"severity": severity})
+	}
+	for _, tc := range []struct {
+		name          string
+		first, second []map[string]any
+		verdict       string
+		want          map[string]string
+	}{
+		{"two findings in two rounds", []map[string]any{on("a.txt", "high")}, []map[string]any{on("b.txt", "low")}, "changes",
+			map[string]string{"a.txt": "high", "b.txt": "low"}},
+		{"a lower severity first", []map[string]any{on("a.txt", "low")}, []map[string]any{on("a.txt", "blocker")}, "changes",
+			map[string]string{"a.txt": "blocker"}},
+		{"a word outside the known ones", []map[string]any{on("a.txt", "odd")}, []map[string]any{on("a.txt", "blocker")}, "changes",
+			map[string]string{"a.txt": "odd"}},
+		{"a round that ships raises it again", []map[string]any{on("a.txt", "medium")}, []map[string]any{scopeFinding("a.txt", "", map[string]any{"severity": "nit"})}, "ship",
+			map[string]string{"a.txt": "medium"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := followUpHarness(t, "", nil)
+			h.personCommits(t, "a.txt")
+			h.personCommits(t, "b.txt")
+			h.followUp(t, followID, runID, "Go on.")
+			rec, err := h.run(t, implement("one"), reviewScored("changes", append(tc.first, blockingFinding())...), fixStep,
+				reviewScored(tc.verdict, tc.second...))
+			wantOpen(t, h, rec, err, tc.want)
+		})
+	}
+}
+
+func TestAPersonFindingInHotfix(t *testing.T) {
+	h := followUpHarness(t, strings.Replace(followUpYAML(t, ""), "agent:\n", "rigor:\n  default: hotfix\nagent:\n", 1), nil)
+	h.personCommits(t, "a.txt")
+	h.followUp(t, followID, runID, "Go on.")
+	rec, err := h.run(t, implement("one"), reviewScored("changes", scopeFinding("a.txt", "differs", nil)))
+	if rec == nil || rec.Rigor.LevelOf() != "hotfix" {
+		t.Fatalf("rec = %+v, err = %v; want a run at hotfix", rec, err)
+	}
+	wantOpen(t, h, rec, err, map[string]string{"a.txt": "high"})
+}
+
+// The mode rises to critical once this run touches pay.txt.
+func TestAPersonFindingWhenTheModeRises(t *testing.T) {
+	cfg := strings.Replace(followUpYAML(t, ""), "agent:\n",
+		"rigor:\n  default: startup\n  areas:\n    - { name: payments, match: \"pay.txt\", level: critical }\nagent:\n", 1)
+	start := func(t *testing.T) *fuHarness {
+		h := followUpHarness(t, cfg, nil)
+		h.personCommits(t, "a.txt")
+		h.followUp(t, followID, runID, "Go on.")
+		return h
+	}
+	beyond := reviewScored("changes", scopeFinding("a.txt", "beyond", nil))
+	t.Run("in a round", func(t *testing.T) {
+		h := start(t)
+		rec, err := h.run(t, implement("one"), reviewScored("changes", scopeFinding("a.txt", "beyond", nil), blockingFinding()),
+			func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+				shell(t, req, "echo pay > pay.txt && git add pay.txt && git commit -qm 'Fix in pay.txt'")
+				verifyTest(t, ctx, req)
+				return agent.Result{}, nil
+			}, beyond, beyond)
+		if rec == nil || rec.Rigor.LevelOf() != "critical" {
+			t.Fatalf("rec = %+v, err = %v; want a run raised to critical", rec, err)
+		}
+		wantOpen(t, h, rec, err, map[string]string{"a.txt": "high"})
+	})
+	t.Run("at finalize", func(t *testing.T) {
+		h := start(t)
+		rec, err := h.run(t, implement("pay"), beyond)
+		if err != nil || rec.Outcome != runstore.OutcomeDraft || !strings.Contains(rec.Reason, "raised to critical by area payments at finalize") {
+			t.Fatalf("rec = %+v, err = %v; want a draft for the raise", rec, err)
+		}
+		if got := h.openFindings(t); !maps.Equal(got, map[string]string{"a.txt": "high"}) {
+			t.Errorf("findings.json = %v, want the finding", got)
+		}
+	})
 }

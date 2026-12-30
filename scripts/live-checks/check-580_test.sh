@@ -306,7 +306,7 @@ JSON
   cat >"$1/json/policy.json" <<JSON
 {"project":"$install","policy":{"version":3,"allow_repos":["bitbucket/$repo"],
  "budget":{"mode":"enforce","per_run_usd":5,"allowed_models":["claude-sonnet-5"],"max_run_tokens":400000},
- "profiles":{"$profile":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"standard","claude_accounts":["work"]}},
+ "job_shapes":{"$profile":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"standard","claude_accounts":["work"]}},
  "accounts":{"work":{"allow_repos":["bitbucket/$repo"]}}}}
 JSON
   # The policy variants, each one bend of exactly one fact. `policy-no-profile`
@@ -327,13 +327,14 @@ def out(name, mutate):
 
 
 out("policy-no-profile.json",
-    lambda x: x["policy"]["profiles"][sys.argv[2]].__setitem__("allow_repos", ["bitbucket/other-owner/other"]))
-out("policy-no-accounts.json", lambda x: x["policy"]["profiles"][sys.argv[2]].__setitem__("claude_accounts", []))
+    lambda x: x["policy"]["job_shapes"][sys.argv[2]].__setitem__("allow_repos", ["bitbucket/other-owner/other"]))
+out("policy-old-name.json", lambda x: x["policy"].__setitem__("profiles", x["policy"].pop("job_shapes")))
+out("policy-no-accounts.json", lambda x: x["policy"]["job_shapes"][sys.argv[2]].__setitem__("claude_accounts", []))
 def other_provider(x):
     # A profile of ANOTHER provider that writes no allow_repos of its own, so it
     # falls back to the project's list — which names a bitbucket repository no
     # github profile admits (projectpolicy.Admits gates on the provider first).
-    x["policy"]["profiles"]["github-only"] = {
+    x["policy"]["job_shapes"]["github-only"] = {
         "provider": "github", "cpu": 2, "memory": "4Gi", "timeout_class": "standard"}
 
 
@@ -342,7 +343,7 @@ out("policy-other-provider.json", other_provider)
 
 def only_other_provider(x):
     other_provider(x)
-    x["policy"]["profiles"].pop(sys.argv[2])
+    x["policy"]["job_shapes"].pop(sys.argv[2])
 
 
 out("policy-other-provider-only.json", only_other_provider)
@@ -351,7 +352,7 @@ out("policy-not-admitted.json", lambda x: x["policy"].__setitem__("allow_repos",
 
 
 def two(x):
-    x["policy"]["profiles"]["bb-two"] = copy.deepcopy(x["policy"]["profiles"][sys.argv[2]])
+    x["policy"]["job_shapes"]["bb-two"] = copy.deepcopy(x["policy"]["job_shapes"][sys.argv[2]])
 
 
 out("policy-two-profiles.json", two)
@@ -944,6 +945,15 @@ test_a_repository_no_profile_admits_is_a_finding() {
   assert_no_launch "$dir" "a repository no profile admits"
 }
 
+test_a_policy_with_the_old_name_is_not_measured() {
+  local dir=$work/old-name
+  prepare "$dir"
+  run_check "$dir" FAKE_POLICY_FILE=policy-old-name.json
+  expect_status "$status" 2 "a policy that says profiles"
+  expect_contains "$out" "the published policy has no job_shapes: run fugaro update" "a policy that says profiles: the cause"
+  assert_no_launch "$dir" "a policy that says profiles"
+}
+
 test_a_repository_two_profiles_admit_is_not_measured() {
   local dir=$work/two-profiles
   prepare "$dir"
@@ -1349,6 +1359,7 @@ t test_a_doctor_that_never_answers_stops_the_check
 t test_a_policy_that_could_not_be_read_leaves_the_rows_unmeasured
 t test_a_repository_the_project_does_not_admit_is_not_measured
 t test_a_repository_no_profile_admits_is_a_finding
+t test_a_policy_with_the_old_name_is_not_measured
 t test_a_repository_two_profiles_admit_is_not_measured
 t test_a_profile_of_another_provider_does_not_admit_the_repository
 t test_a_policy_whose_only_profile_serves_another_provider_is_a_finding

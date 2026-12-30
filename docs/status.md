@@ -27,13 +27,12 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | bitbucket-project-patterns | 21/21 | owner-run Check 1510, after 0.47.0 and `fugaro update`; docs/bitbucket-project-patterns |
 | bitbucket-token-types | not counted | owner Checks 590 and 591 |
 | bitbucket-workspace-token | 11/12 | owner-run T1.4 (Check 180; 181 is retired) |
-| build-shards | 15/15 | owner-run Check 1300, after `fugaro update` on 0.52.0; `build` is optional or a list of shards, outside readiness; D4330, D4332–D4338 answered; docs/build-shards |
 | c39-review-identity | not counted | owner Check 601 (this spec's check, numbered 530 until renumbered); step 8 cannot pass while open item 5 is open |
 | cache-fallback-warm | 11/11 | owner-run Check 1131 (its script merged, #5720); decisions D3970–D3980; docs/cache-fallback-warm |
 | cache-shards | 9/9 | owner-run Check 1270 (its script merged, #5758); decisions D4300–D4305; docs/cache-shards |
 | catalog-downloads-mirror | 11/11 | owner-run Check 1170 (`TestLiveCatalogDownloadsMount`, its live test) and Check 1171; decisions D4070–D4077; docs/catalog-downloads-mirror |
 | cli-output-console-graph | not counted | owner Checks 311 and 313 (310 waived 2026-12-27), and Check 314 (run 2026-12-03, incomplete: T2 needs a viewer-only account) |
-| cloud-skills-plugins | 17/17 | owner-run Checks 1430, 1431 and 1432; the hooks-from-`--plugin-dir` smoke is unproven; D4540–D4551 answered; released in 0.45.0; docs/cloud-skills-plugins |
+| cloud-skills-plugins | 17/17 | owner-run Checks 1431 and 1432 (1430 passed); the hooks-from-`--plugin-dir` smoke is unproven; D4540–D4551 answered; released in 0.45.0; docs/cloud-skills-plugins |
 | compute-backend | not counted | owner Checks 57b and 124a; 124b to 124d cannot pass because every Batch launch is refused (AB9, D3021), so they want a waiver or a re-plan |
 | console-fixes | 34/37 | owner Check 871 after the build (Check 870 ran 2026-11-30: the owner accepted its timings for now, to be revisited as a separate task); owner decisions: the amended D3215, D3217, D3218, D3220, D3223, D3224, tension T1 and the reindex IAM question (O3, O4, O6, O7) |
 | console-fixes-dec | 40/40 | all tasks approved by the owner 2026-12-04 (docs/console-fixes-dec); feeds console 0.131.0 "Zwetschge" (owner 2026-12-08; no tag go; 0.130.0 "Zucchini" is released); FL8 merged (#4950); owner-run Checks 1010 and 1011 (1012 waived 2026-12-27) |
@@ -48,7 +47,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1351 and 1352, after `fugaro update` (1350 waived 2026-12-27); D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
-| fixes-after-0-45-0-batch | 26/26 | owner-run Checks 1430, 1431 and 1432 (K8); docs/fixes-after-0-45-0-batch |
+| fixes-after-0-45-0-batch | 26/26 | owner-run Checks 1431 and 1432 (K8; 1430 passed); docs/fixes-after-0-45-0-batch |
 | fixes-after-0-45-1 | 15/15 | owner-run Check 1541 (1540 waived 2026-12-27); in the 0.46.0 list, not its gate; D4800–D4809 answered; docs/fixes-after-0-45-1 |
 | forge-authorship-images | 23/23 | `checkout: shared` stays refused; owner-run A5 (Check 230, text only, not run); owner Checks 232, 234 and 235 text only, not run; B2 closed by the owner 2026-11-21 as superseded by the orchestrator's E8, not counted in the 23; the plan's State lines date from 2026-11-10; the image-setup overlap is C6 and C8's C8c — [reconciliation-image-setup.md](forge-authorship-images/reconciliation-image-setup.md) |
 | git-credentials-through-service | 38/38 | release 1 (G1 to G16b, G20, G20d, G25) shipped in 0.39.0; release 2 complete on `main`; follow-ups (not plan tasks): the G23 fix (#5354) and G23b (#5355), merged; owner-run Checks 1100 and 1101, not run (1102 passed 2026-12-27); D3900 to D3910 answered; every task was a security path |
@@ -58,11 +57,10 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Check 500 (501 waived 2026-12-27) |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
-| issue-6687 | 7/7 | owner-run Check 1770; docs/issue-6687 |
+| issue-6687 | 7/7 | Check 1770 again, after the release carrying #7447: a resume on a public repository ended at bootstrap on 0.52.0; docs/issue-6687 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed; 1452 waived 2026-12-27); CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
-| keys-through-service | 17/17 | owner-run Check 50 (781 passed, 780 waived 2026-12-26; Check 50 flips the Claude-through-a-provider refusal, release A; its script fixes are on `main`, #4470, #4472); `R-entry-name` is a conditional amendment, not counted; KS6, KS9 and KS10 withdrawn (2026-11-20, replaced by model-credentials-routing); D3000–D3015 answered 2026-11-19 and 2026-11-20; two releases |
-| known-failing-tests | 8/8 | owner-run Check 1800, after `fugaro update` on 0.50.0; docs/known-failing-tests |
+| keys-through-service | 17/17 | owner-run Check 50 again, after the release carrying #7356, which serves a switched Claude model through a provider; `R-entry-name` is a conditional amendment, not counted |
 | licence-key-v2 | 22/24 | owner-run K0.1 (counsel and the privacy text: the packet is drafted for the owner to send), K0.2 (the production signing keys, the same step as subscriptions S3.8 and portal P0.4; the services half of P0.4 is not applied) and K5.2 (the Paddle account); owner Checks 560–564 |
 | licensing | 23/24 | owner-run L0.2 (confirm the CLA bot's allow-list); the next Terms version is a redline with counsel |
 | local-runs | 20/20 | owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22), after 0.47.0 and `fugaro update`; docs/local-runs |
@@ -77,7 +75,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | more-fixes-after-0-45-1 | 20/20 | owner-run Checks 1550, 1551 and 1552; in the 0.46.0 list, not its gate; D4820–D4832 answered; docs/more-fixes-after-0-45-1 |
 | orchestrator-graph-estimates | 39/39 | the owner's confirmation of the decisions amended after review (O4) |
 | outer-loop-escalation | not counted | owner Checks 540 and 541, after `fugaro update` on 0.52.0; 542 passed 2026-12-27 |
-| periodic-reviews | 16/17 | owner-run R5; owner Check 343 (failed 2026-12-26, fixed by #7123, rerun after the next release; 136, 341 and 342 passed) |
+| periodic-reviews | 16/17 | owner-run R5 (Checks 136, 341, 342 and 343 passed) |
 | pool-management | 12/12 | owner-run Check 1740, after `fugaro update` on 0.50.0; D5120–D5136 answered; docs/pool-management |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | pr-title-pattern | 4/4 | owner-run Check 1580, after 0.47.0 and `fugaro update`; docs/pr-title-pattern |
@@ -85,7 +83,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | prerelease-wait | 24/24 | owner-run Checks 1610 and 1611; D4940–D4955 answered; docs/prerelease-wait |
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
 | project-repos-add-shared-jobs | 4/4 | owner decision: the T1 `shared` marker fails closed; docs/project-repos-add-shared-jobs |
-| release-safety-audit | 19/19 | owner: TF2's `ci.yml` copy-in, Check 990 (on the first release carrying the canary) and the Check 50 rerun; docs/release-safety-audit |
+| release-safety-audit | 19/19 | owner: TF2's `ci.yml` copy-in and Check 990 (on the first release carrying the canary); docs/release-safety-audit |
 | required-version-stamp | 12/12 | lift L1 of the repo-coupling audit, then L8 |
 | review-levels-ab-jobmax | about 31/34 | owner T3.2 (the store privacy forms) and T4 (Terms §7.3, with counsel); owner-run Checks 270 (a Critical run whose L3 rejects once), 271 (a scrubbed console crash report) and 272 (the app's crash reports before pairing; its paired half waits on mobile-identity-pairing M2 and M3); model-ab-testing's Check 211, until which U4's miss rate stays `unreliable` |
 | rigor-modes | about 46/48 | owner-run T7.3 (this repository's own rigor block) and T8.2 (Check 127) |
@@ -106,7 +104,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | update-overhaul | 20/20 | owner Check 960 (NU4 waits on it; no script exists; the 2026-12-08 reading did not reproduce the service redeploy, one machine only); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
 | update-reliability | 26/26 | owner-run Check 1560 (1561 waived 2026-12-27), after 0.47.0 and `fugaro update`; docs/update-reliability |
 | upstream-handoff | 14/14 | owner-run Checks 1570 to 1572, after 0.47.0 and `fugaro update`; docs/upstream-handoff |
-| workspace-credentials | 18/18 | owner-run Checks 850 and 851 |
+| workspace-credentials | 18/18 | owner-run Check 850 (851 waived 2026-12-28) |
 | workspace-pattern-enrolment | 12/12 | owner Check 1111 (1110 waived 2026-12-27); D3930, D3931, D3932, D3934, D3935 and D3937 answered by the owner 2026-12-10 |
 | workspace-projects-users | 26/26 | owner-run Checks 720 and 721 |
 | workspace-service | 25/25 | owner-run Checks 770–773, once the installation has fugaro 0.27.0 and `fugaro update` |
@@ -116,18 +114,19 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | Spec | Merged | Left |
 | --- | --- | --- |
 | mobile-identity-pairing | about 58/59 | S5 (Google, Microsoft and Apple sign-in) waits on owner-run Check 733; owner-run Checks 731 to 736; pairing opens in the release that ships the app |
+| rename-profile | 9/11 | U2 (a local agent's build), then N1; no release may be cut before U2 is on `main` (#7496); owner-run Check 1820, before `brew upgrade` to the release; D5490–D5497 answered; docs/rename-profile |
 
 ## Work in progress (WIP)
 
 | Spec | Merged | Left |
 | --- | --- | --- |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; steps 2 to 6 passed 2026-12-29, step 7 is due after 23:55 UTC that day. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
-| rename-profile | 4/11 | S1; then U1, D1 and K1; then U2 and D2; then N1; no release may be cut before S1 and U1 are on `main`; owner-run Check 1820, after the release; D5490–D5497 answered; docs/rename-profile |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
+| craft-skills | 0/4 merged; planned 2026-12-30, no task approved; D5520 answered; owner-run Check 1840 after its release; docs/craft-skills |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
@@ -211,6 +210,8 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | issues-resolved-on-update | none |
 | job-model | none (68/68; Checks 980 and 981 passed 2026-12-20 and 2026-12-21; R-JOBNAME-default is conditional, not counted); docs/job-model |
 | key-signing-service | superseded by licence-key-v2 and portal (2026-11-21) |
+| build-shards | none (15/15; Check 1300 passed 2026-12-29); `build` is optional or a list of shards, outside readiness; D4330, D4332–D4338 answered; docs/build-shards |
+| known-failing-tests | none (8/8; Check 1800 passed 2026-12-28); docs/known-failing-tests |
 | lapse-read-only | superseded by licence-key-v2 and desktop-console rule 13 (2026-11-21) |
 | launcher-does-not-mint | none (26/26; Checks 840 and 841 waived 2026-12-26); docs/launcher-does-not-mint |
 | layered-config | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |

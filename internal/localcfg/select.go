@@ -289,7 +289,10 @@ func (s *selector) run() (Selection, *Config, error) {
 		note := ""
 		if in.Origin != nil {
 			if host, repo := in.Origin(); repo != "" && host != "" {
-				sel, c, listed := s.byOrigin(names, host, repo)
+				sel, c, listed, err := s.byOrigin(names, host, repo)
+				if err != nil {
+					return Selection{}, nil, err
+				}
 				if c != nil {
 					return sel, c, nil
 				}
@@ -411,8 +414,10 @@ func (s *selector) withNotes(sel Selection, c *Config) (Selection, *Config, erro
 
 // byOrigin selects the project config that lists repo among its repos, when
 // exactly one does; otherwise it returns no config (nothing is guessed), and
-// listed names the projects that do list it.
-func (s *selector) byOrigin(names []string, host, repo string) (sel Selection, c *Config, listed []string) {
+// listed names the projects that do list it. A config that still says an old
+// name is counted too, or the repository's other project would be selected in
+// silence, and is refused when it is the one selected.
+func (s *selector) byOrigin(names []string, host, repo string) (sel Selection, c *Config, listed []string, err error) {
 	// The provider is the host's, read by the one table of that pair
 	// (internal/gitprov): a repository's own provider field is its config's,
 	// and the host the checkout's origin names is the only thing that decides
@@ -421,8 +426,16 @@ func (s *selector) byOrigin(names []string, host, repo string) (sel Selection, c
 	kind := gitprov.KindForHost(host)
 	var hitCfg *Config
 	var hitPath string
+	var hitErr error
 	for _, n := range names {
 		pc, path, err := LoadProject(s.in.Getenv, n)
+		var old error
+		if errors.Is(err, ErrOldJobShapes) {
+			old = err
+			if pc, err = loadOldNames(s.in.Getenv, path); err != nil {
+				return Selection{}, nil, nil, err
+			}
+		}
 		if err != nil {
 			continue // an unreadable config is not a candidate; selecting it would fail on its own
 		}
@@ -433,13 +446,25 @@ func (s *selector) byOrigin(names []string, host, repo string) (sel Selection, c
 			}
 			if strings.EqualFold(strings.TrimSuffix(r, ".git"), strings.TrimSuffix(repo, ".git")) {
 				listed = append(listed, n)
-				hitCfg, hitPath = pc, path
+				hitCfg, hitPath, hitErr = pc, path, old
 				break
 			}
 		}
 	}
 	if len(listed) != 1 {
-		return Selection{}, nil, listed
+		return Selection{}, nil, listed, nil
 	}
-	return Selection{Path: hitPath, Name: listed[0], From: "the checkout's origin repository " + strings.ToLower(repo)}, hitCfg, listed
+	if hitErr != nil {
+		return Selection{}, nil, listed, hitErr
+	}
+	return Selection{Path: hitPath, Name: listed[0], From: "the checkout's origin repository " + strings.ToLower(repo)}, hitCfg, listed, nil
+}
+
+// loadOldNames loads the config at path with its old key renamed in memory.
+func loadOldNames(getenv func(string) string, path string) (*Config, error) {
+	data, err := readConfigFile(path, true)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAt(getenv, path, data)
 }

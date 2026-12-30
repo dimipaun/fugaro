@@ -790,7 +790,7 @@ func mergedLayerForJobs(ctx context.Context, lc *localcfg.Config, p *layerPlan) 
 	if err != nil {
 		return p.published
 	}
-	res, err := configmerge.Merge3(old, p.local, p.published)
+	res, err := configmerge.Merge3(old, p.local, currentRepos(p.published))
 	if err != nil || len(res.Conflicts) > 0 {
 		return p.published
 	}

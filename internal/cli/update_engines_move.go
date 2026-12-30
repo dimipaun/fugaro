@@ -194,7 +194,7 @@ func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
 	)
 	if projectLayerBucketNote(lc) == "" {
 		if data, g, ok, err := pinnedLayerRead(withConfigPin(ctx, s.e.r.pin), lc, recordReadURL(lc)); err == nil && ok {
-			pub, gen, pubExists = data, g, true
+			pub, gen, pubExists = currentRepos(data), g, true
 		}
 	}
 	recorded, rerr := strconv.ParseInt(lc.LayerGeneration, 10, 64)

@@ -436,11 +436,12 @@ func selectProject(ctx context.Context, o cloudOptions) (localcfg.Selection, *lo
 		}
 		// The address fence (service_fence.go) is the second question a shared
 		// selection raises, and it is asked of the commands that act on the
-		// installation rather than read it: a console read presents no token, and
-		// a teammate whose reach is the bucket must not meet a Cloud Run read it
+		// installation rather than read it. Any other command meets it where it
+		// first sends a token (personIdentity): most reads send none, and a
+		// teammate whose reach is the bucket must not meet a Cloud Run read it
 		// never needed.
 		if v == fenceFenced {
-			if err := verifyInstallationServiceAddress(ctx, lc, o.errw()); err != nil {
+			if err := checkSharedAddress(ctx, configuredCredentialsServiceURL(lc)); err != nil {
 				return sel, nil, err
 			}
 		}
@@ -509,6 +510,7 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 				return nil, "", err
 			}
 			lc.MarkPublished()
+			noteSharedAddress(lc, o.errw)
 			return lc, note, noteSharedProject(o.gcpProject, fromCheckout)
 		}
 	}

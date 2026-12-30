@@ -552,6 +552,12 @@ test('an address is shown without the marks that turn text round', async (t) => 
   pairing.open(linkOf());
   await pairing.proceed();
   assert.deepEqual(pairing.state().held, [`ab${'c'.repeat(252)}`]);
+  // Marks that draw nothing, which would let two addresses look the same.
+  identities.list = async () => ({ ok: true, identities: [{ id: 'x', email: 'a\u00ad\u034f\u115f\u1160\u17b4\u17b5\u180b\u180e\u2800\u3164\ufe0f\uffa0\u{e0061}b', relay: false, usableForPairing: true }] });
+  pairing.back();
+  pairing.open(linkOf());
+  await pairing.proceed();
+  assert.deepEqual(pairing.state().held, ['ab']);
 });
 
 test('a restart opens the session again from the phone, with no sign-in and one rotation', async (t) => {
@@ -823,6 +829,47 @@ test('a project is not removed while it is being paired again, nor paired while 
   assert.equal(await again, STEPS.PAIRED);
   assert.equal((await now.projectStore.get(PROJECT)).ok, true);
   assert.equal((await now.deviceKey.publicKey(PROJECT)).ok, true);
+});
+
+test('a cancelled pairing holds up no removal while the old device’s token is still coming', async (t) => {
+  const first = await build(t);
+  await pairs(first);
+  const now = await restart(t, first);
+  await now.projects.all();
+  let release;
+  now.routes.refresh = () => new Promise((resolve) => {
+    release = () => resolve({ status: 200, text: async () => refreshAnswer() });
+  });
+  now.pairing.open(linkOf({ fill: 8 }));
+  await now.pairing.proceed();
+  const accepting = now.pairing.accept();
+  await until(() => release !== undefined, 'the refresh');
+  assert.equal(await now.projects.remove(PROJECT), REMOVALS.PAIRING, 'not cancelled yet');
+  now.pairing.back();
+  assert.equal(await now.projects.remove(PROJECT), REMOVALS.ENDED);
+  release();
+  await accepting;
+  assert.equal(now.names().includes('pair'), false);
+  assert.deepEqual(now.port.keys(), [], 'the late token is not saved');
+});
+
+test('a pairing cancelled while an account is being deleted is not under way afterwards', async (t) => {
+  const now = await build(t);
+  await pairs(now);
+  const release = now.projects.hold();
+  now.pairing.open(linkOf({ fill: 8 }));
+  await now.pairing.proceed();
+  let ending;
+  now.routes.refresh = () => new Promise((resolve) => {
+    ending = () => resolve({ status: 200, text: async () => refreshAnswer() });
+  });
+  const accepting = now.pairing.accept();
+  now.pairing.back();
+  release();
+  for (let i = 0; i < 20; i += 1) await tick();
+  assert.equal(await now.projects.remove(PROJECT), REMOVALS.ENDED);
+  ending?.();
+  await accepting;
 });
 
 test('a check and a pairing of one project never rotate its token at once', async (t) => {

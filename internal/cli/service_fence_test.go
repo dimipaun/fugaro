@@ -273,9 +273,9 @@ func TestSharedSelectionPassesTheInstallationsOwnService(t *testing.T) {
 	}
 }
 
-// TestAConsoleReadIsNotFenced: the reads the desktop console spawns present no
-// token, and a teammate whose reach is the runs bucket must not meet a Cloud
-// Run read for one. The published config here names a forged service in a
+// TestAConsoleReadIsNotFenced: selecting a project for a read the desktop
+// console spawns sends no token, and a teammate whose reach is the runs bucket
+// must not meet a Cloud Run read for it. The published config here names a forged service in a
 // region the fixture's project holds none in, so a fence that ran would refuse
 // -- and the read selects it anyway.
 func TestAConsoleReadIsNotFenced(t *testing.T) {

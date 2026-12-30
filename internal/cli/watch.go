@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -69,6 +71,12 @@ func bitbucketPRState(lc *localcfg.Config) func(ctx context.Context, workspace, 
 	}
 	present, _ := personMintTokens(func(ctx context.Context) (personMint, error) { return personIDToken(ctx, url) })
 	return func(ctx context.Context, workspace, repo string, number int) (string, error) {
+		if err := checkSharedAddress(ctx, url); err != nil {
+			if ctx.Err() == nil {
+				err = &watch.LookupRefused{Reason: oneLineCLI(err.Error())}
+			}
+			return "", err
+		}
 		p, err := personProxyProvider(url, workspace, repo, present)
 		if err != nil {
 			return "", err
@@ -313,6 +321,8 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	if err := refuseHTTP2Debug(os.Getenv); err != nil {
 		return err
 	}
+	notes := &heldNotes{w: cmd.ErrOrStderr()}
+	o.cloud.stderr = func() io.Writer { return notes }
 	_, lc, err := selectProject(ctx, o.cloud)
 	if err != nil {
 		return err
@@ -394,13 +404,44 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	sup := watch.Start(ctx, db, watch.Options{Poll: o.poll, Interval: o.interval})
 	d.Sup = sup
 	if !o.json && !o.plain && stdinIsTerminal(d.In) && watchStdoutTTY(d.Out) {
+		notes.hold()
 		err := runTUI(ctx, d)
+		notes.release()
 		cancel()
 		for range sup.Updates() { // the supervisor stops cleanly
 		}
 		return err
 	}
 	return watchStream(ctx, d, o)
+}
+
+// heldNotes is stderr, holding what is written while the screen has the terminal.
+type heldNotes struct {
+	mu   sync.Mutex
+	w    io.Writer
+	held *bytes.Buffer
+}
+
+func (h *heldNotes) Write(p []byte) (int, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.held != nil {
+		return h.held.Write(p)
+	}
+	return h.w.Write(p)
+}
+
+func (h *heldNotes) hold() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.held = new(bytes.Buffer)
+}
+
+func (h *heldNotes) release() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, _ = h.held.WriteTo(h.w)
+	h.held = nil
 }
 
 // repoNames maps each configured repository's wire slug key to its name, the

@@ -118,7 +118,7 @@ export function createPairingScreen({ React, View, Text, Pressable, ScrollView, 
         return [facts(sent()), status(), cancel];
       case STEPS.ACCEPT:
         return [
-          facts([['Project', found.projectId], ['Your role', found.role], ['Expires', localTime(found.expiresAt)], ...sent()]),
+          facts([['Project', found.projectId], ['Your role', found.role ?? 'member of the project'], ['Expires', localTime(found.expiresAt)], ...sent()]),
           button(S.ACCEPT, 'Accept', () => pairing.accept(), true),
           cancel,
         ];

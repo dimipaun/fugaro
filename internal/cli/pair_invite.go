@@ -20,7 +20,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/mobileauth"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/rtdb"
-	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // The invitation as a code: `fugaro pair --email <somebody else>` writes a
@@ -58,11 +57,6 @@ const (
 	// exactly as intakeServiceName is named locally in secrets_intake.go.
 	mobileServiceName = "fugaro-mobile"
 )
-
-// pairInvitesOpen is whether an invitation can be sent. No released app has the
-// sign-in screens that read its QR: the release that ships them sets this true.
-// A variable so the tests of the invitation itself still run.
-var pairInvitesOpen = false
 
 // pairMemberRecord is the member record (D2791 as amended by O14): the address
 // and when the invitation created it, and nothing else. It carries no role copy
@@ -194,7 +188,7 @@ func pairConsumerKey(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) 
 		return nil, dbErr(lc, err, false)
 	}
 	if !found || node.V != pairConsumerKeyVersion {
-		return nil, userErr("the mobile service of %s is not running yet: run `fugaro update`", safetext.Field(lc.Name))
+		return nil, errMobileNotRunning(lc)
 	}
 	key, err := base64.RawURLEncoding.Strict().DecodeString(node.PublicKey)
 	if err != nil || len(key) != 32 {
@@ -253,9 +247,6 @@ func pairInviteWrote(key string) []string {
 // It writes nothing until every refusal has been answered, and it waits for
 // nothing and asks nothing: no terminal, no stdin, no clock.
 func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *pairEventWriter, lc *localcfg.Config, db *rtdb.Client, req pairInviteRequest, now time.Time) error {
-	if !pairInvitesOpen {
-		return pairRefuse(ev, o, pairRefusedInviteClosed, errInvitesClosed)
-	}
 	// --name names a device, and an invitation is not one: the phone's device
 	// node is written when it pairs (P3). The flag is kept for the bootstrap
 	// pairing's sake and a value for it is refused rather than dropped.

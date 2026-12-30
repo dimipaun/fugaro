@@ -81,6 +81,7 @@ test('the offer shows the address and the host, and the accept page what is acce
   const accept = draw({ step: STEPS.ACCEPT, found: FOUND }).texts;
   for (const shown of ['fugaro-example', 'operator', INVITE.email, INVITE.host]) assert.ok(accept.includes(shown), shown);
   assert.ok(accept.some((text) => /19(70|69)/.test(text)), 'the expiry');
+  assert.ok(draw({ step: STEPS.ACCEPT, found: { ...FOUND, role: null } }).texts.includes('member of the project'));
 });
 
 test('the wrong account’s page names the one needed and the ones held', () => {

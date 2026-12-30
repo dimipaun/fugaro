@@ -14,6 +14,10 @@ script's own header carries what it settles (the reconciliation's **D2071**, **D
 **D2079**, **D2080**, **G21** and **F40**), what it creates, what it costs and what its restore removes.
 Read those before you start. This file is the commands.
 
+**It cannot pass on a release since the job model.** A job shape names no provider and no repositories
+(`provider` and `allow_repos` on one are ignored) and a job's name ends in its image's catalog entry, so
+`policy` never reads PASS, no run is launched, and `outside-profile` has nothing to refuse.
+
 ## What you need
 
 - **Installation `fugaro` only.** The project (`fugaro-dev`) and the region (`us-east5`) are hard-coded
@@ -22,10 +26,9 @@ Read those before you start. This file is the commands.
   is `1` whenever any check of its own failed), and `fugaro version` must not be a development build: a
   build from a checkout resolves no released credentials-service image to deploy, and this whole reading
   is about what that image does. Never `belong`.
-- **A sandbox GitHub repository whose own `fugaro.yaml` selects a job profile** (`jobs.profile`), and a
-  published policy whose **one** profile admits it. That selection is what puts a run on the profile's
-  **shared** job: a repository that selects no profile stays on its per-repository job, and the `job-one`
-  row says so by name rather than reading a per-repository run as the shared shape S5 is. The script
+- **A sandbox GitHub repository whose own `fugaro.yaml` selects a job shape** (`workflows.<name>.job_shape`), and a
+  published policy whose **one** profile admits it. That selection is which **shared** job a run lands on:
+  a workflow that names none runs on the job shape `standard`, and the `job-one` row names the job it read. The script
   defaults to `dimipaun/fugarosandbox`, this installation's sandbox repository; set `CHECK197_REPO` to
   point it at another one.
 - **The profile's shared job deployed, and on the credentials-service switch**: `gcloud run jobs list`
@@ -125,9 +128,8 @@ Read those before you start. This file is the commands.
   such job.
 - **`job-one`** — the job the run **landed on**, read out of the run's own row: the execution path
   `projects/<project>/locations/<region>/jobs/<job>/executions/<name>` is the only place that job is
-  written down, and the row requires it to be one of the profile's shared jobs. A run that landed on a
-  per-repository job means the repository's `fugaro.yaml` selects no profile — or this installation
-  deploys no job for the one it selects — and the row says which.
+  written down, and the row requires it to be one of the profile's shared jobs. A run that landed on
+  another job means the repository's `fugaro.yaml` selects another job shape, and the row names the job.
 - **`run-one`** — the run's own row: `succeeded`, with a pull request. On a shared job every credential
   of the run's path comes from the service, so a run that could not finish is the service, the shared job
   or the switch not serving it.

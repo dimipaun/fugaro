@@ -1201,6 +1201,44 @@ func TestR3FollowUpsFiledWithImportance(t *testing.T) {
 	}
 }
 
+// TestR3FilesNothingForAPersonsCommit: a landing files no item for a finding the
+// run set aside for a person's commit, as `fugaro followups` does not, and a
+// severity that stops a landing still stops it.
+func TestR3FilesNothingForAPersonsCommit(t *testing.T) {
+	for _, tc := range []struct {
+		severity orchestrator.Severity
+		merged   bool
+	}{
+		{orchestrator.SeverityLow, true}, {orchestrator.SeverityMedium, true},
+		{orchestrator.SeverityHigh, false}, {orchestrator.SeverityCritical, false}, {"odd", false},
+	} {
+		t.Run(string(tc.severity), func(t *testing.T) {
+			m := landable(t, o6Now())
+			read := mergePass(headA)
+			read.Record.Deferred = runstore.NewDeferred([]runstore.DeferredFinding{
+				{Key: mergeFinding, Summary: "not asked for", Reason: "a person's commit", Source: runstore.TriageSourcePerson},
+				{Key: "fedcba9876543210", Summary: "doc drift", Reason: "tolerated", Source: runstore.TriageSourceTable},
+			})
+			read.Findings.List = []orchestrator.Finding{
+				{Severity: tc.severity, Path: "docs/status.md", Key: mergeFinding},
+				{Severity: orchestrator.SeverityLow, Path: "docs/status.md", Key: "fedcba9876543210"},
+			}
+			m.reader.reads["wi-1"] = read
+			m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+			if got := len(m.host.merged) == 1; got != tc.merged {
+				t.Fatalf("merged = %v, want %v", got, tc.merged)
+			}
+			s := m.state()
+			if _, ok := s.Item("wi-1-fu-" + mergeFinding); ok {
+				t.Error("the landing filed the finding on a person's commit")
+			}
+			if _, ok := s.Item("wi-1-fu-fedcba9876543210"); ok != tc.merged {
+				t.Errorf("the other finding filed = %v, want %v", ok, tc.merged)
+			}
+		})
+	}
+}
+
 // TestR3TheReviewAtTheHeadIsRead is D2043 at the clause it is about: the
 // review-only run a rebased head wears is not a yes the gate passes on. Its own
 // findings are the severities the no-critical-finding clause is decided on, so a

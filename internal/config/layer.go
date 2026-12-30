@@ -744,6 +744,14 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	if len(data) > ReposMaxBytes {
 		return nil, []Problem{{Message: fmt.Sprintf("is over the %d KiB limit", ReposMaxBytes>>10)}}
 	}
+	if ReadsOldNames() {
+		renamed, err := RenameReposKeys(data)
+		if old := new(OldNameError); errors.As(err, &old) && old.Both {
+			return nil, []Problem{{Message: err.Error()}}
+		}
+		// Any other form it cannot rename is one the checks below refuse.
+		data = renamed
+	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {

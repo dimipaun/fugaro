@@ -833,7 +833,8 @@
             }
           }
         },
-        "total": { "type": "integer", "minimum": 0, "description": "How many findings the run deferred, so a record whose list was capped still says how many took effect. Never less than the length of findings." }
+        "total": { "type": "integer", "minimum": 0, "description": "How many findings the run deferred, so a record whose list was capped still says how many took effect. Never less than the length of findings." },
+        "person_total": { "type": "integer", "minimum": 1, "description": "How many of total have the source `person`, the ones the cap dropped included. Absent for none, and in a record written before this field existed; the field is additive." }
       }
     },
     "merge_judge": {

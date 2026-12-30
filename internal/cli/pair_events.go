@@ -104,7 +104,6 @@ const (
 	// pairing's because a console switches on them and the fix differs: an
 	// invitation names a role for somebody else, so "the roster grants them
 	// nothing" is a different thing to do than "you hold no role".
-	pairRefusedInviteClosed    = "invite_not_open_yet"
 	pairRefusedInviteRole      = "invite_role_is_the_rosters"
 	pairRefusedInviteMobileOff = "invite_mobile_service_off"
 	pairRefusedInviteAdmin     = "invite_needs_an_admin"

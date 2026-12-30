@@ -604,6 +604,7 @@ func layerToWrite(ctx context.Context, w io.Writer, b *blobx.Bucket, key string,
 	case err != nil:
 		return nil, false, remote(fmt.Errorf("nothing was published: reading generation %d of %s: %w", baseGen, key, err))
 	}
+	old = currentRepos(old)
 	merged := old
 	switch {
 	case bytes.Equal(base, l.Raw):
@@ -1079,10 +1080,10 @@ func readBaseGeneration(ctx context.Context, b *blobx.Bucket, key string, gen in
 	base, err := b.ReadGeneration(ctx, key, gen)
 	if key == config.ReposKey && errors.Is(err, blobx.ErrNotExist) {
 		if old, lerr := b.ReadGeneration(ctx, legacyReposKey, gen); lerr == nil {
-			return old, nil
+			return historyRepos(old), nil
 		}
 	}
-	return base, err
+	return historyRepos(base), err
 }
 
 // legacyReposOwed refuses a first publish while the settings are still under
