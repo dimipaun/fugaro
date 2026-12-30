@@ -415,6 +415,9 @@ func doctorLaunchRouteProbe(ctx context.Context, lc *localcfg.Config) []doctorCh
 	if err := checkSlipServiceURL(service); err != nil {
 		return warn("the credentials service's address is not usable: "+oneLineCLI(err.Error()), "run `"+selfCommand()+" update`")
 	}
+	if err := checkSharedAddress(ctx, service); err != nil && ctx.Err() == nil {
+		return []doctorCheck{{ID: id, Problem: oneLineCLI(err.Error()), Fix: "ask the project owner to run `" + selfCommand() + " update`"}}
+	}
 	i := &launchIssuer{service: service, now: time.Now(), identity: launchIdentity}
 	status, body, err := launchRouteCall(ctx, i, identitywire.LaunchRequest{Probe: true}, slipGrantTimeout)
 	if err != nil {

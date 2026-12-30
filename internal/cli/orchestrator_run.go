@@ -172,7 +172,7 @@ func openDaemonBudget(ctx context.Context, o *orchestratorRunOptions) (*localcfg
 			return nil, nil, err
 		}
 		if err == nil && lc.Published() {
-			if err = verifyInstallationServiceAddress(ctx, lc, warn); err != nil {
+			if err = newSharedAddress(lc, func() io.Writer { return warn }).check(ctx); err != nil {
 				db.Close()
 			}
 		}
@@ -424,6 +424,9 @@ func (d *orchestratorDaemon) sealOutput() {
 	d.log = newDaemonLog(safetext.Field(project), time.Now)
 	d.out = d.log.writer(d.out)
 	d.warn = d.log.writer(d.warn)
+	if d.env != nil {
+		d.env.launchWarn = d.warn
+	}
 	if d.breakers != nil {
 		warn, id := d.warn, safetext.Field(d.id)
 		d.breakers.Log = func(line string) { fmt.Fprintf(warn, "orchestrator %s: %s\n", id, line) }
