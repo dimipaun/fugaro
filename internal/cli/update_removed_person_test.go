@@ -6,7 +6,12 @@ package cli
 // removal is recorded (D3454), and of nobody else.
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +21,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/report"
 )
 
 // memberDelete is the plan's removal of one member's row.
@@ -23,11 +30,13 @@ func memberDelete(member string) planChange {
 	return grantChange("state", member, "roles/storage.objectAdmin", "delete")
 }
 
-// removedPersonRig is an installation whose roster is one admin, on the guard's
-// path or the managed gate's, with an update that has changes to plan.
+// removedPersonRig is an installation whose roster is one admin, updated at a
+// terminal or in a managed project's session, with changes to plan. The gate
+// judges both; --plan-only is the guard's path.
 func removedPersonRig(t *testing.T, managed bool, plan ...planChange) (*initRig, *gcpfake.RTDB) {
 	t.Helper()
 	noAgentSession(t)
+	userPairAs(t, revokeAdmin)
 	both := []string{revokeAdmin}
 	r, db := accessRig(t, both, both, both, both)
 	db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(revokeAdmin, accesslib.RoleAdmin)))
@@ -44,9 +53,12 @@ func removedPersonRig(t *testing.T, managed bool, plan ...planChange) (*initRig,
 	return r, db
 }
 
-func removedPersonUpdate(t *testing.T, r *initRig) (string, error, bool) {
+func removedPersonUpdate(t *testing.T, r *initRig, flags ...string) (string, error, bool) {
 	t.Helper()
-	out, errOut, err := executeStdin(t, askYes, "update")
+	oldSelf := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	defer func() { selfCommand = oldSelf }()
+	out, errOut, err := executeStdin(t, askYes, append([]string{"update"}, flags...)...)
 	return accessOut(out, errOut, err), err, len(rootSubs(t, r, "installation", "apply")) > 0
 }
 
@@ -54,7 +66,7 @@ func TestUpdateRemovesOnlyARecordedPersonsGrants(t *testing.T) {
 	record := func(members ...string) any { return map[string]any{"removed": members} }
 	bucket := planChange{"address": `module.installation.google_storage_bucket.home["` + revokeMember + `"]`, "type": "google_storage_bucket",
 		"change": map[string]any{"actions": []string{"delete"}, "before": map[string]any{"name": "member", "member": revokeMember}, "after": nil}}
-	const offboard = "run fugaro user offboard member@example.com, then update again"
+	const offboard = "run fugaro user offboard member@example.com, then update"
 	for name, tc := range map[string]struct {
 		plan    []planChange
 		record  any
@@ -73,7 +85,7 @@ func TestUpdateRemovesOnlyARecordedPersonsGrants(t *testing.T) {
 		"unreadable and not needed":      {plan: []planChange{grantChange("state", revokeAdmin, "roles/storage.objectAdmin", "create")}, deny: true, applied: true},
 	} {
 		for _, managed := range []bool{false, true} {
-			t.Run(name+map[bool]string{false: ", guard", true: ", gate"}[managed], func(t *testing.T) {
+			t.Run(name+map[bool]string{false: ", at a terminal", true: ", in a session"}[managed], func(t *testing.T) {
 				r, db := removedPersonRig(t, managed, tc.plan...)
 				if tc.record != nil {
 					db.Set(PathRemoved, tc.record)
@@ -81,9 +93,6 @@ func TestUpdateRemovesOnlyARecordedPersonsGrants(t *testing.T) {
 				if tc.deny {
 					db.DenyRead(PathRemoved)
 				}
-				oldSelf := selfCommand
-				selfCommand = func() string { return "fugaro" }
-				t.Cleanup(func() { selfCommand = oldSelf })
 				got, err, applied := removedPersonUpdate(t, r)
 				if applied != tc.applied {
 					t.Fatalf("applied = %v, want %v: %v\n%s", applied, tc.applied, err, got)
@@ -110,7 +119,7 @@ func TestUpdateAfterEachRemovalCommand(t *testing.T) {
 		"demotion": {"grant", revokeMember, "--role", "operator", "--scope", "project"},
 	} {
 		for _, managed := range []bool{false, true} {
-			t.Run(name+map[bool]string{false: ", guard", true: ", gate"}[managed], func(t *testing.T) {
+			t.Run(name+map[bool]string{false: ", at a terminal", true: ", in a session"}[managed], func(t *testing.T) {
 				_, db := userPairRig(t, userPairLists{}, projectGrant(revokeAdmin, accesslib.RoleAdmin), projectGrant(revokeMember, accesslib.RoleAdmin))
 				userPairAs(t, revokeAdmin)
 				if out, errOut, err := userCommand(t, args...); err != nil {
@@ -133,8 +142,193 @@ func TestUnrecordedRefusalNamesTheRoleStillHeld(t *testing.T) {
 	r, db := removedPersonRig(t, false, memberDelete(revokeMember))
 	db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(revokeAdmin, accesslib.RoleAdmin), projectGrant(revokeMember, accesslib.RoleOperator)))
 	got, err, applied := removedPersonUpdate(t, r)
-	if applied || err == nil || !strings.Contains(got, "user revoke "+revokeMember+" --role operator --scope project, then update again") {
+	if applied || err == nil || !strings.Contains(got, "user revoke "+revokeMember+" --role operator --scope project, then update") {
 		t.Errorf("applied %v: %v\n%s", applied, err, got)
+	}
+}
+
+// TestUpdatePlanOnlyJudgesAPersonsRemoval: the guard's own path, which the gate
+// never reaches, reads the record and prints the same command.
+func TestUpdatePlanOnlyJudgesAPersonsRemoval(t *testing.T) {
+	for name, recorded := range map[string]bool{"recorded": true, "not recorded": false} {
+		t.Run(name, func(t *testing.T) {
+			r, db := removedPersonRig(t, false, memberDelete(revokeMember))
+			if recorded {
+				db.Set(PathRemoved, map[string]any{"removed": []string{revokeMember}})
+			}
+			got, err, _ := removedPersonUpdate(t, r, "--plan-only")
+			if recorded != (err == nil) {
+				t.Fatalf("recorded %v: %v\n%s", recorded, err, got)
+			}
+			if !recorded && !strings.Contains(got, "unrecorded removal; if meant, run fugaro user offboard member@example.com, then update") {
+				t.Errorf("the refusal does not name the command:\n%s", got)
+			}
+		})
+	}
+}
+
+// TestUpdateRefusesARemovedPersonAddedBack: the record of an earlier removal does
+// not admit one of somebody the roster holds as an admin again.
+func TestUpdateRefusesARemovedPersonAddedBack(t *testing.T) {
+	r, db := removedPersonRig(t, false, memberDelete(revokeMember))
+	db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(revokeAdmin, accesslib.RoleAdmin), projectGrant(revokeMember, accesslib.RoleAdmin)))
+	db.Set(PathRemoved, map[string]any{"removed": []string{revokeMember}})
+	got, err, applied := removedPersonUpdate(t, r)
+	if applied || err == nil || !strings.Contains(got, "user revoke "+revokeMember+" --role admin --scope project") {
+		t.Errorf("applied %v: %v\n%s", applied, err, got)
+	}
+}
+
+// TestUnrecordedRefusalOffboardsNobodyTheRosterNames: an offboarding would delete
+// the rest of what they hold, so the guard's own refusal prints.
+func TestUnrecordedRefusalOffboardsNobodyTheRosterNames(t *testing.T) {
+	for _, flags := range [][]string{nil, {"--plan-only"}} {
+		r, db := removedPersonRig(t, false, memberDelete(revokeMember))
+		db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(revokeAdmin, accesslib.RoleAdmin), projectGrant(revokeMember, accesslib.RoleViewer)))
+		got, err, applied := removedPersonUpdate(t, r, flags...)
+		whole := got
+		if flags == nil {
+			whole += namedLog(t, got)
+		}
+		if applied || err == nil || strings.Contains(whole, "user offboard") || !strings.Contains(whole, "irreplaceable") {
+			t.Errorf("%v: applied %v: %v\n%s", flags, applied, err, got)
+		}
+	}
+}
+
+// TestUnrecordedRefusalKeepsTheRunsProject: both printed commands act on the
+// project this run updated, whatever another command would resolve.
+func TestUnrecordedRefusalKeepsTheRunsProject(t *testing.T) {
+	for name, tc := range map[string]struct {
+		flags []string
+		env   string
+	}{
+		"named":                      {flags: []string{"--project", initProjectName}},
+		"two configured, none named": {env: initProjectName},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := removedPersonRig(t, false, memberDelete(revokeMember))
+			if tc.env != "" {
+				data, err := os.ReadFile(os.Getenv("FUGARO_CONFIG"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, name := range []string{initProjectName, "borealis"} {
+					path, err := localcfg.ProjectPath(os.Getenv, name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, bytes.ReplaceAll(data, []byte("name: "+initProjectName), []byte("name: "+name)), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				t.Setenv("FUGARO_CONFIG", "")
+				t.Setenv("FUGARO_PROJECT", tc.env)
+			}
+			got, _, applied := removedPersonUpdate(t, r, tc.flags...)
+			left := leftFor(got, initflow.Installation, initflow.LeftCommand)
+			for _, want := range []string{"fugaro user offboard member@example.com --project " + initProjectName, "fugaro update --project " + initProjectName} {
+				if applied || !strings.Contains(left, want) {
+					t.Errorf("applied %v; %q is not left:\n%s", applied, want, got)
+				}
+			}
+		})
+	}
+}
+
+// TestRecordingCommand: the command does no more than record the removal, or
+// there is none.
+func TestRecordingCommand(t *testing.T) {
+	repos := accesslib.Grant{User: revokeMember, Role: accesslib.RoleAdmin, Scope: accesslib.Scope{Kind: accesslib.ScopeRepos, Repos: []string{"github/acme/*"}}}
+	admin := projectGrant(revokeAdmin, accesslib.RoleAdmin)
+	for name, tc := range map[string]struct {
+		grants []accesslib.Grant
+		set    func(*testing.T, *gcpfake.RTDB, *initRun)
+		want   string
+	}{
+		"not on the roster":      {grants: []accesslib.Grant{admin}, want: "fugaro user offboard member@example.com"},
+		"an operator":            {grants: []accesslib.Grant{admin, projectGrant(revokeMember, accesslib.RoleOperator), repos}, want: "fugaro user revoke " + revokeMember + " --role operator --scope project"},
+		"a viewer":               {grants: []accesslib.Grant{admin, projectGrant(revokeMember, accesslib.RoleViewer)}},
+		"scoped to repositories": {grants: []accesslib.Grant{admin, repos}},
+		"no roster":              {},
+		"an unreadable roster":   {grants: []accesslib.Grant{admin}, set: func(_ *testing.T, db *gcpfake.RTDB, _ *initRun) { db.DenyRead(accesslib.PathNode) }},
+		"the caller":             {grants: []accesslib.Grant{admin}, set: func(t *testing.T, _ *gcpfake.RTDB, _ *initRun) { userPairAs(t, "user:Member@example.com") }},
+		"an unknown caller": {grants: []accesslib.Grant{admin}, set: func(t *testing.T, _ *gcpfake.RTDB, _ *initRun) {
+			userCallerLookup = func(context.Context) (string, error) { return "", errors.New("no credential") }
+		}},
+		"a linked workspace member": {grants: []accesslib.Grant{admin}, set: func(t *testing.T, _ *gcpfake.RTDB, r *initRun) {
+			r.lc.Workspace = "workspace-alpha"
+			wu10Seams(t, wu8Rig(t, wu10LinkedMirror(t)))
+		}},
+		"a run given its config": {grants: []accesslib.Grant{admin}, set: func(_ *testing.T, _ *gcpfake.RTDB, r *initRun) { r.o.cloud.config = "/a b.yaml" },
+			want: "fugaro user offboard member@example.com --config '/a b.yaml'"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			oldSelf := selfCommand
+			selfCommand = func() string { return "fugaro" }
+			t.Cleanup(func() { selfCommand = oldSelf })
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			userPairAs(t, revokeAdmin)
+			db := gcpfake.NewRTDB(t)
+			if tc.grants != nil {
+				db.Set(accesslib.PathNode, accessNodeDoc(tc.grants...))
+			}
+			r := &initRun{o: &initOptions{}, lc: revokeRigConfig(t, db), projectName: initProjectName}
+			if tc.set != nil {
+				tc.set(t, db, r)
+			}
+			if got := r.recordingCommand(t.Context(), revokeMember); got != tc.want {
+				t.Errorf("recordingCommand = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestUnexplainedGrantRemovalFitsItsLines: the whole refusal is one short line, and
+// the step's own line stops at its first clause.
+func TestUnexplainedGrantRemovalFitsItsLines(t *testing.T) {
+	got := UnexplainedGrantRemoval("fugaro user revoke " + revokeMember + " --role operator --scope project --project " + initProjectName).Error()
+	if len(got) > 140 {
+		t.Errorf("%d characters: %s", len(got), got)
+	}
+	if short := report.Short(got); short != "unrecorded removal…" {
+		t.Errorf("the step's line reads %q", short)
+	}
+}
+
+// TestLoweredMembersReadsEveryRow: an admin row beside an older operator row takes
+// nothing away, whichever comes first and however it is spelled.
+func TestLoweredMembersReadsEveryRow(t *testing.T) {
+	op, admin := projectGrant(revokeMember, accesslib.RoleOperator), projectGrant("user:Member@example.com", accesslib.RoleAdmin)
+	for _, next := range [][]accesslib.Grant{{op, admin}, {admin, op}, {admin}} {
+		if got := loweredMembers([]accesslib.Grant{admin, op}, next); len(got) != 0 {
+			t.Errorf("%v lowers %v", next, got)
+		}
+	}
+	if got := loweredMembers([]accesslib.Grant{op, admin}, []accesslib.Grant{op}); !slices.Equal(got, []string{admin.User}) {
+		t.Errorf("a lost admin row lowers %v", got)
+	}
+}
+
+// TestRecordedRemovalsNeedsTheRoster: which of the recorded people were added back
+// is unknown without it.
+func TestRecordedRemovalsNeedsTheRoster(t *testing.T) {
+	db := gcpfake.NewRTDB(t)
+	lc := revokeRigConfig(t, db)
+	lc.Budget.FirebaseProject = initProject
+	db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": lc.Name, "gcp_project": lc.GCPProject, "version": 1})
+	db.Set(budget.PathProject, lc.Name)
+	db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(revokeOther, accesslib.RoleAdmin), projectGrant(revokeMember, accesslib.RoleOperator)))
+	db.Set(PathRemoved, map[string]any{"removed": []string{"user:Keep@example.com", revokeMember}})
+	if got, err := recordedRemovals(t.Context(), lc); err != nil || !slices.Equal(got, []string{revokeMember}) {
+		t.Errorf("recordedRemovals = %v, %v; want %s alone", got, err, revokeMember)
+	}
+	db.DenyRead(accesslib.PathNode)
+	if got, err := recordedRemovals(t.Context(), lc); err == nil {
+		t.Errorf("an unreadable roster answered %v", got)
 	}
 }
 
@@ -165,11 +359,12 @@ func TestUnrecordedPeopleReadsRemovalsOfPeopleAlone(t *testing.T) {
 func TestRecordedRemovalsRefusesAnotherInstallationsDatabase(t *testing.T) {
 	db := gcpfake.NewRTDB(t)
 	lc := revokeRigConfig(t, db)
+	lc.Budget.FirebaseProject = initProject
 	db.Set(PathRemoved, map[string]any{"removed": []string{revokeMember}})
 	db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": "other", "gcp_project": "other-1", "version": 1})
 	db.Set(budget.PathProject, "other")
-	if got, err := recordedRemovals(t.Context(), lc); err == nil {
-		t.Errorf("another installation's record was read: %v", got)
+	if got, err := recordedRemovals(t.Context(), lc); err == nil || !strings.Contains(err.Error(), "other") {
+		t.Errorf("another installation's record was read: %v, %v", got, err)
 	}
 }
 

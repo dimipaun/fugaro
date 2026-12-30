@@ -831,3 +831,22 @@ func TestMemberGrantsWriteRecordsWhomItLowers(t *testing.T) {
 		t.Errorf("recorded %q, want the two who lost a project role", got)
 	}
 }
+
+// TestMemberGrantsWriteStopsWhereTheRecordFails: a roster lowered with no record
+// would stop the member's next update.
+func TestMemberGrantsWriteStopsWhereTheRecordFails(t *testing.T) {
+	r := wu4New(t)
+	kept := wu4Grant("kept@example.com", accesslib.RoleAdmin, wu4ProjectScope())
+	r.db.Set(accesslib.PathNode, accessNodeDoc(kept, wu4Grant("gone@example.com", accesslib.RoleAdmin, wu4ProjectScope())))
+	doc, err := r.ops.ReadGrants(t.Context(), r.m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.db.Deny(PathRemoved)
+	if err := r.ops.WriteGrants(t.Context(), r.m, doc, wu4Grants(t, kept)); err == nil {
+		t.Fatal("the roster was written with the removal unrecorded")
+	}
+	if after, err := r.ops.ReadGrants(t.Context(), r.m); err != nil || string(after.Raw) != string(doc.Raw) {
+		t.Errorf("the roster moved: %v\n%s", err, after.Raw)
+	}
+}

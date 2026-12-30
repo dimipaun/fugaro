@@ -57,6 +57,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 
@@ -202,7 +203,8 @@ func RemovalRecorded(removed []string, member string) bool {
 
 // recordedRemovals is lc's own removal record, nil for an installation with no
 // budget database. A database that is not this installation's records nothing about
-// its people, so it is an error here and never read as this one's.
+// its people, so it is an error here and never read as this one's. A name the
+// stored roster holds as a project admin was added back since: nothing removes them.
 func recordedRemovals(ctx context.Context, lc *localcfg.Config) ([]string, error) {
 	db, err := removalRecordClient(ctx, lc, nil)
 	if err != nil || db == nil {
@@ -213,7 +215,19 @@ func recordedRemovals(ctx context.Context, lc *localcfg.Config) ([]string, error
 	} else if why != "" {
 		return nil, userErr("%s", why)
 	}
-	return ReadRemoved(ctx, db)
+	removed, err := ReadRemoved(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	node, err := accesslib.Read(ctx, db)
+	if err != nil {
+		return nil, remote(err)
+	}
+	return slices.DeleteFunc(removed, func(m string) bool {
+		return slices.ContainsFunc(node.Grants, func(g accesslib.Grant) bool {
+			return g.Scope.Kind == accesslib.ScopeProject && g.Role == accesslib.RoleAdmin && strings.EqualFold(g.User, m)
+		})
+	}), nil
 }
 
 // unrecordedPeople is the people whose IAM grants p removes and people, the
@@ -261,23 +275,63 @@ func (r *initRun) unrecordedRefusal(ctx context.Context, p *tf.Plan, facts tf.Re
 		return nil, ""
 	}
 	command := r.recordingCommand(ctx, members[0])
-	return UnexplainedGrantRemoval(r.gcpProject, members[0], command), command
+	if command == "" {
+		return nil, ""
+	}
+	return UnexplainedGrantRemoval(command), command
 }
 
 // recordingCommand is the membership command that records member's removal: the
-// revoke of the project role the roster still gives them, else the offboarding,
-// which takes somebody the roster does not name.
+// revoke of the project role the roster still gives them, or the offboarding of
+// somebody it was read and does not name at all. It is "" where neither is known
+// to do only that: an offboarding also deletes the person's other grants and
+// their stored secrets.
 func (r *initRun) recordingCommand(ctx context.Context, member string) string {
-	if db, err := removalRecordClient(ctx, r.lc, nil); err == nil && db != nil {
-		if node, err := accesslib.Read(ctx, db); err == nil {
-			for _, g := range projectRoles(node.Grants) {
-				if accesslib.SameAddress(g.User, member) {
-					return fmt.Sprintf("%s user revoke %s --role %s --scope project", selfCommand(), shellword.Quote(g.User), g.Role)
-				}
-			}
+	if linked, err := installationMemberLinked(ctx, r.lc); err != nil || linked {
+		return ""
+	}
+	caller, err := userCallerLookup(ctx)
+	if err != nil || accesslib.SameAddress(caller, member) {
+		return ""
+	}
+	db, err := removalRecordClient(ctx, r.lc, nil)
+	if err != nil || db == nil {
+		return ""
+	}
+	node, err := accesslib.Read(ctx, db)
+	if err != nil || !node.Found {
+		return ""
+	}
+	held := slices.DeleteFunc(node.Grants, func(g accesslib.Grant) bool { return !accesslib.SameAddress(g.User, member) })
+	if len(held) == 0 {
+		return selfCommand() + " user offboard " + shellword.Quote(strings.TrimPrefix(member, "user:")) + r.projectWords()
+	}
+	roles := projectRoles(held)
+	if len(roles) == 0 {
+		return ""
+	}
+	top := roles[0]
+	for _, g := range roles {
+		if g.Role.AtLeast(top.Role) {
+			top = g
 		}
 	}
-	return fmt.Sprintf("%s user offboard %s", selfCommand(), shellword.Quote(strings.TrimPrefix(member, "user:")))
+	return fmt.Sprintf("%s user revoke %s --role %s --scope project", selfCommand(), shellword.Quote(top.User), top.Role) + r.projectWords()
+}
+
+// projectWords is what keeps a printed command on this run's project: the
+// selection the run was given, or the project it resolved where another command
+// could resolve a different one.
+func (r *initRun) projectWords() string {
+	words := ""
+	if r.o.cloud.config != "" {
+		words = " --config " + shellword.Quote(r.o.cloud.config)
+	}
+	names, err := localcfg.Projects(os.Getenv)
+	if r.o.cloud.project != "" || words == "" && (err != nil || len(names) > 1) {
+		words += " --project " + shellword.Quote(r.projectName)
+	}
+	return words
 }
 
 // projectRoles is the grants an update derives IAM from (deriveAccess).
@@ -292,7 +346,9 @@ func projectRoles(grants []accesslib.Grant) []accesslib.Grant {
 func loweredMembers(held, next []accesslib.Grant) []string {
 	var out []string
 	for _, g := range projectRoles(held) {
-		if now, ok := userGrantAt(next, g.User, g.Scope); !ok || !now.Role.AtLeast(g.Role) {
+		if !slices.ContainsFunc(projectRoles(next), func(n accesslib.Grant) bool {
+			return accesslib.SameAddress(n.User, g.User) && n.Role.AtLeast(g.Role)
+		}) {
 			out = append(out, g.User)
 		}
 	}
@@ -302,10 +358,10 @@ func loweredMembers(held, next []accesslib.Grant) []string {
 // UnexplainedGrantRemoval is the refusal an update gives a person's IAM grant
 // removal the roster does not record: one line, naming the command to re-run,
 // because the removal is a membership command's act and an update that met one
-// nobody made has no way to tell it from a mistake.
-func UnexplainedGrantRemoval(project, member, command string) error {
-	return userErr("no removal of %s on %s was recorded: if meant, run %s, then update again",
-		safetext.Field(member), safetext.Field(project), command)
+// nobody made has no way to tell it from a mistake. The command names the person,
+// and the step's own line is cut at the semicolon.
+func UnexplainedGrantRemoval(command string) error {
+	return userErr("unrecorded removal; if meant, run %s, then update", command)
 }
 
 // revokeMemberGrantsOn is the real IAM removal: it reads the project's policy at

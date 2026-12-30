@@ -701,7 +701,7 @@ func (r *initRun) gateStep(ctx context.Context, t *tf.TF, imports []tf.ImportKey
 		if gateRefusalOf(err) == initflow.GateRefusedPlan && !slices.ContainsFunc(verdict.Refusals, func(ref managedmode.Refusal) bool { return ref.Gate != guardGate }) {
 			if one, command := r.unrecordedRefusal(ctx, judged, facts); one != nil {
 				return true, &initflow.GatedError{Reason: one.Error(), Err: err, Refusal: initflow.GateRefusedDelete,
-					Owner: initflow.Left{Kind: initflow.LeftCommand, Text: one.Error(), Commands: []string{command, r.o.doorProgram()}}}
+					Owner: initflow.Left{Kind: initflow.LeftCommand, Text: one.Error(), Commands: []string{command, r.o.doorProgram() + r.projectWords()}}}
 			}
 		}
 		return true, r.gateRefused(err, verdict)

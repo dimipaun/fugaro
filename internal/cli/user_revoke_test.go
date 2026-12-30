@@ -507,7 +507,7 @@ func TestMemberUpdateRemovesRecordedGrant(t *testing.T) {
 	if RemovalRecorded(removed, revokeOther) {
 		t.Errorf("the record admits a removal nobody made: %v", removed)
 	}
-	err = UnexplainedGrantRemoval(initProject, revokeOther, "fugaro user rm "+revokeOther)
+	err = UnexplainedGrantRemoval("fugaro user rm " + revokeOther)
 	if err == nil {
 		t.Fatal("a grant removal the roster does not record was admitted")
 	}
