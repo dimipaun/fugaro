@@ -977,7 +977,8 @@ func (s *secretsStage) findIn(ctx context.Context, l *secretLister, tg *secretTa
 // the service reads the newest version whatever its state. It is a warning and
 // not a missing name: a missing name stops the update's repository stage. With
 // no enabled version at all the name is missing, or the update's own copy step
-// fills it, so nothing is said here.
+// fills it, so nothing is said here. The command names its scope: the checkout
+// update runs from may not be one the entry admits.
 func (s *secretsStage) warnNewestOff(name string, w gcp.SecretInfo) {
 	if !w.NewestOff || w.Latest == "" || s.offSaid[name] {
 		return
@@ -986,7 +987,7 @@ func (s *secretsStage) warnNewestOff(name string, w gcp.SecretInfo) {
 		s.offSaid = map[string]bool{}
 	}
 	s.offSaid[name] = true
-	s.e.r.warn(fmt.Sprintf("%s: run `%s secrets set %s`", newestOffText([]string{pluginwire.Printable(name)}), selfCommand(), quoteWord(name)))
+	s.e.r.warn(fmt.Sprintf("%s: run `%s secrets set %s --project-wide`", newestOffText([]string{pluginwire.Printable(name)}), selfCommand(), quoteWord(name)))
 }
 
 // bundleHoldsGit is whether a git credential is stored in the credentials

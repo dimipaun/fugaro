@@ -319,7 +319,7 @@ func TestSecretsStageWarnsOfANewestVersionThatIsOff(t *testing.T) {
 		var want []string
 		if act != "" {
 			retireVersion(t, sm, id, "2", act)
-			want = []string{"the newest version of nexus-user is disabled or destroyed: run `fugaro secrets set nexus-user`"}
+			want = []string{"the newest version of nexus-user is disabled or destroyed: run `fugaro secrets set nexus-user --project-wide`"}
 		}
 		res, err := r.run(t)
 		if err != nil {
