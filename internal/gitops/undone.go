@@ -38,26 +38,45 @@ type fileChange struct {
 // next one's first parent, since stacked commits hide one another. commits are
 // full names, oldest first; start and head are commits or trees.
 func (r *Repo) Undone(ctx context.Context, commits []string, start, head string) ([]UndoneChange, error) {
+	return r.UndoneSince(ctx, commits, start, start, head)
+}
+
+// UndoneSince is Undone less what was already undone in asked, a commit or tree
+// between start and head; what was in place in asked counts too. It goes by the
+// hunk: one that asked only edited is not undone there.
+func (r *Repo) UndoneSince(ctx context.Context, commits []string, start, asked, head string) ([]UndoneChange, error) {
 	if len(commits) == 0 {
 		return nil, nil
 	}
-	trees, parents, err := r.commitTrees(ctx, commits, start, head)
+	trees, parents, err := r.commitTrees(ctx, commits, start, asked, head)
 	if err != nil {
 		return nil, err
 	}
-	ends := [2]string{trees[len(commits)][1], trees[len(commits)+1][1]}
-	if ends[0] == ends[1] {
+	startTree, askedTree, headTree := trees[len(commits)][0], trees[len(commits)+1][0], trees[len(commits)+2][0]
+	if startTree == headTree && askedTree == headTree {
 		return nil, nil
 	}
-	diffs, err := r.treeDiffs(ctx, append([][2]string{ends}, trees[:len(commits)]...))
+	diffs, err := r.treeDiffs(ctx, append([][2]string{{startTree, headTree}, {askedTree, headTree}}, trees[:len(commits)]...))
 	if err != nil {
 		return nil, err
 	}
-	differs := diffs[0]
+	// differs are the files that changed since either, in start, asked and head.
+	differs := map[string][3]treeEntry{}
+	for path, d := range diffs[0] {
+		differs[path] = [3]treeEntry{d.from, d.to, d.to}
+	}
+	for path, d := range diffs[1] {
+		f, ok := differs[path]
+		if !ok {
+			f[0], f[2] = d.to, d.to
+		}
+		f[1] = d.from
+		differs[path] = f
+	}
 	var changes []fileChange
 	// open are each path's changes so far in the current range of commits.
 	open := map[string][]fileChange{}
-	for i, diff := range diffs[1:] {
+	for i, diff := range diffs[2:] {
 		if i > 0 && parents[i] != commits[i-1] {
 			clear(open)
 		}
@@ -76,7 +95,7 @@ func (r *Repo) Undone(ctx context.Context, commits []string, start, head string)
 	}
 	var at []treeEntry
 	for _, d := range differs {
-		at = append(at, d.from, d.to)
+		at = append(at, d[:]...)
 	}
 	hunks, texts, err := r.contents(ctx, changes, at)
 	if err != nil {
@@ -84,8 +103,9 @@ func (r *Repo) Undone(ctx context.Context, commits []string, start, head string)
 	}
 	var undone []UndoneChange
 	for _, c := range changes {
-		was, is := differs[c.path].from, differs[c.path].to
-		if u := (UndoneChange{c.commit, c.path}); c.undone(was, is, hunks, texts) && !slices.Contains(undone, u) {
+		d := differs[c.path]
+		gone := c.undone(d[0], d[1], d[2], hunks, texts) || d[0] != d[1] && c.undone(d[1], d[1], d[2], hunks, texts)
+		if u := (UndoneChange{c.commit, c.path}); gone && !slices.Contains(undone, u) {
 			undone = append(undone, u)
 		}
 	}
@@ -155,26 +175,26 @@ func (r *Repo) NotOn(ctx context.Context, commits []string, base, head string) (
 	return slices.DeleteFunc(left, func(c string) bool { return !missing[c] }), nil
 }
 
-// undone reports whether the change was in place in was and is undone in is,
-// the file before and after the run.
-func (c fileChange) undone(was, is treeEntry, hunks map[[2]string][]hunk, texts map[string]*text) bool {
+// undone reports whether the change was in place in was, the file before the
+// run, and is undone in is, the file after it, but was not yet in asked.
+func (c fileChange) undone(was, asked, is treeEntry, hunks map[[2]string][]hunk, texts map[string]*text) bool {
 	none := treeEntry{}
 	switch {
 	case c.to == none: // deleted: a file at that path again undoes it
-		return was == none && is != none
+		return was == none && asked == none && is != none
 	case c.from == none && is == none: // added
-		return was != none
+		return was != none && asked != none
 	case was == none || is == none:
 		return false
-	case c.from != none && c.from.mode != c.to.mode && was.mode == c.to.mode && is.mode == c.from.mode:
+	case c.from != none && c.from.mode != c.to.mode && was.mode == c.to.mode && asked.mode != c.from.mode && is.mode == c.from.mode:
 		return true
 	}
 	from, to, before, after := texts[c.from.id], texts[c.to.id], texts[was.id], texts[is.id]
 	if !c.lines(from, to) || !was.file() || !is.file() || before.binary || after.binary {
-		return was.id == c.to.id && is.id == c.from.id && c.from.id != c.to.id
+		return was.id == c.to.id && asked.id != c.from.id && is.id == c.from.id && c.from.id != c.to.id
 	}
 	for _, h := range hunks[[2]string{c.from.id, c.to.id}] {
-		if p, ok := h.place(from, to, before); ok && !p.new.in(after) && (p.alone.in(after) || p.all.in(after)) {
+		if p, ok := h.place(from, to, before); ok && p.undone(after) && !p.undone(texts[asked.id]) {
 			return true
 		}
 	}
@@ -274,6 +294,8 @@ type hunk struct{ oldAt, oldN, newAt, newN int }
 // (new), without it alone (alone), and without what is around it too (all).
 type placed struct{ new, alone, all block }
 
+func (p placed) undone(t *text) bool { return !p.new.in(t) && (p.alone.in(t) || p.all.in(t)) }
+
 // place finds the context in which the hunk is in place in at, or none. It
 // widens until the new lines are there and the old ones are not, and neither
 // side holds the other: a function added between two others, or taken out,
@@ -289,6 +311,10 @@ func (h hunk) place(from, to, at *text) (placed, bool) {
 			new:   block{lines: slices.Concat(pre, to.lines[h.newAt:newEnd], post)},
 			alone: block{lines: slices.Concat(pre, from.lines[h.oldAt:oldEnd], post)},
 			all:   block{lines: from.lines[max(0, h.oldAt-k):min(len(from.lines), oldEnd+k)]},
+		}
+		// Lines that are gone are gone in every wider context.
+		if !p.new.in(at) {
+			return placed{}, false
 		}
 		for _, held := range []bool{false, true} {
 			if held && len(pre) > 0 && len(post) > 0 {

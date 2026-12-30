@@ -654,7 +654,7 @@ func SetPublishGrace(t *testing.T, d time.Duration) time.Duration {
 // err for the rest of t, and counts them.
 func FailPersonCheck(t *testing.T, err error) (reads func() int) {
 	n, u, w := 0, undone, worktreeTree
-	undone = func(*gitops.Repo, context.Context, []string, string, string) ([]gitops.UndoneChange, error) {
+	undone = func(*gitops.Repo, context.Context, []string, string, string, string) ([]gitops.UndoneChange, error) {
 		n++
 		return nil, err
 	}

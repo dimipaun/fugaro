@@ -47,10 +47,10 @@ func TestCarriedPersonCommitsNamesTheLost(t *testing.T) {
 	read := sessionGit
 	t.Cleanup(func() { sessionGit = read })
 	sessionGit = func(context.Context, *gitops.Repo, ...string) (string, error) { return "", errors.New("no git") }
-	undone = func(*gitops.Repo, context.Context, []string, string, string) ([]gitops.UndoneChange, error) {
+	undone = func(*gitops.Repo, context.Context, []string, string, string, string) ([]gitops.UndoneChange, error) {
 		return nil, nil
 	}
-	t.Cleanup(func() { undone = (*gitops.Repo).Undone })
+	t.Cleanup(func() { undone = (*gitops.Repo).UndoneSince })
 	refused("could not be checked, so nothing was pushed: matching the commits people made: no git")
 
 	g.r.recordCarried(kept, false)

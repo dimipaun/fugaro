@@ -197,6 +197,37 @@ func TestAPersonMayAskForARevert(t *testing.T) {
 			doing("perl -pi -e 's/eight/8/' app.txt && git commit -qam 'Not asked'"), review("ship", 0))
 		h.wantNotPushed(t, rec, err, two, runstore.StatusFailed, undid(two))
 	})
+	// The implement stage touches what it was not asked to undo, and a later
+	// stage takes that out: R8 allows the implement stage's undo alone.
+	t.Run("a fix stage deletes what implement edited", func(t *testing.T) {
+		h, _ := personHarness(t)
+		added := h.personDoes(t, func(dir string) {
+			testutil.WriteFiles(t, dir, map[string]string{"app.txt": strings.Replace(appAfter, "7\n", "7\nf {\n  a\n  b\n}\n", 1)})
+			testutil.Git(t, dir, "commit", "--quiet", "-am", "Person adds f")
+		})
+		h.followUp(t, followID, runID, "Make b better.")
+		h.launched(t, true)
+		rec, err := h.run(t, doing("perl -pi -e 's/^  b/  better/' app.txt && git commit -qam Better"), review("changes", 1),
+			doing("perl -ni -e 'print unless /^f/../^}/' app.txt && git commit -qam 'Out of scope'"), review("ship", 0))
+		h.wantNotPushed(t, rec, err, added, runstore.StatusFailed, undid(added))
+	})
+	t.Run("a fix stage deletes a second hunk implement edited", func(t *testing.T) {
+		h, _ := personHarness(t)
+		two := h.personDoes(t, func(dir string) {
+			testutil.WriteFiles(t, dir, map[string]string{"app.txt": "1\ntwo\n3\n4\ntheirs\n6\n7\nf {\n  a\n}\n8\n9\n"})
+			testutil.Git(t, dir, "commit", "--quiet", "-am", "Person edits line 2 and adds f")
+		})
+		h.followUp(t, followID, runID, "Put line 2 back, and make a better.")
+		h.launched(t, true)
+		rec, err := h.run(t, doing("perl -pi -e 's/^two/2/; s/^  a/  better/' app.txt && git commit -qam 'As asked'"), review("changes", 1),
+			doing("perl -ni -e 'print unless /^f/../^}/' app.txt && git commit -qam 'Out of scope'"), review("ship", 0))
+		h.wantNotPushed(t, rec, err, two, runstore.StatusFailed, undid(two))
+	})
+	t.Run("a fix stage edits the same file elsewhere", func(t *testing.T) {
+		h, rec, err := asked(t, doing(undoCommitted), review("changes", 1), doing("perl -pi -e 's/^9/nine/' app.txt && git commit -qam Nine"), review("ship", 0))
+		mustReady(t, rec, err)
+		pushedApp(t, h, strings.Replace(appBefore, "9", "nine", 1))
+	})
 	t.Run("paused inside the stage", func(t *testing.T) {
 		h, _ := pausingHarness(t, "Revert the edit of app.txt.")
 		h.launched(t, true)

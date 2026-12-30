@@ -25,7 +25,7 @@ var errUndone = errors.New("a person's commit would be undone")
 
 // Tests replace the two reads.
 var (
-	undone       = (*gitops.Repo).Undone
+	undone       = (*gitops.Repo).UndoneSince
 	worktreeTree = (*gitops.Repo).WorktreeTree
 )
 
@@ -98,11 +98,11 @@ func (r *run) checkPersonCommits(ctx context.Context, sha string) (kept []string
 		return nil, false, redactedErr{err: errUndone, text: clippedInlineText(
 			r.redact("people's commits could not be checked, so nothing was pushed: "+cause), maxUndoneReason)}
 	}
-	start, asked := r.follow.startSHA, r.personAsked(ctx)
+	allowed, asked := r.follow.startSHA, r.personAsked(ctx)
 	if asked {
-		start = r.follow.implemented.tree
+		allowed = r.follow.implemented.tree
 	}
-	changes, err := undone(r.repo, ctx, r.follow.personCommits, start, sha)
+	changes, err := undone(r.repo, ctx, r.follow.personCommits, r.follow.startSHA, allowed, sha)
 	if err != nil {
 		return refuse(err)
 	}

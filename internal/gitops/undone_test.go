@@ -235,6 +235,66 @@ func TestUndone(t *testing.T) {
 	})
 }
 
+// What the implement stage undid stands; what it only touched does not go with it.
+func TestUndoneSince(t *testing.T) {
+	base := numbered(40)
+	e := func(edits map[int]string) tree { return tree{"f": fileOf(lineEdit(base, edits))} }
+	fn := func(body ...string) tree {
+		return tree{"f": fileOf(slices.Insert(slices.Clone(base), 20, goFunc("p", body...)...))}
+	}
+	plain := tree{"f": fileOf(base)}
+	with := func(content string) tree { return tree{"f": fileOf(base), "new": content} }
+	two := e(map[int]string{10: "ten", 30: "thirty"})
+	for _, tc := range []struct {
+		name                       string
+		before, start, asked, head tree
+		want                       bool
+	}{
+		{"the undo alone", plain, two, plain, plain, false},
+		{"the undo, then an edit elsewhere", plain, two, plain, e(map[int]string{20: "x"}), false},
+		{"one hunk undone, the other later", plain, two, e(map[int]string{30: "thirty"}), plain, true},
+		{"one hunk undone and one edited, that one gone later", plain, two, e(map[int]string{30: "30!"}), plain, true},
+		{"one hunk undone and one edited", plain, two, e(map[int]string{30: "30!"}), e(map[int]string{30: "30!!"}), false},
+		{"a function edited, then deleted", plain, fn("  one()", "  two()"), fn("  one()", "  2()"), plain, true},
+		{"a function edited, then put back", plain, fn("  one()", "  two()"), fn("  one()", "  2()"), fn("  one()", "  two()"), false},
+		{"an undo half done, then finished", plain, fn("  one()", "  two()"), fn("  one()"), plain, true},
+		{"a neighbour edited, then the hunk undone (limit)", plain, two, e(map[int]string{10: "ten", 11: "x", 30: "thirty"}), e(map[int]string{11: "x", 30: "thirty"}), false},
+		{"a new file deleted", plain, with("one\n"), plain, plain, false},
+		{"a new file edited, then deleted", plain, with("one\n"), with("two\n"), plain, true},
+		{"a deleted file restored, then edited", with("one\n"), plain, with("one\n"), with("two\n"), false},
+		{"a deleted file restored later", with("one\n"), plain, e(map[int]string{1: "x"}), with("one\n"), true},
+		{"a binary file restored", with("a\x00"), with("b\x00"), with("a\x00"), with("a\x00"), false},
+		{"a binary file changed, then restored", with("a\x00"), with("b\x00"), with("c\x00"), with("a\x00"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, _ := setup(t)
+			commitTree(t, repo.Dir, tc.before)
+			start := commitTree(t, repo.Dir, tc.start)
+			asked := commitTree(t, repo.Dir, tc.asked)
+			head := commitTree(t, repo.Dir, tc.head)
+			if got, err := repo.UndoneSince(t.Context(), []string{start}, start, asked, head); err != nil || (len(got) > 0) != tc.want {
+				t.Fatalf("undone = %+v, err = %v; want %v", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// An earlier run's edit beside the person's line hides it at the start, until
+// the implement stage takes that edit back.
+func TestUndoneSinceCountsWhatAskedHas(t *testing.T) {
+	repo, _ := setup(t)
+	base := numbered(40)
+	at := func(edits map[int]string) string {
+		return commitTree(t, repo.Dir, tree{"f": fileOf(lineEdit(base, edits))})
+	}
+	at(nil)
+	person := at(map[int]string{10: "ten"})
+	start, asked, head := at(map[int]string{10: "ten", 11: "run"}), at(map[int]string{10: "ten", 20: "x"}), at(map[int]string{20: "x"})
+	if got, err := repo.UndoneSince(t.Context(), []string{person}, start, asked, head); err != nil || len(got) != 1 {
+		t.Fatalf("undone = %+v, err = %v; want the person's line", got, err)
+	}
+}
+
 func TestUndoneNotOnTheBase(t *testing.T) {
 	repo, _ := setup(t)
 	dir := repo.Dir
@@ -295,5 +355,26 @@ func TestUndoneIsQuickOnALongList(t *testing.T) {
 	}
 	if took > 30*time.Second {
 		t.Fatalf("the check took %s", took)
+	}
+}
+
+// A hunk that is gone is known to be from its least context: one that widened
+// to the whole file took minutes on a rewritten lockfile. Each wider context
+// allocates its blocks, so the count shows it.
+func TestUndoneLooksOnceForAHunkThatIsGone(t *testing.T) {
+	const n = 60000
+	from, to := numbered(n), numbered(n)
+	to[n/2] = "theirs"
+	was, theirs, now := newText([]byte(fileOf(from))), newText([]byte(fileOf(to))), newText([]byte("rewritten\n"))
+	h := hunk{oldAt: n / 2, oldN: 1, newAt: n / 2, newN: 1}
+	if _, ok := h.place(was, theirs, theirs); !ok {
+		t.Fatal("the hunk is not in place in its own file")
+	}
+	if allocs := testing.AllocsPerRun(1, func() {
+		if _, ok := h.place(was, theirs, now); ok {
+			t.Error("the hunk is in place in a file without it")
+		}
+	}); allocs > 10 {
+		t.Fatalf("%v allocations for a hunk that is gone, want those of one context", allocs)
 	}
 }
