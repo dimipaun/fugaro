@@ -30,7 +30,11 @@ set -euo pipefail
 strict_fugaro_verify "$@" || exit $?
 printf 'fugaro %s\n' "$*" >>"${FAKE_DIR:?}/log"
 case "$1" in
-doctor) cat "$FAKE_DIR/doctor.json" ;;
+doctor)
+  f=$FAKE_DIR/doctor.json
+  case "$PWD" in */wt) [ ! -e "$FAKE_DIR/doctor-base.json" ] || f=$FAKE_DIR/doctor-base.json ;; esac
+  cat "$f"
+  ;;
 run)
   cp "$3" "$FAKE_DIR/brief"
   cp fugaro.yaml "$FAKE_DIR/pushed.yaml"
@@ -140,6 +144,7 @@ test_launch_fails() { # the run started, and its ID was never read
   exec_case
   expect_status "$rc" 2 launch-fails
   expect_row cleanup INFO launch-fails
+  case "$out" in *"fugaro runs ls"*) ;; *) fail "launch-fails: the cleanup line does not say how to find the run: $out" ;; esac
   grep -q 'refs/heads/check1810-' <<<"$(git -C "$dir/origin.git" for-each-ref refs/heads)" || fail "launch-fails: the branch of a run that may be going was deleted"
 }
 test_unread_result() {
@@ -164,6 +169,15 @@ test_refusals() {
     only_main "$n"
   done
 }
+test_base_in_another_project() { # the checkout says sandbox, its base branch does not
+  run_case base-project
+  printf '{"project":{"name":"another","gcp_project":"x"}}' >"$dir/doctor-base.json"
+  exec_case
+  expect_status "$rc" 2 base-project
+  ! grep -q '^fugaro run ' "$dir/log" || fail "base-project: a run was launched"
+  case "$out" in *"origin/main is not in project sandbox"*) ;; *) fail "base-project: the base branch is not named: $out" ;; esac
+  only_main base-project
+}
 test_dry_run() {
   run_case dry-run
   case_env=CLAUDECODE=1 exec_case --dry-run
@@ -173,7 +187,7 @@ test_dry_run() {
 
 # CHECK_TEST_SHARD="i/n" runs every n-th test starting at i, CHECK_TEST_ONLY=name that one alone.
 t_i=0
-for c in test_moved test_none_moved test_not_killed test_no_file test_still_running test_launch_fails test_unread_result test_refusals test_dry_run; do
+for c in test_moved test_none_moved test_not_killed test_no_file test_still_running test_launch_fails test_unread_result test_refusals test_base_in_another_project test_dry_run; do
   if [ -n "${CHECK_TEST_ONLY:-}" ]; then
     [ "$c" = "$CHECK_TEST_ONLY" ] || continue
   elif [ -n "${CHECK_TEST_SHARD:-}" ]; then
