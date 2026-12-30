@@ -16,7 +16,7 @@ templates:
       - { name: registry-password, env: REGISTRY_PASSWORD }
 ```
 
-**Not goals.** `env:` in a repository's own `fugaro.yaml`; values for the image build; values per person or per run; a `fugaro settings set` spelling (edit the file and publish it, as for `preflight`); a non-secret flag on `secrets:`; the fix for #7548, which is its own issue.
+**Not goals.** `env:` in a repository's own `fugaro.yaml`; values for the image build; values per person or per run; a `fugaro settings set` spelling (`fugaro config env` is the one command for it); a non-secret flag on `secrets:`; the fix for #7548, which is its own issue.
 
 **Must not happen.** A value someone put in `env:` replaces a secret, reaches a name Fugaro reserves, or is published by an agent's session.
 
@@ -39,9 +39,35 @@ templates:
 6. **Where it reaches.** The agent, the build, test and other workflow commands, `preflight`, and a publication's `build` and `version`. Also review runs, as image `ENV` does. Not the image build, and not a publication's `released` commands, which run for another repository on a short allow-list.
 7. **Not a secret.** It is not registered for redaction or matched against commits. `config show` prints it with its source (project, or the template's name).
 8. **`fugaro run --env`** still wins for the test commands of a sharded workflow.
-9. **Publishing.** A change to either `env:` needs `--executable-changes`, and the banner shows each old and new value. The value decides where a password is sent (`REGISTRY_URL`) or what code loads (`MAVEN_OPTS`), so it is reviewed like a command (owner, 2026-12-30). An agent's session cannot publish one. A switch of `default_template` to or from a template with `env:` is gated too.
+9. **Publishing.** A change to either `env:` needs `--executable-changes` on `fugaro config publish`, and the banner shows each old and new value. The value decides where a password is sent (`REGISTRY_URL`) or what code loads (`MAVEN_OPTS`), so it is reviewed like a command (owner, 2026-12-30). An agent's session cannot publish one. A switch of `default_template` to or from a template with `env:` is gated too.
 10. **A repository's `fugaro.yaml`** that writes `env:` is refused, with a message that names the shared config.
 11. **Runs in flight** keep the values they launched with. A new launch, follow-ups included, takes the published ones.
+
+## Commands
+
+```sh
+fugaro config env ls [--template NAME] [--json]
+fugaro config env add NAME=VALUE... [--template NAME]
+fugaro config env set NAME=VALUE... [--template NAME]
+fugaro config env rm NAME... [--template NAME]
+```
+
+```
+$ fugaro config env ls
+NAME               VALUE                         FROM
+REGISTRY_URL       https://registry.example.com  project
+REGISTRY_USERNAME  ci-user                       template maven-library
+```
+
+1. **Scope.** Without `--template`, a write is to the project's `env:`, and `ls` shows both levels. A template the shared config does not have is refused.
+2. **`add`** refuses a name that level already has and points to `set`. **`set`** writes it either way. **`rm`** refuses a name that level does not have; removing the last one removes the `env:` key.
+3. **Several names** in one command are one edit and one publish, so a URL and its username change together. One bad name or value stops the whole command, with nothing written.
+4. **`ls`** reads this machine's shared config file and needs no network, as for the other map commands.
+5. **A write publishes itself**, with no second command. It prints each old and new value first.
+6. **Approval.** At a person's terminal or in their script, the command is the approval: it names exactly what changes, so it takes no `--executable-changes`. An agent's session may run `ls` and is refused the other three, with the command for the person to run.
+7. **Other unpublished changes.** The approval covers only the names in the command. If the file also holds another unpublished change that needs `--executable-changes`, nothing is written and the refusal names `fugaro config publish --executable-changes`.
+8. **A publish that fails** leaves the edit in the file and says so, as the other commands that publish do.
+9. **Comments** and every other key in the file are kept.
 
 ## Upgrade
 
@@ -53,7 +79,8 @@ A CLI or job image from before this release refuses a shared config that has `en
 - `internal/agent/env.go`: written after the image's `ENV` and before the auth, the secrets and Fugaro's own variables, with the reserved-name filter applied again.
 - `internal/runner`: hands the workflow's values to `BuildEnv`. They never enter the runner's own environment (`r.d.Env`), where `publicationSecret` would read one as a secret's value.
 - `internal/cli/config_publish.go`: the banner and the warning.
-- Both schemas, `docs/repo-settings.md`, `docs/base-image.md` (when to use `ENV` and when `env:`), `SECURITY.md` (the values are plain text in the shared config and in each run's task), the setup skill, and the release notes' operator section.
+- `internal/cli`: the `config env` commands, over the shared editor (`yamledit`) and the publish that follows a write (`publishAfterWrite`). That publish refuses every executable change today, so it needs a way to be handed the approved names.
+- Both schemas, `docs/repo-settings.md`, `docs/base-image.md` (when to use `ENV` and when `env:`), `SECURITY.md` (the values are plain text in the shared config and in each run's task), the setup skill, the CLI reference, and the release notes' operator section.
 
 No change to Terraform, the jobs, the credentials service or the policy.
 
@@ -66,9 +93,10 @@ No change to Terraform, the jobs, the credentials service or the policy.
 - The value reaches the agent, a build command and a publication's `build` and `version`; a commit that contains it is still pushed, and the log shows it.
 - A changed, added or removed value is refused without `--executable-changes`, for the project and for a template; an agent's session is refused.
 - `env:` in `fugaro.yaml` is refused.
+- Commands: `add` on an existing name and `rm` on a missing one refused; two names in one publish; one bad name writes nothing; `rm` of the last name; an unknown template; comments kept; an agent's session refused all three writes; a write refused while the file holds another unpublished command change; `ls` at both levels and `--json`.
 - A config without `env:` keeps its hash.
 
-One owner check after the release: publish a project value, start a run, and see a build command read it.
+One owner check after the release: `fugaro config env set` a project value, start a run, and see a build command read it.
 
 ## Left to the builder
 
