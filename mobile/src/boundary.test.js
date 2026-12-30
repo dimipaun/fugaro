@@ -198,6 +198,9 @@ const RULES = [
     // Named here deliberately, like the five above it -- this is the one file
     // where a paired device's read of a project's database leaves the phone.
     //
+    // `src/connection/connection.js` reads a paired project's database for its page,
+    // with the session's token in the URL, where the database takes it.
+    //
     // `src/share/file-text.js` is X3's, and it is here for a reason the pattern
     // cannot see: its one `fetch` reads a **local** `file://` URI the share
     // sheet handed over (`fetch(uri).text()`), and names no host, so it is not
@@ -220,6 +223,7 @@ const RULES = [
       'src/continuity/sync.js',
       'src/continuity/restore.js',
       'src/jobs/runs.js',
+      'src/connection/connection.js',
       'src/share/file-text.js',
       'src/pairing/session.js',
     ],

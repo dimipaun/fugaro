@@ -667,3 +667,24 @@ func TestPublishSharedForbiddenExistingObjectIsNotOverwritten(t *testing.T) {
 		t.Fatalf("written %v, err %v; want no write and an access error", written, err)
 	}
 }
+
+// A launch reads the bucket whatever the cache's age, and still launches from
+// the cache when the bucket can't be reached (#7372).
+func TestALaunchReadsTheSharedConfigPastAFreshCache(t *testing.T) {
+	r := newFetchRig(t)
+	r.installation(t)
+	if _, _, err := r.fetch(fetchT0); err != nil {
+		t.Fatal(err)
+	}
+	r.opens = nil
+	launch := func() (*localcfg.Config, string, error) {
+		return fetchSharedConfig(withoutFreshCache(context.Background()), os.Getenv, fetchT0.Add(time.Hour), "belong", "fugaro-belong")
+	}
+	if _, _, err := launch(); err != nil || len(r.opens) != 1 {
+		t.Fatalf("a launch opened the bucket %d times (%v), want once", len(r.opens), err)
+	}
+	r.open = unreachableGCS(t)
+	if c, note, err := launch(); err != nil || c == nil || !strings.Contains(note, "unreachable") {
+		t.Errorf("a launch with the bucket unreachable answered %v, %q, %v, want the cached config and its note", c, note, err)
+	}
+}

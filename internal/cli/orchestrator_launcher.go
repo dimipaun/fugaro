@@ -823,6 +823,7 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 func holdForPool(err error) error {
 	var none *noPoolError
 	var several *multiplePoolsError
+	var gone *gonePoolError
 	var slip *noSlipError
 	var route *noRouteError
 	var by string
@@ -831,6 +832,8 @@ func holdForPool(err error) error {
 		by = "a pool of the operator's: fugaro accounts add"
 	case errors.As(err, &several):
 		by = "the operator's choice of pool: fugaro accounts pool designate NAME"
+	case errors.As(err, &gone):
+		by = "the routing, which names a pool that is gone: fugaro routing set"
 	case errors.As(err, &slip):
 		by = "a slip: " + slip.cause
 	case errors.As(err, &route):

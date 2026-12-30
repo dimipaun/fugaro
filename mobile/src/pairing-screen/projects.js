@@ -76,7 +76,7 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
   let holding = null;
   /** The pairings under way: each its endpoint's `audience`, and `over`, which resolves as it ends. */
   const pairings = new Set();
-  /** The newest `check` of each project, by project id. */
+  /** What was asked of each project's session and has not ended, by project id. */
   const checks = new Map();
   /** What the synced list was last made to say of each project, by project id. */
   const synced = new Map();
@@ -91,6 +91,12 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
       // The caller has it; the next change must still run.
     });
     return run;
+  }
+
+  /** Note `answer`, so that a pairing of the project waits for it. */
+  function track(projectId, answer) {
+    checks.set(projectId, Promise.allSettled([checks.get(projectId), answer]).then(() => {}));
+    return answer;
   }
 
   /** Throws the code of a store that refused. What is held is never guessed. */
@@ -196,7 +202,7 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
       const { api_key: apiKey, role, policy } = kept.details;
       const built = createProjectSession({ projectId: id, endpoint: entry.endpoint, role, policy, refreshToken: stored.token, store: projectStore, deviceKey, apiKey, fetch });
       if (built.ok) {
-        live.set(id, Object.freeze({ ...entry, session: built.session }));
+        live.set(id, Object.freeze({ ...entry, session: built.session, databaseUrl: kept.details.database_url }));
         return live.get(id);
       }
     }
@@ -274,10 +280,31 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
     return run;
   }
 
-  async function ask(projectId) {
-    // A session that rotates while its project is paired again would write its
-    // successor over the new token.
+  /**
+   * Wait for the pairings of a project: a session that rotates while its project
+   * is paired again would write its successor over the new token.
+   */
+  async function pairingsOver(projectId) {
     for (const { audience, over } of [...pairings]) if (audience === audienceOf(live.get(projectId)?.endpoint)) await over;
+  }
+
+  async function credentials(projectId, fresh) {
+    try {
+      // A pairing is known by the project's address, so the project is read before the wait.
+      const found = live.get(projectId) ?? (await serial(read)).find((one) => one.project_id === projectId);
+      await pairingsOver(projectId);
+      const held = live.get(projectId) ?? found;
+      if (held?.session === undefined) return { ok: false, code: held?.code ?? REFRESH_CODES.ABSENT };
+      const idToken = await (fresh ? renewSession(held.session, 0) : held.session.idToken());
+      return { ok: true, databaseUrl: held.databaseUrl, idToken };
+    } catch (error) {
+      // What has no code is a store's refusal.
+      return { ok: false, code: error?.code ?? REFRESH_CODES.STORE_FAILED };
+    }
+  }
+
+  async function ask(projectId) {
+    await pairingsOver(projectId);
     const held = live.get(projectId);
     if (held === undefined) return { ok: false, code: REFRESH_CODES.ABSENT };
     const { session } = held;
@@ -293,7 +320,7 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
   /** `keep`'s own work, for a caller whose turn it already is. */
   async function save({ session, identityId, entry, details }) {
     const kept = Object.freeze({ ...entry, name: '' });
-    live.set(entry.project_id, Object.freeze({ ...kept, session }));
+    live.set(entry.project_id, Object.freeze({ ...kept, session, databaseUrl: details.database_url }));
     try {
       const { identities: held } = must(await identities.list());
       if (!held.some(({ id }) => id === identityId)) {
@@ -376,10 +403,14 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
      * the session's refusal `code`. `remembered` is a promise of its own, `reflect`'s.
      */
     check(projectId) {
-      const answer = ask(projectId);
-      checks.set(projectId, answer);
-      return answer;
+      return track(projectId, ask(projectId));
     },
+
+    /**
+     * What a project's database is read with now: `{ ok, databaseUrl, idToken }`,
+     * or the session's refusal `code`. `fresh` asks the project for a new token.
+     */
+    access: (projectId, { fresh = false } = {}) => track(projectId, credentials(projectId, fresh)),
 
     /** Where `projectId` was paired, or null when no key of it is held. Throws when the phone cannot tell. */
     endpointOf: (projectId) => serial(async () => {

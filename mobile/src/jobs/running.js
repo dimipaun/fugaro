@@ -4,7 +4,7 @@
 // paired with (mobile identity-pairing plan, task J2; F30, D2797, O3).
 //
 // **What a running run is, and what this file is not.** A run's own record is
-// `runs/$slug/$run` and its registry entry `agents/$slug/$run`; a paired device
+// `runs/$slug/$run` and its registry entry `agents/$slug/$run`; this view
 // reads neither. What J1 opened is one node of the outcomes family --
 // `outcomes/$day/$slug/$run` -- beside the run's share of the day the app
 // already read (`spend/$day/runs/$slug/$run`, D112's grant). So a run the phone
@@ -57,7 +57,7 @@
 // `spend/$day/repos/$slug` are granted and D2797 amended the ban on **run**
 // rows, not that one -- the resolution of 2026-10-17 stands for repositories,
 // and `scope.test.js` still refuses the token everywhere. No run title either:
-// titles live in `agents/$slug/$run`, which no user claim reads, so a row is the
+// titles live in `agents/$slug/$run`, which this view does not read, so a row is the
 // project, the run's id, its age, its spend and its state. And the spend is a
 // **figure** (`src/feed/index.js`), never a bare number: a spend the read did
 // not carry is `unavailable` and prints `n/a`, which is `lines.js`'s rule

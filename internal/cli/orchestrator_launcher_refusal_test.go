@@ -47,6 +47,7 @@ func TestLauncherHeldPoolSaysWhatLiftsIt(t *testing.T) {
 	for want, err := range map[string]error{
 		"fugaro accounts add":                      userErr("%w", &noPoolError{"you have no pool"}),
 		"fugaro accounts pool designate NAME":      userErr("%w", &multiplePoolsError{pools: []string{"a", "b"}}),
+		"a pool that is gone: fugaro routing set":  userErr("%w", &gonePoolError{[]string{"subscription"}}),
 		"a slip: the service could not be reached": noSlipRefusal("the service could not be reached"),
 		"a route for c/one: fugaro routing set":    userErr("%w", &noRouteError{"c/one"}),
 	} {
