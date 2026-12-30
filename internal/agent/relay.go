@@ -69,6 +69,25 @@ type Relay struct {
 	// count and never the command, which can carry a token or a path.
 	Repeats int
 
+	// SkillsKnown is whether this stream's init event listed the session's
+	// skills at all. Claude Code 2.1.283, the image's pin, emits that list;
+	// an init carrying none leaves it false, and then a listed skill absent
+	// from Skills is unknown rather than missing (spec R5, U1).
+	SkillsKnown bool
+
+	// Skills is the session's skills as init listed them: a repository or
+	// image skill by name, a plugin's as "plugin:name" (spec R5).
+	Skills []string
+
+	// SkillsLoaded is the skills this stage's main session loaded with the
+	// Skill tool, in the order it called them and once each. A sub-agent's
+	// call is not the main session's (spec R5, reconciliation F7).
+	SkillsLoaded []string
+
+	// loadedSkills is the set behind SkillsLoaded, so a repeated call adds
+	// no second entry.
+	loadedSkills map[string]bool
+
 	// commands counts each distinct shell command this stage has run, keyed
 	// by the command itself: "identical" is the exact string, and nothing
 	// shorter than the command can say which runs are the same one. The keys
@@ -139,7 +158,13 @@ type relayEvent struct {
 	Model     string  `json:"model"`
 	IsError   bool    `json:"is_error"`
 	Cost      float64 `json:"total_cost_usd"`
-	Message   struct {
+	// Skills is a pointer so an init that carries no skills list (nil) is
+	// told from one that carries an empty one (SkillsKnown).
+	Skills *[]string `json:"skills"`
+	// ParentToolUseID is set on a sub-agent's own events; the main
+	// session's tool calls carry none (reconciliation F7).
+	ParentToolUseID string `json:"parent_tool_use_id"`
+	Message         struct {
 		Content []struct {
 			Type    string          `json:"type"`
 			Text    string          `json:"text"`
@@ -159,6 +184,10 @@ func (r *Relay) line(raw []byte) {
 	switch ev.Type {
 	case "system":
 		if ev.Subtype == "init" {
+			if ev.Skills != nil {
+				r.SkillsKnown = true
+				r.Skills = *ev.Skills
+			}
 			r.log.Info(r.msg("session "+r.redact(ev.SessionID)+", model "+r.redact(ev.Model), relayToolBytes), "event", "init")
 		}
 	case "assistant":
@@ -169,6 +198,9 @@ func (r *Relay) line(raw []byte) {
 					r.log.Info(r.msg(t, relayTextBytes), "event", "text")
 				}
 			case "tool_use":
+				if c.Name == "Skill" && ev.ParentToolUseID == "" {
+					r.loadSkill(c.Input)
+				}
 				if subAgentTools[c.Name] {
 					r.SubAgents++
 				}
@@ -222,6 +254,28 @@ func (r *Relay) countCommand(input json.RawMessage) {
 	if r.commands[in.Command] > r.Repeats {
 		r.Repeats = r.commands[in.Command]
 	}
+}
+
+// loadSkill records a Skill tool call by the main session: its input's
+// "skill" name, once each and in call order. The name is kept as it is -- it
+// is what init would list, and the runner prints it back in the record and
+// the pull request (spec R5) -- so an input without a string name adds
+// nothing.
+func (r *Relay) loadSkill(input json.RawMessage) {
+	var in struct {
+		Skill string `json:"skill"`
+	}
+	if json.Unmarshal(input, &in) != nil || in.Skill == "" {
+		return
+	}
+	if r.loadedSkills == nil {
+		r.loadedSkills = map[string]bool{}
+	}
+	if r.loadedSkills[in.Skill] {
+		return
+	}
+	r.loadedSkills[in.Skill] = true
+	r.SkillsLoaded = append(r.SkillsLoaded, in.Skill)
 }
 
 // toolSummary returns the first of the input's command, file_path, pattern
