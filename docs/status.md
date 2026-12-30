@@ -121,6 +121,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | Spec | Merged | Left |
 | --- | --- | --- |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; steps 2 to 6 passed 2026-12-29, step 7 is due after 23:55 UTC that day. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
+| rename-profile | 3/11 | T1, then S1; then U1, D1 and K1; then U2 and D2; then N1; no release may carry P1 without T1 and S1; owner-run Check 1820, after the release; D5490–D5495 answered; docs/rename-profile |
 
 ## To do or parked
 
