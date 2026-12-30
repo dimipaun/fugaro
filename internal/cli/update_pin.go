@@ -293,6 +293,7 @@ func (r *initRun) pullAgentView(lc *localcfg.Config) {
 		file := *lc
 		r.agentFile, r.agentPub, r.agentData, r.agentGen = &file, pub, data, gen
 		*lc = *lc.WithPublished(pub, keepMovedKeys(lc, gen))
+		noteAgentAddress(&file, lc, r.screen)
 	}
 }
 
@@ -325,7 +326,9 @@ func agentPolicyView(ctx context.Context, lc *localcfg.Config, w io.Writer) erro
 	if keys := unpublishedProjectKeys(lc, pub); len(keys) > 0 {
 		fmt.Fprintln(w, cappedLine(fmt.Sprintf("unpublished project keys (%s) wait for the owner's fugaro apply", conflictKeys(keys))))
 	}
+	file := *lc
 	*lc = *lc.WithPublished(pub, keepMovedKeys(lc, gen))
+	noteAgentAddress(&file, lc, func() io.Writer { return os.Stderr })
 	return nil
 }
 
