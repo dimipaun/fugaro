@@ -97,7 +97,14 @@ func showValues(cfg *config.Config, res *config.Resolution, workflow string) ([]
 			return nil, fmt.Errorf("fugaro.yaml has no workflow %q", workflow)
 		}
 	}
-	data, err := yaml.Marshal(cfg)
+	// The craft skill lists are put back where a person looks for them (F13):
+	// R1's decode lifts them out of the crafts into Agent.CraftSkills, whose
+	// yaml tag is "-", so the resolution would otherwise show no list at all.
+	// The copy keeps the shared config untouched, and a config with no list
+	// marshals byte for byte as it did.
+	rendered := *cfg
+	rendered.Agent.Crafts = cfg.Agent.Crafts.WithSkills(cfg.Agent.CraftSkills)
+	data, err := yaml.Marshal(&rendered)
 	if err != nil {
 		return nil, err
 	}

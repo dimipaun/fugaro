@@ -658,6 +658,12 @@ type Agent struct {
 	// access it does not name takes the project's, which no repository file
 	// can see.
 	Crafts Crafts `yaml:"crafts"`
+	// CraftSkills is each craft's joined skill list, by craft name, and the
+	// only place a resolved config carries one: the key is
+	// `agent.crafts.<craft>.skills` in a file, and the lists a craft's stages
+	// load are read here (R1). A craft with no list has no entry, so a config
+	// that names none writes no field and hashes as before (F9).
+	CraftSkills map[string][]string `yaml:"-" json:"craft_skills,omitempty"`
 	// MaxOutputTokens limits one call's output per role; 0 is no limit.
 	MaxOutputTokens RoleTokens `yaml:"max_output_tokens"`
 	// MaxRunTokens limits a whole run's tokens; 0 is none. It can only
@@ -1957,6 +1963,10 @@ func decodeBytes(data []byte) (*Config, []Problem) {
 	if _, err := GCPProjectOf(data); err != nil {
 		return nil, []Problem{problemFromYAML(err.Error())}
 	}
+	// The skill lists leave the crafts here (R1), at the one decode every
+	// reader of the repository's file goes through, so no reader of a craft —
+	// the resolver, the policy node's writer, a stage — meets one.
+	c.liftCraftSkills()
 	return &c, nil
 }
 

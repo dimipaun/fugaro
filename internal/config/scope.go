@@ -161,6 +161,16 @@ var Scopes = []ScopeRow{
 	{Key: "agent.crafts.test-selector.model", In: InProject},
 	{Key: "agent.crafts.merge-judge.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
 	{Key: "agent.crafts.test-selector.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
+	// A craft's skill list (docs/craft-skills, D5520): each layer names what the
+	// stages that craft runs load, and the two lists join project first (R2). It
+	// is both layers' for the reason git.pr.labels is — the project sets a list
+	// its repositories follow, and a repository names its own. The two crafts
+	// that make one narrow call have no row: the key is refused there rather
+	// than scoped (R2).
+	{Key: "agent.crafts.coder.skills", In: InProject | InRepo},
+	{Key: "agent.crafts.review.skills", In: InProject | InRepo},
+	{Key: "agent.crafts.senior-review.skills", In: InProject | InRepo},
+	{Key: "agent.crafts.security-review.skills", In: InProject | InRepo},
 	// The retired grades' models (docs/grade-engines D4577) stay lifted keys: a
 	// repository's entry is dropped and named, its note pointing at an engine's
 	// strength (whyGradeModel).

@@ -210,5 +210,8 @@ func decodeTree(tree map[string]any) (*Config, []Problem) {
 		}
 		return nil, ps
 	}
+	// The skill lists leave the crafts here too (R1): the arm that resolved
+	// from a tree hands a run a config whose crafts carry none.
+	c.liftCraftSkills()
 	return &c, nil
 }

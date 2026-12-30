@@ -584,7 +584,12 @@ func (r troubleshootResolution) text() ([]byte, error) {
 	}
 	doc := map[string]any{}
 	if r.cfg != nil {
-		values, err := yaml.Marshal(r.cfg)
+		// The craft skill lists are put back on the crafts before the render
+		// (F13), as `fugaro config show` does: R1's decode lifts them into
+		// Agent.CraftSkills, which no yaml tag prints.
+		rendered := *r.cfg
+		rendered.Agent.Crafts = r.cfg.Agent.Crafts.WithSkills(r.cfg.Agent.CraftSkills)
+		values, err := yaml.Marshal(&rendered)
 		if err != nil {
 			return nil, err
 		}

@@ -3892,6 +3892,12 @@ func (c *Config) validate() error {
 	for _, p := range config.ValidateCrafts(c.Crafts) {
 		bad("%s: %s", p.Path, p.Message)
 	}
+	// A craft's skill list is not read here (A2, R1): it is the project
+	// layer's and the repository's, and this file is neither — so the key is
+	// refused with the two places it belongs rather than dropped in silence.
+	for _, p := range config.LocalCraftSkills(c.Crafts, c.Engines) {
+		bad("%s: %s", p.Path, p.Message)
+	}
 	// And a craft's model is a model ID here exactly as it is in fugaro.yaml:
 	// the same key may not mean two things in two files, and the gateway prices
 	// and pins the value wherever the layer it came from was written.

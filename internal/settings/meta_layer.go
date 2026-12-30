@@ -201,6 +201,13 @@ func registerLayerMeta() {
 		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
+	each("layer.defaults.agent.crafts.coder.skills", Meta{
+		Label:       "Coder craft skills",
+		Description: "The skills the coder's stages load for every repository of the project, which a repository's own list is joined onto.",
+		Group:       GroupTemplates,
+		// A string list, for git.pr.labels' reason (meta_git.go).
+		Type: TypeString,
+	})
 	each("layer.defaults.agent.crafts.coder.access", Meta{
 		Label:       "Coder craft credential",
 		Description: "The credential or pool the coder craft's calls go out on, which no project layer may name.",
@@ -212,6 +219,13 @@ func registerLayerMeta() {
 		Description: "The model the review craft runs on for every repository of the project.",
 		Group:       GroupTemplates,
 		Type:        TypeString,
+	})
+	each("layer.defaults.agent.crafts.review.skills", Meta{
+		Label:       "Review craft skills",
+		Description: "The skills the review's stages load for every repository of the project, which a repository's own list is joined onto.",
+		Group:       GroupTemplates,
+		// A string list, for git.pr.labels' reason (meta_git.go).
+		Type: TypeString,
 	})
 	each("layer.defaults.agent.crafts.review.access", Meta{
 		Label:       "Review craft credential",
@@ -225,6 +239,13 @@ func registerLayerMeta() {
 		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
+	each("layer.defaults.agent.crafts.senior-review.skills", Meta{
+		Label:       "Senior review craft skills",
+		Description: "The skills the senior review's stages load for every repository of the project, which a repository's own list is joined onto.",
+		Group:       GroupTemplates,
+		// A string list, for git.pr.labels' reason (meta_git.go).
+		Type: TypeString,
+	})
 	each("layer.defaults.agent.crafts.senior-review.access", Meta{
 		Label:       "Senior review craft credential",
 		Description: "The credential or pool the senior review craft's calls go out on, which no project layer may name.",
@@ -236,6 +257,13 @@ func registerLayerMeta() {
 		Description: "The model the security review craft runs on for every repository of the project.",
 		Group:       GroupTemplates,
 		Type:        TypeString,
+	})
+	each("layer.defaults.agent.crafts.security-review.skills", Meta{
+		Label:       "Security review craft skills",
+		Description: "The skills the security review's stages load for every repository of the project, which a repository's own list is joined onto.",
+		Group:       GroupTemplates,
+		// A string list, for git.pr.labels' reason (meta_git.go).
+		Type: TypeString,
 	})
 	each("layer.defaults.agent.crafts.security-review.access", Meta{
 		Label:       "Security review craft credential",

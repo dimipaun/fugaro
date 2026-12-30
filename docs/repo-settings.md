@@ -448,6 +448,10 @@ merge:
 | `agent.crafts.test-selector.model` | project |  |
 | `agent.crafts.merge-judge.access` | repo | it names a credential or pool the local config (never the repo settings) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here |
 | `agent.crafts.test-selector.access` | repo | it names a credential or pool the local config (never the repo settings) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here |
+| `agent.crafts.coder.skills` | project, repo |  |
+| `agent.crafts.review.skills` | project, repo |  |
+| `agent.crafts.senior-review.skills` | project, repo |  |
+| `agent.crafts.security-review.skills` | project, repo |  |
 | `model_grades.strong.model` | none | the grades are retired: an engine's strength replaces them, so a repository's entry is dropped and named where it is written and refused on the default branch (D3298) |
 | `model_grades.strongest.model` | none | the grades are retired: an engine's strength replaces them, so a repository's entry is dropped and named where it is written and refused on the default branch (D3298) |
 | `agent.review_rounds` | project, repo, override | the owner kept it settable in a repository |
