@@ -161,13 +161,15 @@ func NamedOrchestratorID(project, name string) (string, error) {
 // PersonalOrchestratorID is one person's own orchestrator of a project, which a
 // command acts on when nobody names one (#7364): `<project>~<name>`, the name
 // made from the address the person works under. An address the name rule cannot
-// carry ends in a digest. Two that differ only in `@` for `.` share a name.
+// carry ends in a digest, and so does one with a `.` before its `@` or a second
+// `@`: the name's first `-` is then always the `@`, so no two addresses share one.
 func PersonalOrchestratorID(project, person string) (string, error) {
 	person = strings.ToLower(strings.TrimSpace(person))
 	if person == "" {
 		return "", fmt.Errorf("%w: an empty name is nobody's orchestrator", ErrInvalid)
 	}
-	whole := true
+	local, domain, _ := strings.Cut(person, "@")
+	whole := !strings.Contains(local, ".") && !strings.Contains(domain, "@")
 	name := strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':

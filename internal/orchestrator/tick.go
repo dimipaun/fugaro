@@ -637,6 +637,8 @@ type cycle struct {
 	cross crossPhases
 	// reports is what the runs said, by run id; nil until they were read.
 	reports map[string]RunReport
+	// theirs is teammatesRuns as the nodes stood before the fold.
+	theirs map[string]bool
 	// why is the error that kept an item from starting, or what the merge read
 	// said of one in review, by claim path.
 	why map[string]error
@@ -1437,6 +1439,23 @@ func (c *cycle) openRunIDs() []string {
 	return ids
 }
 
+// teammatesRuns is the open runs of the shared backlog's items somebody else
+// approved. Such an item in this daemon's own nodes is no other daemon's to read.
+func (c *cycle) teammatesRuns() map[string]bool {
+	theirs := map[string]bool{}
+	for _, s := range c.states() {
+		if s.AgentID == c.agentID() {
+			continue
+		}
+		for _, it := range s.Intents {
+			if w, ok := s.Item(IntentItem(it.ID)); ok && it.Outcome == "" && c.tick.Caps.notMine(w) != "" {
+				theirs[it.RunID] = true
+			}
+		}
+	}
+	return theirs
+}
+
 func (c *cycle) run(ctx context.Context) error {
 	if err := c.load(ctx); err != nil {
 		return err
@@ -1482,6 +1501,13 @@ func (c *cycle) run(ctx context.Context) error {
 	for _, r := range reports {
 		c.reports[r.RunID] = r
 	}
+	// The end of a teammate's backlog run is their daemon's to record and to tell
+	// them. Past the run's own limit anybody's daemon records it, so that an
+	// approver whose daemon is off keeps nothing open for good.
+	c.theirs = c.teammatesRuns()
+	reports = slices.DeleteFunc(slices.Clone(reports), func(r RunReport) bool {
+		return c.theirs[r.RunID] && r.Started && c.now.Before(r.Deadline)
+	})
 
 	// Every node is folded before any of them is planned: a run that ended in a
 	// plan's node or the backlog's is what frees the room this cycle has, and
@@ -1936,6 +1962,7 @@ func (c *cycle) foldNode(ctx context.Context, reports []RunReport) error {
 	// crosses nodes (F44), and the fold of one node's report reads that node.
 	graph := foldDiscovered(c.state, reports, c.tick.Footprints, MaxOps-len(ops), c.now)
 	ops = append(ops, graph.ops...)
+	notes = slices.DeleteFunc(notes, func(n Notification) bool { return c.theirs[n.Subject] })
 	if err := c.writeFold(ctx, c.state, folded, ops, notes, nil); err != nil {
 		return err
 	}
