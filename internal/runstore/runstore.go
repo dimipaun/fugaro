@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -1932,6 +1933,11 @@ type Record struct {
 	// a dropped connection) and that the branch did not show while the run could
 	// still look: it may have landed since. Cleared by a later push that landed.
 	CutHead string `json:"cut_head,omitempty"`
+	// CutHeads is every commit such a push may still have put on the branch, or
+	// under someone else's commit there: distinct, oldest first, the newest
+	// maxCutHeads. Cleared as CutHead is, which is kept for readers of an older
+	// release. Read both with CutPushes.
+	CutHeads []string `json:"cut_heads,omitempty"`
 	// Halt is set when Status is halted.
 	Halt *Halt `json:"halt,omitempty"`
 	// Policy is the budget and model policy the run ran under, set only
@@ -2269,6 +2275,29 @@ type Record struct {
 	// an old reader sees the record it always saw: the field is additive, and
 	// the format's version stays 1.
 	Messages *runmsg.Record `json:"messages,omitempty"`
+}
+
+// maxCutHeads is about five hours of checkpoints retried every 3 minutes.
+const maxCutHeads = 100
+
+// NoteCut adds sha to CutHeads.
+func (r *Record) NoteCut(sha string) {
+	if slices.Contains(r.CutHeads, sha) {
+		return
+	}
+	r.CutHeads = append(r.CutHeads, sha)
+	r.CutHeads = r.CutHeads[max(0, len(r.CutHeads)-maxCutHeads):]
+}
+
+// CutPushes is the commits of the run's cut-off pushes, newest first. A record
+// of an older release has CutHead alone.
+func (r *Record) CutPushes() []string {
+	cut := slices.Clone(r.CutHeads)
+	slices.Reverse(cut)
+	if r.CutHead != "" && !slices.Contains(cut, r.CutHead) {
+		cut = append(cut, r.CutHead)
+	}
+	return cut
 }
 
 // PatchName is a run's patch object under its own prefix:

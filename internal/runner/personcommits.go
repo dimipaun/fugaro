@@ -108,7 +108,7 @@ func (r *run) readPersonCommits(ctx context.Context, prev *runstore.Record) erro
 const lateRunReads = 200
 
 // lateRun is the record the walk starts from: prev's, or that of a newer run
-// whose push landed after it stopped looking (cut_head), which the launcher
+// whose push landed after it stopped looking (cut_heads), which the launcher
 // names nowhere. unsure is a newer run that was not read.
 func (r *run) lateRun(ctx context.Context, prev *runstore.Record) (rec *runstore.Record, unsure bool, err error) {
 	if r.spec.PreviousRunNewest || r.d.Bucket == nil {
@@ -150,44 +150,62 @@ func (r *run) lateRun(ctx context.Context, prev *runstore.Record) (rec *runstore
 			unsure = true
 			continue
 		}
-		if rec.Branch != r.rec.Branch || rec.FollowUp == nil || !gitops.IsFullSHA(rec.CutHead) {
+		if rec.Branch != r.rec.Branch || rec.FollowUp == nil {
 			continue
 		}
-		if on, err := r.repo.IsAncestor(ctx, rec.CutHead, r.follow.startSHA); err != nil {
-			return nil, false, err
-		} else if on {
-			return rec, unsure, nil
+		for _, sha := range rec.CutPushes() {
+			if !gitops.IsFullSHA(sha) {
+				continue
+			}
+			if on, err := r.repo.IsAncestor(ctx, sha, r.follow.startSHA); err != nil {
+				return nil, false, err
+			} else if on {
+				return rec, unsure, nil
+			}
 		}
 	}
 	return prev, unsure, nil
 }
 
 // headLeft is the commit rec's run left the branch at, "" when tip holds none
-// it could be. A push that was cut short may have landed or not, so its head
-// is tried first and the one before it next. sure is false when a head is
-// missing from tip that may once have been on the branch.
+// it could be. A push that was cut short may have landed or not, so those heads
+// are tried first and the one before them next; of several that tip holds, the
+// one that holds the others counts, as the agent may have reset the branch
+// between them. sure is false when a head is missing from tip that may once
+// have been on the branch.
 func (r *run) headLeft(ctx context.Context, rec *runstore.Record, tip string) (head string, sure bool, err error) {
-	heads := []string{rec.PushingHead, rec.CutHead, rec.PushedHead}
+	heads := append([]string{rec.PushingHead}, rec.CutPushes()...)
+	landed := len(heads) // the heads from here on were on the branch
+	heads = append(heads, rec.PushedHead)
 	if rec.FollowUp != nil {
 		heads = append(heads, rec.FollowUp.StartSHA)
 	}
-	missing := ""
-	for _, h := range heads {
+	missing, gone := false, false
+	for i, h := range heads {
 		if h == "" {
 			continue
 		}
+		on := false
 		if gitops.IsFullSHA(h) {
-			on, err := r.repo.IsAncestor(ctx, h, tip)
-			if err != nil {
+			if on, err = r.repo.IsAncestor(ctx, h, tip); err != nil {
+				return "", false, err
+			}
+		}
+		switch {
+		case on && head != "":
+			if on, err = r.repo.IsAncestor(ctx, head, h); err != nil {
 				return "", false, err
 			}
 			if on {
-				return h, missing == "" || (missing == rec.PushingHead || missing == rec.CutHead) && h == tip, nil
+				head = h
 			}
+		case on:
+			head = h
+		case head == "":
+			missing, gone = true, gone || i >= landed
 		}
-		missing = h
 	}
-	return "", false, nil
+	return head, head != "" && (!missing || !gone && head == tip), nil
 }
 
 // branchCommits lists tip's commits that none of except holds, oldest first

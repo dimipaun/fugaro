@@ -152,11 +152,12 @@ func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, 
 	if head == "" {
 		return busy("the host named no head for PR #%d", pr)
 	}
+	atHead := func(sha string) bool { return gitprov.SameCommit(sha, head) }
 	for _, row := range l.chain.Runs {
 		rec, err := readRunRecord(ctx, runstore.Open(l.env.bucket.Bucket, slug, row.RunID))
 		// A run that pushed nothing it knows of counts only for a push that landed
 		// after it stopped looking.
-		if !row.Pushed && (errors.Is(err, runstore.ErrNotFound) || err == nil && !gitprov.SameCommit(rec.CutHead, head)) {
+		if !row.Pushed && (errors.Is(err, runstore.ErrNotFound) || err == nil && !slices.ContainsFunc(rec.CutPushes(), atHead)) {
 			continue
 		}
 		if err != nil {
@@ -165,7 +166,7 @@ func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, 
 		if row.RunID == l.chain.Previous.RunID {
 			lagging = rec.FinishedAt != nil && time.Since(*rec.FinishedAt) < hostLag
 		}
-		heads := []string{rec.PushedHead, rec.PushingHead, rec.CutHead}
+		heads := append(rec.CutPushes(), rec.PushedHead, rec.PushingHead)
 		if row.Pushed && rec.PushedHead == "" && rec.PushingHead == "" {
 			return busy("run %s on PR #%d recorded no head", task.ShortRun(row.RunID), pr)
 		}
@@ -173,7 +174,7 @@ func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, 
 		if row.Pushed && rec.PushedHead == "" && rec.FollowUp != nil {
 			heads = append(heads, rec.FollowUp.StartSHA)
 		}
-		if !slices.ContainsFunc(heads, func(sha string) bool { return gitprov.SameCommit(sha, head) }) {
+		if !slices.ContainsFunc(heads, atHead) {
 			if approved, err := l.firstStartedFrom(ctx, slug, req.First, head); err != nil {
 				return followUpBusy(shortErr{fmt.Sprintf("the record of run %s on PR #%d could not be read", task.ShortRun(req.First), pr), err})
 			} else if approved {

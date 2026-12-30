@@ -43,6 +43,8 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 		tip, serr := r.settlePush(ctx, sha)
 		if serr != nil {
 			r.d.Log.Warn("a push failed and the branch could not be read; it may have landed", "err", r.redact(serr.Error()))
+			r.rec.NoteCut(sha) // the next push takes PushingHead over
+			r.save(ctx)
 			return err
 		}
 		landed = tip == sha
@@ -52,9 +54,12 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	r.rec.PushingHead = ""
 	switch {
 	case landed:
-		r.rec.PushedHead, r.rec.CutHead = sha, ""
+		r.rec.PushedHead, r.rec.CutHead, r.rec.CutHeads = sha, "", nil
 	case cut:
 		r.rec.CutHead = sha
+		r.rec.NoteCut(sha)
+	case errors.Is(err, gitops.ErrMayHaveLanded):
+		r.rec.NoteCut(sha)
 	}
 	r.save(ctx)
 	if landed && ctx.Err() == nil {
@@ -80,7 +85,7 @@ func pushRefused(err error) bool {
 // be applying it and a read can fail in passing. An error is a remote that never
 // answered.
 // shortcut: a push applied later than settleTimeout reads as not landed, and
-// only cut_head names it; wait longer only if the container's time allows it.
+// only cut_heads names it; wait longer only if the container's time allows it.
 func (r *run) settlePush(ctx context.Context, sha string) (tip string, err error) {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()

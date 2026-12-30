@@ -1921,6 +1921,10 @@ func cleanRelPath(p string) bool {
 // push: someone else pushed to it. Push leaves it alone.
 var ErrForeignTip = errors.New("something else pushed to the branch")
 
+// ErrMayHaveLanded comes with ErrForeignTip when the push was sent and nobody
+// refused it: it may have landed under what is at the tip now.
+var ErrMayHaveLanded = errors.New("the push may have landed first")
+
 // ErrBranchGone means PushExisting found no remote branch to update.
 var ErrBranchGone = errors.New("the branch no longer exists on origin")
 
@@ -2103,7 +2107,11 @@ func (r *Repo) PushExisting(ctx context.Context, branch, sha, expected string) e
 		case rerr == nil && now == "":
 			return fmt.Errorf("%s was deleted from origin during the push; not recreating it: %w", branch, ErrBranchGone)
 		case rerr == nil && now != tip:
-			return fmt.Errorf("%s on origin moved to %s during the push: %w, so it is not overwritten (%v)", branch, now, ErrForeignTip, err)
+			// Both git's refusals name the ref so: the lost lease's and the host's.
+			if m := err.Error(); !strings.Contains(m, "[rejected]") && !strings.Contains(m, "[remote rejected]") {
+				err = fmt.Errorf("%w: %v", ErrMayHaveLanded, err)
+			}
+			return fmt.Errorf("%s on origin moved to %s during the push: %w, so it is not overwritten (%w)", branch, now, ErrForeignTip, err)
 		}
 		return classified(err)
 	}

@@ -2145,12 +2145,41 @@ func TestPushExistingRaceIsForeignTip(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), start)
-		if err == nil || errors.Is(err, ErrForeignTip) != moves {
+		if err == nil || errors.Is(err, ErrForeignTip) != moves || errors.Is(err, ErrMayHaveLanded) {
 			t.Fatalf("moves %v: err = %v", moves, err)
 		}
 		if moves && testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x") != main {
 			t.Fatal("the hook did not move the branch")
 		}
+	}
+}
+
+// TestPushExistingLostAnswerUnderAForeignTip: the push lands, someone pushes on
+// top and the host dies before it answers. A lost lease is no such doubt.
+func TestPushExistingLostAnswerUnderAForeignTip(t *testing.T) {
+	repo, remote := setup(t)
+	if err := repo.CheckoutNewBranch(ctx, "main", "fugaro/x"); err != nil {
+		t.Fatal(err)
+	}
+	start := localCommit(t, repo, map[string]string{"a.txt": "a\n"})
+	if err := repo.Push(ctx, "fugaro/x", start); err != nil {
+		t.Fatal(err)
+	}
+	ours := localCommit(t, repo, map[string]string{"b.txt": "b\n"})
+	if err := repo.pushCommit(ctx, "refs/heads/fugaro/x", ours, strings.Repeat("1", 40)); err == nil || !strings.Contains(err.Error(), "[rejected]") {
+		t.Fatalf("a lost lease: err = %v", err)
+	}
+	hook := "#!/bin/sh\nb=refs/heads/fugaro/x\n" +
+		"git update-ref $b $(git -c user.name=p -c user.email=p@example.com commit-tree \"$b^{tree}\" -p $b -m theirs)\nkill -9 $PPID\n"
+	if err := os.WriteFile(filepath.Join(remote, "hooks", "post-receive"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := repo.PushExisting(ctx, "fugaro/x", ours, start)
+	if !errors.Is(err, ErrForeignTip) || !errors.Is(err, ErrMayHaveLanded) {
+		t.Fatalf("err = %v, want ErrForeignTip and ErrMayHaveLanded", err)
+	}
+	if got := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x^"); got != ours {
+		t.Fatalf("the person's commit is on %s, want the run's %s", got, ours)
 	}
 }
 
