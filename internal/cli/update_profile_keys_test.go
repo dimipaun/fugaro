@@ -538,7 +538,7 @@ func TestUpdateRetiredProfileKeysWriteNothingElse(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("the written node differs from the read node by more than the retired keys and profiles.standard-bitbucket:\ngot  %s\nwant %v", out, want)
 	}
-	if !slices.Contains(removed, "profiles.standard-bitbucket") || !slices.Contains(removed, "claude_accounts") {
+	if !slices.Contains(removed, "job_shapes.standard-bitbucket") || !slices.Contains(removed, "claude_accounts") {
 		t.Errorf("removed = %v, want the profile and the retired keys named", removed)
 	}
 }

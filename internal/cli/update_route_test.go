@@ -279,6 +279,34 @@ func TestUpdatePublishesTheRoute(t *testing.T) {
 	}
 }
 
+// TestUpdateReadsTheNodeItIsAboutToMigrate: the preview reads the node one
+// version behind, before the policy stage migrates it, and each of these reads
+// must answer from it rather than refuse.
+func TestUpdateReadsTheNodeItIsAboutToMigrate(t *testing.T) {
+	r := newRouteRig(t, "")
+	routeSeedBundle(t, r.sm, config.ReviewSigningKeySecret("alice")+": "+credsValue(t, "review"))
+	seed := func(version int) {
+		routeSeedPolicy(t, r.f, map[string][]string{config.AnthropicKeyAccount: {"github/acme/app"}},
+			[]string{"github/acme/app"}, map[string]any{
+				"version":       version,
+				"config_mirror": map[string]any{"repo": "acme/config"},
+			})
+	}
+	seed(projectpolicy.Version - 1)
+	if st := r.check(t); st.State != initflow.Todo {
+		t.Errorf("the preview over the older node = %+v, want Todo", st)
+	}
+	if p, err := configMirrorPublished(context.Background(), r.s.e.lc); err != nil || p.ConfigMirrorRepo() != "acme/config" {
+		t.Errorf("the mirror read from the older node = %+v, %v, want the one it names", p, err)
+	}
+	seed(projectpolicy.Version)
+	if st := r.check(t); st.State != initflow.Todo {
+		t.Errorf("the stage's turn after the migration = %+v, want Todo", st)
+	}
+	r.apply(t)
+	routeOn(t, r.f, "github", "acme/app")
+}
+
 // TestTheRouteIsPerRepository: two repositories of ONE project, both on the
 // same provider, where only one of them is admitted by the account the project
 // holds. One record per repository is what makes the difference expressible at
