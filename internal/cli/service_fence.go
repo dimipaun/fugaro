@@ -35,6 +35,9 @@
 // published project keys laid over that file name another service
 // (noteAgentAddress).
 //
+// A published document about to become this machine's own file is asked about
+// first, as the file is trusted from then on (checkRecordedAddress).
+//
 // Two callers ask it again on each config they read, as the address may have
 // changed: the daemon before it uses a published config (openDaemonBudget), and
 // a launch of a long process (cloudEnv.readConfig).
@@ -76,6 +79,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	runapi "google.golang.org/api/run/v2"
+	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -247,6 +251,44 @@ func (a *sharedAddress) check(ctx context.Context) error {
 		}
 	})
 	return a.err
+}
+
+// checkRecordedAddress is the check before a published project document becomes
+// this machine's own file (recordProjectConfig), whose address is asked about no
+// more. An address the file already holds is this machine's, and passes. The
+// read goes through lc's endpoints, never through one the document names.
+func checkRecordedAddress(ctx context.Context, lc *localcfg.Config, doc []byte, a SharedAnchor, warn func(string)) error {
+	path := policyConfigPath(lc)
+	if path == "" {
+		return nil // nothing is recorded
+	}
+	next, err := parseSharedDoc(withoutUnknownKeys(doc), a, true)
+	if err != nil {
+		return err
+	}
+	file, _, err := localcfg.ReadConfigHalves(path)
+	if err != nil {
+		return userErr("reading %s: %v", path, err)
+	}
+	var held struct {
+		CredentialsService struct {
+			URL string `yaml:"url"`
+		} `yaml:"credentials_service"`
+	}
+	// A file that does not parse holds no address, so the document's is checked.
+	_ = yaml.Unmarshal(file, &held)
+	if sameHost(held.CredentialsService.URL, configuredCredentialsServiceURL(next)) {
+		return nil
+	}
+	next.Endpoints = lc.Endpoints
+	ctx, cancel := context.WithTimeout(ctx, sharedAddressTimeout)
+	defer cancel()
+	var note strings.Builder
+	err = verifyInstallationServiceAddress(ctx, next, &note)
+	if note.Len() != 0 {
+		warn(strings.TrimSpace(note.String()))
+	}
+	return err
 }
 
 // addressHost is where a token sent to address goes, as sameHost compares it.

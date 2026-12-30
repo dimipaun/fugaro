@@ -287,6 +287,9 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		res.Pending = !same
 		return res, gen, false, nil
 	}
+	if err := checkRecordedAddress(ctx, lc, merged, a, warn); err != nil {
+		return res, gen, false, fmt.Errorf("nothing was published: %w", err)
+	}
 	if same {
 		res.Generation = gen
 		return res, gen, false, recordProjectConfig(lc, ours, merged, gen, o.Out)
