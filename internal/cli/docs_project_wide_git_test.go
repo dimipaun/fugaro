@@ -421,13 +421,17 @@ func TestDocsStateBitbucketSharedJobIsolation(t *testing.T) {
 	// The model, in both documents: the job holds no token, and the proxy
 	// serves it by pairing the run to the profile's repositories.
 	for _, doc := range []struct {
-		path string
-		text string
-	}{{"docs/git-providers.md", providers}, {"SECURITY.md", sec}} {
+		path  string
+		text  string
+		pairs string
+	}{
+		{"docs/git-providers.md", providers, "pairs the verified run identity to the repositories the job's own job shape admits"},
+		{"SECURITY.md", sec, "pairs the verified run identity to the repositories the job's own profile admits"},
+	} {
 		for _, want := range []string{
 			"A shared Bitbucket job holds no token at all",
 			"the credentials service's Bitbucket proxy",
-			"pairs the verified run identity to the repositories the job's own profile admits",
+			doc.pairs,
 		} {
 			if !strings.Contains(doc.text, strings.Join(strings.Fields(want), " ")) {
 				t.Errorf("%s does not say %q: D2302 settled that a shared Bitbucket job holds nothing and the proxy serves it, and the page must not read as the project token moving into the job", doc.path, want)
@@ -437,23 +441,22 @@ func TestDocsStateBitbucketSharedJobIsolation(t *testing.T) {
 
 	// docs/git-providers.md is the page that carried the ruling the owner has
 	// since moved, so it carries the amendment, the credential that is now the
-	// service's, the shape of the refusal a profile that mounts the token meets,
+	// service's, that a job shape mounts no secret,
 	// and — the half that followed I1 — that the move is what serves a Bitbucket
 	// profile: the provider list the two sides read admits Bitbucket beside
 	// GitHub, and a Bitbucket repository's launch reaches the shared job.
 	for _, want := range []string{
 		"**Amended 2026-11-16 (D460, D2302): a shared Bitbucket job holds no token, and the credentials service's Bitbucket proxy serves it.**",
 		"no new Fugaro-issued token and no mounted `bitbucket-token`",
-		"`projectpolicy.CheckSharedJobProfile`",
-		"asked by the deployer and by `fugaro project policy publish`",
+		"a job shape mounts no secret (job-model P5)",
 		"`internal/infra`'s `sharedJobProviders` admits `bitbucket` beside `github`",
 		"a Bitbucket repository's launch reaches a shared job",
 		// And the half that replaced the old claim: every repository runs on
-		// the shared job its profile serves, a *baked* workflow exactly as a
+		// the shared job its job shape serves, a *baked* workflow exactly as a
 		// `clone` one (AS1 of docs/always-shared, D2304). A page that said a
 		// `baked` workflow kept a job of its own would be the stale claim this
 		// test exists to prevent.
-		"**every repository runs on the shared job its profile serves**, a `baked` workflow exactly as a `clone` one",
+		"**every repository runs on the shared job its job shape serves**, a `baked` workflow exactly as a `clone` one",
 	} {
 		if !strings.Contains(providers, strings.Join(strings.Fields(want), " ")) {
 			t.Errorf("docs/git-providers.md does not say %q: it is the page that carried the 2026-10-15 ruling, and T2.6's amendment plus I1's landed provider list is where a reader learns what replaced it", want)
