@@ -853,6 +853,31 @@ func TestUpdateGoesOnPastAWrongMailboxKey(t *testing.T) {
 	}
 }
 
+// Cloud KMS unavailable for as long as it is asked costs the service alone.
+func TestUpdateGoesOnPastAMailboxKeyThatNeverAnswers(t *testing.T) {
+	r := mobileRig(t)
+	oldKey, oldTimeout := mailboxKeyInCloud, mailboxKeyTimeout
+	t.Cleanup(func() { mailboxKeyInCloud, mailboxKeyTimeout = oldKey, oldTimeout })
+	mailboxKeyTimeout = 20 * time.Millisecond
+	mailboxKeyInCloud = func(ctx context.Context, _ *localcfg.Config) (cloudMailboxKey, error) {
+		select {
+		case <-ctx.Done():
+			return cloudMailboxKey{}, ctx.Err()
+		case <-time.After(10 * time.Second):
+			return soundMailboxKey(), errors.New("the read had no deadline")
+		}
+	}
+	setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
+
+	out := mobileUpdate(t)
+	if !strings.Contains(out, "reading the phones' signing key: ") || strings.Contains(out, "had no deadline") {
+		t.Errorf("the update does not say that the read ran out of time:\n%s", out)
+	}
+	if !strings.Contains(out, "credentials service updated") {
+		t.Errorf("the read stopped the rest of the update:\n%s", out)
+	}
+}
+
 func editTfvars(t *testing.T, r *imagesRig, edit func(map[string]any)) {
 	t.Helper()
 	doc := r.tfvars(t)
