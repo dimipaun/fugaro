@@ -844,7 +844,8 @@ func TestUpdateDoesNotCountANameWhoseNewestVersionIsOff(t *testing.T) {
 			t.Errorf("the record holds deploy-token, whose value no run can read: %v", ps.Secrets)
 		}
 	}
-	if !strings.Contains(out, "project copy kept: the newest version of deploy-token is disabled or destroyed") {
-		t.Errorf("the run did not say why:\n%s", out)
+	// The rig's output is the log and the screen, so one line is in it twice.
+	if n := strings.Count(out, "the newest version of deploy-token is disabled or destroyed"); n != 2 {
+		t.Errorf("the output holds the cause %d times, want 2:\n%s", n, out)
 	}
 }

@@ -209,10 +209,7 @@ type secretsStage struct {
 	missing []string // names with no stored value
 	// gitUnchecked is set once the stage has said it could not read the bundle.
 	gitUnchecked bool
-	// offSaid holds the workflow secrets already warned about: the check reads
-	// one name again for every repository and every turn.
-	offSaid map[string]bool
-	stored  []string // names stored in this run, for Verify
+	stored       []string // names stored in this run, for Verify
 
 	// node is the project's published policy, read once when the stage
 	// resolves through the run's own memoized read (initRun.policy) and nil
@@ -980,14 +977,10 @@ func (s *secretsStage) findIn(ctx context.Context, l *secretLister, tg *secretTa
 // fills it, so nothing is said here. The command names its scope: the checkout
 // update runs from may not be one the entry admits.
 func (s *secretsStage) warnNewestOff(name string, w gcp.SecretInfo) {
-	if !w.NewestOff || w.Latest == "" || s.offSaid[name] {
+	if !w.NewestOff || w.Latest == "" {
 		return
 	}
-	if s.offSaid == nil {
-		s.offSaid = map[string]bool{}
-	}
-	s.offSaid[name] = true
-	s.e.r.warn(newestOffLine(name))
+	s.e.r.warnOnce("newest off "+name, newestOffLine(name))
 }
 
 func newestOffLine(name string) string {

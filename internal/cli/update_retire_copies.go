@@ -367,8 +367,9 @@ func (r *initRun) copiedWorkflowSecrets(ctx context.Context, lc *localcfg.Config
 // fails either is not one anything may be retired for.
 //
 // While the project copy still stands, a newest version the service cannot read
-// is errNewestOff: that copy is the one a run can still use. With the copy gone
-// there is nothing to keep, and the answer stays the enabled version's.
+// is errNewestOff: that copy is the one a run can still use. A copy that is gone
+// or already marked retired is not held back: discovery adopts no marked one, so
+// a state row left by an update that stopped early would fail every plan after.
 func inGrammar(ctx context.Context, svc *gcp.Secrets, fugaroProject, name string) (bool, error) {
 	id, err := secretname.Project(name)
 	if err != nil {
@@ -389,8 +390,8 @@ func inGrammar(ctx context.Context, svc *gcp.Secrets, fugaroProject, name string
 	if err != nil || !off {
 		return err == nil, err
 	}
-	_, standing, err := svc.Container(ctx, gcp.ProjectSecretID(fugaroProject, name))
-	if err == nil && standing {
+	src, standing, err := svc.Container(ctx, gcp.ProjectSecretID(fugaroProject, name))
+	if err == nil && standing && !infra.IsRetiredCopy(src.Labels, fugaroProject, name) {
 		err = errNewestOff
 	}
 	return err == nil, err

@@ -375,3 +375,30 @@ func TestUpdateKeepsACopyWhoseNewestVersionIsOff(t *testing.T) {
 		t.Errorf("a name with no copy left was held back:\n%s", out)
 	}
 }
+
+// An update that stopped between the mark and the state removal left rows the
+// plan would refuse to drop, so a marked copy's row goes whatever its newest
+// version is, and the copy a deployed job mounts stays alive (G4).
+func TestUpdateFinishesAMarkedCopyWhoseNewestVersionIsOff(t *testing.T) {
+	r, _, goneID, keptID, _ := retiredCopiesRig(t)
+	dropProjectCopies(t, true)
+	for id, name := range map[string]string{goneID: "gone-token", keptID: "kept-token"} {
+		r.sm.Seed(id, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: initProjectName, gcp.LabelRetired: name}, []byte("copy"))
+		r.sm.AddVersion(grammarID(t, name), []byte("newer"))
+		retireVersion(t, r.sm, grammarID(t, name), "2", "disable")
+	}
+
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	for _, name := range []string{"gone-token", "kept-token"} {
+		addr := `module.installation.google_secret_manager_secret.project["` + name + `"]`
+		if !slices.ContainsFunc(r.calls(t), func(c []string) bool {
+			return len(c) > 1 && c[0] == "state" && c[1] == "rm" && slices.Contains(c, addr)
+		}) {
+			t.Errorf("%s stayed in the state, so the plan refuses to drop it", addr)
+		}
+	}
+	if d := r.sm.Deleted(); slices.Contains(d, keptID) {
+		t.Errorf("deleted = %v; want the copy a job mounts kept", d)
+	}
+}
