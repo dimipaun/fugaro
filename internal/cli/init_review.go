@@ -644,7 +644,7 @@ func (e *initEngine) billingAccount() (account, source string) {
 // and the Firebase project.
 func (e *initEngine) cover() tf.Cover {
 	c := tf.Cover{Projects: []string{e.r.gcpProject}, Region: e.lc.Region, Buckets: []string{e.spec.RunsBucket},
-		Ghcr: infra.GhcrRegistry, Owner: baseOwner(e.lc)}
+		Admins: e.spec.Operators, Ghcr: infra.GhcrRegistry, Owner: baseOwner(e.lc)}
 	if host, err := infra.RegistryHost(e.lc); err == nil {
 		c.Registry, _, _ = strings.Cut(host, "/")
 	}

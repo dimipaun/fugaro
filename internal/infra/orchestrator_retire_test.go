@@ -17,12 +17,14 @@ func TestOrchestratorRetireAllowDeleteNamesOnlyTheOrchestratorsDeletes(t *testin
 		change("module.installation.google_service_account.orchestrator[0]", "delete"),
 		change("module.installation.google_cloud_run_v2_service.orchestrator[0]", "delete"),
 		change("module.installation.google_project_iam_custom_role.state_read[0]", "delete"),
+		change(`module.installation.google_kms_crypto_key_iam_member.mailbox_admin_signer["user:a@example.com"]`, "delete"),
 		change("module.installation.google_cloud_scheduler_job.orchestrator_tick[0]", "create"),
 		change("module.installation.google_service_account.orchestrator_extra[0]", "delete"),
 		change("module.installation.google_service_account.credentials[0]", "delete"),
 	}}
 	want := []string{
 		"module.installation.google_cloud_run_v2_service.orchestrator[0]",
+		`module.installation.google_kms_crypto_key_iam_member.mailbox_admin_signer["user:a@example.com"]`,
 		"module.installation.google_project_iam_custom_role.state_read[0]",
 		"module.installation.google_service_account.orchestrator[0]",
 	}

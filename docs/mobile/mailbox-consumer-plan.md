@@ -865,7 +865,7 @@ the store's own state is the only evidence), and it goes in the PR body.
                              → SIGN the reply (direction 'outbox'), then write it (M4b/T2a)
                                — cannot sign: write nothing
         stale-pending        → perform nothing, sign and write the reply saying so (M2, M4b)
-        refused              → write nothing to the outbox; record the code; log the code, never the text
+        refused              → write nothing to the outbox, but for a cancel or a merge (§9); record the code; log the code, never the text
 
   the heartbeat, every renewal: SIGN {at, boot, mac} as direction 'heartbeat' … then write it
   (M4b/T2a) — cannot sign: no write, and since the heartbeat write IS the lease, no lease: the
@@ -1025,6 +1025,14 @@ closes, and it is why P6.7 is written as an extension of this command rather tha
 | A launch (`fugaro run`) | allowed | **D162**: launches need no confirmation |
 | A read-only report (`ls`, `diagnose`, `report`) | allowed | nothing is changed |
 | A destructive action **with** a confirmation record naming the same action id | allowed **then** | the 2026-10-17 amendment, through P6.2 (whose module and vectors are merged) and P6.7, the half that reads the record — **built**, so the path is reachable from a message; the record itself is one no phone writes yet (P6.12) |
+
+**A cancel or a merge also needs the role of the phone's own person**, read from the roster at that
+moment for the target's repository, beside the login the command runs as. Every end of one is
+answered in the outbox with one exact sentence of `shared/mailbox-answers`, and an answer that could
+not be written is owed in `pending.json` and sent by a later pass, which does not run the action again. Another computer
+reads the outbox first and leaves an answered message alone; a computer that dies before it answers
+is the case that can run twice.
+These answers do not count as a reply in M12's predicate.
 
 The allow-list is a **value in code** (a slice of action kinds, each with the argv shape it may
 spawn), and the refusal is evaluated **before** any spawn (M11). The refusal is **recorded in the

@@ -344,11 +344,14 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 	imp := deployerImpersonator{self: self, ts: ts, endpoint: impersonationEndpoint, hc: impersonationHTTPClient()}
 	// What a removal this plan makes is judged with beside the plan: the roster
 	// of recorded member removals and the jobs an execution is running on
-	// (tf.RemovalFacts). No producer of either exists yet — the roster is DG5's
-	// and the in-flight read is DG2's and AG2a's — so this command hands the
-	// zero value, which is the fail-closed direction: a grant to a person is
-	// refused and no removal is deferred.
-	var removal tf.RemovalFacts
+	// (tf.RemovalFacts). The record is read before there is a plan to ask about, so
+	// a failed read stops nothing here: it admits nobody. The in-flight jobs have
+	// no producer in this command, and no removal is deferred.
+	people, err := recordedRemovals(ctx, lc)
+	if err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "the removal record is unreadable, so no person's grant can be removed: %s\n", oneLineCLI(err.Error()))
+	}
+	removal := tf.RemovalFacts{People: people}
 	res, err := managedmode.Apply(ctx, managedmode.Request{
 		// The gate the budget read above opened, handed over rather than
 		// rebuilt: managed.Apply refuses a closed one as its own first step,
@@ -548,8 +551,7 @@ func managedRoot(ctx context.Context, lc *localcfg.Config, rootArg string) (stri
 // removal is what a removal this plan makes is judged with beside the plan
 // (tf.RemovalFacts), and it is the value the apply hands the guard's half too:
 // one value for both halves of the gate, so no removal can be refused by one
-// and admitted by the other. This command produces neither fact yet, so it
-// passes the zero value, which is the fail-closed direction.
+// and admitted by the other.
 func managedCover(lc *localcfg.Config, bucket string, removal tf.RemovalFacts) tf.ManagedCover {
 	c := tf.Cover{
 		Projects: []string{lc.GCPProject},

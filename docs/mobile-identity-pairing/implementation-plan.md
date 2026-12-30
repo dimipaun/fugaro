@@ -451,7 +451,7 @@ Every task touches about five files or fewer. The Reviewer tier is the mode the 
 - Reviewer tier: **opus**, independent review (credentials).
 
 ### J6: the consumer signing key in Cloud KMS (O17)
-- Acceptance: Terraform defines one Ed25519 key (`ASYMMETRIC_SIGN`, non-exportable) in the installation project, with signing granted to the mailbox consumer's account only; a `mailbox.Signer` signs through KMS with a fake in tests; the public key is published by `update` to a node only IAM can write, where `fugaro pair` reads it for the QR fingerprint and the pairing endpoint reads it for the pair response; a cover row with a sentence saying why; golden plans regenerate. No private key material exists outside KMS.
+- Acceptance: Terraform defines one Ed25519 key (`ASYMMETRIC_SIGN`, non-exportable) in the installation project, with signing granted to the mailbox consumer's account and, since 2026-12-29, the project's admins; a `mailbox.Signer` signs through KMS with a fake in tests; the public key is published by `update` to a node only IAM can write, where `fugaro pair` reads it for the QR fingerprint and the pairing endpoint reads it for the pair response; a cover row with a sentence saying why; golden plans regenerate. No private key material exists outside KMS.
 - Files: `deploy/terraform/gcp/modules/installation/mailbox_key.tf` (new), `internal/infra/tf/cover.go`, `internal/infra/mailbox_key_test.go` (new), `internal/mailbox/kmssigner.go` (new), `internal/mailbox/kmssigner_test.go` (new).
 - Interfaces: produces the signer J5c uses for replies and heartbeats.
 - Tests: `TestMailboxKey*`, `TestKMSSigner*`.

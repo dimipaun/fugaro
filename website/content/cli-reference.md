@@ -5784,7 +5784,10 @@ confirmation present and inside the six-hour window measured from the
 confirmation's own time, and its ids not already spent, which outlives a
 restart. A cancel runs this CLI's own cancel path; a merge re-reads the pull
 request's head and refuses one that moved since the confirmation read it
-back. A launch and a read-only report are the allowance D128's amendment
+back. Both need the phone's own person to hold operator or admin in that
+repository on the project's roster at that moment, beside the login this
+command runs as, and each is answered with how it ended.
+A launch and a read-only report are the allowance D128's amendment
 names, and destructive free text is refused rather than acted on.
 
 Both directions of the wire are MAC-covered. Every inbox message is verified
@@ -5804,7 +5807,7 @@ platform and the time it was written and leaves the rest of the node alone.
 The write needs roles/firebasedatabase.admin, the role a pairing needs, since
 every node under config/admin is the operator's own credential's and no
 client token's: where the credential does not hold it, or the database cannot
-be reached, the pass stops and says so rather than pretending the phone
+be reached, the pass says so and goes on rather than pretending the phone
 registered — and the delivery is not consumed, so the first pass after the
 role is granted or the outage ends writes the node.
 
@@ -5831,7 +5834,8 @@ $XDG_STATE_HOME/fugaro/mailbox/<project>/ledger.json, written 0o600 by
 tmp+rename: it holds the deliveries this consumer has consumed, and it is
 what stops a restart from acting on one twice. The ledger is committed before
 an action is performed, never after. Beside it, pending.json holds the action
-and confirmation ids this machine has spent, the questions it is holding and
+and confirmation ids this machine has spent, the answers a phone is still
+owed, the questions it is holding and
 the non-destructive answer each is owed when its time is up: an expiry is
 decided on this consumer's own clock, and the answer is handed over once.
 

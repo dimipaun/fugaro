@@ -158,6 +158,7 @@ func TestGoldenPlansAreCovered(t *testing.T) {
 			if name == "installation-coordinator" {
 				c.LicenceRenewalSecret = "fugaro-project-aurora-licence-renewal-0e382f732fd21bbd"
 			}
+			c.Admins = []string{"user:person-1@example.com"} // the credentials fixture's operator
 			got := c.NotCovered(p, nil)
 			// The credentials fixture is the one fixture that names an operator,
 			// and the three goldens made from it (installation-credentials,

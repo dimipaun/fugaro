@@ -929,8 +929,8 @@ func (r *initRun) guard(ctx context.Context, c *infra.Clients, plan *tf.Plan, ow
 	judged := tf.WithoutRemovals(plan, own)
 	facts, err := r.removalFacts(ctx, c, judged)
 	if err != nil {
-		// The read answers one question — whether a removal is DEFERRED (D3450)
-		// — so a plan a project-job delete already refuses is refused without
+		// The reads answer whether a removal is recorded (D3454) or DEFERRED
+		// (D3450), so a plan a project-job delete already refuses is refused without
 		// it: the refusal is a definite answer about this plan, and a read that
 		// failed is not.
 		if refuse := infra.RefuseProjectJobDeletes(plan); refuse != nil {
@@ -1004,10 +1004,11 @@ func (r *initRun) deferredLine() string {
 	return r.rootDeferredLine
 }
 
-// removalFacts reads the one fact about a removal no plan carries (D3450):
-// whether an execution is running on a job the plan removes, or on an account a
-// job the plan removes runs as. It is read once per plan, and only when the
-// plan removes a job or an account at all — every other plan is judged by the
+// removalFacts reads the two facts about a removal no plan carries: the people
+// whose removal is recorded (D3454, removedPeople), and (D3450) whether an
+// execution is running on a job the plan removes, or on an account a job the
+// plan removes runs as. Each is read once per plan, and only when the
+// plan removes a person's grant, or a job — every other plan is judged by the
 // class alone and makes no cloud call.
 //
 // A job's own service account is read off the plan rather than asked for: a job
@@ -1020,12 +1021,12 @@ func (r *initRun) deferredLine() string {
 // the root, exactly as a run in flight does): deleting a job kills the run
 // executing on it, and that is a person's work.
 func (r *initRun) removalFacts(ctx context.Context, c *infra.Clients, plan *tf.Plan) (tf.RemovalFacts, error) {
-	jobs := planJobRemovals(plan)
-	if len(jobs) == 0 {
-		return tf.RemovalFacts{}, nil
+	people, err := r.removedPeople(ctx, plan)
+	if err != nil {
+		return tf.RemovalFacts{}, err
 	}
-	facts := tf.RemovalFacts{}
-	for _, j := range jobs {
+	facts := tf.RemovalFacts{People: people}
+	for _, j := range planJobRemovals(plan) {
 		busy, answered, warning := infra.JobInFlight(ctx, c, r.gcpProject, r.region, j.name)
 		if !answered {
 			return tf.RemovalFacts{}, remote(fmt.Errorf("whether an execution is running on job %s could not be read: %s; nothing was applied", safetext.Field(j.name), warning))
@@ -1109,7 +1110,12 @@ func stringAttr(view map[string]any, key string) string {
 // (guardRefusalBlock) for the standalone --repo door at a real terminal.
 func (r *initRun) guardRefusal(ctx context.Context, c *infra.Clients, plan *tf.Plan, facts tf.RemovalFacts, err error) error {
 	isManaged, readErr := r.managedProject(ctx, c)
+	one, _ := r.unrecordedRefusal(ctx, plan, facts)
 	switch {
+	case one != nil && (readErr != nil || isManaged || r.refusalIsShort()):
+		return one
+	case one != nil:
+		err = one
 	case readErr != nil:
 		if r.refusalIsShort() {
 			return userErr("%s", r.guardRefusalBlock(plan, facts, managedReadFailedTerminal, false))

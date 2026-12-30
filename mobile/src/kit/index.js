@@ -76,6 +76,12 @@ export function createKit({ React, View, Text, Pressable, ScrollView, status }) 
         primary ? STYLES.primary : { backgroundColor: C.card, borderColor: C.line },
         primary ? ON_PRIMARY : C.ink,
       ),
+      /** A button that can't be pressed now. Its page says why. */
+      off: (type, label) => h(
+        Pressable,
+        { type, key: type, disabled: true, accessibilityRole: 'button', accessibilityLabel: label, accessibilityState: { disabled: true }, style: [STYLES.button, { backgroundColor: C.page, borderColor: C.line }] },
+        h(Text, { style: [STYLES.label, STYLES.centred, { color: C.muted }] }, label),
+      ),
       /** The button that stops or deletes something, on a page that asked first. */
       danger: (type, label, onPress) => press(type, label, onPress, label, STYLES.danger, ON_DANGER),
       say: (key, sentence) => h(Text, { key, style: [STYLES.text, { color: C.ink }] }, sentence),

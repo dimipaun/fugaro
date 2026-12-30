@@ -1,0 +1,19 @@
+{
+  "about": "How a cancel or a merge a phone asked for ended: the exact sentence each code travels as, in an outbox answer's text. Go (internal/mailbox/answers.go) and JavaScript (index.js) are both held to this file. A sentence never changes meaning: a new meaning is a new code.",
+  "answers": {
+    "cancelled": "The run has stopped.",
+    "merged": "The pull request was merged.",
+    "already-finished": "The run had already finished. Nothing was cancelled.",
+    "never-started": "The run had not started, and now it will not.",
+    "cancel-unconfirmed": "The cancel was sent, but the run is not confirmed stopped.",
+    "merge-unconfirmed": "The merge was sent, but it is not confirmed.",
+    "role-refused": "Nothing was done: your role does not allow it. Ask an admin of the project.",
+    "role-unchecked": "Nothing was done: your role could not be checked. Try again, or pair this phone again.",
+    "login-refused": "Nothing was done: the login on the computer may not do this.",
+    "expired": "Nothing was done: the confirmation has expired. Ask again.",
+    "invalid": "Nothing was done: the confirmation is not valid. Ask again.",
+    "already-used": "Nothing more was done: this confirmation was already used.",
+    "head-moved": "Nothing was merged: the pull request has changed. Look at it and ask again.",
+    "failed": "It failed. The computer that runs the mailbox shows why."
+  }
+}

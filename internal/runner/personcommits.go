@@ -207,10 +207,10 @@ func (r *run) branchCommits(ctx context.Context, tip string, except ...string) (
 // carriedPersonCommits finds the starting list's commits on the branch at
 // sha, which a rewrite may have renamed: a rebase keeps the author, the author
 // date and the subject. kept is every match, oldest first, and lost the
-// starting names with none.
-func (r *run) carriedPersonCommits(ctx context.Context, sha string) (kept, lost []string, err error) {
+// starting names with none. names are the matches of each starting name.
+func (r *run) carriedPersonCommits(ctx context.Context, sha string) (kept, lost []string, names map[string][]string, err error) {
 	if len(r.follow.personCommits) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	// log prints one line per commit, its name and then what a rebase keeps.
 	// The last NUL keeps the trim of the output off the subject.
@@ -228,7 +228,7 @@ func (r *run) carriedPersonCommits(ctx context.Context, sha string) (kept, lost 
 	}
 	oldNames, oldKeys, err := log(append([]string{"--no-walk=unsorted", "--end-of-options"}, r.follow.personCommits...)...)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	args := []string{"--topo-order", "--reverse", "--no-merges", "--end-of-options", sha}
 	if r.follow.baseSHA != "" {
@@ -236,7 +236,15 @@ func (r *run) carriedPersonCommits(ctx context.Context, sha string) (kept, lost 
 	}
 	newNames, newKeys, err := log(args...)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	names = map[string][]string{}
+	for i, key := range oldKeys {
+		for j, k := range newKeys {
+			if k == key {
+				names[oldNames[i]] = append(names[oldNames[i]], newNames[j])
+			}
+		}
 	}
 	for i, key := range newKeys {
 		if slices.Contains(oldKeys, key) {
@@ -248,7 +256,7 @@ func (r *run) carriedPersonCommits(ctx context.Context, sha string) (kept, lost 
 			lost = append(lost, oldNames[i])
 		}
 	}
-	return kept, lost, nil
+	return kept, lost, names, nil
 }
 
 // recordCarried puts the new names of people's commits on the record before a

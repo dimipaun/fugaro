@@ -196,6 +196,9 @@ func TestGrantRulesMatrix(t *testing.T) {
 	// every other cell of the table has to refuse it here rather than in a test
 	// of its own.
 	const buildIdentity = "serviceAccount:" + BuildIdentityAccountID + "@proj-1.iam.gserviceaccount.com"
+	// A person signs with the consumer's key only as a project admin, on that key.
+	cover := testCover
+	cover.Admins = []string{person}
 	all := map[string]bool{}
 	for _, row := range grantRules {
 		for k := range row {
@@ -214,12 +217,15 @@ func TestGrantRulesMatrix(t *testing.T) {
 				if acct := grantAccountFor(typ, role); acct != "" {
 					after["service_account_id"] = acct
 				}
+				if typ == "google_kms_crypto_key_iam_member" {
+					after["crypto_key_id"] = mailboxCryptoKeyPath("proj-1", cover.Region)
+				}
 				withCondFor(after, typ, role, kind == toPeople)
 				if cond := deployerCondFor(typ, role); cond != nil {
 					after["condition"] = cond
 				}
 				ch := rc(typ, after, map[string]any{}, "create")
-				got := testCover.NotCovered(identityPlan(ch), nil)
+				got := cover.NotCovered(identityPlan(ch), nil)
 				if (len(got) == 0) != want {
 					t.Errorf("%s: %s to %s: NotCovered = %q, covered want %v", typ, role, member, got, want)
 				}
@@ -236,7 +242,7 @@ func TestGrantRulesMatrix(t *testing.T) {
 				after["condition"] = cond
 			}
 			ch := rc(typ, after, map[string]any{"member": true}, "create")
-			got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{sa, ch}}, nil)
+			got := cover.NotCovered(&Plan{ResourceChanges: []ResourceChange{sa, ch}}, nil)
 			if want := row[key]&toAccounts != 0; (len(got) == 0) != want {
 				t.Errorf("%s: %s to a computed account: NotCovered = %q, covered want %v", typ, role, got, want)
 			}
@@ -250,7 +256,7 @@ func TestGrantRulesMatrix(t *testing.T) {
 			"projects/proj-1/roles/fugaroEverything", "projects/other/roles/fugaroLauncher"} {
 			for _, member := range []string{person, account} {
 				ch := rc(typ, map[string]any{"member": member, "role": role, "bucket": "fugaro-runs-proj-1"}, map[string]any{}, "create")
-				if got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{ch}}, nil); len(got) == 0 {
+				if got := cover.NotCovered(&Plan{ResourceChanges: []ResourceChange{ch}}, nil); len(got) == 0 {
 					t.Errorf("%s: %s to %s is covered", typ, role, member)
 				}
 			}
@@ -260,7 +266,7 @@ func TestGrantRulesMatrix(t *testing.T) {
 	// and the member is still checked.
 	role := customRole("fugaroJobRunner", "proj-1", []any{"run.jobs.run", "run.jobs.runWithOverrides"})
 	ch := rc("google_cloud_run_v2_job_iam_member", map[string]any{"member": "user:eve@example.com"}, map[string]any{"role": true}, "create")
-	if got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{role, ch}}, nil); len(got) == 0 {
+	if got := cover.NotCovered(&Plan{ResourceChanges: []ResourceChange{role, ch}}, nil); len(got) == 0 {
 		t.Error("a computed role to a stranger is covered")
 	}
 }
