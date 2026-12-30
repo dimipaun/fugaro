@@ -14710,10 +14710,10 @@ for pasting back, and `--dry-run` prints the plan and calls nothing.
    catalogues it under `state:write` and registers it by nothing, so `fugaro orchestrator patch` and the person's own credential stay the
    write (D1223) — and no `spawn_task` is anywhere in the list (T2).
 2. **`get_state` beside the CLI.** For an orchestrator the installation's node holds (`fugaro orchestrator ls --json` names it), the call
-   answers what `fugaro orchestrator state --json <id>` answers, member for member. **FACT:** one node, two surfaces — and the document is
+   answers what `fugaro orchestrator state --json --name <name>` answers for `<project>~<name>`, member for member. **FACT:** one node, two surfaces — and the document is
    the project's own loop's: one another loop wrote is refused rather than answered as this project's state.
 3. **`get_events` beside the CLI, and the cut.** The same orchestrator's log, and then the same call with `since` as a duration.
-   **FACT:** the entries are the ones `fugaro orchestrator events --json <id>` prints — one log, one sort, the server's stamp's (D1230) —
+   **FACT:** the entries are the ones `fugaro orchestrator events --json --name <name>` prints — one log, one sort, the server's stamp's (D1230) —
    and the `since` cut is the same one, taken on the database's own clock rather than on the machine the front door happens to run on.
    The door cleans each entry's free text on the way out (one plain line, cut at the log's own cap), because it is the surface a client
    that never opened the node reads the log through (R3), so a text a hand-written node left longer arrives at the length the log writes.
