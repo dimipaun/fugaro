@@ -605,8 +605,12 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	}
 	toOurs := resolve.All == configmerge.SideOurs || len(resolve.Keys) > 0
 	if !known {
-		// No recorded base (R7): the published keys win.
-		base, resolve = []byte("{}\n"), configmerge.Resolution{All: configmerge.SideTheirs}
+		// No recorded base (R7): the published keys win, but for the repo
+		// settings when the owner names a side.
+		base = []byte("{}\n")
+		if d.name != docLayer || !toOurs {
+			resolve = configmerge.Resolution{All: configmerge.SideTheirs}
+		}
 	}
 	ours, err := s.workingCopy(d, base)
 	if err != nil {

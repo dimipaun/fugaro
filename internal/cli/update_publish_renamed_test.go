@@ -597,8 +597,16 @@ func TestPullSettlesAClashOnTheOldNames(t *testing.T) {
 // TestUnrecordedSettingsOnOldNamesAreSettledByPull: with no recorded generation
 // every way on that `update` names works.
 func TestUnrecordedSettingsOnOldNamesAreSettledByPull(t *testing.T) {
-	for _, ours := range []bool{false, true} {
-		t.Run(map[bool]string{false: "the published", true: "ours"}[ours], func(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		ours, clash bool // clash: the bucket sets the same key to another value
+	}{
+		{"the published", false, false},
+		{"ours", true, false},
+		{"the published over a clash", false, true},
+		{"ours over a clash", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			p := newPinRig(t)
 			p.oldBucket(t)
 			p.oldFiles(t)
@@ -607,11 +615,14 @@ func TestUnrecordedSettingsOnOldNamesAreSettledByPull(t *testing.T) {
 				return strings.Replace(s, `layer_generation: "`+strconv.FormatInt(p.layerGen, 10)+"\"\n", "", 1)
 			})
 			unpublished(t, "defaults:\n", "defaults:\n  rigor: { default: pro }\n")
+			if tc.clash {
+				p.moveRepos(t, strings.Replace(toOldRepos.Replace(testProjectLayer), "defaults:\n", "defaults:\n  rigor: { default: poc }\n", 1))
+			}
 			if _, _, err := executeStdin(t, "", "update"); err == nil || !strings.HasSuffix(err.Error(), "fugaro config pull takes the published, with --ours it keeps yours") {
 				t.Fatalf("update = %v", err)
 			}
 			args := []string{"config", "pull"}
-			if ours {
+			if tc.ours {
 				args = append(args, "--ours")
 			}
 			if out, errOut, err := executeStdin(t, "", args...); err != nil {
@@ -619,7 +630,7 @@ func TestUnrecordedSettingsOnOldNamesAreSettledByPull(t *testing.T) {
 			}
 			p.update(t)
 			settingsGenerations(t, p.bucket, nil)
-			if got := p.object(t, config.ReposKey); strings.Contains(got, "default: pro") != ours {
+			if got := p.object(t, config.ReposKey); strings.Contains(got, "default: pro") != tc.ours || strings.Contains(got, "default: poc") != (tc.clash && !tc.ours) {
 				t.Errorf("the published settings hold:\n%s", got)
 			}
 		})
