@@ -126,6 +126,7 @@
      "internal/cli/docs_desktop_console_test.go",
      "website/content/cli-reference.md",
      "console/docs/json-contract.md",
+     "docs/desktop-console/spec.md",
      "scripts/live-checks/lib/fugaro-surface.tsv",
      "internal/gitprov/kinds_test.go",
      "console/test/fixtures/members.json",
@@ -178,6 +179,8 @@
      "internal/gitprov/fake/fake.go",
      "SECURITY.md",
      "website/content/security.md",
+     "website/src/pages/security.astro",
+     "website/test/security.mjs",
      "internal/cli/docs_security_test.go"
     ]
    }
@@ -194,12 +197,19 @@
     "paths": [
      "SECURITY.md",
      "website/content/security.md",
+     "website/src/pages/security.astro",
+     "website/test/security.mjs",
      "internal/cli/docs_security_test.go",
      "docs/design/v1.md",
      "docs/git-providers.md",
      "docs/repo-settings.md",
      "docs/dogfooding.md",
+     "docs/recipes.md",
      "internal/cli/run.go",
+     "internal/cli/project_list.go",
+     "internal/settings/registry.go",
+     "internal/settings/meta_git.go",
+     "schemas/settings.schema.json",
      "website/content/cli-reference.md",
      "plugin/skills/working/SKILL.md",
      "plugin/skills/working/reference/followup.md",
@@ -221,7 +231,8 @@
     "prediction": true,
     "paths": [
      "internal/cli/user_link_e2e_test.go",
-     "internal/runner/trust_hosts_test.go"
+     "internal/runner/trust_hosts_test.go",
+     "docs/ci-affected-tests/read-map.json"
     ]
    }
   },
@@ -282,7 +293,7 @@
   {
    "task": "T7",
    "needs": "T4",
-   "reason": "both edit SECURITY.md, its website copy and its test"
+   "reason": "both edit SECURITY.md, the website page and copy, and their tests"
   },
   {
    "task": "T7",
