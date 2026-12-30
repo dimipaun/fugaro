@@ -15,8 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -296,5 +299,79 @@ func TestASlipThatWouldCoverNoSourceIsNotAskedFor(t *testing.T) {
 	env, err := runSlipEnv(context.Background(), r.env, r.spec, appSlug, "a@p.iam.gserviceaccount.com", launchCredsURL)
 	if err != nil || env != nil || !strings.Contains(r.warned.String(), "no source of its models") {
 		t.Errorf("answered %v, %v saying %q, want no slip and the warning", env, err, r.warned)
+	}
+}
+
+const gonePoolTable = "model_routing:\n  - {match: \"claude-*\", chain: [{kind: launcher-pool}, {kind: pool, pool: subscription}]}\ncrafts:\n  coder: {model: claude-sonnet-5-5}\n"
+
+// gonePoolRig is a launch whose routing names a pool the policy does not hold.
+func gonePoolRig(t *testing.T, table string) *slipLaunchRig {
+	t.Helper()
+	return newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
+		f.appendConfig(t, table)
+		projectJobCheckoutYAML(t, cascadeLaunchYAML)
+	})
+}
+
+func refusePools(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+	for _, s := range req.Sources {
+		if s.Pool != "" {
+			return credsvc.SlipGrantResponse{}, errors.New("the installation's credentials service refused the grant call (400)")
+		}
+	}
+	return grantSlip(req)
+}
+
+func TestARunLeftOnlyAGonePoolIsNotStarted(t *testing.T) {
+	gonePoolRig(t, gonePoolTable).refused(t, `the pool "subscription" no longer exists; ask an operator to check the routing`, refusePools)
+}
+
+// Another source that needs no slip keeps the launch going, with the warning.
+func TestAGonePoolBesideAnotherSourceStillLaunches(t *testing.T) {
+	r := gonePoolRig(t, strings.Replace(gonePoolTable, "pool: subscription}", "pool: subscription}, {kind: anthropic, admit: [acme/app]}", 1))
+	r.launch(t, refusePools)
+	if !strings.Contains(r.warned.String(), "slip was not granted") {
+		t.Errorf("the launch said %q, want the warning", r.warned)
+	}
+}
+
+// A review never calls its coder, so only a gone pool of the reviewer's stops it.
+func TestAReviewIsNotRefusedOverItsCodersGonePool(t *testing.T) {
+	r := gonePoolRig(t, "model_routing:\n"+
+		"  - {match: \"claude-sonnet-*\", chain: [{kind: launcher-pool}, {kind: pool, pool: subscription}]}\n"+
+		"  - {match: \"claude-opus-*\", chain: [{kind: launcher-pool}, {kind: pool, pool: subscription}, {kind: anthropic, admit: [acme/app]}]}\n")
+	// As on a machine whose own config states the crafts it published.
+	crafts := config.Crafts{Coder: config.Craft{Model: "claude-sonnet-5-5"}, SeniorReview: config.Craft{Model: "claude-opus-5-5"}}
+	p, _, err := r.env.policy.read(t.Context(), r.env.lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Crafts, r.env.lc.Crafts = &crafts, crafts
+	text, _ := recipe.CatalogText("review-only")
+	r.spec.Recipe = &task.Recipe{Name: "review-only", Source: string(recipe.SourceCatalog), YAML: string(text)}
+	r.launch(t, refusePools)
+	if !strings.Contains(r.warned.String(), "slip was not granted") {
+		t.Errorf("the launch said %q, want the warning", r.warned)
+	}
+}
+
+// A refused slip over the published config reads it again and asks once more.
+func TestARefusedSlipIsAskedAgainOverTheNewRouting(t *testing.T) {
+	r := gonePoolRig(t, gonePoolTable)
+	r.env.lc.MarkPublished()
+	prev := sharedFetch
+	t.Cleanup(func() { sharedFetch = prev })
+	reads := 0
+	sharedFetch = func(ctx context.Context, _ func(string) string, _ time.Time, _, _ string) (*localcfg.Config, string, error) {
+		if reads++; !skipsFreshCache(ctx) {
+			t.Error("the second read may answer from the cache")
+		}
+		return &localcfg.Config{ModelRouting: routing.Table{{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindLauncherPool}}}}}, "", nil
+	}
+	if env := r.launch(t, refusePools); !slices.Contains(env, envSlip+"="+fakeSlipID) {
+		t.Errorf("the launch handed the job %v, want its slip", env)
+	}
+	if r.calls != 2 || reads != 1 || !r.req.PoolRequired {
+		t.Errorf("%d grant calls and %d reads, the last asking %+v; want 2, 1 and pool_required", r.calls, reads, r.req)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
@@ -46,6 +48,9 @@ type cloudOptions struct {
 	// sharedOK lets a missing local config fall back to the shared config
 	// published to the runs bucket. Only selectProject sets it.
 	sharedOK bool
+	// launch is a command that starts runs: it reads the published shared config
+	// from the bucket, never from a cached copy the bucket could contradict (#7372).
+	launch bool
 	// originDir is the checkout whose origin may select a project config
 	// ("" is the working directory's): a command about a checkout other than
 	// the working directory's sets it.
@@ -139,6 +144,9 @@ type cloudEnv struct {
 	launchService *localcfg.Config
 	// noSlip is why this launch asks for no slip, empty on one that may.
 	noSlip string
+	// reread is the published routing table read again after a refused slip
+	// (rereadRouting), which routes answers in place of the config's.
+	reread atomic.Pointer[routing.Table]
 	// personResume is set by `fugaro resume` and nowhere else (resume.go): this
 	// launch is the pause's own launcher starting the run that continues it by
 	// hand. Its identity ticket names the pause only where the run keeps context

@@ -360,6 +360,7 @@ func TestTheGrantIsAskedOnceAfterATimeoutOrForAResume(t *testing.T) {
 			env.policy = policyReadOnce{done: true, found: true, p: &projectpolicy.Policy{
 				Crafts:       &config.Crafts{Coder: config.Craft{Model: "a/one"}, TestSelector: config.Craft{Model: "d/one"}},
 				ModelRouting: &projectpolicy.ModelRouting{Entries: env.lc.ModelRouting},
+				CraftPools:   []config.Pool{{Name: "a"}, {Name: "d"}},
 			}}
 			spec := &task.Spec{Version: 1, Repo: "acme/other", Ref: "develop", BaseBranch: "develop", Workflow: "svc", Resumes: tc.resumes}
 			ctx, cancel := context.WithCancel(t.Context())

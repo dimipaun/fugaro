@@ -36,7 +36,7 @@ If the role cannot be read, both commands behave as for an admin.
 
 ## The cache
 
-The first command caches the validated shared config under `$XDG_CACHE_HOME/fugaro/shared-config/<project>.json`, else under `~/.cache`, and uses it as is for 24 hours; after that the bucket is read again. If the bucket cannot be reached at all, a cache up to 7 days old is used with a warning that says how old it is, and after that the command fails. A refused access never falls back to the cache.
+The first command caches the validated shared config under `$XDG_CACHE_HOME/fugaro/shared-config/<project>.json`, else under `~/.cache`, and uses it as is for 24 hours; after that the bucket is read again. A command that starts a run reads the bucket every time. If the bucket cannot be reached at all, a cache up to 7 days old is used with a warning that says how old it is, and after that the command fails. A refused access never falls back to the cache.
 
 ## When it refuses
 

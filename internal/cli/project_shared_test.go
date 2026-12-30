@@ -405,3 +405,22 @@ func TestTheGCPProjectEnvIsTheThirdResortForAContainerJob(t *testing.T) {
 		t.Fatalf("--gcp-project did not win over $FUGARO_GCP_PROJECT: fetched %v", fetched)
 	}
 }
+
+// Only a command that starts runs reads past a fresh cache.
+func TestOnlyALaunchSelectsPastTheFreshCache(t *testing.T) {
+	f := sharedEnd2End(t)
+	t.Chdir(gitCheckout(t, filepath.Join(f.dir, "app"), "version: 1\nproject: aurora\ngcp_project: proj-1234\n"))
+	fetch := sharedFetch
+	var past []bool
+	sharedFetch = func(ctx context.Context, getenv func(string) string, now time.Time, name, gcp string) (*localcfg.Config, string, error) {
+		past = append(past, skipsFreshCache(ctx))
+		return fetch(ctx, getenv, now, name, gcp)
+	}
+	for _, args := range [][]string{{"runs", "ls"}, {"run", "fix it"}, {"resume", "20261110-090000-abcd"}} {
+		past = nil
+		_, _, _ = execute(t, args...)
+		if want := args[1] != "ls"; len(past) == 0 || past[0] != want {
+			t.Errorf("fugaro %s selected with past-the-cache %v, want %v", args[0], past, want)
+		}
+	}
+}
