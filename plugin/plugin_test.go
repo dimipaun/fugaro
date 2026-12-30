@@ -149,7 +149,7 @@ func TestSkillSetIsNine(t *testing.T) {
 		}
 		names[name] = true
 	}
-	want := []string{"setup", "working", "routing", "parallelism", "update", "orchestrator", "images", "spec-to-pr", "landing"}
+	want := []string{"setup", "working", "routing", "parallelism", "update", "orchestrator", "images", "refine-spec", "landing"}
 	if len(names) != len(want) {
 		t.Fatalf("skills = %v, want exactly %v", names, want)
 	}
