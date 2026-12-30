@@ -292,6 +292,22 @@ func TestUnfinishedSuite(t *testing.T) {
 			if !rec.Unfinished || rec.OwnFailure || !slices.Equal(rec.Failed, []string{"p.B"}) {
 				t.Fatalf("record = %+v, want it unfinished and p.B carried", rec)
 			}
+			if len(rec.Named) != 0 {
+				t.Fatalf("named = %v, want none: the attempt before only carried p.B", rec.Named)
+			}
+		})
+	})
+	t.Run("a rerun that names none", func(t *testing.T) {
+		eachForm(t, func(t *testing.T, shard bool) {
+			f := setup(t)
+			ran := filepath.Join(t.TempDir(), "ran")
+			line := "if [ -f '" + ran + "' ]; then " + reportLine("p.B") + "; else : > '" + ran + "'; " + reportLine("p.A", "-p.B") + "; fi; exit 1"
+			testLines(t, f, shard, line, line)
+			first := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true})
+			rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Rerun: true, Prev: &first})
+			if !rec.Unfinished || !slices.Equal(rec.Named, []string{"p.B"}) {
+				t.Fatalf("record = %+v, want it unfinished and the first attempt's p.B named", rec)
+			}
 		})
 	})
 	t.Run("a shard with no report beside one that passed", func(t *testing.T) {

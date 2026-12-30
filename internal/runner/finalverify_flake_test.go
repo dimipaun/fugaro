@@ -407,6 +407,24 @@ func TestVerifyRerunNeedsCommandsRerunFailed(t *testing.T) {
 	}
 }
 
+// TestARerunThatNamesNoTestKeepsTheFirstRunsName: beta fails the last verify,
+// and its rerun exits 1 with every reported test passed.
+func TestARerunThatNamesNoTestKeepsTheFirstRunsName(t *testing.T) {
+	script := strings.Replace(flakeScript("run"), "exit $status", `[ "$FUGARO_VERIFY_SCOPE" != retry ] || exit 1`+"\nexit $status", 1)
+	h := flakeHarness(t, flakeCfg(t, "", true), script)
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "the first test run failed pkg.Suite.beta; the rerun failed and named no failed test"
+	if rec.Outcome != runstore.OutcomeDraft || rec.Reason != want || rec.FailureClass != failure.UnverifiedFinalCommit {
+		t.Fatalf("outcome %s, class %s, reason %q, want a draft and %q", rec.Outcome, rec.FailureClass, rec.Reason, want)
+	}
+	if tests := flakeTestRecords(t, h); len(runScopeTestRecords(tests)) != 1 || !tests[len(tests)-1].Rerun {
+		t.Fatalf("test records = %+v, want one whole attempt and its rerun", tests)
+	}
+}
+
 // TestFinalVerifyRunsAnUnfinishedSuiteAgain: a command that failed with every
 // reported test passed gets the second whole attempt.
 func TestFinalVerifyRunsAnUnfinishedSuiteAgain(t *testing.T) {
