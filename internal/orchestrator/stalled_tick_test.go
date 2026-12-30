@@ -321,8 +321,7 @@ func TestAFollowUpAnotherOrchestratorHoldsIsSkipped(t *testing.T) {
 	approvedAt := now.Add(-time.Hour)
 	w, it := o6FailedItem("wi-1", approvedAt, now.Add(-30*time.Minute))
 	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now, "20261107-120500-ff01")
-	why := &orchestrator.LaunchHeld{Err: orchestrator.ErrItemClaimed, CycleGoesOn: true}
-	h.tick.Claims = heldElsewhere{err: why}
+	h.tick.Claims = heldElsewhere{err: &orchestrator.LaunchHeld{Err: orchestrator.ErrItemClaimed, CycleGoesOn: true}}
 	seams := &stalledSeams{read: stalledOnce(42, failure.VerifyTimeout)}
 	h.tick.Stalled = seams.seams()
 
@@ -337,8 +336,8 @@ func TestAFollowUpAnotherOrchestratorHoldsIsSkipped(t *testing.T) {
 	if rep.Skipped != 1 {
 		t.Errorf("the cycle counted %d skip(s), and the follow-up is the one", rep.Skipped)
 	}
-	if len(rep.HeldErrs) != 1 || rep.HeldErrs[0] != error(why) {
-		t.Errorf("the cycle says %v, want why the item waits", rep.HeldErrs)
+	if len(rep.OldQueue) != 1 || rep.OldQueue[0] != "wi-1" {
+		t.Errorf("the cycle names %v, want the item that waits for the old queue", rep.OldQueue)
 	}
 	if len(seams.launch) != 0 || len(h.launcher.asked) != 0 {
 		t.Errorf("a held item was asked of the stalled launcher %v and the plan's %v", seams.launch, h.launcher.asked)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -429,9 +428,8 @@ func TestTheCycleSaysWhyAnItemOfTheOldQueueWaits(t *testing.T) {
 	o := cg4OrchestratorAt(t, f, cg4First, "demo", now, item, "20261107-120000-aaaa")
 	cg4SeedNode(t, rtdbClient(t, f), "fugaro", orchestrator.PlanShard("demo"), o6Node(t, now, item))
 	rep := o.step()
-	if rep.Skipped != 1 || rep.Carried != 0 || len(rep.HeldErrs) != 1 ||
-		!strings.Contains(rep.HeldErrs[0].Error(), `the old queue still has "demo/A": run fugaro update`) {
-		t.Errorf("skipped %d, carried %d, and the cycle says %v", rep.Skipped, rep.Carried, rep.HeldErrs)
+	if rep.Skipped != 1 || rep.Carried != 0 || len(rep.OldQueue) != 1 || rep.OldQueue[0] != "wi-1" {
+		t.Errorf("skipped %d, carried %d, and the cycle names %v", rep.Skipped, rep.Carried, rep.OldQueue)
 	}
 
 	f = gcpfake.NewRTDB(t)
@@ -439,8 +437,8 @@ func TestTheCycleSaysWhyAnItemOfTheOldQueueWaits(t *testing.T) {
 	if ok, err := cg4Claim(t, rtdbClient(t, f), cg4Rival, clockAt(now)).Take(t.Context(), cg4Ref(t, cg4Rival)); err != nil || !ok {
 		t.Fatalf("the rival's take: %v (%v)", ok, err)
 	}
-	if rep := o.step(); rep.Skipped != 1 || len(rep.HeldErrs) != 0 {
-		t.Errorf("skipped %d for a rival's item, and the cycle says %v", rep.Skipped, rep.HeldErrs)
+	if rep := o.step(); rep.Skipped != 1 || len(rep.OldQueue) != 0 {
+		t.Errorf("skipped %d for a rival's item, and the cycle names %v", rep.Skipped, rep.OldQueue)
 	}
 }
 

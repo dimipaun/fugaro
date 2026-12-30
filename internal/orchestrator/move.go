@@ -53,23 +53,26 @@ func MoveQueue(ctx context.Context, db QueueDB, from, to, role string, dry bool)
 // person's cut-off move already copied an item into, which an approval both
 // hold shows. Sent to a third queue, the item could start in two.
 func MoveTarget(ctx context.Context, db QueueDB, from, to, role string) string {
-	// A queue that cannot be read starts nothing, so it holds no move back.
+	// A queue that cannot be read holds no move back: to is the answer without it.
 	states, _ := ReadProjectStates(ctx, db, from, role)
 	i := slices.IndexFunc(states, func(s State) bool { return s.AgentID == from })
 	if i < 0 {
 		return to
 	}
+	target := to
 	for _, s := range states {
-		if s.AgentID == from || s.AgentID == to {
+		if s.AgentID == from || !slices.ContainsFunc(states[i].WorkItems, func(w WorkItem) bool {
+			o, ok := s.Item(w.ID)
+			return ok && w.Approved != nil && reflect.DeepEqual(o.Approved, w.Approved)
+		}) {
 			continue
 		}
-		for _, w := range states[i].WorkItems {
-			if o, ok := s.Item(w.ID); ok && w.Approved != nil && reflect.DeepEqual(o.Approved, w.Approved) {
-				return s.AgentID
-			}
+		if s.AgentID == to {
+			return to
 		}
+		target = s.AgentID
 	}
-	return to
+	return target
 }
 
 func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shard, dry bool) ([]WorkItem, []string, error) {

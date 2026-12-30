@@ -411,6 +411,22 @@ func TestMoveTargetFinishesACutOffMove(t *testing.T) {
 	}
 }
 
+// Two moves were cut off: each person's next update finishes their own.
+func TestMoveTargetPrefersTheUpdatersOwnCopy(t *testing.T) {
+	const other = "aurora~b"
+	r := newMoveRig(t)
+	db := rtdbClient(t, r.f)
+	item := o6ApprovedBy(workItemOf("wi-1"), o6Now().Add(-time.Hour))
+	for _, id := range []string{moveFrom, moveTo, other} {
+		r.put(id, orchestrator.ShardState, []orchestrator.WorkItem{item})
+	}
+	for _, to := range []string{moveTo, other} {
+		if got := orchestrator.MoveTarget(t.Context(), db, moveFrom, to, orchestrator.RoleOrchestrator); got != to {
+			t.Errorf("the update of %s moves to %s", to, got)
+		}
+	}
+}
+
 // cutDB fails the delete, which is where a move that dies halfway stops.
 type cutDB struct {
 	orchestrator.QueueDB

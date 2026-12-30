@@ -387,6 +387,9 @@ type Report struct {
 	// HeldErrs is why launches were held while the cycle went on (LaunchHeld), one
 	// per distinct refusal.
 	HeldErrs []error
+	// OldQueue is the skipped items that wait for `fugaro update` to move the
+	// project's old queue, and not for another orchestrator.
+	OldQueue []string
 	// UnreadableRepos is every repository this cycle skipped because its own
 	// configuration could not be read (RepoUnavailable): the repository and the
 	// cause in a few words, one entry each, and the loop's log prints one line
@@ -700,6 +703,15 @@ func (c *cycle) holdLaunch(err error) bool {
 		c.rep.HeldErrs = append(c.rep.HeldErrs, err)
 	}
 	return true
+}
+
+// skipClaimed counts an item skipped over its claim (ErrItemClaimed).
+func (c *cycle) skipClaimed(itemID string, err error) {
+	c.rep.Skipped++
+	var held *LaunchHeld
+	if errors.As(err, &held) {
+		c.rep.OldQueue = append(c.rep.OldQueue, itemID)
+	}
 }
 
 // openIntentElsewhere answers whether the state holds an attempt that has not
@@ -2156,8 +2168,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				if errors.Is(err, ErrContextPin) {
 					c.rep.PinErr = errors.Join(c.rep.PinErr, err)
 				} else {
-					c.rep.Skipped++
-					c.holdLaunch(err)
+					c.skipClaimed(a.ItemID, err)
 				}
 				// The slot the plan gave the action goes back to the cycle: the
 				// item was never started, so it must not hold room a launch

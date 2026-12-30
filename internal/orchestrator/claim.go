@@ -268,7 +268,7 @@ func (c *Claim) leftOldQueue(ctx context.Context, ref ItemRef) error {
 		}
 		if _, ok := FindItem(doc.WorkItems, ref.Item); ok {
 			return &LaunchHeld{By: "the project's old queue", CycleGoesOn: true,
-				Err: fmt.Errorf("%w: the old queue still has %q: run fugaro update", ErrItemClaimed, safetext.OneLine(ref.Item))}
+				Err: fmt.Errorf("the old queue still has %q: run fugaro update (%w)", safetext.OneLine(ref.Item), ErrItemClaimed)}
 		}
 	}
 	return nil

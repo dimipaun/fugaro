@@ -1036,6 +1036,15 @@ func TestTheDaemonLogsAHeldPool(t *testing.T) {
 	}
 }
 
+func TestTheDaemonLogsTheOldQueueOnce(t *testing.T) {
+	var out strings.Builder
+	d := &orchestratorDaemon{id: "fugaro~night", out: &out, warn: &out}
+	d.report(orchestrator.Report{Outcome: orchestrator.CycleInFlight, OldQueue: []string{"a", "b", "c", "d"}}, nil)
+	if want := "orchestrator fugaro~night: the old queue still has 4 item(s), run fugaro update: a, b, c, ...\n"; !strings.HasSuffix(out.String(), want) || strings.Count(out.String(), "\n") != 2 {
+		t.Errorf("the daemon printed %q, want one line: %q", out.String(), want)
+	}
+}
+
 // claimPathOf is one claim node's path, through the package's own builder: a
 // path a test spelled itself could name a node the package never writes.
 func claimPathOf(t *testing.T, ref orchestrator.ItemRef) string {

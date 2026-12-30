@@ -120,6 +120,18 @@ func (e *initEngine) moveOrchestratorQueue(ctx context.Context) {
 	}
 	if target != id {
 		fmt.Fprintf(r.w, "orchestrator: %s %d item(s) from the project's old queue to %s, where an earlier update was moving them\n", verb, len(items), safetext.Field(target))
+		others := 0
+		for _, w := range items {
+			if w.Approved == nil {
+				continue
+			}
+			if theirs, err := orchestrator.PersonalOrchestratorID(e.lc.Name, w.Approved.By); err != nil || theirs != target {
+				others++
+			}
+		}
+		if others > 0 {
+			fmt.Fprintf(r.w, "orchestrator: %d of them wait: somebody else approved them, so that queue's owner must approve them again\n", others)
+		}
 		return
 	}
 	fmt.Fprintf(r.w, "orchestrator: %s %d item(s) from the project's old queue to yours (%s)\n", verb, len(items), safetext.Field(id))

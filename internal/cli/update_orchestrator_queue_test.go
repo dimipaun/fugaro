@@ -79,6 +79,9 @@ func TestUpdateFinishesAnotherPersonsMove(t *testing.T) {
 	if !strings.Contains(out, "moved 1 item(s) from the project's old queue to "+theirs+", where an earlier update was moving them") {
 		t.Errorf("the update does not say where the queue went:\n%s", out)
 	}
+	if !strings.Contains(out, "1 of them wait: somebody else approved them, so that queue's owner must approve them again") {
+		t.Errorf("the update does not say that the item waits:\n%s", out)
+	}
 	tree := objectOf(t, orchestratorSubtree(t, r.db))
 	for id, want := range map[string]bool{orchestratorTestProject: false, theirs: true, orchestratorTestProject + "~test-example-com": false} {
 		node, _ := tree[id].(map[string]any)
