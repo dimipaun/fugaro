@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -15,6 +16,7 @@ import (
 type QueueDB interface {
 	CAS
 	ShardDB
+	ServerNow() (time.Time, bool)
 }
 
 // MoveQueue moves the state node and every plan's node of one orchestrator into
@@ -70,6 +72,9 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 			return nil, nil, err
 		}
 		next, moved, kept := mergeQueue(t, s, copied)
+		if now, ok := db.ServerNow(); ok {
+			dropHistory(&next, now)
+		}
 		if dry {
 			return moved, kept, nil
 		}
@@ -151,21 +156,37 @@ func handOverClaim(ctx context.Context, db CAS, from, to, task string, keepFinis
 	return ErrClaimContention
 }
 
+// dropHistory makes room in a merged queue that is over a count cap, by the rules
+// every compaction drops by (Retain), so that finished work never keeps live work
+// from moving. Facts stay: they are a person's, and have no age.
+func dropHistory(s *State, now time.Time) {
+	if len(s.WorkItems) > MaxWorkItems {
+		s.WorkItems, s.Archived, _ = retainItems(*s, now)
+		pruneOrphanHolds(s)
+	}
+	if len(s.Decisions) > MaxDecisions {
+		s.Decisions = retainDecisions(s.Decisions, now)
+	}
+	if len(s.Intents) > MaxIntents {
+		s.Intents = retainIntents(*s, now)
+	}
+}
+
 // mergeQueue is dst with src's work in it, the items it took from src, and the
 // ids whose copy in dst it kept over another in src.
 //
 // Of an item both hold, the copy with more attempts stands, then the one this
 // same move wrote a moment ago (copied), then dst's: dst's daemon may have
 // worked it since a move that stopped halfway. An item dst archived is finished
-// and does not come back. Of a decision, a fact or an archived line both carry,
-// dst's stands.
+// and does not come back, unless this same move archived it (dropHistory). Of a
+// decision, a fact or an archived line both carry, dst's stands.
 func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []WorkItem, kept []string) {
 	next, src = dst.Clone(), src.Clone()
 	left := map[string]bool{}
 	for _, w := range src.WorkItems {
 		i := slices.IndexFunc(next.WorkItems, func(o WorkItem) bool { return o.ID == w.ID })
 		switch {
-		case i < 0 && slices.ContainsFunc(next.Archived, func(a Archived) bool { return a.ID == w.ID }):
+		case i < 0 && !copied[w.ID] && slices.ContainsFunc(next.Archived, func(a Archived) bool { return a.ID == w.ID }):
 			left[w.ID] = true
 			continue
 		case i < 0:

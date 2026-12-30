@@ -412,6 +412,8 @@ func (r *run) recordTriage(ctx context.Context, ordinal int, round int, level po
 			Ordinal:   ordinal,
 			Round:     round,
 			Level:     level,
+
+			PeakMemoryBytes: peakMemory(),
 		})
 	}
 	placed := make(map[int]triage.Placed, len(out.Blocking)+len(out.Deferred))

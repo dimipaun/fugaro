@@ -5600,6 +5600,9 @@ func (r *run) agentLoop(ctx context.Context) {
 		default:
 			req.Prompt = GatePrompt(req.Prompt, g)
 		}
+		if r.countedKills() > 0 {
+			req.Prompt += "\n\nThe check gate's tests ran out of memory."
+		}
 	}
 	// The digest step takes implement's place (digest.go, T3.2): a report run's
 	// work is the runner's own, so it starts no implement stage and no model

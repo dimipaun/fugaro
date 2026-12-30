@@ -135,7 +135,11 @@ func TestSelectionReselectsOnChange(t *testing.T) {
 	if f.r.tests.calls != 2 || !slices.Equal(got.Files, []string{"new_test.go", "untracked_test.go"}) {
 		t.Fatalf("calls = %d, files %v", f.r.tests.calls, got.Files)
 	}
+	memoryFiles(t, map[string]string{"sys/fs/cgroup/memory/memory.max_usage_in_bytes": "42\n"})
 	f.r.closeTestSelection()
+	if p := f.r.rec.Stages[0].PeakMemoryBytes; p == nil || *p != 42 {
+		t.Fatalf("peak = %v, want 42", p)
+	}
 	if n := len(f.r.rec.Stages); n != 1 || f.r.rec.Stages[0].Name != selectorStage || *f.r.rec.Stages[0].Calls != 2 {
 		t.Fatalf("stages = %+v", f.r.rec.Stages)
 	}

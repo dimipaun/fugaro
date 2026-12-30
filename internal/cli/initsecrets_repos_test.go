@@ -333,3 +333,46 @@ func TestSecretsStageWarnsOfANewestVersionThatIsOff(t *testing.T) {
 		}
 	}
 }
+
+// failingWorkflowList refuses the listing of the project's workflow secrets.
+type failingWorkflowList struct {
+	secretStore
+	calls int
+}
+
+func (f *failingWorkflowList) List(ctx context.Context, labels map[string]string) ([]gcp.SecretInfo, error) {
+	if labels[intake.LabelWorkflowSecret] != "" {
+		f.calls++
+		return nil, errors.New("listing secrets: refused")
+	}
+	return f.secretStore.List(ctx, labels)
+}
+
+// A failed listing of the workflow secrets is asked once, not once per name of
+// every repository (#7433).
+func TestSecretsStageRemembersAFailedWorkflowListing(t *testing.T) {
+	declared := checkoutYAML("github", "oauth", "aurora", ", secrets: [{ name: nexus-user, env: NEXUS_USER }, { name: nexus-pass, env: NEXUS_PASS }]")
+	r := listRig(t, repoViewOf(t, "acme/app", "github", declared), repoViewOf(t, "acme/lib", "github", declared))
+	allow := config.ProjectSecret{AllowDataTo: []string{"acme/app", "acme/lib"}}
+	r.e.lc.WorkflowSecrets = map[string]config.ProjectSecret{"nexus-user": allow, "nexus-pass": allow}
+	sm := gcpfake.NewSecrets(t)
+	svc, err := gcp.NewSecrets(t.Context(), gcp.Options{GCPProject: "proj-1234", Endpoints: gcp.Endpoints{SecretManager: sm.URL, NoAuth: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"github-app-key", "claude-oauth-token", "nexus-user", "nexus-pass"} {
+		putProjectSecret(t, sm, "aurora", name, []byte("stored"))
+	}
+	st := &failingWorkflowList{secretStore: svc}
+	r.stage.open = func(context.Context) (secretStore, error) { return st, nil }
+	res, err := r.stage.Check(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.calls != 1 {
+		t.Errorf("the refused listing was asked %d times, want once", st.calls)
+	}
+	if res.State != initflow.Done {
+		t.Errorf("the stage stopped: %+v", res)
+	}
+}

@@ -9,6 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"google.golang.org/api/googleapi"
+
+	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // TestUpdateWarnsOnce: three plans saying one text draw one line.
@@ -74,5 +79,47 @@ func TestWarnIsSafeFromManyGoroutines(t *testing.T) {
 	}
 	if n := strings.Count(out.String(), "shared text"); n != 1 {
 		t.Fatalf("shared text printed %d times, want 1", n)
+	}
+}
+
+// A warning about a Google outage is followed, once a run, by the line that
+// says the login is fine.
+func TestWarningOnAGoogleOutageSaysTheLoginIsFine(t *testing.T) {
+	const line = "Google's service is unavailable and your login is fine: run fugaro update again in a few minutes"
+	for name, c := range map[string]struct {
+		err  error
+		want int
+	}{
+		"an API":                {&googleapi.Error{Code: 503, Message: "backend"}, 1},
+		"an API with no answer": {&googleapi.Error{Code: 502, Body: "<html>"}, 1},
+		"the budget database":   {&rtdb.Error{Op: "GET", Path: "budget/503", Status: 500, Msg: "x"}, 1},
+		"a quota":               {&googleapi.Error{Code: 429, Message: "quota"}, 0},
+		"a refusal":             {&rtdb.Error{Op: "GET", Path: "budget/503", Status: 403, Msg: "x"}, 0},
+		"no network":            {&rtdb.Error{Op: "GET", Path: "budget", Msg: "dial tcp"}, 0},
+	} {
+		for _, repo := range []bool{false, true} {
+			var out bytes.Buffer
+			r := &initRun{w: &out, o: &initOptions{door: updateDoor.name}}
+			for _, what := range []string{"acme/app", "acme/lib"} {
+				msg := fmt.Sprintf("%s was not read (%s)", what, safetext.FieldErr(fmt.Errorf("reading it: %w", c.err)))
+				if repo {
+					r.warnRepo(what, msg)
+				} else {
+					r.warn(msg)
+				}
+			}
+			if n := strings.Count(out.String(), line); n != c.want || len(r.res.Warnings) != 2+c.want {
+				t.Errorf("%s: said %d times, warnings %q, want %d", name, n, r.res.Warnings, c.want)
+			}
+		}
+	}
+}
+
+// Doctor and the account commands read through a run with no options.
+func TestWarningOnAnOutageNeedsNoOptions(t *testing.T) {
+	r := &initRun{w: &bytes.Buffer{}}
+	r.warn((&googleapi.Error{Code: 503, Message: "backend"}).Error())
+	if len(r.res.Warnings) != 1 {
+		t.Errorf("warnings %q, want the one", r.res.Warnings)
 	}
 }
