@@ -220,9 +220,8 @@ func (r *Repo) workflowFiles(ctx context.Context, since, until string, except []
 		revs = append(revs, "^"+e)
 	}
 	revs = append(revs, "--", ":(icase)"+workflowRoot)
-	env, prefix := r.trueHistory()
 	var out bytes.Buffer
-	if err := r.gitRun(ctx, env, prefix, nil, &out, revs...); err != nil {
+	if err := r.readTrueHistory(ctx, &out, revs...); err != nil {
 		if len(except) == 0 {
 			return nil, err
 		}
@@ -312,7 +311,9 @@ func (r *Repo) BundleMax(ctx context.Context, since string, max int64) ([]byte, 
 	defer os.Remove(tmp)
 	// Only what ScanWork read: git would also pack a commit a graft adds.
 	env, prefix := r.trueHistory()
-	if err := r.gitRun(ctx, env, prefix, nil, nil, "bundle", "create", "--quiet", tmp, "HEAD", "^"+since); err != nil {
+	if err := r.withHistory(ctx, func() error {
+		return r.gitRun(ctx, env, prefix, nil, nil, "bundle", "create", "--quiet", tmp, "HEAD", "^"+since)
+	}); err != nil {
 		return nil, err
 	}
 	fi, err := os.Stat(tmp)
@@ -330,8 +331,8 @@ type WorkScan struct {
 	// Hit: scan returned true for some text of the range.
 	Hit bool
 	// Unscannable: the range changes a file git treats as binary (by its
-	// content or by .gitattributes, which the agent controls), so a secret
-	// in it could go unseen.
+	// content or by .gitattributes, which the agent controls). It is scanned
+	// as text, but a secret in it, compressed say, could go unseen.
 	Unscannable bool
 	// TooLarge: the range is more than MaxScanBytes of text; the scan
 	// stopped without a verdict.
@@ -365,25 +366,30 @@ func (r *Repo) ScanRange(ctx context.Context, since, until string, scan func(tex
 	return r.scanWork(ctx, since, until, scan, MaxScanBytes)
 }
 
+// scanLog is the log both of scanWork's reads run. Each flag outranks a setting
+// or an attribute the agent can write that would leave text out of the read.
+var scanLog = []string{"log", "--root", "--diff-merges=separate", "--encoding=none", "--no-color", "--ignore-submodules=none",
+	"--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}
+
 func (r *Repo) scanWork(ctx context.Context, since, until string, scan func(text string) bool, maxBytes int64) (WorkScan, error) {
 	var res WorkScan
 	rng := []string{"--end-of-options", "^" + since, until}
-	env, prefix := r.trueHistory()
 	var nums bytes.Buffer
 	// A binary change shows as "-<TAB>-" in numstat.
-	err := r.gitRun(ctx, env, prefix, nil, &nums, append([]string{"log", "-m", "--numstat", "--format=", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}, rng...)...)
+	err := r.readTrueHistory(ctx, &nums, slices.Concat(scanLog, []string{"--numstat", "--format="}, rng)...)
 	if err != nil {
 		return res, err
 	}
 	for _, l := range strings.Split(nums.String(), "\n") {
 		if strings.HasPrefix(l, "-\t-\t") {
 			res.Unscannable = true
-			return res, nil
+			break
 		}
 	}
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd, err := r.Command(sctx, env, append(prefix, append([]string{"log", "-m", "-p", "--format=%an <%ae> %cn <%ce>%n%B", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}, rng...)...)...)
+	env, prefix := r.trueHistory()
+	cmd, err := r.Command(sctx, env, slices.Concat(prefix, scanLog, []string{"-p", "--text", "--format=%an <%ae> %cn <%ce>%n%B"}, rng)...)
 	if err != nil {
 		return res, err
 	}

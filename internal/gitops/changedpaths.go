@@ -92,8 +92,7 @@ func (r *Repo) MergeBase(ctx context.Context, a, b string) (string, error) {
 		}
 	}
 	var out bytes.Buffer
-	env, prefix := r.trueHistory()
-	if err := r.gitRun(ctx, env, prefix, nil, &out, "merge-base", "--end-of-options", a, b); err != nil {
+	if err := r.readTrueHistory(ctx, &out, "merge-base", "--end-of-options", a, b); err != nil {
 		return "", err
 	}
 	sha := strings.TrimSpace(out.String())

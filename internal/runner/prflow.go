@@ -196,8 +196,8 @@ func (r *run) afterStage(ctx context.Context, stage string) {
 	r.statusUpdate(ctx, stage, false)
 }
 
-// pushBranch pushes HEAD (sha) with the run's current credentials, on a
-// bound of its own. A failure is the caller's to warn about; finalize
+// pushBranch pushes sha, HEAD as the caller read it, with the run's current
+// credentials, on a bound of its own. A failure is the caller's to warn about; finalize
 // pushes again.
 func (r *run) pushBranch(ctx context.Context, sha string) error {
 	if r.shadow {
@@ -220,7 +220,7 @@ func (r *run) pushBranch(ctx context.Context, sha string) error {
 	}
 	pctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
-	return r.push(pctx, sha, func() error { return r.repo.Push(pctx, r.rec.Branch) })
+	return r.push(pctx, sha, func() error { return r.repo.Push(pctx, r.rec.Branch, sha) })
 }
 
 // refreshForPush refreshes the git credentials for a mid-run push, on a

@@ -86,13 +86,13 @@ func TestCommitsCarryTheRunsIdentity(t *testing.T) {
 	if err := repo.CommitEmpty(ctx, "the run's own commit"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.CommitEmpty(ctx, "the run's amended commit"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatalf("the run could not push over its own earlier tip under its own identity: %v", err)
 	}
 	const format = "%an <%ae>|%cn <%ce>"
