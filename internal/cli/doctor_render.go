@@ -1188,7 +1188,7 @@ func doctorSeriesNumber(id string) bool {
 // bucket), and a count is a sentence about the series and not the instance. A
 // key not in the table falls back to the key counted.
 var doctorSeriesTitles = map[string]string{
-	"profile-account-covered": "%d profiles name accounts that do not cover their repositories",
+	"profile-account-covered": "%d job shapes name accounts that do not cover their repositories",
 	"token-signers":           "%d signers that Fugaro does not design for can sign sign-in tokens",
 	"runs-bucket-iam":         "%d grants on the runs bucket that Fugaro does not write, or one it could not read",
 	"job-token-grant":         "%d job accounts whose read grant on the budget token objects is not one Fugaro writes, or could not be read",

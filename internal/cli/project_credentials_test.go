@@ -20,7 +20,7 @@ import (
 const accountAdmissionsYAML = "claude_accounts:\n" +
 	"  ops: { allow_data_to: [acme/app] }\n" +
 	"  spare: { allow_data_to: [acme/app] }\n" +
-	"profiles:\n" +
+	"job_shapes:\n" +
 	"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, claude_accounts: [ops, spare], allow_repos: [\"github/acme/app\"] }\n"
 
 // TestPolicyPublishWritesNoChildren: a publish writes nothing under

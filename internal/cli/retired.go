@@ -66,3 +66,18 @@ func newRetiredInitCmd() *cobra.Command {
 		},
 	}
 }
+
+// newRetiredProjectProfileCmd is the hidden `project profile`, renamed in
+// 0.53.0: it is the retired `init`'s twin, for the same reasons.
+func newRetiredProjectProfileCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:                "profile",
+		Short:              "Retired: fugaro project job-shape",
+		Hidden:             true,
+		DisableFlagParsing: true,
+		Args:               cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return userErr("fugaro project profile is now fugaro project job-shape")
+		},
+	}
+}

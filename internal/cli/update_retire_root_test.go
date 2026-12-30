@@ -83,7 +83,7 @@ type enrolledRootsOpts struct {
 	profiles map[string]any
 	// written is a profile's own allow_repos where the test needs it narrower
 	// than the enrolment: the list a default profile is written with
-	// (createDefaultProfiles) and the list UO2 holds to the enrolment.
+	// (createDefaultJobShapes) and the list UO2 holds to the enrolment.
 	written map[string]any
 	// yaml is the repository's default branch, enrolledRootsYAML when empty: the
 	// one test about the stale Vertex record names no auth in its file.
@@ -910,7 +910,7 @@ func TestUnservedRepoRunsOnDefault(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the update failed over a repository no profile serves: %v\n%s", err, out)
 		}
-		want := "note: " + repo + " runs on no shared profile: add profiles." + projectpolicy.DefaultProfileName +
+		want := "note: " + repo + " runs on no shared job shape: add job_shapes." + projectpolicy.DefaultJobShapeName +
 			" (its resources and image) to the project's settings and update again"
 		if !strings.Contains(out, want) {
 			t.Errorf("the run does not say %q:\n%s", want, out)
@@ -932,17 +932,17 @@ func TestUnservedRepoRunsOnDefault(t *testing.T) {
 	// projectpolicy.DerivedProfileScope) — which is what makes this repository
 	// run on it.
 	t.Run("the default profile admits what the project enrols", func(t *testing.T) {
-		profiles := map[string]any{projectpolicy.DefaultProfileName: map[string]any{
+		profiles := map[string]any{projectpolicy.DefaultJobShapeName: map[string]any{
 			"provider": "bitbucket", "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
 		}}
 		r := newEnrolledRootsRig(t, enrolledRootsOpts{
 			repos: []string{enrolledRootsSibling, repo}, rooted: []string{repo}, proxy: true, forget: true,
 			profiles: profiles,
-			written:  map[string]any{projectpolicy.DefaultProfileName: []string{canonicalOf(t, enrolledRootsSibling)}},
+			written:  map[string]any{projectpolicy.DefaultJobShapeName: []string{canonicalOf(t, enrolledRootsSibling)}},
 		})
 		p := &projectpolicy.Policy{
 			AllowRepos: []string{canonicalOf(t, enrolledRootsSibling), canonicalOf(t, repo)},
-			Profiles:   map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {}},
+			JobShapes:  map[string]projectpolicy.JobShape{projectpolicy.DefaultJobShapeName: {}},
 		}
 		if !infra.SharedRepo(p, "bitbucket", repo) {
 			t.Fatalf("%s is not admitted by the project's default profile, so nothing runs its workflows once its own root is retired", repo)
@@ -984,10 +984,10 @@ func canonicalOf(t *testing.T, repo string) string {
 func TestDerivedProfileScopeIsNotAGate(t *testing.T) {
 	const list = "bitbucket/acme/sandbox"
 	enrolled := "bitbucket/acme/other"
-	held := map[string]projectpolicy.Profile{
+	held := map[string]projectpolicy.JobShape{
 		// The derived list: what the profile admits through is the project's
 		// own allow_repos.
-		projectpolicy.DefaultProfileName: {},
+		projectpolicy.DefaultJobShapeName: {},
 		// A profile that names an account writes the repositories it serves
 		// exactly, and every account it names must cover them (D3).
 		"standard-b": {},
@@ -997,21 +997,21 @@ func TestDerivedProfileScopeIsNotAGate(t *testing.T) {
 		// The operator's own profile, whatever it is named.
 		"backends": {},
 	}
-	p := &projectpolicy.Policy{AllowRepos: []string{list, enrolled}, Profiles: held}
+	p := &projectpolicy.Policy{AllowRepos: []string{list, enrolled}, JobShapes: held}
 
-	if ok, err := p.Admits(projectpolicy.DefaultProfileName, enrolled); err != nil || !ok {
+	if ok, err := p.Admits(projectpolicy.DefaultJobShapeName, enrolled); err != nil || !ok {
 		t.Errorf("the default profile admits %s = %v (%v), want true: a repository the project enrolled after the profile was written stays on a per-repository job for ever", enrolled, ok, err)
 	}
-	if got, err := p.ProfileAllowRepos(projectpolicy.DefaultProfileName); err != nil || !slices.Equal(got, p.AllowRepos) {
-		t.Errorf("ProfileAllowRepos(default) = %v (%v), want the project's allow_repos %v: the shared job's own rows are derived from the list it answers", got, err, p.AllowRepos)
+	if got, err := p.JobShapeAllowRepos(projectpolicy.DefaultJobShapeName); err != nil || !slices.Equal(got, p.AllowRepos) {
+		t.Errorf("JobShapeAllowRepos(default) = %v (%v), want the project's allow_repos %v: the shared job's own rows are derived from the list it answers", got, err, p.AllowRepos)
 	}
 	// D4190: no profile's own list gates, whatever it holds or names.
 	for _, name := range []string{"standard-b", "standard-c", "backends"} {
 		if ok, err := p.Admits(name, enrolled); err != nil || !ok {
 			t.Errorf("profiles.%s admits %s = %v (%v), want true: a profile's own list no longer gates", name, enrolled, ok, err)
 		}
-		if got, err := p.ProfileAllowRepos(name); err != nil || !slices.Equal(got, p.AllowRepos) {
-			t.Errorf("ProfileAllowRepos(%s) = %v (%v), want the project's allow_repos %v", name, got, err, p.AllowRepos)
+		if got, err := p.JobShapeAllowRepos(name); err != nil || !slices.Equal(got, p.AllowRepos) {
+			t.Errorf("JobShapeAllowRepos(%s) = %v (%v), want the project's allow_repos %v", name, got, err, p.AllowRepos)
 		}
 	}
 }
@@ -1032,7 +1032,7 @@ func TestPublishKeepsTheProfileAndHoldsTheAdmissionToTheEnrolment(t *testing.T) 
 	node["allow_repos"] = []string{"github/acme/app", "github/acme/hand-added"}
 	f.db.Set(projectpolicy.PathShared(), node)
 	setConfig(t, f, func(s string) string {
-		return s + "profiles:\n  " + projectpolicy.DefaultProfileName + ":\n" +
+		return s + "job_shapes:\n  " + projectpolicy.DefaultJobShapeName + ":\n" +
 			"    provider: github\n    cpu: 2\n    memory: 8Gi\n    timeout_class: 6h\n" +
 			"    allow_repos: [\"github/acme/app\"]\n"
 	})

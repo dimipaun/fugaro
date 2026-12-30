@@ -1302,7 +1302,7 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) (from []string, 
 	// members this stage wrote are taken from the file's copy, and never the
 	// whole of it: the file is a moment behind the run, and the members the
 	// run holds in memory and has not written yet — the profiles
-	// createDefaultProfiles composed before the loop, the catalog entry the
+	// createDefaultJobShapes composed before the loop, the catalog entry the
 	// same step wrote — are the run's, not this stage's to drop. Which of
 	// them are here is why this stage may run before the installation root
 	// plans at all (RunsBefore, D3475): it must leave what that stage reads

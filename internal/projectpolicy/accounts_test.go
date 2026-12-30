@@ -497,7 +497,7 @@ const coveredAccounts = `{"ops":{"allow_repos":["github/acme/app","github/acme/t
 
 // TestCheckWrittenAccountFieldsReturnsTheReadError: the member-spelling check
 // reads an entry as a map, and an entry it cannot read that way is an error —
-// the same error checkWrittenProfileFields returns for the profiles block, and
+// the same error checkWrittenJobShapeFields returns for the profiles block, and
 // never a check that quietly does not run. A spelling check skipped for the
 // entry it was written for is the check a case-folded or misspelt member walks
 // past, which is the whole failure the check exists to stop, and

@@ -2059,7 +2059,7 @@ type servedRepo struct {
 // Two facts decide whether a repository is retired here, and both are about it
 // having somewhere to run once its own root is gone:
 //
-//   - a shared-job profile admits it (infra.SharedRepo, over the published
+//   - a shared job shape admits it (infra.SharedRepo, over the published
 //     policy: a default-named profile's own list is the enrolment it was
 //     written with and the project's allow_repos is what it admits through,
 //     DerivedProfileScope, so a repository the project's list names is admitted
@@ -2238,24 +2238,24 @@ func (r *initRun) retireRootsAfterMove(ctx context.Context, e *initEngine, fresh
 	return nil
 }
 
-// noteUnservedRepo is UO2's one line for a repository no shared-job profile
+// noteUnservedRepo is UO2's one line for a repository no shared job shape
 // serves (D3458): the line names the repository and the profile setting --
 // the profile, with the resources and the image it carries -- the project has
 // yet to add for it. Its own root is not retired: nothing else runs its
 // workflows, and no per-repository job is made for it here either.
 func (r *initRun) noteUnservedRepo(policy *projectpolicy.Policy, repo, provider string) {
 	if provider == "" {
-		r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared profile: this machine's config records no provider for it, so add repos.%s.provider to the project's settings and update again", oneLineCLI(repo), repo))
+		r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared job shape: this machine's config records no provider for it, so add repos.%s.provider to the project's settings and update again", oneLineCLI(repo), repo))
 		return
 	}
-	var profiles map[string]projectpolicy.Profile
+	var profiles map[string]projectpolicy.JobShape
 	if policy != nil {
-		profiles = policy.Profiles
+		profiles = policy.JobShapes
 	}
-	name := projectpolicy.ProfileToAdd(profiles)
+	name := projectpolicy.JobShapeToAdd(profiles)
 	if name == "" {
-		r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared profile: the project's allow_repos does not admit it", oneLineCLI(repo)))
+		r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared job shape: the project's allow_repos does not admit it", oneLineCLI(repo)))
 		return
 	}
-	r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared profile: add profiles.%s (its resources and image) to the project's settings and update again", oneLineCLI(repo), name))
+	r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared job shape: add job_shapes.%s (its resources and image) to the project's settings and update again", oneLineCLI(repo), name))
 }

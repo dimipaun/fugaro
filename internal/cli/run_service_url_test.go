@@ -17,7 +17,7 @@ func TestEveryRunReachesTheService(t *testing.T) {
 	url := envCredentialsServiceURL + "=" + launchCredsURL
 	lc := &localcfg.Config{
 		CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL},
-		Profiles:           map[string]config.JobProfile{"standard": {}},
+		JobShapes:          map[string]config.JobShape{"standard": {}},
 		Repos:              map[string]localcfg.Repo{"acme/app": {Provider: "github"}},
 	}
 	for name, profile := range map[string]string{"repository job": "", "shared job": "standard", "undeclared profile": "other"} {

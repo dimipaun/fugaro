@@ -303,4 +303,13 @@ func TestUnfinishedSuite(t *testing.T) {
 			t.Fatalf("record = %+v, want it not unfinished", rec)
 		}
 	})
+	t.Run("an unfinished shard beside one with a failed test", func(t *testing.T) {
+		f := setup(t)
+		s := shardedSettings(f, nil, testutil.Git(t, f.repoDir, "rev-parse", "HEAD"), nil)
+		s.Shards = []Shard{{Name: "a", Run: []string{reportLine("p.A") + "; exit 1"}}, {Name: "b", Run: []string{reportLine("-p.B") + "; exit 1"}}}
+		writeShards(t, f, s)
+		if rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest}); rec.Unfinished || !rec.OwnFailure || rec.Incomplete == "" {
+			t.Fatalf("record = %+v, want the failed test to decide and the shard still incomplete", rec)
+		}
+	})
 }

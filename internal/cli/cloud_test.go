@@ -134,7 +134,7 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 		// The profile's provider is quoted so that a test that switches the
 		// repository's provider by replacing the first "provider: github" of
 		// this file switches the repository's.
-		"profiles: { standard: { provider: \"github\", cpu: 2, memory: 4Gi, timeout_class: 6h } }\n" +
+		"job_shapes: { standard: { provider: \"github\", cpu: 2, memory: 4Gi, timeout_class: 6h } }\n" +
 		// A published policy is judged against the base image's release (the
 		// launch gate that reads its version), as the build record says.
 		"base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:" + nodeRelease + " }\n" +
@@ -491,7 +491,7 @@ func (f *cloudFixture) appendConfig(t *testing.T, yaml string) {
 	}
 	// The profile and the base image the harness's config declares are replaced
 	// the same way by a test that declares its own.
-	for _, key := range []string{"profiles:", "base_images:"} {
+	for _, key := range []string{"job_shapes:", "base_images:"} {
 		if strings.HasPrefix(yaml, key) || strings.Contains(yaml, "\n"+key) {
 			dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), key)
 		}

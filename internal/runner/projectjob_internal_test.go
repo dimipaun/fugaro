@@ -83,19 +83,19 @@ func identitySlug(t *testing.T, provider, repo string) string {
 // profileOf is one profile of a policy fixture. Its arguments are the forge and
 // the accounts a release behind wrote on a profile, which a profile no longer
 // carries, so every call yields the same cpu-and-memory profile.
-func profileOf(provider string, accounts ...string) config.JobProfile {
-	return config.JobProfile{}
+func profileOf(provider string, accounts ...string) config.JobShape {
+	return config.JobShape{}
 }
 
 // policyOf is a published policy carrying these profiles, by name. It is built
 // as a value rather than decoded: what the node's decoder accepts is task
 // 1.1's own test, and these tests are about which names a policy defines.
-func policyOf(profiles map[string]config.JobProfile) *projectpolicy.Policy {
-	out := make(map[string]projectpolicy.Profile, len(profiles))
+func policyOf(profiles map[string]config.JobShape) *projectpolicy.Policy {
+	out := make(map[string]projectpolicy.JobShape, len(profiles))
 	for name, pr := range profiles {
-		out[name] = projectpolicy.Profile{JobProfile: pr}
+		out[name] = projectpolicy.JobShape{JobShape: pr}
 	}
-	return &projectpolicy.Policy{Version: projectpolicy.Version, Profiles: out}
+	return &projectpolicy.Policy{Version: projectpolicy.Version, JobShapes: out}
 }
 
 // TestJobIdentityIsNotAParser is the R2-5 regression test: a name is matched
@@ -121,7 +121,7 @@ func policyOf(profiles map[string]config.JobProfile) *projectpolicy.Policy {
 // named "p" is adopted as a project job, and every case's second direction
 // passes for the wrong reason.
 func TestJobIdentityIsNotAParser(t *testing.T) {
-	// 40 characters: ValidProfileName's longest, so derive's readable part is
+	// 40 characters: ValidJobShapeName's longest, so derive's readable part is
 	// what gets cut, and the two profiles below share all of the bytes a
 	// truncated name would keep.
 	long := strings.Repeat("standard", 5)
@@ -134,23 +134,23 @@ func TestJobIdentityIsNotAParser(t *testing.T) {
 		// defines is the policy under which the name is a project job, and
 		// triple the identity it must then have. not is a policy (or none)
 		// under which the name must not be one.
-		defines map[string]config.JobProfile
+		defines map[string]config.JobShape
 		triple  jobTriple
-		not     map[string]config.JobProfile
+		not     map[string]config.JobShape
 	}{
 		{
 			why:     "a hyphenated profile",
 			job:     gcp.ProfileJobName("standard-bitbucket", config.DefaultCatalogEntry),
-			defines: map[string]config.JobProfile{"standard-bitbucket": profileOf("bitbucket")},
+			defines: map[string]config.JobShape{"standard-bitbucket": profileOf("bitbucket")},
 			triple:  jobTriple{Profile: "standard-bitbucket", Entry: config.DefaultCatalogEntry},
-			not:     map[string]config.JobProfile{"standard": profileOf("bitbucket")},
+			not:     map[string]config.JobShape{"standard": profileOf("bitbucket")},
 		},
 		{
 			why:     "a name truncated at Cloud Run's length limit",
 			job:     gcp.ProfileJobName(long, config.DefaultCatalogEntry),
-			defines: map[string]config.JobProfile{long: profileOf("github")},
+			defines: map[string]config.JobShape{long: profileOf("github")},
 			triple:  jobTriple{Profile: long, Entry: config.DefaultCatalogEntry},
-			not:     map[string]config.JobProfile{longer: profileOf("github")},
+			not:     map[string]config.JobShape{longer: profileOf("github")},
 		},
 		{
 			why: "a per-repository job of a repository whose owner is p",
@@ -159,7 +159,7 @@ func TestJobIdentityIsNotAParser(t *testing.T) {
 			// shape, so the policy that defines one is the near miss: the name
 			// must halt (nothing places a per-repository job any more, J5d-a),
 			// and it must not be adopted as that profile's job.
-			not: map[string]config.JobProfile{"p": profileOf("github")},
+			not: map[string]config.JobShape{"p": profileOf("github")},
 		},
 	} {
 		t.Run(tc.why, func(t *testing.T) {
@@ -197,7 +197,7 @@ func TestJobIdentityIsNotAParser(t *testing.T) {
 // exists for — the run would go on with no profile admission and no provider it
 // can trust.
 func TestJobIdentityRefusesAnUnknownProjectJob(t *testing.T) {
-	p := policyOf(map[string]config.JobProfile{"standard": profileOf("github")})
+	p := policyOf(map[string]config.JobShape{"standard": profileOf("github")})
 	slug := identitySlug(t, "github", "acme/app")
 	job := gcp.ProfileJobName("retired-profile", config.DefaultCatalogEntry)
 	r := identityRun(t, job, slug, nil, p, true)
@@ -237,7 +237,7 @@ func TestPerRepositoryJobNameIsRefused(t *testing.T) {
 	}{
 		{"no policy published", nil, false},
 		{"a policy with no profiles", &projectpolicy.Policy{Version: projectpolicy.Version}, true},
-		{"a policy with profiles", policyOf(map[string]config.JobProfile{"standard": profileOf("github")}), true},
+		{"a policy with profiles", policyOf(map[string]config.JobShape{"standard": profileOf("github")}), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := &task.Spec{Version: 1, RunID: "20260926-221530-abcd", Repo: "acme/app", Ref: "main",
@@ -272,7 +272,7 @@ func TestJobIdentityRefusesANameItCannotPlace(t *testing.T) {
 		testutil.JobNamed(slug, "other-workflow"),
 	} {
 		t.Run(job, func(t *testing.T) {
-			r := identityRun(t, job, slug, nil, policyOf(map[string]config.JobProfile{"standard": profileOf("github")}), true)
+			r := identityRun(t, job, slug, nil, policyOf(map[string]config.JobShape{"standard": profileOf("github")}), true)
 			_, _, _, err := r.jobIdentity(context.Background())
 			if err == nil {
 				t.Fatalf("jobIdentity(%s) was accepted", job)
@@ -310,7 +310,7 @@ func TestJobIdentityTellsAPolicyWithNoProfilesFromNoPolicy(t *testing.T) {
 			"published no policy", "fugaro project policy publish"},
 		{"a policy with no profiles", &projectpolicy.Policy{Version: projectpolicy.Version}, true,
 			"defines no profile job", "fugaro update"},
-		{"a policy with profiles", policyOf(map[string]config.JobProfile{"standard": profileOf("github")}), true,
+		{"a policy with profiles", policyOf(map[string]config.JobShape{"standard": profileOf("github")}), true,
 			gcp.ProfileJobName("standard", config.DefaultCatalogEntry), "fugaro update"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -379,18 +379,18 @@ func TestJobIdentityRefusesAnUnreadableExecutionName(t *testing.T) {
 	}
 }
 
-// TestCheckJobProfileHoldsTheRunToTheJobItIsIn: the profile a run is *in* is
+// TestCheckJobShapeHoldsTheRunToTheJobItIsIn: the profile a run is *in* is
 // the one its Cloud Run job was built for — the matched triple of
 // jobIdentity — and the profile its workflow *selects* is the one the launch
-// chose the job from. checkJobProfile compares them, so a workflow edited
+// chose the job from. checkJobShape compares them, so a workflow edited
 // after the launch, or a job chosen by hand, stops the run instead of running
 // the workflow's work on a job nobody selected for it.
 //
-// Mutation (run, restored): drop the comparison, so checkJobProfile checks
+// Mutation (run, restored): drop the comparison, so checkJobShape checks
 // only that the policy defines the selected name. The second case below runs
 // on the "big" job while its workflow selects standard.
-func TestCheckJobProfileHoldsTheRunToTheJobItIsIn(t *testing.T) {
-	policy := policyOf(map[string]config.JobProfile{"standard": profileOf("github"), "big": profileOf("github")})
+func TestCheckJobShapeHoldsTheRunToTheJobItIsIn(t *testing.T) {
+	policy := policyOf(map[string]config.JobShape{"standard": profileOf("github"), "big": profileOf("github")})
 	bigJob := gcp.ProfileJobName("big", config.DefaultCatalogEntry)
 	slug := identitySlug(t, "github", "acme/app")
 	for _, tc := range []struct {
@@ -399,8 +399,8 @@ func TestCheckJobProfileHoldsTheRunToTheJobItIsIn(t *testing.T) {
 		wf      config.Workflow
 		wantErr bool
 	}{
-		{"the job of the profile the workflow selects", bigJob, config.Workflow{JobProfile: "big"}, false},
-		{"a job of another profile", bigJob, config.Workflow{JobProfile: "standard"}, true},
+		{"the job of the profile the workflow selects", bigJob, config.Workflow{JobShape: "big"}, false},
+		{"a job of another profile", bigJob, config.Workflow{JobShape: "standard"}, true},
 		{"a job of another profile, selected by omission", bigJob, config.Workflow{}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -408,12 +408,12 @@ func TestCheckJobProfileHoldsTheRunToTheJobItIsIn(t *testing.T) {
 			if _, _, _, err := r.jobIdentity(context.Background()); err != nil {
 				t.Fatalf("jobIdentity(%s) = %v", tc.job, err)
 			}
-			err := r.checkJobProfile(context.Background(), identityWorkflow, tc.wf)
+			err := r.checkJobShape(context.Background(), identityWorkflow, tc.wf)
 			if tc.wantErr {
 				if err == nil {
-					t.Fatalf("a workflow selecting %q ran in the job %s", tc.wf.JobProfileOrDefault(), tc.job)
+					t.Fatalf("a workflow selecting %q ran in the job %s", tc.wf.JobShapeOrDefault(), tc.job)
 				}
-				for _, want := range []string{tc.job, "big", tc.wf.JobProfileOrDefault()} {
+				for _, want := range []string{tc.job, "big", tc.wf.JobShapeOrDefault()} {
 					if !strings.Contains(err.Error(), want) {
 						t.Errorf("the refusal %q lacks %q", err, want)
 					}
@@ -421,22 +421,22 @@ func TestCheckJobProfileHoldsTheRunToTheJobItIsIn(t *testing.T) {
 				return
 			}
 			if err != nil {
-				t.Fatalf("checkJobProfile = %v, want the run to go on", err)
+				t.Fatalf("checkJobShape = %v, want the run to go on", err)
 			}
 		})
 	}
 }
 
-// TestCheckJobProfileRunsAnUnnamedWorkflowOnStandard: a
-// workflow that names no job profile runs on `standard` whatever its
+// TestCheckJobShapeRunsAnUnnamedWorkflowOnStandard: a
+// workflow that names no job shape runs on `standard` whatever its
 // repository's forge (job-model P4), the answer the launcher computes with the
 // same function, so a run in `standard`'s job is not halted, and one in a
 // per-forge default's job a release behind placed it on is.
 //
 // Mutation (run, restored): read the omission as the forge's default again —
 // the Bitbucket row halts in the job the launcher placed it in.
-func TestCheckJobProfileRunsAnUnnamedWorkflowOnStandard(t *testing.T) {
-	policy := policyOf(map[string]config.JobProfile{
+func TestCheckJobShapeRunsAnUnnamedWorkflowOnStandard(t *testing.T) {
+	policy := policyOf(map[string]config.JobShape{
 		"standard":        profileOf("bitbucket"),
 		"standard-github": profileOf("github"),
 	})
@@ -451,7 +451,7 @@ func TestCheckJobProfileRunsAnUnnamedWorkflowOnStandard(t *testing.T) {
 		{"a GitHub repository, which names no profile", "github", "acme/app", "standard", config.Workflow{}, false},
 		{"a Bitbucket repository, which names no profile", "bitbucket", "acme/bb", "standard", config.Workflow{}, false},
 		{"no profile named, in a per-forge default's job", "github", "acme/app", "standard-github", config.Workflow{}, true},
-		{"a workflow that names standard, in another profile's job", "github", "acme/app", "standard-github", config.Workflow{JobProfile: "standard"}, true},
+		{"a workflow that names standard, in another profile's job", "github", "acme/app", "standard-github", config.Workflow{JobShape: "standard"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			slug := identitySlug(t, tc.provider, tc.repo)
@@ -460,17 +460,17 @@ func TestCheckJobProfileRunsAnUnnamedWorkflowOnStandard(t *testing.T) {
 			if _, _, _, err := r.jobIdentity(context.Background()); err != nil {
 				t.Fatalf("jobIdentity(%s) = %v", job, err)
 			}
-			err := r.checkJobProfile(context.Background(), identityWorkflow, tc.wf)
+			err := r.checkJobShape(context.Background(), identityWorkflow, tc.wf)
 			if !tc.wantErr {
 				if err != nil {
-					t.Fatalf("a workflow that names no job profile was halted in standard's job: %v", err)
+					t.Fatalf("a workflow that names no job shape was halted in standard's job: %v", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("a workflow selecting %q ran in the job %s", tc.wf.JobProfile, job)
+				t.Fatalf("a workflow selecting %q ran in the job %s", tc.wf.JobShape, job)
 			}
-			for _, want := range []string{job, tc.wf.JobProfileOrDefault()} {
+			for _, want := range []string{job, tc.wf.JobShapeOrDefault()} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("the refusal %q lacks %q", err, want)
 				}
@@ -499,7 +499,7 @@ func accountsOf(repos map[string][]string) map[string]projectpolicy.Account {
 // (projectpolicy's validProfileAccounts), so a fixture that wrote them apart
 // could state a pair no publish would.
 func servingPolicy(accounts []string, repos map[string][]string) *projectpolicy.Policy {
-	p := policyOf(map[string]config.JobProfile{"standard": profileOf("github", accounts...)})
+	p := policyOf(map[string]config.JobShape{"standard": profileOf("github", accounts...)})
 	p.Accounts = accountsOf(repos)
 	return p
 }

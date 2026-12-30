@@ -82,7 +82,7 @@ type ProfileJob struct {
 // a read that failed): the installation's own config is then the whole of what
 // this run knows.
 func ProfileJobs(lc *localcfg.Config, published *projectpolicy.Policy, bucket string, vertex bool) (map[string]ProfileJob, error) {
-	if lc == nil || len(lc.Profiles) == 0 {
+	if lc == nil || len(lc.JobShapes) == 0 {
 		return nil, nil
 	}
 	// The entry set is the runner's own function, asked of the effective
@@ -118,10 +118,10 @@ func ProfileJobs(lc *localcfg.Config, published *projectpolicy.Policy, bucket st
 	// function of the installation alone — no profile, provider or account
 	// enters it — and no job changes the map it is handed.
 	base := projectJobEnv(lc, bucket, vertex)
-	names := slices.Sorted(maps.Keys(lc.Profiles))
+	names := slices.Sorted(maps.Keys(lc.JobShapes))
 	out := make(map[string]ProfileJob, len(names)*len(entries))
 	for _, profile := range names {
-		pr := lc.Profiles[profile]
+		pr := lc.JobShapes[profile]
 		for _, entry := range entries {
 			job := gcp.ProfileJobName(profile, entry)
 			// The stamp is the entry whose image the job runs, under both names
@@ -159,7 +159,7 @@ func ProfileJobs(lc *localcfg.Config, published *projectpolicy.Policy, bucket st
 // downstream says so.
 func addProfileJob(out map[string]ProfileJob, j ProfileJob) error {
 	if o, dup := out[j.Job]; dup {
-		return userErr("profiles.%s: the profile job of the catalog entry %q derives the job name %s, and the job of the entry %q already holds it: two jobs must never share a name. Rename one catalog entry and run fugaro update again",
+		return userErr("job_shapes.%s: the profile job of the catalog entry %q derives the job name %s, and the job of the entry %q already holds it: two jobs must never share a name. Rename one catalog entry and run fugaro update again",
 			j.Profile, j.Entry, j.Job, o.Entry)
 	}
 	out[j.Job] = j

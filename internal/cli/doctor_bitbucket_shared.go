@@ -25,7 +25,7 @@ import (
 //
 // A repository is on a shared Bitbucket job exactly when the launcher puts it
 // there, read the way the launcher reads it: the provider's default profile
-// (runner.ProjectJobDefaultProfile, which launchProjectJobFor and the runner's
+// (runner.ProjectJobDefaultJobShape, which launchProjectJobFor and the runner's
 // candidate logic both call), whether a shared job serves that profile's
 // provider at all (sharedJobProvider — internal/infra's SharedJobProvider,
 // which the deployer skips the profile by and launchProjectJobFor keeps the
@@ -107,7 +107,7 @@ func doctorBitbucketSharedRepos(ctx context.Context, projects projectpolicy.Proj
 		if err != nil {
 			continue
 		}
-		profile := runner.ProjectJobDefaultProfile(p)
+		profile := runner.ProjectJobDefaultJobShape(p)
 		if profile == "" || !sharedJobProvider(provider) {
 			// No shared job serves this repository, so the launcher keeps it on
 			// its per-repository job — the one that mounts the copy.

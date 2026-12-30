@@ -399,7 +399,7 @@ your local config's project_secrets block allow-lists, a named Claude account's
 token, or a secret a workflow declares that your local config's
 workflow_secrets block lists at least one repository for. --project-wide is accepted as a synonym of that default, so existing
 scripts keep working. Inside a shared job there is no IAM boundary between
-repositories: the profile is the boundary. What the project copy reaches is
+repositories: the job shape is the boundary. What the project copy reaches is
 the name's own entry, and the store says which: a reserved name with no
 project_secrets entry, and a model provider's key, reach every
 enrolled repository, while an entry that
@@ -1953,7 +1953,7 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 	// path is a credential's: a name a workflow declares is stored through the
 	// intake above, in a container of its own, and its own note says the same
 	// reach in the workflow's own words (IS4, F18).
-	fmt.Fprintf(cmd.ErrOrStderr(), "note: %s is stored project-wide for %s, where %s. Inside a shared job there is no IAM boundary between repositories: the profile is the boundary.\n",
+	fmt.Fprintf(cmd.ErrOrStderr(), "note: %s is stored project-wide for %s, where %s. Inside a shared job there is no IAM boundary between repositories: the job shape is the boundary.\n",
 		pluginwire.Printable(name), pluginwire.Printable(env.lc.Name), projectReach(env.lc, name, nil))
 	return id, version, value, nil
 }
@@ -2023,7 +2023,7 @@ func secretsSetWorkflowSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, o
 		}
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(),
-		"note: %s is a workflow's own secret, stored once for the project as %s through the installation's secrets intake, where %s. Inside a shared job there is no IAM boundary between repositories: the profile is the boundary. A workflow's own secret (workflows.<n>.secrets) is shared this way only through its workflow_secrets entry, and that entry's allow_data_to is what decides which repositories mount the copy: with no entry, or with an entry that lists nothing, the name stays a repository copy instead.\n",
+		"note: %s is a workflow's own secret, stored once for the project as %s through the installation's secrets intake, where %s. Inside a shared job there is no IAM boundary between repositories: the job shape is the boundary. A workflow's own secret (workflows.<n>.secrets) is shared this way only through its workflow_secrets entry, and that entry's allow_data_to is what decides which repositories mount the copy: with no entry, or with an entry that lists nothing, the name stays a repository copy instead.\n",
 		pluginwire.Printable(name), pluginwire.Printable(answer.ID), projectReach(env.lc, name, nil))
 	return answer.ID, answer.Version, nil
 }

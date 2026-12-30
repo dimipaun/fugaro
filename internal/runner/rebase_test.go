@@ -290,6 +290,23 @@ func TestRebaseNamesAnUnfinishedSuite(t *testing.T) {
 	}
 }
 
+// TestRebaseNamesATimedOutVerify: the clock ended the tests, not a failure.
+func TestRebaseNamesATimedOutVerify(t *testing.T) {
+	cfg := strings.Replace(followUpYAML(t, ""), "verify: 1m", "verify: 5s", 1)
+	h := followUpHarness(t, cfg, nil, commitOnly("feature"), review("ship", 0))
+	commitToRemote(t, h.harness, func(dir string) {
+		testutil.WriteFiles(t, dir, map[string]string{"feature.txt": "the base's side\n", "test.sh": "sleep 60\n"})
+	})
+	h.followUpRecipe(t, followID, runID, "Put it back on main.", rebaseTask(t))
+	rec, err := h.run(t, resolveTheConflict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.FailureClass != failure.VerifyTimeout || !strings.HasPrefix(rec.Reason, runner.ReasonVerifyTimeout) || rec.PushedHead != "" {
+		t.Fatalf("rec = %+v, want the timeout and nothing pushed", rec)
+	}
+}
+
 // TestRebaseVerifyIgnoresARewrittenWorkflowFile: the resolving agent can write
 // the state directory, and must not choose the command behind the record.
 func TestRebaseVerifyIgnoresARewrittenWorkflowFile(t *testing.T) {

@@ -25,7 +25,7 @@ func projectServer(t *testing.T, answer *repoAnswer) (*fakePolicy, func() *Serve
 	project := []string{"bitbucket/acme/core/*"}
 	policy := &fakePolicy{shared: &projectpolicy.Policy{
 		AllowRepos:     project,
-		Profiles:       map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {}},
+		JobShapes:      map[string]projectpolicy.JobShape{projectpolicy.DefaultJobShapeName: {}},
 		BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/acme/*"}},
 	}, sharedFound: true}
 	doc := config.BitbucketSecret + ": " + fakeCred(t, "bb") + "\n"

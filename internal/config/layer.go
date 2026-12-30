@@ -810,7 +810,7 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 		if msg, ok := layerReserved[k]; ok {
 			ps = append(ps, Problem{Path: k, Message: msg, Code: CodeUnknownKey})
 		} else if now, ok := renamedLayerKeys[k]; ok {
-			ps = append(ps, Problem{Path: k, Message: "is now " + now + ": run fugaro update"})
+			ps = append(ps, Problem{Path: k, Message: "is now " + now + ": run fugaro update", Code: CodeRenamedKey})
 		} else if !slices.Contains(layerTopKeys, k) {
 			ps = append(ps, Problem{Path: showKey(k), Message: "is not a project layer key (" + strings.Join(layerTopKeys, ", ") + ")", Code: CodeUnknownKey})
 		}

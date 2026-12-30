@@ -239,7 +239,7 @@ func TestBaseJobImageIsTheDeployedOne(t *testing.T) {
 				Name: "aurora", GCPProject: "proj-1234", Region: "us-east5",
 				BaseImages:   map[string]string{config.BaseKind: baseImage},
 				ImageCatalog: tc.cat,
-				Profiles:     map[string]config.JobProfile{"standard": {}},
+				JobShapes:    map[string]config.JobShape{"standard": {}},
 			}
 			req := jobImageRequest(lc, nil, config.Workflow{}, "github", "acme/app")
 			entry, _, err := jobImageEntry(req, jobImageDefaultEntry(req.Catalog, req.Backend))

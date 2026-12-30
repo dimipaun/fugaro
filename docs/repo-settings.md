@@ -492,7 +492,7 @@ merge:
 | `governance.stage_timeout` | project, repo | it is a guardrail Fugaro ships: the repo settings sets it for every repository of the project (a top-level key of the layer file, like claude_models) and a repository can only tighten it, because the per-run cap stays the ceiling and a stage budget is a fraction under it (G6); its enforcement is part of Fugaro Subscription Edition, whose `ee/governance/` holds the policy and the tripwires; the owner kept it settable in a repository |
 | `governance.tiers` | project, repo | it is a guardrail Fugaro ships: the repo settings sets it for every repository of the project (a top-level key of the layer file, like claude_models) and a repository can only tighten it, because the per-run cap stays the ceiling and a stage budget is a fraction under it (G6); its enforcement is part of Fugaro Subscription Edition, whose `ee/governance/` holds the policy and the tripwires; the owner kept it settable in a repository |
 | `workflows.*.template` | repo | it chooses a template |
-| `workflows.*.job_profile` | repo | it chooses a job profile of the project policy; the policy is the project's, so a repository picks among the profiles it defines and never writes them; the owner kept it settable in a repository |
+| `workflows.*.job_shape` | repo | it chooses a job shape of the project policy; the policy is the project's, so a repository picks among the job shapes it defines and never writes them; the owner kept it settable in a repository |
 | `workflows.*.base` | template, repo |  |
 | `workflows.*.checkout` | template, repo | the owner kept it settable in a repository |
 | `workflows.*.image.node` | template, repo |  |

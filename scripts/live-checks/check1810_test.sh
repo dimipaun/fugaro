@@ -42,6 +42,7 @@ run)
     git commit -qm probe
   fi
   git push -q origin HEAD
+  [ ! -e "$FAKE_DIR/launch-fails" ] || exit 1
   echo '{"run":"slug/20261227-000000-new1"}'
   ;;
 runs) cat "$FAKE_DIR/show.json" ;;
@@ -55,6 +56,7 @@ set -euo pipefail
 . "${LIVE_CHECK_LIB:?}/strict.sh"
 strict_gcloud_verify "$LIVE_CHECK_LIB/allow/check1810.gcloud" "$@" || exit $?
 [ "$3" = gs://fugaro-runs-fugaro-sandbox/runs/slug/20261227-000000-new1/result.json ] || exit 64
+[ ! -e "$FAKE_DIR/no-result" ] || { echo '{'; exit 0; }
 echo '{"branch":"fugaro/20261227-000000-new1"}'
 FAKE
 chmod +x "$work/bin/fugaro" "$work/bin/gcloud"
@@ -67,7 +69,7 @@ run_case() {
   git -C "$dir/repo" config user.name t
   git -C "$dir/repo" config user.email t@example.invalid
   git -C "$dir/repo" remote add origin "$dir/origin.git"
-  printf '    commands: { build: ["true"], test: ["grep -q ok test.js"] }\n    test_selection: { full_ci: { workflow: ci.yml } }\n' >"$dir/repo/fugaro.yaml"
+  printf '    commands: { build: ["true"], test: ["grep -q ok test.js"] }\n' >"$dir/repo/fugaro.yaml"
   git -C "$dir/repo" add -A
   git -C "$dir/repo" commit -qm config
   git -C "$dir/repo" push -q origin main
@@ -101,7 +103,6 @@ test_moved() {
   expect_row counter PASS moved
   case "$out" in *"/proc/vmstat 0 -> 1, moved"*"/sys/fs/cgroup/memory.peak 1000 -> 9000, moved"*) ;; *) fail "moved: the sources are not named: $out" ;; esac
   grep -q 'test: \["sh check1810-probe.sh"\]' "$dir/pushed.yaml" || fail "moved: the probe is not the test command"
-  ! grep -q test_selection "$dir/pushed.yaml" || fail "moved: test_selection was left on"
   grep -q "^# Task: check1810 " "$dir/brief" || fail "moved: the brief has no title"
   only_main moved
 }
@@ -133,13 +134,28 @@ test_still_running() {
   expect_status "$rc" 2 running
   grep -q 'refs/heads/check1810-' <<<"$(git -C "$dir/origin.git" for-each-ref refs/heads)" || fail "running: the branch of a live run was deleted"
 }
+test_launch_fails() { # the run started, and its ID was never read
+  run_case launch-fails
+  : >"$dir/launch-fails"
+  exec_case
+  expect_status "$rc" 2 launch-fails
+  expect_row cleanup INFO launch-fails
+  grep -q 'refs/heads/check1810-' <<<"$(git -C "$dir/origin.git" for-each-ref refs/heads)" || fail "launch-fails: the branch of a run that may be going was deleted"
+}
+test_unread_result() {
+  run_case no-result
+  : >"$dir/no-result"
+  exec_case
+  expect_status "$rc" 2 no-result
+  case "$out" in *"the branch of run slug/20261227-000000-new1 was not read"*) ;; *) fail "no-result: the run's branch is not named: $out" ;; esac
+}
 test_refusals() {
   run_case agent
   case_env=CLAUDECODE=1 exec_case
   expect_status "$rc" 2 agent
   [ ! -s "$dir/log" ] || fail "agent: a call was made"
   local n
-  for n in belong edge-devel-dimi edgeappinc; do
+  for n in belong edge-devel-dimi edgeappinc another; do
     run_case forbidden-$n
     printf '{"project":{"name":"%s","gcp_project":"x"}}' "$n" >"$dir/doctor.json"
     exec_case
@@ -157,7 +173,7 @@ test_dry_run() {
 
 # CHECK_TEST_SHARD="i/n" runs every n-th test starting at i, CHECK_TEST_ONLY=name that one alone.
 t_i=0
-for c in test_moved test_none_moved test_not_killed test_no_file test_still_running test_refusals test_dry_run; do
+for c in test_moved test_none_moved test_not_killed test_no_file test_still_running test_launch_fails test_unread_result test_refusals test_dry_run; do
   if [ -n "${CHECK_TEST_ONLY:-}" ]; then
     [ "$c" = "$CHECK_TEST_ONLY" ] || continue
   elif [ -n "${CHECK_TEST_SHARD:-}" ]; then

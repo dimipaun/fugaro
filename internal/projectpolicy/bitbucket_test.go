@@ -34,8 +34,8 @@ func decodeBitbucketNode(t *testing.T, parts ...string) (*Policy, error) {
 
 // bitbucketProfile is a Bitbucket shared job: the shape a profile that mounts
 // the token has to be, as a config carrier.
-func bitbucketProfile() config.JobProfile {
-	return config.JobProfile{
+func bitbucketProfile() config.JobShape {
+	return config.JobShape{
 		CPU:    2,
 		Memory: "4Gi",
 	}

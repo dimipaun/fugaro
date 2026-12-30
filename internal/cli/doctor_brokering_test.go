@@ -259,7 +259,7 @@ func checksByID(o doctorOutput, id string) []doctorCheck {
 // that the check reads the entry from the mapping rather than always the
 // catalog's default.
 func brokeringProfileJobConfigFor(entry string) string {
-	return "profiles: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n" +
+	return "job_shapes: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n" +
 		"workflow_images: { bitbucket/workspace-a/repo-a/app: " + entry + " }\n"
 }
 
@@ -2545,7 +2545,7 @@ func TestDoctorNamesLegacyOpenPools(t *testing.T) {
 func TestDoctorBrokeringChecksTheMarkedDefaultsJob(t *testing.T) {
 	r := newBrokeringRig(t)
 	r.serveTheRepository(t)
-	addLocalLines(t, r.doctorRig, "profiles: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n")
+	addLocalLines(t, r.doctorRig, "job_shapes: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n")
 	r.jobMountingToken(t, brokeringProfileJob())
 
 	o, err := r.doctor(t)
@@ -2576,7 +2576,7 @@ func TestDoctorBrokeringStopsReadingJobsInAnOutage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := newBrokeringRig(t)
 			r.serveTheRepository(t)
-			addLocalLines(t, r.doctorRig, "profiles: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n"+
+			addLocalLines(t, r.doctorRig, "job_shapes: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n"+
 				"workflow_images: { bitbucket/workspace-a/repo-a/api: a, bitbucket/workspace-a/repo-a/app: b, bitbucket/workspace-a/repo-a/web: c }\n")
 			for _, entry := range []string{"a", "b", "c"} {
 				r.jobMountingToken(t, job(entry))

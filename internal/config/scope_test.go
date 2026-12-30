@@ -296,7 +296,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"governance.tiers":              InProject | InRepo,
 
 		"workflows.*.template":                  InRepo,
-		"workflows.*.job_profile":               InRepo,
+		"workflows.*.job_shape":                 InRepo,
 		"workflows.*.base":                      InTemplate | InRepo,
 		"workflows.*.image.node":                InTemplate | InRepo,
 		"workflows.*.image.jdk":                 InRepo,

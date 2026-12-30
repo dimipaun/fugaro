@@ -61,7 +61,7 @@ repos:
   acme/app: { provider: github, base_branch: main, workflows: [app], github_app_id: "123456789" }
 project_secrets:
   anthropic-api-key: { allow_data_to: [acme/app] }
-profiles:
+job_shapes:
   standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, secrets: [anthropic-api-key] }
 `))
 	if err != nil {

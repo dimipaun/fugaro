@@ -135,7 +135,7 @@ func TestDoctorScreenCollapsesASeries(t *testing.T) {
 	if n := strings.Count(beforeSummary(got), "profile-account-covered"); n != 1 {
 		t.Errorf("the repeated rows of one check are printed %d times, want one line:\n%s", n, got)
 	}
-	if !strings.Contains(got, "3 profiles name accounts that do not cover their repositories") {
+	if !strings.Contains(got, "3 job shapes name accounts that do not cover their repositories") {
 		t.Errorf("the repeated rows are not one counted line:\n%s", got)
 	}
 	// The rows the one line stands for are not lost: --all still prints every

@@ -174,9 +174,11 @@ type Diagnosis struct {
 	// sum(stages[].model_usd) + model_by["unattributed"] ==
 	// row.cost.model_usd.
 	Stages []runstore.StageTiming `json:"stages,omitempty"`
-	// MemoryLimitBytes is the memory of the run's job profile, beside the
+	// MemoryLimitBytes is the memory of the run's job shape, beside the
 	// stages' peak_memory_bytes.
 	MemoryLimitBytes *int64 `json:"memory_limit_bytes,omitempty"`
+	// peakMemory is the printed peak, over every stage and not only those kept.
+	peakMemory string
 	// Switches is the record's switch log (runstore.Record.Switches, C1.16,
 	// D140): every call the credentials service moved off the credential it was
 	// on, as the credential it left, the one that answered and the service's
@@ -519,6 +521,7 @@ func diagnose(ctx context.Context, env *cloudEnv, s *runstore.Store, l *runstore
 		}
 		d.Stages, d.Tolerated = stageTimingsOf(rec.Stages, red), toleratedOf(rec.Tolerated, red)
 		d.MemoryLimitBytes = rec.MemoryLimitBytes
+		d.peakMemory = runner.PeakMemoryText(rec.Stages, rec.MemoryLimitBytes)
 		d.Switches = switchesOf(rec.Switches, red)
 		d.Row.OwnerDecisions = ownerDecisionsOf(rec.OwnerDecisions, red)
 		d.Ruling = clipRunes(red(rec.OwnerRuled), task.MaxOwnerRuledBytes)
@@ -1801,7 +1804,7 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 	// otherwise have to guess at. Nothing else about it is here -- which
 	// stage, and what the agent said, are in the log tail above and in the
 	// run's stages.
-	if s := runner.PeakMemoryText(d.Stages, d.MemoryLimitBytes); s != "" {
+	if s := d.peakMemory; s != "" {
 		fmt.Fprintf(&b, "Memory:   peak %s\n", strings.TrimPrefix(s, "peak memory "))
 	}
 	if d.Retries > 0 {

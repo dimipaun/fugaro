@@ -72,8 +72,8 @@ func TestMigrateFromTheOldestNodePreservesHandEditedAllowList(t *testing.T) {
 	if p.Routing == nil || p.Routing.Claude == nil || p.Routing.Claude.Via != "auto" || !p.Routing.Claude.Names("claude-sonnet-5-5") {
 		t.Errorf("routing = %+v, want the claude switch the node carries", p.Routing)
 	}
-	if _, ok := p.Profiles[DefaultProfileName]; !ok {
-		t.Fatalf("the migrated node defines no %s profile: %v", DefaultProfileName, p.ProfileNames())
+	if _, ok := p.JobShapes[DefaultJobShapeName]; !ok {
+		t.Fatalf("the migrated node defines no %s profile: %v", DefaultJobShapeName, p.JobShapeNames())
 	}
 	if got := p.Accounts["ops"].Reach(); !slices.Equal(got, []string{"github/owner/repo-a"}) {
 		t.Errorf("accounts.ops.allow_data_to = %v, want the account the node carries", got)
@@ -750,8 +750,8 @@ func TestMigrateV15ToV16RenamesProfiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := strings.Contains(tc.want, "job_shapes"); want != (len(p.Profiles) == 2) {
-				t.Errorf("the carried node has job shapes %v, want both of them: %v", p.ProfileNames(), want)
+			if want := strings.Contains(tc.want, "job_shapes"); want != (len(p.JobShapes) == 2) {
+				t.Errorf("the carried node has job shapes %v, want both of them: %v", p.JobShapeNames(), want)
 			}
 		})
 	}

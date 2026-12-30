@@ -15,7 +15,7 @@ import (
 // Version 2 was the node whose runner enforced a profile's allow_repos and
 // bound a run of a project job to its profile. Version 3 named Claude accounts
 // (profiles.<p>.claude_accounts and the accounts block's allow_repos). Both
-// profile keys are retired (config.RetiredJobProfileKeys) and nothing reads
+// profile keys are retired (config.RetiredJobShapeKeys) and nothing reads
 // them now; the numbers stay so a node at 2 or 3 still migrates forward.
 //
 // Version 4 (bitbucket-workspace-token, plan task T2.1 as amended by

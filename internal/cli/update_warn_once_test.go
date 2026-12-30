@@ -52,7 +52,7 @@ func TestRepeatedWarningStaysInJSON(t *testing.T) {
 // TestRetiredCopyWarningsSayNoActionNeeded: a warning of the retire and
 // profile-key steps ends in what to do or in "no action needed".
 func TestRetiredCopyWarningsSayNoActionNeeded(t *testing.T) {
-	for _, m := range []string{localProfileKeysWarn, profileKeysWarn, profileKeysWriteWarn, forgeDefaultKeptLine} {
+	for _, m := range []string{localJobShapeKeysWarn, jobShapeKeysWarn, jobShapeKeysWriteWarn, forgeDefaultKeptLine} {
 		if !strings.Contains(m, "no action needed") && !strings.Contains(m, "a later update retries") {
 			t.Errorf("%q says neither what to do nor \"no action needed\"", m)
 		}

@@ -9,85 +9,85 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestProfileDefaultsToStandard: a workflow that names no job profile runs on
-// DefaultJobProfile. The mutation is a default of "" (which the policy would
-// have to interpret) or of a profile the policy is not required to define.
+// TestProfileDefaultsToStandard: a workflow that names no job shape runs on
+// DefaultJobShape. The mutation is a default of "" (which the policy would
+// have to interpret) or of a job shape the policy is not required to define.
 func TestProfileDefaultsToStandard(t *testing.T) {
 	var w Workflow
-	if got := w.JobProfileOrDefault(); got != "standard" {
-		t.Errorf("an unset job profile defaulted to %q, want standard", got)
+	if got := w.JobShapeOrDefault(); got != "standard" {
+		t.Errorf("an unset job shape defaulted to %q, want standard", got)
 	}
-	w.JobProfile = "big"
-	if got := w.JobProfileOrDefault(); got != "big" {
-		t.Errorf("a named job profile became %q", got)
+	w.JobShape = "big"
+	if got := w.JobShapeOrDefault(); got != "big" {
+		t.Errorf("a named job shape became %q", got)
 	}
-	if DefaultJobProfile != "standard" {
-		t.Errorf("DefaultJobProfile = %q, want standard", DefaultJobProfile)
+	if DefaultJobShape != "standard" {
+		t.Errorf("DefaultJobShape = %q, want standard", DefaultJobShape)
 	}
 }
 
-// TestJobProfileDoesNotStealTheTemplateKey: job_profile and template are two
+// TestJobShapeDoesNotStealTheTemplateKey: job_shape and template are two
 // different selections — the project layer's workflow template and the
-// project policy's job profile — and one key cannot carry both. A repository
+// project policy's job shape — and one key cannot carry both. A repository
 // that uses a layer template (template: server) must not thereby also select a
-// job profile called server.
-func TestJobProfileDoesNotStealTheTemplateKey(t *testing.T) {
+// job shape called server.
+func TestJobShapeDoesNotStealTheTemplateKey(t *testing.T) {
 	var w Workflow
-	if err := yaml.Unmarshal([]byte("template: server\njob_profile: big\n"), &w); err != nil {
+	if err := yaml.Unmarshal([]byte("template: server\njob_shape: big\n"), &w); err != nil {
 		t.Fatal(err)
 	}
 	if w.Template != "server" {
 		t.Errorf("template = %q, want the layer template server", w.Template)
 	}
-	if w.JobProfile != "big" {
-		t.Errorf("job_profile = %q, want big", w.JobProfile)
+	if w.JobShape != "big" {
+		t.Errorf("job_shape = %q, want big", w.JobShape)
 	}
 	// And a workflow that names only a layer template keeps the default job
-	// profile.
+	// shape.
 	var onlyLayer Workflow
 	if err := yaml.Unmarshal([]byte("template: server\n"), &onlyLayer); err != nil {
 		t.Fatal(err)
 	}
-	if onlyLayer.JobProfileOrDefault() != "standard" {
-		t.Errorf("job profile = %q, want the default", onlyLayer.JobProfileOrDefault())
+	if onlyLayer.JobShapeOrDefault() != "standard" {
+		t.Errorf("job shape = %q, want the default", onlyLayer.JobShapeOrDefault())
 	}
 }
 
-// TestValidateRefusesAMisspeltJobProfile: the name is held to the rule the
-// policy holds its own profile names to, so a selection that could never name
-// a defined profile fails where it was written.
-func TestValidateRefusesAMisspeltJobProfile(t *testing.T) {
-	c := &Config{Workflows: map[string]Workflow{"web": {JobProfile: "Not A Profile"}}}
+// TestValidateRefusesAMisspeltJobShape: the name is held to the rule the
+// policy holds its own job shape names to, so a selection that could never name
+// a defined job shape fails where it was written.
+func TestValidateRefusesAMisspeltJobShape(t *testing.T) {
+	c := &Config{Workflows: map[string]Workflow{"web": {JobShape: "Not A Profile"}}}
 	var found bool
 	for _, p := range Validate(c) {
-		if strings.HasSuffix(p.Path, "job_profile") {
+		if strings.HasSuffix(p.Path, "job_shape") {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal("Validate accepted job_profile: \"Not A Profile\"")
+		t.Fatal("Validate accepted job_shape: \"Not A Profile\"")
 	}
-	// And a name the rule accepts produces no job_profile problem. (A bare
+	// And a name the rule accepts produces no job_shape problem. (A bare
 	// Config has plenty of other problems; only this key's is under test.)
-	valid := &Config{Workflows: map[string]Workflow{"web": {JobProfile: "standard-bitbucket"}}}
+	valid := &Config{Workflows: map[string]Workflow{"web": {JobShape: "standard-bitbucket"}}}
 	for _, p := range Validate(valid) {
-		if strings.HasSuffix(p.Path, "job_profile") {
-			t.Fatalf("Validate refused the valid job profile standard-bitbucket: %s", p)
+		if strings.HasSuffix(p.Path, "job_shape") {
+			t.Fatalf("Validate refused the valid job shape standard-bitbucket: %s", p)
 		}
 	}
 }
 
-// TestJobProfileClaudeAccountsShape: profiles.<p>.claude_accounts names a
+// TestJobShapeClaudeAccounts: job_shapes.<p>.claude_accounts names a
 // Claude account, so every entry is held to the rule a claude_accounts KEY is
 // held to (ClaudeAccountNameRE, MaxClaudeAccountNameLen) plus the one name
 // that is valid as a reference and reserved as a definition: "default", the
 // unsuffixed claude-oauth-token. The mutation is dropping the length check
 // (the regex alone admits 61 characters: each {0,30} repetition may consume a
 // dash plus the alphanumeric it precedes) or accepting any non-empty string:
-// a profile then names an account whose derived secret ID is over Secret
+// a job shape then names an account whose derived secret ID is over Secret
 // NameRE's 63 characters, and the mount the deployer builds for it is one
 // Secret Manager refuses.
-func TestJobProfileClaudeAccountsShape(t *testing.T) {
+func TestJobShapeClaudeAccounts(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		ok   bool
@@ -124,23 +124,23 @@ func TestJobProfileClaudeAccountsShape(t *testing.T) {
 	}
 }
 
-// TestLocalProfileIsCPUAndMemory: a profile is cpu and memory (job-model P5,
+// TestLocalProfileIsCPUAndMemory: a job shape is cpu and memory (job-model P5,
 // P4). The mutation is a retired
 // key put back on the struct: a reader could then decide something from it.
 func TestLocalProfileIsCPUAndMemory(t *testing.T) {
 	var got []string
-	for f := range reflect.TypeOf(JobProfile{}).Fields() {
+	for f := range reflect.TypeOf(JobShape{}).Fields() {
 		got = append(got, f.Tag.Get("yaml"))
 	}
 	if want := []string{"cpu", "memory"}; !slices.Equal(got, want) {
-		t.Fatalf("JobProfile carries %v, want %v", got, want)
+		t.Fatalf("JobShape carries %v, want %v", got, want)
 	}
-	var pr JobProfile
+	var pr JobShape
 	src := "provider: github\ncpu: 2\nmemory: 4Gi\ntimeout_class: 6h\nsecrets: [a]\nallow_repos: [github/acme/app]\nclaude_accounts: [team]\n"
 	if err := yaml.Unmarshal([]byte(src), &pr); err != nil {
 		t.Fatalf("a profile with the retired keys does not load: %v", err)
 	}
-	if pr != (JobProfile{CPU: 2, Memory: "4Gi"}) {
+	if pr != (JobShape{CPU: 2, Memory: "4Gi"}) {
 		t.Errorf("profile = %+v", pr)
 	}
 	if err := yaml.Unmarshal([]byte("cpu: 2\nmemroy: 4Gi\n"), &pr); err == nil {
@@ -148,17 +148,17 @@ func TestLocalProfileIsCPUAndMemory(t *testing.T) {
 	}
 }
 
-// TestLocalConfigWithProviderLoads: a profile a release behind wrote with a
+// TestLocalConfigWithProviderLoads: a job shape a release behind wrote with a
 // provider loads with the key ignored (job-model P4), so `fugaro update` can
 // read the file it then rewrites.
 func TestLocalConfigWithProviderLoads(t *testing.T) {
 	for _, src := range []string{"provider: github\ncpu: 2\nmemory: 4Gi\n", "provider: bitbucket\n"} {
-		var pr JobProfile
+		var pr JobShape
 		if err := yaml.Unmarshal([]byte(src), &pr); err != nil {
 			t.Errorf("%q does not load: %v", src, err)
 		}
 	}
-	if !slices.Contains(RetiredJobProfileKeys, "provider") {
-		t.Errorf("RetiredJobProfileKeys = %v, want provider among them", RetiredJobProfileKeys)
+	if !slices.Contains(RetiredJobShapeKeys, "provider") {
+		t.Errorf("RetiredJobShapeKeys = %v, want provider among them", RetiredJobShapeKeys)
 	}
 }

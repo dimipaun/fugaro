@@ -216,7 +216,7 @@ var settingsGenericKeys = map[string]bool{
 	// A repository's workflows.* (37 rows) and the project layer's templates.*
 	// (36), in the registry's own order.
 	"workflows.*.template":                            true,
-	"workflows.*.job_profile":                         true,
+	"workflows.*.job_shape":                           true,
 	"workflows.*.base":                                true,
 	"workflows.*.checkout":                            true,
 	"workflows.*.image.node":                          true,
@@ -768,7 +768,7 @@ func settingsRefuseRow(key, registry string, row settings.Row, remove bool) (set
 			if w, ok := settingsRefusalWriter(key); ok {
 				return settings.Row{}, userErr("%s", settingsRefusalNamesTheWriter(key, row, w))
 			}
-			return settings.Row{}, userErr("%s is written by %s, not by the generic path: settings set writes no route, price, rigor mode, floor, account, job profile, credential, clone URL, image map, binary admission or workspace key", key, family)
+			return settings.Row{}, userErr("%s is written by %s, not by the generic path: settings set writes no route, price, rigor mode, floor, account, job shape, credential, clone URL, image map, binary admission or workspace key", key, family)
 		}
 	}
 	if strings.Contains(key, "*") {
