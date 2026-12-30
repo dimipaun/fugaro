@@ -358,15 +358,22 @@ func TestBelowIsFalseForDev(t *testing.T) {
 	}
 }
 
-// TestBelowErrorIsTheSpecSentence: the refusal is one sentence, on the ordinary
-// error path, with the brew command as its fix. Nothing but the required release,
-// the date and the running version may vary in it.
+// TestBelowErrorIsTheSpecSentence: the refusal's one-line form and its two
+// screen forms. Nothing but the required release, the date and the running version
+// may vary in them, and the date is on no screen.
 func TestBelowErrorIsTheSpecSentence(t *testing.T) {
 	at := time.Date(2026, 11, 23, 15, 4, 5, 0, time.UTC)
 	err := &BelowError{Stamp: Stamp{Schema: SchemaVersion, Min: "0.29.0", SetAt: at}, Version: "0.28.0"}
-	want := "this project requires fugaro 0.29.0 or newer (set by fugaro update on 2026-11-23) and this is 0.28.0, so nothing was done: upgrade with brew upgrade dimipaun/tap/fugaro, then run fugaro update"
+	want := "this project requires fugaro 0.29.0 or newer (set by fugaro update on 2026-11-23) and this is 0.28.0, so nothing was done: upgrade with brew upgrade dimipaun/tap/fugaro, then run fugaro update-skills"
 	if err.Error() != want {
 		t.Errorf("BelowError.Error() = %q, want %q", err.Error(), want)
+	}
+	screen := " project requires fugaro CLI 0.29.0 or newer, and the current version is 0.28.0\n\nTo upgrade:\n  brew upgrade dimipaun/tap/fugaro\n  fugaro update-skills"
+	if got := err.Screen(); got != "This"+screen {
+		t.Errorf("BelowError.Screen() = %q, want %q", got, "This"+screen)
+	}
+	if got := err.Warning(); got != "Warning: this"+screen {
+		t.Errorf("BelowError.Warning() = %q, want %q", got, "Warning: this"+screen)
 	}
 	var asErr error = err
 	var bad *BelowError

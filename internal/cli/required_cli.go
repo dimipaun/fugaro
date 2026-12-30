@@ -21,7 +21,7 @@ import (
 // **What it refuses.** A project's installation carries a stamp — the oldest
 // fugaro release that may act on it, written by `fugaro update` (T4) and read
 // through internal/versionstamp (T1). A binary below it refuses every command
-// that acts on that project, with one sentence and exit 1, and there is no
+// that acts on that project, with exit 1, and there is no
 // flag, no environment switch and no prompt that overrides it (A5): the answer
 // to a binary that is too old is `fugaro update` from a binary that is not.
 // The fence is not a security boundary (IAM is), so every read failure fails
@@ -65,7 +65,7 @@ const (
 	// below.
 	fenceExempted
 	// fenceConsoleRead is a read the desktop console spawns: the fence asks,
-	// but a stamp above this binary prints one line instead of refusing
+	// but a stamp above this binary prints a warning instead of refusing
 	// (D3265), because blanking the one screen that could show the person the
 	// problem is the wrong answer.
 	fenceConsoleRead
@@ -105,8 +105,8 @@ type fenceExemption struct {
 	// why is the decision the exemption comes from, for the next reader and for
 	// the tree-walk test's failure message.
 	why string
-	// line is whether the command passes the way a console read does, with one
-	// stderr line, rather than silently.
+	// line is whether the command passes the way a console read does, with a
+	// stderr warning, rather than silently.
 	line bool
 	// applies, where set, is asked with the parsed command: the entry exempts
 	// the command only when it answers true. Cobra has parsed the flags by the
@@ -262,7 +262,7 @@ func fenceOptions(cmd *cobra.Command) cloudOptions {
 }
 
 // requireCLI is the fence itself, given the project a command is about to act
-// on: it refuses with *versionstamp.BelowError — the spec's one sentence, exit
+// on: it refuses with *versionstamp.BelowError — the spec's text, exit
 // 1, on stderr, `--json` included — when this binary is below the project's
 // required CLI.
 //
@@ -273,7 +273,7 @@ func fenceOptions(cmd *cobra.Command) cloudOptions {
 // It passes, in order: a project with no database (nothing to read), a dev or
 // pre-release binary (nothing to compare: such a build skips the fence, spec
 // "Dev builds"), a node that is not there (no fence), a stamp this binary is
-// not below, and a console read, which is served with one stderr line rather
+// not below, and a console read, which is served with a stderr warning rather
 // than refused (D3265, fenceReadLine). A read that failed prints the one line
 // the fail-open rule owes the person and passes; a stamp that is present and
 // malformed is the error T1's reader returns, which no caller may fail open on.
@@ -291,6 +291,7 @@ func requireCLI(ctx context.Context, lc *localcfg.Config, errw io.Writer) error 
 	if err != nil {
 		return err
 	}
+	below := &versionstamp.BelowError{Stamp: res.Stamp, Version: Version}
 	switch {
 	case res.Origin == versionstamp.OriginNone:
 		fmt.Fprintln(errw, fenceUnreadLine(res.Reason))
@@ -300,14 +301,15 @@ func requireCLI(ctx context.Context, lc *localcfg.Config, errw io.Writer) error 
 	case !versionstamp.Below(res.Stamp, Version):
 		return nil
 	case fenceReadLine(ctx):
-		fmt.Fprintln(errw, fenceLine(res.Stamp))
+		// Never on stdout: the console parses it.
+		fmt.Fprintln(errw, below.Warning())
 		return nil
 	}
-	return &versionstamp.BelowError{Stamp: res.Stamp, Version: Version}
+	return below
 }
 
 // fenceReadLine reports whether this call is serving a console read, which
-// prints one line instead of refusing (D3265).
+// prints a warning instead of refusing (D3265).
 //
 // The verdict is the answer, not consoleReadPaths' context mark, and the
 // difference is `apply`: both arms are the path "fugaro apply", so the mark
@@ -318,17 +320,6 @@ func requireCLI(ctx context.Context, lc *localcfg.Config, errw io.Writer) error 
 func fenceReadLine(ctx context.Context) bool {
 	v, ok := fenceVerdictFrom(ctx)
 	return ok && v == fenceConsoleRead
-}
-
-// fenceLine is the one stderr line a console read prints instead of refusing
-// (D3265). It carries the refusal's own facts and fix, and says why the read
-// was served anyway, so a person reading the console's log has everything the
-// refusal would have given them. It never goes to stdout: the console parses
-// stdout, and a line there would be the read's answer corrupted rather than a
-// warning beside it.
-func fenceLine(stamp versionstamp.Stamp) string {
-	return fmt.Sprintf("fugaro: note: this project requires fugaro %s or newer (set by fugaro update on %s) and this is %s; this is a console read, so it was served anyway: upgrade with %s",
-		stamp.Min, stamp.SetAt.UTC().Format("2006-01-02"), Version, updatecheck.BrewCommand)
 }
 
 // fenceUnreadLine is the one stderr line a read failure owes the person
