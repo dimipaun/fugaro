@@ -5,10 +5,13 @@ package cli
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -290,5 +293,43 @@ func TestLeftCommandProjectWide(t *testing.T) {
 	cmds := r.stage.leftCommands(tg, []string{"nexus-pass"}, nil)
 	if len(cmds) != 1 || !strings.HasSuffix(cmds[0], "secrets set nexus-pass --project-wide") {
 		t.Errorf("fix lines %q, want the --project-wide store of nexus-pass", cmds)
+	}
+}
+
+// A workflow secret whose newest version is off is one warning with the store
+// command, for however many repositories, and never a stop: the update's
+// repository stage waits for this one (#7401).
+func TestSecretsStageWarnsOfANewestVersionThatIsOff(t *testing.T) {
+	declared := checkoutYAML("github", "oauth", "aurora", ", secrets: [{ name: nexus-user, env: NEXUS_USER }]")
+	for _, act := range []string{"", "disable", "destroy"} {
+		r := listRig(t, repoViewOf(t, "acme/app", "github", declared), repoViewOf(t, "acme/lib", "github", declared))
+		r.e.lc.WorkflowSecrets = map[string]config.ProjectSecret{"nexus-user": {AllowDataTo: []string{"acme/app", "acme/lib"}}}
+		sm := gcpfake.NewSecrets(t)
+		svc, err := gcp.NewSecrets(t.Context(), gcp.Options{GCPProject: "proj-1234", Endpoints: gcp.Endpoints{SecretManager: sm.URL, NoAuth: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.stage.open = func(context.Context) (secretStore, error) { return svc, nil }
+		for _, name := range []string{"github-app-key", "claude-oauth-token"} {
+			putProjectSecret(t, sm, "aurora", name, []byte("stored"))
+		}
+		id, _ := secretname.Project("nexus-user")
+		sm.Seed(id, map[string]string{intake.LabelScope: string(intake.ScopeShared), intake.LabelWorkflowSecret: intake.WorkflowSecretMarker}, []byte("one"))
+		sm.AddVersion(id, []byte("two"))
+		var want []string
+		if act != "" {
+			retireVersion(t, sm, id, "2", act)
+			want = []string{"the newest version of nexus-user is disabled or destroyed: run `fugaro secrets set nexus-user --project-wide`"}
+		}
+		res, err := r.run(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(r.e.r.res.Warnings, want) {
+			t.Errorf("%q: warnings %q, want %q", act, r.e.r.res.Warnings, want)
+		}
+		if len(res.Left) != 0 {
+			t.Errorf("%q: the stage stopped: %+v", act, res.Left)
+		}
 	}
 }

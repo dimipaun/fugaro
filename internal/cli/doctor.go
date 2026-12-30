@@ -44,6 +44,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/secretname"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/updatecheck"
 	"github.com/dimipaun/fugaro/internal/versionstamp"
@@ -1281,7 +1282,7 @@ func doctorWorkflowSecrets(ctx context.Context, lc *localcfg.Config, sm *gcp.Sec
 	}
 	for _, name := range slices.Sorted(maps.Keys(lc.WorkflowSecrets)) {
 		if s, held := stored[name]; held {
-			out = append(out, gcp.SecretInfo{ID: s.ID, Labels: map[string]string{gcp.LabelSecret: name}, Latest: s.Latest})
+			out = append(out, gcp.SecretInfo{ID: s.ID, Labels: map[string]string{gcp.LabelSecret: name}, Latest: s.Latest, NewestOff: s.NewestOff})
 		}
 	}
 	return out, true
@@ -1460,9 +1461,14 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 			have[name] = true
 		}
 	}
-	var missing, cmds, optionalMissing, optionalCmds, unknown, copied []string
+	var missing, cmds, optionalMissing, optionalCmds, unknown, copied, off, offCmds []string
 	var bundleRun *initRun
 	for _, name := range names {
+		if workflowSecretOff(project, name) {
+			off = append(off, pluginwire.Printable(name))
+			offCmds = append(offCmds, selfCommand()+" secrets set "+quoteWord(name))
+			continue
+		}
 		// A git credential lives in the bundle since G21, and runs read only
 		// the bundle: it is the answer, and a container copy is not.
 		if infra.GitCredFix("", name, quoteWord) != "" && lc != nil && lc.CredentialsService != nil {
@@ -1515,6 +1521,10 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 			Problem: fmt.Sprintf("%s may use %s project-wide, and neither its own container nor the project's holds an enabled version: no run of a workflow mounting one can start",
 				printableRepo, strings.Join(missing, ", ")),
 			Fix: strings.Join(cmds, ", or ")})
+	case len(off) > 0:
+		out = append(out, doctorCheck{ID: "project-secret-stored",
+			Problem: newestOffText(off) + ", so no run can read it",
+			Fix:     strings.Join(offCmds, ", and ")})
 	case len(copied) > 0:
 		out = append(out, doctorCheck{ID: "project-secret-stored",
 			Problem: fmt.Sprintf("%s holds %s in a container only, and runs read the credentials bundle", printableRepo, strings.Join(copied, ", ")),
@@ -1534,6 +1544,18 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 			Fix: strings.Join(optionalCmds, ", or ")})
 	}
 	return out
+}
+
+// workflowSecretOff is whether the container the credentials service reads name
+// from has a newest version it cannot read. An older enabled version, or
+// another copy of the name, does not help: the service reads neither.
+func workflowSecretOff(list []gcp.SecretInfo, name string) bool {
+	id, err := secretname.Project(name)
+	return err == nil && slices.ContainsFunc(list, func(s gcp.SecretInfo) bool { return s.ID == id && s.NewestOff })
+}
+
+func newestOffText(names []string) string {
+	return "the newest version of " + strings.Join(names, ", ") + " is disabled or destroyed"
 }
 
 // projectSecretEnabledFromEntries is projectSecretEnabled over doctor's own

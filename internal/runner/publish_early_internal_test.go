@@ -1,11 +1,15 @@
 package runner
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -91,6 +95,41 @@ func TestEarlyPublishSecretBuildWaitsForALazyWarm(t *testing.T) {
 	f.r.lazyRestore(context.Background(), []string{"app-a"})
 	if f.warms != 0 || len(f.saved) != 0 {
 		t.Errorf("a warm saved a cache after a build that held a secret: %v", f.saved)
+	}
+}
+
+// TestEarlyPublishWaitsForTheLastRemoval: the request file is not even read
+// while the last build's checkout is being removed. A malformed one shows when
+// it is, by its log line.
+func TestEarlyPublishWaitsForTheLastRemoval(t *testing.T) {
+	r := earlyNamesRun(t)
+	r.budget = Budget{Start: time.Now(), Total: time.Hour, Now: time.Now}
+	var logs bytes.Buffer
+	r.d.Log, r.d.StateDir = slog.New(slog.NewTextHandler(&logs, nil)), t.TempDir()
+	if err := os.WriteFile(filepath.Join(r.d.StateDir, publishRequestFile), []byte("not JSON"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.early.last = &earlyBuild{removed: make(chan struct{})}
+	r.takePublishRequest(context.Background(), "implement", true)
+	if logs.Len() != 0 {
+		t.Errorf("a request was read during the removal: %s", &logs)
+	}
+	close(r.early.last.removed)
+	r.takePublishRequest(context.Background(), "implement", true)
+	if !strings.Contains(logs.String(), publishRequestFile) {
+		t.Errorf("no request was read after the removal: %s", &logs)
+	}
+}
+
+// TestEarlyPublishRemovalPanicIsLogged: it would otherwise end the process.
+func TestEarlyPublishRemovalPanicIsLogged(t *testing.T) {
+	r := earlyNamesRun(t)
+	var logs bytes.Buffer
+	r.d.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	root := t.TempDir()
+	r.removePublishCheckout(context.Background(), nil, nil, root) // a nil repository panics
+	if !strings.Contains(logs.String(), "panicked") {
+		t.Errorf("log = %s", &logs)
 	}
 }
 
