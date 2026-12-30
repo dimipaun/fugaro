@@ -483,11 +483,8 @@ type Condition struct {
 //
 // Job is the one part of it this binary builds no more (J5d-b9): a repository
 // spec describes no per-workflow job, so it is empty in every spec Repo
-// returns. It stays because the readers that name a job of a release still
-// deployed read it — doctor's project-secret scope check, the update's
-// job-image move and the shared image refresh — and each reads a job no
-// release from here on deploys. Their cleanup is the readers' own tasks
-// (J5d-b5, J5d-b6, J5d-b16).
+// returns. It stays for the parked shared image refresh alone (MoveJob,
+// internal/cli/image_refresh_shared.go), which no release ships.
 type WorkflowSpec struct {
 	Job          string            `json:"job"`
 	Image        string            `json:"image"` // tagged :latest

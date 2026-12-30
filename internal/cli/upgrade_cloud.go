@@ -2,26 +2,22 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
-	"github.com/dimipaun/fugaro/internal/pricing"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repourl"
-	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/spf13/cobra"
 )
 
@@ -188,69 +184,19 @@ func repoCloudCheck(lc *localcfg.Config, lcPath, repo string, cfg *config.Config
 // carry the old ones, which --check cannot see either.
 const checkJobCopyCaveat = "fugaro update --check makes no cloud call, so it cannot tell whether a deployed job's config copy is stale; fugaro update converges it"
 
-// jobConfigCopyTimeout bounds the cloud work jobConfigCopyNote does (opening
-// the runs bucket to check the project's name, then reading each existing
-// workflow's job): the same risk layerBucketTimeout (layer_resolve.go)
-// guards against for the project layer's own bucket read. A package var so
-// a test can shorten it.
+// jobConfigCopyTimeout bounds the cloud work jobConfigCopyNote does: the same
+// risk layerBucketTimeout (layer_resolve.go) guards against for the project
+// layer's own bucket read. A package var so a test can shorten it.
 var jobConfigCopyTimeout = 30 * time.Second
 
 // jobConfigCopyNote is the cloud step's extra report, after a real refresh:
-// whether any of the repository's deployed workflow jobs carries a copy of
-// the local project config that no longer matches what this local config
-// would write now. A version upgrade never refreshes that copy by itself,
-// and the cloud step never runs a converge (its Terraform confirmations stay
-// the operator's): a plain fugaro update is what does, by converging the
-// repository onto the project's shared job. It compares every env var
-// infra.Workflow sets from the local config (spec.Env, minus
-// infra.PlatformEnv's installation-identity keys, which legitimately vary by
-// deploy and are not what an update refreshes from an edited local
-// config): providers and model_prices (compared by field, since they carry
-// JSON, decoded and reflect.DeepEqual'd so key order or "0.14" vs "0.140" is
-// never a false difference) and every other key by exact match (the budget
-// mode, cap, token limit and allow-list, the RTDB URL, the Firebase API key,
-// budget grace, the region's compute price override and the GitHub App ID)
-// — so a newly added local-config-derived env var is covered automatically,
-// never missed the way this once was.
-//
-// This local-config-derived half of spec.Env is the same for every workflow
-// of one repository (it depends on the local config and the repository, not
-// on a workflow's own fugaro.yaml entry), but which workflows have a
-// deployed job at all, and what each one's job happened to be deployed
-// with, can differ: a workflow just added to fugaro.yaml has no job yet,
-// while an older sibling's job may already be stale. Checking only one
-// workflow (review follow-up, PR #324: the alphabetically-first one) missed
-// a stale sibling whenever that one workflow's job did not exist yet. Every
-// workflow with a job is checked, in sorted order, and every distinct way
-// any of them differs is reported, deduplicated; a workflow with no job yet
-// is skipped, like the single-workflow case always was.
-//
-// Only each workflow's default-account job: infra.Workflow always builds
-// the config.DefaultClaudeAccount variant (a repository may also deploy a
-// named-account job per docs/named-oauth-tokens/spec.md, a separate job
-// this does not read). The same fugaro update that moves the default one
-// onto the project's shared job also moves every named-account job, so
-// running it settles both; this note just never checks the named ones itself.
-//
-// "" is nothing to say: no workflow has a job yet, resolveCloudRepo finds
-// nothing to check here at all (no fugaro.yaml, a teammate checkout, a
-// development build, a repository not onboarded: U9's cloudNotHere skips), or
-// every existing job's copy agrees **and no mount can have drifted under it**,
-// in which case the note is silent, exactly as the cloud step itself is in
-// those cases. The last one is narrower than "the copies agree" (code review,
-// minor: the mount clause below was added to the mount-only branch and this
-// paragraph kept the old, exhaustive wording): a project-scope name in the
-// repository's job one is created or deleted for after its apply changes what
-// that job mounts without changing a byte of its env, so jobs whose env
-// matches are still a reason to speak. Everything else is
-// not silent, resolveCloudRepo's own cloudFailed included (a bad fugaro.yaml
-// or origin, an unreadable local config): it says it could not check, with
-// resolveCloudRepo's own reason (already one line and safe to print, the
-// same text the cloud step's "cloud: failed:" line would show) for
-// cloudFailed, and a fixed, never-the-error's-own-text reason for a real
-// error past that point (the checkout's origin, a workflow's spec, the
-// cloud connection or a job read itself — any of which could carry a URL
-// or, from an underlying client, a token).
+// what stopped the repository's job config from being checked. A repository
+// spec names no per-workflow job (J5d-b9), so there is no deployed copy to
+// compare, and "" is the ordinary answer: that, and every U9 skip
+// (cloudNotHere). resolveCloudRepo's own cloudFailed says so with its reason
+// (already one line and safe to print); a real error past that point says so
+// with a fixed, never-the-error's-own-text reason, since the error could carry
+// a URL or, from an underlying client, a token.
 func jobConfigCopyNote(ctx context.Context, root string, co cloudOptions) (line, detail string) {
 	rf, lc, _, repo, _, v := resolveCloudRepo(ctx, root, co)
 	if v != nil {
@@ -272,9 +218,8 @@ func jobConfigCopyNote(ctx context.Context, root string, co cloudOptions) (line,
 // say the same thing about the same job. sets is whether that file writes
 // git.base_branch itself (config.SetsGitBaseBranch, what infra.Inputs carries).
 // It answers a pair: line is the one short sentence a person reads (D1354's
-// one line per step, and the laconic budget), and detail is the whole account
-// of the drift, which goes to the log and to --json and never to the terminal.
-// detail is "" when it would only restate line.
+// one line per step, and the laconic budget), and detail is the whole account,
+// which goes to the log and to --json and never to the terminal.
 func jobConfigCopyNoteFor(ctx context.Context, lc *localcfg.Config, repo string, cfg *config.Config, sets *bool, repoURL string) (line, detail string) {
 	names := slices.Sorted(maps.Keys(cfg.Workflows))
 	if len(names) == 0 {
@@ -292,111 +237,20 @@ func jobConfigCopyNoteFor(ctx context.Context, lc *localcfg.Config, repo string,
 		return couldNotCheckJobConfigCopy("cannot connect to the cloud")
 	}
 	defer env.Close()
-	be, ok := env.be.(interface {
-		JobFullEnv(ctx context.Context, job string) (map[string]string, bool, error)
-	})
-	if !ok {
+	if lc.Backend() != backend.CloudRun {
 		return "", ""
 	}
-	var now map[string]string
-	var diffs []string
-	seen := map[string]bool{}
-	projectScopes := map[string]bool{}
-	anyJob := false
 	for _, name := range names {
-		spec, err := infra.Workflow(infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: sets, RepoURL: repoURL}, name)
-		if err != nil {
+		if _, err := infra.Workflow(infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: sets, RepoURL: repoURL}, name); err != nil {
 			return couldNotCheckJobConfigCopy("cannot compute the repository's spec from the local config")
 		}
-		now = spec.Env // the same local-config-derived half for every workflow
-		// The mount half, which no env diff can see: the names this job
-		// mounts that this repository may also use from the project's
-		// container (infra.ProjectSecretCandidate, the one answer about
-		// scope). A project-scope copy of one of these changes the
-		// container the job mounts, and that is not in the job's env at
-		// all (FUGARO_SECRET_ENVS carries variable names, not IDs).
-		for logical := range spec.SecretIDs {
-			if _, ok := infra.ProjectSecretCandidate(lc, logical, repo); ok {
-				projectScopes[logical] = true
-			}
-		}
-		if spec.Job == "" {
-			// A repository spec builds no per-workflow job any more (J5d-b9),
-			// so this workflow has no deployed copy of the local config to
-			// compare against — and the job the note used to read is the one
-			// this same update retires.
-			continue
-		}
-		jobEnv, exists, err := be.JobFullEnv(cctx, spec.Job)
-		if err != nil {
-			return couldNotCheckJobConfigCopy("reading the deployed job failed")
-		}
-		if !exists {
-			continue
-		}
-		anyJob = true
-		for _, d := range jobConfigDiffs(jobEnv, now) {
-			if !seen[d] {
-				seen[d] = true
-				diffs = append(diffs, d)
-			}
-		}
 	}
-	if !anyJob {
-		return "", "" // no workflow has a deployed job here yet
-	}
-	mount := jobConfigCopyMountNote(slices.Sorted(maps.Keys(projectScopes)))
-	if len(diffs) == 0 {
-		// The mount-only case: nothing the diff can see has drifted, but
-		// the mounts are the half it never sees, so the note is still
-		// owed a reader who created or deleted a project secret since
-		// the last update. Nobody holds such a name, though: then
-		// there is nothing this note could tell them and it stays
-		// silent, exactly as it did before the mounts had a clause.
-		if mount == "" {
-			return "", ""
-		}
-		return jobConfigCopyMountLine,
-			"the deployed job's environment matches the local project config, but the mounts are not in that copy: " + mount
-	}
-	// The one line a person reads is the same whichever half of the drift is
-	// the reason to speak: what a person does about it is one command either
-	// way, and which keys the published policy has taken over is the log's
-	// business, not a sentence to read a wall of on the way past (the policy
-	// half below is unchanged and still says it there).
-	full := "the deployed job's copy of the local project config is STALE (" + strings.Join(diffs, "; ") + "): a version upgrade never refreshes it"
-	// The policy half (plan task 1.6 step 5): with a policy published, the
-	// keys it governs are read from the node at run time, so drift in them is
-	// no longer a reason to re-run update — and saying which keys still
-	// are is the difference between a note the operator acts on and one they
-	// learn to ignore.
-	if p := jobConfigCopyPolicyNote(cctx, lc); p != "" {
-		return jobConfigCopyStaleLine, full + p + joinClause(mount)
-	}
-	tail := fmt.Sprintf("; runs on %s use the old copy until the next fugaro update", pluginwire.Printable(repo))
-	return jobConfigCopyStaleLine, full + tail + joinClause(mount)
+	return "", ""
 }
-
-// The one line the drift note puts on a terminal, one per shape of drift. A
-// per-repository job is what D3458 retires, so each names the one thing left to
-// do about it — fugaro update moving the repository onto the project's shared
-// job (D3458) — and never a second command. What differs is only what a person
-// is being told is wrong.
-const (
-	// jobConfigCopyStaleLine: the deployed job's copy of the local project
-	// config differs from the one this checkout computes.
-	jobConfigCopyStaleLine = "the deployed job's config copy is stale: fugaro update moves this repository onto the project's shared job"
-	// jobConfigCopyMountLine: the copy matches, but the mounts (which no env
-	// diff can see) may have moved with a project secret created or deleted
-	// since the job was deployed.
-	jobConfigCopyMountLine = "the deployed job's mounts are not in its config copy: fugaro update settles them with the project's shared job"
-)
 
 // printJobConfigCopyNote puts the note's one line on the terminal and its whole
 // account in the log (detailOut, which is the terminal too where a run has no
-// log): the line is what a person acts on, and the drift it summarizes — which
-// keys differ, which of them the published policy has taken over — is what the
-// log and --json are for.
+// log).
 func printJobConfigCopyNote(u *stepCtx, line, detail string) {
 	if line == "" {
 		return
@@ -407,70 +261,6 @@ func printJobConfigCopyNote(u *stepCtx, line, detail string) {
 	fmt.Fprintf(u.w, "note: %s\n", line)
 }
 
-// joinClause is one "; "-separated clause, or nothing when the clause is ""
-// (so a caller never emits a trailing "; ").
-func joinClause(s string) string {
-	if s == "" {
-		return ""
-	}
-	return "; " + s
-}
-
-// jobConfigCopyMountNote is the drift note's mount clause (plan Task 2.3
-// step 2): after D2 a name stored at project scope changes what a job
-// mounts when the project's copy is created or deleted, so the mounts are
-// the half of the job's configuration the policy does not carry and the
-// note has to keep sending the operator to an update for. Phase 3 moves
-// the mounts to a shared profile, which is the release that removes the
-// step, and saying so here is what keeps this note from reading as a
-// permanent tax.
-//
-// names are the mounted logical secrets this repository may use from the
-// project's container (infra.ProjectSecretCandidate), sorted, and it is the
-// only thing the clause is about: with none of them, no project secret can
-// change a mount of this repository's job, so there is no reason to send
-// anybody to an update for it and the clause is "" (the note is silent in
-// the mount-only case then). The caller joins it with "; " after the STALE
-// sentence, or prints it alone.
-//
-// Both halves of the question are stated, because a reader who has just
-// rotated a value is the one most likely to re-run a step that changes
-// nothing: creating or deleting a project secret is what needs the re-run,
-// a new version or a rotated value is not — the job mounts the container,
-// not a copy of the value.
-func jobConfigCopyMountNote(names []string) string {
-	if len(names) == 0 {
-		return ""
-	}
-	return fmt.Sprintf("what a job mounts is still decided here: a project secret created or deleted after the last `fugaro update` changes what this repository's job mounts (`fugaro secrets set NAME`, D2's default), and for this repository those names are %s — that is what a re-run is for, while a new version of one of them or a rotated value needs no re-run, because the job mounts the container and not a copy of the value; a run picks a mount change up at the next `fugaro update`, until the mounts move to a shared job shape",
-		strings.Join(names, ", "))
-}
-
-// jobConfigCopyPolicyNote is the drift note's policy clause: what a
-// published policy now governs, and what a job's environment still has to be
-// refreshed for. "" when there is nothing to say — no policy published, no
-// database to read one from, or a read that failed: the note is advisory,
-// and the STALE sentence it would qualify stands on its own.
-//
-// The keys named as still needing an update are the ones a run cannot do
-// without and does not read from the node: `providers`, which the node carries
-// and a run routes by the job's own copy of (the one cut to this repository's
-// allow_data_to, whose key name is the mounted secret — so a provider change
-// still reaches every repository through fugaro update, and the routing switch
-// resolves against the copy the job has), the pointer that makes the policy
-// reachable at all (RTDBURLEnv, FirebaseAPIKeyEnv — task 1.4), the mounts
-// (a workflow's committed secrets, which come from the
-// repository's own fugaro.yaml), and the platform-side settings
-// (infra.PlatformEnv: the region's compute price, the GitHub App ID).
-func jobConfigCopyPolicyNote(ctx context.Context, lc *localcfg.Config) string {
-	_, found, err := projectPolicyRead(ctx, lc)
-	if err != nil || !found {
-		return ""
-	}
-	return fmt.Sprintf("; the policy published at %s now governs model_prices, the budget mode, the per-run ceiling, the allowed models, the token limit, the allow-list and the routing switch, and runs read those from the node: drift in them is not a reason to re-run fugaro update. The providers block is the part the node carries that a run does not read from it — a run routes by the copy in its own job's environment, cut to this repository with the key's mount, so a changed provider (its base URL, models, allow_data_to or route_fee_pct) is still a reason to re-run fugaro update, as are the keys the policy does not carry (%s and %s, without which a run never finds the policy; the repository's mounted secrets; the region's compute price and the GitHub App ID)",
-		projectpolicy.PathShared(), infra.RTDBURLEnv, infra.FirebaseAPIKeyEnv)
-}
-
 // couldNotCheckJobConfigCopy is jobConfigCopyNote's note when a real error
 // (not "no job yet") stops it from comparing the copies: a fixed, per-step
 // reason, never the error's own text, so nothing it might carry (a bucket or
@@ -478,148 +268,6 @@ func jobConfigCopyPolicyNote(ctx context.Context, lc *localcfg.Config) string {
 func couldNotCheckJobConfigCopy(reason string) (line, detail string) {
 	line = "could not check the job's config copy (" + reason + ")"
 	return line, line + "; its providers, model_prices, budget and other owner-only settings may be stale without this saying so"
-}
-
-// jobConfigDiffs names every way job (the deployed workflow job's whole env)
-// differs from now (spec.Env, the same workflow's env computed from the
-// local config and the checkout's fugaro.yaml right now) in the fields the
-// local config, not the platform, controls: providers and model_prices by
-// field (providersDiff, pricesDiff), and every other local-config-derived
-// key (scalarConfigDiff) by exact match. Never a value.
-func jobConfigDiffs(job, now map[string]string) []string {
-	var diffs []string
-	if d := providersDiff(job[infra.ModelProvidersEnv], now[infra.ModelProvidersEnv]); d != "" {
-		diffs = append(diffs, "providers: "+d)
-	}
-	if d := pricesDiff(job[infra.ModelPricesEnv], now[infra.ModelPricesEnv]); d != "" {
-		diffs = append(diffs, "model_prices: "+d)
-	}
-	if d := scalarConfigDiff(job, now); d != "" {
-		diffs = append(diffs, d)
-	}
-	return diffs
-}
-
-// scalarConfigDiff is mapDiff over every env key infra.Workflow can set from
-// the local config, except providers and model_prices (compared by field
-// above, since they carry JSON), infra.PlatformEnv's installation-identity
-// keys and runner.SecretEnvsVar (excluded: see scalarConfigEnv). Every
-// remaining key (the budget mode, cap, token limit and allow-list, the RTDB
-// URL, the Firebase API key, budget grace, the region's compute price
-// override, the GitHub App ID, and any local-config-derived key
-// infra.Workflow adds later) is compared as plain text: none of them
-// carries JSON, so a textual difference is a real one.
-func scalarConfigDiff(job, now map[string]string) string {
-	return mapDiff(scalarConfigEnv(job), scalarConfigEnv(now), func(a, b string) bool { return a == b })
-}
-
-// scalarConfigEnv drops infra.PlatformEnv's keys, the two JSON-valued keys
-// (providers, model_prices) and the two derived lists the runner reads out of
-// a job's environment, runner.SecretEnvsVar and runner.IgnoredSecretsVar, from
-// a job's or a spec's env. SecretEnvsVar is a derived list of mounted variable
-// NAMES, not a local-config value in its own right: it also reflects the
-// repository's own fugaro.yaml (its workflow's committed secrets), which an
-// update refreshes from the repository, not from
-// an edited local project config, so comparing it here would flag drift this
-// note is not about. IgnoredSecretsVar is the second list of the same kind
-// (D2313): the repository-level secret NAMES the plan that deployed the job
-// left out of its mounts, which that same file and the versions its containers
-// hold decide, so it is excluded on the same terms. infra.ImageNameEnv — and
-// the legacy infra.LegacyImageEntryEnv the deploy writes beside it for one
-// release (D4067) — is dropped for the same reason: it is the catalog entry the
-// deploy chose from the published catalog, which this note's spec is built
-// without, so a job deployed from a published catalog would read as drifted on
-// every plain update. A changed local-config provider already shows up directly,
-// through providersDiff, with or without this key.
-func scalarConfigEnv(env map[string]string) map[string]string {
-	out := make(map[string]string, len(env))
-	for k, v := range env {
-		out[k] = v
-	}
-	for _, k := range infra.PlatformEnv {
-		delete(out, k)
-	}
-	delete(out, infra.ModelProvidersEnv)
-	delete(out, infra.ModelPricesEnv)
-	delete(out, runner.SecretEnvsVar)
-	delete(out, runner.IgnoredSecretsVar)
-	delete(out, infra.ImageNameEnv)
-	delete(out, infra.LegacyImageEntryEnv)
-	return out
-}
-
-// providersDiff and pricesDiff name the entries that differ between the
-// job's copy of FUGARO_MODEL_PROVIDERS/FUGARO_MODEL_PRICES (job) and what
-// this local config would write now (now): added, changed or removed, by
-// provider name or model ID alone. Never a value: a provider entry names no
-// secret (only the secret's name), but neither function prints any field at
-// all, so nothing it carries (prices included) can leak by accident. A side
-// that fails to parse (an old or hand-edited copy) is "unreadable" unless
-// the two raw strings are byte-identical, since a real difference could not
-// be named by field then either.
-func providersDiff(job, now string) string {
-	jm, jerr := decodeProviders(job)
-	nm, nerr := decodeProviders(now)
-	if jerr != nil || nerr != nil {
-		if job == now {
-			return ""
-		}
-		return "unreadable copy"
-	}
-	return mapDiff(jm, nm, func(a, b config.ModelProvider) bool { return reflect.DeepEqual(a, b) })
-}
-
-func decodeProviders(s string) (map[string]config.ModelProvider, error) {
-	m := map[string]config.ModelProvider{}
-	if s == "" {
-		return m, nil
-	}
-	if err := json.Unmarshal([]byte(s), &m); err != nil {
-		return nil, err
-	}
-	return m, nil
-}
-
-func pricesDiff(job, now string) string {
-	jo, jerr := pricing.ParseOverrides(job)
-	no, nerr := pricing.ParseOverrides(now)
-	if jerr != nil || nerr != nil {
-		if job == now {
-			return ""
-		}
-		return "unreadable copy"
-	}
-	return mapDiff(jo, no, func(a, b pricing.Override) bool { return reflect.DeepEqual(a, b) })
-}
-
-// mapDiff lists the keys of now that job lacks or disagrees with (added,
-// changed) and the keys of job that now lacks (removed), by key alone.
-func mapDiff[V any](job, now map[string]V, eq func(a, b V) bool) string {
-	var added, changed, removed []string
-	for _, k := range slices.Sorted(maps.Keys(now)) {
-		v, ok := job[k]
-		switch {
-		case !ok:
-			added = append(added, k)
-		case !eq(v, now[k]):
-			changed = append(changed, k)
-		}
-	}
-	for _, k := range slices.Sorted(maps.Keys(job)) {
-		if _, ok := now[k]; !ok {
-			removed = append(removed, k)
-		}
-	}
-	var parts []string
-	for _, g := range []struct {
-		label string
-		names []string
-	}{{"added", added}, {"changed", changed}, {"removed", removed}} {
-		if len(g.names) > 0 {
-			parts = append(parts, g.label+" "+strings.Join(g.names, ", "))
-		}
-	}
-	return strings.Join(parts, "; ")
 }
 
 // checkoutNamesProject: root's fugaro.yaml gives a valid project name, so a
