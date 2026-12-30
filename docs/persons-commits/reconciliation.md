@@ -83,6 +83,8 @@ Two parts: `gate` (the daemon, ships in the CLI) and `push-check` (the runner, s
 - A trusted comment that says "revert X" is not the launcher's own text. A follow-up launched with no text that acts on it is refused at the push, and the reason says why. Saying it in the launch text works.
 - A person who force-pushes makes the list unsure for the rest of that pull request. Every commit no record explains is then protected, the runs' own earlier ones included, so a later run that restores code one of them replaced is refused. Scope findings are handled as today.
 - An undo is missed when an earlier run changed the very next line, or when the undoing edit changes a neighbouring line as well.
+- Also missed: the whole file deleted where the person only edited it; an earlier run's edit inside the person's hunk; one of two identical hunks; blank lines, trailing spaces and line endings.
+- Moving a person's added lines, as a formatter that sorts an import does, is refused (#7429).
 - A file a person added and a run renames reads as undone, so the push is refused.
 - The check has the push's own time limit. On a very long list of commits it can run out, and the push is refused.
 - A fix that restores the old code of a person's change is refused, even when it is a good fix. The prompts say so (T3).
