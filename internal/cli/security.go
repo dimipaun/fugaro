@@ -269,7 +269,10 @@ func runSecurityPaths(cmd *cobra.Command, o *securityPathsOptions) error {
 		return userErr("fugaro security paths answers for one repository: run it from the checkout of %s (this directory is not one)", repo)
 	}
 
-	base := securityBaseBranch(ctx, repo)
+	base, err := securityBaseBranch(ctx, repo)
+	if err != nil {
+		return userErr("%v", err)
+	}
 	doc := securityPathsDoc{
 		Repo:        repo,
 		Base:        base,
@@ -538,18 +541,23 @@ func securityMatchable(own *config.Security) (*config.Security, []securityRefuse
 // default lives only there reads as main here, exactly as it does in
 // modelsBaseBranch. The repository is named by its origin rather than by a key
 // of the local config, so it is looked up through RepoFor, the one lookup
-// localcfg offers for a repository named from outside.
-func securityBaseBranch(ctx context.Context, repo string) string {
+// localcfg offers for a repository named from outside. A local config that does
+// not load is an error: read as absent, it would name another branch.
+func securityBaseBranch(ctx context.Context, repo string) (string, error) {
 	file, fileSets := securityFileBaseBranch(ctx, repo)
 	repoBranch, projectBranch := "", ""
-	if lc := selectedProjectConfigReadOnly(ctx); lc != nil {
+	lc, err := selectedProjectErr(ctx, cloudOptions{}, resolveCheckout)
+	if err != nil {
+		return "", err
+	}
+	if lc != nil {
 		projectBranch = lc.BaseBranch
 		if r, ok := lc.RepoFor(repo); ok {
 			repoBranch = r.BaseBranch
 		}
 	}
 	base, _ := config.EffectiveBaseBranch(file, fileSets, repoBranch, projectBranch)
-	return base
+	return base, nil
 }
 
 // securityFileBaseBranch is layer 1 read without a layer: the base branch the

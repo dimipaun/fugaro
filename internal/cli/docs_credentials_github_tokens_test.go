@@ -39,9 +39,9 @@ import (
 // the keyless path is in the tree and not in effect while
 // internal/cli/run.go's credentialsServiceLaunchEnv sets the variable on a
 // repository job; the "The launch is what puts it there" paragraph's
-// "on the shared project job a switched profile sends its runs to" clause
+// "on the shared project job a switched job shape sends its runs to" clause
 // softened back to "and on no other" → FAIL, because the launch hands a
-// switched profile's shared job the address too (B5.2) and the paragraph's
+// switched job shape's shared job the address too (B5.2) and the paragraph's
 // pinned sentence would say the opposite while a reader takes the wiring the
 // wrong way; the
 // "A repository whose root has not been re-applied with the switch on gets no
@@ -108,7 +108,7 @@ func TestDocsGitProvidersStateWhatReachesTheAgentExactly(t *testing.T) {
 		// environment") is banned below.
 		"**The launch is what puts it there**",
 		"`internal/cli/run.go`'s `credentialsServiceLaunchEnv`",
-		"a repository's own job and on the shared project job a switched profile sends its runs to",
+		"a repository's own job and on the shared project job a switched job shape sends its runs to",
 		"A repository whose root has not been re-applied with the switch on gets no variable at all",
 		// The bundle has to hold the key, or the mint is a named refusal.
 		"`ErrMintNoAppKey`",
@@ -194,7 +194,7 @@ func TestSecurityMdStatesTheAppKeyIsTheServicesWhenTheServiceIsOn(t *testing.T) 
 		"`fugaro creds set github-app-key`",
 		// The release that sets the variable is THIS one, and the document
 		// says so in the terms the code does: the launch puts it on a
-		// repository's own job, and on the shared project job its profile
+		// repository's own job, and on the shared project job its job shape
 		// sends the run to (B5.2, B5.4).
 		"So **on a switched-on repository a run's installation token is minted by the service and the run's runner opens its git provider with no key at all**",
 		"a bundle that holds none is a named refusal rather than a fall back to the job's copy (D143)",

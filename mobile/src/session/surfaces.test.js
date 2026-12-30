@@ -54,14 +54,13 @@ import { canonicalBytes } from '../../../shared/mailbox-schema/index.js';
 import { JOB_CODES, jobWrite, maySend } from '../../../shared/command/index.js';
 import { costlyStart } from '../../../shared/confirm/index.js';
 import { SecretStore, MemorySecureStore } from '../accounts/index.js';
-import { STATE, dayKey } from '../feed/index.js';
-import { JobList, createRunsRead } from '../jobs/index.js';
+import { STATE, measured } from '../feed/index.js';
+import { JobList } from '../jobs/index.js';
 import { CLIENT_CODES, MemoryConnection, MemoryMailboxStore, MemorySpeaker, createMailboxClient } from '../mailbox/index.js';
 import { TRANSCRIPT_CODES, createTranscript } from '../text/index.js';
-import { FAKE_DATABASE_URL, FAKE_PROJECT_ID, FAKE_NOW_MS, endSession, fakeFetch, pairedSession, refreshAnswer } from './fake.js';
+import { FAKE_PROJECT_ID, FAKE_NOW_MS, endSession, fakeFetch, pairedSession, refreshAnswer } from './fake.js';
 
 const RUN = '20261124-101530-ab12';
-const SLUG = 'fugaro';
 const TIMEOUT_MS = 21_600_000;
 /** The run above started an hour and three quarters before the fake clock. */
 const AGE_MS = FAKE_NOW_MS - Date.parse('2026-11-24T10:15:30Z');
@@ -124,36 +123,17 @@ function consumerSigned(record, direction) {
 const LAUNCH = Object.freeze({ id: 'a-1', verb: 'launch', mode: 'pro', target: { repo: 'fugaro/fugaro' } });
 const CANCEL = Object.freeze({ id: 'a-2', verb: 'cancel', target: { run: RUN }, confirmation: { id: 'c-1', at: FAKE_NOW_MS } });
 
-/** The two nodes of the run above, as the read composes them. */
-const day = dayKey(Date.parse('2026-11-24T10:15:30Z'));
-const OUTCOME = `${FAKE_DATABASE_URL}/outcomes/${day}/${SLUG}/${RUN}.json`;
-const SPEND = `${FAKE_DATABASE_URL}/spend/${day}/runs/${SLUG}/${RUN}.json`;
-
-/** The database, answering the run's two nodes: a share spent, no outcome
- * entry, which is what a running job is (J2). */
-function database(answers = { [SPEND]: { status: 200, body: JSON.stringify({ spent: 1_250_000 }) } }) {
-  const asked = [];
-  return {
-    asked,
-    fetch: async (url, init) => {
-      asked.push({ url, init });
-      const answer = answers[url] ?? { status: 200, body: 'null' };
-      return { status: answer.status, text: async () => answer.body };
-    },
+/** The running-jobs half of the app's screen, over one paired session: its
+ * read rides on the session's token, and answers one running job. */
+function jobListFor(session) {
+  const readRuns = async (paired) => {
+    await paired.idToken();
+    return { ok: true, project: paired.project_id, reachable: true, runs: [{ run: RUN, spend: measured(1.25), outcome: null, timeoutMs: TIMEOUT_MS }] };
   };
-}
-
-/** The running-jobs half of the app's screen, over one paired session. */
-function jobListFor(session, fetch) {
-  const read = createRunsRead({
-    projects: [{ projectId: FAKE_PROJECT_ID, databaseUrl: FAKE_DATABASE_URL, runs: [{ run: RUN, slug: SLUG, timeoutMs: TIMEOUT_MS }] }],
-    fetch,
-  });
-  assert.equal(read.ok, true);
   // The feed half is not this file's: `list.js` only asks the reader for a
   // snapshot, and this surface's half is the paired sessions beside it.
   const reader = { snapshot: () => ({}) };
-  return new JobList({ reader, sessions: [session], readRuns: read.readRuns, now: () => FAKE_NOW_MS });
+  return new JobList({ reader, sessions: [session], readRuns, now: () => FAKE_NOW_MS });
 }
 
 /**
@@ -202,7 +182,7 @@ function rotatingInto(overrides) {
 
 test('the jobs surface reads the paired project, and stops when the session ends', async () => {
   const session = await pairedSession();
-  const list = jobListFor(session, database().fetch);
+  const list = jobListFor(session);
 
   assert.deepEqual(await list.running(), {
     ok: true,

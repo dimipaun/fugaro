@@ -92,8 +92,8 @@ func TestProjectJobDeletesThisRunDidNotRetireAreRefused(t *testing.T) {
 				}
 			}
 		}
-		if hints := DeleteHints(planDeleting(job), nil); len(hints) != 1 || !strings.Contains(hints[0], "profiles") {
-			t.Errorf("deleting %s: hints = %v, want one naming the local config's profiles", job, hints)
+		if hints := DeleteHints(planDeleting(job), nil); len(hints) != 1 || !strings.Contains(hints[0], "job shapes") {
+			t.Errorf("deleting %s: hints = %v, want one naming the local config's job shapes", job, hints)
 		}
 	}
 	// Anything else the module holds may still be replaced with
@@ -142,7 +142,7 @@ func TestServesProfileIgnoresProfileAllowRepos(t *testing.T) {
 const projectProfilesLCBlock = `project_secrets:
   anthropic-api-key: { allow_data_to: [acme/webapp] }
   github-app-key: { allow_data_to: [acme/webapp] }
-profiles:
+job_shapes:
   standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, secrets: [github-app-key, anthropic-api-key] }
   heavy: { provider: github, cpu: 8, memory: 32Gi, timeout_class: 24h, secrets: [github-app-key] }
 `
@@ -192,7 +192,7 @@ const projectAccountLCBlock = `claude_accounts:
 project_secrets:
   claude-oauth-token: { allow_data_to: [acme/webapp] }
   github-app-key: { allow_data_to: [acme/webapp] }
-profiles:
+job_shapes:
   apikey: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, secrets: [github-app-key] }
   standard: { provider: github, cpu: 1, memory: 2Gi, timeout_class: 1h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal, default], secrets: [github-app-key] }
 `
@@ -214,7 +214,7 @@ credentials:
 project_secrets:
   claude-oauth-token: { allow_data_to: [acme/webapp] }
   github-app-key: { allow_data_to: [acme/webapp] }
-profiles:
+job_shapes:
   standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal, acme-key], secrets: [github-app-key] }
 `
 
@@ -246,7 +246,7 @@ func implicitReviewLC() string { return implicitReviewBaseLC() + credentialsServ
 // and one github profile under a name that is not the implicit job's own. It is
 // the shape the transition below is about — a github coding job exists, and
 // nothing in the set derives the implicit review job's name or account.
-const implicitReviewProfileLCBlock = `profiles:
+const implicitReviewProfileLCBlock = `job_shapes:
   standard: { provider: bitbucket, cpu: 2, memory: 8Gi, timeout_class: 6h }
   fast: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h }
 `
@@ -266,7 +266,7 @@ const projectAccountAxisLC = `claude_accounts:
 project_secrets:
   claude-oauth-token: { allow_data_to: [acme/webapp] }
   github-app-key: { allow_data_to: [acme/webapp] }
-profiles:
+job_shapes:
   standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal, default], secrets: [github-app-key] }
 `
 

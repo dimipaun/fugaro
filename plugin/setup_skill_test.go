@@ -518,8 +518,8 @@ func TestSetupSkillDoesNotRunRepoCommandsOrLoosenBudget(t *testing.T) {
 // TestSetupSkillSplitsMachineSizeAndReviewRounds: live Check 27 saw one
 // combined question with bundled options; machine size and review rounds were
 // split into two topics, each with its own evidence and recommendation.
-// Machine size is no longer a `fugaro.yaml` topic at all (the job profile is a
-// repo-settings setting), so only the review-rounds topic is left, with its
+// Machine size is no longer a `fugaro.yaml` topic at all (the job shape is a
+// project setting), so only the review-rounds topic is left, with its
 // own evidence.
 func TestSetupSkillSplitsMachineSizeAndReviewRounds(t *testing.T) {
 	files := setupFiles(t)

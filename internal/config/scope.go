@@ -243,7 +243,7 @@ var Scopes = []ScopeRow{
 	{Key: "governance.stage_timeout", In: InProject | InRepo, Why: keptWhy(whyGovernance)},
 	{Key: "governance.tiers", In: InProject | InRepo, Why: keptWhy(whyGovernance)},
 	{Key: "workflows.*.template", In: InRepo, Why: "it chooses a template"},
-	{Key: "workflows.*.job_profile", In: InRepo, Why: keptWhy("it chooses a job profile of the project policy; the policy is the project's, so a repository picks among the profiles it defines and never writes them")},
+	{Key: "workflows.*.job_shape", In: InRepo, Why: keptWhy("it chooses a job shape of the project policy; the policy is the project's, so a repository picks among the job shapes it defines and never writes them")},
 	{Key: "workflows.*.base", In: InTemplate | InRepo, Why: whyRemoved},
 	{Key: "workflows.*.checkout", In: InTemplate | InRepo, Why: whyKept},
 	{Key: "workflows.*.image.node", In: InTemplate | InRepo, Why: whyRemoved},

@@ -50,7 +50,7 @@ credentials:
 pools:
   - { name: cascade, members: [team-a, team-b], cascade: true }
 routing: { claude: { via: cascade } }
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2

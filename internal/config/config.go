@@ -903,7 +903,7 @@ type ModelRoles struct {
 	//
 	// The json tag is what Config.SHA256 hashes: a field without one changes
 	// every configuration hash in the installation, for a key most files do not
-	// set (the Agent.JobProfile precedent).
+	// set (the Agent.JobShape precedent).
 	Vision string `yaml:"vision" json:"vision,omitempty"`
 	// Diagnose is the model a local diagnosis runs on (`fugaro troubleshoot`,
 	// D1607). It is not a run's role either: no stage is the diagnose one, the
@@ -1022,11 +1022,11 @@ type Workflow struct {
 	// Binaries before 0.53.0 refuse the key.
 	// The json tag is kept for the hash, as Config.Template's is.
 	Template string `yaml:"template,omitempty" json:"Profile"`
-	// JobProfile names the project policy's job profile
-	// (projectpolicy.Profile, design project-centric §4.1) this workflow
+	// JobShape names the project policy's job shape
+	// (projectpolicy.JobShape, design project-centric §4.1) this workflow
 	// runs on: the Cloud Run job's shape — its provider, cpu, memory, task
 	// timeout, secret mounts and admission list — selected by name from the
-	// published policy. "" is the default, DefaultJobProfile.
+	// published policy. "" is the default, DefaultJobShape.
 	//
 	// It is not the project layer's workflow template (Template above): the
 	// two are chosen by separate keys.
@@ -1036,7 +1036,9 @@ type Workflow struct {
 	// TestNoPolicyIsM9aBehaviour and TestCeilingOnlyPolicyGolden among them —
 	// for a key most files do not set. It is omitempty, like every other
 	// optional key here (the Agent.OAuthToken precedent).
-	JobProfile string `yaml:"job_profile,omitempty" json:"job_profile,omitempty"`
+	// Binaries before 0.53.0 refuse the key. The json tag is kept for the hash,
+	// as Config.Template's is.
+	JobShape string `yaml:"job_shape,omitempty" json:"job_profile,omitempty"`
 	// Base is removed in 0.7.0: kept so Validate can refuse it with the
 	// migration (MigrationDoc). Read the workflow's base kind through
 	// BaseKind, which always returns BaseKind now.
@@ -1139,31 +1141,31 @@ func (w Workflow) BaseKind() string {
 	return BaseKind
 }
 
-// DefaultJobProfile is the project policy profile a workflow that names none
-// runs on (design project-centric §4.1). It is the one profile a published
+// DefaultJobShape is the project job shape a workflow that names none
+// runs on (design project-centric §4.1). It is the one job shape a published
 // policy must define: internal/projectpolicy refuses a policy that carries a
-// profiles block without it.
-const DefaultJobProfile = "standard"
+// job_shapes block without it.
+const DefaultJobShape = "standard"
 
-// JobProfileOrDefault is the policy profile w runs on: w.JobProfile, or
-// DefaultJobProfile when it names none. One accessor, so the default cannot
+// JobShapeOrDefault is the job shape w runs on: w.JobShape, or
+// DefaultJobShape when it names none. One accessor, so the default cannot
 // differ between the readers of the selection.
 //
-// A workflow that names no profile has nothing for the policy to refuse:
-// internal/runner's checkJobProfile refuses an explicit name the published
-// policy does not define (a policy that carries a profiles block must define
-// the default, so the default is always defined where profiles exist, and a
-// policy with no profiles block is one this release applies nothing from), and
-// it reads the *default* through this accessor to compare it with the profile
+// A workflow that names no job shape has nothing for the policy to refuse:
+// internal/runner's checkJobShape refuses an explicit name the published
+// policy does not define (a policy that carries a job_shapes block must define
+// the default, so the default is always defined where job shapes exist, and a
+// policy with no job_shapes block is one this release applies nothing from), and
+// it reads the *default* through this accessor to compare it with the job shape
 // of the Cloud Run job the run is in. The readers that do need the default —
 // that comparison, and the job layout Task 3.2 builds, which makes one Cloud
-// Run job and one job service account per (profile, provider, account) — read
+// Run job and one job service account per (job shape, provider, account) — read
 // it here, so the default is spelled in one place.
-func (w Workflow) JobProfileOrDefault() string {
-	if w.JobProfile == "" {
-		return DefaultJobProfile
+func (w Workflow) JobShapeOrDefault() string {
+	if w.JobShape == "" {
+		return DefaultJobShape
 	}
-	return w.JobProfile
+	return w.JobShape
 }
 
 // CatalogEntryOrDefault is the catalog entry w runs on when it names no entry
@@ -1179,7 +1181,7 @@ func (w Workflow) CatalogEntryOrDefault() string {
 }
 
 // IgnoredWorkflowKeys is IM1's one warning (F9, R3): the retired workflow keys
-// w still writes, decoded and ignored, in one line naming the job profile and
+// w still writes, decoded and ignored, in one line naming the job shape and
 // the catalog entry the workflow runs on, and the remedy. It is catalog's
 // IgnoredRepoKeys reworded, so `fugaro validate`, `fugaro update` and a run's
 // own report print one sentence and never two.
@@ -1214,8 +1216,8 @@ func IgnoredWorkflowKeys(w Workflow) []string {
 		return nil
 	}
 	return []string{fmt.Sprintf(
-		"retired keys ignored: %s — profile %s, entry %s; add it with `fugaro image add`",
-		strings.Join(keys, ", "), w.JobProfileOrDefault(), w.CatalogEntryOrDefault())}
+		"retired keys ignored: %s — job shape %s, entry %s; add it with `fugaro image add`",
+		strings.Join(keys, ", "), w.JobShapeOrDefault(), w.CatalogEntryOrDefault())}
 }
 
 // rebuildWritten reports whether a workflow's rebuild: asks for anything the
@@ -1465,14 +1467,14 @@ const AnthropicSecret = "anthropic-api-key"
 // deploy), or route the model through a provider.
 //
 // The third sentence is the SHARED PROJECT JOB's, whose mount is not this
-// remedy's to restore: a profile whose switch is on mounts no Anthropic key at
+// remedy's to restore: a job shape whose switch is on mounts no Anthropic key at
 // all (config.SharedJobServedClasses, B5.7), so a run of one cannot be fixed
 // from a checkout's secrets and a re-apply of its root — the credential it is
 // served with is the installation's credentials service's to hand it, and what
 // the service holds for the project is the key `fugaro creds set` stores.
 // Saying so is the difference between a reader who fixes the run and one who
 // reruns the same update twice.
-const MissingAnthropicKey = "no Anthropic API key is stored, so this call cannot go to Anthropic: store one with `fugaro secrets set anthropic-api-key` and rerun fugaro update, or route the model through a provider. A run on a shared project job mounts no key of its own where its profile is served by the credentials service: there the key the service hands back is the project's own (`fugaro creds set anthropic-api-key`), and a job of a profile the service does not serve yet is put on it from one of the profile's repositories (`fugaro update` in its checkout)"
+const MissingAnthropicKey = "no Anthropic API key is stored, so this call cannot go to Anthropic: store one with `fugaro secrets set anthropic-api-key` and rerun fugaro update, or route the model through a provider. A run on a shared project job mounts no key of its own where its job shape is served by the credentials service: there the key the service hands back is the project's own (`fugaro creds set anthropic-api-key`), and a job of a job shape the service does not serve yet is put on it from one of the job shape's repositories (`fugaro update` in its checkout)"
 
 // BitbucketSecret is the logical secret that holds a Bitbucket credential:
 // normally a repository access token, issued for one repository and unusable
@@ -1558,70 +1560,70 @@ type Resources struct {
 	Memory string `yaml:"memory"`
 }
 
-// JobProfile is the shape of one project job (design project-centric §4.1):
+// JobShape is the shape of one project job (design project-centric §4.1):
 // what Cloud Run fixes per job and one workflow's selection picks by name.
 // It is declared once, here, and carried in two documents — the operator's
-// config file (localcfg.Config.Profiles) and the project policy
-// (projectpolicy.Profile, which embeds this type) — so the two cannot drift.
+// config file (localcfg.Config.JobShapes) and the project policy
+// (projectpolicy.JobShape, which embeds this type) — so the two cannot drift.
 //
-// A profile is cpu and memory (docs/job-model/spec.md item 1), and it serves
+// A job shape is cpu and memory (docs/job-model/spec.md item 1), and it serves
 // every forge: the repository's own canonical name says which one a run is on.
 //
 // CPU and Memory are the same two fields Resources carries, and Cloud Run's
 // own limits are checked against them (internal/backend/gcp.CheckResources):
-// a profile naming a job the API would refuse must be refused here, where the
+// a job shape naming a job the API would refuse must be refused here, where the
 // operator can see it.
-type JobProfile struct {
+type JobShape struct {
 	CPU    int    `yaml:"cpu" json:"cpu"`
 	Memory string `yaml:"memory" json:"memory"`
 }
 
-// RetiredJobProfileKeys are the keys a profile no longer has (job-model P5, P4).
+// RetiredJobShapeKeys are the keys a job shape no longer has (job-model P5, P4).
 // A document that still carries one loads with the key ignored, because an
 // installation's files are rewritten by `fugaro update` and not by hand, and
 // the update that does it must first be able to read them.
-var RetiredJobProfileKeys = []string{"secrets", "allow_repos", "claude_accounts", "timeout_class", "provider"}
+var RetiredJobShapeKeys = []string{"secrets", "allow_repos", "claude_accounts", "timeout_class", "provider"}
 
-// jobProfileType is JobProfile's own type name, for the unknown-field refusal
+// jobShapeType is JobShape's own type name, for the unknown-field refusal
 // below: UnmarshalYAML has to build the message yaml.v3's strict mode would
 // have built, and that mode names the type it was decoding into.
-var jobProfileType = reflect.TypeOf(JobProfile{})
+var jobShapeType = reflect.TypeOf(JobShape{})
 
-// jobProfileKeys are the yaml keys a profiles entry accepts: the struct's own
+// jobShapeKeys are the yaml keys a job_shapes entry accepts: the struct's own
 // tags, so a new field is picked up without a second list (the same thing
 // providerKeys does for a providers entry), and the retired keys.
-var jobProfileKeys = func() map[string]bool {
+var jobShapeKeys = func() map[string]bool {
 	out := map[string]bool{}
-	t := reflect.TypeOf(JobProfile{})
+	t := reflect.TypeOf(JobShape{})
 	for i := range t.NumField() {
 		if tag, _, _ := strings.Cut(t.Field(i).Tag.Get("yaml"), ","); tag != "" && tag != "-" {
 			out[tag] = true
 		}
 	}
-	for _, k := range RetiredJobProfileKeys {
+	for _, k := range RetiredJobShapeKeys {
 		out[k] = true
 	}
 	return out
 }()
 
-// UnmarshalYAML decodes one profiles entry, and refuses a key it does not know.
+// UnmarshalYAML decodes one job_shapes entry, and refuses a key it does not know.
 // That is normally the decoder's own job (Decoder.KnownFields), but the retired
 // keys must be accepted and not decoded, which strict mode cannot express.
-func (p *JobProfile) UnmarshalYAML(node *yaml.Node) error {
+func (p *JobShape) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind != yaml.MappingNode {
-		return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: a profile must be a mapping of field to value", node.Line)}}
+		return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: a job shape must be a mapping of field to value", node.Line)}}
 	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
-		if k := node.Content[i]; !jobProfileKeys[k.Value] {
-			return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: field %s not found in type %s", k.Line, k.Value, jobProfileType)}}
+		if k := node.Content[i]; !jobShapeKeys[k.Value] {
+			return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: field %s not found in type %s", k.Line, k.Value, jobShapeType)}}
 		}
 	}
-	type plain JobProfile // no methods: decodes the fields without recursing into this one
+	type plain JobShape // no methods: decodes the fields without recursing into this one
 	var v plain
 	if err := node.Decode(&v); err != nil {
 		return err
 	}
-	*p = JobProfile(v)
+	*p = JobShape(v)
 	return nil
 }
 

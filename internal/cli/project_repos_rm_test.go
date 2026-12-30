@@ -102,7 +102,7 @@ build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }
 user: test@example.com
 base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc }
 terraform: { state_bucket: fugaro-tfstate-proj-1234 }
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2

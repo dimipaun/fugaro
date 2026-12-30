@@ -172,7 +172,7 @@ func doctorStages(cmd *cobra.Command, in doctorStageInputs) []doctorStage {
 		checks("policy", "Installation", func(ctx context.Context) []doctorCheck {
 			// A retired profile allow_repos is read off the file: the struct drops it.
 			localSrc, _ := localcfg.ReadConfigFile(sel.Path)
-			return doctorPolicyChecks(ctx, lc, retiredProfileAllowRepos(localSrc), doctorRoutingLayerOf(ctx, in.rf))
+			return doctorPolicyChecks(ctx, lc, retiredJobShapeAllowRepos(localSrc), doctorRoutingLayerOf(ctx, in.rf))
 		}),
 		checks("orchestrator-state", "Orchestrator", func(ctx context.Context) []doctorCheck {
 			out := doctorOrchestratorBreaker(ctx, lc)

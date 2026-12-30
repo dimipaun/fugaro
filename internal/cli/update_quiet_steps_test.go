@@ -53,12 +53,18 @@ func TestOrchestratorSizeIsAWarning(t *testing.T) {
 	e, out, db, _, _ := reindexStepEngine(t)
 	drawSummary(e, out)
 	e.c = &infra.Clients{}
+	e.lc.User = "someone@example.invalid"
+	id, err := orchestratorID(t.Context(), e.lc)
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := orchestratorSizeNode(t, orchestrator.MaxStateBytes*92/100)
+	s.AgentID = id
 	raw, err := orchestrator.EncodeState(s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, err := orchestrator.PathState(e.lc.Name)
+	path, err := orchestrator.PathState(id)
 	if err != nil {
 		t.Fatal(err)
 	}

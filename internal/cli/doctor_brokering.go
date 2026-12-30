@@ -1153,7 +1153,7 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 		entries[entry] = true
 	}
 	jobs := map[string]bool{}
-	for _, profile := range slices.Sorted(maps.Keys(lc.Profiles)) {
+	for _, profile := range slices.Sorted(maps.Keys(lc.JobShapes)) {
 		for _, entry := range slices.Sorted(maps.Keys(entries)) {
 			jobs[gcp.ProfileJobName(profile, entry)] = true
 		}
@@ -1163,9 +1163,19 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 		mounting []string
 		unknown  []string
 	)
-	for _, job := range slices.Sorted(maps.Keys(jobs)) {
+	names := slices.Sorted(maps.Keys(jobs))
+read:
+	for i, job := range names {
 		refs, exists, err := be.JobSecretRefs(ctx, job)
+		var ge *googleapi.Error
 		switch {
+		case errors.As(err, &ge) && gcp.Unavailable(ge.Code):
+			// Each read waits out its own retries, so an outage would cost that
+			// wait once per job.
+			for _, left := range names[i:] {
+				unknown = append(unknown, pluginwire.Printable(left))
+			}
+			break read
 		case err != nil:
 			unknown = append(unknown, pluginwire.Printable(job))
 		case !exists:
@@ -1183,8 +1193,12 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 			Problem: fmt.Sprintf("%s is proxied, and whether %s still mounts %s could not be checked: the deployed jobs could not be read", printable, strings.Join(unknown, ", "), config.BitbucketSecret),
 			Fix:     "rerun doctor with the Cloud Run API available"}}
 	}
+	unchecked := ""
+	if len(unknown) > 0 {
+		unchecked = "; not checked: " + strings.Join(unknown, ", ")
+	}
 	return []doctorCheck{{ID: id, Severity: "warning",
-		Problem: fmt.Sprintf("%s is proxied, and %s still mounts %s: the job was applied before the flip, so its account's accessor is gone and the next deploy of it fails on the mount", printable, strings.Join(mounting, ", "), config.BitbucketSecret),
+		Problem: fmt.Sprintf("%s is proxied, and %s still mounts %s: the job was applied before the flip, so its account's accessor is gone and the next deploy of it fails on the mount%s", printable, strings.Join(mounting, ", "), config.BitbucketSecret, unchecked),
 		Fix:     "re-apply the repository so the jobs are deployed without the mount: run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout"}}
 }
 

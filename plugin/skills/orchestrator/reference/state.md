@@ -5,7 +5,7 @@
 
 ## What the document holds
 
-One document per orchestrator, in the project's Firebase Realtime Database, under `orchestrator/<id>/` — each person's own orchestrator is `<project>~<their email, with - for @ and .>`, and a named one is `<project>~<name>` (D3206, D3207). The standing backlog is the project's one, at `orchestrator/<project>/backlog`:
+One document per orchestrator, in the project's Firebase Realtime Database, under `orchestrator/<id>/` — each person's own orchestrator is `<project>~<their email, with - for @ and .>` (an address with a `.` before its `@`, or one too long or with other characters, ends in a short digest), and a named one is `<project>~<name>` (D3206, D3207). The standing backlog is the project's one, at `orchestrator/<project>/backlog`:
 
 | Path | What it is | Who writes it |
 |---|---|---|

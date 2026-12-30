@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -15,6 +16,7 @@ import (
 type QueueDB interface {
 	CAS
 	ShardDB
+	ServerNow() (time.Time, bool)
 }
 
 // MoveQueue moves the state node and every plan's node of one orchestrator into
@@ -47,6 +49,32 @@ func MoveQueue(ctx context.Context, db QueueDB, from, to, role string, dry bool)
 	return moved, kept, errors.Join(errs...)
 }
 
+// MoveTarget is the queue a move of from's goes to: to, or the queue another
+// person's cut-off move already copied an item into, which an approval both
+// hold shows. Sent to a third queue, the item could start in two.
+func MoveTarget(ctx context.Context, db QueueDB, from, to, role string) string {
+	// A queue that cannot be read holds no move back: to is the answer without it.
+	states, _ := ReadProjectStates(ctx, db, from, role)
+	i := slices.IndexFunc(states, func(s State) bool { return s.AgentID == from })
+	if i < 0 {
+		return to
+	}
+	target := to
+	for _, s := range states {
+		if s.AgentID == from || !slices.ContainsFunc(states[i].WorkItems, func(w WorkItem) bool {
+			o, ok := s.Item(w.ID)
+			return ok && w.Approved != nil && reflect.DeepEqual(o.Approved, w.Approved)
+		}) {
+			continue
+		}
+		if s.AgentID == to {
+			return to
+		}
+		target = s.AgentID
+	}
+	return target
+}
+
 func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shard, dry bool) ([]WorkItem, []string, error) {
 	src, err := NewNode(NodeOptions{DB: db, AgentID: from, Role: role, Shard: shard})
 	if err != nil {
@@ -70,6 +98,9 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 			return nil, nil, err
 		}
 		next, moved, kept := mergeQueue(t, s, copied)
+		if now, ok := db.ServerNow(); ok {
+			dropHistory(&next, now)
+		}
 		if dry {
 			return moved, kept, nil
 		}
@@ -151,21 +182,37 @@ func handOverClaim(ctx context.Context, db CAS, from, to, task string, keepFinis
 	return ErrClaimContention
 }
 
+// dropHistory makes room in a merged queue that is over a count cap, by the rules
+// every compaction drops by (Retain), so that finished work never keeps live work
+// from moving. Facts stay: they are a person's, and have no age.
+func dropHistory(s *State, now time.Time) {
+	if len(s.WorkItems) > MaxWorkItems {
+		s.WorkItems, s.Archived, _ = retainItems(*s, now)
+		pruneOrphanHolds(s)
+	}
+	if len(s.Decisions) > MaxDecisions {
+		s.Decisions = retainDecisions(s.Decisions, now)
+	}
+	if len(s.Intents) > MaxIntents {
+		s.Intents = retainIntents(*s, now)
+	}
+}
+
 // mergeQueue is dst with src's work in it, the items it took from src, and the
 // ids whose copy in dst it kept over another in src.
 //
 // Of an item both hold, the copy with more attempts stands, then the one this
 // same move wrote a moment ago (copied), then dst's: dst's daemon may have
 // worked it since a move that stopped halfway. An item dst archived is finished
-// and does not come back. Of a decision, a fact or an archived line both carry,
-// dst's stands.
+// and does not come back, unless this same move archived it (dropHistory). Of a
+// decision, a fact or an archived line both carry, dst's stands.
 func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []WorkItem, kept []string) {
 	next, src = dst.Clone(), src.Clone()
 	left := map[string]bool{}
 	for _, w := range src.WorkItems {
 		i := slices.IndexFunc(next.WorkItems, func(o WorkItem) bool { return o.ID == w.ID })
 		switch {
-		case i < 0 && slices.ContainsFunc(next.Archived, func(a Archived) bool { return a.ID == w.ID }):
+		case i < 0 && !copied[w.ID] && slices.ContainsFunc(next.Archived, func(a Archived) bool { return a.ID == w.ID }):
 			left[w.ID] = true
 			continue
 		case i < 0:

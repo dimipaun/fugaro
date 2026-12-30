@@ -768,6 +768,7 @@ test_a_pool_of_one_member_is_a_finding() {
   expect_status "$status" 1 "a pool of one member"
   expect_contains "$out" "FACT pool: FAIL" "a pool of one member: the row"
   expect_contains "$out" "lists one member" "a pool of one member: what it found"
+  expect_contains "$out" "fugaro accounts pool add --shared ${pool} " "a pool of one member: the fix"
   assert_no_run "$dir" "a pool of one member"
 }
 

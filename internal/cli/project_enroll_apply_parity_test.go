@@ -40,16 +40,16 @@ func profileJobNames(t *testing.T) []string {
 // the same profile jobs and deletes none (F4). A config with no default profile
 // is the state the add door used to plan from a different document.
 //
-// Mutation (run, restore): make createDefaultProfiles return for this door
+// Mutation (run, restore): make createDefaultJobShapes return for this door
 // again: the enrolment declares no profile job and update declares standard's.
 func TestUpdateAfterReposAddPlansNoDelete(t *testing.T) {
 	local := enrolRigLocal
-	local = strings.Replace(local, local[strings.Index(local, "profiles:"):strings.Index(local, "\nrepos:")+1], "", 1)
+	local = strings.Replace(local, local[strings.Index(local, "job_shapes:"):strings.Index(local, "\nrepos:")+1], "", 1)
 	r := enrolRigOver(t, local)
 	if _, errOut, err := r.enrol(t, enrolRepo); err != nil {
 		t.Fatalf("enrol: %v\n%s", err, errOut)
 	}
-	if disk, err := os.ReadFile(r.cfg); err != nil || !strings.Contains(string(disk), "profiles:") || !strings.Contains(string(disk), "standard:") {
+	if disk, err := os.ReadFile(r.cfg); err != nil || !strings.Contains(string(disk), "job_shapes:") || !strings.Contains(string(disk), "standard:") {
 		t.Errorf("the local config on disk holds no default profile after add (%v):\n%s", err, disk)
 	}
 	added := profileJobNames(t)

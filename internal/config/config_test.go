@@ -1478,7 +1478,7 @@ func TestAdversarialRoundsDefaultAndBounds(t *testing.T) {
 
 // TestRetiredWorkflowKeysWarn (IM1, F9, R3): the five keys a repository's file
 // may no longer decide decode and are ignored, each with one warning naming
-// the job profile and the catalog entry the workflow runs on, and nothing
+// the job shape and the catalog entry the workflow runs on, and nothing
 // refused — an unmigrated branch still runs. The warning is the one AS7's
 // catalog.IgnoredRepoKeys prints (this file's IgnoredWorkflowKeys is the
 // sentence both read), so `fugaro validate` and `fugaro update` say the same
@@ -1494,7 +1494,7 @@ git:
   provider: github
 workflows:
   web:
-    job_profile: big
+    job_shape: big
     checkout: shared
     image: { apt: [libvips-dev], setup: ["make deps"] }
     resources: { cpu: 4, memory: 8Gi }
@@ -1520,7 +1520,7 @@ workflows:
 		workflow string
 		want     []string
 	}{
-		{"web", []string{"image:", "checkout:", "resources:", "rebuild:", "profile big", "entry " + DefaultCatalogEntry, "fugaro image add"}},
+		{"web", []string{"image:", "checkout:", "resources:", "rebuild:", "job shape big", "entry " + DefaultCatalogEntry, "fugaro image add"}},
 		{"api", []string{"rebuild:", "entry webkit", "fugaro image add"}},
 		{"docs", []string{"dockerfile:", "entry " + DefaultCatalogEntry, "fugaro image add"}},
 		// A written checkout: is the drop's own condition, whatever kind it
@@ -1558,8 +1558,8 @@ workflows:
 		t.Fatalf("problems = %v, want none", problems)
 	}
 	warns := IgnoredWorkflowKeys(plain.Workflows["server"])
-	if len(warns) != 1 || !strings.Contains(warns[0], "profile "+DefaultJobProfile) || !strings.Contains(warns[0], "entry "+DefaultCatalogEntry) {
-		t.Errorf("warnings = %v, want one naming the default profile %q and entry %q", warns, DefaultJobProfile, DefaultCatalogEntry)
+	if len(warns) != 1 || !strings.Contains(warns[0], "job shape "+DefaultJobShape) || !strings.Contains(warns[0], "entry "+DefaultCatalogEntry) {
+		t.Errorf("warnings = %v, want one naming the default job shape %q and entry %q", warns, DefaultJobShape, DefaultCatalogEntry)
 	}
 
 	// A workflow that writes none of them is warned about nothing.

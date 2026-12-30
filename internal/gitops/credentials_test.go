@@ -83,7 +83,7 @@ func TestCredentialsCloneFetchAndPushOverHTTP(t *testing.T) {
 	if err := repo.CommitEmpty(ctx, "work"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := testutil.Git(t, remote.Bare, "rev-parse", "refs/heads/fugaro/x"), testutil.Git(t, dir, "rev-parse", "HEAD"); got != want {

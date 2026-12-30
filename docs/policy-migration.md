@@ -11,7 +11,7 @@ reader refuses it rather than acting on half of it. And until 0.15.0 the only
 way forward was `fugaro project policy publish --delete` followed by a fresh
 `fugaro project policy publish` — a deletion, and one that loses every field
 the owner had edited into the node by hand (`allow_repos`, `clone_urls`,
-`routing`, profiles, accounts, blocks no release models).
+`routing`, job shapes, accounts, blocks no release models).
 
 ## What `fugaro update` does to an older node
 
@@ -35,7 +35,7 @@ deleting it:
    derives both from the local config with the publisher's own functions and
    patches them into the node **before** migrating it, so the operator is not
    sent back to a republish they do not need. It does that whether or not the
-   migration would have refused: a node whose profiles mount no Bitbucket
+   migration would have refused: a node whose job shapes mount no Bitbucket
    credential migrates cleanly without the block, and the runs that read the
    migrated node afterwards would fail closed on a block a publish would have
    written. Only a member the node does not already carry is written, so a

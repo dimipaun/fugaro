@@ -1,7 +1,7 @@
-# Project Claude accounts: one OAuth token per (profile, account)
+# Project Claude accounts: one OAuth token per (job shape, account)
 
 Status: **0.9.0, released.** The released Fugaro is 0.52.0, and 0.9.0 is the first release any of this page works on:
-the `claude_accounts` field inside a profile, the `accounts` block in the published policy and the
+the `claude_accounts` field inside a job shape, the `accounts` block in the published policy and the
 jobs they name all ship in 0.9.0 (policy version 3,
 [`internal/projectpolicy/version.go`](../internal/projectpolicy/version.go)), and a 0.8.x binary
 reads none of it. The page is kept out
@@ -9,8 +9,8 @@ of the docs hub on the site until the hub lists it, and every command below is a
 `fugaro` binary. The design it documents is
 [project-named-oauth-tokens/spec.md](project-named-oauth-tokens/spec.md).
 
-**Retired since job-model P5:** a profile is cpu and memory. `profiles.<p>.claude_accounts` is
-ignored and `fugaro update` removes it; the account rules below that name a profile are history.
+**Retired since job-model P5:** a job shape is cpu and memory. `job_shapes.<shape>.claude_accounts` is
+ignored and `fugaro update` removes it; the account rules below that name a job shape are history.
 
 Every command on this page is labelled with **where it runs**, because the two are different
 machines with different files:
@@ -55,8 +55,8 @@ A named account is:
   Fugaro project, in the project's own Secret Manager. That is the copy a shared job can mount;
   a repository's own copy does not reach it (§2).
 - **a job**: `fugaro setup` deploys one Cloud Run job and one job service account per
-  `(profile, provider, account)`. The profile's no-account job — the job every profile keeps — holds
-  the `default` account's token exactly when the profile lists `default`; every named account gets a
+  `(job shape, provider, account)`. The job shape's no-account job — the job every job shape keeps — holds
+  the `default` account's token exactly when the job shape lists `default`; every named account gets a
   job of its own.
 - **one token per job, mounted by the platform**: the account's token is a static `secret_env`
   entry of the job's container, so it is there from the start of every run of that job and no run
@@ -76,7 +76,7 @@ A named account is:
   account: an agent's session on a managed project is refused, with the line to run.
 
 Which credential a run holds is therefore decided **before** it starts, by which job it is launched
-onto. A repository that must run as another account belongs on a profile that serves it.
+onto. A repository that must run as another account belongs on a job shape that serves it.
 
 ## 2. Add an account: one command
 
@@ -92,7 +92,7 @@ nothing, and in a checkout whose `fugaro.yaml` has `gcp_project:` it needs no lo
 
 That one command is the whole of it, and it is the path this page is about. It writes both
 declarations of §3 — the account's `claude_accounts.<name>` entry and the name in one
-profile's `claude_accounts` — and does the rest in the same run: the token is stored **project-wide**
+job shape's `claude_accounts` — and does the rest in the same run: the token is stored **project-wide**
 as a new version of `claude-oauth-token-<name>`, and the installation is converged on the account —
 the policy node published, the account's job deployed, this checkout's repository root moved —
 through the stages `fugaro update` runs, behind one confirmation. Its last line says what is left: a
@@ -136,7 +136,7 @@ prompt, never from an argument, a flag or the environment.
 **What the command does not do:**
 
 - **The `default` account's token**, which the unsuffixed name carries and `accounts add` will not
-  define — `default` is a legal reference for a profile and an illegal definition — so it is stored
+  define — `default` is a legal reference for a job shape and an illegal definition — so it is stored
   by hand, project-wide, and `project_secrets` is what says which repositories it is for:
 
   ```bash
@@ -179,7 +179,7 @@ Both blocks live in the operator's local config — `~/.config/fugaro/projects/<
 installation, operator-only, never published to the runs bucket.
 
 `fugaro accounts add` writes two keys in them: the account's own entry and the name in one
-profile's `claude_accounts`. The rest is written by hand — the profile's own `allow_repos`, which
+job shape's `claude_accounts`. The rest is written by hand — the job shape's own `allow_repos`, which
 the command requires to be there but never writes — and §4's rules hold either way.
 
 **The account**, next to `providers` and `project_secrets`:
@@ -199,11 +199,11 @@ removes a leftover `allow_data_to` from the local config, and a copy a previous 
 read and ignored. `default` is reserved and may not appear as a key of `claude_accounts`; its token
 is the unsuffixed `claude-oauth-token`.
 
-**The profile**, which is where the project says which accounts a shared job serves:
+**The job shape**, which is where the project says which accounts a shared job serves:
 
 ```yaml
 # per installation: the project's local config
-profiles:
+job_shapes:
   standard:
     provider: github
     claude_accounts:
@@ -214,15 +214,15 @@ profiles:
       - github/acme/tools
 ```
 
-`profiles.<p>.claude_accounts` is a new field inside a profile entry, and it is the whole of how a
-profile states accounts: `fugaro setup` deploys one job per entry (plus the profile's no-account
-job), and a Claude OAuth token in a profile's `secrets:` is still refused — that field is not how a
-profile mounts a token. The profile's `allow_repos` is the repositories that profile admits, and
+`job_shapes.<shape>.claude_accounts` is a new field inside a job shape entry, and it is the whole of how a
+job shape states accounts: `fugaro setup` deploys one job per entry (plus the job shape's no-account
+job), and a Claude OAuth token in a job shape's `secrets:` is still refused — that field is not how a
+job shape mounts a token. The job shape's `allow_repos` is the repositories that job shape admits, and
 **every account it lists has to cover every one of them** (§4): every account serves every
 repository the project admits, so the example above is valid.
 
-**No repository or profile names an account's repositories.** The published `accounts.<name>.allow_data_to`
-is derived from the project's `allow_repos`: a profile's or a repository's list never widens or
+**No repository or job shape names an account's repositories.** The published `accounts.<name>.allow_data_to`
+is derived from the project's `allow_repos`: a job shape's or a repository's list never widens or
 narrows it (§4), and there is no `repos.<owner/name>.claude_accounts` key — a
 per-repository job is served by the same call-time rule as a shared one, so a repository that keeps
 its own job needs no entry to be admitted to an account.
@@ -242,26 +242,26 @@ repositories themselves; neither publish nor update pairs a repository with an a
 
 ## 4. The rules `publish` and `fugaro setup` enforce
 
-The `accounts` block and the profile field are not written by hand
+The `accounts` block and the job shape field are not written by hand
 into the policy: both are
 derived and checked by `fugaro project policy publish` (per installation) and by `fugaro setup`
-(per installation, and `fugaro update` for a repository), which validate the profiles
+(per installation, and `fugaro update` for a repository), which validate the job shapes
 they are about to deploy against the same block. The rules, and what a refusal says:
 
-- **Every listed account is a defined account.** An account named by a profile but missing from
+- **Every listed account is a defined account.** An account named by a job shape but missing from
   `claude_accounts` (or, for `default`, from `project_secrets`) names a token whose repositories
-  are undecidable, and a job whose account nothing describes. The refusal names the profile and the
+  are undecidable, and a job whose account nothing describes. The refusal names the job shape and the
   block to edit.
-- **The subset rule (D3).** A profile that lists accounts must write **its own exact
+- **The subset rule (D3).** A job shape that lists accounts must write **its own exact
   `allow_repos`**, with no wildcard, and **every account it lists must cover every repository on
-  that list**. A profile's list may only narrow what its accounts cover — the account is the
+  that list**. A job shape's list may only narrow what its accounts cover — the account is the
   credential, and a repository the account does not cover is one whose run the token must never
   reach. An absent list means "the project's", which no account is required to cover, so it cannot
   be decided and is refused.
-- **No Anthropic API key beside the accounts (D4).** A profile that lists `claude_accounts` may not
+- **No Anthropic API key beside the accounts (D4).** A job shape that lists `claude_accounts` may not
   also mount `anthropic-api-key` (in either spelling): an account job holds its account's token, and
   a key beside it is a credential no run of that job can use — and which credential the job
-  serves would stop being answerable from the profile.
+  serves would stop being answerable from the job shape.
 - **An account may not be named `bitbucket-token`.** It is the one name a credential of the platform
   goes by that an account may not take. `bitbucket-token` is the upstream git token's
   (`ReservedSecrets`: the credential the proxy forwards with; git operations go through the service, and a job's mount of it stays until release 2); an
@@ -278,7 +278,7 @@ they are about to deploy against the same block. The rules, and what a refusal s
   its own name.
 - **An account may not be named so that its name ends in `-review`.** The suffix is the review-only
   job variant's (`internal/config`'s `ReviewVariantSuffix`): `fugaro update` deploys, beside every
-  `(profile, provider, account)` job, a variant of that job whose account segment carries the suffix
+  `(job shape, provider, account)` job, a variant of that job whose account segment carries the suffix
   — the container a project's own senior review runs on, which mounts no credential at all. Since
   0.19.0 that container has a reader: the independent cloud senior review of a pull request runs on
   an account's variant, and it refuses until the installation's credentials service is enabled and
@@ -287,26 +287,26 @@ they are about to deploy against the same block. The rules, and what a refusal s
   of `acme-personal`'s variant, and the variant would run as an account whose coding job mounts the
   GitHub App key — the one thing it exists not to be. The name is refused where it is written:
   `fugaro accounts add` and `fugaro validate` refuse the key of `claude_accounts`, and `fugaro
-  project policy publish` refuses a profile that lists it or an `accounts` entry of that name.
+  project policy publish` refuses a job shape that lists it or an `accounts` entry of that name.
   **Fix:** rename the account (and store its token under the new name). Only the suffix is refused —
   a name that merely mentions review is an ordinary account name.
 
-The subset rule is an **intersection, not a union**: a profile is not "some account of mine carries
+The subset rule is an **intersection, not a union**: a job shape is not "some account of mine carries
 this repository" — the repositories it admits are the ones **every** account it lists carries. So a
-profile whose list names a repository that even one of its accounts does not carry is refused at
+job shape whose list names a repository that even one of its accounts does not carry is refused at
 publish, with a refusal naming both lists and the
-repository in one and not the other: the repair is the profile's `allow_repos`, and the operator
+repository in one and not the other: the repair is the job shape's `allow_repos`, and the operator
 meets that decision where they make it rather than at a run. The project's `allow_repos` is the
-bound either way: nothing a profile or a repository names widens the published
+bound either way: nothing a job shape or a repository names widens the published
 `accounts.<name>.allow_data_to` beyond it (§3).
 
 ## 5. What `fugaro setup` deploys, and the version-3 rollout
 
 **Per installation** (and for a repository, out of its checkout, under `fugaro update`), `fugaro setup` deploys
-one Cloud Run job and one job service account per `(profile, provider, Claude account)`. The account
+one Cloud Run job and one job service account per `(job shape, provider, Claude account)`. The account
 is the last segment of the job's name (`gcp.ProjectJobName`), and the job's service account holds
 `secretAccessor` on its own account's secret and on no other account's — that is the whole of who
-can read a value. A profile that lists no accounts deploys exactly what it deployed before.
+can read a value. A job shape that lists no accounts deploys exactly what it deployed before.
 
 **The rest of this section is history:** a 0.8.x installation moving onto 0.9.0, or one that has just
 done so, was the case this rollout was written for, and an installation already past it has nothing
@@ -382,7 +382,7 @@ Read it back per installation:
 fugaro project policy show
 ```
 
-It prints the profiles and, for each account the config names, the repositories its token may be
+It prints the job shapes and, for each account the config names, the repositories its token may be
 used by — every repository the project admits (§3). An account that reaches no enrolled repository is not published: it is one no call could select, and a block
 entry for it would publish a list on a node every run of the project can read.
 
@@ -432,12 +432,12 @@ launcher that started it.
 launched: no claim was taken, no budget token was minted and Cloud Run was not called"* — and each
 names the fix:
 
-- *The profile does not serve the account this run's credential selects.* The message says which
+- *The job shape does not serve the account this run's credential selects.* The message says which
   account the run's own credential is, that a project job's account is fixed where the job is
-  deployed (one job per (profile, provider, account), mounted as `CLAUDE_CODE_OAUTH_TOKEN`), and
-  what the profile's `claude_accounts` does list. **Fix:** add the account to
-  `profiles.<p>.claude_accounts` in the project's local config, store its token and publish again
-  (per installation) — or run this repository on a profile that serves the account it selects.
+  deployed (one job per (job shape, provider, account), mounted as `CLAUDE_CODE_OAUTH_TOKEN`), and
+  what the job shape's `claude_accounts` does list. **Fix:** add the account to
+  `job_shapes.<shape>.claude_accounts` in the project's local config, store its token and publish again
+  (per installation) — or run this repository on a job shape that serves the account it selects.
 - *The account's list does not cover this repository.* The message names the shared job, the account
   whose token it holds, `accounts.<name>.allow_data_to` and the repository that is not on it, and says
   the block is derived at publish from the project's local config. **Fix:** the project's owner's —
@@ -446,7 +446,7 @@ names the fix:
 
 **The runner (inside the job).** Four rules, each a way for the job and the run to disagree:
 
-- *The job holds no Claude token* (the no-account job of a profile that does not list `default`)
+- *The job holds no Claude token* (the no-account job of a job shape that does not list `default`)
   while the run's own configuration selects an account: the run would start with no credential at
   all. The run stops rather than authenticating as something its own configuration did not choose.
 - *The job holds another account's token*: the run would hold a credential its own configuration
@@ -515,9 +515,9 @@ fugaro project policy publish
 ```
 
 The list is derived from that field at publish — never hand-edited on the node — and both gates
-read the published list. The profile's own `allow_repos` must still be covered by every account it
-lists (§4), so widening an account alone changes nothing about what a profile admits; narrowing one
-below the profile's list is refused.
+read the published list. The job shape's own `allow_repos` must still be covered by every account it
+lists (§4), so widening an account alone changes nothing about what a job shape admits; narrowing one
+below the job shape's list is refused.
 
 ## 9. What `fugaro doctor` reports
 
@@ -549,14 +549,14 @@ radius (§1), and `accounts.<name>.allow_data_to` plus the two gates are what bo
 
 ## 11. Limits of this release
 
-- **0.8.x does not read any of it.** The profile field, the `accounts` block and the jobs ship in
+- **0.8.x does not read any of it.** The job shape field, the `accounts` block and the jobs ship in
   0.9.0; an older binary meeting a version-3 policy refuses it and says which release reads it
   (§5).
 - **A GitHub run on a shared job reaches its provider, and it is still not a per-repository job.**
-  Every job of a **github** profile carries the App's **ID** in its environment —
+  Every job of a **github** job shape carries the App's **ID** in its environment —
   `FUGARO_GITHUB_APP_ID` (`providers.EnvGitHubAppID`), resolved from the installation's local config
   by `projectJobGitHubAppID` ([`internal/infra/projectjobs.go`](../internal/infra/projectjobs.go),
-  owner ruling of 2026-10-17, plan task 3.5 step 4) — and the key is the profile's project-wide
+  owner ruling of 2026-10-17, plan task 3.5 step 4) — and the key is the job shape's project-wide
   `github-app-key` mount, so the provider the run opens has both halves of the credential it is
   built from; `fugaro setup` refuses a config that records no App ID, or two different ones, rather
   than deploy a job whose runs would halt. `checkout: clone` is **shipped in 0.9.0** (`cloneShipped`,
@@ -567,14 +567,14 @@ radius (§1), and `accounts.<name>.allow_data_to` plus the two gates are what bo
   no `FUGARO_CHECKOUT` (which no run reads any more: whether a run clones is the absence of a usable
   baked checkout, D3440), no local compute-price override, the default budget grace, and no
   repository-level
-  `workflows.<n>.secrets` — only the profile's project-wide ones. The model variables are no longer
+  `workflows.<n>.secrets` — only the job shape's project-wide ones. The model variables are no longer
   among them: the routes, the price overrides and the allow-list a run on a shared job goes by are
   the published policy's (`fugaro project policy publish` writes them, and `internal/runner`'s
   `resolvePolicy` reads them and cuts the routes to the repository the run is for), so a run whose
   coder a provider serves resolves it on a shared job as it does on its own — the node, not the
   launching machine's config, is what says where a repository's code goes and what its calls are
   charged at, because a launcher can write neither the route nor the price without sending the
-  profile's provider key and the repository's code to a host of its own choosing or pricing its way
+  job shape's provider key and the repository's code to a host of its own choosing or pricing its way
   around the owner's cap. **The account
   gates are not what admits such a run, and no live check has proved one end to end on a shared
   job:** the check that would (the plan's own, `docs/project-centric/implementation-plan.md` Task 3.7)
@@ -621,7 +621,7 @@ it stores.** `--type claude-oauth` stores the account's own token as above; `--t
 `--type anthropic` read a **key exactly as the token is read** — from stdin, or at the hidden prompt
 on your terminal, and never from an argument, a flag or the environment — and store it project-wide
 under the credential's own derived name, `credential-<name>-key`, rather than the account's. A key
-credential is added to **no** profile's list and rides no job of its own: what serves its key is the
+credential is added to **no** job shape's list and rides no job of its own: what serves its key is the
 half its type names ([multi-model.md](multi-model.md) §"Crafts, credentials and pools"), which is
 also what the command's last line says. **What serves the key is not the `add` alone.** The
 credentials service reads the bundle and nothing else, so an `anthropic` key is served once
@@ -799,7 +799,7 @@ what names an account as a choice, in **your local project config**:
 - `default_claude_account`;
 - each `stages.<stage>.claude_account`;
 - each `crafts.<craft>.access` (§14);
-- each `profiles.<profile>.claude_accounts` entry (§3).
+- each `job_shapes.<shape>.claude_accounts` entry (§3).
 
 ```bash
 # per installation, in your own terminal
@@ -908,7 +908,7 @@ predates the table still resolves.
   decisions (D1 to D10) and its threat model.
 - [named-oauth-tokens/spec.md](named-oauth-tokens/spec.md) — the repository-level feature this
   one carries to the project job.
-- [repo-settings.md](repo-settings.md) — profiles, `job_profile` and the repo settings, and which
+- [repo-settings.md](repo-settings.md) — job shapes, `job_shape` and the repo settings, and which
   layer may write each craft key.
 - [multi-model.md](multi-model.md) — the provider route a craft's access may name, and the gateway
   that serves it.

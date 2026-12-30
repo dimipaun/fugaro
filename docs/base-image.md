@@ -76,7 +76,7 @@ workflows:
         - ./gradlew --no-daemon integrationTest
 ```
 
-`fugaro-services start` runs them as `fugaro`, on loopback, under `/tmp` (which is memory on Cloud Run: count it in the job profile's size). Its settings are at the top of `fugaro-services`.
+`fugaro-services start` runs them as `fugaro`, on loopback, under `/tmp` (which is memory on Cloud Run: count it in the job shape's size). Its settings are at the top of `fugaro-services`.
 
 **A fenced build cannot reach a package registry on its own; the entry's `egress` list is the narrow way out.** A fenced command — the agent, `commands.build`, `commands.test`, a workflow's setup — runs with no network, so a Maven, Gradle, npm or pip build that downloads anything fails. An entry may name the hosts its fenced commands may reach:
 

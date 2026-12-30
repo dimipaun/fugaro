@@ -309,7 +309,7 @@ func TestSharedCheckoutShippedFollowsTheFlag(t *testing.T) {
 // (F9): every value of the retired key decodes and is ignored, so a workflow
 // that writes checkout: shared — with or without the dependency-layer keys
 // the kind used to be judged by — resolves with no problems, the resolution
-// names the key it dropped, and the job runs the same job profile and catalog
+// names the key it dropped, and the job runs the same job shape and catalog
 // entry as a workflow that writes nothing. The release behind refused the
 // kind until one shipped a shared image; IM1 lifts that, so an unmigrated
 // branch still runs.

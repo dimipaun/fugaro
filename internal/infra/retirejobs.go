@@ -47,12 +47,12 @@ const (
 
 // ProjectJobRetiredCause is why a project job is retired, in the user's
 // words: the configuration stopped naming its (profile, provider, account).
-const ProjectJobRetiredCause = "no profile, provider and account names this job any more: the config no longer declares it"
+const ProjectJobRetiredCause = "no job shape, provider and account names this job any more: the config no longer declares it"
 
 // ProfileJobRetiredCause is the same for a profile job (J2b), which has no
 // provider and no account to lose: the configuration stopped naming the
 // (profile, catalog entry) it deploys for.
-const ProfileJobRetiredCause = "no profile and catalog entry names this job any more: the config no longer declares it"
+const ProfileJobRetiredCause = "no job shape and catalog entry names this job any more: the config no longer declares it"
 
 // ProjectJobRetiredKind is the Kind of a retired instance's own Cloud Run
 // job. The rows beside it — the service account and the grants — keep the

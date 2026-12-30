@@ -2,13 +2,17 @@ package runner_test
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -175,6 +179,133 @@ func TestPersonCommits(t *testing.T) {
 		a := h.personCommits(t, "a.txt")
 		h.follows(t, follow2ID, followID)
 		h.wantList(t, true, a)
+	})
+}
+
+// A push that lands after its run stopped looking is that run's own, though the
+// next run's task names an older one as the last that pushed.
+func TestALatePushIsNotAPersons(t *testing.T) {
+	// cut makes followID's push one that landed late.
+	cut := func(rec *runstore.Record) { rec.CutHead, rec.PushedHead = rec.PushedHead, "" }
+	retry := func(t *testing.T, h *fuHarness) {
+		t.Helper()
+		h.followUpRecipe(t, follow2ID, runID, "Go on.", nil, func(s *task.Spec) { s.PreviousRunNewest = false })
+		rec, err := h.run(t, implement("retry"), review("ship", 0))
+		mustReady(t, rec, err)
+	}
+	harness := func(t *testing.T) *fuHarness {
+		h := followUpHarness(t, "", nil)
+		h.deps.Bucket = blobx.Wrap(h.bucket)
+		return h
+	}
+	t.Run("alone", func(t *testing.T) {
+		h := harness(t)
+		h.follows(t, followID, runID)
+		h.editRecord(t, followID, cut)
+		retry(t, h)
+		h.wantList(t, false)
+	})
+	t.Run("between a person's commits", func(t *testing.T) {
+		h := harness(t)
+		a := h.personCommits(t, "a.txt")
+		h.follows(t, followID, runID)
+		h.editRecord(t, followID, cut)
+		b := h.personCommits(t, "b.txt")
+		retry(t, h)
+		h.wantList(t, false, a, b)
+	})
+	t.Run("no list on the way", func(t *testing.T) {
+		h := harness(t)
+		a := h.personCommits(t, "a.txt")
+		h.follows(t, followID, runID)
+		h.editRecord(t, followID, func(rec *runstore.Record) { cut(rec); forgetList(rec) })
+		retry(t, h)
+		h.wantList(t, false, a)
+	})
+	t.Run("another branch's run", func(t *testing.T) {
+		h := harness(t)
+		h.follows(t, followID, runID)
+		own := h.branchCommits(t, h.remoteTip(t))
+		h.editRecord(t, followID, func(rec *runstore.Record) { cut(rec); rec.Branch = "fugaro/" + followID })
+		retry(t, h)
+		h.wantList(t, false, own[len(own)-1])
+	})
+	t.Run("an older run's, under a newer one that never landed", func(t *testing.T) {
+		h := harness(t)
+		h.follows(t, followID, runID)
+		h.editRecord(t, followID, cut)
+		const newerID = "20260927-093000-f009"
+		if err := runstore.Open(h.bucket, repoSlug, newerID).WriteRecord(context.Background(), &runstore.Record{
+			Version: 1, RunID: newerID, Branch: "fugaro/" + runID, CutHead: strings.Repeat("a", 40),
+			FollowUp: &runstore.FollowUp{PR: 1, PreviousRun: runID, StartSHA: h.first.PushedHead},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		retry(t, h)
+		h.wantList(t, false)
+	})
+	for name, branch := range map[string]string{
+		"an unreadable record":                     "fugaro/" + runID,
+		"an unreadable record of another branch":   "fugaro/" + followID,
+		"an unreadable record of a run with no PR": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := harness(t)
+			h.follows(t, followID, runID)
+			own := h.branchCommits(t, h.remoteTip(t))
+			store := runstore.Open(h.bucket, repoSlug, followID)
+			spec, err := store.ReadTask(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.Branch = branch; branch == "" {
+				spec.PR, spec.PreviousRun, spec.PreviousRunNewest = 0, "", false
+			}
+			if err := store.WriteTask(context.Background(), spec); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.bucket.WriteAll(context.Background(), store.Prefix()+"result.json", []byte("{"), nil); err != nil {
+				t.Fatal(err)
+			}
+			retry(t, h)
+			h.wantList(t, branch == "fugaro/"+runID, own[len(own)-1])
+		})
+	}
+	for name, newer := range map[string]int{"within the cap": runner.LateRunReads - 1, "past the cap": runner.LateRunReads} {
+		t.Run(name, func(t *testing.T) {
+			h := harness(t)
+			h.follows(t, followID, runID)
+			own := h.branchCommits(t, h.remoteTip(t))
+			h.editRecord(t, followID, cut)
+			for i := range newer {
+				id := fmt.Sprintf("20260927-093000-%04x", i)
+				if err := runstore.Open(h.bucket, repoSlug, id).WriteRecord(context.Background(),
+					&runstore.Record{Version: 1, RunID: id, Branch: "fugaro/" + id}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			retry(t, h)
+			if newer < runner.LateRunReads {
+				h.wantList(t, false)
+			} else {
+				h.wantList(t, true, own[len(own)-1])
+			}
+		})
+	}
+	t.Run("the previous run's own, over an earlier push", func(t *testing.T) {
+		h := harness(t)
+		h.follows(t, followID, runID)
+		h.editRecord(t, followID, func(rec *runstore.Record) {
+			rec.CutHead, rec.PushedHead = rec.PushedHead, rec.FollowUp.StartSHA
+		})
+		h.follows(t, follow2ID, followID)
+		h.wantList(t, false)
+	})
+	t.Run("the previous run's own, that never landed", func(t *testing.T) {
+		h := harness(t)
+		h.editRecord(t, runID, func(rec *runstore.Record) { rec.CutHead = strings.Repeat("a", 40) })
+		h.follows(t, followID, runID)
+		h.wantList(t, false)
 	})
 }
 

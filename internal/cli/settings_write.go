@@ -472,7 +472,7 @@ func announceSettingsWrite(cmd *cobra.Command, managed bool, what string) error 
 
 // settingsLocalFile is the selected local project config and the file it lives
 // in: what every family that edits the person's own dotfile writes — `models
-// add` and `models rm`, `workspace add`, `project profile` and `project
+// add` and `models rm`, `workspace add`, `project job-shape` and `project
 // routing`. A project selected from a layer and with no file of its own has
 // nothing to edit, which is a refusal and not an empty edit. what names the
 // commands in that refusal, so each family's sentence names its own commands

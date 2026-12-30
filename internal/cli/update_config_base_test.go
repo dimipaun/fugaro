@@ -39,7 +39,7 @@ func TestRetiredKeyRemovalsLeaveTheRunsBaseJoined(t *testing.T) {
 		remove     func(*initEngine)
 	}{
 		{"proxy key", "project_secrets:\n  " + config.BitbucketSecret + ": { allow_data_to: [acme/other], proxy: true }\n", (*initEngine).removeProxyKey},
-		{"profile keys", retiredLocalKeysYAML, (*initEngine).removeRetiredLocalProfileKeys},
+		{"profile keys", retiredLocalKeysYAML, (*initEngine).removeRetiredLocalJobShapeKeys},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := updateRig(t)

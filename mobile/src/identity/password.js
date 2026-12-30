@@ -2,11 +2,11 @@
 // See mobile/LICENSE.md for the terms.
 // Email and password at the identity project (mobile sign-in plan, S2).
 //
-// **A refusal here never says whether an address has an account.** Firebase's
-// own reasons do (`EMAIL_NOT_FOUND`), and whether it sends them depends on a
-// setting of the project this app cannot read, so none is passed on: a sign-in
-// has one refusal for every wrong pair, and a reset for an unknown address
-// answers as one that was sent.
+// **Firebase's own reasons (`EMAIL_NOT_FOUND`) are not passed on**, and whether it
+// sends them depends on a setting of the project this app cannot read. A sign-in
+// has one refusal for every wrong pair, and a reset for an unknown address answers
+// as one that was sent. Two answers still tell: `NOT_CREATED` comes only for an
+// address that has an account, and a reset is `RATE_LIMITED` only for one.
 
 import { HTTP_CODES } from './http.js';
 import {
@@ -137,7 +137,7 @@ export async function openPassword({ email, password, create, ...options }) {
 
 /** The session a renewal of `session` answered, which is how a confirmed address is learned. */
 export function renewedPassword(session, renewed) {
-  if (!renewed.ok) return renewed.code === PROVIDER_CODES.SIGN_IN_REFUSED ? refusedAs(SESSION, 0, renewed.reason) : renewed;
+  if (!renewed.ok) return renewed.code === PROVIDER_CODES.SIGN_IN_REFUSED ? refusedAs(SESSION, renewed.status, renewed.reason) : renewed;
   const next = sessionOf(renewed.tokens);
   return next.ok && next.session.sub !== session.sub ? refuse(C.BAD_RESPONSE) : next;
 }

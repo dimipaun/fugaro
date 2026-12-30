@@ -91,7 +91,7 @@ func TestPatchingStagesLeaveAStaleFileStale(t *testing.T) {
 		rg, e := stale(t, map[string]any{"version": projectpolicy.Version, "allow_repos": []any{"github/acme/app"},
 			"job_shapes": map[string]any{"standard": map[string]any{"provider": "github", "claude_accounts": []any{"default"}}}})
 		out := atTerminal(t, e, "")
-		e.removeRetiredProfileKeys(t.Context())
+		e.removeRetiredJobShapeKeys(t.Context())
 		check(t, rg, e, out.String())
 	})
 }

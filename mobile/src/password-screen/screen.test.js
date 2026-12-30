@@ -74,6 +74,16 @@ test('the fields ask for the right keyboard, autofill and secure entry', () => {
   }
 });
 
+test('“next” on the email keyboard moves to the password', () => {
+  const { of, calls } = draw();
+  let focused = 0;
+  of(S.PASSWORD).props.ref.current = { focus: () => { focused += 1; } };
+  assert.equal(of(S.EMAIL).props.returnKeyType, 'next');
+  of(S.EMAIL).props.onSubmitEditing();
+  assert.equal(focused, 1);
+  assert.deepEqual(calls, []);
+});
+
 test('every control and field is labelled, and every string is inside a Text', () => {
   for (const step of steps) {
     for (const node of draw({ step }).nodes) {

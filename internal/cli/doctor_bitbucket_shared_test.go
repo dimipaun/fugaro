@@ -15,7 +15,7 @@ import (
 
 // bitbucketOwnTokenSharedConfig is the local config the own-copy check reads:
 // one Bitbucket repository of the project, with the provider recorded so its
-// slug and its job profile can be resolved.
+// slug and its job shape can be resolved.
 const bitbucketOwnTokenSharedConfig = "repos:\n  workspace-a/repo-a: { provider: bitbucket, workflows: [app] }\n"
 
 // bitbucketOwnTokenSharedPolicy is a published node whose one profile is a
@@ -24,7 +24,7 @@ const bitbucketOwnTokenSharedConfig = "repos:\n  workspace-a/repo-a: { provider:
 func bitbucketOwnTokenSharedPolicy() *projectpolicy.Policy {
 	return doctorPolicy(func(p *projectpolicy.Policy) {
 		p.AllowRepos = []string{"bitbucket/workspace-a/*"}
-		p.Profiles = map[string]projectpolicy.Profile{"standard": {JobProfile: config.JobProfile{CPU: 1, Memory: "512Mi"}}}
+		p.JobShapes = map[string]projectpolicy.JobShape{"standard": {JobShape: config.JobShape{CPU: 1, Memory: "512Mi"}}}
 	})
 }
 

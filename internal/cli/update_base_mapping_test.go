@@ -103,7 +103,7 @@ func TestUpdateKeepsTheResolvedEntrysJobDeclared(t *testing.T) {
 		jobModelInlineEntry(config.DefaultCatalogEntry, nil, false),
 		jobModelInlineEntry("team", nil, true),
 	}}
-	e.lc.Profiles = map[string]config.JobProfile{"standard": {}}
+	e.lc.JobShapes = map[string]config.JobShape{"standard": {}}
 	e.lc.WorkflowImages = map[string]string{baseKeyPlain: "team"}
 	publishedDefault(e, "team")
 	useJobModelRepos(t, jobModelView("bitbucket", "acme/plain", jobModelPlainYAML, nil))

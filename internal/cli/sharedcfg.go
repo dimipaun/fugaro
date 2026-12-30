@@ -576,6 +576,9 @@ func parseSharedDoc(data []byte, a SharedAnchor, project bool) (*localcfg.Config
 		return refuse("is not valid YAML: %v", err)
 	}
 	c, err := localcfg.Parse(data) // strict: an unknown key is refused here
+	if errors.Is(err, localcfg.ErrOldJobShapes) {
+		return nil, fmt.Errorf("%s: %w", what, localcfg.ErrOldJobShapes)
+	}
 	if err != nil {
 		// Parse and yaml.v3 echo keys and values as written: quoted, so
 		// the writer's text can't carry terminal escapes or newlines.

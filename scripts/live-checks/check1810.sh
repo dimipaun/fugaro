@@ -12,7 +12,7 @@
 #             --dry-run prints the plan and calls NOTHING.
 # Needs:      bash, mktemp, git, python3, perl, fugaro, gcloud. Knobs:
 #             CHECK_WAIT_SECONDS (default 7200) and CHECK_POLL_SECONDS (60).
-# Where:      project `sandbox`, NEVER `belong`, `edge-devel-dimi` or `edgeappinc`.
+# Where:      project `sandbox` only.
 # Costs:      one paid run.
 # Output:     a block ending `CHECK 1810 RESULT: PASS|FAIL|INCOMPLETE (exit N)`:
 #             0 a kill counter moved, 1 the child was killed and none moved,
@@ -20,7 +20,7 @@
 if [ -z "${BASH_VERSION:-}" ] || shopt -oq posix; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
 CHECK=1810
-PLAN="[read]      fugaro doctor --json, git: refuses belong, edge-devel-dimi and edgeappinc
+PLAN="[read]      fugaro doctor --json, git: refuses every project but sandbox
 [write]     git push: a branch check1810-<stamp> whose test command is the probe
 [PAID RUN]  fugaro run --ref that branch: runs the test once and commits check1810.txt
 [read]      gcloud storage cat .../result.json: the run's branch
@@ -29,15 +29,17 @@ LIVE_CHECK_TASK="Run \`fugaro verify test\` once. It writes check1810.txt: commi
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/test-selector.sh"
 
-SANDBOX="" PROBE="" RUN_BRANCH="" ENDED=""
+SANDBOX="" PROBE="" RUN_BRANCH="" LAUNCHED="" ENDED=""
 cleanup() {
   [ -n "$PROBE" ] || return 0
   git -C "$SANDBOX" worktree remove --force "$SCRATCH/wt" >/dev/null 2>&1
   git -C "$SANDBOX" branch -D "$PROBE" >/dev/null 2>&1
-  if [ -n "$RUN" ] && [ -z "$ENDED" ]; then
-    fact cleanup INFO "the run may still be going: when it ends, git -C $SANDBOX push origin --delete $PROBE, and close its pull request"
+  if [ -n "$LAUNCHED" ] && [ -z "$ENDED" ]; then
+    fact cleanup INFO "a run may still be going: when it ends, git -C $SANDBOX push origin --delete $PROBE, and close its pull request"
     return 0
   fi
+  [ -z "$ENDED" ] || [ -n "$RUN_BRANCH" ] ||
+    fact cleanup INFO "the branch of run $RUN was not read: if it is on origin, delete it, which closes its pull request"
   local b
   for b in "$PROBE" $RUN_BRANCH; do
     git -C "$SANDBOX" ls-remote --exit-code --heads origin "$b" >/dev/null 2>&1 || continue
@@ -58,6 +60,7 @@ ANY_REPO=yes
 CHECKOUT=$here/../../../fugarosandbox2
 begin "$@"
 command -v perl >/dev/null 2>&1 || stop "Check 1810 needs 'perl' on PATH"
+[ "$(jget "$SCRATCH/doctor.json" project.name)" = sandbox ] || stop "$CHECKOUT is not in project sandbox: Check $CHECK runs only there"
 
 SANDBOX=$CHECKOUT
 git -C "$SANDBOX" fetch -q origin "$BASE_REF" || stop "origin/$BASE_REF of $SANDBOX could not be fetched"
@@ -88,12 +91,14 @@ counters() {
 mv check1810.tmp check1810.txt
 cat check1810.txt
 PROBE_SH
-perl -pi -e 's/\btest: \[[^\]]*\]/test: ["sh check1810-probe.sh"]/; $_ = "" if /^\s*test_selection:/' "$SCRATCH/wt/fugaro.yaml"
+perl -pi -e 's/\btest: \[[^\]]*\]/test: ["sh check1810-probe.sh"]/' "$SCRATCH/wt/fugaro.yaml"
 grep -q 'sh check1810-probe.sh' "$SCRATCH/wt/fugaro.yaml" || stop "origin/$BASE_REF's fugaro.yaml has no 'test: [...]' command to replace"
 git -C "$SCRATCH/wt" add check1810-probe.sh fugaro.yaml
 git -C "$SCRATCH/wt" commit -qm "Check 1810 probe" && git -C "$SCRATCH/wt" push -q origin "$PROBE" || stop "the probe branch could not be pushed"
 
 CHECKOUT=$SCRATCH/wt BASE_REF=$PROBE
+# Set before the call: a launch that fails may still have started a run.
+LAUNCHED=yes
 launch
 finish_run
 ENDED=yes

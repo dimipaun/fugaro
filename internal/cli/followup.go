@@ -116,7 +116,8 @@ type prChain struct {
 	Publish           []string
 	PublicationInputs []task.PublicationInput
 	// PreviousNewest is whether the bucket shows no run on the pull request
-	// newer than Previous, which is only the last that pushed. It is false on
+	// newer than Previous, which is only the last that pushed, but for one
+	// cancelled before it started. It is false on
 	// any doubt (task.Spec.PreviousRunNewest).
 	PreviousNewest bool
 	// Bumped is every input pin the runs on the pull request recorded as
@@ -132,6 +133,23 @@ type prChain struct {
 
 // readRunRecord reads a run's result.json; tests replace it.
 var readRunRecord = func(ctx context.Context, s *runstore.Store) (*runstore.Record, error) { return s.ReadRecord(ctx) }
+
+// newest is the pull request's newest run, but for one cancelled before it
+// started.
+func (c *prChain) newest() runview.Row {
+	for _, r := range c.Runs {
+		if !cancelledUnstarted(r) {
+			return r
+		}
+	}
+	return runview.Row{}
+}
+
+// cancelledUnstarted reports a run cancelled before it wrote a record: it did
+// nothing to the pull request.
+func cancelledUnstarted(r runview.Row) bool {
+	return r.Status == string(runstore.StatusCancelled) && r.StartedAt == nil && !r.Pushed
+}
 
 // resolvePR finds pull request pr of slug through the runs bucket, and
 // refuses a follow-up whose context can't be trusted. exclude is a run ID
@@ -242,7 +260,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 		return nil, userErr("no run on PR #%d has pushed to %s, so there is nothing to follow up; start a new run instead", pr, c.Branch)
 	}
 	c.Previous = runs[i]
-	c.PreviousNewest = rows[0].RunID == c.Previous.RunID && !partial
+	c.PreviousNewest = c.newest().RunID == c.Previous.RunID && !partial
 	if err := checkBranchLock(ctx, env, slug, c.Branch, now, warn); err != nil {
 		return nil, err
 	}
