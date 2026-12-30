@@ -116,6 +116,11 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 		fmt.Fprintf(out, "the published %s already holds generation %d's content: nothing to do\n", d.name, gen)
 		return nil
 	}
+	if d.name == docProject {
+		if err := checkRecordedAddress(ctx, s.lc, old, s.anchor, s.warnLine); err != nil {
+			return fmt.Errorf("nothing was published: %w", err)
+		}
+	}
 	ctx = publishContext(ctx, s.lc)
 	var newGen int64
 	if d.name == docLayer {
