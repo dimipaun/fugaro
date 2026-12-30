@@ -20,6 +20,12 @@ func localCommit(t *testing.T, repo *Repo, files map[string]string) string {
 	return testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
 }
 
+// headOf is the commit HEAD names, or "" when there is none.
+func headOf(repo *Repo) string {
+	sha, _ := repo.HeadSHA(ctx)
+	return sha
+}
+
 func wantFile(t *testing.T, path, want string) {
 	t.Helper()
 	if got, err := os.ReadFile(path); err != nil || string(got) != want {

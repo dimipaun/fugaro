@@ -177,7 +177,11 @@ func (l *live) push(ctx context.Context, t *testing.T, name string) string {
 	l.mu.Lock()
 	l.branches = append(l.branches, branch)
 	l.mu.Unlock()
-	if err := l.repo.Push(ctx, branch); err != nil {
+	sha, err := l.repo.HeadSHA(ctx)
+	if err != nil {
+		t.Fatal(l.scrub(err.Error()))
+	}
+	if err := l.repo.Push(ctx, branch, sha); err != nil {
 		t.Fatal(l.scrub(err.Error()))
 	}
 	return branch

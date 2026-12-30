@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -33,6 +34,7 @@ func TestCutOffPushIsSettledFromTheRemote(t *testing.T) {
 			sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
 			ctx, stop := context.WithCancel(t.Context())
 			defer stop()
+			var cutAt time.Time
 			err := g.r.push(ctx, sha, func() error {
 				if tc.lands {
 					testutil.Git(t, g.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+roBranch)
@@ -41,10 +43,14 @@ func TestCutOffPushIsSettledFromTheRemote(t *testing.T) {
 					testutil.Git(t, g.dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
 				}
 				stop()
+				cutAt = time.Now()
 				return ctx.Err()
 			})
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("err = %v", err)
+			}
+			if took := time.Since(cutAt); took > 4500*time.Millisecond {
+				t.Errorf("settling took %s of the 10 seconds a stopped container has", took)
 			}
 			want := func(on bool) string {
 				if on {
@@ -65,11 +71,66 @@ func TestALaterPushClearsTheCutOne(t *testing.T) {
 	g := newRORig(t)
 	g.r.rec.CutHead = "1111111111111111111111111111111111111111"
 	sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
-	if err := g.r.push(t.Context(), sha, func() error { return errors.New("refused") }); err == nil || g.r.rec.CutHead == "" {
+	if err := g.r.push(t.Context(), sha, func() error { return &gitops.PushRejected{} }); err == nil || g.r.rec.CutHead == "" || g.r.rec.CutHead == sha {
 		t.Fatalf("err = %v, cut_head = %q after a refused push", err, g.r.rec.CutHead)
 	}
 	if err := g.r.push(t.Context(), sha, func() error { return nil }); err != nil || g.r.rec.CutHead != "" {
 		t.Fatalf("err = %v, cut_head = %q", err, g.r.rec.CutHead)
+	}
+}
+
+// TestDroppedPushIsSettledFromTheRemote: a push that failed while its context
+// lives, as on a network drop, is settled too, and is no failure if it landed.
+func TestDroppedPushIsSettledFromTheRemote(t *testing.T) {
+	dropped := errors.New("the remote end hung up unexpectedly")
+	for name, tc := range map[string]struct {
+		err   error
+		lands bool
+	}{
+		"landed":                        {err: dropped, lands: true},
+		"landed, read as a foreign tip": {err: gitops.ErrForeignTip, lands: true},
+		"never landed":                  {err: dropped},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRORig(t)
+			sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
+			err := g.r.push(t.Context(), sha, func() error {
+				if tc.lands {
+					testutil.Git(t, g.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+roBranch)
+				}
+				return tc.err
+			})
+			rec := g.r.rec
+			if tc.lands && (err != nil || rec.PushedHead != sha || rec.CutHead != "") ||
+				!tc.lands && (!errors.Is(err, tc.err) || rec.PushedHead != "" || rec.CutHead != sha) || rec.PushingHead != "" {
+				t.Fatalf("err = %v, pushed_head = %q, pushing_head = %q, cut_head = %q", err, rec.PushedHead, rec.PushingHead, rec.CutHead)
+			}
+		})
+	}
+}
+
+// TestSettleRetriesAFailedRead: one failed read of the remote does not end the
+// settle.
+func TestSettleRetriesAFailedRead(t *testing.T) {
+	g := newRORig(t)
+	sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	restored := make(chan error, 1)
+	err := g.r.push(ctx, sha, func() error {
+		testutil.Git(t, g.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+roBranch)
+		testutil.Git(t, g.dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+		time.AfterFunc(2*settlePoll, func() {
+			restored <- exec.Command("git", "-C", g.dir, "remote", "set-url", "origin", g.origin).Run()
+		})
+		stop()
+		return ctx.Err()
+	})
+	if rerr := <-restored; rerr != nil {
+		t.Fatal(rerr)
+	}
+	if rec := g.r.rec; !errors.Is(err, context.Canceled) || rec.PushedHead != sha || rec.PushingHead != "" {
+		t.Fatalf("err = %v, pushed_head = %q, pushing_head = %q", err, rec.PushedHead, rec.PushingHead)
 	}
 }
 
