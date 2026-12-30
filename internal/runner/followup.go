@@ -251,7 +251,8 @@ func (r *run) readBaseFile(ctx context.Context, rev, rel string) (string, error)
 }
 
 // checkPullRequest makes sure the follow-up may touch the pull request: the
-// repository is private (or its base config allows public ones), and the
+// repository is private (or its base config allows public ones, or this is
+// a resume, which reads no comments), and the
 // pull request is open, from this branch of this repository, at the
 // commit checked out. Only then are the pull request and the follow-up
 // recorded, in one save.
@@ -268,7 +269,7 @@ func (r *run) checkPullRequest(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("reading the repository: %w", err)
 	}
-	if !repoInfo.Private && !r.cfg.Followup.AllowPublic {
+	if !repoInfo.Private && !r.cfg.Followup.AllowPublic && r.spec.Resumes == "" {
 		return fmt.Errorf("follow-ups on a public repository need followup.allow_public in fugaro.yaml on %s or in the project config", r.spec.Ref)
 	}
 	pr, err := r.provider.PullRequest(ctx, n)
