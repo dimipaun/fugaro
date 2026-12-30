@@ -197,6 +197,9 @@ type run struct {
 	// pluginDirs are the laid-out plugin folders of the task's pinned skill
 	// set (skills.go), passed to coding stages; nil when it pins none.
 	pluginDirs []string
+	// sessionSkills is what each session loaded, by session ID: a fix resumes
+	// the session implement loaded its skills in (craftskills.go).
+	sessionSkills map[string]sessionSkills
 	// slug and runID are the run's own names, set at launch for a run whose
 	// identity is claimed before its store exists — the bucket opens on the
 	// run's token, so what the store would have said is known first (RS4).
@@ -7443,8 +7446,10 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	// the checkout's own settings (no --setting-sources), and not the
 	// artifact plan (R5, A4). Review mode, triage, the judge and diagnose set
 	// their own sources.
+	var skills []string
 	if req.SettingSources == nil && name != "plan" {
 		req.PluginDirs = r.pluginDirs
+		skills = r.tellCraftSkills(name, &req)
 	}
 	stopVerify := r.serveVerify(stageCtx, name, &req)
 	defer stopVerify()
@@ -7522,6 +7527,7 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	st.Round = opts.Round
 	st.Level = opts.Level
 	st.PeakMemoryBytes = peakMemory()
+	st.Skills = r.stageSkills(log, name, skills, req, res, relay)
 	r.rec.Stages = append(r.rec.Stages, st)
 	var errText any // the agent's error may carry a key an upstream echoed
 	if err != nil {

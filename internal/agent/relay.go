@@ -158,9 +158,9 @@ type relayEvent struct {
 	Model     string  `json:"model"`
 	IsError   bool    `json:"is_error"`
 	Cost      float64 `json:"total_cost_usd"`
-	// Skills is a pointer so an init that carries no skills list (nil) is
-	// told from one that carries an empty one (SkillsKnown).
-	Skills *[]string `json:"skills"`
+	// Skills is decoded by the init arm alone, so another shape of it loses
+	// no event.
+	Skills json.RawMessage `json:"skills"`
 	// ParentToolUseID is set on a sub-agent's own events; the main
 	// session's tool calls carry none (reconciliation F7).
 	ParentToolUseID string `json:"parent_tool_use_id"`
@@ -184,9 +184,11 @@ func (r *Relay) line(raw []byte) {
 	switch ev.Type {
 	case "system":
 		if ev.Subtype == "init" {
-			if ev.Skills != nil {
+			// A pointer tells null, which is no list, from an empty list.
+			var skills *[]string
+			if json.Unmarshal(ev.Skills, &skills) == nil && skills != nil {
 				r.SkillsKnown = true
-				r.Skills = *ev.Skills
+				r.Skills = *skills
 			}
 			r.log.Info(r.msg("session "+r.redact(ev.SessionID)+", model "+r.redact(ev.Model), relayToolBytes), "event", "init")
 		}
@@ -257,10 +259,10 @@ func (r *Relay) countCommand(input json.RawMessage) {
 }
 
 // loadSkill records a Skill tool call by the main session: its input's
-// "skill" name, once each and in call order. The name is kept as it is -- it
-// is what init would list, and the runner prints it back in the record and
-// the pull request (spec R5) -- so an input without a string name adds
-// nothing.
+// "skill" name, once each and in call order. The name is the
+// model's own words, neither redacted nor checked: a caller may compare it
+// with a configured name and must never print or record it. An input without a
+// string name adds nothing.
 func (r *Relay) loadSkill(input json.RawMessage) {
 	var in struct {
 		Skill string `json:"skill"`

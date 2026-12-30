@@ -11245,6 +11245,13 @@ a flag or the environment, and never printed. One trailing newline (\n or
 redirected from a file), and a one-line value may not start or end with
 whitespace (a copy-and-paste slip, so it is refused rather than stored). Ctrl-C at the prompt stores nothing and restores the terminal.
 
+Several names replace several workflow secrets together, such as a login's
+username and password (fugaro secrets set registry-username registry-password).
+Every value is read and checked first, one hidden prompt or one line of stdin
+per NAME, in order; then they are stored one right after the other. Each NAME
+must be in the local config's workflow_secrets with at least one repository. A
+run that starts in the second or two between two stores can still get a mix.
+
 Scope: with neither flag, a NAME that has a project-wide meaning is stored
 once for the whole Fugaro project, in the project's own Secret Manager --
 the API key, the GitHub App key, a model provider's own key, a reserved secret
@@ -11353,7 +11360,7 @@ a value and change its policy, run the command twice. A coding agent's session
 is refused the policy flags outright (spec §5), because a secret's policy is
 a value no plan shows.
 
-Usage: `fugaro secrets set NAME`
+Usage: `fugaro secrets set NAME [NAME...]`
 
 Flags:
 

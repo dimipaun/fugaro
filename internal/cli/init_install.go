@@ -3064,6 +3064,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	if err := r.writeLocalConfig(&next, path, old, confirmed); err != nil {
 		return err
 	}
+	forgetSharedAddress(configuredCredentialsServiceURL(&next))
 	if carried {
 		// The switch answers what the next build does, not what the images
 		// that exist did: the reader of the answer is owed that
