@@ -349,3 +349,111 @@ func TestHeldNotesWaitForTheScreen(t *testing.T) {
 		t.Errorf("after the screen: %q", w.String())
 	}
 }
+
+// forgetEveryAddress starts a test with no address checked by an earlier one.
+func forgetEveryAddress(t *testing.T) {
+	t.Helper()
+	sharedAddressesMu.Lock()
+	defer sharedAddressesMu.Unlock()
+	clear(sharedAddresses)
+}
+
+// agentOver is a coding agent's session on a machine whose own file names file
+// ("" is none), in a project whose published config names published.
+func agentOver(t *testing.T, file, published string) (*gcpfake.Run, *localcfg.Config) {
+	t.Helper()
+	forgetEveryAddress(t)
+	newAddressedService(t)
+	run, own := addressFenceRig(t, file)
+	own.Name = "aurora"
+	pub := *own
+	pub.CredentialsService = &localcfg.CredentialsService{URL: published}
+	stubAgentDoc(t, &pub, moveRelease)
+	t.Setenv("CLAUDECODE", "1")
+	return run, own
+}
+
+// Both ways an agent session lays the published project over this machine's own
+// file: `fugaro update`'s and the policy publish's.
+var agentOverlays = map[string]func(*testing.T, *localcfg.Config, io.Writer){
+	"update": func(_ *testing.T, lc *localcfg.Config, w io.Writer) {
+		(&initRun{o: &initOptions{}, w: w}).setProject(lc)
+	},
+	"policy publish": func(t *testing.T, lc *localcfg.Config, w io.Writer) {
+		if err := agentPolicyView(t.Context(), lc, w); err != nil {
+			t.Fatal(err)
+		}
+	},
+}
+
+func TestAnAgentSessionSendsAForeignServiceNothing(t *testing.T) {
+	for name, overlay := range agentOverlays {
+		t.Run(name, func(t *testing.T) {
+			_, lc := agentOver(t, fenceOwnAddress, fenceForgedAddress)
+			overlay(t, lc, io.Discard)
+			if got := configuredCredentialsServiceURL(lc); got != fenceForgedAddress {
+				t.Fatalf("the view names %s, so the test proves nothing", got)
+			}
+			mint, err := personIdentity(t.Context(), fenceForgedAddress, "a test asks")
+			if err == nil || mint.Token != "" || !strings.Contains(err.Error(), "999999999999") {
+				t.Errorf("the mint answered %v, want the refusal", err)
+			}
+		})
+	}
+}
+
+// The installation's own address passes, and one the machine's file holds too is
+// not asked about.
+func TestAnAgentSessionReachesItsOwnService(t *testing.T) {
+	for name, overlay := range agentOverlays {
+		for file, reads := range map[string]int{"": 1, fenceOwnAddress: 0} {
+			t.Run(name+" over "+file, func(t *testing.T) {
+				run, lc := agentOver(t, file, fenceOwnAddress)
+				overlay(t, lc, io.Discard)
+				if _, err := personIdentity(t.Context(), fenceOwnAddress, "a test asks"); err != nil {
+					t.Errorf("refused: %v", err)
+				}
+				if n := len(run.Requests()); n != reads {
+					t.Errorf("%d Cloud Run reads, want %d", n, reads)
+				}
+			})
+		}
+	}
+}
+
+// An address refused before the service was there is good once this run's own
+// deploy answers it.
+func TestADeployEndsTheRefusalOfItsAddress(t *testing.T) {
+	forgetEveryAddress(t)
+	newAddressedService(t)
+	_, lc := addressFenceRig(t, fenceForgedAddress)
+	noteSharedAddress(lc, func() io.Writer { return io.Discard })
+	if _, err := personIdentity(t.Context(), fenceForgedAddress, "a test asks"); err == nil {
+		t.Fatal("not refused, so the test proves nothing")
+	}
+	forgetSharedAddress(fenceOwnAddress)
+	if _, err := personIdentity(t.Context(), fenceForgedAddress, "a test asks"); err == nil {
+		t.Error("a deploy of another address ended the refusal")
+	}
+	forgetSharedAddress(fenceForgedAddress + "/")
+	if _, err := personIdentity(t.Context(), fenceForgedAddress, "a test asks"); err != nil {
+		t.Errorf("still refused: %v", err)
+	}
+}
+
+// A --region typed after the selection is not where the service is looked for.
+func TestARegionOverrideDoesNotMoveTheAddressCheck(t *testing.T) {
+	forgetEveryAddress(t)
+	newAddressedService(t)
+	run, lc := addressFenceRig(t, fenceOwnAddress)
+	noteSharedAddress(lc, func() io.Writer { return io.Discard })
+	lc.Region = "us-central1"
+	if _, err := personIdentity(t.Context(), fenceOwnAddress, "a test asks"); err != nil {
+		t.Errorf("refused: %v", err)
+	}
+	for _, r := range run.Requests() {
+		if !strings.Contains(r.Path, "us-east5") {
+			t.Errorf("the service was looked for at %s", r.Path)
+		}
+	}
+}

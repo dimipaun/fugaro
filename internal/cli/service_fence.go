@@ -31,6 +31,10 @@
 // config that names no credentials service has no address to send anything to,
 // and the command refuses in its own words later.
 //
+// A coding agent's session on a machine with its own file is asked too, when the
+// published project keys laid over that file name another service
+// (noteAgentAddress).
+//
 // Two callers ask it again on each config they read, as the address may have
 // changed: the daemon before it uses a published config (openDaemonBudget), and
 // a launch of a long process (cloudEnv.readConfig).
@@ -163,7 +167,9 @@ var (
 // newSharedAddress puts lc, a published config, in sharedAddresses. Its check's
 // note goes to errw.
 func newSharedAddress(lc *localcfg.Config, errw func() io.Writer) *sharedAddress {
-	a := &sharedAddress{lc: lc, errw: errw, done: make(chan struct{})}
+	// The config as published: --region, or a deploy, changes the caller's later.
+	was := *lc
+	a := &sharedAddress{lc: &was, errw: errw, done: make(chan struct{})}
 	sharedAddressesMu.Lock()
 	defer sharedAddressesMu.Unlock()
 	if named := configuredCredentialsServiceURL(lc); named != "" {
@@ -183,6 +189,27 @@ func noteSharedAddress(lc *localcfg.Config, errw func() io.Writer) {
 	sharedAddressesMu.Unlock()
 	if was == nil || was.lc.GCPProject != lc.GCPProject || was.lc.Region != lc.Region || was.lc.Endpoints != lc.Endpoints {
 		newSharedAddress(lc, errw)
+	}
+}
+
+// noteAgentAddress is noteSharedAddress for an agent session's view, which lays
+// the published project keys over file. An address file holds is this machine's.
+func noteAgentAddress(file, view *localcfg.Config, errw func() io.Writer) {
+	if !sameHost(configuredCredentialsServiceURL(file), configuredCredentialsServiceURL(view)) {
+		noteSharedAddress(view, errw)
+	}
+}
+
+// forgetSharedAddress drops the check of an address this run's own deploy
+// answered: it may have been refused while the service was not there yet.
+func forgetSharedAddress(address string) {
+	sharedAddressesMu.Lock()
+	defer sharedAddressesMu.Unlock()
+	a := sharedAddresses[addressHost(address)]
+	for host, b := range sharedAddresses {
+		if a != nil && b == a {
+			delete(sharedAddresses, host)
+		}
 	}
 }
 
