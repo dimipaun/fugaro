@@ -282,7 +282,9 @@ elif args[:1] == ["project"] and args[1:2] == ["policy"]:
         profiles["sandbox-bb"] = {"provider": "bitbucket", "cpu": "2", "memory": "4Gi",
                                   "timeout_class": "standard", "secrets": ["bitbucket-token"],
                                   "allow_repos": ["bitbucket/%s" % bb], "claude_accounts": []}
-    policy = {"version": 10, "allow_repos": project_allow, "profiles": profiles}
+    policy = {"version": 10, "allow_repos": project_allow, "job_shapes": profiles}
+    if mode == "old-name":
+        policy["profiles"] = policy.pop("job_shapes")
     if mode != "policy-no-mode":
         policy["budget"] = {"mode": "observe"}
     policy["bitbucket_token"] = block
@@ -795,6 +797,15 @@ test_a_repository_no_profile_admits_is_a_failure() {
   no_launch "$dir" "no profile admits it"
 }
 
+test_a_policy_with_the_old_name_is_a_failure() {
+  local dir=$work/oldname
+  prepare "$dir"
+  run197 "$dir" FAKE_FUGARO_MODE=old-name
+  expect_status "$status" 1 "a policy that says profiles: the verdict"
+  expect_contains "$out" "FACT policy: FAIL — the published policy could not be used: the published policy has no job_shapes: run fugaro update" "a policy that says profiles: the row"
+  no_launch "$dir" "a policy that says profiles"
+}
+
 test_a_repository_two_profiles_admit_leaves_the_rows_unmeasured() {
   local dir=$work/twoprofiles
   prepare "$dir"
@@ -1300,6 +1311,7 @@ t test_the_defaults_need_no_arguments
 t test_a_policy_that_could_not_be_read_leaves_the_rows_unmeasured
 t test_a_repository_the_project_does_not_admit_is_a_failure
 t test_a_repository_no_profile_admits_is_a_failure
+t test_a_policy_with_the_old_name_is_a_failure
 t test_a_repository_two_profiles_admit_leaves_the_rows_unmeasured
 t test_a_profile_of_another_provider_is_a_failure
 t test_a_policy_with_no_budget_mode_leaves_the_rows_unmeasured
