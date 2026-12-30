@@ -57,7 +57,7 @@ func newBulkWorldOver(t *testing.T, local string, allow ...string) *bulkWorld {
 	ownerAtTheTerminal(t)
 	w := &bulkWorld{addRig: r, noYAML: map[string]bool{}}
 	r.db.Set(projectpolicy.PathShared()+"/allow_repos", append([]string{"github/owner/repo-a"}, allow...))
-	r.db.Set(projectpolicy.PathShared()+"/profiles", map[string]any{
+	r.db.Set(projectpolicy.PathShared()+"/job_shapes", map[string]any{
 		"standard":           map[string]any{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"},
 		"standard-bitbucket": map[string]any{"provider": "bitbucket", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"},
 	})
@@ -389,7 +389,7 @@ func TestReposAddBulkSkipsOwnRoot(t *testing.T) {
 	w := newBulkWorld(t, "github/owner/repo-b", "bitbucket/ws/app-one")
 	// A profile serves every forge (job-model P4), so a repository keeps its own
 	// root only where the node defines no profile at all.
-	w.db.Set(projectpolicy.PathShared()+"/profiles", nil)
+	w.db.Set(projectpolicy.PathShared()+"/job_shapes", nil)
 	out, errOut, _ := w.bulk(t, "github/owner/repo-b", "bitbucket/ws/app-one")
 	out += errOut
 	if !strings.Contains(out, "bitbucket/ws/app-one: skipped: keeps its own root") || !strings.Contains(out, "from its checkout") {

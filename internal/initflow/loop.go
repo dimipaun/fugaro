@@ -16,6 +16,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/report"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 // Options is how one run behaves; the CLI fills it from the flags.
@@ -798,6 +799,26 @@ func (l *loop) env(stage string) Env {
 	return Env{Yes: l.o.Yes && !l.o.PlanOnly && YesCovers(stage), Interactive: l.interactive}
 }
 
+// googleOutage is whether Google, or the budget database it hosts, answered err
+// with a 5xx. Not a 429: a quota keeps its own words, since waiting may not
+// lift it.
+func googleOutage(err error) bool {
+	var ge *googleapi.Error
+	var de *rtdb.Error
+	code := 0
+	if errors.As(err, &ge) {
+		code = ge.Code
+	} else if errors.As(err, &de) {
+		code = de.Status
+	}
+	return code >= 500 && gcp.Unavailable(code)
+}
+
+// OutageFix is the line for a Google outage; program is the command to repeat.
+func OutageFix(program string) string {
+	return "Google's service is unavailable and your login is fine: run " + program + " again in a few minutes"
+}
+
 // fail records a failed stage and blocks what follows it.
 func (l *loop) fail(stage string, err error) {
 	f := &Failure{Stage: stage, Error: l.redact(oneLine(err.Error())), Fix: "fix what the error says and rerun " + l.program() + ": it resumes at " + stage}
@@ -805,9 +826,8 @@ func (l *loop) fail(stage string, err error) {
 	if errors.As(err, &se) && se.Fix != "" {
 		f.Fix = l.redact(oneLine(se.Fix))
 		l.stageFix = f.Fix
-	} else if ge := (*googleapi.Error)(nil); errors.As(err, &ge) && ge.Code >= 500 && gcp.Unavailable(ge.Code) {
-		// Not a 429: a quota keeps its own words, since waiting may not lift it.
-		f.Fix = "Google's service is unavailable and your login is fine: run " + l.program() + " again in a few minutes"
+	} else if googleOutage(err) {
+		f.Fix = OutageFix(l.program())
 		l.stageFix = f.Fix
 	} else {
 		l.stageFix = ""
