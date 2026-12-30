@@ -2153,7 +2153,7 @@ func TestDocsCheck81Step6CountsItsReadColumns(t *testing.T) {
 		t.Fatalf("check 81 step 6 has %d `for p in ...; do` loops and its FACT line counts two columns: this test reads the granted column and the denied one out of those loops", len(loops))
 	}
 	granted, denied := len(loops[0]), len(loops[1])
-	words := map[int]string{15: "fifteen", 25: "twenty-five"}
+	words := map[int]string{16: "sixteen", 25: "twenty-five"}
 	gw, ok := words[granted]
 	if !ok {
 		t.Fatalf("check 81 step 6's first loop reads %d paths and this test has no word for that count: write one", granted)
