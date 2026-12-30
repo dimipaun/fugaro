@@ -5,9 +5,11 @@ import (
 	"os"
 	"time"
 
+	"google.golang.org/api/option"
 	storage "google.golang.org/api/storage/v1"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -56,7 +58,11 @@ func callerRole(ctx context.Context, lc *localcfg.Config) callerRoleAnswer {
 	}
 	// No quota project: a launcher may use services only on the Firebase
 	// project, and naming the installation's would turn the probe into a 403.
-	svc, err := storage.NewService(ctx, doctorAPIOptsQuota(lc, lc.Endpoints.Storage, false)...)
+	opts, err := gcp.RetryReads(ctx, lc.Endpoints.NoAuth, doctorAPIOptsQuota(lc, "", false)...)
+	if err != nil {
+		return unknown
+	}
+	svc, err := storage.NewService(ctx, append(opts, option.WithEndpoint(lc.Endpoints.Storage))...)
 	if err != nil {
 		return unknown
 	}
