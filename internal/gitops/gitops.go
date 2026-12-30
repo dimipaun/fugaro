@@ -173,6 +173,8 @@ type Repo struct {
 	// (a core.fsmonitor command or a filter driver an agent wrote into
 	// .git/config), whether they come from the process or from Env.
 	StripEnv []string
+	// WaitDelay replaces gitWaitDelay when it is set.
+	WaitDelay time.Duration
 	// fence and confined are set by confine alone.
 	fence    []string
 	confined bool
@@ -442,7 +444,7 @@ func (r *Repo) gitRun(ctx context.Context, env, prefix []string, in io.Reader, o
 	if err != nil {
 		return err
 	}
-	cmd.WaitDelay = gitWaitDelay
+	cmd.WaitDelay = cmp.Or(r.WaitDelay, gitWaitDelay)
 	cmd.Stdin = in
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = out, &stderr
@@ -1919,6 +1921,9 @@ var ErrForeignTip = errors.New("something else pushed to the branch")
 // ErrBranchGone means PushExisting found no remote branch to update.
 var ErrBranchGone = errors.New("the branch no longer exists on origin")
 
+// ErrLFSUpload means a push stopped at its LFS objects, before the ref moved.
+var ErrLFSUpload = errors.New("uploading LFS objects")
+
 // RemoteTip returns the commit branch points at on origin, or "" when
 // origin has no such branch. It can run while the agent controls .git/config,
 // so it reads origin's URL under PushFastForward's checks.
@@ -2010,7 +2015,7 @@ func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 			msg = msg[i+1:]
 		}
-		return fmt.Errorf("uploading LFS objects: %s", msg)
+		return fmt.Errorf("%w: %s", ErrLFSUpload, msg)
 	}
 	return nil
 }

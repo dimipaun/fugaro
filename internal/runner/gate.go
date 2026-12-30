@@ -486,10 +486,11 @@ func (r *run) endCancelled(ctx context.Context, reason string) {
 // like an ordinary failure: status halted, outcome none — never succeeded
 // or infra_error, either of which would leave an internally contradictory
 // record once the top-level deferred code in Run also carries Record.Halt.
-// finalize, which still runs after, does nothing more (r.skipPR).
-func (r *run) endHalted(ctx context.Context, h *runstore.Halt) {
+// finalize, which still runs after, does nothing more (r.skipPR). note ends the
+// reason.
+func (r *run) endHalted(ctx context.Context, h *runstore.Halt, note string) {
 	r.rec.Halt = h
-	r.recordEnd(runstore.StatusHalted, runstore.OutcomeNone, haltClass(h.Reason), (&HaltError{*h}).Error())
+	r.recordEnd(runstore.StatusHalted, runstore.OutcomeNone, haltClass(h.Reason), (&HaltError{*h}).Error()+note)
 	r.skipPR = true
 	r.storeEnded(ctx, nil)
 	r.keepVerify(ctx)

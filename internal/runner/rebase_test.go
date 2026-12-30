@@ -375,10 +375,11 @@ func TestRebaseCancelIsRecordedAsOne(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		now, sigterm bool
+		reason       string
 	}{
-		{"cancel --now before its SIGTERM", true, false},
-		{"cancel --now", true, true},
-		{"cancel past its grace", false, true},
+		{"cancel --now before its SIGTERM", true, false, "cancelled (stopped by fugaro cancel --now)"},
+		{"cancel --now", true, true, "cancelled (stopped by fugaro cancel --now)"},
+		{"cancel past its grace", false, true, "cancelled (stopped by fugaro cancel) during "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := followUpHarness(t, "", nil, commitOnly("feature"), review("ship", 0))
@@ -408,6 +409,9 @@ func TestRebaseCancelIsRecordedAsOne(t *testing.T) {
 			if err != nil || rec.Status != runstore.StatusCancelled || rec.FailureClass != failure.Cancelled ||
 				rec.Outcome != runstore.OutcomeNone || rec.PushedHead != "" || rec.PushingHead != "" {
 				t.Fatalf("rec = %+v, err = %v", rec, err)
+			}
+			if !strings.HasPrefix(rec.Reason, tc.reason) {
+				t.Fatalf("reason = %q, want it to start %q", rec.Reason, tc.reason)
 			}
 			if got := h.remoteTip(t); got != before {
 				t.Fatalf("the branch moved: %s -> %s", before, got)
