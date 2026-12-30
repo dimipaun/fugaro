@@ -335,6 +335,8 @@ type orchestratorDaemon struct {
 	launched *launchInFlight
 	// breakers hold the calls of a dependency that is failing.
 	breakers *orchestrator.Breakers
+	// briefsSwept is when this daemon last cleaned the stored briefs up.
+	briefsSwept time.Time
 	// desktop notifies a Mac's user of what needs them.
 	desktop *orchestrator.DesktopSink
 	// deadlines are the project's, as the last policy read left them.
@@ -1499,6 +1501,9 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 			fmt.Fprintf(d.warn, "orchestrator %s: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 		}
 		d.publish(ctx)
+		if !errors.Is(err, orchestrator.ErrLeaseLost) {
+			d.sweepBriefs(ctx)
+		}
 		if d.once {
 			return d.oneCycle(ctx, err)
 		}

@@ -236,6 +236,9 @@ func (br Brief) String() string {
 		}
 		if w.Brief != "" {
 			fmt.Fprintf(&b, "    %s\n", strings.ReplaceAll(safe(w.Brief), "\n", "\n    "))
+			if w.BriefSHA256 != "" {
+				fmt.Fprintf(&b, "    (the start of a longer brief: state --item %s)\n", safe(w.ID))
+			}
 		}
 		if w.Note != "" {
 			fmt.Fprintf(&b, "    note: %s\n", safe(w.Note))

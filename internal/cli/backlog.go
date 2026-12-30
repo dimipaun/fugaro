@@ -87,10 +87,9 @@ type backlogAddOptions struct {
 	briefFile string
 }
 
-// maxBriefFileBytes bounds the brief file this command reads, before it reads
-// it: a brief is at most orchestrator.MaxBriefRunes runes, a few kilobytes of
-// UTF-8, so a megabyte is far past any brief and far short of the file a shell
-// redirection would hand a command by mistake.
+// maxBriefFileBytes bounds a brief file before it is read: a megabyte is far
+// past any brief and far short of the file a shell redirection would hand a
+// command by mistake.
 const maxBriefFileBytes = 1 << 20
 
 // newBacklogAddCmd builds `fugaro backlog add`: filing an item by hand (D2717).
@@ -110,8 +109,8 @@ func newBacklogAddCmd() *cobra.Command {
 			"that day (D26).\n\n" +
 			"--title is the one line the item is about and is required; --repo names the\n" +
 			"repository it is about, and defaults to this checkout's origin. --brief-file\n" +
-			"names a file whose contents are the brief the run is launched with; without\n" +
-			"it the brief is the title.\n\n" +
+			"names a file whose contents are the brief the run is launched with, at most\n" +
+			"64 KB; without it the brief is the title.\n\n" +
 			"Nothing runs the item: it arrives queued and unapproved (D2717), and\n" +
 			"approving it is the person's own word, over the spec the patch shows them\n" +
 			"(fugaro orchestrator patch, which asks nothing).",
@@ -193,7 +192,17 @@ func runBacklogAdd(cmd *cobra.Command, o *backlogAddOptions) error {
 	if factsHaveRoom(s, orchestrator.BacklogLastIDFact) {
 		record = append(record, orchestrator.Op{Op: orchestrator.OpFactSet, Fact: &orchestrator.FactOp{Key: orchestrator.BacklogLastIDFact, Value: id}})
 	}
-	if _, err := backlogUpsert(ctx, node, db, s, etag, []backlogItem{{ID: id, Title: title, Repo: repo, Brief: brief}}, record...); err != nil {
+	if brief.long != "" {
+		env, err := openCloudFor(ctx, lc)
+		if err != nil {
+			return failStep(rep, step, err)
+		}
+		defer env.Close()
+		if err := storeBriefs(ctx, env.bucket, []itemBrief{brief}); err != nil {
+			return failStep(rep, step, err)
+		}
+	}
+	if _, err := backlogUpsert(ctx, node, db, s, etag, []backlogItem{{ID: id, Title: title, Repo: repo, Brief: brief.brief, BriefSHA256: brief.sha256}}, record...); err != nil {
 		return failStep(rep, step, backlogWriteErr(lc, s, err))
 	}
 	step.Done(id)
@@ -210,27 +219,11 @@ func runBacklogAdd(cmd *cobra.Command, o *backlogAddOptions) error {
 // backlogBrief is the brief the item is launched with: --brief-file's contents,
 // or the title when no file is named — an item is a title with no text only if
 // its filer leaves it that way, and the title is the one line they gave.
-func backlogBrief(o *backlogAddOptions, title string) (string, error) {
+func backlogBrief(o *backlogAddOptions, title string) (itemBrief, error) {
 	if o.briefFile == "" {
-		return title, nil
+		return itemBrief{brief: title}, nil
 	}
-	f, err := os.Open(o.briefFile)
-	if err != nil {
-		return "", userErr("reading the brief %s: %v", safetext.Field(o.briefFile), err)
-	}
-	defer f.Close()
-	data, err := readAllLimited(f, maxBriefFileBytes, fmt.Sprintf("the brief %s", safetext.Field(o.briefFile)))
-	if err != nil {
-		return "", err
-	}
-	brief := string(data)
-	if strings.TrimSpace(brief) == "" {
-		return "", userErr("the brief %s is empty: a work item carries the brief the run is launched with, and an empty one is no brief at all", safetext.Field(o.briefFile))
-	}
-	if utf8.RuneCountInString(brief) > orchestrator.MaxBriefRunes {
-		return "", userErr("the brief %s is over %d runes, which is more than a work item's brief holds", safetext.Field(o.briefFile), orchestrator.MaxBriefRunes)
-	}
-	return brief, nil
+	return readBriefFile(o.briefFile)
 }
 
 // backlogItemID mints the next id for a filing day (D26): the day as YYYYMMDD
@@ -259,6 +252,8 @@ type backlogItem struct {
 	Title string
 	Repo  string
 	Brief string
+	// BriefSHA256 names a long brief (itemBrief); Brief is then its summary.
+	BriefSHA256 string
 }
 
 // backlogUpsert writes items into the backlog node, skipping every id the node
@@ -301,13 +296,14 @@ func backlogUpsert(ctx context.Context, node *orchestrator.Node, db *rtdb.Client
 			continue
 		}
 		title, repo, brief := it.Title, it.Repo, it.Brief
-		ops = append(ops, orchestrator.Op{
-			Op: orchestrator.OpWorkItemUpsert,
-			WorkItem: &orchestrator.WorkItemOp{
-				ID: it.ID, Title: &title, Repo: &repo, Recipe: &recipeName,
-				RigorTier: &tierName, Brief: &brief,
-			},
-		})
+		op := &orchestrator.WorkItemOp{
+			ID: it.ID, Title: &title, Repo: &repo, Recipe: &recipeName,
+			RigorTier: &tierName, Brief: &brief,
+		}
+		if sum := it.BriefSHA256; sum != "" {
+			op.BriefSHA256 = &sum
+		}
+		ops = append(ops, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: op})
 		wrote = append(wrote, it.ID)
 	}
 	if len(ops) == 0 {

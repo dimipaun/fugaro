@@ -194,7 +194,14 @@ const issueBriefPosture = "The block below is the ticket's own text under this i
 // blockUnreadableTicket). An item with no body hash is neither: no ingest
 // writes one (B4 stores the hash with the id), and what fixes it is a person
 // looking at it or the sync that would write its hash.
+//
+// A long brief is read from the runs bucket first and held to the hash the item
+// was approved with (wholeBrief), for the same reasons.
 func (l *orchestratorLauncher) briefFor(ctx context.Context, spec orchestrator.Spec) (string, error) {
+	var err error
+	if spec.Brief, err = l.wholeBrief(ctx, spec); err != nil {
+		return "", err
+	}
 	if spec.External == "" {
 		return spec.Brief, nil
 	}
@@ -245,6 +252,28 @@ func (l *orchestratorLauncher) briefFor(ctx context.Context, spec orchestrator.S
 	}
 	return issueBrief(spec.Brief, spec.Title, iss), nil
 }
+
+// wholeBrief is the item's own brief: the stored text where the item carries a
+// hash. A text that is gone or is not the approved one launches nothing and
+// blocks the item; a read that failed is the next cycle's to make again.
+func (l *orchestratorLauncher) wholeBrief(ctx context.Context, spec orchestrator.Spec) (string, error) {
+	if spec.BriefSHA256 == "" {
+		return spec.Brief, nil
+	}
+	brief, err := readBrief(ctx, l.env.bucket, spec.BriefSHA256)
+	if !errors.Is(err, errBriefGone) {
+		return brief, remote(err)
+	}
+	if l.chain != nil {
+		return "", followUpRefused(err)
+	}
+	if berr := l.blockUnreadableTicket(ctx, spec, briefGoneNote); berr != nil {
+		return "", fmt.Errorf("%w: %w, and blocking the item over it did not land", berr, err)
+	}
+	return "", fmt.Errorf("%w: nothing was launched and the item is blocked", err)
+}
+
+const briefGoneNote = "Its stored brief is missing or is not the approved text. Write the brief again, then approve the item."
 
 // requeueBodyChanged puts an item whose issue was edited back where it was
 // before the approval: queued, unapproved, with the hash of the text the issue

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +42,9 @@ type orchestratorPatchOptions struct {
 	// answer is set for `orchestrator answer`, whose patch is built on the read
 	// revision: a moved node is fixed by running it again, not by a new document.
 	answer bool
+	// briefs are the long ones the document's brief_file fields named, stored
+	// just before the write.
+	briefs []itemBrief
 }
 
 func newOrchestratorPatchCmd() *cobra.Command {
@@ -65,6 +70,8 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"An approval carries the digest of the spec it approves, which\n" +
 			"`fugaro orchestrator state --json` prints for each item: an approval whose\n" +
 			"digest is not the item's now is refused, and an edit to the spec revokes it.\n" +
+			"An item may name brief_file, a file of up to 64 KB, instead of brief: a\n" +
+			"relative path starts at the patch file's folder.\n" +
 			"No flag, environment variable or field of the document makes this command the\n" +
 			"daemon or the decision agent: the daemon's bookkeeping is the daemon's.\n\n" +
 			"--plan and --backlog land work_item_cancel and work_item_archive ops on one\n" +
@@ -198,6 +205,10 @@ func runOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions) error
 	if err != nil {
 		return err
 	}
+	raw, o.briefs, err = patchBriefFiles(raw, filepath.Dir(o.file))
+	if err != nil {
+		return err
+	}
 	p, err := orchestrator.DecodePatch(raw)
 	if err != nil {
 		return userErr("the patch document is not one this release reads: %v", err)
@@ -296,6 +307,19 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 		if issues != "" && !o.json {
 			fmt.Fprint(cmd.OutOrStdout(), issues)
+		}
+	}
+	if slices.ContainsFunc(o.briefs, func(b itemBrief) bool { return b.long != "" }) {
+		if runs.env == nil {
+			env, err := openCloudFor(ctx, lc)
+			if err != nil {
+				return err
+			}
+			defer env.Close()
+			runs.env = env
+		}
+		if err := storeBriefs(ctx, runs.env.bucket, o.briefs); err != nil {
+			return err
 		}
 	}
 	// Last before the write: from here on none of these runs can start.

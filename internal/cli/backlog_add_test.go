@@ -270,7 +270,7 @@ func TestBacklogAddRefusesWhatItCannotWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	long := filepath.Join(dir, "long.md")
-	if err := os.WriteFile(long, []byte(strings.Repeat("a", orchestrator.MaxBriefRunes+1)), 0o600); err != nil {
+	if err := os.WriteFile(long, []byte(strings.Repeat("a", orchestrator.MaxStoredBriefBytes+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
