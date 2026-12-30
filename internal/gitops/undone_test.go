@@ -1,0 +1,299 @@
+package gitops
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/testutil"
+)
+
+// lineEdit is lines with some replaced, by their number from 1.
+func lineEdit(lines []string, edits map[int]string) []string {
+	out := slices.Clone(lines)
+	for n, l := range edits {
+		out[n-1] = l
+	}
+	return out
+}
+
+func numbered(n int) (out []string) {
+	for i := range n {
+		out = append(out, strconv.Itoa(i+1))
+	}
+	return out
+}
+
+func fileOf(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func goFunc(name string, body ...string) []string {
+	return append(append([]string{"func " + name + "() {"}, body...), "}", "")
+}
+
+// tree is the files of a commit. A path not named is not there.
+type tree map[string]string
+
+// commitTree makes the next commit hold exactly files and returns its name.
+func commitTree(t *testing.T, dir string, files tree) string {
+	t.Helper()
+	testutil.Git(t, dir, "rm", "-rqf", "--ignore-unmatch", ".")
+	testutil.WriteFiles(t, dir, files)
+	testutil.Git(t, dir, "add", "-A", "-f")
+	testutil.Git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "c")
+	return testutil.Git(t, dir, "rev-parse", "HEAD")
+}
+
+// TestUndone holds the cases the rule was settled on (docs/persons-commits,
+// F19). Each history starts at the base; "p" commits are the person's.
+func TestUndone(t *testing.T) {
+	type commit struct {
+		person bool
+		files  tree
+	}
+	f := func(lines []string) tree { return tree{"f": fileOf(lines)} }
+	p := func(files tree) commit { return commit{true, files} }
+	r := func(files tree) commit { return commit{false, files} }
+	base := numbered(40)
+	e := func(edits map[int]string) []string { return lineEdit(base, edits) }
+	with := func(lines []string, at int, more ...string) []string {
+		return slices.Insert(slices.Clone(lines), at, more...)
+	}
+	without := func(lines []string, part string) []string {
+		return slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return strings.Contains(l, part) })
+	}
+
+	two := e(map[int]string{10: "ten", 30: "thirty"})
+	stacked := []commit{
+		p(f(e(map[int]string{10: "a"}))), p(f(e(map[int]string{10: "b"}))), p(f(e(map[int]string{10: "b", 11: "c"}))),
+		p(f(e(map[int]string{10: "b", 11: "c", 25: "d"}))),
+	}
+	between := []commit{
+		p(f(e(map[int]string{10: "ten"}))), r(f(e(map[int]string{10: "ten", 20: "run"}))), p(f(e(map[int]string{10: "ten", 20: "run", 30: "x"}))),
+	}
+	src := slices.Concat(goFunc("a", "  x()"), goFunc("b", "  y()"), goFunc("c", "  z()"))
+	mid := with(src, 4, goFunc("mine", "  one()", "  two()", "  three()")...)
+	fixed := slices.Clone(mid)
+	fixed[slices.Index(fixed, "  two()")] = "  TWO()"
+	noB := slices.Concat(goFunc("a", "  x()"), goFunc("c", "  z()"))
+	bin := func(s string) string { return "\x00" + s }
+	added := func(content string) tree { return tree{"f": fileOf(base), "new": content} }
+
+	for _, tc := range []struct {
+		name    string
+		base    tree
+		commits []commit
+		head    tree
+		want    bool
+	}{
+		// The prototype's cases.
+		{"one of two hunks", f(base), []commit{p(f(two))}, f(lineEdit(two, map[int]string{10: "10"})), true},
+		{"the line improved", f(base), []commit{p(f(two))}, f(lineEdit(two, map[int]string{10: "ten!"})), false},
+		{"an edit elsewhere", f(base), []commit{p(f(two))}, f(lineEdit(two, map[int]string{20: "x"})), false},
+		{"an undo with the neighbour edited (limit)", f(base), []commit{p(f(two))}, f(lineEdit(two, map[int]string{10: "10", 11: "x"})), false},
+		{"an undo two lines from an earlier run's edit", f(base), []commit{p(f(two)), r(f(lineEdit(two, map[int]string{12: "run"})))},
+			f(lineEdit(two, map[int]string{12: "run", 10: "10"})), true},
+		{"an undo beside an earlier run's edit (limit)", f(base), []commit{p(f(two)), r(f(lineEdit(two, map[int]string{11: "run"})))},
+			f(lineEdit(two, map[int]string{11: "run", 10: "10"})), false},
+		{"a run's own commit between, changed by the run", f(base), between, f(e(map[int]string{10: "ten", 30: "x"})), false},
+		{"a run's own commit between, the person's undone", f(base), between, f(e(map[int]string{20: "run", 30: "x"})), true},
+		{"all four stacked undone", f(base), stacked, f(base), true},
+		{"the last three undone", f(base), stacked, f(e(map[int]string{10: "a"})), true},
+		{"the middle two undone", f(base), stacked, f(e(map[int]string{10: "a", 25: "d"})), true},
+		{"a stacked line improved", f(base), stacked, f(e(map[int]string{10: "z", 11: "c", 25: "d"})), false},
+		{"an inserted line deleted", f(base), []commit{p(f(with(base, 10, "new")))}, f(base), true},
+		{"an inserted line reindented", f(base), []commit{p(f(with(base, 10, "new")))}, f(with(base, 10, "  new")), false},
+		{"a function added mid-file, deleted", f(src), []commit{p(f(mid))}, f(src), true},
+		{"a function added mid-file, its body fixed", f(src), []commit{p(f(mid))}, f(fixed), false},
+		{"a line added in it", f(src), []commit{p(f(mid))}, f(with(mid, 6, "  more()")), false},
+		{"one of its lines removed", f(src), []commit{p(f(mid))}, f(without(mid, "two")), false},
+		{"a function deleted, another added elsewhere", f(src), []commit{p(f(mid))}, f(slices.Concat(src, goFunc("z", "  q()"))), true},
+		{"a look-alike function deleted", f(src), []commit{p(f(with(src, 4, goFunc("a2", "  x()")...)))}, f(src), true},
+		{"a person's deletion restored", f(src), []commit{p(f(without(src, "y()")))}, f(src), true},
+		{"a person's deletion, an edit elsewhere", f(src), []commit{p(f(without(src, "y()")))}, f(lineEdit(without(src, "y()"), map[int]string{8: "  zz()"})), false},
+
+		// The spec's table, and what the prototype left out.
+		{"two commits on adjacent lines", f(base), []commit{p(f(e(map[int]string{10: "a"}))), p(f(e(map[int]string{10: "a", 11: "b"})))}, f(base), true},
+		{"a whole function's deletion restored", f(src), []commit{p(f(noB))}, f(src), true},
+		{"two hunks close together, both undone", f(src), []commit{p(f(lineEdit(mid, map[int]string{2: "  xx()"})))}, f(src), true},
+		{"a dropped last line", f(base), []commit{p(f(with(base, 40, "last")))}, f(base), true},
+		{"a removed last line restored", f(base), []commit{p(f(base[:39]))}, f(base), true},
+		{"a new first line dropped", f(base), []commit{p(f(with(base, 0, "first")))}, f(base), true},
+		{"a line added after the person's last", f(base), []commit{p(f(with(base, 40, "last")))}, f(with(base, 40, "last", "more")), false},
+		{"already undone at the start", f(base), []commit{p(f(two)), r(f(base))}, f(e(map[int]string{5: "x"})), false},
+		{"a formatter takes blank lines back", f(src), []commit{p(f(with(src, 3, "", " ")))}, f(src), false},
+		{"an indentation restored", f(src), []commit{p(f(lineEdit(src, map[int]string{2: "x()"})))}, f(src), true},
+		{"a new file deleted", f(base), []commit{p(added("one\n"))}, f(base), true},
+		{"a new file emptied", f(base), []commit{p(added("one\n"))}, added(""), true},
+		{"a new file edited", f(base), []commit{p(added("one\ntwo\n"))}, added("one\nTWO\n"), false},
+		{"a new file added then edited, deleted", f(base), []commit{p(added("one\n")), p(added("two\n"))}, f(base), true},
+		{"a new file a run edited, deleted", f(base), []commit{p(added("one\n")), r(added("two\n"))}, f(base), true},
+		{"a deleted file restored", added("one\n"), []commit{p(f(base))}, added("one\n"), true},
+		{"a deleted file restored with an edit", added("one\ntwo\n"), []commit{p(f(base))}, added("one\n2\n"), true},
+		{"a binary file restored", tree{"f": bin("a")}, []commit{p(tree{"f": bin("b")})}, tree{"f": bin("a")}, true},
+		{"a binary file changed again", tree{"f": bin("a")}, []commit{p(tree{"f": bin("b")})}, tree{"f": bin("c")}, false},
+		{"a file marked binary is read all the same", tree{"f": fileOf(base), ".gitattributes": "f binary\n"},
+			[]commit{p(tree{"f": fileOf(two), ".gitattributes": "f binary\n"})}, tree{"f": fileOf(lineEdit(two, map[int]string{10: "10"})), ".gitattributes": "f binary\n"}, true},
+		{"a file with no last newline", tree{"f": "a\nb"}, []commit{p(tree{"f": "a\nc"})}, tree{"f": "a\nb"}, true},
+		{"a path git quotes", tree{"a \"é\"\n.txt": "a\n", "b": "b\n"}, []commit{p(tree{"a \"é\"\n.txt": "x\n", "b": "b\n"})}, tree{"a \"é\"\n.txt": "a\n", "b": "b\n"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, _ := setup(t)
+			// Settings that change what a diff looks like or a patch applies to.
+			for _, kv := range [][2]string{{"apply.ignoreWhitespace", "change"}, {"diff.noprefix", "true"}, {"diff.context", "9"}, {"diff.interHunkContext", "30"}, {"diff.external", "false"}, {"color.ui", "always"}} {
+				testutil.Git(t, repo.Dir, "config", kv[0], kv[1])
+			}
+			start := commitTree(t, repo.Dir, tc.base)
+			var persons []string
+			for _, c := range tc.commits {
+				if start = commitTree(t, repo.Dir, c.files); c.person {
+					persons = append(persons, start)
+				}
+			}
+			head := commitTree(t, repo.Dir, tc.head)
+			got, err := repo.Undone(ctx, persons, start, head)
+			if err != nil || (len(got) > 0) != tc.want {
+				t.Fatalf("undone = %+v, err = %v; want %v", got, err, tc.want)
+			}
+			for _, u := range got {
+				if !slices.Contains(persons, u.Commit) || u.Path == "" {
+					t.Fatalf("undone = %+v names no commit of %q", u, persons)
+				}
+			}
+			// A run that changed nothing undid nothing.
+			if got, err := repo.Undone(ctx, persons, start, start); err != nil || len(got) > 0 {
+				t.Fatalf("undone against the start itself = %+v, err = %v", got, err)
+			}
+		})
+	}
+
+	t.Run("an executable bit taken back", func(t *testing.T) {
+		repo, _ := setup(t)
+		commitTree(t, repo.Dir, f(base))
+		chmod := func(mode os.FileMode) string {
+			if err := os.Chmod(filepath.Join(repo.Dir, "f"), mode); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Git(t, repo.Dir, "commit", "--quiet", "-am", "chmod")
+			return testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+		}
+		start := chmod(0o644)
+		if got, err := repo.Undone(ctx, []string{start}, start, chmod(0o755)); err != nil || len(got) != 1 {
+			t.Fatalf("undone = %+v, err = %v", got, err)
+		}
+	})
+	t.Run("a commit that is not there", func(t *testing.T) {
+		repo, _ := setup(t)
+		start := commitTree(t, repo.Dir, f(base))
+		head := commitTree(t, repo.Dir, f(two))
+		for _, c := range []string{strings.Repeat("a", 40), "HEAD"} {
+			if got, err := repo.Undone(ctx, []string{c}, start, head); err == nil {
+				t.Fatalf("undone(%s) = %+v and no error", c, got)
+			}
+		}
+	})
+	t.Run("the working tree as the start", func(t *testing.T) {
+		repo, _ := setup(t)
+		commitTree(t, repo.Dir, f(base))
+		person := commitTree(t, repo.Dir, added("one\n"))
+		person2 := commitTree(t, repo.Dir, tree{"f": fileOf(two), "new": "one\n"})
+		// The stage took one hunk back and deleted the file, committing neither.
+		half := fileOf(lineEdit(two, map[int]string{10: "10"}))
+		testutil.WriteFiles(t, repo.Dir, map[string]string{"f": half, "untracked": "u\n"})
+		if err := os.Remove(filepath.Join(repo.Dir, "new")); err != nil {
+			t.Fatal(err)
+		}
+		status := testutil.Git(t, repo.Dir, "status", "--porcelain")
+		start, err := repo.WorktreeTree(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := testutil.Git(t, repo.Dir, "status", "--porcelain"); got != status {
+			t.Fatalf("the checkout's index moved:\n%s\nwas\n%s", got, status)
+		}
+		if got := testutil.Git(t, repo.Dir, "ls-tree", "--name-only", start); got != "f\nuntracked" {
+			t.Fatalf("the tree holds %q", got)
+		}
+		persons := []string{person, person2}
+		same := commitTree(t, repo.Dir, tree{"f": half})
+		if got, err := repo.Undone(ctx, persons, start, same); err != nil || len(got) > 0 {
+			t.Fatalf("what the stage undid is held against the run: %+v, err = %v", got, err)
+		}
+		all := commitTree(t, repo.Dir, f(base))
+		if got, err := repo.Undone(ctx, persons, start, all); err != nil || !slices.Equal(got, []UndoneChange{{person2, "f"}}) {
+			t.Fatalf("undone = %+v, err = %v; want the second hunk", got, err)
+		}
+	})
+}
+
+func TestUndoneNotOnTheBase(t *testing.T) {
+	repo, _ := setup(t)
+	dir := repo.Dir
+	base := numbered(40)
+	root := commitTree(t, dir, tree{"f": fileOf(base)})
+	one := commitTree(t, dir, tree{"f": fileOf(lineEdit(base, map[int]string{10: "ten"}))})
+	two := commitTree(t, dir, tree{"f": fileOf(lineEdit(base, map[int]string{10: "ten", 30: "thirty"}))})
+	three := commitTree(t, dir, tree{"f": fileOf(lineEdit(base, map[int]string{10: "ten", 30: "thirty"})), "new": "n\n"})
+	persons := []string{one, two, three}
+
+	testutil.Git(t, dir, "checkout", "--quiet", "--detach", root)
+	testutil.Git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "the base's own")
+	testutil.Git(t, dir, "cherry-pick", one)
+	// Picked, and changed since; the second's hunk came in another commit; the
+	// third is not there.
+	baseTip := commitTree(t, dir, tree{"f": fileOf(lineEdit(base, map[int]string{10: "ten more", 30: "thirty", 1: "0"}))})
+	if got, err := repo.NotOn(ctx, persons, baseTip, three); err != nil || !slices.Equal(got, []string{three}) {
+		t.Fatalf("not on the base = %q, err = %v; want %q", got, err, three)
+	}
+	if got, err := repo.NotOn(ctx, persons, root, three); err != nil || !slices.Equal(got, persons) {
+		t.Fatalf("not on the root = %q, err = %v; want all", got, err)
+	}
+	if got, err := repo.NotOn(ctx, persons, three, three); err != nil || len(got) > 0 {
+		t.Fatalf("not on their own branch = %q, err = %v", got, err)
+	}
+}
+
+// A long list on one busy file is the check's worst case, and it shares the
+// push's two minutes.
+func TestUndoneIsQuickOnALongList(t *testing.T) {
+	repo, _ := setup(t)
+	lines := numbered(5000)
+	files := func() tree {
+		out := tree{"f": fileOf(lines)}
+		for i := range 20 {
+			out[fmt.Sprintf("other%d", i)] = lines[i] + "\n"
+		}
+		return out
+	}
+	commitTree(t, repo.Dir, files())
+	var persons []string
+	for i := range 60 {
+		for j := range 5 {
+			lines[(i*83+j*7)%5000] = fmt.Sprintf("edit %d.%d", i, j)
+		}
+		persons = append(persons, commitTree(t, repo.Dir, files()))
+	}
+	start := persons[59]
+	lines[59*83%5000] = "undone"
+	lines[(30*83)%5000] = strconv.Itoa(30*83%5000 + 1)
+	head := commitTree(t, repo.Dir, files())
+	began := time.Now()
+	got, err := repo.Undone(ctx, persons, start, head)
+	took := time.Since(began)
+	t.Logf("60 commits: %s", took)
+	if err != nil || len(got) == 0 || got[0].Commit != persons[30] {
+		t.Fatalf("undone = %+v, err = %v; want commit 30 first", got, err)
+	}
+	if took > 30*time.Second {
+		t.Fatalf("the check took %s", took)
+	}
+}
