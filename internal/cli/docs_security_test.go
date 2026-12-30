@@ -609,7 +609,7 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		// the service admits the caller for the repositories the project admits, and a
 		// job-shape job mounts nothing while an unretired one keeps its mounts (G17).
 		"**A shared project job is given the address too, on the same switch, and the class is served for the repositories the project admits (B5.1, B5.2, D2078)**",
-		"the run identity and that list, and not the job shape or an IAM grant, are the boundary between the repositories one job serves",
+		"the run identity, and not that list, the job shape or an IAM grant, is the boundary between the repositories one job serves",
 		"**A shared coding run is served by the service for the repositories the project admits, and no shared job loses a mount here**",
 		"a job-shape job mounts no secret, and a per-account job `fugaro update` has not retired yet keeps the GitHub App key, its provider keys and its Claude account's token",
 		// What admits the class is the published policy's mapping, not a
