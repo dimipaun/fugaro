@@ -175,8 +175,8 @@ flag_set() { # flag_set SUBCOMMAND...
     ls) printf '%s' "--config --gcp-project --json --project --region --repo" ;;
     pool)
       case "${3:-}" in
-      add) printf '%s' "--allow-user --layer --owner --strategy" ;;
-      rm) printf '%s' "--layer" ;;
+      add) printf '%s' "--allow-user --layer --owner --shared --strategy" ;;
+      rm) printf '%s' "--layer --shared" ;;
       ls) printf '%s' "--config --gcp-project --project --region" ;;
       esac
       ;;
@@ -261,16 +261,16 @@ accounts)
     add)
       case "$mode" in
       add-accepts)
-        printf 'pool %s declared\n' "${4:-}"
+        printf 'pool %s declared\n' "${5:-}"
         cp "$FAKE_JSON_DIR/pools-written.txt" "$FAKE_JSON_DIR/pools-written-on.json"
         exit 0
         ;;
       add-refuses-partial)
-        printf 'fugaro: pools.%s: a pool is served on one path, and this list names both\n' "${4:-}" >&2
+        printf 'fugaro: pools.%s: a pool is served on one path, and this list names both\n' "${5:-}" >&2
         exit 1
         ;;
       *)
-        crossing_sentence "${6:-}" "${5:-}"
+        crossing_sentence "${7:-}" "${6:-}"
         exit 1
         ;;
       esac
@@ -536,7 +536,7 @@ test_happy_path() {
   expect_contains "$out" "refused a pool naming $runner_member (an OpenRouter member) and $credsvc_member (an Anthropic member) with the crossing's one sentence" "the happy path: the write door refused with the one sentence"
   expect_contains "$out" "and the pool is not in the listing afterwards" "the happy path: the refusal wrote nothing"
   expect_contains "$out" "CHECK 630 RESULT END (exit 0)" "the happy path: the block ends"
-  expect_contains "$fugaro_calls" "fugaro accounts pool add $pool_name $runner_member $credsvc_member (in $dir/sandbox)" "the happy path: the door is asked for the acceptance's own pair"
+  expect_contains "$fugaro_calls" "fugaro accounts pool add --shared $pool_name $runner_member $credsvc_member (in $dir/sandbox)" "the happy path: the door is asked for the acceptance's own pair"
   expect_contains "$fugaro_calls" "fugaro update (in $dir/sandbox)" "the happy path: the update runs from the checkout"
   expect_contains "$fugaro_calls" "fugaro doctor --all (in $dir/sandbox)" "the happy path: the installation is read from the checkout"
   expect_contains "$fugaro_calls" "fugaro validate --json (in $dir/sandbox)" "the happy path: validate is run from the checkout"
@@ -575,7 +575,7 @@ test_a_write_door_that_accepts_the_crossing_is_a_finding() {
   expect_status "$status" 1 "a write door that accepts the crossing"
   expect_contains "$out" "FACT refused-at-add: FAIL" "a write door that accepts the crossing: the row"
   expect_contains "$out" "ACCEPTED the crossing list and wrote the pool" "a write door that accepts the crossing: the row says so"
-  expect_contains "$out" "fugaro accounts pool rm $pool_name" "a write door that accepts the crossing: the remedy is a command"
+  expect_contains "$out" "fugaro accounts pool rm --shared $pool_name" "a write door that accepts the crossing: the remedy is a command"
 }
 
 test_a_refusal_without_the_sentence_is_a_finding() {
@@ -853,7 +853,7 @@ TXT
   expect_contains "$err" "BLOCKED refused-at-add: the config declares no OpenRouter or vertex member" "a preflight: the missing member"
   expect_contains "$err" "BLOCKED refused-at-add: the pool $pool_name is already declared" "a preflight: the pool that is already there"
   expect_contains "$err" "fix: fugaro accounts add openrouter-key --type openrouter" "a preflight: the command that declares the member"
-  expect_contains "$err" "fix: fugaro accounts pool rm $pool_name" "a preflight: the command that clears the pool"
+  expect_contains "$err" "fix: fugaro accounts pool rm --shared $pool_name" "a preflight: the command that clears the pool"
   expect_contains "$err" "found 2 blocker(s)" "a preflight: both blockers at once"
   expect_absent "$fugaro_calls" "accounts pool add" "a preflight: the write door is not asked"
   expect_absent "$fugaro_calls" "fugaro update" "a preflight: nothing is updated"

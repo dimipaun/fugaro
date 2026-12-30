@@ -231,6 +231,10 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 		}
 		return p
 	}
+	wide := func(p *projectpolicy.Policy) *projectpolicy.Policy {
+		p.Accounts["team-b"] = projectpolicy.Account{AllowDataTo: []string{"acme/app", "acme/other"}}
+		return p
+	}
 	twin := node(both, both)
 	twin.ModelRouting.Entries = append(twin.ModelRouting.Entries, twin.ModelRouting.Entries[0])
 	reordered := node(both, both)
@@ -240,7 +244,10 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 		old, new *projectpolicy.Policy
 		loosens  bool
 	}{
-		{"an account removed beside another default", staged(node(both, both), "team-b", ""), staged(node(one, one), "team-b", ""), true},
+		{"an account removed beside another default", staged(node(both, both), "team-b", ""), staged(node(one, one), "team-b", ""), false},
+		{"an account removed beside another default a stage names too", staged(node(both, both), "team-b", "team-b"), staged(node(one, one), "team-b", "team-b"), false},
+		{"an account removed with a limit its project's default lacks", staged(wide(node(both, both)), "team-b", ""), staged(wide(node(one, one)), "team-b", ""), true},
+		{"an account removed beside a default with no entry", staged(node(both, both), "team-c", ""), staged(node(one, one), "team-c", ""), true},
 		{"an account removed beside another stage account", staged(node(both, both), "", "team-b"), staged(node(one, one), "", "team-b"), true},
 		{"an account removed beside the unnamed default", staged(node(both, both), "default", ""), staged(node(one, one), "default", ""), false},
 		{"a project key removed beside another default", staged(keyed(node(both, both), config.AnthropicKeyAccount, config.ProviderKeyAccount, "team-b"), "team-b", ""), staged(keyed(node(one, one), "team-a"), "team-b", ""), false},
@@ -269,5 +276,28 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 				t.Errorf("looseningWhy() = %q", got)
 			}
 		})
+	}
+}
+
+// TestRemovingAnAccountIsGatedWhateverItsWording: which default stands beside a
+// removed account decides the words only. The same members wait for a terminal
+// and neither waiver covers them (#7431).
+func TestRemovingAnAccountIsGatedWhateverItsWording(t *testing.T) {
+	for _, def := range []string{"", config.DefaultClaudeAccount, "team-b"} {
+		node := func(accounts ...string) *projectpolicy.Policy {
+			p := &projectpolicy.Policy{DefaultClaudeAccount: def, Accounts: map[string]projectpolicy.Account{}}
+			for _, a := range accounts {
+				p.Accounts[a] = projectpolicy.Account{AllowDataTo: []string{"acme/app"}}
+			}
+			return p
+		}
+		m := &policyMigration{node: node("team-a", "team-b"), pub: &policyPublish{pol: node("team-b")}}
+		loosening := m.loosening()
+		if got := policyCeilingNames(loosening); got != "accounts" {
+			t.Errorf("default %q: the gate waits on %q, want accounts", def, got)
+		}
+		if m.grantOnly(loosening) || m.accountChoiceOnly(loosening) {
+			t.Errorf("default %q: the removal is waived", def)
+		}
 	}
 }
