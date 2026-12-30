@@ -92,6 +92,9 @@ func suspendRun(ctx context.Context, r *run, stage, session string, ex exhausted
 	if why != "" {
 		return r.pauseNotTaken(ex, why)
 	}
+	if stage == "implement" {
+		r.noteImplemented(ctx) // before its push, which reads it
+	}
 	sha, why := r.pauseCheckpoint(ctx)
 	if why != "" {
 		return r.pauseNotTaken(ex, why)

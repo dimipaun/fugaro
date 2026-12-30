@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/gitops"
@@ -12,9 +13,9 @@ import (
 )
 
 // TestCarriedPersonCommitsNamesTheLost: a rewrite that drops one of a person's
-// commits and keeps another says which is which, and the push goes out with
-// the kept one's new name on the record. A match that cannot be made leaves no
-// list there, so the next run counts what it cannot explain as a person's.
+// commits and keeps another says which is which, and is not pushed; the kept
+// one's new name goes on the record beside the old. A match that cannot be made
+// refuses the push too, and the list stands.
 func TestCarriedPersonCommitsNamesTheLost(t *testing.T) {
 	g := newRORig(t)
 	g.commit(t, map[string]string{"dropped.txt": "x\n"})
@@ -34,20 +35,30 @@ func TestCarriedPersonCommitsNamesTheLost(t *testing.T) {
 	}
 
 	g.r.rec.FollowUp = &runstore.FollowUp{PersonCommits: slices.Clone(list)}
-	if err := g.r.push(t.Context(), head, func() error { return nil }); err != nil {
-		t.Fatal(err)
+	refused := func(says string) {
+		t.Helper()
+		err := g.r.push(t.Context(), head, func() error { t.Error("pushed"); return nil })
+		if !errors.Is(err, errUndone) || !strings.Contains(err.Error(), says) || !slices.Equal(g.r.rec.FollowUp.PersonCommits, list) {
+			t.Fatalf("err = %v, recorded %q; want %q and the list as it was", err, g.r.rec.FollowUp.PersonCommits, says)
+		}
 	}
-	if fu := g.r.rec.FollowUp; !slices.Equal(fu.PersonCommits, []string{dropped, start, head}) || !slices.Equal(g.r.follow.personCommits, list) {
-		t.Fatalf("recorded %q, in memory %q", fu.PersonCommits, g.r.follow.personCommits)
-	}
+	refused(shortSHA(dropped))
 
 	read := sessionGit
 	t.Cleanup(func() { sessionGit = read })
 	sessionGit = func(context.Context, *gitops.Repo, ...string) (string, error) { return "", errors.New("no git") }
-	if err := g.r.push(t.Context(), head, func() error { return nil }); err != nil {
-		t.Fatal(err)
+	undone = func(*gitops.Repo, context.Context, []string, string, string, string) ([]gitops.UndoneChange, error) {
+		return nil, nil
 	}
+	t.Cleanup(func() { undone = (*gitops.Repo).UndoneSince })
+	refused("could not be checked, so nothing was pushed: matching the commits people made: no git")
+
+	g.r.recordCarried(kept, false)
+	if fu := g.r.rec.FollowUp; !slices.Equal(fu.PersonCommits, []string{dropped, start, head}) || !slices.Equal(g.r.follow.personCommits, list) {
+		t.Fatalf("recorded %q, in memory %q", fu.PersonCommits, g.r.follow.personCommits)
+	}
+	g.r.recordCarried(kept, true)
 	if fu := g.r.rec.FollowUp; fu.PersonCommits != nil || !fu.PersonCommitsUnsure {
-		t.Fatalf("after a match that failed: %q, unsure %v", fu.PersonCommits, fu.PersonCommitsUnsure)
+		t.Fatalf("after a commit dropped as asked: %q, unsure %v", fu.PersonCommits, fu.PersonCommitsUnsure)
 	}
 }
