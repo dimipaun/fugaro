@@ -112,6 +112,26 @@ func TestOrchestratorFollowUpAfterARunThatPushedNothing(t *testing.T) {
 	}
 }
 
+// A newer run cancelled before it started hides nothing the stored task claims.
+func TestOrchestratorFollowUpAfterARunCancelledBeforeItStarted(t *testing.T) {
+	f, l, req := retryFixture(t)
+	if err := l.LaunchFollowUp(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	stored := readSpec(t, f.cloudFixture, fuID)
+	if !stored.PreviousRunNewest {
+		t.Fatalf("task = %+v, want it to claim the newest run", stored)
+	}
+	f, l, req = retryFixture(t)
+	seedSpec(t, f.cloudFixture, stored, false)
+	cancelled := wallRunID(t, -10*time.Minute, "bbbb")
+	seedSpec(t, f.cloudFixture, followUpSpec(cancelled, rootID, rootID, 7), false)
+	if err := f.runStore(t, cancelled).RequestCancel(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	wantRetried(t, f, l, req)
+}
+
 // A listing that may miss a run is a doubt that passes by itself.
 func TestOrchestratorFollowUpWaitsOutADoubt(t *testing.T) {
 	f, l, req := followUpFixture(t)
@@ -600,6 +620,11 @@ func TestALaterRunStopsTheRetry(t *testing.T) {
 			t.Fatalf("err = %v, %d executions, want the cancelled one and the retry", err, len(f.run.Executions()))
 		}
 	})
+	t.Run("cancelled with no start on record, but it pushed", func(t *testing.T) {
+		f, l, req := retryFixture(t)
+		gateRun(t, f, recent, time.Now(), nil, func(r *runstore.Record) { r.Status, r.StartedAt = runstore.StatusCancelled, time.Time{} })
+		wantNotRetried(t, f, l, req, want)
+	})
 	t.Run("cancelled once it had started", func(t *testing.T) {
 		f, l, req := retryFixture(t)
 		gateRun(t, f, later, time.Now().Add(-30*time.Minute), nil, func(r *runstore.Record) { r.Status, r.PushedHead = runstore.StatusCancelled, "" })
@@ -697,7 +722,8 @@ func TestTheItemsOwnAttemptsDoNotStopTheRetryOfTheLadder(t *testing.T) {
 }
 
 func TestOrchestratorFollowUpDaemonReadsTheHost(t *testing.T) {
-	d, _ := newDaemonFixture(t).running(t, "")
+	f := newDaemonFixture(t)
+	d, _ := f.running(t, "")
 	if d.launcher.pullRequest == nil {
 		t.Fatal("the daemon's launcher reads no host, so no retry would ever start")
 	}
@@ -705,10 +731,16 @@ func TestOrchestratorFollowUpDaemonReadsTheHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := log.AppendAll(context.Background(), []orchestrator.Entry{{Subject: "wi-1", Transition: "ladder-r0", RunID: rootID},
-		{Subject: "wi-1", Transition: "blocked"}, {Subject: "wi-2", Transition: "ladder-r0", RunID: fuID}}); err != nil {
+	if _, err := log.AppendAll(context.Background(), []orchestrator.Entry{{Subject: "wi-1", Transition: "ladder-r0-1", RunID: rootID},
+		{Subject: "wi-1", Transition: "blocked"}, {Subject: "wi-2", Transition: "ladder-r0-1", RunID: fuID}}); err != nil {
 		t.Fatal(err)
 	}
+	// More than the database client reads at once.
+	path, err := orchestrator.PathAudit(d.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(path+"/wi-3:blocked", map[string]any{"text": strings.Repeat("x", 17<<20)})
 	if runs, err := d.launcher.ladderRuns(context.Background(), "wi-1"); err != nil || !slices.Equal(runs, []string{rootID}) {
 		t.Fatalf("the ladder's runs of wi-1 = %v, %v", runs, err)
 	}

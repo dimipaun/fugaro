@@ -1088,6 +1088,16 @@ func ladderTransition(w WorkItem, step escalation.Step) string {
 	return name
 }
 
+// LadderRunLines are the ids of every log line that can name a rebase or an
+// escalate of the item: what ladderTransition writes for rungs 0 and 2.
+func LadderRunLines(itemID string) []string {
+	lines := []string{EntryID(itemID, "ladder-r2")}
+	for n := range escalation.MaxRebases {
+		lines = append(lines, EntryID(itemID, "ladder-r0-"+strconv.Itoa(n+1)))
+	}
+	return lines
+}
+
 // ladderUnreadableQuestion is what a person is asked about an item whose runs
 // the daemon cannot read: every fact the ladder decides on comes from those
 // records, and a rung decided on a reading that was not made is the guess G5

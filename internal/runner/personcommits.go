@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -17,11 +18,14 @@ import (
 // on the list and marks it unsure; git failing is an error, since a run with
 // no list would protect nothing.
 func (r *run) readPersonCommits(ctx context.Context, prev *runstore.Record) error {
-	base, unsure := r.follow.baseSHA, false
+	prev, unsure, err := r.lateRun(ctx, prev)
+	if err != nil {
+		return fmt.Errorf("listing the commits people made: %w", err)
+	}
+	base := r.follow.baseSHA
 	if base == "" {
 		// Bootstrap read its configuration from this branch, so it is there;
 		// another base than the pull request's can leave commits too many.
-		var err error
 		if base, err = r.repo.CommitOf(ctx, "refs/remotes/origin/"+r.refBase()); err != nil {
 			return fmt.Errorf("listing the commits people made: %w", err)
 		}
@@ -100,12 +104,56 @@ func (r *run) readPersonCommits(ctx context.Context, prev *runstore.Record) erro
 	return nil
 }
 
+// lateRun is the record the walk starts from: prev's, or that of a newer run
+// whose push landed after it stopped looking (cut_head), which the launcher
+// names nowhere. unsure is a newer run that could not be read.
+func (r *run) lateRun(ctx context.Context, prev *runstore.Record) (rec *runstore.Record, unsure bool, err error) {
+	if r.spec.PreviousRunNewest || r.d.Bucket == nil {
+		return prev, false, nil
+	}
+	if head, _, err := r.headLeft(ctx, prev, r.follow.startSHA); err != nil || head == r.follow.startSHA {
+		return prev, false, err
+	}
+	since, err := runstore.RunTime(r.spec.PreviousRun)
+	if err != nil {
+		return nil, false, err
+	}
+	ids, err := runstore.ListRunIDs(ctx, r.d.Bucket.Bucket, r.d.Store.Slug(), since)
+	if err != nil {
+		r.d.Log.Warn("the runs after the previous one could not be listed; a late push of theirs counts as a person's", "err", r.redact(err.Error()))
+		return prev, true, nil
+	}
+	for _, id := range ids {
+		if id == r.spec.RunID || id == r.spec.PreviousRun {
+			continue
+		}
+		rec, err := r.d.Store.Sibling(id).ReadRecord(ctx)
+		if errors.Is(err, runstore.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			r.d.Log.Warn("a newer run's record is unreadable; a late push of its counts as a person's", "run", id, "err", r.redact(err.Error()))
+			unsure = true
+			continue
+		}
+		if rec.Branch != r.rec.Branch || rec.FollowUp == nil || !gitops.IsFullSHA(rec.CutHead) {
+			continue
+		}
+		if on, err := r.repo.IsAncestor(ctx, rec.CutHead, r.follow.startSHA); err != nil {
+			return nil, false, err
+		} else if on {
+			return rec, unsure, nil
+		}
+	}
+	return prev, unsure, nil
+}
+
 // headLeft is the commit rec's run left the branch at, "" when tip holds none
 // it could be. A push that was cut short may have landed or not, so its head
 // is tried first and the one before it next. sure is false when a head is
 // missing from tip that may once have been on the branch.
 func (r *run) headLeft(ctx context.Context, rec *runstore.Record, tip string) (head string, sure bool, err error) {
-	heads := []string{rec.PushingHead, rec.PushedHead}
+	heads := []string{rec.PushingHead, rec.CutHead, rec.PushedHead}
 	if rec.FollowUp != nil {
 		heads = append(heads, rec.FollowUp.StartSHA)
 	}
@@ -120,7 +168,7 @@ func (r *run) headLeft(ctx context.Context, rec *runstore.Record, tip string) (h
 				return "", false, err
 			}
 			if on {
-				return h, missing == "" || missing == rec.PushingHead && h == tip, nil
+				return h, missing == "" || (missing == rec.PushingHead || missing == rec.CutHead) && h == tip, nil
 			}
 		}
 		missing = h

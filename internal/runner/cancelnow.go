@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
@@ -14,15 +15,16 @@ import (
 var errCancelNow = errors.New("not pushed: " + cancelNowPrefix)
 
 // settleTimeout bounds the reads of the remote after a push was cut short: a
-// stopped container has seconds left, and its ending is still to be saved.
+// stopped container has about 10 seconds, and its ending is still to be saved.
 const (
-	settleTimeout = 5 * time.Second
+	settleTimeout = 3 * time.Second
 	settlePoll    = 500 * time.Millisecond
 )
 
 // push is the one way a run's commits leave it: refused after a cancel --now or
 // over a person's commit (errUndone), and on the record before and after, so a run killed at any point of it does
-// not read as one that pushed nothing. ctx is the one do pushes under.
+// not read as one that pushed nothing. A push that failed on the way (a dropped
+// connection) and landed is a success. ctx is the one do pushes under.
 func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	if r.cancelNow(ctx) {
 		return errCancelNow
@@ -35,8 +37,8 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	r.rec.PushingHead = sha
 	r.save(ctx)
 	err = do()
-	landed := err == nil
-	if err != nil && ctx.Err() != nil {
+	landed, cut := err == nil, err != nil && (ctx.Err() != nil || !pushRefused(err))
+	if cut {
 		var serr error
 		if landed, serr = r.settlePush(ctx, sha); serr != nil {
 			r.d.Log.Warn("reading the branch after a push was cut short failed; it may have landed", "err", r.redact(serr.Error()))
@@ -47,34 +49,45 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	switch {
 	case landed:
 		r.rec.PushedHead, r.rec.CutHead = sha, ""
-	case ctx.Err() != nil:
+	case cut:
 		r.rec.CutHead = sha
 	}
 	r.save(ctx)
+	if landed && ctx.Err() == nil {
+		return nil
+	}
 	return err
 }
 
+// pushRefused reports whether err says the push did not land. ErrForeignTip
+// does not: PushExisting also returns it when its own push landed and the
+// connection dropped.
+func pushRefused(err error) bool {
+	var rej *gitops.PushRejected
+	return errors.As(err, &rej) || errors.Is(err, gitops.ErrBranchGone) || errors.Is(err, gitops.ErrNotFastForward)
+}
+
 // settlePush asks the remote whether a push of sha that was cut short landed,
-// again until settleTimeout, since the host may still be applying it. An error
-// is a remote that never answered.
+// again until settleTimeout, since the host may still be applying it and a read
+// can fail in passing. An error is a remote that never answered.
 // shortcut: a push applied later than settleTimeout reads as not landed, and
 // only cut_head names it; wait longer only if the container's time allows it.
 func (r *run) settlePush(ctx context.Context, sha string) (landed bool, err error) {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
 	for read := false; ; {
-		tip, err := r.repo.RemoteTip(sctx, r.rec.Branch)
+		tip, rerr := r.repo.RemoteTip(sctx, r.rec.Branch)
 		switch {
-		case err == nil && tip == sha:
+		case rerr == nil && tip == sha:
 			return true, nil
-		case err == nil:
-			read = true
-		case !read || sctx.Err() == nil:
-			return false, err
+		case rerr == nil:
+			read, err = true, nil
+		case !read:
+			err = rerr
 		}
 		select {
 		case <-sctx.Done():
-			return false, nil
+			return false, err
 		case <-time.After(settlePoll):
 		}
 	}
