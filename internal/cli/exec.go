@@ -76,7 +76,7 @@ func newExecCmd() *cobra.Command {
 	f.StringVar(&o.bucket, "bucket", os.Getenv("FUGARO_BUCKET"), "runs bucket URL (gs://… or file://…)")
 	f.StringVar(&o.run, "run", os.Getenv("FUGARO_RUN"), "run to execute, as <repo-slug>/<run-id>")
 	f.StringVar(&o.taskFile, "task-file", "", "store this task spec (path, or - for stdin) and run it; a run ID is generated if missing")
-	f.StringArrayVar(&o.publish, "publish", nil, "with --task-file: publish this publication once the run is ready, or when the agent asks if it sets publish_at: on_request (repeatable)")
+	f.StringArrayVar(&o.publish, "publish", nil, "with --task-file: publish this publication once the run is ready, or when the agent asks if the entry sets publish_at: on_request (repeatable)")
 	f.StringVar(&o.workDir, "workdir", defaultExecWorkDir, "repository checkout; it is force-reset to the task's ref and untracked files are removed (ignored ones are kept)")
 	// The default is the job's own FUGARO_REMOTE (infra.RemoteEnv), which a
 	// checkout: clone workflow's job carries and a baked one does not: the
