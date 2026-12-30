@@ -91,7 +91,8 @@ func (l *orchestratorLadderLauncher) LaunchLadder(ctx context.Context, req orche
 	return err
 }
 
-// ownRuns is every run the state records for w, from the node that carries it.
+// ownRuns is every run the state records for w, from the node that carries it:
+// two may hold an item of one ID, and the run tells them apart.
 func (l *orchestratorLadderLauncher) ownRuns(ctx context.Context, w orchestrator.WorkItem) ([]string, error) {
 	var state orchestrator.State
 	for _, node := range l.base.nodes {
@@ -99,7 +100,7 @@ func (l *orchestratorLadderLauncher) ownRuns(ctx context.Context, w orchestrator
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := s.Item(w.ID); ok {
+		if it, ok := s.Item(w.ID); ok && it.RunID == w.RunID {
 			state = s
 			break
 		}

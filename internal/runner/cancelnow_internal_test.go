@@ -22,8 +22,9 @@ func TestCutOffPushIsSettledFromTheRemote(t *testing.T) {
 		name            string
 		lands, unread   bool
 		pushed, pushing bool
+		cut             bool
 	}{
-		{name: "never landed"},
+		{name: "never landed", cut: true},
 		{name: "landed", lands: true, pushed: true},
 		{name: "remote unreadable", unread: true, pushing: true},
 	} {
@@ -51,10 +52,24 @@ func TestCutOffPushIsSettledFromTheRemote(t *testing.T) {
 				}
 				return ""
 			}
-			if rec := g.r.rec; rec.PushedHead != want(tc.pushed) || rec.PushingHead != want(tc.pushing) {
-				t.Fatalf("pushed_head = %q, pushing_head = %q", rec.PushedHead, rec.PushingHead)
+			if rec := g.r.rec; rec.PushedHead != want(tc.pushed) || rec.PushingHead != want(tc.pushing) || rec.CutHead != want(tc.cut) {
+				t.Fatalf("pushed_head = %q, pushing_head = %q, cut_head = %q", rec.PushedHead, rec.PushingHead, rec.CutHead)
 			}
 		})
+	}
+}
+
+// TestALaterPushClearsTheCutOne: once a push lands, the one cut before it no
+// longer can.
+func TestALaterPushClearsTheCutOne(t *testing.T) {
+	g := newRORig(t)
+	g.r.rec.CutHead = "1111111111111111111111111111111111111111"
+	sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
+	if err := g.r.push(t.Context(), sha, func() error { return errors.New("refused") }); err == nil || g.r.rec.CutHead == "" {
+		t.Fatalf("err = %v, cut_head = %q after a refused push", err, g.r.rec.CutHead)
+	}
+	if err := g.r.push(t.Context(), sha, func() error { return nil }); err != nil || g.r.rec.CutHead != "" {
+		t.Fatalf("err = %v, cut_head = %q", err, g.r.rec.CutHead)
 	}
 }
 
