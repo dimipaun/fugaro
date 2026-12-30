@@ -72,7 +72,7 @@ func TestDoctorReportsWhatMobileSyncStores(t *testing.T) {
 					t.Errorf("%s does not mention %q: %q", doctorMobileID, want, c.Problem)
 				}
 			}
-			if tc.name == "sync turned off" && !strings.Contains(c.Fix, "A paired phone removes the entry stored before; one that stays can be forgotten in the app") {
+			if tc.name == "sync turned off" && !strings.Contains(c.Fix, "A paired phone removes its entry; one with another address or key stays until forgotten in the app. Its phone can re-save it") {
 				t.Errorf("%s does not say when a stored entry goes: %q", doctorMobileID, c.Fix)
 			}
 			if got := doctorClassOf(c); got != doctorClassMeasure {
