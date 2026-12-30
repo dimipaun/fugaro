@@ -673,9 +673,9 @@ resource "google_service_account_iam_member" "fugaro_orchestrator_token_creator"
 # grant on any key of the project; local.mailbox_crypto_key_id is that literal,
 # resolved at plan time — internal/infra/tf's mailboxSignerGrant
 # refuses a grant of this role on another key, in another project, under a
-# condition, or to an account that is not this installation's consumer, however
-# a hand-edited plan spelled it. That is O17's "with signing granted to the
-# mailbox consumer's account only" as a property of a PLAN.
+# condition, or to anyone but this account and the project's admins, however
+# a hand-edited plan spelled it. The project's admins hold the same role on the
+# same key (mailbox_key.tf's mailbox_admin_signer), and nobody else does.
 #
 # The member is this file's own literal, for the token-minter row's reason, and
 # depends_on orders the binding behind the account, the key and the role the

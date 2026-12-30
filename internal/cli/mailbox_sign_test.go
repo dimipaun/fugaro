@@ -7,8 +7,12 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -64,10 +68,10 @@ func mailboxSeedSignatureDeviceNode(f *mailboxFixture, uid string, key ed25519.P
 // retries the call for a minute before it gives up, which is a minute of the
 // verify step spent on nothing and a test that is not the same test on every
 // machine.
-type mailboxUnsignableRing struct{}
+type mailboxUnsignableRing struct{ err error }
 
-func (mailboxUnsignableRing) SignAsymmetric(context.Context, string, []byte) ([]byte, error) {
-	return nil, errors.New("the test's key ring signs nothing")
+func (r mailboxUnsignableRing) SignAsymmetric(context.Context, string, []byte) ([]byte, error) {
+	return nil, r.err
 }
 
 // mailboxTestSigners puts that ring behind mailboxConsumerSigners for the test's
@@ -75,16 +79,17 @@ func (mailboxUnsignableRing) SignAsymmetric(context.Context, string, []byte) ([]
 // by, both over a ring that refuses. A test that needs the "could not be signed"
 // path — a consumer served a pairing it holds no key for — calls it instead of
 // letting the command open a real client.
-func mailboxTestSigners(t *testing.T) {
+func mailboxTestSigners(t *testing.T, refusal ...error) {
 	t.Helper()
+	ring := mailboxUnsignableRing{err: errors.Join(append(refusal, errors.New("the test's key ring signs nothing"))...)}
 	prev := mailboxConsumerSigners
 	mailboxConsumerSigners = func(_ context.Context, lc *localcfg.Config) (mailbox.ReplySigner, mailbox.LeaseSigner, error) {
 		version := mailbox.ConsumerCryptoKeyVersionPath(lc.GCPProject, lc.Region)
-		reply, err := mailbox.NewKMSOutboxSigner(mailboxUnsignableRing{}, version)
+		reply, err := mailbox.NewKMSOutboxSigner(ring, version)
 		if err != nil {
 			return nil, nil, err
 		}
-		heartbeat, err := mailbox.NewKMSHeartbeatSigner(mailboxUnsignableRing{}, version)
+		heartbeat, err := mailbox.NewKMSHeartbeatSigner(ring, version)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -198,6 +203,37 @@ func TestMailboxServesADeviceNodeWithNoKeychainItem(t *testing.T) {
 	}
 	if f.db.Value("mailbox/"+mailboxDeviceUID+"/outbox") != nil {
 		t.Fatal("a reply was written for a pairing this machine holds no key for")
+	}
+}
+
+// A login Cloud KMS refuses the key is told who may sign and what to run, in one
+// line; it exits 0 and writes nothing, as any heartbeat that cannot be signed.
+func TestMailboxSaysWhoMaySignWhenTheKeyRefuses(t *testing.T) {
+	f := newMailboxFixture(t, "# no mailbox block at all\n")
+	mailboxSeedSignatureDeviceNode(f, mailboxDeviceUID, mailboxSignatureDevice('a').Public().(ed25519.PublicKey))
+	mailboxTestSigners(t, status.Error(codes.PermissionDenied, "useToSign denied"))
+
+	out, _, err := execute(t, "mailbox", "--once", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(mailboxJSON(t, out)["warnings"]); got != "["+mailboxMayNotSign+"]" {
+		t.Errorf("warnings = %s, want only %q", got, mailboxMayNotSign)
+	}
+	if len(mailboxMayNotSign) > 140 {
+		t.Errorf("the line is %d characters, over 140", len(mailboxMayNotSign))
+	}
+	if f.db.Value("mailbox/"+mailboxDeviceUID+"/heartbeat") != nil {
+		t.Error("a heartbeat was written unsigned")
+	}
+
+	mailboxTestSigners(t, status.Error(codes.PermissionDenied, "serviceusage.services.use denied"))
+	out, _, err = execute(t, "mailbox", "--once", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(mailboxJSON(t, out)["warnings"]); strings.Contains(got, mailboxMayNotSign) || !strings.Contains(got, "serviceusage") {
+		t.Errorf("a denial of something else reads %s, want its own cause", got)
 	}
 }
 

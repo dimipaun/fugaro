@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
@@ -56,6 +58,9 @@ func goldenMobileRows(t *testing.T, image string) []planChange {
 	var rows []planChange
 	for _, rc := range plan.ResourceChanges {
 		a, _ := rc["address"].(string)
+		if strings.Contains(a, ".mailbox_admin_signer[") {
+			continue // the golden's admin is not on this rig's roster
+		}
 		if a == "module.installation.google_cloud_run_v2_service.mobile[0]" {
 			after := rc["change"].(map[string]any)["after"].(map[string]any)
 			after["template"].([]any)[0].(map[string]any)["containers"].([]any)[0].(map[string]any)["image"] = image
@@ -156,6 +161,60 @@ func TestUpdateMobileConvergesThePreviousVersion(t *testing.T) {
 			t.Errorf("the update offers %q, which the mobile app has no screen for:\n%s", claim, out)
 		}
 	}
+}
+
+// An installation at the previous release already runs the mobile service and its
+// key: one plain update lets its admins sign, with a run in flight, and warns of
+// nothing. The next one plans the same document.
+func TestUpdateLetsTheAdminsSignOnThePreviousVersion(t *testing.T) {
+	const admin = "user:admin@example.com"
+	r := mobileConvergeRig(t)
+	lc := updatedConfig(t)
+	lc.Terraform.Operators, lc.Terraform.Admins = []string{admin}, []string{admin}
+	b, err := lc.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(installationConfigPath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.db.Set(mobilesession.EnabledPath, true)
+	r.db.Set(rules.PathDevices+"/m~phone", map[string]any{"name": "Pixel", "email": "a@example.com", "role": "admin"})
+	recordMobileService(t, r.imagesRig, true)
+	mobileState(t, r.imagesRig, "", mobileWhole...)
+	const grant = "module.installation.google_kms_crypto_key_iam_member.mailbox_admin_signer"
+	r.setPlanAt(t, "installation", append(installationCredentialsPlan("update", r.credentialsRef()), planChange{
+		"address": grant + `["` + admin + `"]`, "type": "google_kms_crypto_key_iam_member", "mode": "managed",
+		"change": map[string]any{"actions": []string{"create"}, "before": nil, "after_unknown": map[string]any{"id": true, "etag": true}, "after": map[string]any{
+			"crypto_key_id": mailbox.ConsumerCryptoKeyPath(initProject, "us-east5"), "member": admin, "condition": []any{},
+			"role": "projects/" + initProject + "/roles/" + tf.MailboxSignerRole}},
+	})...)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(), "intake": intakeServiceOutput(), "mobile_service_account": mobileTestAccount,
+		"launchers": []string{admin}, "operators": []string{admin},
+	})}
+	r.save(t)
+	run := startRunInFlight(t, r)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if !slices.Contains(r.applies(t), "installation") {
+		t.Fatalf("the update did not apply the installation root:\n%s", out)
+	}
+	if got := fmt.Sprint(r.tfvars(t)["operators"]); got != "["+admin+"]" {
+		t.Errorf("the plan's admins are %s, want %s: they are who the module lets sign", got, admin)
+	}
+	if strings.Contains(out, "who is not one of the project's admins") || strings.Contains(out, "is outside what the review announced") {
+		t.Errorf("the update warns of the admins' own grant:\n%s", out)
+	}
+	if r.db.Value(rules.PathDevices+"/m~phone") == nil {
+		t.Error("the update removed a paired phone")
+	}
+	rec, err := run.store.ReadRecord(context.Background())
+	if err != nil || rec.Status != runstore.StatusRunning {
+		t.Errorf("the run in flight reads %+v, %v", rec, err)
+	}
+	run.laterWrites(t, r)
 }
 
 // recordMobileService writes the switch into this machine's tfvars, as 0.52.0 did.

@@ -22,6 +22,8 @@ import (
 	"cloud.google.com/go/kms/apiv1"
 	"github.com/spf13/cobra"
 	"google.golang.org/api/option"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/agent"
@@ -641,8 +643,8 @@ var mailboxConsumerSigners = func(ctx context.Context, lc *localcfg.Config) (mai
 }
 
 // mailboxKMSOptions are the client options the consumer's signing key is reached
-// with: the caller's own ADC — the operator's login, no key file and no
-// credential in the environment, which is U12's open question at the owner — the
+// with: the caller's own ADC — a project admin's login, whose grant on the key is
+// mailbox_key.tf's mailbox_admin_signer, no key file, no credential in the environment — the
 // installation's project as the quota project, and the same two switches the
 // doctor's own API clients take, so an installation that fakes its endpoints is
 // not one this client reaches Google with.
@@ -655,6 +657,9 @@ func mailboxKMSOptions(lc *localcfg.Config) []option.ClientOption {
 	}
 	return opts
 }
+
+// mailboxMayNotSign is what a login Cloud KMS refuses the consumer's key reads.
+const mailboxMayNotSign = "this login may not sign answers to phones; only an admin in `fugaro user ls` may. Newly an admin: have a project owner run `fugaro update`"
 
 // mailboxNow is this process's own clock. The pass reads it for exactly two
 // things: the instant a take is decided at when the database has not answered
@@ -1377,6 +1382,15 @@ func (c *mailboxConsumer) pass(ctx context.Context, pairing mailboxPairing) (mai
 		// way (O6) is verified by its node's public key, and the consumer's own
 		// key for its replies and its heartbeat is J5c's KMS signer.
 		pass.lease = mailboxLease{State: string(mailbox.LeaseLost)}
+		if status.Code(err) == codes.PermissionDenied {
+			note := mailboxMayNotSign
+			// Any other denial, the quota project's for one, keeps its own words.
+			if !strings.Contains(err.Error(), "useToSign") {
+				note = "the heartbeat could not be signed, so nothing was acted on: " + safetext.OneLine(err.Error())
+			}
+			pass.notes = append(pass.notes, note)
+			return pass, nil
+		}
 		pass.notes = append(pass.notes, fmt.Sprintf("the heartbeat for %s could not be signed, so no lease was taken and nothing was acted on", pairing.uid))
 		return pass, nil
 	case errors.Is(err, mailbox.ErrLeaseContention):

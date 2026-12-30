@@ -163,9 +163,13 @@ func TestPersonGrantIsIrreplaceable(t *testing.T) {
 		"google_service_account_iam_member",
 		"google_storage_bucket_iam_member",
 		"google_artifact_registry_repository_iam_member",
+		"google_kms_crypto_key_iam_member",
 	} {
 		if got := RemovalClass(grantTo(typ, "user:"+person), nil); got != ClassIrreplaceable {
 			t.Errorf("RemovalClass(%s, a person's grant) = %s, want %s: a person's grant is membership (D3430)", typ, got, ClassIrreplaceable)
+		}
+		if got := RemovalClass(grantTo(typ, "user:"+person), []string{"user:" + person}); got != ClassRecreatable {
+			t.Errorf("RemovalClass(%s, a removed person's grant) = %s, want %s: the update takes it away", typ, got, ClassRecreatable)
 		}
 	}
 	// A principal that is neither a service account nor a recorded person is

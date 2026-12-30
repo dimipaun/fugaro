@@ -30,6 +30,13 @@ func memberDelete(member string) planChange {
 	return grantChange("state", member, "roles/storage.objectAdmin", "delete")
 }
 
+// signerDelete is the plan's removal of one admin's right to sign answers to phones.
+func signerDelete(member string) planChange {
+	return planChange{"address": `module.installation.google_kms_crypto_key_iam_member.mailbox_admin_signer["` + member + `"]`, "type": "google_kms_crypto_key_iam_member",
+		"change": map[string]any{"actions": []string{"delete"}, "before": map[string]any{"member": member, "role": "projects/" + initProject + "/roles/fugaroMailboxSigner",
+			"crypto_key_id": "projects/" + initProject + "/locations/us-central1/keyRings/fugaro-mailbox/cryptoKeys/fugaro-mailbox-consumer"}, "after": nil}}
+}
+
 // removedPersonRig is an installation whose roster is one admin, updated at a
 // terminal or in a managed project's session, with changes to plan. The gate
 // judges both; --plan-only is the guard's path.
@@ -76,6 +83,8 @@ func TestUpdateRemovesOnlyARecordedPersonsGrants(t *testing.T) {
 	}{
 		"recorded":                       {plan: []planChange{memberDelete(revokeMember)}, record: record(revokeMember), applied: true},
 		"recorded in another case":       {plan: []planChange{memberDelete("user:Member@example.com")}, record: record(revokeMember), applied: true},
+		"an admin's right to sign":       {plan: []planChange{signerDelete(revokeMember)}, record: record(revokeMember), applied: true},
+		"that right, nobody recorded":    {plan: []planChange{signerDelete(revokeMember)}, says: offboard},
 		"nobody recorded":                {plan: []planChange{memberDelete(revokeMember)}, says: offboard},
 		"another person recorded":        {plan: []planChange{memberDelete(revokeMember)}, record: record(revokeOther), says: offboard},
 		"another person's row beside it": {plan: []planChange{memberDelete(revokeOther), memberDelete(revokeMember)}, record: record(revokeOther), says: offboard},

@@ -129,7 +129,7 @@ func TestMailboxKeyNamesAreTheGoSpellings(t *testing.T) {
 	}
 
 	// What the file DECLARES, which is the strongest thing a module can say
-	// about key material: four resources and nothing else. A
+	// about key material: four types of resource and nothing else. A
 	// google_kms_crypto_key_version would be a second version created by hand
 	// (version_template is what creates the first, and the signer signs under
 	// that one), and a key import job or a secret-manager container would be a
@@ -140,9 +140,9 @@ func TestMailboxKeyNamesAreTheGoSpellings(t *testing.T) {
 		types = append(types, m[1])
 	}
 	slices.Sort(types)
-	wantTypes := []string{"google_kms_crypto_key", "google_kms_key_ring", "google_project_iam_custom_role"}
+	wantTypes := []string{"google_kms_crypto_key", "google_kms_crypto_key_iam_member", "google_kms_key_ring", "google_project_iam_custom_role"}
 	if !slices.Equal(types, wantTypes) {
-		t.Errorf("mailbox_key.tf declares %v, want %v: the ring, the one key and the one role are this file's whole Terraform, and anything else here is a resource nobody reviewed — a second key version, an import job, a container holding material. The one binding is orchestrator.tf's, for that file's own reason (TestOrchestratorIsNeverALauncher)", types, wantTypes)
+		t.Errorf("mailbox_key.tf declares %v, want %v: the ring, the one key, the one role and the admins' grant are this file's whole Terraform, and anything else here is a resource nobody reviewed — a second key version, an import job, a container holding material. The orchestrator's binding is orchestrator.tf's, for that file's own reason (TestOrchestratorIsNeverALauncher)", types, wantTypes)
 	}
 	// ... and the one binding orchestrator.tf declares is the ONLY Cloud KMS
 	// resource outside this file, which is section 4.3's rule read from the
@@ -227,9 +227,8 @@ func TestMailboxKeyIsTheConsumersSignerAlone(t *testing.T) {
 	}
 
 	// THE one grant: exactly one row of the plan is a binding on a KMS key, and
-	// it is this one, to this account. O17's "with signing granted to the
-	// mailbox consumer's account only" is about a plan as much as about the
-	// module's text, and a second binding of the signer's role — however it is
+	// it is this one, to this account: the fixture lists no admin
+	// (TestMailboxKeyAdminsMaySign plans one that does). A second binding of the signer's role — however it is
 	// spelled, whatever module it comes from — is a second consumer identity.
 	var binding []string
 	for addr, rc := range rows {
@@ -269,8 +268,8 @@ const mailboxAddrPrefix = "google_kms_"
 // asked for neither end of the conversation plans no row of J6 at all — the key
 // ring, the key, the role, the binding and the Cloud KMS API are all rows of the
 // two opt-ins — and the mobile service's own golden, which is the plan of an
-// installation that HAS the pairing front end and no consumer yet, carries the
-// key and the role and no binding.
+// installation that HAS the pairing front end and no orchestrator yet, carries the
+// key, the role and its admins' grants alone.
 func TestMailboxKeyIsTheOptInsAlone(t *testing.T) {
 	// The default plan: the fixture without an orchestrator block and without
 	// enable_mobile_service, which is every installation at the version before
@@ -297,9 +296,8 @@ func TestMailboxKeyIsTheOptInsAlone(t *testing.T) {
 	// The front end without a consumer: the committed golden of the credentials
 	// fixture plus enable_mobile_service — a real state (the mobile service's
 	// own switch brings the front end up, and the owner's go for the consumer is
-	// P5.1's). It holds the ring, the key and the role, and NO binding: nothing
-	// signs, and the key exists for the phone to pin once a consumer is opted
-	// into.
+	// P5.1's). It holds the ring, the key, the role and the admins' grants, and
+	// no orchestrator's binding.
 	golden := firebaseGoldenRows(t, "installation-mobile")
 	for _, addr := range []string{mailboxRingAddr, mailboxKeyAddr, mailboxRoleAddr} {
 		if _, ok := golden[addr]; !ok {
@@ -307,8 +305,81 @@ func TestMailboxKeyIsTheOptInsAlone(t *testing.T) {
 		}
 	}
 	for addr, rc := range golden {
-		if rc.Type == mailboxGrantType {
-			t.Errorf("the installation-mobile golden carries %s: that installation has no consumer yet, so the binding is counted on local.orchestrator_on alone and the golden is the plan that proves it", addr)
+		if rc.Type == mailboxGrantType && !strings.Contains(addr, ".mailbox_admin_signer[") {
+			t.Errorf("the installation-mobile golden carries %s: that installation has no orchestrator, so the only grants on its key are its admins'", addr)
+		}
+	}
+}
+
+// The project's admins, and nobody else of its people, may sign with the
+// consumer's key, exactly where the key and the role exist (the owner,
+// 2026-12-29). An admin taken off the list leaves the plan and moves nothing else.
+func TestMailboxKeyAdminsMaySign(t *testing.T) {
+	const prefix = "module.installation.google_kms_crypto_key_iam_member.mailbox_admin_signer["
+	const admin, group = "user:admin@example.com", "group:admins@example.com"
+	spec := credentialsMobileSpecOf(t)
+	spec.Launchers = []string{"user:launcher@example.com", admin}
+	spec.Viewers = []string{"user:viewer@example.com"}
+	spec.Operators = []string{admin, group, "serviceAccount:ci@proj-9999.iam.gserviceaccount.com", "domain:example.com"}
+	orchestrator := orchestratorBlock(t, spec, credentialsFP)
+
+	signers := func(rows map[string]plannedResource) []string {
+		t.Helper()
+		var out []string
+		for addr, rc := range rows {
+			if rc.Type != mailboxGrantType || addr == mailboxGrantAddr {
+				continue
+			}
+			member := str(rc.After["member"])
+			if addr != prefix+`"`+member+`"]` {
+				t.Errorf("%s grants to %s", addr, member)
+			}
+			if got, want := str(rc.After["crypto_key_id"]), mailbox.ConsumerCryptoKeyPath(spec.Project, spec.Region); got != want {
+				t.Errorf("%s is on %s, want %s", addr, got, want)
+			}
+			if got, want := str(rc.After["role"]), "projects/"+spec.Project+"/roles/"+tf.MailboxSignerRole; got != want {
+				t.Errorf("%s grants %s, want %s", addr, got, want)
+			}
+			out = append(out, member)
+		}
+		slices.Sort(out)
+		return out
+	}
+	both := []string{group, admin}
+	for name, tc := range map[string]struct {
+		vars map[string]any
+		want []string
+	}{
+		"neither end":                      {map[string]any{}, nil},
+		"the orchestrator":                 {map[string]any{"orchestrator": orchestrator}, both},
+		"the mobile service":               {map[string]any{enableMobileServiceVar: true}, both},
+		"a held key and role":              {map[string]any{enableMobileServiceVar: false, mobileServiceHeld: []string{"ring", "key", "role"}}, both},
+		"a held key, its role not made":    {map[string]any{enableMobileServiceVar: true, mobileServiceHeld: []string{"ring", "key"}}, nil},
+		"the switch on and nothing made":   {map[string]any{enableMobileServiceVar: true, mobileServiceHeld: []string{}}, nil},
+		"the orchestrator, nothing mobile": {map[string]any{"orchestrator": orchestrator, mobileServiceHeld: []string{}}, both},
+	} {
+		t.Run(name, func(t *testing.T) {
+			plan, rows := installationPlanWith(t, spec, tc.vars)
+			if got := signers(rows); !slices.Equal(got, tc.want) {
+				t.Errorf("the people who may sign are %v, want %v", got, tc.want)
+			}
+			for _, item := range theRunsConfirmation(t, spec).NotCovered(plan, nil) {
+				if strings.Contains(item, prefix) {
+					t.Errorf("the run's own cover warns of the admins' grant: %s", item)
+				}
+			}
+		})
+	}
+
+	_, before := installationPlanWith(t, spec, map[string]any{"orchestrator": orchestrator})
+	spec.Operators = []string{group}
+	_, after := installationPlanWith(t, spec, map[string]any{"orchestrator": orchestrator})
+	if got := signers(after); !slices.Equal(got, []string{group}) {
+		t.Errorf("after an admin is removed the people who may sign are %v, want %v", got, []string{group})
+	}
+	for _, addr := range []string{mailboxRingAddr, mailboxKeyAddr, mailboxRoleAddr, mailboxGrantAddr} {
+		if before[addr].json() != after[addr].json() {
+			t.Errorf("removing an admin changes %s", addr)
 		}
 	}
 }
@@ -352,7 +423,9 @@ func TestMailboxKeyGrantIsRefusedWhenItMoves(t *testing.T) {
 	// the case worth trying, so the person is added to it rather than assumed
 	// to be in it.
 	person := "user:person-1@example.com"
-	cover.Listed = append(cover.Listed, person)
+	const admin, adminGroup, robot = "user:admin@example.com", "group:admins@example.com", "serviceAccount:ci@proj-9999.iam.gserviceaccount.com"
+	cover.Listed = append(cover.Listed, person, admin, adminGroup, robot, "allUsers")
+	cover.Admins = []string{admin, adminGroup, robot, "allUsers", "domain:example.com"}
 
 	for _, c := range []struct {
 		what    string
@@ -366,6 +439,18 @@ func TestMailboxKeyGrantIsRefusedWhenItMoves(t *testing.T) {
 			unknown: map[string]any{},
 			covered: true,
 		},
+		{what: "an admin", after: withGrant(grant, "member", admin), covered: true},
+		{what: "a group of admins", after: withGrant(grant, "member", adminGroup), covered: true},
+		{what: "an admin on a second key of the project", after: withGrant(withGrant(grant, "member", admin), "crypto_key_id", strings.TrimSuffix(keyPath, mailbox.ConsumerCryptoKeyName)+"fugaro-mailbox-other")},
+		{what: "an admin on the push sender's key", after: withGrant(withGrant(grant, "member", admin), "crypto_key_id", "projects/"+spec.Project+"/locations/"+spec.Region+"/keyRings/fugaro-push/cryptoKeys/fugaro-push-sender")},
+		{what: "an admin with a role that also verifies", after: withGrant(withGrant(grant, "member", admin), "role", "roles/cloudkms.signerVerifier")},
+		{what: "an admin with a role that owns the key", after: withGrant(withGrant(grant, "member", admin), "role", "roles/cloudkms.admin")},
+		{what: "an admin under a condition", after: withGrant(withGrant(grant, "member", admin), "condition", []any{map[string]any{
+			"title": "fugaro-x", "expression": "true", "description": nil,
+		}})},
+		{what: "a service account listed as an admin", after: withGrant(grant, "member", robot)},
+		{what: "a whole domain", after: withGrant(grant, "member", "domain:example.com")},
+		{what: "everyone", after: withGrant(grant, "member", "allUsers")},
 		{
 			what:    "a second key of the same project",
 			after:   withGrant(grant, "crypto_key_id", strings.TrimSuffix(keyPath, mailbox.ConsumerCryptoKeyName)+"fugaro-mailbox-other"),
@@ -413,7 +498,7 @@ func TestMailboxKeyGrantIsRefusedWhenItMoves(t *testing.T) {
 			unknown: map[string]any{},
 		},
 		{
-			what:    "a person on the review screen",
+			what:    "a person on the review screen who is not an admin",
 			after:   withGrant(grant, "member", person),
 			unknown: map[string]any{},
 		},
@@ -431,7 +516,7 @@ func TestMailboxKeyGrantIsRefusedWhenItMoves(t *testing.T) {
 		}
 		got := cover.NotCovered(&tf.Plan{ResourceChanges: []tf.ResourceChange{change}}, nil)
 		if (len(got) == 0) != c.covered {
-			t.Errorf("%s: NotCovered = %q, covered want %v.\nO17 is \"signing granted to the mailbox consumer's account only\": the row says the consumer's account may hold the signer's role, and the target is what the row cannot say — another key is a signature no phone of this installation verifies (O16), another account or another project is a second consumer identity, and a condition fences nothing the single permission does not already fence (cover.go's mailboxSignerGrant)", c.what, got, c.covered)
+			t.Errorf("%s: NotCovered = %q, covered want %v.\nOnly the mailbox consumer's account and the project's admins sign (O17, amended 2026-12-29): the row says they may hold the signer's role, and the target is what the row cannot say — another key is a signature no phone of this installation verifies (O16), another account or another project is a second consumer identity, and a condition fences nothing the single permission does not already fence (cover.go's mailboxSignerGrant)", c.what, got, c.covered)
 		}
 	}
 }

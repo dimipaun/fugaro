@@ -120,7 +120,7 @@ var managedDropped = map[string]string{
 	// applied anyway; dropping them is the fail-closed default, and keeping one
 	// is the owner's decision.
 	"google_kms_crypto_key":                  "the installation's consumer signing key (installation/mailbox_key.tf, plan task J6): Fugaro's own identity, applied by the owner-run installation root, and a key a managed plan created would be a second signing identity no phone pinned",
-	"google_kms_crypto_key_iam_member":       "a grant on the consumer's signing key (installation/mailbox_key.tf, plan task J6): the signing reach over Fugaro's own identity, bound to the installation's consumer alone (mailboxSignerGrant), and a managed plan binds no project-level IAM at all (D75 (iii))",
+	"google_kms_crypto_key_iam_member":       "a grant on the consumer's signing key (installation/mailbox_key.tf, plan task J6): the signing reach over Fugaro's own identity, bound to the installation's consumer and the project's admins alone (mailboxSignerGrant), and a managed plan binds no project-level IAM at all (D75 (iii))",
 	"google_kms_key_ring":                    "the ring the consumer signing key lives in (installation/mailbox_key.tf, plan task J6), applied by the owner-run installation root",
 	"google_logging_log_view":                "Fugaro's own log plumbing (installation/logging.tf), applied by the owner-run installation root",
 	"google_logging_log_view_iam_member":     "Fugaro's own log plumbing, applied by the owner-run installation root",
