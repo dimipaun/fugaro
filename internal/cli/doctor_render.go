@@ -206,11 +206,10 @@ var doctorDecisionIDs = map[string]bool{
 	// the cadence they have. Its sibling, reviews-due, is the state that is
 	// not: a closed period with no report at all is work, and the class is
 	// decided by the ID, which is why the two states carry two IDs.
-	"reviews-due-old":            true,
-	"secret-scope-shadowed":      true,
-	"project-secret-scope-stale": true,
-	"project-secret-optional":    true,
-	"provider-secret-name":       true,
+	"reviews-due-old":         true,
+	"secret-scope-shadowed":   true,
+	"project-secret-optional": true,
+	"provider-secret-name":    true,
 }
 
 // doctorMeasureIDs are the checks whose info-severity line is a measurement
