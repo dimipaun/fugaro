@@ -318,10 +318,10 @@ type BelowError struct {
 	Version string
 }
 
-// Error is the refusal on one line, for a log, a JSON field and the
+// Error is the refusal on one line, for a JSON field and the
 // orchestrator daemon's report; a terminal gets Screen. It names update-skills
-// and not `fugaro update`: an update is what raised the stamp, so the project
-// is already up to date and only this machine is behind.
+// and not `fugaro update`: an update is what raised the stamp, so this machine
+// is what is behind.
 func (e *BelowError) Error() string {
 	return fmt.Sprintf(
 		"this project requires fugaro %s or newer (set by fugaro update on %s) and this is %s, so nothing was done: upgrade with %s, then run fugaro update-skills",

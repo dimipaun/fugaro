@@ -70,7 +70,7 @@ To upgrade:
   fugaro update-skills
 ```
 
-A read that is served anyway prints the same text as a warning. A log and the orchestrator daemon carry it on one line, with the date the stamp was set. It names `update-skills` and not `fugaro update`, because an update is what raised the stamp: the project is up to date and only this machine is behind (#7541).
+A read that is served anyway prints the same text as a warning. The orchestrator daemon prints it on one line, with the date the stamp was set. It names `update-skills` and not `fugaro update`, because an update is what raised the stamp: this machine is what is behind (#7541).
 
 The brew command is `updatecheck.BrewCommand`, which is also the one in `CLISkew`. `--json` changes nothing: the error goes to stderr, as every refusal does.
 
