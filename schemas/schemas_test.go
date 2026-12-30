@@ -1757,6 +1757,7 @@ func TestResultSchemaAcceptsTriage(t *testing.T) {
 		{Key: "9f2a1c", Summary: "a long comment restates the function", Reason: "doc drift, not the main path", Group: "docs", Source: runstore.TriageSourceAgent},
 		{Key: "5c1d20", Summary: "the retry loop has no backoff", Reason: "the mode's table tolerates this finding", Source: runstore.TriageSourceTable},
 		{Key: "7d4e11", Summary: "the cache is never warmed", Reason: "the triage cap was reached", Source: runstore.TriageSourceCap},
+		{Key: "1a9b3c", Summary: "the task did not ask for this file", Reason: "a person's commit", Source: runstore.TriageSourcePerson},
 	})
 	if err := validate(rec); err != nil {
 		t.Fatalf("schema rejects the triage block the runner writes: %v", err)

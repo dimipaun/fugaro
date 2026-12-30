@@ -978,6 +978,13 @@ func toleratedPart(pol FindingsPolicy, last runstore.ReviewSummary) string {
 	if !pol.tolerates(&last) || (last.Tier == runstore.TierFirst && !pol.acceptsAtStop(&last)) {
 		return ""
 	}
+	onPerson := ""
+	if pol.Person > 0 {
+		onPerson = fmt.Sprintf(", %d on a person's commits", pol.Person)
+		if pol.Person == pol.through() {
+			return onPerson
+		}
+	}
 	labels := make([]string, 0, len(pol.Tolerated))
 	for _, s := range pol.Tolerated {
 		labels = append(labels, string(s.Label()))
@@ -995,7 +1002,7 @@ func toleratedPart(pol FindingsPolicy, last runstore.ReviewSummary) string {
 		}
 		part = ", accepted at " + inlineText(string(pol.Mode)) + " (" + inlineText(pol.AtStop) + ")"
 	}
-	return part + " (" + inlineText(strings.Join(labels, ", ")) + ")"
+	return onPerson + part + " (" + inlineText(strings.Join(labels, ", ")) + ")"
 }
 
 // checkpointReportPart is the section's checkpoint report, written when a
@@ -1312,11 +1319,15 @@ func (r *run) writeChangeSetMember(ctx context.Context, pr gitprov.PR, verdict, 
 // section as a whole is redacted where it is written (settleText), which is
 // what keeps a secret a record carries out of the pull request's body.
 func (r *run) deferredPart() string {
-	df := r.rec.Deferred
-	if df == nil || len(df.Findings) == 0 {
-		return ""
+	df, person := r.rec.Deferred.Split()
+	out := ""
+	if df != nil && len(df.Findings) > 0 {
+		out = "**Deferred (follow-ups)**\n" + deferralLines(df) + followupsLine(r.rec.RunID)
 	}
-	return "**Deferred (follow-ups)**\n" + deferralLines(df) + followupsLine(r.rec.RunID)
+	if person != nil {
+		out += "**" + personDeferralsHead + "**\n" + deferralLines(person)
+	}
+	return out
 }
 
 // ownerWaiting reports whether the run ended waiting on the owner's decisions

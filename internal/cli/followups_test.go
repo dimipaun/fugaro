@@ -1116,6 +1116,40 @@ func TestFollowupsSaysWhenEveryGroupIsAlreadyFiled(t *testing.T) {
 	}
 }
 
+// TestFollowUpsSkipsAPersonsCommit: a deferral about a person's commit is
+// neither planned nor launched, beside others and alone.
+func TestFollowUpsSkipsAPersonsCommit(t *testing.T) {
+	person := runstore.DeferredFinding{Key: "p1", Summary: "the task did not ask for this file", Reason: "a person's commit", Source: runstore.TriageSourcePerson}
+	for _, tc := range []struct {
+		name string
+		all  []runstore.DeferredFinding
+		want int
+	}{
+		{"beside another", []runstore.DeferredFinding{person, finding("k1", "the retry loop never backs off", "the table tolerates it", "")}, 1},
+		{"alone", []runstore.DeferredFinding{person}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			parent := mergedParent(t, f, deferred(t, tc.all...))
+			launchable(t, f)
+			for _, args := range [][]string{{parent}, {parent, "--launch"}} {
+				doc := followUpsDoc(t, args...)
+				if doc.Deferred != tc.want || doc.Total != tc.want || len(doc.Tasks) != tc.want {
+					t.Fatalf("%v = %+v, want %d deferrals and tasks", args, doc, tc.want)
+				}
+				for _, task := range doc.Tasks {
+					if slices.Contains(task.Keys, "p1") {
+						t.Errorf("%v files the person's finding: %+v", args, task)
+					}
+				}
+			}
+			if n := len(f.run.Executions()); n != tc.want {
+				t.Errorf("%d executions, want %d", n, tc.want)
+			}
+		})
+	}
+}
+
 // followUpsDeferredParent stores a parent run whose record defers d, without
 // installing any opener: a test that means to say where the credential comes
 // from adds its own seam over the fixture's config.
