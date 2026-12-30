@@ -5728,6 +5728,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			r.noteSession(req, res)
 			r.countTokens(res)
 		}
+		r.noteImplemented(ctx)
 		if !ok || r.capReached() {
 			return
 		}

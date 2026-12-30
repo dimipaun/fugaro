@@ -190,26 +190,19 @@ func (r *run) carriedPersonCommits(ctx context.Context, sha string) (kept, lost 
 }
 
 // recordCarried puts the new names of people's commits on the record before a
-// push of sha that rewrites the branch, beside the old ones, since the push
-// may not land. The list in memory keeps the starting names.
-func (r *run) recordCarried(ctx context.Context, sha string) {
-	if r.follow == nil || len(r.follow.personCommits) == 0 || r.rec.FollowUp == nil || r.rec.FollowUp.PersonCommits == nil {
-		return
-	}
-	if on, err := r.repo.IsAncestor(ctx, r.follow.startSHA, sha); err == nil && on {
+// push that rewrites the branch, beside the old ones, since the push may not
+// land. The list in memory keeps the starting names. A commit the implement
+// stage took off, as it was asked to, may be back under another name, so no
+// list stands then: the next run builds its own, and counts what it cannot
+// explain as a person's.
+func (r *run) recordCarried(kept []string, dropped bool) {
+	if r.follow == nil || r.rec.FollowUp == nil || r.rec.FollowUp.PersonCommits == nil {
 		return
 	}
 	fu := r.rec.FollowUp
-	kept, lost, err := r.carriedPersonCommits(ctx, sha)
-	if err != nil {
-		// With no list on the record the next run builds its own, and counts
-		// what it cannot explain as a person's.
-		r.d.Log.Warn("a rewritten branch's commits could not be matched", "err", r.redact(err.Error()))
+	if dropped {
 		fu.PersonCommits, fu.PersonCommitsUnsure = nil, true
 		return
-	}
-	if len(lost) > 0 {
-		r.d.Log.Warn("commits a person made are not on the rewritten branch", "commits", strings.Join(lost, ", "))
 	}
 	for _, name := range kept {
 		if !slices.Contains(fu.PersonCommits, name) {

@@ -163,6 +163,10 @@ func (r *run) rebaseStep(ctx context.Context) {
 		r.rec.HeadSHA, r.skipPR = head, true
 		r.endCancelNow(ctx, []verify.Record{rec})
 		return
+	case errors.Is(err, errUndone):
+		r.rec.HeadSHA = head
+		r.endUndone(ctx, err, []verify.Record{rec})
+		return
 	case errors.Is(err, gitops.ErrBranchGone):
 		r.endRebase(ctx, runstore.StatusFailed, failure.BranchMoved, fmt.Sprintf(
 			"%s no longer exists on origin; nothing was pushed, and the branch was not recreated", branch), []verify.Record{rec})
