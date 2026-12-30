@@ -33,7 +33,7 @@ import { ProjectSessionStore } from '../session/refresh.js';
  * @param {Function} options.loadCamera answers the `expo-camera` module, or throws
  */
 export function createPairingPages({ React, native, first, shell, guard, keychain, settings, linking, ed25519, apiKey, fetch, loadCamera }) {
-  const { createElement, useEffect, useMemo, useSyncExternalStore } = React;
+  const { createElement, useEffect, useMemo, useState, useSyncExternalStore } = React;
   const { AppState, useColorScheme } = native;
   const { Page, useSpoken } = shell;
 
@@ -114,11 +114,33 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
     return createElement(Page, { onBack: pairing.back, onLeave: pairing.leave, spoken }, page);
   }
 
-  const ProjectPage = ({ state }) => createElement(
-    Page,
-    { onBack: paired.close, spoken: projectsScreen.spoken(state) },
-    projectsScreen.page(state, useColorScheme()),
-  );
+  function ProjectPage({ state }) {
+    const scheme = useColorScheme();
+    const { id, busy, session } = state.rows.find((row) => row.id === state.open);
+    const connection = useSyncExternalStore(connections.subscribe, () => connections.state(id));
+    const [, setFront] = useState(0);
+    useEffect(() => {
+      // Back in front, what was read before is drawn as old until the project answers.
+      const watched = AppState.addEventListener('change', (to) => {
+        if (to === 'active') setFront(Date.now());
+      });
+      return () => {
+        watched.remove();
+        connections.stop(id);
+      };
+    }, [id]);
+    // With `session`, because a row that was asked again is a reason to try a connection that is over again.
+    useEffect(() => {
+      if (busy) connections.stop(id);
+      else connections.start(id);
+    }, [id, busy, session]);
+    const now = Date.now();
+    return createElement(
+      Page,
+      { onBack: paired.close, spoken: projectsScreen.spoken(state, connection, now) },
+      projectsScreen.page(state, scheme, { connection, now }),
+    );
+  }
 
   const usePaired = () => useSyncExternalStore(paired.subscribe, paired.state);
 

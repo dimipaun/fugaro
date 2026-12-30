@@ -443,12 +443,12 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
     },
     /** Bring back every offered project that a sign-in is not in the way of. */
     restoreAll: () => restoreOffers(snapshot.offers),
-    /** Do the one thing the open project's state offers besides removing it. */
-    async act() {
+    /** Do the one thing the open project's state offers besides removing it. `over` is whether its connection found the access ended. */
+    async act(over = false) {
       const row = rowOf(snapshot.open);
       if (row === undefined || row.busy) return;
       publish({ notice: null });
-      const ended = stateOf(row) === PROJECT_STATES.ENDED;
+      const ended = over || stateOf(row) === PROJECT_STATES.ENDED;
       if (stateOf(row) === PROJECT_STATES.SIGNED_OUT || (ended && row.signedOut)) await signIn(row);
       else await (ended ? restoreRow(row) : refresh());
     },

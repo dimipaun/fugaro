@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { CONNECTION as N } from '../connection/index.js';
 import { paletteOf } from '../kit/index.js';
 import { REMEMBERED } from '../pairing-screen/index.js';
 import { PROJECTS_SCREEN as S, PROJECT_STATES as P, createProjectsScreen } from './index.js';
@@ -26,16 +27,22 @@ const ROW = { id: 'fugaro-example', host: 'fugaro-example.example.test', role: '
 const STATE = { status: 'ready', rows: [ROW], lost: false, offline: false, open: ROW.id, confirming: false, notice: null, offers: [], forgetting: null, unchecked: null };
 const OFFER = { key: 'k one', id: 'one', host: 'one.example.test', account: 'dana@example.test', busy: false, leaving: false, conflict: false, refusal: null };
 
-function draw(tree, over = {}, scheme = 'dark') {
+const NOW = 1_764_000_000_000;
+const MIN = 60_000;
+const RUN = { slug: 'acme-web', run: '20261229-120000-1f2a', repo: 'acme/web', title: 'Add export to CSV', stage: 'implement', spent: 1_850_000, halted: null, startedAt: NOW - 18 * MIN, updatedAt: NOW, waitingUntil: null };
+const DATA = { day: '2026-12-29', runs: [RUN], skipped: 0, dailyCapUsd: 40, countedUsd: 14.2, spentUsd: 14.2, notionalUsd: 0, kill: null };
+const LIVE = { status: N.LIVE, data: DATA, readAt: NOW };
+
+function draw(tree, over = {}, scheme = 'dark', connection = LIVE, onOpen = undefined) {
   const calls = [];
   const projects = Object.fromEntries(['open', 'close', 'act', 'askRemove', 'confirm', 'cancel', 'refresh', 'restore', 'restoreAll', 'askForget', 'forget'].map((name) => [name, (...args) => calls.push([name, ...args])]));
   const screen = createProjectsScreen({ React, View, Text, Pressable, ScrollView, projects });
   const state = { ...STATE, ...over };
-  const nodes = walk(screen[tree](state, scheme, { onMenu: () => calls.push(['menu']), onPair: over.camera === false ? null : () => calls.push(['pair']) }));
+  const nodes = walk(screen[tree](state, scheme, { onMenu: () => calls.push(['menu']), onPair: over.camera === false ? null : () => calls.push(['pair']), connection, now: NOW, onOpen }));
   return {
     calls,
     nodes,
-    spoken: screen.spoken(state),
+    spoken: screen.spoken(state, connection, NOW),
     of: (name) => nodes.filter((node) => node.props.type === name),
     texts: nodes.filter((node) => node.type === Text).flatMap((node) => node.children),
   };
@@ -59,9 +66,9 @@ test('a row says the project, the role and the state, and opens it', () => {
 });
 
 test('every state has a word and at most one action, and can be removed', () => {
-  const acts = { [P.ENDED]: 'Bring it back', [P.SIGNED_OUT]: 'Sign in again', [P.MOBILE_OFF]: 'Try again', [P.NO_ANSWER]: 'Try again', [P.UNAVAILABLE]: 'Try again', [P.LOCKED]: 'Try again' };
+  const acts = { [P.ENDED]: 'Bring it back', [P.SIGNED_OUT]: 'Sign in again', [P.MOBILE_OFF]: 'Try again' };
   for (const session of Object.values(P)) {
-    const { of, texts, spoken } = draw('page', { rows: [{ ...ROW, session }] });
+    const { of, texts, spoken } = draw('page', { rows: [session === P.SIGNED_OUT ? { ...ROW, signedOut: true } : { ...ROW, session }] });
     assert.deepEqual(of(S.ACT).map((node) => node.props.accessibilityLabel), acts[session] === undefined ? [] : [acts[session]], session);
     assert.equal(of(S.REMOVE).length, 1);
     assert.ok(spoken.startsWith('fugaro-example. '), session);
@@ -85,7 +92,9 @@ test('offline, unreadable, damaged and a notice are announced, on the list and o
   for (const over of [{ offline: true }, { lost: true }, { notice: 'N' }]) {
     for (const tree of ['list', 'page']) {
       const said = draw(tree, over).of(S.STATUS);
-      assert.equal(said.length, 1);
+      // Its own connection says whether the open project answers.
+      assert.equal(said.length, tree === 'page' && over.offline ? 0 : 1);
+      if (said.length === 0) continue;
       assert.equal(said[0].props.accessibilityLiveRegion, 'polite');
     }
   }
@@ -187,4 +196,131 @@ test('a project another saved one keeps from being saved says so, and the wrong 
   const home = draw('list', { open: null, offers: [wrong] });
   assert.equal(home.of(S.FORGET).length, 0);
   assert.equal(home.texts.includes('Bring back'), false);
+});
+
+const page = (connection, row = {}, onOpen) => draw('page', { rows: [{ ...ROW, ...row }] }, 'dark', { ...LIVE, ...connection }, onOpen);
+const dataOf = (over) => ({ data: { ...DATA, ...over } });
+const rowOf = (over) => page(dataOf({ runs: [{ ...RUN, ...over }] })).of(S.RUN)[0].props.accessibilityLabel;
+const NOTHING_READ = { data: null, readAt: null };
+
+test('a live run is one phrase: its title, repository, age, cost and stage', () => {
+  assert.equal(rowOf({}), 'Add export to CSV, acme/web, 18 min, $1.85, Writing');
+  assert.ok(page().texts.includes('acme/web · 18 min · $1.85'));
+  assert.equal(rowOf({ title: null, spent: 0, stage: 'bootstrap', startedAt: NOW + MIN }), 'Run 1f2a, acme/web, under 1 min, $0, Starting');
+  assert.equal(rowOf({ spent: null, startedAt: null, stage: 'merge_judge' }), 'Add export to CSV, acme/web, Merge judge');
+  assert.match(rowOf({ stage: null, startedAt: NOW - 150 * MIN, spent: 2_000_000 }), /, 2 h, \$2, Running$/);
+  assert.match(rowOf({ stage: 'constructor', startedAt: NOW - 3 * 24 * 60 * MIN }), /, 3 days, .*, Constructor$/);
+});
+
+test('a run that is stopped, silent or waiting never looks like one at work', () => {
+  assert.match(rowOf({ halted: 'kill_switch', updatedAt: NOW - 9 * MIN }), /, 18 min, \$1\.85, Stopped$/);
+  assert.match(rowOf({ updatedAt: NOW - 9 * MIN, waitingUntil: NOW + MIN }), /, last heard 9 min ago, .*, Gone quiet$/);
+  assert.match(rowOf({ updatedAt: null }), /last heard 18 min ago/);
+  assert.match(rowOf({ updatedAt: NOW - 3 * MIN }), /Writing$/);
+  assert.match(rowOf({ waitingUntil: NOW + 12 * MIN }), /, resumes in 12 min, .*, Waiting$/);
+  assert.match(rowOf({ waitingUntil: NOW - MIN }), /Writing$/);
+});
+
+test('a run is a control only once something opens it', () => {
+  assert.equal(page().of(S.RUN)[0].type, View);
+  const opened = [];
+  const row = page({}, {}, (run) => opened.push(run)).of(S.RUN)[0];
+  assert.equal(row.type, Pressable);
+  row.props.onPress();
+  assert.deepEqual(opened, [RUN]);
+});
+
+test('nothing is running is said only when that is known', () => {
+  const says = (over, connection) => page({ ...dataOf(over), ...connection }).texts.join(' ');
+  assert.match(says({ runs: [] }), /Running now Nothing is running\./);
+  assert.match(says({ runs: [], skipped: 1 }), /Running now 1 run can’t be shown here\./);
+  assert.match(says({ skipped: 2 }), /2 runs can’t be shown here\./);
+  assert.match(says({ runs: [] }, { status: N.OFFLINE }), /Nothing was running\./);
+  for (const text of [says({ runs: [], skipped: 1 }), says({ runs: null }, { status: N.NEEDS_UPDATE }), page({ ...NOTHING_READ, status: N.LOADING }).texts.join(' ')]) {
+    assert.doesNotMatch(text, /Nothing (is|was) running/);
+  }
+});
+
+test('the day’s spend is drawn against its cap, with a value a screen reader has', () => {
+  const spend = (over) => {
+    const { of, nodes } = page(dataOf(over));
+    const { accessibilityLabel, accessibilityRole, accessibilityValue } = of(S.SPEND)[0].props;
+    return [accessibilityLabel, accessibilityRole, accessibilityValue?.text, nodes.map(({ props }) => props.style?.width).find(Boolean)];
+  };
+  assert.deepEqual(spend({}), ['Spent $14.20 of $40', 'progressbar', '35% of the daily cap', '35.5%']);
+  assert.deepEqual(spend({ countedUsd: 44 }), ['Spent $44 of $40', 'progressbar', '110% of the daily cap', '100%']);
+  assert.deepEqual(spend({ countedUsd: 0, dailyCapUsd: 0 }), ['Spent $0 of $0', 'progressbar', '100% of the daily cap', '100%']);
+  assert.deepEqual(spend({ dailyCapUsd: null }), ['Spent $14.20, no daily cap is set', undefined, undefined, undefined]);
+  assert.deepEqual(spend({ countedUsd: null }), ['The spend couldn’t be read', undefined, undefined, undefined]);
+});
+
+test('the stop switch is announced, with who turned it on and why', () => {
+  assert.equal(page().of(S.KILL).length, 0);
+  const { of, texts, spoken } = page(dataOf({ kill: { on: true, by: 'dana@example.test', at: null, reason: 'Over budget' } }));
+  assert.equal(of(S.KILL)[0].props.accessibilityLiveRegion, 'polite');
+  assert.ok(texts.includes('dana@example.test: Over budget'));
+  assert.match(spoken, /The stop switch is on/);
+});
+
+test('each state of the connection has its own words, and only a fresh answer looks live', () => {
+  const cases = [
+    [N.LOADING, NOTHING_READ, /Reading the project/, []],
+    [N.LIVE, {}, /State Connected/, []],
+    [N.OFFLINE, {}, /didn’t answer\. Check your connection/, []],
+    [N.OFFLINE, NOTHING_READ, /didn’t answer\. Check your connection/, []],
+    [N.NEEDS_UPDATE, dataOf({ runs: null }), /Someone needs to run `fugaro update` on a computer/, []],
+    [N.UNREACHABLE, {}, /isn’t working right now/, []],
+    [N.LOCKED, {}, /Unlock the phone/, []],
+    [N.REVOKED, NOTHING_READ, /was removed from the project/, ['Bring it back']],
+    [N.MOBILE_OFF, NOTHING_READ, /turned off for this project/, ['Try again']],
+    [N.RENEW, NOTHING_READ, /no longer connected/, ['Bring it back']],
+  ];
+  assert.deepEqual(new Set(cases.map(([status]) => status)), new Set(Object.values(N)));
+  for (const [status, held, words, actions] of cases) {
+    const { of, texts, spoken } = page({ status, ...held });
+    assert.match(texts.join(' '), words, status);
+    assert.deepEqual(of(S.ACT).map((node) => node.props.accessibilityLabel), actions, status);
+    const fresh = [N.LIVE, N.NEEDS_UPDATE].includes(status);
+    assert.equal(texts.includes('Today'), fresh, status);
+    assert.equal(texts.includes('These figures are under 1 min old.'), !fresh && held !== NOTHING_READ, status);
+    assert.equal(of(S.SPEND).length, held === NOTHING_READ ? 0 : 1, status);
+    for (const said of of(S.STATUS)) assert.ok(spoken.includes(said.children[0]), status);
+    for (const text of texts) assert.ok(text.length <= 140, text);
+  }
+});
+
+test('old figures say how old they are, and ageing alone announces nothing', () => {
+  const at = (minutes, status = N.OFFLINE) => page({ status, readAt: NOW - minutes * MIN });
+  const old = at(12);
+  assert.ok(old.texts.includes('These figures are 12 min old.'));
+  assert.ok(old.texts.includes('Running at the last check'));
+  assert.ok(old.texts.includes('Spend at the last check'));
+  assert.equal(old.texts.includes('Running now'), false);
+  assert.equal(old.of(S.RUN)[0].children.at(-1).props.style[1].color, paletteOf('dark').muted);
+  const later = at(13);
+  assert.equal(later.spoken, old.spoken);
+  assert.deepEqual(later.of(S.STATUS).map(({ children }) => children), old.of(S.STATUS).map(({ children }) => children));
+  // What a phone shows as it comes back to the front, before the project has answered.
+  const back = at(12, N.LIVE);
+  assert.ok(back.texts.includes('Checking…') && back.texts.includes('Running at the last check'));
+});
+
+test('a row that knows its access ended is believed over its connection', () => {
+  for (const session of [P.ENDED, P.MOBILE_OFF, P.DAMAGED]) {
+    const { of, spoken } = page({}, { session });
+    assert.equal(of(S.RUN).length + of(S.SPEND).length, 0, session);
+    assert.doesNotMatch(spoken, /Connected/);
+  }
+  assert.match(page({ ...NOTHING_READ, status: N.RENEW }, { session: P.ENDED }).spoken, /Access ended/);
+  assert.ok(page({}, { session: P.NO_ANSWER }).texts.includes('Connected'), 'the connection is the newer word');
+  assert.deepEqual(page({}, { signedOut: true }).of(S.ACT).map((node) => node.props.accessibilityLabel), ['Sign in again']);
+});
+
+test('what the connection found ended is brought back, after a sign-in where one is needed', () => {
+  const ended = page({ ...NOTHING_READ, status: N.REVOKED });
+  ended.of(S.ACT)[0].props.onPress();
+  const off = page({ ...NOTHING_READ, status: N.MOBILE_OFF });
+  off.of(S.ACT)[0].props.onPress();
+  assert.deepEqual([ended.calls, off.calls], [[['act', true]], [['act', false]]]);
+  assert.equal(page({ ...NOTHING_READ, status: N.RENEW }, { signedOut: true }).of(S.ACT)[0].props.accessibilityLabel, 'Sign in again');
 });

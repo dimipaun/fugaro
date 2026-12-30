@@ -332,6 +332,17 @@ test('a project whose access ended comes back from its page, or says why it did 
   assert.equal(paired.state().notice, NOTICES.restored('one'));
 });
 
+test('a project its connection found ended comes back, while its row still says connected', async () => {
+  const { world, paired, states } = build();
+  await paired.refresh();
+  assert.deepEqual(states(), { one: P.OK });
+  await paired.act();
+  assert.deepEqual(world.restores, []);
+  await paired.act(true);
+  assert.equal(world.restores.length, 1);
+  assert.equal(paired.state().notice, NOTICES.restored('one'));
+});
+
 test('a row says whether its account keeps it, once the list was told', async () => {
   const { paired } = build({ answers: { one: { ok: true, role: 'operator', remembered: Promise.resolve('full') } } });
   await paired.refresh();
