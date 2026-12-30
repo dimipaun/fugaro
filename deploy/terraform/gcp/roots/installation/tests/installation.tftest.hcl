@@ -48,8 +48,8 @@ variables {
   # names it, and every one that a viewer must not appear in stays as it is.
   viewers = ["user:viewer@example.com"]
   launcher_bucket_condition = {
-    title      = "fugaro-launchers-runs-tokens-issues"
-    expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/issues/\")"
+    title      = "fugaro-launchers-runs-tokens-issues-briefs"
+    expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/issues/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/briefs/\")"
   }
 }
 
@@ -271,7 +271,7 @@ run "bucket_is_marked" {
   assert {
     condition = anytrue([for r in google_storage_bucket.runs.lifecycle_rule :
       one(r.action).type == "Delete" && one(r.condition).days_since_noncurrent_time == 7 &&
-    one(r.condition).matches_prefix == tolist(["runs/", "cache/", "cache2/", "locks/", "tokens/", "issues/", "reports/", "mirror/"])])
+    one(r.condition).matches_prefix == tolist(["runs/", "cache/", "cache2/", "locks/", "tokens/", "issues/", "reports/", "mirror/", "briefs/"])])
     error_message = "a noncurrent version under any prefix the rules above empty — runs/, cache/, cache2/, locks/, tokens/, issues/, reports/ or mirror/ — must be purged after 7 days, or the versioned bucket grows for ever; fugaro/ and builds/ must have no such rule, since the audit record and a build record are never purged"
   }
   assert {
@@ -590,14 +590,14 @@ run "people" {
   }
   assert {
     condition     = keys(google_storage_bucket_iam_member.runs_launcher) == ["user:launcher@example.com"]
-    error_message = "launchers who are not operators write runs/, tokens/ and issues/"
+    error_message = "launchers who are not operators write runs/, tokens/, issues/ and briefs/"
   }
   assert {
     condition = alltrue([for m in google_storage_bucket_iam_member.runs_launcher :
       m.role == "roles/storage.objectUser" && m.bucket == "fugaro-runs-proj-1234" &&
-      one(m.condition).title == "fugaro-launchers-runs-tokens-issues" &&
-    one(m.condition).expression == "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/issues/\")"])
-    error_message = "the launchers' write grant is objectUser on runs/, tokens/ and issues/ only"
+      one(m.condition).title == "fugaro-launchers-runs-tokens-issues-briefs" &&
+    one(m.condition).expression == "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/issues/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/briefs/\")"])
+    error_message = "the launchers' write grant is objectUser on runs/, tokens/, issues/ and briefs/ only"
   }
   assert {
     condition     = keys(google_storage_bucket_iam_member.state) == ["user:operator@example.com"] && google_storage_bucket_iam_member.state["user:operator@example.com"].bucket == "fugaro-tfstate-proj-1234"
@@ -640,7 +640,7 @@ run "launcher_who_is_an_operator" {
   }
 }
 
-# A condition that is not runs/, tokens/ and issues/ of this bucket fails the
+# A condition that is not runs/, tokens/, issues/ and briefs/ of this bucket fails the
 # plan.
 run "launcher_condition_must_be_this_buckets_runs" {
   command = plan
@@ -651,7 +651,7 @@ run "launcher_condition_must_be_this_buckets_runs" {
 
   variables {
     launcher_bucket_condition = {
-      title      = "fugaro-launchers-runs-tokens-issues"
+      title      = "fugaro-launchers-runs-tokens-issues-briefs"
       expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/\")"
     }
   }
@@ -715,8 +715,8 @@ run "launcher_condition_not_past_issues" {
 
   variables {
     launcher_bucket_condition = {
-      title      = "fugaro-launchers-runs-tokens-issues"
-      expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/issues/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/\")"
+      title      = "fugaro-launchers-runs-tokens-issues-briefs"
+      expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/issues/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/briefs/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/\")"
     }
   }
 
@@ -735,7 +735,7 @@ run "launcher_condition_title_must_match" {
   variables {
     launcher_bucket_condition = {
       title      = "other"
-      expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/issues/\")"
+      expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/issues/\") || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/briefs/\")"
     }
   }
 
@@ -936,7 +936,7 @@ run "bad_launcher_bucket_condition" {
 
   variables {
     launcher_bucket_condition = {
-      title      = "fugaro-launchers-runs-tokens-issues"
+      title      = "fugaro-launchers-runs-tokens-issues-briefs"
       expression = "true"
     }
   }

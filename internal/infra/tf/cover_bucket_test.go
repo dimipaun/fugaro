@@ -65,7 +65,7 @@ func TestCoverBucketConditions(t *testing.T) {
 		covered       bool
 		wantInProblem string
 	}{
-		{"launcher writes runs/, tokens/ and issues/", cbPerson, "roles/storage.objectUser", launcher, "", true, ""},
+		{"launcher writes runs/, tokens/, issues/ and briefs/", cbPerson, "roles/storage.objectUser", launcher, "", true, ""},
 		// The budget token's move (docs/budget-token-channel/spec.md §7.2,
 		// D16): the job account reads its own repository's tokens/<slug>/ and
 		// nothing else, and may never write it.

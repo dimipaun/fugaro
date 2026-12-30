@@ -211,7 +211,7 @@ variable "viewers" {
 }
 
 variable "launcher_bucket_condition" {
-  description = "The condition of the launchers' objectUser grant on the runs bucket: runs/, tokens/ and issues/ of that bucket only (gcp.LauncherBucketCondition). Passed byte for byte, so every launcher shares one binding."
+  description = "The condition of the launchers' objectUser grant on the runs bucket: runs/, tokens/, issues/ and briefs/ of that bucket only (gcp.LauncherBucketCondition). Passed byte for byte, so every launcher shares one binding."
   type = object({
     title      = string
     expression = string

@@ -514,10 +514,15 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 	// buildAttemptSpec makes: the item's brief, title, plan task and rigor tier
 	// are written into the task straight through, the external ticket is set on
 	// the way out, and the recipe is stored by name.
+	itemText, storedText := spec.Brief, ts.Task
+	if spec.BriefSHA256 != "" {
+		// A long brief's item holds the text's hash.
+		itemText, storedText = spec.BriefSHA256, briefSHA256(ts.Task)
+	}
 	for _, f := range []struct {
 		item, stored, what string
 	}{
-		{spec.Brief, ts.Task, "task text"},
+		{itemText, storedText, "task text"},
 		{launchTitle(spec.Title), ts.Title, "title"},
 		{spec.PlanTask, ts.PlanTask, "plan task"},
 		{spec.RigorTier, string(ts.Tier), "rigor tier"},
@@ -995,6 +1000,9 @@ func (l *orchestratorLauncher) storedBrief(ctx context.Context, spec orchestrato
 	}
 	s := runstore.Open(l.env.bucket.Bucket, slug, runID)
 	ts, err := s.ReadTask(ctx)
+	if err == nil && spec.BriefSHA256 != "" && spec.External == "" && briefSHA256(ts.Task) != spec.BriefSHA256 {
+		err = fmt.Errorf("%w: the stored task is not the text the item was approved with", runstore.ErrCorrupt)
+	}
 	switch {
 	case errors.Is(err, runstore.ErrNotFound):
 		return "", nil

@@ -387,6 +387,9 @@ func validateItem(s State, w WorkItem) error {
 	if w.BodySHA256 != "" && !bodySHA256RE.MatchString(w.BodySHA256) {
 		return fmt.Errorf("%w: the body hash of %q is not a SHA-256 in lower-case hex", ErrInvalid, w.ID)
 	}
+	if w.BriefSHA256 != "" && !bodySHA256RE.MatchString(w.BriefSHA256) {
+		return fmt.Errorf("%w: the brief hash of %q is not a SHA-256 in lower-case hex", ErrInvalid, w.ID)
+	}
 	if w.PlanTask != "" {
 		if p := task.PlanTaskProblem(w.PlanTask); p != "" {
 			return fmt.Errorf("%w: the plan task of %q %s", ErrInvalid, w.ID, p)
@@ -846,6 +849,14 @@ func validateUpsert(op WorkItemOp) error {
 	}
 	if op.BodySHA256 != nil && !bodySHA256RE.MatchString(*op.BodySHA256) {
 		return fmt.Errorf("%w: the body hash is not a SHA-256 in lower-case hex", ErrInvalid)
+	}
+	if op.BriefSHA256 != nil {
+		if !bodySHA256RE.MatchString(*op.BriefSHA256) {
+			return fmt.Errorf("%w: the brief hash is not a SHA-256 in lower-case hex", ErrInvalid)
+		}
+		if op.Brief == nil {
+			return fmt.Errorf("%w: a brief hash needs the brief's summary beside it", ErrInvalid)
+		}
 	}
 	if op.PlanTask != nil {
 		if p := task.PlanTaskProblem(*op.PlanTask); p != "" {

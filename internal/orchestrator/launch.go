@@ -31,6 +31,9 @@ type Spec struct {
 	Recipe    string
 	RigorTier string
 	Brief     string
+	// BriefSHA256 names the whole brief where Brief is its summary
+	// (WorkItem.BriefSHA256): a launcher reads the text and holds it to this.
+	BriefSHA256 string
 	// PlanTask is the node of a plan the item stands for (WorkItem.PlanTask),
 	// and External the ticket it came from outside Fugaro with
 	// (WorkItem.External). Both are carried here rather than read by the
@@ -76,16 +79,17 @@ type Spec struct {
 // asked to start is the spec that was approved or nothing at all.
 func SpecOf(w WorkItem) Spec {
 	return Spec{
-		ItemID:     w.ID,
-		Title:      w.Title,
-		Repo:       w.Repo,
-		Recipe:     w.Recipe,
-		RigorTier:  w.RigorTier,
-		Brief:      w.Brief,
-		PlanTask:   w.PlanTask,
-		External:   w.External,
-		BodySHA256: w.BodySHA256,
-		Publish:    w.Publish,
+		ItemID:      w.ID,
+		Title:       w.Title,
+		Repo:        w.Repo,
+		Recipe:      w.Recipe,
+		RigorTier:   w.RigorTier,
+		Brief:       w.Brief,
+		BriefSHA256: w.BriefSHA256,
+		PlanTask:    w.PlanTask,
+		External:    w.External,
+		BodySHA256:  w.BodySHA256,
+		Publish:     w.Publish,
 	}
 }
 

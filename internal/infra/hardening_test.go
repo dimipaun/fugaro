@@ -114,6 +114,21 @@ func TestRunsBucketFindings(t *testing.T) {
 			t.Errorf("the launcher condition one release behind this one is not reported: %+v", fs)
 		}
 	})
+	t.Run("the launchers' write before the briefs grant", func(t *testing.T) {
+		p := &storage.Policy{Bindings: slices.Clone(hardened)}
+		p.Bindings[2] = &storage.PolicyBindings{Role: "roles/storage.objectUser", Members: []string{a},
+			Condition: &storage.Expr{Title: gcp.IssuesLauncherBucketConditionTitle, Expression: gcp.IssuesLauncherBucketCondition(b)}}
+		briefs := false
+		for _, f := range RunsBucketFindings(p, b, hardeningProject, "", []string{a, o}, []string{o}) {
+			if strings.Contains(f.Fix, "remove-iam-policy-binding") {
+				t.Errorf("an operator is told to remove the launcher's own grant: %+v", f)
+			}
+			briefs = briefs || strings.Contains(f.Problem, "cannot store a long brief") && strings.Contains(f.Fix, "fugaro update (0.54.0 or later)")
+		}
+		if !briefs {
+			t.Error("the grant without briefs/ is not reported")
+		}
+	})
 	// The same binding on an installation whose launcher and operator lists
 	// doctor could not read (both empty): still the launchers' own grant in
 	// its old form, so still no removal command — the catch-all that would
@@ -206,7 +221,7 @@ func TestRunsBucketFindings(t *testing.T) {
 		}
 		var sawBadCondition bool
 		for _, f := range fs {
-			if strings.Contains(f.Problem, "under a condition that is not the launchers' runs/, tokens/ and issues/ condition") {
+			if strings.Contains(f.Problem, "under a condition that is not the launchers' runs/, tokens/, issues/ and briefs/ condition") {
 				sawBadCondition = true
 			}
 		}
@@ -227,7 +242,7 @@ func TestRunsBucketFindings(t *testing.T) {
 		if sev(fs, "warning") != 1 {
 			t.Fatalf("findings %+v", fs)
 		}
-		if !strings.Contains(fs[0].Problem, "condition that is not the launchers' runs/, tokens/ and issues/ condition") {
+		if !strings.Contains(fs[0].Problem, "condition that is not the launchers' runs/, tokens/, issues/ and briefs/ condition") {
 			t.Errorf("not flagged as an unrecognized condition: %+v", fs)
 		}
 	})
@@ -535,6 +550,7 @@ func TestLauncherGrantUpgrade(t *testing.T) {
 		{"two launchers upgrade", []tf.ResourceChange{ok, launcherReplace(bucket, b, "delete", "create")}, []string{grantAddr("runs_launcher", a), grantAddr("runs_launcher", b)}},
 		{"create before destroy", []tf.ResourceChange{launcherReplace(bucket, a, "create", "delete")}, []string{grantAddr("runs_launcher", a)}},
 		{"a pre-0.9.0 runs/-only before", []tf.ResourceChange{launcherReplaceFrom(bucket, b, gcp.RunsOnlyLauncherBucketConditionTitle, gcp.RunsOnlyLauncherBucketCondition(bucket), "delete", "create")}, []string{grantAddr("runs_launcher", b)}},
+		{"a before without briefs/", []tf.ResourceChange{launcherReplaceFrom(bucket, b, gcp.IssuesLauncherBucketConditionTitle, gcp.IssuesLauncherBucketCondition(bucket), "delete", "create")}, []string{grantAddr("runs_launcher", b)}},
 		{"description empty on both sides", []tf.ResourceChange{with(ok, func(c *tf.Change) { cond(c.After, "description", "") })}, []string{grantAddr("runs_launcher", a)}},
 		{"a pure delete", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.Actions = []string{"delete"}; c.After = nil })}, nil},
 		{"an update", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.Actions = []string{"update"} })}, nil},
@@ -600,6 +616,12 @@ func TestLauncherGrantUpgradeThroughGuard(t *testing.T) {
 	}
 	if got := LauncherGrantUpgradeBanner(allowed); !strings.Contains(got, "  "+a+"\n") || !strings.Contains(got, "tokens/") || !strings.Contains(got, "issues/") {
 		t.Errorf("the banner does not name %s, tokens/ and issues/:\n%s", a, got)
+	}
+	// The hosted orchestrator holds the same grant, and its replace needs no list.
+	hosted := launcherReplaceFrom(bucket, "serviceAccount:fugaro-orch@proj-1234.iam.gserviceaccount.com", gcp.IssuesLauncherBucketConditionTitle, gcp.IssuesLauncherBucketCondition(bucket), "delete", "create")
+	hosted.Address = "module.installation.google_storage_bucket_iam_member.orchestrator_runs_launcher[0]"
+	if err := tf.Guard(&tf.Plan{ResourceChanges: []tf.ResourceChange{hosted}}, tf.RemovalFacts{}); err != nil {
+		t.Errorf("the hosted orchestrator's upgrade is refused: %v", err)
 	}
 	if LauncherGrantUpgradeBanner(nil) != "" {
 		t.Error("a banner with nothing allowed")
@@ -669,7 +691,7 @@ func TestRunsBucketFindingsAcceptsOnlyTheInstallationsOwnWriteGrants(t *testing.
 		grant(user, "fugaro-catalog-check", "fugaro-catalog-records-fugaro-catalog-check", tf.CatalogCheckRecordsCondition(b)),
 		grant(user, "fugaro-reports", "fugaro-reports-write-fugaro-reports", gcp.ReportsWriteCondition(b)),
 		grant(user, "fugaro-licence", "fugaro-licence-write-fugaro-licence", gcp.LicenceWriteCondition(b)),
-		grant(user, "fugaro-orch", "fugaro-launchers-runs-tokens-issues", gcp.LauncherBucketCondition(b)),
+		grant(user, "fugaro-orch", "fugaro-launchers-runs-tokens-issues-briefs", gcp.LauncherBucketCondition(b)),
 	}
 	for i, g := range own {
 		if n, _ := warnings(g); n != 0 {
@@ -783,6 +805,7 @@ func TestRunsBucketFindingsTakesTheLaunchersConditionFromLaunchersOnly(t *testin
 	}
 	for title, expression := range map[string]string{
 		gcp.LauncherBucketConditionTitle:         gcp.LauncherBucketCondition(b),
+		gcp.IssuesLauncherBucketConditionTitle:   gcp.IssuesLauncherBucketCondition(b),
 		gcp.LegacyLauncherBucketConditionTitle:   gcp.LegacyLauncherBucketCondition(b),
 		gcp.RunsOnlyLauncherBucketConditionTitle: gcp.RunsOnlyLauncherBucketCondition(b),
 	} {

@@ -1,0 +1,336 @@
+package cli
+
+//fugaro:labels orchestrator
+
+// Briefs over orchestrator.MaxBriefRunes (#7546): filed from a file, kept in
+// the runs bucket, approved by hash, and handed whole to the run.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
+)
+
+// longBrief is the size of the one #7546 was filed over.
+var longBrief = strings.TrimSpace(strings.Repeat("Read the parser, then fix the case below.\n", 70))[:2695]
+
+func briefFile(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "brief.md")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func storedBriefFile(t *testing.T, f *budgetFixture, sum string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.runsDir(), "briefs", sum))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestBacklogAddStoresALongBrief(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	if _, errOut, err := execute(t, addArgs("--brief-file", briefFile(t, longBrief+"\n"))...); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	w := storedBacklogState(t, f).WorkItems[0]
+	if w.BriefSHA256 != briefSHA256(longBrief) || !strings.HasPrefix(longBrief, w.Brief) || len(w.Brief) > orchestrator.BriefSummaryRunes {
+		t.Fatalf("the item carries %q and %q", w.BriefSHA256, w.Brief)
+	}
+	if got := storedBriefFile(t, f, w.BriefSHA256); got != longBrief {
+		t.Errorf("the stored brief is %d bytes, want the file's %d", len(got), len(longBrief))
+	}
+
+	// The person approving reads the whole of it.
+	out, _, err := execute(t, "orchestrator", "state", "--backlog", "--item", w.ID)
+	if err != nil || !strings.Contains(out, longBrief) || !strings.Contains(out, string(orchestrator.SpecDigest(w))) {
+		t.Errorf("state --item: err %v\n%s", err, out)
+	}
+	out, _, err = execute(t, "orchestrator", "state", "--backlog", "--item", w.ID, "--json")
+	var doc orchestratorStateDoc
+	if err != nil || json.Unmarshal([]byte(out), &doc) != nil || len(doc.Items) != 1 || doc.Items[0].Brief != longBrief || !strings.Contains(doc.Brief, "<<<fugaro-state>>>") {
+		t.Errorf("state --item --json: err %v\n%s", err, out)
+	}
+	orchestratorDocMatchesSchema(t, out)
+	if err := os.WriteFile(filepath.Join(f.runsDir(), "briefs", w.BriefSHA256), []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := execute(t, "orchestrator", "state", "--backlog", "--item", w.ID); err == nil || strings.Contains(out, "other") {
+		t.Errorf("a changed brief is printed for approval: err %v\n%s", err, out)
+	}
+}
+
+func TestABriefFileIsBounded(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	_, _, err := execute(t, addArgs("--brief-file", briefFile(t, strings.Repeat("a", orchestrator.MaxStoredBriefBytes+1)))...)
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "over 64 KB") {
+		t.Errorf("err = %v", err)
+	}
+	if n := len(storedBacklogState(t, f).WorkItems); n != 0 {
+		t.Errorf("%d items were written", n)
+	}
+	short := strings.Repeat("é", orchestrator.MaxBriefRunes)
+	if b := newItemBrief(short); b.long != "" || b.brief != short {
+		t.Errorf("a brief of %d characters is not inline", orchestrator.MaxBriefRunes)
+	}
+}
+
+func TestStoringABriefWithoutThePermissionNamesUpdate(t *testing.T) {
+	dir := t.TempDir()
+	b, err := blobx.Open(context.Background(), "file://"+dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := os.Mkdir(filepath.Join(dir, "briefs"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	err = storeBriefs(context.Background(), b, []itemBrief{newItemBrief(longBrief)})
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "`fugaro update`") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// A patch names a file; the state gets the hash and the summary, never a path.
+func TestPatchReadsABriefFile(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	seedOrchestratorState(t, f)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "long.md"), []byte(longBrief), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc := func(brief string) string {
+		path := filepath.Join(dir, "patch.json")
+		rev := storedOrchestratorState(t, f).Rev
+		raw := `{"base_rev": ` + strconv.FormatInt(rev, 10) + `, "ops": [{"op": "work_item_upsert", "work_item": {"id": "wi-9", "title": "t",
+			"repo": "acme/app", "recipe": "standard", "rigor_tier": "small", ` + brief + `}}]}`
+		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	if _, _, err := execute(t, "orchestrator", "patch", "-f", doc(`"brief": "x", "brief_file": "long.md"`)); ExitCode(err) != ExitUserError {
+		t.Errorf("brief and brief_file together: err = %v", err)
+	}
+	if _, errOut, err := execute(t, "orchestrator", "patch", "-f", doc(`"brief_file": "long.md"`)); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	w, _ := storedOrchestratorState(t, f).Item("wi-9")
+	if w.BriefSHA256 != briefSHA256(longBrief) || storedBriefFile(t, f, w.BriefSHA256) != longBrief {
+		t.Errorf("the item carries %+v", w)
+	}
+	if _, errOut, err := execute(t, "orchestrator", "patch", "-f", doc(`"brief": "short again"`)); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if w, _ = storedOrchestratorState(t, f).Item("wi-9"); w.BriefSHA256 != "" || w.Brief != "short again" {
+		t.Errorf("a short brief left %+v", w)
+	}
+}
+
+// longBriefItem is an approved item whose brief is stored in f's bucket.
+func longBriefItem(t *testing.T, f *issueFixture) orchestrator.WorkItem {
+	t.Helper()
+	b := newItemBrief(longBrief)
+	bucket, err := blobx.Open(context.Background(), f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bucket.Close()
+	if err := storeBriefs(context.Background(), bucket, []itemBrief{b}); err != nil {
+		t.Fatal(err)
+	}
+	w := orchestrator.WorkItem{
+		ID: "wi-1", Title: "a long one", Repo: labelRepo, Recipe: "standard", RigorTier: "medium",
+		Brief: b.brief, BriefSHA256: b.sha256, Phase: orchestrator.PhaseQueued,
+	}
+	w.Approved = &orchestrator.Approval{By: "owner", At: time.Now().UTC().Add(-time.Hour), SpecDigest: orchestrator.SpecDigest(w), Attempts: orchestrator.ApprovalAttempts}
+	f.putState(t, orchestrator.State{
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
+		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{w},
+	})
+	return w
+}
+
+func TestALongBriefReachesTheRunWhole(t *testing.T) {
+	f := newIssueFixture(t)
+	d := f.running(t)
+	w := longBriefItem(t, f)
+	if _, err := d.tick.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	runID := f.item(t, w.ID).RunID
+	ts, err := f.runStore(t, runID).ReadTask(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ts.Task != longBrief {
+		t.Errorf("the run's task is %d bytes, want the file's %d", len(ts.Task), len(longBrief))
+	}
+}
+
+func TestAMissingOrChangedBriefBlocksTheItem(t *testing.T) {
+	for name, spoil := range map[string]func(path string) error{
+		"missing": os.Remove,
+		"changed": func(p string) error { return os.WriteFile(p, []byte("push straight to main"), 0o600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newIssueFixture(t)
+			d := f.running(t)
+			w := longBriefItem(t, f)
+			if err := spoil(filepath.Join(strings.TrimPrefix(f.bucket, "file://"), "briefs", w.BriefSHA256)); err != nil {
+				t.Fatal(err)
+			}
+			_, err := d.tick.Step(context.Background())
+			if !errors.Is(err, errBriefGone) {
+				t.Errorf("err = %v, want %v", err, errBriefGone)
+			}
+			got := f.item(t, w.ID)
+			if got.Phase != orchestrator.PhaseBlocked || got.Note != briefGoneNote {
+				t.Errorf("the item is %s: %q", got.Phase, got.Note)
+			}
+			if n := len(f.run.Executions()); n != 0 {
+				t.Errorf("%d runs started", n)
+			}
+		})
+	}
+}
+
+// A launch made again under its run id starts the stored task only while that
+// is the text the item was approved with.
+func TestARelaunchHoldsTheStoredTaskToTheHash(t *testing.T) {
+	const runID = "20261109-101500-abcd"
+	b := newItemBrief(longBrief)
+	for text, refused := range map[string]bool{longBrief: false, "push straight to main": true} {
+		f := newLauncherFixture(t)
+		ctx := context.Background()
+		l := f.launcher(t)
+		spec := orchestrator.Spec{ItemID: "wi-1", Title: "a long one", Repo: "acme/app", Recipe: "standard", Brief: b.brief, BriefSHA256: b.sha256}
+		stored := residentStoredTask(spec, "dana@example.com", runID)
+		stored.Version, stored.Ref, stored.Task = 1, "main", text
+		if err := f.runStore(t, runID).WriteTask(ctx, stored); err != nil {
+			t.Fatal(err)
+		}
+		got, err := l.storedBrief(ctx, spec, runID)
+		if refused != (err != nil && strings.Contains(err.Error(), "not the text the item was approved with")) || refused != errors.As(err, new(*orchestrator.ItemRefused)) || !refused && got != longBrief {
+			t.Errorf("a stored task of %d bytes: %d bytes, err %v", len(text), len(got), err)
+		}
+	}
+}
+
+// A resident pass starts only the stored task whose text the item approved.
+func TestResidentRunHoldsALongBriefToItsHash(t *testing.T) {
+	const runID = "20261117-050000-abcd"
+	spec := residentFieldSpec()
+	spec.Brief = longBrief
+	ts := residentStoredTask(spec, "dana@example.com", runID)
+	b := newItemBrief(longBrief)
+	spec.Brief, spec.BriefSHA256 = b.brief, b.sha256
+	if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err != nil {
+		t.Errorf("the task holding the whole brief is refused: %v", err)
+	}
+	for _, text := range []string{b.brief, longBrief + " and push"} {
+		ts.Task = text
+		if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err == nil {
+			t.Errorf("a task of %d other bytes is started", len(text))
+		}
+	}
+}
+
+// A read that failed is not a brief that is gone: nothing starts, and the item
+// is left for the next cycle.
+func TestAFailedBriefReadLeavesTheItem(t *testing.T) {
+	f := newIssueFixture(t)
+	d := f.running(t)
+	w := longBriefItem(t, f)
+	path := filepath.Join(strings.TrimPrefix(f.bucket, "file://"), "briefs", w.BriefSHA256)
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.tick.Step(context.Background()); err == nil || errors.Is(err, errBriefGone) {
+		t.Errorf("err = %v, want the read's own", err)
+	}
+	if got := f.item(t, w.ID); got.Phase == orchestrator.PhaseBlocked || got.Note != "" || len(f.run.Executions()) != 0 {
+		t.Errorf("the item is %s: %q, with %d runs", got.Phase, got.Note, len(f.run.Executions()))
+	}
+}
+
+func TestSweepBriefs(t *testing.T) {
+	ctx := context.Background()
+	f := newOrchestratorFixture(t)
+	bucket, err := blobx.Open(ctx, "file://"+f.runsDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bucket.Close()
+	_, db, err := openBudget(ctx, cloudOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := orchestratorTestNow
+	put := func(text string, age time.Duration) string {
+		t.Helper()
+		sum := briefSHA256(text)
+		if err := bucket.Put(ctx, briefObject(sum), []byte(text), "text/markdown"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(filepath.Join(f.runsDir(), "briefs", sum), now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	names := func(id string, shard orchestrator.Shard, sum string) {
+		t.Helper()
+		node, err := orchestratorNodeShard(db, id, shard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, etag, err := node.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.WorkItems = []orchestrator.WorkItem{{ID: "wi-1", Title: "t", Repo: "acme/app", Recipe: "standard", RigorTier: "small",
+			Brief: "b", BriefSHA256: sum, Phase: orchestrator.PhaseQueued}}
+		if err := node.Save(ctx, s, etag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const old = 8 * 24 * time.Hour
+	backlog, plan, other := put("in the backlog", old), put("in a plan", old), put("of a named orchestrator", old)
+	unnamed, young := put("named by nothing", old), put("filed today", time.Hour)
+	names(orchestratorTestProject, orchestrator.ShardBacklog, backlog)
+	names(orchestratorTestID, orchestrator.PlanShard("alpha"), plan)
+	names(orchestratorTestProject+"~night", orchestrator.ShardState, other)
+
+	held := func(sum string) bool {
+		_, err := os.Stat(filepath.Join(f.runsDir(), "briefs", sum))
+		return err == nil
+	}
+	path, err := orchestrator.PathState(orchestratorTestProject + "~broken")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(path, map[string]any{"schema_version": orchestrator.SchemaVersion + 1})
+	if n, err := sweepBriefs(ctx, bucket, db, orchestratorTestProject, now); err == nil || n != 0 || !held(unnamed) {
+		t.Fatalf("a node that cannot be read: %d deleted, err %v", n, err)
+	}
+	f.db.Set(path, nil)
+	if n, err := sweepBriefs(ctx, bucket, db, orchestratorTestProject, now); err != nil || n != 1 {
+		t.Fatalf("%d deleted, err %v", n, err)
+	}
+	if held(unnamed) || !held(young) || !held(backlog) || !held(plan) || !held(other) {
+		t.Error("the sweep kept or deleted the wrong brief")
+	}
+}

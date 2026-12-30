@@ -10,7 +10,7 @@
 # the operator, who holds objectAdmin here and can delete every generation. What
 # it buys is that erasure needs that role. The lifecycle rules below delete
 # noncurrent versions under every prefix the rules above empty — runs/, cache/,
-# cache2/, locks/, tokens/, issues/, reports/ and mirror/ — so the bucket does
+# cache2/, locks/, tokens/, issues/, reports/, mirror/ and briefs/ — so the bucket does
 # not grow without bound, while fugaro/ and builds/ have none: that is the half
 # the record depends on.
 resource "google_storage_bucket" "runs" {
@@ -130,7 +130,7 @@ resource "google_storage_bucket" "runs" {
   # by age, and locks/, tokens/ and issues/, which a run's lock release, a
   # token's expiry and a closed issue empty, and mirror/, which `fugaro image
   # prune` empties (R5, D4073): without it a pruned copy stays as a noncurrent
-  # version for ever. fugaro/ and builds/ stay out: the record and a build are
+  # version for ever; and briefs/, which the orchestrator's daily sweep empties. fugaro/ and builds/ stay out: the record and a build are
   # never purged.
   lifecycle_rule {
     action {
@@ -138,7 +138,7 @@ resource "google_storage_bucket" "runs" {
     }
     condition {
       days_since_noncurrent_time = var.bucket_lifecycle.noncurrent_days
-      matches_prefix             = ["runs/", "cache/", "cache2/", "locks/", "tokens/", "issues/", "reports/", "mirror/"]
+      matches_prefix             = ["runs/", "cache/", "cache2/", "locks/", "tokens/", "issues/", "reports/", "mirror/", "briefs/"]
     }
   }
 

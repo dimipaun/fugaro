@@ -522,7 +522,7 @@ func (e *initEngine) writeAdminList(ctx context.Context) {
 	}
 	if err := b.Put(ctx, roleaccess.PathAdminList, data, "application/json"); err != nil {
 		// operatorWriteErr is the bucket's refusal for the one account that may
-		// write outside runs/, tokens/ and issues/ (H8): an update run by a
+		// write outside runs/, tokens/, issues/ and briefs/ (H8): an update run by a
 		// launcher reads the roster but cannot publish the list, and what it can
 		// do about that is the command the refusal names.
 		r.warn(fmt.Sprintf("the admin list was not written: %s", safetext.FieldErr(operatorWriteErr(e.lc.BucketURL(), roleaccess.PathAdminList, err))))

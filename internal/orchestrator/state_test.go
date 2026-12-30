@@ -667,6 +667,13 @@ func TestSchemasMatchTheStructs(t *testing.T) {
 				if !ok {
 					t.Fatalf("the schema has no definitions.%s", name)
 				}
+				if props, _ := def["properties"].(map[string]any); typ == reflect.TypeFor[orchestrator.WorkItemOp]() {
+					// The CLI's own: it replaces brief_file before the patch is decoded.
+					if _, ok := props["brief_file"]; !ok {
+						t.Errorf("%s does not describe brief_file", tc.file)
+					}
+					delete(props, "brief_file")
+				}
 				checkSchemaObject(t, tc.file+" $defs."+name, def, typ)
 			}
 			for _, name := range tc.extra {

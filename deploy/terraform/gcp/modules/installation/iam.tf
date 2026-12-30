@@ -355,7 +355,7 @@ resource "google_storage_bucket_iam_member" "runs_reader" {
   member = each.value
 }
 
-# Launchers write runs/, tokens/ and issues/ only. objectUser, not
+# Launchers write runs/, tokens/, issues/ and briefs/ only. objectUser, not
 # objectCreator: the launch claim's takeover overwrites and its release
 # deletes, and the sealed budget token in tokens/ is replaced on a retry and
 # deleted after a launch that did not start (docs/budget-token-channel/spec.md
@@ -381,8 +381,8 @@ resource "google_storage_bucket_iam_member" "runs_launcher" {
 
   lifecycle {
     precondition {
-      condition     = var.launcher_bucket_condition.title == "fugaro-launchers-runs-tokens-issues" && var.launcher_bucket_condition.expression == "resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/issues/\")"
-      error_message = "launcher_bucket_condition must be runs/, tokens/ and issues/ of the runs bucket, titled fugaro-launchers-runs-tokens-issues (gcp.LauncherBucketCondition)."
+      condition     = var.launcher_bucket_condition.title == "fugaro-launchers-runs-tokens-issues-briefs" && var.launcher_bucket_condition.expression == "resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/issues/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/briefs/\")"
+      error_message = "launcher_bucket_condition must be runs/, tokens/, issues/ and briefs/ of the runs bucket, titled fugaro-launchers-runs-tokens-issues-briefs (gcp.LauncherBucketCondition)."
     }
   }
 }

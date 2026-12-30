@@ -541,7 +541,7 @@ func tellProjectJobMember(saID string) string {
 // module's (modules/installation/iam.tf): every operator writes the whole
 // bucket through an unconditional roles/storage.objectAdmin, every launcher and
 // viewer reads it through an unconditional roles/storage.objectViewer, and a
-// launcher writes runs/, tokens/ and issues/ through a conditioned objectUser.
+// launcher writes runs/, tokens/, issues/ and briefs/ through a conditioned objectUser.
 // Those are the caller's bindings, and every real installation has them: a
 // check that judged them instead of the run's own read would pass on all of
 // them and never refuse a repository whose job account reads nothing.

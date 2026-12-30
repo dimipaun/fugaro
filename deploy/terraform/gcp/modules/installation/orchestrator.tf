@@ -264,7 +264,7 @@ resource "google_project_iam_member" "orchestrator_state_read" {
 # The orchestrator holds no run.jobs.run row: it launches through the credentials
 # service, which holds the job runner role on each profile job (modules/profilejob).
 #
-# The launcher's write: runs/, tokens/ and issues/ of the runs bucket, under
+# The launcher's write: runs/, tokens/, issues/ and briefs/ of the runs bucket, under
 # the launchers' own condition — the SAME title and expression every launcher
 # is bound with, byte for byte, so the account's reach is the list's and not a
 # spelling of it that happens to look similar. The claim, the task spec and the
@@ -294,8 +294,8 @@ resource "google_storage_bucket_iam_member" "orchestrator_runs_launcher" {
 
   lifecycle {
     precondition {
-      condition     = var.launcher_bucket_condition.title == "fugaro-launchers-runs-tokens-issues" && var.launcher_bucket_condition.expression == "resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/issues/\")"
-      error_message = "launcher_bucket_condition must be runs/, tokens/ and issues/ of the runs bucket, titled fugaro-launchers-runs-tokens-issues (gcp.LauncherBucketCondition)."
+      condition     = var.launcher_bucket_condition.title == "fugaro-launchers-runs-tokens-issues-briefs" && var.launcher_bucket_condition.expression == "resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/runs/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/tokens/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/issues/\") || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/briefs/\")"
+      error_message = "launcher_bucket_condition must be runs/, tokens/, issues/ and briefs/ of the runs bucket, titled fugaro-launchers-runs-tokens-issues-briefs (gcp.LauncherBucketCondition)."
     }
   }
 }
@@ -467,7 +467,7 @@ resource "google_cloud_run_v2_service" "orchestrator" {
       # BucketEnv), so what this service launches is a launch of the
       # installation's own jobs and never a second, differently-addressed one.
       # None of them is a credential: two are names, and the third is the bucket
-      # the two bindings above already reach under runs/, tokens/ and issues/.
+      # the two bindings above already reach under runs/, tokens/, issues/ and briefs/.
       # They are not a second spelling of anything above: the Firebase project is
       # where the database is, the GCP project is where the jobs are, and on an
       # installation whose database lives in another project the two differ.

@@ -1472,8 +1472,8 @@ that day (D26).
 
 --title is the one line the item is about and is required; --repo names the
 repository it is about, and defaults to this checkout's origin. --brief-file
-names a file whose contents are the brief the run is launched with; without
-it the brief is the title.
+names a file whose contents are the brief the run is launched with, at most
+64 KB; without it the brief is the title.
 
 Nothing runs the item: it arrives queued and unapproved (D2717), and
 approving it is the person's own word, over the spec the patch shows them
@@ -7026,6 +7026,8 @@ Nothing here asks for a confirmation, and
 An approval carries the digest of the spec it approves, which
 `fugaro orchestrator state --json` prints for each item: an approval whose
 digest is not the item's now is refused, and an edit to the spec revokes it.
+An item may name brief_file, a file of up to 64 KB, instead of brief: a
+relative path starts at the patch file's folder.
 No flag, environment variable or field of the document makes this command the
 daemon or the decision agent: the daemon's bookkeeping is the daemon's.
 
@@ -7122,6 +7124,9 @@ says so rather than reading the node. --json prints a versioned document
 --plan reads one imported plan's node instead, and --backlog the standing
 backlog's: the items `fugaro orchestrator patch` changes under the same flag.
 
+--item prints one item with its whole brief, which is what an approval of it
+covers.
+
 --name reads one of the project's named orchestrators instead of your
 own: `--name night` reads `<project>~night`, its node and its cached brief.
 
@@ -7136,6 +7141,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for state |
+| `--item` | string | "" | no | print one item, by its id, with its whole brief |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--offline` | bool | `false` | no | print the brief the daemon cached at session start, reaching no network (goes with --brief) |

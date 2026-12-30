@@ -99,16 +99,18 @@ type Op struct {
 // nothing else, because the digest it binds is computable by anyone who can
 // read the item.
 type WorkItemOp struct {
-	ID        string    `json:"id"`
-	Title     *string   `json:"title,omitempty"`
-	Repo      *string   `json:"repo,omitempty"`
-	Recipe    *string   `json:"recipe,omitempty"`
-	RigorTier *string   `json:"rigor_tier,omitempty"`
-	Spec      *string   `json:"spec,omitempty"`
-	Brief     *string   `json:"brief,omitempty"`
-	DependsOn *[]string `json:"depends_on,omitempty"`
-	Context   *[]string `json:"context,omitempty"`
-	Publish   *[]string `json:"publish,omitempty"`
+	ID        string  `json:"id"`
+	Title     *string `json:"title,omitempty"`
+	Repo      *string `json:"repo,omitempty"`
+	Recipe    *string `json:"recipe,omitempty"`
+	RigorTier *string `json:"rigor_tier,omitempty"`
+	Spec      *string `json:"spec,omitempty"`
+	Brief     *string `json:"brief,omitempty"`
+	// BriefSHA256 travels with Brief, its summary. A Brief alone clears it.
+	BriefSHA256 *string   `json:"brief_sha256,omitempty"`
+	DependsOn   *[]string `json:"depends_on,omitempty"`
+	Context     *[]string `json:"context,omitempty"`
+	Publish     *[]string `json:"publish,omitempty"`
 	// PublicationsFrom entries are `<item>:<name>`.
 	PublicationsFrom *[]string `json:"publications_from,omitempty"`
 	Note             *string   `json:"note,omitempty"`
@@ -364,7 +366,7 @@ func outcomesOnly(s State, w *WorkItemOp) bool {
 		return false
 	}
 	if w.Title != nil || w.Repo != nil || w.Recipe != nil || w.RigorTier != nil ||
-		w.Spec != nil || w.Brief != nil || w.DependsOn != nil ||
+		w.Spec != nil || w.Brief != nil || w.BriefSHA256 != nil || w.DependsOn != nil ||
 		w.BodySHA256 != nil || w.PlanTask != nil || w.Hold != nil || w.RunID != nil ||
 		w.SpentApprovalAt != nil || w.Attempts != nil || w.Escalation != nil ||
 		w.External != nil || w.Adopted != nil ||
@@ -506,7 +508,10 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		w.PlanTask = *op.PlanTask
 	}
 	if op.Brief != nil {
-		w.Brief = cleanText(*op.Brief, MaxBriefRunes)
+		w.Brief, w.BriefSHA256 = cleanText(*op.Brief, MaxBriefRunes), ""
+	}
+	if op.BriefSHA256 != nil {
+		w.BriefSHA256 = *op.BriefSHA256
 	}
 	if op.Note != nil {
 		w.Note = cleanText(*op.Note, MaxNoteRunes)

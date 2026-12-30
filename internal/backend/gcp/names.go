@@ -582,6 +582,12 @@ var (
 // (gcp.LauncherBucketCondition below, and its title names this prefix).
 const IssuesBucketPrefix = "issues"
 
+// BriefsBucketPrefix is the runs bucket area of the work item briefs too long
+// for the orchestrator's node, one object per text named by its SHA-256
+// (#7546). A launcher writes it and the orchestrator empties it; no job or
+// build account's condition may name it, since a launch briefs a run from it.
+const BriefsBucketPrefix = "briefs"
+
 // BucketCondition is the IAM condition that limits an objectUser grant on
 // bucket to the slug's objects under each prefix. The trailing slashes keep
 // a slug from reaching another slug it is a string prefix of (design
@@ -1066,17 +1072,38 @@ func ProjectTokenBucketConditionTitle(saID string) string {
 }
 
 // LauncherBucketConditionTitle is the title of the launchers' objectUser
-// grant on the runs bucket (docs/bucket-iam/spec.md H5). It names all three
-// prefixes now that the shared issue store lives under issues/ (D1727): a new
-// title, because the expression widened, so an installation still carrying
-// the runs/ and tokens/ binding reads as a different one rather than as this
-// one — which is what lets doctor recognise it as this grant's own older form
-// instead of as a stranger's condition.
-const LauncherBucketConditionTitle = "fugaro-launchers-runs-tokens-issues"
+// grant on the runs bucket (docs/bucket-iam/spec.md H5). It names every
+// prefix, and each widening is a new title, so an installation still carrying
+// an earlier binding reads as this grant's own older form instead of as a
+// stranger's condition.
+const LauncherBucketConditionTitle = "fugaro-launchers-runs-tokens-issues-briefs"
+
+// IssuesLauncherBucketConditionTitle and IssuesLauncherBucketCondition are the
+// launchers' grant as 0.22.0 to 0.53.0 wrote it, before briefs/ (#7546). They
+// are read for the reason the two older pairs below are.
+const IssuesLauncherBucketConditionTitle = "fugaro-launchers-runs-tokens-issues"
+
+// IssuesLauncherBucketCondition is the expression of that form.
+func IssuesLauncherBucketCondition(bucket string) string {
+	return launcherCondition(bucket, "runs", TokenBucketPrefix, IssuesBucketPrefix)
+}
+
+// launcherCondition is one startsWith clause per prefix of bucket. The name is
+// embedded unescaped, so it panics on one outside [a-z0-9._-].
+func launcherCondition(bucket string, prefixes ...string) string {
+	if !bucketNameRE.MatchString(bucket) {
+		panic(fmt.Sprintf("gcp.launcherCondition: bucket name %q has a byte outside [a-z0-9._-]", bucket))
+	}
+	clauses := make([]string, len(prefixes))
+	for i, p := range prefixes {
+		clauses[i] = fmt.Sprintf(`resource.name.startsWith("projects/_/buckets/%s/objects/%s/")`, bucket, p)
+	}
+	return strings.Join(clauses, " || ")
+}
 
 // LegacyLauncherBucketConditionTitle and LegacyLauncherBucketCondition are
-// the launchers' objectUser grant as every release before this one wrote it:
-// the runs/ and tokens/ expression under the title above's predecessor (H5,
+// the launchers' objectUser grant as 0.9.0 up to the issues grant wrote it:
+// the runs/ and tokens/ expression under its own title (H5,
 // before the issues prefix was added). No release writes them any more — the
 // installation module's precondition refuses them, so an apply replaces the
 // binding — but a reader that must judge an *installed* policy meets them for
@@ -1093,10 +1120,7 @@ const LegacyLauncherBucketConditionTitle = "fugaro-launchers-runs-tokens"
 // It embeds bucket unescaped exactly as LauncherBucketCondition does, and
 // panics for the same reason on a name outside [a-z0-9._-].
 func LegacyLauncherBucketCondition(bucket string) string {
-	if !bucketNameRE.MatchString(bucket) {
-		panic(fmt.Sprintf("gcp.LegacyLauncherBucketCondition: bucket name %q has a byte outside [a-z0-9._-]", bucket))
-	}
-	return fmt.Sprintf(`resource.name.startsWith("projects/_/buckets/%s/objects/runs/") || resource.name.startsWith("projects/_/buckets/%s/objects/%s/")`, bucket, bucket, TokenBucketPrefix)
+	return launcherCondition(bucket, "runs", TokenBucketPrefix)
 }
 
 // RunsOnlyLauncherBucketConditionTitle and RunsOnlyLauncherBucketCondition
@@ -1105,16 +1129,12 @@ func LegacyLauncherBucketCondition(bucket string) string {
 // are read for the same reason the pair above is — an installation that has
 // not been re-applied since before 0.9.0 still carries this binding, and
 // doctor must read it as this grant's own rather than suggest removing it —
-// and its name says what it is rather than how old, because there are two
-// historical forms now and "legacy" can only mean the newest of them.
+// and its name says what it is rather than how old.
 const RunsOnlyLauncherBucketConditionTitle = "fugaro-launchers-runs"
 
 // RunsOnlyLauncherBucketCondition is the expression of that oldest form.
 func RunsOnlyLauncherBucketCondition(bucket string) string {
-	if !bucketNameRE.MatchString(bucket) {
-		panic(fmt.Sprintf("gcp.RunsOnlyLauncherBucketCondition: bucket name %q has a byte outside [a-z0-9._-]", bucket))
-	}
-	return fmt.Sprintf(`resource.name.startsWith("projects/_/buckets/%s/objects/runs/")`, bucket)
+	return launcherCondition(bucket, "runs")
 }
 
 // bucketNameRE is the charset LauncherBucketCondition accepts: narrower than
@@ -1132,13 +1152,14 @@ var bucketNameRE = regexp.MustCompile(`^[a-z0-9._-]+$`)
 func ValidBucketName(bucket string) bool { return bucketNameRE.MatchString(bucket) }
 
 // LauncherBucketCondition limits the launchers' objectUser grant on bucket
-// to runs/, tokens/ and issues/, every repository's (H2): runs/ for the task,
+// to runs/, tokens/, issues/ and briefs/, every repository's (H2): runs/ for the task,
 // the claim, the launch record and the cancel marker, tokens/ for the sealed
 // budget token the launcher writes, replaces on a retry and deletes after a
 // launch that did not start (budget-token-channel.md §7.2: the deliberate
-// widening D16 names), and issues/ for the shared issue store, which the
-// launcher who files an issue uploads to with their own credential (D1727) —
-// still one condition on three prefixes and not a role on the bucket. Every
+// widening D16 names), issues/ for the shared issue store, which the
+// launcher who files an issue uploads to with their own credential (D1727),
+// and briefs/ for a work item's long brief (#7546) —
+// still one condition on four prefixes and not a role on the bucket. Every
 // launcher carries this exact
 // string and LauncherBucketConditionTitle, with no description, so IAM keeps
 // them in one conditional binding. The installation module, the install
@@ -1150,10 +1171,7 @@ func ValidBucketName(bucket string) bool { return bucketNameRE.MatchString(bucke
 // LauncherBucketCondition panics rather than return a condition that looks
 // plausible but is not the one every comparison expects byte for byte.
 func LauncherBucketCondition(bucket string) string {
-	if !bucketNameRE.MatchString(bucket) {
-		panic(fmt.Sprintf("gcp.LauncherBucketCondition: bucket name %q has a byte outside [a-z0-9._-]", bucket))
-	}
-	return fmt.Sprintf(`resource.name.startsWith("projects/_/buckets/%s/objects/runs/") || resource.name.startsWith("projects/_/buckets/%s/objects/%s/") || resource.name.startsWith("projects/_/buckets/%s/objects/%s/")`, bucket, bucket, TokenBucketPrefix, bucket, IssuesBucketPrefix)
+	return launcherCondition(bucket, "runs", TokenBucketPrefix, IssuesBucketPrefix, BriefsBucketPrefix)
 }
 
 // BatchJobPrefix is the prefix every Fugaro Batch job's name starts with

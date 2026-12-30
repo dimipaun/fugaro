@@ -45,7 +45,7 @@ import (
 // intake reads, relative to the runs bucket.
 //
 // The name is the security boundary and not a filing choice: the launchers'
-// objectUser grant is conditioned on runs/, tokens/ and issues/ (gcp's
+// objectUser grant is conditioned on runs/, tokens/, issues/ and briefs/ (gcp's
 // LauncherBucketCondition), the job accounts write runs/, cache/ and locks/,
 // and the build accounts write builds/, so an object under admin/ is one no
 // launcher, job or build credential can write. The intake's own account is

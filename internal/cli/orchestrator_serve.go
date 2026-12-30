@@ -433,7 +433,7 @@ const orchestratorNoConsumer = "tick consumed no mailbox: this deployment has no
 //     start nothing, or start it in another region's jobs.
 //   - FUGARO_BUCKET is the runs bucket's URL — the claim, the task, the launch
 //     record and the sealed budget token all live in it, and the launcher's own
-//     grant is the bucket's (runs/, tokens/ and issues/ written, the whole
+//     grant is the bucket's (runs/, tokens/, issues/ and briefs/ written, the whole
 //     bucket read).
 //
 // WHAT IT DOES NOT READ is as much of the design as what it does. No URL of its

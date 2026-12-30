@@ -49,6 +49,8 @@ type orchestratorStateOptions struct {
 	offline bool
 	sizes   bool
 	json    bool
+	// item is --item: one item, with its whole brief.
+	item string
 	// plan and backlog name another node than the state node (flagShard).
 	plan    string
 	backlog bool
@@ -68,6 +70,8 @@ func newOrchestratorStateCmd() *cobra.Command {
 			"(schemas/orchestrator-output.schema.json).\n\n" +
 			"--plan reads one imported plan's node instead, and --backlog the standing\n" +
 			"backlog's: the items `fugaro orchestrator patch` changes under the same flag.\n\n" +
+			"--item prints one item with its whole brief, which is what an approval of it\n" +
+			"covers.\n\n" +
 			"--name reads one of the project's named orchestrators instead of your\n" +
 			"own: `--name night` reads `<project>~night`, its node and its cached brief.",
 		Args: cobra.NoArgs,
@@ -79,6 +83,7 @@ func newOrchestratorStateCmd() *cobra.Command {
 	f.BoolVar(&o.offline, "offline", false, "print the brief the daemon cached at session start, reaching no network (goes with --brief)")
 	f.StringVar(&o.plan, "plan", "", "read one imported plan's node, named by the plan's folder under `docs/`")
 	f.BoolVar(&o.backlog, "backlog", false, "read the standing backlog's node")
+	f.StringVar(&o.item, "item", "", "print one item, by its id, with its whole brief")
 	f.BoolVar(&o.sizes, "sizes", false, "print the node's bytes per section and its biggest entries, over its size target or under it")
 	f.BoolVar(&o.json, "json", false, "print machine-readable output")
 	addCloudFlags(cmd, &o.cloudOptions)
@@ -155,6 +160,8 @@ type orchestratorStateItem struct {
 	// it: the approval binds what this digest covers, and the state model
 	// refuses one that does not match.
 	Digest string `json:"digest"`
+	// Brief is the item's whole brief, printed by --item alone.
+	Brief string `json:"brief,omitempty"`
 	// Note is the item's own line, and for a stalled pull request it is the stop
 	// the daemon recorded (SF4 of docs/stalled-pr-follow-up): the pull request,
 	// the class of each attempt and the setting a person changes, in closed
@@ -232,6 +239,9 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 	if o.sizes && o.brief {
 		return userErr("--sizes prints the node's bytes and not the summary, so it is used without --brief: fugaro orchestrator state --sizes")
 	}
+	if o.item != "" && (o.brief || o.sizes) {
+		return userErr("--item prints one item: drop --brief and --sizes")
+	}
 	shard, err := flagShard(cmd, o.plan, o.backlog)
 	if err != nil {
 		return err
@@ -259,6 +269,9 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 		return err
 	}
 	text := brief.String()
+	if o.item != "" {
+		return printOrchestratorItem(cmd, o, t, s, text)
+	}
 	w := cmd.OutOrStdout()
 	if o.json {
 		doc := orchestratorStateDoc{
@@ -289,6 +302,45 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 			}
 		}
 	}
+	return nil
+}
+
+// printOrchestratorItem prints one item with its whole brief, read from the
+// runs bucket where the item carries a summary.
+func printOrchestratorItem(cmd *cobra.Command, o *orchestratorStateOptions, t *orchestratorTarget, s orchestrator.State, summary string) error {
+	ctx := cmd.Context()
+	w, ok := s.Item(o.item)
+	if !ok {
+		return userErr("this node holds no item %s: name another with --backlog or --plan", safetext.Field(o.item))
+	}
+	brief := w.Brief
+	if w.BriefSHA256 != "" {
+		env, err := openCloudFor(ctx, t.lc)
+		if err != nil {
+			return err
+		}
+		defer env.Close()
+		if brief, err = readBrief(ctx, env.bucket, w.BriefSHA256); errors.Is(err, errBriefGone) {
+			return userErr("%s: %v: write it again with fugaro orchestrator patch", safetext.Field(w.ID), err)
+		} else if err != nil {
+			return remote(err)
+		}
+	}
+	s.WorkItems = []orchestrator.WorkItem{w}
+	out, items := cmd.OutOrStdout(), orchestratorStateItems(s)
+	items[0].Brief = brief
+	if o.json {
+		return writeJSON(out, orchestratorStateDoc{
+			Version: orchestratorOutputVersion, Kind: "state", ID: t.id, Source: "node",
+			Rev: &s.Rev, SchemaVersion: s.SchemaVersion, Brief: summary, Items: items,
+		})
+	}
+	approved := "not approved"
+	if w.Approved != nil {
+		approved = "approved"
+	}
+	fmt.Fprintf(out, "%s: %s\n%s, %s, %s\ndigest %s\n\n%s\n", safetext.Field(w.ID), safetext.OneLine(w.Title),
+		safetext.Field(w.Repo), w.Phase, approved, items[0].Digest, orchestrator.Fenced(brief, len(brief)))
 	return nil
 }
 
