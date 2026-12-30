@@ -31713,7 +31713,7 @@ echo "Check 1830 ready"
 
 1. Write `/tmp/chk1830-a.md`: first line `# Task: Check 1830 upstream`, then a small change to the library, "Publish `client-lib` early, once that change is committed", and a second, longer change after it. Launch it: `fugaro run --title "Check 1830 upstream" --task-file /tmp/chk1830-a.md --publish client-lib`.
 2. While `<A>` runs, repeat `fugaro runs show <A>` until its Publications section reads `client-lib <version> published`. Write `/tmp/chk1830-b.md` (first line `# Task: Check 1830 downstream`, then any change that uses the library) and run `fugaro run --title "Check 1830 downstream" --task-file /tmp/chk1830-b.md --publication-from <A>:client-lib`. **FACT:** it starts, and `fugaro runs ls` shows `<A>` still running.
-3. When `<A>` has ended, search `fugaro logs <A>` and the transcripts for the secret's value. Its pull request gives their path after `Transcripts and verify records:`, and `fugaro config show` the bucket (`runs_bucket`): `gcloud storage cat 'gs://<bucket>/<path>transcripts/*'`. **FACT:** neither holds it.
+3. When `<A>` has ended, search `fugaro logs <A>` and the transcripts for the secret's value. Its pull request gives their path after `Transcripts and verify records:`, and the bucket is `fugaro-runs-<GCP project>`: `gcloud storage cat 'gs://fugaro-runs-<GCP project>/<path>transcripts/*'`. **FACT:** neither holds it.
 4. `fugaro runs show <A>`. **FACT:** it did not end out of memory.
 
 **Passes when** steps 2 to 4 hold. **Fails when** the version appears only after `<A>` ends, the second launch is refused, or the value is found: then replace the secret at once.
