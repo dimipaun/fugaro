@@ -527,9 +527,12 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	for _, w := range fsWarnings {
 		r.warn(w)
 	}
+	// A machine that records no database yet still has to reach this one's switch.
+	aimed := *lc
+	aimed.Budget = &localcfg.Budget{FirebaseProject: fo.FirebaseProject, RTDBURL: fo.RTDBURL}
 	var confirmed bool
 	if err := retryAPIOff(ctx, r.w, "the database writes", func() (err error) {
-		confirmed, err = r.deployDatabase(ctx, db, fp, idp, fsStep, fsLines)
+		confirmed, err = r.deployDatabase(ctx, &aimed, db, fp, idp, fsStep, fsLines)
 		return err
 	}); err != nil {
 		return err
@@ -1179,7 +1182,7 @@ func (r *initRun) adoptBudgetDatabase(ctx context.Context, c *infra.Clients, t *
 // at all. This function therefore stops at the budget database: the caller
 // writes the local config that records it and only then reaches the run
 // history (deployFirestore).
-func (r *initRun) deployDatabase(ctx context.Context, db *infra.DB, fp string, idp *idpStep, fs *infra.FirestoreStep, fsLines []string) (confirmed bool, err error) {
+func (r *initRun) deployDatabase(ctx context.Context, lc *localcfg.Config, db *infra.DB, fp string, idp *idpStep, fs *infra.FirestoreStep, fsLines []string) (confirmed bool, err error) {
 	acts, warnings, err := db.Plan(ctx)
 	if err != nil {
 		return false, initErr(err)
@@ -1221,7 +1224,7 @@ func (r *initRun) deployDatabase(ctx context.Context, db *infra.DB, fp string, i
 		return false, err
 	}
 	if len(acts) > 0 {
-		if err := r.mobileSwitchBeforeRules(); err != nil {
+		if err := r.mobileSwitchBeforeRules(ctx, lc); err != nil {
 			return false, err
 		}
 		if err := db.Apply(ctx); err != nil {

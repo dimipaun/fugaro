@@ -443,7 +443,7 @@ func (s *rulesStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 			return initflow.Outcome{}, err
 		}
 	}
-	if err := s.e.r.mobileSwitchBeforeRules(); err != nil {
+	if err := s.e.r.mobileSwitchBeforeRules(ctx, s.e.lc); err != nil {
 		return initflow.Outcome{}, err
 	}
 	if err := db.Apply(ctx); err != nil {

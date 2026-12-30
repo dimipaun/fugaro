@@ -2554,7 +2554,9 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 	} else {
 		// The rules admit a phone only under the switch, so an on that an older
 		// release left to its running service is written before they deploy.
-		if mc := &r.mobileChoice; mc.settled && mc.unread == nil && mc.wanted == nil && infra.MobileServicePublic(st) {
+		mc := &r.mobileChoice
+		mc.running = infra.MobileServicePublic(st)
+		if mc.running && mc.settled && mc.unread == nil && mc.wanted == nil {
 			on := true
 			mc.wanted, mc.publish = &on, true
 			if doc, err = infra.SetMobileServiceSwitch(doc, mc.wanted); err != nil {

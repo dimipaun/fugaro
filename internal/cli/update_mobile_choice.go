@@ -48,6 +48,10 @@ type mobileChoice struct {
 	etag    string
 	// dropped is a true in this machine's tfvars that the switch does not hold.
 	dropped bool
+	// local is what this machine's tfvars said before the run changed them.
+	local *bool
+	// running is a public service this run read in the state.
+	running bool
 	// late is an off that came after the shared plan, which removed nothing.
 	late bool
 }
@@ -88,6 +92,7 @@ func (r *initRun) settleMobileChoice(ctx context.Context, wd *infra.Workdir, lc 
 	}
 	c := &r.mobileChoice
 	if !c.settled {
+		c.local = local
 		if lc == nil || rulesUnavailable(lc) != "" {
 			return nil
 		}
@@ -165,11 +170,34 @@ func (r *initRun) landMobileChoice(ctx context.Context, lc *localcfg.Config) {
 	c.publish = false
 }
 
-// mobileSwitchBeforeRules refuses to deploy the rules over an on that could not be
-// written: they would cut off every paired phone.
-func (r *initRun) mobileSwitchBeforeRules() error {
-	if c := r.mobileChoice; c.publish && *c.wanted {
-		return remote(errors.New("the security rules were not deployed: the phone-access switch could not be written first; run `fugaro update` again"))
+// mobileSwitchBeforeRules writes an on that no switch holds yet, before rules that
+// admit a phone only under it. A public service whose switch this run has not read
+// is read again here, and the steps after keep the first reading: what they planned
+// went by it. A project with no such service is never held.
+func (r *initRun) mobileSwitchBeforeRules(ctx context.Context, lc *localcfg.Config) error {
+	c := &r.mobileChoice
+	held := func(why string) error {
+		return remote(errors.New("the security rules were not deployed: the phone-access switch could not be " + why + " first; run `fugaro update` again"))
+	}
+	if c.running && (!c.settled || c.unread != nil) {
+		defer func(first mobileChoice) { r.mobileChoice = first }(*c)
+		err := r.readMobileChoice(ctx, lc, c.local, true)
+		if errors.Is(err, errMobileSwitchValue) {
+			// Phones are refused under it already, and doctor names the repair.
+			return nil
+		}
+		if err != nil {
+			r.warn(oneLineCLI("the phone-access switch could not be read: " + err.Error()))
+			return held("read")
+		}
+	}
+	if !c.publish || !*c.wanted {
+		return nil
+	}
+	// The installation's own apply may have been left for a later update, and the
+	// write with it.
+	if r.landMobileChoice(ctx, lc); c.publish {
+		return held("written")
 	}
 	return nil
 }
