@@ -36,7 +36,8 @@ func OrchestratorRetireForget(vars []byte) ([]string, error) {
 }
 
 // orchestratorRetirePrefixes are the resources orchestrator.tf counts on the
-// block, plus the state_read and mailbox_signer roles, which it alone turns on
+// block, plus the state_read and mailbox_signer roles and the admins' grants of
+// the latter, which it alone turns on
 // where no MCP server, voice or mobile service does.
 var orchestratorRetirePrefixes = []string{
 	"module.installation.google_service_account.orchestrator[",
@@ -52,6 +53,7 @@ var orchestratorRetirePrefixes = []string{
 	"module.installation.google_cloud_scheduler_job.orchestrator_tick[",
 	"module.installation.google_service_account_iam_member.fugaro_orchestrator_token_creator[",
 	"module.installation.google_kms_crypto_key_iam_member.orchestrator_mailbox_signer[",
+	"module.installation.google_kms_crypto_key_iam_member.mailbox_admin_signer[",
 	"module.installation.google_project_iam_custom_role.state_read[",
 	"module.installation.google_project_iam_custom_role.mailbox_signer[",
 }
