@@ -797,7 +797,11 @@ func printFollowUps(w io.Writer, out followUpsOut) error {
 		return err
 	}
 	if out.Deferred == 0 {
-		_, err := fmt.Fprintf(w, "nothing was deferred, so there is nothing to file\n")
+		why := "nothing was deferred"
+		if out.Total > 0 {
+			why = "the record lists none of them"
+		}
+		_, err := fmt.Fprintf(w, "%s, so there is nothing to file\n", why)
 		return err
 	}
 	for i, t := range out.Tasks {

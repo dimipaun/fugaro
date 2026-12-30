@@ -1321,7 +1321,7 @@ func (r *run) writeChangeSetMember(ctx context.Context, pr gitprov.PR, verdict, 
 func (r *run) deferredPart() string {
 	df, person := r.rec.Deferred.Split()
 	out := ""
-	if df != nil && len(df.Findings) > 0 {
+	if df != nil && df.Total > 0 {
 		out = "**Deferred (follow-ups)**\n" + deferralLines(df) + followupsLine(r.rec.RunID)
 	}
 	if person != nil {

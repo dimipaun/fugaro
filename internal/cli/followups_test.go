@@ -1127,6 +1127,8 @@ func TestFollowUpsSkipsAPersonsCommit(t *testing.T) {
 	}{
 		{"beside another", []runstore.DeferredFinding{person, finding("k1", "the retry loop never backs off", "the table tolerates it", "")}, 1},
 		{"alone", []runstore.DeferredFinding{person}, 0},
+		{"past the record's cap", append([]runstore.DeferredFinding{finding("k1", "the retry loop never backs off", "the table tolerates it", "")},
+			slices.Repeat([]runstore.DeferredFinding{person}, runstore.MaxDeferred+1)...), 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCloudFixture(t)

@@ -1101,6 +1101,9 @@ type DeferredFindings struct {
 	// Total is how many findings the run deferred. Never less than
 	// len(Findings).
 	Total int `json:"total"`
+	// PersonTotal is how many of Total have the source TriageSourcePerson, the
+	// ones the cap dropped included.
+	PersonTotal int `json:"person_total,omitempty"`
 }
 
 // DeferredFinding is one finding whose deferral took effect: the key it is
@@ -1140,11 +1143,14 @@ func NewDeferred(findings []DeferredFinding) *DeferredFindings {
 	}
 	df := &DeferredFindings{Findings: []DeferredFinding{}, Total: len(findings)}
 	for _, f := range findings {
+		if f.Source == TriageSourcePerson {
+			df.PersonTotal++
+		}
 		if f.Key == "" || f.Summary == "" || f.Reason == "" || !knownSource(f.Source) && f.Source != TriageSourcePerson {
 			continue
 		}
 		if len(df.Findings) >= MaxDeferred {
-			break
+			continue
 		}
 		f.Summary = clipRunes(f.Summary, MaxToleratedTitle)
 		f.Reason, f.Group = clipRunes(f.Reason, MaxTriageLine), clipRunes(f.Group, MaxTriageLine)
@@ -1157,7 +1163,8 @@ func NewDeferred(findings []DeferredFinding) *DeferredFindings {
 }
 
 // Split parts the deferrals a follow-up is filed for from the ones about a
-// person's commit, which no command files. person is nil when there are none.
+// person's commit, which no command files. Each is nil when there are none, and
+// lists nothing where the cap dropped all it counts.
 func (d *DeferredFindings) Split() (followUps, person *DeferredFindings) {
 	if d == nil {
 		return nil, nil
@@ -1170,13 +1177,14 @@ func (d *DeferredFindings) Split() (followUps, person *DeferredFindings) {
 			filed = append(filed, f)
 		}
 	}
-	if len(own) == 0 {
+	owned := max(d.PersonTotal, len(own)) // an older record has no PersonTotal
+	if owned == 0 {
 		return d, nil
 	}
-	if len(filed) > 0 {
-		followUps = &DeferredFindings{Findings: filed, Total: d.Total - len(own)}
+	if left := max(d.Total-owned, len(filed)); left > 0 {
+		followUps = &DeferredFindings{Findings: filed, Total: left}
 	}
-	return followUps, &DeferredFindings{Findings: own, Total: len(own)}
+	return followUps, &DeferredFindings{Findings: own, Total: owned}
 }
 
 // knownVerdict and knownSource are the two vocabularies' membership tests, the
