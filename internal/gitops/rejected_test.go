@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -954,6 +955,109 @@ func TestShallowFetchStillGuardsAndPushes(t *testing.T) {
 				t.Error("completing the history moved a ref")
 			}
 		})
+	}
+}
+
+// shallowJob is a depth-1 checkout with a commit of its own on a base that moved
+// after the clone and, unseen by the checkout, once more. It returns the origin.
+func shallowJob(t *testing.T) (repo *Repo, origin, tip string) {
+	t.Helper()
+	seed := branchWith(t, commitSpec{msg: "history", files: map[string]string{"0.txt": "0"}})
+	origin = testutil.Git(t, seed.Dir, "remote", "get-url", "origin")
+	advance := func(f string) {
+		localCommit(t, seed, map[string]string{f: f})
+		testutil.Git(t, seed.Dir, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+	}
+	advance("1.txt")
+	dir := filepath.Join(t.TempDir(), "work")
+	testutil.Git(t, seed.Dir, "clone", "--quiet", "--depth", "1", "file://"+origin, dir)
+	advance("2.txt")
+	repo = &Repo{Dir: dir}
+	if err := repo.FetchBase(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, dir, "checkout", "--quiet", "-b", "fugaro/x", "origin/main")
+	tip = localCommit(t, repo, map[string]string{"own.txt": "own"})
+	advance("3.txt")
+	return repo, origin, tip
+}
+
+// The base moved twice since the image was baked: the first push still lands,
+// and what the base gained is all it fetches.
+func TestShallowJobFirstPush(t *testing.T) {
+	for name, push := range map[string]func(repo *Repo, tip string) error{
+		"PushFastForward": func(repo *Repo, tip string) error { return repo.PushFastForward(ctx, "fugaro/x", tip) },
+		"Push":            func(repo *Repo, tip string) error { return repo.Push(ctx, "fugaro/x", tip) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, origin, tip := shallowJob(t)
+			if err := push(repo, tip); err != nil {
+				t.Fatal(err)
+			}
+			if got := testutil.Git(t, origin, "rev-parse", "refs/heads/fugaro/x"); got != tip {
+				t.Errorf("origin is at %s, want %s", got, tip)
+			}
+			if !exists(filepath.Join(repo.Dir, ".git", "shallow")) {
+				t.Error("the push fetched the whole history")
+			}
+		})
+	}
+}
+
+func TestShallowBundleFetchesWhatItLacks(t *testing.T) {
+	repo, _, _ := shallowJob(t)
+	// A base the clone's boundary cuts off from the work.
+	base := testutil.Git(t, repo.Dir, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+	if _, err := repo.Bundle(ctx, base); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What keeps the history from being fetched is in the error, and a host that
+// never answers holds the call only so long.
+func TestShallowFetchFailureIsReported(t *testing.T) {
+	defer func(d time.Duration) { historyFetchTimeout = d }(historyFetchTimeout)
+	historyFetchTimeout = 2 * time.Second
+	for name, c := range map[string]struct{ ssh, want string }{
+		"a failure":     {"echo the cause >&2; exit 1", "the cause"},
+		"a silent host": {"exec sleep 60", "fetching the history"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _, tip := shallowJob(t)
+			ssh := filepath.Join(t.TempDir(), "ssh")
+			if err := os.WriteFile(ssh, []byte("#!/bin/sh\n"+c.ssh+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			repo.Env = []string{"GIT_SSH=" + ssh, "GIT_SSH_VARIANT=simple"}
+			testutil.Git(t, repo.Dir, "remote", "set-url", "origin", "ssh://git.example.com/r.git")
+			unrelated := testutil.Git(t, repo.Dir, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+			began := time.Now()
+			_, err := repo.ScanRange(ctx, unrelated, tip, hasSecret)
+			if err == nil || !strings.Contains(err.Error(), "Could not read") || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("err = %v, want git's own and %q", err, c.want)
+			}
+			if d := time.Since(began); d > 20*time.Second {
+				t.Errorf("the scan took %s", d)
+			}
+		})
+	}
+}
+
+// A refusal has nothing to do with history: it is not pushed a second time.
+func TestShallowRefusedPushIsNotRepeated(t *testing.T) {
+	repo, origin, tip := shallowJob(t)
+	if err := repo.FetchBase(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "log")
+	if err := os.WriteFile(filepath.Join(origin, "hooks", "pre-receive"), []byte("#!/bin/sh\necho x >>'"+log+"'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Push(ctx, "fugaro/x", tip); err == nil {
+		t.Fatal("want a refusal")
+	}
+	if got, _ := os.ReadFile(log); string(got) != "x\n" {
+		t.Errorf("origin saw %d pushes, want 1", len(got)/2)
 	}
 }
 

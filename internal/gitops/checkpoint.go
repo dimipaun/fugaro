@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // ErrNotFastForward means the run branch on origin is not an ancestor of
@@ -137,7 +138,9 @@ func (r *Repo) PushFastForward(ctx context.Context, branch, sha string) error {
 	// remote itself refuses a non-fast-forward. trueHistory: git sends the
 	// commits it walks, so they must be the ones ScanRange read.
 	env, prefix := r.trueHistory()
-	err = r.gitRun(ctx, env, prefix, nil, nil, "-c", "protocol.ext.allow=never", "push", "--quiet", "--", url, sha+":"+ref)
+	err = r.withHistory(ctx, func() error {
+		return r.gitRun(ctx, env, prefix, nil, nil, "-c", "protocol.ext.allow=never", "push", "--quiet", "--", url, sha+":"+ref)
+	})
 	if err == nil {
 		return nil
 	}
@@ -277,7 +280,7 @@ func (r *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 // parents and tree from the commit itself: the agent can write a graft, a
 // replacement ref, a commit-graph, a bitmap and .git/shallow, which each can
 // say otherwise. An empty GIT_SHALLOW_FILE is no boundary at all: a walk that
-// needs what a shallow checkout lacks fails until completeHistory.
+// needs what a shallow checkout lacks fails until withHistory fetches it.
 func (r *Repo) trueHistory() (env, prefix []string) {
 	return append(r.processEnv(), "GIT_GRAFT_FILE="+os.DevNull, "GIT_SHALLOW_FILE="),
 		append(slices.Clone(noHooks), "-c", "core.commitGraph=false", "-c", "pack.useBitmaps=false",
@@ -285,36 +288,46 @@ func (r *Repo) trueHistory() (env, prefix []string) {
 			"-c", "advice.graftFileDeprecated=false", "--no-replace-objects")
 }
 
-// readTrueHistory runs a git that reads trueHistory into out, a second time
-// when it failed for commits a shallow checkout lacks.
+// readTrueHistory runs a git that reads trueHistory into out (withHistory).
 func (r *Repo) readTrueHistory(ctx context.Context, out *bytes.Buffer, args ...string) error {
 	env, prefix := r.trueHistory()
-	err := r.gitRun(ctx, env, prefix, nil, out, args...)
-	if exitCode(err) <= 1 || !r.completeHistory(ctx) { // 1 is merge-base's "no"
+	return r.withHistory(ctx, func() error {
+		out.Reset()
+		return r.gitRun(ctx, env, prefix, nil, out, args...)
+	})
+}
+
+// historyFetchTimeout bounds withHistory's fetches, so that a silent host
+// cannot use up a stage; tests shorten it.
+var historyFetchTimeout = 2 * time.Minute
+
+// missingCommit is how git, whatever its language, names a commit it lacks.
+const missingCommit = "Could not read "
+
+// withHistory runs run, and again when it failed for a commit a shallow
+// checkout lacks: after a fetch of what origin's default branch gained, which
+// is all a push needs when only that moved, then after one of the whole
+// history. Neither moves a ref.
+func (r *Repo) withHistory(ctx context.Context, run func() error) error {
+	err := run()
+	if err == nil || !strings.Contains(err.Error(), missingCommit) {
 		return err
 	}
-	out.Reset()
-	return r.gitRun(ctx, env, prefix, nil, out, args...)
-}
-
-// pushTrueHistory runs send, a second time when it failed in a shallow checkout
-// whose missing commits could be fetched.
-func (r *Repo) pushTrueHistory(ctx context.Context, send func() error) error {
-	err := send()
-	if err != nil && r.completeHistory(ctx) {
-		return send()
+	if shallow, serr := r.git(ctx, "rev-parse", "--is-shallow-repository"); serr != nil || shallow != "true" {
+		return err
+	}
+	fctx, cancel := context.WithTimeout(ctx, historyFetchTimeout)
+	defer cancel()
+	for _, depth := range [][]string{nil, {"--unshallow"}} {
+		args := slices.Concat([]string{"fetch", "--quiet"}, depth, []string{"--refmap=", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "origin", "HEAD"})
+		if _, ferr := r.git(fctx, args...); ferr != nil {
+			return fmt.Errorf("%w; fetching the history the checkout lacks: %v", err, ferr)
+		}
+		if err = run(); err == nil || !strings.Contains(err.Error(), missingCommit) {
+			return err
+		}
 	}
 	return err
-}
-
-// completeHistory fetches the commits a shallow checkout lacks, moving no ref,
-// and reports whether it did.
-func (r *Repo) completeHistory(ctx context.Context) bool {
-	if shallow, err := r.git(ctx, "rev-parse", "--is-shallow-repository"); err != nil || shallow != "true" {
-		return false
-	}
-	_, err := r.git(ctx, "fetch", "--quiet", "--unshallow", "--refmap=", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "origin", "HEAD")
-	return err == nil
 }
 
 // isAncestor reports whether a is an ancestor of b (or b itself). A commit

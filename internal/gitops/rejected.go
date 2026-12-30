@@ -311,7 +311,9 @@ func (r *Repo) BundleMax(ctx context.Context, since string, max int64) ([]byte, 
 	defer os.Remove(tmp)
 	// Only what ScanWork read: git would also pack a commit a graft adds.
 	env, prefix := r.trueHistory()
-	if err := r.gitRun(ctx, env, prefix, nil, nil, "bundle", "create", "--quiet", tmp, "HEAD", "^"+since); err != nil {
+	if err := r.withHistory(ctx, func() error {
+		return r.gitRun(ctx, env, prefix, nil, nil, "bundle", "create", "--quiet", tmp, "HEAD", "^"+since)
+	}); err != nil {
 		return nil, err
 	}
 	fi, err := os.Stat(tmp)

@@ -1974,7 +1974,7 @@ func (r *Repo) Push(ctx context.Context, branch, sha string) error {
 // so they must be the ones the guards read (trueHistory).
 func (r *Repo) pushCommit(ctx context.Context, ref, sha, tip string) error {
 	env, prefix := r.trueHistory()
-	return r.pushTrueHistory(ctx, func() error {
+	return r.withHistory(ctx, func() error {
 		return r.gitRun(ctx, env, prefix, nil, nil, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", sha+":"+ref)
 	})
 }
@@ -2003,7 +2003,7 @@ func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
 	if endpoint != "" {
 		prefix = append(prefix, "-c", "lfs.pushurl="+endpoint)
 	}
-	if err := r.pushTrueHistory(ctx, func() error {
+	if err := r.withHistory(ctx, func() error {
 		return r.gitRun(ctx, env, prefix, strings.NewReader(ref+" "+sha+" "+ref+" "+tip+"\n"), io.Discard, "lfs", "pre-push", "origin")
 	}); err != nil {
 		msg := strings.TrimSpace(err.Error())
