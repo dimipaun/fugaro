@@ -26,6 +26,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/orchestrator/endpoint"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -2112,6 +2113,7 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 // is believed only as far as its own record agrees (D2963). With no ready run
 // there it answers the running one of the item's newest run, or of a later run
 // on that run's pull request: an earlier attempt's may be a killed run's (R7).
+// A running review is looked past, since it publishes nothing.
 //
 // shortcut: a run whose index entry is gone is not seen (D2964); scan the
 // recent runs beside the index if that ever picks a stale record.
@@ -2194,7 +2196,14 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 			return rec, nil
 		}
 		if running == nil && from == newest && id >= newest && rec.Status == runstore.StatusRunning {
-			running = rec
+			spec, err := runstore.Open(v.bucket, slug, id).ReadTask(ctx)
+			// A task that does not say what the run is leaves it the newest: its dependents wait.
+			if err != nil && !errors.Is(err, runstore.ErrNotFound) && !errors.Is(err, runstore.ErrCorrupt) {
+				return nil, err
+			}
+			if spec == nil || spec.Mode != recipe.ModeReview && spec.Mode != recipe.ModeEvaluate {
+				running = rec
+			}
 		}
 	}
 	return running, nil
