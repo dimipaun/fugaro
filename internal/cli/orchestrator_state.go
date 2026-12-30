@@ -264,14 +264,14 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 	if err != nil {
 		return dbErr(t.lc, err, false)
 	}
-	if o.item != "" {
-		return printOrchestratorItem(cmd, o, t, s)
-	}
 	brief, err := orchestratorBrief(ctx, t.lc, t.db, s)
 	if err != nil {
 		return err
 	}
 	text := brief.String()
+	if o.item != "" {
+		return printOrchestratorItem(cmd, o, t, s, text)
+	}
 	w := cmd.OutOrStdout()
 	if o.json {
 		doc := orchestratorStateDoc{
@@ -307,7 +307,7 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 
 // printOrchestratorItem prints one item with its whole brief, read from the
 // runs bucket where the item carries a summary.
-func printOrchestratorItem(cmd *cobra.Command, o *orchestratorStateOptions, t *orchestratorTarget, s orchestrator.State) error {
+func printOrchestratorItem(cmd *cobra.Command, o *orchestratorStateOptions, t *orchestratorTarget, s orchestrator.State, summary string) error {
 	ctx := cmd.Context()
 	w, ok := s.Item(o.item)
 	if !ok {
@@ -332,7 +332,7 @@ func printOrchestratorItem(cmd *cobra.Command, o *orchestratorStateOptions, t *o
 	if o.json {
 		return writeJSON(out, orchestratorStateDoc{
 			Version: orchestratorOutputVersion, Kind: "state", ID: t.id, Source: "node",
-			Rev: &s.Rev, SchemaVersion: s.SchemaVersion, Brief: w.Brief, Items: items,
+			Rev: &s.Rev, SchemaVersion: s.SchemaVersion, Brief: summary, Items: items,
 		})
 	}
 	approved := "not approved"

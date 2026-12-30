@@ -1000,6 +1000,9 @@ func (l *orchestratorLauncher) storedBrief(ctx context.Context, spec orchestrato
 	}
 	s := runstore.Open(l.env.bucket.Bucket, slug, runID)
 	ts, err := s.ReadTask(ctx)
+	if err == nil && spec.BriefSHA256 != "" && spec.External == "" && briefSHA256(ts.Task) != spec.BriefSHA256 {
+		err = fmt.Errorf("%w: the stored task is not the text the item was approved with", runstore.ErrCorrupt)
+	}
 	switch {
 	case errors.Is(err, runstore.ErrNotFound):
 		return "", nil

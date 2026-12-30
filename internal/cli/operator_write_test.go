@@ -30,7 +30,7 @@ func TestOperatorWriteErr(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d", ExitCode(err))
 	}
-	for _, want := range []string{"fugaro/recipes/review.yaml", "gs://fugaro-runs-acme", "admin role", "since 0.7.0", "write only runs/; the reach has since widened to tokens/ and issues/", "fugaro update --admin (name every admin)"} {
+	for _, want := range []string{"fugaro/recipes/review.yaml", "gs://fugaro-runs-acme", "admin role", "since 0.7.0", "write only runs/; the reach has since widened to tokens/, issues/ and briefs/", "fugaro update --admin (name every admin)"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal lacks %q: %v", want, err)
 		}

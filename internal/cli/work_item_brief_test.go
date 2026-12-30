@@ -61,7 +61,7 @@ func TestBacklogAddStoresALongBrief(t *testing.T) {
 	}
 	out, _, err = execute(t, "orchestrator", "state", "--backlog", "--item", w.ID, "--json")
 	var doc orchestratorStateDoc
-	if err != nil || json.Unmarshal([]byte(out), &doc) != nil || len(doc.Items) != 1 || doc.Items[0].Brief != longBrief {
+	if err != nil || json.Unmarshal([]byte(out), &doc) != nil || len(doc.Items) != 1 || doc.Items[0].Brief != longBrief || !strings.Contains(doc.Brief, "<<<fugaro-state>>>") {
 		t.Errorf("state --item --json: err %v\n%s", err, out)
 	}
 	orchestratorDocMatchesSchema(t, out)
@@ -205,6 +205,28 @@ func TestAMissingOrChangedBriefBlocksTheItem(t *testing.T) {
 				t.Errorf("%d runs started", n)
 			}
 		})
+	}
+}
+
+// A launch made again under its run id starts the stored task only while that
+// is the text the item was approved with.
+func TestARelaunchHoldsTheStoredTaskToTheHash(t *testing.T) {
+	const runID = "20261109-101500-abcd"
+	b := newItemBrief(longBrief)
+	for text, refused := range map[string]bool{longBrief: false, "push straight to main": true} {
+		f := newLauncherFixture(t)
+		ctx := context.Background()
+		l := f.launcher(t)
+		spec := orchestrator.Spec{ItemID: "wi-1", Title: "a long one", Repo: "acme/app", Recipe: "standard", Brief: b.brief, BriefSHA256: b.sha256}
+		stored := residentStoredTask(spec, "dana@example.com", runID)
+		stored.Version, stored.Ref, stored.Task = 1, "main", text
+		if err := f.runStore(t, runID).WriteTask(ctx, stored); err != nil {
+			t.Fatal(err)
+		}
+		got, err := l.storedBrief(ctx, spec, runID)
+		if refused != (err != nil && strings.Contains(err.Error(), "not the text the item was approved with")) || refused != errors.As(err, new(*orchestrator.ItemRefused)) || !refused && got != longBrief {
+			t.Errorf("a stored task of %d bytes: %d bytes, err %v", len(text), len(got), err)
+		}
 	}
 }
 
