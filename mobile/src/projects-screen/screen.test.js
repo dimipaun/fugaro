@@ -260,6 +260,9 @@ test('the stop switch is announced, with who turned it on and why', () => {
   assert.equal(of(S.KILL)[0].props.accessibilityLiveRegion, 'polite');
   assert.ok(texts.includes('dana@example.test: Over budget'));
   assert.match(spoken, /The stop switch is on/);
+  const last = page({ ...dataOf({ kill: { on: true, by: null, at: null, reason: null } }), status: N.OFFLINE });
+  assert.match(last.spoken, /The stop switch was on at the last check/);
+  assert.equal(last.texts.some((text) => /switch is on/.test(text)), false);
 });
 
 test('each state of the connection has its own words, and only a fresh answer looks live', () => {

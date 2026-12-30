@@ -316,13 +316,18 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
   async function remove(id) {
     setRows((row) => row.id === id, { busy: true });
     let notice;
+    let gone = false;
     try {
-      notice = NOTICES[await projects.remove(id)](id);
+      const code = await projects.remove(id);
+      notice = NOTICES[code](id);
+      gone = code !== REMOVALS.PAIRING;
     } catch {
       // Only a store's code, and the project is still on the list.
       notice = NOTICES.REMOVE_FAILED;
     }
-    setRows((row) => row.id === id, { busy: false });
+    // Off the screen at once: its page would start reading it again before the lists are read.
+    if (gone) publish({ rows: Object.freeze(snapshot.rows.filter((row) => row.id !== id)), open: snapshot.open === id ? null : snapshot.open });
+    else setRows((row) => row.id === id, { busy: false });
     publish({ notice });
     await refresh();
   }

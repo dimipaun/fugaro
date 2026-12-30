@@ -9,7 +9,7 @@ import { RESTORE_CODES } from '../continuity/index.js';
 import { STYLES, createKit } from '../kit/index.js';
 import { REMEMBERED } from '../pairing-screen/index.js';
 import { PROJECT_STATES, stateOf } from './controller.js';
-import { KILL_ON, createLive, isOld } from './live.js';
+import { createLive, isOld, killWords } from './live.js';
 
 /** The element names, in one place so a test can look them up. */
 export const PROJECTS_SCREEN = Object.freeze({
@@ -249,7 +249,7 @@ export function createProjectsScreen({ React, View, Text, Pressable, ScrollView,
       const { state: shown, data } = openState(row, connection, now);
       const [word, body] = wordsOf(row, shown);
       const conflicts = conflictsOf(state, row);
-      return [...general({ ...state, offline: false }), `${row.id}. ${word}.`, body, data?.kill ? `${KILL_ON}.` : null, savedOf(row, conflicts), ...spokenOf(conflicts, state), state.confirming ? removeQuestion(row) : null].filter(Boolean).join(' ');
+      return [...general({ ...state, offline: false }), `${row.id}. ${word}.`, body, data?.kill ? `${killWords(isOld(connection, now))}.` : null, savedOf(row, conflicts), ...spokenOf(conflicts, state), state.confirming ? removeQuestion(row) : null].filter(Boolean).join(' ');
     },
     /** The open project's page, over its connection's snapshot. `onOpen` is given a run that is pressed; without it no run is a control. */
     page(state, scheme, { connection, now, onOpen }) {

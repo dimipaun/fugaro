@@ -8,6 +8,7 @@ import { IdentitySessionStore } from '../accounts/index.js';
 import { createAccounts, createAccountsScreen } from '../accounts-screen/index.js';
 import { createProjectConnections } from '../connection/index.js';
 import { PairedListStore } from '../continuity/index.js';
+import { STALE_AFTER_MS } from '../feed/index.js';
 import { IdentityStore, createAssertionFor } from '../identity/index.js';
 import { createPairedProjects, createPairing, createPairingScreen, createScanner, isPageOpen, watchInviteLinks } from '../pairing-screen/index.js';
 import { createPasswordScreen } from '../password-screen/index.js';
@@ -118,11 +119,11 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
     const scheme = useColorScheme();
     const { id, busy, session } = state.rows.find((row) => row.id === state.open);
     const connection = useSyncExternalStore(connections.subscribe, () => connections.state(id));
-    const [, setFront] = useState(0);
+    const [, setLooked] = useState(0);
     useEffect(() => {
       // Back in front, what was read before is drawn as old until the project answers.
       const watched = AppState.addEventListener('change', (to) => {
-        if (to === 'active') setFront(Date.now());
+        if (to === 'active') setLooked(Date.now());
       });
       return () => {
         watched.remove();
@@ -134,6 +135,13 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
       if (busy) connections.stop(id);
       else connections.start(id);
     }, [id, busy, session]);
+    const { readAt } = connection;
+    // A read that hangs publishes nothing, and what was read is old all the same.
+    useEffect(() => {
+      if (readAt === null) return undefined;
+      const timer = setTimeout(() => setLooked(Date.now()), Math.max(readAt + STALE_AFTER_MS - Date.now(), 0) + 1);
+      return () => clearTimeout(timer);
+    }, [readAt]);
     const now = Date.now();
     return createElement(
       Page,

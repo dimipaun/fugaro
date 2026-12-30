@@ -160,6 +160,18 @@ test('a project is removed only once it was asked about, and what is said is wha
   }
 });
 
+test('a removed project is off the screen before the lists are read again', async () => {
+  const { world, paired } = build({ held: [project('one'), project('two')] });
+  await paired.refresh();
+  paired.open('one');
+  paired.askRemove();
+  const seen = [];
+  paired.subscribe(() => seen.push(paired.state().rows.find((row) => row.id === 'one')?.busy ?? 'gone'));
+  world.ending = REMOVALS.ENDED;
+  await paired.confirm();
+  assert.deepEqual([...new Set(seen.slice(seen.indexOf(true)))], [true, 'gone']);
+});
+
 test('a list that cannot be read is said so, and one that lost a name says that', async () => {
   const { world, paired } = build();
   world.held = null;

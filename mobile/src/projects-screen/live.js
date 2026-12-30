@@ -10,7 +10,8 @@ import { STALE_AFTER_MS, percent, usd } from '../feed/index.js';
 import { CONNECTION } from '../connection/index.js';
 import { STYLES } from '../kit/index.js';
 
-export const KILL_ON = 'The stop switch is on: runs stop and none can start';
+/** What is said of the stop switch. */
+export const killWords = (old) => (old ? 'The stop switch was on at the last check' : 'The stop switch is on: runs stop and none can start');
 
 /** `watch.LostAfter`: the silence after which `fugaro watch` calls a run lost. */
 const QUIET_AFTER_MS = 180_000;
@@ -104,12 +105,12 @@ export function createLive({ React, View, Text, types }) {
     );
   }
 
-  function killOf({ by, reason }, { C }) {
+  function killOf({ by, reason }, old, { C }) {
     const why = [by, reason].filter((part) => part !== null).join(': ');
     return h(
       View,
       { type: types.KILL, key: types.KILL, accessible: true, accessibilityLiveRegion: 'polite', style: [STYLES.card, { gap: 2, backgroundColor: C.ask, borderColor: C.askLine }] },
-      h(Text, { style: [STYLES.value, { color: C.ink }] }, KILL_ON),
+      h(Text, { style: [STYLES.value, { color: C.ink }] }, killWords(old)),
       why === '' ? null : h(Text, { style: [STYLES.name, { color: C.askInk }] }, why),
     );
   }
@@ -122,7 +123,7 @@ export function createLive({ React, View, Text, types }) {
     return [
       // Not announced: it changes by the minute, and what went wrong was said.
       old ? h(Text, { key: 'old', style: [STYLES.text, { color: C.ink }] }, `These figures are ${lasted(now - readAt)} old.`) : null,
-      kill === null ? null : killOf(kill, pieces),
+      kill === null ? null : killOf(kill, old, pieces),
       ...(runs === null ? [] : [
         section(old ? 'Running at the last check' : 'Running now'),
         ...runs.map((run) => rowOf(run, readAt, old, pieces, onOpen)),
