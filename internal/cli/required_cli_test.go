@@ -456,7 +456,7 @@ func TestConsoleReadsWarnOnStderrAndKeepStdoutClean(t *testing.T) {
 // isFenceWarning reports whether s is the upgrade warning and nothing else.
 func isFenceWarning(s string) bool {
 	return strings.HasPrefix(s, "Warning: this project requires fugaro CLI "+fenceAbove+" or newer, and the current version is "+fenceVersion+"\n") &&
-		strings.HasSuffix(s, "\n  fugaro update-skills\n") && strings.Count(s, "\n") == 5
+		strings.HasSuffix(s, "\n  fugaro update\n") && strings.Count(s, "\n") == 5
 }
 
 // isOneFenceNote reports whether s is exactly one line, and a note.

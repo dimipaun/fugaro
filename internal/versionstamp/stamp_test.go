@@ -364,11 +364,11 @@ func TestBelowIsFalseForDev(t *testing.T) {
 func TestBelowErrorIsTheSpecSentence(t *testing.T) {
 	at := time.Date(2026, 11, 23, 15, 4, 5, 0, time.UTC)
 	err := &BelowError{Stamp: Stamp{Schema: SchemaVersion, Min: "0.29.0", SetAt: at}, Version: "0.28.0"}
-	want := "this project requires fugaro 0.29.0 or newer (set by fugaro update on 2026-11-23) and this is 0.28.0, so nothing was done: upgrade with brew upgrade dimipaun/tap/fugaro, then run fugaro update-skills"
+	want := "this project requires fugaro 0.29.0 or newer (set by fugaro update on 2026-11-23) and this is 0.28.0, so nothing was done: upgrade with brew upgrade dimipaun/tap/fugaro, then run fugaro update"
 	if err.Error() != want {
 		t.Errorf("BelowError.Error() = %q, want %q", err.Error(), want)
 	}
-	screen := " project requires fugaro CLI 0.29.0 or newer, and the current version is 0.28.0\n\nTo upgrade:\n  brew upgrade dimipaun/tap/fugaro\n  fugaro update-skills"
+	screen := " project requires fugaro CLI 0.29.0 or newer, and the current version is 0.28.0\n\nTo upgrade:\n  brew upgrade dimipaun/tap/fugaro\n  fugaro update"
 	if got := err.Screen(); got != "This"+screen {
 		t.Errorf("BelowError.Screen() = %q, want %q", got, "This"+screen)
 	}

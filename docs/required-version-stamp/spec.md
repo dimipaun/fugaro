@@ -67,10 +67,10 @@ This project requires fugaro CLI 0.29.0 or newer, and the current version is 0.2
 
 To upgrade:
   brew upgrade dimipaun/tap/fugaro
-  fugaro update-skills
+  fugaro update
 ```
 
-A read that is served anyway prints the same text as a warning. The orchestrator daemon prints it on one line, with the date the stamp was set. It names `update-skills` and not `fugaro update`, because an update is what raised the stamp: this machine is what is behind (#7541).
+A read that is served anyway prints the same text as a warning. The orchestrator daemon prints it on one line, with the date the stamp was set. For a known non-admin, `fugaro update` touches their machine alone (#7541).
 
 The brew command is `updatecheck.BrewCommand`, which is also the one in `CLISkew`. `--json` changes nothing: the error goes to stderr, as every refusal does.
 
