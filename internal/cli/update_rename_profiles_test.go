@@ -28,6 +28,8 @@ import (
 
 var toOldRepos = strings.NewReplacer("default_template:", "default_profile:", "templates:", "profiles:")
 
+var toNewRepos = strings.NewReplacer("default_profile:", "default_template:", "profiles:", "templates:")
+
 // oldConfigFile makes the config at path one a release before the rename wrote.
 func oldConfigFile(t *testing.T, path string) string {
 	t.Helper()
@@ -671,10 +673,10 @@ func TestOldPublishedNamesSayRunUpdate(t *testing.T) {
 	})
 }
 
-// TestUpdateNeverReadsARepositorysOldNames: a repository whose fugaro.yaml has
+// TestUpdateLeavesAnUnreadRepositoryAsItWas: a repository whose fugaro.yaml has
 // the old names is not read, not even to plan. The update succeeds, names it,
 // and leaves its published mapping, its job and its image as they were.
-func TestUpdateNeverReadsARepositorysOldNames(t *testing.T) {
+func TestUpdateLeavesAnUnreadRepositoryAsItWas(t *testing.T) {
 	const key, entry = "github/" + anywhereSandbox + "/web", "team"
 	node := currentNode()
 	node["allow_repos"] = []string{"github/" + anywhereApp, "github/" + anywhereSandbox}

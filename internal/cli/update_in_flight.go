@@ -504,13 +504,39 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 	}
 	if e.jobModelSwitched {
 		steps = append(steps, inFlightStep{
-			line: "job model switch: a paused run resumes on the profile jobs"})
+			line: "job model switch: a paused run resumes on the job-shape jobs"})
+	}
+	if e.repoSettingsRename(ctx) {
+		steps = append(steps, inFlightStep{
+			line: "repo settings: a task stored before this update may not start: launch it again"})
 	}
 	if e.projectJobRetires(ctx) {
 		steps = append(steps, inFlightStep{
 			line: "shared jobs: the switch's jobs, undeclared ones and accounts go; a run's job is kept"})
 	}
 	return steps
+}
+
+// repoSettingsRename is whether the published repo settings still have an old
+// key name: a task stored with them is refused by this release's runner, so a
+// paused run, or one started again, has to be launched again (R13).
+func (e *initEngine) repoSettingsRename(ctx context.Context) bool {
+	url := recordReadURL(e.lc)
+	data, _, exists, err := pinnedLayerRead(withConfigPin(ctx, e.r.pin), e.lc, url)
+	if err != nil {
+		return false
+	}
+	if !exists {
+		b, err := openRecordBucket(ctx, url)
+		if err != nil {
+			return false
+		}
+		defer b.Close()
+		if data, _, err = b.ReadMaxStrict(ctx, legacyReposKey, config.ReposMaxBytes); err != nil {
+			return false
+		}
+	}
+	return onOldNames(data)
 }
 
 // mountsDropReachesPausedRuns is whether this release's repository stage can

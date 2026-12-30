@@ -96,6 +96,7 @@ bootstrapped under the previous release could observe or lose.
 | workspace | Migrates and/or publishes the workspace record `workspaces/<name>` and the credentials node `workspace_credentials/<name>` in the workspace's own database | No run reads the workspace record: it is the workspace owner's document (`docs/workspaces/spec.md`). A member's run makes no request for it at all. The **credentials node** is another matter: the workspace's own service re-reads it as it serves a call (R13, at most 60 seconds old), so a member the table this run publishes no longer declares, or a pool entry it no longer holds, stops being served at the service's next read of the node, with the refusal that names the workspace owner's `fugaro update` (R11, R19). A run in flight is not stopped and nothing of it is rewritten — its records, its ledger and its counters are untouched, and its every write still lands — and the reach is named in the line | Safe, named in the line | `newWorkspaceStage`, `workspaceDropsReach`, `internal/cli/update_workspace.go`; `internal/cli/update_in_flight.go` |
 | lift (L8) | The migration of what a repository's own file declares into the project (D3305, D3306; [docs/repo-override-rulings](../repo-override-rulings/README.md)). It runs every registered planner over the repositories it could list and prints every line of every change — one line per repository whose runs change, each admit pattern it could not expand and each repository it could not read, whose lifted values are dropped and never moved (D3306) — and writes nothing until every line is on screen; then it writes three families, in this order: the edits into this machine's own layer file, which the Layer stage that runs next publishes; the recipes a repository's folder held, as objects in the project's recipe store; and each repository cap node above the project's ceiling, lowered in place (RC4, B18). A repository whose record `fugaro/lift/l8/<slug>.json` is in the runs bucket is not migrated again, and the record is written after the loop, only once the Layer stage's publish of that repository's edits has landed: a publish refused, skipped or blocked writes no record, and the next update migrates the repository again (D3305). `update --plan-only` runs the planners, prints the same lines and writes nothing, no record included | None for the layer and the store, and the run's own task is why: a run's layer and the copy of its recipe travel in that task, resolved once at bootstrap (the layer row below, and the recipe paragraph below), so what this stage writes reaches the launches after it. **The cap is the reach** (B18): `config/caps/repos/<slug>` is re-read live (`Session.readConfig`), so a run of a repository this step lowers is compared against the lower figure at its next lease, and a lease that refuses halts it. The record reaches no run: the launcher reads `lift.RecordPath` for the next launch and not for one in flight (D3308) | Safe, the cap named in the line | `liftLowersCaps`, `internal/cli/update_in_flight.go`; `TestLiftStageSaysFirst`, `TestLiftStageRecordsOnlyAfterThePublish`, `TestLiftStageMigratesOnce`, `TestLiftStageNamesUnlistedPatterns`, `TestLiftStagePlanOnlyWritesNothing`, `TestLiftStageLowersTheCapBehindTheGate`, `internal/cli/update_lift_test.go` |
 | layer | Publishes the project layer object and seeds/re-seeds the local file | A run's layer travels with its task and is parsed at bootstrap (`resolveConfig`, `internal/runner/runner.go`); there is no mid-run re-read | Safe | `newLayerStage`, `internal/cli/init_layer_stage.go` |
+| layer and project config, the new key names of 0.53.0 (docs/rename-profile) | Publishes the repo settings, their per-repository copies and the project config with `templates`, `default_template` and `job_shapes` in place of the old names. Where this machine holds an executable change, only the names are published | A run past bootstrap is untouched. A **stored task** (a paused run's, one started again with `--retry`, one that has not bootstrapped) carries the old names and ends `config_invalid` on a 0.53 runner: it is launched again. See [The rename of 0.53.0](#the-rename-of-0530-what-each-side-meets) | Needs care, accepted by the owner, named in the line | `publishRename`, `findOldNames`, `internal/cli/init_layer_stage.go`; `repoSettingsRename`, `internal/cli/update_in_flight.go`; `TestUpdateConvergesFrom052Profiles`, `internal/cli/update_publish_renamed_test.go`; `TestATaskStoredWithOldLayerKeysIsRefused`, `internal/runner/basebranch_internal_test.go` |
 | checkout | Every enrolled repository's default branch, for the derived-image refresh of each repository whose image is stale (a repository it cannot build from this machine gets its own line) and for the `jobConfigCopyNote` of each; the Claude Code plugin install on this machine. Nothing here has a working tree any more: the pin an older release left is a notice the run prints (`repo_notices.go`) | The job image is the execution's own, and nothing this step writes is anything a run holds. `fugaro image refresh` patches a job's container image in place and never starts an execution — the patch body drops the execution tokens (`TestApplyCheckJobDropsExecutionTokens`, `internal/infra/checkjob_test.go`) | Safe | `newCheckoutStage`, `internal/cli/init_checkout_upgrade.go`; `infra.PlanCheckJob`/`ApplyCheckJob`, `internal/infra/checkjob.go` |
 | budget mode | Raises `config/mode` to `enforce` on a managed project, and records `config/modeSet = update` | The mode is re-read live (`Session.readConfig`), so a run that bootstrapped under `observe` is bounded by the caps from its next lease, and a lease the caps refuse halts it. The step already refuses to raise without the caps that would halt every run, and it says what it did | **The one step that can bound or halt a run in flight.** Recorded, not fixed: it is the operator's own caps taking effect | `raiseBudgetMode`, `internal/cli/update_budget_mode.go` |
 | budget mode, the word this machine's own config still says | Rewrites this machine's local config in place where it still says `off` — a `yamledit` splice of that one value to `observe`, the file backed up first and both the value it now says and the file it replaced named in the line (AB8b, D3009) — before the first stage plans, beside the catalog guard and for the same reason: every stage of this run reads the config this run writes. The loader reads the word as the file writes it and lets the config load (`acceptedBudgetMode`, F22), so this step is where the word leaves — on the file, and on the config the run holds, because the converge writes the whole file again at its end — and a splice the editor refuses is one warning line naming the edit, never a stopped update | None. The file is this machine's and no run reads it: a run reads the published node (the row above) and its own task. A run that started with the budget off is the one thing the word reaches, and it is not this write that reaches it — that run has no session for the mode to bound, and the note about the runs in flight says so in one line (R5, below) | Safe | `rewriteLocalBudgetMode`, `internal/cli/update_budget_off.go`; `RemovedBudgetMode`, `acceptedBudgetMode`, `internal/localcfg`; `TestTheLocalConfigIsRewrittenInPlace`, `TestAnOffLocalConfigStillLoadsForTheMigration`, `internal/cli/update_budget_off_test.go` |
@@ -318,6 +319,29 @@ them (F36), and the run the orchestrator resumes it with reads `pause.json`, che
 checkpoint and enters the stage the paused run was in (PR5) — so the pause spans the update the
 way a running run does, on either release.
 
+## The rename of 0.53.0: what each side meets
+
+A 0.52 and a 0.53 binary each refuse the other's key names, and each refuses the
+other's policy version. Read off the code of `v0.52.0`, not from a live run.
+
+| Who | Meets | What happens | Ends when |
+| --- | --- | --- | --- |
+| A 0.52 run past bootstrap | anything the update writes | Nothing it holds changes: its policy, repo settings and `fugaro.yaml` are read once, at bootstrap. Its calls to the credentials service are the last row | — |
+| A 0.53 runner | the policy still at version 15 | Stopped before any stage, told to run `fugaro update`. It happens: the first installation apply moves the shared jobs that run the base image, and the policy stage comes later | The policy stage, minutes later. An update stopped between the two leaves it open until the rerun |
+| A 0.52 runner | the policy at version 16, a task or `fugaro.yaml` with the new names | Stopped before any stage | The job's image is rebuilt: the catalog-images step, the last stage |
+| A 0.53 runner | a stored task, or a `fugaro.yaml`, with the old names | `config_invalid`, naming the keys | The task is launched again; the file is edited |
+| Either credentials service | a default branch on the other release's names | A workflow secret asked for by name is served: that call reads no file. One the project's record does not admit falls back to the call by variable, which reads the file and is refused | The service is moved (the credentials-service stage) and the file is edited |
+
+So a repository changes its `fugaro.yaml` after the update, not before it: until
+then a run on it is refused, and none is half served.
+
+The tests are `TestPolicyCarriedVersionHaltsTheRunWithTheUpdateRemedy`
+(`internal/runner/projectpolicy_test.go`),
+`TestImagesFailureAfterFirstApplyRecordsTheDeployedPin`
+(`internal/cli/update_base_pin_test.go`) and
+`TestWorkflowSecretsOverAFileOnTheOtherReleasesNames`
+(`internal/credsvc/workflowsecrets_test.go`). No test runs a 0.52 binary.
+
 ## What the update must do about it
 
 Nothing in the table asks a person to stop a run, and one row did the opposite:
@@ -377,7 +401,9 @@ off the door rather than taking it as a parameter). The note is the update
 door's and is not printed by those doors.
 
 The rows that are not simply safe are the ones the note has to own, and they are
-sixteen (`inFlightSteps`, `internal/cli/update_in_flight.go`): a removed engine
+seventeen (`inFlightSteps`, `internal/cli/update_in_flight.go`): the repo
+settings' new key names, on which a task stored before the update ends
+`config_invalid` when it starts (docs/rename-profile, R13); a removed engine
 leaving the node, which ends a paused run whose task names it when that run
 resumes (D5173); the budget-mode
 raise, which can bound a run that bootstrapped under `observe` from its next
@@ -424,7 +450,7 @@ decision (`budgetModeBindsRuns`, `policyReadsLive`, `liftLowersCaps`,
 `credentialsWindowOpens`, `orchestratorToWrite`, `tokensPublishReachesRuns`,
 `workspaceServiceRevisionStale`, `workspaceDropsReach`, `personalSwitchTurnsOff`, `rosterDropsAPerson`,
 `markerConverges`, `retireTakesExecutions`,
-`sharedRootRetires`, `projectJobRetires`), so the
+`sharedRootRetires`, `projectJobRetires`, `repoSettingsRename`), so the
 note errs towards naming a step that may not end up doing anything over claiming
 the update cannot reach a run when it can; the budget raise's shape for the owner
 is in the pull request.
