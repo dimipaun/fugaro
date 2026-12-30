@@ -73,8 +73,9 @@ func (e *initEngine) settleQueuePerson(ctx context.Context) {
 }
 
 // moveOrchestratorQueue moves the project's one queue of an earlier release
-// into the queue of the person running the update (#7364). Approvals and runs
-// in flight go with their items. It never fails an update: what could not move
+// into the queue of the person running the update (#7364), or finishes a move
+// somebody else's update began (MoveTarget). Approvals and runs in flight go
+// with their items. It never fails an update: what could not move
 // stays whole, and the next update tries again.
 func (e *initEngine) moveOrchestratorQueue(ctx context.Context) {
 	r := e.r
@@ -98,12 +99,17 @@ func (e *initEngine) moveOrchestratorQueue(ctx context.Context) {
 		fail(err)
 		return
 	}
-	items, kept, err := orchestrator.MoveQueue(ctx, db, e.lc.Name, id, orchestrator.RoleOrchestrator, r.o.planOnly)
+	target := orchestrator.MoveTarget(ctx, db, e.lc.Name, id, orchestrator.RoleOrchestrator)
+	items, kept, err := orchestrator.MoveQueue(ctx, db, e.lc.Name, target, orchestrator.RoleOrchestrator, r.o.planOnly)
 	if err != nil {
 		fail(err)
 	}
 	if len(kept) > 0 {
-		r.warn(fmt.Sprintf("%d item(s) were in both orchestrator queues, and your copy was kept: %s", len(kept), safetext.OneLine(strings.Join(kept, ", "))))
+		whose := "your"
+		if target != id {
+			whose = target + "'s"
+		}
+		r.warn(fmt.Sprintf("%d item(s) were in both orchestrator queues, and %s copy was kept: %s", len(kept), safetext.Field(whose), safetext.OneLine(strings.Join(kept, ", "))))
 	}
 	if len(items) == 0 {
 		return
@@ -111,6 +117,22 @@ func (e *initEngine) moveOrchestratorQueue(ctx context.Context) {
 	verb := "moved"
 	if r.o.planOnly {
 		verb = "would move"
+	}
+	if target != id {
+		fmt.Fprintf(r.w, "orchestrator: %s %d item(s) from the project's old queue to %s, where an earlier update was moving them\n", verb, len(items), safetext.Field(target))
+		others := 0
+		for _, w := range items {
+			if w.Approved == nil {
+				continue
+			}
+			if theirs, err := orchestrator.PersonalOrchestratorID(e.lc.Name, w.Approved.By); err != nil || theirs != target {
+				others++
+			}
+		}
+		if others > 0 {
+			fmt.Fprintf(r.w, "orchestrator: %d of them wait: somebody else approved them, so that queue's owner must approve them again\n", others)
+		}
+		return
 	}
 	fmt.Fprintf(r.w, "orchestrator: %s %d item(s) from the project's old queue to yours (%s)\n", verb, len(items), safetext.Field(id))
 	mine := []string{}

@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"golang.org/x/oauth2"
 )
@@ -370,8 +371,10 @@ func (h *harness) unpaired(mb string) *rtdb.Client { return h.as(claims{mu: mb, 
 // pairDevice writes the device allowlist node of D166 as the operator does
 // (`fugaro pair` over IAM, plan task P6.6): config/admin/devices/<uid>. The
 // rules deny every client a write there, so only this admin path can create
-// one — and only a delete through it revokes.
+// one — and only a delete through it revokes. A project with a paired phone has
+// phone access on, so the switch is written with it.
 func (h *harness) pairDevice(uid string) {
+	h.set(mobilesession.EnabledPath, true)
 	h.set(PathDevices+"/"+uid, map[string]any{"pairedAt": msgAt})
 }
 

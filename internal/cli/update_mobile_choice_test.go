@@ -5,7 +5,11 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +22,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // mobileRunning is a state holding the whole service, running image.
@@ -267,6 +272,174 @@ func TestUpdateMobileTakesOverAnOlderChoice(t *testing.T) {
 				if public := doc[infra.MobileServiceKey] == true && !given || slices.Contains(held, any("public")); public != (tc.want == true) {
 					t.Errorf("an apply ran with the public service %v: %v held %v", public, doc[infra.MobileServiceKey], held)
 				}
+			}
+		})
+	}
+}
+
+// An installation whose service runs and whose choice an older release left holds no
+// switch, and its rules do not ask for one. The switch is written before the rules
+// that do, so an update cut off between the two leaves every phone connected.
+func TestUpdateKeepsAPhoneConnectedAcrossTheSwitchRule(t *testing.T) {
+	previous, err := os.ReadFile("../budget/rules/testdata/rules.generation13.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		fail   func(t *testing.T, r *imagesRig)
+		choice any
+		says   string
+	}{
+		"cut off at the rules":      {func(_ *testing.T, r *imagesRig) { r.db.DenyRules(1) }, true, "permission"},
+		"the switch cannot be read": {func(t *testing.T, _ *imagesRig) { refuseSwitchReads(t) }, nil, "the phone-access switch could not be read first"},
+		"the switch cannot be set":  {func(_ *testing.T, r *imagesRig) { r.db.Deny(mobilesession.EnabledPath) }, nil, "the phone-access switch could not be written first"},
+	} {
+		for door, args := range map[string][]string{"update": {"update"}, "with the Firebase project": {"update", "--firebase-project", fpID}} {
+			t.Run(name+", "+door, func(t *testing.T) {
+				r := mobileRig(t)
+				mobileUpdate(t)
+				mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+				r.db.Set(mobilesession.EnabledPath, nil)
+				r.db.SetRules(previous)
+				r.db.Set(projectpolicy.PathRulesMarker(), 13)
+				tc.fail(t, r)
+
+				out, errOut, err := executeStdin(t, "", args...)
+
+				if err == nil || !strings.Contains(strings.ToLower(err.Error()), tc.says) {
+					t.Fatalf("err = %v, want %q\n%s%s", err, tc.says, out, errOut)
+				}
+				if got := r.db.Value(mobilesession.EnabledPath); got != tc.choice {
+					t.Errorf("the switch is %v, want %v", got, tc.choice)
+				}
+				if !infra.SameJSON(r.db.Rules(), previous) {
+					t.Error("the rules moved")
+				}
+
+				r.db.Deny("")
+				budgetTransport = nil
+				if out, errOut, err := executeStdin(t, "", args...); err != nil {
+					t.Fatalf("the next update: %v\n%s%s", err, out, errOut)
+				}
+				if got := r.db.Value(mobilesession.EnabledPath); got != true {
+					t.Errorf("after the next update the switch is %v, want true", got)
+				}
+				if !infra.SameJSON(r.db.Rules(), generatedRules(t)) || fmt.Sprint(r.db.Value(projectpolicy.PathRulesMarker())) != fmt.Sprint(projectpolicy.RulesVersion) {
+					t.Errorf("the next update left the marker at %v", r.db.Value(projectpolicy.PathRulesMarker()))
+				}
+			})
+		}
+	}
+}
+
+// refuseSwitchReads refuses every read of the switch and of nothing else.
+func refuseSwitchReads(t *testing.T) {
+	t.Helper()
+	budgetTransport = switchReadsRefused{}
+	t.Cleanup(func() { budgetTransport = nil })
+}
+
+type switchReadsRefused struct{}
+
+func (switchReadsRefused) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method == http.MethodGet && strings.Contains(req.URL.Path, mobilesession.EnabledPath) {
+		return &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}, Request: req,
+			Body: io.NopCloser(strings.NewReader(`{"error":"Permission denied"}`))}, nil
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+// A run on a job the plan removes leaves the installation's apply for a later
+// update, and the switch is written before the rules all the same.
+func TestUpdateWritesTheSwitchWhenTheApplyIsLeft(t *testing.T) {
+	const job = "fugaro-p-acme-standard-github-0123456789ab"
+	r := mobileRig(t)
+	mobileUpdate(t)
+	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+	r.db.Set(mobilesession.EnabledPath, nil)
+	r.db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
+	r.db.Set(projectpolicy.PathRulesMarker(), 13)
+	r.setPlanAt(t, "installation", planChange{"address": `module.project["` + testutil.ProjectJobNamed("standard", "github", "") + `"].google_cloud_run_v2_job.this`,
+		"type":   "google_cloud_run_v2_job",
+		"change": map[string]any{"actions": []string{"delete"}, "before": map[string]any{"name": job}, "after": map[string]any{}}})
+	r.run.SetJob(job, nil, "")
+	r.run.Start(job)
+
+	out, errOut, err := executeStdin(t, "", "update", "--firebase-project", fpID)
+
+	if err != nil || !strings.Contains(out+errOut, "a run is executing on") {
+		t.Fatalf("err = %v, want the apply left and the update finished\n%s%s", err, out, errOut)
+	}
+	if got := r.db.Value(mobilesession.EnabledPath); got != true {
+		t.Errorf("the switch is %v, want true", got)
+	}
+	if !infra.SameJSON(r.db.Rules(), generatedRules(t)) {
+		t.Error("the rules were not deployed")
+	}
+}
+
+// A machine that records no database writes the switch before the rules too.
+func TestUpdateWritesTheSwitchFromAMachineWithNoDatabase(t *testing.T) {
+	r := mobileRig(t)
+	mobileUpdate(t)
+	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+	r.db.Set(mobilesession.EnabledPath, nil)
+	r.db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
+	r.db.Set(projectpolicy.PathRulesMarker(), 13)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget = nil })
+	r.db.DenyRules(1)
+
+	out, errOut, err := executeStdin(t, "", "update", "--firebase-project", fpID)
+
+	if err == nil || r.db.Value(mobilesession.EnabledPath) != true {
+		t.Fatalf("err = %v and the switch is %v, want it on before the refused rules\n%s%s", err, r.db.Value(mobilesession.EnabledPath), out, errOut)
+	}
+}
+
+// A project that never had the service is not held by a switch nobody can read.
+func TestUpdateDeploysRulesWithNoServiceAndAnUnreadSwitch(t *testing.T) {
+	r := mobileRig(t)
+	mobileRunning(t, r, r.credentialsRef())
+	r.db.Set(mobilesession.EnabledPath, nil)
+	r.db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
+	r.db.Set(projectpolicy.PathRulesMarker(), 13)
+	refuseSwitchReads(t)
+	mobileUpdate(t)
+	if !infra.SameJSON(r.db.Rules(), generatedRules(t)) {
+		t.Error("the rules were not deployed")
+	}
+}
+
+// A switch the run has not read, by a failure or because this machine recorded no
+// database, is read again before the rules, and the first reading stands after.
+func TestMobileSwitchIsReadAgainBeforeTheRules(t *testing.T) {
+	off := false
+	failed := errors.New("no answer")
+	for name, tc := range map[string]struct {
+		choice mobileChoice
+		stored any
+		want   any
+	}{
+		"a failed read":                  {mobileChoice{settled: true, unread: failed, running: true}, nil, true},
+		"no database recorded":           {mobileChoice{running: true}, nil, true},
+		"this machine said off":          {mobileChoice{settled: true, unread: failed, running: true, local: &off}, nil, nil},
+		"already off":                    {mobileChoice{settled: true, unread: failed, running: true}, false, false},
+		"not a bool, which doctor names": {mobileChoice{settled: true, unread: failed, running: true}, "maybe", "maybe"},
+		"no service":                     {mobileChoice{settled: true, unread: failed}, nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mobileRig(t)
+			e := rigEngine(t, r.initRig, &initOptions{door: updateDoor.name})
+			r.db.Set(mobilesession.EnabledPath, tc.stored)
+			e.r.mobileChoice = tc.choice
+			if err := e.r.mobileSwitchBeforeRules(t.Context(), e.lc); err != nil {
+				t.Fatal(err)
+			}
+			if got := r.db.Value(mobilesession.EnabledPath); got != tc.want {
+				t.Errorf("the switch is %v, want %v", got, tc.want)
+			}
+			if e.r.mobileChoice != tc.choice {
+				t.Errorf("the reading moved to %+v", e.r.mobileChoice)
 			}
 		})
 	}

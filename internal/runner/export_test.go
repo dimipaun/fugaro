@@ -26,6 +26,9 @@ import (
 // ToolchainHash exposes toolchainHash to the runner_test package.
 var ToolchainHash = toolchainHash
 
+// LateRunReads exposes lateRunReads to the runner_test package.
+const LateRunReads = lateRunReads
+
 // VerifyPart exposes verifyPart to the runner_test package.
 var VerifyPart = verifyPart
 

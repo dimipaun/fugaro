@@ -248,7 +248,7 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 		// The wiring, which is what this section had to be rewritten for.
 		"credentialsServiceLaunchEnv",
 		"the launch is what tells a job where it is",
-		"a repository's own job, and the shared project job a switched profile sends its runs to",
+		"a repository's own job, and the shared project job a switched job shape sends its runs to",
 		"byte for byte what it was",
 		// The section said, since B2.3 landed, that "the half this release
 		// does not carry is the other auth settings'" and told the operator

@@ -1710,6 +1710,13 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	for _, err := range rep.HeldErrs {
 		fmt.Fprintf(d.warn, "orchestrator %s: launches wait: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 	}
+	if n := len(rep.OldQueue); n > 0 {
+		ids := strings.Join(rep.OldQueue[:min(n, 3)], ", ")
+		if n > 3 {
+			ids += ", ..."
+		}
+		fmt.Fprintf(d.warn, "orchestrator %s: the old queue still has %d item(s), run fugaro update: %s\n", safetext.Field(d.id), n, safetext.OneLine(ids))
+	}
 	for _, r := range rep.UnreadableRepos {
 		// One line per repository, named with the cause in a few words: the
 		// read that decides its job's items could not be made, so this cycle

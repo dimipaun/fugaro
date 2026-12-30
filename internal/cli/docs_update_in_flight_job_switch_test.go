@@ -9,7 +9,7 @@ import (
 )
 
 // TestDocsUpdateInFlightDefaultProfilesRowCarriesTheJobSwitch (J4, D3602,
-// D3604): the job-model switch runs inside the default-profiles step —
+// D3604): the job-model switch runs inside the default-job-shapes step —
 // createDefaultJobShapes — and the note prints one line for it, so
 // docs/design/update-in-flight.md's row for that step has to name the reach.
 // The reach is the paused run alone: a running run keeps the execution and the
@@ -26,20 +26,20 @@ func TestDocsUpdateInFlightDefaultProfilesRowCarriesTheJobSwitch(t *testing.T) {
 	doc := readDoc(t, path)
 	var row string
 	for _, line := range strings.Split(doc, "\n") {
-		if strings.HasPrefix(line, "| default profiles |") {
+		if strings.HasPrefix(line, "| default job shapes |") {
 			row = line
 			break
 		}
 	}
 	if row == "" {
-		t.Fatalf("%s has no `| default profiles |` row: the table is the audit of every update step, and the step the job-model switch runs in is gone", path)
+		t.Fatalf("%s has no `| default job shapes |` row: the table is the audit of every update step, and the step the job-model switch runs in is gone", path)
 	}
 	for _, want := range []string{
 		"J4", "D3604", "jobModelSwitch", "update_job_model.go",
-		"workflow-to-catalog-entry", "profile jobs", "per-account jobs", "paused",
+		"workflow-to-catalog-entry", "job-shape jobs", "per-account jobs", "paused",
 	} {
 		if !strings.Contains(row, want) {
-			t.Errorf("%s's default-profiles row does not say %q: the job-model switch runs in that step, and the row is where a reader learns that a paused run resumes onto the profile jobs while a running one keeps the job it started on\n\nrow: %s", path, want, row)
+			t.Errorf("%s's default-job-shapes row does not say %q: the job-model switch runs in that step, and the row is where a reader learns that a paused run resumes onto the job-shape jobs while a running one keeps the job it started on\n\nrow: %s", path, want, row)
 		}
 	}
 
@@ -51,19 +51,19 @@ func TestDocsUpdateInFlightDefaultProfilesRowCarriesTheJobSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(src), "job model switch: a paused run resumes on the profile jobs") {
-		t.Errorf("internal/cli/update_in_flight.go prints no line for the job-model switch %s's default-profiles row names: the note is one short line per step that can reach a run (J4)", path)
+		t.Errorf("internal/cli/update_in_flight.go prints no line for the job-model switch %s's default-job-shapes row names: the note is one short line per step that can reach a run (J4)", path)
 	}
 }
 
 // TestDocsUpdateInFlightRowNamesTheProviderWindow: the step that takes a
-// profile's provider out of the published node has a row, and the row names the
+// job shape's provider out of the published node has a row, and the row names the
 // window the owner accepted (job-model P4, F31): which run it reaches, when it
 // ends, and that a run past bootstrap is untouched. The note prints a line for it.
 func TestDocsUpdateInFlightRowNamesTheProviderWindow(t *testing.T) {
 	const path = "docs/design/update-in-flight.md"
 	var row string
 	for _, line := range strings.Split(readDoc(t, path), "\n") {
-		if strings.HasPrefix(line, "| policy, the profile's provider and the per-forge defaults") {
+		if strings.HasPrefix(line, "| policy, the job shape's provider and the per-forge defaults") {
 			row = line
 			break
 		}

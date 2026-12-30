@@ -663,14 +663,14 @@ step_pool() {
   if [ -z "$members" ] && [ -z "$strategy" ]; then
     typ=$(cred_type "$SCRATCH/policy.txt" "$CRAFT_POOL")
     if [ -n "$typ" ]; then
-      fact pool FAIL "the coder craft goes out on '${CRAFT_POOL}', which the published node holds as a CREDENTIAL of type ${typ} and not as a pool: a single credential has no members to rotate between, which is the whole of what this check measures. Declare the pool of two or more members ('fugaro accounts pool add <name> <member> <member> --strategy round-robin') and point the craft at the pool, then run this check again"
+      fact pool FAIL "the coder craft goes out on '${CRAFT_POOL}', which the published node holds as a CREDENTIAL of type ${typ} and not as a pool: a single credential has no members to rotate between, which is the whole of what this check measures. Declare the pool of two or more members ('fugaro accounts pool add --shared <name> <member> <member> --strategy round-robin') and point the craft at the pool, then run this check again"
       return 0
     fi
     fact pool FAIL "the coder craft goes out on '${CRAFT_POOL}', which is neither a pool nor a credential the published node holds: a name the node does not hold is one no run can resolve. Re-publish the node ('fugaro project publish') and run this check again"
     return 0
   fi
   if [ "$strategy" != round-robin ]; then
-    fact pool FAIL "the pool '${CRAFT_POOL}' walks its members with strategy '${strategy:-failover}' (members: ${members}): Check 421 is about the ROTATION — the pool sharing its runs out over its members — and a failover pool hands every run the first member that answers, which is Check 420's reading. Write the pool with --strategy round-robin ('fugaro accounts pool add ${CRAFT_POOL} <member> <member> --strategy round-robin') and run this check again"
+    fact pool FAIL "the pool '${CRAFT_POOL}' walks its members with strategy '${strategy:-failover}' (members: ${members}): Check 421 is about the ROTATION — the pool sharing its runs out over its members — and a failover pool hands every run the first member that answers, which is Check 420's reading. Write the pool with --strategy round-robin ('fugaro accounts pool add --shared ${CRAFT_POOL} <member> <member> --strategy round-robin') and run this check again"
     return 0
   fi
   POOL_NAME=$CRAFT_POOL

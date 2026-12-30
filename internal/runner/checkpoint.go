@@ -58,7 +58,7 @@ type checkpointState struct {
 	warned    map[string]bool // warnings already logged, by kind
 	openTries int             // checkpoint pushes that tried to open the draft
 	pushes    int             // checkpoint pushes made
-	landed    bool            // a push landed as the stage ended: the boundary owes its afterCheckpoint
+	landed    bool            // the stage ended before a landed push's afterCheckpoint was done: the boundary owes it
 }
 
 // checkpointsOn reports whether this run checkpoints: a first run, with a
@@ -263,10 +263,6 @@ func (r *run) checkpointPush(ctx context.Context, stage, sha string, during bool
 	}
 	err := r.pushCheckpoint(ctx, sha)
 	if r.rec.PushedHead == sha { // landed, whatever the push itself said
-		if ctx.Err() != nil {
-			r.ckpt.landed = true
-			return
-		}
 		err = nil
 	}
 	switch {
@@ -290,6 +286,10 @@ func (r *run) checkpointPush(ctx context.Context, stage, sha string, during bool
 	r.ckpt.sched.pushed(now)
 	r.ckpt.pushes++
 	r.d.Log.Info("checkpoint pushed", "stage", stage, "sha", shortSHA(sha), "n", r.ckpt.pushes, "boundary", !during)
+	if ctx.Err() != nil {
+		r.ckpt.landed = true
+		return
+	}
 	r.afterCheckpoint(ctx, stage, during)
 }
 
@@ -316,11 +316,8 @@ func (r *run) boundaryCheckpoint(ctx context.Context, stage string) {
 	landed := r.ckpt.landed
 	r.ckpt.landed = false
 	sha, ok := r.checkpointTip(ctx)
-	if !ok {
-		return
-	}
-	if sha == r.rec.PushedHead {
-		if landed {
+	if !ok || sha == r.rec.PushedHead {
+		if landed { // a busy checkout does not hold back the draft
 			r.afterCheckpoint(ctx, stage, false)
 		}
 		return
@@ -343,6 +340,11 @@ func (r *run) afterCheckpoint(ctx context.Context, stage string, during bool) {
 		}
 		r.ckpt.openTries++
 		r.openDraftPR(ctx, stage, during)
+		if ctx.Err() != nil && r.rec.PR == nil {
+			// The stage's end cut this try short: the boundary makes it again.
+			r.ckpt.openTries--
+			r.ckpt.landed = true
+		}
 		return
 	}
 	r.statusUpdate(ctx, stage, during)
