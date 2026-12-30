@@ -130,6 +130,7 @@ func TestEveryConfigWriteIsAllowlisted(t *testing.T) {
 // is not a converge's read: converges reach the view through setProject, and
 // indirect helpers (selectProject, loadRepoConfig) are not judged here (R28).
 var loaderReadAllow = map[string]string{
+	"cloud.go:readConfig":                                 "reads the config again for one launch or poll, as the command's first read did, and refuses one of another installation; not an update stage",
 	"update_orchestrator_queue.go:settleQueuePerson":      "reads only user, a personal key, and writes it back",
 	"update_mobile.go:deployMobileService":                "reads back only the budget block an earlier stage of this command wrote; applies nothing else from the file",
 	"init_stages.go:recordServices":                       "re-reads the file to set only the services this run deployed and write it back; steers nothing",
