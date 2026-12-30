@@ -38,7 +38,7 @@ func TestRefineSpecKeepsItsGuards(t *testing.T) {
 // so a reword that drops one of these words stops it answering to them.
 func TestRefineSpecKeepsItsTriggers(t *testing.T) {
 	_, description, _ := skillMeta(t, "skills/refine-spec/SKILL.md")
-	for _, w := range []string{`"respec"`, `"spec-to-pr"`, "documents only", "implements nothing"} {
+	for _, w := range []string{`"respec"`, `"spec-to-pr"`, `"spec to PR"`, "documents only", "implements nothing"} {
 		if !strings.Contains(description, w) {
 			t.Errorf("the refine-spec description no longer says %s", w)
 		}
