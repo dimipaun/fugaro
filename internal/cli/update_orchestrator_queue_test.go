@@ -13,6 +13,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // An installation of the release before #7364 has one queue. The update moves
@@ -67,6 +68,7 @@ func TestUpdateSettlesWhoseQueueItMoves(t *testing.T) {
 	for name, tc := range map[string]struct {
 		user, global string
 		login        func(context.Context, *localcfg.Config) (string, error)
+		included     bool // the global email is in a file the global config includes
 		readOnly     bool
 		args         []string
 		wantUser     string // the file's user afterwards
@@ -77,6 +79,7 @@ func TestUpdateSettlesWhoseQueueItMoves(t *testing.T) {
 			says: "user: me@example.com is now in "},
 		"a user":            {user: "set@example.com", login: login("me@example.com", nil), wantUser: "set@example.com", moved: "set@example.com"},
 		"a global email":    {global: "git@example.com", login: login("me@example.com", nil), moved: "git@example.com"},
+		"an included email": {global: "git@example.com", included: true, login: login("me@example.com", nil), moved: "git@example.com"},
 		"a service account": {login: login("", errServiceAccount), says: "the credentials are a service account's"},
 		"a failed read":     {login: login("", errors.New("asking who you are: 503")), says: "asking who you are: 503"},
 		"a failed write":    {login: login("me@example.com", nil), readOnly: true, says: "no user was written to "},
@@ -96,7 +99,14 @@ func TestUpdateSettlesWhoseQueueItMoves(t *testing.T) {
 			t.Setenv("HOME", home)
 			t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
 			if tc.global != "" {
-				if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\temail = "+tc.global+"\n"), 0o600); err != nil {
+				file := ".gitconfig"
+				if tc.included {
+					file = "me"
+					if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[include]\n\tpath = me\n"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.WriteFile(filepath.Join(home, file), []byte("[user]\n\temail = "+tc.global+"\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -169,14 +179,35 @@ func TestUpdateSettlesWhoseQueueItMoves(t *testing.T) {
 	}
 }
 
-// The file keeps its comments and other keys, and an edit made while the update
-// ran is not replaced.
+// A session in a checkout and the login unit in none name one queue, whatever
+// the global config includes for that checkout alone.
+func TestQueuePersonIsTheSameInEveryCheckout(t *testing.T) {
+	testutil.IsolateGit(t)
+	home, repo := t.TempDir(), t.TempDir()
+	testutil.Git(t, repo, "init", "-q")
+	testutil.WriteFiles(t, home, map[string]string{
+		"config": "[user]\n\temail = me@example.com\n[includeIf \"gitdir:**\"]\n\tpath = work\n",
+		"work":   "[user]\n\temail = work@example.com\n",
+	})
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, "config"))
+	t.Chdir(repo)
+	for _, dir := range []string{"", filepath.Join(repo, ".git")} {
+		if dir != "" {
+			t.Setenv("GIT_DIR", dir)
+		}
+		if me, err := queuePerson(t.Context(), &localcfg.Config{}); err != nil || me != "me@example.com" {
+			t.Errorf("GIT_DIR %q: the queue is %q, %v; want me@example.com", dir, me, err)
+		}
+	}
+}
+
+// The file keeps its comments and other keys, and an edit made while Google
+// answered is not replaced.
 func TestSettlingTheUserKeepsTheFile(t *testing.T) {
 	r := newInitRig(t)
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	old := authenticatedUser
 	t.Cleanup(func() { authenticatedUser = old })
-	authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { return "me@example.com", nil }
 	without := "# kept by hand\n" + strings.Replace(initConfig, "user: test@example.com\n", "", 1)
 	for held, want := range map[string]string{"": "me@example.com", "user: late@example.com\n": "late@example.com"} {
 		if err := os.WriteFile(r.cfg, []byte(without), 0o600); err != nil {
@@ -184,8 +215,8 @@ func TestSettlingTheUserKeepsTheFile(t *testing.T) {
 		}
 		e := rigEngine(t, r, &initOptions{door: updateDoor.name})
 		e.lc.Budget = &localcfg.Budget{RTDBURL: "http://127.0.0.1:1"}
-		if err := os.WriteFile(r.cfg, []byte(without+held), 0o600); err != nil {
-			t.Fatal(err)
+		authenticatedUser = func(context.Context, *localcfg.Config) (string, error) {
+			return "me@example.com", os.WriteFile(r.cfg, []byte(without+held), 0o600)
 		}
 		e.settleQueuePerson(t.Context())
 		joined := string(readJoined(t, r.cfg))

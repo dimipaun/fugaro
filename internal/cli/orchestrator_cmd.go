@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -112,12 +114,15 @@ func orchestratorID(ctx context.Context, lc *localcfg.Config) (string, error) {
 
 // queuePerson is who this machine's own orchestrator belongs to. A checkout's
 // own email never answers, because a session in any checkout and the login unit
-// in none must all name one queue.
+// in none must all name one queue. For the same reason git is asked outside any
+// repository: an includeIf on one would answer there and nowhere else.
 func queuePerson(ctx context.Context, lc *localcfg.Config) (string, error) {
 	if lc.User != "" {
 		return lc.User, nil
 	}
-	cmd := exec.CommandContext(ctx, "git", "config", "--global", "user.email")
+	cmd := exec.CommandContext(ctx, "git", "config", "--global", "--includes", "user.email")
+	cmd.Dir = "/"
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_DIR=") })
 	cmd.WaitDelay = 5 * time.Second
 	if out, err := cmd.Output(); err == nil {
 		if me := strings.TrimSpace(string(out)); me != "" {

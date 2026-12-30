@@ -29,7 +29,16 @@ func (e *initEngine) settleQueuePerson(ctx context.Context) {
 	fail := func(err error) {
 		r.warn(fmt.Sprintf("no user was written to %s: %s", file, safetext.FieldErr(err)))
 	}
-	// The file and not the run's copy, which may be older than an edit of it.
+	// Refreshing the credentials has no limit of its own.
+	actx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	email, err := authenticatedUser(actx, e.lc)
+	if err != nil {
+		fail(err)
+		return
+	}
+	// The file and not the run's copy, which may be older than an edit of it, and
+	// after the slow call, so that an edit made meanwhile is kept.
 	cur, err := localcfg.ReadConfigFile(e.path)
 	if err != nil {
 		fail(err)
@@ -40,14 +49,6 @@ func (e *initEngine) settleQueuePerson(ctx context.Context) {
 		return
 	} else if held.User != "" {
 		e.lc.User = held.User
-		return
-	}
-	// Refreshing the credentials has no limit of its own.
-	actx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	email, err := authenticatedUser(actx, e.lc)
-	if err != nil {
-		fail(err)
 		return
 	}
 	if r.o.planOnly {
