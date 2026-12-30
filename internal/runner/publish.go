@@ -28,6 +28,11 @@ const (
 	reserveRanOut = "ran out of the finalize reserve (timeouts.finalize_reserve)"
 )
 
+// publishGrace is how long a stopped publish command has between SIGTERM and
+// SIGKILL: Cloud Run gives the whole container 10 s, and the run's last record
+// is saved after it. Tests shorten it.
+var publishGrace = 3 * time.Second
+
 // publishStep is what one publication's commands run with. A step may run
 // beside a stage, so it carries everything the run would otherwise change
 // under it.
@@ -203,7 +208,7 @@ func (r *run) publishEnv() []string {
 // publishCommand runs one command of a publication. Its error never carries the
 // command's output, which may hold anything.
 func (r *run) publishCommand(ctx context.Context, step publishStep, what, command string, env []string, stdout *cappedBuffer) error {
-	c := procgroup.Cmd{Name: "sh", Args: []string{"-c", command}, Fence: r.childFence(), Dir: step.dir, Env: env}
+	c := procgroup.Cmd{Name: "sh", Args: []string{"-c", command}, Fence: r.childFence(), Dir: step.dir, Env: env, Grace: publishGrace}
 	if stdout != nil {
 		c.Stdout = stdout
 	}

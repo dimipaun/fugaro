@@ -27,7 +27,7 @@ func TestEarlyPublishPrompt(t *testing.T) {
 		envValue(calls[0].Env, "FUGARO_STATE_DIR") + "/publish.json, which is outside your checkout: " +
 		"one JSON object from the name to the full commit ID `git rev-parse HEAD` prints, such as `{\"lib-api\": \"<full commit ID>\"}`. " +
 		"Fugaro publishes that commit in the background, so carry on without waiting. " +
-		"If you later change what you published, commit it and write the file again with the new commit ID.\n"
+		"If you later change what you published, commit it and write the file again with the new commit ID, keeping the other names in it.\n"
 	implementing := calls[0].AppendSystemPrompt
 	if strings.Count(implementing, line) != 1 {
 		t.Fatalf("the implement prompt does not carry the line %q:\n%s", line, implementing)

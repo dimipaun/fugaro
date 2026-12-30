@@ -621,3 +621,33 @@ func TestEarlyPublishDraftKeepsEntry(t *testing.T) {
 		t.Errorf("publication = %+v, want %+v; builds %q", p, early, data)
 	}
 }
+
+// TestEarlyPublishStubbornBuildLeavesTimeToSave: on a plain SIGTERM a build
+// that ignores it is killed soon enough for the last record to be saved within
+// the 10 seconds Cloud Run gives.
+func TestEarlyPublishStubbornBuildLeavesTimeToSave(t *testing.T) {
+	const container = 10 * time.Second
+	if real := runner.SetPublishGrace(t, 100*time.Millisecond); real > container/3 {
+		t.Errorf("a stopped publish command has %s of the container's %s", real, container)
+	}
+	started := filepath.Join(t.TempDir(), "started")
+	g := newEarlyRig(t, `trap "" TERM; touch `+started+`; while :; do sleep 0.05; done`)
+	ctx, sigterm := context.WithCancel(context.Background())
+	defer sigterm()
+	var at time.Time
+	g.agent.steps = []step{startsBuild(g, started, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		at = time.Now()
+		sigterm()
+		return blockUntilDone(t, ctx, req)
+	})}
+	if _, err := runner.Run(ctx, g.deps); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(at); took >= container {
+		t.Errorf("the last record was saved %s after SIGTERM", took)
+	}
+	g.wantStopped(t)
+	if rec, err := g.store.ReadRecord(context.Background()); err != nil || rec.Status == runstore.StatusRunning {
+		t.Errorf("rec = %+v, err = %v", rec, err)
+	}
+}
