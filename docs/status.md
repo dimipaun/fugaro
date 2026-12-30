@@ -129,7 +129,6 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| persons-commits | 0/5: plan only, no task approved; D5510 to D5512 answered; docs/persons-commits |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
@@ -234,6 +233,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | person-identity-header | none (2/2; Check 1500 waived 2026-12-27); docs/person-identity-header |
 | personal-pools-default | none (15/15; Check 1520 passed 2026-12-24); docs/personal-pools-default |
 | personal-tokens-only | none (8/8, the four queued-pool tasks included; released in 0.49.0); docs/personal-tokens-only |
+| persons-commits | none (5/5); known limits in #7429, two owner questions in #7394 and #7415; docs/persons-commits |
 | plugin-user-scope | none (released in 0.23.0) |
 | post-review-triage | none (Checks 490 and 491 passed 2026-12-23; 492 waived) |
 | pr-description | none (7/7; no live check); docs/pr-description |

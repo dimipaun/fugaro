@@ -2,7 +2,7 @@
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
-**Status: plan only. Nothing is implemented and no task is approved; each needs the owner's explicit go.** Shaped by D5510 (a mark in `launch.json`), D5511 (the retry stays, on an untouched pull request) and D5512 (the gate and the runner's check).
+**Status: done; the five tasks are merged (README).** Shaped by D5510 (a mark in `launch.json`), D5511 (the retry stays, on an untouched pull request) and D5512 (the gate and the runner's check).
 
 ## Conventions
 
