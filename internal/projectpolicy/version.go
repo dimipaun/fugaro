@@ -756,7 +756,17 @@ const PolicyRulesVersion = 1
 // mailbox no run writes, so a run that bootstrapped under the release behind
 // keeps its records, its ledger and its counters, and every write it makes
 // still lands (docs/design/update-in-flight.md).
-const RulesVersion = 12
+//
+// Generation 13 lets a paired phone read the live-run list: `/agents` carries
+// `.read: USER` (the owner's answer of 2026-12-29, which reopens for this one
+// family what the mobile plan's tension (b1) had struck). The grant sits on the
+// family and not on a run because the app has no other way to learn a run's
+// id. It is a read grant, so it bumps for generation 4's and 8's reason: a
+// phone under the older document is refused the list outright, and an older
+// binary under an equal marker would redeploy its own document over this one.
+// No write moves, so a run in flight keeps every one it makes
+// (TestUpdateConvergesTheLiveRunListFromThePreviousGeneration).
+const RulesVersion = 13
 
 // VersionError is the refusal of a node written in a version this Fugaro does
 // not understand. It carries both versions, so each side prints its own

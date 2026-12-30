@@ -1499,13 +1499,14 @@ func TestDocsCheck81GrantListNamesTheTemplatesOwnPredicates(t *testing.T) {
 		{41, `(TOKEN && auth.token.fs == $slug) || USER`},
 		{143, `(TOKEN && auth.token.fs == $slug) || USER`},
 		{215, `"RUN || USER"`},
-		{70, `"RUN"`}, {245, `"RUN"`},
-		{359, `"MAILBOX"`}, {424, `"MAILBOX"`},
+		{70, `"RUN"`}, {246, `"RUN"`},
+		{360, `"MAILBOX"`}, {425, `"MAILBOX"`},
 		{62, `"PAIRING"`},
 		{11, `".read": "USER"`},
 		{23, `".read": "USER"`},
 		{25, `".read": "USER && $uid == auth.uid"`},
-		{286, `".read": "USER"`},
+		{243, `".read": "USER"`},
+		{287, `".read": "USER"`},
 	} {
 		if want.n < 1 || want.n > len(lines) {
 			t.Fatalf("rules.json.tmpl has %d lines and the paragraph cites line %d", len(lines), want.n)
@@ -2152,7 +2153,7 @@ func TestDocsCheck81Step6CountsItsReadColumns(t *testing.T) {
 		t.Fatalf("check 81 step 6 has %d `for p in ...; do` loops and its FACT line counts two columns: this test reads the granted column and the denied one out of those loops", len(loops))
 	}
 	granted, denied := len(loops[0]), len(loops[1])
-	words := map[int]string{14: "fourteen", 26: "twenty-six"}
+	words := map[int]string{15: "fifteen", 25: "twenty-five"}
 	gw, ok := words[granted]
 	if !ok {
 		t.Fatalf("check 81 step 6's first loop reads %d paths and this test has no word for that count: write one", granted)
