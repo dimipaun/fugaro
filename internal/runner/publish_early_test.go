@@ -616,7 +616,7 @@ func TestEarlyPublishFailedCommitAskedAgain(t *testing.T) {
 }
 
 // TestEarlyPublishBadNamesLogBounded: an agent that keeps changing a bad name
-// does not fill the log.
+// does not fill the log, nor hide a declared name's bad commit or a bad file.
 func TestEarlyPublishBadNamesLogBounded(t *testing.T) {
 	g := newEarlyRig(t, "true")
 	rec, err := g.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
@@ -629,11 +629,24 @@ func TestEarlyPublishBadNamesLogBounded(t *testing.T) {
 			ask(t, req, asked)
 			g.tick()
 		}
+		for i := range runner.PublishRequestWarnings + 5 {
+			ask(t, req, map[string]string{"lib-api": fmt.Sprintf("bad-%d", i)})
+			g.tick()
+		}
+		writeRequest(t, req, "not JSON")
+		g.tick()
 		return implement("feature")(t, ctx, req)
 	}, review("ship", 0))
 	mustReady(t, rec, err)
-	if n := strings.Count(g.logs.String(), "msg=\"ignoring "); n != runner.PublishRequestWarnings+1 {
-		t.Errorf("%d log lines for 150 bad names, want %d", n, runner.PublishRequestWarnings+1)
+	for msg, want := range map[string]int{
+		"no such name on request":        runner.PublishRequestWarnings,
+		"not a full commit ID":           runner.PublishRequestWarnings,
+		"ignoring publish.json":          1,
+		"ignoring more publish requests": 2,
+	} {
+		if n := strings.Count(g.logs.String(), msg); n != want {
+			t.Errorf("%d log lines say %q, want %d", n, msg, want)
+		}
 	}
 }
 

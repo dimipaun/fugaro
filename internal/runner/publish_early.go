@@ -22,7 +22,8 @@ import (
 // object in the state directory, publication name to full commit ID.
 const publishRequestFile = "publish.json"
 
-// publishRequestWarnings bounds the log lines bad requests cause in one run.
+// publishRequestWarnings bounds the log lines one kind of bad request
+// causes in one run.
 const publishRequestWarnings = 20
 
 // earlyPublishLimit bounds one early publish; tests shorten it.
@@ -35,8 +36,8 @@ type earlyPublishState struct {
 	last  *earlyBuild // recorded; its checkout may still be there
 	// taken holds the publications and commits not to take again (takenKey).
 	taken map[string]takenRequest
-	// warnings counts warnRequest's lines.
-	warnings int
+	// warnings counts warnRequest's lines by kind.
+	warnings map[string]int
 	// secrets is complete before the first agent stage and never written
 	// after, so a build may read it.
 	secrets map[config.Secret]earlySecret
@@ -161,17 +162,20 @@ func (r *run) takePublishRequest(ctx context.Context, stage string, during bool)
 }
 
 // warnRequest logs msg once per run for key, and only the first
-// publishRequestWarnings keys: the agent chooses them.
-func (r *run) warnRequest(key, msg string, args ...any) {
+// publishRequestWarnings keys of a kind: the agent chooses them.
+func (r *run) warnRequest(kind, key, msg string, args ...any) {
 	key = "publish request: " + key
 	if r.ckpt.warned[key] {
 		return
 	}
-	if r.early.warnings == publishRequestWarnings {
-		r.warnCheckpoint("publish requests", "ignoring more publish requests; they are no longer logged")
+	if r.early.warnings[kind] == publishRequestWarnings {
+		r.warnCheckpoint("publish requests: "+kind, "ignoring more publish requests; they are no longer logged", "kind", kind)
 		return
 	}
-	r.early.warnings++
+	if r.early.warnings == nil {
+		r.early.warnings = map[string]int{}
+	}
+	r.early.warnings[kind]++
 	r.warnCheckpoint(key, msg, args...)
 }
 
@@ -191,7 +195,7 @@ func (r *run) publishRequest(ctx context.Context, early []config.Publication) (c
 	written, asked := r.requestWritten(), map[string]string{}
 	if err := r.readStateJSON(publishRequestFile, &asked); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			r.warnRequest(err.Error(), "ignoring "+publishRequestFile, "err", r.redact(err.Error()))
+			r.warnRequest("bad file", err.Error(), "ignoring "+publishRequestFile, "err", r.redact(err.Error()))
 		}
 		return none, "", false
 	}
@@ -201,11 +205,11 @@ func (r *run) publishRequest(ctx context.Context, early []config.Publication) (c
 	}
 	newest, built := map[int]string{}, map[int][]string{} // by index in early
 	for _, name := range slices.Sorted(maps.Keys(asked)) {
-		sha, why := asked[name], ""
+		sha, kind, why := asked[name], "bad commit", ""
 		i := slices.IndexFunc(early, func(p config.Publication) bool { return slices.Contains(p.Names, name) })
 		switch {
 		case i < 0:
-			why = "this run publishes no such name on request"
+			kind, why = "unknown name", "this run publishes no such name on request"
 		case !gitops.IsFullSHA(sha):
 			why = "the commit is not a full commit ID"
 		default:
@@ -240,7 +244,7 @@ func (r *run) publishRequest(ctx context.Context, early []config.Publication) (c
 			}
 			why = "the commit is not the run's own work on its branch"
 		}
-		r.warnRequest(name+"/"+sha, "ignoring a publish request: "+why,
+		r.warnRequest(kind, name+"/"+sha, "ignoring a publish request: "+why,
 			"name", r.redact(safetext.Clip(safetext.OneLine(name), 100)))
 	}
 next:
@@ -376,10 +380,21 @@ func (r *run) startEarlyPublish(p config.Publication, sha string) {
 			return
 		}
 		<-collected
-		if err := errors.Join(repo.RemoveWorktree(ctx, fence, step.dir), os.RemoveAll(root)); err != nil {
-			r.d.Log.Warn("removing an early publish's checkout failed", "err", r.redact(err.Error()))
+		r.removePublishCheckout(ctx, &repo, fence, root)
+	}()
+}
+
+// removePublishCheckout removes the checkout in root, and root. It runs on the
+// build's goroutine, where a panic would end the process.
+func (r *run) removePublishCheckout(ctx context.Context, repo *gitops.Repo, fence []string, root string) {
+	defer func() {
+		if v := recover(); v != nil {
+			r.d.Log.Error("removing an early publish's checkout panicked", "panic", r.redact(fmt.Sprint(v)))
 		}
 	}()
+	if err := errors.Join(repo.RemoveWorktree(ctx, fence, filepath.Join(root, "checkout")), os.RemoveAll(root)); err != nil {
+		r.d.Log.Warn("removing an early publish's checkout failed", "err", r.redact(err.Error()))
+	}
 }
 
 // publishInWorktree runs p's commands in a checkout of its own of step.commit
