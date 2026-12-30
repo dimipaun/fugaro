@@ -243,7 +243,8 @@ func TestFencedCommandRefusesUnmanaged(t *testing.T) {
 			{"orchestrator breaker reset", []string{"github"}},
 			{"orchestrator answer", []string{"q-1234", "resume"}},
 			{"orchestrator patch", []string{"-f", patch}},
-			{"pair", nil},
+			// A bare `fugaro pair` asks the mobile service as any member and opens none of this.
+			{"pair", []string{"--email", "someone@example.com"}},
 			{"invite", []string{"someone@example.com", "--role", "viewer"}},
 			{"invite cancel", []string{"someone@example.com"}},
 			{"pair revoke", []string{"--uid", "m~a"}},
