@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -42,6 +43,29 @@ func TestPRFileFIFOIsNotRead(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("agentPRFile is reading the FIFO")
+	}
+}
+
+// TestEarlyPublishRequestFIFOIsNotRead: with no writer an open that blocks
+// would hold the checkpoint poll for the rest of the stage.
+func TestEarlyPublishRequestFIFOIsNotRead(t *testing.T) {
+	r := earlyNamesRun(t)
+	r.d.StateDir = t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(r.d.StateDir, publishRequestFile), 0o600); err != nil {
+		t.Skipf("no FIFO here: %v", err)
+	}
+	read := make(chan bool, 1)
+	go func() {
+		_, _, ok := r.publishRequest(context.Background(), r.earlyPublications())
+		read <- ok
+	}()
+	select {
+	case ok := <-read:
+		if ok {
+			t.Error("a FIFO was taken as a request")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("publishRequest is reading the FIFO")
 	}
 }
 

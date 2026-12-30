@@ -256,9 +256,12 @@ func (r *run) publishedBefore(ctx context.Context, names []string, version, comm
 			return nil
 		}
 		at := map[string]*time.Time{}
+		// Such a run found this version at its final commit too, but an entry it
+		// kept holds the early commit; a reason says the final one failed.
+		final := rec.Outcome == runstore.OutcomeReady && rec.PushedHead == commit
 		for _, name := range names {
 			p, found, err := rec.FindPublication(name)
-			if err == nil && found && p.Version == version && p.Commit == commit && publicationGood(p) {
+			if err == nil && found && p.Version == version && (p.Commit == commit || final && p.Reason == "") && publicationGood(p) {
 				at[name] = p.PublishedAt
 			}
 		}
