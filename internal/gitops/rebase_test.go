@@ -38,7 +38,7 @@ func theBranch(t *testing.T, files map[string]string, baseFiles map[string]strin
 	if _, err := repo.CommitAll(ctx, "the run's own work"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	if start, _ = repo.HeadSHA(ctx); start == "" {
@@ -168,7 +168,7 @@ func TestGitopsRebaseContinueReportsTheNextConflict(t *testing.T) {
 	if _, err := repo.CommitAll(ctx, "the second commit"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	base := advanceBase(t, remote, map[string]string{
@@ -219,7 +219,7 @@ func TestGitopsRebaseUsesForceWithLease(t *testing.T) {
 	if forward, err := repo.IsAncestor(ctx, start, head); err != nil || forward {
 		t.Fatalf("the rebased head %s is a descendant of %s = %v, %v: this test proves nothing unless the rebase rewrote the branch", head, start, forward, err)
 	}
-	if err := repo.PushExisting(ctx, "fugaro/x", start); err != nil {
+	if err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), start); err != nil {
 		t.Fatalf("pushing the rebased branch: %v", err)
 	}
 	if got := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x"); got != head {
@@ -235,7 +235,7 @@ func TestGitopsRebaseUsesForceWithLease(t *testing.T) {
 	testutil.Git(t, stranger, "add", "-A")
 	testutil.Git(t, stranger, "commit", "--quiet", "-m", "someone else's commit")
 	testutil.Git(t, stranger, "push", "--quiet", "origin", "HEAD:refs/heads/fugaro/x")
-	err := repo.PushExisting(ctx, "fugaro/x", head)
+	err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), head)
 	if !errors.Is(err, ErrForeignTip) {
 		t.Fatalf("PushExisting err = %v, want ErrForeignTip", err)
 	}

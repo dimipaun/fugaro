@@ -1934,7 +1934,8 @@ func (r *Repo) RemoteTip(ctx context.Context, branch string) (string, error) {
 	return tip, hideURL(err, url)
 }
 
-// Push pushes HEAD to the run branch on origin. The agent may already have
+// Push pushes sha, the full ID of the commit the caller checked, to the run
+// branch on origin: HEAD can have moved since. The agent may already have
 // pushed the branch and then amended or rebased it, so the push is forced,
 // but under a lease: the remote branch is overwritten only if it is absent
 // or its tip is a commit that belongs to this run (see tipBelongsToRun). A
@@ -1942,9 +1943,12 @@ func (r *Repo) RemoteTip(ctx context.Context, branch string) (string, error) {
 // fugaro/ branches are ever pushed, so the base branch cannot be touched,
 // and the suffix is validated as a real branch name so the refspec can't be
 // used to reach some other ref.
-func (r *Repo) Push(ctx context.Context, branch string) error {
+func (r *Repo) Push(ctx context.Context, branch, sha string) error {
 	if err := checkRunBranch(ctx, r, branch); err != nil {
 		return err
+	}
+	if !IsFullSHA(sha) {
+		return fmt.Errorf("refusing to push %q: not a full commit SHA", sha)
 	}
 	ref := "refs/heads/" + branch
 	tip, err := r.remoteTip(ctx, ref)
@@ -1960,19 +1964,14 @@ func (r *Repo) Push(ctx context.Context, branch string) error {
 			return fmt.Errorf("%s on origin is at %s, a commit this run never had: %w, so it is not overwritten", branch, tip, ErrForeignTip)
 		}
 	}
-	head, err := r.HeadSHA(ctx)
-	if err != nil {
+	if err := r.pushLFS(ctx, ref, sha, tip); err != nil {
 		return err
 	}
-	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
-		return err
-	}
-	return classified(r.pushCommit(ctx, ref, head, tip))
+	return classified(r.pushCommit(ctx, ref, sha, tip))
 }
 
-// pushCommit pushes sha, never HEAD, which can move after a check, to ref,
-// leased on tip. git sends the commits it walks, so they must be the ones the
-// guards read (trueHistory).
+// pushCommit pushes sha to ref, leased on tip. git sends the commits it walks,
+// so they must be the ones the guards read (trueHistory).
 func (r *Repo) pushCommit(ctx context.Context, ref, sha, tip string) error {
 	env, prefix := r.trueHistory()
 	return r.pushTrueHistory(ctx, func() error {
@@ -2056,17 +2055,20 @@ func (r *Repo) usesLFS(ctx context.Context, sha string) (bool, error) {
 	return err == nil, err
 }
 
-// PushExisting pushes HEAD to a branch that must still be on origin at
-// expected, the commit the run started from, as a follow-up's is. When
+// PushExisting pushes sha, as Push takes it, to a branch that must still be on
+// origin at expected, the commit the run started from, as a follow-up's is. When
 // the remote branch is gone (its pull request was merged and the branch
 // deleted) it refuses with ErrBranchGone rather than recreate it. When it
-// is anywhere but expected, or HEAD itself (a retried push), someone else
+// is anywhere but expected, or sha itself (a retried push), someone else
 // pushed to it, even a rewind to an older commit, and it refuses with
 // ErrForeignTip. The lease is on the tip it checked, so a change between
 // the check and the push fails the push too.
-func (r *Repo) PushExisting(ctx context.Context, branch, expected string) error {
+func (r *Repo) PushExisting(ctx context.Context, branch, sha, expected string) error {
 	if err := checkRunBranch(ctx, r, branch); err != nil {
 		return err
+	}
+	if !IsFullSHA(sha) {
+		return fmt.Errorf("refusing to push %q: not a full commit SHA", sha)
 	}
 	ref := "refs/heads/" + branch
 	tip, err := r.remoteTip(ctx, ref)
@@ -2076,17 +2078,13 @@ func (r *Repo) PushExisting(ctx context.Context, branch, expected string) error 
 	if tip == "" {
 		return fmt.Errorf("%s no longer exists on origin; not recreating it: %w", branch, ErrBranchGone)
 	}
-	head, err := r.HeadSHA(ctx)
-	if err != nil {
-		return err
-	}
-	if expected == "" || (tip != expected && tip != head) {
+	if expected == "" || (tip != expected && tip != sha) {
 		return fmt.Errorf("%s on origin is at %s, not %s where this run started: %w, so it is not overwritten", branch, tip, expected, ErrForeignTip)
 	}
-	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
+	if err := r.pushLFS(ctx, ref, sha, tip); err != nil {
 		return err
 	}
-	if err = r.pushCommit(ctx, ref, head, tip); err != nil {
+	if err = r.pushCommit(ctx, ref, sha, tip); err != nil {
 		// A push that landed after the check fails the lease: that is
 		// someone else's push, like one the check saw.
 		now, rerr := r.remoteTip(ctx, ref)

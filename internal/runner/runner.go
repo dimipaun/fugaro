@@ -8468,7 +8468,7 @@ func (r *run) finalize(ctx context.Context) error {
 		}
 	} else if rej := r.workflowGuard(ctx); rej != nil {
 		return r.endRefused(ctx, rej, r.prNumber(), records)
-	} else if err := r.push(ctx, sha, func() error { return r.repo.Push(ctx, r.rec.Branch) }); err != nil {
+	} else if err := r.push(ctx, sha, func() error { return r.repo.Push(ctx, r.rec.Branch, sha) }); err != nil {
 		if errors.Is(err, errCancelNow) {
 			r.endCancelNow(ctx, records)
 			return nil

@@ -85,7 +85,7 @@ func TestPushReportsAWorkflowRejection(t *testing.T) {
 	if _, err := repo.CommitAll(ctx, "ci"); err != nil {
 		t.Fatal(err)
 	}
-	err := repo.Push(ctx, "fugaro/x")
+	err := repo.Push(ctx, "fugaro/x", headOf(repo))
 	var rej *PushRejected
 	if !errors.As(err, &rej) || rej.Kind != RejectWorkflows {
 		t.Fatalf("Push = %v, want a workflows *PushRejected", err)
@@ -105,7 +105,7 @@ func TestPushLeavesOtherFailuresAlone(t *testing.T) {
 	if _, err := repo.CommitAll(ctx, "a"); err != nil {
 		t.Fatal(err)
 	}
-	err := repo.Push(ctx, "fugaro/x")
+	err := repo.Push(ctx, "fugaro/x", headOf(repo))
 	var rej *PushRejected
 	if err == nil || errors.As(err, &rej) {
 		t.Fatalf("Push = %v, want a plain error", err)
@@ -699,6 +699,76 @@ var forgeries = map[string]func(t *testing.T, repo *Repo, commit, parent string)
 	},
 }
 
+// The checkout's config and attributes are the agent's: none hides a value from the scan.
+func TestScanRangeIgnoresPlantedDiffSettings(t *testing.T) {
+	leak := map[string]string{"k.txt": "S3CRET-VALUE\n"}
+	config := func(kv ...string) func(t *testing.T, repo *Repo) {
+		return func(t *testing.T, repo *Repo) {
+			testutil.WriteFiles(t, repo.Dir, leak)
+			testutil.Git(t, repo.Dir, "add", "-A")
+			testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "leak")
+			for i := 0; i < len(kv); i += 2 {
+				testutil.Git(t, repo.Dir, "config", kv[i], kv[i+1])
+			}
+		}
+	}
+	for name, plant := range map[string]func(t *testing.T, repo *Repo){
+		"log.showRoot": func(t *testing.T, repo *Repo) {
+			testutil.Git(t, repo.Dir, "checkout", "--quiet", "--orphan", "root")
+			config("log.showRoot", "false")(t, repo)
+		},
+		"log.diffMerges": func(t *testing.T, repo *Repo) {
+			testutil.Git(t, repo.Dir, "config", "log.diffMerges", "dense-combined")
+			testutil.Git(t, repo.Dir, "commit", "--quiet", "--allow-empty", "-m", "ours")
+			// The value is only in the merge's own tree, whose second parent has it in a commit outside the range.
+			testutil.Git(t, repo.Dir, "checkout", "--quiet", "-b", "side", "origin/main")
+			side := localCommit(t, repo, leak)
+			testutil.Git(t, repo.Dir, "checkout", "--quiet", "fugaro/x")
+			testutil.Git(t, repo.Dir, "merge", "--quiet", "--no-ff", "-m", "merge", side)
+			testutil.Git(t, repo.Dir, "update-ref", "refs/remotes/origin/main", side)
+		},
+		"i18n.logOutputEncoding": func(t *testing.T, repo *Repo) {
+			testutil.Git(t, repo.Dir, "commit", "--quiet", "--allow-empty", "-m", "S3CRET-VALUE")
+			testutil.Git(t, repo.Dir, "config", "i18n.logOutputEncoding", "UTF-16")
+		},
+		"a commit's encoding": func(t *testing.T, repo *Repo) {
+			testutil.Git(t, repo.Dir, "-c", "i18n.commitEncoding=UTF-16LE", "commit", "--quiet", "--allow-empty", "-m", "S3CRET-VALUE")
+		},
+		"color": func(t *testing.T, repo *Repo) {
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"k.txt": " \tS3CRET-VALUE\n"})
+			testutil.Git(t, repo.Dir, "add", "-A")
+			testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "leak")
+			testutil.Git(t, repo.Dir, "config", "color.ui", "always")
+		},
+		"diff.noprefix":         config("diff.noprefix", "true", "diff.context", "0", "diff.renames", "copies", "diff.relative", "true"),
+		"core.bigFileThreshold": config("core.bigFileThreshold", "1"),
+		"a binary driver": func(t *testing.T, repo *Repo) {
+			config("diff.planted.binary", "true", "diff.planted.textconv", "true")(t, repo)
+			testutil.WriteFiles(t, repo.Dir, map[string]string{".git/info/attributes": "* diff=planted\n"})
+		},
+		"a binary attribute": func(t *testing.T, repo *Repo) {
+			testutil.WriteFiles(t, repo.Dir, map[string]string{".gitattributes": "* binary\n"})
+			config()(t, repo)
+		},
+		"a binary file beside it": func(t *testing.T, repo *Repo) {
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"a.bin": "\x00\x01"})
+			config()(t, repo)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := branchWith(t)
+			base := testutil.Git(t, repo.Dir, "rev-parse", "origin/main")
+			plant(t, repo)
+			if name == "log.diffMerges" {
+				base = "origin/main"
+			}
+			if res, err := repo.ScanRange(ctx, base, testutil.Git(t, repo.Dir, "rev-parse", "HEAD"), hasSecret); err != nil || !res.Hit {
+				t.Errorf("ScanRange = %+v, %v; want a hit", res, err)
+			}
+		})
+	}
+}
+
 // Each forgery hides the leak from plain git, or adds one to what git sends; what
 // is scanned, pushed and bundled is the history the commits hold.
 func TestScanRangeIgnoresForgedHistory(t *testing.T) {
@@ -786,8 +856,8 @@ func TestWorkflowFilesIgnoresForgedHistory(t *testing.T) {
 // The final pushes send the history the guards read.
 func TestPushIgnoresForgedHistory(t *testing.T) {
 	for push, run := range map[string]func(repo *Repo, base string) error{
-		"Push":         func(repo *Repo, _ string) error { return repo.Push(ctx, "fugaro/x") },
-		"PushExisting": func(repo *Repo, base string) error { return repo.PushExisting(ctx, "fugaro/x", base) },
+		"Push":         func(repo *Repo, _ string) error { return repo.Push(ctx, "fugaro/x", headOf(repo)) },
+		"PushExisting": func(repo *Repo, base string) error { return repo.PushExisting(ctx, "fugaro/x", headOf(repo), base) },
 	} {
 		for name, forge := range forgeries {
 			t.Run(push+", "+name, func(t *testing.T) {
@@ -844,7 +914,7 @@ func TestShallowFetchStillGuardsAndPushes(t *testing.T) {
 			// The base moves on, so origin names no commit the checkout has.
 			localCommit(t, seed, map[string]string{"4.txt": "4"})
 			testutil.Git(t, seed.Dir, "push", "--quiet", "origin", "HEAD:refs/heads/main")
-			return repo.Push(ctx, "fugaro/shallow")
+			return repo.Push(ctx, "fugaro/shallow", headOf(repo))
 		},
 		"the LFS upload": func(repo *Repo, start, _ string) error {
 			if _, err := exec.LookPath("git-lfs"); err != nil {
@@ -915,7 +985,7 @@ func TestPushIgnoresForgedBitmap(t *testing.T) {
 // A person reads a refused push's reason from its start.
 func TestRefusedPushStartsWithItsCause(t *testing.T) {
 	for name, push := range map[string]func(repo *Repo, tip string) error{
-		"Push":            func(repo *Repo, _ string) error { return repo.Push(ctx, "fugaro/x") },
+		"Push":            func(repo *Repo, _ string) error { return repo.Push(ctx, "fugaro/x", headOf(repo)) },
 		"PushFastForward": func(repo *Repo, tip string) error { return repo.PushFastForward(ctx, "fugaro/x", tip) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -932,27 +1002,24 @@ func TestRefusedPushStartsWithItsCause(t *testing.T) {
 	}
 }
 
-// HEAD can move while the LFS objects upload: the commit checked is the one pushed.
-func TestPushSendsTheCommitItChecked(t *testing.T) {
-	for name, push := range map[string]func(repo *Repo, base string) error{
-		"Push":         func(repo *Repo, _ string) error { return repo.Push(ctx, "fugaro/x") },
-		"PushExisting": func(repo *Repo, base string) error { return repo.PushExisting(ctx, "fugaro/x", base) },
+// HEAD can move after the caller's checks: the commit it checked is the one pushed.
+func TestPushSendsTheCommitItIsGiven(t *testing.T) {
+	for name, push := range map[string]func(repo *Repo, sha, base string) error{
+		"Push":         func(repo *Repo, sha, _ string) error { return repo.Push(ctx, "fugaro/x", sha) },
+		"PushExisting": func(repo *Repo, sha, base string) error { return repo.PushExisting(ctx, "fugaro/x", sha, base) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			repo := branchWith(t, commitSpec{msg: "lfs", files: map[string]string{".gitattributes": "*.bin filter=lfs\n"}})
-			base, tip := testutil.Git(t, repo.Dir, "rev-parse", "origin/main"), testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+			repo := branchWith(t, commitSpec{msg: "checked", files: map[string]string{"a.txt": "a\n"}})
+			base, tip := testutil.Git(t, repo.Dir, "rev-parse", "origin/main"), headOf(repo)
 			testutil.Git(t, repo.Dir, "push", "--quiet", "origin", base+":refs/heads/fugaro/x")
-			testutil.Git(t, repo.Dir, "branch", "later", testutil.Git(t, repo.Dir, "commit-tree", tip+"^{tree}", "-p", tip, "-m", "later"))
-			bin := t.TempDir()
-			if err := os.WriteFile(filepath.Join(bin, "git-lfs"), []byte("#!/bin/sh\ngit reset --quiet --hard later\n"), 0o755); err != nil {
-				t.Fatal(err)
+			localCommit(t, repo, map[string]string{"later.txt": "later\n"})
+			for _, sha := range []string{"HEAD", tip[:12], "", "+" + tip} {
+				if err := push(repo, sha, base); err == nil || !strings.Contains(err.Error(), "refusing to push") {
+					t.Errorf("push of %q: %v, want a refusal", sha, err)
+				}
 			}
-			t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
-			if err := push(repo, base); err != nil {
+			if err := push(repo, tip, base); err != nil {
 				t.Fatal(err)
-			}
-			if head := testutil.Git(t, repo.Dir, "rev-parse", "HEAD"); head == tip {
-				t.Fatal("HEAD did not move")
 			}
 			origin := testutil.Git(t, repo.Dir, "remote", "get-url", "origin")
 			for dir, ref := range map[string]string{origin: "refs/heads/fugaro/x", repo.Dir: "refs/remotes/origin/fugaro/x"} {
@@ -984,11 +1051,11 @@ func TestShallowCloneStillGuardsAndPushes(t *testing.T) {
 	if res, err := repo.ScanRange(ctx, base, first, hasSecret); err != nil || res.Hit {
 		t.Errorf("ScanRange = %+v, %v; want no hit", res, err)
 	}
-	if err := repo.Push(ctx, "fugaro/shallow"); err != nil {
+	if err := repo.Push(ctx, "fugaro/shallow", headOf(repo)); err != nil {
 		t.Fatal(err)
 	}
 	second := localCommit(t, repo, map[string]string{"a.txt": "a\n"})
-	if err := repo.PushExisting(ctx, "fugaro/shallow", first); err != nil {
+	if err := repo.PushExisting(ctx, "fugaro/shallow", headOf(repo), first); err != nil {
 		t.Fatal(err)
 	}
 	third := localCommit(t, repo, map[string]string{"b.txt": "b\n"})
