@@ -10,6 +10,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,10 +19,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/rigor"
 )
 
 const (
@@ -340,5 +345,204 @@ func TestUpdateReadsOutlastABriefGoogleError(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// tokensSent records the address every token of a launch is minted for or sent
+// to, and answers each ask.
+func tokensSent(t *testing.T) *[]string {
+	t.Helper()
+	var sent []string
+	mint := func(_ context.Context, service string) (personMint, error) {
+		sent = append(sent, service)
+		return personMint{Token: ticketIdentity}, nil
+	}
+	prevLaunch, prevSlip, prevPerson, prevRead, prevRoute := launchIdentity, slipIdentity, personIDToken, serviceReadIdentity, launchRouteCall
+	t.Cleanup(func() {
+		launchIdentity, slipIdentity, personIDToken, serviceReadIdentity, launchRouteCall = prevLaunch, prevSlip, prevPerson, prevRead, prevRoute
+	})
+	launchIdentity, slipIdentity, personIDToken = mint, mint, mint
+	serviceReadIdentity = func(ctx context.Context, service, _ string) (personMint, error) { return mint(ctx, service) }
+	launchRouteCall = func(ctx context.Context, i *launchIssuer, req identitywire.LaunchRequest, timeout time.Duration) (int, []byte, error) {
+		sent = append(sent, i.service)
+		return prevRoute(ctx, i, req, timeout)
+	}
+	return &sent
+}
+
+// publishedNaming makes env's config the published one, over an installation
+// whose own service is credentialsServiceURL. What it returns republishes the
+// config with another address, "" for none.
+func publishedNaming(t *testing.T, f *cloudFixture, env *cloudEnv) func(address string) {
+	t.Helper()
+	f.run.AddServiceURI(infra.CredentialsServiceName, credentialsServiceURL)
+	env.lc.MarkPublished()
+	start, address := *env.lc, credentialsServiceURL
+	prev := sharedFetch
+	t.Cleanup(func() { sharedFetch = prev })
+	sharedFetch = func(context.Context, func(string) string, time.Time, string, string) (*localcfg.Config, string, error) {
+		lc := start
+		lc.CredentialsService = nil
+		if address != "" {
+			lc.CredentialsService = &localcfg.CredentialsService{URL: address}
+		}
+		return &lc, "", nil
+	}
+	return func(a string) { address = a }
+}
+
+func wantForeignRefused(t *testing.T, what string, err error, sent []string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), "999999999999") {
+		t.Errorf("%s over a foreign address answered %v, want it refused by name", what, err)
+	}
+	if len(sent) != 0 {
+		t.Errorf("%s over a foreign address sent a token to %v", what, sent)
+	}
+}
+
+// A mailbox handoff reads the config again, and its address with it.
+func TestMailboxHandoffSendsAForeignServiceNothing(t *testing.T) {
+	f := newCloudFixture(t)
+	env := fileEnv(t, f)
+	publish := publishedNaming(t, f, env)
+	sent := tokensSent(t)
+	handed, _, _ := mailboxFrontAgentBrief(frontAgentGoAnswer("# Task: docs refactor\nMove the guide.", "acme/app", string(rigor.Default), "act-1e5b9c4470da8327", mailboxNowMs()))
+	c := &mailboxConsumer{lc: env.lc, env: env}
+	publish(fenceForgedAddress)
+	_, err := launchBriefFromMailbox(t.Context(), c, handed)
+	wantForeignRefused(t, "the handoff", err, *sent)
+	if n := len(f.run.Executions()); n != 0 {
+		t.Errorf("%d executions, want none", n)
+	}
+	publish(credentialsServiceURL)
+	if _, err := launchBriefFromMailbox(t.Context(), c, handed); err != nil || len(*sent) == 0 {
+		t.Errorf("the handoff over the own address answered %v and sent %v, want a launch", err, *sent)
+	}
+}
+
+// Every launch of the daemon is held over a foreign address, read once a cycle,
+// and starts once the address is right.
+func TestDaemonLaunchSendsAForeignServiceNothing(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	publish := publishedNaming(t, f.cloudFixture, l.base.env)
+	fetch, reads := sharedFetch, 0
+	sharedFetch = func(ctx context.Context, getenv func(string) string, now time.Time, name, gcp string) (*localcfg.Config, string, error) {
+		reads++
+		return fetch(ctx, getenv, now, name, gcp)
+	}
+	sent := tokensSent(t)
+	ctx := t.Context()
+	spec := orchestrator.Spec{ItemID: "wi-1", Title: "Start", Repo: "acme/app", Brief: "Start."}
+	const runID = "20261109-101500-abcd"
+	launch := func() error { _, err := l.base.Launch(ctx, spec, runID); return err }
+	publish(fenceForgedAddress)
+	for _, tc := range []struct {
+		name   string
+		launch func() error
+	}{
+		{"the check", func() error { return l.base.CheckLaunch(ctx, spec) }},
+		{"the launch", launch},
+		{"the follow-up", func() error { return l.LaunchFollowUp(ctx, req) }},
+	} {
+		err := tc.launch()
+		wantForeignRefused(t, tc.name, err, *sent)
+		if held := new(orchestrator.LaunchHeld); !errors.As(err, &held) || !held.CycleGoesOn || errors.Is(err, orchestrator.ErrFollowUpBusy) {
+			t.Errorf("%s answered %v, want it held", tc.name, err)
+		}
+	}
+	if reads != 1 {
+		t.Errorf("the refused config was read %d times in one cycle, want once", reads)
+	}
+	_, err := (&orchestratorPauseLauncher{env: l.base.env, warn: io.Discard, now: time.Now}).resume(ctx, orchestrator.ResumeRequest{Slug: appSlug, Run: req.RunID})
+	wantForeignRefused(t, "the resume", err, *sent)
+	if n := len(f.run.Executions()); n != 0 {
+		t.Errorf("%d executions, want none", n)
+	}
+	publish(credentialsServiceURL)
+	l.base.newCycle()
+	if err := launch(); err != nil || len(*sent) == 0 {
+		t.Errorf("the launch over the own address answered %v and sent %v, want a launch", err, *sent)
+	}
+}
+
+// Each read is checked by itself: an address changed twice, dropped or added.
+func TestARereadConfigsAddressIsCheckedEachTime(t *testing.T) {
+	f := newCloudFixture(t)
+	env := fileEnv(t, f)
+	publish := publishedNaming(t, f, env)
+	for _, start := range []string{credentialsServiceURL, ""} {
+		if start == "" {
+			lc := *env.lc
+			lc.CredentialsService, env.lc = nil, &lc
+		}
+		for _, address := range []string{credentialsServiceURL, fenceForgedAddress, credentialsServiceURL, "https://fugaro-credentials-888888888888.us-east5.run.app", ""} {
+			publish(address)
+			lc, err := env.readConfig(t.Context())
+			if own := address == credentialsServiceURL || address == ""; own != (err == nil) {
+				t.Errorf("from %q to %q: %v", start, address, err)
+			} else if own && configuredCredentialsServiceURL(lc) != address {
+				t.Errorf("from %q to %q: read %q", start, address, configuredCredentialsServiceURL(lc))
+			}
+		}
+	}
+	fetch := sharedFetch
+	sharedFetch = func(ctx context.Context, getenv func(string) string, now time.Time, name, gcp string) (*localcfg.Config, string, error) {
+		lc, note, err := fetch(ctx, getenv, now, name, gcp)
+		b := *lc.Budget
+		b.RTDBURL = "https://other-default-rtdb.firebaseio.com"
+		lc.Budget = &b
+		return lc, note, err
+	}
+	if _, err := env.readConfig(t.Context()); err == nil || !strings.Contains(err.Error(), "another installation") {
+		t.Errorf("another database: %v, want it refused", err)
+	}
+}
+
+// The daemon is exempt from the fence, so it checks the address itself before
+// it takes its lease.
+func TestDaemonStartsOnNoForeignService(t *testing.T) {
+	f, _ := teammateRig(t, fenceForgedAddress, false)
+	sent := tokensSent(t)
+	out, _, err := execute(t, "orchestrator", "run", "--once")
+	wantForeignRefused(t, "the daemon", err, *sent)
+	if strings.Contains(out, "driving it as") || len(f.run.Executions()) != 0 {
+		t.Errorf("the daemon drove the id: %q, %d executions", out, len(f.run.Executions()))
+	}
+}
+
+// Without --once a refused address holds the daemon, which goes on by itself
+// once the published config is right.
+func TestDaemonGoesOnOnceTheAddressIsRight(t *testing.T) {
+	teammateRig(t, fenceForgedAddress, false)
+	fetch, reads := sharedFetch, 0
+	t.Cleanup(func() { sharedFetch = fetch })
+	sharedFetch = func(ctx context.Context, getenv func(string) string, now time.Time, name, gcp string) (*localcfg.Config, string, error) {
+		lc, note, err := fetch(ctx, getenv, now, name, gcp)
+		if reads++; err == nil && reads > 3 {
+			lc.CredentialsService.URL = fenceOwnAddress
+		}
+		return lc, note, err
+	}
+	var warned strings.Builder
+	o := &orchestratorRunOptions{interval: time.Millisecond}
+	o.stderr = func() io.Writer { return &warned }
+	lc, db, err := openDaemonBudget(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if reads != 4 || lc.CredentialsService.URL != fenceOwnAddress {
+		t.Errorf("went on after %d reads with %q, want the fourth and the own address", reads, lc.CredentialsService.URL)
+	}
+	if n := strings.Count(warned.String(), "nothing is started until the config is right"); n != 1 || !strings.Contains(warned.String(), "999999999999") {
+		t.Errorf("said %d times, want once with the cause: %s", n, warned.String())
+	}
+	reads = 0
+	ctx, cancel := context.WithCancel(t.Context())
+	o.interval = time.Hour
+	time.AfterFunc(50*time.Millisecond, cancel)
+	if lc, _, err := openDaemonBudget(ctx, o); lc != nil || err != nil && ctx.Err() == nil {
+		t.Errorf("a daemon stopped while it holds answered %v, %v", lc, err)
 	}
 }

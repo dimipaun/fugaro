@@ -133,7 +133,7 @@ func TestOrchestratorResumeRefusesATaskNamingNobody(t *testing.T) {
 	if err := s.WriteTask(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
-	d.env.lc.User = ""
+	f.rewriteConfig(t, "\nuser: someone@example.com\n", "\n")
 	tick := f.tickFor(t, d)
 	execs := len(f.run.Executions())
 

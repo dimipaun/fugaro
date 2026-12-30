@@ -6571,7 +6571,7 @@ func (e *noPoolError) Error() string { return e.line }
 type gonePoolError struct{ pools []string }
 
 func (e *gonePoolError) Error() string {
-	return fmt.Sprintf("the pool %q no longer exists; ask an operator to check the routing", strings.Join(e.pools, ", "))
+	return fmt.Sprintf("the pool %q is not published; ask an operator to check the routing", strings.Join(e.pools, ", "))
 }
 
 // noSlipError refuses a launch that requires a pool and cannot have a slip.
@@ -6841,14 +6841,17 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	if err != nil && sctx.Err() == nil && spec.Resumes == "" && !errors.Is(err, errSlipRouteAbsent) {
 		// A change published since this launch read its config: asked once more over
 		// the new table, and again only if that too is replaced meanwhile.
-		if env.rereadRouting(sctx, table) {
-			if err := env.chainRoutingGate(ctx, spec); err != nil {
+		if now := env.rereadRouting(sctx, table); now != nil {
+			if err := now.chainRoutingGate(ctx, spec); err != nil {
 				return nil, err
 			}
-			return runSlipEnv(ctx, env, spec, slug, account, serviceURL)
+			return runSlipEnv(ctx, now, spec, slug, account, serviceURL)
 		}
-		if gone, stranded := env.gonePools(ctx, table, launchCalledModels(ctx, env, spec), spec.Repo); stranded {
-			return nil, userErr("%w", &gonePoolError{gone})
+		// The service's own word on the launcher's pool names what they can fix.
+		if !errors.As(err, new(*multiplePoolsError)) && !errors.As(err, new(*noPoolError)) {
+			if gone, stranded := env.gonePools(ctx, table, launchCalledModels(ctx, env, spec), spec.Repo); stranded {
+				return nil, userErr("%w", &gonePoolError{gone})
+			}
 		}
 	}
 	if spec.Resumes == "" {

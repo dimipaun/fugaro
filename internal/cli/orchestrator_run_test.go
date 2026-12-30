@@ -1741,3 +1741,86 @@ func TestRunViewTellsNoPauseItCouldNotRead(t *testing.T) {
 		})
 	}
 }
+
+// slowRuns is a tick's read that waits for release, or for the tick to end.
+type slowRuns struct {
+	orchestrator.RunViewReader
+	during func(ctx context.Context) error
+}
+
+func (r slowRuns) Runs(ctx context.Context, ids []string) ([]orchestrator.RunReport, error) {
+	if err := r.during(ctx); err != nil {
+		return nil, err
+	}
+	return r.RunViewReader.Runs(ctx, ids)
+}
+
+// A cycle longer than the lease keeps it, and one that finds it taken ends.
+func TestDaemonBeatsTheLeaseDuringACycle(t *testing.T) {
+	stamp := func(t *testing.T, d *orchestratorDaemon) time.Time {
+		s, err := d.lease.Read(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.At
+	}
+	wait := func(ctx context.Context, done func() bool) error {
+		for range 500 {
+			if done() {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+		return errors.New("nothing happened during the cycle")
+	}
+	t.Run("kept", func(t *testing.T) {
+		f := newDaemonFixture(t)
+		d, _ := f.running(t, "")
+		d.beat = 10 * time.Millisecond
+		d.tick.Runs = slowRuns{d.tick.Runs, func(ctx context.Context) error {
+			was := stamp(t, d)
+			return wait(ctx, func() bool { return stamp(t, d).After(was) })
+		}}
+		if _, err := d.step(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("not for ever", func(t *testing.T) {
+		f := newDaemonFixture(t)
+		d, _ := f.running(t, "")
+		prev := cycleBeatLimit
+		t.Cleanup(func() { cycleBeatLimit = prev })
+		d.beat, cycleBeatLimit = 100*time.Millisecond, 10*time.Millisecond
+		d.tick.Runs = slowRuns{d.tick.Runs, func(ctx context.Context) error {
+			was := stamp(t, d)
+			// Past a second, the stamp's own resolution.
+			time.Sleep(1200 * time.Millisecond)
+			if now := stamp(t, d); now.After(was) {
+				t.Errorf("beaten at %s, past the limit", now)
+			}
+			return nil
+		}}
+		if _, err := d.step(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("lost", func(t *testing.T) {
+		f := newDaemonFixture(t)
+		d, _ := f.running(t, "")
+		d.beat = 10 * time.Millisecond
+		ended := false
+		d.tick.Runs = slowRuns{d.tick.Runs, func(ctx context.Context) error {
+			f.db.Set(d.lease.Path(), map[string]any{"holder": "20261109-101500-ffff", "at": time.Now().UTC().Format(time.RFC3339)})
+			err := wait(ctx, func() bool { return false })
+			ended = ctx.Err() != nil
+			return err
+		}}
+		if err := d.loop(f.ctx); err != nil || !ended {
+			t.Fatalf("a cycle whose lease was taken answered %v, ended by it: %v; want nil, true", err, ended)
+		}
+	})
+}
