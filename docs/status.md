@@ -38,6 +38,7 @@ As of 2026-12-30 (US Eastern), after release 0.52.0: read from `main` at `9fc4bc
 | console-fixes-dec | 40/40 | all tasks approved by the owner 2026-12-04 (docs/console-fixes-dec); feeds console 0.131.0 "Zwetschge" (owner 2026-12-08; no tag go; 0.130.0 "Zucchini" is released); FL8 merged (#4950); owner-run Checks 1010 and 1011 (1012 waived 2026-12-27) |
 | console-improvements | 46/46 | owner-run Checks 710 (re-record the Live and Graph goldens), 711 (read timings) and 712 (the wizard on a scratch project) |
 | console-windows | not counted | owner Check 119 |
+| craft-skills | 4/4 | owner-run Check 1840, after 0.54.0 and `fugaro update`; docs/craft-skills |
 | credentials-service | not counted | owner-run Check 92 (91, 94, 95 and 99 waived 2026-12-27) |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | doctor-by-role | 5/5 | owner-run Check 1290, after `fugaro update` on 0.50.0 (#6660); decisions D5300–D5309; docs/doctor-by-role |
@@ -120,7 +121,6 @@ As of 2026-12-30 (US Eastern), after release 0.52.0: read from `main` at `9fc4bc
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| craft-skills | 1/4 | T1 (draft #7508, in a run, `7d19`), then the other 2 tasks; D5520 answered; owner-run Check 1840 after its release; docs/craft-skills |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; its step 7 (owner-run) is due now: the window ended 2026-12-29 23:55 UTC. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
