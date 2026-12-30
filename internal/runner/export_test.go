@@ -630,3 +630,13 @@ func SetMemoryRoot(t *testing.T, dir string) {
 	memoryRoot = dir
 	t.Cleanup(func() { memoryRoot = prev })
 }
+
+// PublishRequestFile is publishRequestFile, the file an agent's step writes.
+const PublishRequestFile = publishRequestFile
+
+// SetEarlyPublishLimit bounds an early publish to d for the rest of t.
+func SetEarlyPublishLimit(t *testing.T, d time.Duration) {
+	prev := earlyPublishLimit
+	earlyPublishLimit = d
+	t.Cleanup(func() { earlyPublishLimit = prev })
+}

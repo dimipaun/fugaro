@@ -741,6 +741,7 @@ func (r *run) storeEnded(ctx context.Context, records []verify.Record) {
 	// — so a message written since the last poll is recorded pending rather
 	// than lost (F18, D2944). finalize does its own for the endings that do.
 	r.finalReadMessages(context.WithoutCancel(ctx))
+	r.settleEarlyPublish(ctx, "")
 	r.updateCost()
 	var fu *FollowUpSection
 	if r.follow != nil {

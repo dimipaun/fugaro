@@ -165,6 +165,9 @@ func (r *run) afterStage(ctx context.Context, stage string) {
 		}
 	}()
 	r.noteVerify()
+	// Deferred, so it follows every branch below: one of them opens the draft
+	// an early publish waits for.
+	defer r.boundaryPublish(ctx, stage)
 	if ctx.Err() != nil || r.pr.gone {
 		return
 	}
