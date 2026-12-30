@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -477,5 +478,176 @@ func TestUpdateListsRepositoriesOnOldNames(t *testing.T) {
 		if !strings.Contains(todo, anywhereSandbox+": "+want) {
 			t.Errorf("the To do list does not say %q:\n%s", want, todo)
 		}
+	}
+}
+
+// clash is a machine and a bucket on the old names that changed the same key of
+// both documents since this machine's base, and each one other key.
+func (p *pinRig) clash(t *testing.T) (project, repos string) {
+	t.Helper()
+	p.oldBucket(t)
+	p.oldFiles(t)
+	setConfigJoined(t, p.cfg, func(s string) string {
+		// Deprecated, and no pull takes a config that sets it.
+		s = strings.Replace(s, "build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }\n", "", 1)
+		s = strings.Replace(s, oldJobShapesBlock, oldJobShapesBlock+"  mine: { cpu: 2, memory: 6Gi }\n", 1)
+		return s + "max_parallel: 25\n"
+	})
+	unpublished(t, "defaults:\n", "defaults:\n  rigor: { default: pro }\n")
+	unpublished(t, "agent: { model:", "agent: { review_rounds: 3, model:")
+	project = strings.Replace(string(p.projectBytes), "max_parallel: 20", "max_parallel: 30", 1) + oldJobShapesBlock + "  theirs: { cpu: 2, memory: 7Gi }\n"
+	repos = strings.NewReplacer("defaults:\n", "defaults:\n  rigor: { default: poc }\n", "sh test.sh", "sh teammate.sh").Replace(toOldRepos.Replace(testProjectLayer))
+	p.moveProject(t, []byte(project))
+	p.moveRepos(t, repos)
+	return project, repos
+}
+
+// TestPullSettlesAClashOnTheOldNames: `update` sends a key changed here and in
+// the bucket to `config pull`, which used to send old names back to `update`.
+func TestPullSettlesAClashOnTheOldNames(t *testing.T) {
+	for side, want := range map[string]struct{ parallel, rigor string }{
+		"--ours":   {"max_parallel: 25", "default: pro"},
+		"--theirs": {"max_parallel: 30", "default: poc"},
+	} {
+		for _, first := range []string{"update", "config pull"} {
+			t.Run(first+" then "+side, func(t *testing.T) {
+				p := newPinRig(t)
+				project, repos := p.clash(t)
+				if first == "update" {
+					if _, _, err := executeStdin(t, "", "update"); err == nil || !strings.Contains(err.Error(), "run fugaro config pull") {
+						t.Fatalf("update = %v, want it to name config pull", err)
+					}
+				}
+				cfg, layer := readWhole(t, p.cfg), readWhole(t, localLayerPath(t))
+				if _, _, err := executeStdin(t, "", "config", "pull"); err == nil || !strings.Contains(err.Error(), "settle with --ours or --theirs") {
+					t.Fatalf("config pull = %v, want the conflict", err)
+				}
+				if readWhole(t, p.cfg) != cfg || readWhole(t, localLayerPath(t)) != layer {
+					t.Error("a refused pull wrote a file")
+				}
+
+				out, errOut, err := executeStdin(t, "", "config", "pull", side)
+				if err != nil {
+					t.Fatalf("config pull %s: %v\n%s%s", side, err, out, errOut)
+				}
+				if p.object(t, infra.ProjectConfigObject) != project || p.object(t, config.ReposKey) != repos {
+					t.Error("the pull published")
+				}
+				p.newNames(t)
+				if len(backups(t, p.cfg)) == 0 || len(backups(t, localLayerPath(t))) == 0 {
+					t.Error("the pull kept no backup")
+				}
+
+				p.update(t)
+				settled := settingsGenerations(t, p.bucket, nil)
+				for key, values := range map[string][]string{
+					infra.ProjectConfigObject: {want.parallel, "6Gi", "7Gi", "\njob_shapes:"},
+					config.ReposKey:           {want.rigor, "review_rounds: 3", "sh teammate.sh", "\ntemplates:", "default_template: svc"},
+				} {
+					for _, v := range values {
+						if got := p.object(t, key); !strings.Contains(got, v) {
+							t.Errorf("%s lost %q:\n%s", key, v, got)
+						}
+					}
+				}
+				p.update(t)
+				for key, gen := range settingsGenerations(t, p.bucket, nil) {
+					if gen != settled[key] {
+						t.Errorf("a further update wrote %s again", key)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestUnrecordedSettingsOnOldNamesAreSettledByPull: with no recorded generation
+// every way on that `update` names works.
+func TestUnrecordedSettingsOnOldNamesAreSettledByPull(t *testing.T) {
+	for _, ours := range []bool{false, true} {
+		t.Run(map[bool]string{false: "the published", true: "ours"}[ours], func(t *testing.T) {
+			p := newPinRig(t)
+			p.oldBucket(t)
+			p.oldFiles(t)
+			setConfigJoined(t, p.cfg, func(s string) string {
+				s = strings.Replace(s, "build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }\n", "", 1)
+				return strings.Replace(s, `layer_generation: "`+strconv.FormatInt(p.layerGen, 10)+"\"\n", "", 1)
+			})
+			unpublished(t, "defaults:\n", "defaults:\n  rigor: { default: pro }\n")
+			if _, _, err := executeStdin(t, "", "update"); err == nil || !strings.HasSuffix(err.Error(), "fugaro config pull takes the published, with --ours it keeps yours") {
+				t.Fatalf("update = %v", err)
+			}
+			args := []string{"config", "pull"}
+			if ours {
+				args = append(args, "--ours")
+			}
+			if out, errOut, err := executeStdin(t, "", args...); err != nil {
+				t.Fatalf("%v: %v\n%s%s", args, err, out, errOut)
+			}
+			p.update(t)
+			settingsGenerations(t, p.bucket, nil)
+			if got := p.object(t, config.ReposKey); strings.Contains(got, "default: pro") != ours {
+				t.Errorf("the published settings hold:\n%s", got)
+			}
+		})
+	}
+}
+
+// TestPullNamesAFileItCannotRename: the file with both names, and the edit.
+func TestPullNamesAFileItCannotRename(t *testing.T) {
+	p := newPinRig(t)
+	p.clash(t)
+	writeFileText(t, localLayerPath(t), readWhole(t, localLayerPath(t))+"templates: {}\n")
+	cfg, layer := readWhole(t, p.cfg), readWhole(t, localLayerPath(t))
+	_, _, err := executeStdin(t, "", "config", "pull", "--ours")
+	if err == nil || !strings.Contains(err.Error(), localLayerPath(t)+": profiles and templates are both set: keep one") {
+		t.Errorf("config pull = %v", err)
+	}
+	if readWhole(t, p.cfg) != cfg || readWhole(t, localLayerPath(t)) != layer {
+		t.Error("the refused pull wrote a file")
+	}
+}
+
+// TestAgentPullStillRefusesOldNames: the old names are the owner's to settle.
+func TestAgentPullStillRefusesOldNames(t *testing.T) {
+	for _, files := range []string{"old", "new"} {
+		t.Run(files+" files", func(t *testing.T) {
+			p := newPinRig(t)
+			p.oldBucket(t)
+			if files == "old" {
+				p.oldFiles(t)
+			}
+			t.Setenv("CLAUDECODE", "1")
+			cfg, layer := readWhole(t, p.cfg), readWhole(t, localLayerPath(t))
+			for _, side := range []string{"--ours", "--theirs"} {
+				if _, _, err := executeStdin(t, "", "config", "pull", side); err == nil || !strings.Contains(err.Error(), oldJobShapesRefusal) {
+					t.Errorf("config pull %s = %v, want the refusal", side, err)
+				}
+			}
+			if readWhole(t, p.cfg) != cfg || readWhole(t, localLayerPath(t)) != layer {
+				t.Error("the refused pull wrote a file")
+			}
+		})
+	}
+}
+
+// TestPullIsFencedOnTheOldNames: the root's fence passes a config it cannot
+// load, so the pull asks again once it reads the old names.
+func TestPullIsFencedOnTheOldNames(t *testing.T) {
+	for _, names := range []string{"old", "new"} {
+		t.Run(names, func(t *testing.T) {
+			r, db := stampGuardRig(t)
+			fakeTerminal(t)
+			stampNode(db, "9.0.0")
+			if names == "old" {
+				oldConfigFile(t, r.cfg)
+			}
+			cfg, before, seeded := readWhole(t, r.cfg), db.Value("/"), len(r.gcs.Requests())
+			refuseBelowTheStamp(t, "9.0.0", "config", "pull", "--theirs")
+			if readWhole(t, r.cfg) != cfg || len(backups(t, r.cfg)) != 0 {
+				t.Error("a pull the fence refused wrote the config")
+			}
+			nothingWritten(t, r, db, before, seeded)
+		})
 	}
 }

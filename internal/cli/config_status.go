@@ -179,7 +179,7 @@ func (s *cfgSession) base(ctx context.Context, d *cfgDoc) (data []byte, known bo
 // project keys of the config (never a personal one).
 func (s *cfgSession) workingCopy(d *cfgDoc, base []byte) ([]byte, error) {
 	if d.name == docLayer {
-		return d.ours, nil
+		return currentRepos(d.ours), nil
 	}
 	return projectOurs(s.lc, "", base)
 }
@@ -497,6 +497,14 @@ func newConfigPullCmd() *cobra.Command {
 			if err != nil {
 				return userErr("nothing was pulled: %v", err)
 			}
+			// `update` sends a clash here, before it has published the new names.
+			if agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())) == "" {
+				defer config.ReadOldNames()()
+				// The root's own fence passes a config it cannot load.
+				if err := fenceCommand(cmd); err != nil {
+					return err
+				}
+			}
 			ctx := cmd.Context()
 			s, err := openCfgSession(ctx, "")
 			if err != nil {
@@ -504,6 +512,12 @@ func newConfigPullCmd() *cobra.Command {
 			}
 			s.warn = cmd.ErrOrStderr()
 			defer s.b.Close()
+			if config.ReadsOldNames() {
+				// Names the file and the edit, where a rename needs a person.
+				if _, err := filesToRename(policyConfigPath(s.lc), s.lc.Name); err != nil {
+					return err
+				}
+			}
 			plan := make([]*pullPlan, 0, 2)
 			// The project config first: the repo settings are judged against it.
 			for _, d := range slices.Backward(s.docs("")) {
@@ -527,6 +541,11 @@ func newConfigPullCmd() *cobra.Command {
 			// Every document is judged before the first is written, so a conflict
 			// in one leaves both working copies as they were. The repo settings are
 			// written first: a failed write never leaves old ones beside a new config.
+			if len(plan) > 0 && config.ReadsOldNames() {
+				if err := renameThisMachinesFiles(cmd.OutOrStdout(), policyConfigPath(s.lc), s.lc.Name); err != nil {
+					return err
+				}
+			}
 			for _, p := range slices.Backward(plan) {
 				if err := s.applyPull(p, cmd.OutOrStdout()); err != nil {
 					return err

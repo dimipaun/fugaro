@@ -59,12 +59,13 @@ One capability, so no capability map: neither half can ship without the other an
 | D5495 | May an agent's session publish the two documents when only the keys are renamed? | **No, the owner's terminal only.** Not the recommendation. An agent's update stops before changing anything while a published document has an old key, and says to run `fugaro update` in your own terminal. |
 | D5496 | An update that stops before the policy is raised leaves F22's window open. Warn, or change the order? | **Warn in the release notes** (2026-12-29). As recommended: the window is short, and a rerun closes it. |
 | D5497 | Should resume and `--retry` read the project's current settings, so that a run stored before the update survives it (R13)? | **No, keep the plan** (2026-12-29). Not the recommendation. Such a task is launched again. |
+| D5498 | A key changed both here and in a bucket on the old names has no way out: `update` says `config pull`, which refuses old names. Should `config pull` read them? | **Yes, let `config pull` read them** (2026-12-30). As recommended. It publishes nothing; the next `update` does. A coding agent's session is still refused. |
 
 ## Resolutions
 
 - **R1.** Same window as every earlier policy bump, named by `update`'s existing in-flight line. The spec's "not affected" becomes: its record, ledger and counters are not touched; a model call or a proxied git call may be refused until the service is moved.
 - **R2.** `update`, `setup` and `restore` rename the project config and the repo settings as text, in three places:
-  - **On read.** One switch, on for these three commands only, makes `localcfg`'s read of the config, the read of the repo settings file, and the reads of the two published documents rename in memory. Every later read in the command gets the new names, so the fence, `--check`, `--plan-only`, the pin and a checkout with no local config all work. For every other command the switch is off and an old key is refused.
+  - **On read.** One switch, on for these three commands, `budget kill` and the owner's `config pull` (D5498), makes `localcfg`'s read of the config, the read of the repo settings file, and the reads of the two published documents rename in memory. Every later read in the command gets the new names, so the fence, `--check`, `--plan-only`, the pin and a checkout with no local config all work. For every other command the switch is off and an old key is refused.
   - **On disk.** After the fence and before the pin, with a backup and one printed line.
   - **On publish.** "Is there anything to publish" compares with the bucket's **original** bytes, so the renamed document is written.
 
