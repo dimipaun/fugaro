@@ -133,8 +133,10 @@ func (r *Repo) PushFastForward(ctx context.Context, branch, sha string) error {
 		pushFFSeam()
 	}
 	// No --force of any kind, and sha is plain hex, so no "+" either: the
-	// remote itself refuses a non-fast-forward.
-	_, err = r.git(ctx, "-c", "protocol.ext.allow=never", "push", "--quiet", "--", url, sha+":"+ref)
+	// remote itself refuses a non-fast-forward. trueHistory: git sends the
+	// commits it walks, so they must be the ones ScanRange read.
+	env, prefix := r.trueHistory()
+	err = r.gitRun(ctx, env, prefix, nil, nil, "-c", "protocol.ext.allow=never", "push", "--quiet", "--", url, sha+":"+ref)
 	if err == nil {
 		return nil
 	}
@@ -270,14 +272,21 @@ func (r *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 	return r.isAncestor(ctx, a, b)
 }
 
+// trueHistory is the environment and prefix of a git that reads each commit's
+// parents and tree from the commit itself: the agent can write a graft, a
+// replacement ref and a commit-graph that each say otherwise.
+func (r *Repo) trueHistory() (env, prefix []string) {
+	return append(r.processEnv(), "GIT_GRAFT_FILE="+os.DevNull), append(slices.Clone(noHooks), "-c", "core.commitGraph=false", "--no-replace-objects")
+}
+
 // isAncestor reports whether a is an ancestor of b (or b itself). A commit
 // the checkout does not have is no ancestor. Any other failure, a
 // cancelled context or a timeout among them, is an error, never a "no".
 // The agent can forge an ancestry with a replacement ref, a graft or a
-// commit-graph: none is read, as in MergeBase.
+// commit-graph: none is read (trueHistory).
 func (r *Repo) isAncestor(ctx context.Context, a, b string) (bool, error) {
-	env := append(r.processEnv(), "GIT_GRAFT_FILE="+os.DevNull)
-	err := r.gitRun(ctx, env, noHooks, nil, nil, "-c", "core.commitGraph=false", "--no-replace-objects", "merge-base", "--is-ancestor", "--end-of-options", a, b)
+	env, prefix := r.trueHistory()
+	err := r.gitRun(ctx, env, prefix, nil, nil, "merge-base", "--is-ancestor", "--end-of-options", a, b)
 	switch {
 	case err == nil:
 		return true, nil
@@ -305,6 +314,10 @@ func exitCode(err error) int {
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		return ee.ExitCode()
+	}
+	var fe fencedExit
+	if errors.As(err, &fe) {
+		return int(fe)
 	}
 	return -1
 }

@@ -37,6 +37,10 @@ func TestLocalWorktree(t *testing.T) {
 	// git-lfs's own command, so hardening lets it through.
 	testutil.Git(t, repo.Dir, "config", "filter.lfs.process", "git-lfs filter-process")
 	testutil.Git(t, repo.Dir, "config", "filter.lfs.required", "true")
+	global := filepath.Join(t.TempDir(), "gitconfig") // `git lfs install` writes it outside the repository too
+	testutil.Git(t, repo.Dir, "config", "--file", global, "filter.lfs.process", "git-lfs filter-process")
+	testutil.Git(t, repo.Dir, "config", "--file", global, "filter.lfs.required", "true")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	t.Setenv("PATH", lfsStub(t)+string(filepath.ListSeparator)+os.Getenv("PATH"))
 	testutil.Git(t, repo.Dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone")) // a fetch would fail
 	dir := filepath.Join(t.TempDir(), "build")
@@ -233,5 +237,88 @@ func TestRemoveLocalWorktreeUnderACancelledContext(t *testing.T) {
 	}
 	if left := testutil.Git(t, repo.Dir, "worktree", "list", "--porcelain"); strings.Contains(left, "build") {
 		t.Fatalf("still registered:\n%s", left)
+	}
+}
+
+// The agent can write each of these, and each would change a file's bytes.
+func TestLocalWorktreeIgnoresPlantedConversion(t *testing.T) {
+	for name, plant := range map[string]func(t *testing.T, repo *Repo){
+		"info/attributes": func(t *testing.T, repo *Repo) {
+			testutil.WriteFiles(t, repo.Dir, map[string]string{".git/info/attributes": "*.txt text eol=crlf\n"})
+		},
+		"config": func(t *testing.T, repo *Repo) {
+			testutil.Git(t, repo.Dir, "config", "core.autocrlf", "true")
+		},
+		"the home directory's attributes": func(t *testing.T, repo *Repo) {
+			home := t.TempDir()
+			testutil.WriteFiles(t, home, map[string]string{".config/git/attributes": "*.txt text eol=crlf\n"})
+			t.Setenv("HOME", home)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			defer Harden()()
+			sha := localCommit(t, repo, map[string]string{
+				".gitattributes": "*.bat text eol=crlf\n", "a.txt": "a\n", "a.bat": "a\n",
+			})
+			plant(t, repo)
+			dir := filepath.Join(t.TempDir(), "build")
+			if err := repo.LocalWorktree(ctx, nil, sha, dir); err != nil {
+				t.Fatal(err)
+			}
+			wantFile(t, filepath.Join(dir, "a.txt"), "a\n")
+			wantFile(t, filepath.Join(dir, "a.bat"), "a\r\n") // the commit's own attributes hold
+		})
+	}
+}
+
+// A `version` command may read tags, history, branches and the remote.
+func TestLocalWorktreeReadsTheRepository(t *testing.T) {
+	repo, _ := setup(t)
+	defer Harden()()
+	testutil.Git(t, repo.Dir, "tag", "v1.0.0")
+	sha := localCommit(t, repo, map[string]string{"a.txt": "a\n", "sub/run.sh": "#!/bin/sh\n"})
+	dir := filepath.Join(t.TempDir(), "build")
+	if err := repo.LocalWorktree(ctx, nil, sha, dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"rev-list", "--count", "HEAD"},
+		{"rev-list", "--count", "origin/main..HEAD"},
+		{"remote", "get-url", "origin"},
+		{"describe", "--tags", "--long", "--dirty"},
+	} {
+		if got, want := testutil.Git(t, dir, args...), testutil.Git(t, repo.Dir, args...); got != want {
+			t.Errorf("git %v = %q, want %q", args, got, want)
+		}
+	}
+	if got := testutil.Git(t, dir, "status", "--porcelain"); got != "" {
+		t.Errorf("the worktree is not clean:\n%s", got)
+	}
+}
+
+// Removing a worktree deletes nothing behind a link the agent put in its administration.
+func TestRemoveWorktreeFollowsNoLink(t *testing.T) {
+	for name, link := range map[string]string{"all worktrees": ".git/worktrees", "one worktree": ".git/worktrees/x"} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			sha := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+			target := t.TempDir()
+			testutil.WriteFiles(t, target, map[string]string{"keep/f": "f\n", "f": "f\n"})
+			at := filepath.Join(repo.Dir, link)
+			if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, at); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(t.TempDir(), "build")
+			_ = repo.LocalWorktree(ctx, nil, sha, dir) // may refuse the link
+			if err := repo.RemoveWorktree(ctx, nil, dir); err != nil {
+				t.Fatal(err)
+			}
+			wantFile(t, filepath.Join(target, "keep", "f"), "f\n")
+			wantFile(t, filepath.Join(target, "f"), "f\n")
+		})
 	}
 }
