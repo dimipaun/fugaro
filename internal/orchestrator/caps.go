@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -167,6 +168,22 @@ func CountsOfAll(states []State, now time.Time) Counts {
 		c = c.Plus(CountsOf(s, now))
 	}
 	return c
+}
+
+// own is the states without the work a teammate's daemon starts: the backlog is
+// everybody's, and each person's runs take their own slots.
+func (c Caps) own(states []State) []State {
+	out := make([]State, 0, len(states))
+	for _, s := range states {
+		theirs := map[string]bool{}
+		for _, w := range s.WorkItems {
+			theirs[w.ID] = c.notMine(w) != ""
+		}
+		s.WorkItems = slices.DeleteFunc(slices.Clone(s.WorkItems), func(w WorkItem) bool { return theirs[w.ID] })
+		s.Intents = slices.DeleteFunc(slices.Clone(s.Intents), func(it Intent) bool { return theirs[IntentItem(it.ID)] })
+		out = append(out, s)
+	}
+	return out
 }
 
 // Room reports whether one more run may start beside the ones this cycle has

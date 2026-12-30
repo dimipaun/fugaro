@@ -44,7 +44,7 @@ func TestPublicationEarlyE2E(t *testing.T) {
 	a, b := approvedItem("a", now), approvedItem("b", now)
 	a.Publish, b.PublicationsFrom = []string{"api"}, []string{"a:api"}
 	a.Approved.SpecDigest, b.Approved.SpecDigest = specDigest(a), specDigest(b)
-	f.putState(t, orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, Rev: 1, AgentID: "aurora",
+	f.putState(t, orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, Rev: 1, AgentID: orchestratorTestID,
 		Role: orchestrator.RoleOrchestrator, Goal: "g", WorkItems: []orchestrator.WorkItem{a, b}})
 	cycle := func() {
 		t.Helper()
@@ -111,18 +111,18 @@ func TestPublicationEarlyE2E(t *testing.T) {
 	}
 }
 
-// waitForPublication answers the first record in store that holds api. The
-// runner reads a request, and saves its result, at polls ten seconds apart.
+// waitForPublication answers the first record in store that holds api as
+// published. The runner reads a request, and saves its result, at polls ten seconds apart.
 func waitForPublication(t *testing.T, store *runstore.Store) *runstore.Record {
 	t.Helper()
-	for deadline := time.Now().Add(time.Minute); ; time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(50 * time.Millisecond) {
 		rec, err := store.ReadRecord(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, found, err := rec.FindPublication("api"); err != nil {
+		if p, found, err := rec.FindPublication("api"); err != nil {
 			t.Fatal(err)
-		} else if found {
+		} else if found && p.Status == runstore.PublicationPublished {
 			return rec
 		}
 		if time.Now().After(deadline) {

@@ -86,10 +86,12 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// orchestratorTestID is the orchestrator id every fixture here acts on: the
-// selected project's name (the project config says aurora), which is what the
-// commands derive it from.
-const orchestratorTestID = "aurora"
+// orchestratorTestProject is the fixtures' project, and orchestratorTestID the
+// orchestrator a command acts on there: the own one of the config's user.
+const (
+	orchestratorTestProject = "aurora"
+	orchestratorTestID      = orchestratorTestProject + "~someone-example-com"
+)
 
 // orchestratorTestNow is the server time the fixture's database answers in its
 // Date header and the stamp every seeded document is written with, so a run
@@ -370,9 +372,13 @@ func TestStateBriefFencesAndCleansStoredText(t *testing.T) {
 // command under test reads a document the tree would have written.
 func seedOrchestratorShard(t *testing.T, f *budgetFixture, path string, items ...orchestrator.WorkItem) {
 	t.Helper()
+	owner := orchestratorTestID
+	if strings.HasSuffix(path, "/"+orchestrator.BacklogNode) {
+		owner = orchestratorTestProject
+	}
 	raw, err := orchestrator.EncodeState(orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
-		AgentID:       orchestratorTestID,
+		AgentID:       owner,
 		Role:          orchestrator.RoleOrchestrator,
 		WorkItems:     items,
 	})

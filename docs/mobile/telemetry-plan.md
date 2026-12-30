@@ -21,6 +21,8 @@ statement the app shows and the `/privacy/` URL it carries are in
 to a link opener, and `mobile/src/app/root.js` renders both as the shell's **last child**
 (`SHELL.NOTICE`) — after the body, so the fourth element while the demo banner is on —
 because the app has no settings screen and the shell is the sentence's only surface.
+**Amended 2026-12-29: the shell's line is gone.** The app's About page shows a short text
+(`CRASH_NOTICE`), and a button that opens the privacy page, which holds the full statement.
 **The owner's ruling of 2026-10-30 (D731) landed between P7.1b and this task:
 it supersedes D255** — crash reports on by default and opt-out, Analytics dropped from
 the app — **and orders P7.2 and §7.4 amended before they are built.** That amendment is

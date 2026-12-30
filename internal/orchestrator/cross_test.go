@@ -229,6 +229,20 @@ func TestTickWaitsOnOtherOrchestrator(t *testing.T) {
 		}
 	})
 
+	t.Run("a reference to the project's old queue finds the item that moved here", func(t *testing.T) {
+		me := daemonID + "~me"
+		done := workItemOf("wi-2")
+		done.Phase = orchestrator.PhaseDone
+		s := o6Node(t, now, own(daemonID+"/wi-2"), done)
+		s.AgentID = me
+		h := crossTick(t, s, now, &crossReader{}, runID)
+
+		h.step()
+		if !slices.Equal(h.launcher.asked, []string{runID}) {
+			t.Fatalf("the cycle started %v, and wi-2 is done in this queue", h.launcher.asked)
+		}
+	})
+
 	t.Run("a reference to this orchestrator's own item is read off its own nodes", func(t *testing.T) {
 		reader := &crossReader{}
 		done := workItemOf("wi-2")
@@ -468,7 +482,10 @@ func crossTick(t *testing.T, s orchestrator.State, now time.Time, cross orchestr
 	t.Helper()
 	f := gcpfake.NewRTDB(t)
 	db := rtdbClient(t, f)
-	node := mustNode(t, db, nil)
+	node, err := orchestrator.NewNode(orchestrator.NodeOptions{DB: db, AgentID: s.AgentID, Role: orchestrator.RoleOrchestrator})
+	if err != nil {
+		t.Fatal(err)
+	}
 	mustSaveState(t, node, s)
 
 	h := &harness{

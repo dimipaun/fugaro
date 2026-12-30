@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
@@ -66,6 +67,9 @@ type orchestratorRunLister struct {
 	lc   *localcfg.Config
 	env  *cloudEnv
 	warn io.Writer
+	// mine are the names this daemon's person launches under: a teammate's run
+	// is their daemon's to adopt.
+	mine []string
 	// breakers is fed by the execution reads, whose failures are only warned.
 	breakers *orchestrator.Breakers
 	// now is the machine's clock, read for the listing's window and a lost run's
@@ -139,6 +143,9 @@ func (l *orchestratorRunLister) runInFlight(ctx context.Context, repo, slug, run
 		return orchestrator.RunInFlight{}, false
 	case err != nil:
 		l.warnf("the run %s/%s is not adopted: its task could not be read: %s", slug, task.ShortRun(runID), safetext.OneLine(err.Error()))
+		return orchestrator.RunInFlight{}, false
+	}
+	if !slices.ContainsFunc(l.mine, func(me string) bool { return strings.EqualFold(me, spec.RequestedBy) }) {
 		return orchestrator.RunInFlight{}, false
 	}
 	launch, err := s.ReadLaunch(ctx)

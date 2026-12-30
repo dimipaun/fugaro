@@ -50,7 +50,7 @@ func storedBacklogState(t *testing.T, f *budgetFixture) orchestrator.State {
 	t.Helper()
 	v := f.db.Value(orchestratorPath(t, orchestrator.BacklogNode))
 	if v == nil {
-		return orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator}
+		return orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestProject, Role: orchestrator.RoleOrchestrator}
 	}
 	raw, err := json.Marshal(v)
 	if err != nil {

@@ -25,7 +25,7 @@ demo, so that a Google Play reviewer -- who has no project to pair a phone
 with -- can reach everything the app shows. It runs the app's own code
 on fixed sample data (`src/demo/`), it can never touch the network, secure
 storage or a credential (`src/demo/safety.test.js`), and every screen it draws
-says "Demo mode: sample data" with an always-visible way out (the shell,
+says "Sample data" with an always-visible way out (the shell,
 `src/app/root.js`). **How to enter it** is the section below.
 
 **The store path is here too (Task P4.4, added 2026-10-19).** The MVP is
@@ -143,19 +143,17 @@ module plugged in by `index.js` at the bottom of the tree.
 2. Tap **Try the demo**. There is nothing to set up first -- no account, no
    pairing, no sign-in and no network -- and the demo runs entirely on the
    phone, on fixed sample data.
-3. Every screen now carries the banner **"Demo mode: sample data"** and the
-   control **"Leave demo mode"**. Tap it to leave; the app is exactly as it was
+3. Every screen now carries the banner **"Sample data"** and the
+   control **"Leave"**. Tap it to leave; the app is exactly as it was
    before, and tapping "Try the demo" again starts the same demo from the
    beginning.
 
-What a reviewer sees, and why each part is the app rather than a picture of it:
-the sentences the phone sent (with the ids its own client minted), the consumer's
-replies verified by the app's MAC code, spoken and acked; the orchestrator's
-heartbeat read by P1.4's presence rule; the question P6.5 is holding; and a
-destructive command whose read-back and confirmation go through P6.2's state
-machine -- including the refusal a second tap gets. The strings, and the three
-fences, are `src/demo/`'s; the words the owner pastes into the Play form are
-`docs/mobile/play-review-access.md`.
+What a reviewer sees: a project with what is waiting for them, what is running and
+what finished today. Tapping the waiting item asks whether to cancel a run, and
+"Cancel the run" goes through P6.2's state machine, as a signed write. The sample
+utterances, replies and heartbeat still pass through the app's own code on the way
+in; no screen draws them until a real project's does. The words the owner pastes
+into the Play form are `docs/mobile/play-review-access.md`.
 
 ## The layout
 
@@ -170,10 +168,12 @@ fences, are `src/demo/`'s; the words the owner pastes into the Play form are
 | `assets/` | The app's icons (the owner's task of 2026-10-21): `icon.png` and `adaptive-icon.png` are **byte copies** of `brand/app-icon-1024.png` (the opaque master — iOS refuses an icon with transparency) and `brand/app-icon-android-foreground-1024.png` (the transparent adaptive-icon foreground), which `scripts/gen-brand-icons.py` writes from `brand/fugaro-logo.png` alone — the masters are never edited by hand, and neither is this copy: change an icon by re-running the script and copying again, and `src/app-config.icons.test.js` fails on the bytes if it is forgotten. The splash shows the same `icon.png` over the masters' own ground colour, so the app's first screen is the logo on the brand's dark ground. |
 | `src/accounts/` | The account store: the installation tuple (`account.js`), the two items (`secret.js`), the secure store (`secure-store.js`), the settings store and its fences (`settings.js`), the per-account listeners and caches (`resources.js`), the store itself (`store.js`), and the two device ports (`expo-secure-store.js`, `expo-async-storage.js`). `index.js` is the one door. |
 | `src/accounts-screen/` | The accounts screen (mobile sign-in plan, S4): the signed-in identities of `src/identity/`, not `src/accounts/`'s installations, and deleting one for good (R17 of [the pairing rules](../docs/mobile-identity-pairing/pairing-rules.md#rules)). The controller (`controller.js`) and the tree (`screen.js`), behind `index.js`. Opened from `src/pairing-screen/`. |
-| `src/app/root.js` | The root shell. Renders the current account's id, and nothing else an installation was built from; while demo mode is on it draws the banner and the way out on **every** screen, above whatever the screen holds. |
+| `src/app/root.js` | The root shell: which screen is drawn, the menu and About, the phone's bars, and the page for a shared text. While demo mode is on it draws the banner and the way out on **every** screen. |
+| `src/app/page.js`, `src/app/pages.js` | What every page over the home screen does (the back control, and telling a screen reader), and the shell's own pages: the menu, About, and a text shared from another app, which can be copied and not sent yet. |
+| `src/kit/` | The one look: the light and dark colours, the type and the pieces every screen is built from. |
 | `src/app/pairing-pages.js` | The paired projects, the pairing, the accounts and the sign-in put together: the first screen's part and the page over it, what the phone's back control does, and the read when the app is in front again. The entry passes in the device; the test draws the pages over a small renderer. |
 | `src/app/startup.js` | The guarded startup and the root error boundary (added 2026-10-21, after the Android launch crash): `startup.root(build)` builds the app inside a `try` and renders the failure screen if it throws, `report(error, what)` is the same door for a failure that arrives later, `guard(what, run)` wraps one step the app runs later -- a tap handler, an async startup step -- and catches **both** its synchronous throw and its rejected promise, because a handler runs from the platform's event loop and not from any `try` in this file, and `failureDetails`/`createFailureScreen` turn anything thrown -- a string, `undefined`, a circular object -- into what the phone shows: the step, the message, and a selectable "Copy details" line. `React` arrives as an argument that must carry `Component`, because an error boundary is a class. `src/app/startup.test.js` drives it with a fake React, a renderer and all. |
-| `src/app/first-screen.js` | The first screen: what the app is waiting for, the "Try the demo" control, and the slot (`pairingScreen`) for `src/pairing-screen/`'s part -- above the demo control, never instead of it. |
+| `src/app/first-screen.js` | The first screen of a phone with no project: scan a code, the "Try the demo" control, and what the phone's accounts have to bring back. |
 | `src/demo/` | Demo mode (the owner's ruling of 2026-10-19): the fixed sample data (`sample.js`), the placeholder key source (`keys.js`), the transport that plants the consumer's side in the port double (`transport.js`), the controller (`index.js`) and the screen (`screen.js`). `safety.test.js` is the scan that holds the three fences (no network, no secure storage, no credential). |
 | `src/mailbox/` | The mailbox client: the write paths and their key rules (`paths.js`), the app's SHA-256 and HMAC (`sha256.js`, `mac.js`), the redactor's seam (`redact.js`), the database port and its double (`store.js`), the connection port and its double and the offline gate's decision (`connection.js`, `gate.js` — P6.10/D167), the audio stub (`speaker.js`) and the client itself (`client.js`). `index.js` is the one door; `write-path.test.js` is the scan that enforces the one-write-path claim; `mutation-proof.sh` proves the guards; `README.md` is the module's own rule sheet. |
 | `src/feed/` | The feed reader: the four granted families and the gate every read passes (`paths.js`), the wire node shapes (`nodes.js`), the contract's document rules (`document.js`) and the two figures the phone recomputes (`recompute.js`), the screen's rules (`view.js`) and the reader itself (`reader.js`). `index.js` is the one door; `fixtures/nodes.js` is the synthetic recording the tests read. |
@@ -184,7 +184,7 @@ fences, are `src/demo/`'s; the words the owner pastes into the Play form are
 | `src/projects-screen/` | The projects list and one project's page (mobile sign-in plan, S7), and what a signed-in account has and this phone has not, to bring back or to forget (S8), over the paired projects of `src/pairing-screen/projects.js`: the controller (`controller.js`) and the trees (`screen.js`), behind `index.js`. Mounted by `src/app/pairing-pages.js`. |
 | `src/password-screen/` | The email and password screen (mobile sign-in plan, S2): sign in, create an account, confirm the address, reset the password. One controller per visit (`controller.js`) and the tree (`screen.js`), behind `index.js`; the requests are `src/identity/password.js`'s, through the identity store. Opened from `src/pairing-screen/`. |
 | `with-optional-camera.js` | The config plugin that marks the camera optional on Android, so that Play still offers the app to a device with none. The camera and microphone answers are in `app.config.js`, and `src/app-config.camera.test.js` reads both platforms' resolved ones: it is skipped until `npm ci` has run. |
-| `src/pairing-screen/` | The pairing screens (mobile sign-in plan, S6): an opened invitation or a scanned code to a paired project. The links (`links.js`), the paired projects (`projects.js`, which also opens their sessions again after a restart, restores one through `src/continuity/`, and keeps the account's synced list in line with each project's `mobile.sync`), the camera (`scanner.js`, over `expo-camera`: QR codes only, asked for on a tap on Scan), the controller (`controller.js`), the tree (`screen.js`) and the pieces it shares with `src/projects-screen/` (`kit.js`), behind `index.js`. **Mounted only by a build with a secure random source** (`src/app/secure-random.js`, over `expo-crypto`); a build with no camera module offers no scan. |
+| `src/pairing-screen/` | The pairing screens (mobile sign-in plan, S6): an opened invitation or a scanned code to a paired project. The links (`links.js`), the paired projects (`projects.js`, which also opens their sessions again after a restart, restores one through `src/continuity/`, and keeps the account's synced list in line with each project's `mobile.sync`), the camera (`scanner.js`, over `expo-camera`: QR codes only, asked for on a tap on Scan), the controller (`controller.js`) and the tree (`screen.js`), behind `index.js`. **Mounted only by a build with a secure random source** (`src/app/secure-random.js`, over `expo-crypto`); a build with no camera module offers no scan. |
 | `src/boundary.test.js` | The scan that says **which files may write a credential** (below). |
 | `src/dependencies.test.js` | The scan that says **which packages the app is made of**: `expo`, `react` and `react-native` are declared, every bare import under `index.js` and `src/` is declared, and `package-lock.json` is the lockfile `npm ci` installs. It is what makes `eas build` able to find an SDK. |
 | `src/skeleton/` | The trivial module and test that proved the runner runs (P3.1's red step). |
@@ -798,9 +798,9 @@ being the code that ran. Both are listed here.
 | --- | --- |
 | The client is P3.6's client, and the demo does not answer in its place. | `src/demo/transport.test.js` plants a reply whose tag covers different bytes: the app's own verifier drops it, it is not spoken and it is not acked. |
 | The tags are made by the app's own MAC code. | The same file recomputes every planted tag with `macOf(record, key, direction)` over the record without its `mac`. |
-| The read-back is P6.2's, built from the resolved target. | `src/demo/index.test.js` and `src/demo/screen.test.js` compare the demo's string with `readBack(verb, target)`, require it to contain the run id and require it **not** to be the command. |
+| The read-back is P6.2's, built from the resolved target. | `src/demo/index.test.js` compares the demo's string with `readBack(verb, target)`, requires it to contain the run id and requires it **not** to be the command. `src/demo/screen.test.js` holds the confirm page's words to the same target. |
 | The confirmation is a real utterance and spends one action. | `src/demo/index.test.js`: the phrase is sent (a signed write), its id is minted fresh and differs from the command's, the record carries `demo-confirmation-1`, and a second tap is refused by the machine. |
-| The question is P6.5's queue. | `src/demo/index.test.js`: the queue's `pending` is what the screen shows, with the safe answer beside it. |
+| The question is P6.5's queue. | `src/demo/index.test.js`: the queue's `pending` is in the demo's state, with the safe answer beside it. |
 | Entering twice is one demo, whenever the second call arrives. | `src/demo/index.test.js`: a second call after the run returns the same state; a second call **during** it (a double tap, which lands in the same tick) joins the run in flight, so the sample sentences are sent once and the demo publishes once; and a `leave()` during a run leaves the demo off rather than letting the run land behind it. |
 | Entering after a `leave()` starts a demo, even if the left run is still winding down. | The same file: a tap arriving while an abandoned run is in flight starts a whole new run (joining the abandoned one would answer it with the inactive state and start nothing), and the abandoned run ending does not take the new run's place in flight with it. |
 | Leaving during a confirmation is answered, not thrown at. | The same file: `confirm()` holds the run it started with across the send, so a `leave()` in between returns the inactive state rather than reading the module's `running` (which is null by then) and throwing at a screen; a phrase left in flight is dropped rather than recorded against the demo entered after it. |
@@ -812,13 +812,13 @@ being the code that ran. Both are listed here.
 
 | Mutation | Went red |
 | --- | --- |
-| the screen's read-back is the command instead of the machine's string | `the read-back is the machine's...`, `the destructive path shows the machine's read-back...` |
+| the demo's read-back is the command instead of the machine's string | `the read-back is the machine's...` |
 | the planted tags are made with the wrong direction | `every planted message carries the tag the app's own code makes`, `entering the demo runs the app's own pass...` |
 | the sample replies answer an id nobody minted | `the demo's id source names the utterances...`, and the replies in `sample.test.js` |
 | a delivery is recorded in `writes()` as a phone write | `a delivery is the other end's write...` |
-| the banner is drawn for no screen | `the demo is on: the banner and the way out are on the screen...` |
-| the pairing screen replaces the demo control instead of joining it | `the pairing seam is a slot...` |
-| a confirmation does not advance the machine | `a second confirmation is refused...`, `the destructive path shows...` |
+| the banner is drawn for no screen | `the demo is entered from the first screen, and every screen of it says what it is...` |
+| a state of the first screen drops the demo control | `the demo is offered in every state of a phone that was read` |
+| a confirmation does not advance the machine | `a second confirmation is refused...`, `cancelling is asked about first...` |
 | entering the demo twice builds a second one | `entering the demo twice is the same demo...` |
 | the in-flight guard is removed, leaving the old `running` check alone | `two overlapping enters are one demo: the double tap cannot send twice` |
 | the in-flight guard is assigned only after the first await | the same test |
@@ -826,19 +826,17 @@ being the code that ran. Both are listed here.
 | the in-flight slot is joined without checking the epoch it was started in | `entering again while an abandoned run is still in flight starts the demo`, `a run ending does not clear the run that replaced it` |
 | an ending run clears the slot unconditionally | `a run ending does not clear the run that replaced it` |
 | `confirm()` reads the module's `running` again after the send | `leaving during a confirmation is answered, not thrown at`, `a confirmation in flight does not land on the demo entered after it` |
-| a reply's `acked` state is not shown | `the screen shows the app's own run...` |
 | the sample clock moves by a millisecond | `the clock is fixed, and the data is frozen` |
 | the key source answers for any item | `the demo's key source answers for one item...` |
 | the safe answer is not one of the answers offered | `the sample data is legal where the app will use it` |
 | a new sample export is key-shaped | `nothing in the sample data is a credential...` |
 | a sample message or heartbeat is made schema-illegal | `the sample data is valid under the schema...` (and 15 more, before the demo can be built) |
 | the README stops saying how to enter the demo | `the Play form text and the README promise the control the app has` |
-| the control's words change and the Play form text does not | the same test, and `the control is the owner's words...` |
+| the control's words change and the Play form text does not | the same test, and `the words the screens use are the owner's...` |
 
 **What the demo deliberately does not do.** It does not translate the machine's
-refusals into its own vocabulary (it shows the code P6.2 gave), it does not
-disable the Confirm control after a confirmation (the second tap's refusal is
-part of what the app does), and it does not read a clock, a random source or an
+refusals into its own vocabulary (its state carries the code P6.2 gave), and it
+does not read a clock, a random source or an
 environment variable -- its clock is `sample.js`'s fixed instant, which is what
 makes two runs of the demo the same run.
 

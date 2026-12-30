@@ -78,7 +78,11 @@ func doctorOrchestratorBreaker(ctx context.Context, lc *localcfg.Config) []docto
 			Problem: fmt.Sprintf("whether a breaker question is holding the orchestrator could not be checked: the budget database is not project %s's own (%v)", lc.Name, err),
 			Fix:     "fix budget.rtdb_url in the project's config, then run doctor again"}}
 	}
-	s, err := orchestrator.ReadState(ctx, db, lc.Name, orchestrator.RoleOrchestrator)
+	var s orchestrator.State
+	own, err := orchestratorID(ctx, lc)
+	if err == nil {
+		s, err = orchestrator.ReadState(ctx, db, own, orchestrator.RoleOrchestrator)
+	}
 	if err != nil {
 		return []doctorCheck{{ID: id, Severity: "info", unread: true,
 			Problem: fmt.Sprintf("the orchestrator's state could not be read, so whether a breaker question is holding it is unknown: %v", err),
@@ -127,17 +131,17 @@ func lsStalled(rows []runview.Row, now time.Time) bool {
 // cause names why no line could be read, for the caller that prints it in
 // --json's notes: a stalled listing whose breaker check skipped is a fact a
 // reader of the document can tell apart from a listing with no breaker.
-func lsBreakerNotice(project string, now time.Time) (line, cause string) {
-	c, _, err := readOrchestratorBriefCache(os.Getenv, project)
+func lsBreakerNotice(id string, now time.Time) (line, cause string) {
+	c, _, err := readOrchestratorBriefCache(os.Getenv, id)
 	if err != nil {
 		return "", oneLine(err.Error())
 	}
-	id, at, ok := orchestrator.ParseBreakerBrief(c.Brief)
+	question, at, ok := orchestrator.ParseBreakerBrief(c.Brief)
 	if !ok {
 		return "", ""
 	}
-	if strings.HasPrefix(id, orchestrator.WorkspaceDecisionID+"-") && !now.Before(at.Add(orchestrator.WorkspacePauseWindow)) {
+	if strings.HasPrefix(question, orchestrator.WorkspaceDecisionID+"-") && !now.Before(at.Add(orchestrator.WorkspacePauseWindow)) {
 		return "", ""
 	}
-	return breakerNotice(id, orchestrator.BreakerAgeWords(now, at)), ""
+	return breakerNotice(question, orchestrator.BreakerAgeWords(now, at)), ""
 }

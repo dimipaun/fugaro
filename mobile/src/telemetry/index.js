@@ -3,12 +3,12 @@
 // The telemetry module's one door (mobile plan, Tasks P7.2 and P7.3;
 // review-levels-ab-jobmax T3.1; D731, D734, D738).
 //
-// A screen -- or `mobile/src/app/root.js`, which renders the statement today --
+// A screen -- the About page, `mobile/src/app/pages.js`, among them --
 // imports `src/telemetry/index.js` and gets the whole of what the app may say
 // about its reports: the **switch** (`createCrashReports`, and the reader it is
 // built on), the **allow-list** of events and the port they are sent through
 // (P7.3, merged ahead of its consumers), the **breadcrumbs** a crash may name,
-// and the **statement** and privacy link the shell draws (P7.2). Nothing here
+// and the **statement** and privacy link the About page draws (P7.2). Nothing here
 // reaches the SDK: every one of them is a function of the port or of the
 // session its caller hands over, which is what lets the whole module load, and
 // be tested, on a machine with no device and no native packages
@@ -41,4 +41,4 @@ export {
 
 export { BREADCRUMBS, breadcrumb } from './breadcrumbs.js';
 
-export { PRIVACY_URL, STATEMENT, notice, privacyLink } from './notice.js';
+export { CRASH_NOTICE, PRIVACY_URL, privacyLink } from './notice.js';

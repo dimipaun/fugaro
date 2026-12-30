@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { paletteOf } from '../kit/index.js';
 import { REMEMBERED } from '../pairing-screen/index.js';
 import { PROJECTS_SCREEN as S, PROJECT_STATES as P, createProjectsScreen } from './index.js';
 
@@ -30,7 +31,7 @@ function draw(tree, over = {}, scheme = 'dark') {
   const projects = Object.fromEntries(['open', 'close', 'act', 'askRemove', 'confirm', 'cancel', 'refresh', 'restore', 'restoreAll', 'askForget', 'forget'].map((name) => [name, (...args) => calls.push([name, ...args])]));
   const screen = createProjectsScreen({ React, View, Text, Pressable, ScrollView, projects });
   const state = { ...STATE, ...over };
-  const nodes = walk(screen[tree](state, scheme));
+  const nodes = walk(screen[tree](state, scheme, { onMenu: () => calls.push(['menu']), onPair: over.camera === false ? null : () => calls.push(['pair']) }));
   return {
     calls,
     nodes,
@@ -40,16 +41,21 @@ function draw(tree, over = {}, scheme = 'dark') {
   };
 }
 
-test('a row says the project, the role, the account and the state, and opens it', () => {
-  const { of, calls } = draw('home', { rows: [ROW, { ...ROW, id: 'other', role: null, account: null }] });
+test('a row says the project, the role and the state, and opens it', () => {
+  const { of, calls } = draw('list', { rows: [ROW, { ...ROW, id: 'other', role: null, account: null }] });
   const rows = of(S.ROW);
   assert.deepEqual(rows.map((row) => row.props.accessibilityLabel), [
-    'fugaro-example, operator · dana@example.test, Connected',
-    'other, Not signed in on this phone, Connected',
+    'fugaro-example, Operator, Connected',
+    'other, Connected',
   ]);
   rows[1].props.onPress();
-  assert.deepEqual(calls, [['open', 'other']]);
-  assert.equal(draw('home', { rows: [] }).nodes.length, 0, 'a phone with nothing paired shows no list');
+  of(S.MENU)[0].props.onPress();
+  of(S.PAIR)[0].props.onPress();
+  assert.deepEqual(calls, [['open', 'other'], ['menu'], ['pair']]);
+  assert.equal(draw('saved', { rows: [] }).nodes.length, 0, 'nothing to say while nothing is saved either');
+  const noCamera = draw('list', { camera: false });
+  assert.equal(noCamera.of(S.PAIR).length, 0);
+  assert.match(noCamera.of(S.HOW)[0].children[0], /invitation link/);
 });
 
 test('every state has a word and at most one action, and can be removed', () => {
@@ -77,16 +83,23 @@ test('removing is asked about on the screen first, and says what it does', () =>
 
 test('offline, unreadable, damaged and a notice are announced, on the list and on the page', () => {
   for (const over of [{ offline: true }, { lost: true }, { notice: 'N' }]) {
-    for (const tree of ['home', 'page']) {
+    for (const tree of ['list', 'page']) {
       const said = draw(tree, over).of(S.STATUS);
       assert.equal(said.length, 1);
       assert.equal(said[0].props.accessibilityLiveRegion, 'polite');
     }
   }
-  const unreadable = draw('home', { status: 'unreadable', rows: [], open: null });
+  assert.equal(draw('saved', { rows: [], offline: true }).of(S.STATUS).length, 1);
+  const unreadable = draw('saved', { status: 'unreadable', rows: [], open: null });
   unreadable.of(S.RETRY)[0].props.onPress();
   assert.deepEqual(unreadable.calls, [['refresh']]);
   assert.match(unreadable.spoken, /Unlock the phone/);
+});
+
+test('a state has the colour of how bad it is', () => {
+  const colorOf = (session) => draw('list', { rows: [{ ...ROW, session }] }).nodes.filter((node) => node.type === Text).at(-2).props.style[1].color;
+  const { ok, warn, bad } = paletteOf('dark');
+  assert.deepEqual([P.OK, P.NO_ANSWER, P.ENDED].map(colorOf), [ok, warn, bad]);
 });
 
 test('light and dark differ in colour alone', () => {
@@ -98,7 +111,7 @@ test('light and dark differ in colour alone', () => {
 test('an offer names the project and its account, and only a tap brings it back', () => {
   const refused = { ...OFFER, key: 'k two', id: 'two', refusal: { sentence: 'Why.', signIn: false } };
   const lapsed = { ...OFFER, key: 'k three', id: 'three', refusal: { sentence: 'Over.', signIn: true } };
-  const { of, calls, texts, spoken } = draw('home', { rows: [], open: null, offers: [OFFER, refused, lapsed] });
+  const { of, calls, texts, spoken } = draw('saved', { rows: [], open: null, offers: [OFFER, refused, lapsed] });
   assert.deepEqual(calls, []);
   assert.deepEqual(of(S.RESTORE).map((node) => node.props.accessibilityLabel), ['Bring back one', 'Bring back two', 'Sign in again as dana@example.test']);
   of(S.RESTORE)[1].props.onPress();
@@ -108,17 +121,17 @@ test('an offer names the project and its account, and only a tap brings it back'
   assert.ok(texts.includes('one.example.test'), 'whose server it is');
   assert.match(spoken, /one at one\.example\.test, two at .*, three at .*\. two: Why\. three: Over\./);
 
-  const one = draw('home', { rows: [], open: null, offers: [{ ...OFFER, busy: true }, refused] });
+  const one = draw('saved', { rows: [], open: null, offers: [{ ...OFFER, busy: true }, refused] });
   assert.equal(one.of(S.RESTORE_ALL).length, 0);
   assert.equal(one.of(S.RESTORE).length, 1);
   assert.ok(one.texts.includes('Bringing it back…'));
 });
 
 test('a list that was not read is offline or a sign-in, on the first screen alone', () => {
-  const offline = draw('home', { rows: [], open: null, unchecked: 'network' });
+  const offline = draw('saved', { rows: [], open: null, unchecked: 'network' });
   assert.match(offline.spoken, /couldn’t check/);
   assert.equal(offline.of(S.RETRY).length, 1);
-  assert.match(draw('home', { rows: [], open: null, unchecked: 'sign-in-again' }).spoken, /signed out/);
+  assert.match(draw('saved', { rows: [], open: null, unchecked: 'sign-in-again' }).spoken, /signed out/);
   assert.equal(draw('page', { unchecked: 'network' }).of(S.STATUS).length, 0);
 });
 
@@ -137,14 +150,14 @@ test('a full account list is said on the project it has no room for', () => {
 });
 
 test('beside other projects an offer waits under its own heading and is not read out', () => {
-  const beside = draw('home', { open: null, offers: [OFFER] });
+  const beside = draw('list', { open: null, offers: [OFFER] });
   assert.ok(beside.texts.includes('Bring back'));
   assert.doesNotMatch(beside.spoken, /one/);
-  assert.match(draw('home', { open: null, rows: [], offers: [OFFER] }).spoken, /one/);
+  assert.match(draw('saved', { open: null, rows: [], offers: [OFFER] }).spoken, /one/);
 });
 
 test('an offer is forgotten after one question, which says for whom', () => {
-  const at = (over) => draw('home', { rows: [], open: null, offers: [OFFER], ...over });
+  const at = (over) => draw('saved', { rows: [], open: null, offers: [OFFER], ...over });
   const resting = at();
   assert.deepEqual(resting.of(S.FORGET).map((node) => node.props.accessibilityLabel), ['Forget one at one.example.test']);
   resting.of(S.FORGET)[0].props.onPress();
@@ -171,7 +184,7 @@ test('a project another saved one keeps from being saved says so, and the wrong 
   taken.of(S.FORGET)[0].props.onPress();
   assert.deepEqual(taken.calls, [['askForget', 'k one']]);
   assert.match(draw('page', { offers: [wrong], forgetting: wrong.key }).spoken, /another project saved under this name.*for all your phones/);
-  const home = draw('home', { open: null, offers: [wrong] });
+  const home = draw('list', { open: null, offers: [wrong] });
   assert.equal(home.of(S.FORGET).length, 0);
   assert.equal(home.texts.includes('Bring back'), false);
 });

@@ -119,7 +119,7 @@ type OrchestratorRecord interface {
 	// under them. An absent node is the orchestrator's empty state rather than
 	// an error, as it is for every reader of that node — and an empty state
 	// carries no attempt, so the ask is refused rather than admitted.
-	State(ctx context.Context) (orchestrator.State, error)
+	State(ctx context.Context, run string) (orchestrator.State, error)
 }
 
 // PausedNodes is this service's own record of the pauses it wrote (D3189, R19):
@@ -290,7 +290,7 @@ func (c orchestratedScope) checkOrchestrated(ctx context.Context, caller Identit
 		// that mean one attempt must not both be looked up (AttemptID.Valid).
 		return fmt.Errorf("%w: the ask names no attempt of the orchestrator's own record (%q)", ErrOrchestratedAsk, safetext.OneLine(string(ask.Attempt)))
 	}
-	state, err := c.record.State(ctx)
+	state, err := c.record.State(ctx, ask.Run)
 	if err != nil {
 		// The record could not be read, which is this service's own failure and
 		// not a refusal of the caller: the route answers it as one

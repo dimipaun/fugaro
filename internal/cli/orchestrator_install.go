@@ -257,12 +257,12 @@ func newOrchestratorInstallCmd() *cobra.Command {
 			"machine that has none too, at your own terminal and asking nothing, so no\n" +
 			"release needs this command as an operator step. It writes no state and\n" +
 			"migrates none: the daemon's own start-up does that.\n\n" +
-			"One unit is one orchestrator: this writes the project's own unless --name\n" +
+			"One unit is one orchestrator: this writes your own unless --name\n" +
 			"names one of its named ones, whose unit runs `orchestrator run --name\n" +
 			"<name>` and whose file is a file of its own. Installing one leaves the\n" +
-			"others running, so a machine may keep the project's own orchestrator and\n" +
+			"others running, so a machine may keep your own orchestrator and\n" +
 			"any number of named ones side by side (D3206, D3207); `fugaro update`\n" +
-			"writes the project's own and never touches a named one.\n\n" +
+			"writes your own and never touches a named one.\n\n" +
 			"It asks nothing. The unit is a file under your own home, and whoever can\n" +
 			"run this can write it by hand, so a typed word would keep nothing out; a\n" +
 			"coding agent's session runs it like any other command. The one line it\n" +
@@ -330,7 +330,7 @@ func newOrchestratorUninstallCmd() *cobra.Command {
 			"unit takes away code that runs at every login rather than adding it, and\n" +
 			"`fugaro orchestrator install` writes it back, asking nothing too.\n\n" +
 			"One unit per name, so --name removes the named one's unit and no --name\n" +
-			"the project's own; a unit of another name is left running. The daemon a\n" +
+			"your own; a unit of another name is left running. The daemon a\n" +
 			"unit starts serves every project this machine opts in, so removing one\n" +
 			"stops that daemon for all of them.\n\n" +
 			"Nothing else is touched: the project's orchestrator state, its lease and\n" +
@@ -378,8 +378,8 @@ func newOrchestratorStatusCmd() *cobra.Command {
 			"whole of what it looks at, and `fugaro doctor` reports the same drift as\n" +
 			"an update being due.\n\n" +
 			"--name reports the unit of one of the project's named orchestrators rather\n" +
-			"than the project's own; `fugaro doctor` and `fugaro update` know the\n" +
-			"project's own alone.",
+			"than your own; `fugaro doctor` and `fugaro update` know your\n" +
+			"own alone.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runOrchestratorStatus(cmd, &o) },
 	}
@@ -406,7 +406,7 @@ func runOrchestratorStatus(cmd *cobra.Command, o *orchestratorUnitOptions) error
 		if o.name == "" {
 			fmt.Fprintf(out, "  `%s` writes it (fugaro setup does it as one of its steps, and `fugaro update` installs it at your terminal)\n", installCmd)
 		} else {
-			fmt.Fprintf(out, "  `%s` writes it; `fugaro update` writes the project's own orchestrator's unit and never a named one\n", installCmd)
+			fmt.Fprintf(out, "  `%s` writes it; `fugaro update` writes your own orchestrator's unit and never a named one\n", installCmd)
 		}
 		return nil
 	case was == u.Text:

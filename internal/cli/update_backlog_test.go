@@ -61,7 +61,7 @@ func seedBacklogNode(t *testing.T, db *gcpfake.RTDB, actor orchestrator.Actor, o
 	t.Helper()
 	s := orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
-		AgentID:       orchestratorTestID,
+		AgentID:       orchestratorTestProject,
 		Role:          orchestrator.RoleOrchestrator,
 	}
 	next, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: ops}, actor)

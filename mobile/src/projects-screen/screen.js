@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See mobile/LICENSE.md for the terms.
-// The projects' trees: the first screen's list and offers (`home`) and one
-// project's page (`page`), in the pairing screens' style and in the phone's own scheme.
+// The projects' trees: the home screen of a phone with a paired project (`list`),
+// what the first screen of one without says of them (`saved`), and one project's
+// page (`page`), in the phone's own scheme.
 
 import { RESTORE_CODES } from '../continuity/index.js';
-import { REMEMBERED, STYLES, createKit } from '../pairing-screen/index.js';
+import { STYLES, createKit } from '../kit/index.js';
+import { REMEMBERED } from '../pairing-screen/index.js';
 import { PROJECT_STATES, stateOf } from './controller.js';
 
 /** The element names, in one place so a test can look them up. */
 export const PROJECTS_SCREEN = Object.freeze({
-  HOME: 'projects-home',
+  SAVED: 'projects-saved',
+  LIST: 'projects-list',
+  LIST_TITLE: 'projects-list-title',
+  MENU: 'projects-menu',
+  PAIR: 'projects-pair',
+  HOW: 'projects-how',
   ROW: 'projects-row',
   RESTORE: 'projects-restore',
   RESTORE_ALL: 'projects-restore-all',
@@ -40,6 +47,11 @@ const WORDS = Object.freeze({
   [PROJECT_STATES.DAMAGED]: ['Damaged', 'This phone’s record of the project is damaged. Remove it, then ask your admin for a new invitation.', null],
 });
 
+/** The kit's colour of a state: what is over for good is not what may pass. */
+const COLORS = Object.freeze({ [PROJECT_STATES.OK]: 'ok', [PROJECT_STATES.CHECKING]: 'muted', [PROJECT_STATES.ENDED]: 'bad', [PROJECT_STATES.DAMAGED]: 'bad' });
+
+const HOW_TO_PAIR = 'To pair a project, open the invitation link your admin sent you.';
+
 const ENDED_SIGNED_OUT = ['Access ended', 'This phone has no working session for this project. Sign in again, then try to bring it back.', 'Sign in again'];
 
 /** The words of one row's state. */
@@ -68,7 +80,7 @@ function savedOf({ remembered }, conflicts) {
   return conflicts.length > 0 ? ALSO_SAVED : null;
 }
 
-/** Build the two trees, as functions of the controller's state and the phone's scheme. */
+/** Build the three trees, as functions of the controller's state and the phone's scheme. */
 export function createProjectsScreen({ React, View, Text, Pressable, ScrollView, projects }) {
   if (typeof React?.createElement !== 'function') throw new TypeError('createProjectsScreen needs React (with createElement)');
   for (const [name, part] of [['View', View], ['Text', Text], ['Pressable', Pressable], ['ScrollView', ScrollView]]) {
@@ -80,7 +92,7 @@ export function createProjectsScreen({ React, View, Text, Pressable, ScrollView,
 
   const S = PROJECTS_SCREEN;
   const h = React.createElement;
-  const kit = createKit({ React, View, Text, Pressable, status: S.STATUS });
+  const kit = createKit({ React, View, Text, Pressable, ScrollView, status: S.STATUS });
 
   /** What is said of the whole list, one sentence each. */
   const general = ({ status, offline, lost, notice }) => [
@@ -103,24 +115,17 @@ export function createProjectsScreen({ React, View, Text, Pressable, ScrollView,
   const accountOf = ({ account }) => account ?? 'Not signed in on this phone';
   const openRow = ({ rows, open }) => rows.find(({ id }) => id === open);
 
-  function rowOf(row, C) {
-    const [word] = wordsOf(row);
-    const detail = [row.role, accountOf(row)].filter((part) => part !== null).join(' · ');
-    return h(
-      Pressable,
-      {
-        type: S.ROW,
-        key: row.id,
-        onPress: () => projects.open(row.id),
-        accessibilityRole: 'button',
-        accessibilityLabel: `${row.id}, ${detail}, ${word}`,
-        style: [STYLES.card, { backgroundColor: C.card, borderColor: C.line }],
-      },
-      h(Text, { style: [STYLES.value, { color: C.ink }] }, row.id),
-      h(Text, { style: [STYLES.name, { color: C.muted }] }, detail),
-      h(Text, { style: [STYLES.name, { color: C.ink }] }, word),
-    );
-  }
+  const capital = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
+  const rowOf = (project, { C, row }) => row({
+    type: S.ROW,
+    key: project.id,
+    name: project.id,
+    detail: project.role === null ? null : capital(project.role),
+    state: wordsOf(project)[0],
+    color: C[COLORS[stateOf(project)] ?? 'warn'],
+    onPress: () => projects.open(project.id),
+  });
 
   /** One project an account has and this phone has not. It leads the screen only when nothing is here yet, `first`. */
   function offerOf(offer, first, { forgetting }, { C, button, announce }) {
@@ -166,25 +171,41 @@ export function createProjectsScreen({ React, View, Text, Pressable, ScrollView,
     return [...(first ? [`${OFFERS} ${offers.map(({ id, host }) => `${id} at ${host}`).join(', ')}.`] : []), ...spokenOf(offers, state)];
   };
 
+  /** The offers, with their title and the controls of them all. */
+  function offersOf(state, pieces) {
+    const { C, button, say } = pieces;
+    const offers = offersAtHome(state);
+    return [
+      ...(offers.length === 0 ? [] : [
+        h(Text, { key: 'offers-title', accessibilityRole: 'header', style: [STYLES.value, { color: C.ink }] }, 'Bring back'),
+        say('offers', OFFERS),
+      ]),
+      ...offers.map((offer) => offerOf(offer, state.rows.length === 0, state, pieces)),
+      offers.filter(({ busy, refusal }) => !busy && !refusal?.signIn).length < 2 ? null : button(S.RESTORE_ALL, 'Bring them all back', () => projects.restoreAll()),
+      state.status === 'unreadable' || state.offline || state.unchecked !== null ? button(S.RETRY, 'Try again', () => projects.refresh()) : null,
+    ];
+  }
+
   return Object.freeze({
-    /** The first screen's list, or null while there is nothing to say. */
-    home(state, scheme) {
+    /** What the first screen says of the projects while none is here, or null for nothing. */
+    saved(state, scheme) {
       const pieces = kit(scheme);
-      const { C, button, announce, say } = pieces;
       const sentences = generalAtHome(state);
-      const offers = offersAtHome(state);
-      if (state.rows.length === 0 && offers.length === 0 && sentences.length === 0) return null;
-      return h(
-        View,
-        { type: S.HOME, key: S.HOME, style: [STYLES.home, { backgroundColor: C.page }] },
-        state.rows.length === 0 ? null : h(Text, { key: 'title', accessibilityRole: 'header', style: [STYLES.value, { color: C.ink }] }, 'Projects'),
-        ...said(sentences, announce),
-        ...state.rows.map((row) => rowOf(row, C)),
-        offers.length === 0 ? null : h(Text, { key: 'offers-title', accessibilityRole: 'header', style: [STYLES.value, { color: C.ink }] }, 'Bring back'),
-        offers.length === 0 ? null : say('offers', OFFERS),
-        ...offers.map((offer) => offerOf(offer, state.rows.length === 0, state, pieces)),
-        offers.filter(({ busy, refusal }) => !busy && !refusal?.signIn).length < 2 ? null : button(S.RESTORE_ALL, 'Bring them all back', () => projects.restoreAll()),
-        state.status === 'unreadable' || state.offline || state.unchecked !== null ? button(S.RETRY, 'Try again', () => projects.refresh()) : null,
+      if (offersAtHome(state).length === 0 && sentences.length === 0) return null;
+      return h(View, { type: S.SAVED, key: S.SAVED, style: STYLES.group }, ...said(sentences, pieces.announce), ...offersOf(state, pieces));
+    },
+    /** The paired projects. `onPair` is null in a build that has no camera to scan a code with. */
+    list(state, scheme, { onMenu, onPair }) {
+      const pieces = kit(scheme);
+      const { page, header, menu, button, note, announce } = pieces;
+      return page(
+        S.LIST,
+        header({ title: S.LIST_TITLE }, 'Projects', null, menu(S.MENU, onMenu)),
+        ...said(generalAtHome(state), announce),
+        ...state.rows.map((project) => rowOf(project, pieces)),
+        ...offersOf(state, pieces),
+        h(View, { key: 'spacer', style: STYLES.spacer }),
+        onPair === null ? note(S.HOW, HOW_TO_PAIR) : button(S.PAIR, 'Pair a project', onPair, true),
       );
     },
     /** What changed, as one sentence, for iOS, which does not read a live region. */

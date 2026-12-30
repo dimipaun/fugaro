@@ -449,7 +449,7 @@ func runBacklogList(cmd *cobra.Command, o *backlogListOptions) error {
 	}
 	// The listing is the project's own orchestrator's: this family takes no
 	// --name, so both nodes are the default id's.
-	id, err := orchestratorID(lc)
+	id, err := orchestratorID(ctx, lc)
 	if err != nil {
 		return err
 	}

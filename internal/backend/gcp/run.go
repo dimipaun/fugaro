@@ -291,7 +291,7 @@ func (b *Backend) Execution(ctx context.Context, name string) (backend.Execution
 	if err != nil {
 		return backend.Execution{}, err
 	}
-	e, err := retryRead(ctx, b.run.Projects.Locations.Jobs.Executions.Get(id.String()).Context(ctx))
+	e, err := retryRead(ctx, b.o.Endpoints.NoAuth, b.run.Projects.Locations.Jobs.Executions.Get(id.String()).Context(ctx))
 	if err != nil {
 		return backend.Execution{}, apiError("reading execution "+id.String(), err)
 	}
@@ -329,7 +329,7 @@ func (b *Backend) list(ctx context.Context, parent string, onlyFugaro bool, f ba
 	var out []backend.Execution
 	token := ""
 	for {
-		resp, err := retryRead(ctx, b.run.Projects.Locations.Jobs.Executions.List(parent).PageSize(b.listPageSize).PageToken(token).Context(ctx))
+		resp, err := retryRead(ctx, b.o.Endpoints.NoAuth, b.run.Projects.Locations.Jobs.Executions.List(parent).PageSize(b.listPageSize).PageToken(token).Context(ctx))
 		if err != nil {
 			return nil, apiError("listing executions of "+parent, err)
 		}
@@ -370,7 +370,7 @@ func (b *Backend) LongestTaskTimeout(ctx context.Context) (time.Duration, error)
 	var longest time.Duration
 	token := ""
 	for {
-		resp, err := retryRead(ctx, b.run.Projects.Locations.Jobs.List(b.location()).PageSize(b.listPageSize).PageToken(token).Context(ctx))
+		resp, err := retryRead(ctx, b.o.Endpoints.NoAuth, b.run.Projects.Locations.Jobs.List(b.location()).PageSize(b.listPageSize).PageToken(token).Context(ctx))
 		if err != nil {
 			return 0, apiError("listing jobs", err)
 		}
@@ -421,7 +421,7 @@ func (b *Backend) JobFullEnv(ctx context.Context, job string) (map[string]string
 	if !nameRE.MatchString(job) {
 		return nil, false, fmt.Errorf("bad job name %q", job)
 	}
-	j, err := retryRead(ctx, b.run.Projects.Locations.Jobs.Get(b.location()+"/jobs/"+job).Context(ctx))
+	j, err := retryRead(ctx, b.o.Endpoints.NoAuth, b.run.Projects.Locations.Jobs.Get(b.location()+"/jobs/"+job).Context(ctx))
 	if err != nil {
 		err = apiError("reading job "+job, err)
 		if errors.Is(err, backend.ErrNotFound) {
@@ -459,7 +459,7 @@ func (b *Backend) JobSecretRefs(ctx context.Context, job string) (map[string]str
 	if !nameRE.MatchString(job) {
 		return nil, false, fmt.Errorf("bad job name %q", job)
 	}
-	j, err := retryRead(ctx, b.run.Projects.Locations.Jobs.Get(b.location()+"/jobs/"+job).Context(ctx))
+	j, err := retryRead(ctx, b.o.Endpoints.NoAuth, b.run.Projects.Locations.Jobs.Get(b.location()+"/jobs/"+job).Context(ctx))
 	if err != nil {
 		err = apiError("reading job "+job, err)
 		if errors.Is(err, backend.ErrNotFound) {

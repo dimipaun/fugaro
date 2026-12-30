@@ -1058,11 +1058,12 @@ func (c *cycle) resolveCross(refs []crossRef, read crossReads) crossPhases {
 // orchestrator, and the shards the read answered with for any other.
 func (c *cycle) itemsOf(orch string, read crossReads) []WorkItem {
 	var out []WorkItem
-	if orch == c.agentID() {
+	// `<project>/<item>` was written when the project had one queue, and that
+	// queue may since have moved here (MoveQueue).
+	if orch == c.agentID() || orch == projectOf(c.agentID()) {
 		for _, s := range c.states() {
 			out = append(out, s.WorkItems...)
 		}
-		return out
 	}
 	for _, s := range read.far[orch] {
 		out = append(out, s.WorkItems...)
@@ -1539,8 +1540,9 @@ func (c *cycle) run(ctx context.Context) error {
 	// are the tally's, and the nodes planned last would spend the allowance
 	// twice (D2743). Every fold has landed by now, so a run that ended in this
 	// cycle is what this reading leaves out.
-	c.counts = CountsOfAll(c.states(), c.now)
-	c.counts.Running += len(c.tick.ladderGoing) - waitingBumps(view, c.states()...)
+	own := c.tick.Caps.own(c.states())
+	c.counts = CountsOfAll(own, c.now)
+	c.counts.Running += len(c.tick.ladderGoing) - waitingBumps(view, own...)
 	// And the pause is read with them, over the same nodes: the question that
 	// stops the daemon is on the state node whatever node the run behind it
 	// belonged to, so a plan node or the backlog that read the pause off its own

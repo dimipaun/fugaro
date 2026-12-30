@@ -1,144 +1,45 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See mobile/LICENSE.md for the terms.
 // The app's statement about its crash reports, and the privacy link
-// (mobile plan, Task P7.2; D124's host list; D731's supersession of D255).
+// (mobile plan, Task P7.2; D124, D731).
 //
-// **Why this module exists at all.** What the app owes a reader is not a
-// control but **the sentence that says what the reports are**, and this file is
-// that sentence: one fixed text, in the privacy page's own words, so a reader
-// of the app and a reader of the page are told the same thing. The app **has no
-// settings screen** -- no phase of the mobile plan builds one -- so the only
-// surface the sentence has is the shell, and `mobile/src/app/root.js` renders
-// it as its last child (`SHELL.NOTICE`), after the body. It is not a gate, not
-// a modal and not a first-launch prompt: it is part of the shell, drawn on
-// every screen.
+// The About page (`src/app/pages.js`) shows `CRASH_NOTICE`, in the owner's words
+// of 2026-12-29, and links the privacy page, which holds the full statement:
+// what a report carries, to which Firebase project it goes and what is never in
+// it. `notice.test.js` holds the short text to that page, and the page to the
+// reporters `package.json` carries, so neither can move alone.
 //
-// **The two rulings, and what D731 left standing.** The owner answered **D255**
-// on 2026-10-19 as *always on* -- no switch, no sheet, no stored choice -- and
-// the statement was first written to it, in the page's own sentence for that
-// answer (*"There is no switch inside the app to turn them off"*). **The owner's
-// ruling of 2026-10-30 (D731) supersedes D255**: crash reports are **on by
-// default and opt-out**, and Firebase Analytics is **dropped from the app**.
-// T3.1 built both halves: Analytics left the manifest, the config, the SDK
-// wiring and this statement, and the switch is the published project policy's
-// `mobile_crash_reports` key, which the app reads as `crash_reports` in the
-// pairing session's policy and applies in `src/telemetry/crash.js` -- the app's
-// one collection call site. The statement below therefore says what the app
-// sends, that the switch is the project's own published policy rather than one
-// inside the app, and that nothing is sent before it has been read; D255's
-// *"no switch inside the app"* and *"uninstalling the app stops them"* are
-// pinned **absent** by `notice.test.js`, so putting one back is a deliberate
-// act rather than a slip.
+// Crash reports are on by default and a project can turn them off (D731): the
+// switch is the project's published policy, which `crash.js` applies. This file
+// is a statement and carries no switch.
 //
-// **What the statement names is what the build sends, not what the plans
-// intend.** `notice.test.js` reads `mobile/package.json` and holds the
-// statement to the reporter packages it finds, in both directions: a package
-// with no words in the statement fails, and a clause whose package has gone
-// fails too. That is how D731's removal emptied this statement of Analytics --
-// the clause left with the package in T3.1's own change -- and how a reporter
-// added later cannot arrive without a sentence beside it.
-//
-// **The link, and how it is built.** The statement carries the URL of the
-// privacy page, and a URL leaves this app only through **P0.3's validator**
-// (`shared/url/index.js`) -- never as a literal handed to the platform's link
-// opener, which is the exfiltration path D124 and F27's gap 7 are about. So
-// the URL is a *candidate*: `privacyLink` puts it through the validator and
-// reports the verdict, which is the answer a caller that opens the URL reads.
-//
-// **The verdict today is a refusal, and that is the expected state.**
-// `DEFAULT_HOST_ALLOW_LIST` ships **empty** -- the list is the owner's answer
-// to D124, and it has not been given -- so the URL is refused with
-// `allow-list-empty` and the shell draws it as text a reader can read rather
-// than as a link that opens nothing. The list is the validator's **parameter**
-// (it is per account), so the owner's answer is what turns the same URL into a
-// link; the app has no link opener, and the task that grows one reads
-// `openable` rather than calling the validator again.
-//
-// **What is not here.** No consent state, no stored choice, no settings key and
-// no call that would set collection state on either SDK. Under D731 the app
-// carries **exactly one** call site that sets collection state on Crashlytics,
-// and it is `crash.js`, not this module: this file is the one that would carry
-// one if a statement were a control, so `notice.test.js` reads its source for
-// both call names -- spelled with their parenthesis there, and named here
-// without it so that the file can pass its own scan -- and the app-wide version
-// is `scan.test.js`.
+// A URL leaves this app only through `shared/url`'s validator (D124), never as a
+// literal handed to the platform.
 
-import { DEFAULT_HOST_ALLOW_LIST, validateExternalUrl } from '../../../shared/url/index.js';
+import { validateExternalUrl } from '../../../shared/url/index.js';
 
-/**
- * The statement the app shows, in the privacy page's own sentences: what the
- * builds send and to whose project, what each kind of report holds, why the
- * reports are read, and the three things that never leave the device.
- *
- * **It describes what the app sends today, and the build is what says so.** The
- * app ships one Firebase reporter -- Crashlytics, since T3.1 dropped Analytics
- * under D731 -- and `notice.test.js` reads `mobile/package.json` and requires
- * the statement to name the product of every reporter package it finds: a
- * statement that leaves one out fails there, and so does a clause whose package
- * has gone. That is the rule this text exists under: the disclosure is the
- * app's own dependencies, not the posture the plans intend.
- *
- * "What a report holds", and why it is read, are not decoration: a statement
- * that says only where reports go leaves a reader unable to judge what they are
- * agreeing to, which is the whole reason a reader is shown a sentence instead
- * of a switch. Every sentence is the page's own, and `notice.test.js` holds
- * each of them to that page, so a rewrite there fails here rather than leaving
- * the app quoting a page that no longer says this.
- *
- * A constant and not a parameter: it is the app's answer to what it reports,
- * and a caller that composed its own sentence would be a second statement
- * nobody checked against the page.
- */
-export const STATEMENT = 'The app versions that carry these reports send crashes, through Firebase '
-  + 'Crashlytics, to a Firebase project the Fugaro project operates, and not to your own. A crash '
-  + 'report holds the crash\'s logs, diagnostics and app performance data, and Firebase gives the '
-  + 'app an app-instance identifier of its own, and that travels with the report. The reports are '
-  + 'read to find and fix crashes, and for nothing else. The switch is the project\'s own '
-  + 'published policy and not one inside the app: it is on by default, nothing is sent before the '
-  + 'app has read it, and a project that publishes it as false sends nothing. Never sent in a report: the '
-  + 'contents of any message, anything from your installation or its mailbox, your credentials '
-  + 'and your keys. The app carries no advertising identifier.';
+/** What the app says of its crash reports. */
+export const CRASH_NOTICE = 'The app can send crash reports to Fugaro so we can fix them. They never contain '
+  + 'your messages, project data or keys. Your project’s admin can turn them off.';
 
 /** The privacy page, as the one URL this app may hand to a browser. */
 export const PRIVACY_URL = 'https://fugaro.dev/privacy/';
 
+/** The one host of that page. An installation's own links have their own list (D124). */
+const PRIVACY_HOSTS = Object.freeze(['fugaro.dev']);
+
 /**
  * Whether the app may open the privacy page, and why not when it may not.
  *
- * This is the whole of the link: the app has no opener today, so
- * `mobile/src/app/root.js` draws the URL as text whatever the answer -- a link
- * that opens nothing is worse than the words it is made of -- and the task that
- * grows the opener calls this and reads `openable` rather than deciding for
- * itself which strings are safe.
- *
- * @param {readonly string[]} [hostAllowList] the hosts this installation may
- *   open, exactly (the validator's own rule: no suffix, no wildcard). Defaults
- *   to `shared/url`'s shipped list, which is **empty** until the owner answers
- *   D124.
- * @returns {{ openable: boolean, url: string, refusal: string|null }}
- *   `url` is the URL in both cases -- on success the validator returns the
- *   candidate verbatim, so the string that was checked is the string a caller
- *   opens -- and `refusal` is one of the validator's `URL_REFUSAL` codes, or
- *   `null` when the URL may be opened.
+ * @param {readonly string[]} [hostAllowList] the hosts that may be opened, exactly
+ * @returns {{ openable: boolean, url: string, refusal: string|null }} `refusal`
+ *   is one of the validator's `URL_REFUSAL` codes
  */
-export function privacyLink(hostAllowList = DEFAULT_HOST_ALLOW_LIST) {
+export function privacyLink(hostAllowList = PRIVACY_HOSTS) {
   const verdict = validateExternalUrl(PRIVACY_URL, hostAllowList);
   return {
     openable: verdict.ok === true,
     url: PRIVACY_URL,
     refusal: verdict.ok === true ? null : verdict.code,
   };
-}
-
-/**
- * The notice the shell renders: the statement, and the link's verdict.
- *
- * The two come back together rather than as two calls, so a screen cannot draw
- * the sentence without the answer about the URL beside it.
- *
- * @param {readonly string[]} [hostAllowList] as `privacyLink`.
- * @returns {{ text: string, url: string, openable: boolean, refusal: string|null }}
- */
-export function notice(hostAllowList = DEFAULT_HOST_ALLOW_LIST) {
-  return { text: STATEMENT, ...privacyLink(hostAllowList) };
 }

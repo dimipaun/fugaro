@@ -76,7 +76,7 @@ var doctorShorts = map[string]doctorShort{
 	"policy-newer-than-binary":       {"the published policy is newer than this Fugaro, so no run reads it.", "run `brew upgrade fugaro`"},
 	"policy-unknown-keys":            {"the published policy holds a key this Fugaro does not know and ignores.", "run `fugaro project policy show`"},
 	"allow-list-empty":               {"the published policy admits no repository, so every run stops before it starts.", ""},
-	"project-secret-stored":          {"a secret this checkout's jobs mount has no stored version.", ""},
+	"project-secret-stored":          {"a secret this checkout's jobs mount has no stored version a run can read.", ""},
 	"account-in-bundle":              {"a Claude account's token is not in the credentials bundle.", ""},
 	"review-signing-missing":         {"the account runs use has no review-signing key, so fugaro review cannot sign.", "run `fugaro update`"},
 	"review-signing-orphan":          {"a removed account's review-signing keys are still in the credentials bundle.", ""},

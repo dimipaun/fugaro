@@ -23,8 +23,8 @@ sample data and needs no account, sign-in or network.
   prompt queue and confirmation machine, on fixed sample data ("Demo
   installation", `demo-repo`). It touches no network, no secure storage and no
   credential, and `src/demo/safety.test.js` is the fence around all three.
-* Every screen it draws carries the banner "Demo mode: sample data" and the
-  always-visible "Leave demo mode" -- both drawn by the shell
+* Every screen it draws carries the banner "Sample data" and the
+  always-visible "Leave" -- both drawn by the shell
   (`src/app/root.js`), so a screen added later cannot forget them.
 * `mobile/README.md` ("Demo mode: how to enter it, and how to leave it") is the
   same instructions for whoever builds the release.

@@ -670,8 +670,8 @@ func TestRunsWatchJSONShape(t *testing.T) {
 	if doc.Version != runsWatchDocVersion {
 		t.Errorf("the document's version is %d, want %d", doc.Version, runsWatchDocVersion)
 	}
-	if doc.Project != orchestratorTestID {
-		t.Errorf("the document names the project %q, want %q", doc.Project, orchestratorTestID)
+	if doc.Project != orchestratorTestProject {
+		t.Errorf("the document names the project %q, want %q", doc.Project, orchestratorTestProject)
 	}
 	if want := int64(orchestrator.TriageAfter(rigor.Default) / time.Second); doc.ThresholdSeconds != want {
 		t.Errorf("the document judges against %ds, want the ladder's own ceiling for the default mode (%ds)", doc.ThresholdSeconds, want)

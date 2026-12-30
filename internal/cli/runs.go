@@ -576,7 +576,12 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 		// a file this machine does not have.
 		warns := warnings
 		if lsStalled(read.rows, now) {
-			line, cause := lsBreakerNotice(env.lc.Name, now)
+			var line, cause string
+			if id, err := orchestratorID(ctx, env.lc); err != nil {
+				cause = oneLine(err.Error())
+			} else {
+				line, cause = lsBreakerNotice(id, now)
+			}
 			switch {
 			case line != "" && o.asJSON:
 				warns = append(append([]string{}, warnings...), line)

@@ -31,7 +31,11 @@ func (e *initEngine) reportOrchestratorSize(ctx context.Context) {
 	if why := budgetDBUnadopted(ctx, e.lc, infra.NewDB(db, e.lc.Name, e.lc.GCPProject, ""), "the orchestrator state node was not read", selfCommand()+" update"); why != "" {
 		return
 	}
-	s, err := orchestrator.ReadShard(ctx, db, e.lc.Name, orchestrator.RoleOrchestrator, orchestrator.ShardState)
+	id, err := orchestratorID(ctx, e.lc)
+	if err != nil {
+		return
+	}
+	s, err := orchestrator.ReadShard(ctx, db, id, orchestrator.RoleOrchestrator, orchestrator.ShardState)
 	if err != nil {
 		return
 	}

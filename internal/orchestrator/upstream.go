@@ -172,8 +172,8 @@ var supersededNoteRE = regexp.MustCompile(`^[a-z0-9-]+ \S+ is superseded by \S+(
 
 // supersededNote names the versions w's launch pinned that its upstreams have
 // since replaced, "" where none is (R8 of docs/early-publish). It answers false
-// where the note is to be left alone: another's, or an upstream's record does
-// not tell. It reads only what upstreamState read this cycle.
+// where the note is another's, and keeps what the note says of an upstream whose
+// record does not tell. It reads only what upstreamState read this cycle.
 func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) (string, bool) {
 	if w.Phase != PhaseRunning && w.Phase != PhaseReview || w.Note != "" && !supersededNoteRE.MatchString(w.Note) {
 		return "", false
@@ -190,6 +190,7 @@ func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) (string
 			pinned[in.Name] = in
 		}
 	}
+	said := strings.Split(strings.TrimSuffix(w.Note, supersededEnd), ", ")
 	pairs := ""
 	for _, e := range w.PublicationsFrom {
 		id, name, _ := strings.Cut(e, ":")
@@ -197,21 +198,19 @@ func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) (string
 		if !ok {
 			continue
 		}
-		up, found := s.Item(id)
-		rec := usableIn(up.Phase, read[id].rec)
-		// A run id starts with its time: an older run's version replaces nothing.
-		if !found || rec == nil || rec.RunID < in.Run {
-			return "", false
-		}
-		p, found, err := rec.FindPublication(name)
-		if err != nil || !found || p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused ||
-			!publicationVersionRE.MatchString(p.Version) {
-			return "", false
-		}
-		if p.Version == in.Version {
+		up, _ := s.Item(id)
+		version := heldVersion(usableIn(up.Phase, read[id].rec), in)
+		if version == in.Version {
 			continue
 		}
-		pair := name + " " + in.Version + " is superseded by " + p.Version
+		pair := name + " " + in.Version + " is superseded by "
+		if version != "" {
+			pair += version
+		} else if i := slices.IndexFunc(said, func(p string) bool { return strings.HasPrefix(p, pair) }); i >= 0 {
+			pair = said[i]
+		} else {
+			continue
+		}
 		if pairs != "" {
 			pair = ", " + pair
 		}
@@ -227,19 +226,45 @@ func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) (string
 	return cleanLine(pairs+supersededEnd, MaxNoteRunes), true
 }
 
+// heldVersion is the version rec holds of in's publication, "" where it does not tell.
+func heldVersion(rec *runstore.Record, in PublicationInput) string {
+	// A run id starts with its time: an older run's version replaces nothing.
+	if rec == nil || rec.RunID < in.Run {
+		return ""
+	}
+	p, found, err := rec.FindPublication(in.Name)
+	if err != nil || !found || p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused ||
+		!publicationVersionRE.MatchString(p.Version) {
+		return ""
+	}
+	return p.Version
+}
+
 // writeNotes writes the notes the bound node has room for. One is optional, so
-// a refused note is dropped, and none grows the node past the compaction target,
-// where it would take the room of a write that matters.
+// none grows the node past the compaction target, where it would take the room
+// of a write that matters: a refused note loses its last pairs until it fits or
+// is what the item already says, so a stale one never stays.
 func (c *cycle) writeNotes(ctx context.Context, notes []Op) error {
 	next := c.state
 	var kept []Op
 	for _, op := range notes[:min(len(notes), MaxOps)] {
-		ops := append(slices.Clone(kept), op)
-		got, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
-		if err != nil || stateBytes(got) > max(CompactTarget, stateBytes(next)) {
-			continue
+		w, _ := c.state.Item(op.WorkItem.ID)
+		for note := *op.WorkItem.Note; note != w.Note; {
+			ops := append(slices.Clone(kept), Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Note: &note}})
+			got, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
+			if err == nil && stateBytes(got) <= max(CompactTarget, stateBytes(next)) {
+				next, kept = got, ops
+				break
+			}
+			if note == "" {
+				break
+			}
+			if i := strings.LastIndex(note, ", "); i >= 0 {
+				note = note[:i] + supersededEnd
+			} else {
+				note = ""
+			}
 		}
-		next, kept = got, ops
 	}
 	if len(kept) == 0 {
 		return nil
@@ -257,7 +282,7 @@ func (c *cycle) upstream(ctx context.Context) error {
 		}
 	}
 	read := map[string]upstreamAnswer{}
-	var ops, notes []Op
+	var ops, notes, clears []Op
 	var told []Notification
 	for _, w := range c.state.WorkItems {
 		if w.Phase.Done() || len(w.Upstreams()) == 0 {
@@ -275,7 +300,12 @@ func (c *cycle) upstream(ctx context.Context) error {
 		}
 		if dead == "" {
 			if note, ok := supersededNote(c.state, w, read); ok && note != w.Note {
-				notes = append(notes, Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Note: &note}})
+				op := Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Note: &note}}
+				if note == "" {
+					clears = append(clears, op)
+				} else {
+					notes = append(notes, op)
+				}
 			}
 			continue
 		}
@@ -306,12 +336,18 @@ func (c *cycle) upstream(ctx context.Context) error {
 		c.nodeCross = map[int]crossPhases{}
 	}
 	c.nodeCross[c.at] = maps.Clone(c.cross)
+	// The clears go first: they make the room the others need.
+	notes = append(clears, notes...)
 	if len(ops) == 0 {
 		return c.writeNotes(ctx, notes)
 	}
 	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
-	if err != nil || !ok {
+	if err != nil {
 		return err
+	}
+	if !ok {
+		// The next cycle asks again, in the room the clears leave.
+		return c.writeNotes(ctx, clears)
 	}
 	if err := c.commit(ctx, next); err != nil {
 		return err

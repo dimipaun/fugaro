@@ -47,6 +47,10 @@ type SecretInfo struct {
 	Labels   map[string]string `json:"labels,omitempty"`
 	Versions int               `json:"versions"`         // versions not destroyed
 	Latest   string            `json:"latest,omitempty"` // the newest enabled version, if any
+	// NewestOff is whether the newest version is disabled or destroyed: the
+	// `latest` alias names it all the same, so a read through the alias fails
+	// even where Latest names an older version.
+	NewestOff bool `json:"-"`
 }
 
 // NewSecrets connects to Secret Manager.
@@ -422,14 +426,20 @@ func (s *Secrets) List(ctx context.Context, labels map[string]string) ([]SecretI
 }
 
 func (s *Secrets) countVersions(ctx context.Context, info *SecretInfo) error {
-	latest := 0
+	latest, newest := 0, 0
 	err := s.svc.Projects.Secrets.Versions.List(s.name(info.ID)).Pages(ctx, func(p *secretmanager.ListSecretVersionsResponse) error {
 		for _, v := range p.Versions {
+			n, err := strconv.Atoi(lastSegment(v.Name))
+			if err == nil && n > newest {
+				newest = n
+				// A state this does not know is not a failure.
+				info.NewestOff = v.State == "DISABLED" || v.State == "DESTROYED"
+			}
 			if v.State == "DESTROYED" {
 				continue
 			}
 			info.Versions++
-			if n, err := strconv.Atoi(lastSegment(v.Name)); err == nil && v.State == "ENABLED" && n > latest {
+			if err == nil && v.State == "ENABLED" && n > latest {
 				latest = n
 			}
 		}

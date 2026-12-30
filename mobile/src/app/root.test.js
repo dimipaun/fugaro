@@ -1,367 +1,230 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See mobile/LICENSE.md for the terms.
-// The root shell's tests (mobile plan, Task P3.1; D114; the demo banner is the
-// owner's ruling of 2026-10-19).
-//
-// The properties, all of them about what a leak or a missing fence would look
-// like:
-//
-//   * the tree renders the CURRENT ACCOUNT'S ID and nothing else from the
-//     installation -- a tree is what ends up in a screenshot, a crash report
-//     and a React DevTools overlay, so the assertion is that the Firebase
-//     project, the operator uid and both items are absent from the serialised
-//     tree while the id the owner typed is present;
-//   * with nothing open, it says so. The store starts empty (D114: the list is
-//     typed by the owner), so this is the first screen of a new install -- and
-//     it is the screen the demo is entered from;
-//   * **the demo's banner and its way out are the SHELL's, and they are on
-//     every screen**: asserted for the first screen and for the demo screen
-//     alike, because the requirement is "a banner on every screen" and a
-//     banner that only one screen drew would satisfy neither half of it. The
-//     last test here wires the real controller and the real screens to show
-//     the two together: tap "Try the demo", the banner appears, tap "Leave
-//     demo mode", it goes.
-//   * **the shell says what the app reports, as its last child -- after the
-//     body, and after the demo banner when that is on -- and draws no
-//     control**: the app has no settings screen, so the statement lives on the
-//     shell (P7.2). The words and the URL are `src/telemetry/notice.js`'s --
-//     this file asserts that the shell renders them, that the URL is drawn as
-//     text because the app has no opener and the validator refuses every host
-//     today, and that nothing on the shell is a control a reader can press over
-//     the reports. The statement's own words, and which half of them the
-//     owner's ruling of 2026-10-30 (D731) leaves standing, are that module's
-//     assertions and not this file's.
-//
-// React and react-native are not installed (the Expo toolchain is not
-// available in this environment), so both are fakes. What is tested is the
-// tree this repository builds, not React's renderer. The demo's own state is
-// injected through the `useDemo` hook -- which is how `mobile/index.js` passes
-// it, and which is why the shell may not import React's hooks itself.
+// The shell, with the real demo and the app's own pages: which screen is drawn,
+// what is on every one, and that a phone can draw all of them.
 
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 
-import { AccountStore, MemorySecureStore, MemorySettingsStore, ResourceRegistry, SecretStore, SettingsStore, secret } from '../accounts/index.js';
-import { createDemoScreen } from '../demo/screen.js';
+import { ACCOUNT_STATES, createAccountsScreen } from '../accounts-screen/index.js';
 import { DEMO_BANNER, LEAVE_DEMO, TRY_DEMO, createDemoMode } from '../demo/index.js';
-import { PRIVACY_URL, STATEMENT } from '../telemetry/notice.js';
-import { createFirstScreen } from './first-screen.js';
-import { APP_TITLE, NO_ACCOUNT, SHELL, createRoot } from './root.js';
+import { DEMO_SCREEN, createDemoScreen } from '../demo/screen.js';
+import { SPEND_NOTICE } from '../mailbox/index.js';
+import { ACTIONS, STEPS as PAIR_STEPS, createPairingScreen } from '../pairing-screen/index.js';
+import { STEPS as PASSWORD_STEPS, createPasswordScreen } from '../password-screen/index.js';
+import { PROJECT_STATES, createProjectsScreen } from '../projects-screen/index.js';
+import { CRASH_NOTICE, PRIVACY_URL } from '../telemetry/index.js';
+import { createTextScreen } from '../text/index.js';
+import { PRIMITIVES, bareStrings, renderer, textsOf } from './fake.js';
+import { FIRST_SCREEN, createFirstScreen } from './first-screen.js';
+import { createPage } from './page.js';
+import { NOT_OPENED, NOT_SENT, PAGES, createPages } from './pages.js';
+import { SHELL, createRoot } from './root.js';
+import { createFailureScreen } from './startup.js';
 
-const ID_TOKEN = 'synthetic-id-token';
-const LAPTOP = {
-  id: 'laptop',
-  firebaseProjectId: 'fugaro-dev',
-  authUid: 'uid-0001',
-  fugaroProject: 'fugaro',
+function build({ os = 'android', openUrl = async () => {}, canPair = true, scheme = 'dark' } = {}) {
+  const { React, draw } = renderer();
+  const world = { React, scheme, shared: null, pairing: null, project: null, back: [], opened: [], spoken: [], accounts: 0 };
+  const native = {
+    ...PRIMITIVES,
+    AccessibilityInfo: { announceForAccessibility: (text) => world.spoken.push(text) },
+    BackHandler: { addEventListener: (event, listener) => {
+      world.back.push(listener);
+      return { remove: () => world.back.splice(world.back.indexOf(listener), 1) };
+    } },
+    Platform: { OS: os },
+    useColorScheme: () => world.scheme,
+  };
+  const primitives = { ...native, React };
+  const demo = createDemoMode();
+  const { Page, useSpoken } = createPage(primitives);
+  const first = createFirstScreen({ ...primitives, onTryDemo: () => demo.enter() });
+  const Root = createRoot({
+    React,
+    native,
+    useDemo: demo.state,
+    useShared: () => world.shared,
+    usePage: () => world.pairing,
+    useProjectPage: () => world.project,
+    home: ({ scheme: colours, onMenu }) => first({ scheme: colours, onMenu, canPair }),
+    Demo: createDemoScreen({ ...primitives, Page, onConfirm: () => demo.confirm(), onLeave: () => demo.leave() }),
+    pages: createPages({ ...primitives, useSpoken, version: '1.2.3', openUrl: (url) => {
+      world.opened.push(url);
+      return openUrl(url);
+    } }),
+    Page,
+    onAccounts: canPair ? () => { world.accounts += 1; } : null,
+    onLeaveDemo: () => demo.leave(),
+  });
+  world.draw = () => draw(Root);
+  world.texts = () => textsOf(world.draw());
+  world.of = (type) => world.draw().filter((node) => node.props.type === type);
+  world.press = (type) => world.of(type)[0].props.onPress();
+  return world;
+}
+
+const page = (type) => ({ type: PRIMITIVES.View, props: { type } });
+
+test('the whole app keeps clear of the phone’s bars, whose icons can be read in both schemes', () => {
+  for (const [scheme, barStyle] of [['dark', 'light-content'], ['light', 'dark-content']]) {
+    const nodes = build({ scheme }).draw();
+    assert.equal(nodes[0].type, PRIMITIVES.SafeAreaView);
+    assert.equal(nodes.find((node) => node.type === PRIMITIVES.StatusBar).props.barStyle, barStyle);
+  }
+});
+
+test('the menu opens the accounts and About, and the back control closes each', () => {
+  const world = build();
+  world.press(FIRST_SCREEN.MENU);
+  assert.equal(world.of(PAGES.MENU).length, 1);
+  assert.equal(world.of(SHELL.HOME)[0].props.style.display, 'none', 'hidden and still mounted');
+  assert.equal(world.back[0](), true);
+  assert.equal(world.of(PAGES.MENU).length, 0);
+  assert.equal(world.back.length, 0);
+
+  world.press(FIRST_SCREEN.MENU);
+  world.press(PAGES.ACCOUNTS);
+  assert.equal(world.accounts, 1);
+  assert.equal(world.of(PAGES.MENU).length, 0);
+
+  world.press(FIRST_SCREEN.MENU);
+  world.press(PAGES.OPEN_ABOUT);
+  assert.equal(world.of(PAGES.ABOUT).length, 1);
+  world.press(PAGES.BACK);
+  assert.equal(world.of(PAGES.ABOUT).length, 0);
+
+  const cannot = build({ canPair: false });
+  cannot.press(FIRST_SCREEN.MENU);
+  assert.deepEqual([cannot.of(PAGES.ACCOUNTS).length, cannot.of(PAGES.OPEN_ABOUT).length], [0, 1]);
+});
+
+test('About says what is reported and what is paid, opens the privacy page and shows the version', async () => {
+  const world = build({ os: 'ios', openUrl: async () => { throw new Error('no browser'); } });
+  world.press(FIRST_SCREEN.MENU);
+  world.press(PAGES.OPEN_ABOUT);
+  assert.deepEqual(world.texts().filter((one) => !['⋯', 'Fugaro'].includes(one)).slice(-10), [
+    'About',
+    'Crash reports', CRASH_NOTICE,
+    'What a conversation costs', SPEND_NOTICE,
+    'Privacy policy', PRIVACY_URL, 'Open',
+    'Version', '1.2.3',
+  ]);
+  assert.equal(world.of(PAGES.PRIVACY)[0].props.accessibilityRole, 'link');
+  await world.press(PAGES.PRIVACY);
+  assert.deepEqual(world.opened, [PRIVACY_URL]);
+  assert.ok(world.texts().includes(NOT_OPENED), 'a phone that cannot open it says so');
+  assert.ok(world.spoken.includes(NOT_OPENED), 'and iOS says it aloud');
+});
+
+test('the demo is entered from the first screen, and every screen of it says what it is and lets go', async () => {
+  const world = build();
+  assert.equal(world.of(SHELL.BANNER).length, 0);
+  await world.press(FIRST_SCREEN.TRY_DEMO);
+  const isMarked = () => {
+    const shown = world.texts();
+    assert.ok(shown.includes(DEMO_BANNER) && shown.includes(LEAVE_DEMO));
+    assert.equal(shown.includes(TRY_DEMO), false);
+  };
+  isMarked();
+  world.pairing = page('pairing');
+  assert.equal(world.of('pairing').length, 0, 'nothing of the phone’s own is drawn in the demo');
+  world.press(DEMO_SCREEN.WAITING);
+  assert.equal(world.of(DEMO_SCREEN.CONFIRM_PAGE).length, 1);
+  isMarked();
+  world.shared = { text: 'a spec', notice: null, onClose() {} };
+  assert.equal(world.of(PAGES.SHARED).length, 1, 'a share is shown in the demo too');
+  isMarked();
+  world.shared = null;
+  world.pairing = null;
+  world.press(SHELL.LEAVE);
+  assert.ok(world.texts().includes(TRY_DEMO));
+  assert.equal(world.of(SHELL.BANNER).length, 0);
+});
+
+test('a shared text has a page, which says that it can’t be sent and goes when it is closed', () => {
+  const world = build({ os: 'ios' });
+  world.shared = { text: 'a spec', notice: null, onClose: () => { world.shared = null; } };
+  world.project = page('project');
+  assert.ok(world.texts().includes('a spec') && world.texts().includes(NOT_SENT));
+  assert.ok(world.spoken.includes(NOT_SENT));
+  assert.equal(world.of(PAGES.SHARED_TEXT)[0].props.selectable, true, 'it can be copied');
+  world.pairing = page('pairing');
+  assert.equal(world.of(PAGES.SHARED).length, 0, 'leaving a pairing would drop its invitation');
+  world.pairing = null;
+  world.press(PAGES.CLOSE);
+  assert.equal(world.of('project').length, 1);
+  world.shared = { text: '', notice: 'Not read.', onClose() {} };
+  const failed = world.texts();
+  assert.ok(failed.includes('Not read.') && !failed.includes(NOT_SENT));
+  assert.ok(world.spoken.includes('Not read.'));
+});
+
+const anything = new Proxy({}, { get: () => () => {} });
+
+/** Every screen of the app in the states that draw something else, by the function that builds it. */
+const SCREENS = {
+  createFirstScreen: (parts) => {
+    const first = createFirstScreen({ ...parts, onTryDemo() {} });
+    return [{}, { canPair: false }, { onScan() {} }].map((over) => first({ scheme: 'dark', onMenu() {}, ...over }));
+  },
+  createFailureScreen: (parts) => [createFailureScreen({ ...parts, error: new Error('E') })()],
+  createTextScreen: (parts) => [createTextScreen(parts)({ draft: 'd', notice: 'n', conversation: [{ who: 'owner', text: 't' }], unsent: [{ text: 'u' }] })],
+  createAccountsScreen: (parts) => {
+    const screen = createAccountsScreen({ ...parts, accounts: anything, onBack() {} });
+    const row = { id: 'a', title: 'dana@example.test', provider: 'Email', projects: 1, state: ACCOUNT_STATES.SIGN_IN_AGAIN, busy: false, deletable: true };
+    const state = { status: 'ready', rows: [row], confirming: null, signingOut: false, deleting: null, notice: 'n', unconfirmed: ['p'] };
+    return [state, { ...state, rows: [] }, { ...state, status: 'unreadable' }, { ...state, confirming: { what: 'delete', id: 'a' } }].map((one) => screen(one, 'dark'));
+  },
+  createPasswordScreen: (parts) => {
+    const screen = createPasswordScreen({ ...parts, signIn: anything });
+    return Object.values(PASSWORD_STEPS).map((step) => screen({ step, again: false, email: 'e', password: '', busy: false, notice: 'n' }, 'dark'));
+  },
+  createPairingScreen: (parts) => {
+    const screen = createPairingScreen({ ...parts, pairing: anything, Camera: parts.View });
+    const state = { invite: { email: 'e', host: 'h', pairsAtOnce: false }, held: ['x'], found: { projectId: 'p', role: 'admin', expiresAt: 0 }, refusal: { title: 't', body: 'b', action: ACTIONS.RETRY }, paired: { projectId: 'p', saved: false }, sent: false, notice: 'n' };
+    return Object.values(PAIR_STEPS).filter((step) => step !== PAIR_STEPS.HOME).map((step) => screen.page({ ...state, step }, 'dark'));
+  },
+  createProjectsScreen: (parts) => {
+    const screen = createProjectsScreen({ ...parts, projects: anything });
+    const row = { id: 'p', host: 'h', role: 'admin', account: 'a', signedOut: false, session: PROJECT_STATES.NO_ANSWER, busy: false };
+    const offer = { key: 'k', id: 'o', host: 'h', account: 'a', busy: false, leaving: false, conflict: false, refusal: { sentence: 's', signIn: false } };
+    const state = { status: 'ready', rows: [row], lost: true, offline: true, open: 'p', confirming: true, notice: 'n', offers: [offer, { ...offer, key: 'l' }], forgetting: 'k', unchecked: null };
+    return [screen.list(state, 'dark', { onMenu() {}, onPair: null }), screen.list(state, 'dark', { onMenu() {}, onPair() {} }), screen.saved({ ...state, rows: [] }, 'dark'), screen.page(state, 'dark')];
+  },
+  createPages: (parts) => {
+    const { Menu, About, Shared } = createPages({ ...parts, useSpoken() {}, version: '1', openUrl() {} });
+    const h = parts.React.createElement;
+    return [h(Menu, { onAccounts() {} }), h(About, {}), h(Shared, { text: 't', notice: 'n' })];
+  },
+  // Drawn with the shell, below.
+  createDemoScreen: () => [],
 };
 
-/** The smallest React that can build a tree we can read. */
-function fakeReact() {
-  return {
-    createElement(type, props, ...children) {
-      return { type, props: props ?? null, children };
-    },
-  };
-}
+test('no screen has a string outside a Text, which React Native does not draw', async () => {
+  assert.deepEqual(bareStrings([{ type: PRIMITIVES.Pressable, props: { children: 'Try the demo' } }]), ['Try the demo'], 'the check can fail');
+  const src = join(import.meta.dirname, '..');
+  const builders = readdirSync(src, { recursive: true })
+    .filter((file) => file.endsWith('.js') && !file.endsWith('.test.js'))
+    // `src/overview/` is drawn by nothing yet.
+    .filter((file) => !file.startsWith('overview'))
+    .flatMap((file) => [...readFileSync(join(src, file), 'utf8').matchAll(/^export function (create\w*(?:Screen|Pages))\(\{?.*\bView\b/gm)].map(([, name]) => name));
+  assert.deepEqual(builders.sort(), Object.keys(SCREENS).sort(), 'a new screen joins this list');
 
-const View = function View() {};
-const Text = function Text() {};
-const Pressable = function Pressable() {};
-
-function makeStore() {
-  return new AccountStore({
-    secrets: new SecretStore(new MemorySecureStore()),
-    settings: new SettingsStore(new MemorySettingsStore()),
-    registry: new ResourceRegistry(),
-  });
-}
-
-/** The two screens, as stubs that say which one was asked for. */
-function stubScreens(seen = []) {
-  return {
-    seen,
-    screens: {
-      first: (state) => {
-        seen.push(['first', state]);
-        return { type: 'stub.first', props: { type: 'stub.first' }, children: [] };
-      },
-      demo: (state) => {
-        seen.push(['demo', state]);
-        return { type: 'stub.demo', props: { type: 'stub.demo' }, children: [] };
-      },
-    },
-  };
-}
-
-/** The pieces every root needs, with the demo inactive unless told otherwise. */
-function shellFor({ React = fakeReact(), store = makeStore(), state = { active: false }, screens, usePage, onLeaveDemo = () => {} } = {}) {
-  return createRoot({
-    React,
-    store,
-    View,
-    Text,
-    Pressable,
-    useDemo: () => state,
-    screens: screens ?? stubScreens().screens,
-    usePage,
-    onLeaveDemo,
-  });
-}
-
-/** Everything the tree would show, as one string. */
-function render(root) {
-  const text = [];
-  const walk = (node) => {
-    if (typeof node === 'string') {
-      text.push(node);
-      return;
-    }
-    if (node === null || typeof node !== 'object') return;
-    // The walk is the whole of it: a `Text`'s children are the strings, and
-    // they arrive here as they are reached. Reading them here as well counted
-    // every one of them twice.
-    for (const child of node.children ?? []) walk(child);
-  };
-  walk(root());
-  return text.join('\n');
-}
-
-/** Every node of the tree whose `type` is one of the shell's, in order. */
-function nodesOfType(root, type) {
-  const found = [];
-  const walk = (node) => {
-    if (node === null || typeof node !== 'object') return;
-    if (node.props?.type === type) found.push(node);
-    for (const child of node.children ?? []) walk(child);
-  };
-  walk(root());
-  return found;
-}
-
-test('with nothing open the shell says so, and names no account', () => {
-  const shown = render(shellFor());
-  assert.equal(shown.includes(NO_ACCOUNT), true);
-  assert.equal(shown.includes(APP_TITLE), true);
-});
-
-test('a phone with a paired project is not told that it has no account', () => {
-  const shell = createRoot({ React: fakeReact(), store: makeStore(), View, Text, Pressable, useDemo: () => ({ active: false }), screens: stubScreens().screens, useEmpty: () => false, onLeaveDemo: () => {} });
-  assert.equal(render(shell).includes(NO_ACCOUNT), false);
-});
-
-test('an open account shows its id, and nothing else it was installed with', async () => {
-  const store = makeStore();
-  await store.add(LAPTOP);
-  await store.setSecret('laptop', 'idToken', secret('idToken', ID_TOKEN).secret);
-  await store.switchTo('laptop');
-  const shown = render(shellFor({ store }));
-  assert.equal(shown.includes('Account: laptop'), true);
-
-  // The statement (P7.2) is the shell's fixed text from `src/telemetry/notice.js`
-  // and nothing about the account goes into it, so the two lines it contributes
-  // are read back as the module's own constants and the account's material is
-  // looked for in what the shell shows besides them. That distinction is not a
-  // convenience: the fixture's `fugaroProject` is the slug "fugaro", which the
-  // privacy URL's own host contains, so a plain search over the whole tree
-  // would report the URL as a leak of the installation's project.
-  const lines = shown.split('\n');
-  assert.deepEqual(lines.filter((line) => line === STATEMENT || line === PRIVACY_URL), [STATEMENT, PRIVACY_URL]);
-
-  // The id is D114's label for an installation, and it is not a secret: it is
-  // half the name of the Keychain item, so anyone who can read the Keychain
-  // already has it. Everything else the installation was built from is not.
-  const besidesNotice = lines.filter((line) => line !== STATEMENT && line !== PRIVACY_URL);
-  for (const value of [ID_TOKEN, LAPTOP.firebaseProjectId, LAPTOP.authUid, LAPTOP.fugaroProject]) {
-    assert.equal(besidesNotice.some((line) => line.includes(value)), false, value);
+  for (const [name, screensOf] of Object.entries(SCREENS)) {
+    const { React, draw } = renderer();
+    const drawn = draw(() => React.createElement(PRIMITIVES.View, null, ...screensOf({ ...PRIMITIVES, React })));
+    assert.deepEqual(bareStrings(drawn), [], name);
   }
-  assert.equal(shown.includes(NO_ACCOUNT), false, 'an open account is not "no account"');
-});
 
-test('the tree is built from the primitives it was given', () => {
-  const root = shellFor();
-  const tree = root();
-  assert.equal(tree.type, View);
-  assert.equal(tree.props.type, SHELL.ROOT);
-  assert.deepEqual(tree.children.map((child) => child.props.type), [SHELL.TITLE, SHELL.BODY, SHELL.NOTICE]);
-});
-
-test('the composer screen is drawn in the body when the entry supplies one (X3)', () => {
-  const { screens } = stubScreens();
-  const TextBody = function TextBody() {};
-  screens.text = TextBody;
-
-  // `SHELL.BODY` names the body view AND the account line drawn inside it
-  // (`root.js` tags both), so the walk finds two; the view is the one drawn
-  // first and the one the composer hangs on, so it is selected before counting.
-  const body = nodesOfType(shellFor({ screens }), SHELL.BODY).filter((node) => node.type === View);
-  assert.equal(body.length, 1);
-  assert.equal(body[0].children.some((child) => child.type === TextBody), true, 'the composer view is in the body');
-
-  // The demo has no session to start, so it is the one screen the composer is
-  // left off -- and a root with no composer (every case above) draws none.
-  const demoBody = nodesOfType(shellFor({ screens, state: { active: true } }), SHELL.BODY);
-  assert.deepEqual(demoBody[0].children.some((child) => child.type === TextBody), false);
-  assert.deepEqual(nodesOfType(shellFor(), SHELL.BODY)[0].children.length, 2, 'first screen and the account line');
-});
-
-test('the shell says what the app reports, and draws no control', () => {
-  const tree = shellFor()();
-  const shown = render(() => tree);
-  // The words are `src/telemetry/notice.js`'s, and the shell renders them
-  // rather than a copy: a statement written here twice is a statement that
-  // drifts from the one the page promises.
-  assert.equal(shown.includes(STATEMENT), true);
-  assert.equal(shown.includes(PRIVACY_URL), true);
-
-  const notice = nodesOfType(() => tree, SHELL.NOTICE);
-  assert.equal(notice.length > 0, true, 'the statement is on the shell');
-  // The shell draws no control over the reports: the statement is text, and the
-  // URL is drawn as text because the app has no link opener and the validator
-  // refuses every host today (D124's host list is the owner's and is empty), so
-  // a pressable one here would be a link that opens nothing. The task that
-  // grows the opener reads `notice()`'s verdict; a control drawn here before
-  // then is what this half refuses.
-  for (const node of notice) {
-    assert.equal(node.props.onPress, undefined, 'the statement carries no control');
-    for (const child of node.children ?? []) {
-      assert.equal(child.type === Pressable, false, 'the statement is text, never a button');
-    }
-  }
-  assert.deepEqual(nodesOfType(() => tree, SHELL.LEAVE), [], 'the statement carries no control at all');
-
-  // ... and it is on the shell in both states, last in both: the shell is the
-  // app's only surface, so a statement that only one screen carried would be a
-  // statement a reader could reach the app without seeing -- and the demo
-  // banner is pushed above the body, so "after the body" is a different
-  // position in each state and the assertion is the one that holds in both.
-  const withDemo = shellFor({ state: { active: true } })();
-  assert.equal(render(() => withDemo).includes(STATEMENT), true);
-  for (const [label, root] of [['off', tree], ['on', withDemo]]) {
-    const children = root.children.map((child) => child.props.type);
-    assert.equal(children[children.length - 1], SHELL.NOTICE, `the statement is the shell's last child, with the demo ${label}`);
-  }
-});
-
-test('the demo is off: no banner, no way out, and the first screen', () => {
-  const { seen, screens } = stubScreens();
-  const tree = shellFor({ screens })();
-  assert.deepEqual(seen.map(([which]) => which), ['first'], 'the first screen was the one asked for');
-  assert.deepEqual(nodesOfType(() => tree, SHELL.BANNER), []);
-  assert.deepEqual(nodesOfType(() => tree, SHELL.LEAVE), []);
-  assert.equal(render(() => tree).includes(DEMO_BANNER), false);
-  assert.equal(render(() => tree).includes(TRY_DEMO), false, 'the control belongs to the first screen');
-});
-
-test('the demo is on: the banner and the way out are on the screen, whatever it holds', () => {
-  // The requirement is a banner on EVERY screen, so it is asserted from the
-  // shell -- which draws it outside the body -- rather than from a screen.
-  const state = { active: true };
-  const { seen, screens } = stubScreens();
-  let left = 0;
-  const tree = shellFor({ screens, state, onLeaveDemo: () => { left++; } })();
-  assert.deepEqual(seen.map(([which]) => which), ['demo'], 'the demo screen was the one asked for');
-  assert.equal(seen[0][1], state, 'the screen was handed the state the hook returned');
-
-  const shown = render(() => tree);
-  assert.equal(shown.includes(DEMO_BANNER), true);
-  assert.equal(DEMO_BANNER, 'Demo mode: sample data');
-  assert.equal(shown.includes(LEAVE_DEMO), true);
-  // ... and the way out works: an always-visible control is not a control if
-  // pressing it does nothing.
-  const leave = nodesOfType(() => tree, SHELL.LEAVE);
-  assert.equal(leave.length, 1);
-  assert.equal(typeof leave[0].props.onPress, 'function');
-  leave[0].props.onPress();
-  assert.equal(left, 1);
-  assert.equal(shown.includes(NO_ACCOUNT), false, 'the demo does not claim there is no account');
-});
-
-test('a root built without its pieces is refused, not defaulted', () => {
-  // A root without a store would render "no account" forever, which looks
-  // exactly like an empty installation -- so it is an error, not a fallback.
-  const ok = { React: fakeReact(), store: makeStore(), View, Text, Pressable };
-  const rest = { useDemo: () => ({ active: false }), screens: stubScreens().screens, onLeaveDemo: () => {} };
-  assert.throws(() => createRoot({ ...ok, ...rest, React: undefined }), /React/);
-  assert.throws(() => createRoot({ ...ok, ...rest, store: undefined }), /account store/);
-  assert.throws(() => createRoot({ ...ok, ...rest, View: undefined }), /View/);
-  assert.throws(() => createRoot({ ...ok, ...rest, Text: undefined }), /Text/);
-  assert.throws(() => createRoot({ ...ok, ...rest, Pressable: undefined }), /Pressable/);
-  assert.throws(() => createRoot({ ...ok, ...rest, store: { current: 'laptop' } }), /account store/);
-  // The demo's subscription and the two screens are required too: a shell with
-  // no way to hear the demo, or with no screen to draw, is a shell that renders
-  // a banner over nothing.
-  assert.throws(() => createRoot({ ...ok, ...rest, useDemo: undefined }), /subscription/);
-  assert.throws(() => createRoot({ ...ok, ...rest, screens: { first: rest.screens.first } }), /two screens/);
-  // The composer screen is optional (a root with no composer draws none), but a
-  // value that is not a component is a body that cannot be rendered.
-  assert.throws(
-    () => createRoot({ ...ok, ...rest, screens: { ...rest.screens, text: 'not a component' } }),
-    /composer screen/,
-  );
-  assert.throws(() => createRoot({ ...ok, ...rest, onLeaveDemo: undefined }), /leaving/);
-});
-
-test('wired for real: the demo\'s control enters it, and the banner appears on the app', async () => {
-  // The end-to-end wiring, with the REAL controller, the REAL screens and the
-  // fake React: this is what "Try the demo on the first screen" means from the
-  // reviewer's side, and it is asserted here because it is the shell that joins
-  // the two halves (a screen's control, and the banner over every screen).
-  const React = fakeReact();
-  const demo = createDemoMode();
-  // A store that re-renders: the shell asks the hook, the hook asks the demo.
-  let version = 0;
-  const useDemo = () => {
-    version += 1;
-    return demo.state();
-  };
-  const screens = {
-    first: createFirstScreen({
-      React, View, Text, Pressable, onTryDemo: () => demo.enter(), pairingScreen: null,
-    }),
-    demo: createDemoScreen({
-      React, View, Text, Pressable, onConfirm: () => demo.confirm(),
-    }),
-  };
-  const root = createRoot({
-    React, store: makeStore(), View, Text, Pressable, useDemo, screens, onLeaveDemo: () => demo.leave(),
-  });
-
-  assert.equal(render(root).includes(TRY_DEMO), true, 'the first screen offers the demo');
-  assert.equal(render(root).includes(DEMO_BANNER), false);
-
-  const control = nodesOfType(root, 'fugaro.first.try-demo')[0];
-  await control.props.onPress();
-
-  const shown = render(root);
-  assert.equal(shown.includes(DEMO_BANNER), true, 'every screen carries the banner');
-  assert.equal(shown.includes('Demo installation'), true, 'the sample installations are on it');
-  assert.equal(shown.includes('demo-run-7'), true);
-  assert.equal(shown.includes(TRY_DEMO), false, 'the way in is not offered from inside');
-  assert.equal(version > 0, true, 'the shell asked the demo for its state');
-
-  nodesOfType(root, SHELL.LEAVE)[0].props.onPress();
-  const after = render(root);
-  assert.equal(after.includes(DEMO_BANNER), false);
-  assert.equal(after.includes(TRY_DEMO), true, 'leaving puts the first screen back');
-});
-
-test('an open page takes the screen, the composer stays mounted behind it, and the demo is unchanged', () => {
-  const { screens } = stubScreens();
-  screens.text = () => null;
-  const page = { type: 'stub.page', props: { type: 'stub.page' }, children: [] };
-  const bodyOf = (tree) => tree.children.find((node) => node.props.type === SHELL.BODY && node.type === View);
-  const openRoot = shellFor({ screens, usePage: () => page });
-  const open = openRoot();
-  assert.equal(nodesOfType(openRoot, 'stub.page').length, 1);
-  assert.equal(nodesOfType(openRoot, SHELL.TITLE).length, 0);
-  assert.deepEqual(bodyOf(open).props.style, { display: 'none' });
-
-  const closed = shellFor({ screens, usePage: () => null })();
-  // One key and one parent in both, or React would build the composer again.
-  assert.equal(bodyOf(open).props.key, bodyOf(closed).props.key);
-  assert.equal(bodyOf(closed).props.style, undefined);
-
-  const demo = { screens, state: { active: true } };
-  assert.deepEqual(render(shellFor({ ...demo, usePage: () => page })), render(shellFor(demo)));
+  const world = build();
+  const check = () => assert.deepEqual(bareStrings(world.draw()), []);
+  check();
+  await world.press(FIRST_SCREEN.TRY_DEMO);
+  check();
+  world.press(DEMO_SCREEN.WAITING);
+  check();
+  await world.press(DEMO_SCREEN.CONFIRM);
+  check();
 });
