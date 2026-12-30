@@ -99,8 +99,8 @@ func TestDocsLaunchersDoNotHoldObjectAdmin(t *testing.T) {
 		"../../docs/bucket-iam/spec.md": {
 			"runs-bucket-iam", "add-iam-policy-binding", "DATA_WRITE",
 			"| Launcher (not an operator) | read | read | **read, write** | read | **read, write** | **read, write** |",
-			"**No launcher command writes outside `runs/`, `tokens/` and `issues/`.**",
-			"the absence of launcher writes outside `runs/`, `tokens/` and `issues/`",
+			"**No launcher command writes outside `runs/`, `tokens/`, `issues/` and `briefs/`.**",
+			"the absence of launcher writes outside `runs/`, `tokens/`, `issues/` and `briefs/`",
 		},
 		"../../docs/recipes.md": {
 			"It is an operator command: once an operator has applied the 0.7.0 bucket hardening",
@@ -122,7 +122,7 @@ func TestDocsLaunchersDoNotHoldObjectAdmin(t *testing.T) {
 			// bullet trimmed back to "under the launcher condition" alone keeps
 			// the name and drops the prefixes, which is exactly the state the
 			// round-3 review found (both v1.md places said runs/ alone).
-			"`roles/storage.objectUser` under the launcher condition — `runs/`, `tokens/` since 0.9.0 (the sealed budget token) and `issues/` since 0.22.0 (the shared issue store)",
+			"`roles/storage.objectUser` under the launcher condition — `runs/`, `tokens/` since 0.9.0 (the sealed budget token), `issues/` since 0.22.0 (the shared issue store) and `briefs/` since 0.54.0 (long work item briefs)",
 		},
 	}
 	for file, wants := range required {
@@ -144,11 +144,11 @@ func TestDocsLaunchersDoNotHoldObjectAdmin(t *testing.T) {
 	// still total 2, which a planted mutation confirmed before this was
 	// tightened (and the issues/ half is a prefix a third place could lose the
 	// same way).
-	const v1Grant = "`roles/storage.objectUser` under the launcher condition — `runs/`, `tokens/` since 0.9.0 (the sealed budget token) and `issues/` since 0.22.0 (the shared issue store)"
+	const v1Grant = "`roles/storage.objectUser` under the launcher condition — `runs/`, `tokens/` since 0.9.0 (the sealed budget token), `issues/` since 0.22.0 (the shared issue store) and `briefs/` since 0.54.0 (long work item briefs)"
 	if data, err := os.ReadFile("../../docs/design/v1.md"); err != nil {
 		t.Fatal(err)
 	} else if n := strings.Count(string(data), v1Grant); n != 2 {
-		t.Errorf("../../docs/design/v1.md states the launcher's objectUser grant as `runs/`, `tokens/` and `issues/` under the launcher condition %d times, want 2 (the launch-IAM bullet and the \"Who can do what\" launchers bullet): one of them is missing a prefix", n)
+		t.Errorf("../../docs/design/v1.md states the launcher's objectUser grant as `runs/`, `tokens/`, `issues/` and `briefs/` under the launcher condition %d times, want 2 (the launch-IAM bullet and the \"Who can do what\" launchers bullet): one of them is missing a prefix", n)
 	}
 }
 
@@ -290,8 +290,8 @@ func TestDocsBucketIAMStatesTheLaunchersCurrentCondition(t *testing.T) {
 		"`gcp.LauncherBucketConditionTitle` is `" + title + "`",
 		"`{title: " + title + ", expression: LauncherBucketCondition(b)}`",
 		"passed as a tfvar, title `" + title + "`",
-		"**No launcher command writes outside `runs/`, `tokens/` and `issues/`.**",
-		"the absence of launcher writes outside `runs/`, `tokens/` and `issues/`",
+		"**No launcher command writes outside `runs/`, `tokens/`, `issues/` and `briefs/`.**",
+		"the absence of launcher writes outside `runs/`, `tokens/`, `issues/` and `briefs/`",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("%s lacks %q", path, want)

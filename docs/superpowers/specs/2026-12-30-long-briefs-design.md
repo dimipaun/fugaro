@@ -14,7 +14,7 @@ An item's brief holds at most 2,000 characters, so a real task (goal, where to l
 
 ## Design
 
-**What is stored.** A brief over 2,000 characters goes to `briefs/<sha256 of the text>` in the runs bucket. The name is the hash, so there is no separate pointer, the same text is stored once, and an object is created and never rewritten.
+**What is stored.** A brief over 2,000 characters goes to `briefs/<sha256 of the text>` in the runs bucket. The name is the hash, so there is no separate pointer, and the same text is stored once. Filing it again rewrites the same bytes, so the clean-up sees a fresh object.
 
 **What the item holds.** A new field, `brief_sha256`, beside `brief`, which then holds a summary: the start of the text, cut to 300 characters. Short briefs stay inline as today.
 

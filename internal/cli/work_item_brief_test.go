@@ -1,6 +1,6 @@
 package cli
 
-//fugaro:labels orchestrator backlog
+//fugaro:labels orchestrator
 
 // Briefs over orchestrator.MaxBriefRunes (#7546): filed from a file, kept in
 // the runs bucket, approved by hash, and handed whole to the run.
