@@ -57,6 +57,8 @@ One capability, so no capability map: neither half can ship without the other an
 | D5490 | May `update` read the old names in a repository's `fugaro.yaml`, to plan only? | **No, refuse everywhere.** Not the recommendation. Such a repository needs a second `fugaro update` after its file is fixed. |
 | D5491 | How does `profile` change in `settings --json`? | **Renamed, with no version bump.** As recommended: a bump would blank the settings panel of every installed console. |
 | D5495 | May an agent's session publish the two documents when only the keys are renamed? | **No, the owner's terminal only.** Not the recommendation. An agent's update stops before changing anything while a published document has an old key, and says to run `fugaro update` in your own terminal. |
+| D5496 | An update that stops before the policy is raised leaves F22's window open. Warn, or change the order? | **Warn in the release notes** (2026-12-29). As recommended: the window is short, and a rerun closes it. |
+| D5497 | Should resume and `--retry` read the project's current settings, so that a run stored before the update survives it (R13)? | **No, keep the plan** (2026-12-29). Not the recommendation. Such a task is launched again. |
 
 ## Resolutions
 
@@ -85,10 +87,11 @@ One capability, so no capability map: neither half can ship without the other an
 
 - D5490 against CLAUDE.md's "`fugaro update` is the whole upgrade". The owner accepted that a repository's own file is edited by hand. The release notes say so.
 - D5495 against CLAUDE.md's "an agent may run it: on a managed project every stage of it runs in that session". For this release it does not. The release notes say so.
+- D5497 against CLAUDE.md's "safe while runs are in flight". A run paused before the update is refused on resume and is launched again. The release notes say so.
 
 ## Open items
 
-- The window of F22 is documented, not closed. Closing it means raising the required CLI before the config is published, which is a change to the update's order.
+None.
 
 ## UNVERIFIED
 
