@@ -1250,7 +1250,7 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		// project job this is also what keeps the variable from being read as a
 		// source at all: it can refuse, and it can change nothing else.
 		if project {
-			return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and this run is in the profile job %s, whose provider is the run's own identity's — the slug it was launched with and the repository its task names — because a profile job's name carries its job shape and its catalog entry and no forge at all: the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
+			return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and this run is in the job-shape job %s, whose provider is the run's own identity's — the slug it was launched with and the repository its task names — because a job-shape job's name carries its job shape and its catalog entry and no forge at all: the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
 				envKind, GitProviderEnv, job.name())
 		}
 		return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and the run's slug %s is the slug of %s under %s: the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",

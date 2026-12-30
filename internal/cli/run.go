@@ -5797,7 +5797,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// and starts again once `fugaro update` has moved the repository onto the
 	// profile job that serves the account.
 	if job == nil && projectJobAccount(spec.OAuthToken) != "" {
-		return res, userErr("a per-repository job mounts only the default account, so %s cannot ride it: run `fugaro update` to serve the account from a profile job",
+		return res, userErr("a per-repository job mounts only the default account, so %s cannot ride it: run `fugaro update` to serve the account from a job-shape job",
 			pluginwire.Printable(spec.OAuthToken))
 	}
 	// R4: the job this launch targets — the repository's own, where the shared

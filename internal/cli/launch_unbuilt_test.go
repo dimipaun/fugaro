@@ -35,7 +35,7 @@ func wantLine(t *testing.T, err error, want string) {
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want %q", err, want)
 	}
-	if strings.Contains(err.Error(), "run `fugaro update` in its checkout") || strings.Contains(err.Error(), "profile job is not deployed") {
+	if strings.Contains(err.Error(), "run `fugaro update` in its checkout") || strings.Contains(err.Error(), "job-shape job is not deployed") {
 		t.Fatalf("err = %v, the old line is still there", err)
 	}
 }

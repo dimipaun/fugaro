@@ -309,7 +309,7 @@ func TestJobIdentityTellsAPolicyWithNoProfilesFromNoPolicy(t *testing.T) {
 		{"no policy published", nil, false,
 			"published no policy", "fugaro project policy publish"},
 		{"a policy with no profiles", &projectpolicy.Policy{Version: projectpolicy.Version}, true,
-			"defines no profile job", "fugaro update"},
+			"defines no job-shape job", "fugaro update"},
 		{"a policy with profiles", policyOf(map[string]config.JobShape{"standard": profileOf("github")}), true,
 			gcp.ProfileJobName("standard", config.DefaultCatalogEntry), "fugaro update"},
 	} {

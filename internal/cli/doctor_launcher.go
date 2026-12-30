@@ -154,7 +154,7 @@ func doctorLaunchReach(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		unread    []string
 		public    []string // jobs a public member can start
 		withheld  int      // jobs whose policy the caller may not read
-		ungranted int      // profile jobs whose readable policy lacks the service's start grant
+		ungranted int      // job-shape jobs whose readable policy lacks the service's start grant
 		selfCan   []string // of those, the jobs the caller can start
 	)
 	for _, lj := range jobs {
@@ -281,7 +281,7 @@ func doctorLaunchReach(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		Fix: "a launch goes through the credentials service, so these grants matter only to an older CLI"}}
 	if ungranted > 0 {
 		out = append(out, doctorCheck{ID: "launch-route-grant", Severity: "warning",
-			Problem: fmt.Sprintf("the credentials service cannot start %d profile %s; run %s update", ungranted, map[bool]string{true: "job", false: "jobs"}[ungranted == 1], selfCommand()),
+			Problem: fmt.Sprintf("the credentials service cannot start %d job-shape %s; run %s update", ungranted, map[bool]string{true: "job", false: "jobs"}[ungranted == 1], selfCommand()),
 			Fix:     "run `" + selfCommand() + " update`"})
 	}
 	if len(public) > 0 {

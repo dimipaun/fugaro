@@ -445,7 +445,7 @@ func TestRunnerPlacesByProfileEntry(t *testing.T) {
 		rec, err := b.run(t)
 		refusedAdmission(t, b, rec, err,
 			gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, "node"),
-			"not a profile job of this policy")
+			"not a job-shape job of this policy")
 	})
 	t.Run("the launcher's provider claim may only refuse", func(t *testing.T) {
 		b := profileJobRun(t, projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry, gwConfig(t, ""), "off", "",
@@ -454,7 +454,7 @@ func TestRunnerPlacesByProfileEntry(t *testing.T) {
 		projectHost(t, b)
 		rec, err := b.run(t)
 		refusedAdmission(t, b, rec, err,
-			"bitbucket", runner.GitProviderEnv, "profile job",
+			"bitbucket", runner.GitProviderEnv, "job-shape job",
 			gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry),
 			"may only tighten")
 	})
@@ -1008,7 +1008,7 @@ func TestProjectJobOfAnotherProviderIsRefused(t *testing.T) {
 	projectHost(t, b)
 	rec, err := b.run(t)
 	refusedAdmission(t, b, rec, err,
-		"bitbucket", runner.GitProviderEnv, "profile job",
+		"bitbucket", runner.GitProviderEnv, "job-shape job",
 		gcp.ProfileJobName("standard", config.DefaultCatalogEntry), "may only tighten")
 }
 

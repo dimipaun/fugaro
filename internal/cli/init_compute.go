@@ -1195,7 +1195,7 @@ func batchBlockAccount(members []string) (email, why string) {
 		_, e, _ := strings.Cut(members[0], ":")
 		return e, ""
 	}
-	return "", fmt.Sprintf("the batch block records no service_account: this project holds %d Fugaro run accounts (%s), one per (profile, account) pair, and the block carries one account for every workflow of the installation; set batch.service_account to the account your runs may act as", len(members), strings.Join(members, ", "))
+	return "", fmt.Sprintf("the batch block records no service_account: this project holds %d Fugaro run accounts (%s), one per (job shape, account) pair, and the block carries one account for every workflow of the installation; set batch.service_account to the account your runs may act as", len(members), strings.Join(members, ", "))
 }
 
 // mergeBatch is the block that gets written: what this stage formed, with every

@@ -4456,7 +4456,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// artifact-runs.md §8.5 and D11): an artifact-producing run is never run on
 	// cloud-batch, because a Batch run's account is not per-repository and the
 	// same run's inputs, artifacts and record would then be readable and
-	// overwritable by every run on the profile.
+	// overwritable by every run on the job shape.
 	//
 	// This is the arm the launcher's own gate cannot be, and the plan says which
 	// is which: the launch gate reads the REF's copy of the recipe (a repository

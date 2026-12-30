@@ -57,7 +57,7 @@ func (e *initEngine) jobModelSwitch(ctx context.Context) bool {
 			pluginwire.Printable(unbuilt[0]), selfCommand(), pluginwire.Printable(unbuilt[0])))
 	}
 	e.jobModelSwitched = true
-	fmt.Fprintf(e.r.w, "job switch: launches move to the profile jobs (%d mapped entries); the old jobs and accounts stay and runs in flight are untouched\n",
+	fmt.Fprintf(e.r.w, "job switch: launches move to the job-shape jobs (%d mapped entries); the old jobs and accounts stay and runs in flight are untouched\n",
 		len(images))
 	return true
 }

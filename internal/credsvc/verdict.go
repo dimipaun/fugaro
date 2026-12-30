@@ -283,7 +283,7 @@ func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	}
 	if id.JobClass != ClassProfileJob {
 		s.refuseCall(ctx, w, id, purpose, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
-			"the sign route is served to a profile job's account only")
+			"the sign route is served to a job-shape job's account only")
 		return
 	}
 	if err := s.signsAsProfileReview(ctx, id); err != nil {

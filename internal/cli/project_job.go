@@ -492,7 +492,7 @@ func resolveProfileJobWith(lc *localcfg.Config, p *projectpolicy.Policy, workflo
 // is refused rather than sent to a per-repository job nothing deploys any more.
 // The one fix is the migration.
 func noProfileJobRefusal(repo, workflow string) error {
-	return userErr("%s workflow %q has no profile job: run `fugaro update` in its checkout, then launch again", repo, workflow)
+	return userErr("%s workflow %q has no job-shape job: run `fugaro update` in its checkout, then launch again", repo, workflow)
 }
 
 // jobImageRequest is the request the one resolver (catalog.JobImage) is asked
