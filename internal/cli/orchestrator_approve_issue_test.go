@@ -39,7 +39,7 @@ func issueItemSeed(t *testing.T, f *budgetFixture, id, external, bodySHA string)
 	t.Helper()
 	s := orchestrator.State{
 		SchemaVersion: orchestrator.SchemaVersion,
-		AgentID:       orchestratorTestID,
+		AgentID:       orchestratorTestProject,
 		Role:          orchestrator.RoleOrchestrator,
 	}
 	op := workItemUpsert(id, "the issue's title as the ingest wrote it")

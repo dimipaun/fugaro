@@ -125,7 +125,7 @@ func TestIssueItemBriefFromBody(t *testing.T) {
 	f.service.put(7, issueTitle, issueBody)
 	item := issueItem(t, 7, issueBody)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 
@@ -201,7 +201,7 @@ func TestEditedIssueTitleReachesNothing(t *testing.T) {
 	f.service.put(7, issueTitle, issueBody)
 	item := issueItem(t, 7, issueBody)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 
@@ -298,7 +298,7 @@ func TestIssueItemReissueReadsNoTicket(t *testing.T) {
 			f.service.put(7, issueTitle, issueBody)
 			item := issueItem(t, 7, issueBody)
 			f.putState(t, orchestrator.State{
-				SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+				SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 				Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 			})
 
@@ -405,7 +405,7 @@ func TestMissingIssueBlocksTheItem(t *testing.T) {
 	// issue.
 	item := issueItem(t, 7, issueBody)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 
@@ -481,7 +481,7 @@ func TestNoAppIDBlocksTheItem(t *testing.T) {
 	f.service.put(7, issueTitle, issueBody)
 	item := issueItem(t, 7, issueBody)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 
@@ -552,7 +552,7 @@ func TestChangedBodyRequeuesUnapproved(t *testing.T) {
 	f.service.put(7, issueTitle, approved)
 	item := issueItem(t, 7, approved)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 	// The edit, after the approval and before the launch.
@@ -622,7 +622,7 @@ func TestIssueBodyBounded(t *testing.T) {
 	f.service.put(7, issueTitle, body)
 	item := issueItem(t, 7, body)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 

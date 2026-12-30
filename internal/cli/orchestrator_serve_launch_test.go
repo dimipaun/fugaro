@@ -540,3 +540,48 @@ func TestOrchestratorTickStarterUpstreamIsWired(t *testing.T) {
 		t.Fatalf("the tick started %v", launch.starts)
 	}
 }
+
+// Each person's queue is the project's to carry (#7364).
+func TestOrchestratorTickCarriesAPersonsQueue(t *testing.T) {
+	at := time.Date(2026, 11, 17, 5, 0, 0, 0, time.UTC)
+	path, err := orchestrator.PathState(orchestratorTestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := strings.Replace(residentNodeDoc(t, at), `"agent_id":"aurora"`, `"agent_id":"`+orchestratorTestID+`"`, 1)
+	broken, err := orchestrator.PathState("aurora~broken")
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := &fakeResidentLauncher{}
+	rec, logged := tickWithNode(t, map[string]string{path: doc, broken: `{"schema_version":999}`}, at, launch)
+	var pass orchestratorPass
+	if err := json.Unmarshal(rec.Body.Bytes(), &pass); err != nil || pass.Carried != 1 {
+		t.Errorf("the pass carried %d (%v), want the one attempt in the person's queue: %s", pass.Carried, err, logged)
+	}
+}
+
+// The issuer judges an attempt against the queue it was committed in.
+func TestIdentityRecordFindsTheQueueOfTheRun(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	path, err := orchestrator.PathState(orchestratorTestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(path, json.RawMessage(strings.Replace(residentNodeDoc(t, orchestratorTestNow), `"agent_id":"aurora"`, `"agent_id":"`+orchestratorTestID+`"`, 1)))
+	_, db, err := openBudget(t.Context(), cloudOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := identityOrchestratorRecord{db: db, id: orchestratorTestProject}
+	if s, err := r.State(t.Context(), residentLaunchRun); err != nil || s.AgentID != orchestratorTestID {
+		t.Errorf("the run's queue reads as %q (%v)", s.AgentID, err)
+	}
+	if s, err := r.State(t.Context(), "20261109-101500-ffff"); err != nil || len(s.Intents) != 0 {
+		t.Errorf("a run no queue records read %d attempts (%v)", len(s.Intents), err)
+	}
+	f.db.Set(orchestrator.SubtreeRoot+"/aurora~broken/state", json.RawMessage(`{"schema_version":999}`))
+	if _, err := r.State(t.Context(), "20261109-101500-ffff"); err == nil {
+		t.Error("a queue that could not be read answered as one that holds no such run")
+	}
+}

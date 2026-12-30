@@ -19,7 +19,8 @@
 // compare-and-swap is still what serialises the intents, and a claim has no say
 // in a state write.
 //
-// **A claim is held until its item is finished, and never taken over.** The node
+// **A claim is held until its item is finished, and never taken over**, but for
+// the shared backlog's (sharedBacklog) and a queue's move (MoveQueue). The node
 // names the holder and the server time it took that claim at or last re-stamped
 // it at, and a node naming another orchestrator is that orchestrator's item:
 // nothing here reads a lease, applies a grace or takes a standing claim away
@@ -200,7 +201,8 @@ func NewClaim(db CAS, agentID string, now ServerNow) (*Claim, error) {
 // moves no ETag a reader of this subtree would have to re-read. A claim naming
 // another orchestrator is answered false and nothing is written, whatever its
 // holder's lease says: the claim stands until the item does (this file's
-// header), so there is no takeover here and no grace to run out.
+// header), so there is no takeover here and no grace to run out. The one
+// exception is an item of the shared backlog (sharedBacklog).
 //
 // A node marked finished is answered the same way as one that is not: its holder
 // takes it again (an item put back to work is that orchestrator's own), and
@@ -217,7 +219,7 @@ func (c *Claim) Take(ctx context.Context, ref ItemRef) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if found {
+		if found && (doc.Holder == c.agentID || !c.sharedBacklog(ref)) {
 			return doc.Holder == c.agentID, nil
 		}
 		at, err := c.stamped()
@@ -234,6 +236,15 @@ func (c *Claim) Take(ctx context.Context, ref ItemRef) (bool, error) {
 		last = err
 	}
 	return false, fmt.Errorf("%w: %d claims, each refused by a moved ETag: %w", ErrClaimContention, claimAttempts, last)
+}
+
+// sharedBacklog reports whether ref is an item of the project's one backlog,
+// read by another of its orchestrators. Whoever approves such an item runs it
+// (#7364), so its claim follows the approval: every orchestrator reads the
+// item's attempts in that one node, whose conditional write lets one of them
+// commit the next.
+func (c *Claim) sharedBacklog(ref ItemRef) bool {
+	return !isPlanTask(ref.Item) && ref.Orchestrator != c.agentID && ref.Orchestrator == projectOf(c.agentID)
 }
 
 // Refresh settles the claims of the items this orchestrator's own nodes carry:

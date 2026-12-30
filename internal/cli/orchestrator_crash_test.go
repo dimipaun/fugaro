@@ -608,7 +608,7 @@ func TestRecoveryBeforeTaskJSONOfASpentRetryStartsOnce(t *testing.T) {
 	retry.SpentApprovalAt = &approvalAt
 	retry.Attempts = 2
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{retry},
 		Intents: []orchestrator.Intent{
 			{ID: orchestrator.IntentID(retry.ID, 1), RunID: "20261109-101500-0001", SpecDigest: specDigest(retry), ApprovalAt: approvalAt, At: cs.intentAt.Add(-time.Hour), Outcome: orchestrator.OutcomeFailed},
@@ -645,7 +645,7 @@ func crashDaemon(t *testing.T, stored, started bool) (*daemonFixture, *orchestra
 	f.now = now
 	item := approvedItem("wi-1", now)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 	launcher := f.launcher(t)
@@ -743,7 +743,7 @@ func (f *daemonFixture) state(t *testing.T) orchestrator.State {
 		t.Fatal(err)
 	}
 	_ = lc
-	node, err := orchestrator.NewNode(orchestrator.NodeOptions{DB: db, AgentID: "aurora", Role: orchestrator.RoleOrchestrator})
+	node, err := orchestrator.NewNode(orchestrator.NodeOptions{DB: db, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1085,7 +1085,7 @@ func TestALostRunPastItsLimitIsNotAdopted(t *testing.T) {
 	f, d, cs := crashDaemon(t, true, true)
 	loseExecution(t, f, d, cs, f.now)
 	for after, want := range map[time.Duration]bool{unrecordedRunLimit - time.Minute: true, unrecordedRunLimit + time.Minute: false} {
-		l := &orchestratorRunLister{lc: d.env.lc, env: d.env, now: func() time.Time { return f.now.Add(after) }}
+		l := &orchestratorRunLister{lc: d.env.lc, env: d.env, mine: d.approvers(t.Context()), now: func() time.Time { return f.now.Add(after) }}
 		if _, got := l.runInFlight(context.Background(), "acme/app", appSlug, cs.runID); got != want {
 			t.Errorf("%s after its launch the run is in flight: %v, want %v", after, got, want)
 		}

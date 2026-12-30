@@ -39,7 +39,7 @@ func newOrchestratorLsCmd() *cobra.Command {
 		Use:   "ls",
 		Short: "List the installation's orchestrators",
 		Long: "List the orchestrators this installation has: every id whose node exists in\n" +
-			"the project's database — the project's own, and a named one as\n" +
+			"the project's database — each person's own and each named one, as\n" +
 			"`<project>~<name>` — with the principal driving it, the holder of its lease\n" +
 			"and when that holder last beat, and every cached brief this machine holds,\n" +
 			"with the time the daemon wrote it. An orchestrator this machine runs — one\n" +
@@ -48,7 +48,7 @@ func newOrchestratorLsCmd() *cobra.Command {
 			"daemon that wrote it has stopped driving the id, so no cycle is rewriting\n" +
 			"it. --json prints a versioned document\n" +
 			"(schemas/orchestrator-output.schema.json), whose entries carry the id's name\n" +
-			"half (`name`, empty for the project's own orchestrator) and its driver\n" +
+			"half (`name`, empty for the project's own) and its driver\n" +
 			"beside the fields the table prints — an empty driver is an id with no\n" +
 			"driver node to read, which is unknown and not \"nobody drives this\".\n\n" +
 			"There is no registry of processes and no port: the node and the cache file are\n" +

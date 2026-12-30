@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -358,6 +359,18 @@ func (f *fakeOrchestratorStore) GetETag(_ context.Context, path string, out any)
 		return "", false, err
 	}
 	return "etag-1", true, err
+}
+
+func (f *fakeOrchestratorStore) Keys(_ context.Context, path string) ([]string, error) {
+	var out []string
+	for doc := range f.docs {
+		if rest, ok := strings.CutPrefix(doc, path+"/"); ok {
+			key, _, _ := strings.Cut(rest, "/")
+			out = append(out, key)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
 }
 
 func (f *fakeOrchestratorStore) ServerNow() (time.Time, bool) { return f.at, !f.at.IsZero() }

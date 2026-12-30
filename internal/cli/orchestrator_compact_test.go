@@ -164,6 +164,9 @@ func shardPathOf(t *testing.T, shard orchestrator.Shard) string {
 // uses: the same corner a plan node really grew into on the live project.
 func seedShardOverTarget(t *testing.T, f *budgetFixture, shard orchestrator.Shard, s orchestrator.State) orchestrator.State {
 	t.Helper()
+	if shard == orchestrator.ShardBacklog {
+		s.AgentID = orchestratorTestProject
+	}
 	raw, err := json.Marshal(s.Clone())
 	if err != nil {
 		t.Fatal(err)

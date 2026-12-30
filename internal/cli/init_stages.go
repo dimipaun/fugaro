@@ -1221,6 +1221,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// one step here that reads the checkout this run was started in, and the one
 	// that does nothing at all outside one.
 	e.tailStep("Folding the checkout's backlog", func() { e.foldBacklog(ctx) })
+	e.tailStep("Moving the orchestrator queue", func() { e.moveOrchestratorQueue(ctx) })
 	// And RI5's: the run index an installation of an earlier release has never
 	// built, marked for a rebuild and started once (update_runindex.go). It is
 	// here for the reason the six above are -- the converge has applied

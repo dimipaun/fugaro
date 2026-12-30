@@ -705,8 +705,7 @@ const orchestratorTickPath = "/tick"
 // after the two reads above it never is.
 type orchestratorStore interface {
 	orchestrator.CAS
-	orchestrator.Reader
-	ServerNow() (time.Time, bool)
+	orchestrator.ShardDB
 }
 
 // residentOrchestrator is the resident orchestrator as the host serves it: the
@@ -1000,7 +999,7 @@ func (s *residentOrchestrator) tick(ctx context.Context) (orchestratorPass, erro
 		// (D1230), and neither is a revision's.
 		pass.LeaseAt = claim.At.UTC().Format(time.RFC3339)
 	}
-	s.carry(ctx, state, &pass)
+	s.carry(ctx, &pass)
 	s.consume(ctx, &pass)
 	return pass, nil
 }
@@ -1116,7 +1115,7 @@ func (s *residentOrchestrator) consume(ctx context.Context, pass *orchestratorPa
 // bound (internal/orchestrator's resident_launch.go says what the empty view can
 // and cannot tell a caller). Nothing else about the read is apart: the items,
 // the caps and the breaker are Plan's own.
-func (s *residentOrchestrator) carry(ctx context.Context, state orchestrator.State, pass *orchestratorPass) {
+func (s *residentOrchestrator) carry(ctx context.Context, pass *orchestratorPass) {
 	now, ok := s.db.ServerNow()
 	if !ok {
 		s.log.Warn("the database's clock could not be read, so this tick read nothing of the plan",
@@ -1165,9 +1164,21 @@ func (s *residentOrchestrator) carry(ctx context.Context, state orchestrator.Sta
 	// the record travels with the launcher for the one call the carrying makes
 	// and nowhere else — the service holds no state a second tick of one
 	// instance could write, and nothing here outlives the pass.
-	out := orchestrator.ResidentCarry(ctx, orchestrator.Starter{Launcher: residentPass{launch: s.launch, state: state}, FollowUp: residentPass{launch: s.launch, state: state}, Upstream: s.upstream}, state, orchestrator.RunView{}, caps, now)
-	pass.Unreported, pass.Carried, pass.Left = out.Read, out.Carried, out.Left
-	for _, err := range out.Refused {
+	// Every person's queue is the project's to carry, so an attempt a closed
+	// laptop left unstarted still starts.
+	states, err := orchestrator.ReadProjectStates(ctx, s.db, s.id, orchestrator.RoleOrchestrator)
+	if err != nil {
+		s.log.Warn("the tick could not read every queue of the project",
+			"process", orchestratorProcessName, "orchestrator", s.id, "error", oneLine(err.Error()))
+	}
+	var refused []error
+	for _, state := range states {
+		by := residentPass{launch: s.launch, state: state}
+		out := orchestrator.ResidentCarry(ctx, orchestrator.Starter{Launcher: by, FollowUp: by, Upstream: s.upstream}, state, orchestrator.RunView{}, caps, now)
+		pass.Unreported, pass.Carried, pass.Left = pass.Unreported+out.Read, pass.Carried+out.Carried, pass.Left+out.Left
+		refused = append(refused, out.Refused...)
+	}
+	for _, err := range refused {
 		// One line per attempt a launcher refused, and it names the run: the
 		// error beside these attributes is the launcher's own sentence, and
 		// the launcher's sentences name the record they were refused for

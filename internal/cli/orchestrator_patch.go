@@ -72,7 +72,7 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"takes the same flags and prints the revision to build on. A running item is\n" +
 			"cancelled only when its run never started or has ended.\n\n" +
 			"--name lands the document on one of the project's named orchestrators instead of\n" +
-			"the project's own: `--name night` writes `<project>~night`'s nodes.",
+			"your own: `--name night` writes `<project>~night`'s nodes.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runOrchestratorPatch(cmd, &o) },
 	}
@@ -223,7 +223,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	// The id is resolved once, before the shard is chosen: the shard's paths are
 	// built from it (patchShardOf), the node is built from it, and it is what the
 	// run prints, so all three are one answer to which orchestrator this is.
-	id, err := orchestratorIDFor(lc, o.name)
+	id, err := orchestratorIDFor(ctx, lc, o.name)
 	if err != nil {
 		return err
 	}

@@ -38,15 +38,16 @@ import (
 // project half is the selection every command shares, and the commands that act
 // on one orchestrator take it.
 func TestOrchestratorNameFlag(t *testing.T) {
-	lc := &localcfg.Config{Version: localcfg.ConfigVersion, Name: orchestratorTestID}
+	ctx := t.Context()
+	lc := &localcfg.Config{Version: localcfg.ConfigVersion, Name: orchestratorTestProject, User: "someone@example.com"}
 
-	if id, err := orchestratorID(lc); err != nil || id != orchestratorTestID {
+	if id, err := orchestratorID(ctx, lc); err != nil || id != orchestratorTestID {
 		t.Errorf("the project's own orchestrator resolves to %q (%v), and its id is the project's name", id, err)
 	}
 	// A name the rule admits builds the id D3207 gives it, `<project>~night`, and
 	// the orchestrator id rule the node paths are built with admits it (CG1a, CG8).
-	if id, err := orchestratorIDFor(lc, "night"); err != nil || id != orchestratorTestID+"~night" {
-		t.Errorf("--name night resolved to %q (%v), want %q and no error", id, err, orchestratorTestID+"~night")
+	if id, err := orchestratorIDFor(ctx, lc, "night"); err != nil || id != orchestratorTestProject+"~night" {
+		t.Errorf("--name night resolved to %q (%v), want %q and no error", id, err, orchestratorTestProject+"~night")
 	}
 
 	// A name the rule refuses is refused before anything is read or written: the
@@ -56,14 +57,14 @@ func TestOrchestratorNameFlag(t *testing.T) {
 		"Night", "night time", "night/../night", "night~day", "-night",
 		strings.Repeat("n", orchestrator.MaxOrchestratorNameLength+1),
 	} {
-		if id, err := orchestratorIDFor(lc, bad); err == nil {
+		if id, err := orchestratorIDFor(ctx, lc, bad); err == nil {
 			t.Errorf("--name %q was accepted as %q, and the name rule is 1 to %d characters of a-z, 0-9 and - starting with a letter or a digit",
 				bad, id, orchestrator.MaxOrchestratorNameLength)
 		}
 	}
 	// The project half comes from the selection and from nothing else, so a
 	// project name the rule refuses names no orchestrator of it either.
-	if id, err := orchestratorIDFor(&localcfg.Config{Name: "not a project"}, "night"); err == nil {
+	if id, err := orchestratorIDFor(ctx, &localcfg.Config{Name: "not a project"}, "night"); err == nil {
 		t.Errorf("--name night resolved to %q for a project whose name is not one", id)
 	}
 
@@ -96,7 +97,7 @@ func TestOrchestratorNameFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("`orchestrator run --name night --once`: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, orchestratorTestID+"~night") {
+	if !strings.Contains(out, orchestratorTestProject+"~night") {
 		t.Errorf("the run does not name the orchestrator it drove, %s~night:\n%s", orchestratorTestID, out)
 	}
 	if v := f.db.Value(orchestrator.SubtreeRoot + "/" + orchestratorTestID); v != nil {
@@ -133,8 +134,8 @@ func seedOrchestratorDriver(t *testing.T, f *budgetFixture, id, principal string
 // about.
 func TestOrchestratorLsNameDriver(t *testing.T) {
 	f := lsFixture(t)
-	seedOrchestratorNode(t, f, orchestratorTestID)
-	seedOrchestratorDriver(t, f, orchestratorTestID, "someone@example.com")
+	seedOrchestratorNode(t, f, orchestratorTestProject)
+	seedOrchestratorDriver(t, f, orchestratorTestProject, "someone@example.com")
 	// An id with a node and no driver node: every orchestrator driven before
 	// this release's driver node existed is one of these.
 	seedOrchestratorNode(t, f, "belong")
@@ -162,7 +163,7 @@ func TestOrchestratorLsNameDriver(t *testing.T) {
 	}
 	for _, e := range doc.Orchestrators {
 		switch e.Project {
-		case orchestratorTestID:
+		case orchestratorTestProject:
 			if e.Name != "" {
 				t.Errorf("the project's own orchestrator is %+v, and the name half of its id is empty", e)
 			}
@@ -186,8 +187,8 @@ func TestOrchestratorLsNameDriver(t *testing.T) {
 	// function runOrchestratorLs builds every entry with, and a named id reaches
 	// it as soon as NodeIDs lists one (CG1a).
 	for _, tc := range []struct{ id, project, name string }{
-		{orchestratorTestID, orchestratorTestID, ""},
-		{orchestratorTestID + "~night", orchestratorTestID + "~night", "night"},
+		{orchestratorTestProject, orchestratorTestProject, ""},
+		{orchestratorTestProject + "~night", orchestratorTestProject + "~night", "night"},
 	} {
 		e := orchestratorLsEntryOf(tc.id)
 		if e.Project != tc.project || e.Name != tc.name {
@@ -245,7 +246,7 @@ func TestOrchestratorLsNameDriver(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, e := range doc.Orchestrators {
-				if e.Project != orchestratorTestID {
+				if e.Project != orchestratorTestProject {
 					continue
 				}
 				if e.Driver == nil || *e.Driver != "" {
