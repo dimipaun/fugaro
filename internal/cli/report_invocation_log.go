@@ -131,8 +131,16 @@ func redactArgv(argv []string) []string {
 	out := make([]string, 0, len(argv))
 	var next string // the flag whose value is the next element
 	var nextURL bool
+	var secrets, set bool // past `secrets` or `creds`, and past their `set`
 	for _, a := range argv {
 		switch {
+		case set && !strings.HasPrefix(a, "-"):
+			// A value typed where a NAME belongs; the step's own line names the secret.
+			a, next, nextURL = redactedArg, "", false
+		case secrets && a == "set":
+			set = true
+		case a == "secrets" || a == "creds":
+			secrets = true
 		case nextURL:
 			a, nextURL = config.RedactURLQuery(a), false
 		case next == "env":

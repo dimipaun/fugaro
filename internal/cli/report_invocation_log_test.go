@@ -232,6 +232,22 @@ func TestTokenInArgvIsRedacted(t *testing.T) {
 	}
 }
 
+func TestRedactArgvHidesTheWordsOfASecretSet(t *testing.T) {
+	for _, argv := range [][]string{
+		{"secrets", "set", "registry-username", "fkpass"},
+		{"secrets", "set", "--json", "fkpass", "--project-wide", "fkpass"},
+		{"--project", "aurora", "secrets", "shared", "set", "npm-token", "fkpass"},
+		{"creds", "set", "npm-token", "--repo", "acme/app", "fkpass"},
+	} {
+		if got := strings.Join(redactArgv(argv), " "); strings.Contains(got, "fkpass") || !strings.Contains(got, " set ") {
+			t.Errorf("redactArgv(%q) = %q", argv, got)
+		}
+	}
+	if got := redactArgv([]string{"settings", "set", "max_parallel", "3"}); !slices.Contains(got, "max_parallel") {
+		t.Errorf("a setting's own words are hidden: %q", got)
+	}
+}
+
 func TestRedactArgv(t *testing.T) {
 	got := redactArgv([]string{"workspace", "add", "--assertion-key=K1", "--token", "T1", "--env", "A=B", "--env=C=D", "a b", "x\n# exit 0", "", "a\x1bb"})
 	want := []string{"workspace", "add", "--assertion-key=<redacted>", "--token", "<redacted>", "--env", "A=<redacted>", "--env=C=<redacted>", `"a b"`, `"x\n# exit 0"`, `""`, `"a\x1bb"`}
