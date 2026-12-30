@@ -74,20 +74,31 @@ func TestCraftSkillsJoin(t *testing.T) {
 
 // TestCraftSkillsNotInherited: the key is lifted out of the craft, so a craft
 // that writes only its skills is Craft{} — it takes none of them and no
-// inheritance rule carries them (R1).
+// inheritance rule carries them (R1). Both arms are run: with a project layer
+// the config comes out of decodeTree, the second decode the lift has to reach.
 func TestCraftSkillsNotInherited(t *testing.T) {
-	cfg, _, ps := Resolve(repoWithSkills("coder", "edge-review"), nil)
-	if len(ps) > 0 {
-		t.Fatalf("problems: %v", ps)
-	}
-	if got := cfg.Agent.Crafts.Coder; got != (Craft{}) {
-		t.Errorf("the coder craft is %+v, want nothing", got)
-	}
-	if got := cfg.Agent.Crafts.Inherited(CraftReview); got != (Craft{}) {
-		t.Errorf("a review craft inherits %+v, want nothing", got)
-	}
-	if !slices.Equal(cfg.Agent.CraftSkills["coder"], []string{"edge-review"}) {
-		t.Errorf("coder skills = %v", cfg.Agent.CraftSkills["coder"])
+	for name, l := range map[string]*ProjectRepos{
+		"no layer":                  nil,
+		"a layer with its own list": skillsLayer(t, CraftReview, "project-review-skill"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, _, ps := Resolve(repoWithSkills("coder", "edge-review"), l)
+			if len(ps) > 0 {
+				t.Fatalf("problems: %v", ps)
+			}
+			if got := cfg.Agent.Crafts.Coder; got != (Craft{}) {
+				t.Errorf("the coder craft is %+v, want nothing", got)
+			}
+			if got := cfg.Agent.Crafts.Review; got != (Craft{}) {
+				t.Errorf("the review craft is %+v, want nothing", got)
+			}
+			if got := cfg.Agent.Crafts.Inherited(CraftReview); got != (Craft{}) {
+				t.Errorf("a review craft inherits %+v, want nothing", got)
+			}
+			if !slices.Equal(cfg.Agent.CraftSkills["coder"], []string{"edge-review"}) {
+				t.Errorf("coder skills = %v", cfg.Agent.CraftSkills["coder"])
+			}
+		})
 	}
 }
 
@@ -122,6 +133,25 @@ func TestCraftSkillsRefused(t *testing.T) {
 			file:   repoWithSkills("test-selector", "edge-review"),
 			wantAt: "agent.crafts.test-selector.skills", want: craftSkillNotRead,
 		},
+		// A project layer applies to every run of a layer-registered
+		// repository, and it is the arm that decodes through decodeTree: a
+		// lift missing there leaves the repository's list on the craft, where
+		// nothing judges it and these three resolve.
+		"a bad name under a layer": {
+			file:   repoWithSkills("coder", "edge review!"),
+			layer:  skillsLayer(t, CraftReview, "project-review-skill"),
+			wantAt: "agent.crafts.coder.skills[0]", want: "must match",
+		},
+		"the merge judge under a layer": {
+			file:   repoWithSkills("merge-judge", "edge-review"),
+			layer:  skillsLayer(t, CraftCoder, "project-skill"),
+			wantAt: "agent.crafts.merge-judge.skills", want: craftSkillNotRead,
+		},
+		"the test selector under a layer": {
+			file:   repoWithSkills("test-selector", "edge-review"),
+			layer:  skillsLayer(t, CraftCoder, "project-skill"),
+			wantAt: "agent.crafts.test-selector.skills", want: craftSkillNotRead,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			file := tc.file
@@ -150,19 +180,31 @@ func TestCraftSkillsRefusedInTheLayer(t *testing.T) {
 
 // TestCraftSkillsLeaveTheCraftEmpty: a file that writes only a list resolves to
 // an empty crafts block, so every reader that takes a craft unequal to Craft{}
-// as one that sets a model or an access sees nothing.
+// as one that sets a model or an access sees nothing. The layer arm is the one
+// a run of a layer-registered repository takes, and its config is the decodeTree
+// one — the project's own list leaves its craft there too.
 func TestCraftSkillsLeaveTheCraftEmpty(t *testing.T) {
-	cfg, _, ps := Resolve(repoWithSkills("senior-review", "edge-review"), nil)
-	if len(ps) > 0 {
-		t.Fatalf("problems: %v", ps)
-	}
-	for _, name := range CraftNames {
-		if got := cfg.Agent.Crafts.Of(name); got != (Craft{}) {
-			t.Errorf("%s = %+v, want nothing", name, got)
-		}
-	}
-	if !slices.Equal(cfg.Agent.CraftSkills[CraftSeniorReview], []string{"edge-review"}) {
-		t.Errorf("senior-review skills = %v", cfg.Agent.CraftSkills[CraftSeniorReview])
+	for name, l := range map[string]*ProjectRepos{
+		"no layer":                  nil,
+		"a layer with its own list": skillsLayer(t, CraftReview, "project-review-skill"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, _, ps := Resolve(repoWithSkills(CraftSeniorReview, "edge-review"), l)
+			if len(ps) > 0 {
+				t.Fatalf("problems: %v", ps)
+			}
+			for _, cn := range CraftNames {
+				if got := cfg.Agent.Crafts.Of(cn); got != (Craft{}) {
+					t.Errorf("%s = %+v, want nothing", cn, got)
+				}
+			}
+			if !slices.Equal(cfg.Agent.CraftSkills[CraftSeniorReview], []string{"edge-review"}) {
+				t.Errorf("senior-review skills = %v", cfg.Agent.CraftSkills[CraftSeniorReview])
+			}
+			if l != nil && !slices.Equal(cfg.Agent.CraftSkills[CraftReview], []string{"project-review-skill"}) {
+				t.Errorf("review skills = %v, want the layer's own", cfg.Agent.CraftSkills[CraftReview])
+			}
+		})
 	}
 }
 
