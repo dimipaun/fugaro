@@ -104,9 +104,12 @@ func (r *run) readPersonCommits(ctx context.Context, prev *runstore.Record) erro
 	return nil
 }
 
+// lateRunReads is over a day of a busy repository's runs (142), about 30 s at the 0.15 s a read docs/runs-ls-speed's timings come to.
+const lateRunReads = 200
+
 // lateRun is the record the walk starts from: prev's, or that of a newer run
 // whose push landed after it stopped looking (cut_head), which the launcher
-// names nowhere. unsure is a newer run that could not be read.
+// names nowhere. unsure is a newer run that was not read.
 func (r *run) lateRun(ctx context.Context, prev *runstore.Record) (rec *runstore.Record, unsure bool, err error) {
 	if r.spec.PreviousRunNewest || r.d.Bucket == nil {
 		return prev, false, nil
@@ -123,15 +126,26 @@ func (r *run) lateRun(ctx context.Context, prev *runstore.Record) (rec *runstore
 		r.d.Log.Warn("the runs after the previous one could not be listed; a late push of theirs counts as a person's", "err", r.redact(err.Error()))
 		return prev, true, nil
 	}
+	reads := 0
 	for _, id := range ids {
 		if id == r.spec.RunID || id == r.spec.PreviousRun {
 			continue
 		}
-		rec, err := r.d.Store.Sibling(id).ReadRecord(ctx)
+		if reads == lateRunReads {
+			r.d.Log.Warn("too many runs since the previous one to read them all; a late push of an older one counts as a person's", "read", reads)
+			return prev, true, nil
+		}
+		reads++
+		store := r.d.Store.Sibling(id)
+		rec, err := store.ReadRecord(ctx)
 		if errors.Is(err, runstore.ErrNotFound) {
 			continue
 		}
 		if err != nil {
+			// The task names the branch too; an empty one is a branch of the run's own.
+			if spec, terr := store.ReadTask(ctx); terr == nil && spec.Branch != r.rec.Branch {
+				continue
+			}
 			r.d.Log.Warn("a newer run's record is unreadable; a late push of its counts as a person's", "run", id, "err", r.redact(err.Error()))
 			unsure = true
 			continue
