@@ -205,9 +205,6 @@ update_mobile_choice.go	run fugaro update
 update_rename_profiles.go	run fugaro update
 update_repos_read.go	run fugaro update
 update_selfflag.go	Run fugaro update
-upgrade_cloud.go	next fugaro update
-upgrade_cloud.go	re-run fugaro update
-upgrade_cloud.go	run picks a mount change up at the next fugaro update
 user.go	Run %s to keep those (a plain fugaro update
 user.go	fugaro update applies this
 user.go	next fugaro update
