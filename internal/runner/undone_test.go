@@ -303,6 +303,21 @@ func TestAnUnmarkedImplementRevertIsNotPushed(t *testing.T) {
 		h, _ := personHarness(t)
 		h.follows(t, followID, runID, doing("perl -pi -e 's/^theirs/theirs, better/; s/^9/nine/' app.txt && git commit -qam 'Go on'"), review("ship", 0))
 	})
+	deletesApp := func(t *testing.T, h *fuHarness) {
+		commitToRemote(t, h.harness, func(dir string) { testutil.Git(t, dir, "rm", "-q", "app.txt") })
+	}
+	t.Run("a merge of the base that deletes the file", func(t *testing.T) {
+		h, _ := personHarness(t)
+		deletesApp(t, h)
+		h.follows(t, followID, runID, doing("git merge -q --no-edit origin/main || { git rm -q app.txt; git commit -q --no-edit; }"), review("ship", 0))
+	})
+	t.Run("the file deleted, with no merge of the base", func(t *testing.T) {
+		h, theirs := personHarness(t)
+		deletesApp(t, h)
+		h.followUp(t, followID, runID, "")
+		rec, err := h.run(t, doing("git rm -q app.txt && git commit -qm 'Not needed'"), review("ship", 0))
+		h.wantNotPushed(t, rec, err, theirs, runstore.StatusFailed, undid(theirs))
+	})
 	t.Run("a merge of the base", func(t *testing.T) {
 		h, _ := personHarness(t)
 		commitToRemote(t, h.harness, func(dir string) {
@@ -335,6 +350,33 @@ func TestARebaseThatDropsAPersonsCommitIsNotPushed(t *testing.T) {
 		h.followUp(t, followID, runID, "")
 		rec, err := h.run(t, doing("git rebase -q origin/main || { git checkout -q --ours app.txt; git add app.txt; GIT_EDITOR=true git rebase --skip; }"), review("ship", 0))
 		h.wantNotPushed(t, rec, err, theirs, runstore.StatusFailed, dropped(theirs))
+	})
+	// Two hunks, one of which takes the base's side of the conflict.
+	const partly = "git rebase -q origin/main || { perl -0pi -e 's/<<<<<<<[^\\n]*\\n(.*?)=======\\n.*?>>>>>>>[^\\n]*\\n/$1/s' app.txt; git add app.txt; GIT_EDITOR=true git rebase --continue; }"
+	longBase := appBefore + "a\nb\nc\nd\ne\nf\ng\nh\n"
+	twoHunks := func(t *testing.T) (*fuHarness, string) {
+		h := followUpHarness(t, "", func(h *harness) {
+			commitToRemote(t, h, func(dir string) { testutil.WriteFiles(t, dir, map[string]string{"app.txt": longBase}) })
+		})
+		theirs := h.personDoes(t, func(dir string) {
+			testutil.WriteFiles(t, dir, map[string]string{"app.txt": strings.NewReplacer("5\n", "theirs\n", "g\n", "G\n").Replace(longBase)})
+			testutil.Git(t, dir, "commit", "--quiet", "-am", "Person edits app.txt twice")
+		})
+		baseEdits(t, h, strings.Replace(longBase, "5\n", "the base's\n", 1))
+		return h, theirs
+	}
+	t.Run("in part, by a follow-up's own agent", func(t *testing.T) {
+		h, theirs := twoHunks(t)
+		h.followUp(t, followID, runID, "")
+		rec, err := h.run(t, doing(partly), review("ship", 0))
+		h.wantNotPushed(t, rec, err, theirs, runstore.StatusFailed, "the run dropped part of a person's commit "+theirs[:7]+" (app.txt), so nothing was pushed")
+	})
+	t.Run("in part, as the person asked", func(t *testing.T) {
+		h, _ := twoHunks(t)
+		h.followUp(t, followID, runID, "Rebase, and take main's line 5.")
+		h.launched(t, true)
+		rec, err := h.run(t, doing(partly), review("ship", 0))
+		mustReady(t, rec, err)
 	})
 	t.Run("already on the base", func(t *testing.T) {
 		h, _ := personHarness(t)

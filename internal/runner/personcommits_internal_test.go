@@ -29,7 +29,7 @@ func TestCarriedPersonCommitsNamesTheLost(t *testing.T) {
 
 	list := []string{dropped, start}
 	g.r.follow = &followState{startSHA: start, baseSHA: g.start, personCommits: list}
-	kept, lost, err := g.r.carriedPersonCommits(t.Context(), head)
+	kept, lost, _, err := g.r.carriedPersonCommits(t.Context(), head)
 	if err != nil || !slices.Equal(kept, []string{head}) || !slices.Equal(lost, []string{dropped}) {
 		t.Fatalf("kept %q, lost %q, err %v; want %s and %s", kept, lost, err, head, dropped)
 	}
