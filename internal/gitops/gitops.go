@@ -790,15 +790,49 @@ func (r *Repo) LocalWorktree(ctx context.Context, fence []string, sha, dir strin
 	if !ValidCommitSHA(sha) {
 		return fmt.Errorf("adding a worktree at %s: not a full commit hash", safetext.OneLine(sha))
 	}
-	return r.confine(fence).addWorktree(ctx, sha, dir)
+	r = r.confine(fence)
+	if err := r.addWorktree(ctx, sha, dir, "--no-checkout"); err != nil {
+		return err
+	}
+	return r.fillWorktree(ctx, sha, dir)
 }
 
-func (r *Repo) addWorktree(ctx context.Context, rev, dir string) error {
+// fillWorktree writes sha's files, and the index, of the empty worktree at
+// dir. git runs on a new, empty repository that borrows only the checkout's
+// objects: the agent can write the checkout's config and info/attributes, and
+// either changes what a file's bytes become.
+func (r *Repo) fillWorktree(ctx context.Context, sha, dir string) error {
+	w := *r
+	w.Dir = dir
+	paths, err := w.git(ctx, "rev-parse", "--path-format=absolute", "--git-path", "index", "--git-path", "objects")
+	if err != nil {
+		return err
+	}
+	index, objects, _ := strings.Cut(paths, "\n")
+	own, err := os.MkdirTemp("", "fugaro-checkout-")
+	if err != nil {
+		return fmt.Errorf("making a repository for the checkout: %w", err)
+	}
+	defer os.RemoveAll(own)
+	format := "sha1"
+	if len(sha) == 64 {
+		format = "sha256"
+	}
+	if _, err := w.git(ctx, "init", "--quiet", "--bare", "--template=", "--object-format="+format, own); err != nil {
+		return err
+	}
+	env, prefix := w.trueHistory()
+	env = append(env, "GIT_DIR="+own, "GIT_WORK_TREE="+dir, "GIT_OBJECT_DIRECTORY="+objects, "GIT_INDEX_FILE="+index)
+	return w.gitRun(ctx, env, prefix, nil, nil, withLFSFiltersOff("-c", "core.attributesFile="+os.DevNull, "read-tree", "--reset", "-u", sha)...)
+}
+
+func (r *Repo) addWorktree(ctx context.Context, rev, dir string, opts ...string) error {
 	if err := r.removeWorktree(ctx, dir); err != nil {
 		return err
 	}
 	// The agent can write refs/replace and a sparse checkout: another tree, or part of one.
-	_, err := r.git(ctx, withLFSFiltersOff("-c", "core.sparseCheckout=false", "--no-replace-objects", "worktree", "add", "--quiet", "--detach", dir, rev)...)
+	args := append([]string{"-c", "core.sparseCheckout=false", "--no-replace-objects", "worktree", "add", "--quiet", "--detach"}, opts...)
+	_, err := r.git(ctx, withLFSFiltersOff(append(args, dir, rev)...)...)
 	return err
 }
 
@@ -817,9 +851,12 @@ func (r *Repo) removeWorktree(ctx context.Context, dir string) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("removing the worktree %s: %w", dir, err)
 	}
-	// A git killed inside `worktree add` leaves its entry locked, and prune skips those; unlock fails when there is none.
-	_, _ = r.git(ctx, "worktree", "unlock", dir)
-	_, err := r.git(ctx, "worktree", "prune")
+	// Not prune: it empties whatever a link the agent put in .git/worktrees names.
+	// Twice --force, as a git killed inside `worktree add` leaves its entry locked.
+	_, err := r.git(ctx, "worktree", "remove", "--force", "--force", dir)
+	if exitCode(err) == 128 { // no such worktree
+		return nil
+	}
 	return err
 }
 

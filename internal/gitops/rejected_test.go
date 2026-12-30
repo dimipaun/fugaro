@@ -682,6 +682,79 @@ func TestScanRangeStopsAtUntil(t *testing.T) {
 	}
 }
 
+// Each forgery hides the leak from plain git, or adds one to what git sends; what
+// is scanned, pushed and bundled is the history the commits hold.
+func TestScanRangeIgnoresForgedHistory(t *testing.T) {
+	leakThenClean := func(t *testing.T) (repo *Repo, base, tip string) {
+		repo = branchWith(t,
+			commitSpec{msg: "leak", files: map[string]string{"k.txt": "S3CRET-VALUE\n"}},
+			commitSpec{msg: "remove it", files: map[string]string{"a.txt": "a\n"}, del: []string{"k.txt"}},
+			commitSpec{msg: "more", files: map[string]string{"b.txt": "b\n"}},
+		)
+		return repo, testutil.Git(t, repo.Dir, "rev-parse", "origin/main"), testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	}
+	for name, forge := range map[string]func(t *testing.T, repo *Repo, commit, parent string){
+		"a graft": func(t *testing.T, repo *Repo, commit, parent string) {
+			testutil.WriteFiles(t, repo.Dir, map[string]string{".git/info/grafts": commit + " " + parent + "\n"})
+		},
+		"a replacement ref": func(t *testing.T, repo *Repo, commit, parent string) {
+			testutil.Git(t, repo.Dir, "replace", "--graft", commit, parent)
+		},
+		"a commit-graph": func(t *testing.T, repo *Repo, commit, parent string) {
+			testutil.Git(t, repo.Dir, "commit-graph", "write", "--reachable")
+			forgeCommitGraphParent(t, filepath.Join(repo.Dir, ".git", "objects", "info", "commit-graph"), commit, parent)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, base, tip := leakThenClean(t)
+			leak, clean := testutil.Git(t, repo.Dir, "rev-parse", "HEAD~2"), testutil.Git(t, repo.Dir, "rev-parse", "HEAD~1")
+			forge(t, repo, clean, base)
+			if got := testutil.Git(t, repo.Dir, "rev-list", base+".."+tip); strings.Contains(got, leak) {
+				t.Fatal("the forgery does not fool plain git")
+			}
+			if res, err := repo.ScanRange(ctx, base, tip, hasSecret); err != nil || !res.Hit {
+				t.Errorf("ScanRange = %+v, %v; want a hit", res, err)
+			}
+		})
+		t.Run(name+" sends nothing unscanned", func(t *testing.T) {
+			repo, base, _ := leakThenClean(t)
+			leak := testutil.Git(t, repo.Dir, "rev-parse", "HEAD~2")
+			testutil.Git(t, repo.Dir, "branch", "leak", leak)
+			testutil.Git(t, repo.Dir, "reset", "--quiet", "--hard", base)
+			var under string
+			for _, f := range []string{"c.txt", "d.txt"} {
+				under = testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+				localCommit(t, repo, map[string]string{f: "x\n"})
+			}
+			tip := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+			forge(t, repo, under, leak)
+			if res, err := repo.ScanRange(ctx, base, tip, hasSecret); err != nil || res.Hit {
+				t.Fatalf("ScanRange = %+v, %v; want no hit", res, err)
+			}
+			if err := repo.PushFastForward(ctx, "fugaro/x", tip); err != nil {
+				t.Fatal(err)
+			}
+			origin := testutil.Git(t, repo.Dir, "remote", "get-url", "origin")
+			if exec.Command("git", "-C", origin, "cat-file", "-e", leak).Run() == nil {
+				t.Error("the push sent a commit the scan did not read")
+			}
+			bundle, err := repo.Bundle(ctx, base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clone, file := t.TempDir(), filepath.Join(t.TempDir(), "b")
+			if err := os.WriteFile(file, bundle, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Git(t, clone, "clone", "--quiet", "--branch", "main", "--single-branch", origin, ".")
+			testutil.Git(t, clone, "bundle", "unbundle", file)
+			if exec.Command("git", "-C", clone, "cat-file", "-e", leak).Run() == nil {
+				t.Error("the bundle holds a commit the scan did not read")
+			}
+		})
+	}
+}
+
 func TestWorkflowFilesInStopsAtUntil(t *testing.T) {
 	repo := branchWith(t,
 		commitSpec{msg: "code", files: map[string]string{"a.txt": "a\n"}},

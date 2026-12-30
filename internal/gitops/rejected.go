@@ -309,7 +309,9 @@ func (r *Repo) BundleMax(ctx context.Context, since string, max int64) ([]byte, 
 	// Inside .git, never in the working tree, and removed after.
 	tmp := filepath.Join(dir, "fugaro-work.bundle")
 	defer os.Remove(tmp)
-	if _, err := r.gitRaw(ctx, "bundle", "create", "--quiet", tmp, "HEAD", "^"+since); err != nil {
+	// Only what ScanWork read: git would also pack a commit a graft adds.
+	env, prefix := r.trueHistory()
+	if err := r.gitRun(ctx, env, prefix, nil, nil, "bundle", "create", "--quiet", tmp, "HEAD", "^"+since); err != nil {
 		return nil, err
 	}
 	fi, err := os.Stat(tmp)
@@ -365,12 +367,14 @@ func (r *Repo) ScanRange(ctx context.Context, since, until string, scan func(tex
 func (r *Repo) scanWork(ctx context.Context, since, until string, scan func(text string) bool, maxBytes int64) (WorkScan, error) {
 	var res WorkScan
 	rng := []string{"--end-of-options", "^" + since, until}
+	env, prefix := r.trueHistory()
+	var nums bytes.Buffer
 	// A binary change shows as "-<TAB>-" in numstat.
-	nums, err := r.gitRaw(ctx, append([]string{"log", "-m", "--numstat", "--format=", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}, rng...)...)
+	err := r.gitRun(ctx, env, prefix, nil, &nums, append([]string{"log", "-m", "--numstat", "--format=", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}, rng...)...)
 	if err != nil {
 		return res, err
 	}
-	for _, l := range strings.Split(string(nums), "\n") {
+	for _, l := range strings.Split(nums.String(), "\n") {
 		if strings.HasPrefix(l, "-\t-\t") {
 			res.Unscannable = true
 			return res, nil
@@ -378,7 +382,7 @@ func (r *Repo) scanWork(ctx context.Context, since, until string, scan func(text
 	}
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd, err := r.Command(sctx, r.processEnv(), append(slices.Clone(noHooks), append([]string{"log", "-m", "-p", "--format=%an <%ae> %cn <%ce>%n%B", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}, rng...)...)...)
+	cmd, err := r.Command(sctx, env, append(prefix, append([]string{"log", "-m", "-p", "--format=%an <%ae> %cn <%ce>%n%B", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}, rng...)...)...)
 	if err != nil {
 		return res, err
 	}
