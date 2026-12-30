@@ -239,7 +239,7 @@ const keyPrefix = "sk-"
 // CheckSecretName reports why name is not a secret name, or "" when it is.
 //
 // It is the rule a document that names a secret holds every name to, and its
-// caller is the project policy's profiles (projectpolicy.validProfiles): a
+// caller is the project policy's profiles (projectpolicy.validJobShapes): a
 // name is written into a document every run of a shared job can read, where a
 // *value* must never be. Neither message echoes the value: this check exists
 // because the value may BE a key, and quoting it would print one into a

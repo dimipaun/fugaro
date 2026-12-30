@@ -99,16 +99,16 @@ func batchRun(t *testing.T, deployedJob, slug string, p *projectpolicy.Policy, f
 // job, instead of the deployed-job variable: the same.
 func TestABatchRunIsPlacedByItsDeployedJob(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
-	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: profileOf("github")})
-	shared := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
-	reported := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	p := policyOf(map[string]config.JobShape{projectpolicy.DefaultJobShapeName: profileOf("github")})
+	shared := gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)
+	reported := gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)
 	for _, tc := range []struct {
 		name     string
 		deployed string
 		want     jobTriple
 	}{
 		{"a profile job", reported,
-			jobTriple{Profile: projectpolicy.DefaultProfileName, Entry: config.DefaultCatalogEntry}},
+			jobTriple{Profile: projectpolicy.DefaultJobShapeName, Entry: config.DefaultCatalogEntry}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := batchRun(t, tc.deployed, slug, p, true)
@@ -167,7 +167,7 @@ func TestABatchRunIsPlacedByItsDeployedJob(t *testing.T) {
 // for never happens.
 func TestABatchRunWithNoDeployedJobStops(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
-	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: profileOf("github")})
+	p := policyOf(map[string]config.JobShape{projectpolicy.DefaultJobShapeName: profileOf("github")})
 	for _, tc := range []struct {
 		name     string
 		deployed string
@@ -242,9 +242,9 @@ func cloudRunForgedVars(deployedJob string) []string {
 // it was handed is the profile job's.
 func TestACloudRunIsPlacedByItsOwnExecution(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
-	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: profileOf("github")})
-	shared := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
-	reported := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	p := policyOf(map[string]config.JobShape{projectpolicy.DefaultJobShapeName: profileOf("github")})
+	shared := gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)
+	reported := gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)
 
 	t.Run("the run stays in the job the platform reported", func(t *testing.T) {
 		r := identityRun(t, reported, slug, nil, p, true)
@@ -252,7 +252,7 @@ func TestACloudRunIsPlacedByItsOwnExecution(t *testing.T) {
 		if _, _, _, err := r.jobIdentity(context.Background()); err != nil {
 			t.Fatalf("jobIdentity: %v", err)
 		}
-		if got := r.job; got != (jobTriple{Profile: projectpolicy.DefaultProfileName, Entry: config.DefaultCatalogEntry}) {
+		if got := r.job; got != (jobTriple{Profile: projectpolicy.DefaultJobShapeName, Entry: config.DefaultCatalogEntry}) {
 			t.Fatalf("jobIdentity = %+v, want the profile job %s the platform reported, and %s names a job the run is not in", got, reported, backend.DeployedJobEnv)
 		}
 		if _, project := r.projectJob(); !project {

@@ -4241,10 +4241,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := spec.Apply(cfg, &wf); err != nil {
 		return fmt.Errorf("applying task overrides: %w", err)
 	}
-	// The workflow's job profile, once the config is resolved and the
+	// The workflow's job shape, once the config is resolved and the
 	// overrides are applied: the selection is a name the published policy must
 	// define (plan task 3.1 step 1, the fail-closed half).
-	if err := r.checkJobProfile(ctx, name, wf); err != nil {
+	if err := r.checkJobShape(ctx, name, wf); err != nil {
 		return err
 	}
 	// And the credential the job holds, against the one this run's own
@@ -4471,7 +4471,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// else here knows it -- the launch gate runs in the launcher, on the other
 	// side of the job.
 	if r.artifact && r.jobEnv(backend.BackendEnv) == backend.CloudBatch {
-		return fmt.Errorf("recipe %s is mode: artifact, which renders a deliverable into the run's bucket, and this run's job is on the cloud-batch backend: an artifact-producing run is never launched on it, because a Batch run's account is not per-repository -- the same run's inputs, artifacts and record would be readable and overwritable by every run on the profile (docs/artifact-runs/spec.md §8.5 and D11, plan 2026-10-19-compute-backend.md Global Constraint 13). Launch an artifact recipe on backend: cloud-run", rrec.Name)
+		return fmt.Errorf("recipe %s is mode: artifact, which renders a deliverable into the run's bucket, and this run's job is on the cloud-batch backend: an artifact-producing run is never launched on it, because a Batch run's account is not per-repository -- the same run's inputs, artifacts and record would be readable and overwritable by every run on the job shape (docs/artifact-runs/spec.md §8.5 and D11, plan 2026-10-19-compute-backend.md Global Constraint 13). Launch an artifact recipe on backend: cloud-run", rrec.Name)
 	}
 	// A task that attached files under a resolved recipe of another mode
 	// fails the run before its first step (design §8.2): the launcher

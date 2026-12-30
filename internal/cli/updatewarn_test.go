@@ -810,7 +810,7 @@ func updateWarnCmd(t *testing.T) (*cobra.Command, *bytes.Buffer) {
 //
 // Mutation: dropping warnRepoBoundJobs from WarnUpdateAvailable leaves stderr
 // empty in the first case; dropping its cmd.Name() check prints the line for
-// every command; dropping the ProjectJobDefaultProfile gate prints it for the
+// every command; dropping the ProjectJobDefaultJobShape gate prints it for the
 // second case too.
 func TestUpdateWarnsOnARepoBoundJob(t *testing.T) {
 	withVersion(t, "0.6.1")
@@ -827,7 +827,7 @@ func TestUpdateWarnsOnARepoBoundJob(t *testing.T) {
 		want  string
 	}{
 		{"no profile serves the provider", "", want},
-		{"the provider's default profile is there", "profiles:\n  standard: { provider: github, cpu: 4, memory: 8Gi, timeout_class: long }\n", ""},
+		{"the provider's default profile is there", "job_shapes:\n  standard: { provider: github, cpu: 4, memory: 8Gi, timeout_class: long }\n", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -863,7 +863,7 @@ func TestDoctorNamesTheSharedReplacement(t *testing.T) {
 		extra string
 	}{
 		{"no profile serves the provider", ""},
-		{"the provider's default profile is there", "profiles:\n  standard: { provider: github, cpu: 4, memory: 8Gi, timeout_class: long }\n"},
+		{"the provider's default profile is there", "job_shapes:\n  standard: { provider: github, cpu: 4, memory: 8Gi, timeout_class: long }\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

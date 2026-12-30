@@ -16,11 +16,11 @@ import (
 // §3.4): the two shapes a bare scalar cannot express, in this machine's project
 // config.
 //
-//   - a job profile's block, addressed by name (D1163), which is the seven keys
-//     the registry spells job_profiles.* and this file spells profiles.*
-//     (TestProjectReposSetWritesAJobProfileBlock), and the refusal of a name
-//     that is neither defined nor given the cpu and memory a new profile owes
-//     (TestProjectReposSetRefusesAnUnknownProfile);
+//   - a job shape's block, addressed by name (D1163), which is the seven keys
+//     the registry spells job_shapes.* and this file spells job_shapes.*
+//     (TestProjectReposSetWritesAJobShapesBlock), and the refusal of a name
+//     that is neither defined nor given the cpu and memory a new job shape owes
+//     (TestProjectReposSetRefusesAnUnknownJobShape);
 //   - a repository's workflow selection, written whole rather than one item at
 //     a time (TestProjectReposSetWritesAWorkflowSelection), which is the shape
 //     the generic writer's --add/--remove cannot express;
@@ -30,19 +30,19 @@ import (
 //     saves the write and leaves the step to `fugaro apply`;
 //   - the other half of D1173: the repos.* scalars and lists are the GENERIC
 //     writer's (TestSettingsSetReposScalarWritesTheReposBlock);
-//   - the fence the SEC marking is about: a job profile carries secrets and
+//   - the fence the SEC marking is about: a job shape carries secrets and
 //     allow_repos, so a coding agent's session writes none of it
 //     (TestProjectReposSetIsRefusedInACodingAgentsSession).
 //
 // Every fixture is a file localcfg.Parse accepts, because the write path holds
 // the edited bytes against that loader before writing them (settingsReparse).
-// What a profile's VALUES owe — a Cloud Run cpu/memory shape — is projectpolicy.validProfiles' at the next
+// What a job shape's VALUES owe — a Cloud Run cpu/memory shape — is projectpolicy.validJobShapes' at the next
 // `fugaro project policy publish`, which is stated in the command's own help.
 
 // projectReposLocalConfig is the local config these tests write into: one job
-// profile and one repository, so each shape has something to change and
+// shape and one repository, so each shape has something to change and
 // something the write must leave alone.
-const projectReposLocalConfig = `profiles:
+const projectReposLocalConfig = `job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -72,34 +72,34 @@ func projectReposConfig(t *testing.T) (string, *localcfg.Config) {
 	return path, lc
 }
 
-// TestProjectReposSetWritesAJobProfileBlock is the plan's red step: the
+// TestProjectReposSetWritesAJobShapesBlock is the plan's red step: the
 // subcommand does not exist before it. The block is created under the name
-// --job-profile addresses, with the keys the flags name, and both the profile
-// and the repository the file already held are left alone. A profile's
+// --job-shape addresses, with the keys the flags name, and both the job shape
+// and the repository the file already held are left alone. A job shape's
 // allow_repos is retired (D4190), so the write carries none and the block
 // states none.
 //
 // --no-apply, because this test's subject is the write and not the chain (AP9,
-// D1565): the keys are `job_profiles.*` ones, so the write owes the policy
+// D1565): the keys are `job_shapes.*` ones, so the write owes the policy
 // stage, and this fixture's project cannot have that publish — it declares a
-// github job profile with no App ID recorded, which is a step this machine
+// github job shape with no App ID recorded, which is a step this machine
 // cannot run. What the command owes is asserted in the test below and in the
 // settings family's own test beside this one.
-func TestProjectReposSetWritesAJobProfileBlock(t *testing.T) {
+func TestProjectReposSetWritesAJobShapesBlock(t *testing.T) {
 	settingsWriteHomeWith(t, projectReposLocalConfig)
 	path := os.Getenv("FUGARO_CONFIG")
 
-	out, _, err := execute(t, "project", "repos", "set", "--job-profile", "gpu",
+	out, _, err := execute(t, "project", "repos", "set", "--job-shape", "gpu",
 		"--cpu", "4", "--memory", "8Gi",
 		"--no-apply")
 	if err != nil {
-		t.Fatalf("project repos set --job-profile: %v\n%s", err, out)
+		t.Fatalf("project repos set --job-shape: %v\n%s", err, out)
 	}
 	if !strings.Contains(out, "saved, not live yet: "+initflow.Policy+" still owed") {
 		t.Errorf("--no-apply does not say the write is saved and the publish is owed:\n%s", out)
 	}
 	after := readFileString(t, path)
-	// The write splices the profile into the file's own `profiles:` block, so
+	// The write splices the job shape into the file's own `job_shapes:` block, so
 	// what "left alone" means here is that the blocks the file already carried
 	// are still byte for byte what they were.
 	for _, keep := range []string{
@@ -111,7 +111,7 @@ func TestProjectReposSetWritesAJobProfileBlock(t *testing.T) {
 		}
 	}
 	_, lc := projectReposConfig(t)
-	pr, ok := lc.Profiles["gpu"]
+	pr, ok := lc.JobShapes["gpu"]
 	if !ok {
 		t.Fatalf("profiles.gpu is not in the config after the write:\n%s", after)
 	}
@@ -129,7 +129,7 @@ func TestProjectReposSetWritesAJobProfileBlock(t *testing.T) {
 // not list is refused before the file is read, because a selection stored under
 // a name nothing looks up is a line the operator would never see fail.
 //
-// The writes carry --no-apply for the reason the profile test's does: the entry
+// The writes carry --no-apply for the reason the job shape test's does: the entry
 // owes the policy stage, and this fixture's project cannot have that publish.
 // TestProjectReposSetRunsTheStepItOwes is the other half — the same write
 // without the flag, where the step is what stops it.
@@ -172,17 +172,17 @@ func TestProjectReposSetWritesAWorkflowSelection(t *testing.T) {
 	}
 }
 
-// TestProjectReposSetRefusesAnUnknownProfile: an address that names neither a
-// profile the config defines nor a new one the write makes whole is refused,
-// and the file is left byte for byte as it was. A profile with no memory is one
-// every publish refuses (projectpolicy.validProfiles), which is what the
-// sentence says beside the profiles the file does define.
-func TestProjectReposSetRefusesAnUnknownProfile(t *testing.T) {
+// TestProjectReposSetRefusesAnUnknownJobShape: an address that names neither a
+// job shape the config defines nor a new one the write makes whole is refused,
+// and the file is left byte for byte as it was. A job shape with no memory is one
+// every publish refuses (projectpolicy.validJobShapes), which is what the
+// sentence says beside the job shapes the file does define.
+func TestProjectReposSetRefusesAnUnknownJobShape(t *testing.T) {
 	settingsWriteHomeWith(t, projectReposLocalConfig)
 	path := os.Getenv("FUGARO_CONFIG")
 	before := readFileString(t, path)
 
-	out, _, err := execute(t, "project", "repos", "set", "--job-profile", "nosuch", "--cpu", "4")
+	out, _, err := execute(t, "project", "repos", "set", "--job-shape", "nosuch", "--cpu", "4")
 	if err == nil {
 		t.Fatalf("an unknown profile was written:\n%s", out)
 	}
@@ -208,7 +208,7 @@ func TestSettingsSetReposScalarWritesTheReposBlock(t *testing.T) {
 	// --no-apply, because this test's subject is the write and not the chain
 	// (composite AP5, D1565): the entry's own key is a `repos.*` one, so the
 	// write owes the policy stage, and this fixture's project carries a github
-	// job profile with no App ID recorded, which is a step this machine cannot
+	// job shape with no App ID recorded, which is a step this machine cannot
 	// run. The file the write landed in is what is asserted below either way.
 	out, _, err := execute(t, "settings", "set", "repos.acme/app.base_branch", "release", "--no-apply")
 	if err != nil {
@@ -231,10 +231,10 @@ func TestSettingsSetReposScalarWritesTheReposBlock(t *testing.T) {
 	}
 }
 
-// projectReposListConfig is a project config whose one profile carries all
-// three of the lists the profile flags write, so a flag that drops one of them
+// projectReposListConfig is a project config whose one job shape carries all
+// three of the lists the job shape flags write, so a flag that drops one of them
 // is visible as the key's absence rather than as a write that changed nothing.
-const projectReposListConfig = `profiles:
+const projectReposListConfig = `job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -261,10 +261,10 @@ repos:
 // TestProjectReposSetRefusesAnEmptyListFlag: a list flag given nothing is
 // refused, and nothing is written. The write is whole-list, so an empty one
 // leaves the key out of the file — and an absent key is not an empty list.
-// Nothing else in the CLI writes a profile at all (profiles.* is in neither the
+// Nothing else in the CLI writes a job shape at all (job_shapes.* is in neither the
 // generic allowlist nor its prefixes), so this flag is the only way the key
-// could be taken away, and it must not be. A profile's allow_repos is not one
-// of the lists here: the flag is retired (D4190) and refused for a profile that
+// could be taken away, and it must not be. A job shape's allow_repos is not one
+// of the lists here: the flag is retired (D4190) and refused for a job shape that
 // does not mount the Bitbucket token.
 func TestProjectReposSetRefusesAnEmptyListFlag(t *testing.T) {
 	for _, flag := range []string{"secrets", "claude-accounts"} {
@@ -273,7 +273,7 @@ func TestProjectReposSetRefusesAnEmptyListFlag(t *testing.T) {
 			path := os.Getenv("FUGARO_CONFIG")
 			before := readFileString(t, path)
 
-			out, _, err := execute(t, "project", "repos", "set", "--job-profile", "standard", "--"+flag, "")
+			out, _, err := execute(t, "project", "repos", "set", "--job-shape", "standard", "--"+flag, "")
 			if err == nil {
 				t.Fatalf("--%s with nothing in it was written:\n%s", flag, out)
 			}
@@ -296,9 +296,9 @@ func TestProjectReposSetRefusesAnEmptyScalar(t *testing.T) {
 		flag string
 		args []string
 	}{
-		{"a new profile's memory", "memory", []string{"--job-profile", "brandnew", "--memory", "", "--cpu", "4"}},
-		{"an existing profile's memory", "memory", []string{"--job-profile", "standard", "--memory", ""}},
-		{"an existing profile's timeout class", "timeout-class", []string{"--job-profile", "standard", "--timeout-class", ""}},
+		{"a new profile's memory", "memory", []string{"--job-shape", "brandnew", "--memory", "", "--cpu", "4"}},
+		{"an existing profile's memory", "memory", []string{"--job-shape", "standard", "--memory", ""}},
+		{"an existing profile's timeout class", "timeout-class", []string{"--job-shape", "standard", "--timeout-class", ""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settingsWriteHomeWith(t, projectReposListConfig)
@@ -320,7 +320,7 @@ func TestProjectReposSetRefusesAnEmptyScalar(t *testing.T) {
 }
 
 // TestProjectReposSetIsRefusedInACodingAgentsSession: the SEC half. A job
-// profile carries secrets and allow_repos — the lists a run's admission and its
+// shape carries secrets and allow_repos — the lists a run's admission and its
 // mounts are decided by — so the write is the owner's own and the session is
 // refused it, with the file left exactly as it was.
 func TestProjectReposSetIsRefusedInACodingAgentsSession(t *testing.T) {
@@ -329,9 +329,9 @@ func TestProjectReposSetIsRefusedInACodingAgentsSession(t *testing.T) {
 	path := os.Getenv("FUGARO_CONFIG")
 	before := readFileString(t, path)
 
-	out, _, err := execute(t, "project", "repos", "set", "--job-profile", "gpu", "--cpu", "4", "--memory", "8Gi")
+	out, _, err := execute(t, "project", "repos", "set", "--job-shape", "gpu", "--cpu", "4", "--memory", "8Gi")
 	if err == nil {
-		t.Fatalf("a coding agent's session wrote the project's job profiles:\n%s", out)
+		t.Fatalf("a coding agent's session wrote the project's job shapes:\n%s", out)
 	}
 	if !strings.Contains(err.Error()+out, "coding agent") {
 		t.Errorf("the refusal does not say the session is what is refused: %v\n%s", err, out)

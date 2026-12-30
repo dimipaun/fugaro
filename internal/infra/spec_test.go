@@ -709,8 +709,8 @@ func TestSpecJobImageIgnoresRepoLevelConfig(t *testing.T) {
 			t.Errorf("workflow %s warns %d times about its own keys (%q), want %d: one sentence per workflow, whatever it writes (IM1)", name, len(ignored), ignored, wantWarnings[name])
 		}
 		for _, w := range ignored {
-			if !strings.Contains(w, "profile ") || !strings.Contains(w, "entry ") {
-				t.Errorf("workflow %s's warning %q does not name the job profile and catalog entry it runs on", name, w)
+			if !strings.Contains(w, "job shape ") || !strings.Contains(w, "entry ") {
+				t.Errorf("workflow %s's warning %q does not name the job shape and catalog entry it runs on", name, w)
 			}
 		}
 	}
@@ -4517,8 +4517,8 @@ func sharedSandboxPolicy(repos ...string) *projectpolicy.Policy {
 	return &projectpolicy.Policy{
 		Version:    projectpolicy.Version,
 		AllowRepos: repos,
-		Profiles: map[string]projectpolicy.Profile{
-			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{}},
+		JobShapes: map[string]projectpolicy.JobShape{
+			projectpolicy.DefaultJobShapeName: {JobShape: config.JobShape{}},
 		},
 	}
 }
@@ -4634,7 +4634,7 @@ func TestSpecProxiesProjectPatternRepo(t *testing.T) {
 func TestSpecKeepsProxyWhenAskFails(t *testing.T) {
 	node := &projectpolicy.Policy{
 		AllowRepos:     []string{"bitbucket/acme/core/*"},
-		Profiles:       map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {}},
+		JobShapes:      map[string]projectpolicy.JobShape{projectpolicy.DefaultJobShapeName: {}},
 		BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/acme/core/*"}, Proxy: true},
 	}
 	boom := projectAnswer{err: errors.New("boom")}

@@ -88,7 +88,7 @@ func TestDefaultCatalogEntryForReReadRepos(t *testing.T) {
 	e := &initEngine{r: run, lc: lc, path: r.cfg}
 	e.policy = newPolicyMigrateStage(e)
 	ctx := context.Background()
-	e.createDefaultProfiles(ctx)
+	e.createDefaultJobShapes(ctx)
 	if _, ok := catalog.Default(config.Catalog{Entries: catalogEntries(e.lc.ImageCatalog)}); len(e.rechecks) != 1 || ok {
 		t.Fatalf("an unread repository holds the entry back and registers one re-check: %d\n%s", len(e.rechecks), out.String())
 	}

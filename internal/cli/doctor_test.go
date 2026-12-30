@@ -1166,7 +1166,7 @@ func claudeAccountsRig(t *testing.T) *doctorRig {
 func claudeAccountsServedRig(t *testing.T) *doctorRig {
 	t.Helper()
 	r := claudeAccountsRig(t)
-	addClaudeAccounts(t, r, "profiles:\n  standard: { provider: github, claude_accounts: [acme-personal] }\n")
+	addClaudeAccounts(t, r, "job_shapes:\n  standard: { provider: github, claude_accounts: [acme-personal] }\n")
 	return r
 }
 

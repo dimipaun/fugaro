@@ -124,7 +124,7 @@ func TestPreLoopInfoLinesAreLogOnly(t *testing.T) {
 	tr := newTeeRun(t, updateDoor.name)
 	fmt.Fprintln(tr.r.w, "config pinned: policy 3")
 	fmt.Fprintln(tr.r.w, "mapped 2 workflows onto 1 catalog entries (0 new)")
-	fmt.Fprintln(tr.r.w, "removed x from the local config's profiles: no run reads them")
+	fmt.Fprintln(tr.r.w, "removed x from the local config's job_shapes: no run reads them")
 	log := tr.open(t)
 	got := log()
 	if tr.screen.Len() != 0 || strings.Count(got, "\n") < 3 {

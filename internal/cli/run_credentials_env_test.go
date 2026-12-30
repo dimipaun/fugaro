@@ -90,7 +90,7 @@ func launchWithCredentialsServiceMode(t *testing.T, yaml, url string, ready bool
 	if url != "" {
 		f.appendConfig(t, "credentials_service:\n  url: "+url+"\n")
 	}
-	f.appendConfig(t, "profiles: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, allow_repos: [github/acme/app] } }\n")
+	f.appendConfig(t, "job_shapes: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, allow_repos: [github/acme/app] } }\n")
 	publishPolicy(t, f, switchPolicy(t, mode))
 	job := gcp.ProfileJobName("standard", projectJobMappedEntry)
 	f.run.AddJob(job, "2", "4Gi")
@@ -285,14 +285,14 @@ func TestCredentialsServiceLaunchEnv(t *testing.T) {
 	}
 	// The shared job (B5.2): told on its PROFILE's answer, which is the one the
 	// drop was taken on (B5.7). The profile is the config's own
-	// (localcfg.Config.Profiles), the same map the deployer reads to compose
+	// (localcfg.Config.JobShapes), the same map the deployer reads to compose
 	// the job and to decide its mounts, and the repository the launch works on
 	// is one of the repositories that profile admits.
 	sharedJob := func(repos map[string]localcfg.Repo) *localcfg.Config {
 		return &localcfg.Config{
 			CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL},
 			Repos:              repos,
-			Profiles:           map[string]config.JobProfile{"standard": {}},
+			JobShapes:          map[string]config.JobShape{"standard": {}},
 		}
 	}
 	appOn := map[string]localcfg.Repo{"acme/app": {Provider: "github"}}

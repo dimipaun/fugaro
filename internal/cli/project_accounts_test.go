@@ -18,7 +18,7 @@ import (
 // covers: the two lists the subset rule compares (D3), one at each end.
 const accountOpsYAML = "claude_accounts:\n" +
 	"  ops: { allow_data_to: [acme/app] }\n" +
-	"profiles:\n" +
+	"job_shapes:\n" +
 	"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, claude_accounts: [ops], allow_repos: [\"github/acme/app\"] }\n"
 
 // TestPublishDerivesAccounts: the accounts block is not something an operator
@@ -51,7 +51,7 @@ func TestPublishDerivesAccounts(t *testing.T) {
 	unused := "claude_accounts:\n" +
 		"  ops: { allow_data_to: [acme/app] }\n" +
 		"  spare: { allow_data_to: [acme/app] }\n" +
-		"profiles:\n" +
+		"job_shapes:\n" +
 		"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, claude_accounts: [ops], allow_repos: [\"github/acme/app\"] }\n"
 	f2 := newProjectFixture(t, unused)
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
@@ -72,7 +72,7 @@ func TestPublishDerivesAccounts(t *testing.T) {
 func TestPublishDerivesDefaultFromProjectSecrets(t *testing.T) {
 	f := newProjectFixture(t, "project_secrets:\n"+
 		"  claude-oauth-token: { allow_data_to: [acme/app] }\n"+
-		"profiles:\n"+
+		"job_shapes:\n"+
 		"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, claude_accounts: [default], allow_repos: [\"github/acme/app\"] }\n")
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestPolicyShowPrintsAccounts(t *testing.T) {
 // changes under a publish that printed no line about it, which is the shape of
 // a silent widening.
 func TestPublishDiffShowsTheAccounts(t *testing.T) {
-	f := newProjectFixture(t, projectProfilesYAML)
+	f := newProjectFixture(t, projectJobShapesYAML)
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatal(err)
 	}

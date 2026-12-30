@@ -181,7 +181,7 @@ func Validate(c *Config) []Problem {
 	// matches ClaudeAccountNameRE and is well inside the length cap, and what
 	// refuses it is the platform already holding a credential under it
 	// (reservedClaudeAccountName), the same refusal claude_accounts' own keys
-	// and a profile's claude_accounts entry get.
+	// and a job shape's claude_accounts entry get.
 	switch {
 	case c.Agent.OAuthToken == "":
 	case c.Agent.OAuthToken == DefaultClaudeAccount:
@@ -264,12 +264,12 @@ func Validate(c *Config) []Problem {
 		if w.Template != "" && !ProjectNameRE.MatchString(w.Template) {
 			add(p+".template", "must be a template name: 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit")
 		}
-		// The job profile is a policy profile name, held to the same rule the
-		// policy holds its own names to (projectpolicy.ValidProfileName): a
+		// The job shape is a job shape name, held to the same rule the
+		// policy holds its own names to (projectpolicy.ValidJobShapeName): a
 		// name this refuses could never be defined in a policy, so the
 		// selection would be refused at run start instead of here.
-		if w.JobProfile != "" && !ProjectNameRE.MatchString(w.JobProfile) {
-			add(p+".job_profile", "must be a job profile name: 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit (it names a profile of the project policy)")
+		if w.JobShape != "" && !ProjectNameRE.MatchString(w.JobShape) {
+			add(p+".job_shape", "must be a job shape name: 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit (it names a job shape of the project policy)")
 		}
 		// The workflow's own ask for an A/B reviewer arm: a review level or
 		// nothing, and never the coder (ab.go).
@@ -1147,7 +1147,7 @@ func CheckModelID(m string) string {
 // It is exported for the surfaces outside this package that carry an account
 // name — a task spec's oauth_token (internal/task) — so each of them asks the
 // same predicate instead of keeping a copy of the name. The surfaces inside
-// this package (claude_accounts' own keys, a profile's claude_accounts entry)
+// this package (claude_accounts' own keys, a job shape's claude_accounts entry)
 // call reservedClaudeAccountName directly.
 //
 // It is declared at the end of this file rather than beside the Validate

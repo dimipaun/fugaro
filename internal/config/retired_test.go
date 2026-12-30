@@ -408,14 +408,14 @@ func TestOldTemplateKeysAreRefusedByName(t *testing.T) {
 		want       []Problem
 	}{
 		{"every key", minimalRepo + "agent: { auth: oauth }\nprofile: web\nworkflows:\n  api: { profile: api }\n  web:\n    commands: { build: make, test: make }\n    profile: web\n", []Problem{
-			{Path: "profile", Line: 5, Message: fix},
-			{Path: "workflows.api.profile", Line: 7, Message: fix},
-			{Path: "workflows.web.profile", Line: 10, Message: fix},
+			{Path: "profile", Line: 5, Message: fix, Code: CodeRenamedKey},
+			{Path: "workflows.api.profile", Line: 7, Message: fix, Code: CodeRenamedKey},
+			{Path: "workflows.web.profile", Line: 10, Message: fix, Code: CodeRenamedKey},
 		}},
-		{"a null value", minimalRepo + "profile:\n", []Problem{{Path: "profile", Line: 4, Message: fix}}},
-		{"both keys", minimalRepo + "template: web\nprofile: web\n", []Problem{{Path: "profile", Line: 5, Message: fix}}},
+		{"a null value", minimalRepo + "profile:\n", []Problem{{Path: "profile", Line: 4, Message: fix, Code: CodeRenamedKey}}},
+		{"both keys", minimalRepo + "template: web\nprofile: web\n", []Problem{{Path: "profile", Line: 5, Message: fix, Code: CodeRenamedKey}}},
 		{"a merge key", minimalRepo + "workflows:\n  api: { <<: { profile: api }, commands: { build: make, test: make } }\n", []Problem{
-			{Path: "workflows.api.profile", Message: fix}}},
+			{Path: "workflows.api.profile", Message: fix, Code: CodeRenamedKey}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := []byte(tc.text)
@@ -444,6 +444,65 @@ func TestOldTemplateKeysAreRefusedByName(t *testing.T) {
 	l := mustLayer(t, "version: 1\nproject: acme\ngcp_project: acme-fugaro\ntemplates:\n  profiles:\n    commands: { build: make, test: make }\n")
 	if _, _, ps := Resolve([]byte(repo), l); len(ps) > 0 {
 		t.Errorf("a workflow named profile over a template named profiles: %v", ps)
+	}
+}
+
+// TestOldJobProfileKeyIsRefusedByName: a workflow that says job_profile is
+// refused beside every other old key, each at its own line and with the code
+// a reader of the default branch refuses on, by every reader of the file.
+func TestOldJobProfileKeyIsRefusedByName(t *testing.T) {
+	const fix = "is now job_shape: rename it in fugaro.yaml"
+	for _, tc := range []struct {
+		name, text string
+		want       []Problem
+	}{
+		{"every key", minimalRepo + "profile: web\nworkflows:\n  api: { job_profile: big }\n  web:\n    commands: { build: make, test: make }\n    job_profile: big\n    profile: web\n", []Problem{
+			{Path: "profile", Line: 4, Message: "is now template: rename it in fugaro.yaml", Code: CodeRenamedKey},
+			{Path: "workflows.api.job_profile", Line: 6, Message: fix, Code: CodeRenamedKey},
+			{Path: "workflows.web.profile", Line: 10, Message: "is now template: rename it in fugaro.yaml", Code: CodeRenamedKey},
+			{Path: "workflows.web.job_profile", Line: 9, Message: fix, Code: CodeRenamedKey},
+		}},
+		{"a null value", minimalRepo + "workflows:\n  web:\n    job_profile:\n", []Problem{{Path: "workflows.web.job_profile", Line: 6, Message: fix, Code: CodeRenamedKey}}},
+		{"both keys", minimalRepo + "workflows:\n  web:\n    job_shape: big\n    job_profile: big\n", []Problem{{Path: "workflows.web.job_profile", Line: 7, Message: fix, Code: CodeRenamedKey}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := []byte(tc.text)
+			for mode, resolve := range map[string]func([]byte, *ProjectRepos) (*Config, *Resolution, []Problem){
+				"any ref": Resolve, "the runner": ResolveKeepingRetired, "the default branch": ResolveDefaultBranch,
+			} {
+				for _, l := range []*ProjectRepos{nil, mustLayer(t, testLayer)} {
+					if _, _, ps := resolve(data, l); !slices.Equal(ps, tc.want) || !RefusesRenamedKeys(ps) {
+						t.Errorf("%s: problems = %v, want %v", mode, ps, tc.want)
+					}
+				}
+			}
+			for _, p := range tc.want {
+				if n := len(p.String()); n > 140 {
+					t.Errorf("%q is %d characters", p, n)
+				}
+			}
+		})
+	}
+	// A job shape a person named profiles is not an old key.
+	repo := minimalRepo + "git: { provider: github }\nworkflows:\n  web: { job_shape: profiles, commands: { build: make, test: make } }\n"
+	cfg, _, ps := Resolve([]byte(repo), nil)
+	if len(ps) > 0 || cfg.Workflows["web"].JobShape != "profiles" {
+		t.Errorf("a job shape named profiles: %v", ps)
+	}
+}
+
+// TestOldRepoSettingsKeysAreRefused: repo settings that say profiles or
+// default_profile are refused with both keys named, never read as settings
+// with no templates.
+func TestOldRepoSettingsKeysAreRefused(t *testing.T) {
+	const doc = "version: 1\nproject: acme\ngcp_project: acme-fugaro\nprofiles:\n  web:\n    commands: { build: make, test: make }\ndefault_profile: web\n"
+	want := []Problem{
+		{Path: "default_profile", Message: "is now default_template: run fugaro update", Code: CodeRenamedKey},
+		{Path: "profiles", Message: "is now templates: run fugaro update", Code: CodeRenamedKey},
+	}
+	l, ps := ParseProjectRepos([]byte(doc), ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	if l != nil || !slices.Equal(ps, want) || !RefusesRenamedKeys(ps) {
+		t.Errorf("layer = %v, problems = %v, want %v", l, ps, want)
 	}
 }
 

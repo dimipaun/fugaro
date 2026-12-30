@@ -23,10 +23,10 @@ import (
 // it leaves is one a release N reader still reads, so the removal carries no
 // version bump (reconciliation F8).
 
-// TestUpdateRemovesRetiredProfileKeys: a node an older release published still
+// TestUpdateRemovesRetiredJobShapeKeys: a node an older release published still
 // carries the retired keys, and this release's tail step takes them out in
 // place, leaving the cpu and memory every reader still needs.
-func TestUpdateRemovesRetiredProfileKeys(t *testing.T) {
+func TestUpdateRemovesRetiredJobShapeKeys(t *testing.T) {
 	r := newConvergeRig(t, currentNode()) // doctor appends policy-vs-jobs only for a node it reads, and that check is this fixture's staleness
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 
@@ -35,7 +35,7 @@ func TestUpdateRemovesRetiredProfileKeys(t *testing.T) {
 		t.Fatalf("the update published no profiles, so this test may not have run the step it is about:\n%s", out)
 	}
 	for name, members := range profiles {
-		for _, key := range config.RetiredJobProfileKeys {
+		for _, key := range config.RetiredJobShapeKeys {
 			if _, ok := members[key]; ok {
 				t.Errorf("profiles.%s still writes %s after the update: the retired keys are the update's to remove in place, with no version bump\n%s",
 					name, key, out)
@@ -55,13 +55,13 @@ func TestUpdateRemovesRetiredProfileKeys(t *testing.T) {
 // is the real reader, and cpu and memory are the document's own still.
 func TestReleaseNReaderAfterRemoval(t *testing.T) {
 	raw := releaseNNode(t)
-	stripped, removed, err := projectpolicy.RemoveRetiredProfileKeys(raw)
+	stripped, removed, err := projectpolicy.RemoveRetiredJobShapeKeys(raw)
 	if err != nil {
-		t.Fatalf("RemoveRetiredProfileKeys: %v", err)
+		t.Fatalf("RemoveRetiredJobShapeKeys: %v", err)
 	}
-	if got, want := sortedStrings(removed), sortedStrings(config.RetiredJobProfileKeys); !reflect.DeepEqual(got, want) {
+	if got, want := sortedStrings(removed), sortedStrings(config.RetiredJobShapeKeys); !reflect.DeepEqual(got, want) {
 		t.Fatalf("removed %v, want every retired key %v: the fixture writes them all, so the removal is wrong",
-			removed, config.RetiredJobProfileKeys)
+			removed, config.RetiredJobShapeKeys)
 	}
 	if _, found, err := projectpolicy.Decode(stripped); err != nil || !found {
 		t.Fatalf("the reader refuses the node after the removal (found=%v): %v\n%s", found, err, stripped)
@@ -81,7 +81,7 @@ func TestReleaseNReaderAfterRemoval(t *testing.T) {
 // carries no version bump.
 func TestReleaseN1ReaderAfterProviderRemoval(t *testing.T) {
 	raw := releaseNNode(t)
-	stripped, removed, err := projectpolicy.RemoveRetiredProfileKeys(raw)
+	stripped, removed, err := projectpolicy.RemoveRetiredJobShapeKeys(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func releaseNNode(t *testing.T) json.RawMessage {
 	t.Helper()
 	node := currentNode()
 	node["job_shapes"] = map[string]any{
-		projectpolicy.DefaultProfileName: map[string]any{
+		projectpolicy.DefaultJobShapeName: map[string]any{
 			"provider":        "github",
 			"cpu":             1,
 			"memory":          "512Mi",
@@ -161,25 +161,25 @@ func releaseNNode(t *testing.T) json.RawMessage {
 	return raw
 }
 
-// retiredProfileKeysYAML is a local config whose standard profile still carries
+// retiredJobShapeKeysYAML is a local config whose standard profile still carries
 // claude_accounts — the state the file of an installation of the release behind
 // is in, and the state the reported loop was observed in: one named account the
 // profile serves, over the repositories it admits (D3), so the publish derives
 // the account block from the list and the file is one this release loads.
-const retiredProfileKeysYAML = "claude_accounts:\n" +
+const retiredJobShapeKeysYAML = "claude_accounts:\n" +
 	"  team-a: { allow_data_to: [acme/app] }\n" +
-	"profiles:\n" +
+	"job_shapes:\n" +
 	"  standard: { provider: github, cpu: 1, memory: 2Gi, timeout_class: 6h, allow_repos: [github/acme/app], claude_accounts: [team-a] }\n"
 
-// TestUpdatePreviousVersionWithRetiredProfileKeysConverges: an installation a
+// TestUpdatePreviousVersionWithRetiredJobShapeKeysConverges: an installation a
 // release behind whose local config still lists an account on a profile
 // converges in ONE `fugaro update` — the policy stage migrates the node, writes
 // the profile this same run deploys, and the tail step takes the retired
 // claude_accounts out in place — and because the fix is the drift's and not the
 // file's (reconciliation F8), the operator's own file keeps the key.
-func TestUpdatePreviousVersionWithRetiredProfileKeysConverges(t *testing.T) {
+func TestUpdatePreviousVersionWithRetiredJobShapeKeysConverges(t *testing.T) {
 	r := newConvergeRig(t, staleNode(t))
-	r.appendConfig(t, retiredProfileKeysYAML)
+	r.appendConfig(t, retiredJobShapeKeysYAML)
 	// The operator's profile goes in before the copy the door reads is taken:
 	// the rig clears FUGARO_CONFIG, so the config `fugaro update` reads and
 	// writes is the one this rig left in the XDG projects directory.
@@ -189,31 +189,31 @@ func TestUpdatePreviousVersionWithRetiredProfileKeysConverges(t *testing.T) {
 	if got := convergeNode(t, r).Version; got != projectpolicy.Version {
 		t.Fatalf("the published node is version %d after one update, want this binary's %d:\n%s", got, projectpolicy.Version, out)
 	}
-	members, ok := publishedProfiles(t, r)[projectpolicy.DefaultProfileName]
+	members, ok := publishedProfiles(t, r)[projectpolicy.DefaultJobShapeName]
 	if !ok {
-		t.Fatalf("the migration left profiles.%s out of the node the same update published:\n%s", projectpolicy.DefaultProfileName, out)
+		t.Fatalf("the migration left profiles.%s out of the node the same update published:\n%s", projectpolicy.DefaultJobShapeName, out)
 	}
-	for _, key := range config.RetiredJobProfileKeys {
+	for _, key := range config.RetiredJobShapeKeys {
 		if _, ok := members[key]; ok {
 			t.Errorf("profiles.%s still writes %s after the update: the retired keys are the update's to remove in place, with no version bump\n%s",
-				projectpolicy.DefaultProfileName, key, out)
+				projectpolicy.DefaultJobShapeName, key, out)
 		}
 	}
 }
 
-// TestUpdateStopsRepublishingRetiredProfileKeys: the second update right after
+// TestUpdateStopsRepublishingRetiredJobShapeKeys: the second update right after
 // the first finds nothing to publish for the retired keys: the first takes them
 // out of the node and the local config, so a drift that compared the two would
 // otherwise fire on every later update and never converge (the second command
 // the HARD RULE forbids).
-func TestUpdateStopsRepublishingRetiredProfileKeys(t *testing.T) {
+func TestUpdateStopsRepublishingRetiredJobShapeKeys(t *testing.T) {
 	r := newConvergeRig(t, staleNode(t))
-	r.appendConfig(t, retiredProfileKeysYAML)
+	r.appendConfig(t, retiredJobShapeKeysYAML)
 	registerInstallation(t, r.initRig)
 	first := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 	// The precondition: the first update really did take the keys out of the
 	// local config, so neither file nor node holds one for the second update.
-	if !strings.Contains(updateLogs(t), "from the local config's profiles") {
+	if !strings.Contains(updateLogs(t), "from the local config's job_shapes") {
 		t.Fatalf("the first update removed no retired key, so this test may not have run the step it is about:\n%s", first)
 	}
 
@@ -228,7 +228,7 @@ func TestUpdateStopsRepublishingRetiredProfileKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the second update did not converge: %v\n%s", err, s)
 	}
-	if strings.Contains(s, "profiles."+projectpolicy.DefaultProfileName+".claude_accounts") {
+	if strings.Contains(s, "job_shapes."+projectpolicy.DefaultJobShapeName+".claude_accounts") {
 		t.Errorf("the second update plans a policy publish for claude_accounts, a retired key the node is correctly missing, so the run never settles:\n%s", s)
 	}
 	if strings.Contains(s, "from the published policy") {
@@ -238,7 +238,7 @@ func TestUpdateStopsRepublishingRetiredProfileKeys(t *testing.T) {
 
 // retiredLocalKeysYAML is a local config whose standard profile still writes
 // every retired key: the file of an installation of the release behind.
-const retiredLocalKeysYAML = "profiles:\n" +
+const retiredLocalKeysYAML = "job_shapes:\n" +
 	"  standard:\n" +
 	"    provider: github\n" +
 	"    cpu: 1\n" +
@@ -249,17 +249,17 @@ const retiredLocalKeysYAML = "profiles:\n" +
 	"    allow_repos: [github/acme/app]\n" +
 	"    claude_accounts: [default]\n"
 
-// TestUpdateRemovesRetiredLocalProfileKeys is job-model P5's update half: the
+// TestUpdateRemovesRetiredLocalJobShapeKeys is job-model P5's update half: the
 // keys a profile no longer has leave every profile of the local config in
 // place, in one line naming them, and what the profile is stays. The red step
 // is the local config keeping claude_accounts.
-func TestUpdateRemovesRetiredLocalProfileKeys(t *testing.T) {
+func TestUpdateRemovesRetiredLocalJobShapeKeys(t *testing.T) {
 	r := newConvergeRig(t, currentNode())
 	r.appendConfig(t, retiredLocalKeysYAML)
 	registerInstallation(t, r.initRig)
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 
-	if !strings.Contains(updateLogs(t), "removed secrets, allow_repos, claude_accounts, timeout_class, provider from the local config's profiles") {
+	if !strings.Contains(updateLogs(t), "removed secrets, allow_repos, claude_accounts, timeout_class, provider from the local config's job_shapes") {
 		t.Errorf("the update does not name the keys it removed:\n%s", out)
 	}
 	data := readFileString(t, installationConfigPath())
@@ -271,7 +271,7 @@ func TestUpdateRemovesRetiredLocalProfileKeys(t *testing.T) {
 	if strings.Contains(data, "# the job's timeout") {
 		t.Errorf("the comment above a removed key stayed behind:\n%s", data)
 	}
-	if pr := updatedConfig(t).Profiles["standard"]; pr.CPU != 1 || pr.Memory != "2Gi" {
+	if pr := updatedConfig(t).JobShapes["standard"]; pr.CPU != 1 || pr.Memory != "2Gi" {
 		t.Errorf("profiles.standard = %+v, want what the profile is kept", pr)
 	}
 }
@@ -279,7 +279,7 @@ func TestUpdateRemovesRetiredLocalProfileKeys(t *testing.T) {
 // TestRewriteFlowProfileKeepsTheProfile: a flow-style profile loses only its
 // retired keys, and one that held nothing else stays defined, empty.
 func TestRewriteFlowProfileKeepsTheProfile(t *testing.T) {
-	src := []byte("name: aurora\ngcp_project: proj-1234\nregion: us-east5\nruns_bucket: fugaro-runs-proj-1234\nprofiles:\n  big: { provider: github, cpu: 4, secrets: [a] }\n  only: { secrets: [a], timeout_class: 6h }\n")
+	src := []byte("name: aurora\ngcp_project: proj-1234\nregion: us-east5\nruns_bucket: fugaro-runs-proj-1234\njob_shapes:\n  big: { provider: github, cpu: 4, secrets: [a] }\n  only: { secrets: [a], timeout_class: 6h }\n")
 	out, err := rewriteFlowProfile(src, "big")
 	if err == nil {
 		out, err = rewriteFlowProfile(out, "only")
@@ -291,10 +291,10 @@ func TestRewriteFlowProfileKeepsTheProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the rewrite does not parse: %v\n%s", err, out)
 	}
-	if _, ok := lc.Profiles["only"]; !ok {
+	if _, ok := lc.JobShapes["only"]; !ok {
 		t.Errorf("profiles.only is gone:\n%s", out)
 	}
-	if got := lc.Profiles["big"]; got.CPU != 4 {
+	if got := lc.JobShapes["big"]; got.CPU != 4 {
 		t.Errorf("profiles.big = %+v, want cpu kept:\n%s", got, out)
 	}
 	for _, key := range []string{"secrets", "timeout_class", "provider"} {
@@ -306,7 +306,7 @@ func TestRewriteFlowProfileKeepsTheProfile(t *testing.T) {
 
 // forgeDefaultsYAML is the local config of an installation a release behind
 // left: the per-forge default beside standard, both naming a provider.
-const forgeDefaultsYAML = "profiles:\n" +
+const forgeDefaultsYAML = "job_shapes:\n" +
 	"  standard:\n" +
 	"    provider: github\n" +
 	"    cpu: 1\n" +
@@ -341,7 +341,7 @@ func forgeDefaultsRig(t *testing.T, jobProfile string) *convergeRig {
 				continue
 			}
 			w := v.Cfg.Workflows["app"]
-			w.JobProfile = jobProfile
+			w.JobShape = jobProfile
 			v.Cfg.Workflows["app"] = w
 		}
 		return views, patterns
@@ -360,7 +360,7 @@ func TestUpdateRemovesProfileProvider(t *testing.T) {
 			t.Errorf("profiles.%s still writes provider in the published policy:\n%s", name, out)
 		}
 	}
-	if pairs := retiredLocalProfileKeys([]byte(readFileString(t, installationConfigPath()))); len(pairs) > 0 {
+	if pairs := retiredLocalJobShapeKeys([]byte(readFileString(t, installationConfigPath()))); len(pairs) > 0 {
 		t.Errorf("the local config's profiles keep %v:\n%s", pairs, readFileString(t, installationConfigPath()))
 	}
 	if got := convergeNode(t, r).Version; got != projectpolicy.Version {
@@ -374,7 +374,7 @@ func TestUpdateRemovesProfileProvider(t *testing.T) {
 func TestUpdateRemovesUnnamedForgeDefault(t *testing.T) {
 	r := forgeDefaultsRig(t, "")
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
-	if _, ok := updatedConfig(t).Profiles["standard-bitbucket"]; ok {
+	if _, ok := updatedConfig(t).JobShapes["standard-bitbucket"]; ok {
 		t.Errorf("the local config keeps standard-bitbucket, which no workflow names:\n%s", out)
 	}
 	profiles := publishedProfiles(t, r)
@@ -394,13 +394,13 @@ func TestUpdateRemovesUnnamedForgeDefault(t *testing.T) {
 func TestUpdateKeepsNamedForgeDefault(t *testing.T) {
 	r := forgeDefaultsRig(t, "standard-bitbucket")
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
-	if _, ok := updatedConfig(t).Profiles["standard-bitbucket"]; !ok {
+	if _, ok := updatedConfig(t).JobShapes["standard-bitbucket"]; !ok {
 		t.Errorf("the local config lost standard-bitbucket, which a workflow names:\n%s", out)
 	}
 	if _, ok := publishedProfiles(t, r)["standard-bitbucket"]; !ok {
 		t.Errorf("the published policy lost standard-bitbucket, which a workflow names:\n%s", out)
 	}
-	line := "kept profiles.standard-bitbucket: named by acme/app (app)"
+	line := "kept job_shapes.standard-bitbucket: named by acme/app (app)"
 	if !strings.Contains(out, line) {
 		t.Errorf("the update does not print %q:\n%s", line, out)
 	}
@@ -420,13 +420,13 @@ func TestUpdateKeepsForgeDefaultWithARunOnItsJob(t *testing.T) {
 	}, "")
 	r.run.Start(job)
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
-	if _, ok := updatedConfig(t).Profiles["standard-bitbucket"]; !ok {
+	if _, ok := updatedConfig(t).JobShapes["standard-bitbucket"]; !ok {
 		t.Errorf("the local config lost standard-bitbucket while a run is on its job:\n%s", out)
 	}
 	if _, ok := publishedProfiles(t, r)["standard-bitbucket"]; !ok {
 		t.Errorf("the published policy lost standard-bitbucket while a run is on its job:\n%s", out)
 	}
-	if line := "kept profiles.standard-bitbucket: a run is on " + job; !strings.Contains(out, line) {
+	if line := "kept job_shapes.standard-bitbucket: a run is on " + job; !strings.Contains(out, line) {
 		t.Errorf("the update does not print %q:\n%s", line, out)
 	}
 }
@@ -440,10 +440,10 @@ func TestForgeDefaultKeptForAnUnexpandedPattern(t *testing.T) {
 		return views, []string{"bitbucket/ws/*"}
 	})
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
-	if _, ok := updatedConfig(t).Profiles["standard-bitbucket"]; !ok {
+	if _, ok := updatedConfig(t).JobShapes["standard-bitbucket"]; !ok {
 		t.Errorf("the local config lost standard-bitbucket, which an unread repository may name:\n%s", out)
 	}
-	if line := "kept profiles.standard-bitbucket: named by bitbucket/ws/* (unread)"; !strings.Contains(out, line) {
+	if line := "kept job_shapes.standard-bitbucket: named by bitbucket/ws/* (unread)"; !strings.Contains(out, line) {
 		t.Errorf("the update does not print %q:\n%s", line, out)
 	}
 }
@@ -466,12 +466,12 @@ func localKeysEngine(t *testing.T, yaml string, o *initOptions) (*initEngine, st
 	return e, r.cfg
 }
 
-// TestUpdatePlanOnlyKeepsRetiredLocalProfileKeys: --plan-only writes nothing,
+// TestUpdatePlanOnlyKeepsRetiredLocalJobShapeKeys: --plan-only writes nothing,
 // so the keys stay in the file and the run says so.
-func TestUpdatePlanOnlyKeepsRetiredLocalProfileKeys(t *testing.T) {
+func TestUpdatePlanOnlyKeepsRetiredLocalJobShapeKeys(t *testing.T) {
 	e, path := localKeysEngine(t, retiredLocalKeysYAML, &initOptions{planOnly: true})
 	before := readFileString(t, path)
-	e.removeRetiredLocalProfileKeys()
+	e.removeRetiredLocalJobShapeKeys()
 	if got := readFileString(t, path); got != before {
 		t.Errorf("--plan-only changed the local config:\n%s", got)
 	}
@@ -483,28 +483,28 @@ func TestUpdatePlanOnlyKeepsRetiredLocalProfileKeys(t *testing.T) {
 // TestUpdateRemovesRetiredKeysFromFlowStyleProfile: a profile spelled as a flow
 // mapping loses its retired keys through the step, and keeps cpu.
 func TestUpdateRemovesRetiredKeysFromFlowStyleProfile(t *testing.T) {
-	e, path := localKeysEngine(t, "profiles:\n  big: { provider: github, cpu: 4, secrets: [a] }\n", &initOptions{})
-	e.removeRetiredLocalProfileKeys()
+	e, path := localKeysEngine(t, "job_shapes:\n  big: { provider: github, cpu: 4, secrets: [a] }\n", &initOptions{})
+	e.removeRetiredLocalJobShapeKeys()
 	data := readFileString(t, path)
-	if pairs := retiredLocalProfileKeys([]byte(data)); len(pairs) > 0 {
+	if pairs := retiredLocalJobShapeKeys([]byte(data)); len(pairs) > 0 {
 		t.Errorf("the local config's profiles keep %v:\n%s", pairs, data)
 	}
 	lc, err := localcfg.Parse([]byte(data))
 	if err != nil {
 		t.Fatalf("the rewrite does not parse: %v\n%s", err, data)
 	}
-	if got := lc.Profiles["big"]; got.CPU != 4 {
+	if got := lc.JobShapes["big"]; got.CPU != 4 {
 		t.Errorf("profiles.big = %+v, want cpu kept:\n%s", got, data)
 	}
 }
 
-// TestUpdateRetiredProfileKeysWriteNothingElse: the step's write is a migration
+// TestUpdateRetiredJobShapeKeysWriteNothingElse: the step's write is a migration
 // that asks no role, so the node it writes differs from the node it read only by
 // the retired keys and the whole profiles forgeDefaultsGone names; every other
 // member, a key this release does not know included, is carried as it was read.
 //
-// Mutation (run, restored): drop a second profile in withoutRetiredProfileKeys — this fails.
-func TestUpdateRetiredProfileKeysWriteNothingElse(t *testing.T) {
+// Mutation (run, restored): drop a second profile in withoutRetiredJobShapeKeys — this fails.
+func TestUpdateRetiredJobShapeKeysWriteNothingElse(t *testing.T) {
 	node := forgeDefaultsNode()
 	node["a_later_release_key"] = map[string]any{"kept": true}
 	profiles := node["job_shapes"].(map[string]any)
@@ -516,9 +516,9 @@ func TestUpdateRetiredProfileKeysWriteNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, removed, err := withoutRetiredProfileKeys(raw, []string{"standard-bitbucket"})
+	out, removed, err := withoutRetiredJobShapeKeys(raw, []string{"standard-bitbucket"})
 	if err != nil {
-		t.Fatalf("withoutRetiredProfileKeys: %v", err)
+		t.Fatalf("withoutRetiredJobShapeKeys: %v", err)
 	}
 
 	var want, got map[string]any
@@ -531,7 +531,7 @@ func TestUpdateRetiredProfileKeysWriteNothingElse(t *testing.T) {
 	wantProfiles := want["job_shapes"].(map[string]any)
 	delete(wantProfiles, "standard-bitbucket")
 	for _, pr := range wantProfiles {
-		for _, key := range config.RetiredJobProfileKeys {
+		for _, key := range config.RetiredJobShapeKeys {
 			delete(pr.(map[string]any), key)
 		}
 	}
@@ -561,7 +561,7 @@ func TestProfileProviderGoesOnAVersion15Node(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !e.profileProviderGoes(t.Context(), db) {
+	if !e.jobShapeProviderGoes(t.Context(), db) {
 		t.Error("the update takes a profile's provider off a version-15 node and does not say so")
 	}
 }
@@ -575,7 +575,7 @@ func TestEnginesMoveReadsAVersion15Node(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := p.Profiles["standard"]; !ok {
-		t.Errorf("the node read has job shapes %v, want standard", p.ProfileNames())
+	if _, ok := p.JobShapes["standard"]; !ok {
+		t.Errorf("the node read has job shapes %v, want standard", p.JobShapeNames())
 	}
 }

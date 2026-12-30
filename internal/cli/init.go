@@ -622,7 +622,7 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 			return userErr("--%s is gone: the update's own retirement deletes the jobs the configuration dropped, and lowers no protection (fugaro update --help)", retiredAllowJobDeleteFlag)
 		}
 		if err.Error() == "unknown flag: --"+retiredRetireFlag {
-			return userErr("--%s is gone: fugaro update retires the roots a shared-job profile replaced, at your own terminal's confirmations (fugaro update --help)", retiredRetireFlag)
+			return userErr("--%s is gone: fugaro update retires the roots a shared job shape replaced, at your own terminal's confirmations (fugaro update --help)", retiredRetireFlag)
 		}
 		if err.Error() == "unknown flag: --"+retiredManagedFlag {
 			// One sentence for both doors (R3): the flag was fugaro setup's,
@@ -725,7 +725,7 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 	f.BoolVar(&o.asJSON, "json", false, "print the result as JSON on stdout (progress goes to stderr)")
 	// --repo is hidden and deprecated (UO4a, D3461): plain `fugaro update`
 	// covers every repository of the project -- their job moves, their records
-	// and the retirement of the roots a shared-job profile replaced -- so the
+	// and the retirement of the roots a shared job shape replaced -- so the
 	// flag is left for the reader standing in the one checkout and says so in
 	// one line when it is passed (repoFlagNote). It keeps its meaning: PATH's
 	// repository's own records, and no project-level Terraform.

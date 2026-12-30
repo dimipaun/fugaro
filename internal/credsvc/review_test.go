@@ -631,8 +631,8 @@ func testPolicyDocOneProfile(name string, accounts ...string) string {
 	body := `{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
 			"allow_repos": ["` + testRepo + `"],
 			"claude_accounts": [` + strings.Join(quoted, ", ") + `]}`
-	profiles := `"` + projectpolicy.DefaultProfileName + `": ` + body
-	if name != projectpolicy.DefaultProfileName {
+	profiles := `"` + projectpolicy.DefaultJobShapeName + `": ` + body
+	if name != projectpolicy.DefaultJobShapeName {
 		profiles += `, "` + name + `": ` + body
 	}
 	return `{
@@ -703,7 +703,7 @@ func (s *svc) sharedJobToken(mutate ...func(map[string]any)) string {
 
 // testPolicyDocProfileWiderThanTheProject is the project's policy with the
 // project enrolled in ONE repository and the profiles naming one more: the
-// state projectpolicy.ProfileAllowRepos warns about in its own sentence ("a
+// state projectpolicy.JobShapeAllowRepos warns about in its own sentence ("a
 // profile's list may be wider than the project's spell for spell"), and the one
 // a binding read off that accessor alone would let through.
 //
@@ -732,8 +732,8 @@ func testPolicyDocProfilesNameBoth(project string) string {
 	body := `{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
 			"allow_repos": ` + both + `,
 			"claude_accounts": ["` + testAccount + `"]}`
-	profiles := `"` + projectpolicy.DefaultProfileName + `": ` + body
-	if sharedCodingProfile != projectpolicy.DefaultProfileName {
+	profiles := `"` + projectpolicy.DefaultJobShapeName + `": ` + body
+	if sharedCodingProfile != projectpolicy.DefaultJobShapeName {
 		profiles += `, "` + sharedCodingProfile + `": ` + body
 	}
 	return `{

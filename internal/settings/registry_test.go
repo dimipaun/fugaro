@@ -47,13 +47,10 @@ func yamlPaths(t reflect.Type, prefix string) []string {
 		if prefix != "" {
 			path = prefix + "." + tag
 		}
-		// The local config's profiles: block holds job profiles, which is what
-		// the registry calls them (SD14). Its version: and gcp_project: are the same case —
-		// a fugaro.yaml key already has each name — and carry the prefix the
-		// registry's local rows of those two use.
+		// The local config's version: and gcp_project: carry the prefix the
+		// registry's local rows of those two use: a fugaro.yaml key already has
+		// each name.
 		switch path {
-		case "profiles":
-			path = "job_profiles"
 		case "version", "gcp_project":
 			path = "local." + path
 		}

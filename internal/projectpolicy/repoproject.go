@@ -37,7 +37,7 @@ func ProjectPattern(p string) (ws, key, repo string, ok bool) {
 
 // AdmitsIn is Admits with project patterns decided by r.
 func (p *Policy) AdmitsIn(ctx context.Context, r ProjectResolver, profile, canonical string) (bool, error) {
-	if _, err := p.ProfileFor(profile); err != nil {
+	if _, err := p.JobShapeFor(profile); err != nil {
 		return false, err
 	}
 	return AdmitRepoIn(ctx, r, p.AllowRepos, p.BitbucketProjectPins, canonical)

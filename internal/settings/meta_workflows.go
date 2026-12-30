@@ -39,9 +39,9 @@ func registerWorkflowMeta() {
 		Group:       GroupWorkflows,
 		Type:        TypeString,
 	})
-	each("workflows.*.job_profile", Meta{
-		Label:       "Job profile",
-		Description: "The published policy's job profile this workflow runs on, which sets the Cloud Run job's own shape.",
+	each("workflows.*.job_shape", Meta{
+		Label:       "Job shape",
+		Description: "The published policy's job shape this workflow runs on, which sets the Cloud Run job's own shape.",
 		Group:       GroupWorkflows,
 		Type:        TypeString,
 	})

@@ -174,7 +174,7 @@ type Diagnosis struct {
 	// sum(stages[].model_usd) + model_by["unattributed"] ==
 	// row.cost.model_usd.
 	Stages []runstore.StageTiming `json:"stages,omitempty"`
-	// MemoryLimitBytes is the memory of the run's job profile, beside the
+	// MemoryLimitBytes is the memory of the run's job shape, beside the
 	// stages' peak_memory_bytes.
 	MemoryLimitBytes *int64 `json:"memory_limit_bytes,omitempty"`
 	// peakMemory is the printed peak, over every stage and not only those kept.

@@ -1153,7 +1153,7 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 		entries[entry] = true
 	}
 	jobs := map[string]bool{}
-	for _, profile := range slices.Sorted(maps.Keys(lc.Profiles)) {
+	for _, profile := range slices.Sorted(maps.Keys(lc.JobShapes)) {
 		for _, entry := range slices.Sorted(maps.Keys(entries)) {
 			jobs[gcp.ProfileJobName(profile, entry)] = true
 		}

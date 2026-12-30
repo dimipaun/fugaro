@@ -1187,6 +1187,7 @@ var coordinatorCitationExceptions = map[string]string{
 	"modules/project/sa.tf":                       "J5d-b20 deleted modules/project; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
 	"deploy/terraform/gcp/modules/project/job.tf": "J5d-b20 deleted modules/project; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
 	"modules/repo/check.tf":                       "ground-rules UO6 (D3451) deleted the per-repository Terraform; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
+	"internal/projectpolicy/profiles.go":          "the job-shape rename (#7349) moved it to internal/projectpolicy/jobshapes.go; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
 }
 
 // TestDocsCoordinatorCitationsExist: every repository path reconciliation.md

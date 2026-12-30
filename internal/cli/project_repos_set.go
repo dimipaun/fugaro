@@ -18,16 +18,15 @@ import (
 )
 
 // This file is D1173's writer for the two shapes a bare scalar cannot express
-// (docs/config-management/spec.md §3.4): a job profile's block — the keys the
-// registry spells `job_profiles.*` (internal/settings/registry.go:647) and this
-// machine's project config spells `profiles.*` — and a repository's
+// (docs/config-management/spec.md §3.4): a job shape's block — the keys
+// `job_shapes.*` of the registry and of this machine's project config — and a repository's
 // `workflows` selection. Both are entries of an object list addressed by NAME
 // and never by position (D1163), and both are written into the local project
 // config, the file `fugaro project policy publish` builds the node from (the
-// profiles) and `fugaro doctor` reads a repository's selection out of.
+// job shapes) and `fugaro doctor` reads a repository's selection out of.
 //
-// A profile's `allow_repos` is retired (D4190): admission is the project's own
-// allow_repos, so the flag is off the help and refused — except for a profile
+// A job shape's `allow_repos` is retired (D4190): admission is the project's own
+// allow_repos, so the flag is off the help and refused — except for a job shape
 // that mounts `bitbucket-token`, whose own exact list the decoder still
 // requires (F16), which is the one write this command keeps for it.
 //
@@ -49,13 +48,13 @@ import (
 func newProjectReposSetCmd() *cobra.Command {
 	var o projectReposSetOptions
 	cmd := &cobra.Command{
-		Use:   "set (REPO --workflows NAME[,NAME...]) | (--job-profile NAME [members])",
-		Short: "Write a repository's workflow selection or a job profile, in this machine's project config",
+		Use:   "set (REPO --workflows NAME[,NAME...]) | (--job-shape NAME [members])",
+		Short: "Write a repository's workflow selection or a job shape, in this machine's project config",
 		Long: `Write one of the two shapes the generic writer cannot express, in this
 machine's project config:
 
     fugaro project repos set acme/app --workflows web,docs
-    fugaro project repos set --job-profile gpu --cpu 4 --memory 8Gi
+    fugaro project repos set --job-shape gpu --cpu 4 --memory 8Gi
 
 A repository's workflows selection says which of the repository's own workflows
 this project runs, and it is written WHOLE: the names given are the selection,
@@ -64,13 +63,13 @@ project's config lists (fugaro update onboards one); a name it does not
 list is refused, because a selection stored under a name nothing looks up is a
 line nobody sees fail.
 
-A job profile is what a Cloud Run job is deployed as, addressed by name
-(D1163): the keys are cpu and memory, and the flags below write them. A profile
+A job shape is what a Cloud Run job is deployed as, addressed by name
+(D1163): the keys are cpu and memory, and the flags below write them. A job shape
 serves every forge. The block is created when the config does not hold one
-under that name, and a NEW profile names both --cpu and --memory.
+under that name, and a NEW job shape names both --cpu and --memory.
 
-What a profile's values owe — a cpu/memory shape Cloud Run serves — is the policy's own rule
-(projectpolicy.validProfiles), applied by fugaro project policy publish and read
+What a job shape's values owe — a cpu/memory shape Cloud Run serves — is the policy's own rule
+(projectpolicy.validJobShapes), applied by fugaro project policy publish and read
 back by every run; this command writes the file and refuses only what the file
 itself would not read.
 
@@ -83,7 +82,7 @@ The write and the publish are one act, through the same chain fugaro settings
 set runs for a key it writes: the keys land in this machine's project config and
 the policy node they are served from is published by this same command, so no
 second command is needed. A repository's workflows selection is a key the
-generic writer spells too; a profile's keys are not, and the generic path
+generic writer spells too; a job shape's keys are not, and the generic path
 refuses them and names this command's family instead (D853). --no-apply saves
 the write and leaves the publish to fugaro apply.
 
@@ -94,11 +93,17 @@ managed project by that project's gate.`,
 			return runProjectReposSet(cmd, args, o)
 		},
 	}
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		if err.Error() == "unknown flag: --job-profile" {
+			return userErr("--job-profile is now --job-shape: pass --job-shape <name>")
+		}
+		return err
+	})
 	f := cmd.Flags()
 	settingsAimFlags(cmd, &o.project, &o.config)
-	f.StringVar(&o.jobProfile, "job-profile", "", "the job profile to write, by name; with it, the members below write the block's keys")
-	f.IntVar(&o.cpu, "cpu", 0, "profiles.NAME.cpu: the Cloud Run cpu count the job is deployed with")
-	f.StringVar(&o.memory, "memory", "", "profiles.NAME.memory: the Cloud Run memory the job is deployed with, e.g. 4Gi")
+	f.StringVar(&o.jobShape, "job-shape", "", "the job shape to write, by name; with it, the members below write the block's keys")
+	f.IntVar(&o.cpu, "cpu", 0, "job_shapes.NAME.cpu: the Cloud Run cpu count the job is deployed with")
+	f.StringVar(&o.memory, "memory", "", "job_shapes.NAME.memory: the Cloud Run memory the job is deployed with, e.g. 4Gi")
 	f.StringSliceVar(&o.workflows, "workflows", nil, "repos.REPO.workflows: which of the repository's own workflows this project runs, comma-separated; the selection is written whole")
 	f.BoolVar(&o.ask, "ask", false, "in a project whose marks say it is managed, ask the confirmation this write would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed")
 	o.noApply = addNoApplyFlag(cmd)
@@ -113,14 +118,14 @@ type projectReposSetOptions struct {
 	config  string
 	yes     bool
 	ask     bool
-	// jobProfile is the profile the write addresses by name (D1163). It is what
+	// jobShape is the job shape the write addresses by name (D1163). It is what
 	// chooses between the command's two shapes: with it the members below are
 	// the block's keys, and without it the one argument is a repository whose
 	// workflows --workflows replaces.
-	jobProfile string
-	cpu        int
-	memory     string
-	workflows  []string
+	jobShape  string
+	cpu       int
+	memory    string
+	workflows []string
 	// noApply is --no-apply (D1565), the one word that saves the write and
 	// leaves the steps it owes to `fugaro apply` (settingsChain): the flag is
 	// the shared helper's, so this command spells it exactly as every other one
@@ -128,8 +133,8 @@ type projectReposSetOptions struct {
 	noApply *bool
 }
 
-// projectReposMember is one key of a profile's block: the field as the command
-// line spells it, the path under the profile's name, and its value.
+// projectReposMember is one key of a job shape's block: the field as the command
+// line spells it, the path under the job shape's name, and its value.
 type projectReposMember struct {
 	field string
 	path  string
@@ -144,43 +149,43 @@ func runProjectReposSet(cmd *cobra.Command, args []string, o projectReposSetOpti
 		return err
 	}
 	target := settingsTarget{layer: settingsLayerLocal, kind: settingsDocLocal, path: sel.Path, project: lc.Name}
-	if o.jobProfile == "" {
+	if o.jobShape == "" {
 		if len(args) != 1 {
-			return userErr("fugaro project repos set takes one repository (with --workflows) or --job-profile NAME (with --cpu, --memory)")
+			return userErr("fugaro project repos set takes one repository (with --workflows) or --job-shape NAME (with --cpu, --memory)")
 		}
 		return runProjectReposSetWorkflows(cmd, args[0], o, sel, lc, target)
 	}
 	if len(args) > 0 {
-		return userErr("--job-profile names a profile, so it takes no repository: `fugaro project repos set %s --workflows web` writes its selection", quoteWord(args[0]))
+		return userErr("--job-shape names a job shape, so it takes no repository: `fugaro project repos set %s --workflows web` writes its selection", quoteWord(args[0]))
 	}
 	if len(o.workflows) > 0 {
-		return userErr("--workflows is a repository's selection; a job profile takes --cpu and --memory")
+		return userErr("--workflows is a repository's selection; a job shape takes --cpu and --memory")
 	}
-	return runProjectReposSetProfile(cmd, o, sel, lc, target)
+	return runProjectReposSetJobShape(cmd, o, sel, lc, target)
 }
 
-// runProjectReposSetProfile writes a job profile's block: the keys the flags
-// name, under the name --job-profile addresses, in this machine's project
+// runProjectReposSetJobShape writes a job shape's block: the keys the flags
+// name, under the name --job-shape addresses, in this machine's project
 // config.
-func runProjectReposSetProfile(cmd *cobra.Command, o projectReposSetOptions, sel localcfg.Selection, lc *localcfg.Config, target settingsTarget) error {
-	name := o.jobProfile
+func runProjectReposSetJobShape(cmd *cobra.Command, o projectReposSetOptions, sel localcfg.Selection, lc *localcfg.Config, target settingsTarget) error {
+	name := o.jobShape
 	if !config.ProjectNameRE.MatchString(name) {
-		return userErr("--job-profile %s: a profile name must be 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit", safetext.Field(name))
+		return userErr("--job-shape %s: a job shape name must be 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit", safetext.Field(name))
 	}
-	members, err := projectReposProfileMembers(cmd, o)
+	members, err := projectReposJobShapeMembers(cmd, o)
 	if err != nil {
 		return err
 	}
 	if len(members) == 0 {
-		return userErr("--job-profile %s: name --cpu, --memory or both", pluginwire.Printable(name))
+		return userErr("--job-shape %s: name --cpu, --memory or both", pluginwire.Printable(name))
 	}
 	// A create that leaves cpu or memory out writes a block every publish
-	// refuses (projectpolicy.validProfiles), so a new profile names both.
-	if _, defined := lc.Profiles[name]; !defined && (!cmd.Flags().Changed("cpu") || !cmd.Flags().Changed("memory")) {
-		return userErr("profiles.%s is new: name both --cpu and --memory (this project defines %s)",
-			pluginwire.Printable(name), projectReposProfileNames(lc))
+	// refuses (projectpolicy.validJobShapes), so a new job shape names both.
+	if _, defined := lc.JobShapes[name]; !defined && (!cmd.Flags().Changed("cpu") || !cmd.Flags().Changed("memory")) {
+		return userErr("job_shapes.%s is new: name both --cpu and --memory (this project defines %s)",
+			pluginwire.Printable(name), projectReposJobShapeNames(lc))
 	}
-	target.keyPath = []string{"profiles", name}
+	target.keyPath = []string{"job_shapes", name}
 	old, err := settingsReadDocument(target)
 	if err != nil {
 		return err
@@ -193,12 +198,12 @@ func runProjectReposSetProfile(cmd *cobra.Command, o projectReposSetOptions, sel
 		target:     target,
 		sel:        sel,
 		lc:         lc,
-		key:        "job_profiles." + name,
-		owed:       "job_profiles." + name + "." + members[0].field,
+		key:        "job_shapes." + name,
+		owed:       "job_shapes." + name + "." + members[0].field,
 		old:        old,
 		next:       next,
-		what:       fmt.Sprintf("write profiles.%s in %s", name, target.path),
-		command:    projectReposSetProfileCommand(name, members, o),
+		what:       fmt.Sprintf("write job_shapes.%s in %s", name, target.path),
+		command:    projectReposSetJobShapeCommand(name, members, o),
 		subcommand: "project repos set",
 		o:          o,
 	})
@@ -272,18 +277,18 @@ func projectReposEntry(lc *localcfg.Config, canon string) (string, bool) {
 	return "", false
 }
 
-// projectReposProfileMembers reads the profile flags into the block's keys, in
+// projectReposJobShapeMembers reads the job shape flags into the block's keys, in
 // the order the registry spells them. A flag that was not given writes nothing:
-// a profile is edited key by key, and a member the command line did not name is
+// a job shape is edited key by key, and a member the command line did not name is
 // left exactly as the file holds it.
 //
 // A flag that WAS given and names nothing is refused rather than written. An
 // empty value is a value — it is what the file then holds and what every run
-// reads. profiles.*
+// reads. job_shapes.*
 // is in neither the generic allowlist nor its prefixes, so this command is the
 // only thing that writes one, and the one direction it must not move is this
 // one. The workflows shape refuses the same input (--workflows "").
-func projectReposProfileMembers(cmd *cobra.Command, o projectReposSetOptions) ([]projectReposMember, error) {
+func projectReposJobShapeMembers(cmd *cobra.Command, o projectReposSetOptions) ([]projectReposMember, error) {
 	f := cmd.Flags()
 	var out []projectReposMember
 	add := func(field, flag, value string) error {
@@ -312,7 +317,7 @@ func projectReposEmptyScalar(field, flag string) error {
 	return userErr("--%s was given no value: name the memory (e.g. 4Gi), or leave --%s off to keep what the file holds", flag, flag)
 }
 
-// projectReposSetMembers applies one profile's keys to the document: the
+// projectReposSetMembers applies one job shape's keys to the document: the
 // scalars with SetScalar.
 func projectReposSetMembers(old []byte, block []string, members []projectReposMember) ([]byte, error) {
 	next := old
@@ -320,7 +325,7 @@ func projectReposSetMembers(old []byte, block []string, members []projectReposMe
 	for _, m := range members {
 		path := append(slices.Clone(block), m.path)
 		if next, err = yamledit.SetScalar(next, path, m.value); err != nil {
-			return old, userErr("profiles.%s.%s: %v", block[1], m.field, err)
+			return old, userErr("job_shapes.%s.%s: %v", block[1], m.field, err)
 		}
 	}
 	return next, nil
@@ -334,7 +339,7 @@ func projectReposSetMembers(old []byte, block []string, members []projectReposMe
 //
 // A list written with nothing in it is not expressible here, and that is the
 // loader's own rule rather than this command's: an absent key and an empty one
-// mean different things (a profile's `allow_repos:` written empty is refused
+// mean different things (a job shape's `allow_repos:` written empty is refused
 // outright, and one left out is the project's own allow_repos), so both shapes
 // refuse an empty list before they get here — as does `--workflows` — and the
 // way to take a member away is to name the members that stay (or, for
@@ -365,13 +370,13 @@ func projectReposSetList(data []byte, path []string, wanted []string) ([]byte, e
 	return out, nil
 }
 
-// projectReposProfileNames is the profiles the config defines, for a refusal
+// projectReposJobShapeNames is the job shapes the config defines, for a refusal
 // that has to say what the file holds instead.
-func projectReposProfileNames(lc *localcfg.Config) string {
-	if len(lc.Profiles) == 0 {
+func projectReposJobShapeNames(lc *localcfg.Config) string {
+	if len(lc.JobShapes) == 0 {
 		return "none"
 	}
-	return strings.Join(slices.Sorted(maps.Keys(lc.Profiles)), ", ")
+	return strings.Join(slices.Sorted(maps.Keys(lc.JobShapes)), ", ")
 }
 
 // projectReposSetWrite is one pending edit of this machine's project config.
@@ -380,13 +385,13 @@ type projectReposSetWrite struct {
 	sel    localcfg.Selection
 	lc     *localcfg.Config
 	// key is the settings key this write is about, in the registry's own
-	// spelling (job_profiles.NAME, repos.REPO.workflows): it is what the managed
+	// spelling (job_shapes.NAME, repos.REPO.workflows): it is what the managed
 	// gate's record names, and what a coding agent's session reads in the
 	// allowlist's refusal.
 	key string
 	// owed is the registry key whose row declares the steps this write owes
 	// (settingsChain): the key itself for a repository's selection, and the
-	// first member the write made for a profile's block — the block's own name
+	// first member the write made for a job shape's block — the block's own name
 	// is no key of the registry's, and a block write asks the chain for one of
 	// the keys it wrote (accounts_cascade.go, models_provider.go: the member
 	// named is the first this run wrote).
@@ -448,18 +453,18 @@ func projectReposSetApply(cmd *cobra.Command, w projectReposSetWrite) error {
 	}
 	// The policy node the keys written here are served from is published by
 	// this command and not by a later one: the keys are settings keys the table
-	// declares a step for (`repos.REPO.workflows` and `job_profiles.NAME.FIELD`
+	// declares a step for (`repos.REPO.workflows` and `job_shapes.NAME.FIELD`
 	// alike), and `settings set` on the same document runs exactly that step
 	// through this same chain.
 	return settingsChain(cmd, w.lc, w.sel, w.target, w.owed, settingsWriteOptions{noApply: *w.o.noApply}, w.old, w.next)
 }
 
-// projectReposSetProfileCommand is the profile edit spelled for a person's own
+// projectReposSetJobShapeCommand is the job shape edit spelled for a person's own
 // terminal, which is what a refusal prints (settingsEdit's Command): the keys
 // this run was asked for, in the order the block spells them, and never a key
 // the command line did not name.
-func projectReposSetProfileCommand(name string, members []projectReposMember, o projectReposSetOptions) string {
-	parts := []string{"fugaro", "project", "repos", "set", "--job-profile", quoteWord(name)}
+func projectReposSetJobShapeCommand(name string, members []projectReposMember, o projectReposSetOptions) string {
+	parts := []string{"fugaro", "project", "repos", "set", "--job-shape", quoteWord(name)}
 	for _, m := range members {
 		parts = append(parts, "--"+strings.ReplaceAll(m.field, "_", "-"), quoteWord(m.value))
 	}

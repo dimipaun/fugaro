@@ -3857,12 +3857,13 @@ func TestFugaroSchemaTemplateKeys(t *testing.T) {
 		"version: 1\nproject: acme\ngit: { provider: github }\nworkflows:\n  api: { commands: { build: a } }\n": false,
 		"version: 1\nproject: acme\ngcp_project: acme-fugaro\ntemplate: Bad_Name\n":                             false,
 		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { template: Bad_Name }\n":      false,
-		// The job profile's selection: the same name rule, on its own key —
-		// template is the project layer's template and job_profile the policy's
+		// The job shape's selection: the same name rule, on its own key —
+		// template is the project layer's template and job_shape the policy's
 		// job, so a file may carry both and neither may be a bad name.
-		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { job_profile: standard-bitbucket, commands: { build: make, test: make } }\n":      true,
-		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { template: node-web, job_profile: big, commands: { build: make, test: make } }\n": true,
-		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { job_profile: Bad_Name, commands: { build: make, test: make } }\n":                false,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { job_shape: standard-bitbucket, commands: { build: make, test: make } }\n":      true,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { template: node-web, job_shape: big, commands: { build: make, test: make } }\n": true,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { job_shape: Bad_Name, commands: { build: make, test: make } }\n":                false,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { job_profile: big, commands: { build: make, test: make } }\n":                   false,
 	} {
 		if err := sch.Validate(yamlInstance(t, []byte(text))); (err == nil) != valid {
 			t.Errorf("%q: valid = %v, want %v (%v)", text, err == nil, valid, err)

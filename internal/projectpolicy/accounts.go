@@ -107,7 +107,7 @@ type accountCarrier struct {
 }
 
 // accountMembers is the member names an accounts entry is spelled with, read
-// from the carrier's own json tags the way profileMembers is (carrierMembers),
+// from the carrier's own json tags the way jobShapeMembers is (carrierMembers),
 // so a member the node may carry is held to its spelling without a second list.
 var accountMembers = carrierMembers(reflect.TypeOf(accountCarrier{}))
 
@@ -128,7 +128,7 @@ func accountOf(c accountCarrier, statesAllowDataTo bool) Account {
 
 // decodeAccountBlock reads the accounts block off the node, refusing a key
 // inside an entry that this Fugaro does not know, for the reason
-// decodeProfileBlock gives for the profiles block: a misspelt key here is not
+// decodeJobShapeBlock gives for the profiles block: a misspelt key here is not
 // a dropped field but an enforced one gone quiet. A misspelt allow_data_to
 // decodes to the nil slice, and what a run then holds is an account whose list
 // of repositories is empty — the gate the job's token is bounded by, absent
@@ -187,14 +187,14 @@ func decodeAccountBlock(raw json.RawMessage) (map[string]Account, error) {
 
 // checkWrittenAccountFields applies the account rule that reads the written
 // document rather than the decoded value: the spelling of an entry's members.
-// It is decodeAccountBlock's twin of checkWrittenProfileFields, in the same
+// It is decodeAccountBlock's twin of checkWrittenJobShapeFields, in the same
 // shape and for the same reason — a name that differs only in case is matched
 // by encoding/json and by nothing else here, so a misspelt allow_data_to leaves
 // the nil slice, and what a run then holds is an account whose list of
 // repositories is empty while the node appears to state it.
 //
 // An entry this function cannot read as an object is an error, exactly as it is
-// in checkWrittenProfileFields, and never a check that quietly does not run: a
+// in checkWrittenJobShapeFields, and never a check that quietly does not run: a
 // spelling check skipped for the entry it was written for is the check a
 // case-folded or misspelt member walks past, which is the whole failure the
 // check exists to stop. Through Decode the error is unreachable — the strict

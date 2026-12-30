@@ -234,15 +234,15 @@ func TestSecretsStageCountsAStoredProjectWorkflowSecret(t *testing.T) {
 func TestProjectLookupFailureIsNotAnAnswer(t *testing.T) {
 	ctx := context.Background()
 	const entry, canon = "bitbucket/acme/core/*", "bitbucket/acme/app"
-	node := &projectpolicy.Policy{AllowRepos: []string{entry}, Profiles: map[string]projectpolicy.Profile{"standard": {}}}
+	node := &projectpolicy.Policy{AllowRepos: []string{entry}, JobShapes: map[string]projectpolicy.JobShape{"standard": {}}}
 	lc := &localcfg.Config{Name: "aurora", Repos: map[string]localcfg.Repo{"acme/app": {Provider: "bitbucket"}}}
 	useFakeProjects(t, &fakeProjects{err: errors.New("boom")})
 	if got := doctorBitbucketSharedRepos(ctx, newBBProjects(lc), lc, node); len(got) != 0 {
 		t.Errorf("shared repos %v", got)
 	}
 	projects := newBBProjects(lc)
-	if _, err := admittedByAProfile(ctx, projects, lc, node, canon); err == nil || projects.failure() == nil {
-		t.Errorf("admittedByAProfile: %v", err)
+	if _, err := admittedByAJobShape(ctx, projects, lc, node, canon); err == nil || projects.failure() == nil {
+		t.Errorf("admittedByAJobShape: %v", err)
 	}
 	r := newSecretsRig(t, githubOrigin, strings.NewReader(""))
 	r.e.lc.Repos = nil
