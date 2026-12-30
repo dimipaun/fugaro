@@ -29,7 +29,7 @@ export function passwordProject(t, people = {}) {
   const answer = (status, body) => ({ status, text: async () => JSON.stringify(body) });
   const refused = (message, status = 400) => answer(status, { error: { code: status, message } });
   const tokensOf = (email) => ({
-    idToken: token({ sub: uidOf(email), email, email_verified: people[email].confirmed === true, auth_time: AUTH_TIME }),
+    idToken: token({ sub: uidOf(email), email, email_verified: people[email].confirmed ?? false, auth_time: AUTH_TIME }),
     refreshToken: `synthetic-refresh-${email}`,
     expiresIn: '3600',
   });

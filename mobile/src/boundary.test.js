@@ -191,13 +191,6 @@ const RULES = [
     // device's public key do. Every other module in `src/continuity/` builds or
     // reads a value and touches no port.
     //
-    // `src/jobs/runs.js` is I2's, and it is the app's first read of a project's
-    // **Realtime Database** rather than of a project's own routes: the run's
-    // outcome node and its share of the day, with the session's access token in
-    // the one header the file builds and never in the URL (`runs.js` says why).
-    // Named here deliberately, like the five above it -- this is the one file
-    // where a paired device's read of a project's database leaves the phone.
-    //
     // `src/connection/connection.js` reads a paired project's database for its page,
     // with the session's token in the URL, where the database takes it.
     //
@@ -222,7 +215,6 @@ const RULES = [
       'src/session/refresh.js',
       'src/continuity/sync.js',
       'src/continuity/restore.js',
-      'src/jobs/runs.js',
       'src/connection/connection.js',
       'src/share/file-text.js',
       'src/pairing/session.js',

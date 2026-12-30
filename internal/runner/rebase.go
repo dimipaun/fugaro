@@ -157,7 +157,7 @@ func (r *run) rebaseStep(ctx context.Context) {
 			"%s moved during the tests after the rebase: nothing was pushed", branch), []verify.Record{rec})
 		return
 	}
-	switch err := r.push(ctx, head, func() error { return r.repo.PushExisting(ctx, branch, r.follow.startSHA) }); {
+	switch err := r.push(ctx, head, func() error { return r.repo.PushExisting(ctx, branch, head, r.follow.startSHA) }); {
 	case err == nil:
 	case errors.Is(err, errCancelNow):
 		r.rec.HeadSHA, r.skipPR = head, true

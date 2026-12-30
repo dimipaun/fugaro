@@ -8,10 +8,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/lock"
@@ -514,6 +516,58 @@ func TestARebaseDoesNotHideAPersonsPush(t *testing.T) {
 	})
 }
 
+// bumps makes a follow-up's task a release bump's.
+func bumps(s *task.Spec) {
+	s.PublicationInputs = []task.PublicationInput{{Name: "sdk", Version: "1.2.3", Run: rootID}}
+	s.ReleaseBump = []task.ReleaseBump{{Name: "sdk"}}
+}
+
+// A release bump starts ungated too, so its head may stand on a person's push.
+func TestABumpDoesNotHideAPersonsPush(t *testing.T) {
+	const pushedByBump = pushedByRebase
+	first, bump, resumed := wallRunIDAt(1, "000100", "bbbb"), wallRunIDAt(1, "000200", "cccc"), wallRunIDAt(1, "000300", "dddd")
+	at := time.Now().Add(-30 * time.Minute)
+	for name, c := range map[string]struct {
+		start, firstStart, want string
+		resumed                 bool
+	}{
+		"a person pushed before it":           {start: pushedByPerson, want: personMoved},
+		"a person pushed, and it was resumed": {start: pushedByPerson, resumed: true, want: personMoved},
+		"nobody pushed":                       {start: pushedByRun},
+		"nobody pushed, and it was resumed":   {start: pushedByRun, resumed: true},
+		"it started on the approved commit":   {start: pushedByPerson, firstStart: pushedByPerson},
+		"a push after the approved commit":    {start: pushedByPerson, firstStart: "4444444444444444444444444444444444444444", want: personMoved},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, l, req := retryFixture(t)
+			if c.firstStart != "" {
+				gateRun(t, f, first, at, nil, func(r *runstore.Record) { r.PushedHead, r.FollowUp.StartSHA = "", c.firstStart })
+				req.Own, req.First = append(req.Own, first), first
+			}
+			gateRun(t, f, bump, at.Add(time.Minute), bumps, func(r *runstore.Record) { r.PushedHead, r.FollowUp.StartSHA = pushedByBump, c.start })
+			req.Own = append(req.Own, bump)
+			head := pushedByBump
+			if c.resumed {
+				head = "5555555555555555555555555555555555555555"
+				gateRun(t, f, resumed, at.Add(2*time.Minute), func(s *task.Spec) { bumps(s); s.PreviousRun, s.Resumes = bump, bump },
+					func(r *runstore.Record) { r.PushedHead, r.FollowUp.StartSHA = head, pushedByBump })
+			}
+			l.base.pullRequest = hostHead(head)
+			if c.want != "" {
+				wantNotRetried(t, f, l, req, c.want)
+				return
+			}
+			wantRetried(t, f, l, req)
+		})
+	}
+	t.Run("it recorded no start", func(t *testing.T) {
+		f, l, req := retryFixture(t)
+		gateRun(t, f, bump, at, bumps, func(r *runstore.Record) { r.FollowUp.StartSHA = "" })
+		req.Own = append(req.Own, bump)
+		wantFollowUpBusy(t, f, l, req, "recorded no start")
+	})
+}
+
 func TestALaterRunStopsTheRetry(t *testing.T) {
 	later := wallRunIDAt(1, "000100", "bbbb")
 	want := "run bbbb on PR #7 is not this item's; continue it with fugaro run --pr 7"
@@ -528,6 +582,28 @@ func TestALaterRunStopsTheRetry(t *testing.T) {
 		f, l, req := retryFixture(t)
 		seedSpec(t, f.cloudFixture, followUpSpec(later, rootID, rootID, 7), false)
 		wantRetried(t, f, l, req)
+	})
+	// An ID minted just now, so the cancelled run is the newest one.
+	recent := wallRunID(t, -10*time.Minute, "bbbb")
+	t.Run("cancelled before it launched", func(t *testing.T) {
+		f, l, req := retryFixture(t)
+		seedSpec(t, f.cloudFixture, followUpSpec(recent, rootID, rootID, 7), false)
+		if err := f.runStore(t, recent).RequestCancel(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		wantRetried(t, f, l, req)
+	})
+	t.Run("cancelled before its job started", func(t *testing.T) {
+		f, l, req := retryFixture(t)
+		f.run.SetState(seedSpec(t, f.cloudFixture, followUpSpec(recent, rootID, rootID, 7), true), backend.StateCancelled)
+		if err := l.LaunchFollowUp(context.Background(), req); err != nil || len(f.run.Executions()) != 2 {
+			t.Fatalf("err = %v, %d executions, want the cancelled one and the retry", err, len(f.run.Executions()))
+		}
+	})
+	t.Run("cancelled once it had started", func(t *testing.T) {
+		f, l, req := retryFixture(t)
+		gateRun(t, f, later, time.Now().Add(-30*time.Minute), nil, func(r *runstore.Record) { r.Status, r.PushedHead = runstore.StatusCancelled, "" })
+		wantNotRetried(t, f, l, req, want)
 	})
 }
 
@@ -547,6 +623,24 @@ func TestTheItemsOwnRunsDoNotStopTheRetry(t *testing.T) {
 		f, l, req := retryFixture(t)
 		gateRun(t, f, first, at, func(s *task.Spec) { s.Resumes = rootID }, nil)
 		gateRun(t, f, second, at.Add(time.Minute), func(s *task.Spec) { s.PreviousRun, s.Resumes = first, first }, nil)
+		wantRetried(t, f, l, req)
+	})
+	t.Run("an earlier ladder run, which only the log names", func(t *testing.T) {
+		const stranger = "run bbbb on PR #7 is not this item's; continue it with fugaro run --pr 7"
+		f, l, req := retryFixture(t)
+		gateRun(t, f, first, at, nil, func(r *runstore.Record) {
+			r.PushedHead, r.Recipe = pushedByRebase, &runstore.RecipeRecord{Name: orchestrator.RecipeRebase, Source: "catalog"}
+		})
+		l.base.pullRequest = hostHead(pushedByRebase)
+		wantNotRetried(t, f, l, req, stranger)
+		l.base.ladderRuns = func(context.Context, string) ([]string, error) { return nil, errors.New("no answer") }
+		wantFollowUpBusy(t, f, l, req, "the ladder's log could not be read")
+		l.base.ladderRuns = func(_ context.Context, item string) ([]string, error) {
+			return map[string][]string{"wi-1": {first}}[item], nil
+		}
+		other := req
+		other.Item.ID = "wi-2"
+		wantNotRetried(t, f, l, other, stranger)
 		wantRetried(t, f, l, req)
 	})
 	t.Run("a later review", func(t *testing.T) {
@@ -591,8 +685,12 @@ func TestTheItemsOwnAttemptsDoNotStopTheRetryOfTheLadder(t *testing.T) {
 	if err := l.LaunchLadder(context.Background(), req); !errors.Is(err, orchestrator.ErrFollowUpRefused) {
 		t.Fatalf("an item in no node: %v, want a refusal", err)
 	}
-	l.base.nodes = append(l.base.nodes, stateNode{state: orchestrator.State{WorkItems: []orchestrator.WorkItem{req.Item},
-		Intents: []orchestrator.Intent{{ID: orchestrator.IntentID("wi-1", 2), RunID: attempt}}}})
+	// Two plans may each hold an item of this ID: the run says which is this one.
+	namesake := req.Item
+	namesake.RunID = "20261101-000000-ffff"
+	l.base.nodes = append(l.base.nodes, stateNode{state: orchestrator.State{WorkItems: []orchestrator.WorkItem{namesake}}},
+		stateNode{state: orchestrator.State{WorkItems: []orchestrator.WorkItem{req.Item},
+			Intents: []orchestrator.Intent{{ID: orchestrator.IntentID("wi-1", 2), RunID: attempt}}}})
 	if err := l.LaunchLadder(context.Background(), req); err != nil || len(f.run.Executions()) != 1 {
 		t.Fatalf("err = %v, %d executions", err, len(f.run.Executions()))
 	}
@@ -602,6 +700,17 @@ func TestOrchestratorFollowUpDaemonReadsTheHost(t *testing.T) {
 	d, _ := newDaemonFixture(t).running(t, "")
 	if d.launcher.pullRequest == nil {
 		t.Fatal("the daemon's launcher reads no host, so no retry would ever start")
+	}
+	log, err := orchestrator.NewAudit(d.db, d.id, d.db.ServerNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := log.AppendAll(context.Background(), []orchestrator.Entry{{Subject: "wi-1", Transition: "ladder-r0", RunID: rootID},
+		{Subject: "wi-1", Transition: "blocked"}, {Subject: "wi-2", Transition: "ladder-r0", RunID: fuID}}); err != nil {
+		t.Fatal(err)
+	}
+	if runs, err := d.launcher.ladderRuns(context.Background(), "wi-1"); err != nil || !slices.Equal(runs, []string{rootID}) {
+		t.Fatalf("the ladder's runs of wi-1 = %v, %v", runs, err)
 	}
 }
 
@@ -622,6 +731,38 @@ func TestACutPushDoesNotStopTheRetry(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f, l, req := retryFixture(t)
 			gateRun(t, f, cut, time.Now().Add(-30*time.Minute), nil, func(r *runstore.Record) { r.PushedHead, r.PushingHead = c.pushed, pushing })
+			req.Own = append(req.Own, cut)
+			l.base.pullRequest = hostHead(c.head)
+			if c.refused {
+				wantNotRetried(t, f, l, req, personMoved)
+				return
+			}
+			wantRetried(t, f, l, req)
+		})
+	}
+}
+
+// A push may land after its run stopped waiting for it.
+func TestAPushThatLandedLateDoesNotStopTheRetry(t *testing.T) {
+	const late = "4444444444444444444444444444444444444444"
+	cut := wallRunIDAt(1, "000100", "bbbb")
+	for name, c := range map[string]struct {
+		pushed, start, head string
+		bump, refused       bool
+	}{
+		"its only push":             {start: pushedByRun, head: late},
+		"over its own earlier push": {pushed: pushedByRebase, start: pushedByRun, head: late},
+		"it never landed":           {start: pushedByRun, head: pushedByRun},
+		"a person pushed after it":  {start: pushedByRun, head: pushedByPerson, refused: true},
+		"a bump over a person's":    {start: pushedByPerson, head: late, bump: true, refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, l, req := retryFixture(t)
+			gateRun(t, f, cut, time.Now().Add(-30*time.Minute), func(s *task.Spec) {
+				if c.bump {
+					bumps(s)
+				}
+			}, func(r *runstore.Record) { r.PushedHead, r.CutHead, r.FollowUp.StartSHA = c.pushed, late, c.start })
 			req.Own = append(req.Own, cut)
 			l.base.pullRequest = hostHead(c.head)
 			if c.refused {

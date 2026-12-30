@@ -8,10 +8,11 @@ import { IdentitySessionStore } from '../accounts/index.js';
 import { createAccounts, createAccountsScreen } from '../accounts-screen/index.js';
 import { createProjectConnections } from '../connection/index.js';
 import { PairedListStore } from '../continuity/index.js';
+import { STALE_AFTER_MS } from '../feed/index.js';
 import { IdentityStore, createAssertionFor } from '../identity/index.js';
 import { createPairedProjects, createPairing, createPairingScreen, createScanner, isPageOpen, watchInviteLinks } from '../pairing-screen/index.js';
 import { createPasswordScreen } from '../password-screen/index.js';
-import { createProjects, createProjectsScreen } from '../projects-screen/index.js';
+import { createProjects, createProjectsScreen, createRunPage } from '../projects-screen/index.js';
 import { DeviceKeyStore } from '../session/devicekey.js';
 import { ProjectSessionStore } from '../session/refresh.js';
 
@@ -33,7 +34,7 @@ import { ProjectSessionStore } from '../session/refresh.js';
  * @param {Function} options.loadCamera answers the `expo-camera` module, or throws
  */
 export function createPairingPages({ React, native, first, shell, guard, keychain, settings, linking, ed25519, apiKey, fetch, loadCamera }) {
-  const { createElement, useEffect, useMemo, useSyncExternalStore } = React;
+  const { createElement, useEffect, useMemo, useState, useSyncExternalStore } = React;
   const { AppState, useColorScheme } = native;
   const { Page, useSpoken } = shell;
 
@@ -90,6 +91,7 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
   const primitives = { ...native, React };
   const pairingScreen = createPairingScreen({ ...primitives, pairing, Camera: scanner?.View });
   const projectsScreen = createProjectsScreen({ ...primitives, projects: paired });
+  const RunPage = createRunPage({ ...primitives, Page, openUrl: (url) => native.Linking.openURL(url) });
   const accountsScreen = createAccountsScreen({ ...primitives, accounts, onBack: pairing.back });
 
   function Accounts() {
@@ -114,11 +116,55 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
     return createElement(Page, { onBack: pairing.back, onLeave: pairing.leave, spoken }, page);
   }
 
-  const ProjectPage = ({ state }) => createElement(
-    Page,
-    { onBack: paired.close, spoken: projectsScreen.spoken(state) },
-    projectsScreen.page(state, useColorScheme()),
-  );
+  function ProjectPage({ state }) {
+    const scheme = useColorScheme();
+    const { id, busy, session } = state.rows.find((row) => row.id === state.open);
+    const connection = useSyncExternalStore(connections.subscribe, () => connections.state(id));
+    const [, setLooked] = useState(0);
+    /** The run whose page is open, as it was when it was pressed. */
+    const [opened, setOpened] = useState(null);
+    useEffect(() => {
+      // Back in front, what was read before is drawn as old until the project answers.
+      const watched = AppState.addEventListener('change', (to) => {
+        if (to === 'active') setLooked(Date.now());
+      });
+      return () => {
+        watched.remove();
+        connections.stop(id);
+      };
+    }, [id]);
+    // With `session`, because a row that was asked again is a reason to try a connection that is over again.
+    useEffect(() => {
+      if (busy) connections.stop(id);
+      else connections.start(id);
+    }, [id, busy, session]);
+    const { readAt } = connection;
+    // A read that hangs publishes nothing, and what was read is old all the same.
+    useEffect(() => {
+      if (readAt === null) return undefined;
+      const timer = setTimeout(() => setLooked(Date.now()), Math.max(readAt + STALE_AFTER_MS - Date.now(), 0) + 1);
+      return () => clearTimeout(timer);
+    }, [readAt]);
+    const now = Date.now();
+    const found = projectsScreen.found(state, connection, now);
+    const shows = found.data !== null;
+    useEffect(() => {
+      // Or a project that is brought back would open the run again by itself.
+      if (!shows) setOpened(null);
+    }, [shows]);
+    const run = shows && opened?.id === id ? opened : null;
+    return createElement(
+      Page,
+      { onBack: paired.close, spoken: run === null ? projectsScreen.spoken(state, connection, now) : '' },
+      // Hidden and not removed under a run, so that it is where it was left.
+      createElement(
+        native.View,
+        { key: 'project', style: run === null ? { flex: 1 } : { display: 'none' } },
+        projectsScreen.page(state, scheme, { connection, now, onOpen: (one) => setOpened({ id, run: one, readAt: connection.readAt }) }),
+      ),
+      run === null ? null : createElement(RunPage, { key: `${run.run.slug}/${run.run.run}`, scheme, opened: run, found, readAt: connection.readAt, now, onBack: () => setOpened(null) }),
+    );
+  }
 
   const usePaired = () => useSyncExternalStore(paired.subscribe, paired.state);
 

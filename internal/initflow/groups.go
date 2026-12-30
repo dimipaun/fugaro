@@ -46,6 +46,7 @@ var groups = map[string]string{
 
 	Repository: GroupRepositories, Checkout: GroupRepositories, ReposMove: GroupRepositories,
 	"Folding the checkout's backlog": GroupRepositories,
+	"Moving the orchestrator queue":  GroupCredentials,
 	"Moving repository jobs":         GroupRepositories,
 
 	Plugin: GroupMachine, Unit: GroupMachine,

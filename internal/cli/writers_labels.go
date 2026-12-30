@@ -247,7 +247,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"terraform.operators", labelPlumbing, reasonTerraform},
 	{"terraform.registry_cleanup", labelPlumbing, reasonTerraform},
 	{"terraform.state_bucket", labelPlumbing, reasonTerraform},
-	{"user", labelFile, "the person the installation belongs to, stated in the local config: no command writes it"},
+	{"user", labelFile, "the person the installation belongs to, stated in the local config: `fugaro update` writes it when nothing else names them"},
 	{"workflow_images", labelPlumbing, reasonWorkflowImages},
 	{"gcp_project", labelPlumbing, "`fugaro project repos add` writes the line into an existing fugaro.yaml in the repository's own checkout: the repository file's own GCP project"},
 	{"template", labelFile, "the template the repository file selects: `fugaro config init --template` writes it when it creates the file, and no command sets it afterwards"},

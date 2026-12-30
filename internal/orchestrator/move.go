@@ -83,12 +83,16 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 		for _, w := range moved {
 			copied[w.ID] = true
 		}
-		claims, err := shardClaims(ctx, db, from, s, shard)
+		tasks, err := claimedTasks(ctx, db, s, shard)
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, path := range claims {
-			if err := handOverClaim(ctx, db, from, to, path); err != nil {
+		for _, task := range tasks {
+			// An item the target had of its own could run a finished task again.
+			own := slices.ContainsFunc(next.WorkItems, func(w WorkItem) bool {
+				return samePlanTask(w.PlanTask, task) && !slices.ContainsFunc(moved, func(m WorkItem) bool { return m.ID == w.ID })
+			})
+			if err := handOverClaim(ctx, db, from, to, task, own); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -103,11 +107,11 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 	return nil, nil, fmt.Errorf("%w: it was written during every attempt to move it", ErrStateMoved)
 }
 
-// shardClaims is the claim of every plan task of one node: its items', and those
-// of the tasks it no longer carries, whose archived line does not name the plan
+// claimedTasks is every plan task of one node that may be claimed: its items', and
+// those it no longer carries, whose archived line does not name the plan
 // task. Any other item's claim is keyed by its orchestrator, so the target takes
 // a new one.
-func shardClaims(ctx context.Context, db QueueDB, from string, s State, shard Shard) ([]string, error) {
+func claimedTasks(ctx context.Context, db QueueDB, s State, shard Shard) ([]string, error) {
 	var tasks []string
 	for _, w := range s.WorkItems {
 		if w.PlanTask != "" {
@@ -123,24 +127,20 @@ func shardClaims(ctx context.Context, db QueueDB, from string, s State, shard Sh
 			tasks = append(tasks, t)
 		}
 	}
-	paths := make([]string, 0, len(tasks))
-	for _, t := range tasks {
-		path, err := ClaimPath(ItemRef{Orchestrator: from, Item: t})
-		if err != nil {
-			return nil, err
-		}
-		paths = append(paths, path)
-	}
-	return paths, nil
+	return tasks, nil
 }
 
 // handOverClaim gives from's claim of a plan task to to, which could never
-// start the task again otherwise (Claim.Take).
-func handOverClaim(ctx context.Context, db CAS, from, to, path string) error {
+// start the task again otherwise (Claim.Take). keepFinished leaves a finished one.
+func handOverClaim(ctx context.Context, db CAS, from, to, task string, keepFinished bool) error {
+	path, err := ClaimPath(ItemRef{Orchestrator: from, Item: task})
+	if err != nil {
+		return err
+	}
 	c := Claim{db: db, agentID: from}
 	for range claimAttempts {
 		etag, doc, found, err := c.read(ctx, path)
-		if err != nil || !found || doc.Holder != from {
+		if err != nil || !found || doc.Holder != from || doc.Finished && keepFinished {
 			return err
 		}
 		doc.Holder = to

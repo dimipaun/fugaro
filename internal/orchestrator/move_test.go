@@ -349,3 +349,62 @@ func TestMoveQueueHandsOverAnArchivedTasksClaim(t *testing.T) {
 		t.Error("the move took a claim that was not the moved plan's")
 	}
 }
+
+// The old queue finished a task the target holds its own item of: the claim stays
+// closed, or the target's daemon could run the task again. An open claim moves.
+func TestMoveQueueKeepsAFinishedClaimFromTheTargetsOwnItem(t *testing.T) {
+	for name, tc := range map[string]struct {
+		held, finished, want bool
+	}{
+		"finished, the target holds an item": {held: true, finished: true},
+		"finished, the target holds none":    {finished: true, want: true},
+		"open, the target holds an item":     {held: true, want: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newMoveRig(t)
+			db := rtdbClient(t, r.f)
+			other, task := workItemOf("demo-b"), workItemOf("demo-a")
+			other.PlanTask, task.PlanTask = "demo/B", cg4PlanTask
+			r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{other})
+			if tc.held {
+				r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{task})
+			}
+			from := cg4Claim(t, db, moveFrom, clockAt(o6Now()))
+			if ok, err := from.Take(t.Context(), cg4Ref(t, moveFrom)); err != nil || !ok {
+				t.Fatalf("the fixture's claim: %v (%v)", ok, err)
+			}
+			if err := from.Refresh(t.Context(), []orchestrator.Held{{Ref: cg4Ref(t, moveFrom), Finished: tc.finished}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.move(db, false); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := cg4Claim(t, db, moveTo, clockAt(o6Now())).Take(t.Context(), cg4Ref(t, moveTo)); err != nil || ok != tc.want {
+				t.Errorf("the target may start the task: %v (%v), want %v", ok, err, tc.want)
+			}
+		})
+	}
+}
+
+// A finished item that moves takes its claim along, so it can be approved again.
+func TestMoveQueueHandsOverAMovedItemsFinishedClaim(t *testing.T) {
+	r := newMoveRig(t)
+	db := rtdbClient(t, r.f)
+	task := workItemOf("demo-a")
+	task.PlanTask = cg4PlanTask
+	r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{task})
+	r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{task})
+	from := cg4Claim(t, db, moveFrom, clockAt(o6Now()))
+	if ok, err := from.Take(t.Context(), cg4Ref(t, moveFrom)); err != nil || !ok {
+		t.Fatalf("the fixture's claim: %v (%v)", ok, err)
+	}
+	if err := from.Refresh(t.Context(), []orchestrator.Held{{Ref: cg4Ref(t, moveFrom), Finished: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.move(db, false); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := cg4Claim(t, db, moveTo, clockAt(o6Now())).Take(t.Context(), cg4Ref(t, moveTo)); err != nil || !ok {
+		t.Errorf("a move that finishes an earlier one left the claim behind: %v (%v)", ok, err)
+	}
+}

@@ -465,6 +465,7 @@
     },
     "pushed_head": { "type": "string", "minLength": 1, "description": "The commit the run pushed, set right after a successful push." },
     "pushing_head": { "type": "string", "minLength": 1, "description": "The commit a push was about to send, saved before it and cleared once its result is known: a run that ended with one stopped during its push, which may have landed." },
+    "cut_head": { "type": "string", "minLength": 1, "description": "The commit of a push cut short that the branch did not show while the run could still look: it may have landed since. Cleared by a later push that landed." },
     "finalize_reserve_s": { "type": "number", "exclusiveMinimum": 0, "description": "The workflow's timeouts.finalize_reserve at the task's ref, overrides applied, in seconds; cancel floors its grace with it." },
     "reviewed": {
       "type": "array",
