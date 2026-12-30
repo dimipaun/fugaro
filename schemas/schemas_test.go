@@ -2309,6 +2309,8 @@ func TestResultSchemaStageCallsAndAgents(t *testing.T) {
 		{"zero is a count", head + `,"calls":0,"agents":0}`},
 		{"a repeats count", head + `,"repeats":5}`},
 		{"zero repeats", head + `,"repeats":0}`},
+		{"listed skills alone", head + `,"skills":{"listed":["go-style"]}}`},
+		{"loaded and missing skills", head + `,"skills":{"listed":["a","p:b"],"loaded":["a"],"missing":["p:b"]}}`},
 	} {
 		if err := validate(tc.stage); err != nil {
 			t.Errorf("schema rejects a stage with %s: %v", tc.name, err)
@@ -2324,6 +2326,8 @@ func TestResultSchemaStageCallsAndAgents(t *testing.T) {
 		{"string agents", head + `,"agents":"2"}`},
 		{"negative repeats", head + `,"repeats":-1}`},
 		{"fractional repeats", head + `,"repeats":4.5}`},
+		{"skills with no list", head + `,"skills":{"loaded":["a"]}}`},
+		{"an unknown skills member", head + `,"skills":{"listed":["a"],"extra":[]}}`},
 		// The count is all a stage keeps of a repeated command (task-governance
 		// T1.4): a command can carry a token or a path, so there is no field a
 		// command string could be written into.

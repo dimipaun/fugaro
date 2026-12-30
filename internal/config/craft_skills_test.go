@@ -239,3 +239,26 @@ func TestSkillsRoundTrip(t *testing.T) {
 		t.Errorf("an empty list names %v, want none", got)
 	}
 }
+
+// The names go into prompts and a pull request's text as they are, so the
+// layer's are judged like a repository's.
+func TestCraftSkillsLayerNamesJudged(t *testing.T) {
+	for name, tc := range map[string]struct {
+		names  []string
+		wantAt string
+		want   string
+	}{
+		"a bad name": {[]string{"edge review!"}, "defaults.agent.crafts.coder.skills[0]", "must match"},
+		"eleven":     {[]string{"s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11"}, "defaults.agent.crafts.coder.skills", "at most 10"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, ps := ParseProjectRepos([]byte(skillsLayerText(CraftCoder, tc.names...)), testAnchor)
+			if len(ps) != 1 || ps[0].Path != tc.wantAt || !strings.Contains(ps[0].Message, tc.want) {
+				t.Fatalf("problems = %v, want one at %s naming %q", ps, tc.wantAt, tc.want)
+			}
+		})
+	}
+	if got := skillsLayer(t, CraftCoder, "go-style").Defaults.Agent.Crafts; got != (Crafts{}) {
+		t.Errorf("the layer's crafts = %+v, want the list moved off them", got)
+	}
+}
