@@ -59,7 +59,7 @@ func TestConfigShowNamesEverySource(t *testing.T) {
 		"agent.review_rounds":                "repo",
 		"git.provider":                       "project",
 		"git.base_branch":                    "default",
-		"workflows.default.commands.test":    "profile svc",
+		"workflows.default.commands.test":    "template svc",
 		"workflows.default.timeouts.total":   "default",
 		"workflows.default.resources.memory": "default",
 	} {
@@ -71,13 +71,13 @@ func TestConfigShowNamesEverySource(t *testing.T) {
 		t.Fatalf("doc = %+v", doc)
 	}
 	text, _, err := execute(t, "config", "show")
-	if err != nil || !strings.Contains(text, "workflows.default.commands.test") || !strings.Contains(text, "profile svc") || !strings.Contains(text, "repo settings:") {
+	if err != nil || !strings.Contains(text, "workflows.default.commands.test") || !strings.Contains(text, "template svc") || !strings.Contains(text, "repo settings:") {
 		t.Fatalf("text %q, %v", text, err)
 	}
 }
 
-// config.Config tags project, gcp_project, profile and a workflow's own
-// profile yaml:"...,omitempty" (internal/config/config.go): a round trip
+// config.Config tags project, gcp_project, template and a workflow's own
+// template yaml:"...,omitempty" (internal/config/config.go): a round trip
 // through yaml.Marshal/Unmarshal drops each one from the tree entirely
 // when it resolves to "" — exactly as it would drop it from the file
 // itself — so a naive walk of that tree never visits the path at all, and
@@ -87,17 +87,17 @@ func TestConfigShowNamesEverySource(t *testing.T) {
 //
 // Mutation (run, restore): delete the "ensure" calls and the have/have[]
 // backfill block from showValues in config_show.go, keeping only
-// walk("", tree), and this test fails: "profile" and
-// "workflows.web.profile" are both missing from doc.Values entirely.
+// walk("", tree), and this test fails: "template" and
+// "workflows.web.template" are both missing from doc.Values entirely.
 func TestConfigShowNamesAnOmittedZeroValuesSource(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
 	// An explicit workflows: block, not the implicit default workflow: its
-	// "web" workflow names no profile: of its own, so Resolve never writes
-	// a profile key for it at all (resolve.go's resolveWorkflows only sets
+	// "web" workflow names no template: of its own, so Resolve never writes
+	// a template key for it at all (resolve.go's resolveWorkflows only sets
 	// one when the workflow names one), the same gap as the top-level
-	// profile: of a file with workflows: (always unset, since the two are
+	// template: of a file with workflows: (always unset, since the two are
 	// mutually exclusive, decision L10).
 	layerCheckout(t, f, minimalAnchored+"workflows:\n  web:\n    commands: { build: make, test: make test }\n")
 	out, _, err := execute(t, "config", "show", "--json")
@@ -112,7 +112,7 @@ func TestConfigShowNamesAnOmittedZeroValuesSource(t *testing.T) {
 	for _, v := range doc.Values {
 		got[v.Path] = v.Source
 	}
-	for _, path := range []string{"profile", "workflows.web.profile"} {
+	for _, path := range []string{"template", "workflows.web.template"} {
 		src, ok := got[path]
 		if !ok {
 			t.Fatalf("%s: missing from config show entirely", path)
@@ -175,7 +175,7 @@ func TestConfigShowProjectLayerFileOmitsGenerationAndAge(t *testing.T) {
 	if strings.Contains(out, "ago") {
 		t.Errorf("printed a bogus age for a file-sourced layer, which was never \"checked\":\n%s", out)
 	}
-	if !strings.Contains(out, "workflows.default.commands.test") || !strings.Contains(out, "profile svc") {
+	if !strings.Contains(out, "workflows.default.commands.test") || !strings.Contains(out, "template svc") {
 		t.Fatalf("the file's content was not actually used to resolve:\n%s", out)
 	}
 	jsonOut, _, err := execute(t, "config", "show", "--project-layer", layerPath, "--json")
@@ -204,7 +204,7 @@ func TestConfigShowProjectLayerFileOmitsGenerationAndAge(t *testing.T) {
 // test fails: doc.LayerUnknown stays false for the unknown case too.
 func TestConfigShowJSONTellsLayerUnknownFromNone(t *testing.T) {
 	isolateCache(t)
-	// Self-sufficient: no profile: anywhere, so it resolves fully without
+	// Self-sufficient: no template: anywhere, so it resolves fully without
 	// a layer (as Parse always has) — the failure mode here is the
 	// strict command refusing to launch without checking are (needs_layer
 	// problems), not this.
@@ -318,7 +318,7 @@ func TestConfigShowOfflineUsesTheCacheWithoutTheBucket(t *testing.T) {
 	for _, v := range doc.Values {
 		got[v.Path] = v.Source
 	}
-	if got["workflows.default.commands.test"] != "profile svc" {
+	if got["workflows.default.commands.test"] != "template svc" {
 		t.Fatalf("the cached layer was not used to resolve: %+v", doc.Values)
 	}
 }
@@ -460,7 +460,7 @@ func TestConfigLayerJSONShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Where == "" || doc.SHA256 == "" || !strings.Contains(doc.YAML, "default_profile: svc") {
+	if doc.Where == "" || doc.SHA256 == "" || !strings.Contains(doc.YAML, "default_template: svc") {
 		t.Fatalf("doc = %+v", doc)
 	}
 }
@@ -506,7 +506,7 @@ func TestConfigLayerPrintsThePublishedLayer(t *testing.T) {
 	publishedLayer(t, f, testProjectLayer)
 	layerCheckout(t, f, minimalAnchored)
 	out, _, err := execute(t, "config", "repos")
-	if err != nil || !strings.Contains(out, "default_profile: svc") || !strings.Contains(out, "generation") {
+	if err != nil || !strings.Contains(out, "default_template: svc") || !strings.Contains(out, "generation") {
 		t.Fatalf("out %q, %v", out, err)
 	}
 }
@@ -523,7 +523,7 @@ func TestConfigLayerOutsideACheckout(t *testing.T) {
 	publishedLayer(t, f, testProjectLayer)
 	t.Chdir(t.TempDir())
 	out, _, err := execute(t, "config", "repos")
-	if err != nil || !strings.Contains(out, "default_profile: svc") || !strings.Contains(out, "generation") {
+	if err != nil || !strings.Contains(out, "default_template: svc") || !strings.Contains(out, "generation") {
 		t.Fatalf("outside a checkout: out %q, err %v", out, err)
 	}
 	if _, _, err := execute(t, "config", "repos", "--json"); err != nil {
@@ -553,7 +553,7 @@ func TestConfigInitWritesTheMinimalFile(t *testing.T) {
 	if _, _, err := execute(t, "config", "init", "--project", "aurora", "--base-branch", "develop"); err != nil {
 		t.Fatalf("rerun on the same file: %v", err)
 	}
-	if _, _, err := execute(t, "config", "init", "--project", "aurora", "--profile", "svc"); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "never overwrites") {
+	if _, _, err := execute(t, "config", "init", "--project", "aurora", "--template", "svc"); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "never overwrites") {
 		t.Fatalf("a different existing file: %v", err)
 	}
 }
@@ -624,9 +624,9 @@ func TestConfigInitWritesFileMode0644(t *testing.T) {
 	}
 }
 
-// Item 7: --profile is written to the file, and resolves to that profile,
-// not just "a" profile.
-func TestConfigInitWritesTheNamedProfile(t *testing.T) {
+// Item 7: --template is written to the file, and resolves to that template,
+// not just "a" template.
+func TestConfigInitWritesTheNamedTemplate(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
@@ -634,12 +634,12 @@ func TestConfigInitWritesTheNamedProfile(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "fugaro.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := execute(t, "config", "init", "--project", "aurora", "--profile", "svc")
+	out, _, err := execute(t, "config", "init", "--project", "aurora", "--template", "svc")
 	if err != nil || !strings.Contains(out, "wrote") {
 		t.Fatalf("out %q, %v", out, err)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "fugaro.yaml"))
-	if want := minimalAnchored + "profile: svc\n"; string(data) != want {
+	if want := minimalAnchored + "template: svc\n"; string(data) != want {
 		t.Fatalf("fugaro.yaml = %q, want %q", data, want)
 	}
 }
@@ -665,18 +665,18 @@ func TestConfigInitOmitsAnExplicitMainBaseBranch(t *testing.T) {
 	}
 }
 
-// Item 7: --profile and --base-branch are validated before anything else
+// Item 7: --template and --base-branch are validated before anything else
 // runs; a newline in --base-branch is the concrete risk (minimalFugaroYAML
 // writes it unquoted into a YAML line, so a newline would inject an
 // arbitrary key — TestValidBranchNameRejectsANewline in internal/config
 // pins ValidBranchName itself).
-func TestConfigInitRejectsBadProfileAndBranchShapes(t *testing.T) {
+func TestConfigInitRejectsBadTemplateAndBranchShapes(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
 	layerCheckout(t, f, minimalAnchored)
-	if _, _, err := execute(t, "config", "init", "--project", "aurora", "--profile", "not a profile!"); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "is not a profile name") {
-		t.Fatalf("bad --profile: %v", err)
+	if _, _, err := execute(t, "config", "init", "--project", "aurora", "--template", "not a template!"); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "is not a template name") {
+		t.Fatalf("bad --template: %v", err)
 	}
 	if _, _, err := execute(t, "config", "init", "--project", "aurora", "--base-branch", "main\nproject: x"); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "is not a plain git branch name") {
 		t.Fatalf("a newline in --base-branch: %v", err)
@@ -685,21 +685,21 @@ func TestConfigInitRejectsBadProfileAndBranchShapes(t *testing.T) {
 
 // Item 7: removing the `len(rf.Problems) > 0` check would panic on a nil
 // rf.Cfg (config.Resolve never returns both a Cfg and Problems) the
-// moment an unresolvable --profile reaches the switch below it that reads
+// moment an unresolvable --template reaches the switch below it that reads
 // rf.Cfg.Workflows.
 //
 // Mutation (run, restore): delete the `if len(rf.Problems) > 0 { ... }`
 // block in config_init.go, and this test panics instead of failing
 // cleanly.
-func TestConfigInitRefusesAnUnresolvableProfile(t *testing.T) {
+func TestConfigInitRefusesAnUnresolvableTemplate(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
-	publishedLayer(t, f, testProjectLayer) // only profile "svc"
+	publishedLayer(t, f, testProjectLayer) // only template "svc"
 	dir := layerCheckout(t, f, minimalAnchored)
 	if err := os.Remove(filepath.Join(dir, "fugaro.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := execute(t, "config", "init", "--project", "aurora", "--profile", "ghost")
+	_, _, err := execute(t, "config", "init", "--project", "aurora", "--template", "ghost")
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "would not resolve against project") {
 		t.Fatalf("err = %v", err)
 	}
@@ -840,3 +840,73 @@ func TestConfigInitDoesNotRefuseInAnAgentSession(t *testing.T) {
 // TestConfigInitWriteRefusesASymlinkedPath lives in config_init_unix_test.go:
 // it plants a symlink, which needs os.Symlink and the O_NOFOLLOW half of the
 // refusal, so it carries that file's unix build tag.
+
+// TestOldRepoSettingsKeysAreRefusedByName: repo settings that still say
+// profiles are refused, both keys named, wherever they are read from, and never
+// read as settings with no templates.
+func TestOldRepoSettingsKeysAreRefusedByName(t *testing.T) {
+	old := strings.NewReplacer("default_template:", "default_profile:", "templates:", "profiles:").Replace(testProjectLayer)
+	f := newCloudFixture(t)
+	isolateCache(t)
+	noAgentSession(t)
+	publishedLayer(t, f, testProjectLayer)
+	layerCheckout(t, f, minimalAnchored)
+	file := layerFile(t, old)
+	want := []string{"default_profile: is now default_template: run fugaro update", "profiles: is now templates: run fugaro update"}
+	refused := func(what string, args ...string) {
+		t.Helper()
+		out, errOut, err := execute(t, args...)
+		for _, w := range want {
+			if ExitCode(err) == 0 || !strings.Contains(out+errOut+err.Error(), w) {
+				t.Errorf("%s: %q is not named: out %q, stderr %q, err %v", what, w, out, errOut, err)
+			}
+		}
+	}
+	refused("a file", "validate", "--project-layer", file)
+	refused("a publish", "config", "publish", file)
+	if got := bucketText(t, f, config.ReposKey); got != testProjectLayer {
+		t.Errorf("the refused publish wrote %q", got)
+	}
+	writeBucketFile(t, f, config.ReposKey, old)
+	refused("the published copy", "config", "show")
+}
+
+// TestConfigInitProfileFlagNamesTemplate: the old flag is refused naming the
+// new one, and writes nothing.
+func TestConfigInitProfileFlagNamesTemplate(t *testing.T) {
+	for _, args := range [][]string{{"--profile", "svc"}, {"--profile=svc"}} {
+		_, _, err := execute(t, append([]string{"config", "init"}, args...)...)
+		if ExitCode(err) != ExitUserError || err.Error() != "--profile is now --template: pass --template <name>" {
+			t.Errorf("%v: err = %v", args, err)
+		}
+	}
+}
+
+// TestConfigShowNamesTemplate: a workflow's template and its source are drawn
+// under the new names, and no row says profile.
+func TestConfigShowNamesTemplate(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	publishedLayer(t, f, testProjectLayer)
+	layerCheckout(t, f, minimalAnchored+"workflows:\n  web: { template: svc }\n")
+	out, _, err := execute(t, "config", "show", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc configShowDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, v := range doc.Values {
+		got[v.Path] = v.Source
+		if v.Path == "profile" || strings.HasSuffix(v.Path, ".profile") || strings.HasPrefix(v.Source, "profile") {
+			t.Errorf("row %s from %s says profile", v.Path, v.Source)
+		}
+	}
+	for path, want := range map[string]string{"template": "default", "workflows.web.template": "repo", "workflows.web.commands.test": "template svc"} {
+		if got[path] != want {
+			t.Errorf("%s comes from %q, want %q", path, got[path], want)
+		}
+	}
+}

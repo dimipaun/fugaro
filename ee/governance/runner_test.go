@@ -54,7 +54,7 @@ func fixtureYAML(t *testing.T) string {
 	return testutil.FixtureFiles(t)["fugaro.yaml"]
 }
 
-// runnerLayer's profile app is the fixture's workflow app, minus its
+// runnerLayer's template app is the fixture's workflow app, minus its
 // secrets, which are repo-only. Its agent defaults carry the three pins a run
 // must name to be priced: the price rule judges every run an api-key
 // credential serves, and since the gateway runs in every mode (AB1b, D3009)
@@ -68,7 +68,7 @@ gcp_project: proj-1234
 defaults:
   git: { provider: github }
   agent: { review_rounds: 2, models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
-profiles:
+templates:
   app:
     commands:
       build: sh build.sh
@@ -76,17 +76,17 @@ profiles:
       rerun_failed: { command: sh test.sh, each: "{id}" }
       reports: ["build/test-results/*.xml"]
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
-default_profile: app
+default_template: app
 `
 
-// layeredRepo names profile app and adds the fixture's repo-only secret.
+// layeredRepo names template app and adds the fixture's repo-only secret.
 const layeredRepo = `version: 1
 project: aurora
 gcp_project: proj-1234
 agent: { auth: api-key }
 workflows:
   app:
-    profile: app
+    template: app
     secrets:
       - { name: fixture-fails, env: FIXTURE_FAILS_FILE }
 `
@@ -263,7 +263,7 @@ func TestStageTimeoutAboveTheRunBoundIsRecorded(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var h *runnertest.Harness
 			if tc.from == policy.SourceCeiling {
-				// The layer's own profile carries the run's timeouts.stage, so
+				// The layer's own template carries the run's timeouts.stage, so
 				// the bound that wins is the run's and the value dropped is the
 				// ceiling's.
 				layer := strings.Replace(runnerLayer,
@@ -298,7 +298,7 @@ func TestStageTimeoutAboveTheRunBoundIsRecorded(t *testing.T) {
 				found = true
 				// Source is the layer the run's own timeouts.stage came
 				// from, which here is the same one that wrote the dropped
-				// governance value: the branch's file or the layer's profile.
+				// governance value: the branch's file or the layer's template.
 				// Clamped is what separates this entry from the merge's
 				// looser values, which the same key can carry.
 				if ig.Value != "5m0s" || ig.Effective != tc.effective ||
@@ -472,7 +472,7 @@ func TestStageTimeoutFromTheProjectLayer(t *testing.T) {
 // TestStageTimeoutClampNamesBothLayers: From is the layer that wrote the
 // dropped stage_timeout and Source is the layer the run's own timeouts.stage
 // came from, and the warning spells them the way recordPolicy does ("from"
-// the asking layer, "limit_from" the one in force). Here the layer's profile
+// the asking layer, "limit_from" the one in force). Here the layer's template
 // sets the run's bound and the repository's own file asks for the looser
 // stage timeout, so the two differ and a swap is visible.
 func TestStageTimeoutClampNamesBothLayers(t *testing.T) {

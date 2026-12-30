@@ -114,7 +114,7 @@ func (r *run) releasedVersion(ctx context.Context, in task.PublicationInput) (ve
 }
 
 // releasedCommands is the one released list the upstream's fugaro.yaml gives
-// the publication, over its workflows and the profiles they take; nil for none.
+// the publication, over its workflows and the templates they take; nil for none.
 func (r *run) releasedCommands(ctx context.Context, dir string, in task.PublicationInput) ([]string, error) {
 	repo, err := gitops.Open(dir, gitops.IdentityEnvFor(r.identity))
 	if err != nil {

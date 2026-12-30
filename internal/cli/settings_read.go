@@ -525,8 +525,8 @@ func (r *settingsRead) projectRow(row settings.Row) setting {
 	// untouched by this: their rows are refused by the
 	// generic path and name the command that does write them. The rows left
 	// naming nothing are the map spellings, whose literal `*` the write refuses
-	// while it writes their concrete spellings (`layer.profiles.*.base` against
-	// `layer.profiles.java.base`), and the sensitive rows the generic path
+	// while it writes their concrete spellings (`layer.templates.*.base` against
+	// `layer.templates.java.base`), and the sensitive rows the generic path
 	// carries under another name.
 	owner := settingsOwnerCommands[row.Owner]
 	if writeErr != nil && row.Owner == settingsOwnerDefaultToken {
@@ -673,8 +673,8 @@ func (r *settingsRead) repoRow(row settings.Row, repo repoRead) setting {
 	// Sources is keyed by real workflow names, so looking the key up as
 	// written found nothing and the row printed its default while the
 	// checkout set the key. Its answer is the level a run resolves the key
-	// at — a layer of settings.Layers, or `profile <name>` when one of the
-	// layer's profiles supplied the value, the spelling config.SourceProfile
+	// at — a layer of settings.Layers, or `template <name>` when one of the
+	// layer's templates supplied the value, the spelling config.SourceTemplate
 	// holds and WINS prints (spec §2.2).
 	s.Wins = repo.res.SourceOf(path)
 	if s.Wins == settings.LayerDefault && (v == "" || s.DefaultValue == "") {
@@ -807,7 +807,7 @@ func settingsShardJSON(shards []config.Shard) string {
 // repository scope, and whether it prints it as one: a row that names one of
 // the command keys (settingsCommandRow), and a value the document that
 // set it writes at version 2 (R5). That document is the repository's own file,
-// or the project layer's profile the resolution took the value from — the two
+// or the project layer's template the resolution took the value from — the two
 // are one question here because a one-item list and a version-1 string are the
 // same text below the decoder (F6), and only the file's own version tells them
 // apart. A value no layer set is nobody's list: the row prints its default.
@@ -842,17 +842,17 @@ func settingsRepoCommandValue(r *settingsRead, repo repoRead, rowKey, path strin
 }
 
 // settingsLayerCommandValue is settingsRepoCommandValue for the project scope:
-// a profile's command, at the version the layer file itself is written at.
+// a template's command, at the version the layer file itself is written at.
 func settingsLayerCommandValue(l *config.ProjectRepos, rowKey, path string) (string, bool) {
 	leaf := settingsCommandRow(rowKey)
 	if leaf == "" || l.Version < 2 {
 		return "", false
 	}
 	parts := strings.Split(path, ".")
-	if len(parts) != 4 || parts[0] != "profiles" {
+	if len(parts) != 4 || parts[0] != "templates" {
 		return "", false
 	}
-	p, ok := l.Profiles[parts[1]]
+	p, ok := l.Templates[parts[1]]
 	if !ok {
 		return "", false
 	}
@@ -873,7 +873,7 @@ func localPath(key string) string {
 func isYAMLKey(row settings.Row) bool {
 	for _, l := range row.Layers {
 		switch l {
-		case settings.LayerRepo, settings.LayerProfile, settings.LayerFlag:
+		case settings.LayerRepo, settings.LayerTemplate, settings.LayerFlag:
 			return true
 		}
 	}

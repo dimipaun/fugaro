@@ -32,7 +32,7 @@ func TestUpdateMovesLayerFile(t *testing.T) {
 	fakeTerminal(t)
 	// No commands: a first publish of some is refused, and the edit would then
 	// survive for that reason alone.
-	edited, _, _ := strings.Cut(layerWithRounds("2"), "profiles:")
+	edited, _, _ := strings.Cut(layerWithRounds("2"), "templates:")
 	layerRigFile(t, legacyPath(t), edited)
 	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
 		t.Fatalf("update: %v\n%s%s", err, out, errOut)

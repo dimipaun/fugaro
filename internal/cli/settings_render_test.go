@@ -84,7 +84,7 @@ func TestSettingsSensitiveKeyUnsetSaysSo(t *testing.T) {
 // cache the read marks stale, and a sensitive row.
 func TestSettingsJSONMatchesSchema(t *testing.T) {
 	home := settingsFixture(t, "budget:\n  firebase_api_key: "+settingsFakeAPIKey+"\nrepos:\n  owner/repo-b: {}\n")
-	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromProfile+"agent:\n  review_rounds: 3\n")
+	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromTemplate+"agent:\n  review_rounds: 3\n")
 	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now().Add(-3 * time.Minute), YAML: testProjectLayer,
@@ -138,26 +138,26 @@ func TestSettingsJSONMatchesSchema(t *testing.T) {
 	}
 
 	// And with both branches of $defs.decider in it: the layer names and the
-	// spelling for a value a profile decided (config.SourceProfile), in the
+	// spelling for a value a template decided (config.SourceTemplate), in the
 	// row and in the level --why adds beside it. A fixture that stopped
 	// producing one would leave that branch of the schema unchecked.
 	var parsed settingsTestDoc
 	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
 		t.Fatal(err)
 	}
-	byProfile, levelByProfile := false, false
+	byTemplate, levelByTemplate := false, false
 	for _, r := range parsed.Settings {
-		if r.Wins == config.SourceProfile("svc") {
-			byProfile = true
+		if r.Wins == config.SourceTemplate("svc") {
+			byTemplate = true
 		}
 		for _, l := range r.Levels {
-			if l.Layer == config.SourceProfile("svc") {
-				levelByProfile = true
+			if l.Layer == config.SourceTemplate("svc") {
+				levelByTemplate = true
 			}
 		}
 	}
-	if !byProfile || !levelByProfile {
-		t.Errorf("the document's rows decided by a profile: %v, and a level naming one: %v, want both", byProfile, levelByProfile)
+	if !byTemplate || !levelByTemplate {
+		t.Errorf("the document's rows decided by a template: %v, and a level naming one: %v, want both", byTemplate, levelByTemplate)
 	}
 }
 
@@ -244,7 +244,7 @@ func TestSettingsJSONMarksTheGenericPathsRowsWritable(t *testing.T) {
 
 	for _, key := range []string{
 		"budget.per_run_usd", "budget.allowed_models", "commit_name", "max_parallel",
-		"agent.review_rounds", "git.pr.labels", "layer.default_profile",
+		"agent.review_rounds", "git.pr.labels", "layer.default_template",
 	} {
 		row := writableRowOf(t, rows, key, "project")
 		if row.Writable == nil {

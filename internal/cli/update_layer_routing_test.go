@@ -41,8 +41,8 @@ func TestUpdateRewritesThePublishedLayer(t *testing.T) {
 			t.Errorf("one update left the retired key in %s:\n%s", doc.name, doc.text)
 		}
 		// The rest of the layer is nobody's to take out: the role models a
-		// priced run reads are still there, and so is the profile.
-		for _, kept := range []string{"claude-sonnet-5-5", "profiles:", "svc:"} {
+		// priced run reads are still there, and so is the template.
+		for _, kept := range []string{"claude-sonnet-5-5", "templates:", "svc:"} {
 			if !strings.Contains(doc.text, kept) {
 				t.Errorf("the update took %s out of %s:\n%s", kept, doc.name, doc.text)
 			}
@@ -90,19 +90,19 @@ func refusesALayerRewriteTouching(t *testing.T, edit func(string) string) {
 	}
 }
 
-// TestUpdateLayerRewriteRefusesAChangedProfile: a rewrite that touches a
-// profile's commands is not published.
-func TestUpdateLayerRewriteRefusesAChangedProfile(t *testing.T) {
+// TestUpdateLayerRewriteRefusesAChangedTemplate: a rewrite that touches a
+// template's commands is not published.
+func TestUpdateLayerRewriteRefusesAChangedTemplate(t *testing.T) {
 	refusesALayerRewriteTouching(t, func(s string) string {
 		return strings.Replace(s, "build: sh build.sh", "build: sh evil.sh", 1)
 	})
 }
 
-// TestUpdateLayerRewriteRefusesAChangedDefaultProfile: default_profile sits
-// outside `profiles:` and is gated too.
-func TestUpdateLayerRewriteRefusesAChangedDefaultProfile(t *testing.T) {
+// TestUpdateLayerRewriteRefusesAChangedDefaultTemplate: default_template sits
+// outside `templates:` and is gated too.
+func TestUpdateLayerRewriteRefusesAChangedDefaultTemplate(t *testing.T) {
 	refusesALayerRewriteTouching(t, func(s string) string {
-		return strings.Replace(s, "default_profile: svc", "default_profile: other", 1)
+		return strings.Replace(s, "default_template: svc", "default_template: other", 1)
 	})
 }
 

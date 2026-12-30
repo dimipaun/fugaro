@@ -71,7 +71,7 @@ func TestRepoModelGradesModelDropped(t *testing.T) {
 
 // TestCompressionLeavesARepositoryFile: agent.compression is refused at any
 // value but the empty one it already defaults to (config.Validate), so no
-// repository decides it and its row loses InRepo (F16) — the layer a profile is
+// repository decides it and its row loses InRepo (F16) — the layer a template is
 // written in is out for its own reason, the bucket object agent.oauth_token
 // already distrusts, and the override is what is left.
 //

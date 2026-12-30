@@ -30,12 +30,12 @@ defaults:
     models:
       reviewer: claude-opus-5
       background: claude-haiku-4-5
-profiles:
+templates:
   svc:
     commands:
       build: sh build.sh
       test: sh test.sh
-default_profile: svc
+default_template: svc
 `
 
 const writeOutputKey = "layer.defaults.agent.models.vision"

@@ -9,7 +9,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 )
 
-// shardedLayer is testProjectLayer at version 2 whose svc profile's test is two
+// shardedLayer is testProjectLayer at version 2 whose svc template's test is two
 // shards: a version-2 layer's six command keys are lists, and the cli shard's
 // rerun_failed is the one line a test moves, so a change to it alone leaves the
 // joined commands.test string untouched. sync's rerun_failed is fixed.
@@ -19,7 +19,7 @@ project: aurora
 gcp_project: proj-1234
 defaults:
   git: { provider: github }
-` + testProjectLayerAgent + `profiles:
+` + testProjectLayerAgent + `templates:
   svc:
     commands:
       build: [sh build.sh]
@@ -30,7 +30,7 @@ defaults:
         - name: sync
           run: [sh sync.sh]
           rerun_failed: { command: "sh sync.sh {id}", each: "{id}" }
-default_profile: svc
+default_template: svc
 `
 }
 
@@ -55,7 +55,7 @@ func TestExecutableKeysShardRerun(t *testing.T) {
 	if !strings.Contains(errOut, "EXECUTABLE CHANGES") {
 		t.Fatalf("stderr %q has no banner", errOut)
 	}
-	want := `profile svc: commands.test[cli].rerun_failed.command: "sh cli.sh -k {id}" -> "sh cli2.sh -k {id}"`
+	want := `template svc: commands.test[cli].rerun_failed.command: "sh cli.sh -k {id}" -> "sh cli2.sh -k {id}"`
 	if !strings.Contains(errOut, want) {
 		t.Fatalf("stderr %q does not name the shard's rerun change %q", errOut, want)
 	}

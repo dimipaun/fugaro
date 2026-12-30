@@ -82,9 +82,9 @@ func settingsAccessLayerFile(t *testing.T, extra string) string {
 	return path
 }
 
-// settingsAccessLayerProfile is the layer file's own profile block: a profile
-// the layer's loader accepts, which `layer.default_profile` may then name.
-const settingsAccessLayerProfile = "profiles:\n  svc:\n    description: the service profile\n  web:\n    description: the web profile\n"
+// settingsAccessLayerTemplate is the layer file's own template block: a template
+// the layer's loader accepts, which `layer.default_template` may then name.
+const settingsAccessLayerTemplate = "templates:\n  svc:\n    description: the service template\n  web:\n    description: the web template\n"
 
 // settingsAccessSecondRepo lists a second repository in the rig's own config,
 // so a case can name a repository the caller's scope does not cover. The
@@ -175,12 +175,12 @@ func settingsAccessServiceAccount(t *testing.T) {
 // whoever runs it.
 func TestAccessSettingsRepoAdminCannotChangeProjectGuardrails(t *testing.T) {
 	r, _ := settingsAccessRig(t, userStored(t, settingsAccessRepoUser, accesslib.RoleAdmin, "bitbucket/acme/sandbox"))
-	layer := settingsAccessLayerFile(t, settingsAccessLayerProfile)
+	layer := settingsAccessLayerFile(t, settingsAccessLayerTemplate)
 	layerBefore, localBefore := readFileString(t, layer), readFileString(t, r.cfg)
 	userPairAs(t, settingsAccessRepoUser)
 
 	t.Run("the project layer's guardrails", func(t *testing.T) {
-		_, _, err := execute(t, "settings", "set", "layer.default_profile", "svc", "--layer", "project")
+		_, _, err := execute(t, "settings", "set", "layer.default_template", "svc", "--layer", "project")
 		if err == nil {
 			t.Fatal("a repository-scoped admin made a project-level write")
 		}
@@ -404,15 +404,15 @@ func TestAccessSettingsRewrittenOriginIsJudgedByNobody(t *testing.T) {
 // written to is untouched either way.
 func TestAccessSettingsDryRunAnswersWithoutARole(t *testing.T) {
 	settingsAccessRig(t, userStored(t, settingsAccessRepoUser, accesslib.RoleAdmin, "bitbucket/acme/sandbox"))
-	layer := settingsAccessLayerFile(t, settingsAccessLayerProfile)
+	layer := settingsAccessLayerFile(t, settingsAccessLayerTemplate)
 	before := readFileString(t, layer)
 	userPairAs(t, settingsAccessRepoUser)
 
-	out, _, err := execute(t, "settings", "set", "layer.default_profile", "svc", "--layer", "project", "--dry-run", "--json")
+	out, _, err := execute(t, "settings", "set", "layer.default_template", "svc", "--layer", "project", "--dry-run", "--json")
 	if err != nil {
 		t.Fatalf("a dry run of a write the caller may not make was refused: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "default_profile") {
+	if !strings.Contains(out, "default_template") {
 		t.Errorf("the dry run did not answer with the edit it would make:\n%s", out)
 	}
 	if readFileString(t, layer) != before {
@@ -434,12 +434,12 @@ func TestAccessSettingsProjectAdminMakesBothWrites(t *testing.T) {
 		userStored(t, settingsAccessProjectUser, accesslib.RoleAdmin, "project"),
 		userStored(t, settingsAccessEveryUser, accesslib.RoleAdmin, "all-repos"),
 	)
-	layer := settingsAccessLayerFile(t, settingsAccessLayerProfile)
+	layer := settingsAccessLayerFile(t, settingsAccessLayerTemplate)
 
 	userPairAs(t, settingsAccessProjectUser)
-	if out, _, err := execute(t, "settings", "set", "layer.default_profile", "svc", "--layer", "project"); err != nil {
+	if out, _, err := execute(t, "settings", "set", "layer.default_template", "svc", "--layer", "project"); err != nil {
 		t.Fatalf("the project's own admin was refused the project layer: %v\n%s", err, out)
-	} else if !strings.Contains(readFileString(t, layer), "default_profile: svc") {
+	} else if !strings.Contains(readFileString(t, layer), "default_template: svc") {
 		t.Error("the layer file does not carry the project admin's write")
 	}
 	if out, _, err := execute(t, "settings", "set", "max_parallel", "5", "--layer", "local"); err != nil {
@@ -454,7 +454,7 @@ func TestAccessSettingsProjectAdminMakesBothWrites(t *testing.T) {
 	// "already reads what was asked for" that needs no role at all.
 	userPairAs(t, settingsAccessEveryUser)
 	layerBefore, localBefore := readFileString(t, layer), readFileString(t, r.cfg)
-	if _, _, err := execute(t, "settings", "set", "layer.default_profile", "web", "--layer", "project"); err == nil {
+	if _, _, err := execute(t, "settings", "set", "layer.default_template", "web", "--layer", "project"); err == nil {
 		t.Fatal("an all-repos admin made a project-level write")
 	} else if !strings.Contains(err.Error(), "admin at project scope") {
 		t.Errorf("the refusal does not name the role and the scope the write needs: %v", err)
@@ -483,11 +483,11 @@ func TestAccessSettingsUnsetAsksTheSameQuestion(t *testing.T) {
 		userStored(t, settingsAccessRepoUser, accesslib.RoleAdmin, "bitbucket/acme/sandbox"),
 		userStored(t, settingsAccessProjectUser, accesslib.RoleAdmin, "project"),
 	)
-	layer := settingsAccessLayerFile(t, settingsAccessLayerProfile+"default_profile: svc\n")
+	layer := settingsAccessLayerFile(t, settingsAccessLayerTemplate+"default_template: svc\n")
 	before := readFileString(t, layer)
 
 	userPairAs(t, settingsAccessRepoUser)
-	_, _, err := execute(t, "settings", "unset", "layer.default_profile", "--layer", "project")
+	_, _, err := execute(t, "settings", "unset", "layer.default_template", "--layer", "project")
 	if err == nil {
 		t.Fatal("a repository-scoped admin unset a project-layer key")
 	}
@@ -499,10 +499,10 @@ func TestAccessSettingsUnsetAsksTheSameQuestion(t *testing.T) {
 	}
 
 	userPairAs(t, settingsAccessProjectUser)
-	if out, _, err := execute(t, "settings", "unset", "layer.default_profile", "--layer", "project"); err != nil {
+	if out, _, err := execute(t, "settings", "unset", "layer.default_template", "--layer", "project"); err != nil {
 		t.Fatalf("the project's own admin was refused the unset: %v\n%s", err, out)
 	}
-	if strings.Contains(readFileString(t, layer), "default_profile") {
+	if strings.Contains(readFileString(t, layer), "default_template") {
 		t.Error("the project admin's unset did not take the key out of the layer file")
 	}
 }
@@ -518,14 +518,14 @@ func TestAccessSettingsUnsetAsksTheSameQuestion(t *testing.T) {
 // above hold.
 func TestAccessSettingsUnplacedCallerIsTheImplicitAdmin(t *testing.T) {
 	settingsAccessRig(t, userStored(t, settingsAccessRepoUser, accesslib.RoleAdmin, "bitbucket/acme/sandbox"))
-	layer := settingsAccessLayerFile(t, settingsAccessLayerProfile)
+	layer := settingsAccessLayerFile(t, settingsAccessLayerTemplate)
 	userPairAs(t, settingsAccessOwnerUser)
 
-	out, _, err := execute(t, "settings", "set", "layer.default_profile", "svc", "--layer", "project")
+	out, _, err := execute(t, "settings", "set", "layer.default_template", "svc", "--layer", "project")
 	if err != nil {
 		t.Fatalf("a caller the node names nowhere was refused the project's own layer: %v\n%s", err, out)
 	}
-	if !strings.Contains(readFileString(t, layer), "default_profile: svc") {
+	if !strings.Contains(readFileString(t, layer), "default_template: svc") {
 		t.Error("the layer file does not carry the write")
 	}
 }
@@ -576,13 +576,13 @@ func TestAccessSettingsServiceAccountKeepsThePublishDoorsWorking(t *testing.T) {
 
 	t.Run("settings set --layer project", func(t *testing.T) {
 		settingsAccessRig(t, userStored(t, settingsAccessRepoUser, accesslib.RoleAdmin, "bitbucket/acme/sandbox"))
-		layer := settingsAccessLayerFile(t, settingsAccessLayerProfile)
+		layer := settingsAccessLayerFile(t, settingsAccessLayerTemplate)
 		settingsAccessServiceAccount(t)
 
-		if out, _, err := execute(t, "settings", "set", "layer.default_profile", "svc", "--layer", "project"); err != nil {
+		if out, _, err := execute(t, "settings", "set", "layer.default_template", "svc", "--layer", "project"); err != nil {
 			t.Fatalf("a service account's credential was refused the project layer: %v\n%s", err, out)
 		}
-		if !strings.Contains(readFileString(t, layer), "default_profile: svc") {
+		if !strings.Contains(readFileString(t, layer), "default_template: svc") {
 			t.Error("the layer file does not carry the write")
 		}
 	})
@@ -604,11 +604,11 @@ func TestAccessSettingsUnreadableCallerIsRefused(t *testing.T) {
 			userStored(t, settingsAccessProjectUser, accesslib.RoleAdmin, "project"),
 			userStored(t, settingsAccessRepoUser, accesslib.RoleAdmin, "bitbucket/acme/sandbox"),
 		)
-		layer := settingsAccessLayerFile(t, settingsAccessLayerProfile)
+		layer := settingsAccessLayerFile(t, settingsAccessLayerTemplate)
 		before := readFileString(t, layer)
 		settingsAccessCallerIs(t, errors.New("context deadline exceeded"))
 
-		out, _, err := execute(t, "settings", "set", "layer.default_profile", "svc", "--layer", "project")
+		out, _, err := execute(t, "settings", "set", "layer.default_template", "svc", "--layer", "project")
 		if err == nil {
 			t.Fatalf("a caller the CLI could not read made a project-level write:\n%s", out)
 		}
@@ -662,15 +662,15 @@ func TestAccessSettingsUnreachableDatabaseIsNotJudged(t *testing.T) {
 			userStored(t, settingsAccessProjectUser, accesslib.RoleAdmin, "project"),
 			userStored(t, settingsAccessRepoUser, accesslib.RoleAdmin, "bitbucket/acme/sandbox"),
 		)
-		layer := settingsAccessLayerFile(t, settingsAccessLayerProfile)
+		layer := settingsAccessLayerFile(t, settingsAccessLayerTemplate)
 		db.Refuse(503, "UNAVAILABLE", "", "down")
 
 		userPairAs(t, settingsAccessRepoUser)
-		out, _, err := execute(t, "settings", "set", "layer.default_profile", "svc", "--layer", "project")
+		out, _, err := execute(t, "settings", "set", "layer.default_template", "svc", "--layer", "project")
 		if err != nil {
 			t.Fatalf("a database that is down refused a write to a file on this machine: %v\n%s", err, out)
 		}
-		if !strings.Contains(readFileString(t, layer), "default_profile: svc") {
+		if !strings.Contains(readFileString(t, layer), "default_template: svc") {
 			t.Error("the layer file does not carry the write")
 		}
 	})

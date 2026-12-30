@@ -196,7 +196,7 @@ var allowed = []string{
 	// assertion message carry an inline "0.7.0" marker instead (see
 	// about()), so only this doc needs the file-wide allow.
 	"docs/dogfooding.md",
-	// A fixture for the legacy per-profile base refusal, named the same
+	// A fixture for the legacy per-template base refusal, named the same
 	// way as the already-allowed testdata/config/invalid/legacy- ones.
 	"testdata/project-layer/invalid/legacy-",
 	// TestCheckJobBackfillsFromAPreCutLegacySpec deliberately simulates a
@@ -211,7 +211,7 @@ var allowed = []string{
 	"internal/cli/init_images_test.go",
 	// Comments explaining a corpus rename and using "base: go"/"base:
 	// java-17" as generic, syntactically-valid filler in refusal tests
-	// of unrelated rules (anchors, merge keys, credentials, profile
+	// of unrelated rules (anchors, merge keys, credentials, template
 	// names), not of the base-kind cut itself.
 	"internal/config/image_test.go", "internal/config/layer_test.go",
 	// An arbitrary sample Artifact Registry path for a digest-fetch

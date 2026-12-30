@@ -61,7 +61,7 @@ Check `fugaro version` and `fugaro backends ls`: it marks the project's own — 
 
 ### Does the project publish repo settings?
 
-`fugaro config repos --json` takes `project:` and `gcp_project:` from the checkout's `fugaro.yaml`, else from the selected project config (`$FUGARO_PROJECT`/`$FUGARO_CONFIG`), never a flag. Its four keys are `where`, `generation`, `sha256` and `yaml`; `profiles:` and `default_profile:` are keys inside that text, not fields of the object. Where it prints repo settings, tell the user its profiles and ask whether the repository fits one; `fugaro config init` then writes the minimal file `fugaro config show --json` confirms ([reference/discovery.md](reference/discovery.md) has the steps and what a real quirk needs). Where no repo settings apply, or none fits, follow the investigative path below.
+`fugaro config repos --json` takes `project:` and `gcp_project:` from the checkout's `fugaro.yaml`, else from the selected project config (`$FUGARO_PROJECT`/`$FUGARO_CONFIG`), never a flag. Its four keys are `where`, `generation`, `sha256` and `yaml`; `templates:` and `default_template:` are keys inside that text, not fields of the object. Where it prints repo settings, tell the user its templates and ask whether the repository fits one; `fugaro config init` then writes the minimal file `fugaro config show --json` confirms ([reference/discovery.md](reference/discovery.md) has the steps and what a real quirk needs). Where no repo settings apply, or none fits, follow the investigative path below.
 
 ## 2. Investigate the repository
 

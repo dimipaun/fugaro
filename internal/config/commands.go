@@ -347,7 +347,7 @@ func commandShapeProblems(path string, cmds *yaml.Node, version int) []Problem {
 }
 
 // cacheWarmShapeProblems is the same version rule for a cache entry's warm
-// under path ("workflows.w" or "profiles.p"): a string at version 2 and a list
+// under path ("workflows.w" or "templates.p"): a string at version 2 and a list
 // at version 1 are refused, as for the six command keys.
 func cacheWarmShapeProblems(path string, owner *yaml.Node, version int) []Problem {
 	list := mappingValue(owner, "cache")

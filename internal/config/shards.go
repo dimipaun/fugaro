@@ -37,7 +37,7 @@ var (
 // Shard is one named test shard (spec §1): a list of lines (Run) run when its
 // conditions (When) match, with the shard's own reports and rerun syntax over
 // the workflow's. It is the decoded form of one mapping of a version-2 test
-// list, and of a layer profile's test list of the same shape (T2).
+// list, and of a layer template's test list of the same shape (T2).
 type Shard struct {
 	Name        string       `yaml:"name" json:"name"`
 	Run         []string     `yaml:"run" json:"run"`
@@ -208,7 +208,7 @@ func validateBuildShards(p string, shards []Shard) []Problem {
 }
 
 // validateShards reports a shard list's problems, each at p[i].<field>: p is
-// the commands.test path of the workflow or layer profile the list belongs to.
+// the commands.test path of the workflow or layer template the list belongs to.
 // The rules are R2's.
 func validateShards(p string, shards []Shard) []Problem {
 	var ps []Problem

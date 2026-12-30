@@ -38,9 +38,9 @@ func TestCacheEntryRollover(t *testing.T) {
 		t.Fatalf("rollover daily: want a problem naming week, month or none, got %v", problems)
 	}
 	prof := func(entry string) string {
-		return layerHead + "profiles:\n  p:\n    cache: [ " + entry + " ]\n"
+		return layerHead + "templates:\n  p:\n    cache: [ " + entry + " ]\n"
 	}
-	if got := layerProblems(t, prof("{ key: [go.sum], paths: [~/go/pkg/mod], rollover: daily }")); !strings.Contains(got, "profiles.p.cache[0].rollover: must be week, month or none") {
+	if got := layerProblems(t, prof("{ key: [go.sum], paths: [~/go/pkg/mod], rollover: daily }")); !strings.Contains(got, "templates.p.cache[0].rollover: must be week, month or none") {
 		t.Fatalf("layer rollover daily: got %q", got)
 	}
 	mustLayer(t, prof("{ key: [go.sum], paths: [~/go/pkg/mod], rollover: week }"))
@@ -72,16 +72,16 @@ func TestCacheEntryWarm(t *testing.T) {
 	}
 }
 
-// TestProfileCacheWarmIsExecutable: a profile whose only shell is a cache
+// TestTemplateCacheWarmIsExecutable: a template whose only shell is a cache
 // entry's warm runs shell, so publishing it needs --executable-changes (R6).
-func TestProfileCacheWarmIsExecutable(t *testing.T) {
-	withWarm := mustLayer(t, layerHead+"profiles:\n  p:\n    cache: [ { key: [go.sum], paths: [~/go/pkg/mod], warm: go mod download } ]\n")
-	if !withWarm.Profiles["p"].HasExecutable() {
-		t.Error("a profile whose cache entry sets warm has HasExecutable() = false")
+func TestTemplateCacheWarmIsExecutable(t *testing.T) {
+	withWarm := mustLayer(t, layerHead+"templates:\n  p:\n    cache: [ { key: [go.sum], paths: [~/go/pkg/mod], warm: go mod download } ]\n")
+	if !withWarm.Templates["p"].HasExecutable() {
+		t.Error("a template whose cache entry sets warm has HasExecutable() = false")
 	}
-	withoutWarm := mustLayer(t, layerHead+"profiles:\n  p:\n    cache: [ { key: [go.sum], paths: [~/go/pkg/mod] } ]\n")
-	if withoutWarm.Profiles["p"].HasExecutable() {
-		t.Error("a profile whose cache entry sets no warm has HasExecutable() = true")
+	withoutWarm := mustLayer(t, layerHead+"templates:\n  p:\n    cache: [ { key: [go.sum], paths: [~/go/pkg/mod] } ]\n")
+	if withoutWarm.Templates["p"].HasExecutable() {
+		t.Error("a template whose cache entry sets no warm has HasExecutable() = true")
 	}
 }
 
@@ -115,19 +115,19 @@ func TestCacheEntryWarmList(t *testing.T) {
 		t.Errorf("v1 list: got %v", ps)
 	}
 	lay := func(version, warm string) string {
-		return "version: " + version + "\nproject: acme\ngcp_project: acme-fugaro\nprofiles:\n  p:\n    cache: [ { key: [go.sum], paths: [~/go/pkg/mod], warm: " + warm + " } ]\n"
+		return "version: " + version + "\nproject: acme\ngcp_project: acme-fugaro\ntemplates:\n  p:\n    cache: [ { key: [go.sum], paths: [~/go/pkg/mod], warm: " + warm + " } ]\n"
 	}
 	l := mustLayer(t, lay("2", "[go mod download, go vet ./...]"))
-	if got, want := string(l.Profiles["p"].Cache[0].Warm), joinCommand([]string{"go mod download", "go vet ./..."}); got != want {
+	if got, want := string(l.Templates["p"].Cache[0].Warm), joinCommand([]string{"go mod download", "go vet ./..."}); got != want {
 		t.Errorf("layer Warm = %q, want %q", got, want)
 	}
-	if !l.Profiles["p"].HasExecutable() {
+	if !l.Templates["p"].HasExecutable() {
 		t.Error("v2 layer warm list is not executable")
 	}
-	if got := layerProblems(t, lay("2", "go mod download")); !strings.Contains(got, "profiles.p.cache[0].warm: must be a list of lines") {
+	if got := layerProblems(t, lay("2", "go mod download")); !strings.Contains(got, "templates.p.cache[0].warm: must be a list of lines") {
 		t.Errorf("layer v2 string: %q", got)
 	}
-	if got := layerProblems(t, lay("1", "[go mod download]")); !strings.Contains(got, "profiles.p.cache[0].warm: is a list of lines; write version: 2") {
+	if got := layerProblems(t, lay("1", "[go mod download]")); !strings.Contains(got, "templates.p.cache[0].warm: is a list of lines; write version: 2") {
 		t.Errorf("layer v1 list: %q", got)
 	}
 }

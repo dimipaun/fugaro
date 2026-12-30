@@ -1137,10 +1137,10 @@ func TestUpdateEngineMoveCutsDefaultsThePublishedLayerDropped(t *testing.T) {
 // whole difference between the two layers — so the publish merges against it.
 // Recording the published generation instead writes the file over the layer
 // whole, silently reverting the teammate (#7146).
-func TestUpdateEngineMoveKeepsATeammateProfileBesideTheCut(t *testing.T) {
+func TestUpdateEngineMoveKeepsATeammateTemplateBesideTheCut(t *testing.T) {
 	r := newEnginesMoveRig(t, "")
 	pub := r.lostDefaults(t, enginesMoveBlock, "  svc:\n", "  svc:\n    description: the service\n")
-	r.replaceLayer(t, strings.Replace(pub, "profiles:\n", "profiles:\n  web:\n    description: teammate web\n", 1))
+	r.replaceLayer(t, strings.Replace(pub, "templates:\n", "templates:\n  web:\n    description: teammate web\n", 1))
 
 	all := r.update(t)
 	for _, bad := range []string{"another publisher changed", "changed here and in the bucket"} {
@@ -2727,13 +2727,13 @@ func TestUpdateEngineMoveStaleMachineAndATeammatesEngine(t *testing.T) {
 // states no defaults, and this machine took everything else out of its file:
 // cut of its defaults, the file is the shell a created layer starts from,
 // which every reader used to take for no file of the owner's and seed from the
-// published layer — undoing this machine's unpublished removal of the profiles
-// and default_profile. The cut file descends from a published layer (the config
+// published layer — undoing this machine's unpublished removal of the templates
+// and default_template. The cut file descends from a published layer (the config
 // records its generation), so it is the owner's document: the removal stands.
 // It is an executable one, which `fugaro update` never publishes, so the update
 // refuses and names the door that does — and that door merges both removals.
 func TestUpdateEngineMoveCutsTheFileToTheShell(t *testing.T) {
-	const rest = "profiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
+	const rest = "templates:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_template: svc\n"
 	r := newEnginesMoveRig(t, "")
 	r.update(t)
 	r.update(t)
@@ -2778,7 +2778,7 @@ func TestUpdateEngineMoveCutsTheFileToTheShell(t *testing.T) {
 	}
 
 	// The door the refusal names merges both removals: this machine's of the
-	// profiles and default_profile, the teammate's of the defaults. The repos
+	// templates and default_template, the teammate's of the defaults. The repos
 	// file and the published layer are the anchor keys alone.
 	oldCloud := openCloudBucket
 	t.Cleanup(func() { openCloudBucket = oldCloud })

@@ -52,7 +52,7 @@ workflows:
 `
 
 // projectJobProfiledRepoYAML is projectJobAnchoredRepoYAML whose workflow takes
-// one of the layer's workflow templates (`profile:`, the layer's own selection;
+// one of the layer's workflow templates (`template:`, the layer's own selection;
 // job_profile is the published policy's job). A file that names a template
 // resolves only over a layer that defines it, which is what makes the carried
 // layer the one that decides whether this checkout resolves at all.
@@ -64,7 +64,7 @@ git:
   base_branch: main
 workflows:
   web:
-    profile: p
+    template: p
     commands:
       build: sh build.sh
       test: sh test.sh

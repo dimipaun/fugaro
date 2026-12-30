@@ -3,5 +3,5 @@ project: aurora
 gcp_project: proj-1234
 git: { base_branch: develop }
 workflows:
-  api: { profile: java-service }
+  api: { template: java-service }
   tool: { commands: { build: make, test: make test } }

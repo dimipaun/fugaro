@@ -113,8 +113,8 @@ const (
 	GroupRepositories MetaGroup = "Repositories"
 	// GroupWorkflows is one repository's build and test: `workflows.*`.
 	GroupWorkflows MetaGroup = "Workflows"
-	// GroupProfiles is the project layer's own file: `layer.*`.
-	GroupProfiles MetaGroup = "Profiles"
+	// GroupTemplates is the project layer's own file: `layer.*`.
+	GroupTemplates MetaGroup = "Templates"
 	// GroupCredentials is what a model call goes out on: `credentials.`,
 	// `default_claude_account`, `claude_account_auto`, `subscription_spread`,
 	// `verifier_accounts` and `personal_workspace_tokens`.
@@ -138,7 +138,7 @@ const (
 // group added here is a section the panel grows and a group named nowhere here
 // is refused where its family is loaded.
 var MetaGroups = []MetaGroup{
-	GroupRuns, GroupBudget, GroupRepositories, GroupWorkflows, GroupProfiles,
+	GroupRuns, GroupBudget, GroupRepositories, GroupWorkflows, GroupTemplates,
 	GroupCredentials, GroupReviews, GroupFollowups, GroupWatching, GroupMachine,
 }
 

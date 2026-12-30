@@ -248,10 +248,10 @@ governance: { review_ratio: 20 }
 defaults:
   git: { provider: github }
   agent: {}
-profiles:
+templates:
   svc:
     commands: { build: sh build.sh, test: sh test.sh }
-default_profile: svc
+default_template: svc
 `
 
 // executableEdit is testProjectLayer with a command changed: what the
@@ -262,10 +262,10 @@ gcp_project: proj-1234
 defaults:
   git: { provider: github }
   agent: {}
-profiles:
+templates:
   svc:
     commands: { build: sh build.sh, test: sh test-all.sh }
-default_profile: svc
+default_template: svc
 `
 
 // TestUpdateSeedWritesNothingWhenTheLocalFileExists: an owner's file is never

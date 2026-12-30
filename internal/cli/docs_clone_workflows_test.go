@@ -311,8 +311,9 @@ func TestChecklistHasCheck38(t *testing.T) {
 
 	// ... every source the recording block can record, not only the two the
 	// Restore used to branch on. SourceOf returns "repo", "default", "project"
-	// and "profile <name>" (internal/config/resolve.go's SourceOf/SourceProfile),
-	// and a `checkout:` the project layer or a profile sets is not in the
+	// and "template <name>" (internal/config/resolve.go's SourceOf/SourceTemplate; the
+	// record of Check 38 keeps the word it had then, `profile <name>`),
+	// and a `checkout:` the project layer or a template sets is not in the
 	// sandbox's own file at all — the case the old two-branch Restore read as
 	// "default" and then dropped a key that was never there.
 	for _, want := range []string{

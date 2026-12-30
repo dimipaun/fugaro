@@ -194,12 +194,12 @@ var (
 
 // abLaunchLayerText is the published layer with the ab: block it is given: the
 // block is the one thing a fixture about a skip varies, and everything else —
-// the champion's coder and the profile that resolves the layer — is what a
+// the champion's coder and the template that resolves the layer — is what a
 // launch of this project reads either way.
 func abLaunchLayerText(block string) string {
 	return "defaults:\n  agent: { models: { coder: " + abLaunchChampion + " } }\n" +
 		block + "\n" +
-		"default_profile: web\nprofiles:\n  web: { commands: { build: make, test: make test } }\n"
+		"default_template: web\ntemplates:\n  web: { commands: { build: make, test: make test } }\n"
 }
 
 // abLaunchFixture is a project whose fakes the launcher can drive end to end.
@@ -212,14 +212,14 @@ type abLaunchFixture struct {
 	db     *gcpfake.RTDB
 }
 
-// abLaunchPolicy is the policy the fixture publishes: one github profile, every
+// abLaunchPolicy is the policy the fixture publishes: one github template, every
 // acme repository admitted and the mapping that places acme/app's web workflow
 // on its job.
 const abLaunchPolicy = `{"version":16,"allow_repos":["github/acme/*"],` +
 	`"workflow_images":{"github%2Facme%2Fapp%2Fweb":"app-web"},` +
 	`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 
-// abLaunchRepoYAML is the checkout's fugaro.yaml: the layer's web profile as the web workflow. agent.recipe is set so
+// abLaunchRepoYAML is the checkout's fugaro.yaml: the layer's web template as the web workflow. agent.recipe is set so
 // that --recipe default is carried in the task, which the pair planner needs to sample it.
 const abLaunchRepoYAML = `version: 1
 project: aurora
@@ -230,7 +230,7 @@ git:
 agent: { recipe: default }
 workflows:
   web:
-    profile: web
+    template: web
 `
 
 func newABLaunch(t *testing.T) *abLaunchFixture {

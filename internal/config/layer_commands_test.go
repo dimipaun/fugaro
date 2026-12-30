@@ -7,7 +7,7 @@ import (
 )
 
 // layer_commands_test.go is T2's tests (docs/command-lists/implementation-plan.md):
-// the project layer's own version 2, where a profile's six commands are lists
+// the project layer's own version 2, where a template's six commands are lists
 // of lines (R4). The layer has its own version and no conversion chain (F1), and
 // R3's rule is judged on each file's own tree before any merge (F9).
 
@@ -15,7 +15,7 @@ import (
 const layerV1 = `version: 1
 project: acme
 gcp_project: acme-fugaro
-profiles:
+templates:
   svc:
     commands:
       build: make
@@ -27,7 +27,7 @@ profiles:
 const layerV2 = `version: 2
 project: acme
 gcp_project: acme-fugaro
-profiles:
+templates:
   svc:
     commands:
       build: [make]
@@ -41,7 +41,7 @@ profiles:
 // joined text verbatim (R4, F8).
 func TestLayerV1CommandsUnchanged(t *testing.T) {
 	l := mustLayer(t, layerV1)
-	c := l.Profiles["svc"].Commands
+	c := l.Templates["svc"].Commands
 	if c.Build != "make" || c.Test != "make test" {
 		t.Errorf("commands = %+v, want the strings the layer wrote", c)
 	}
@@ -56,7 +56,7 @@ func TestLayerV1CommandsUnchanged(t *testing.T) {
 // every reader below the decoder is unchanged (R4, R1).
 func TestLayerV2CommandLists(t *testing.T) {
 	l := mustLayer(t, layerV2)
-	c := l.Profiles["svc"].Commands
+	c := l.Templates["svc"].Commands
 	if c.Build != "make" {
 		t.Errorf("build = %q, want the one-item list's item verbatim", c.Build)
 	}
@@ -69,19 +69,19 @@ func TestLayerV2CommandLists(t *testing.T) {
 	}
 }
 
-// TestLayerV2StringRefused: a version-2 layer refuses a string in a profile's
+// TestLayerV2StringRefused: a version-2 layer refuses a string in a template's
 // six command keys, naming the list to write (R3), on the layer's own tree.
 func TestLayerV2StringRefused(t *testing.T) {
 	got := layerProblems(t, `version: 2
 project: acme
 gcp_project: acme-fugaro
-profiles:
+templates:
   svc:
     commands:
       build: make
       test: make test
 `)
-	for _, want := range []string{"profiles.svc.commands.build", "must be a list of lines", "write build: [make]"} {
+	for _, want := range []string{"templates.svc.commands.build", "must be a list of lines", "write build: [make]"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("problems %q, want one containing %q", got, want)
 		}
@@ -89,26 +89,26 @@ profiles:
 }
 
 // TestLayerV1ListNamesVersion2 is R3's rule the other way: a version-1 layer
-// refuses a list in a profile's six command keys, naming the version that reads
+// refuses a list in a template's six command keys, naming the version that reads
 // it.
 func TestLayerV1ListNamesVersion2(t *testing.T) {
 	got := layerProblems(t, `version: 1
 project: acme
 gcp_project: acme-fugaro
-profiles:
+templates:
   svc:
     commands:
       build: [make]
 `)
-	if !strings.Contains(got, "profiles.svc.commands.build") || !strings.Contains(got, "write version: 2") {
+	if !strings.Contains(got, "templates.svc.commands.build") || !strings.Contains(got, "write version: 2") {
 		t.Errorf("problems %q, want the list refused naming version 2", got)
 	}
 }
 
-// TestLayerV2WorkflowListReplacesProfileList: a workflow's own command list
-// replaces the profile's, key by key, as it does at version 1 (resolve.go's
-// overlay), while a command the workflow leaves out keeps the profile's.
-func TestLayerV2WorkflowListReplacesProfileList(t *testing.T) {
+// TestLayerV2WorkflowListReplacesTemplateList: a workflow's own command list
+// replaces the template's, key by key, as it does at version 1 (resolve.go's
+// overlay), while a command the workflow leaves out keeps the template's.
+func TestLayerV2WorkflowListReplacesTemplateList(t *testing.T) {
 	l := mustLayer(t, layerV2)
 	repo := `version: 2
 project: acme
@@ -116,7 +116,7 @@ gcp_project: acme-fugaro
 git: { provider: github }
 workflows:
   server:
-    profile: svc
+    template: svc
     commands:
       test: [make integration]
 `
@@ -126,15 +126,15 @@ workflows:
 	}
 	c := cfg.Workflows["server"].Commands
 	if c.Test != "make integration" {
-		t.Errorf("test = %q, want the workflow's own list to replace the profile's", c.Test)
+		t.Errorf("test = %q, want the workflow's own list to replace the template's", c.Test)
 	}
 	if c.Build != "make" {
-		t.Errorf("build = %q, want the profile's command the workflow does not set", c.Build)
+		t.Errorf("build = %q, want the template's command the workflow does not set", c.Build)
 	}
 	if got := res.SourceOf("workflows.server.commands.test"); got != SourceRepo {
 		t.Errorf("SourceOf(test) = %q, want %q", got, SourceRepo)
 	}
-	if got := res.SourceOf("workflows.server.commands.build"); got != SourceProfile("svc") {
-		t.Errorf("SourceOf(build) = %q, want %q", got, SourceProfile("svc"))
+	if got := res.SourceOf("workflows.server.commands.build"); got != SourceTemplate("svc") {
+		t.Errorf("SourceOf(build) = %q, want %q", got, SourceTemplate("svc"))
 	}
 }

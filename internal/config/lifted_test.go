@@ -96,7 +96,7 @@ func TestLiftedKeysAreNotMCRsRetiredKeys(t *testing.T) {
 		// The project is the only layer a lifted key has left, an override
 		// beside it where the key is a run's own (agent.model), and none at all
 		// where what replaces it is another path (ab.rate's ab.repos). A row
-		// admitting anything else — a profile — would be a document the key
+		// admitting anything else — a template — would be a document the key
 		// could still decide through.
 		if row.In != InProject && row.In != InProject|InOverride && row.In != InNoLayer {
 			t.Errorf("%s is lifted out of a repository's file, and its Scopes row admits %v: the project is the only layer the key has left, or none at all", got.Key, row.In)

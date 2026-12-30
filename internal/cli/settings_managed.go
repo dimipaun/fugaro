@@ -72,12 +72,12 @@ import (
 // settingsResolveTarget knows the layer, so a key nobody decided about is
 // refused before the gate is asked.
 //
-// The executable keys are NOT one of those: the project layer's profiles carry
-// them (`layer.profiles.*.commands.*`, `layer.profiles.*.image.apt`,
-// `layer.profiles.*.image.setup`), and a `--layer project` write is exactly a
+// The executable keys are NOT one of those: the project layer's templates carry
+// them (`layer.templates.*.commands.*`, `layer.templates.*.image.apt`,
+// `layer.templates.*.image.setup`), and a `--layer project` write is exactly a
 // document this gate judges. So spec §4.2's executable-key guard belongs here,
-// and settingsProfilesRule is it: every key of the project layer's profiles
-// block is refused, whatever the command line says, because a profile is where
+// and settingsTemplatesRule is it: every key of the project layer's templates
+// block is refused, whatever the command line says, because a template is where
 // a build script, an apt package or a command lives. This is the one place
 // AG3's "every key" is narrower than it reads: `--executable-changes` stays a
 // person's (D3455), so the block it guards stays a person's too.
@@ -367,11 +367,11 @@ func settingsManagedVerdict(ctx context.Context, g *managedGate, marker string, 
 		judge(settingsKeepRule, keep)
 	}
 	if target.kind == settingsDocLayer {
-		// The project layer's own rule: `layer.profiles.*` is a row whose only
+		// The project layer's own rule: `layer.templates.*` is a row whose only
 		// store is that file. Judged anywhere else it would name a check that
 		// never ran, for the reason the stale rule is written into the record
 		// only where it ran.
-		judge(settingsProfilesRule, settingsProfilesRefusal(key))
+		judge(settingsTemplatesRule, settingsTemplatesRefusal(key))
 	}
 	judge(settingsReservedRule, settingsReservedRefusal(key))
 	if target.kind == settingsDocLayer {
@@ -414,16 +414,16 @@ const (
 	// settingsSamplingRefusal's, which is the same sentence the write path's
 	// fence prints where no gate is read, so the two doors say one thing.
 	settingsKeepRule = "the write raises no budget and widens no allow_data_to, the directions a coding agent's session may not make (D3425)"
-	// settingsProfilesRule is spec §4.2's executable-key guard over the project
-	// layer's profiles block. The keys it protects are the ones that run as
+	// settingsTemplatesRule is spec §4.2's executable-key guard over the project
+	// layer's templates block. The keys it protects are the ones that run as
 	// shell — a build script, an apt package, a command — and they are
-	// reachable only through a profile, which is why the rule is written over
+	// reachable only through a template, which is why the rule is written over
 	// the block rather than over a list of key names a later release could
 	// grow past. It is the one settings class the agent's reach does not cover
 	// besides the keep rule, and for D3455's reason: `--executable-changes` is
-	// a person's word, and a profile is where the code that word is about
+	// a person's word, and a template is where the code that word is about
 	// lives.
-	settingsProfilesRule = "the write is no key of the project layer's profiles, which carry the keys that run as shell (spec §4.2)"
+	settingsTemplatesRule = "the write is no key of the project layer's templates, which carry the keys that run as shell (spec §4.2)"
 	// settingsReservedRule is the plan's §2 settings row for the keys that
 	// carry a value rather than a bound: a secret or a token no coding agent's
 	// session writes, whatever the registry says about them (spec §4.2, and
@@ -446,7 +446,7 @@ const (
 // settingsManagedKeys is the list the settings door's allowlist WAS (D1027):
 // the two review-round keys a coding agent's session was admitted, and nothing
 // else. D3425 as amended lifted that allowlist — a session may write every key
-// now except the keep class and a profile — so what is left of it here is the
+// now except the keep class and a template — so what is left of it here is the
 // PUBLISH door's list (config_publish_managed.go, its own admission), which
 // AG4b lifts in its turn. It is kept as one var because the two doors read one
 // vocabulary of keys, and the sentence the publish door refuses with names it.
@@ -470,21 +470,21 @@ func settingsManagedAdmits(key string) bool {
 	return false
 }
 
-// settingsProfilesRefusal is the executable-key refusal over the project
-// layer's profiles block: every key under it, or "".
+// settingsTemplatesRefusal is the executable-key refusal over the project
+// layer's templates block: every key under it, or "".
 //
-// The block is refused whole rather than key by key. A profile is one unit —
-// `default_profile` names one and a repository selects one — and the keys that
-// run as shell are inside it beside the profile's scope, its cache paths and
-// its timeouts, so a rule that admitted the profile's harmless members would
+// The block is refused whole rather than key by key. A template is one unit —
+// `default_template` names one and a repository selects one — and the keys that
+// run as shell are inside it beside the template's scope, its cache paths and
+// its timeouts, so a rule that admitted the template's harmless members would
 // be a rule that admitted the block's own name and then had to be right about
 // every member a later release adds to it. `HasExecutable` (SD4) makes the
 // same call from the other side.
-func settingsProfilesRefusal(key string) string {
-	if !strings.HasPrefix(key, "layer.profiles.") {
+func settingsTemplatesRefusal(key string) string {
+	if !strings.HasPrefix(key, "layer.templates.") {
 		return ""
 	}
-	return ruleSaid(settingsProfilesRule, fmt.Sprintf("the project layer's %s is a profile key, and a profile is where a build script, an apt package and a command live beside the scope of every repository that uses it: no coding agent's session writes one, whatever the command line says, and the project's owner writes it at their own terminal", safetext.Field(key)))
+	return ruleSaid(settingsTemplatesRule, fmt.Sprintf("the project layer's %s is a template key, and a template is where a build script, an apt package and a command live beside the scope of every repository that uses it: no coding agent's session writes one, whatever the command line says, and the project's owner writes it at their own terminal", safetext.Field(key)))
 }
 
 // settingsRounds is a round count as a number, false for anything this rule

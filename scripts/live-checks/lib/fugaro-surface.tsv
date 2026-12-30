@@ -594,9 +594,9 @@ flag	config init	bool	-h	--help
 flag	config init	value		--base-branch
 flag	config init	value		--config
 flag	config init	value		--gcp-project
-flag	config init	value		--profile
 flag	config init	value		--project
 flag	config init	value		--region
+flag	config init	value		--template
 flag	config list	bool		--json
 flag	config list	bool	-h	--help
 flag	config publish	bool		--executable-changes

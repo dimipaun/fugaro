@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// publishAtProblems parses one publications entry, with extra keys, in a workflow and in a profile.
+// publishAtProblems parses one publications entry, with extra keys, in a workflow and in a template.
 func publishAtProblems(t *testing.T, extra string) (pubs []Publication, problems [][]Problem) {
 	t.Helper()
 	add := func(doc string) []byte {
@@ -18,7 +18,7 @@ func publishAtProblems(t *testing.T, extra string) (pubs []Publication, problems
 	}
 	l, lps := ParseProjectRepos(add(releasedLayer), ReposAnchor{Project: "acme", GCPProject: "acme-gcp"})
 	if l != nil {
-		pubs = append(pubs, l.Profiles["web"].Publications...)
+		pubs = append(pubs, l.Templates["web"].Publications...)
 	}
 	return pubs, [][]Problem{ps, lps}
 }

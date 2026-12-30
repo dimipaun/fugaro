@@ -83,7 +83,7 @@ func checkLaunchWorkflowSecrets(ctx context.Context, env *cloudEnv, data []byte,
 	}
 	cfg, _, ps := config.Resolve(data, l)
 	if len(ps) > 0 {
-		return nil // the file does not resolve: announceProfileCommands says so, and there is no secret to read
+		return nil // the file does not resolve: announceTemplateCommands says so, and there is no secret to read
 	}
 	_, wf, err := cfg.SelectWorkflow(spec.Workflow)
 	if err != nil {

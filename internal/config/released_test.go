@@ -9,7 +9,7 @@ import (
 const releasedLayer = `version: 2
 project: acme
 gcp_project: acme-gcp
-profiles:
+templates:
   web:
     commands: {test: [echo test]}
     publications:
@@ -33,7 +33,7 @@ func TestPublicationReleased(t *testing.T) {
 	if len(ps) != 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}
-	if got := l.Profiles["web"].Publications[0].Released; !slices.Equal(got, want) {
+	if got := l.Templates["web"].Publications[0].Released; !slices.Equal(got, want) {
 		t.Fatalf("layer released = %q", got)
 	}
 }
