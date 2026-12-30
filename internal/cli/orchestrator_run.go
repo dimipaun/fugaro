@@ -919,14 +919,19 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 			return prov.PullRequest(ctx, pr)
 		},
 		ladderRuns: func(ctx context.Context, item string) ([]string, error) {
-			log, err := orchestrator.ReadAudit(ctx, d.db, d.id, 0)
+			log := orchestratorLadderReader{triage.Read.(*orchestratorTriage)}
 			var runs []string
-			for _, e := range log.Entries {
-				if e.Subject == item && e.RunID != "" {
-					runs = append(runs, e.RunID)
+			// Line by line: the whole log has no bound.
+			for _, line := range orchestrator.LadderRunLines(item) {
+				run, err := log.LoggedRun(ctx, line)
+				if err != nil {
+					return nil, err
+				}
+				if run != "" {
+					runs = append(runs, run)
 				}
 			}
-			return runs, err
+			return runs, nil
 		},
 		// The ticket behind an item is read through the installation's
 		// credentials service (B9, D2720), and the one write a launch may
