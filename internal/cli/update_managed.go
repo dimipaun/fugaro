@@ -624,9 +624,22 @@ func (r *initRun) gateStep(ctx context.Context, t *tf.TF, imports []tf.ImportKey
 	if err != nil {
 		return true, &initflow.GatedError{Reason: gateUnreadable, Err: err, Refusal: initflow.GateRefusedUnread}
 	}
+	own := slices.Concat(upgrade, identity, retired)
+	var plan tf.Plan
+	if err := json.Unmarshal(doc, &plan); err != nil {
+		return true, &initflow.GatedError{Reason: gateUnreadable, Err: err, Refusal: initflow.GateRefusedUnread}
+	}
+	judged := tf.WithoutRemovals(&plan, own)
+	people, err := r.removedPeople(ctx, judged)
+	if err != nil {
+		return true, &initflow.GatedError{Reason: err.Error(), Err: err, Refusal: initflow.GateRefusedUnread}
+	}
+	// InFlight stays empty: the gate would refuse the removal it names rather than
+	// defer the root, as the guard does.
+	facts := tf.RemovalFacts{People: people}
 	verdict, err := managedmode.Gate(ctx, infra.PlanFile, managedmode.Spec{
 		Project: r.projectName, GCPProject: r.gcpProject,
-		Cover: cover, Imports: imports, TF: t, Upgrade: append(append(slices.Clone(upgrade), identity...), retired...),
+		Cover: cover, Imports: imports, TF: t, Upgrade: own, Removal: facts,
 	})
 	if err != nil {
 		// A plan terraform cannot read is never admitted (managed.Gate's own
@@ -670,17 +683,27 @@ func (r *initRun) gateStep(ctx context.Context, t *tf.TF, imports []tf.ImportKey
 	// the same rendering the record of an apply uses, so a finding reads the
 	// same way wherever it is filed.
 	warnings := managedmode.RuleLines(verdict.Warnings)
+	admitted := admittedRules(upgrade, identity, retired, len(warnings) > 0)
+	if len(people) > 0 {
+		admitted = append(admitted, "the people whose grants the plan removes are recorded as removed at "+PathRemoved+" (D3454): "+safetext.FieldListLine(unrecordedPeople(judged, nil)))
+	}
 	var conv managedmode.Converge
 	switch {
 	case !verdict.OK:
 		conv = managedmode.ConvergeRefusedWithWarnings(doc, managedmode.RuleLines(verdict.Refusals), warnings)
 	case len(warnings) == 0:
-		conv = managedmode.ConvergeAdmitted(doc, admittedRules(upgrade, identity, retired, false))
+		conv = managedmode.ConvergeAdmitted(doc, admitted)
 	default:
-		conv = managedmode.ConvergeWarned(doc, admittedRules(upgrade, identity, retired, true), warnings)
+		conv = managedmode.ConvergeWarned(doc, admitted, warnings)
 	}
 	m, err := g.g.admit(ctx, conv)
 	if err != nil {
+		if gateRefusalOf(err) == initflow.GateRefusedPlan && !slices.ContainsFunc(verdict.Refusals, func(ref managedmode.Refusal) bool { return ref.Gate != guardGate }) {
+			if one, command := r.unrecordedRefusal(ctx, judged, facts); one != nil {
+				return true, &initflow.GatedError{Reason: one.Error(), Err: err, Refusal: initflow.GateRefusedDelete,
+					Owner: initflow.Left{Kind: initflow.LeftCommand, Text: one.Error(), Commands: []string{command, r.o.doorProgram()}}}
+			}
+		}
 		return true, r.gateRefused(err, verdict)
 	}
 	if len(warnings) > 0 {
@@ -1121,6 +1144,9 @@ const gateUnreadable = "the managed gate did not admit this step: the document i
 // delete list and no cover table can clear it.
 const retireGate = "retire"
 
+// guardGate is internal/managed's own name for its removal rule.
+const guardGate = "guard"
+
 // projectJobRefusal is infra's project-job rule as the gate asks it, "" when the
 // plan does not carry one: a plan that deletes or replaces the Cloud Run job of
 // a project module refuses, and it is D1549's kind of rule rather than D1545's.
@@ -1159,12 +1185,13 @@ func projectJobRefusal(doc []byte) string {
 // (refusedReasons) when the gate reached a verdict, and says the read failed
 // rather than blaming a cover that read nothing when it did not (gateRefusalOf).
 //
-// No refusal leaves a command any more. A removal the owner's flag admitted was
+// No refusal here leaves a command; the one that does, a person's grant nobody
+// recorded removing, is gateStep's own (unrecordedRefusal). A removal the
+// owner's flag admitted was
 // theirs to approve (D1012's delete-left), and DG2 took the flag away: a
 // removal is judged by what it deletes (D3430), a recreatable one needs no
 // approval and an irreplaceable one is refused whatever a person approves, so
-// there is no command left to offer and GateRefusedDelete is produced nowhere.
-// The value stays until the delete list's own library leaves (DG1b, DG1c).
+// there is no command left to offer.
 func (r *initRun) gateRefused(err error, verdict managedmode.Verdict) *initflow.GatedError {
 	refusal := gateRefusalOf(err)
 	if refusal != initflow.GateRefusedPlan {

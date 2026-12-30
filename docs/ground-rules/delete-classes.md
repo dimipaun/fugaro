@@ -29,10 +29,13 @@ the answer DG1a moves that gate onto.
   one of those only when `people` records that member's removal — the roster DG5 writes when a
   membership command revokes what it can reach (D3454), matched by the same folded comparison, over
   the whole member text, that `cli.RemovalRecorded` makes, so the spelling a member was recorded in is
-  not what decides it. D3123 admits a `serviceAccount:` roster entry like a person's, so the same
-  record admits a service account outside Fugaro's own set. A grant a command could not reach is then
-  removed by the owning member's own `update`. A principal that is neither — a group, a domain, a
-  public member — is refused.
+  not what decides it. The record is `config/admin/access_removed`: `user revoke`, a demoting
+  `user grant`, `user offboard` and every `workspace` command that takes a project role away write it.
+  `update` reads it only for a plan that removes a person's grant, and an unreadable record refuses that
+  plan. A grant a command could not reach is then removed by the owning member's own `update`, and the
+  refusal of an unrecorded person names the command that records them. No command records a service
+  account outside Fugaro's own set (D3123) or a group, so removing one is refused, as is a domain or a
+  public member.
 - **actAs on a job account** is the one grant whose member rule is set aside (BR5, R16, D3102 as
   amended): a launcher's `roles/iam.serviceAccountUser` on a service account Fugaro made for a job — a
   per-repository run account or a shared project job account, the `fugaro-<readable>-<8 hex>` shape — is
