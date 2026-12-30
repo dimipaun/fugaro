@@ -319,12 +319,11 @@ type BelowError struct {
 }
 
 // Error is the refusal on one line, for a JSON field and the
-// orchestrator daemon's report; a terminal gets Screen. It names update-skills
-// and not `fugaro update`: an update is what raised the stamp, so this machine
-// is what is behind.
+// orchestrator daemon's report; a terminal gets Screen. `fugaro update` is
+// the fix for everyone: for a known non-admin it touches their machine alone.
 func (e *BelowError) Error() string {
 	return fmt.Sprintf(
-		"this project requires fugaro %s or newer (set by fugaro update on %s) and this is %s, so nothing was done: upgrade with %s, then run fugaro update-skills",
+		"this project requires fugaro %s or newer (set by fugaro update on %s) and this is %s, so nothing was done: upgrade with %s, then run fugaro update",
 		e.Stamp.Min, e.Stamp.SetAt.UTC().Format("2006-01-02"), e.Version, updatecheck.BrewCommand)
 }
 
@@ -337,6 +336,6 @@ func (e *BelowError) Warning() string { return "Warning: this" + e.screen() }
 
 func (e *BelowError) screen() string {
 	return fmt.Sprintf(
-		" project requires fugaro CLI %s or newer, and the current version is %s\n\nTo upgrade:\n  %s\n  fugaro update-skills",
+		" project requires fugaro CLI %s or newer, and the current version is %s\n\nTo upgrade:\n  %s\n  fugaro update",
 		e.Stamp.Min, e.Version, updatecheck.BrewCommand)
 }
