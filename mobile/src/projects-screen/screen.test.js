@@ -268,7 +268,7 @@ test('each state of the connection has its own words, and only a fresh answer lo
     [N.LIVE, {}, /State Connected/, []],
     [N.OFFLINE, {}, /didn’t answer\. Check your connection/, []],
     [N.OFFLINE, NOTHING_READ, /didn’t answer\. Check your connection/, []],
-    [N.NEEDS_UPDATE, dataOf({ runs: null }), /Someone needs to run `fugaro update` on a computer/, []],
+    [N.NEEDS_UPDATE, dataOf({ runs: null }), /Someone needs to run “fugaro update” on a computer/, []],
     [N.UNREACHABLE, {}, /isn’t working right now/, []],
     [N.LOCKED, {}, /Unlock the phone/, []],
     [N.REVOKED, NOTHING_READ, /was removed from the project/, ['Bring it back']],

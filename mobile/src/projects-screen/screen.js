@@ -50,7 +50,7 @@ const WORDS = Object.freeze({
   [PROJECT_STATES.UNAVAILABLE]: ['Not available', 'The project’s service isn’t working right now. The app keeps trying.', null],
   [PROJECT_STATES.LOCKED]: ['Couldn’t read it', 'The phone couldn’t read this project’s keys. Unlock the phone; the app keeps trying.', null],
   [PROJECT_STATES.DAMAGED]: ['Damaged', 'This phone’s record of the project is damaged. Remove it, then ask your admin for a new invitation.', null],
-  [CONNECTION.NEEDS_UPDATE]: ['Needs an update', 'Runs can’t be shown yet. Someone needs to run `fugaro update` on a computer.', null],
+  [CONNECTION.NEEDS_UPDATE]: ['Needs an update', 'Runs can’t be shown yet. Someone needs to run “fugaro update” on a computer.', null],
   [CONNECTION.REVOKED]: ['Access ended', 'This phone was removed from the project. If you’re still on it, try to bring it back.', 'Bring it back'],
   [CONNECTION.RENEW]: ['Not connected', 'This phone is no longer connected to the project. Bring it back to connect again.', 'Bring it back'],
 });
