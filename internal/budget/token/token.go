@@ -312,7 +312,7 @@ func (c Claims) ValidateAt(now time.Time) error {
 		// a log line or a JSON document cannot carry.
 		return errors.New("budget token: invalid workflow claim")
 	case c.ProfileJob != "" && (len(c.ProfileJob) > maxFieldLen || strings.ContainsFunc(c.ProfileJob, unicode.IsControl)):
-		return errors.New("budget token: invalid profile job claim")
+		return errors.New("budget token: invalid job-shape job claim")
 	case c.Purpose != "" && c.Purpose != PurposeCode && c.Purpose != PurposeReview:
 		// A run codes or it reviews (PurposeCode, PurposeReview): a claim set
 		// naming a third purpose is refused rather than signed and left to a

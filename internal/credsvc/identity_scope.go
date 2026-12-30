@@ -562,9 +562,9 @@ func workflowJobsFor(p *projectpolicy.Policy, canonical, workflow string) []prof
 // The two refusals a profile job's ask can meet beyond the account's own
 // (D4667): each names its cause and the one that `fugaro update` settles says so.
 const (
-	refusalJobNotMapped = "this repository's runs are not launched on that profile job: run fugaro update"
+	refusalJobNotMapped = "this repository's runs are not launched on that job-shape job: run fugaro update"
 	refusalJobShape     = "that job shape does not admit this repository"
-	refusalRunJob       = "the run's profile job is not one its repository maps to: run fugaro update"
+	refusalRunJob       = "the run's job-shape job is not one its repository maps to: run fugaro update"
 )
 
 // profileJobRefusal is "" when job is the (profile, entry) the policy gives the

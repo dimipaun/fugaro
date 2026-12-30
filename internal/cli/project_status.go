@@ -946,7 +946,7 @@ func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row repo
 			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout grants the shared job account " + runInvokeRoles[0] + " on the service"}
 	}
 	return doctorCheck{ID: reposStatusRowJobGrant, OK: true, Severity: "info",
-		Problem: fmt.Sprintf("%s's profile jobs are deployed and its shared job account holds %s on the credentials service", p, runInvokeRoles[0])}
+		Problem: fmt.Sprintf("%s's job-shape jobs are deployed and its shared job account holds %s on the credentials service", p, runInvokeRoles[0])}
 }
 
 // namesCapped is the first three names and a count of the rest, so a row's line

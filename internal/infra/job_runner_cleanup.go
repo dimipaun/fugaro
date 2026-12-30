@@ -26,7 +26,7 @@ const jobRunnerRoleSuffix = "/roles/fugaroJobRunner"
 func RemoveOrchestratorJobGrant(ctx context.Context, c *Clients, gcpProject, region, hold string) (removed int, warnings []string) {
 	jobs, answered, _ := LiveProfileJobs(ctx, c, gcpProject, region)
 	if !answered {
-		return 0, []string{"the orchestrator's job grant was not removed: the profile jobs could not be listed"}
+		return 0, []string{"the orchestrator's job grant was not removed: the job-shape jobs could not be listed"}
 	}
 	member := "serviceAccount:" + OrchestratorAccountID + "@" + gcpProject + ".iam.gserviceaccount.com"
 	held := 0

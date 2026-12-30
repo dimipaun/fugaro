@@ -186,7 +186,7 @@ func profileJobKey(profile, entry string) (slug, second string) {
 // a bug, not a name to invent.
 func ProfileJobName(profile, entry string) string {
 	if entry == "" {
-		panic(fmt.Sprintf("gcp.ProfileJobName: empty entry for profile %q: every job name carries a catalog entry (F13), and fugaro-p-%s is the shape of the name before it did — pass the catalog's default entry", profile, profile))
+		panic(fmt.Sprintf("gcp.ProfileJobName: empty entry for job shape %q: every job name carries a catalog entry (F13), and fugaro-p-%s is the shape of the name before it did — pass the catalog's default entry", profile, profile))
 	}
 	slug, second := profileJobKey(profile, entry)
 	return derive(profileJobStem(profile, entry), slug, second, maxJobName, jobHashHex)

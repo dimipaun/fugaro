@@ -60,7 +60,7 @@ const ProfileJobRetiredCause = "no job shape and catalog entry names this job an
 // by their resource type and never by a word (FillFromState's own rule).
 const (
 	ProjectJobRetiredKind = "project job"
-	ProfileJobRetiredKind = "profile job"
+	ProfileJobRetiredKind = "job-shape job"
 )
 
 // WithoutOldProjectJobs returns the installation root's document vars with the
@@ -300,7 +300,7 @@ func LiveProjectJobs(ctx context.Context, c *Clients, gcpProject, region string)
 // and the retirement that finds a job of a dropped (profile, entry) pair here
 // finds it the same way a later update finds a job of a dropped triple.
 func LiveProfileJobs(ctx context.Context, c *Clients, gcpProject, region string) (jobs []LiveProjectJob, answered bool, warning string) {
-	return liveJobs(ctx, c, gcpProject, region, "profile", func(labels map[string]string) bool {
+	return liveJobs(ctx, c, gcpProject, region, "job-shape", func(labels map[string]string) bool {
 		return labels[gcp.LabelEntry] != ""
 	})
 }
