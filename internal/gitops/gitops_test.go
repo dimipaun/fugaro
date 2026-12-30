@@ -1679,23 +1679,107 @@ func TestPushCreatesRemoteBranch(t *testing.T) {
 	}
 }
 
-func TestPushOverwritesTheAgentsOwnPushAfterAmend(t *testing.T) {
-	repo, remote := setup(t)
-	if err := repo.CheckoutNewBranch(ctx, "main", "fugaro/x"); err != nil {
-		t.Fatal(err)
+// TestPushReplacesWhatTheRunPushed: a tip an earlier push of the run sent is
+// its own, whatever the agent then did to the branch and to its reflog.
+func TestPushReplacesWhatTheRunPushed(t *testing.T) {
+	pushes := map[string]func(repo *Repo, sha string) error{
+		"Push":            func(repo *Repo, sha string) error { return repo.Push(ctx, "fugaro/x", sha) },
+		"PushFastForward": func(repo *Repo, sha string) error { return repo.PushFastForward(ctx, "fugaro/x", sha) },
 	}
-	testutil.WriteFiles(t, repo.Dir, map[string]string{"a.txt": "a\n"})
-	if _, err := repo.CommitAll(ctx, "first"); err != nil {
-		t.Fatal(err)
+	rewrites := map[string]func(t *testing.T, repo *Repo){
+		"amend": func(t *testing.T, repo *Repo) {
+			testutil.Git(t, repo.Dir, "commit", "--quiet", "--amend", "-m", "amended")
+		},
+		"rebase": func(t *testing.T, repo *Repo) {
+			testutil.Git(t, repo.Dir, "checkout", "--quiet", "--detach", "origin/main")
+			localCommit(t, repo, map[string]string{"base.txt": "base\n"})
+			testutil.Git(t, repo.Dir, "rebase", "--quiet", "HEAD", "fugaro/x")
+		},
 	}
-	// The agent pushes on its own, then amends the pushed commit.
-	testutil.Git(t, repo.Dir, "push", "--quiet", "origin", "HEAD:refs/heads/fugaro/x")
-	testutil.Git(t, repo.Dir, "commit", "--quiet", "--amend", "-m", "first, amended")
-	if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
-		t.Fatal(err)
+	for name, push := range pushes {
+		for how, rewrite := range rewrites {
+			for _, lost := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, %s, answer lost %v", name, how, lost), func(t *testing.T) {
+					repo, remote := setup(t)
+					if err := repo.CheckoutNewBranch(ctx, "main", "fugaro/x"); err != nil {
+						t.Fatal(err)
+					}
+					first := localCommit(t, repo, map[string]string{"a.txt": "a\n"})
+					hook := filepath.Join(remote, "hooks", "post-receive")
+					if lost { // the host dies once the branch has moved
+						if err := os.WriteFile(hook, []byte("#!/bin/sh\nkill -9 $PPID\n"), 0o755); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := push(repo, first); (err != nil) != lost {
+						t.Fatalf("the first push: %v", err)
+					}
+					if got := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x"); got != first {
+						t.Fatalf("remote branch %s, want the first push's %s", got, first)
+					}
+					if err := os.RemoveAll(hook); err != nil {
+						t.Fatal(err)
+					}
+					rewrite(t, repo)
+					testutil.Git(t, repo.Dir, "reflog", "expire", "--expire=now", "--all")
+					if err := repo.Push(ctx, "fugaro/x", headOf(repo)); err != nil {
+						t.Fatal(err)
+					}
+					if got, want := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x"), headOf(repo); got != want {
+						t.Fatalf("remote branch %s, want the rewritten %s", got, want)
+					}
+				})
+			}
+		}
 	}
-	if got, want := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x"), testutil.Git(t, repo.Dir, "rev-parse", "HEAD"); got != want {
-		t.Fatalf("remote branch %s, want the amended %s", got, want)
+}
+
+// TestPushBelievesNoEvidenceInTheCheckout: a person's commit at the tip stays
+// theirs, whatever the agent writes in its own checkout.
+func TestPushBelievesNoEvidenceInTheCheckout(t *testing.T) {
+	visit := func(t *testing.T, repo *Repo, theirs, ours string) {
+		testutil.Git(t, repo.Dir, "reset", "--quiet", "--hard", theirs)
+		testutil.Git(t, repo.Dir, "reset", "--quiet", "--hard", ours)
+	}
+	plants := map[string]func(t *testing.T, repo *Repo, theirs, ours string){
+		"reflog": visit,
+		"HEAD moved onto it": func(t *testing.T, repo *Repo, theirs, _ string) {
+			testutil.Git(t, repo.Dir, "reset", "--quiet", "--hard", theirs)
+		},
+		"pushed while HEAD was on it": func(t *testing.T, repo *Repo, theirs, ours string) {
+			for name, push := range map[string]func(context.Context, string, string) error{"Push": repo.Push, "PushFastForward": repo.PushFastForward} {
+				if err := push(ctx, "fugaro/x", theirs); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+			}
+			visit(t, repo, theirs, ours)
+		},
+	}
+	for name, forge := range forgeries {
+		plants[name] = func(t *testing.T, repo *Repo, theirs, ours string) { forge(t, repo, ours, theirs) }
+	}
+	for name, plant := range plants {
+		t.Run(name, func(t *testing.T) {
+			repo, remote := setup(t)
+			if err := repo.CheckoutNewBranch(ctx, "main", "fugaro/x"); err != nil {
+				t.Fatal(err)
+			}
+			ours := localCommit(t, repo, map[string]string{"a.txt": "a\n"})
+			other := filepath.Join(t.TempDir(), "other")
+			testutil.Git(t, filepath.Dir(other), "clone", "--quiet", remote, other)
+			testutil.Git(t, other, "commit", "--quiet", "--allow-empty", "-m", "theirs")
+			testutil.Git(t, other, "push", "--quiet", "origin", "HEAD:refs/heads/fugaro/x")
+			theirs := testutil.Git(t, other, "rev-parse", "HEAD")
+			testutil.Git(t, repo.Dir, "fetch", "--quiet", "origin")
+			plant(t, repo, theirs, ours)
+
+			if err := repo.Push(ctx, "fugaro/x", ours); !errors.Is(err, ErrForeignTip) {
+				t.Errorf("err = %v, want ErrForeignTip", err)
+			}
+			if got := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x"); got != theirs {
+				t.Errorf("remote branch %s was overwritten (want %s)", got, theirs)
+			}
+		})
 	}
 }
 
@@ -1726,8 +1810,8 @@ func TestPushRefusesATipFromElsewhere(t *testing.T) {
 // TestPushRefusesATipFromElsewhereEvenAfterFetch: the lease must not be
 // satisfied merely because the foreign commit is present in the local
 // object store. A plain `git fetch origin` (something the agent might run
-// on its own) brings such a commit in without making it an ancestor of HEAD
-// or touching HEAD's reflog, so it must still be refused.
+// on its own) brings such a commit in without making it the run's, so it must
+// still be refused.
 func TestPushRefusesATipFromElsewhereEvenAfterFetch(t *testing.T) {
 	repo, remote := setup(t)
 	if err := repo.CheckoutNewBranch(ctx, "main", "fugaro/x"); err != nil {
@@ -2061,12 +2145,41 @@ func TestPushExistingRaceIsForeignTip(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := repo.PushExisting(ctx, "fugaro/x", headOf(repo), start)
-		if err == nil || errors.Is(err, ErrForeignTip) != moves {
+		if err == nil || errors.Is(err, ErrForeignTip) != moves || errors.Is(err, ErrMayHaveLanded) {
 			t.Fatalf("moves %v: err = %v", moves, err)
 		}
 		if moves && testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x") != main {
 			t.Fatal("the hook did not move the branch")
 		}
+	}
+}
+
+// TestPushExistingLostAnswerUnderAForeignTip: the push lands, someone pushes on
+// top and the host dies before it answers. A lost lease is no such doubt.
+func TestPushExistingLostAnswerUnderAForeignTip(t *testing.T) {
+	repo, remote := setup(t)
+	if err := repo.CheckoutNewBranch(ctx, "main", "fugaro/x"); err != nil {
+		t.Fatal(err)
+	}
+	start := localCommit(t, repo, map[string]string{"a.txt": "a\n"})
+	if err := repo.Push(ctx, "fugaro/x", start); err != nil {
+		t.Fatal(err)
+	}
+	ours := localCommit(t, repo, map[string]string{"b.txt": "b\n"})
+	if err := repo.pushCommit(ctx, "refs/heads/fugaro/x", ours, strings.Repeat("1", 40)); err == nil || !strings.Contains(err.Error(), "[rejected]") {
+		t.Fatalf("a lost lease: err = %v", err)
+	}
+	hook := "#!/bin/sh\nb=refs/heads/fugaro/x\n" +
+		"git update-ref $b $(git -c user.name=p -c user.email=p@example.com commit-tree \"$b^{tree}\" -p $b -m theirs)\nkill -9 $PPID\n"
+	if err := os.WriteFile(filepath.Join(remote, "hooks", "post-receive"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := repo.PushExisting(ctx, "fugaro/x", ours, start)
+	if !errors.Is(err, ErrForeignTip) || !errors.Is(err, ErrMayHaveLanded) {
+		t.Fatalf("err = %v, want ErrForeignTip and ErrMayHaveLanded", err)
+	}
+	if got := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x^"); got != ours {
+		t.Fatalf("the person's commit is on %s, want the run's %s", got, ours)
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // UndoneChange is a file in which a commit's change is undone. Gone is a file
@@ -130,7 +131,7 @@ func (r *Repo) UndoneSince(ctx context.Context, commits []string, start, asked, 
 			}
 		}
 	}
-	if lost, err = r.homeless(ctx, lost, differs); err != nil {
+	if lost, err = r.homeless(ctx, lost, differs, headTree); err != nil {
 		return nil, err
 	}
 	for _, l := range lost {
@@ -239,7 +240,7 @@ type lostPart struct {
 	file   *text
 	key    string // a line without which no file but a renamed one has it
 	// livesIn reports whether another file of the result has it. renamed says
-	// that file is new and each has most of the other.
+	// that file is what this one was renamed to.
 	livesIn func(t *text, renamed bool) bool
 }
 
@@ -283,14 +284,15 @@ func (c fileChange) lost(was, asked treeEntry, all *contents) (parts []lostPart)
 }
 
 // homeless are the parts that live on in no file the run added or changed: a
-// file renamed, split or joined to another keeps them. The files are read one
-// at a time, since a merge of the base can bring thousands.
-func (r *Repo) homeless(ctx context.Context, parts []lostPart, differs map[string][3]treeEntry) ([]lostPart, error) {
+// file renamed, split or joined to another keeps them. head is the result's
+// tree. The files are read one at a time, since a merge of the base can bring
+// thousands.
+func (r *Repo) homeless(ctx context.Context, parts []lostPart, differs map[string][3]treeEntry, head string) ([]lostPart, error) {
 	if len(parts) == 0 {
 		return nil, nil
 	}
 	isNew := map[string]bool{}
-	var ids []string
+	var ids, added []string
 	for _, d := range differs {
 		if d[2] == (treeEntry{}) || d[2].id == d[0].id {
 			continue
@@ -301,46 +303,134 @@ func (r *Repo) homeless(ctx context.Context, parts []lostPart, differs map[strin
 			ids = append(ids, d[2].id)
 		}
 	}
+	for _, id := range ids {
+		if isNew[id] {
+			added = append(added, id)
+		}
+	}
 	parts = slices.DeleteFunc(parts, func(p lostPart) bool { _, same := isNew[p.id]; return same })
 	if len(parts) == 0 {
 		return nil, nil
 	}
 	// A long list has thousands of parts, and a merge thousands of files: each
 	// file is asked only about the parts whose line it has.
-	byKey, byFile, found := map[string][]int{}, map[*text][]int{}, make([]bool, len(parts))
+	byKey, found := map[string][]int{}, make([]bool, len(parts))
 	for i, p := range parts {
-		byFile[p.file] = append(byFile[p.file], i)
 		if p.key != "" {
 			byKey[p.key] = append(byKey[p.key], i)
 		}
 	}
-	err := r.blobs(ctx, ids, func(id string, data []byte) {
+	if err := r.blobs(ctx, ids, func(_ string, data []byte) {
 		t := newText(data)
-		if t.binary {
-			return
-		}
-		ask := func(which []int, renamed bool) {
-			for _, i := range which {
-				found[i] = found[i] || parts[i].livesIn(t, renamed)
-			}
-		}
-		for file, which := range byFile {
-			// Both ways: the braces and returns of a short file are in any long one.
-			if isNew[id] && file.mostlyIn(t) && t.mostlyIn(file) {
-				ask(which, true)
-			}
-		}
 		for l := range t.at {
-			ask(byKey[l], false)
+			for _, i := range byKey[l] {
+				found[i] = found[i] || parts[i].livesIn(t, false)
+			}
 		}
-	})
+	}); err != nil {
+		return nil, err
+	}
 	var left []lostPart
+	byFile := map[*text][]int{}
 	for i, p := range parts {
 		if !found[i] {
+			byFile[p.file] = append(byFile[p.file], len(left))
 			left = append(left, p)
 		}
 	}
-	return left, err
+	renamed := make([]bool, len(left))
+	err := r.renames(ctx, slices.Collect(maps.Keys(byFile)), added, head, func(file, to *text) {
+		for _, i := range byFile[file] {
+			renamed[i] = renamed[i] || left[i].livesIn(to, true)
+		}
+	})
+	var none []lostPart
+	for i, p := range left {
+		if !renamed[i] {
+			none = append(none, p)
+		}
+	}
+	return none, err
+}
+
+// maxCommon is the largest unchanged file read to learn which lines are common.
+const maxCommon = 1 << 20
+
+// renames gives to found each gone file with each one of added, blobs of the
+// tree head, that it was renamed to: each has half of the other, and the added
+// one half of the lines only the gone one had. The rest are in other files of
+// head too, and two files that share those alone are not one. Only files that
+// share a line of its own are compared: a moved directory has thousands.
+func (r *Repo) renames(ctx context.Context, gone []*text, added []string, head string, found func(file, to *text)) error {
+	if len(gone) == 0 || len(added) == 0 {
+		return nil
+	}
+	type lineIn struct {
+		gone []*text
+		n    int    // how many files of head have it
+		last string // the last of them
+	}
+	lines := map[string]*lineIn{}
+	for _, file := range gone {
+		for l := range file.at {
+			if !strings.ContainsFunc(l, func(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) }) {
+				continue
+			}
+			if lines[l] == nil {
+				lines[l] = &lineIn{}
+			}
+			lines[l].gone = append(lines[l].gone, file)
+		}
+	}
+	out, err := r.plainGit(ctx, "", "ls-tree", "-r", "-z", "-l", "--full-tree", head)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, id := range added {
+		seen[id] = true
+	}
+	ids := slices.Clone(added)
+	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
+		meta, _, _ := strings.Cut(entry, "\t")
+		f := strings.Fields(meta)
+		if len(f) != 4 {
+			return fmt.Errorf("git ls-tree answered %q", meta)
+		}
+		size, err := strconv.Atoi(f[3])
+		if e := (treeEntry{f[0], f[2]}); err == nil && size <= maxCommon && e.file() && !seen[e.id] {
+			seen[e.id] = true
+			ids = append(ids, e.id)
+		}
+	}
+	if err := r.blobs(ctx, ids, func(id string, data []byte) {
+		for l := range bytes.Lines(data) {
+			if in := lines[string(l)]; in != nil && in.last != id {
+				in.n, in.last = in.n+1, id
+			}
+		}
+	}); err != nil {
+		return err
+	}
+	own := func(file *text) []string {
+		return slices.DeleteFunc(slices.Clone(file.lines), func(l string) bool { return lines[l] == nil || lines[l].n > 1 })
+	}
+	return r.blobs(ctx, added, func(_ string, data []byte) {
+		to := newText(data)
+		near := map[*text]bool{}
+		for l := range to.at {
+			if in := lines[l]; in != nil && in.n == 1 {
+				for _, file := range in.gone {
+					near[file] = true
+				}
+			}
+		}
+		for file := range near {
+			if file.mostlyIn(to) && to.mostlyIn(file) && mostly(own(file), to) {
+				found(file, to)
+			}
+		}
+	})
 }
 
 // RemovedOn lists the paths a base took away, by deleting or renaming them,
@@ -539,7 +629,11 @@ func blank(l string) bool { return strings.TrimSpace(l) == "" }
 
 // mostlyIn reports whether o has half of t's lines or more, blank ones aside.
 func (t *text) mostlyIn(o *text) bool {
-	n, held := heldLines(t.lines, func(l string) int { return len(o.at[l]) })
+	return mostly(t.lines, o)
+}
+
+func mostly(lines []string, o *text) bool {
+	n, held := heldLines(lines, func(l string) int { return len(o.at[l]) })
 	return n > 0 && 2*held >= n
 }
 
@@ -577,12 +671,75 @@ func (t *text) tells(lines []string) bool {
 	return len(lines) > 1 && block{lines: lines}.in(t)
 }
 
-// movedIn reports whether every one of these lines of t is as often in o: moved
-// together, or sorted apart.
+// movedIn reports whether these lines of t moved to another place in o, where
+// they do the same: every one is as often in o, together or sorted apart. A line
+// that is elsewhere in t too may be that one, so one of them must be nowhere
+// else, and none such may be under a line of t it was not under: a guard moved
+// to another function guards nothing.
 func (t *text) movedIn(o *text, lines []string) bool {
 	b := block{lines: trimmed(lines)}
-	return len(b.lines) > 0 && (b.count(t, len(t.lines)) == b.count(o, len(o.lines)) ||
-		!slices.ContainsFunc(b.lines, func(l string) bool { return !blank(l) && len(t.at[l]) != len(o.at[l]) }))
+	if len(b.lines) == 0 || b.count(t, len(t.lines)) != b.count(o, len(o.lines)) &&
+		slices.ContainsFunc(b.lines, func(l string) bool { return !blank(l) && len(t.at[l]) != len(o.at[l]) }) {
+		return false
+	}
+	var from, to []int // the line each is under
+	known := false
+	for _, l := range b.lines {
+		if blank(l) || len(t.at[l]) != 1 {
+			continue
+		}
+		if from == nil {
+			from, to = t.under(), o.under()
+		}
+		known = true
+		was := map[string]bool{}
+		for i := from[t.at[l][0]]; i >= 0; i = from[i] {
+			was[t.lines[i]] = true
+		}
+		if !slices.ContainsFunc(o.at[l], func(i int) bool {
+			for i = to[i]; i >= 0; i = to[i] {
+				if h := o.lines[i]; len(t.at[h]) == 1 && !was[h] {
+					return false
+				}
+			}
+			return true
+		}) {
+			return false
+		}
+	}
+	return known
+}
+
+// under gives each line the nearest one before it that is indented less, or -1.
+// Where that one opens with a bracket, as a brace alone or an else does, it is
+// the one before it at the same depth.
+func (t *text) under() []int {
+	depth := func(i int) int { return len(t.lines[i]) - len(strings.TrimLeft(t.lines[i], " \t")) }
+	under := make([]int, len(t.lines))
+	var open []int
+	for i, l := range t.lines {
+		under[i] = -1
+		if blank(l) {
+			continue
+		}
+		d := depth(i)
+		for len(open) > 0 && depth(open[len(open)-1]) > d {
+			open = open[:len(open)-1]
+		}
+		level := len(open) > 0 && depth(open[len(open)-1]) == d
+		if level && strings.ContainsRune("{}()[]", rune(l[d])) {
+			under[i] = under[open[len(open)-1]]
+			continue
+		}
+		if level {
+			open = open[:len(open)-1]
+		}
+		if len(open) > 0 {
+			under[i] = open[len(open)-1]
+		}
+		open = append(open, i)
+	}
+	return under
 }
 
 // block is lines to find in a file, held to its top or its end or both where

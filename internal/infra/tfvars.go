@@ -1196,7 +1196,7 @@ func ForgetUndeclaredJobRows(vars []byte, kept ...LiveProjectJob) ([]byte, []Cre
 			return nil, nil, err
 		}
 		if err := json.Unmarshal(b, &foundReview); err != nil {
-			return nil, nil, fmt.Errorf("the installation's credentials_service.review_job_accounts is not a list of profile, provider and account rows: %w", err)
+			return nil, nil, fmt.Errorf("the installation's credentials_service.review_job_accounts is not a list of job shape, provider and account rows: %w", err)
 		}
 	}
 	var droppedReview []CredentialsReviewJob

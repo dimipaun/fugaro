@@ -393,7 +393,7 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 	if err != nil {
 		return left(enginesNotMoved + oneLineCLI(err.Error()))
 	}
-	pub, note := s.publishedProject(ctx)
+	pub, note, invalid := s.publishedProject(ctx)
 	if note != "" {
 		r.warn(enginesLine(note))
 	}
@@ -435,6 +435,14 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 	// Engines the layer's merge drops are in this file no longer either way,
 	// with no line. They are cut here, where the backup is named.
 	if len(mv.cut) == 0 && !p.drops {
+		// No merge is tried here, so nothing else of this stage names it.
+		if invalid != "" {
+			why, fix, found := strings.Cut(invalid, "; ")
+			if found {
+				fix = "; " + fix
+			}
+			r.warn(enginesLine("the published project config"+why, fix))
+		}
 		for _, line := range mv.named {
 			r.warn(named(line))
 		}
@@ -631,12 +639,13 @@ func (s *enginesMoveStage) writeReposFile(p *enginesMovePlan, next []byte) strin
 
 // publishedProject is the bucket's project file, read as the publish reads it
 // (D5098): the update's pinned bytes, else the object. nil with no note is a
-// project that has published none.
-func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Config, string) {
+// project that has published none, or one whose document is invalid, which says
+// why: the merge's probe refuses that one itself.
+func (s *enginesMoveStage) publishedProject(ctx context.Context) (_ *localcfg.Config, note, invalid string) {
 	lc := s.e.lc
 	a := s.anchor()
 	if lc.RunsBucketName() != a.Bucket || fakeEndpointsOnGS(lc, lc.BucketURL()) {
-		return nil, ""
+		return nil, "", ""
 	}
 	const unread = "the published project config could not be read, so the engines moved without it: "
 	var data []byte
@@ -645,24 +654,24 @@ func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Conf
 	} else {
 		b, err := sharedBucketOpener(ctx, lc.BucketURL())
 		if err != nil {
-			return nil, unread + oneLineCLI(err.Error())
+			return nil, unread + oneLineCLI(err.Error()), ""
 		}
 		defer b.Close()
 		data, _, err = b.ReadMaxStrict(ctx, infra.ProjectConfigObject, projectConfigMaxBytes)
 		if errors.Is(err, blobx.ErrNotExist) {
-			return nil, ""
+			return nil, "", ""
 		}
 		if err != nil {
-			return nil, unread + oneLineCLI(err.Error())
+			return nil, unread + oneLineCLI(err.Error()), ""
 		}
 	}
 	pub, err := parseProjectDoc(data, a)
 	if err != nil {
 		// It read, so this is not D5098's failed read: the publish refuses
 		// it too, and the probe makes the engines wait with that cause.
-		return nil, ""
+		return nil, "", publishedProjectWhy(err)
 	}
-	return pub, ""
+	return pub, "", ""
 }
 
 func (s *enginesMoveStage) anchor() SharedAnchor {

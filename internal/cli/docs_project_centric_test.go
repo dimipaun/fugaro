@@ -1426,10 +1426,10 @@ func TestChecklistHasCheck50(t *testing.T) {
 	}
 	doc := string(data)
 	// The heading carries the four markers the plan's Task 1b.4 fixes
-	// ("installation fugaro only, never belong; run by you; NOT RUN"), so it is
+	// ("installation fugaro only, never belong; run by you", and its result), so it is
 	// asserted as a whole rather than as four substrings that would also pass
 	// on the heading alone.
-	const heading = "## Check 50: a Claude senior through a provider route, and whether its cache markers survive (installation fugaro only, never belong; run by you; NOT RUN)"
+	const heading = "## Check 50: a Claude senior through a provider route, and whether its cache markers survive (installation fugaro only, never belong; run by you; **NOT PASSED**: the routed call is refused)"
 	section := docSection(t, path, doc, heading)
 	body := section
 	if i := strings.Index(body, "\n"); i != -1 {
@@ -1459,7 +1459,7 @@ func TestChecklistHasCheck50(t *testing.T) {
 	}
 	mustContain("row", row,
 		`See "Check 50" below`,
-		"**USER-RUN, NOT RUN.**",
+		"**RUN 2026-12-29: FAIL, not passed.**",
 		"never `belong`",
 		"sandbox repository only",
 		"cache reads",

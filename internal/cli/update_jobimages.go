@@ -6,7 +6,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -33,15 +32,10 @@ const jobFilesRead = "reading a repository's job files"
 // from that repository's checkout, which is what the HARD RULE ("update is the
 // whole upgrade") forbids.
 //
-// So this step: every enrolled repository is read at its default branch through
-// the git provider (repofiles, no checkout and no working tree), what its
-// workflows' jobs should run is resolved by the same resolver a deploy uses
-// (infra.Repo over the same Inputs the --repo engine assembles for it), and a
-// job whose deployed image is not that one is moved through the Cloud Run Admin
-// API -- the call `fugaro image refresh` already moves a clone workflow's job
-// with. No Terraform runs here: the repository roots stay the --repo engine's,
-// and this step is what makes a deployed job agree with the images the
-// project's map now names.
+// The per-repository job is gone (J5d-b9): every run goes out on a shared
+// profile job, so this step moves nothing. What is left reads every enrolled
+// repository at its default branch and resolves its spec, and warns about the
+// ones it could not.
 //
 // The list is the project's enrolled list and not this machine's config
 // (spec §Requirement 2, D3476): every repository the project admits is checked,
@@ -54,19 +48,8 @@ const jobFilesRead = "reading a repository's job files"
 //
 // It is a best-effort step of the converge's tail, beside backfillRunSummary and
 // reindexRunIndex, and it never fails an update (the HARD RULE): a repository
-// nobody could read, a spec that cannot be resolved, a job that is not
-// deployed, an API call the project refuses — each is one line, and the next
-// `fugaro update` tries again. Nothing here builds an image either: an entry
-// whose image the registry does not hold yet is the build's to make, and a job
-// moved onto one that is not there would die at its first run instead of being
-// told.
-//
-// It asks no confirmation, and that is the policy rather than an omission
-// (CLAUDE.md: a command asks for nothing, docs/no-prompt-policy/): what a
-// person would be confirming is the map they edited themselves, and a second
-// command that asks it is the defect this step removes. It is not a Terraform
-// plan, so the managed gate has no document to judge and none is invented for
-// it.
+// nobody could read or a spec that cannot be resolved is one line, and the next
+// `fugaro update` tries again.
 func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 	r, o := e.r, e.r.o
 	// The door first, as in backfillRunSummary and reindexRunIndex: this is the
@@ -95,8 +78,7 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 	}
 	node, found, readErr := repoPolicyRead(ctx, lc)
 	policy := repoPolicyInput(lc, node, found, readErr)
-	c, cerr := newInitClients(ctx, lc)
-	if cerr != nil {
+	if _, cerr := newInitClients(ctx, lc); cerr != nil {
 		r.warn(safetext.Screen("no repository job was checked: " + oneLineCLI(cerr.Error())))
 		return
 	}
@@ -108,7 +90,7 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 			causes[repo.Unread] = true
 			continue
 		}
-		if _, err := e.moveRepoJobImages(ctx, c, policy, repo); err != nil {
+		if err := e.checkRepoSpec(ctx, policy, repo); err != nil {
 			r.warn(safetext.Screen(fmt.Sprintf("%s: its jobs were not checked (%s)", repo.Repo, oneLineCLI(err.Error()))))
 			unread++
 			causes[""] = true
@@ -180,12 +162,10 @@ func (e *initEngine) checkoutJobRepos(ctx context.Context) []repoView {
 	return out
 }
 
-// moveRepoJobImages moves every job of one repository whose deployed image is
-// not the image its workflow resolves to. It answers how many it moved, and an
-// error only for the repository as a whole — its file, its spec, one call to
-// the API — never for a workflow: a workflow whose job is not there is a
-// repository nobody deployed, which is not an error here.
-func (e *initEngine) moveRepoJobImages(ctx context.Context, c *infra.Clients, policy *projectpolicy.Policy, repo repoView) (int, error) {
+// checkRepoSpec is whether one repository's spec resolves: its file, its
+// project and its workflows. A repository a deployed profile admits has no spec
+// of its own to resolve (M6, D2312).
+func (e *initEngine) checkRepoSpec(ctx context.Context, policy *projectpolicy.Policy, repo repoView) error {
 	lc := e.lc
 	provider := repo.Provider
 	cfg, problems := parseCheckoutFugaroYAML(ctx, repo.YAML, selectedProjectConfig(ctx))
@@ -194,62 +174,17 @@ func (e *initEngine) moveRepoJobImages(ctx context.Context, c *infra.Clients, po
 		if len(problems) > 0 {
 			why = oneLineCLI(problems[0].String())
 		}
-		return 0, fmt.Errorf("%s", why)
+		return fmt.Errorf("%s", why)
 	}
 	if cfg.Project != "" && cfg.Project != lc.Name {
-		return 0, fmt.Errorf("its fugaro.yaml names another project")
+		return fmt.Errorf("its fugaro.yaml names another project")
 	}
-	// A repository a deployed profile admits runs on the project's shared jobs
-	// (M6, D2312): it has no per-repository job for this step to move, and the
-	// entry its workflows resolve to reaches its runs through the shared job
-	// the profile deploys.
 	if shared, err := infra.SharedRepoIn(ctx, e.r.bbProjects(lc), policy, provider, repo.Repo); err != nil || shared {
-		return 0, err
+		return err
 	}
 	sets := config.SetsGitBaseBranch(repo.YAML)
-	spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo.Repo, Cfg: cfg, FileSetsBaseBranch: &sets, Installation: *e.r.res.Outputs, Policy: policy, Projects: e.r.bbProjects(lc)})
-	if err != nil {
-		return 0, err
-	}
-	owner := infra.CheckJobOwner{Repo: spec.Name, Label: spec.Label}
-	moved := 0
-	for _, wf := range slices.Sorted(maps.Keys(spec.Workflows)) {
-		ws := spec.Workflows[wf]
-		if ws.Job == "" || ws.Image == "" {
-			continue
-		}
-		u, err := infra.PlanWorkflowJob(ctx, c, lc.GCPProject, lc.Region, ws.Job, wf, ws.Image, owner)
-		switch {
-		case err != nil:
-			return moved, err
-		case u == nil || !u.Changes():
-			continue
-		}
-		if err := infra.ApplyWorkflowJob(ctx, c, u); err != nil {
-			return moved, err
-		}
-		e.r.note(jobImageLine(repo.Repo, wf, u.OldImage(), u.NewImage()))
-		moved++
-	}
-	return moved, nil
-}
-
-// jobImageLine is the one line a moved job leaves: which entry the job runs
-// now, and which it ran. Only the image's own name is printed — the registry,
-// the project and the repository are the same on both sides, and a line a
-// person reads is not the place for them.
-func jobImageLine(repo, workflow, oldImage, newImage string) string {
-	return fmt.Sprintf("%s %s: job image %s -> %s", pluginwire.Printable(repo), workflow,
-		pluginwire.Printable(imageTail(oldImage)), pluginwire.Printable(imageTail(newImage)))
-}
-
-// imageTail is an image's last path segment, the entry's own name with its
-// tag.
-func imageTail(ref string) string {
-	if i := strings.LastIndex(ref, "/"); i >= 0 {
-		return ref[i+1:]
-	}
-	return ref
+	_, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo.Repo, Cfg: cfg, FileSetsBaseBranch: &sets, Installation: *e.r.res.Outputs, Policy: policy, Projects: e.r.bbProjects(lc)})
+	return err
 }
 
 // unreadReason is the reason a view that could not be read carries, as

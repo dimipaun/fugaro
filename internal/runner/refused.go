@@ -251,6 +251,8 @@ func (r *run) asRefusal(err error) *gitops.PushRejected {
 func (r *run) refusalText(rej *gitops.PushRejected) string {
 	const prefix = "GitHub refused the push: "
 	switch rej.Kind {
+	case gitops.RejectForeignTip:
+		return "the run branch has a commit Fugaro did not push, so it was not overwritten"
 	case gitops.RejectWorkflows:
 		what := "this run changed workflow files"
 		if len(rej.Files) > 0 {
@@ -321,7 +323,8 @@ func (r *run) saveWork(ctx context.Context, kind gitops.RejectKind) string {
 	return fmt.Sprintf("the work is saved at %s%s in the runs bucket; download it and run: git fetch %s HEAD (in a clone)", r.d.Store.Prefix(), workFile, workFile)
 }
 
-// endRefused records a run whose push the host will never accept, and
+// endRefused records a run whose push the host will never accept, or a first
+// run's over a tip Fugaro did not push, and
 // returns the error finalize ends with, so the run exits non-zero and the
 // job shows failed, as a failed push always did. The status is the one a
 // failed push always had, infra_error with outcome none, whatever a halt

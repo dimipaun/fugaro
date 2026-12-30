@@ -492,7 +492,7 @@ func (s *Server) profileJobScope(ctx context.Context, id Identity, scope identit
 		return nil
 	}
 	if !claimed {
-		return fmt.Errorf("%w: a run on a profile job is served by its claim set alone, and this identity carries none", ErrUnverified)
+		return fmt.Errorf("%w: a run on a job-shape job is served by its claim set alone, and this identity carries none", ErrUnverified)
 	}
 	canonical, err := ResolveRepo(id.Repo, scope.Repo, nil, false)
 	if err != nil || canonical == "" {
@@ -500,14 +500,14 @@ func (s *Server) profileJobScope(ctx context.Context, id Identity, scope identit
 	}
 	reader := scopeOfCall(ctx, s).Policy()
 	if reader == nil {
-		return fmt.Errorf("%w: the project's policy could not be read, so the profile job's mapping could not be checked", ErrUnavailable)
+		return fmt.Errorf("%w: the project's policy could not be read, so the job-shape job's mapping could not be checked", ErrUnavailable)
 	}
 	p, found, err := reader.Shared(ctx)
 	if err != nil {
-		return fmt.Errorf("%w: the project's policy could not be read, so the profile job's mapping could not be checked", ErrUnavailable)
+		return fmt.Errorf("%w: the project's policy could not be read, so the job-shape job's mapping could not be checked", ErrUnavailable)
 	}
 	if !found {
-		return fmt.Errorf("%w: no policy is published, so no profile job of this installation serves the run's repository", ErrUnverified)
+		return fmt.Errorf("%w: no policy is published, so no job-shape job of this installation serves the run's repository", ErrUnverified)
 	}
 	// The repository is held to the project's published admission as well as to
 	// the mapping, per call (D3741, R3): a repository removed from allow_repos

@@ -297,7 +297,7 @@ func (r *initRun) leaveProjectJobsInSession(ctx context.Context, t *tf.TF, wd *i
 		fmt.Fprintf(r.w, "retired project jobs: %d left running, unmanaged; an update in your own terminal deletes them\n", len(names))
 	}
 	if len(unbuilt) > 0 {
-		fmt.Fprintf(r.w, "retired profile jobs: %d left out of the plan, image not built; image build, then update\n", len(unbuilt))
+		fmt.Fprintf(r.w, "retired job-shape jobs: %d left out of the plan, image not built; image build, then update\n", len(unbuilt))
 	}
 	return nil
 }
@@ -442,7 +442,7 @@ var jobFamilies = []jobFamily{
 		list: infra.LiveProjectJobs,
 	},
 	{
-		one: "profile job", many: "profile jobs",
+		one: "job-shape job", many: "job-shape jobs",
 		axes: []string{infra.ProfileJobAxis},
 		is:   infra.ProfileJobAddress,
 		list: infra.LiveProfileJobs,

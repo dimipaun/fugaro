@@ -418,6 +418,11 @@ elif what == "rows":
 elif what == "policy":
     pol = doc.get("policy")
     published = pol is not None
+    profiles = (pol or {}).get("job_shapes")
+    # `fugaro update` always publishes the block: without it no name below is derived.
+    if published and not isinstance(profiles, dict):
+        sys.exit("the published policy has no job_shapes: run fugaro update")
+    profiles = profiles or {}
     print("project=%s" % flat(doc.get("project")))
     print("published=%s" % yes(published))
     pol = pol or {}
@@ -440,7 +445,7 @@ elif what == "policy":
         named = flat(named)
         if named:
             values.add(named)
-    for profile in (pol.get("profiles") or {}).values():
+    for profile in profiles.values():
         for named in profile.get("claude_accounts") or []:
             named = flat(named)
             if named:
@@ -451,7 +456,6 @@ elif what == "policy":
     # <provider> <account> <name>`, over each profile's own (profile, provider,
     # account) triples. The account column is the axis's spelling ("" for the
     # profile's no-account job), not the "-review" variant the name carries.
-    profiles = pol.get("profiles") or {}
     derived = set()
     for name in sorted(profiles):
         pr = profiles[name] or {}
@@ -743,7 +747,7 @@ step_policy() {
     stop "fugaro project policy show --json failed in $SANDBOX (exit $BOUNDED_STATUS): $(said policy) — the budget mode and the account values this check reads are in the published policy, and what a launch ran under cannot be read off a node nobody could read"
   fi
   read_json policy "$SCRATCH/policy.out" "$SCRATCH/policy.txt" ||
-    stop "fugaro project policy show --json printed something this check cannot read as its document: $SCRATCH/policy.out"
+    stop "fugaro project policy show --json printed something this check cannot read as its document ($(head -c 300 "$SCRATCH/policy.txt.err")): $SCRATCH/policy.out"
   if [ "$(field "$SCRATCH/policy.txt" published)" != true ]; then
     fact policy INFO "no policy is published in $P, so this installation's runs take their accounts from the job their launch picks and no sentinel is named: slice B's job row compares the run's job against the names a policy derives, so with none published there is nothing to compare it with and no policy to read beside it"
     fact budget INFO "no published policy, so there is no configured budget mode to read ($(field "$SCRATCH/policy.txt" mode)): this check refuses a mode-'off' installation from the policy alone, and says here that it could not read one"

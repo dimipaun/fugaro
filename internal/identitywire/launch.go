@@ -75,7 +75,7 @@ var launchReasons = map[string]string{
 	LaunchBadAsk:      "the launch request is malformed",
 	LaunchNoTitle:     "the task has no title",
 	LaunchLaunched:    "this run was already launched",
-	LaunchNotDeployed: "its profile job is not deployed; run fugaro update",
+	LaunchNotDeployed: "its job-shape job is not deployed; run fugaro update",
 	LaunchRejected:    "Cloud Run refused it",
 
 	LaunchResumeRefused: "its pause or its context repositories do not allow it",

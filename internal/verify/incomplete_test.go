@@ -292,6 +292,38 @@ func TestUnfinishedSuite(t *testing.T) {
 			if !rec.Unfinished || rec.OwnFailure || !slices.Equal(rec.Failed, []string{"p.B"}) {
 				t.Fatalf("record = %+v, want it unfinished and p.B carried", rec)
 			}
+			if len(rec.Named) != 0 {
+				t.Fatalf("named = %v, want none: the attempt before only carried p.B", rec.Named)
+			}
+		})
+	})
+	t.Run("a rerun that names none", func(t *testing.T) {
+		eachForm(t, func(t *testing.T, shard bool) {
+			f := setup(t)
+			ran := filepath.Join(t.TempDir(), "ran")
+			line := "if [ -f '" + ran + "' ]; then " + reportLine("p.B") + "; else : > '" + ran + "'; " + reportLine("p.A", "-p.B") + "; fi; exit 1"
+			testLines(t, f, shard, line, line)
+			first := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true})
+			rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Rerun: true, Prev: &first})
+			if !rec.Unfinished || !slices.Equal(rec.Named, []string{"p.B"}) {
+				t.Fatalf("record = %+v, want it unfinished and the first attempt's p.B named", rec)
+			}
+		})
+	})
+	t.Run("a second attempt on a moved HEAD", func(t *testing.T) {
+		eachForm(t, func(t *testing.T, shard bool) {
+			f := setup(t)
+			ran := filepath.Join(t.TempDir(), "ran")
+			testLines(t, f, shard, "true", "if [ -f '"+ran+"' ]; then "+reportLine("p.A")+"; else : > '"+ran+"'; "+reportLine("-p.B")+"; fi; exit 1")
+			first := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true})
+			if !slices.Equal(first.Named, []string{"p.B"}) {
+				t.Fatalf("first = %+v, want p.B named", first)
+			}
+			commitFile(t, f, "moved.txt")
+			rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true, Prev: &first})
+			if !rec.Unfinished || rec.HeadSHA == first.HeadSHA || len(rec.Named) != 0 {
+				t.Fatalf("record = %+v, want it unfinished on a new commit and no test named", rec)
+			}
 		})
 	})
 	t.Run("a shard with no report beside one that passed", func(t *testing.T) {

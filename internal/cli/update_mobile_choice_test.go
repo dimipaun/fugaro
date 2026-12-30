@@ -3,6 +3,7 @@ package cli
 //fugaro:labels update
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,7 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"cloud.google.com/go/kms/apiv1/kmspb"
+
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
@@ -656,7 +660,7 @@ func TestUpdateMobileAdoptsAKeyTheStateForgot(t *testing.T) {
 	ring := mailbox.ConsumerKeyRingPath(initProject, "us-east5")
 	key := mailbox.ConsumerCryptoKeyPath(initProject, "us-east5")
 	old := mailboxKeyInCloud
-	mailboxKeyInCloud = func(context.Context, *localcfg.Config) (string, string, error) { return ring, key, nil }
+	mailboxKeyInCloud = func(context.Context, *localcfg.Config) (cloudMailboxKey, error) { return soundMailboxKey(), nil }
 	t.Cleanup(func() { mailboxKeyInCloud = old })
 	imports := filepath.Join(r.root(), infra.ImportsFile)
 	copied := filepath.Join(t.TempDir(), "imports")
@@ -678,6 +682,199 @@ func TestUpdateMobileAdoptsAKeyTheStateForgot(t *testing.T) {
 		if n := strings.Count(string(got), `"`+id+`"`); n != 1 {
 			t.Errorf("%s was imported by %d applies, want the service's own alone:\n%s", id, n, got)
 		}
+	}
+}
+
+// soundMailboxKey is the key as Fugaro's own apply creates it, before any grant.
+func soundMailboxKey() cloudMailboxKey {
+	return cloudMailboxKey{
+		ring:    mailbox.ConsumerKeyRingPath(initProject, "us-east5"),
+		key:     mailbox.ConsumerCryptoKeyPath(initProject, "us-east5"),
+		about:   &kmspb.CryptoKey{Purpose: kmspb.CryptoKey_ASYMMETRIC_SIGN},
+		version: &kmspb.CryptoKeyVersion{Algorithm: kmspb.CryptoKeyVersion_EC_SIGN_ED25519, ProtectionLevel: kmspb.ProtectionLevel_SOFTWARE},
+	}
+}
+
+// An existing key is adopted when nothing read of it is wrong, whatever an honest
+// installation is missing: its record, some of its signers, or its key.
+func TestAdoptMailboxKeyChecksIt(t *testing.T) {
+	const (
+		admin   = "user:Admin@example.com"
+		gone    = "user:gone@example.com"
+		orch    = "serviceAccount:fugaro-orch@" + initProject + ".iam.gserviceaccount.com"
+		signer  = "projects/" + initProject + "/roles/" + tf.MailboxSignerRole
+		onKey   = "key fugaro-mailbox-consumer"
+		onRing  = "key ring fugaro-mailbox"
+		off     = ": fugaro settings set mobile.enabled false"
+		removal = ": remove it, then update"
+	)
+	grant := func(on, role, member string) func(*cloudMailboxKey) {
+		return func(k *cloudMailboxKey) {
+			k.grants = append(k.grants, mailboxGrant{on: on, role: role, member: member})
+		}
+	}
+	record := func(key byte) any {
+		return map[string]any{"v": mailbox.ConsumerKeyNodeVersion, "public_key": mailbox.EncodeConsumerPublicKey(bytes.Repeat([]byte{key}, mailbox.ConsumerPublicKeySize))}
+	}
+	for name, tc := range map[string]struct {
+		key     func(*cloudMailboxKey)
+		readErr error
+		pubErr  error
+		record  any
+		removed []string
+		deny    string
+		// wrong is the whole refusal, failed a read that could not be made.
+		wrong, failed, warns string
+	}{
+		"created by an update that was cut off": {},
+		"its record names it":                   {record: record(7)},
+		"a ring and no key":                     {key: func(k *cloudMailboxKey) { *k = cloudMailboxKey{ring: k.ring} }, record: record(8)},
+		"neither, a first update":               {key: func(k *cloudMailboxKey) { *k = cloudMailboxKey{} }},
+		"the orchestrator's row":                {key: grant(onKey, signer, orch)},
+		"a deleted orchestrator's row":          {key: grant(onKey, signer, "deleted:"+orch+"?uid=123")},
+		"an admin's row, in another case":       {key: grant(onKey, signer, "user:admin@example.com")},
+		"a group of admins":                     {key: grant(onKey, signer, "group:admins@example.com")},
+		"a removed admin's row": {key: grant(onKey, signer, gone), removed: []string{gone},
+			warns: gone + " was removed but may still sign answers to phones: remove them from key fugaro-mailbox-consumer in Cloud KMS"},
+
+		"purpose": {key: func(k *cloudMailboxKey) { k.about.Purpose = kmspb.CryptoKey_ENCRYPT_DECRYPT }, wrong: onKey + " has purpose ENCRYPT_DECRYPT" + off},
+		"algorithm": {key: func(k *cloudMailboxKey) { k.version.Algorithm = kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256 },
+			wrong: onKey + " has algorithm EC_SIGN_P256_SHA256" + off},
+		"protection level": {key: func(k *cloudMailboxKey) { k.version.ProtectionLevel = kmspb.ProtectionLevel_EXTERNAL },
+			wrong: onKey + " has protection level EXTERNAL" + off},
+		"imported":    {key: func(k *cloudMailboxKey) { k.version.ImportJob = "job" }, wrong: onKey + " was imported" + off},
+		"import only": {key: func(k *cloudMailboxKey) { k.about.ImportOnly, k.version = true, nil }, wrong: onKey + " was imported" + off},
+		"no version": {key: func(k *cloudMailboxKey) { k.version = nil },
+			wrong: onKey + " has no version 1: create it in Cloud KMS as EC_SIGN_ED25519, then update"},
+		"an unexpected signer": {key: grant(onKey, signer, gone), wrong: "unexpected " + gone + " (fugaroMailboxSigner) on KMS " + onKey + removal},
+		"another project's orchestrator": {key: grant(onKey, signer, "serviceAccount:fugaro-orch@other.iam.gserviceaccount.com"),
+			wrong: "unexpected serviceAccount:fugaro-orch@other.iam.gserviceaccount.com (fugaroMailboxSigner) on KMS " + onKey + removal},
+		"an admin with another role": {key: grant(onKey, "roles/cloudkms.admin", admin), wrong: "unexpected " + admin + " (cloudkms.admin) on KMS " + onKey + removal},
+		"a role on the ring":         {key: grant(onRing, "roles/cloudkms.signer", gone), wrong: "unexpected " + gone + " (cloudkms.signer) on KMS " + onRing + removal},
+		"a role on a ring with no key": {key: func(k *cloudMailboxKey) {
+			*k = cloudMailboxKey{ring: k.ring}
+			grant(onRing, "roles/cloudkms.signer", gone)(k)
+		}, wrong: "unexpected " + gone + " (cloudkms.signer) on KMS " + onRing + removal},
+		"a conditional grant": {key: func(k *cloudMailboxKey) {
+			k.grants = []mailboxGrant{{on: onKey, role: signer, member: admin, conditional: true}}
+		}, wrong: "unexpected " + admin + " (fugaroMailboxSigner) on KMS " + onKey + removal},
+		"the record names another": {record: record(8),
+			wrong: "config/admin/mailbox_key is not Cloud KMS's key: delete that record, update, pair phones again"},
+
+		"an unreadable key or policy":  {readErr: errors.New("permission denied"), failed: "reading the phones' signing key: permission denied"},
+		"an unreadable removal record": {key: grant(onKey, signer, gone), deny: PathRemoved, failed: "the removal record is unreadable"},
+		"an unreadable record":         {record: record(8), deny: mailbox.ConsumerKeyNodePath, warns: "the phones' signing key was not compared with its record: "},
+		"a record of another shape":    {record: map[string]any{"v": 2}, warns: "config/admin/mailbox_key is version 2"},
+		"an unreadable public half":    {record: record(8), pubErr: errors.New("version disabled"), warns: "not compared with its record: version disabled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mobileRig(t)
+			oldSelf, oldKey, oldPub := selfCommand, mailboxKeyInCloud, consumerPublicKey
+			t.Cleanup(func() { selfCommand, mailboxKeyInCloud, consumerPublicKey = oldSelf, oldKey, oldPub })
+			selfCommand = func() string { return "fugaro" }
+			k := soundMailboxKey()
+			if tc.key != nil {
+				tc.key(&k)
+			}
+			mailboxKeyInCloud = func(context.Context, *localcfg.Config) (cloudMailboxKey, error) { return k, tc.readErr }
+			if tc.pubErr != nil {
+				consumerPublicKey = func(context.Context, *localcfg.Config) ([]byte, error) { return nil, tc.pubErr }
+			}
+			if tc.record != nil {
+				r.db.Set(mailbox.ConsumerKeyNodePath, tc.record)
+			}
+			r.db.Set(PathRemoved, map[string]any{"removed": tc.removed})
+			if tc.deny != "" {
+				r.db.DenyRead(tc.deny)
+			}
+			e := rigEngine(t, r.initRig, &initOptions{door: updateDoor.name})
+			if err := e.setup(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.wd.WriteVars([]byte(`{"operators": ["` + admin + `", "group:admins@example.com"]}`)); err != nil {
+				t.Fatal(err)
+			}
+			before := len(e.r.res.Warnings)
+			var im infra.Imports
+			err := e.r.adoptMailboxKey(t.Context(), &tf.State{}, e.wd, e.lc, &im)
+
+			var wrong *mailboxKeyWrong
+			switch {
+			case tc.wrong != "":
+				if !errors.As(err, &wrong) || wrong.why != tc.wrong {
+					t.Errorf("the refusal is %v, want %q", err, tc.wrong)
+				}
+			case tc.failed != "":
+				if err == nil || errors.As(err, &wrong) || !strings.Contains(err.Error(), tc.failed) {
+					t.Errorf("the failed read is %v, want %q and not a wrong key", err, tc.failed)
+				}
+			case err != nil:
+				t.Errorf("not adopted: %v", err)
+			}
+			want := 0
+			if err == nil {
+				for _, id := range []string{k.ring, k.key} {
+					if id != "" {
+						want++
+					}
+				}
+			}
+			if len(im.List) != want {
+				t.Errorf("imports %v, want %d", im.List, want)
+			}
+			if got := strings.Join(e.r.res.Warnings[before:], "\n"); !strings.Contains(got, tc.warns) || tc.warns == "" && got != "" {
+				t.Errorf("warnings %q, want %q", got, tc.warns)
+			}
+		})
+	}
+}
+
+// A key that is refused costs the service alone, and turning phones off, as the
+// line says, ends it.
+func TestUpdateGoesOnPastAWrongMailboxKey(t *testing.T) {
+	r := mobileRig(t)
+	k := soundMailboxKey()
+	k.about.Purpose = kmspb.CryptoKey_ENCRYPT_DECRYPT
+	old := mailboxKeyInCloud
+	mailboxKeyInCloud = func(context.Context, *localcfg.Config) (cloudMailboxKey, error) { return k, nil }
+	t.Cleanup(func() { mailboxKeyInCloud = old })
+	setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
+
+	out := mobileUpdate(t)
+	if !strings.Contains(out, "mobile service not deployed: key fugaro-mailbox-consumer has purpose ENCRYPT_DECRYPT: ") || strings.Contains(out, "tries again") {
+		t.Errorf("the update does not name the fault:\n%s", out)
+	}
+	if !strings.Contains(out, "credentials service updated") {
+		t.Errorf("the refusal stopped the rest of the update:\n%s", out)
+	}
+	r.db.Set(mobilesession.EnabledPath, false)
+	if out := mobileUpdate(t); strings.Contains(out, "fugaro-mailbox-consumer") {
+		t.Errorf("the update still speaks of the key with phones off:\n%s", out)
+	}
+}
+
+// Cloud KMS unavailable for as long as it is asked costs the service alone.
+func TestUpdateGoesOnPastAMailboxKeyThatNeverAnswers(t *testing.T) {
+	r := mobileRig(t)
+	oldKey, oldTimeout := mailboxKeyInCloud, mailboxKeyTimeout
+	t.Cleanup(func() { mailboxKeyInCloud, mailboxKeyTimeout = oldKey, oldTimeout })
+	mailboxKeyTimeout = 20 * time.Millisecond
+	mailboxKeyInCloud = func(ctx context.Context, _ *localcfg.Config) (cloudMailboxKey, error) {
+		select {
+		case <-ctx.Done():
+			return cloudMailboxKey{}, ctx.Err()
+		case <-time.After(10 * time.Second):
+			return soundMailboxKey(), errors.New("the read had no deadline")
+		}
+	}
+	setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
+
+	out := mobileUpdate(t)
+	if !strings.Contains(out, "reading the phones' signing key: ") || strings.Contains(out, "had no deadline") {
+		t.Errorf("the update does not say that the read ran out of time:\n%s", out)
+	}
+	if !strings.Contains(out, "credentials service updated") {
+		t.Errorf("the read stopped the rest of the update:\n%s", out)
 	}
 }
 

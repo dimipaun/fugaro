@@ -5,9 +5,11 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,8 +72,9 @@ func TestCutOffPushIsSettledFromTheRemote(t *testing.T) {
 				}
 				return ""
 			}
-			if rec := g.r.rec; rec.PushedHead != want(tc.pushed) || rec.PushingHead != want(tc.pushing) || rec.CutHead != want(tc.cut) {
-				t.Fatalf("pushed_head = %q, pushing_head = %q, cut_head = %q", rec.PushedHead, rec.PushingHead, rec.CutHead)
+			if rec := g.r.rec; rec.PushedHead != want(tc.pushed) || rec.PushingHead != want(tc.pushing) || rec.CutHead != want(tc.cut) ||
+				slices.Contains(rec.CutHeads, sha) != (tc.cut || tc.pushing) {
+				t.Fatalf("pushed_head = %q, pushing_head = %q, cut_head = %q, cut_heads = %q", rec.PushedHead, rec.PushingHead, rec.CutHead, rec.CutHeads)
 			}
 		})
 	}
@@ -93,12 +96,13 @@ func silentRemote(t *testing.T) string {
 func TestALaterPushClearsTheCutOne(t *testing.T) {
 	g := newRORig(t)
 	g.r.rec.CutHead = "1111111111111111111111111111111111111111"
+	g.r.rec.CutHeads = []string{g.r.rec.CutHead}
 	sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
 	if err := g.r.push(t.Context(), sha, func() error { return &gitops.PushRejected{} }); err == nil || g.r.rec.CutHead == "" || g.r.rec.CutHead == sha {
 		t.Fatalf("err = %v, cut_head = %q after a refused push", err, g.r.rec.CutHead)
 	}
-	if err := g.r.push(t.Context(), sha, func() error { return nil }); err != nil || g.r.rec.CutHead != "" {
-		t.Fatalf("err = %v, cut_head = %q", err, g.r.rec.CutHead)
+	if err := g.r.push(t.Context(), sha, func() error { return nil }); err != nil || len(g.r.rec.CutPushes()) != 0 {
+		t.Fatalf("err = %v, cut pushes %q", err, g.r.rec.CutPushes())
 	}
 }
 
@@ -115,11 +119,13 @@ func TestDroppedPushIsSettledFromTheRemote(t *testing.T) {
 		pushed bool // the branch is at the run's earlier push
 		landed bool
 		cut    bool
+		under  bool // it may be under someone else's commit
 	}{
 		"landed":                        {err: dropped, atSHA: true, landed: true},
 		"landed, read as a foreign tip": {err: gitops.ErrForeignTip, atSHA: true, landed: true},
 		"never landed":                  {err: dropped, cut: true},
 		"someone else's tip":            {err: gitops.ErrForeignTip, other: true},
+		"under someone else's tip":      {err: fmt.Errorf("%w (%w)", gitops.ErrForeignTip, gitops.ErrMayHaveLanded), other: true, under: true},
 		"back at the start":             {err: gitops.ErrForeignTip, start: true, cut: true},
 		"back at its earlier push":      {err: gitops.ErrForeignTip, pushed: true, cut: true},
 		"foreign, then gone":            {err: gitops.ErrForeignTip, cut: true},
@@ -148,8 +154,8 @@ func TestDroppedPushIsSettledFromTheRemote(t *testing.T) {
 			})
 			rec := g.r.rec
 			if tc.landed != (err == nil) || !tc.landed && !errors.Is(err, tc.err) || tc.landed != (rec.PushedHead == sha) ||
-				tc.cut != (rec.CutHead == sha) || rec.PushingHead != "" {
-				t.Fatalf("err = %v, pushed_head = %q, pushing_head = %q, cut_head = %q", err, rec.PushedHead, rec.PushingHead, rec.CutHead)
+				tc.cut != (rec.CutHead == sha) || (tc.cut || tc.under) != slices.Contains(rec.CutHeads, sha) || rec.PushingHead != "" {
+				t.Fatalf("err = %v, pushed_head = %q, pushing_head = %q, cut_head = %q, cut_heads = %q", err, rec.PushedHead, rec.PushingHead, rec.CutHead, rec.CutHeads)
 			}
 			if logged := strings.Contains(g.logs.String(), tc.err.Error()); logged != tc.landed {
 				t.Fatalf("the error is in the log: %v, want %v\n%s", logged, tc.landed, g.logs)

@@ -111,6 +111,9 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) { updateLeavesARunInFligh
 // that still holds the repo settings under their old name.
 func TestUpdateMovesTheLayoutWithRunsInFlight(t *testing.T) {
 	updateLeavesARunInFlightRunning(t, true)
+	if data, err := os.ReadFile(filepath.Join(strings.TrimPrefix(updatedConfig(t).Bucket, "file://"), filepath.FromSlash(config.ReposKey))); err != nil || !strings.Contains(string(data), "\ntemplates:") {
+		t.Errorf("the published settings are not on the new names (%v):\n%s", err, data)
+	}
 	if _, err := os.Stat(filepath.Join(strings.TrimPrefix(updatedConfig(t).Bucket, "file://"), filepath.FromSlash(legacyReposKey))); !os.IsNotExist(err) {
 		t.Errorf("the old object is still in the bucket: %v", err)
 	}
@@ -176,10 +179,10 @@ func updateLeavesARunInFlightRunning(t *testing.T, oldLayout bool) {
 	// write, and the Layer stage verifies the object it published by reading it
 	// back — a write it cannot see would stop the update at the layer.
 	if oldLayout {
-		records[legacyReposKey] = inFlightLayer()
+		records[legacyReposKey] = toOldRepos.Replace(inFlightLayer())
 		t.Cleanup(func() { delete(records, legacyReposKey) })
 	} else {
-		records[config.ReposKey] = inFlightLayer()
+		records[config.ReposKey] = toOldRepos.Replace(inFlightLayer())
 	}
 	dir := liftConvergeBucket(t)
 	run := startRunInFlight(t, r)
@@ -225,6 +228,9 @@ func updateLeavesARunInFlightRunning(t *testing.T, oldLayout bool) {
 		if !strings.Contains(line, want) {
 			t.Errorf("the update's note does not say %q: %q", want, line)
 		}
+	}
+	if want := "repo settings: a task stored before this update may not start: launch it again"; !strings.Contains(line, want) {
+		t.Errorf("the update's note does not say %q: %q", want, line)
 	}
 	if strings.Contains(line, "unaffected") {
 		t.Errorf("the update's note claims the runs are unaffected, which the budget mode's raise can make false: %q", line)
@@ -669,8 +675,10 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 		// (update_job_model_test.go) — and the fixture's config maps no
 		// workflow, which is why every other row leaves it false.
 		switched bool
-		want     []string
-		notWant  []string
+		// layer is the published repo settings, "" for a row that reads none.
+		layer   string
+		want    []string
+		notWant []string
 	}{
 		{
 			name:    "nothing this update does reaches them",
@@ -758,8 +766,22 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			// line names the paused one alone.
 			name: "the job switch this update turns on", mode: budget.ModeEnforce,
 			switched: true,
-			want:     []string{"1 run in flight", "job model switch", "paused run resumes", "profile jobs"},
+			want:     []string{"1 run in flight", "job model switch", "paused run resumes", "job-shape jobs"},
 			notWant:  []string{"budget mode", "policy:", "retirement", "shared jobs"},
+		},
+		{
+			// Any stored task, not only a paused run's: it carries its own copy
+			// of the settings (R13 of docs/rename-profile).
+			name: "the repo settings' new key names", mode: budget.ModeEnforce,
+			layer:   toOldRepos.Replace(testProjectLayer),
+			want:    []string{"1 run in flight", "repo settings: a task stored before this update may not start: launch it again"},
+			notWant: []string{"budget mode", "policy:", "retirement"},
+		},
+		{
+			name: "repo settings on the new key names already", mode: budget.ModeEnforce,
+			layer:   testProjectLayer,
+			want:    []string{"1 run in flight", "no step reaches them"},
+			notWant: []string{"repo settings"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -780,6 +802,13 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 				h.managedGate()
 			}
 			h.s.e.jobModelSwitched = tc.switched
+			if tc.layer != "" {
+				old := layerPublishedRead
+				layerPublishedRead = func(context.Context, *localcfg.Config, string) ([]byte, int64, bool, error) {
+					return []byte(tc.layer), 1, true, nil
+				}
+				t.Cleanup(func() { layerPublishedRead = old })
+			}
 			if len(tc.live) > 0 {
 				h.s.e.c = inFlightCloud(t, liveProjectJobs(t, tc.live...))
 			}

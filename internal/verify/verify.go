@@ -326,6 +326,10 @@ type Record struct {
 	// OwnFailure is a test this verify's own reports fail by its own name: not a
 	// package's whole result, nor a test cut off beside its "[incomplete]".
 	OwnFailure bool `json:"-"`
+	// Named is the tests this verify's own reports fail by name or, when they
+	// name none, those of the attempt it follows on the same commit
+	// (Options.Prev). For the runner's reason alone.
+	Named []string `json:"-"`
 	// ShardEnv is the launch's variables this verify ran under, as sorted
 	// NAME=VALUE (R5): what a shard's when.env matched and what every shard's
 	// command was handed. Empty when the launch set none, and on a build: a
@@ -702,6 +706,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			rec.Incomplete = incomplete(command, code, cases)
 		}
 		rec.Unfinished, rec.OwnFailure = unfinished(code, timedOut, cases), ownFailure(cases)
+		rec.Named = namedOrEarlier(namedTests(cases), o, sha)
 		if rec.Incomplete == "" && (rec.Unfinished || !o.Rerun && len(rec.Failed) > 0 && !finished(command, code, cases)) {
 			rec.Incomplete = unnamedFailure
 		}
@@ -1066,6 +1071,21 @@ func unfinished(code int, timedOut bool, cases []TestCase) bool {
 
 func namesFailure(cases []TestCase) bool {
 	return slices.ContainsFunc(cases, func(c TestCase) bool { return c.Failed })
+}
+
+// namedTests are the tests cases fail, without a package's whole result.
+func namedTests(cases []TestCase) []string {
+	_, _, failed := summarize(cases)
+	return slices.DeleteFunc(failed, unfinishedPackage)
+}
+
+// namedOrEarlier is Record.Named for a verify of head whose own reports named
+// these tests.
+func namedOrEarlier(named []string, o Options, head string) []string {
+	if p := firstAttempt(o, head); len(named) == 0 && p != nil {
+		return p.Named
+	}
+	return named
 }
 
 // ownFailure is whether cases fail a test by its own name.

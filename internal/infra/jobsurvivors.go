@@ -226,7 +226,7 @@ func RefuseProjectJobDeletes(p *tf.Plan) error {
 	if len(refused) == 0 {
 		return nil
 	}
-	return userErr("the plan would delete or replace %d job(s) this run did not retire. Nothing was applied; run `fugaro update`, which retires a job the configuration no longer declares — a job shape, provider and account for a shared job, a job shape and catalog entry for a profile job:\n  %s",
+	return userErr("the plan would delete or replace %d job(s) this run did not retire. Nothing was applied; run `fugaro update`, which retires a job the configuration no longer declares — a job shape, provider and account for a shared job, a job shape and catalog entry for a job-shape job:\n  %s",
 		len(refused), strings.Join(refused, "\n  "))
 }
 

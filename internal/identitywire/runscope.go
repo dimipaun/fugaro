@@ -192,7 +192,7 @@ func (s RunScope) Validate() error {
 	case !s.Purpose.Valid():
 		return errors.New("the run scope names no purpose this contract has (code or review), and the purpose decides the git token's permission set")
 	case s.Job == "":
-		return errors.New("the run scope names no profile job, which is the job the launcher landed the run on")
+		return errors.New("the run scope names no job-shape job, which is the job the launcher landed the run on")
 	}
 	for i, repo := range s.ContextRepos {
 		if repo == "" {
@@ -226,7 +226,7 @@ const ProfileJobAccountID = "fugaro-profile-job"
 // wiring fault and not a value to compare against.
 func ProfileJobAccount(project string) string {
 	if project == "" {
-		panic("identitywire: empty project in the profile-job account's address")
+		panic("identitywire: empty project in the job-shape job account's address")
 	}
 	return ProfileJobAccountID + "@" + project + ".iam.gserviceaccount.com"
 }

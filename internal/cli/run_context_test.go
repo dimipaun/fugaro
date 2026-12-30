@@ -295,7 +295,7 @@ func TestRunContextRefusedWithNoPolicy(t *testing.T) {
 	f := contextLaunchFixture(t)
 	f.db.Set(projectpolicy.PathShared(), nil)
 	_, _, err := contextRun(t, f, "acme/lib")
-	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "no profile job") {
+	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "no job-shape job") {
 		t.Fatalf("a context repository with no policy published: err = %v (exit %d), want the no-profile-job refusal", err, ExitCode(err))
 	}
 	if launchedAny(f) {

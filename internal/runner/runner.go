@@ -2083,6 +2083,8 @@ func storedSize(files []string) int {
 // record of a run's last test verify, so a run whose budget left it unrun is
 // known to have made none.
 func (r *run) noteRunnerVerify(rec verify.Record, final bool) {
+	// The reason clips a name, and a cut secret no longer matches.
+	rec.Named = r.redactAll(rec.Named)
 	r.verifiesMu.Lock()
 	r.runnerVerifies = append(r.runnerVerifies, rec)
 	r.verifiesMu.Unlock()
@@ -4454,7 +4456,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// artifact-runs.md §8.5 and D11): an artifact-producing run is never run on
 	// cloud-batch, because a Batch run's account is not per-repository and the
 	// same run's inputs, artifacts and record would then be readable and
-	// overwritable by every run on the profile.
+	// overwritable by every run on the job shape.
 	//
 	// This is the arm the launcher's own gate cannot be, and the plan says which
 	// is which: the launch gate reads the REF's copy of the recipe (a repository
@@ -8482,6 +8484,9 @@ func (r *run) finalize(ctx context.Context) error {
 		}
 		if rejected := r.asRefusal(err); rejected != nil {
 			return r.endRefused(ctx, rejected, r.prNumber(), records)
+		}
+		if errors.Is(err, gitops.ErrForeignTip) {
+			return r.endRefused(ctx, &gitops.PushRejected{Kind: gitops.RejectForeignTip}, r.prNumber(), records)
 		}
 		return fmt.Errorf("pushing %s: %w", r.rec.Branch, err)
 	}

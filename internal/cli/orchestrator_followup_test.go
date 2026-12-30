@@ -780,10 +780,11 @@ func TestAPushThatLandedLateDoesNotStopTheRetry(t *testing.T) {
 	cut := wallRunIDAt(1, "000100", "bbbb")
 	for name, c := range map[string]struct {
 		pushed, start, head string
-		bump, refused       bool
+		bump, refused, list bool
 	}{
 		"its only push":             {start: pushedByRun, head: late},
 		"over its own earlier push": {pushed: pushedByRebase, start: pushedByRun, head: late},
+		"before a later cut one":    {start: pushedByRun, head: late, list: true},
 		"it never landed":           {start: pushedByRun, head: pushedByRun},
 		"a person pushed after it":  {start: pushedByRun, head: pushedByPerson, refused: true},
 		"a bump over a person's":    {start: pushedByPerson, head: late, bump: true, refused: true},
@@ -794,7 +795,13 @@ func TestAPushThatLandedLateDoesNotStopTheRetry(t *testing.T) {
 				if c.bump {
 					bumps(s)
 				}
-			}, func(r *runstore.Record) { r.PushedHead, r.CutHead, r.FollowUp.StartSHA = c.pushed, late, c.start })
+			}, func(r *runstore.Record) {
+				r.PushedHead, r.CutHead, r.FollowUp.StartSHA = c.pushed, late, c.start
+				if c.list {
+					r.CutHead = strings.Repeat("5", 40)
+					r.CutHeads = []string{late, r.CutHead}
+				}
+			})
 			req.Own = append(req.Own, cut)
 			l.base.pullRequest = hostHead(c.head)
 			if c.refused {

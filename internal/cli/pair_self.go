@@ -20,10 +20,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 )
 
-// pairSelfCodesOpen is whether `fugaro pair` gets the caller's code from the
-// project's mobile service. No released app can read that code yet, so until the
-// release that ships one sets this true, the command pairs as it always has.
-var pairSelfCodesOpen = false
+// pairSelfCodesOpen is false only in the tests of the terminal pairing, which run
+// `fugaro pair` with no --email, as it was before the mobile service gave codes.
+var pairSelfCodesOpen = true
 
 // pairRunSelfCode gets any member a code for their own phone. It proves who they
 // are with their Google sign-in and reads nothing in the database, so a viewer
@@ -120,14 +119,14 @@ func pairSelfCodeRefusal(project string, status int, body []byte) (string, error
 	_ = json.Unmarshal(body, &said)
 	switch {
 	case status == http.StatusNotFound:
-		return pairRefusedSelfService, fmt.Errorf("%s's mobile service gives no codes yet: ask an admin to run `fugaro update`", project)
+		return pairRefusedSelfService, fmt.Errorf("%s has no mobile service: ask an admin to run `fugaro settings set mobile.enabled true`, then `fugaro update`", project)
 	case status != http.StatusForbidden:
 	case said.Code == mobilesession.CodeNotAMember:
 		return pairRefusedSelfMember, fmt.Errorf("you're not on %s: ask an admin to invite you", project)
 	case said.Code == mobilesession.CodeStrictNeedsAdmin:
 		return pairRefusedSelfStrict, fmt.Errorf("%s needs an admin to approve each phone: ask your admin for a code", project)
 	case said.Code == mobilesession.CodeMobileDisabled:
-		return pairRefusedSelfOff, fmt.Errorf("phone access is turned off for %s: ask an admin to turn it on", project)
+		return pairRefusedSelfOff, fmt.Errorf("phone access is off for %s: ask an admin to run `fugaro settings set mobile.enabled true`", project)
 	case said.Error == credsvc.ErrorUnverifiedJobIdentity:
 		return pairRefusedSelfSignIn, errors.New("your Google sign-in was not accepted: run `gcloud auth application-default login`, then try again")
 	}

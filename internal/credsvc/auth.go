@@ -986,10 +986,10 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		// the three tables).
 		folded, ok := foldEmail(profileJobAccount)
 		if !ok {
-			return nil, errors.New("credsvc: the profile-job account's address is not a printable ASCII email address")
+			return nil, errors.New("credsvc: the job-shape job account's address is not a printable ASCII email address")
 		}
 		if _, dup := accounts[folded]; dup {
-			return nil, errors.New("credsvc: the profile-job account is also one of the installation's job service accounts, so one caller would be two classes")
+			return nil, errors.New("credsvc: the job-shape job account is also one of the installation's job service accounts, so one caller would be two classes")
 		}
 	}
 	now := cfg.Now

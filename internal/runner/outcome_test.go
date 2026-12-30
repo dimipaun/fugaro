@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"gocloud.dev/blob/memblob"
 
@@ -1924,5 +1925,28 @@ func TestDecideNamesAnUnfinishedSuite(t *testing.T) {
 	}
 	if len(ReasonUnfinishedSuite) > 140 {
 		t.Fatalf("the reason is %d characters", len(ReasonUnfinishedSuite))
+	}
+}
+
+// TestDecideNamesTheFirstRunsFailure: a rerun that named no failed test does not
+// hide the one the first run named, and the reason stays one short line.
+func TestDecideNamesTheFirstRunsFailure(t *testing.T) {
+	long := "example.com/" + strings.Repeat("deep/", 40) + "pkg.TestLong"
+	for _, tc := range []struct {
+		named []string
+		want  string
+	}{
+		{[]string{"p.B"}, "the first test run failed p.B; the rerun failed and named no failed test"},
+		{append([]string{long}, make([]string, 1000)...), "pkg.TestLong and 1000 more; the rerun failed and named no failed test"},
+		{[]string{"p.B\nC"}, "p.B"},
+	} {
+		rec := verify.Record{Kind: verify.KindTest, HeadSHA: "abc", CleanTree: true, ExitCode: 1, Unfinished: true, Named: tc.named}
+		dec := decide([]verify.Record{rec}, "abc", &runstore.ReviewSummary{Round: 1, Verdict: "ship"}, FindingsPolicy{}, nil)
+		if dec.Ready || !strings.Contains(dec.Reason, tc.want) || dec.Class != failure.UnverifiedFinalCommit || dec.Kind != KindBlocked {
+			t.Fatalf("Decide = %+v, want %q", dec, tc.want)
+		}
+		if n := utf8.RuneCountInString(dec.Reason); n > 140 || strings.Contains(dec.Reason, "\n") {
+			t.Fatalf("the reason is %d characters: %q", n, dec.Reason)
+		}
 	}
 }

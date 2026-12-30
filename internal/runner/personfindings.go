@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -56,19 +57,19 @@ func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Ver
 	return v, taken
 }
 
-// openPersonFindings is each finding set aside for a person's commit that no
-// later round took back, once.
+// openPersonFindings is what every round set aside for a person's commit and no
+// later round took back. One finding of two rounds is in it twice.
 func (r *run) openPersonFindings() []Finding {
 	if r.follow == nil {
 		return nil
 	}
 	var open []Finding
-	for _, d := range r.deferred {
-		if d.Source != runstore.TriageSourcePerson {
-			continue
-		}
-		if i := slices.IndexFunc(r.follow.personFindings, func(f Finding) bool { return findingKey(f) == d.Key }); i >= 0 {
-			open = append(open, r.follow.personFindings[i])
+	for _, f := range r.follow.personFindings {
+		key := findingKey(f)
+		if slices.ContainsFunc(r.deferred, func(d runstore.DeferredFinding) bool {
+			return d.Key == key && d.Source == runstore.TriageSourcePerson
+		}) {
+			open = append(open, f)
 		}
 	}
 	return open
@@ -101,7 +102,8 @@ func (r *run) keptRounds(level policy.Level) []*seniorRound {
 
 // personFiles is the files the branch changes in a person's commits and in
 // nothing else: no other commit, no merge that had to choose between two
-// sides, and no edit left in the working tree.
+// sides, no edit left in the working tree, and no copy or rename of a file one
+// of those changed.
 func (r *run) personFiles(ctx context.Context) (map[string]bool, error) {
 	head, err := r.repo.HeadSHA(ctx)
 	if err != nil {
@@ -112,7 +114,7 @@ func (r *run) personFiles(ctx context.Context) (map[string]bool, error) {
 		return nil, err
 	}
 	persons, others := map[string]bool{}, map[string]bool{}
-	var renames [][2]string
+	var theirs [][2]string // each person's commit, after its parent
 	for line := range strings.Lines(out) {
 		c := strings.Fields(line) // the commit, then its parents
 		switch {
@@ -121,9 +123,8 @@ func (r *run) personFiles(ctx context.Context) (map[string]bool, error) {
 		case len(c) != 2:
 			err = fmt.Errorf("commit %s has %d parents", c[0], len(c)-1)
 		case slices.Contains(r.follow.personCommits, c[0]):
-			if err = r.addChanged(ctx, c[1], c[0], persons); err == nil {
-				renames, err = r.addRenames(ctx, c[1], c[0], renames)
-			}
+			theirs = append(theirs, [2]string{c[1], c[0]})
+			err = r.addChanged(ctx, c[1], c[0], persons)
 		default:
 			err = r.addChanged(ctx, c[1], c[0], others)
 		}
@@ -139,9 +140,12 @@ func (r *run) personFiles(ctx context.Context) (map[string]bool, error) {
 		others[p] = true
 	}
 	// A file a run changed is still that file under the name a person gave it.
-	for _, mv := range renames {
-		if others[mv[0]] {
-			others[mv[1]] = true
+	// The head is compared too: one commit can delete it and a later one add it.
+	for _, c := range theirs {
+		for _, to := range []string{c[1], head} {
+			if err := r.addMoved(ctx, c[0], to, persons, others); err != nil {
+				return nil, err
+			}
 		}
 	}
 	for p := range others {
@@ -158,18 +162,32 @@ func (r *run) addChanged(ctx context.Context, from, to string, set map[string]bo
 	return err
 }
 
-// addRenames appends the old and new names of the files one commit renamed.
-func (r *run) addRenames(ctx context.Context, from, to string, renames [][2]string) ([][2]string, error) {
-	out, err := sessionGit(ctx, r.repo, "diff", "--name-status", "-z", "-M", "-l0", "--diff-filter=R",
-		"--no-ext-diff", "--no-textconv", "--end-of-options", from, to)
+// movedSimilarity is how alike two files must be to count as one moved or
+// copied. It is under git's 50% because a wrong match only keeps a finding.
+const movedSimilarity = "-C25%"
+
+// addMoved adds to others the files that are a copy or a rename, between two
+// commits, of a file already in it.
+func (r *run) addMoved(ctx context.Context, from, to string, persons, others map[string]bool) error {
+	if len(others) == 0 {
+		return nil
+	}
+	// The branch's own paths alone, or every file of the repository is compared.
+	args := []string{"--literal-pathspecs", "diff", "--name-status", "-z", movedSimilarity, "--find-copies-harder", "-l0",
+		"--diff-filter=CR", "--no-ext-diff", "--no-textconv", "--end-of-options", from, to, "--"}
+	args = slices.AppendSeq(args, maps.Keys(persons))
+	args = slices.AppendSeq(args, maps.Keys(others))
+	out, err := sessionGit(ctx, r.repo, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") // R100, old, new
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") // R100 or C100, old, new
 	for i := 0; i+2 < len(fields); i += 3 {
-		renames = append(renames, [2]string{fields[i+1], fields[i+2]})
+		if others[fields[i+1]] {
+			others[fields[i+2]] = true
+		}
 	}
-	return renames, nil
+	return nil
 }
 
 // mergeChoices adds to set the files a merge did not simply take from the one

@@ -639,7 +639,7 @@ func TestDoctorLaunchRouteMissingGrantWarns(t *testing.T) {
 	if !ok || c.Severity != "warning" {
 		t.Fatalf("launch-route-grant = %+v (%v), want a warning", c, ok)
 	}
-	if want := "the credentials service cannot start 2 profile jobs; run "; !strings.Contains(c.Problem, want) || len(strings.ReplaceAll(c.Problem, selfCommand(), "fugaro")) > 140 {
+	if want := "the credentials service cannot start 2 job-shape jobs; run "; !strings.Contains(c.Problem, want) || len(strings.ReplaceAll(c.Problem, selfCommand(), "fugaro")) > 140 {
 		t.Fatalf("Problem = %q", c.Problem)
 	}
 }
@@ -665,7 +665,7 @@ func TestDoctorLaunchRouteSingularGrantLine(t *testing.T) {
 	r := launchRig(t)
 	r.run.SetJob("pj", profileJobLabels("go"), "img")
 	c, _ := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-grant")
-	if !strings.Contains(c.Problem, "cannot start 1 profile job;") {
+	if !strings.Contains(c.Problem, "cannot start 1 job-shape job;") {
 		t.Fatalf("Problem = %q", c.Problem)
 	}
 }

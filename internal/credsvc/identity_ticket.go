@@ -323,7 +323,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		// the execution), so a ticket bound to another account would be one no
 		// run could claim — or one another job could.
 		if why == "" {
-			why = "the account and profile job the ask names are not ones this repository's runs are launched on"
+			why = "the account and job-shape job the ask names are not ones this repository's runs are launched on"
 		}
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused, requestRefused+why)
 		return

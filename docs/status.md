@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4ccf5`.
+As of 2026-12-30 (US Eastern), after release 0.52.0: read from `main` at `9fc4bc461f`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -84,6 +84,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
 | project-repos-add-shared-jobs | 4/4 | owner decision: the T1 `shared` marker fails closed; docs/project-repos-add-shared-jobs |
 | release-safety-audit | 19/19 | owner: TF2's `ci.yml` copy-in and Check 990 (on the first release carrying the canary); docs/release-safety-audit |
+| rename-profile | 11/11 | owner-run Check 1820, once the next release is out and before `brew upgrade` to it; docs/rename-profile |
 | required-version-stamp | 12/12 | lift L1 of the repo-coupling audit, then L8 |
 | review-levels-ab-jobmax | about 31/34 | owner T3.2 (the store privacy forms) and T4 (Terms §7.3, with counsel); owner-run Checks 270 (a Critical run whose L3 rejects once), 271 (a scrubbed console crash report) and 272 (the app's crash reports before pairing; its paired half waits on mobile-identity-pairing M2 and M3); model-ab-testing's Check 211, until which U4's miss rate stays `unreliable` |
 | rigor-modes | about 46/48 | owner-run T7.3 (this repository's own rigor block) and T8.2 (Check 127) |
@@ -119,14 +120,14 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; steps 2 to 6 passed 2026-12-29, step 7 is due after 23:55 UTC that day. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
-| rename-profile | 4/11 | S1; then U1, D1 and K1; then U2 and D2; then N1; no release may be cut before S1 and U1 are on `main`; owner-run Check 1820, after the release; D5490–D5497 answered; docs/rename-profile |
+| craft-skills | 1/4 | T1 (draft #7508, in a run, `7d19`), then the other 2 tasks; D5520 answered; owner-run Check 1840 after its release; docs/craft-skills |
+| orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; its step 7 (owner-run) is due now: the window ended 2026-12-29 23:55 UTC. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
-| craft-skills | 0/4 merged; planned 2026-12-30, no task approved; D5520 answered; owner-run Check 1840 after its release; docs/craft-skills |
+| followup-trust | 0/9 merged; planned 2026-12-30, no task approved; D5530 and D5531 answered; owner-run Check 1850 before T3, 1851 and 1852 after its release; docs/followup-trust |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 

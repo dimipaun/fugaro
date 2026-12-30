@@ -12,7 +12,7 @@ In the follow-up of #6700 the test JVM was killed for memory three times. The ru
 
 ## 1. A suite that did not finish
 
-A test command that failed, wrote test results and named no failed test is never `tests_failed`. The class is `unverified_final_commit`, and the reason is `the test suite did not finish: the command failed and named no failed test`.
+A test command that failed, wrote test results and named no failed test is never `tests_failed`. The class is `unverified_final_commit`, and the reason is `the test suite did not finish: the command failed and named no failed test`. When the run's first attempt named a failed test and its rerun names none, the reason is `the first test run failed <test>; the rerun failed and named no failed test`.
 
 A command that wrote no results at all stays `tests_failed`: a workflow with no report paths looks the same.
 

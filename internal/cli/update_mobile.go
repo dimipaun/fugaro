@@ -40,7 +40,8 @@ import (
 // (infra.SettleMobileService). A run in flight calls none of it.
 
 // mobileServiceByDefault is whether an update creates the service on an
-// installation whose switch nobody has set (update_mobile_choice.go). The release that ships the app's screens sets it true.
+// installation whose switch nobody has set (update_mobile_choice.go). It stays
+// false: phone access is off until an admin turns it on (R18).
 const mobileServiceByDefault = false
 
 // The tail steps, by the names the run prints.
@@ -166,6 +167,11 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 	}
 	if !bytes.Equal(before, after) {
 		if outs, err = e.applyMobileService(ctx, before, after); err != nil {
+			var wrong *mailboxKeyWrong
+			if errors.As(err, &wrong) {
+				r.warn(oneLineCLI("mobile service not deployed: " + wrong.why))
+				return
+			}
 			r.warn(oneLineCLI("the mobile service was not deployed, and the next update tries again: " + mobileCause(err)))
 			return
 		}

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
+	"time"
 
 	"cloud.google.com/go/kms/apiv1"
 	"cloud.google.com/go/kms/apiv1/kmspb"
@@ -274,13 +276,28 @@ func keepNewerMobile(doc []byte, config json.RawMessage) ([]byte, bool, error) {
 	return next, true, err
 }
 
-// mailboxKeyInCloud reads which of the consumer's key ring and key Cloud KMS
-// already holds, as their resource names, "" for one it does not. A variable
-// because no test reaches a real key ring.
-var mailboxKeyInCloud = func(ctx context.Context, lc *localcfg.Config) (ring, key string, err error) {
+// cloudMailboxKey is what Cloud KMS holds of the consumer's key ring and key,
+// their resource names "" where it holds none.
+type cloudMailboxKey struct {
+	ring, key string
+	about     *kmspb.CryptoKey
+	// version is the one the consumer signs with, nil where the key has none.
+	version *kmspb.CryptoKeyVersion
+	// grants are the ring's own and the key's: a ring's reach its keys.
+	grants []mailboxGrant
+}
+
+type mailboxGrant struct {
+	on, role, member string
+	conditional      bool
+}
+
+// mailboxKeyInCloud reads the consumer's key ring and key, and who may use them.
+// A variable because no test reaches a real key ring.
+var mailboxKeyInCloud = func(ctx context.Context, lc *localcfg.Config) (cloudMailboxKey, error) {
 	client, err := kms.NewKeyManagementClient(ctx, mailboxKMSOptions(lc)...)
 	if err != nil {
-		return "", "", err
+		return cloudMailboxKey{}, err
 	}
 	defer client.Close()
 	// A project whose Cloud KMS API is still off holds neither.
@@ -288,32 +305,193 @@ var mailboxKeyInCloud = func(ctx context.Context, lc *localcfg.Config) (ring, ke
 		var api *apierror.APIError
 		return status.Code(err) == codes.NotFound || errors.As(err, &api) && api.Reason() == "SERVICE_DISABLED"
 	}
+	var k cloudMailboxKey
+	readGrants := func(on, path string) error {
+		policy, err := client.ResourceIAM(path).V3().Policy(ctx)
+		if err != nil {
+			return fmt.Errorf("who may use %s: %w", on, err)
+		}
+		for _, b := range policy.Bindings {
+			for _, m := range b.GetMembers() {
+				k.grants = append(k.grants, mailboxGrant{on: on, role: b.GetRole(), member: m, conditional: b.GetCondition() != nil})
+			}
+		}
+		return nil
+	}
 	path := mailbox.ConsumerKeyRingPath(lc.GCPProject, lc.Region)
 	if _, err := client.GetKeyRing(ctx, &kmspb.GetKeyRingRequest{Name: path}); absent(err) {
-		return "", "", nil
+		return cloudMailboxKey{}, nil
 	} else if err != nil {
-		return "", "", err
+		return cloudMailboxKey{}, err
 	}
-	ring, path = path, mailbox.ConsumerCryptoKeyPath(lc.GCPProject, lc.Region)
-	if _, err := client.GetCryptoKey(ctx, &kmspb.GetCryptoKeyRequest{Name: path}); absent(err) {
-		return ring, "", nil
+	k.ring = path
+	if err := readGrants("key ring "+mailbox.ConsumerKeyRingName, path); err != nil {
+		return cloudMailboxKey{}, err
+	}
+	path = mailbox.ConsumerCryptoKeyPath(lc.GCPProject, lc.Region)
+	if k.about, err = client.GetCryptoKey(ctx, &kmspb.GetCryptoKeyRequest{Name: path}); absent(err) {
+		return k, nil
 	} else if err != nil {
-		return "", "", err
+		return cloudMailboxKey{}, err
 	}
-	return ring, path, nil
+	k.key = path
+	if err := readGrants("key "+mailbox.ConsumerCryptoKeyName, path); err != nil {
+		return cloudMailboxKey{}, err
+	}
+	k.version, err = client.GetCryptoKeyVersion(ctx, &kmspb.GetCryptoKeyVersionRequest{Name: mailbox.ConsumerCryptoKeyVersionPath(lc.GCPProject, lc.Region)})
+	if absent(err) {
+		k.version = nil
+	} else if err != nil {
+		return cloudMailboxKey{}, err
+	}
+	return k, nil
 }
 
-// adoptMailboxKey has the service's own apply import the consumer's key where a
-// retired orchestrator left it out of the state: Cloud KMS deletes neither the
-// ring nor the key, so creating them again fails at every update.
+// mailboxKeyTimeout bounds that whole read: the library retries the two policy
+// reads for as long as Cloud KMS is unavailable.
+var mailboxKeyTimeout = time.Minute
+
+// mailboxKeyWrong is a key that was read and is not the installation's to adopt,
+// which trying again does not change.
+type mailboxKeyWrong struct{ why string }
+
+func (e *mailboxKeyWrong) Error() string { return e.why }
+
+// adoptMailboxKey has the service's own apply import the consumer's key where the
+// state does not hold it: a retired orchestrator left it out, an update was cut off
+// after creating it, or the state was lost. Cloud KMS deletes neither the ring nor
+// the key, so creating them again fails at every update.
 func (r *initRun) adoptMailboxKey(ctx context.Context, st *tf.State, wd *infra.Workdir, lc *localcfg.Config, im *infra.Imports) error {
 	if infra.MailboxKeyInState(st) {
 		return nil
 	}
-	ring, key, err := mailboxKeyInCloud(ctx, lc)
+	kctx, cancel := context.WithTimeout(ctx, mailboxKeyTimeout)
+	defer cancel()
+	k, err := mailboxKeyInCloud(kctx, lc)
 	if err != nil {
+		// Never adopted unread: the state then holds the key, and no later update
+		// looks at it again. Only the service's own step waits.
 		return remote(fmt.Errorf("reading the phones' signing key: %w", err))
 	}
-	im.List = append(im.List, infra.MailboxKeyImports(st, ring, key)...)
+	if why := r.mailboxKeyUnusable(k); why != "" {
+		return &mailboxKeyWrong{why}
+	}
+	if err := r.checkMailboxGrants(ctx, wd, lc, k.grants); err != nil {
+		return err
+	}
+	if k.key != "" {
+		if err := r.checkMailboxRecord(ctx, lc); err != nil {
+			return err
+		}
+	}
+	im.List = append(im.List, infra.MailboxKeyImports(st, k.ring, k.key)...)
 	return infra.WriteImports(wd.Root, *im)
+}
+
+// mailboxKeyUnusable is why the key can never be the consumer's, "" where it can.
+// None of this can be changed on a key, nor its name used again, so the way out is
+// to run without phones.
+func (r *initRun) mailboxKeyUnusable(k cloudMailboxKey) string {
+	if k.key == "" {
+		return ""
+	}
+	has := ""
+	switch v := k.version; {
+	case k.about.GetPurpose() != kmspb.CryptoKey_ASYMMETRIC_SIGN:
+		has = "has purpose " + k.about.GetPurpose().String()
+	case k.about.GetImportOnly() || v.GetImportJob() != "":
+		// Whoever imported the private half may still hold it.
+		has = "was imported"
+	case v == nil:
+		return "key " + mailbox.ConsumerCryptoKeyName + " has no version 1: create it in Cloud KMS as EC_SIGN_ED25519, then update"
+	case v.GetAlgorithm() != kmspb.CryptoKeyVersion_EC_SIGN_ED25519:
+		has = "has algorithm " + v.GetAlgorithm().String()
+	case v.GetProtectionLevel() != kmspb.ProtectionLevel_SOFTWARE:
+		has = "has protection level " + v.GetProtectionLevel().String()
+	default:
+		return ""
+	}
+	return fmt.Sprintf("key %s %s: %s settings set %s false%s", mailbox.ConsumerCryptoKeyName, has, selfCommand(), mobileEnabledKey, r.projectWords())
+}
+
+// checkMailboxGrants refuses a key that anyone but Fugaro's own signers may use. A
+// signer whose removal is recorded is a row an update had not yet deleted: the state
+// that named it is gone, so no later one will, and the owner is told.
+func (r *initRun) checkMailboxGrants(ctx context.Context, wd *infra.Workdir, lc *localcfg.Config, grants []mailboxGrant) error {
+	vars, err := wd.Vars()
+	if err != nil {
+		return err
+	}
+	signers, err := infra.MailboxSigners(vars, lc.GCPProject)
+	if err != nil {
+		return err
+	}
+	role := "projects/" + lc.GCPProject + "/roles/" + tf.MailboxSignerRole
+	for _, g := range grants {
+		// IAM renames the row of a deleted account to deleted:<member>?uid=<id>.
+		member := g.member
+		if m, ok := strings.CutPrefix(member, "deleted:"); ok {
+			member, _, _ = strings.Cut(m, "?uid=")
+		}
+		ours := g.role == role && !g.conditional
+		if ours && RemovalRecorded(signers, member) {
+			continue
+		}
+		if ours && isUserMember(member) {
+			removed, err := recordedRemovals(ctx, lc)
+			if err != nil {
+				return fmt.Errorf("%s holds %s, and the removal record is unreadable: %w", safetext.Field(member), g.on, err)
+			}
+			if RemovalRecorded(removed, member) {
+				r.warn(fmt.Sprintf("%s was removed but may still sign answers to phones: remove them from %s in Cloud KMS", safetext.Field(member), g.on))
+				continue
+			}
+		}
+		return &mailboxKeyWrong{fmt.Sprintf("unexpected %s (%s) on KMS %s: remove it, then update",
+			safetext.Field(g.member), safetext.Field(g.role[strings.LastIndex(g.role, "/")+1:]), g.on)}
+	}
+	return nil
+}
+
+// checkMailboxRecord refuses a key other than the one the installation published
+// for its phones. No record is no fault: it is written after the apply that creates
+// the key, and never for an orchestrator alone. One that cannot be read or compared
+// costs a warning: the key is sound and nobody else may use it, so at worst phones
+// pair again.
+func (r *initRun) checkMailboxRecord(ctx context.Context, lc *localcfg.Config) error {
+	have, found, err := func() (key []byte, found bool, err error) {
+		db, err := r.ownMobileDatabase(ctx, lc)
+		if err != nil {
+			return nil, false, err
+		}
+		var raw json.RawMessage
+		if _, found, err = db.GetETag(ctx, mailbox.ConsumerKeyNodePath, &raw); err != nil || !found {
+			return nil, false, err
+		}
+		var node mailbox.ConsumerKeyNode
+		if err := json.Unmarshal(raw, &node); err != nil {
+			return nil, false, err
+		}
+		if node.V != mailbox.ConsumerKeyNodeVersion {
+			return nil, false, fmt.Errorf("%s is version %d", mailbox.ConsumerKeyNodePath, node.V)
+		}
+		key, err = mailbox.DecodeConsumerPublicKey(node.PublicKey)
+		return key, true, err
+	}()
+	if err == nil && !found {
+		return nil
+	}
+	var key []byte
+	if err == nil {
+		key, err = consumerPublicKey(ctx, lc)
+	}
+	if err != nil {
+		r.warn(oneLineCLI("the phones' signing key was not compared with its record: " + err.Error()))
+		return nil
+	}
+	if !bytes.Equal(have, key) {
+		return &mailboxKeyWrong{fmt.Sprintf("%s is not Cloud KMS's key: delete that record, update, pair phones again",
+			mailbox.ConsumerKeyNodePath)}
+	}
+	return nil
 }

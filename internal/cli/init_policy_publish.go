@@ -2629,6 +2629,10 @@ func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 			if _, kept := new.Accounts[name]; kept || name == config.DefaultClaudeAccount || config.AxisNonAccountValue(name) {
 				continue
 			}
+			// Beside another named default, only a limit narrower than the default's goes with the account.
+			if def, held := new.Accounts[stages["default_claude_account"]]; held && widenedAllowList(old.Accounts[name].Reach(), def.Reach()) == "" {
+				continue
+			}
 			for _, stage := range stages {
 				if stage != name {
 					return false

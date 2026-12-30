@@ -159,7 +159,7 @@ func ProfileJobs(lc *localcfg.Config, published *projectpolicy.Policy, bucket st
 // downstream says so.
 func addProfileJob(out map[string]ProfileJob, j ProfileJob) error {
 	if o, dup := out[j.Job]; dup {
-		return userErr("job_shapes.%s: the profile job of the catalog entry %q derives the job name %s, and the job of the entry %q already holds it: two jobs must never share a name. Rename one catalog entry and run fugaro update again",
+		return userErr("job_shapes.%s: the job-shape job of the catalog entry %q derives the job name %s, and the job of the entry %q already holds it: two jobs must never share a name. Rename one catalog entry and run fugaro update again",
 			j.Profile, j.Entry, j.Job, o.Entry)
 	}
 	out[j.Job] = j

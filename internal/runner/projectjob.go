@@ -410,9 +410,9 @@ func cannotPlaceJob(job string, p *projectpolicy.Policy, found bool) error {
 		names = append(names, gcp.ProfileJobName(c.Profile, c.Entry))
 	}
 	if len(names) == 0 {
-		return fmt.Errorf("this run is in the Cloud Run job %s, and the policy defines no profile job: run `fugaro update`", job)
+		return fmt.Errorf("this run is in the Cloud Run job %s, and the policy defines no job-shape job: run `fugaro update`", job)
 	}
-	return fmt.Errorf("this run is in the Cloud Run job %s, not a profile job of this policy (%s): run `fugaro update`", job, strings.Join(names, ", "))
+	return fmt.Errorf("this run is in the Cloud Run job %s, not a job-shape job of this policy (%s): run `fugaro update`", job, strings.Join(names, ", "))
 }
 
 // checkProjectCheckoutOrigin settles the checkout a project job works on when

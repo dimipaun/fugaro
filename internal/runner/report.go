@@ -818,7 +818,7 @@ func toleratedSection(rec *runstore.Record) string {
 func deferralsSection(rec *runstore.Record) string {
 	df, person := rec.Deferred.Split()
 	out := ""
-	if df != nil && len(df.Findings) > 0 {
+	if df != nil && df.Total > 0 {
 		out = "#### Deferred (follow-ups)\n\n" + deferralLines(df) + "\n" + followupsLine(rec.RunID) + "\n"
 	}
 	if person != nil {

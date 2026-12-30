@@ -507,7 +507,7 @@ func ValidateClaudeAccounts(accounts map[string]ClaudeAccount) []Problem {
 func ValidClaudeAccountRef(name string) string {
 	switch {
 	case name == "":
-		return `an account name must not be empty: name the account whose token this profile's runs use, or remove the entry`
+		return `an account name must not be empty: name the account whose token the runs use, or remove the entry`
 	case name == DefaultClaudeAccount:
 		return ""
 	case name == AnthropicKeyAccount:

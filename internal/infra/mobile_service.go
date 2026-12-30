@@ -270,6 +270,24 @@ func MailboxKeyImports(state *tf.State, ring, key string) []Import {
 	return out
 }
 
+// MailboxSigners is every member the module lets sign with the consumer's key
+// under vars: the resident orchestrator's account, which one that was retired or is
+// not yet in vars may still hold, and mailbox_key.tf's mailbox_admin_signers.
+func MailboxSigners(vars []byte, project string) ([]string, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{"serviceAccount:" + OrchestratorAccountID + "@" + project + ".iam.gserviceaccount.com"}
+	operators, _ := doc["operators"].([]any)
+	for _, o := range operators {
+		if m, _ := o.(string); strings.HasPrefix(m, "user:") || strings.HasPrefix(m, "group:") {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
 // MailboxKeyInState reports whether the state holds the ring and the key.
 func MailboxKeyInState(state *tf.State) bool {
 	held := state.Addresses()

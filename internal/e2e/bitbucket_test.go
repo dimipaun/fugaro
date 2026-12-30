@@ -166,8 +166,8 @@ func (a *bitbucketAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // TestBitbucketRunOverHTTP runs the fugaro binary against a git remote that
 // demands the Bitbucket token over HTTP, and a stand-in Bitbucket API. The
-// agent pushes the run branch itself and then amends it. The run must end
-// with the amended commit on the remote, one ready PR with its report, and
+// agent pushes the run branch itself. The run must end
+// with that commit on the remote, one ready PR with its report, and
 // the token nowhere in what the run wrote.
 func TestBitbucketRunOverHTTP(t *testing.T) {
 	t.Run("finalize_only", func(t *testing.T) { bitbucketRun(t, false) })
@@ -193,11 +193,11 @@ func bitbucketRun(t *testing.T, early bool) {
 
 	// The harness is unfenced, so its agent's own verify record counts for
 	// nothing and no verified tip opens the draft: the early case opens it at
-	// the stage's checkpoint instead, which needs a fast-forward push, not the
-	// push-then-amend the finalize-only case uses.
-	commit := "echo v1 > feature.txt && git add -A && git commit -qm 'Add feature' && git push -q origin HEAD && echo v2 > feature.txt && git commit -qa --amend -m 'Add feature'"
-	if early {
-		commit = "echo v2 > feature.txt && git add -A && git commit -qm 'Add feature'"
+	// the stage's checkpoint instead, which the agent's own push would leave
+	// nothing to do.
+	commit := "echo v2 > feature.txt && git add -A && git commit -qm 'Add feature'"
+	if !early {
+		commit += " && git push -q origin HEAD"
 	}
 	implement := `{"shell":"` + commit + ` && fugaro verify test --final; printf 'Add feature\\n\\nAdds feature.txt.\\n' > \"$FUGARO_STATE_DIR/pr.md\"","text":"pushed with ${FUGARO_GIT_TOKEN}","cost":1}`
 	claude := testutil.FakeClaude(t, `{"calls":[`+implement+`,`+reviewShip+`]}`)
@@ -257,7 +257,7 @@ func bitbucketRun(t *testing.T, early bool) {
 		t.Fatalf("remote branch %s, want the final head %s", got, rec.HeadSHA)
 	}
 	if n := testutil.Git(t, remote.Bare, "rev-list", "--count", "main..refs/heads/fugaro/"+runID); n != "1" {
-		t.Fatalf("%s commits ahead of main, want only the amended one", n)
+		t.Fatalf("%s commits ahead of main, want only the agent's", n)
 	}
 	api.mu.Lock()
 	prs, comments, writes := api.prs, api.comments, api.log

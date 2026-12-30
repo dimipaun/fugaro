@@ -526,7 +526,7 @@ func TestTicketCarriesPurposeAndJob(t *testing.T) {
 		t.Errorf("the ask names the purpose %q, and a coding launch is the one that pushes its branch: want %q", req.Purpose, identitywire.PurposeCode)
 	}
 	if want := gcp.ProfileJobName("standard", projectJobMappedEntry); req.ProfileJob != want {
-		t.Errorf("the ask names the profile job %q, want %q: without it the run is refused at its storage token", req.ProfileJob, want)
+		t.Errorf("the ask names the job-shape job %q, want %q: without it the run is refused at its storage token", req.ProfileJob, want)
 	}
 
 	// The wire names, not the Go fields: these are the two sides' contract and
@@ -610,7 +610,7 @@ func TestTicketAskNamesTheProfileJobItLandsOn(t *testing.T) {
 			t.Fatal(err)
 		}
 		if req.ProfileJob != arm.want {
-			t.Errorf("ask names the profile job %q, want %q", req.ProfileJob, arm.want)
+			t.Errorf("ask names the job-shape job %q, want %q", req.ProfileJob, arm.want)
 		}
 	}
 }
@@ -633,7 +633,7 @@ func TestTicketRefusalPrintsTheServiceReason(t *testing.T) {
 		return e.Error()
 	}
 
-	account := "this repository's runs are not launched on that profile job: run fugaro update"
+	account := "this repository's runs are not launched on that job-shape job: run fugaro update"
 	got := refuse(credsvc.RequestRefusedPrefix + account)
 	if !strings.Contains(got, account) || strings.Contains(got, credsvc.RequestRefusedPrefix) {
 		t.Errorf("the refusal %q does not print the service's reason alone", got)

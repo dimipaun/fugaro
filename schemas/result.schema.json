@@ -250,7 +250,7 @@
         }
       }
     },
-    "memory_limit_bytes": { "type": "integer", "minimum": 1, "description": "The memory of the run's job shape, in bytes. Absent for a run on no profile job or whose policy could not say." },
+    "memory_limit_bytes": { "type": "integer", "minimum": 1, "description": "The memory of the run's job shape, in bytes. Absent for a run on no job-shape job or whose policy could not say." },
     "switches": {
       "type": "array",
       "description": "The run's switch log (D140): every credential switch the credentials service reported on one of this run's calls, in the order the gateway settled the answers that carried them. Names and reason words of the service's contract, never a credential value, and nothing reads it to decide anything. Absent for a run that never switched, and in records written before this field existed.",
@@ -466,6 +466,7 @@
     "pushed_head": { "type": "string", "minLength": 1, "description": "The commit the run pushed, set right after a successful push." },
     "pushing_head": { "type": "string", "minLength": 1, "description": "The commit a push was about to send, saved before it and cleared once its result is known: a run that ended with one stopped during its push, which may have landed." },
     "cut_head": { "type": "string", "minLength": 1, "description": "The commit of a push that failed without a refusal (cut short, or a dropped connection) and that the branch did not show while the run could still look: it may have landed since. Cleared by a later push that landed." },
+    "cut_heads": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Every commit of a push that failed without a refusal and may have landed since, or under a commit someone else then pushed: distinct, oldest first, the newest 100. Cleared by a later push that landed. A record of an older release has cut_head alone." },
     "finalize_reserve_s": { "type": "number", "exclusiveMinimum": 0, "description": "The workflow's timeouts.finalize_reserve at the task's ref, overrides applied, in seconds; cancel floors its grace with it." },
     "reviewed": {
       "type": "array",
@@ -833,7 +834,8 @@
             }
           }
         },
-        "total": { "type": "integer", "minimum": 0, "description": "How many findings the run deferred, so a record whose list was capped still says how many took effect. Never less than the length of findings." }
+        "total": { "type": "integer", "minimum": 0, "description": "How many findings the run deferred, so a record whose list was capped still says how many took effect. Never less than the length of findings." },
+        "person_total": { "type": "integer", "minimum": 1, "description": "How many of total have the source `person`, the ones the cap dropped included. Absent for none, and in a record written before this field existed; the field is additive." }
       }
     },
     "merge_judge": {

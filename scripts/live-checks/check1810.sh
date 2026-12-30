@@ -71,6 +71,7 @@ PROBE=$name
 (cd "$SCRATCH/wt" && fugaro doctor --json) >"$SCRATCH/doctor.json" 2>/dev/null || [ $? = 1 ] ||
   stop "\`fugaro doctor --json\` did not answer on origin/$BASE_REF"
 [ "$(jget "$SCRATCH/doctor.json" project.name)" = sandbox ] || stop "origin/$BASE_REF is not in project sandbox: Check $CHECK runs only there"
+[ "$(jget "$SCRATCH/doctor.json" project.gcp_project)" = "$GCP" ] || stop "origin/$BASE_REF is not in GCP project $GCP, which $CHECKOUT names"
 # The probe always exits 0 and measures once: the run's later test verifies only print the file.
 cat >"$SCRATCH/wt/check1810-probe.sh" <<'PROBE_SH'
 R=${CHECK1810_ROOT:-}
