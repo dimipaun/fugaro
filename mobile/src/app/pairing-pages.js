@@ -6,6 +6,7 @@
 
 import { IdentitySessionStore } from '../accounts/index.js';
 import { createAccounts, createAccountsScreen } from '../accounts-screen/index.js';
+import { createProjectConnections } from '../connection/index.js';
 import { PairedListStore } from '../continuity/index.js';
 import { IdentityStore, createAssertionFor } from '../identity/index.js';
 import { createPairedProjects, createPairing, createPairingScreen, createScanner, isPageOpen, watchInviteLinks } from '../pairing-screen/index.js';
@@ -50,6 +51,11 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
   const projectStore = new ProjectSessionStore(keychain);
   const assertionFor = createAssertionFor({ identities, fetch });
   const projects = createPairedProjects({ identities, list: new PairedListStore({ port: keychain }), projectStore, deviceKey, assertionFor, fetch });
+  const connections = createProjectConnections({ access: projects.access, fetch, AppState });
+  const remove = (id) => {
+    connections.stop(id);
+    return projects.remove(id);
+  };
   const scanner = createScanner({ React, AppState, Linking: native.Linking, load: loadCamera });
   const pairs = createPairing({
     ports: { identities, assertionFor, deviceKey, projectStore, ed25519, fetch },
@@ -60,17 +66,25 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
   const pairing = guarded('pairing this phone', pairs);
   // Not guarded: whoever asks for a sign-in shows its failure.
   const signIns = { onAdd: () => pairs.signIn(), onSignInAgain: pairs.signInAgain };
-  const accounts = guarded('the accounts', createAccounts({
+  const accountsOf = createAccounts({
     identities,
     projects: projects.all,
     forgetProjects: projects.clear,
-    endProject: projects.remove,
+    endProject: remove,
     saved: { read: projects.offered, erase: projects.deleteSaved, hold: projects.hold },
     fetch,
     ...signIns,
     onChanged: () => paired.refresh(),
-  }));
-  const paired = guarded('the projects', createProjects({ identities, projects, ...signIns }));
+  });
+  const accounts = guarded('the accounts', {
+    ...accountsOf,
+    // A sign-out among them, and no project's page is drawn under the accounts.
+    confirm() {
+      connections.stopAll();
+      return accountsOf.confirm();
+    },
+  });
+  const paired = guarded('the projects', createProjects({ identities, projects: { ...projects, remove }, ...signIns }));
   watchInviteLinks({ linking, onLink: pairing.open });
 
   const primitives = { ...native, React };
@@ -134,6 +148,8 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
   }
 
   return Object.freeze({
+    /** The paired projects' connections, which a project's page starts and stops. */
+    connections,
     home: ({ onMenu }) => createElement(Home, { key: 'home', onMenu }),
     openAccounts: () => pairing.openAccounts(),
     /** The open pairing step, sign-in or accounts page, or null. */

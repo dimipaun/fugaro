@@ -6,11 +6,11 @@
 // **The grant is exactly four families and nothing else** (the plan's P2.1,
 // "Resolved 2026-10-17 (tension (b1))"): `config/caps/**`, `spend/$day/**`,
 // `config/kill/**`, and the phone's own mailbox (`outbox` and `heartbeat`).
-// `agents/$slug/$run` has **no** read for a user claim and `outcomes/**` has
-// none either, so the job list has no run titles -- and the reader must not
-// *try*: a request the rules would deny is a request this module refuses
-// before any port is called, which is what the plan's added test case asks for
-// ("no request is ever made for `agents/**` or `outcomes/**`").
+// Beside them one path is granted, and nothing under it: `agents`, the live runs,
+// which a paired project's page reads whole (`project.js`) and the reader never does.
+// The parents of `outcomes/**` have no read for a user claim, and the reader must
+// not *try*: a request the rules would deny is a request this module refuses
+// before any port is called, which is what the plan's added test case asks for.
 //
 // **Why the gate is here and not in the reader.** The reader's paths are
 // composed from a slug list and an account's uid, and a composed path is a
@@ -40,7 +40,7 @@
 /** The four granted families, in the order the reader subscribes to them. */
 export const FAMILIES = Object.freeze(['config/caps', 'config/kill', 'spend', 'mailbox']);
 
-/** The families the grant does **not** name and the reader must never ask for.
+/** The families nothing is asked for in, but the one path `agents` itself.
  * Named here so the refusal can say which one was attempted, and so a test can
  * assert the reader never composes one. */
 export const DENIED_FAMILIES = Object.freeze(['agents', 'outcomes', 'runs', 'fugaro']);
@@ -60,14 +60,14 @@ export const PATH_CODES = Object.freeze({
 
 /** A slug's shape, read off `internal/task/task.go`'s `Slug`: the readable part
  * is `[a-z0-9-]` and a slug is at most 63 characters. */
-const SLUG_RE = /^[a-z0-9-]{1,63}$/;
+export const SLUG_RE = /^[a-z0-9-]{1,63}$/;
 
 /** A Firebase Auth uid, bounded and alphanumeric: it is what the rules compare
  * against `auth.uid` and what names the mailbox node. */
 const UID_RE = /^[A-Za-z0-9]{1,128}$/;
 
 /** A run id, as `internal/runstore` writes it. */
-const RUN_RE = /^[A-Za-z0-9_-]{1,64}$/;
+export const RUN_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The epoch day, as `/spend/<day>` spells it: digits, no sign, no padding. */
 const DAY_RE = /^(0|[1-9][0-9]{0,9})$/;
@@ -161,6 +161,7 @@ export function request(path) {
   if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')) {
     return refuse(PATH_CODES.BAD_SEGMENT, 'path', { family });
   }
+  if (path === 'agents') return Object.freeze({ ok: true, path });
   if (DENIED_FAMILIES.includes(family)) {
     return refuse(PATH_CODES.DENIED_FAMILY, 'path', { family });
   }

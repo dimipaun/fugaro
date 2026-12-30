@@ -17,7 +17,7 @@ export const HTTP_CODES = Object.freeze({
 
 const TIMEOUT_MS = 15_000;
 
-/** Every answer read here is a few tokens in JSON. */
+/** Every answer read here is a few tokens in JSON; a caller that reads more says how much. */
 export const MAX_ANSWER_BYTES = 64 << 10;
 
 function refuse(code) {
@@ -25,14 +25,14 @@ function refuse(code) {
 }
 
 /** The body's text, or null once it passes the bound: `voice-switch/hop.js`'s rule. */
-async function readText(response) {
+async function readText(response, maxBytes) {
   const claimed = Number(response.headers?.get?.('content-length'));
-  if (claimed > MAX_ANSWER_BYTES) return null;
+  if (claimed > maxBytes) return null;
   const reader = response.body?.getReader?.();
   if (reader === undefined) {
     // React Native's own `fetch` has no readable body, so this one is counted after.
     const text = await response.text();
-    return text.length > MAX_ANSWER_BYTES ? null : text;
+    return text.length > maxBytes ? null : text;
   }
   const decoder = new TextDecoder();
   let size = 0;
@@ -41,7 +41,7 @@ async function readText(response) {
     const { done, value } = await reader.read();
     if (done) return text + decoder.decode();
     size += value.byteLength;
-    if (size > MAX_ANSWER_BYTES) return null;
+    if (size > maxBytes) return null;
     text += decoder.decode(value, { stream: true });
   }
 }
@@ -50,7 +50,7 @@ async function readText(response) {
  * Run `open(signal)`, a `fetch` call, and read its answer: `{ ok, status, body }`,
  * or a refusal. What the platform threw is never carried: it may quote the request.
  */
-export async function bounded(open, { timeoutMs = TIMEOUT_MS, signal } = {}) {
+export async function bounded(open, { timeoutMs = TIMEOUT_MS, maxBytes = MAX_ANSWER_BYTES, signal } = {}) {
   if (signal?.aborted) return refuse(HTTP_CODES.CANCELLED);
   const controller = new AbortController();
   let settle;
@@ -68,7 +68,7 @@ export async function bounded(open, { timeoutMs = TIMEOUT_MS, signal } = {}) {
   const answered = (async () => {
     try {
       const response = await open(controller.signal);
-      const body = await readText(response);
+      const body = await readText(response, maxBytes);
       if (body !== null) return { ok: true, status: response.status, body };
     } catch {
       return refuse(HTTP_CODES.NETWORK);

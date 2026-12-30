@@ -860,3 +860,60 @@ test('a check and a pairing of one project never rotate its token at once', asyn
   assert.equal((await later).ok, true);
   assert.equal(sent('refresh').at(-1).body.refresh_token, SESSION.refresh_token);
 });
+
+test('a project’s database is read with its session’s token, and a fresh one only when asked', async (t) => {
+  const now = await build(t);
+  await pairs(now);
+  const refreshes = () => now.names().filter((name) => name === 'refresh').length;
+  assert.equal((await now.projects.access(PROJECT)).ok, true);
+  const before = refreshes();
+  const access = { ok: true, databaseUrl: SESSION.database_url, idToken: 'synthetic-device-token' };
+  assert.deepEqual(await now.projects.access(PROJECT), access);
+  assert.equal(refreshes(), before);
+  assert.deepEqual(await now.projects.access(PROJECT, { fresh: true }), access);
+  assert.equal(refreshes(), before + 1);
+  // After a restart too, with no list read first.
+  const later = await restart(t, now);
+  assert.deepEqual(await later.projects.access(PROJECT), access);
+
+  now.routes.refresh = () => answer(403, { code: 'mobile_disabled' });
+  assert.deepEqual(await now.projects.access(PROJECT, { fresh: true }), { ok: false, code: 'mobile_disabled' });
+  now.routes.refresh = () => answer(403, { code: 'device_revoked' });
+  assert.deepEqual(await now.projects.access(PROJECT, { fresh: true }), { ok: false, code: 'device_revoked' });
+  assert.deepEqual(await now.projects.access(PROJECT), { ok: false, code: 'signed-out' });
+  assert.deepEqual(await now.projects.access('fugaro-none'), { ok: false, code: 'absent' });
+});
+
+test('a pairing waits for a fresh token that is under way', async (t) => {
+  const now = await build(t);
+  await pairs(now);
+  assert.equal((await now.projects.access(PROJECT)).ok, true);
+  let release;
+  now.routes.refresh = () => new Promise((resolve) => {
+    release = () => resolve({ status: 200, text: async () => refreshAnswer() });
+  });
+  const fresh = now.projects.access(PROJECT, { fresh: true });
+  await until(() => release !== undefined, 'the refresh');
+  // A later one, which has its token at once, does not hide it.
+  await now.projects.access(PROJECT);
+  let begun = false;
+  const beginning = now.projects.begin(ENDPOINT).then((pairing) => {
+    begun = true;
+    return pairing;
+  });
+  for (let i = 0; i < 20; i += 1) await tick();
+  assert.equal(begun, false);
+  release();
+  assert.equal((await fresh).ok, true);
+  // ... and one that comes during the pairing waits for its end.
+  const { end } = await beginning;
+  let answered = false;
+  const during = now.projects.access(PROJECT).then((one) => {
+    answered = one.ok;
+  });
+  for (let i = 0; i < 20; i += 1) await tick();
+  assert.equal(answered, false);
+  end();
+  await during;
+  assert.equal(answered, true);
+});
