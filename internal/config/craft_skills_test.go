@@ -133,6 +133,15 @@ func TestCraftSkillsRefused(t *testing.T) {
 			file:   repoWithSkills("test-selector", "edge-review"),
 			wantAt: "agent.crafts.test-selector.skills", want: craftSkillNotRead,
 		},
+		"the merge judge, empty": {
+			file:   repoWithSkills("merge-judge"),
+			wantAt: "agent.crafts.merge-judge.skills", want: craftSkillNotRead,
+		},
+		"the test selector, empty, under a layer": {
+			file:   repoWithSkills("test-selector"),
+			layer:  skillsLayer(t, CraftCoder, "project-skill"),
+			wantAt: "agent.crafts.test-selector.skills", want: craftSkillNotRead,
+		},
 		// A project layer applies to every run of a layer-registered
 		// repository, and it is the arm that decodes through decodeTree: a
 		// lift missing there leaves the repository's list on the craft, where
@@ -171,9 +180,11 @@ func TestCraftSkillsRefused(t *testing.T) {
 // key the project layer does not know.
 func TestCraftSkillsRefusedInTheLayer(t *testing.T) {
 	for _, craft := range []string{CraftMergeJudge, CraftTestSelector} {
-		_, ps := ParseProjectRepos([]byte(skillsLayerText(craft, "edge-review")), testAnchor)
-		if len(ps) != 1 || ps[0].Path != "defaults.agent.crafts."+craft+".skills" || !strings.Contains(ps[0].Message, craftSkillNotRead) {
-			t.Errorf("%s: problems = %v, want one at defaults.agent.crafts.%s.skills naming R2's sentence", craft, ps, craft)
+		for _, names := range [][]string{{"edge-review"}, nil} {
+			_, ps := ParseProjectRepos([]byte(skillsLayerText(craft, names...)), testAnchor)
+			if len(ps) != 1 || ps[0].Path != "defaults.agent.crafts."+craft+".skills" || !strings.Contains(ps[0].Message, craftSkillNotRead) {
+				t.Errorf("%s %v: problems = %v, want one at defaults.agent.crafts.%s.skills naming R2's sentence", craft, names, ps, craft)
+			}
 		}
 	}
 }

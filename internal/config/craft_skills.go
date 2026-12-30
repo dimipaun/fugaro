@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -27,6 +28,10 @@ const MaxCraftSkills = 10
 // craftSkillNotRead is R2's refusal of a skill list on the two crafts that make
 // one narrow call: the merge judge's one verdict, the test selector's one pick.
 const craftSkillNotRead = "is not read: this craft makes one narrow call"
+
+// noSkills is a list a file wrote empty: it adds nothing, but the crafts and
+// the document that refuse the key refuse it too.
+const noSkills SkillList = "[]"
 
 // SkillList is an ordered list of skill names, "" for none. It is a string,
 // the list's own JSON, so that Craft and Crafts stay comparable with == — the
@@ -67,7 +72,9 @@ func (l *SkillList) UnmarshalYAML(n *yaml.Node) error {
 	if err := n.Decode(&names); err != nil {
 		return err
 	}
-	*l = NewSkillList(names...)
+	if *l = NewSkillList(names...); *l == "" {
+		*l = noSkills
+	}
 	return nil
 }
 
@@ -82,12 +89,19 @@ func (l *SkillList) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// readsNoSkills is whether the craft refuses the key, an empty list included.
+func readsNoSkills(name string) bool {
+	return name == CraftMergeJudge || name == CraftTestSelector
+}
+
 // craftSkillsOf is the skill lists a block of crafts holds, by craft name: nil
-// for a block that names none.
+// for a block that names none. An empty list counts only on a craft that
+// refuses the key.
 func craftSkillsOf(c Crafts) map[string][]string {
 	var out map[string][]string
 	for _, name := range CraftNames {
-		if names := c.Of(name).Skills.Names(); len(names) > 0 {
+		list := c.Of(name).Skills
+		if names := list.Names(); len(names) > 0 || list != "" && readsNoSkills(name) {
 			if out == nil {
 				out = map[string][]string{}
 			}
@@ -155,7 +169,7 @@ func CraftSkillProblems(prefix string, skills map[string][]string) []Problem {
 	for _, name := range sortedKeys(skills) {
 		names := skills[name]
 		at := prefix + "." + name + ".skills"
-		if name == CraftMergeJudge || name == CraftTestSelector {
+		if readsNoSkills(name) {
 			ps = append(ps, Problem{Path: at, Message: craftSkillNotRead})
 			continue
 		}
@@ -208,7 +222,7 @@ func craftSkillTree(tree map[string]any) map[string][]string {
 		if n.Decode(&names) != nil {
 			continue
 		}
-		if names = NewSkillList(names...).Names(); len(names) > 0 {
+		if names = NewSkillList(names...).Names(); len(names) > 0 || readsNoSkills(name) {
 			if out == nil {
 				out = map[string][]string{}
 			}
@@ -258,7 +272,7 @@ func tightenCraftSkills(c *Config, repo, layer map[string]any) []Problem {
 		if len(p) == 0 && len(r) == 0 {
 			continue
 		}
-		list := NewSkillList(append(slices1(p), r...)...).Names()
+		list := NewSkillList(slices.Concat(p, r)...).Names()
 		if len(list) > MaxCraftSkills {
 			ps = append(ps, Problem{Path: "agent.crafts." + name + ".skills", Message: fmt.Sprintf("names %d skills once the project's %d and the repository's %d are joined, and a joined list holds at most %d", len(list), len(p), len(r), MaxCraftSkills)})
 		}
@@ -268,9 +282,4 @@ func tightenCraftSkills(c *Config, repo, layer map[string]any) []Problem {
 		c.Agent.CraftSkills = joined
 	}
 	return ps
-}
-
-// slices1 is a copy of names, so the join never appends into a tree's own list.
-func slices1(names []string) []string {
-	return append([]string(nil), names...)
 }

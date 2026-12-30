@@ -554,6 +554,34 @@ func TestSettingsUnsetsAModelKeyAtItsLayerSpelling(t *testing.T) {
 	}
 }
 
+// The project layer refuses an empty block under defaults, so an unset of a
+// block's only key takes the block with it, and stops at one with other keys.
+func TestSettingsUnsetTakesTheLayerBlocksItEmpties(t *testing.T) {
+	const skills = "layer.defaults.agent.crafts.coder.skills"
+	for name, tc := range map[string]struct{ key, layer, want string }{
+		"a craft's only key": {skills, "defaults:\n  agent:\n    crafts:\n      coder:\n        skills:\n          - a\n", ""},
+		"a craft beside it": {
+			skills,
+			"defaults:\n  agent:\n    crafts:\n      coder:\n        skills:\n          - a\n      review:\n        skills:\n          - b\n",
+			"defaults:\n  agent:\n    crafts:\n      review:\n        skills:\n          - b\n",
+		},
+		"another block's only key": {"layer.defaults.agent.max_budget_usd", "defaults:\n  agent:\n    max_budget_usd: 5\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settingsWriteHome(t)
+			path := settingsWriteLayerFile(t, tc.layer)
+			noTerminal(t)
+			head := strings.TrimSuffix(readFileString(t, path), tc.layer)
+			if out, _, err := execute(t, "settings", "unset", tc.key, "--layer", "project"); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if got := readFileString(t, path); got != head+tc.want {
+				t.Errorf("the layer is\n%s\nwant\n%s", got, head+tc.want)
+			}
+		})
+	}
+}
+
 // TestSettingsUnsetStillRefusesAKeyOutsideTheGenericPathsList: the removal
 // reaches a family's key only where the generic path's own list carries it
 // (spec §4.4), and the sentence for every other one is the one it always was.
