@@ -15,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -327,6 +329,26 @@ func TestARunLeftOnlyAGonePoolIsNotStarted(t *testing.T) {
 // Another source that needs no slip keeps the launch going, with the warning.
 func TestAGonePoolBesideAnotherSourceStillLaunches(t *testing.T) {
 	r := gonePoolRig(t, strings.Replace(gonePoolTable, "pool: subscription}", "pool: subscription}, {kind: anthropic, admit: [acme/app]}", 1))
+	r.launch(t, refusePools)
+	if !strings.Contains(r.warned.String(), "slip was not granted") {
+		t.Errorf("the launch said %q, want the warning", r.warned)
+	}
+}
+
+// A review never calls its coder, so only a gone pool of the reviewer's stops it.
+func TestAReviewIsNotRefusedOverItsCodersGonePool(t *testing.T) {
+	r := gonePoolRig(t, "model_routing:\n"+
+		"  - {match: \"claude-sonnet-*\", chain: [{kind: launcher-pool}, {kind: pool, pool: subscription}]}\n"+
+		"  - {match: \"claude-opus-*\", chain: [{kind: launcher-pool}, {kind: pool, pool: subscription}, {kind: anthropic, admit: [acme/app]}]}\n")
+	// As on a machine whose own config states the crafts it published.
+	crafts := config.Crafts{Coder: config.Craft{Model: "claude-sonnet-5-5"}, SeniorReview: config.Craft{Model: "claude-opus-5-5"}}
+	p, _, err := r.env.policy.read(t.Context(), r.env.lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Crafts, r.env.lc.Crafts = &crafts, crafts
+	text, _ := recipe.CatalogText("review-only")
+	r.spec.Recipe = &task.Recipe{Name: "review-only", Source: string(recipe.SourceCatalog), YAML: string(text)}
 	r.launch(t, refusePools)
 	if !strings.Contains(r.warned.String(), "slip was not granted") {
 		t.Errorf("the launch said %q, want the warning", r.warned)
