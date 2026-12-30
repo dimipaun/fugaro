@@ -724,7 +724,7 @@ step_premise() {
     stop "the pools could not be read"
   fi
   if [ "$(pool_defined "$SCRATCH/pools.out" "$POOL")" = no ]; then
-    fact premise FAIL "${PROJECT} does not define the pool ${POOL}: 'fugaro accounts pool ls' names no such pool, and a launch naming a pool the installation has not got is refused before any chain of it resolves (D3176). Its pools are the listing's own NAME column. Declare it with 'fugaro accounts pool add ${POOL} <member...>', or name one of the pools the listing prints"
+    fact premise FAIL "${PROJECT} does not define the pool ${POOL}: 'fugaro accounts pool ls' names no such pool, and a launch naming a pool the installation has not got is refused before any chain of it resolves (D3176). Its pools are the listing's own NAME column. Declare it with 'fugaro accounts pool add --shared ${POOL} <member...>', or name one of the pools the listing prints"
     stop "the installation does not define the pool"
   fi
 
