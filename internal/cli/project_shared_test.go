@@ -416,7 +416,7 @@ func TestOnlyALaunchSelectsPastTheFreshCache(t *testing.T) {
 		past = append(past, skipsFreshCache(ctx))
 		return fetch(ctx, getenv, now, name, gcp)
 	}
-	for _, args := range [][]string{{"runs", "ls"}, {"run", "fix it"}, {"resume", "20261110-090000-abcd"}} {
+	for _, args := range [][]string{{"runs", "ls"}, {"run", "fix it"}, {"resume", recentRunID(t, 0, "abcd")}} {
 		past = nil
 		_, _, _ = execute(t, args...)
 		if want := args[1] != "ls"; len(past) == 0 || past[0] != want {
