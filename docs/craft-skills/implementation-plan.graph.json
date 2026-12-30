@@ -42,7 +42,7 @@
           "docs/desktop-console/spec.md",
           "docs/rigor-modes/reconciliation.md",
           "internal/cli/config_show.go",
-          "internal/cli/config_show_test.go",
+          "internal/cli/craft_skills_show_test.go",
           "internal/cli/troubleshoot.go",
           "internal/cli/troubleshoot_test.go"
         ]
