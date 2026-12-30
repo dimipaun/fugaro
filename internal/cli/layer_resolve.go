@@ -171,6 +171,9 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 		if paths, ok := onlyRetiredPaths(ps); ok {
 			return nil, userErr("%s still writes %s, which this release retired: run %s update to migrate it", where, pluginwire.Printable(paths), selfCommand())
 		}
+		if why := renamedRefusal(text, ps); len(ps) > 0 && why != "" {
+			return nil, userErr("%s: %s", where, why)
+		}
 		if len(ps) > 0 {
 			return nil, userErr("%s is invalid, so nothing resolves against it: %s; ask an operator to publish a valid one (fugaro config publish), or upgrade Fugaro", where, pluginwire.Printable(layerProblemsText(ps)))
 		}

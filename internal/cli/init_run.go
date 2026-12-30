@@ -474,7 +474,10 @@ type initRun struct {
 	agentData    []byte
 	agentGen     int64
 	agentViewErr error
-	agentNoDoc   bool
+	// publishedNamesRead: refuseOldPublishedNames read both published documents
+	// in this run and neither has an old name.
+	publishedNamesRead bool
+	agentNoDoc         bool
 
 	// policyStage is the converge's policy stage, set when this run registered
 	// one (initStages). It is held here as well as on the engine because the
@@ -1345,6 +1348,9 @@ func runInit(r *initRun) error {
 		return err
 	}
 	r.setProject(lc)
+	if err := r.refuseOldPublishedNames(cmd.Context(), lc); err != nil {
+		return err
+	}
 	if !o.printVars {
 		// A first run's config did not exist at the door's own check.
 		if err := checkGoogleLogin(cmd.Context(), lc); err != nil {
@@ -1370,6 +1376,11 @@ func runInit(r *initRun) error {
 	defer unlock()
 	if err := checkFirebaseProject(o.firebase, lc.GCPProject); err != nil {
 		return err
+	}
+	if !o.printVars && !o.planOnly {
+		if err := renameThisMachinesFiles(r.w, path, lc.Name); err != nil {
+			return err
+		}
 	}
 	if o.publishConfig {
 		if old == nil {
