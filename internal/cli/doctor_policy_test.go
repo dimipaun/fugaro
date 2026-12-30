@@ -986,6 +986,22 @@ func TestDoctorPolicyChecks(t *testing.T) {
 		}
 	})
 
+	t.Run("a marker at the live runs' generation names only the phone-access switch", func(t *testing.T) {
+		_, db := doctorPolicyRig(t, doctorPolicy(nil), "")
+		db.Set(projectpolicy.PathRulesMarker(), rulesLiveRunsGeneration)
+		db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
+		c, ok := doctorChecksByID(t)["policy-rules-skew"]
+		if !ok || c.Severity != "warning" {
+			t.Fatalf("policy-rules-skew = %+v (present %v), want a warning", c, ok)
+		}
+		if !strings.Contains(c.Problem, "turning phone access off") || strings.Contains(c.Problem, "live runs") {
+			t.Errorf("the body does not name the switch alone: %q", c.Problem)
+		}
+		if !strings.Contains(c.Fix, "adds the phone-access switch") {
+			t.Errorf("the fix does not name the switch: %q", c.Fix)
+		}
+	})
+
 	t.Run("a marker at the brief's generation names only the live runs", func(t *testing.T) {
 		if rulesBriefGeneration >= projectpolicy.RulesVersion {
 			t.Fatalf("rulesBriefGeneration = %d and RulesVersion = %d: this case is about a marker between them", rulesBriefGeneration, projectpolicy.RulesVersion)

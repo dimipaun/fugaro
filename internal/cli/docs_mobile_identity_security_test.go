@@ -157,7 +157,8 @@ func TestDocsMobileIdentitySecurityStatesTheModel(t *testing.T) {
 		"**`mobile.enabled`** switch is off",
 		"`mobile_disabled`",
 		"**Turning phone access off pauses every phone and deletes nothing of theirs.**",
-		"**It does not cut off a tampered phone**",
+		"**A tampered phone loses the database too**",
+		"the database rules admit a phone only while the switch is on",
 		// The strict switch, which is the per-project answer to F8.
 		"**The strict switch, and what it does not close.**",
 		"`mobile.strict_new_device`",
