@@ -40,7 +40,11 @@
           "docs/config-management/README.md",
           "docs/config-management/reconciliation.md",
           "docs/desktop-console/spec.md",
-          "docs/rigor-modes/reconciliation.md"
+          "docs/rigor-modes/reconciliation.md",
+          "internal/cli/config_show.go",
+          "internal/cli/config_show_test.go",
+          "internal/cli/troubleshoot.go",
+          "internal/cli/troubleshoot_test.go"
         ]
       }
     },
@@ -95,7 +99,11 @@
           "plugin/skills/setup/SKILL.md",
           "plugin/skills/setup/reference/decisions.md",
           "plugin/setup_skill_test.go",
-          "docs/gcp-live-checklist.md"
+          "docs/gcp-live-checklist.md",
+          "SECURITY.md",
+          "website/content/security.md",
+          "internal/cli/docs_howto_test.go",
+          "docs/releases/*.md"
         ]
       }
     }
@@ -114,7 +122,7 @@
     {
       "task": "T4",
       "needs": "T1",
-      "reason": "the documents tests check the examples against the real key"
+      "reason": "its test resolves the how-to's examples with the real key"
     }
   ],
   "decoupling": [],
