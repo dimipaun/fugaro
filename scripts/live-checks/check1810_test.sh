@@ -178,6 +178,15 @@ test_base_in_another_project() { # the checkout says sandbox, its base branch do
   case "$out" in *"origin/main is not in project sandbox"*) ;; *) fail "base-project: the base branch is not named: $out" ;; esac
   only_main base-project
 }
+test_base_in_another_gcp_project() { # both say sandbox, over two GCP projects
+  run_case base-gcp
+  printf '{"project":{"name":"sandbox","gcp_project":"x"}}' >"$dir/doctor-base.json"
+  exec_case
+  expect_status "$rc" 2 base-gcp
+  ! grep -q '^fugaro run ' "$dir/log" || fail "base-gcp: a run was launched"
+  case "$out" in *"origin/main is not in GCP project fugaro-sandbox"*) ;; *) fail "base-gcp: the GCP project is not named: $out" ;; esac
+  only_main base-gcp
+}
 test_dry_run() {
   run_case dry-run
   case_env=CLAUDECODE=1 exec_case --dry-run
@@ -187,7 +196,7 @@ test_dry_run() {
 
 # CHECK_TEST_SHARD="i/n" runs every n-th test starting at i, CHECK_TEST_ONLY=name that one alone.
 t_i=0
-for c in test_moved test_none_moved test_not_killed test_no_file test_still_running test_launch_fails test_unread_result test_refusals test_base_in_another_project test_dry_run; do
+for c in test_moved test_none_moved test_not_killed test_no_file test_still_running test_launch_fails test_unread_result test_refusals test_base_in_another_project test_base_in_another_gcp_project test_dry_run; do
   if [ -n "${CHECK_TEST_ONLY:-}" ]; then
     [ "$c" = "$CHECK_TEST_ONLY" ] || continue
   elif [ -n "${CHECK_TEST_SHARD:-}" ]; then
