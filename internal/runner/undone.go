@@ -36,10 +36,11 @@ const maxUndoneReason = 140 - len(notePrefix) - 1
 const notePrefix = "**Fugaro:** "
 
 // implementedTree is what the implement stage left: the working tree, and the
-// people's commits it took off the branch.
+// people's commits it took off the branch, wholly or in part.
 type implementedTree struct {
-	tree string
-	lost []string
+	tree   string
+	lost   []string
+	partly []gitops.UndoneChange
 }
 
 // noteImplemented reads what the implement stage left, which is what a person's
@@ -58,7 +59,7 @@ func (r *run) noteImplemented(ctx context.Context) {
 	var err error
 	if left.tree, err = worktreeTree(r.repo, ctx); err == nil {
 		if head, err = r.repo.HeadSHA(ctx); err == nil {
-			_, left.lost, err = r.rewritten(ctx, head)
+			_, left.lost, left.partly, err = r.rewritten(ctx, head)
 		}
 	}
 	if err != nil {
@@ -69,12 +70,18 @@ func (r *run) noteImplemented(ctx context.Context) {
 }
 
 // rewritten is carriedPersonCommits for a sha that does not descend from the
-// commit the run started on, and nothing for one that does.
-func (r *run) rewritten(ctx context.Context, sha string) (kept, lost []string, err error) {
+// commit the run started on, and nothing for one that does. partly are the
+// changes a kept commit lost.
+func (r *run) rewritten(ctx context.Context, sha string) (kept, lost []string, partly []gitops.UndoneChange, err error) {
 	if on, err := r.repo.IsAncestor(ctx, r.follow.startSHA, sha); err != nil || on {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return r.carriedPersonCommits(ctx, sha)
+	kept, lost, names, err := r.carriedPersonCommits(ctx, sha)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	partly, err = r.repo.PartlyLost(ctx, names, r.follow.startSHA, sha)
+	return kept, lost, partly, err
 }
 
 // checkPersonCommits refuses a push of sha that undoes a person's commit, with
@@ -106,11 +113,25 @@ func (r *run) checkPersonCommits(ctx context.Context, sha string) (kept []string
 	if err != nil {
 		return refuse(err)
 	}
+	// What a merge of the base took away, no run did.
+	if slices.ContainsFunc(changes, func(c gitops.UndoneChange) bool { return c.Gone }) {
+		for _, base := range r.workBases() {
+			tip, err := r.freshBase(ctx, base)
+			if err != nil {
+				return refuse(err)
+			}
+			removed, err := r.repo.RemovedOn(ctx, tip, r.follow.startSHA, sha)
+			if err != nil {
+				return refuse(err)
+			}
+			changes = slices.DeleteFunc(changes, func(c gitops.UndoneChange) bool { return c.Gone && removed[c.Path] })
+		}
+	}
 	if len(changes) > 0 {
 		r.d.Log.Warn("the run undid a person's commits; nothing is pushed", "changes", r.redact(fmt.Sprint(changes)))
 		return nil, false, r.undoneRefusal("undid", changes[0].Commit, changes[0].Path, asked)
 	}
-	kept, lost, err := r.rewritten(ctx, sha)
+	kept, lost, partly, err := r.rewritten(ctx, sha)
 	if err != nil {
 		return refuse(err)
 	}
@@ -118,11 +139,7 @@ func (r *run) checkPersonCommits(ctx context.Context, sha string) (kept []string
 		if len(lost) == 0 {
 			break
 		}
-		// Fetched here: the checkout's own name for it is the agent's to move.
-		if err := r.repo.FetchBase(ctx, base); err != nil {
-			return refuse(err)
-		}
-		tip, err := r.repo.CommitOf(ctx, "refs/remotes/origin/"+base)
+		tip, err := r.freshBase(ctx, base)
 		if err != nil {
 			return refuse(err)
 		}
@@ -135,7 +152,21 @@ func (r *run) checkPersonCommits(ctx context.Context, sha string) (kept []string
 			return nil, false, r.undoneRefusal("dropped", sha, "", asked)
 		}
 	}
+	for _, c := range partly {
+		if !asked || !slices.Contains(r.follow.implemented.partly, c) {
+			return nil, false, r.undoneRefusal("dropped part of", c.Commit, c.Path, asked)
+		}
+	}
 	return kept, len(lost) > 0, nil
+}
+
+// freshBase fetches base and returns its tip: the checkout's own name for it is
+// the agent's to move.
+func (r *run) freshBase(ctx context.Context, base string) (string, error) {
+	if err := r.repo.FetchBase(ctx, base); err != nil {
+		return "", err
+	}
+	return r.repo.CommitOf(ctx, "refs/remotes/origin/"+base)
 }
 
 // personAsked reports whether a person's own words started this run, so what

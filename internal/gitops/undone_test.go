@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,6 +88,23 @@ func TestUndone(t *testing.T) {
 	noB := slices.Concat(goFunc("a", "  x()"), goFunc("c", "  z()"))
 	bin := func(s string) string { return "\x00" + s }
 	added := func(content string) tree { return tree{"f": fileOf(base), "new": content} }
+	imports := func(names ...string) []string {
+		out := []string{"import ("}
+		for _, n := range names {
+			out = append(out, "  "+strconv.Quote(n))
+		}
+		return append(out, ")", "", "func main() {}")
+	}
+	// stanzas are alike but for a name two lines above the value.
+	stanzas := func(values ...string) (out []string) {
+		for i, v := range values {
+			out = append(out, fmt.Sprintf("s%d:", i), "  image: x", "  retries: "+v, "  restart: y")
+		}
+		return out
+	}
+	line := func(l string) tree { return f(e(map[int]string{10: l})) }
+	onOneLine := []commit{p(line("a")), r(line("b")), p(line("c"))}
+	onNewLine := []commit{p(f(with(base, 10, "a"))), r(f(with(base, 10, "b"))), p(f(with(base, 10, "c")))}
 
 	for _, tc := range []struct {
 		name    string
@@ -102,8 +120,8 @@ func TestUndone(t *testing.T) {
 		{"an undo with the neighbour edited (limit)", f(base), []commit{p(f(two))}, f(lineEdit(two, map[int]string{10: "10", 11: "x"})), false},
 		{"an undo two lines from an earlier run's edit", f(base), []commit{p(f(two)), r(f(lineEdit(two, map[int]string{12: "run"})))},
 			f(lineEdit(two, map[int]string{12: "run", 10: "10"})), true},
-		{"an undo beside an earlier run's edit (limit)", f(base), []commit{p(f(two)), r(f(lineEdit(two, map[int]string{11: "run"})))},
-			f(lineEdit(two, map[int]string{11: "run", 10: "10"})), false},
+		{"an undo beside an earlier run's edit", f(base), []commit{p(f(two)), r(f(lineEdit(two, map[int]string{11: "run"})))},
+			f(lineEdit(two, map[int]string{11: "run", 10: "10"})), true},
 		{"a run's own commit between, changed by the run", f(base), between, f(e(map[int]string{10: "ten", 30: "x"})), false},
 		{"a run's own commit between, the person's undone", f(base), between, f(e(map[int]string{20: "run", 30: "x"})), true},
 		{"all four stacked undone", f(base), stacked, f(base), true},
@@ -145,6 +163,74 @@ func TestUndone(t *testing.T) {
 			[]commit{p(tree{"f": fileOf(two), ".gitattributes": "f binary\n"})}, tree{"f": fileOf(lineEdit(two, map[int]string{10: "10"})), ".gitattributes": "f binary\n"}, true},
 		{"a file with no last newline", tree{"f": "a\nb"}, []commit{p(tree{"f": "a\nc"})}, tree{"f": "a\nb"}, true},
 		{"a path git quotes", tree{"a \"é\"\n.txt": "a\n", "b": "b\n"}, []commit{p(tree{"a \"é\"\n.txt": "x\n", "b": "b\n"})}, tree{"a \"é\"\n.txt": "a\n", "b": "b\n"}, true},
+
+		// The person's lines moved within the file (#7429).
+		{"an appended import sorted", f(imports("a", "c", "d")), []commit{p(f(imports("a", "c", "d", "b")))}, f(imports("a", "b", "c", "d")), false},
+		{"two appended imports sorted apart", f(imports("b", "d")), []commit{p(f(imports("b", "d", "a", "c")))}, f(imports("a", "b", "c", "d")), false},
+		{"one of two appended imports dropped, the other sorted", f(imports("b", "d")), []commit{p(f(imports("b", "d", "a", "c")))}, f(imports("a", "b", "d")), true},
+		{"a function moved up", f(src), []commit{p(f(mid))}, f(slices.Concat(goFunc("mine", "  one()", "  two()", "  three()"), src)), false},
+		{"a function moved up beside new code", f(src), []commit{p(f(mid))},
+			f(slices.Concat(goFunc("z", "  q()"), goFunc("mine", "  one()", "  two()", "  three()"), src)), false},
+		{"the person's own move put back", f(imports("a", "b", "c")), []commit{p(f(imports("c", "a", "b")))}, f(imports("a", "b", "c")), true},
+		{"a value put back, the same one set elsewhere", f(base), []commit{p(f(e(map[int]string{10: "ten"})))}, f(e(map[int]string{30: "ten"})), true},
+
+		// A path the person deleted, in use again.
+		{"a shim where the person deleted", tree{"f": fileOf(base), "old": fileOf(src)}, []commit{p(f(base))}, tree{"f": fileOf(base), "old": "func a() { b.A() }\n"}, false},
+		{"a shim where the person renamed", tree{"old": fileOf(src)}, []commit{p(tree{"new": fileOf(src)})}, tree{"new": fileOf(src), "old": "func a() { b.A() }\n"}, false},
+		{"the person's rename put back", tree{"old": fileOf(src)}, []commit{p(tree{"new": fileOf(src)})}, tree{"old": fileOf(src)}, true},
+		{"most of a deleted file restored", tree{"f": fileOf(base), "old": fileOf(src)}, []commit{p(f(base))}, tree{"f": fileOf(base), "old": fileOf(noB)}, true},
+		{"a deleted file restored in a longer one", tree{"f": fileOf(base), "old": fileOf(src)}, []commit{p(f(base))}, tree{"f": fileOf(base), "old": fileOf(slices.Concat(base, src))}, true},
+		{"a deleted empty file, written anew", added(""), []commit{p(f(base))}, added("one\n"), false},
+
+		// The whole file gone.
+		{"an edited file deleted", tree{"f": fileOf(base), "g": "g\n"}, []commit{p(tree{"f": fileOf(two), "g": "g\n"})}, tree{"g": "g\n"}, true},
+		{"an edited file deleted, another written", f(base), []commit{p(f(two))}, tree{"g": fileOf(src)}, true},
+		{"an edited file renamed", f(base), []commit{p(f(two))}, tree{"g": fileOf(two)}, false},
+		{"an edited file renamed, the line improved", f(base), []commit{p(f(two))}, tree{"g": fileOf(lineEdit(two, map[int]string{10: "ten!"}))}, false},
+		{"an edited file renamed, one hunk undone", f(base), []commit{p(f(two))}, tree{"g": fileOf(lineEdit(two, map[int]string{10: "10"}))}, true},
+		{"an edited file split in two", f(src), []commit{p(f(mid))}, tree{"g": fileOf(slices.Concat(goFunc("a", "  x()"), goFunc("c", "  z()"))),
+			"h": fileOf(slices.Concat(goFunc("b", "  y()"), goFunc("mine", "  one()", "  two()", "  three()")))}, false},
+		{"an edited file joined to another", tree{"f": fileOf(src), "g": fileOf(base)}, []commit{p(tree{"f": fileOf(mid), "g": fileOf(base)})},
+			tree{"g": fileOf(slices.Concat(base, mid))}, false},
+		{"a new file renamed", f(base), []commit{p(added("one\ntwo\n"))}, tree{"f": fileOf(base), "newer": "one\ntwo\n"}, false},
+		{"a new file renamed and edited", f(base), []commit{p(added("one\ntwo\nthree\n"))}, tree{"f": fileOf(base), "newer": "one\ntwo\n3\n"}, false},
+		{"a new file deleted, a long one with its common lines written", f(base), []commit{p(added(fileOf(goFunc("mine", "  t.Helper()", "  return nil"))))},
+			tree{"f": fileOf(base), "g": fileOf(slices.Concat(goFunc("a", "  t.Helper()", "  x()"), goFunc("b", "  y()", "  z()", "  return nil"), goFunc("c", "  q()")))}, true},
+		{"a changed binary file deleted", tree{"f": bin("a"), "g": "g\n"}, []commit{p(tree{"f": bin("b"), "g": "g\n"})}, tree{"g": "g\n"}, true},
+		{"a changed binary file renamed", tree{"f": bin("a")}, []commit{p(tree{"f": bin("b")})}, tree{"g": bin("b")}, false},
+		{"a file deleted whose change was gone at the start", tree{"f": fileOf(base), "g": "g\n"},
+			[]commit{p(tree{"f": fileOf(two), "g": "g\n"}), r(tree{"f": fileOf(base), "g": "g\n"})}, tree{"g": "g\n"}, false},
+
+		// An earlier run edited inside the person's hunk.
+		{"a function a run edited, deleted", f(src), []commit{p(f(mid)), r(f(fixed))}, f(src), true},
+		{"a function a run edited, edited again", f(src), []commit{p(f(mid)), r(f(fixed))}, f(without(fixed, "three")), false},
+		{"a function a run edited, its edit put back", f(src), []commit{p(f(mid)), r(f(fixed))}, f(mid), false},
+		{"a function a run edited, moved", f(src), []commit{p(f(mid)), r(f(fixed))}, f(slices.Concat(goFunc("mine", "  one()", "  TWO()", "  three()"), src)), false},
+		{"a function a run edited, its file deleted", f(src), []commit{p(f(mid)), r(f(fixed))}, tree{"g": "g\n"}, true},
+		{"a function a run replaced, deleted", f(src), []commit{p(f(mid)), r(f(with(src, 4, goFunc("runs", "  r()", "  s()", "  t()")...)))}, f(src), false},
+		{"three lines, one edited by a run, put back", f(base), []commit{p(f(e(map[int]string{10: "a", 11: "b", 12: "c"}))), r(f(e(map[int]string{10: "a", 11: "B", 12: "c"})))}, f(base), true},
+		{"three lines, one edited by a run, improved", f(base), []commit{p(f(e(map[int]string{10: "a", 11: "b", 12: "c"}))), r(f(e(map[int]string{10: "a", 11: "B", 12: "c"})))},
+			f(e(map[int]string{10: "a!", 11: "B", 12: "c"})), false},
+
+		// A run's commit between two of the person's on one line.
+		{"a run's commit between on the line, all undone", f(base), onOneLine, f(base), true},
+		{"a run's commit between on the line, improved", f(base), onOneLine, f(e(map[int]string{10: "z"})), false},
+		{"a run's commit between on a new line, deleted", f(base), onNewLine, f(base), true},
+		{"a run's commit between on a new line, improved", f(base), onNewLine, f(with(base, 10, "z")), false},
+		{"a line a run replaced since, deleted", f(base), onNewLine[:2], f(base), false},
+
+		// The limits the reconciliation states.
+		{"a function moved to another file (limit)", f(src), []commit{p(f(mid))}, tree{"f": fileOf(src), "g": fileOf(goFunc("mine", "  one()", "  two()", "  three()"))}, true},
+		{"a line dropped and the same added elsewhere (limit)", f(base), []commit{p(f(with(base, 10, "new")))}, f(with(base, 30, "new")), false},
+		{"a change in a file a run renamed, undone (limit)", f(base), []commit{p(f(two)), r(tree{"g": fileOf(two)})}, tree{"g": fileOf(base)}, false},
+		{"a line a run rewrote with its neighbours, undone (limit)", f(base), []commit{p(f(two)), r(f(lineEdit(two, map[int]string{9: "r", 10: "r", 11: "r"})))}, f(lineEdit(two, map[int]string{10: "10"})), false},
+
+		// Identical hunks.
+		{"one of two identical hunks undone", f(stanzas("1", "1", "3")), []commit{p(f(stanzas("2", "2", "3")))}, f(stanzas("2", "1", "3")), true},
+		{"both identical hunks undone", f(stanzas("1", "1", "3")), []commit{p(f(stanzas("2", "2", "3")))}, f(stanzas("1", "1", "3")), true},
+		{"one of two identical hunks improved", f(stanzas("1", "1", "3")), []commit{p(f(stanzas("2", "2", "3")))}, f(stanzas("2", "4", "3")), false},
+		{"a hunk like code that was there, undone", f(stanzas("2", "1", "3")), []commit{p(f(stanzas("2", "2", "3")))}, f(stanzas("2", "1", "3")), true},
+		{"the code that was there changed to the same", f(stanzas("2", "1", "3")), []commit{p(f(stanzas("2", "2", "3")))}, f(stanzas("1", "2", "3")), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, _ := setup(t)
@@ -229,7 +315,7 @@ func TestUndone(t *testing.T) {
 			t.Fatalf("what the stage undid is held against the run: %+v, err = %v", got, err)
 		}
 		all := commitTree(t, repo.Dir, f(base))
-		if got, err := repo.Undone(ctx, persons, start, all); err != nil || !slices.Equal(got, []UndoneChange{{person2, "f"}}) {
+		if got, err := repo.Undone(ctx, persons, start, all); err != nil || !slices.Equal(got, []UndoneChange{{Commit: person2, Path: "f"}}) {
 			t.Fatalf("undone = %+v, err = %v; want the second hunk", got, err)
 		}
 	})
@@ -258,7 +344,7 @@ func TestUndoneSince(t *testing.T) {
 		{"a function edited, then deleted", plain, fn("  one()", "  two()"), fn("  one()", "  2()"), plain, true},
 		{"a function edited, then put back", plain, fn("  one()", "  two()"), fn("  one()", "  2()"), fn("  one()", "  two()"), false},
 		{"an undo half done, then finished", plain, fn("  one()", "  two()"), fn("  one()"), plain, true},
-		{"a neighbour edited, then the hunk undone (limit)", plain, two, e(map[int]string{10: "ten", 11: "x", 30: "thirty"}), e(map[int]string{11: "x", 30: "thirty"}), false},
+		{"a neighbour edited, then the hunk undone", plain, two, e(map[int]string{10: "ten", 11: "x", 30: "thirty"}), e(map[int]string{11: "x", 30: "thirty"}), true},
 		{"a new file deleted", plain, with("one\n"), plain, plain, false},
 		{"a new file edited, then deleted", plain, with("one\n"), with("two\n"), plain, true},
 		{"a deleted file restored, then edited", with("one\n"), plain, with("one\n"), with("two\n"), false},
@@ -322,6 +408,83 @@ func TestUndoneNotOnTheBase(t *testing.T) {
 	}
 }
 
+// A rebase can keep a commit and lose one of its hunks to the base's side of a
+// conflict. "ten" is the person's line 10, and 30 is a hunk that comes along.
+func TestUndonePartlyLostInARewrite(t *testing.T) {
+	base := numbered(40)
+	e := func(edits map[int]string) []string { return lineEdit(base, edits) }
+	both := e(map[int]string{10: "ten", 30: "thirty"})
+	inserted := slices.Insert(e(map[int]string{30: "thirty"}), 10, "new")
+	cut := func(lines []string, from, to int) []string { return slices.Delete(slices.Clone(lines), from-1, to) }
+	for _, tc := range []struct {
+		name                          string
+		theirs, base, carried, onward []string // onward is a later commit, or nil
+		want                          bool
+	}{
+		{"both hunks kept", both, e(map[int]string{1: "0"}), e(map[int]string{1: "0", 10: "ten", 30: "thirty"}), nil, false},
+		{"the base's side taken", both, e(map[int]string{10: "base"}), e(map[int]string{10: "base", 30: "thirty"}), nil, true},
+		{"the base's side taken, other lines edited", both, e(map[int]string{10: "base"}), e(map[int]string{10: "base", 30: "thirty"}), e(map[int]string{10: "base", 20: "x", 30: "thirty"}), true},
+		{"the two sides joined", both, e(map[int]string{10: "base"}), e(map[int]string{10: "base and ten", 30: "thirty"}), nil, false},
+		{"the person's side taken", both, e(map[int]string{10: "base"}), both, nil, false},
+		{"on the base already", both, e(map[int]string{10: "ten", 11: "base"}), e(map[int]string{10: "ten", 11: "base", 30: "thirty"}), nil, false},
+		{"lost, then put back", both, e(map[int]string{10: "base"}), e(map[int]string{10: "base", 30: "thirty"}), both, false},
+		{"the base took the line away", both, cut(base, 10, 10), cut(e(map[int]string{30: "thirty"}), 10, 10), nil, false},
+		{"the base took the code away", both, cut(base, 5, 15), cut(e(map[int]string{30: "thirty"}), 5, 15), nil, false},
+		{"the base rewrote around it (limit)", both, e(map[int]string{9: "b", 10: "base", 11: "b"}), e(map[int]string{9: "b", 10: "base", 11: "b", 30: "thirty"}), nil, false},
+		{"an added line lost", inserted, slices.Insert(slices.Clone(base), 10, "base"), slices.Insert(e(map[int]string{30: "thirty"}), 10, "base"), nil, true},
+		{"an added line and the base's both kept", inserted, slices.Insert(slices.Clone(base), 10, "base"), slices.Insert(e(map[int]string{30: "thirty"}), 10, "base", "new"), nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, _ := setup(t)
+			at := func(lines []string) string { return commitTree(t, repo.Dir, tree{"f": fileOf(lines)}) }
+			root := at(base)
+			theirs := at(tc.theirs)
+			testutil.Git(t, repo.Dir, "checkout", "--quiet", "--detach", root)
+			at(tc.base)
+			carried := at(tc.carried)
+			head := carried
+			if tc.onward != nil {
+				head = at(tc.onward)
+			}
+			got, err := repo.PartlyLost(t.Context(), map[string][]string{theirs: {carried}}, theirs, head)
+			if want := []UndoneChange{{Commit: theirs, Path: "f"}}; err != nil || len(got) > 0 != tc.want || tc.want && !slices.Equal(got, want) {
+				t.Fatalf("partly lost = %+v, err = %v; want %v", got, err, tc.want)
+			}
+		})
+	}
+	t.Run("the person's own later commit replaced it", func(t *testing.T) {
+		repo, _ := setup(t)
+		at := func(edits map[int]string) string { return commitTree(t, repo.Dir, tree{"f": fileOf(e(edits))}) }
+		root := at(nil)
+		one, two := at(map[int]string{10: "ten", 30: "thirty"}), at(map[int]string{10: "TEN", 30: "thirty"})
+		testutil.Git(t, repo.Dir, "checkout", "--quiet", "--detach", root)
+		at(map[int]string{10: "base"})
+		one2, two2 := at(map[int]string{10: "base", 30: "thirty"}), at(map[int]string{10: "TEN", 30: "thirty"})
+		if got, err := repo.PartlyLost(t.Context(), map[string][]string{one: {one2}, two: {two2}}, two, two2); err != nil || len(got) > 0 {
+			t.Fatalf("partly lost = %+v, err = %v; want nothing", got, err)
+		}
+	})
+}
+
+// A path is the base's to remove only where a branch that had it merged that.
+func TestUndoneRemovedOnTheBase(t *testing.T) {
+	repo, _ := setup(t)
+	dir := repo.Dir
+	root := commitTree(t, dir, tree{"f": "f\n", "g": "g\n"})
+	start := commitTree(t, dir, tree{"f": "F\n", "g": "g\n", "run": "r\n"})
+	testutil.Git(t, dir, "checkout", "--quiet", "--detach", root)
+	base := commitTree(t, dir, tree{"g": "g\n"})
+	testutil.Git(t, dir, "checkout", "--quiet", "--detach", start)
+	testutil.Git(t, dir, "merge", "--quiet", "-s", "ours", "--no-edit", base)
+	merged := commitTree(t, dir, tree{"g": "g\n"})
+	if got, err := repo.RemovedOn(t.Context(), base, start, merged); err != nil || len(got) != 1 || !got["f"] {
+		t.Fatalf("removed = %v, err = %v; want f, and not the branch's own file", got, err)
+	}
+	if got, err := repo.RemovedOn(t.Context(), base, start, start); err != nil || len(got) > 0 {
+		t.Fatalf("removed without the merge = %v, err = %v", got, err)
+	}
+}
+
 // A long list on one busy file is the check's worst case, and it shares the
 // push's two minutes.
 func TestUndoneIsQuickOnALongList(t *testing.T) {
@@ -356,6 +519,23 @@ func TestUndoneIsQuickOnALongList(t *testing.T) {
 	if took > 30*time.Second {
 		t.Fatalf("the check took %s", took)
 	}
+
+	// The file gone, and many written: each may be where its lines went.
+	gone := tree{}
+	for i := range 1000 {
+		gone[fmt.Sprintf("d%d/new%d", i%50, i)] = strings.Repeat(fmt.Sprintf("line %d\n", i), 200)
+	}
+	head = commitTree(t, repo.Dir, gone)
+	began = time.Now()
+	got, err = repo.Undone(ctx, persons, start, head)
+	took = time.Since(began)
+	t.Logf("60 commits, the file gone: %s", took)
+	if err != nil || len(got) == 0 || !got[0].Gone {
+		t.Fatalf("undone = %+v, err = %v; want the file's commits", got, err)
+	}
+	if took > 30*time.Second {
+		t.Fatalf("the check took %s", took)
+	}
 }
 
 // A hunk that is gone is known to be from its least context: one that widened
@@ -367,11 +547,11 @@ func TestUndoneLooksOnceForAHunkThatIsGone(t *testing.T) {
 	to[n/2] = "theirs"
 	was, theirs, now := newText([]byte(fileOf(from))), newText([]byte(fileOf(to))), newText([]byte("rewritten\n"))
 	h := hunk{oldAt: n / 2, oldN: 1, newAt: n / 2, newN: 1}
-	if _, ok := h.place(was, theirs, theirs); !ok {
+	if _, ok := h.place(was, theirs, theirs, false, math.MaxInt); !ok {
 		t.Fatal("the hunk is not in place in its own file")
 	}
 	if allocs := testing.AllocsPerRun(1, func() {
-		if _, ok := h.place(was, theirs, now); ok {
+		if _, ok := h.place(was, theirs, now, false, math.MaxInt); ok {
 			t.Error("the hunk is in place in a file without it")
 		}
 	}); allocs > 10 {
