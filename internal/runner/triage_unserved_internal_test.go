@@ -1,10 +1,13 @@
 package runner
 
 import (
+	"context"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/policy"
+	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/triage"
 )
 
 // These are triageUnserved's own cases: the predicate reads four facts about a
@@ -44,5 +47,15 @@ func TestTriageUnservedSparesAModelNoAnthropicUpstreamServes(t *testing.T) {
 	}
 	if r.triageUnserved() {
 		t.Errorf("the triage round was skipped for %q: the key the clause looks for is the Anthropic upstream's, which such a model never reaches, so the judge is asked (config.IsClaudeModel)", providerModel)
+	}
+}
+
+func TestSkippedTriageRowCarriesPeakMemory(t *testing.T) {
+	memoryFiles(t, map[string]string{"sys/fs/cgroup/memory/memory.max_usage_in_bytes": "42\n"})
+	r := svcRun(t, func(*run) {})
+	r.rec = &runstore.Record{}
+	r.recordTriage(context.Background(), 1, 1, "", Verdict{}, triage.Outcome{}, triageSkipped, runstore.TriageCauseNoAccount)
+	if s := r.rec.Stages; len(s) != 1 || s[0].PeakMemoryBytes == nil || *s[0].PeakMemoryBytes != 42 {
+		t.Fatalf("stages = %+v, want one row with a peak of 42", s)
 	}
 }

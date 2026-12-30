@@ -532,6 +532,7 @@ func (r *run) closeTestSelection() {
 	r.rec.Stages = append(r.rec.Stages, runstore.StageTiming{
 		Name: selectorStage, StartedAt: t.started.UTC(), DurationS: t.took.Seconds(),
 		Model: r.stageModel(selectorStage), Calls: &calls, ModelUSD: t.usd, ModelNotionalUSD: t.notional,
+		PeakMemoryBytes: peakMemory(),
 	})
 }
 
