@@ -1335,10 +1335,8 @@ func settingsResolveTarget(ctx context.Context, row settings.Row, o settingsWrit
 		// placeholder but the owner's document cut to the anchors: update
 		// publishes it rather than seeding over it, so the edit lands in the
 		// file that publishes.
-		if data, rerr := os.ReadFile(path); rerr == nil && isLayerShell(lc, data) {
-			if gen, published, known := layerPublished(ctx, lc); known && published && !layerShellFromPublished(lc, data, true, gen) {
-				return settingsTarget{}, projectLayerWriteRefusal(ctx, lc, path)
-			}
+		if data, rerr := os.ReadFile(path); rerr == nil && layerSeedsOver(ctx, lc, data) {
+			return settingsTarget{}, projectLayerWriteRefusal(ctx, lc, path)
 		}
 		return settingsTarget{
 			layer:   layer,
@@ -1382,6 +1380,16 @@ func projectLayerWriteRefusal(ctx context.Context, lc *localcfg.Config, path str
 func layerPublished(ctx context.Context, lc *localcfg.Config) (gen int64, published, known bool) {
 	_, gen, exists, err := layerPublishedRead(ctx, lc, recordReadURL(lc))
 	return gen, exists, err == nil
+}
+
+// layerSeedsOver reports whether the next apply would replace data, a layer
+// file of the anchors alone, with the published layer.
+func layerSeedsOver(ctx context.Context, lc *localcfg.Config, data []byte) bool {
+	if !isLayerShell(lc, data) {
+		return false
+	}
+	gen, published, known := layerPublished(ctx, lc)
+	return known && published && !layerShellFromPublished(lc, data, true, gen)
 }
 
 // settingsRepoFile is the fugaro.yaml a `--layer repo` write lands in: the
@@ -3552,16 +3560,16 @@ func settingsSetWhat(key, value string) string {
 // runSettingsUnset is `settings unset`: remove the key from one layer so the
 // layer below decides again, never writing a default in its place (spec §4.3).
 // pruneEmptied removes the blocks an unset emptied: an empty test_selection
-// still turns selection on, and an empty known_failures or models is refused.
+// still turns selection on, an empty known_failures or models is refused, and
+// so is any empty block under the project layer's defaults.
 func pruneEmptied(data []byte, path []string) ([]byte, error) {
 	i := slices.IndexFunc(path, func(k string) bool { return k == "test_selection" || k == "known_failures" })
 	if m := slices.Index(path, "models"); i < 0 && m > 0 && path[m-1] == "agent" {
-		// The agent block goes too, and a layer's defaults above it; a
-		// workflow's entry stays.
+		// The agent block goes too; a workflow's entry stays.
 		i = m - 1
-		if path[0] == "defaults" {
-			i = 0
-		}
+	}
+	if path[0] == "defaults" {
+		i = 0
 	}
 	if i < 0 {
 		return data, nil
@@ -3646,6 +3654,10 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 		// turns out to be, and `changed` is one of its members.
 		fmt.Fprintf(cmd.OutOrStdout(), "nothing to unset: %s is not set in %s\n", key, target.path)
 		return nil
+	}
+	// An unset that leaves the anchors alone would be undone by its own apply.
+	if target.kind == settingsDocLayer && layerSeedsOver(cmd.Context(), lc, newData) {
+		return userErr("%s is behind the published layer: run fugaro config pull, then this again", target.path)
 	}
 	// The same role question, in the same place, as the set path above.
 	if err := settingsAccessWrite(cmd.Context(), lc, o, target, "fugaro settings unset"); err != nil {

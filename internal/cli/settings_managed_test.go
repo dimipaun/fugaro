@@ -262,6 +262,41 @@ func TestSettingsUnsetManagedAdmitsARemovedFloorKey(t *testing.T) {
 	}
 }
 
+// An unset of the layer's last key leaves the file `fugaro update` seeds the
+// published layer over. From an older generation that would undo the unset and
+// still report success, so it is refused; from the published one it lands.
+func TestSettingsUnsetOfTheLastLayerKeyIsNotSeededOver(t *testing.T) {
+	const layer = minimalAnchored + "defaults:\n  agent:\n    review_rounds: 6\n"
+	for name, tc := range map[string]struct {
+		generation string
+		refused    bool
+	}{
+		"an older generation":      {`"7"`, true},
+		"the published generation": {`"0"`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newSettingsManagedRig(t, settingsMarksManaged)
+			publishedLayer(t, r.cloudFixture, managedLayer)
+			path := settingsManagedLayerFile(t, layer)
+			setConfigScalar(t, "layer_generation", tc.generation)
+
+			out, _, err := execute(t, "settings", "unset", settingsManagedLayerKey, "--layer", "project", "--no-apply")
+			want := minimalAnchored
+			if tc.refused {
+				want = layer
+				if err == nil || !strings.Contains(err.Error(), "fugaro config pull") {
+					t.Errorf("err = %v, want a refusal naming config pull\n%s", err, out)
+				}
+			} else if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if got := readFileString(t, path); got != want {
+				t.Errorf("the layer is\n%s\nwant\n%s", got, want)
+			}
+		})
+	}
+}
+
 // And the same command over a reserved key is refused by the gate before
 // anything is written, exactly as `set` is: the two commands are one row and
 // one rule, and a gate that held only the writing direction would be a gate a

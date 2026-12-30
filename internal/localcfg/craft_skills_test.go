@@ -13,6 +13,7 @@ func TestLocalConfigRefusesCraftSkills(t *testing.T) {
 		"a craft":           {"crafts: {coder: {skills: [edge-review]}}\n", "crafts.coder.skills"},
 		"an engine's craft": {"engines: {e: {crafts: {review: {skills: [edge-review]}}}}\n", "engines.e.crafts.review.skills"},
 		"a one-call craft":  {"crafts: {merge-judge: {skills: [edge-review]}}\n", "crafts.merge-judge.skills"},
+		"an empty list":     {"crafts: {coder: {skills: []}}\n", "crafts.coder.skills"},
 		"beside a model":    {"crafts: {coder: {model: x/a, skills: [edge-review]}}\n", "crafts.coder.skills"},
 	} {
 		t.Run(name, func(t *testing.T) {
