@@ -1,6 +1,6 @@
 # Skills per craft
 
-**Status: plan only; nothing is implemented; no task approved.**
+**Status: T1 to T4 are merged; owner-run Check 1840 is left, after 0.54.0.**
 
 A project or a repository names the skills each craft loads before it starts, so the coder codes and the reviewers review with the skills their team wrote.
 

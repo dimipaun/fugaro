@@ -2,7 +2,7 @@
 
 It builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
-**Status: nothing is implemented. No task is approved; each needs the owner's explicit go.** One answer shaped the plan: the lists stay in `agent.crafts.<craft>.skills` (D5520), so R1 keeps them out of every other reader of a craft.
+**Status: T1 to T4 are merged; O1 (Check 1840) is the owner's, after 0.54.0.** One answer shaped the plan: the lists stay in `agent.crafts.<craft>.skills` (D5520), so R1 keeps them out of every other reader of a craft.
 
 ## Conventions every part follows
 
