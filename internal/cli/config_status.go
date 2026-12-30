@@ -536,6 +536,9 @@ func newConfigPullCmd() *cobra.Command {
 					if s.pulled, err = parseSharedDoc(withoutUnknownKeys(p.merged), s.anchor, true); err != nil {
 						return userErr("nothing was pulled: the merged %s is invalid", d.name)
 					}
+					if err := checkRecordedAddress(ctx, s.lc, p.merged, s.anchor, s.warnLine); err != nil {
+						return fmt.Errorf("nothing was pulled: %w", err)
+					}
 				}
 			}
 			// Every document is judged before the first is written, so a conflict
