@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -138,6 +139,15 @@ func RefusesRetiredKeys(ps []Problem) bool {
 	return false
 }
 
+// CodeRenamedKey is the Code of the problem of a key that has a new name.
+const CodeRenamedKey = "renamed_key"
+
+// RefusesRenamedKeys reports whether any of ps is a renamed key's refusal, so a
+// reader that falls back over an invalid file refuses this one instead.
+func RefusesRenamedKeys(ps []Problem) bool {
+	return slices.ContainsFunc(ps, func(p Problem) bool { return p.Code == CodeRenamedKey })
+}
+
 // renamedLayerKeys are the project layer's old key names, each with its new one:
 // refused by name, never read, so no reader sees "no templates" where the
 // document says profiles.
@@ -157,17 +167,19 @@ func renamedKeyProblems(data []byte) []Problem {
 	if len(ps) > 0 {
 		return nil
 	}
-	check := func(path string, m map[string]any, n *yaml.Node) {
-		if _, ok := m["profile"]; ok {
-			ps = append(ps, Problem{Path: path + "profile", Line: keyLine(n, "profile"), Message: "is now template: rename it in fugaro.yaml"})
+	check := func(path string, m map[string]any, n *yaml.Node, old, now string) {
+		if _, ok := m[old]; ok {
+			ps = append(ps, Problem{Path: path + old, Line: keyLine(n, old), Message: "is now " + now + ": rename it in fugaro.yaml", Code: CodeRenamedKey})
 		}
 	}
 	root := doc.Content[0]
-	check("", tree, root)
+	check("", tree, root, "profile", "template")
 	wm, _ := tree["workflows"].(map[string]any)
 	for _, name := range sortedKeys(wm) {
 		if w, ok := wm[name].(map[string]any); ok {
-			check("workflows."+showKey(name)+".", w, mappingValue(mappingValue(root, "workflows"), name))
+			path, n := "workflows."+showKey(name)+".", mappingValue(mappingValue(root, "workflows"), name)
+			check(path, w, n, "profile", "template")
+			check(path, w, n, "job_profile", "job_shape")
 		}
 	}
 	return ps

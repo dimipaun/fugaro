@@ -16,6 +16,7 @@ import (
 	"google.golang.org/api/googleapi"
 
 	"github.com/dimipaun/fugaro/internal/report"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 // fake is a stage with no cloud behind it: it logs every call into the
@@ -2124,11 +2125,16 @@ func TestLoopFailureShowsContextAndFix(t *testing.T) {
 }
 
 func TestLoopFailureOnAGoogleOutageSaysTheLoginIsFine(t *testing.T) {
-	for code, want := range map[int]bool{503: true, 429: false, 403: false} {
+	api := func(code int) error { return &googleapi.Error{Code: code, Message: "backend"} }
+	db := func(code int) error { return &rtdb.Error{Op: "GET", Path: "budget", Status: code} }
+	for cause, want := range map[error]bool{
+		api(503): true, api(429): false, api(403): false,
+		db(503): true, db(429): false, db(403): false, db(0): false,
+	} {
 		var log []string
 		var out bytes.Buffer
 		stages := fakes(&log, Preflight, Installation, Firebase)
-		stages[1].(*fake).applyErr = fmt.Errorf("reading custom role r: %w", &googleapi.Error{Code: code, Message: "backend"})
+		stages[1].(*fake).applyErr = fmt.Errorf("reading it: %w", cause)
 		opts := yesOpts()
 		opts.Out = &out
 		opts.Report = reporterTo(&out, report.Options{})
@@ -2136,7 +2142,7 @@ func TestLoopFailureOnAGoogleOutageSaysTheLoginIsFine(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := strings.Contains(out.String(), "Google's service is unavailable and your login is fine: run "+defaultProgram+" again"); got != want {
-			t.Errorf("HTTP %d: said so = %v, want %v:\n%s", code, got, want, out.String())
+			t.Errorf("%v: said so = %v, want %v:\n%s", cause, got, want, out.String())
 		}
 	}
 }

@@ -40,7 +40,7 @@ func admissionRun(t *testing.T, kind, slugRepo, mode, capUSD, policy string, scr
 
 // admissionRunCfg is admissionRun with the repository's own fugaro.yaml given
 // by the caller, for a test that needs a config the fixture does not have (a
-// workflow's job_profile selection is the one so far).
+// workflow's job_shape selection is the one so far).
 func admissionRunCfg(t *testing.T, kind, slugRepo, mode, capUSD, cfg, policy string, script ...anthropicfake.Reply) *bk {
 	t.Helper()
 	b := newBK(t, cfg, mode, capUSD, script...)

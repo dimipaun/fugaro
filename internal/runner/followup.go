@@ -603,7 +603,7 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 	if rej := r.workflowGuard(ctx); rej != nil {
 		return true, r.endRefused(ctx, rej, n, records)
 	}
-	err = r.push(ctx, r.rec.HeadSHA, func() error { return r.repo.PushExisting(ctx, branch, r.follow.startSHA) })
+	err = r.push(ctx, r.rec.HeadSHA, func() error { return r.repo.PushExisting(ctx, branch, r.rec.HeadSHA, r.follow.startSHA) })
 	if errors.Is(err, errCancelNow) {
 		r.endCancelNow(ctx, records)
 		return true, nil

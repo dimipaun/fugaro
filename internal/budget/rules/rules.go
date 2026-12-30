@@ -520,13 +520,13 @@ const PathDevices = "config/admin/devices"
 // through the IAM read whatever the rules say. The narrower residual is
 // pinned by TestMailboxResidualMintedTokenNeedsTheDeviceNode.
 //
-// No claim the rules could add closes it: any claim they read (an fp, an
-// expiry) is one the minter writes too, and Firebase already ties a token to
-// one project by its signature and audience.
+// No claim the rules could add closes it: the minter writes any claim they
+// read, and Firebase already ties a token to one project. The last conjunct is
+// the phone-access switch (mobilesession.EnabledPath): only true admits a phone.
 //
 // A signed-in user who carries no mu is admitted nowhere, which is F11's
 // property kept: no grant admits a signed-in user on its own.
-const userClaim = "(auth != null && auth.token.mu != null && auth.token.mu == auth.uid && root.child('config/admin/devices').child(auth.uid).exists())"
+const userClaim = "(auth != null && auth.token.mu != null && auth.token.mu == auth.uid && root.child('config/admin/devices').child(auth.uid).exists() && root.child('config/admin/mobile/enabled').val() == true)"
 
 // pairingClaim is the pairing session's claim (D165, plan task P6.6): a
 // custom claim pu that names the one-shot pairing uid whose two nodes its

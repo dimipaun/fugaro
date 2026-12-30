@@ -509,7 +509,7 @@ func writeAccountsPoolLs(w interface {
 		fmt.Fprintln(w, "pools: no project config selected, so no pool is defined")
 		return nil
 	}
-	source, none := " (offline)", noSharedPools(lc.ModelRouting)
+	source, none := " (offline)", noSharedPools(lc)
 	if published {
 		source, none = "", publishedNoPools
 	}
@@ -536,14 +536,22 @@ func writeAccountsPoolLs(w interface {
 
 // noSharedPools is the listing's line for a local config with no shared pool. It
 // advises declaring one only where the routing names one.
-func noSharedPools(table routing.Table) string {
-	var missing []string
-	launcher, other := false, false
-	for _, e := range table {
+func noSharedPools(lc *localcfg.Config) string {
+	var missing, unusable, broken []string // broken: the match of each entry naming a pool
+	// A model a provider claims goes out on that provider's key, whatever the table says.
+	launcher, other := false, len(lc.Providers) > 0
+	for _, e := range lc.ModelRouting {
+		if slices.ContainsFunc(e.Chain, func(s routing.Source) bool { return s.Kind == routing.KindPool }) {
+			broken = append(broken, e.Match)
+		}
 		for _, s := range e.Chain {
 			switch s.Kind {
 			case routing.KindPool:
-				missing = appendName(missing, pluginwire.Printable(s.Pool))
+				if s.Pool == personalPoolDefault || s.Pool == config.CredentialVertex || config.ValidCredentialRef(s.Pool) != "" {
+					unusable = appendName(unusable, pluginwire.Printable(s.Pool))
+				} else {
+					missing = appendName(missing, pluginwire.Printable(s.Pool))
+				}
 			case routing.KindLauncherPool:
 				launcher = true
 			default:
@@ -552,6 +560,13 @@ func noSharedPools(table routing.Table) string {
 		}
 	}
 	switch {
+	case len(unusable) > 0:
+		fix := "change the source with fugaro routing set " + quoteWord(pluginwire.Printable(broken[0])) + " SOURCE..."
+		if len(broken) > 1 {
+			// routing set judges the whole table, so either entry's fix is refused over the other.
+			fix = "edit model_routing in the project's config"
+		}
+		return fmt.Sprintf("shared pools: none, and no shared pool may be named %s: %s", strings.Join(unusable, ", "), fix)
 	case len(missing) > 0:
 		declare := "it with"
 		if len(missing) > 1 {

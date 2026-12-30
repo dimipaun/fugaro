@@ -606,12 +606,12 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		// run reaches and what its job keeps, where it used to state the
 		// refusal. Three separate facts, pinned separately, because a reader
 		// outside the same binary consumes them: the launch hands the address,
-		// the service admits the caller for the profile's repositories, and the
-		// job keeps every mount (G17 — the drop is B5.7's flip).
-		"**A shared project job is given the address too, on the same switch, and the class is served for its profile's repositories (B5.1, B5.2, D2078)**",
-		"the profile, and not an IAM grant, is the boundary between the repositories one job serves",
-		"**A shared coding run is served by the service for its profile's repositories, and no shared job loses a mount here**",
-		"the job keeps the GitHub App key, the profile's provider keys and its Claude account's token",
+		// the service admits the caller for the repositories the project admits, and a
+		// job-shape job mounts nothing while an unretired one keeps its mounts (G17).
+		"**A shared project job is given the address too, on the same switch, and the class is served for the repositories the project admits (B5.1, B5.2, D2078)**",
+		"the run identity, and not that list, the job shape or an IAM grant, is the boundary between the repositories one job serves",
+		"**A shared coding run is served by the service for the repositories the project admits, and no shared job loses a mount here**",
+		"a job-shape job mounts no secret, and a per-account job `fugaro update` has not retired yet keeps the GitHub App key, its provider keys and its Claude account's token",
 		// What admits the class is the published policy's mapping, not a
 		// table of the deployment (#5894, RS1).
 		"**What admits the class is the published policy**",
@@ -670,16 +670,16 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"A container that does not carry the intake's workflow-secret marker is refused rather than read",
 		"conditioned on the `fugaro_u_` and `fugaro_p_` prefixes",
 		// The class the fetch serves and the ones it refuses (F23): a
-		// per-repository coding job and a profile job's run are served; a
+		// per-repository coding job and a job-shape job's run are served; a
 		// shared project job's run, a review job, a launcher and a person are
-		// refused. A profile job's run is served its workflow's secrets from
+		// refused. A job-shape job's run is served its workflow's secrets from
 		// its own claim set, since its account carries no workflow.
-		"a per-repository coding job and a profile job's run alone",
+		"a per-repository coding job and a job-shape job's run alone",
 		"a shared project job's run, a review job, a launcher and a person are each refused",
 		"a shared job's run carries none at all",
-		"A profile job's run is served its claimed workflow's secrets",
+		"A job-shape job's run is served its claimed workflow's secrets",
 		// The record is the bound, not the layer (F19, R9): a run of X may
-		// fetch every name the record admits for X, whatever a layer profile
+		// fetch every name the record admits for X, whatever a layer's template
 		// declares, and the layer only chooses which of them the runner
 		// exports into the agent's environment.
 		"The record's rule is the bound",
@@ -755,15 +755,15 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"the write-once outcome",
 		"the only bound on a replayed identity",
 		// The accepted limits the owner ruled on 2026-10-19, and the one S5
-		// adds to them (B5.4, the residue the plan names): one account serves a
-		// whole profile, so a launcher can aim a run at another of that
-		// profile's repositories and the service will serve it. Recorded
+		// adds to them (B5.4, the residue the plan names): one account serves
+		// the whole project, so a launcher can aim a run at another of its
+		// repositories and the service will serve it. Recorded
 		// beside the other two rather than closed, because closing it is an
 		// identity per repository, which is what a shared job is not.
 		"The launcher's reach",
 		"The replay bounds",
-		"**A shared job's reach is its profile's, and that is the residue this slice accepts (D475, G21):**",
-		"can still obtain a run identity naming another repository the profile admits",
+		"**A shared job's reach is the project's, and that is the residue this slice accepts (D475, G21):**",
+		"can still obtain a run identity naming another repository the project admits",
 		// The move itself (D3121, LM14): the launcher launches and the service
 		// mints, so the section states what a launcher may still do — launch,
 		// and not mint — and each residual the move leaves. Pinned one by one,
@@ -1204,7 +1204,7 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 		"**Who can launch, and what that reaches.** On Batch a launcher needs `roles/batch.jobsEditor` **narrowed by a condition to Fugaro-shaped job names**",
 		"the condition Google was measured accepting on 2026-10-15",
 		"plus `roles/iam.serviceAccountUser` on the accounts a job may run as and on no wider a set",
-		"where Batch is provisioned that includes the shared project job accounts the installation's profiles run on (D3105)",
+		"where Batch is provisioned that includes the shared project job accounts the installation's job shapes run on (D3105)",
 		"narrows the job **names** and not what a Fugaro-named job may contain",
 		// The identity: the ticket, what it is worth, and the VM that claims it.
 		"**A Batch run's identity is claimed by its own VM, and no other VM can take it (D3101 as amended, D3115, D3121).**",
@@ -1383,7 +1383,7 @@ func TestSecurityDocsSayTheServiceMapsTheWorkflowToItsJob(t *testing.T) {
 		}
 		for _, want := range []string{
 			"and the workflow it names, are the launcher's word",
-			"every mint, context, storage, secret and verdict call after it, refuses a job that is not a (profile, entry) the policy gives that repository and workflow",
+			"every mint, context, storage, secret and verdict call after it, refuses a job that is not a (job shape, entry) the policy gives that repository and workflow",
 		} {
 			if !strings.Contains(string(data), want) {
 				t.Errorf("%s lacks %q", p, want)

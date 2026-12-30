@@ -106,7 +106,7 @@ func TestLaunchAddressIsThePlanAddress(t *testing.T) {
 func TestSharedJobLaunchIsHandedTheAddressOnceTheTableGoverns(t *testing.T) {
 	lc := &localcfg.Config{
 		CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL},
-		Profiles: map[string]config.JobProfile{
+		JobShapes: map[string]config.JobShape{
 			"standard": {},
 		},
 		Repos: map[string]localcfg.Repo{"acme/app": {Provider: "github"}},

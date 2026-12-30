@@ -51,12 +51,12 @@ workflows:
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
 `
 
-// projectJobProfiledRepoYAML is projectJobAnchoredRepoYAML whose workflow takes
+// projectJobShapedRepoYAML is projectJobAnchoredRepoYAML whose workflow takes
 // one of the layer's workflow templates (`template:`, the layer's own selection;
-// job_profile is the published policy's job). A file that names a template
+// job_shape is the published policy's job). A file that names a template
 // resolves only over a layer that defines it, which is what makes the carried
 // layer the one that decides whether this checkout resolves at all.
-const projectJobProfiledRepoYAML = `version: 1
+const projectJobShapedRepoYAML = `version: 1
 project: aurora
 gcp_project: proj-1234
 git:

@@ -157,6 +157,26 @@ func TestCheckpointOpenTriedTwice(t *testing.T) {
 	}
 }
 
+// TestBoundaryLeavesAFailedDraftToTheNextPush: a boundary with nothing to push
+// tries no draft a checkpoint already failed to open.
+func TestBoundaryLeavesAFailedDraftToTheNextPush(t *testing.T) {
+	g := newCkptRig(t, prCfg(t, 2, ""))
+	g.provider.FailEnsure = 3 // one try of ensurePR
+	work := func(t *testing.T, _ context.Context, req agent.Request) (agent.Result, error) {
+		commitWIP(t, req, "wip")
+		g.settle()
+		return agent.Result{CostUSD: 1}, nil
+	}
+	check := func(t *testing.T) {
+		if n := count(snapOps(g.harness), "EnsurePR", ""); n != 3 {
+			t.Errorf("%d EnsurePR calls at the review stage, want the checkpoint's 3", n)
+		}
+	}
+	if _, err := g.run(t, work, probe(check, review("ship", 0))); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // snapOps is ops read through the provider's lock.
 func snapOps(h *harness) []string {
 	var out []string

@@ -821,3 +821,31 @@ func TestUpdateRefusesTheCopyInACodingAgentsSession(t *testing.T) {
 		})
 	}
 }
+
+// A name whose newest grammar version is off is neither copied over nor
+// recorded as copied, and the run says why.
+func TestUpdateDoesNotCountANameWhoseNewestVersionIsOff(t *testing.T) {
+	operatorIdentity(t)
+	r, _ := workflowSecretsRig(t)
+	dst := grammarID(t, "deploy-token")
+	r.sm.SeedShape(dst,
+		map[string]string{intake.LabelScope: string(intake.ScopeShared), intake.LabelWorkflowSecret: intake.WorkflowSecretMarker},
+		map[string]string{intake.AnnotationCreatedBy: copyWho}, []byte("one"))
+	r.sm.AddVersion(dst, []byte("two"))
+	retireVersion(t, r.sm, dst, "2", "disable")
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if n := len(r.sm.EnabledVersions(dst)); n != 1 {
+		t.Errorf("%s holds %d enabled versions, want the one it had", dst, n)
+	}
+	if ps, found := projectSecretsOf(t, r.db); found {
+		if _, ok := ps.Rule("deploy-token"); ok {
+			t.Errorf("the record holds deploy-token, whose value no run can read: %v", ps.Secrets)
+		}
+	}
+	// The rig's output is the log and the screen, so one line is in it twice.
+	if n := strings.Count(out, "the newest version of deploy-token is disabled or destroyed"); n != 2 {
+		t.Errorf("the output holds the cause %d times, want 2:\n%s", n, out)
+	}
+}

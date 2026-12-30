@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -15,6 +16,7 @@ import (
 type QueueDB interface {
 	CAS
 	ShardDB
+	ServerNow() (time.Time, bool)
 }
 
 // MoveQueue moves the state node and every plan's node of one orchestrator into
@@ -47,6 +49,32 @@ func MoveQueue(ctx context.Context, db QueueDB, from, to, role string, dry bool)
 	return moved, kept, errors.Join(errs...)
 }
 
+// MoveTarget is the queue a move of from's goes to: to, or the queue another
+// person's cut-off move already copied an item into, which an approval both
+// hold shows. Sent to a third queue, the item could start in two.
+func MoveTarget(ctx context.Context, db QueueDB, from, to, role string) string {
+	// A queue that cannot be read holds no move back: to is the answer without it.
+	states, _ := ReadProjectStates(ctx, db, from, role)
+	i := slices.IndexFunc(states, func(s State) bool { return s.AgentID == from })
+	if i < 0 {
+		return to
+	}
+	target := to
+	for _, s := range states {
+		if s.AgentID == from || !slices.ContainsFunc(states[i].WorkItems, func(w WorkItem) bool {
+			o, ok := s.Item(w.ID)
+			return ok && w.Approved != nil && reflect.DeepEqual(o.Approved, w.Approved)
+		}) {
+			continue
+		}
+		if s.AgentID == to {
+			return to
+		}
+		target = s.AgentID
+	}
+	return target
+}
+
 func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shard, dry bool) ([]WorkItem, []string, error) {
 	src, err := NewNode(NodeOptions{DB: db, AgentID: from, Role: role, Shard: shard})
 	if err != nil {
@@ -70,6 +98,9 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 			return nil, nil, err
 		}
 		next, moved, kept := mergeQueue(t, s, copied)
+		if now, ok := db.ServerNow(); ok {
+			dropHistory(&next, now)
+		}
 		if dry {
 			return moved, kept, nil
 		}
@@ -83,12 +114,16 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 		for _, w := range moved {
 			copied[w.ID] = true
 		}
-		claims, err := shardClaims(ctx, db, from, s, shard)
+		tasks, err := claimedTasks(ctx, db, s, shard)
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, path := range claims {
-			if err := handOverClaim(ctx, db, from, to, path); err != nil {
+		for _, task := range tasks {
+			// An item the target had of its own could run a finished task again.
+			own := slices.ContainsFunc(next.WorkItems, func(w WorkItem) bool {
+				return samePlanTask(w.PlanTask, task) && !slices.ContainsFunc(moved, func(m WorkItem) bool { return m.ID == w.ID })
+			})
+			if err := handOverClaim(ctx, db, from, to, task, own); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -103,11 +138,11 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 	return nil, nil, fmt.Errorf("%w: it was written during every attempt to move it", ErrStateMoved)
 }
 
-// shardClaims is the claim of every plan task of one node: its items', and those
-// of the tasks it no longer carries, whose archived line does not name the plan
+// claimedTasks is every plan task of one node that may be claimed: its items', and
+// those it no longer carries, whose archived line does not name the plan
 // task. Any other item's claim is keyed by its orchestrator, so the target takes
 // a new one.
-func shardClaims(ctx context.Context, db QueueDB, from string, s State, shard Shard) ([]string, error) {
+func claimedTasks(ctx context.Context, db QueueDB, s State, shard Shard) ([]string, error) {
 	var tasks []string
 	for _, w := range s.WorkItems {
 		if w.PlanTask != "" {
@@ -123,24 +158,20 @@ func shardClaims(ctx context.Context, db QueueDB, from string, s State, shard Sh
 			tasks = append(tasks, t)
 		}
 	}
-	paths := make([]string, 0, len(tasks))
-	for _, t := range tasks {
-		path, err := ClaimPath(ItemRef{Orchestrator: from, Item: t})
-		if err != nil {
-			return nil, err
-		}
-		paths = append(paths, path)
-	}
-	return paths, nil
+	return tasks, nil
 }
 
 // handOverClaim gives from's claim of a plan task to to, which could never
-// start the task again otherwise (Claim.Take).
-func handOverClaim(ctx context.Context, db CAS, from, to, path string) error {
+// start the task again otherwise (Claim.Take). keepFinished leaves a finished one.
+func handOverClaim(ctx context.Context, db CAS, from, to, task string, keepFinished bool) error {
+	path, err := ClaimPath(ItemRef{Orchestrator: from, Item: task})
+	if err != nil {
+		return err
+	}
 	c := Claim{db: db, agentID: from}
 	for range claimAttempts {
 		etag, doc, found, err := c.read(ctx, path)
-		if err != nil || !found || doc.Holder != from {
+		if err != nil || !found || doc.Holder != from || doc.Finished && keepFinished {
 			return err
 		}
 		doc.Holder = to
@@ -151,21 +182,37 @@ func handOverClaim(ctx context.Context, db CAS, from, to, path string) error {
 	return ErrClaimContention
 }
 
+// dropHistory makes room in a merged queue that is over a count cap, by the rules
+// every compaction drops by (Retain), so that finished work never keeps live work
+// from moving. Facts stay: they are a person's, and have no age.
+func dropHistory(s *State, now time.Time) {
+	if len(s.WorkItems) > MaxWorkItems {
+		s.WorkItems, s.Archived, _ = retainItems(*s, now)
+		pruneOrphanHolds(s)
+	}
+	if len(s.Decisions) > MaxDecisions {
+		s.Decisions = retainDecisions(s.Decisions, now)
+	}
+	if len(s.Intents) > MaxIntents {
+		s.Intents = retainIntents(*s, now)
+	}
+}
+
 // mergeQueue is dst with src's work in it, the items it took from src, and the
 // ids whose copy in dst it kept over another in src.
 //
 // Of an item both hold, the copy with more attempts stands, then the one this
 // same move wrote a moment ago (copied), then dst's: dst's daemon may have
 // worked it since a move that stopped halfway. An item dst archived is finished
-// and does not come back. Of a decision, a fact or an archived line both carry,
-// dst's stands.
+// and does not come back, unless this same move archived it (dropHistory). Of a
+// decision, a fact or an archived line both carry, dst's stands.
 func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []WorkItem, kept []string) {
 	next, src = dst.Clone(), src.Clone()
 	left := map[string]bool{}
 	for _, w := range src.WorkItems {
 		i := slices.IndexFunc(next.WorkItems, func(o WorkItem) bool { return o.ID == w.ID })
 		switch {
-		case i < 0 && slices.ContainsFunc(next.Archived, func(a Archived) bool { return a.ID == w.ID }):
+		case i < 0 && !copied[w.ID] && slices.ContainsFunc(next.Archived, func(a Archived) bool { return a.ID == w.ID }):
 			left[w.ID] = true
 			continue
 		case i < 0:

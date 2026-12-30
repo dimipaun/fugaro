@@ -5,6 +5,7 @@ import (
 	"context"
 	crand "crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -636,8 +637,9 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 // already carries, and it is never re-minted (D1231).
 
 // orchestratorLauncher starts the runs of one daemon. The environment is
-// opened once, at start-up, and every launch reuses it: a daemon that opened
-// its backend per attempt would pay for the connection on every tick.
+// opened once, at start-up, and every launch reuses its clients: a daemon that
+// opened its backend per attempt would pay for the connection on every tick. The
+// config and the policy are read again at each launch (forLaunch).
 type orchestratorLauncher struct {
 	env    *cloudEnv
 	stderr io.Writer
@@ -666,17 +668,42 @@ type orchestratorLauncher struct {
 	chain *prChain
 	// pullRequest reads a pull request from its host. With none, a retry waits.
 	pullRequest func(ctx context.Context, repo string, pr int) (gitprov.PRInfo, error)
+	// ladderRuns is every rebase and escalate the ladder's log names for an item,
+	// its other runs being reviews and evaluations: its state holds
+	// the last one alone. With none, an earlier one reads as somebody else's.
+	ladderRuns func(ctx context.Context, item string) ([]string, error)
 	// engine is set on the copy the ladder's escalate launches with.
 	engine string
 	// ciReads and ciLeft are one cycle's (newCycle), shared by its follow-ups.
 	ciReads map[string]ciRead
 	ciLeft  *time.Duration
+	// checkEnv is the environment one cycle's checks share, and configErr why the
+	// config could not be used in it, so it is read once (newCycle).
+	checkEnv  *cloudEnv
+	configErr error
+}
+
+// forLaunch is a copy of l for one launch, over the config as it stands now. A
+// config that cannot be used holds the launch: it is no item's fault.
+func (l *orchestratorLauncher) forLaunch(ctx context.Context) (*orchestratorLauncher, error) {
+	if l.configErr != nil {
+		return nil, l.configErr
+	}
+	env, err := l.env.forLaunch(ctx)
+	if err != nil {
+		l.configErr = &orchestrator.LaunchHeld{By: "the project's config, which cannot be used", Err: fmt.Errorf("the project's config cannot be used: %w", err), CycleGoesOn: true}
+		return nil, l.configErr
+	}
+	c := *l
+	c.env = env
+	return &c, nil
 }
 
 var _ orchestrator.LaunchChecker = (*orchestratorLauncher)(nil)
 
 // CheckLaunch is orchestrator.LaunchChecker: CI is read before the intent
-// (D5416). Only the gate's refusal holds; Launch meets and reports the rest.
+// (D5416), and so is the routing table: a held item takes no room. Only those
+// two and an unusable config hold; Launch meets and reports the rest.
 func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrator.Spec) error {
 	ctx = withServiceReadCache(withoutCheckout(ctx))
 	runID, err := task.NewRunID(time.Now(), crand.Reader)
@@ -686,14 +713,21 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 	if l.ciReads == nil {
 		l.newCycle()
 	}
+	if l.checkEnv == nil {
+		fresh, err := l.forLaunch(ctx)
+		if err != nil {
+			return err
+		}
+		l.checkEnv = fresh.env
+	}
 	quiet := *l
-	quiet.stderr = io.Discard
+	quiet.env, quiet.stderr = l.checkEnv, io.Discard
 	if spec.PR != 0 {
-		slug, err := l.env.repoSlug(spec.Repo, checkoutOf(ctx, spec.Repo))
+		slug, err := quiet.env.repoSlug(spec.Repo, checkoutOf(ctx, spec.Repo))
 		if err != nil {
 			return nil
 		}
-		if quiet.chain, err = resolvePR(ctx, l.env, spec.Repo, slug, spec.PR, runID, false, io.Discard); err != nil {
+		if quiet.chain, err = resolvePR(ctx, quiet.env, spec.Repo, slug, spec.PR, runID, false, io.Discard); err != nil {
 			return nil
 		}
 	}
@@ -704,8 +738,15 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 	if quiet.chain != nil && followUpFields(ts, spec, quiet.chain) != nil {
 		return nil
 	}
+	// The layer may name the models the table is judged on.
+	if _, err := embedProjectLayer(ctx, quiet.env, ts, io.Discard); err != nil {
+		return nil
+	}
+	if err := quiet.env.chainRoutingGate(ctx, ts); err != nil {
+		return holdForPool(err)
+	}
 	l.shareCI(o)
-	err = knownFailuresGate(ctx, l.env, o, slug, ts, io.Discard)
+	err = knownFailuresGate(ctx, quiet.env, o, slug, ts, io.Discard)
 	var over *knownFailuresOver
 	if errors.As(err, &over) {
 		return holdForCI(err)
@@ -717,11 +758,11 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 // inside the lease the cycle holds.
 const ciCycleBudget = 20 * time.Second
 
-// newCycle drops the last cycle's reads of CI, so each repository is read once
-// a cycle, a failed read included.
+// newCycle drops the last cycle's reads of the config and of CI, so each
+// repository's CI is read once a cycle, a failed read included.
 func (l *orchestratorLauncher) newCycle() {
 	left := ciCycleBudget
-	l.ciReads, l.ciLeft = map[string]ciRead{}, &left
+	l.ciReads, l.ciLeft, l.checkEnv, l.configErr = map[string]ciRead{}, &left, nil, nil
 }
 
 // shareCI hands o this cycle's reads and what is left of their budget.
@@ -784,6 +825,9 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	// mints where spec.md §6 allows one (D904). `fugaro run` installs one in
 	// the same place and for the same reason (finishLaunch).
 	ctx = withServiceReadCache(ctx)
+	if l, err = l.forLaunch(ctx); err != nil {
+		return "", err
+	}
 	defer func() {
 		if held := l.refusedOverCutLaunch(ctx, spec.Repo, runID, err); held != nil {
 			err = held
@@ -823,6 +867,7 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 func holdForPool(err error) error {
 	var none *noPoolError
 	var several *multiplePoolsError
+	var gone *gonePoolError
 	var slip *noSlipError
 	var route *noRouteError
 	var by string
@@ -831,6 +876,8 @@ func holdForPool(err error) error {
 		by = "a pool of the operator's: fugaro accounts add"
 	case errors.As(err, &several):
 		by = "the operator's choice of pool: fugaro accounts pool designate NAME"
+	case errors.As(err, &gone):
+		by = "the routing, which names an unpublished pool: fugaro routing set"
 	case errors.As(err, &slip):
 		by = "a slip: " + slip.cause
 	case errors.As(err, &route):

@@ -329,7 +329,7 @@ func profileJobCandidates(p *projectpolicy.Policy) []jobTriple {
 	if p == nil {
 		return nil
 	}
-	names := p.ProfileNames()
+	names := p.JobShapeNames()
 	if len(names) == 0 {
 		return nil
 	}
@@ -371,7 +371,7 @@ func ProfileJobOfPolicy(p *projectpolicy.Policy, job string) (profile, entry str
 	return "", "", false
 }
 
-// ProjectJobDefaultProfile is the profile a workflow that names no job profile
+// ProjectJobDefaultJobShape is the profile a workflow that names no job shape
 // runs on: `standard` when the policy defines it, and "" when it does not. A
 // profile serves every forge (docs/job-model/spec.md item 1), so a workflow's
 // silence resolves to the same profile whatever its repository's forge.
@@ -382,14 +382,14 @@ func ProfileJobOfPolicy(p *projectpolicy.Policy, job string) (profile, entry str
 // profile, and the launch keeps the per-repository job it has always had.
 //
 // p may be nil, which is a project that has published no policy.
-func ProjectJobDefaultProfile(p *projectpolicy.Policy) string {
+func ProjectJobDefaultJobShape(p *projectpolicy.Policy) string {
 	if p == nil {
 		return ""
 	}
-	if _, err := p.ProfileFor(projectpolicy.DefaultProfileName); err != nil {
+	if _, err := p.JobShapeFor(projectpolicy.DefaultJobShapeName); err != nil {
 		return ""
 	}
-	return projectpolicy.DefaultProfileName
+	return projectpolicy.DefaultJobShapeName
 }
 
 // cannotPlaceJob is the halt for a non-empty CLOUD_RUN_JOB that is not a profile
@@ -739,7 +739,7 @@ func (r *run) cloneURL(ctx context.Context) (string, error) {
 			// before anything is cloned.
 			return "", fmt.Errorf("this run is in the project job %s, and the slug it was launched with is not the slug of the repository its task names under any provider kind, so this run has no clone URL to compute", job.name())
 		}
-		return r.policyCloneURL(ctx, kind, fmt.Sprintf("on the job profile %q", job.Profile))
+		return r.policyCloneURL(ctx, kind, fmt.Sprintf("on the job shape %q", job.Profile))
 	}
 	if remote := r.originURL(ctx); remote != "" {
 		return remote, nil

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -171,7 +172,7 @@ func TestLaunchLadderReviewRunsInTheReviewJob(t *testing.T) {
 func TestLaunchLadderReviewRefusesAPermanentError(t *testing.T) {
 	f, l, req := ladderFixture(t)
 	req.Recipe = reviewOnlyRecipe
-	l.base.env.lc.CredentialsService = nil
+	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "credentials_service:")
 	service := l.LaunchLadder(context.Background(), req)
 	if !errors.Is(service, orchestrator.ErrFollowUpRefused) {
 		t.Errorf("no service: %v, want a refusal", service)

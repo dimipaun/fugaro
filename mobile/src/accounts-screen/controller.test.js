@@ -191,7 +191,7 @@ test('a project list that cannot be read shows no count and signs nothing out', 
   assert.equal((await identities.list()).identities.length, 3);
 });
 
-test('the sign-in is the caller’s: one at a time per account, then the list is read again', async () => {
+test('the sign-in is the caller’s: one at a time per account, then the list is read again', { timeout: 5_000 }, async () => {
   const asked = [];
   const refusals = { m: LAPSED };
   let finish;
@@ -206,12 +206,49 @@ test('the sign-in is the caller’s: one at a time per account, then the list is
   });
   await accounts.refresh();
   const first = accounts.signInAgain(idOf(MICROSOFT));
-  await accounts.signInAgain(idOf(MICROSOFT));
+  // Awaited only once the first is over: a second sheet would never settle.
+  const second = accounts.signInAgain(idOf(MICROSOFT));
   assert.deepEqual(asked, [idOf(MICROSOFT)]);
   delete refusals.m;
   finish({ ok: true });
   await first;
+  await second;
   assert.equal(rowOf(accounts, MICROSOFT).state, ACCOUNT_STATES.OK);
+});
+
+test('an older read of the accounts that ends last changes nothing', { timeout: 5_000 }, async () => {
+  const { accounts, identities } = await build({ people: [GOOGLE] });
+  const { idToken, list } = identities;
+  const held = [];
+  // Late in its first step, and then late in its second.
+  for (const [method, late] of [['list', { ok: true, identities: [] }], ['idToken', LAPSED]]) {
+    identities[method] = () => new Promise((resolve) => { held.push(() => resolve(late)); });
+    const older = accounts.refresh();
+    await new Promise((resolve) => { setImmediate(resolve); });
+    Object.assign(identities, { idToken: idToken.bind(identities), list: list.bind(identities) });
+    await accounts.refresh();
+    held.pop()();
+    await older;
+    assert.equal(rowOf(accounts, GOOGLE)?.state, ACCOUNT_STATES.OK, method);
+  }
+});
+
+test('nothing else starts while the phone signs out', { timeout: 5_000 }, async () => {
+  let release;
+  let opened = 0;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { accounts } = await build({ forgetProjects: () => gate, onAdd: () => { opened += 1; } });
+  await accounts.refresh();
+  accounts.askSignOut();
+  const leaving = accounts.confirm();
+  await accounts.add();
+  accounts.askRemove(idOf(GOOGLE));
+  accounts.askSignOut();
+  assert.equal(opened, 0);
+  assert.equal(accounts.state().confirming, null);
+  release();
+  await leaving;
+  assert.equal(accounts.state().notice, NOTICES.SIGNED_OUT);
 });
 
 test('a sign-in that failed says so and can be tried again', async () => {

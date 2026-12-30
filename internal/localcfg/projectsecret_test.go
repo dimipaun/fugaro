@@ -37,7 +37,7 @@ var notSecretValues = map[string]string{
 	"secret_expires":                         "expiry dates keyed by secret name, never a value (D4486)",
 	"batch.Secrets":                          "secret resource names, never values (design §1.6)",
 	"providers.Secret":                       "the logical name of the secret holding the key, never the key (config/providers.go)",
-	"profiles.Secrets":                       "secret names a job profile selects, never values",
+	"profiles.Secrets":                       "secret names a job shape selects, never values",
 	"bitbucket_tokens.ProjectKey":            "a Bitbucket project key shown to operators, never matched",
 	"credential_cascade.ConcurrencyPerToken": "a count of runs per shared credential",
 	"image_catalog.Entries.Source.Context":   "a build directory; the comment says the checkout carries a credential, the field does not",

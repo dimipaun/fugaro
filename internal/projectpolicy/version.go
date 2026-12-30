@@ -15,7 +15,7 @@ import (
 // Version 2 was the node whose runner enforced a profile's allow_repos and
 // bound a run of a project job to its profile. Version 3 named Claude accounts
 // (profiles.<p>.claude_accounts and the accounts block's allow_repos). Both
-// profile keys are retired (config.RetiredJobProfileKeys) and nothing reads
+// profile keys are retired (config.RetiredJobShapeKeys) and nothing reads
 // them now; the numbers stay so a node at 2 or 3 still migrates forward.
 //
 // Version 4 (bitbucket-workspace-token, plan task T2.1 as amended by
@@ -756,7 +756,25 @@ const PolicyRulesVersion = 1
 // mailbox no run writes, so a run that bootstrapped under the release behind
 // keeps its records, its ledger and its counters, and every write it makes
 // still lands (docs/design/update-in-flight.md).
-const RulesVersion = 12
+//
+// Generation 13 lets a paired phone read the live-run list: `/agents` carries
+// `.read: USER` (the owner's answer of 2026-12-29, which reopens for this one
+// family what the mobile plan's tension (b1) had struck). The grant sits on the
+// family and not on a run because the app has no other way to learn a run's
+// id. It is a read grant, so it bumps for generation 4's and 8's reason: a
+// phone under the older document is refused the list outright, and an older
+// binary under an equal marker would redeploy its own document over this one.
+// No write moves, so a run in flight keeps every one it makes
+// (TestUpdateConvergesTheLiveRunListFromThePreviousGeneration).
+//
+// Generation 14 admits a paired phone only while the project's phone-access
+// switch is on (issue #7357), so an app someone altered loses the database with
+// the switch. It bumps because an older binary under an equal marker would
+// redeploy its own document and give that access back. Only phones carry the
+// claim it narrows, so no run's read or write moves, and the update writes the
+// switch an older release's choice became before it deploys this document
+// (TestUpdateKeepsAPhoneConnectedAcrossTheSwitchRule).
+const RulesVersion = 14
 
 // VersionError is the refusal of a node written in a version this Fugaro does
 // not understand. It carries both versions, so each side prints its own

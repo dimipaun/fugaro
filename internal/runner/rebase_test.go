@@ -290,6 +290,23 @@ func TestRebaseNamesAnUnfinishedSuite(t *testing.T) {
 	}
 }
 
+// TestRebaseNamesATimedOutVerify: the clock ended the tests, not a failure.
+func TestRebaseNamesATimedOutVerify(t *testing.T) {
+	cfg := strings.Replace(followUpYAML(t, ""), "verify: 1m", "verify: 5s", 1)
+	h := followUpHarness(t, cfg, nil, commitOnly("feature"), review("ship", 0))
+	commitToRemote(t, h.harness, func(dir string) {
+		testutil.WriteFiles(t, dir, map[string]string{"feature.txt": "the base's side\n", "test.sh": "sleep 60\n"})
+	})
+	h.followUpRecipe(t, followID, runID, "Put it back on main.", rebaseTask(t))
+	rec, err := h.run(t, resolveTheConflict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.FailureClass != failure.VerifyTimeout || !strings.HasPrefix(rec.Reason, runner.ReasonVerifyTimeout) || rec.PushedHead != "" {
+		t.Fatalf("rec = %+v, want the timeout and nothing pushed", rec)
+	}
+}
+
 // TestRebaseVerifyIgnoresARewrittenWorkflowFile: the resolving agent can write
 // the state directory, and must not choose the command behind the record.
 func TestRebaseVerifyIgnoresARewrittenWorkflowFile(t *testing.T) {
@@ -358,10 +375,11 @@ func TestRebaseCancelIsRecordedAsOne(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		now, sigterm bool
+		reason       string
 	}{
-		{"cancel --now before its SIGTERM", true, false},
-		{"cancel --now", true, true},
-		{"cancel past its grace", false, true},
+		{"cancel --now before its SIGTERM", true, false, "cancelled (stopped by fugaro cancel --now)"},
+		{"cancel --now", true, true, "cancelled (stopped by fugaro cancel --now)"},
+		{"cancel past its grace", false, true, "cancelled (stopped by fugaro cancel) during "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := followUpHarness(t, "", nil, commitOnly("feature"), review("ship", 0))
@@ -391,6 +409,9 @@ func TestRebaseCancelIsRecordedAsOne(t *testing.T) {
 			if err != nil || rec.Status != runstore.StatusCancelled || rec.FailureClass != failure.Cancelled ||
 				rec.Outcome != runstore.OutcomeNone || rec.PushedHead != "" || rec.PushingHead != "" {
 				t.Fatalf("rec = %+v, err = %v", rec, err)
+			}
+			if !strings.HasPrefix(rec.Reason, tc.reason) {
+				t.Fatalf("reason = %q, want it to start %q", rec.Reason, tc.reason)
 			}
 			if got := h.remoteTip(t); got != before {
 				t.Fatalf("the branch moved: %s -> %s", before, got)

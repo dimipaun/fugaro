@@ -245,7 +245,7 @@ func TestRedactArgv(t *testing.T) {
 // secretFlags.
 var reviewedNotSecret = map[string]bool{
 	"max-tokens": true, "used-tokens": true, "concurrency-per-token": true, "project-key": true,
-	"auth": true, "key": true, "profile": true, "job-profile": true, "secrets": true,
+	"auth": true, "key": true, "profile": true, "job-shape": true, "secrets": true,
 	"answers-file": true, "task-file": true, "brief-file": true, "file": true, "env": true,
 	"dockerfile": true, "credential": true,
 }

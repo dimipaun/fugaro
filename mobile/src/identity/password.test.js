@@ -31,7 +31,7 @@ test('a confirmed address signs in, is held under its uid, and may pair', async 
   const [{ url, init, body }] = calls;
   assert.equal(url, 'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=synthetic-api-key');
   assert.deepEqual(body, { email: EMAIL, password: WORD, returnSecureToken: true });
-  assert.equal(init.redirect, 'error');
+  assert.deepEqual([init.redirect, init.credentials], ['error', 'omit']);
 });
 
 test('neither the password nor a token is in what is stored or answered', async (t) => {
@@ -110,6 +110,32 @@ test('a session that ended while it waited for the mail asks for a new sign-in',
   refuse.token = 'TOKEN_EXPIRED';
   refused(await unconfirmed.recheck(), C.SIGN_IN_AGAIN);
   refused(await unconfirmed.sendMail(), C.SIGN_IN_AGAIN);
+});
+
+test('a renewal the service rate-limits says so, whatever its body', async (t) => {
+  const { identities, refuse } = passwordProject(t, person(false));
+  const { unconfirmed } = await identities.signInWithPassword({ email: EMAIL, password: WORD });
+  for (const reason of ['', 'RESOURCE_EXHAUSTED']) {
+    refuse.token = [reason, 429];
+    refused(await unconfirmed.recheck(), C.RATE_LIMITED);
+  }
+});
+
+test('a renewal that answers for another person is refused, and holds nobody', async (t) => {
+  const { identities, people } = passwordProject(t, person(false));
+  const { unconfirmed } = await identities.signInWithPassword({ email: EMAIL, password: WORD });
+  // The fake's uid is the address's place in the list, so this one moves.
+  delete people[EMAIL];
+  Object.assign(people, { 'sam@example.test': {}, ...person() });
+  refused(await unconfirmed.recheck(), C.BAD_RESPONSE);
+  assert.deepEqual(await heldIn(identities), []);
+});
+
+test('only a claim that is true confirms an address', async (t) => {
+  for (const claim of ['true', 'false', 1]) {
+    const { identities } = passwordProject(t, person(claim));
+    assert.equal((await identities.signInWithPassword({ email: EMAIL, password: WORD })).identity, null, JSON.stringify(claim));
+  }
 });
 
 test('an answer that is not a session is refused', async (t) => {

@@ -986,6 +986,41 @@ func TestDoctorPolicyChecks(t *testing.T) {
 		}
 	})
 
+	t.Run("a marker at the live runs' generation names only the phone-access switch", func(t *testing.T) {
+		_, db := doctorPolicyRig(t, doctorPolicy(nil), "")
+		db.Set(projectpolicy.PathRulesMarker(), rulesLiveRunsGeneration)
+		db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
+		c, ok := doctorChecksByID(t)["policy-rules-skew"]
+		if !ok || c.Severity != "warning" {
+			t.Fatalf("policy-rules-skew = %+v (present %v), want a warning", c, ok)
+		}
+		if !strings.Contains(c.Problem, "turning phone access off") || strings.Contains(c.Problem, "live runs") {
+			t.Errorf("the body does not name the switch alone: %q", c.Problem)
+		}
+		if !strings.Contains(c.Fix, "adds the phone-access switch") {
+			t.Errorf("the fix does not name the switch: %q", c.Fix)
+		}
+	})
+
+	t.Run("a marker at the brief's generation names only the live runs", func(t *testing.T) {
+		if rulesBriefGeneration >= projectpolicy.RulesVersion {
+			t.Fatalf("rulesBriefGeneration = %d and RulesVersion = %d: this case is about a marker between them", rulesBriefGeneration, projectpolicy.RulesVersion)
+		}
+		_, db := doctorPolicyRig(t, doctorPolicy(nil), "")
+		db.Set(projectpolicy.PathRulesMarker(), rulesBriefGeneration)
+		db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
+		c, ok := doctorChecksByID(t)["policy-rules-skew"]
+		if !ok || c.Severity != "warning" {
+			t.Fatalf("policy-rules-skew = %+v (present %v), want a warning", c, ok)
+		}
+		if !strings.Contains(c.Problem, "paired phones cannot list the project's live runs") || strings.Contains(c.Problem, "brief") {
+			t.Errorf("the body does not name the live runs alone: %q", c.Problem)
+		}
+		if !strings.Contains(c.Fix, "the paired phone's read of the live runs") || strings.Contains(c.Fix, "shaped task") {
+			t.Errorf("the fix does not name the live runs alone: %q", c.Fix)
+		}
+	})
+
 	t.Run("a marker that is a negative generation", func(t *testing.T) {
 		// A negative marker is an integer, so this check's gen < RulesVersion
 		// branch took it as an old deployment and printed

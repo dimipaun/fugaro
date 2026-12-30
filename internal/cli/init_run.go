@@ -88,7 +88,9 @@ type initRun struct {
 	// repoNotes are the per-repository notes the update screen has yet to print,
 	// grouped by their text with the name taken out (warnRepo).
 	repoNotes []repoNote
-	// warnMu guards the result's warnings and warnRepeats: the catalog rebuild
+	// outageSaid is whether warnOutage has said its line.
+	outageSaid bool
+	// warnMu guards the result's warnings, warnRepeats and outageSaid: the catalog rebuild
 	// warns from one goroutine per entry.
 	warnMu sync.Mutex
 	// early holds what the run wrote before its reporter opened, for the log
@@ -1810,6 +1812,7 @@ func initErr(err error) error {
 // A text prints once per run: a repeat (the same line from each repository's
 // plan) lands in the result and is counted in warnRepeats, not drawn again (D4449).
 func (r *initRun) warn(msg string) {
+	defer r.warnOutage(msg) // runs after the unlock below: it warns too
 	r.warnMu.Lock()
 	defer r.warnMu.Unlock()
 	r.res.Warnings = append(r.res.Warnings, msg)
@@ -1820,6 +1823,26 @@ func (r *initRun) warn(msg string) {
 		return
 	}
 	fmt.Fprintln(r.w, r.qs.Warning(msg))
+}
+
+// googleOutage finds a Google 5xx in a warning's text, as googleapi.Error and
+// rtdb.Error print it: a warning carries its cause as text only.
+var googleOutage = regexp.MustCompile(`googleapi: (?:Error|got HTTP response code) 50[0234]\b|rtdb: [A-Z]+ /\S*: 50[0234]\b`)
+
+// warnOutage follows the run's first warning about a Google outage with the
+// line a failed step gets.
+func (r *initRun) warnOutage(msg string) {
+	// A run with no options (doctor's) reports through its caller.
+	if r.o == nil || !googleOutage.MatchString(msg) {
+		return
+	}
+	r.warnMu.Lock()
+	said := r.outageSaid
+	r.outageSaid = true
+	r.warnMu.Unlock()
+	if !said {
+		r.warn(initflow.OutageFix(r.o.doorProgram()))
+	}
 }
 
 // repoNote is one group of warnRepo's notes: the first one whole, the shared

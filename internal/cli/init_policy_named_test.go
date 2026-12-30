@@ -274,7 +274,7 @@ claude_accounts:
 default_claude_account: team-a
 stages:
   review: { claude_account: team-a }
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2

@@ -16,7 +16,7 @@ import (
 func choiceRun(t *testing.T, answer string) (*run, *projectRoute) {
 	t.Helper()
 	route := &projectRoute{answer: answer}
-	r := bitbucketProjectRun(t, projectpolicy.DefaultProfileName, []string{"bitbucket/acme/*"}, route)
+	r := bitbucketProjectRun(t, projectpolicy.DefaultJobShapeName, []string{"bitbucket/acme/*"}, route)
 	r.projPolicy.policy.Accounts = map[string]projectpolicy.Account{"team": {AllowDataTo: corePattern}}
 	if err := r.admissionCheck(context.Background()); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestPoolChoiceProjectPattern(t *testing.T) {
 // The token block alone names a project here, so only proxiedBitbucket can
 // report the missing answer: allow_repos admits without one.
 func TestProxiedProjectAskUnanswered(t *testing.T) {
-	r := bitbucketProjectRun(t, projectpolicy.DefaultProfileName, []string{"bitbucket/acme/*"}, &projectRoute{answer: "{}"})
+	r := bitbucketProjectRun(t, projectpolicy.DefaultJobShapeName, []string{"bitbucket/acme/*"}, &projectRoute{answer: "{}"})
 	r.projPolicy.policy.BitbucketToken = &projectpolicy.BitbucketToken{AllowRepos: corePattern, Proxy: true}
 	err := r.admissionCheck(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "did not answer") {

@@ -25,7 +25,7 @@ import (
 // (TestPolicyShowReadsABitbucketProfileInsideTheBlock).
 const bitbucketTokenConfig = "project_secrets:\n" +
 	"  bitbucket-token: { allow_data_to: [workspace-a/repo-a] }\n" +
-	"profiles:\n" +
+	"job_shapes:\n" +
 	"  standard: { provider: bitbucket, cpu: 1, memory: 2Gi, timeout_class: 6h, allow_repos: [bitbucket/workspace-a/repo-a], secrets: [bitbucket-token] }\n"
 
 // bitbucketTokenWithoutAProfile is the same operator decision with no profile
@@ -44,7 +44,7 @@ const bitbucketTokenWithoutAProfile = "project_secrets:\n" +
 // publish.
 const bitbucketProfileWithoutTheMount = "project_secrets:\n" +
 	"  bitbucket-token: { allow_data_to: [workspace-a/repo-a] }\n" +
-	"profiles:\n" +
+	"job_shapes:\n" +
 	"  standard: { provider: bitbucket, cpu: 1, memory: 2Gi, timeout_class: 6h, allow_repos: [bitbucket/workspace-a/repo-a] }\n"
 
 // TestPolicyPublishWritesTheBitbucketTokenBlock: the published node carries the
@@ -156,7 +156,7 @@ func TestPolicyShowReadsABitbucketProfileInsideTheBlock(t *testing.T) {
 		Budget:         projectpolicy.Budget{Mode: "enforce", PerRunUSD: 5},
 		AllowRepos:     []string{"bitbucket/workspace-a/repo-a", "bitbucket/workspace-a/repo-b"},
 		BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/workspace-a/*"}},
-		Profiles: map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{
+		JobShapes: map[string]projectpolicy.JobShape{projectpolicy.DefaultJobShapeName: {JobShape: config.JobShape{
 			CPU:    1,
 			Memory: "2Gi",
 		}}},

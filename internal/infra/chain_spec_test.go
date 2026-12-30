@@ -368,7 +368,7 @@ func TestNoJobAccountHoldsVertex(t *testing.T) {
 	}
 }
 
-// chainProjectLC is the shared-job fixture: the project profile fixtures a
+// chainProjectLC is the shared-job fixture: the project job shape fixtures a
 // shared job is built from (projectjobs_test.go's own), with the Vertex fact
 // recorded on the repository and the budget block given — the two facts the
 // installation's own plan reads its Vertex answer from.

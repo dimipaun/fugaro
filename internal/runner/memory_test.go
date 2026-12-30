@@ -11,7 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
-const memoryReason = "The tests ran out of memory: give the workflow a larger job_profile."
+const memoryReason = "The tests ran out of memory: give the workflow a larger job_shape."
 
 // memoryFixture points the runner at a kill count of 0 and returns the shell
 // line that has the kernel count one more.
@@ -66,6 +66,43 @@ if [ ! -f "$HOME/killed" ]; then : > "$HOME/killed"; ` + kill + "; exit 1; fi"
 				t.Fatalf("class %s, reason %q", rec.FailureClass, rec.Reason)
 			}
 		})
+	}
+}
+
+// A last verify that timed out, whose second attempt memory killed, is run
+// again whole: only the second kill of a run ends it (R3).
+func TestMemoryKillAfterATimeout(t *testing.T) {
+	kill := memoryFixture(t)
+	script := flakeHangScript("sleep 60", `if [ ! -f "$HOME/killed" ]; then : > "$HOME/killed"; `+kill+"; exit 1; fi")
+	h := flakeHarness(t, flakeCfg(t, "3s", true), script)
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(runScopeTestRecords(flakeTestRecords(t, h))); n != 3 || rec.Outcome != runstore.OutcomeReady {
+		t.Fatalf("%d whole attempts, outcome %s (%s), want 3 and ready", n, rec.Outcome, rec.Reason)
+	}
+}
+
+func TestMemoryKillInTheGateIsTold(t *testing.T) {
+	cfg := gateCfg(t, "test-and-fix", 1, memoryFixture(t)+"; exit 1", "", "")
+	h := newHarnessFiles(t, cfg, nil, gateFiles("test-and-fix", testAndFixRecipe))
+	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.agent.calls) == 0 || !strings.Contains(h.agent.calls[0].Prompt, "The check gate's tests ran out of memory.") {
+		t.Fatalf("calls = %+v, want the implement prompt to name the memory kill", h.agent.calls)
+	}
+}
+
+func TestGateFailureWithNoMemoryKillIsNotToldOfOne(t *testing.T) {
+	memoryFixture(t)
+	h := newHarnessFiles(t, gateCfg(t, "test-and-fix", 1, "exit 1", "", ""), nil, gateFiles("test-and-fix", testAndFixRecipe))
+	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.agent.calls) == 0 || strings.Contains(h.agent.calls[0].Prompt, "ran out of memory") {
+		t.Fatalf("calls = %+v, want an implement prompt that names no memory kill", h.agent.calls)
 	}
 }
 

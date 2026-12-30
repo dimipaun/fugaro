@@ -13,17 +13,17 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
-// projectProfileComment is the line above the fixture's profiles block: a write
+// projectJobShapeComment is the line above the fixture's job_shapes block: a write
 // rewrites the keys it changes and keeps every comment and every other byte of
 // the file, and this is the one that says so.
-const projectProfileComment = "# the two job shapes this project deploys"
+const projectJobShapeComment = "# the two job shapes this project deploys"
 
-// projectProfileExtra is the fixture's profiles block, in the block style every
+// projectJobShapeExtra is the fixture's job_shapes block, in the block style every
 // list this program writes is spelled in: yamledit refuses to splice into a
 // flow sequence, so a fixture written the other way could not be edited at all.
-const projectProfileExtra = `
-` + projectProfileComment + `
-profiles:
+const projectJobShapeExtra = `
+` + projectJobShapeComment + `
+job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -34,9 +34,9 @@ profiles:
     memory: 8Gi
 `
 
-// projectProfileLocal is the config a write left behind, read back the way the
+// projectJobShapeLocal is the config a write left behind, read back the way the
 // publisher reads it: the strict loader, which is the file's own reader.
-func projectProfileLocal(t *testing.T, path string) *localcfg.Config {
+func projectJobShapeLocal(t *testing.T, path string) *localcfg.Config {
 	t.Helper()
 	lc, err := localcfg.Parse([]byte(readFileString(t, path)))
 	if err != nil {
@@ -45,18 +45,18 @@ func projectProfileLocal(t *testing.T, path string) *localcfg.Config {
 	return lc
 }
 
-// TestProjectProfileAddWritesAJobProfile: S9's red step and its first form. A
-// profile that does not exist yet is written from the four flags, and the file
-// it lands in reads back as a config whose profile is the one that was asked
+// TestProjectJobShapeAddWritesAJobProfile: S9's red step and its first form. A
+// job shape that does not exist yet is written from the four flags, and the file
+// it lands in reads back as a config whose job shape is the one that was asked
 // for.
-func TestProjectProfileAddWritesAJobProfile(t *testing.T) {
+func TestProjectJobShapeAddWritesAJobProfile(t *testing.T) {
 	_, path := modelsWriteHomeWith(t, "")
-	out, _, err := execute(t, "project", "profile", "add", "standard",
+	out, _, err := execute(t, "project", "job-shape", "add", "standard",
 		"--cpu", "2", "--memory", "4Gi")
 	if err != nil {
-		t.Fatalf("project profile add: %v\n%s", err, out)
+		t.Fatalf("project job-shape add: %v\n%s", err, out)
 	}
-	pr, ok := projectProfileLocal(t, path).Profiles["standard"]
+	pr, ok := projectJobShapeLocal(t, path).JobShapes["standard"]
 	if !ok {
 		t.Fatalf("the write left no standard profile:\n%s", readFileString(t, path))
 	}
@@ -68,40 +68,40 @@ func TestProjectProfileAddWritesAJobProfile(t *testing.T) {
 	}
 }
 
-// TestProjectProfileSetChangesOneKey: one key of one profile is rewritten, the
-// other profile and the comment above the block are left exactly as they were,
+// TestProjectJobShapeSetChangesOneKey: one key of one job shape is rewritten, the
+// other job shape and the comment above the block are left exactly as they were,
 // and a retired key is refused (job-model P5).
-func TestProjectProfileSetChangesOneKey(t *testing.T) {
-	_, path := modelsWriteHomeWith(t, projectProfileExtra)
-	out, _, err := execute(t, "project", "profile", "set", "svc", "cpu", "8")
+func TestProjectJobShapeSetChangesOneKey(t *testing.T) {
+	_, path := modelsWriteHomeWith(t, projectJobShapeExtra)
+	out, _, err := execute(t, "project", "job-shape", "set", "svc", "cpu", "8")
 	if err != nil {
-		t.Fatalf("project profile set: %v\n%s", err, out)
+		t.Fatalf("project job-shape set: %v\n%s", err, out)
 	}
-	lc := projectProfileLocal(t, path)
-	if got := lc.Profiles["svc"].CPU; got != 8 {
+	lc := projectJobShapeLocal(t, path)
+	if got := lc.JobShapes["svc"].CPU; got != 8 {
 		t.Errorf("profiles.svc.cpu = %d, want 8", got)
 	}
-	if data := readFileString(t, path); !strings.Contains(data, projectProfileComment) {
+	if data := readFileString(t, path); !strings.Contains(data, projectJobShapeComment) {
 		t.Errorf("the comment above the block did not survive the edit:\n%s", data)
 	}
 
-	if _, _, err := execute(t, "project", "profile", "set", "svc", "secrets", "deploy-key"); err == nil {
+	if _, _, err := execute(t, "project", "job-shape", "set", "svc", "secrets", "deploy-key"); err == nil {
 		t.Error("a retired profile key was written")
 	}
 }
 
-// TestProjectProfileRmRefusesWhileAWorkflowUsesIt: the profiles block is what
-// the published policy carries, and a workflow whose profile the policy does
-// not define has every run refused at start (projectpolicy.ProfileFor). The
+// TestProjectJobShapeRmRefusesWhileAWorkflowUsesIt: the job_shapes block is what
+// the published policy carries, and a workflow whose job shape the policy does
+// not define has every run refused at start (projectpolicy.JobShapeFor). The
 // removal is refused while a workflow this machine can read selects the
-// profile, and it lands once nothing does.
-func TestProjectProfileRmRefusesWhileAWorkflowUsesIt(t *testing.T) {
-	home, path := modelsWriteHomeWith(t, projectProfileExtra)
+// job shape, and it lands once nothing does.
+func TestProjectJobShapeRmRefusesWhileAWorkflowUsesIt(t *testing.T) {
+	home, path := modelsWriteHomeWith(t, projectJobShapeExtra)
 	enrollRepo(t, "aurora", "owner/repo-a")
-	dir := settingsCheckout(t, home, "owner/repo-a", settingsRepoYAML("    job_profile: svc\n"))
+	dir := settingsCheckout(t, home, "owner/repo-a", settingsRepoYAML("    job_shape: svc\n"))
 	before := readFileString(t, path)
 
-	_, _, err := execute(t, "project", "profile", "rm", "svc")
+	_, _, err := execute(t, "project", "job-shape", "rm", "svc")
 	if err == nil {
 		t.Fatal("the removal of a profile a workflow selects was not refused")
 	}
@@ -114,94 +114,94 @@ func TestProjectProfileRmRefusesWhileAWorkflowUsesIt(t *testing.T) {
 		t.Errorf("a refused removal changed the file:\n%s", after)
 	}
 
-	// The same checkout, with the workflow selecting nothing: the profile is
+	// The same checkout, with the workflow selecting nothing: the job shape is
 	// then nothing any run reads, and it goes.
 	repo := settingsRepoYAML("")
 	if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(repo), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := execute(t, "project", "profile", "rm", "svc"); err != nil {
+	if _, _, err := execute(t, "project", "job-shape", "rm", "svc"); err != nil {
 		t.Fatalf("removing a profile no workflow selects: %v", err)
 	}
-	if _, still := projectProfileLocal(t, path).Profiles["svc"]; still {
+	if _, still := projectJobShapeLocal(t, path).JobShapes["svc"]; still {
 		t.Errorf("the removal left profiles.svc behind:\n%s", readFileString(t, path))
 	}
-	if _, kept := projectProfileLocal(t, path).Profiles["standard"]; !kept {
+	if _, kept := projectJobShapeLocal(t, path).JobShapes["standard"]; !kept {
 		t.Errorf("the removal took another profile with it:\n%s", readFileString(t, path))
 	}
 }
 
-// TestProjectProfileLsListsTheProfiles: the read. Every profile of the config
+// TestProjectJobShapeLsListsTheProfiles: the read. Every job shape of the config
 // is listed with the job it maps to, `show` prints one of them, and --json
-// carries the same profiles as the text form.
-func TestProjectProfileLsListsTheProfiles(t *testing.T) {
-	_, _ = modelsWriteHomeWith(t, projectProfileExtra)
-	out, _, err := execute(t, "project", "profile", "ls")
+// carries the same job shapes as the text form.
+func TestProjectJobShapeLsListsTheProfiles(t *testing.T) {
+	_, _ = modelsWriteHomeWith(t, projectJobShapeExtra)
+	out, _, err := execute(t, "project", "job-shape", "ls")
 	if err != nil {
-		t.Fatalf("project profile ls: %v\n%s", err, out)
+		t.Fatalf("project job-shape ls: %v\n%s", err, out)
 	}
 	for _, want := range []string{
-		"profile standard: cpu 2, memory 4Gi",
-		"profile svc: cpu 4, memory 8Gi",
-		"profile svc jobs: one job per (profile, catalog entry): (svc, <entry>)",
+		"job shape standard: cpu 2, memory 4Gi",
+		"job shape svc: cpu 4, memory 8Gi",
+		"job shape svc jobs: one job per (job shape, catalog entry): (svc, <entry>)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the read does not print %q:\n%s", want, out)
 		}
 	}
 
-	one, _, err := execute(t, "project", "profile", "show", "svc")
+	one, _, err := execute(t, "project", "job-shape", "show", "svc")
 	if err != nil {
-		t.Fatalf("project profile show: %v\n%s", err, one)
+		t.Fatalf("project job-shape show: %v\n%s", err, one)
 	}
-	if !strings.Contains(one, "profile svc:") || strings.Contains(one, "profile standard:") {
+	if !strings.Contains(one, "job shape svc:") || strings.Contains(one, "job shape standard:") {
 		t.Errorf("show svc does not print exactly that profile:\n%s", one)
 	}
 
-	raw, _, err := execute(t, "project", "profile", "ls", "--json")
+	raw, _, err := execute(t, "project", "job-shape", "ls", "--json")
 	if err != nil {
-		t.Fatalf("project profile ls --json: %v\n%s", err, raw)
+		t.Fatalf("project job-shape ls --json: %v\n%s", err, raw)
 	}
 	var doc struct {
-		Path     string `json:"path"`
-		Profiles []struct {
+		Path      string `json:"path"`
+		JobShapes []struct {
 			Name     string `json:"name"`
 			Provider string `json:"provider"`
 			CPU      int    `json:"cpu"`
 			Memory   string `json:"memory"`
 			Jobs     string `json:"jobs"`
-		} `json:"profiles"`
+		} `json:"job_shapes"`
 	}
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
 		t.Fatalf("--json is not a document this read defines: %v\n%s", err, raw)
 	}
-	if len(doc.Profiles) != 2 || doc.Profiles[0].Name != "standard" || doc.Profiles[1].Name != "svc" {
-		t.Fatalf("--json carries %+v, want both profiles in name order", doc.Profiles)
+	if len(doc.JobShapes) != 2 || doc.JobShapes[0].Name != "standard" || doc.JobShapes[1].Name != "svc" {
+		t.Fatalf("--json carries %+v, want both job shapes in name order", doc.JobShapes)
 	}
-	if doc.Profiles[1].CPU != 4 || doc.Profiles[1].Memory != "8Gi" {
-		t.Errorf("--json's svc profile = %+v, want the values the file carries", doc.Profiles[1])
+	if doc.JobShapes[1].CPU != 4 || doc.JobShapes[1].Memory != "8Gi" {
+		t.Errorf("--json's svc profile = %+v, want the values the file carries", doc.JobShapes[1])
 	}
 }
 
-// TestProjectProfileRefusesInAnAgentSession: this file is the machine's own
+// TestProjectJobShapeRefusesInAnAgentSession: this file is the machine's own
 // dotfile, outside every repository, so a coding agent's session writes nothing
 // here whatever --yes says (SD9). The read is not refused: a session that may
 // not decide may still look.
-func TestProjectProfileRefusesInAnAgentSession(t *testing.T) {
+func TestProjectJobShapeRefusesInAnAgentSession(t *testing.T) {
 	for _, marker := range agentenv.Markers {
 		t.Run(marker, func(t *testing.T) {
-			_, path := modelsWriteHomeWith(t, projectProfileExtra)
+			_, path := modelsWriteHomeWith(t, projectJobShapeExtra)
 			before := readFileString(t, path)
 			t.Setenv(marker, "1")
 
-			out, _, err := execute(t, "project", "profile", "set", "svc", "cpu", "8")
+			out, _, err := execute(t, "project", "job-shape", "set", "svc", "cpu", "8")
 			if err == nil {
 				t.Fatal("the command wrote in a coding agent's session")
 			}
 			if !strings.Contains(err.Error(), marker) {
 				t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
 			}
-			if !strings.Contains(err.Error(), "fugaro project profile") {
+			if !strings.Contains(err.Error(), "fugaro project job-shape") {
 				t.Errorf("the refusal does not print the command to run at a terminal: %v", err)
 			}
 			if !strings.Contains(out, path) || !strings.Contains(out, "  + ") {
@@ -210,18 +210,18 @@ func TestProjectProfileRefusesInAnAgentSession(t *testing.T) {
 			if after := readFileString(t, path); after != before {
 				t.Errorf("the file changed in a coding agent's session:\n%s", after)
 			}
-			if _, _, err := execute(t, "project", "profile", "ls"); err != nil {
+			if _, _, err := execute(t, "project", "job-shape", "ls"); err != nil {
 				t.Errorf("the read was refused in a coding agent's session: %v", err)
 			}
 		})
 	}
 }
 
-// TestProjectProfilePrintsOnlyFugaroUpdateNext: every local edit ends with one
+// TestProjectJobShapePrintsOnlyFugaroUpdateNext: every local edit ends with one
 // line, and it is `next: fugaro update` — never a list of steps (spec §1).
-func TestProjectProfilePrintsOnlyFugaroUpdateNext(t *testing.T) {
-	_, _ = modelsWriteHomeWith(t, projectProfileExtra)
-	out, _, err := execute(t, "project", "profile", "set", "svc", "cpu", "8")
+func TestProjectJobShapePrintsOnlyFugaroUpdateNext(t *testing.T) {
+	_, _ = modelsWriteHomeWith(t, projectJobShapeExtra)
+	out, _, err := execute(t, "project", "job-shape", "set", "svc", "cpu", "8")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

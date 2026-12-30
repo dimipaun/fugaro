@@ -1436,8 +1436,8 @@ func TestUpdateEngineMoveStaleGenerationKeepsANewerProfile(t *testing.T) {
 	r.reposFile(t, enginesMoveBlock)
 
 	p := r.wantNodeEngines(t, r.update(t))
-	if _, ok := p.Profiles["theirs"]; !ok {
-		t.Errorf("the teammate's profile is gone from the node: %v", slices.Sorted(maps.Keys(p.Profiles)))
+	if _, ok := p.JobShapes["theirs"]; !ok {
+		t.Errorf("the teammate's profile is gone from the node: %v", slices.Sorted(maps.Keys(p.JobShapes)))
 	}
 }
 

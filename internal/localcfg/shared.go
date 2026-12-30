@@ -201,12 +201,12 @@ func (c *Config) Shared() *Config {
 	// refuses the key besides, because a shared config carrying it was not
 	// written by the converge.
 	s.Locations = nil
-	// Profiles are the owner's policy, published through `fugaro project
+	// Job shapes are the owner's policy, published through `fugaro project
 	// policy publish` into the policy node — not through the shared config a
 	// launcher can write (the node is what the runner reads and fails closed
 	// on). Dropping them here keeps the shared file to what it was before
-	// phase 3 added profiles.
-	s.Profiles = nil
+	// phase 3 added job shapes.
+	s.JobShapes = nil
 	// MobileAllow is the owner's own for clone_urls' reason and one of its own:
 	// the block is who may use the project from a phone, with the role each
 	// entry carries, so a launcher who could write it into the runs bucket's

@@ -27,7 +27,7 @@ import (
 // because the publisher derives the node's accounts block from the profiles.
 const stageAccountProjectYAML = "claude_accounts:\n" +
 	"  acme-overflow: { allow_data_to: [acme/app] }\n" +
-	"profiles:\n" +
+	"job_shapes:\n" +
 	"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, claude_accounts: [acme-overflow], allow_repos: [\"github/acme/app\"] }\n" +
 	"default_claude_account: acme-overflow\n" +
 	"stages:\n" +
@@ -78,7 +78,7 @@ const aliasAccountProjectYAML = "claude_accounts:\n" +
 	"  acme-overflow: { allow_data_to: [acme/app] }\n" +
 	"claude_account_aliases:\n" +
 	"  reviewer: acme-overflow\n" +
-	"profiles:\n" +
+	"job_shapes:\n" +
 	"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, claude_accounts: [acme-overflow], allow_repos: [\"github/acme/app\"] }\n" +
 	"default_claude_account: reviewer\n" +
 	"stages:\n" +

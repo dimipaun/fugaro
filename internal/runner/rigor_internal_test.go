@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -181,6 +183,30 @@ func runAtFinalize(t *testing.T, remote, layer, branch, runID string, reviews ..
 	r.recordChangedFiles(ctx)
 	r.finalizeRigor()
 	return r
+}
+
+// TestABaseWithAnOldKeyNameStopsTheRun: a base branch whose fugaro.yaml still
+// says an old key name refuses the run, naming the branch and the key. Falling
+// back would lose the base's own switches, review_against_task among them.
+func TestABaseWithAnOldKeyNameStopsTheRun(t *testing.T) {
+	base := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { review_against_task: true }\n" +
+		"workflows:\n  server: { job_profile: big, commands: { build: make, test: make test } }\n"
+	for name, project := range map[string]string{"cloud": "aurora", "local": ""} {
+		t.Run(name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Git.BaseBranch = "main"
+			r, _ := rigorRun(t, map[string]string{"README.md": "hello\n", "fugaro.yaml": base}, cfg, nil)
+			r.d.Project = project
+			_, _, err := r.baseRigor(context.Background())
+			var end endClass
+			if !errors.As(err, &end) || end.class != failure.ConfigInvalid {
+				t.Fatalf("err = %v, want the config_invalid class", err)
+			}
+			if want := "origin/main's fugaro.yaml: workflows.server.job_profile (line 7): is now job_shape: rename it in fugaro.yaml"; err.Error() != want {
+				t.Errorf("err = %q, want %q", err, want)
+			}
+		})
+	}
 }
 
 // TestBootstrapRigorReadsTheBaseBranchNotTheBranchUnderReview is D25, and it is

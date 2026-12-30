@@ -267,7 +267,7 @@ func (s *repositoryStage) Check(ctx context.Context) (initflow.Status, error) {
 		if views, _ := s.e.repos(ctx); len(views) == 0 {
 			return s.st, nil
 		}
-		return initflow.Status{State: initflow.Todo, Detail: "covers every enrolled repository: each one's own root is retired once a shared-job profile admits it"}, nil
+		return initflow.Status{State: initflow.Todo, Detail: "covers every enrolled repository: each one's own root is retired once a shared job shape admits it"}, nil
 	}
 	repo := pluginwire.Printable(s.tg.repo)
 	if s.notOnboarding {

@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/coordpath"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -1142,6 +1143,9 @@ func TestUserClaimRequiresTheDeviceNode(t *testing.T) {
 	if !strings.Contains(userClaim, conjunct) {
 		t.Fatalf("userClaim = %q, want D166's conjunct %q", userClaim, conjunct)
 	}
+	if on := "root.child('" + mobilesession.EnabledPath + "').val() == true"; !strings.Contains(userClaim, on) {
+		t.Fatalf("userClaim = %q, want the phone-access switch %q", userClaim, on)
+	}
 
 	paths := generatedPaths(t)
 	// Every location whose grant is the user claim's, in either form: the
@@ -1683,15 +1687,16 @@ func TestRegistrationFieldValidatorsCarryTheKindGate(t *testing.T) {
 // O2 of the stateless orchestrator plan — the orchestrator's, and — since
 // mobile identity-pairing task J1 (F30, D2797, O3) — the single node
 // `outcomes/$day/$slug/$run`, granted to `USER` alone so that the app can name
-// a run that is still going without a run's own read widening with it.
+// a run that is still going without a run's own read widening with it — and,
+// since generation 13 (the owner's answer of 2026-12-29), `agents` whole, so
+// that the app can list the runs in progress.
 // A grant anywhere else, on a family tension (b1) struck or on a parent that
 // would cascade to one, fails here as well as in the golden.
 //
 // F11's property is the half this pins from the other side: those families are
 // the only ones a signed-in user reaches, so an account with no mu claim reads
-// nothing (admitted nowhere), and no family of the run's own slices — agents
-// above all, and the parents and siblings of the one outcome node J1 opened —
-// was widened by this change.
+// nothing (admitted nowhere), and neither `runs` nor the parents and siblings of
+// the one outcome node J1 opened were widened.
 func TestUserReadGrantsAreExactlyTheNamedFamilies(t *testing.T) {
 	paths := generatedPaths(t)
 	// The ten families granted on a family-wide expression — the eight a run
@@ -1725,6 +1730,7 @@ func TestUserReadGrantsAreExactlyTheNamedFamilies(t *testing.T) {
 		"spend/$day/repos/" + slugForPath:          true,
 		"spend/$day/runs/" + slugForPath + "/$run": true,
 		"outcomes/$day/" + slugForPath + "/$run":   true,
+		"agents":                                   true,
 		"mailbox/$mb/outbox":                       true,
 		"mailbox/$mb/heartbeat":                    true,
 		"coordinator":                              true,
@@ -2353,6 +2359,9 @@ func TestAgentEntryFieldsAreTemplateChildren(t *testing.T) {
 // exact in the same way: one attribute, at one named path, holding one named
 // expression, with every attribute beside it byte for byte what it was.
 //
+// And generation 14 narrows the phone's claim everywhere by one conjunct, the
+// phone-access switch, so the frozen document is read with it added.
+//
 // Hand mutation this fails on: editing any existing rule (a loosened bound, a
 // dropped conjunct) while adding the new nodes, widening the outcome's status
 // validator by anything but those clauses (a third word, a bound instead of an
@@ -2368,10 +2377,16 @@ func TestRulesPreexistingPathsUnchanged(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
+	unswitched := strings.Replace(userClaim, " && root.child('"+mobilesession.EnabledPath+"').val() == true", "", 1)
 	before, after := map[string]map[string]any{}, generatedPaths(t)
 	walk(doc["rules"], nil, func(path []string, attrs map[string]any) {
 		if len(path) == 0 {
 			return
+		}
+		for k, v := range attrs {
+			if rule, ok := v.(string); ok {
+				attrs[k] = strings.ReplaceAll(rule, unswitched, userClaim)
+			}
 		}
 		segs := make([]string, len(path))
 		for i, s := range path {
@@ -2739,7 +2754,8 @@ const outcomeReadPath = "outcomes/$day/" + slugForPath + "/$run"
 
 // namedReadGrants is the whole of what this document may add to a rule that
 // already existed: each path, and the read expression the addition puts on it.
-// J1 (mobile identity-pairing, F30, D2797, O3) is the one entry, and it is what
+// Generation 13's `/agents` is the live-run list, granted whole on purpose.
+// J1 (mobile identity-pairing, F30, D2797, O3) is the other entry, and it is what
 // lets a paired phone name a run that is still going — a running run is a
 // `spend/$day/runs/$slug/$run` entry with no `outcomes` entry beside it. The
 // expression is the user claim and nothing else: `RUN || USER` would widen the
@@ -2747,6 +2763,7 @@ const outcomeReadPath = "outcomes/$day/" + slugForPath + "/$run"
 // (outcomes, outcomes/$day) would hand the app a list rather than a run.
 var namedReadGrants = map[string]string{
 	outcomeReadPath: userClaim,
+	"agents":        userClaim,
 }
 
 // isNamedReadGrant reports whether the change to the rule at p — from want
@@ -3262,7 +3279,10 @@ func isNewCredsPath(p string) bool {
 //     generation 11 converges the way any document difference does: `fugaro
 //     update`'s rules stage redeploys when the marker is this generation and
 //     the document is not this binary's — TestUpdateConvergesTheBriefFromThe
-//     PreviousGeneration pins it.
+//     PreviousGeneration pins it. Generation 13 is J1's reason again: a paired
+//     phone's read of `/agents`, a grant to `USER` alone (version.go says why it
+//     sits on the family). Generation 14 narrows that claim by the phone-access
+//     switch (#7357): an older binary under an equal marker would undo it.
 //   - projectpolicy.PolicyRulesVersion gates the policy nodes, which neither
 //     change touches. It stays 1.
 //   - rules.CredsRulesVersion is the credentials family's own generation, at 1,
@@ -3281,8 +3301,8 @@ func isNewCredsPath(p string) bool {
 // Hand mutation this fails on: bumping any of the four (or lowering one of the
 // family versions), which is what a reviewer must see argued for.
 func TestRulesVersionUnchanged(t *testing.T) {
-	if projectpolicy.RulesVersion != 12 {
-		t.Errorf("projectpolicy.RulesVersion = %d, want 12: P5.4.3 moves the generation for the `brief` a launch may carry, because v0.29.0 ships generation 11 with no `brief` and an older binary would redeploy its own document over one that has it (mobile plan tasks P5.4.2 and P5.4.3; version.go's generation-12 block says why)", projectpolicy.RulesVersion)
+	if projectpolicy.RulesVersion != 14 {
+		t.Errorf("projectpolicy.RulesVersion = %d, want 14: the generation that admits a phone only while phone access is on (version.go's generation-14 block says why)", projectpolicy.RulesVersion)
 	}
 	if projectpolicy.PolicyRulesVersion != 1 {
 		t.Errorf("projectpolicy.PolicyRulesVersion = %d, want 1: this change does not touch the policy nodes", projectpolicy.PolicyRulesVersion)

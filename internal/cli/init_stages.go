@@ -222,7 +222,7 @@ type initEngine struct {
 	// jobModelSwitched is whether this run's job-model gate kept the
 	// workflow-to-entry mapping and the policy stage will publish it
 	// (update_job_model.go, J4): a launch after this update targets a profile
-	// job. Set by the gate during createDefaultProfiles and read by the door's
+	// job. Set by the gate during createDefaultJobShapes and read by the door's
 	// note about the runs in flight, which runs after it — the reach that note
 	// names is the paused run that resumes onto a profile job.
 	jobModelSwitched bool
@@ -751,7 +751,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// first stage plans: the installation's profile jobs are composed from the
 	// effective catalog, and that is the one the launcher resolves a launch
 	// against, so the deployer's job set and the launcher's cannot come apart
-	// (F13). It is before createDefaultProfiles because that step composes the
+	// (F13). It is before createDefaultJobShapes because that step composes the
 	// spec this run holds, and after the guard above for the reason everything
 	// here is after it: this is a read of the project, and the guard has
 	// already refused a project this release may not write to.
@@ -761,7 +761,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	if next, err := installOptions(e.r.o, e.lc); err == nil {
 		e.spec.ProfileJobs, e.spec.EnableVertex = next.ProfileJobs, next.EnableVertex
 	}
-	// The default job profile of every provider this project's repositories
+	// The default job shape of every provider this project's repositories
 	// use joins the local config here, before the first stage plans, so that
 	// the installation stage — the one that turns profiles into project jobs —
 	// deploys their jobs in this same update (S5). It is after the onboarding
@@ -769,7 +769,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// providers in use, and before the loop for the reason syncAccess is
 	// below it: the config every stage of this run reads is the one this run
 	// writes.
-	e.createDefaultProfiles(ctx)
+	e.createDefaultJobShapes(ctx)
 	// The managed project's read, once for the whole run: it is what the run's
 	// one confirmation and the steps the gate does not judge ask about
 	// (update_managed.go's gateRun), and it is made before the first stage so
@@ -824,7 +824,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// allow_repos, the last local trace of it.
 	e.nameUnadmittedRepos(ctx)
 	// And the profile keys a profile no longer has (job-model P5).
-	e.removeRetiredLocalProfileKeys()
+	e.removeRetiredLocalJobShapeKeys()
 	// The routing migration's own report, and it is here for the reason the
 	// lines above are: what each repository's runs go out on, and every change
 	// the migration makes, are read before the update makes any of them. It is
@@ -1001,7 +1001,7 @@ var tailSummaries = map[string]string{
 	mobileServiceStep:                                  "mobile service deployed",
 	consumerKeyStep:                                    "published the phones' reply key",
 	macSweepStep:                                       "retired unused phone keys",
-	profileKeysStep:                                    "removed retired policy keys",
+	jobShapeKeysStep:                                   "removed retired policy keys",
 	"Converging the creation fact":                     "recorded the creation fact",
 	"Publishing the project's admins":                  "published the project's admins",
 	"Copying workflow secrets":                         "copied workflow secrets",
@@ -1009,6 +1009,7 @@ var tailSummaries = map[string]string{
 	"Recording the credentials service's first deploy": "recorded the first service deploy",
 	"Backfilling run summaries":                        "backfilled run summaries",
 	"Folding the checkout's backlog":                   "folded the checkout's backlog",
+	"Moving the orchestrator queue":                    "moved the orchestrator queue",
 	"Rebuilding the run index":                         "rebuilt the run index",
 	"Moving repository jobs":                           "moved repository jobs",
 	"Filing resolved issues":                           "filed resolved issues",
@@ -1133,7 +1134,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// rewrites is the one this run already published — and it may not fail an
 	// update either: the keys it could not remove are ones this release still
 	// reads.
-	e.tailStep(profileKeysStep, func() { e.removeRetiredProfileKeys(ctx) })
+	e.tailStep(jobShapeKeysStep, func() { e.removeRetiredJobShapeKeys(ctx) })
 	// And U4's of docs/fixes-after-0-43-0-followups (D4470): review-signing keys
 	// a removed account left in the bundle, named from this run's own reading of
 	// it (review_signing_orphans.go). It reads nothing more and writes nothing.
@@ -1220,6 +1221,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// otherwise converged, never a reason to fail one (the HARD RULE). It is the
 	// one step here that reads the checkout this run was started in, and the one
 	// that does nothing at all outside one.
+	e.settleQueuePerson(ctx)
 	e.tailStep("Folding the checkout's backlog", func() { e.foldBacklog(ctx) })
 	e.tailStep("Moving the orchestrator queue", func() { e.moveOrchestratorQueue(ctx) })
 	// And RI5's: the run index an installation of an earlier release has never

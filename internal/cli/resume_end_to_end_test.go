@@ -156,6 +156,8 @@ func (w *resumeWorld) paused(t *testing.T, mutate ...func(*task.Spec)) {
 	}
 	lc.CredentialsService.URL = w.svc.address()
 	w.env.lc = lc
+	// No config file can hold the harness's http address, so a launch reads none.
+	w.env.ofLaunch = true
 }
 
 func (w *resumeWorld) store(t *testing.T, run string) *runstore.Store {

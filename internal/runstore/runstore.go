@@ -1890,7 +1890,7 @@ type Record struct {
 	CostUSD       float64         `json:"cost_usd"` // the model spend (design §4.6)
 	Cost          *Cost           `json:"cost,omitempty"`
 	Stages        []StageTiming   `json:"stages,omitempty"`
-	// MemoryLimitBytes is the memory of the run's job profile, absent for a run
+	// MemoryLimitBytes is the memory of the run's job shape, absent for a run
 	// on no profile job or whose policy could not say.
 	MemoryLimitBytes *int64 `json:"memory_limit_bytes,omitempty"`
 	// Switches is the run's switch log (D140, C1.16): every credential
@@ -1928,6 +1928,10 @@ type Record struct {
 	// cleared once its result is known: a record that still has one is of a run
 	// that stopped during the push, or could not tell its result: it may have landed.
 	PushingHead string `json:"pushing_head,omitempty"`
+	// CutHead is the commit of a push that failed without a refusal (cut short, or
+	// a dropped connection) and that the branch did not show while the run could
+	// still look: it may have landed since. Cleared by a later push that landed.
+	CutHead string `json:"cut_head,omitempty"`
 	// Halt is set when Status is halted.
 	Halt *Halt `json:"halt,omitempty"`
 	// Policy is the budget and model policy the run ran under, set only

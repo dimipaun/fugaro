@@ -148,8 +148,8 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 		}
 		return newOrchestratorSupervisor(cmd, o).run(ctx)
 	}
-	lc, db, err := openBudget(ctx, o.cloudOptions)
-	if err != nil {
+	lc, db, err := openDaemonBudget(ctx, o)
+	if err != nil || lc == nil {
 		return err
 	}
 	d, err := orchestratorDaemonFor(ctx, o, lc, db, cmd.OutOrStdout(), cmd.ErrOrStderr())
@@ -157,6 +157,40 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 		return err
 	}
 	return d.start(ctx)
+}
+
+// openDaemonBudget is openBudget with a published config's credentials service
+// checked before the daemon sends it anything: this command is exempt from the
+// fence, whose verdict selectProject asks (required_cli.go). A refused config
+// holds the daemon until it is right, and --once returns the refusal. A nil
+// config is a context that ended first.
+func openDaemonBudget(ctx context.Context, o *orchestratorRunOptions) (*localcfg.Config, *rtdb.Client, error) {
+	opts, warn, said := o.cloudOptions, o.errw(), ""
+	for {
+		lc, db, err := openBudget(ctx, opts)
+		if err != nil && said == "" {
+			return nil, nil, err
+		}
+		if err == nil && lc.Published() {
+			if err = verifyInstallationServiceAddress(ctx, lc, warn); err != nil {
+				db.Close()
+			}
+		}
+		if err == nil || o.once {
+			return lc, db, err
+		}
+		if err.Error() != said {
+			said = err.Error()
+			fmt.Fprintf(warn, "orchestrator: nothing is started until the config is right: %s\n", safetext.OneLine(said))
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, nil
+		case <-time.After(o.interval):
+		}
+		// The selection was announced once, and the cache may hold the refused one.
+		opts.stderr, opts.launch = func() io.Writer { return io.Discard }, true
+	}
 }
 
 // desktopGOOS is runtime.GOOS; the package's tests clear it, so that none posts
@@ -918,6 +952,21 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 			}
 			return prov.PullRequest(ctx, pr)
 		},
+		ladderRuns: func(ctx context.Context, item string) ([]string, error) {
+			log := orchestratorLadderReader{triage.Read.(*orchestratorTriage)}
+			var runs []string
+			// Line by line: the whole log has no bound.
+			for _, line := range orchestrator.LadderRunLines(item) {
+				run, err := log.LoggedRun(ctx, line)
+				if err != nil {
+					return nil, err
+				}
+				if run != "" {
+					runs = append(runs, run)
+				}
+			}
+			return runs, nil
+		},
 		// The ticket behind an item is read through the installation's
 		// credentials service (B9, D2720), and the one write a launch may
 		// make under the state — putting an item whose issue was edited back
@@ -1440,7 +1489,7 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 		}
 		d.resetBreakers(ctx)
 		d.launcher.newCycle()
-		rep, err := orchestrator.StepWithCache(ctx, d.tick, d.cache)
+		rep, err := d.step(ctx)
 		d.report(rep, err)
 		d.writeHealth(ctx, err)
 		if err := d.desktop.Breakers(ctx, d.breakers.Snapshot()); err != nil {
@@ -1470,6 +1519,48 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// cycleBeatLimit is how long one cycle keeps its lease: a cycle that hangs must
+// lose it in the end, so another daemon can take the id. A test shortens it.
+var cycleBeatLimit = 15 * time.Minute
+
+// step is one tick with the lease beaten while it runs, since a cycle that waits
+// on slow reads can outlast the lease. A beat that finds the lease lost ends the
+// tick, so nothing more is launched; any other failed beat is tried again.
+func (d *orchestratorDaemon) step(ctx context.Context) (orchestrator.Report, error) {
+	if d.beat <= 0 {
+		return orchestrator.StepWithCache(ctx, d.tick, d.cache)
+	}
+	sctx, cancel := context.WithCancelCause(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		beats := time.NewTicker(d.beat)
+		defer beats.Stop()
+		limit := time.NewTimer(cycleBeatLimit)
+		defer limit.Stop()
+		for {
+			select {
+			case <-sctx.Done():
+				return
+			case <-limit.C:
+				return
+			case <-beats.C:
+				if err := d.lease.Beat(sctx); errors.Is(err, orchestrator.ErrLeaseLost) {
+					cancel(err)
+					return
+				}
+			}
+		}
+	}()
+	rep, err := orchestrator.StepWithCache(sctx, d.tick, d.cache)
+	cancel(nil)
+	<-done
+	if lost := context.Cause(sctx); errors.Is(lost, orchestrator.ErrLeaseLost) {
+		err = lost
+	}
+	return rep, err
 }
 
 // resetBreakers applies what `orchestrator breaker reset` asked for.
@@ -1694,6 +1785,13 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	}
 	for _, err := range rep.HeldErrs {
 		fmt.Fprintf(d.warn, "orchestrator %s: launches wait: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+	}
+	if n := len(rep.OldQueue); n > 0 {
+		ids := strings.Join(rep.OldQueue[:min(n, 3)], ", ")
+		if n > 3 {
+			ids += ", ..."
+		}
+		fmt.Fprintf(d.warn, "orchestrator %s: the old queue still has %d item(s), run fugaro update: %s\n", safetext.Field(d.id), n, safetext.OneLine(ids))
 	}
 	for _, r := range rep.UnreadableRepos {
 		// One line per repository, named with the cause in a few words: the

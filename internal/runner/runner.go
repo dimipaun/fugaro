@@ -4241,10 +4241,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := spec.Apply(cfg, &wf); err != nil {
 		return fmt.Errorf("applying task overrides: %w", err)
 	}
-	// The workflow's job profile, once the config is resolved and the
+	// The workflow's job shape, once the config is resolved and the
 	// overrides are applied: the selection is a name the published policy must
 	// define (plan task 3.1 step 1, the fail-closed half).
-	if err := r.checkJobProfile(ctx, name, wf); err != nil {
+	if err := r.checkJobShape(ctx, name, wf); err != nil {
 		return err
 	}
 	// And the credential the job holds, against the one this run's own
@@ -4471,7 +4471,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// else here knows it -- the launch gate runs in the launcher, on the other
 	// side of the job.
 	if r.artifact && r.jobEnv(backend.BackendEnv) == backend.CloudBatch {
-		return fmt.Errorf("recipe %s is mode: artifact, which renders a deliverable into the run's bucket, and this run's job is on the cloud-batch backend: an artifact-producing run is never launched on it, because a Batch run's account is not per-repository -- the same run's inputs, artifacts and record would be readable and overwritable by every run on the profile (docs/artifact-runs/spec.md §8.5 and D11, plan 2026-10-19-compute-backend.md Global Constraint 13). Launch an artifact recipe on backend: cloud-run", rrec.Name)
+		return fmt.Errorf("recipe %s is mode: artifact, which renders a deliverable into the run's bucket, and this run's job is on the cloud-batch backend: an artifact-producing run is never launched on it, because a Batch run's account is not per-repository -- the same run's inputs, artifacts and record would be readable and overwritable by every run on the job shape (docs/artifact-runs/spec.md §8.5 and D11, plan 2026-10-19-compute-backend.md Global Constraint 13). Launch an artifact recipe on backend: cloud-run", rrec.Name)
 	}
 	// A task that attached files under a resolved recipe of another mode
 	// fails the run before its first step (design §8.2): the launcher
@@ -5542,7 +5542,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// plain cancel — a halt may have landed first and must not be
 			// lost as an infra_error.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			// A cancel landing mid-command (verify.Run / procgroup.Run)
@@ -5566,7 +5566,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// which checks haltValue() at its own top). A halt ends the run
 			// regardless of follow-up status.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			if r.follow == nil {
@@ -5600,6 +5600,9 @@ func (r *run) agentLoop(ctx context.Context) {
 		default:
 			req.Prompt = GatePrompt(req.Prompt, g)
 		}
+		if r.countedKills() > 0 {
+			req.Prompt += "\n\nThe check gate's tests ran out of memory."
+		}
 	}
 	// The digest step takes implement's place (digest.go, T3.2): a report run's
 	// work is the runner's own, so it starts no implement stage and no model
@@ -5615,7 +5618,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// A halt recorded while the step read or committed outranks the
 			// error, exactly as it does around the check gate.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			if errors.Is(context.Cause(ctx), ErrCancelled) && r.markCancelled() {
@@ -5632,7 +5635,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// review round follows this path to check it (g.Clean's own
 			// haltValue check is the same guard on the same race).
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 			}
 			return // nothing was due: the step ended the run with no pull request
 		}
@@ -5656,7 +5659,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// error, exactly as it does around the check gate and the digest
 			// step.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			if errors.Is(context.Cause(ctx), ErrCancelled) && r.markCancelled() {
@@ -5668,7 +5671,7 @@ func (r *run) agentLoop(ctx context.Context) {
 		}
 		if r.skipPR {
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 			}
 			return // nothing differed: the step ended the run with no pull request
 		}
@@ -7993,8 +7996,8 @@ func (r *run) skippable(ctx, stageCtx context.Context) bool {
 	return ctx.Err() == nil && !r.budget.Exhausted() && !errors.Is(cause, ErrCancelled) && !errors.Is(cause, errSidecarDead)
 }
 
-// stageReason turns an "interrupted" stage reason into the cancel --now one
-// when the cancel marker is there: cancel --now writes the marker, then stops
+// stageReason turns an "interrupted" stage reason into the cancel's when
+// the cancel marker is there: cancel --now writes the marker, then stops
 // the execution, so the runner gets SIGTERM before its poll sees the marker.
 // Any other reason, and the recorded status, are left as they are.
 func (r *run) stageReason(ctx context.Context, name, reason string) string {
@@ -8013,7 +8016,11 @@ func (r *run) stageReason(ctx context.Context, name, reason string) string {
 func (r *run) cancelledBy(ctx context.Context) string {
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusCallTimeout)
 	defer cancel()
-	if now, _ := r.d.Store.CancelNowRequested(cctx); now {
+	now, err := r.d.Store.CancelNowRequested(cctx)
+	if err != nil {
+		r.d.Log.Warn("reading the cancel marker failed; a cancel --now may be recorded as a plain one", "err", r.redact(err.Error()))
+	}
+	if now {
 		return cancelNowPrefix
 	}
 	if marked, _ := r.d.Store.CancelRequested(cctx); marked || r.isCancelled() {
@@ -8468,7 +8475,7 @@ func (r *run) finalize(ctx context.Context) error {
 		}
 	} else if rej := r.workflowGuard(ctx); rej != nil {
 		return r.endRefused(ctx, rej, r.prNumber(), records)
-	} else if err := r.push(ctx, sha, func() error { return r.repo.Push(ctx, r.rec.Branch) }); err != nil {
+	} else if err := r.push(ctx, sha, func() error { return r.repo.Push(ctx, r.rec.Branch, sha) }); err != nil {
 		if errors.Is(err, errCancelNow) {
 			r.endCancelNow(ctx, records)
 			return nil

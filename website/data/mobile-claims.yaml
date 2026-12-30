@@ -20,13 +20,13 @@
 # tree that decides it:
 #
 #   - **shipped** — the demo, which the first screen opens (`mobile/src/demo/`).
-#   - **planned** — status and spend. The job list is built (mobile plan task P3.3,
-#     `mobile/src/jobs/list.js`) and no screen of the app shows it yet (`mobile/index.js`), so
-#     D241's "shipped" waits for that (2026-12-29).
+#   - **planned** — status and spend. A paired project's page shows its live runs and the day's
+#     spend (`mobile/src/projects-screen/live.js`) and is in no released app, so D241's
+#     "shipped" waits for that (2026-12-29).
 #   - **planned** — the roster, switching by name, the wake word, QR pairing and the three
-#     roles. The roster is refused to the phone outright: `mobile/src/feed/paths.js` denies
-#     `agents/**`, and the heartbeat carries a count rather than a list
-#     (`mobile/src/jobs/heartbeat.js`). Switching and the wake word are not built. Pairing is
+#     roles. The phone reads the live runs (`agents`, read whole by `mobile/src/connection/`)
+#     and shows no roster of agents, and nothing under that path is granted to its feed
+#     (`mobile/src/feed/paths.js`). Switching and the wake word are not built. Pairing is
 #     built and in no released app, and a project's mobile service is off by default.
 #   - **planned** — identity sign-in and the synced paired list, the two rows the mobile
 #     identity plan adds (D2798, F2 and F15). The identity project is a runtime dependency of

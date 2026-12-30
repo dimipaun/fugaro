@@ -105,6 +105,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -219,8 +220,14 @@ func (c *Claim) Take(ctx context.Context, ref ItemRef) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if found && (doc.Holder == c.agentID || !c.sharedBacklog(ref)) {
-			return doc.Holder == c.agentID, nil
+		if found && doc.Holder != c.agentID && !c.sharedBacklog(ref) {
+			return false, nil
+		}
+		if err := c.leftOldQueue(ctx, ref); err != nil {
+			return false, err
+		}
+		if found && doc.Holder == c.agentID {
+			return true, nil
 		}
 		at, err := c.stamped()
 		if err != nil {
@@ -236,6 +243,35 @@ func (c *Claim) Take(ctx context.Context, ref ItemRef) (bool, error) {
 		last = err
 	}
 	return false, fmt.Errorf("%w: %d claims, each refused by a moved ETag: %w", ErrClaimContention, claimAttempts, last)
+}
+
+// leftOldQueue refuses an item the project's one queue of before #7364 still
+// holds, because a daemon of an earlier release may be starting it. MoveQueue
+// takes that queue away only at the revision it copied, so once the item is gone
+// from there no such daemon can commit it, and a copy read before its last
+// change can no longer be written.
+func (c *Claim) leftOldQueue(ctx context.Context, ref ItemRef) error {
+	old := projectOf(c.agentID)
+	if old == c.agentID || ref.Orchestrator != c.agentID {
+		return nil
+	}
+	for _, shard := range slices.Compact([]Shard{ShardState, LaunchShard(ref.Item)}) {
+		path, err := shardPath(old, shard)
+		if err != nil {
+			return err
+		}
+		var doc struct {
+			WorkItems []WorkItem `json:"work_items"`
+		}
+		if _, _, err := c.db.GetETag(ctx, path, &doc); err != nil {
+			return err
+		}
+		if _, ok := FindItem(doc.WorkItems, ref.Item); ok {
+			return &LaunchHeld{By: "the project's old queue", CycleGoesOn: true,
+				Err: fmt.Errorf("the old queue still has %q: run fugaro update (%w)", safetext.OneLine(ref.Item), ErrItemClaimed)}
+		}
+	}
+	return nil
 }
 
 // sharedBacklog reports whether ref is an item of the project's one backlog,

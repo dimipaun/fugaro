@@ -791,6 +791,7 @@ func (s *residentOrchestrator) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	attrs := []any{
 		"process", orchestratorProcessName, "orchestrator", pass.Orchestrator,
 		"rev", pass.Rev, "items", pass.Items, "intents", pass.Intents,
+		"queues", pass.Queues, "queue_items", pass.QueueItems, "queue_intents", pass.QueueIntents,
 		"lease_holder", pass.LeaseHolder, "lease_at", pass.LeaseAt,
 		"unreported", pass.Unreported, "carried", pass.Carried, "left", pass.Left,
 		"resumed", pass.Resumed,
@@ -834,6 +835,13 @@ type orchestratorPass struct {
 	SchemaVersion int   `json:"schema_version"`
 	Items         int   `json:"items"`
 	Intents       int   `json:"intents"`
+	// Queues is how many queues of the project this pass read, and the two
+	// beside it are what they hold together: Rev, Items and Intents are the
+	// project's own node, which is about empty now that each person has a queue
+	// (#7364). All three are 0 for a pass that read nothing of the plan (carry).
+	Queues       int `json:"queues"`
+	QueueItems   int `json:"queue_items"`
+	QueueIntents int `json:"queue_intents"`
 	// LeaseHolder is the daemon holding this id, empty when nobody does, and
 	// LeaseAt is the server clock of its last beat as RFC 3339: both are read
 	// from the store, never remembered, because the lease is the fence two
@@ -1172,7 +1180,9 @@ func (s *residentOrchestrator) carry(ctx context.Context, pass *orchestratorPass
 			"process", orchestratorProcessName, "orchestrator", s.id, "error", oneLine(err.Error()))
 	}
 	var refused []error
+	pass.Queues = len(states)
 	for _, state := range states {
+		pass.QueueItems, pass.QueueIntents = pass.QueueItems+len(state.WorkItems), pass.QueueIntents+len(state.Intents)
 		by := residentPass{launch: s.launch, state: state}
 		out := orchestrator.ResidentCarry(ctx, orchestrator.Starter{Launcher: by, FollowUp: by, Upstream: s.upstream}, state, orchestrator.RunView{}, caps, now)
 		pass.Unreported, pass.Carried, pass.Left = pass.Unreported+out.Read, pass.Carried+out.Carried, pass.Left+out.Left

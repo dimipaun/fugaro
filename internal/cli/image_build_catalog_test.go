@@ -158,7 +158,7 @@ func catalogBuildCheckoutFor(t *testing.T, repo, catalog, provider, appID string
 	updated := strings.Replace(string(data), entry, repos, 1)
 	// A Bitbucket-only project declares no github profile: its apply would need a GitHub App ID.
 	if provider == gitprov.KindBitbucket {
-		updated = strings.Replace(updated, `profiles: { standard: { provider: "github"`, `profiles: { standard: { provider: "bitbucket"`, 1)
+		updated = strings.Replace(updated, `job_shapes: { standard: { provider: "github"`, `job_shapes: { standard: { provider: "bitbucket"`, 1)
 	}
 	updated = strings.Replace(updated, "runs_bucket: unused-bucket", "runs_bucket: "+catalogBuildBucket, 1)
 	if updated == string(data) {

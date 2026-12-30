@@ -32,11 +32,11 @@ import (
 // spelled twice: the account is config.DefaultClaudeAccount, the account a
 // review variant's own name spells "default" for (config.ReviewVariantAccount).
 //
-// It is projectpolicy.DefaultProfileName, the profile a workflow that names
+// It is projectpolicy.DefaultJobShapeName, the profile a workflow that names
 // none runs on: the job serves the repositories of a project that declares no
 // profile at all, so it can stand under no other name — and a project whose
 // profiles are all Bitbucket ones has no profile that could name it either.
-const ImplicitReviewProfile = projectpolicy.DefaultProfileName
+const ImplicitReviewProfile = projectpolicy.DefaultJobShapeName
 
 // SharedJobProvider reports whether a shared project job serves that git
 // provider kind, and it is the one place the answer lives: the deployer
@@ -226,7 +226,7 @@ func RefuseProjectJobDeletes(p *tf.Plan) error {
 	if len(refused) == 0 {
 		return nil
 	}
-	return userErr("the plan would delete or replace %d job(s) this run did not retire. Nothing was applied; run `fugaro update`, which retires a job the configuration no longer declares — a profile, provider and account for a shared job, a profile and catalog entry for a profile job:\n  %s",
+	return userErr("the plan would delete or replace %d job(s) this run did not retire. Nothing was applied; run `fugaro update`, which retires a job the configuration no longer declares — a job shape, provider and account for a shared job, a job shape and catalog entry for a profile job:\n  %s",
 		len(refused), strings.Join(refused, "\n  "))
 }
 
@@ -332,7 +332,7 @@ func ImplicitReviewJobName(provider string) string {
 }
 
 // githubProvider is the provider kind whose jobs carry the project's GitHub
-// App ID (config.Providers' spelling, and the value config.JobProfile.Provider
+// App ID (config.Providers' spelling, and the value config.JobShape.Provider
 // holds). It is one provider a shared job serves and not the only one: a
 // Bitbucket job is built by the same loop and is told apart from this one here,
 // because what a job carries differs by the provider it serves — the App's ID
@@ -360,7 +360,7 @@ func recordedGitHubAppID(lc *localcfg.Config) (string, error) {
 			continue
 		}
 		if id != r.GitHubAppID {
-			return "", userErr("the local config records two GitHub Apps: %s has %s and %s has %s. A shared project job runs every repository admitted to its profile on one job, and that job holds one App's ID and one github-app-key secret, so a project that uses several Apps cannot share jobs (design docs/project-centric/spec.md §4.5): put the repositories a profile admits on one App, or keep the others on per-repository jobs (a profile is what a repository with checkout: clone selects, so a profile left out of the repository's fugaro.yaml keeps its own job)",
+			return "", userErr("the local config records two GitHub Apps: %s has %s and %s has %s. A shared project job runs every repository admitted to its job shape on one job, and that job holds one App's ID and one github-app-key secret, so a project that uses several Apps cannot share jobs (design docs/project-centric/spec.md §4.5): put the repositories a job shape admits on one App, or keep the others on per-repository jobs (a job shape is what a repository with checkout: clone selects, so a job shape left out of the repository's fugaro.yaml keeps its own job)",
 				holder, id, name, r.GitHubAppID)
 		}
 	}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"reflect"
 	"slices"
 	"strconv"
@@ -733,9 +732,6 @@ func (e *cloudEnv) routes(ctx context.Context) routing.Table {
 		return nil
 	}
 	table := e.lc.ModelRouting
-	if t := e.reread.Load(); t != nil {
-		table = *t
-	}
 	p, found, err := e.policy.read(ctx, e.lc)
 	if err != nil || !found || p == nil {
 		return table
@@ -745,27 +741,31 @@ func (e *cloudEnv) routes(ctx context.Context) routing.Table {
 	return withKeptRoutes(&localcfg.Config{ModelRouting: table}, p).ModelRouting
 }
 
-// rereadRouting reads the published config again and reports whether routes now
-// answers another table than used, the one a refused slip was asked over. Only a
-// launch over the published config has anything to read again; a failed read
-// changes nothing.
-func (e *cloudEnv) rereadRouting(ctx context.Context, used routing.Table) bool {
+// rereadRouting reads the published config again and returns the launch over it,
+// its policy included, where that routes by another table than used, the one a
+// refused slip was asked over; nil otherwise. Only a launch over the published
+// config has anything to read again; a failed read changes nothing.
+func (e *cloudEnv) rereadRouting(ctx context.Context, used routing.Table) *cloudEnv {
 	if e.lc == nil || !e.lc.Published() || len(used) == 0 {
-		return false
+		return nil
 	}
-	lc, _, err := sharedFetch(withoutFreshCache(ctx), os.Getenv, time.Now(), e.lc.Name, e.lc.GCPProject)
+	lc, err := e.readConfig(ctx)
 	if err != nil || len(lc.ModelRouting) == 0 {
-		return false
+		return nil
 	}
-	e.reread.Store(&lc.ModelRouting)
-	return !reflect.DeepEqual(used, e.routes(ctx))
+	now := e.withConfig(lc)
+	if reflect.DeepEqual(used, now.routes(ctx)) {
+		return nil
+	}
+	return now
 }
 
 // gonePools are the pools table sends one of models to that the published policy
 // does not hold, and whether that leaves one of the models nothing but the
-// launcher's pool, which serves no run without a slip.
+// launcher's pool, which serves no run without a slip. The policy is read now:
+// the launch's own read may be older than the pool.
 func (e *cloudEnv) gonePools(ctx context.Context, table routing.Table, models []string, repo string) (gone []string, stranded bool) {
-	p, found, err := e.policy.read(ctx, e.lc)
+	p, found, err := projectPolicyRead(ctx, e.lc)
 	if err != nil || !found || p == nil {
 		return nil, false
 	}

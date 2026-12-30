@@ -29,6 +29,10 @@
 // that names no credentials service has no address to send anything to, and the
 // command refuses in its own words later.
 //
+// Two callers ask it themselves, whatever the verdict: the daemon before it uses
+// a published config (openDaemonBudget), and a launch of a long process each
+// time it reads that config again (cloudEnv.readConfig).
+//
 // WHAT AN UNREADABLE ANSWER DOES. An answer that could not be read at all -- a
 // permission the caller lacks, a transport the network dropped -- is one stderr
 // note, and the command goes on. That is not a hole in the fence: a writer of

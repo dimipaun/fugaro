@@ -262,6 +262,76 @@ test('the id token is refreshed through the stored session, cached within its li
   assert.equal(JSON.stringify(refused).includes('synthetic-refresh'), false);
 });
 
+/** Two identities whose tokens are spent, and a renewal that waits for `answer(tokens)`. */
+async function renewing() {
+  const secrets = new MemorySecureStore();
+  const renewals = [];
+  const store = new IdentityStore({
+    settings: new MemorySettingsStore(),
+    sessions: new IdentitySessionStore(secrets),
+    apiKey: 'synthetic-api-key',
+    signIn: async ({ idToken }) => ({ ok: true, session: idToken === 'again' ? sessionOf(GOOGLE, { idToken: 'synthetic-new', refreshToken: 'synthetic-new-refresh' }) : sessionOf(idToken === 'g' ? GOOGLE : APPLE, { expiresIn: 0 }) }),
+    refresh: ({ refreshToken }) => {
+      if (refreshToken !== refreshOf(GOOGLE)) return Promise.resolve({ ok: true, tokens: { idToken: 'synthetic-other', refreshToken, expiresIn: 3600 } });
+      return new Promise((resolve) => { renewals.push(resolve); });
+    },
+  });
+  await store.add({ provider: GOOGLE.provider, idToken: 'g' });
+  await store.add({ provider: APPLE.provider, idToken: 'a' });
+  const waiting = store.idToken(idOf(GOOGLE));
+  await new Promise((resolve) => { setImmediate(resolve); });
+  return { store, renewals, waiting, secrets, item: () => secrets.getItem(`fugaro.identity-session.${idOf(GOOGLE)}`) };
+}
+const RENEWED = { ok: true, tokens: { idToken: 'synthetic-late', refreshToken: 'synthetic-late-refresh', expiresIn: 3600 } };
+
+test('a stalled renewal holds up no other account and no removal, and its late answer is not kept', { timeout: 5_000 }, async () => {
+  const { store, renewals, waiting, item } = await renewing();
+  assert.equal((await store.idToken(idOf(APPLE))).idToken, 'synthetic-other');
+  assert.equal((await store.remove(idOf(GOOGLE))).ok, true);
+  renewals[0](RENEWED);
+  assert.equal((await waiting).code, IDENTITY_CODES.UNKNOWN_IDENTITY);
+  assert.equal(await item() ?? null, null, 'the removed session is not written back');
+});
+
+test('a renewal that ends after a new sign-in answers with the new session, however it ended', { timeout: 5_000 }, async () => {
+  for (const late of [RENEWED, { ok: false, code: PROVIDER_CODES.SIGN_IN_REFUSED, field: 'response', reason: 'TOKEN_EXPIRED' }]) {
+    const { store, renewals, waiting, item } = await renewing();
+    assert.equal((await store.reauthenticate(idOf(GOOGLE), { idToken: 'again' })).ok, true);
+    renewals[0](late);
+    assert.deepEqual(await waiting, { ok: true, idToken: 'synthetic-new' });
+    assert.equal(await item(), 'synthetic-new-refresh');
+  }
+});
+
+test('calls that meet share one renewal, and a refused one is asked again', { timeout: 5_000 }, async () => {
+  const { store, renewals, waiting } = await renewing();
+  const second = store.idToken(idOf(GOOGLE));
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.equal(renewals.length, 1);
+  renewals[0]({ ok: false, code: PROVIDER_CODES.NETWORK, field: 'network' });
+  assert.deepEqual([(await waiting).code, (await second).code], [PROVIDER_CODES.NETWORK, PROVIDER_CODES.NETWORK]);
+  const third = store.idToken(idOf(GOOGLE));
+  await new Promise((resolve) => { setImmediate(resolve); });
+  renewals[1](RENEWED);
+  assert.equal((await third).idToken, 'synthetic-late');
+});
+
+test('a keychain read that fails once as a renewal lands costs one more renewal, not a loop', { timeout: 5_000 }, async () => {
+  const { renewals, waiting, secrets } = await renewing();
+  const real = secrets.getItem;
+  let reads = 0;
+  secrets.getItem = async (key) => {
+    reads += 1;
+    if (reads === 1 || reads > 20) throw new Error('the keychain is locked');
+    return real.call(secrets, key);
+  };
+  renewals[0](RENEWED);
+  for (let i = 0; i < 20 && renewals.length < 2; i += 1) await new Promise((resolve) => { setImmediate(resolve); });
+  assert.equal(renewals.length, 2);
+  renewals[1](RENEWED);
+  assert.equal((await waiting).idToken, 'synthetic-late');
+});
+
 test('an identity whose session item is gone answers session-absent, not a token', async () => {
   const { store, secrets } = makeStore({ signInTable: { 'token-g': sessionOf(GOOGLE, { expiresIn: 0 }) } });
   await store.add({ provider: 'google.com', idToken: 'token-g' });

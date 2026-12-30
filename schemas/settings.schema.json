@@ -1136,10 +1136,10 @@
           "$comment": "localcfg.DefaultIssuesNudgeRecurrence",
           "default": "3"
         },
-        "job_profiles.*.cpu": {
+        "job_shapes.*.cpu": {
           "default": "unset = the workflow's own"
         },
-        "job_profiles.*.memory": {
+        "job_shapes.*.memory": {
           "default": "unset = the workflow's own"
         },
         "kill.global.on": {
@@ -2118,8 +2118,8 @@
         "workflows.*.test_selection.loop_budget": {
           "default": "unset = 10m, when test_selection is set"
         },
-        "workflows.*.job_profile": {
-          "default": "unset = the project policy's default job profile"
+        "workflows.*.job_shape": {
+          "default": "unset = the project policy's default job shape"
         },
         "workflows.*.known_failures.max": {
           "default": "unset = 10, when known_failures is set"

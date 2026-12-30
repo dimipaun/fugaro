@@ -24,6 +24,9 @@ import { NOT_OPENED, NOT_SENT, PAGES, createPages } from './pages.js';
 import { SHELL, createRoot } from './root.js';
 import { createFailureScreen } from './startup.js';
 
+const RUN = { slug: 'acme-web', run: '20261229-120000-1f2a', repo: 'acme/web', title: null, stage: 'fix', spent: 1, halted: null, startedAt: 1, updatedAt: 1, waitingUntil: null };
+const PROJECT_DATA = { runs: [RUN], skipped: 1, dailyCapUsd: 40, countedUsd: 1, kill: { on: true, by: 'dana', reason: 'r' } };
+
 function build({ os = 'android', openUrl = async () => {}, canPair = true, scheme = 'dark' } = {}) {
   const { React, draw } = renderer();
   const world = { React, scheme, shared: null, pairing: null, project: null, back: [], opened: [], spoken: [], accounts: 0 };
@@ -191,7 +194,7 @@ const SCREENS = {
     const row = { id: 'p', host: 'h', role: 'admin', account: 'a', signedOut: false, session: PROJECT_STATES.NO_ANSWER, busy: false };
     const offer = { key: 'k', id: 'o', host: 'h', account: 'a', busy: false, leaving: false, conflict: false, refusal: { sentence: 's', signIn: false } };
     const state = { status: 'ready', rows: [row], lost: true, offline: true, open: 'p', confirming: true, notice: 'n', offers: [offer, { ...offer, key: 'l' }], forgetting: 'k', unchecked: null };
-    return [screen.list(state, 'dark', { onMenu() {}, onPair: null }), screen.list(state, 'dark', { onMenu() {}, onPair() {} }), screen.saved({ ...state, rows: [] }, 'dark'), screen.page(state, 'dark')];
+    return [screen.list(state, 'dark', { onMenu() {}, onPair: null }), screen.list(state, 'dark', { onMenu() {}, onPair() {} }), screen.saved({ ...state, rows: [] }, 'dark'), screen.page(state, 'dark', { connection: { status: 'live', readAt: 1, data: PROJECT_DATA }, now: 1 })];
   },
   createPages: (parts) => {
     const { Menu, About, Shared } = createPages({ ...parts, useSpoken() {}, version: '1', openUrl() {} });

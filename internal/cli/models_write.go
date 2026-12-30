@@ -136,8 +136,8 @@ type modelsPin struct {
 // disagree about the order they name them in.
 //
 // Three writes ask it about a name a repository's own file selects: `models add`
-// and `models rm` about a pinned model, and `project profile rm` about a
-// workflow's job_profile. None of the three can be answered from the project's
+// and `models rm` about a pinned model, and `project job-shape rm` about a
+// workflow's job_shape. None of the three can be answered from the project's
 // config alone, and all three report the second list rather than assuming the
 // unreadable repositories select nothing.
 func projectCheckoutConfigs(lc *localcfg.Config) (map[string]*config.Config, []string) {

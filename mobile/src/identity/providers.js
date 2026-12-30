@@ -361,10 +361,10 @@ export function parseSignIn({ provider, status, body }) {
   });
 }
 
-/** One refresh answer, read as the successor tokens -- or as a refusal. */
+/** One refresh answer, read as the successor tokens -- or as a refusal, with its `status`. */
 export function parseRefresh({ status, body }) {
   const parsed = typeof body === 'string' ? safeJson(body) : body;
-  if (status !== 200) return refusedBy(parsed);
+  if (status !== 200) return Object.freeze({ ...refusedBy(parsed), status });
   if (parsed === null || typeof parsed !== 'object') return refuse(PROVIDER_CODES.BAD_RESPONSE, 'response');
   const idToken = parsed.id_token;
   const refreshToken = parsed.refresh_token;
@@ -376,8 +376,7 @@ export function parseRefresh({ status, body }) {
 }
 
 /**
- * One request, one parsed answer. A stalled one is a refusal after the bound's
- * time: the store renews inside its queue, which every other account waits on.
+ * One request, one parsed answer. A stalled one is a refusal after the bound's time.
  */
 export async function exchange(request, parse, options) {
   const answer = await bounded(

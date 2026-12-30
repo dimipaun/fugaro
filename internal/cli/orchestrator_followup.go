@@ -29,8 +29,12 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	if req.Spec.PR <= 0 {
 		return followUpRefused(userErr("the follow-up of item %s names no pull request", oneLine(req.Spec.ItemID)))
 	}
-	l := *f.base
 	ctx = withServiceReadCache(withoutCheckout(ctx))
+	l, err := f.base.forLaunch(ctx)
+	if err != nil {
+		// Held, not busy: a config nobody could read must not block the item at 24h.
+		return err
+	}
 	slug, err := l.env.repoSlug(req.Spec.Repo, checkoutOf(ctx, req.Spec.Repo))
 	if err != nil {
 		// Busy, so a repository gone from the local config reaches the 24h block.
@@ -77,7 +81,7 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	}
 	if stored != nil && stored.PreviousRunNewest && !l.chain.PreviousNewest {
 		// A newer run stays newer, while a doubt of the listing passes by itself.
-		if newest := l.chain.Runs[0]; newest.RunID != l.chain.Previous.RunID {
+		if newest := l.chain.newest(); newest.RunID != l.chain.Previous.RunID {
 			return followUpRefused(staleRunID{userErr("run %s on PR #%d is newer than the one run %s follows", task.ShortRun(newest.RunID), req.Spec.PR, task.ShortRun(req.RunID))})
 		}
 		return followUpBusy(userErr("a run on PR #%d may be newer than the one run %s follows", req.Spec.PR, task.ShortRun(req.RunID)))
@@ -106,7 +110,7 @@ func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, 
 	pr := req.Spec.PR
 	busy := func(format string, a ...any) error { return followUpBusy(userErr(format, a...)) }
 	for _, row := range l.chain.Runs {
-		if row.Status == runview.StatusUnlaunched {
+		if row.Status == runview.StatusUnlaunched || cancelledUnstarted(row) {
 			continue
 		}
 		spec, err := readTask(ctx, l.env, slug, row.RunID)
@@ -119,6 +123,18 @@ func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, 
 		own, err := ownRun(ctx, l.env, slug, row.RunID, req.Own)
 		if err != nil {
 			return followUpBusy(shortErr{fmt.Sprintf("the task run %s on PR #%d resumes could not be read", task.ShortRun(row.RunID), pr), err})
+		}
+		// The state names the item's last ladder run alone. Two nodes may each hold
+		// an item of this ID, but a run logged for either on this pull request is
+		// this daemon's and nobody else's.
+		if !own && l.ladderRuns != nil {
+			logged, err := l.ladderRuns(ctx, req.Item.ID)
+			if err == nil {
+				own, err = ownRun(ctx, l.env, slug, row.RunID, logged)
+			}
+			if err != nil {
+				return followUpBusy(shortErr{"the ladder's log could not be read", err})
+			}
 		}
 		if !own {
 			return followUpRefused(userErr("run %s on PR #%d is not this item's; continue it with fugaro run --pr %d", task.ShortRun(row.RunID), pr, pr))
@@ -137,22 +153,24 @@ func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, 
 		return busy("the host named no head for PR #%d", pr)
 	}
 	for _, row := range l.chain.Runs {
-		if !row.Pushed {
+		rec, err := readRunRecord(ctx, runstore.Open(l.env.bucket.Bucket, slug, row.RunID))
+		// A run that pushed nothing it knows of counts only for a push that landed
+		// after it stopped looking.
+		if !row.Pushed && (errors.Is(err, runstore.ErrNotFound) || err == nil && !gitprov.SameCommit(rec.CutHead, head)) {
 			continue
 		}
-		rec, err := readRunRecord(ctx, runstore.Open(l.env.bucket.Bucket, slug, row.RunID))
 		if err != nil {
 			return followUpBusy(shortErr{fmt.Sprintf("the record of run %s on PR #%d could not be read", task.ShortRun(row.RunID), pr), err})
 		}
 		if row.RunID == l.chain.Previous.RunID {
 			lagging = rec.FinishedAt != nil && time.Since(*rec.FinishedAt) < hostLag
 		}
-		heads := []string{rec.PushedHead, rec.PushingHead}
-		if rec.PushedHead == "" && rec.PushingHead == "" {
+		heads := []string{rec.PushedHead, rec.PushingHead, rec.CutHead}
+		if row.Pushed && rec.PushedHead == "" && rec.PushingHead == "" {
 			return busy("run %s on PR #%d recorded no head", task.ShortRun(row.RunID), pr)
 		}
 		// A push cut short may not have landed: the head is then the start.
-		if rec.PushedHead == "" && rec.FollowUp != nil {
+		if row.Pushed && rec.PushedHead == "" && rec.FollowUp != nil {
 			heads = append(heads, rec.FollowUp.StartSHA)
 		}
 		if !slices.ContainsFunc(heads, func(sha string) bool { return gitprov.SameCommit(sha, head) }) {
@@ -167,16 +185,23 @@ func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, 
 			return followUpRefused(userErr("PR #%d has commits no run pushed; continue it with fugaro run --pr %d", pr, pr))
 		}
 		if !rebased(row, rec) {
-			return nil
+			spec, err := readTask(ctx, l.env, slug, row.RunID)
+			if err != nil {
+				return followUpBusy(shortErr{fmt.Sprintf("the task of run %s on PR #%d could not be read", task.ShortRun(row.RunID), pr), err})
+			}
+			if len(spec.ReleaseBump) == 0 {
+				return nil
+			}
 		}
-		// A rebase puts whatever it found under its own head, so what it started
-		// from is judged as the pull request's head is.
+		// A rebase and a release bump put whatever they found under a head of their
+		// own, so what one started from is judged as the pull request's head is. A
+		// resume needs no such look: it runs only on the commit its pause left.
 		if rec.FollowUp == nil || rec.FollowUp.StartSHA == "" {
 			return busy("run %s on PR #%d recorded no start", task.ShortRun(row.RunID), pr)
 		}
 		head = rec.FollowUp.StartSHA
 	}
-	return busy("the run PR #%d was rebased from has no record left", pr)
+	return busy("the run that pushed what PR #%d stood on before has no record left", pr)
 }
 
 // firstStartedFrom reports whether run first, which pushed nothing, started from

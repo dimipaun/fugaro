@@ -87,9 +87,8 @@ type Spec struct {
 	// either (D3427), so what the facts change is only which removals D3430's
 	// class refuses and which D3450's rule defers.
 	//
-	// A caller that produces neither fact passes the zero value, which is the
-	// fail-closed direction: no grant to a person is admitted and no removal is
-	// deferred.
+	// A fact left empty is the fail-closed direction for People — no grant to a
+	// person is admitted — and defers no removal for InFlight.
 	Removal tf.RemovalFacts
 	// Upgrade is the replaces this program's own installation upgrade makes of
 	// grants an earlier release wrote, by address, computed out of THIS plan by
