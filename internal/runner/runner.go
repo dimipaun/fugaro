@@ -5016,6 +5016,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// the catalog chose (agentenv.go's imageEnv): nil for every other job,
 		// whatever its environment holds.
 		ImageEnv: r.imageEnv(secretEnvs, wfSecretEnvs),
+		PlainEnv: wf.Env,
 		Gateway:  r.gateway(), Compression: r.compression,
 		// A job's agent is built as the cascade's whatever the file's auth says,
 		// so it holds no model credential of its own (agentenv's chainServed,

@@ -56,6 +56,9 @@ type EnvSpec struct {
 	// Nil -- the feature off -- for a job whose image the operator's catalog
 	// did not choose, which is every job that carries no stamp.
 	ImageEnv map[string]string
+	// PlainEnv is the shared config's env: as resolved for the workflow. It
+	// wins over ImageEnv, loses to everything else, and is no secret.
+	PlainEnv map[string]string
 	// Gateway, when set, points Claude Code at Fugaro's gateway: the agent
 	// gets the gateway's URL and per-run token, never the real model
 	// credential (see GatewayVars). It is an error with auth: oauth, and it is
@@ -164,6 +167,13 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 			}
 			out[k] = v
 		}
+	}
+	for k, v := range spec.PlainEnv {
+		// Checked when the config is read; checked again beside the allow-list.
+		if config.ReservedEnv(k) || !config.EnvNameRE.MatchString(k) {
+			continue
+		}
+		out[k] = v
 	}
 	// Where the credentials service serves this run's calls, the environment is
 	// the cascade's, whatever the file's auth says (D3171): the service holds
