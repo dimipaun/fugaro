@@ -234,7 +234,7 @@ func TestUpdateLeavesTheEntryAndSaysWhyForAnUnadmittedRepo(t *testing.T) {
 	// and not the one this test adds: an existing profile is never rewritten
 	// (R1), so the update writes no GitHub default to admit it with.
 	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
-		lc.Profiles = map[string]config.JobProfile{projectpolicy.DefaultProfileName: {
+		lc.JobShapes = map[string]config.JobShape{projectpolicy.DefaultJobShapeName: {
 			CPU: 2, Memory: "4Gi",
 		}}
 		lc.Repos["acme/other"] = localcfg.Repo{Provider: "github", Workflows: []string{"app"}, GitHubAppID: "12345"}
@@ -272,7 +272,7 @@ func TestUpdateLeavesTheEntryAndSaysWhyForARepositoryTheProjectDoesNotAdmit(t *t
 	// its own: what is left is the node's allow_repos, which names the
 	// checkout's repository alone (currentNode).
 	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
-		lc.Profiles = map[string]config.JobProfile{projectpolicy.DefaultProfileName: {
+		lc.JobShapes = map[string]config.JobShape{projectpolicy.DefaultJobShapeName: {
 			CPU: 2, Memory: "4Gi",
 		}}
 		lc.Repos["acme/other"] = localcfg.Repo{Provider: "github", Workflows: []string{"app"}, GitHubAppID: "12345"}
@@ -560,7 +560,7 @@ func TestUpdateDeploysTheNodesCatalogEntrysJob(t *testing.T) {
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 
 	jobs := installationProfileJobs(t, r)
-	want := gcp.ProfileJobName(projectpolicy.DefaultProfileName, entry)
+	want := gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, entry)
 	job, ok := jobs[want].(map[string]any)
 	if !ok {
 		t.Fatalf("the update deployed no %s job, so a launch resolving the node's marked default lands on a job that is not there: %v\n%s",
@@ -569,7 +569,7 @@ func TestUpdateDeploysTheNodesCatalogEntrysJob(t *testing.T) {
 	if job["image"] != "ghcr.io/dimipaun/aurora-team:2.0" {
 		t.Errorf("the %s job runs %v, want the node's marked default's own reference", want, job["image"])
 	}
-	if _, ok := jobs[gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)]; ok {
+	if _, ok := jobs[gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)]; ok {
 		t.Errorf("the update deployed a %s job beside the node's marked default: the two would run one image under two names (F12)", config.DefaultCatalogEntry)
 	}
 	if lc := updatedConfig(t); lc.ImageCatalog != nil {
@@ -596,15 +596,15 @@ func TestUpdateKeepsTheNodesDefaultJobWhenProfilesAreAlreadyLocal(t *testing.T) 
 			"source": map[string]any{"kind": "image", "image": "ghcr.io/dimipaun/aurora-team:2.0"}},
 	}}
 	r := newConvergeRig(t, node)
-	r.appendConfig(t, "profiles:\n"+
+	r.appendConfig(t, "job_shapes:\n"+
 		"  standard: { provider: github, cpu: 2, memory: 8Gi, allow_repos: [github/acme/app] }\n"+
 		"  standard-bitbucket: { provider: bitbucket, cpu: 2, memory: 8Gi }\n")
 	registerInstallation(t, r.initRig)
-	live := gcp.ProfileJobName(projectpolicy.DefaultProfileName, entry)
+	live := gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, entry)
 	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
-		projectJobState{Name: live, Profile: true, Labels: profileJobStateLabels(projectpolicy.DefaultProfileName, entry)})}
+		projectJobState{Name: live, Profile: true, Labels: profileJobStateLabels(projectpolicy.DefaultJobShapeName, entry)})}
 	r.run.AddJob(live, "2", "8Gi")
-	r.run.SetJob(live, profileJobStateLabels(projectpolicy.DefaultProfileName, entry), "image")
+	r.run.SetJob(live, profileJobStateLabels(projectpolicy.DefaultJobShapeName, entry), "image")
 	r.save(t)
 
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
@@ -616,7 +616,7 @@ func TestUpdateKeepsTheNodesDefaultJobWhenProfilesAreAlreadyLocal(t *testing.T) 
 	if _, ok := jobs[live]; !ok {
 		t.Errorf("the installation stage planned %v, want the node's default job %s", slices.Sorted(maps.Keys(jobs)), live)
 	}
-	if _, ok := jobs[gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)]; ok {
+	if _, ok := jobs[gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)]; ok {
 		t.Errorf("the installation stage planned a %s job beside the node's marked default", config.DefaultCatalogEntry)
 	}
 }

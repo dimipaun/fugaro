@@ -49,7 +49,7 @@ func reposEnrolmentRemote(ctx context.Context, out io.Writer, configPath string,
 	if err != nil {
 		return nil, "", false, userErr("the repository %s: %v", pluginwire.Printable(ownerName), err)
 	}
-	needCheckout := userErr("no profile serves %s: run this from its checkout, or use `fugaro project repos add %s --allow-list-only`", pluginwire.Printable(canonical), pluginwire.Printable(canonical))
+	needCheckout := userErr("no job shape serves %s: run this from its checkout, or use `fugaro project repos add %s --allow-list-only`", pluginwire.Printable(canonical), pluginwire.Printable(canonical))
 	if !found {
 		return nil, "", false, needCheckout
 	}

@@ -128,67 +128,67 @@ func providerForSlug(slug, repo string) (kind string, ok bool) {
 	return found[0], true
 }
 
-// checkJobProfile halts a run whose workflow selected a job profile the
+// checkJobShape halts a run whose workflow selected a job shape the
 // published policy does not define (plan task 3.1 step 1: a workflow naming an
-// undefined profile is refused at publish time *and* at run start, fail
-// closed). The alternative — falling back to the default or to another profile
+// undefined job shape is refused at publish time *and* at run start, fail
+// closed). The alternative — falling back to the default or to another job shape
 // — would run a repository's work on a job whose shape, secrets and admission
 // its owner did not choose for it.
 //
 // Only a selection other than the default is checked. A workflow that names
-// none runs on `standard` (ProjectJobDefaultProfile), and a policy that carries
-// a profiles block must define it (projectpolicy.validProfiles); a policy
-// with no profiles block at all defines nothing, and a run has no job layout
+// none runs on `standard` (ProjectJobDefaultJobShape), and a policy that carries
+// a job_shapes block must define it (projectpolicy.validJobShapes); a policy
+// with no job_shapes block at all defines nothing, and a run has no job layout
 // to apply one with yet (task 3.2), so nothing is refused for the default. A workflow that writes
-// `job_profile: standard` says exactly what omitting the key says
+// `job_shape: standard` says exactly what omitting the key says
 // (docs/repo-settings.md), so it is the default too and runs wherever the
 // omission runs. An installation that has published no policy is the phase-2
-// installation: naming any other job profile there is a claim about a document
+// installation: naming any other job shape there is a claim about a document
 // that does not exist, and it is refused rather than ignored.
 //
 // A run in a project job carries the selection: the job's own name was written
-// from a (profile, provider, account) triple of the policy (task 3.2's layout,
-// matched by jobIdentity), so the profile the run is *in* is read from the job
+// from a (job shape, provider, account) triple of the policy (task 3.2's layout,
+// matched by jobIdentity), so the job shape the run is *in* is read from the job
 // and compared with the one its workflow selects. They disagree when the
 // workflow was edited after the launch, when the job was chosen by hand, or
 // when the repository's workflow and the job it was launched as came from
 // different configs; the run stops rather than running the workflow's work on
-// a job nobody selected for it. A per-repository job carries no profile and
+// a job nobody selected for it. A per-repository job carries no job shape and
 // nothing is compared (R2-9).
 //
 // An older binary (0.8.0, which does not know the key) refuses a fugaro.yaml
-// that sets job_profile: the key is a config field, and the strict decoder
+// that sets job_shape: the key is a config field, and the strict decoder
 // refuses a name it does not know. The skew is therefore a refusal at
-// validation, never a run on a profile nobody selected.
-func (r *run) checkJobProfile(ctx context.Context, workflow string, wf config.Workflow) error {
+// validation, never a run on a job shape nobody selected.
+func (r *run) checkJobShape(ctx context.Context, workflow string, wf config.Workflow) error {
 	p, found, err := r.projectPolicy(ctx)
 	if err != nil {
 		return err
 	}
 	if job, project := r.projectJob(); project {
 		// What the workflow selects, resolved the way the launcher resolved it
-		// (ProjectJobDefaultProfile): a workflow that names no job profile runs
+		// (ProjectJobDefaultJobShape): a workflow that names no job shape runs
 		// on `standard`, whatever its repository's forge. want is "" only when
 		// the published policy defines no default: nothing then says which
-		// profile the workflow meant, and no omission is refused for it.
-		want := wf.JobProfile
+		// job shape the workflow meant, and no omission is refused for it.
+		want := wf.JobShape
 		if want == "" {
-			want = ProjectJobDefaultProfile(p)
+			want = ProjectJobDefaultJobShape(p)
 		}
 		if want != "" && job.Profile != want {
-			return fmt.Errorf("this run is in the Cloud Run job %s, which is the project job of the profile %q, and the workflow %s selects the job profile %q: the job a run is launched as is the one its workflow's selection built, so the two disagreeing means the selection changed after the launch, or the job was chosen by hand. The run stops rather than running the workflow's work on a job nobody selected for it",
+			return fmt.Errorf("this run is in the Cloud Run job %s, which is the project job of the job shape %q, and the workflow %s selects the job shape %q: the job a run is launched as is the one its workflow's selection built, so the two disagreeing means the selection changed after the launch, or the job was chosen by hand. The run stops rather than running the workflow's work on a job nobody selected for it",
 				job.name(), job.Profile, workflow, want)
 		}
 	}
-	if wf.JobProfile == "" || wf.JobProfile == projectpolicy.DefaultProfileName {
+	if wf.JobShape == "" || wf.JobShape == projectpolicy.DefaultJobShapeName {
 		return nil
 	}
 	if !found {
-		return fmt.Errorf("workflow %s selects the job profile %q, and this project has published no policy: a job profile is a profile of the published policy, which names the job the run is launched as. Nothing published defines it, so the run stops rather than running on a job nobody selected",
-			workflow, wf.JobProfile)
+		return fmt.Errorf("workflow %s selects the job shape %q, and this project has published no policy: a job shape is one the published policy defines, which names the job the run is launched as. Nothing published defines it, so the run stops rather than running on a job nobody selected",
+			workflow, wf.JobShape)
 	}
-	if _, err := p.ProfileFor(wf.JobProfile); err != nil {
-		return fmt.Errorf("workflow %s: %w. The run stops rather than falling back to another profile", workflow, err)
+	if _, err := p.JobShapeFor(wf.JobShape); err != nil {
+		return fmt.Errorf("workflow %s: %w. The run stops rather than falling back to another job shape", workflow, err)
 	}
 	return nil
 }
@@ -501,8 +501,8 @@ func remoteAdmissionErr(remote, kind, repo, slug string) error {
 //
 // Every Bitbucket job that reaches here is proxied, whichever job model it is
 // and whichever class the run is. A shared project job serves every repository
-// of its profile and holds no Bitbucket token at all (S1's deployer refuses a
-// profile that mounts one, D2302), so the service's proxy is the only way any
+// of its job shape and holds no Bitbucket token at all (S1's deployer refuses a
+// job shape that mounts one, D2302), so the service's proxy is the only way any
 // run of it can clone, fetch, push or call the API; the review-only variant of
 // a project job is the same statement for a second reason (it mounts no secret
 // at all, which is why the class rule stood here alone until S3); and a
@@ -1147,7 +1147,7 @@ func (r *run) addBareRemoteSecret(field string) {
 // git credential exists and before the clone (plan tasks 1.5 and 3.3): the run
 // is placed in the job it is in, the run's slug and its repository must agree
 // under that job's provider, and the policy must admit the repository — for the
-// project, and on a project job for the profile the job's own name pins. A
+// project, and on a project job for the job shape the job's own name pins. A
 // local invocation is not checked: the binding exists because a job's identity
 // is what an admission rests on (R2-9). A process with no Cloud Run execution
 // that is not local is in the cloud, and it is refused (jobName).
@@ -1190,7 +1190,7 @@ func (r *run) addBareRemoteSecret(field string) {
 // provider; the provider kind in the environment — a launcher's to set — may
 // disagree with it only by refusing; and, when the project has published a
 // policy, that repository must be on the policy's allow-list, and on a project
-// job on the profile's own. With no policy there is no allow-list, and the
+// job on the job shape's own. With no policy there is no allow-list, and the
 // absent case is never read as "empty means deny": an installation that has not
 // published a policy admits exactly what it always did.
 //
@@ -1217,7 +1217,7 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		return err
 	}
 	// Which job this run is in, and with it the provider (and, on a project
-	// job, the profile and the account) it may act as. jobIdentity halts for a
+	// job, the job shape and the account) it may act as. jobIdentity halts for a
 	// name the policy neither computes nor recognises as this run's own
 	// per-repository job, so a run that gets past this line has a job it can
 	// place (projectjob.go).
@@ -1250,7 +1250,7 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		// project job this is also what keeps the variable from being read as a
 		// source at all: it can refuse, and it can change nothing else.
 		if project {
-			return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and this run is in the profile job %s, whose provider is the run's own identity's — the slug it was launched with and the repository its task names — because a profile job's name carries its profile and its catalog entry and no forge at all: the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
+			return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and this run is in the profile job %s, whose provider is the run's own identity's — the slug it was launched with and the repository its task names — because a profile job's name carries its job shape and its catalog entry and no forge at all: the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
 				envKind, GitProviderEnv, job.name())
 		}
 		return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and the run's slug %s is the slug of %s under %s: the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
@@ -1308,7 +1308,7 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		// above and re-checked so the values the run actually uses are the ones
 		// that were compared; on a project job it is the whole binding, since
 		// the provider comes from the job's name and nothing else ties the slug
-		// to the repository — the job serves every repository of its profile.
+		// to the repository — the job serves every repository of its job shape.
 		got := want
 		if err != nil {
 			got = err.Error()
@@ -1336,10 +1336,10 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		return fmt.Errorf("the repository this run was launched for cannot be named in the project's allow-list: %w", err)
 	}
 	if project {
-		// The profile's admission (plan task 3.3 step 4, design §4.1): the
-		// repository must be admitted for the (profile, provider, account) this
+		// The job shape's admission (plan task 3.3 step 4, design §4.1): the
+		// repository must be admitted for the (job shape, provider, account) this
 		// run is actually on, so a repository's own fugaro.yaml cannot widen its
-		// access by selecting a profile whose list is wider. One function words
+		// access by selecting a job shape whose list is wider. One function words
 		// it (projectpolicy.AdmissionRefusal), and its project-list branch is
 		// the very sentence the launcher's advisory twin prints
 		// (projectpolicy.NotAdmitted), so the two cannot drift apart.

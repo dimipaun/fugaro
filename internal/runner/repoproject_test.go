@@ -47,7 +47,7 @@ func bitbucketProjectRun(t *testing.T, profile string, patterns []string, route 
 	t.Cleanup(srv.Close)
 	spec := &task.Spec{Version: 1, RunID: "20260926-221530-abcd", Repo: "acme/app", Ref: "main",
 		Workflow: identityWorkflow, Task: "Add a feature", ContextRepos: contexts}
-	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: {}, "big": {}})
+	p := policyOf(map[string]config.JobShape{projectpolicy.DefaultJobShapeName: {}, "big": {}})
 	p.AllowRepos = patterns
 	r := identityRun(t, gcp.ProfileJobName(profile, config.DefaultCatalogEntry),
 		identitySlug(t, "bitbucket", "acme/app"), spec, p, true)
@@ -69,7 +69,7 @@ var corePattern = []string{"bitbucket/acme/core/*"}
 
 func TestRunnerAdmitsByProject(t *testing.T) {
 	route := &projectRoute{answer: inCore}
-	r := bitbucketProjectRun(t, projectpolicy.DefaultProfileName, corePattern, route)
+	r := bitbucketProjectRun(t, projectpolicy.DefaultJobShapeName, corePattern, route)
 	// The token block takes the same held answer: one ask for both checks.
 	r.projPolicy.policy.BitbucketToken = &projectpolicy.BitbucketToken{AllowRepos: corePattern, Proxy: true}
 	if err := r.admissionCheck(context.Background()); err != nil {
@@ -79,7 +79,7 @@ func TestRunnerAdmitsByProject(t *testing.T) {
 		t.Errorf("proxied = %v, asks = %d, want true and 1", r.proxied, route.asks)
 	}
 	for _, answer := range []string{inArchive, inNone} {
-		r := bitbucketProjectRun(t, projectpolicy.DefaultProfileName, corePattern, &projectRoute{answer: answer})
+		r := bitbucketProjectRun(t, projectpolicy.DefaultJobShapeName, corePattern, &projectRoute{answer: answer})
 		if err := r.admissionCheck(context.Background()); err == nil || !strings.Contains(err.Error(), "allow") {
 			t.Errorf("answer %s: err = %v, want the allow-list refusal", answer, err)
 		}
@@ -113,7 +113,7 @@ func TestRunnerProjectAskFailsClosed(t *testing.T) {
 		"no identity": {&projectRoute{}, func(r *run) { r.ident.tok = nil }, "no identity token"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := bitbucketProjectRun(t, projectpolicy.DefaultProfileName, corePattern, tc.route)
+			r := bitbucketProjectRun(t, projectpolicy.DefaultJobShapeName, corePattern, tc.route)
 			if tc.edit != nil {
 				tc.edit(r)
 			}
@@ -128,7 +128,7 @@ func TestRunnerProjectAskFailsClosed(t *testing.T) {
 func TestRunnerNoAskWithoutProjectPattern(t *testing.T) {
 	for _, patterns := range [][]string{{"bitbucket/acme/*"}, {"bitbucket/acme/app", "bitbucket/other/core/*"}} {
 		route := &projectRoute{status: http.StatusInternalServerError}
-		r := bitbucketProjectRun(t, projectpolicy.DefaultProfileName, patterns, route)
+		r := bitbucketProjectRun(t, projectpolicy.DefaultJobShapeName, patterns, route)
 		if err := r.admissionCheck(context.Background()); err != nil {
 			t.Fatalf("%v: %v", patterns, err)
 		}

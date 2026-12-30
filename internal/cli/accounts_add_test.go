@@ -34,7 +34,7 @@ claude_accounts:
     allow_data_to:
       - acme/app
 
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -56,7 +56,7 @@ gcp_project: proj-1234
 region: us-east5
 runs_bucket: fugaro-runs-proj-1234
 
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -84,7 +84,7 @@ claude_accounts:
     allow_data_to:
       - acme/app
 
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2
@@ -244,7 +244,7 @@ func TestAccountsAddWritesTheDeclaration(t *testing.T) {
 	if !strings.Contains(out, "declare claude_accounts.team-a") {
 		t.Errorf("the output does not name the key it wrote:\n%s", out)
 	}
-	if strings.Contains(out, "profiles.standard") {
+	if strings.Contains(out, "job_shapes.standard") {
 		t.Errorf("the output names a profile, which takes no account any more:\n%s", out)
 	}
 }

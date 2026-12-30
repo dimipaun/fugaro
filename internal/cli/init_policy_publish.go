@@ -677,7 +677,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	// derivation's warnings are not this comparison's to print — the publish it
 	// sends the operator to prints them, and a row here would fire on every run
 	// without ever converging.
-	profiles := policyProfiles(lc)
+	profiles := policyJobShapes(lc)
 	accounts, _, err := projectpolicy.DeriveOwnAccountsAdmitting(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos(), p.AllowRepos)
 	if err != nil {
 		// The config names an account that cannot be published at all (one no
@@ -698,7 +698,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		out = append(out, policyDrift{Member: "accounts", Lines: accountDiffText(p.Accounts, accounts)})
 	}
 	for _, name := range slices.Sorted(maps.Keys(profiles)) {
-		if _, ok := p.Profiles[name]; !ok {
+		if _, ok := p.JobShapes[name]; !ok {
 			// The NAME is a difference a publish closes, and the only one in
 			// the block this comparison reports: a config that defines a
 			// profile the node does not carry is a profile nothing resolves —

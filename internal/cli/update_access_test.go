@@ -2505,8 +2505,8 @@ func heldDefaultProfileRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	lc := parseLocalConfigBytes(t, readFile(t, r.cfg))
 	lc.Repos["acme/app"] = localcfg.Repo{Provider: "github", BaseBranch: "main", Workflows: []string{"ci"}, GitHubAppID: "111111111"}
 	lc.Repos["acme/other"] = localcfg.Repo{Provider: "github", BaseBranch: "main", Workflows: []string{"ci"}, GitHubAppID: "222222222"}
-	lc.Profiles = map[string]config.JobProfile{
-		projectpolicy.DefaultProfileName: {CPU: 2, Memory: "8Gi"},
+	lc.JobShapes = map[string]config.JobShape{
+		projectpolicy.DefaultJobShapeName: {CPU: 2, Memory: "8Gi"},
 	}
 	data, err := lc.Marshal()
 	if err != nil {
@@ -2521,7 +2521,7 @@ func heldDefaultProfileRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
 		t.Fatal(err)
 	}
 	vars, err := json.Marshal(map[string]any{"project_jobs": map[string]any{
-		testutil.ProjectJobNamed(projectpolicy.DefaultProfileName, "github", ""): map[string]any{"profile": projectpolicy.DefaultProfileName},
+		testutil.ProjectJobNamed(projectpolicy.DefaultJobShapeName, "github", ""): map[string]any{"profile": projectpolicy.DefaultJobShapeName},
 	}})
 	if err != nil {
 		t.Fatal(err)

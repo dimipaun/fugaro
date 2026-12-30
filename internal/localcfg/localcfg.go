@@ -750,22 +750,22 @@ type Config struct {
 	// about this machine and not about the project, so Shared drops it and
 	// ParseShared refuses the key.
 	OrchestratorDaemon bool `yaml:"orchestrator_daemon,omitempty"`
-	// Profiles are the project's job profiles (design
+	// JobShapes are the project's job shapes (design
 	// docs/project-centric/spec.md §4.1), by name: what a Cloud Run job is
-	// deployed as, and what a repository's workflow selects with job_profile.
+	// deployed as, and what a repository's workflow selects with job_shape.
 	// They are the owner's to write, here, never in fugaro.yaml, and
 	// `fugaro project policy publish` copies them into the policy node, where
 	// the runner reads the one a workflow selected (refusing the run when the
-	// policy does not define it). The profile a workflow that names none runs
-	// on is config.DefaultJobProfile ("standard"), and a policy that carries
-	// profiles must define it (projectpolicy.validProfiles).
+	// policy does not define it). The job shape a workflow that names none runs
+	// on is config.DefaultJobShape ("standard"), and a policy that carries
+	// job shapes must define it (projectpolicy.validJobShapes).
 	//
-	// The document is config.JobProfile — one declaration, shared with the
+	// The document is config.JobShape — one declaration, shared with the
 	// policy node — so a key this file sets cannot be a key the node drops.
-	// Only the names are checked here; what a profile holds (its provider,
+	// Only the names are checked here; what a job shape holds (its provider,
 	// resources, timeout, secrets and admission list) is checked where it is
 	// used and published, and by the package that owns those rules.
-	Profiles map[string]config.JobProfile `yaml:"profiles,omitempty"`
+	JobShapes map[string]config.JobShape `yaml:"job_shapes,omitempty"`
 	// Watch tunes fugaro watch.
 	Watch *Watch `yaml:"watch,omitempty"`
 	// Mailbox is what `fugaro mailbox` reads out of this project's config
@@ -1245,7 +1245,7 @@ type WorkspaceMember struct {
 	//
 	// One account carries one repository for a repository's own job, and
 	// several for a shared project job, which serves exactly the repositories
-	// its profile admits. An entry with no repository is the one
+	// its job shape admits. An entry with no repository is the one
 	// foldLegacyMemberAccounts writes for a version-2 file, which named the
 	// member's accounts and never their jobs, and the load reads it rather
 	// than refusing it: the fold produces it, and a refusal would leave every
@@ -3060,6 +3060,9 @@ func parse(data []byte) (*Config, error) {
 		if _, ok := top["project"]; ok {
 			return nil, errors.New(oldProjectKey)
 		}
+		if _, ok := top[oldJobShapesKey]; ok {
+			return nil, ErrOldJobShapes
+		}
 		if n, ok := top["base_image"]; ok {
 			return nil, errors.New(oldBaseImageKey(n.Value))
 		}
@@ -3192,10 +3195,10 @@ func (c *Config) checkRegistryHostProject() error {
 	return nil
 }
 
-// profileNames is the config's profile names, sorted (a map's range is
+// jobShapeNames is the config's job shape names, sorted (a map's range is
 // random, so the errors below would otherwise come out in a different order
 // on each read).
-func profileNames(profiles map[string]config.JobProfile) []string {
+func jobShapeNames(profiles map[string]config.JobShape) []string {
 	names := make([]string, 0, len(profiles))
 	for name := range profiles {
 		names = append(names, name)
@@ -3760,17 +3763,17 @@ func (c *Config) validate() error {
 			bad("secret_expires.%s is not a date (YYYY-MM-DD)", name)
 		}
 	}
-	// Profile names: what a profile holds is otherwise refused where it is used
-	// and published (projectpolicy.validProfiles, which `fugaro project policy
+	// Job shape names: what a job shape holds is otherwise refused where it is used
+	// and published (projectpolicy.validJobShapes, which `fugaro project policy
 	// publish` runs).
 	//
 	// The name rule is config.ProjectNameRE, the same one projectpolicy's
-	// ValidProfileName applies to a policy's own profile names (that package
+	// ValidJobShapeName applies to a policy's own job shape names (that package
 	// is not imported here: it is the reader of the published node, and this
 	// is the file it is published from).
-	for _, name := range profileNames(c.Profiles) {
+	for _, name := range jobShapeNames(c.JobShapes) {
 		if !config.ProjectNameRE.MatchString(name) {
-			bad("profiles.%s: a profile name must be 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit", name)
+			bad("job_shapes.%s: a job shape name must be 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit", name)
 		}
 	}
 	if c.ImageSource != "" {

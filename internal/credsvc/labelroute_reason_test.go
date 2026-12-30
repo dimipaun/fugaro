@@ -77,7 +77,7 @@ func TestLabelRefusalCarriesItsReasonPerCause(t *testing.T) {
 		{reason: "project-unreadable", svc: github(func(s *svc, cfg *Config) {
 			s.policy.shared = &projectpolicy.Policy{
 				AllowRepos:     []string{"bitbucket/acme/core/*"},
-				Profiles:       map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {}},
+				JobShapes:      map[string]projectpolicy.JobShape{projectpolicy.DefaultJobShapeName: {}},
 				BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/acme/*"}},
 			}
 			s.src.docs = [][]byte{[]byte(config.BitbucketSecret + ": " + fakeCred(t, "bb") + "\n")}

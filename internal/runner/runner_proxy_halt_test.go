@@ -13,7 +13,7 @@ import (
 // `--proxy` flag, which no command reads (G12b).
 func TestProxyHaltNamesNoFlag(t *testing.T) {
 	p := &projectpolicy.Policy{Version: projectpolicy.Version, BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/acme/app"}}}
-	p.Profiles = map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{}}}
+	p.JobShapes = map[string]projectpolicy.JobShape{projectpolicy.DefaultJobShapeName: {JobShape: config.JobShape{}}}
 	r := sharedBitbucketRunIn(t, sharedBitbucketJob(), p, true, nil)
 	admitProjectProxyRun(t, r, "")
 	err := r.startProxiedGit(context.Background())

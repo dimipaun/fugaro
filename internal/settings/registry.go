@@ -359,7 +359,7 @@ var yamlMeta = map[string]Row{
 	"governance.tiers":              {Merge: Tighten, Default: unset("Fugaro's own tiers")},
 
 	"workflows.*.template":                 {Default: unset("the project layer's default_template")},
-	"workflows.*.job_profile":              {Default: unset("the project policy's default job profile"), Doc: "docs/repo-settings.md"},
+	"workflows.*.job_shape":                {Default: unset("the project policy's default job shape"), Doc: "docs/repo-settings.md"},
 	"workflows.*.base":                     {Default: unset("none; the key was removed in 0.7.0"), Doc: config.MigrationDoc},
 	"workflows.*.checkout":                 {Default: value(config.CheckoutBaked, "config.CheckoutBaked")},
 	"workflows.*.image.node":               {Default: unset("none; the key was removed in 0.7.0"), Doc: config.MigrationDoc},
@@ -1449,8 +1449,8 @@ var localRows = []Row{
 	loc("workflow_secrets.*.allow_data_to", "nobody", "secrets", docSetup),
 	loc("workflow_secrets.*.proxy", "none: read by nothing", "secrets", docSetup),
 
-	loc("job_profiles.*.cpu", "the workflow's own", "project", docSetup),
-	loc("job_profiles.*.memory", "the workflow's own", "project", docSetup),
+	loc("job_shapes.*.cpu", "the workflow's own", "project", docSetup),
+	loc("job_shapes.*.memory", "the workflow's own", "project", docSetup),
 
 	loc("watch.burn_alert_usd_per_hour", "Fugaro's own alert threshold", "settings set", docSetup),
 	loc("mailbox.keychain_item", "the keychain item the subscription design names", "secrets", docSetup),

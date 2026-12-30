@@ -283,7 +283,7 @@ func TestSettingsJSONNamesTheFamilyThatOwnsTheOthers(t *testing.T) {
 	for _, tc := range []struct{ key, family string }{
 		{"agent.model", "fugaro models"},
 		{"layer.defaults.rigor.default", "fugaro rigor set"},
-		{"job_profiles.*.cpu", "fugaro project"},
+		{"job_shapes.*.cpu", "fugaro project"},
 		{"batch.secrets", "fugaro secrets"},
 		{"budget.firebase_project", settingsOwnerCommands["budget"]},
 		// The retired alias rows keep the family that wrote them.

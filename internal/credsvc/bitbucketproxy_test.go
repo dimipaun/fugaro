@@ -1944,8 +1944,8 @@ func proxySharedCodingPolicyDoc(t *testing.T) string {
 	// it is given the same body: the service reads the profile the class's row
 	// names, and a fixture whose two profiles differed would answer a
 	// deployment reading the wrong one with a repository it does not admit.
-	profiles := `"` + projectpolicy.DefaultProfileName + `": ` + body
-	if sharedCodingProfile != projectpolicy.DefaultProfileName {
+	profiles := `"` + projectpolicy.DefaultJobShapeName + `": ` + body
+	if sharedCodingProfile != projectpolicy.DefaultJobShapeName {
 		profiles += `, "` + sharedCodingProfile + `": ` + body
 	}
 	return `{

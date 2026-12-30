@@ -52,7 +52,7 @@ func patternOnlyPolicy(t *testing.T) (*projectpolicy.Policy, []byte) {
 		Name:           "acme",
 		Budget:         &localcfg.Budget{Mode: "observe"},
 		ClaudeAccounts: map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"ws/*"}}},
-		Profiles: map[string]config.JobProfile{"standard": {
+		JobShapes: map[string]config.JobShape{"standard": {
 			CPU: 2, Memory: "4Gi",
 		}},
 	}

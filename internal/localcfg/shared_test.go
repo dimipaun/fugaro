@@ -1107,7 +1107,7 @@ func TestMergeSharedNeverCarriesBitbucketAPIRoots(t *testing.T) {
 	}
 }
 
-// TestMergeSharedNeverCarriesProfiles: profiles are the owner's policy — the
+// TestMergeSharedNeverCarriesJobShapes: profiles are the owner's policy — the
 // job shapes, secret mounts and admission lists of the project's shared jobs —
 // and they travel through the policy node, which the runner reads and fails
 // closed on (`fugaro project policy publish`). The shared config is a file any
@@ -1116,17 +1116,17 @@ func TestMergeSharedNeverCarriesBitbucketAPIRoots(t *testing.T) {
 // receiver keeps its own; the published and merged copies have none, and the
 // marshalled bytes carry no key at all.
 //
-// Mutation (verified, run and restored): drop `s.Profiles = nil` from Shared:
-// this test fails on the first output carrying profiles:, and no other test
+// Mutation (verified, run and restored): drop `s.JobShapes = nil` from Shared:
+// this test fails on the first output carrying job_shapes:, and no other test
 // does.
-func TestMergeSharedNeverCarriesProfiles(t *testing.T) {
-	block := "profiles:\n" +
+func TestMergeSharedNeverCarriesJobShapes(t *testing.T) {
+	block := "job_shapes:\n" +
 		"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h }\n" +
 		"  wide: { provider: github, cpu: 4, memory: 8Gi, timeout_class: 12h, allow_repos: [\"github/acme/*\"] }\n"
 	existing := sharedBase(t, block)
 	local := sharedBase(t, strings.ReplaceAll(block, "wide", "wider"))
-	if len(existing.Profiles) != 2 || len(local.Profiles) != 2 {
-		t.Fatalf("fixtures: %v %v", existing.Profiles, local.Profiles)
+	if len(existing.JobShapes) != 2 || len(local.JobShapes) != 2 {
+		t.Fatalf("fixtures: %v %v", existing.JobShapes, local.JobShapes)
 	}
 	for name, got := range map[string]*Config{
 		"shared":         local.Shared(),
@@ -1134,18 +1134,18 @@ func TestMergeSharedNeverCarriesProfiles(t *testing.T) {
 		"nil published":  MergeShared(nil, local),
 		"published only": MergeShared(existing, sharedBase(t, "")),
 	} {
-		if got.Profiles != nil {
-			t.Errorf("%s: profiles = %v", name, got.Profiles)
+		if got.JobShapes != nil {
+			t.Errorf("%s: job shapes = %v", name, got.JobShapes)
 		}
 		out, err := got.Marshal()
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if strings.Contains(string(out), "profiles:") {
-			t.Errorf("%s: output carries profiles:\n%s", name, out)
+		if strings.Contains(string(out), "job_shapes:") {
+			t.Errorf("%s: output carries job_shapes:\n%s", name, out)
 		}
 	}
-	if len(local.Profiles) != 2 {
+	if len(local.JobShapes) != 2 {
 		t.Error("Shared/MergeShared cleared the local profiles")
 	}
 }

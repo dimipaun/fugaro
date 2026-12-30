@@ -592,8 +592,8 @@ func TestFinishedCacheKeepsTheJob(t *testing.T) {
 	id := at.UTC().Format("20060102-150405") + "-aaaa"
 
 	// The published policy the scan resolves a job through.
-	pol := &projectpolicy.Policy{Version: projectpolicy.Version, Profiles: map[string]projectpolicy.Profile{
-		"pmain": {JobProfile: config.JobProfile{}},
+	pol := &projectpolicy.Policy{Version: projectpolicy.Version, JobShapes: map[string]projectpolicy.JobShape{
+		"pmain": {JobShape: config.JobShape{}},
 	}}
 	job := gcp.ProfileJobName("pmain", config.DefaultCatalogEntry)
 	putQueuedJob(t, put, "acme-a", id, job, at)

@@ -18,28 +18,28 @@ import (
 // the rest become one "and N more" line.
 const unadmittedShown = 3
 
-// retiredProfileAllowRepos is every entry of a retired profiles.<p>.allow_repos
+// retiredJobShapeAllowRepos is every entry of a retired job_shapes.<p>.allow_repos
 // in the local config's bytes, read off the YAML because the struct no longer
 // carries the key; job-model P5 deletes it, so it is the last local trace of a
 // repository the owner meant to admit.
-func retiredProfileAllowRepos(src []byte) []string {
+func retiredJobShapeAllowRepos(src []byte) []string {
 	var doc struct {
-		Profiles map[string]struct {
+		JobShapes map[string]struct {
 			AllowRepos []string `yaml:"allow_repos"`
-		} `yaml:"profiles"`
+		} `yaml:"job_shapes"`
 	}
 	if yaml.Unmarshal(src, &doc) != nil {
 		return nil
 	}
 	var out []string
-	for _, name := range slices.Sorted(maps.Keys(doc.Profiles)) {
-		out = append(out, doc.Profiles[name].AllowRepos...)
+	for _, name := range slices.Sorted(maps.Keys(doc.JobShapes)) {
+		out = append(out, doc.JobShapes[name].AllowRepos...)
 	}
 	return out
 }
 
 // policyRefusedRepos is each of the config's repositories (its repos: and a
-// retired profile's allow_repos) the published allow-list does not admit, once.
+// retired job shape's allow_repos) the published allow-list does not admit, once.
 // A pattern entry counts as admitted when the list admits it as a subject. A
 // repository whose project lookup failed is not refused: unlooked says why.
 func policyRefusedRepos(ctx context.Context, projects *bbProjects, lc *localcfg.Config, retired []string, p *projectpolicy.Policy) (out []string, unlooked error) {
@@ -89,7 +89,7 @@ func unadmittedLines(refused []string, project string) []string {
 	return out
 }
 
-// nameUnadmittedRepos names, before job-model P5 deletes a retired profile's
+// nameUnadmittedRepos names, before job-model P5 deletes a retired job shape's
 // allow_repos, each repository this machine's config means to run that the
 // published node does not admit. It never writes the allow-list: admission is
 // the owner's, so update says the command and admits nothing.
@@ -109,7 +109,7 @@ func (e *initEngine) nameUnadmittedRepos(ctx context.Context) {
 	var retired []string
 	if e.path != "" {
 		if src, err := localcfg.ReadConfigFile(e.path); err == nil {
-			retired = retiredProfileAllowRepos(src)
+			retired = retiredJobShapeAllowRepos(src)
 		}
 	}
 	refused, unlooked := policyRefusedRepos(ctx, r.bbProjects(e.lc), e.lc, retired, p)

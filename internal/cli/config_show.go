@@ -203,7 +203,10 @@ func configLayerAnchor(ctx context.Context) (data []byte, inCheckout bool, err e
 		}
 		return data, true, nil
 	}
-	lc := selectedProjectConfig(ctx)
+	lc, err := selectedProjectConfigErr(ctx)
+	if err != nil {
+		return nil, false, userErr("%v", err)
+	}
 	if lc == nil || lc.Name == "" || lc.GCPProject == "" {
 		return nil, false, userErr("not inside a git checkout, and no project config is selected: run this from the repository's checkout, or set $FUGARO_PROJECT or $FUGARO_CONFIG to the installation whose published layer you want (fugaro config list names them)")
 	}

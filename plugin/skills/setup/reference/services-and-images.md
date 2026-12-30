@@ -22,7 +22,7 @@ If the tests use those services, the entry must carry the tags, the workflow's `
 
 `fugaro-services start` tries `postgres redis firebase` by default and fails on whichever of those the entry does not carry: when the entry has fewer than all three, set `FUGARO_SERVICES` to exactly the ones it has (space separated), for example `FUGARO_SERVICES=postgres fugaro-services start`.
 
-Services share the job's memory, `/tmp` included: the job profile sizes it, and a service the tests start belongs in that decision (`reference/discovery.md`, "Machine size"). And the in-run verify command is not the merge gate — CI is: make `commands.test` finish in about the verify timeout (25 to 30 minutes), leave out slow packages, `-race` runs and anything needing Docker, and say which CI job covers what you left out.
+Services share the job's memory, `/tmp` included: the job shape sizes it, and a service the tests start belongs in that decision (`reference/discovery.md`, "Machine size"). And the in-run verify command is not the merge gate — CI is: make `commands.test` finish in about the verify timeout (25 to 30 minutes), leave out slow packages, `-race` runs and anything needing Docker, and say which CI job covers what you left out.
 
 ## How a workflow names its image
 

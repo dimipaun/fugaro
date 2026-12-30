@@ -6,7 +6,7 @@ import (
 )
 
 // admissionPolicy is a project enrolling a workspace by pattern, with a
-// profile that still writes the narrow list the release behind wrote.
+// job shape that still writes the narrow list the release behind wrote.
 func admissionPolicy(t *testing.T, profile string) *Policy {
 	t.Helper()
 	p, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":1,"memory":"1Gi","timeout_class":"1h"},"backends":`+profile+`}`)
@@ -29,8 +29,8 @@ func TestAdmitsIgnoresProfileAllowRepos(t *testing.T) {
 			if msg, err := p.AdmissionRefusal("backends", "github/acme/three"); err != nil || msg != "" {
 				t.Errorf("AdmissionRefusal = %q, %v; want none", msg, err)
 			}
-			if got, err := p.ProfileAllowRepos("backends"); err != nil || !slices.Equal(got, p.AllowRepos) {
-				t.Errorf("ProfileAllowRepos = %v, %v; want the project's list", got, err)
+			if got, err := p.JobShapeAllowRepos("backends"); err != nil || !slices.Equal(got, p.AllowRepos) {
+				t.Errorf("JobShapeAllowRepos = %v, %v; want the project's list", got, err)
 			}
 		})
 	}

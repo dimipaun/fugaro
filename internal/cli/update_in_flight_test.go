@@ -353,9 +353,9 @@ func updateLeavesARunInFlightRunning(t *testing.T, oldLayout bool) {
 	// it reaches no run, and the run above keeps its record, its ledger and its
 	// counters (laterWrites below) while the file the next run of this machine
 	// reads carries the profile the policy this same run published names.
-	if _, ok := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; !ok {
+	if _, ok := updatedConfig(t).JobShapes[projectpolicy.DefaultJobShapeName]; !ok {
 		t.Errorf("the update wrote no profiles.%s while a run was in flight, want the project's default profile",
-			projectpolicy.DefaultProfileName)
+			projectpolicy.DefaultJobShapeName)
 	}
 
 	// TN1's stop over the same two runs (T3), and the reason it is placed here:
@@ -743,7 +743,7 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			// exactly what the note exists to name.
 			name: "the shared project job the job model switch retires", mode: budget.ModeEnforce,
 			extra: "claude_accounts:\n  team-a: { allow_data_to: [acme/app] }\n" +
-				"profiles:\n  standard: { provider: github, allow_repos: [github/acme/app], claude_accounts: [team-a] }\n" +
+				"job_shapes:\n  standard: { provider: github, allow_repos: [github/acme/app], claude_accounts: [team-a] }\n" +
 				"workflow_images: {github/acme/app/web: base, bitbucket/acme/other/web: base}\n",
 			live:    []liveProjectJob{{profile: "standard", provider: "github", account: "team-a"}},
 			want:    []string{"1 run in flight", "shared jobs:", "the switch's jobs", "a run's job is kept"},

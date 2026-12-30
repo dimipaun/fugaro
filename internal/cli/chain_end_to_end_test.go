@@ -91,7 +91,7 @@ pools:
 credential_cascade: { fallback: auto }
 routing: { claude: { via: cascade } }
 
-profiles:
+job_shapes:
   standard:
     provider: github
     cpu: 2

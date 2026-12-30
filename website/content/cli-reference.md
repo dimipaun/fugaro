@@ -7590,10 +7590,10 @@ Subcommands:
 - `fugaro project clone-url` -- The clone URL each of the project's repositories clones from
 - `fugaro project destroy` -- Delete a project: what Fugaro made in the cloud, and this machine's files
 - `fugaro project issue-sync` -- Feed the project's backlog from its repositories' GitHub issues
+- `fugaro project job-shape` -- The project's job shapes: the shapes its jobs are deployed as
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
-- `fugaro project profile` -- The project's job profiles: the shapes its jobs are deployed as
 - `fugaro project repos` -- The project's repositories: what is enrolled, and what each one is missing
 - `fugaro project routing` -- The project's Claude routing switch: where a run's Claude calls go
 - `fugaro project show` -- Show the effective project: caps, policy, allow-list, repositories running now
@@ -7959,6 +7959,169 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro project job-shape`
+
+The project's job shapes: the shapes its jobs are deployed as
+
+Usage: `fugaro project job-shape`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for job-shape |
+
+Subcommands:
+
+- `fugaro project job-shape add` -- Define a job shape: the shape a workflow's job is deployed as
+- `fugaro project job-shape ls` -- List this project's job shapes, and the jobs each one maps to
+- `fugaro project job-shape rm` -- Remove a job shape no workflow selects
+- `fugaro project job-shape set` -- Change one key of one job shape
+- `fugaro project job-shape show` -- Show one job shape of this project
+
+## `fugaro project job-shape add`
+
+Define a job shape: the shape a workflow's job is deployed as
+
+Define a job shape in this project's own config.
+
+The two values are the job's whole shape and both are required: a job shape
+missing one of them describes no job at all. A job shape serves every forge.
+
+The job shape is checked against the same rules the publisher applies to the
+published policy, so what it writes is what `fugaro update` will deploy: the
+name and the Cloud Run shape of cpu and memory. A config that
+carries a job_shapes: block must define standard, which is the job shape every
+workflow that names none runs on.
+
+The block reaches a run through the published policy, so the change is
+deployed by `fugaro update`, which publishes it and deploys the jobs.
+
+Only the keys it writes are rewritten: every comment and every other key of
+the file is kept.
+
+Usage: `fugaro project job-shape add NAME --cpu N --memory M`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--cpu` | int | `0` | no | the vCPUs the job's Cloud Run task gets |
+| `-h`, `--help` | bool | `false` | no | help for add |
+| `--memory` | string | "" | no | the memory the job's task gets, for example 4Gi |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project job-shape ls`
+
+List this project's job shapes, and the jobs each one maps to
+
+List the job shapes this project's own config defines.
+
+Each line is one job shape: the Cloud Run shape its job is deployed as. The line after it says which jobs it maps to.
+
+A config with no job_shapes: block defines none, and a policy built from it
+sets no job shape at all — every workflow then runs on the job its own
+environment names.
+
+The read is offline: it opens this machine's project config and nothing else.
+
+Usage: `fugaro project job-shape ls [--json]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--json` | bool | `false` | no | print machine-readable output |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project job-shape rm`
+
+Remove a job shape no workflow selects
+
+Remove a job shape from this project's own config.
+
+The removal is refused while a workflow this machine can read selects the
+job shape: a workflow whose job_shape the published policy does not define
+has every run refused at start, one run at a time, at the launcher rather
+than here. Change the workflow's job_shape first, then remove the job shape.
+
+A repository this machine holds no checkout for cannot be read, so it is
+named as unread rather than assumed: a workflow of one may still select the
+job shape, and its next run says so.
+
+Removing the last job shape takes the job_shapes: block with it, which is how a
+config says it sets no job shape at all. Only the keys it removes are
+rewritten: every comment and every other key of the file is kept.
+
+Usage: `fugaro project job-shape rm NAME`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project job-shape set`
+
+Change one key of one job shape
+
+Change one key of one job shape in this project's own config.
+
+KEY is one of the job shape's own keys — cpu, memory — and VALUE is
+what it becomes.
+
+Every other key and every comment of the file is kept. The edited block is
+held to the rules the publisher applies to the published policy, so a job shape
+this writes is one `fugaro update` publishes.
+
+Usage: `fugaro project job-shape set NAME KEY VALUE`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for set |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project job-shape show`
+
+Show one job shape of this project
+
+Show one job shape of this project's own config, with the jobs it maps to.
+
+Without NAME it shows standard, the job shape every workflow that names none
+runs on (a policy that carries job shapes must define it, which is why a
+config that sets no job shape at all is refused here rather than shown empty).
+
+The read is offline: it opens this machine's project config and nothing else.
+
+Usage: `fugaro project job-shape show [NAME] [--json]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for show |
+| `--json` | bool | `false` | no | print machine-readable output |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro project lease`
 
 Show the update lease: who holds it, how old it is, what it pinned
@@ -8101,7 +8264,7 @@ also refuses a node written by a newer Fugaro.
 allow_repos is seeded from this machine's repos: map and from the shared
 config's repository list, and only when the node is absent or --seed-repos is
 passed: a later publish never re-adds a name an operator removed. It is never
-seeded from the bucket's runs/<slug>/ prefixes, which every run of a profile
+seeded from the bucket's runs/<slug>/ prefixes, which every run of a job shape
 can write.
 
 --delete removes the policy (the children first, the shared node last, so a
@@ -8173,169 +8336,6 @@ Subcommands:
 
 This command has no subcommands.
 
-## `fugaro project profile`
-
-The project's job profiles: the shapes its jobs are deployed as
-
-Usage: `fugaro project profile`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for profile |
-
-Subcommands:
-
-- `fugaro project profile add` -- Define a job profile: the shape a workflow's job is deployed as
-- `fugaro project profile ls` -- List this project's job profiles, and the jobs each one maps to
-- `fugaro project profile rm` -- Remove a job profile no workflow selects
-- `fugaro project profile set` -- Change one key of one job profile
-- `fugaro project profile show` -- Show one job profile of this project
-
-## `fugaro project profile add`
-
-Define a job profile: the shape a workflow's job is deployed as
-
-Define a job profile in this project's own config.
-
-The two values are the job's whole shape and both are required: a profile
-missing one of them describes no job at all. A profile serves every forge.
-
-The profile is checked against the same rules the publisher applies to the
-published policy, so what it writes is what `fugaro update` will deploy: the
-name and the Cloud Run shape of cpu and memory. A config that
-carries a profiles: block must define standard, which is the profile every
-workflow that names none runs on.
-
-The block reaches a run through the published policy, so the change is
-deployed by `fugaro update`, which publishes it and deploys the jobs.
-
-Only the keys it writes are rewritten: every comment and every other key of
-the file is kept.
-
-Usage: `fugaro project profile add NAME --cpu N --memory M`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `--cpu` | int | `0` | no | the vCPUs the job's Cloud Run task gets |
-| `-h`, `--help` | bool | `false` | no | help for add |
-| `--memory` | string | "" | no | the memory the job's task gets, for example 4Gi |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro project profile ls`
-
-List this project's job profiles, and the jobs each one maps to
-
-List the job profiles this project's own config defines.
-
-Each line is one profile: the Cloud Run shape its job is deployed as. The line after it says which jobs it maps to.
-
-A config with no profiles: block defines none, and a policy built from it
-sets no profile at all — every workflow then runs on the job its own
-environment names.
-
-The read is offline: it opens this machine's project config and nothing else.
-
-Usage: `fugaro project profile ls [--json]`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for ls |
-| `--json` | bool | `false` | no | print machine-readable output |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro project profile rm`
-
-Remove a job profile no workflow selects
-
-Remove a job profile from this project's own config.
-
-The removal is refused while a workflow this machine can read selects the
-profile: a workflow whose job_profile the published policy does not define
-has every run refused at start, one run at a time, at the launcher rather
-than here. Change the workflow's job_profile first, then remove the profile.
-
-A repository this machine holds no checkout for cannot be read, so it is
-named as unread rather than assumed: a workflow of one may still select the
-profile, and its next run says so.
-
-Removing the last profile takes the profiles: block with it, which is how a
-config says it sets no profile at all. Only the keys it removes are
-rewritten: every comment and every other key of the file is kept.
-
-Usage: `fugaro project profile rm NAME`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for rm |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro project profile set`
-
-Change one key of one job profile
-
-Change one key of one job profile in this project's own config.
-
-KEY is one of the profile's own keys — cpu, memory — and VALUE is
-what it becomes.
-
-Every other key and every comment of the file is kept. The edited block is
-held to the rules the publisher applies to the published policy, so a profile
-this writes is one `fugaro update` publishes.
-
-Usage: `fugaro project profile set NAME KEY VALUE`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for set |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro project profile show`
-
-Show one job profile of this project
-
-Show one job profile of this project's own config, with the jobs it maps to.
-
-Without NAME it shows standard, the profile every workflow that names none
-runs on (a policy that carries profiles must define it, which is why a
-config that sets no profile at all is refused here rather than shown empty).
-
-The read is offline: it opens this machine's project config and nothing else.
-
-Usage: `fugaro project profile show [NAME] [--json]`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for show |
-| `--json` | bool | `false` | no | print machine-readable output |
-
-Subcommands:
-
-This command has no subcommands.
-
 ## `fugaro project repos`
 
 The project's repositories: what is enrolled, and what each one is missing
@@ -8364,7 +8364,7 @@ Subcommands:
 - `fugaro project repos add` -- Enroll a repository: one plan for the whole enrolment
 - `fugaro project repos ls` -- List the allow-list and the repositories that have run here
 - `fugaro project repos rm` -- Un-enroll a repository: remove its enrolment and its jobs
-- `fugaro project repos set` -- Write a repository's workflow selection or a job profile, in this machine's project config
+- `fugaro project repos set` -- Write a repository's workflow selection or a job shape, in this machine's project config
 - `fugaro project repos status` -- Whether a repository can run: the enrolment's rows, each failing one naming its fix
 
 ## `fugaro project repos add`
@@ -8545,13 +8545,13 @@ This command has no subcommands.
 
 ## `fugaro project repos set`
 
-Write a repository's workflow selection or a job profile, in this machine's project config
+Write a repository's workflow selection or a job shape, in this machine's project config
 
 Write one of the two shapes the generic writer cannot express, in this
 machine's project config:
 
     fugaro project repos set acme/app --workflows web,docs
-    fugaro project repos set --job-profile gpu --cpu 4 --memory 8Gi
+    fugaro project repos set --job-shape gpu --cpu 4 --memory 8Gi
 
 A repository's workflows selection says which of the repository's own workflows
 this project runs, and it is written WHOLE: the names given are the selection,
@@ -8560,13 +8560,13 @@ project's config lists (fugaro update onboards one); a name it does not
 list is refused, because a selection stored under a name nothing looks up is a
 line nobody sees fail.
 
-A job profile is what a Cloud Run job is deployed as, addressed by name
-(D1163): the keys are cpu and memory, and the flags below write them. A profile
+A job shape is what a Cloud Run job is deployed as, addressed by name
+(D1163): the keys are cpu and memory, and the flags below write them. A job shape
 serves every forge. The block is created when the config does not hold one
-under that name, and a NEW profile names both --cpu and --memory.
+under that name, and a NEW job shape names both --cpu and --memory.
 
-What a profile's values owe — a cpu/memory shape Cloud Run serves — is the policy's own rule
-(projectpolicy.validProfiles), applied by fugaro project policy publish and read
+What a job shape's values owe — a cpu/memory shape Cloud Run serves — is the policy's own rule
+(projectpolicy.validJobShapes), applied by fugaro project policy publish and read
 back by every run; this command writes the file and refuses only what the file
 itself would not read.
 
@@ -8579,14 +8579,14 @@ The write and the publish are one act, through the same chain fugaro settings
 set runs for a key it writes: the keys land in this machine's project config and
 the policy node they are served from is published by this same command, so no
 second command is needed. A repository's workflows selection is a key the
-generic writer spells too; a profile's keys are not, and the generic path
+generic writer spells too; a job shape's keys are not, and the generic path
 refuses them and names this command's family instead (D853). --no-apply saves
 the write and leaves the publish to fugaro apply.
 
 This write is a person's own: a coding agent's session is refused it, in a
 managed project by that project's gate.
 
-Usage: `fugaro project repos set (REPO --workflows NAME[,NAME...]) | (--job-profile NAME [members])`
+Usage: `fugaro project repos set (REPO --workflows NAME[,NAME...]) | (--job-shape NAME [members])`
 
 Flags:
 
@@ -8594,10 +8594,10 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this write would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--cpu` | int | `0` | no | profiles.NAME.cpu: the Cloud Run cpu count the job is deployed with |
+| `--cpu` | int | `0` | no | job_shapes.NAME.cpu: the Cloud Run cpu count the job is deployed with |
 | `-h`, `--help` | bool | `false` | no | help for set |
-| `--job-profile` | string | "" | no | the job profile to write, by name; with it, the members below write the block's keys |
-| `--memory` | string | "" | no | profiles.NAME.memory: the Cloud Run memory the job is deployed with, e.g. 4Gi |
+| `--job-shape` | string | "" | no | the job shape to write, by name; with it, the members below write the block's keys |
+| `--memory` | string | "" | no | job_shapes.NAME.memory: the Cloud Run memory the job is deployed with, e.g. 4Gi |
 | `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 | `--workflows` | stringSlice | `[]` | no | repos.REPO.workflows: which of the repository's own workflows this project runs, comma-separated; the selection is written whole |
@@ -11242,7 +11242,7 @@ your local config's project_secrets block allow-lists, a named Claude account's
 token, or a secret a workflow declares that your local config's
 workflow_secrets block lists at least one repository for. --project-wide is accepted as a synonym of that default, so existing
 scripts keep working. Inside a shared job there is no IAM boundary between
-repositories: the profile is the boundary. What the project copy reaches is
+repositories: the job shape is the boundary. What the project copy reaches is
 the name's own entry, and the store says which: a reserved name with no
 project_secrets entry, and a model provider's key, reach every
 enrolled repository, while an entry that

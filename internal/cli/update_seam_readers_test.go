@@ -82,7 +82,7 @@ func TestRetiredKeyRemovalsWriteThroughTheSeam(t *testing.T) {
 		remove     func(*initEngine)
 	}{
 		{"proxy key", "project_secrets:\n  " + config.BitbucketSecret + ": { allow_data_to: [acme/other], proxy: true }\n", (*initEngine).removeProxyKey},
-		{"profile keys", retiredLocalKeysYAML, (*initEngine).removeRetiredLocalProfileKeys},
+		{"profile keys", retiredLocalKeysYAML, (*initEngine).removeRetiredLocalJobShapeKeys},
 		{"pause mode", "pause:\n  mode: off\n", (*initEngine).rewriteLocalPauseMode},
 	} {
 		t.Run(c.name, func(t *testing.T) {

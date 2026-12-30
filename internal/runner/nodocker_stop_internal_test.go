@@ -259,18 +259,18 @@ func TestMemoryReasonNamesALargerProfile(t *testing.T) {
 		want     string
 	}{
 		"one larger": {"standard", map[string]string{"standard": "8Gi", "small": "4Gi", "huge": "32Gi", "large": "16Gi"},
-			" (8Gi, job profile standard): give the workflow a larger job_profile, such as large."},
+			" (8Gi, job shape standard): give the workflow a larger job_shape, such as large."},
 		"none larger": {"standard", map[string]string{"standard": "8Gi"},
-			" (8Gi, job profile standard): give the workflow a larger job_profile."},
+			" (8Gi, job shape standard): give the workflow a larger job_shape."},
 		"no profile job": {"", map[string]string{"standard": "8Gi", "large": "16Gi"},
-			": give the workflow a larger job_profile."},
+			": give the workflow a larger job_shape."},
 		"names too long for both": {long, map[string]string{long: "8Gi", long + "y": "16Gi"},
-			" (8Gi, job profile " + long + "): give the workflow a larger job_profile."},
+			" (8Gi, job shape " + long + "): give the workflow a larger job_shape."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p := policyOf(map[string]config.JobProfile{})
+			p := policyOf(map[string]config.JobShape{})
 			for n, m := range tc.profiles {
-				p.Profiles[n] = projectpolicy.Profile{JobProfile: config.JobProfile{Memory: m}}
+				p.JobShapes[n] = projectpolicy.JobShape{JobShape: config.JobShape{Memory: m}}
 			}
 			r := &run{job: jobTriple{Profile: tc.job}}
 			r.projPolicy.done, r.projPolicy.policy, r.projPolicy.found = true, p, true

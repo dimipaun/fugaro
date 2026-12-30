@@ -10,7 +10,7 @@ import (
 
 // TestDocsUpdateInFlightDefaultProfilesRowCarriesTheJobSwitch (J4, D3602,
 // D3604): the job-model switch runs inside the default-profiles step —
-// createDefaultProfiles — and the note prints one line for it, so
+// createDefaultJobShapes — and the note prints one line for it, so
 // docs/design/update-in-flight.md's row for that step has to name the reach.
 // The reach is the paused run alone: a running run keeps the execution and the
 // job it started on, and the mapping is read only at a launch, which is what a
@@ -71,7 +71,7 @@ func TestDocsUpdateInFlightRowNamesTheProviderWindow(t *testing.T) {
 	if row == "" {
 		t.Fatalf("%s has no row for the provider's removal", path)
 	}
-	for _, want := range []string{"past bootstrap is untouched", "bootstraps", "0.42.x launcher", "catalog rebuild", "upgrade", "removeRetiredProfileKeys"} {
+	for _, want := range []string{"past bootstrap is untouched", "bootstraps", "0.42.x launcher", "catalog rebuild", "upgrade", "removeRetiredJobShapeKeys"} {
 		if !strings.Contains(row, want) {
 			t.Errorf("%s's provider row does not say %q\n\nrow: %s", path, want, row)
 		}
@@ -80,7 +80,7 @@ func TestDocsUpdateInFlightRowNamesTheProviderWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "profiles: a run that starts on an image of an earlier release is refused until the rebuild") {
+	if !strings.Contains(string(src), "job_shapes: a run that starts on an image of an earlier release is refused until the rebuild") {
 		t.Errorf("internal/cli/update_in_flight.go prints no line for the provider's removal")
 	}
 }

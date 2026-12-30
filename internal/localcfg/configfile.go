@@ -70,7 +70,18 @@ func ReadConfigFile(path string) ([]byte, error) {
 
 // retiredTopLevel are keys Config no longer has that Parse refuses by name,
 // so setting them aside would hide its refusal.
-var retiredTopLevel = map[string]bool{"project": true, "base_image": true}
+var retiredTopLevel = map[string]bool{"project": true, "base_image": true, oldJobShapesKey: true}
+
+// oldJobShapesKey is job_shapes' name before 0.53.0.
+const oldJobShapesKey = "profiles"
+
+// ErrOldJobShapes refuses a project config that says profiles: read as an
+// unknown key it would be a project with no job shapes.
+var ErrOldJobShapes = errors.New("profiles is now job_shapes: run fugaro update")
+
+// RenamedKey reports whether k is a top-level key's old name, which every
+// reader refuses and no write carries.
+func RenamedKey(k string) bool { return k == oldJobShapesKey }
 
 func unknownKey(k string) bool {
 	_, known := KeyHome(k)

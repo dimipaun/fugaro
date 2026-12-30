@@ -44,7 +44,7 @@ import (
 // gcp.ProjectJobName computes for its no-account job, which is the name a
 // run's own CLOUD_RUN_JOB carries and the one S1's deployer deploys it under.
 func sharedBitbucketJob() string {
-	return gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	return gcp.ProfileJobName(projectpolicy.DefaultJobShapeName, config.DefaultCatalogEntry)
 }
 
 // sharedBitbucketRunIn is a coding run in the Cloud Run job job, with the
@@ -324,10 +324,10 @@ func TestBakedFetchGoesThroughTheForwarder(t *testing.T) {
 // no credential, and this test fails on err = nil.
 func TestSharedBitbucketJobHaltsWhenTheProxyRefusesARepository(t *testing.T) {
 	profile := func(p *projectpolicy.Policy) *projectpolicy.Policy {
-		if p.Profiles == nil {
-			p.Profiles = map[string]projectpolicy.Profile{}
+		if p.JobShapes == nil {
+			p.JobShapes = map[string]projectpolicy.JobShape{}
 		}
-		p.Profiles[projectpolicy.DefaultProfileName] = projectpolicy.Profile{JobProfile: config.JobProfile{}}
+		p.JobShapes[projectpolicy.DefaultJobShapeName] = projectpolicy.JobShape{JobShape: config.JobShape{}}
 		return p
 	}
 	for _, tc := range []struct {

@@ -1616,8 +1616,8 @@ func TestSecretsSetDefaultsToProjectScope(t *testing.T) {
 		t.Fatalf("out %q errOut %q", out, errOut)
 	}
 	// The reach is stated where the person storing it reads it (plan Task
-	// 2.1 step 3): the project copy, and the profile as the boundary.
-	for _, want := range []string{"project", "profile"} {
+	// 2.1 step 3): the project copy, and the job shape as the boundary.
+	for _, want := range []string{"project", "job shape"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr %q does not say %q", errOut, want)
 		}

@@ -383,7 +383,7 @@ func TestVersion16RefusesProfiles(t *testing.T) {
 		}
 	}
 	p, _, err := Decode([]byte(`{"version": 16, "job_shapes": ` + shapes + `}`))
-	if err != nil || len(p.Profiles) != 1 {
+	if err != nil || len(p.JobShapes) != 1 {
 		t.Fatalf("Decode of job_shapes = (%+v, %v), want the one shape", p, err)
 	}
 }

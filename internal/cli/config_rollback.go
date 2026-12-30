@@ -12,6 +12,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 func newConfigRollbackCmd() *cobra.Command {
@@ -156,6 +158,10 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 	return nil
 }
 
+// errBeforeRename refuses a generation that holds an old key name: published
+// again, every reader of the project would refuse it.
+var errBeforeRename = errors.New("is from before the rename: choose a later one")
+
 // restorable says why this release would not publish data again, without
 // quoting it: what the bucket holds is unvalidated text.
 func (s *cfgSession) restorable(d *cfgDoc, data []byte) error {
@@ -167,11 +173,16 @@ func (s *cfgSession) restorable(d *cfgDoc, data []byte) error {
 			if errors.Is(err, errProjectNewer) {
 				return err
 			}
+			if errors.Is(err, localcfg.ErrOldJobShapes) {
+				return errBeforeRename
+			}
 			return errors.New("is not a valid project config")
 		}
 		return nil
 	}
-	if _, ps := projectLayerProblems(data, s.lc); len(ps) > 0 {
+	if _, ps := projectLayerProblems(data, s.lc); config.RefusesRenamedKeys(ps) {
+		return errBeforeRename
+	} else if len(ps) > 0 {
 		return errors.New("is not a valid repo settings")
 	}
 	return nil

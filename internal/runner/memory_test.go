@@ -11,7 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
-const memoryReason = "The tests ran out of memory: give the workflow a larger job_profile."
+const memoryReason = "The tests ran out of memory: give the workflow a larger job_shape."
 
 // memoryFixture points the runner at a kill count of 0 and returns the shell
 // line that has the kernel count one more.

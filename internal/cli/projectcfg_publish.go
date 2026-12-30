@@ -170,12 +170,8 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		}
 		if err := checkProjectDocument(theirs, a); err != nil {
 			// What the published document says is unvalidated text: the reason
-			// is never echoed, except the one that carries no value of it.
-			why := "is invalid"
-			if errors.Is(err, errProjectNewer) {
-				why = err.Error()
-			}
-			return res, gen, false, userErr("nothing was published: the published project config %s; fugaro config rollback restores a valid one", why)
+			// is never echoed, except the ones that carry no value of it.
+			return res, gen, false, userErr("nothing was published: the published project config%s", publishedProjectWhy(err))
 		}
 	}
 
@@ -837,7 +833,7 @@ func withBaseUnknownKeys(data, base []byte) []byte {
 	tail := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	for i := 0; i+1 < len(from.Content[0].Content); i += 2 {
 		k := from.Content[0].Content[i].Value
-		if _, known := localcfg.KeyHome(k); known || retiredProjectKey(k) {
+		if _, known := localcfg.KeyHome(k); known || retiredProjectKey(k) || localcfg.RenamedKey(k) {
 			continue
 		}
 		if _, ok := have[k]; ok {
@@ -1012,7 +1008,20 @@ func checkProjectDocument(data []byte, a SharedAnchor) error {
 	return err
 }
 
-// withoutUnknownKeys drops the top-level keys Config does not have. A document that does not parse is returned as it is, for the read to
+// publishedProjectWhy ends a refusal of the published project config: the
+// reason and what fixes it.
+func publishedProjectWhy(err error) string {
+	switch {
+	case errors.Is(err, localcfg.ErrOldJobShapes):
+		return ": " + localcfg.ErrOldJobShapes.Error()
+	case errors.Is(err, errProjectNewer):
+		return " " + err.Error() + "; fugaro config rollback restores a valid one"
+	}
+	return " is invalid; fugaro config rollback restores a valid one"
+}
+
+// withoutUnknownKeys drops the top-level keys Config does not have, except an
+// old key name, which the read must refuse. A document that does not parse is returned as it is, for the read to
 // refuse.
 func withoutUnknownKeys(data []byte) []byte {
 	var doc yaml.Node
@@ -1022,7 +1031,7 @@ func withoutUnknownKeys(data []byte) []byte {
 	root := doc.Content[0]
 	kept := root.Content[:0:0]
 	for i := 0; i+1 < len(root.Content); i += 2 {
-		if _, known := localcfg.KeyHome(root.Content[i].Value); known {
+		if _, known := localcfg.KeyHome(root.Content[i].Value); known || localcfg.RenamedKey(root.Content[i].Value) {
 			kept = append(kept, root.Content[i], root.Content[i+1])
 		}
 	}

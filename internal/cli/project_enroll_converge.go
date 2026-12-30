@@ -1189,7 +1189,7 @@ func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepR
 		return nil, err
 	}
 	e := &initEngine{r: r, lc: lc, spec: spec, path: path, old: old}
-	e.createDefaultProfiles(ctx)
+	e.createDefaultJobShapes(ctx)
 	answer := cmd.OutOrStdout()
 	cmd.SetOut(cmd.ErrOrStderr())
 	opts := e.options()

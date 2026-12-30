@@ -4146,7 +4146,7 @@ func printRecipeNote(warn io.Writer, rr *resolvedRecipe, explicit bool) {
 //     question too) — so this gate and the execution cannot disagree about
 //     whether the job was handed the service. Deciding the job here is what
 //     makes the pair one, and it puts the job decision's own refusals (a
-//     policy this CLI cannot read, profileAdmissionRefusal, the account axis)
+//     policy this CLI cannot read, jobShapeAdmissionRefusal, the account axis)
 //     on this gate as well, a moment earlier than the launch makes them and
 //     still before the claim and before any write: what a gate refuses leaves
 //     no more behind than what the launch refuses.
@@ -5598,8 +5598,8 @@ func repoJobGoneRefusal(ctx context.Context, env *cloudEnv, slug string, spec *t
 	if deployed {
 		return nil
 	}
-	if profile := unservedProfileFix(ctx, env, spec); profile != "" {
-		return userErr("no shared job serves %s: add profiles.%s to the project settings", pluginwire.Printable(spec.Repo), pluginwire.Printable(profile))
+	if profile := unservedJobShapeFix(ctx, env, spec); profile != "" {
+		return userErr("no shared job serves %s: add job_shapes.%s to the project settings", pluginwire.Printable(spec.Repo), pluginwire.Printable(profile))
 	}
 	return userErr("job %s is gone: run `fugaro update`, then launch again", name)
 }
@@ -5639,12 +5639,12 @@ func projectJobMissingRefusal(ctx context.Context, env *cloudEnv, spec *task.Spe
 	return userErr("%s needs the %s job: run `fugaro update` in its checkout", pluginwire.Printable(spec.Repo), job.Entry)
 }
 
-// unservedProfileFix is the profile to add for a repository no deployed
-// shared-job profile serves, the fix noteUnservedRepo names: the default
-// profile projectpolicy.ProfileToAdd says the project has yet to define. "" when a profile serves the repository — and "" when
+// unservedJobShapeFix is the profile to add for a repository no deployed
+// shared job shape serves, the fix noteUnservedRepo names: the default
+// profile projectpolicy.JobShapeToAdd says the project has yet to define. "" when a profile serves the repository — and "" when
 // the policy or the provider cannot be read, so the caller names `fugaro
 // update`, the command that publishes the node the profiles are read from.
-func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
+func unservedJobShapeFix(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
 	p, found, err := env.policy.read(ctx, env.lc)
 	if err != nil || !found || p == nil {
 		return ""
@@ -5656,7 +5656,7 @@ func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) str
 	if infra.SharedRepo(p, provider, spec.Repo) {
 		return ""
 	}
-	return projectpolicy.ProfileToAdd(p.Profiles)
+	return projectpolicy.JobShapeToAdd(p.JobShapes)
 }
 
 type personInstructedKey struct{}
@@ -5784,7 +5784,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// this installation was never asked for. The launch stops here, before the
 	// claim, as the account gate's refusals do.
 	if job == nil && config.AxisNonAccountValue(spec.OAuthToken) {
-		return res, userErr("this launch names %s (%s) as the run's own account, but the value is not a Claude account and a per-repository job carries no account segment: the shared project job of a profile that lists it is the job it names, and a repository reaches one only when the published policy serves a profile for its provider. Nothing was launched: have the published policy serve this repository from a profile of its provider, or launch without --token",
+		return res, userErr("this launch names %s (%s) as the run's own account, but the value is not a Claude account and a per-repository job carries no account segment: the shared project job of a job shape that lists it is the job it names, and a repository reaches one only when the published policy serves a job shape for its provider. Nothing was launched: have the published policy serve this repository from a job shape of its provider, or launch without --token",
 			nonAccountPhrase(spec.OAuthToken), spec.OAuthToken)
 	}
 	// A named Claude account cannot run on a per-repository job (JX6, F48): the
@@ -6448,7 +6448,7 @@ func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, mode 
 		if !installed {
 			return nil
 		}
-		_, declared := lc.Profiles[sharedProfile]
+		_, declared := lc.JobShapes[sharedProfile]
 		// Every job reaches the address (R1, G11): a profile the service does
 		// not serve is told where it is and keeps its own mounts.
 		if !declared || !infra.CredentialsServiceServesProfile(lc) {

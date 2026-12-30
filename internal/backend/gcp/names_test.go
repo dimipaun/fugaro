@@ -553,7 +553,7 @@ func TestJobSADisplayNameFitsIAMLimit(t *testing.T) {
 // project jobs (plan task 3.2): ProjectSADisplayName's natural concatenation,
 // "Fugaro project job "+profile+" "+provider+" "+account, reaches 19+40+1+9+1
 // +31 = 101 characters at the bounds a valid local config may name — a
-// 40-character profile (config.ProjectNameRE, which projectpolicy.CheckProfiles
+// 40-character profile (config.ProjectNameRE, which projectpolicy.CheckJobShapes
 // holds a profile name to), the longest provider name (bitbucket, 9) and a
 // Claude account at config.MaxClaudeAccountNameLen (31) — one over IAM's 100.
 // A config that validates would then plan cleanly and fail the apply, so the

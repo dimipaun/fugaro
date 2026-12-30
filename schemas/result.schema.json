@@ -250,7 +250,7 @@
         }
       }
     },
-    "memory_limit_bytes": { "type": "integer", "minimum": 1, "description": "The memory of the run's job profile, in bytes. Absent for a run on no profile job or whose policy could not say." },
+    "memory_limit_bytes": { "type": "integer", "minimum": 1, "description": "The memory of the run's job shape, in bytes. Absent for a run on no profile job or whose policy could not say." },
     "switches": {
       "type": "array",
       "description": "The run's switch log (D140): every credential switch the credentials service reported on one of this run's calls, in the order the gateway settled the answers that carried them. Names and reason words of the service's contract, never a credential value, and nothing reads it to decide anything. Absent for a run that never switched, and in records written before this field existed.",

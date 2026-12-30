@@ -1890,7 +1890,7 @@ type Record struct {
 	CostUSD       float64         `json:"cost_usd"` // the model spend (design §4.6)
 	Cost          *Cost           `json:"cost,omitempty"`
 	Stages        []StageTiming   `json:"stages,omitempty"`
-	// MemoryLimitBytes is the memory of the run's job profile, absent for a run
+	// MemoryLimitBytes is the memory of the run's job shape, absent for a run
 	// on no profile job or whose policy could not say.
 	MemoryLimitBytes *int64 `json:"memory_limit_bytes,omitempty"`
 	// Switches is the run's switch log (D140, C1.16): every credential
