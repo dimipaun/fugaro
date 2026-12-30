@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -269,6 +270,59 @@ func TestUpdateMobileTakesOverAnOlderChoice(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An installation whose service runs and whose choice an older release left holds no
+// switch, and its rules do not ask for one. The switch is written before the rules
+// that do, so an update cut off between the two leaves every phone connected.
+func TestUpdateKeepsAPhoneConnectedAcrossTheSwitchRule(t *testing.T) {
+	previous, err := os.ReadFile("../budget/rules/testdata/rules.generation13.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		fail   func(r *imagesRig)
+		choice any
+		says   string
+	}{
+		"cut off at the rules":     {func(r *imagesRig) { r.db.DenyRules(1) }, true, "permission"},
+		"the switch cannot be set": {func(r *imagesRig) { r.db.Deny(mobilesession.EnabledPath) }, nil, "the phone-access switch could not be written first"},
+	} {
+		for door, args := range map[string][]string{"update": {"update"}, "with the Firebase project": {"update", "--firebase-project", fpID}} {
+			t.Run(name+", "+door, func(t *testing.T) {
+				r := mobileRig(t)
+				mobileUpdate(t)
+				mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+				r.db.Set(mobilesession.EnabledPath, nil)
+				r.db.SetRules(previous)
+				r.db.Set(projectpolicy.PathRulesMarker(), 13)
+				tc.fail(r)
+
+				out, errOut, err := executeStdin(t, "", args...)
+
+				if err == nil || !strings.Contains(strings.ToLower(err.Error()), tc.says) {
+					t.Fatalf("err = %v, want %q\n%s%s", err, tc.says, out, errOut)
+				}
+				if got := r.db.Value(mobilesession.EnabledPath); got != tc.choice {
+					t.Errorf("the switch is %v, want %v", got, tc.choice)
+				}
+				if !infra.SameJSON(r.db.Rules(), previous) {
+					t.Error("the rules moved")
+				}
+
+				r.db.Deny("")
+				if out, errOut, err := executeStdin(t, "", args...); err != nil {
+					t.Fatalf("the next update: %v\n%s%s", err, out, errOut)
+				}
+				if got := r.db.Value(mobilesession.EnabledPath); got != true {
+					t.Errorf("after the next update the switch is %v, want true", got)
+				}
+				if !infra.SameJSON(r.db.Rules(), generatedRules(t)) || fmt.Sprint(r.db.Value(projectpolicy.PathRulesMarker())) != fmt.Sprint(projectpolicy.RulesVersion) {
+					t.Errorf("the next update left the marker at %v", r.db.Value(projectpolicy.PathRulesMarker()))
+				}
+			})
+		}
 	}
 }
 

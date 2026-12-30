@@ -165,6 +165,15 @@ func (r *initRun) landMobileChoice(ctx context.Context, lc *localcfg.Config) {
 	c.publish = false
 }
 
+// mobileSwitchBeforeRules refuses to deploy the rules over an on that could not be
+// written: they would cut off every paired phone.
+func (r *initRun) mobileSwitchBeforeRules() error {
+	if c := r.mobileChoice; c.publish && *c.wanted {
+		return remote(errors.New("the security rules were not deployed: the phone-access switch could not be written first; run `fugaro update` again"))
+	}
+	return nil
+}
+
 // finishMobileChoice deletes what older releases kept beside the switch, and
 // records a service the update removed. It runs after the applies: a mobile service
 // of 0.52.0 still obeys the policy's own off until it is gone.

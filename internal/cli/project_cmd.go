@@ -729,9 +729,13 @@ const rulesLaunchGeneration = 10
 const rulesSignatureGeneration = 11
 
 // rulesBriefGeneration is the rules generation that added the shaped task a
-// launch may carry (mobile plan task P5.4.3). It is the one below this
-// binary's: what the deploy adds over it is the phone's read of the live runs.
+// launch may carry (mobile plan task P5.4.3).
 const rulesBriefGeneration = 12
+
+// rulesLiveRunsGeneration is the rules generation that let a paired phone list
+// the live runs. It is the one below this binary's: what the deploy adds over it
+// is the phone-access switch.
+const rulesLiveRunsGeneration = 13
 
 // rulesMarkerOlderText is the sentence for the state between the two
 // generations: at or above PolicyRulesVersion and below RulesVersion. Nothing
@@ -762,11 +766,16 @@ const rulesBriefGeneration = 12
 // the tag a signing device carries and the typed launch it sends are new to it
 // (mobile identity-pairing task J5r), and one at rulesSignatureGeneration
 // already has those shapes and only the shaped task a launch may carry is new
-// to it (mobile plan task P5.4.3), and one at rulesBriefGeneration lacks only the
-// phone's read of the live runs.
+// to it (mobile plan task P5.4.3), and one at rulesBriefGeneration lacks the
+// phone's read of the live runs and what one at rulesLiveRunsGeneration lacks,
+// the phone-access switch.
 func rulesMarkerOlderText(gen int) string {
+	if gen >= rulesLiveRunsGeneration {
+		return fmt.Sprintf("the policy marker %s records generation %d, below the generation %d this Fugaro deploys: turning phone access off does not close the database to an altered phone app until 'fugaro update' runs from a Fugaro that deploys generation %d or newer; nothing else is affected",
+			projectpolicy.PathRulesMarker(), gen, projectpolicy.RulesVersion, projectpolicy.RulesVersion)
+	}
 	if gen >= rulesBriefGeneration {
-		return fmt.Sprintf("the policy marker %s records generation %d, below the generation %d this Fugaro deploys: paired phones cannot list the project's live runs until 'fugaro update' runs from a Fugaro that deploys generation %d or newer; nothing else is affected",
+		return fmt.Sprintf("the policy marker %s records generation %d, below the generation %d this Fugaro deploys: paired phones cannot list the project's live runs, and turning phone access off does not close the database to an altered app, until 'fugaro update' runs from a Fugaro that deploys generation %d or newer; nothing else is affected",
 			projectpolicy.PathRulesMarker(), gen, projectpolicy.RulesVersion, projectpolicy.RulesVersion)
 	}
 	if gen >= rulesSignatureGeneration {

@@ -1221,6 +1221,9 @@ func (r *initRun) deployDatabase(ctx context.Context, db *infra.DB, fp string, i
 		return false, err
 	}
 	if len(acts) > 0 {
+		if err := r.mobileSwitchBeforeRules(); err != nil {
+			return false, err
+		}
 		if err := db.Apply(ctx); err != nil {
 			return false, initErr(err)
 		}
