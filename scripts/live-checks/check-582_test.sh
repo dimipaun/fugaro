@@ -288,16 +288,18 @@ canon = "bitbucket/$repo"
 doc = {"project": "test", "policy": {
     "version": 3,
     "allow_repos": [canon],
-    "profiles": {"team": {"provider": "bitbucket", "allow_repos": ["bitbucket/bb-owner/*"],
+    "job_shapes": {"team": {"provider": "bitbucket", "allow_repos": ["bitbucket/bb-owner/*"],
                           "claude_accounts": ["team-a"]}},
     "bitbucket_token": {"proxy": True, "allow_repos": ["bitbucket/bb-owner/*"]},
     "budget": {"mode": "enforce"},
 }}
 bend = sys.argv[2]
 if bend == "no-profile":
-    doc["policy"]["profiles"]["team"]["allow_repos"] = ["bitbucket/someone-else/*"]
+    doc["policy"]["job_shapes"]["team"]["allow_repos"] = ["bitbucket/someone-else/*"]
+if bend == "old-name":
+    doc["policy"]["profiles"] = doc["policy"].pop("job_shapes")
 if bend == "two-profiles":
-    doc["policy"]["profiles"]["team-b"] = {"provider": "bitbucket", "allow_repos": ["bitbucket/bb-owner/*"]}
+    doc["policy"]["job_shapes"]["team-b"] = {"provider": "bitbucket", "allow_repos": ["bitbucket/bb-owner/*"]}
 if bend == "proxy-off":
     doc["policy"]["bitbucket_token"]["proxy"] = False
 if bend == "proxy-does-not-admit":
@@ -307,9 +309,9 @@ if bend == "github-beside":
     # writes no allow_repos of its own, so it falls back to the project's list —
     # and projectpolicy.Admits gates on the provider first, so it admits nothing
     # here and must not be read as the profile this check is about.
-    doc["policy"]["profiles"]["github-only"] = {"provider": "github"}
+    doc["policy"]["job_shapes"]["github-only"] = {"provider": "github"}
 if bend == "github-only":
-    doc["policy"]["profiles"] = {"github-only": {"provider": "github"}}
+    doc["policy"]["job_shapes"] = {"github-only": {"provider": "github"}}
 open(sys.argv[1], "w").write(json.dumps(doc))
 PY
 }
@@ -540,6 +542,16 @@ test_a_policy_that_admits_no_profile_is_a_finding() {
   expect_contains "$out" "NO profile" "a policy that admits no profile"
   expect_no_update "$(cat "$CALLS")" "a policy that admits no profile"
   expect_no_launch "$(cat "$CALLS")" "a policy that admits no profile"
+}
+
+test_a_policy_with_the_old_name_is_not_measured() {
+  case_dir old_name
+  policy_json "$answers/policy.json" old-name
+  run_check
+  expect_status "$status" 2 "a policy that says profiles"
+  expect_contains "$out" "the published policy has no job_shapes: run fugaro update" "a policy that says profiles"
+  expect_no_update "$(cat "$CALLS")" "a policy that says profiles"
+  expect_no_launch "$(cat "$CALLS")" "a policy that says profiles"
 }
 
 test_a_policy_that_admits_two_profiles_leaves_the_row_unmeasured() {
@@ -789,6 +801,7 @@ t test_a_project_that_is_not_the_sandbox_is_refused
 t test_a_belong_project_is_refused
 t test_a_doctor_that_does_not_answer_leaves_the_rows_unmeasured
 t test_a_policy_that_admits_no_profile_is_a_finding
+t test_a_policy_with_the_old_name_is_not_measured
 t test_a_policy_that_admits_two_profiles_leaves_the_row_unmeasured
 t test_a_profile_of_another_provider_does_not_admit_the_repository
 t test_a_policy_whose_only_profile_serves_another_provider_is_a_finding

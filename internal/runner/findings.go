@@ -13,7 +13,8 @@
 // with the words the review wrote for them and the key the record's own triage
 // entries carry (findingKey). A round a later fix resolved is not the round the
 // run ends on, so what is here is what was still open when the run stopped.
-// The ones set aside for a person's commit, in any round, are here too.
+// The ones set aside for a person's commit, in any round, are here too. A
+// finding is here once, with the highest severity a round gave it.
 
 package runner
 
@@ -23,6 +24,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -76,10 +78,17 @@ func encodeFindings(runID string, findings []Finding) ([]byte, error) {
 		Version: findingsVersion, Run: runID,
 		Findings: make([]findingsEntry, 0, len(findings)),
 	}
+	at := map[string]int{}
 	for _, f := range findings {
-		doc.Findings = append(doc.Findings, findingsEntry{
-			Severity: f.Severity, Path: f.File, Key: findingKey(f),
-		})
+		key := findingKey(f)
+		if i, ok := at[key]; ok {
+			if severityRank(f.Severity) < severityRank(doc.Findings[i].Severity) {
+				doc.Findings[i].Severity = f.Severity
+			}
+			continue
+		}
+		at[key] = len(doc.Findings)
+		doc.Findings = append(doc.Findings, findingsEntry{Severity: f.Severity, Path: f.File, Key: key})
 	}
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -87,6 +96,10 @@ func encodeFindings(runID string, findings []Finding) ([]byte, error) {
 	}
 	return append(data, '\n'), nil
 }
+
+// severityRank orders the severities, the worst lowest. A word outside the known
+// ones is the worst, because the merge gate refuses it.
+func severityRank(s string) int { return slices.Index(rigor.Labels, rigor.Label(s)) }
 
 // writeFindings writes this run's artifact, best effort: the record is the
 // run's own account and this file is a reading of it, so a write that fails

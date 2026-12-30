@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"text/tabwriter"
 	"time"
 
@@ -1283,6 +1284,7 @@ func planMerges(ctx context.Context, facts []plan.RunFact, repo string, bb func(
 		warn(fmt.Sprintf("%d more pull requests than the %d this read looks up: their tasks show merge unknown", skipped, planMaxLookups))
 	}
 	answers := make([]answer, len(urls))
+	var refused atomic.Pointer[watch.LookupRefused]
 	if bb != nil {
 		read := bb
 		// A job's Bitbucket URL must not send this read to another repository.
@@ -1290,7 +1292,12 @@ func planMerges(ctx context.Context, facts []plan.RunFact, repo string, bb func(
 			if !planSameRepo(ws+"/"+name, repo) {
 				return "", errors.New("another repository")
 			}
-			return read(ctx, ws, name, n)
+			state, err := read(ctx, ws, name, n)
+			var r *watch.LookupRefused
+			if errors.As(err, &r) {
+				refused.Store(r)
+			}
+			return state, err
 		}
 	}
 	pr := watch.NewPRState(watch.PRStateOptions{Bitbucket: bb})
@@ -1298,6 +1305,9 @@ func planMerges(ctx context.Context, facts []plan.RunFact, repo string, bb func(
 		m, k := pr.MergeNow(ctx, urls[i])
 		answers[i] = answer{merged: m, known: k}
 	})
+	if r := refused.Load(); r != nil {
+		warn("Bitbucket pull requests were not looked up: " + r.Reason)
+	}
 	for i, u := range urls {
 		byURL[u] = answers[i]
 	}

@@ -74,7 +74,7 @@
 #
 # Knobs, all read with a default so an unset shell runs it as written:
 # CHECK197_REPO (the GitHub sandbox repository whose own fugaro.yaml SELECTS the
-# job profile — that selection is what puts the run on the shared job, and a
+# job shape — that selection is what puts the run on the shared job, and a
 # repository whose file names no profile stays on its per-repository job and
 # stops this check with a FAIL that says so; default dimipaun/fugarosandbox,
 # this installation's GitHub sandbox repository);
@@ -616,9 +616,10 @@ elif cmd == "policy":
     if not isinstance(policy, dict):
         policy = {}
     project = policy.get("allow_repos") or []
-    profiles = policy.get("profiles") or {}
+    # `fugaro update` always publishes the block: without it nothing below was measured.
+    profiles = policy.get("job_shapes")
     if not isinstance(profiles, dict):
-        profiles = {}
+        sys.exit("the published policy has no job_shapes: run fugaro update")
     names = []
     for name in sorted(profiles):
         pr = profiles.get(name) or {}
@@ -759,7 +760,7 @@ guard_one_repo() { # guard_one_repo REPO KNOB
 }
 
 guard_inputs() {
-  [ -n "$REPO" ] || stop "CHECK197_REPO must name the sandbox GitHub repository whose own fugaro.yaml selects the job profile this check reads, as <workspace>/<repository>"
+  [ -n "$REPO" ] || stop "CHECK197_REPO must name the sandbox GitHub repository whose own fugaro.yaml selects the job shape this check reads, as <workspace>/<repository>"
   guard_one_repo "$REPO" CHECK197_REPO
   [ -n "$OUTSIDE" ] || stop "CHECK197_OUTSIDE is not set: export CHECK197_OUTSIDE=<workspace>/<repository>, a sandbox repository outside the profile"
   guard_one_repo "$OUTSIDE" CHECK197_OUTSIDE
@@ -991,7 +992,11 @@ step_policy() {
     POLICY_STOP=yes
     return 0
   fi
-  got=$(reader policy "$SCRATCH/policy.json" "$REPO")
+  if ! got=$(reader policy "$SCRATCH/policy.json" "$REPO" 2>"$SCRATCH/policy.reader.err"); then
+    fact policy FAIL "the published policy could not be used: $(last_lines "$SCRATCH/policy.reader.err")"
+    POLICY_STOP=yes
+    return 0
+  fi
   if [ "$(field_of proj_admits "$got")" != yes ]; then
     fact policy FAIL "the published policy does not admit ${REPO} to the PROJECT (its own allow_repos does not cover it), so no profile can admit it either and no run of it may be launched: add it with 'fugaro project repos add <the repository's canonical name>' and publish ('fugaro project policy publish'), then run this check again"
     POLICY_STOP=yes
@@ -1107,7 +1112,7 @@ step_run() { # step_run REPO LABEL
   if [ -z "$shared_job" ]; then
     unmeasured "job-$label" "the row of the ${label} run (${rid}) names no execution, so the job it ran on cannot be read: the execution path is the only place that job is written down. Read 'fugaro runs show ${rid} --repo ${repo}' — a run whose own record carries no execution is one whose job this row cannot read"
   elif [ ! -f "$SCRATCH/jobs.json" ] || ! grep -qxF -- "$shared_job" <<<"$(shared_of "$SHARED_PREFIX" | sed -n 's/^job=\([^ ]*\) .*/\1/p')"; then
-    fact "job-$label" FAIL "the ${label} run (${rid}) ran on the job '${shared_job}', which is not a shared project job of the profile '${PROFILE}' (their names are '${SHARED_PREFIX}…', and the installation's jobs of that profile are: $(shared_of "$SHARED_PREFIX" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | tr '\n' ' ' | sed 's/ *$//' | sed 's/^$/<none>/')). A run lands on a shared job only when the repository's own fugaro.yaml SELECTS the profile — 'jobs.profile' in ${repo}'s fugaro.yaml — and this installation deploys that profile's job. Make the repository select the profile (and re-apply: 'fugaro update'), then run this check again"
+    fact "job-$label" FAIL "the ${label} run (${rid}) ran on the job '${shared_job}', which is not a shared project job of the profile '${PROFILE}' (their names are '${SHARED_PREFIX}…', and the installation's jobs of that profile are: $(shared_of "$SHARED_PREFIX" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | tr '\n' ' ' | sed 's/ *$//' | sed 's/^$/<none>/')). A run lands on a shared job only when the repository's own fugaro.yaml SELECTS the profile — 'job_shape:' in ${repo}'s fugaro.yaml — and this installation deploys that profile's job. Make the repository select the profile (and re-apply: 'fugaro update'), then run this check again"
   else
     fact "job-$label" PASS "the ${label} run (${rid}) of ${repo} ran on the shared project job '${shared_job}', whose name is built from one of the policy's profiles ('${SHARED_PREFIX}…'), and not on a per-repository job"
   fi

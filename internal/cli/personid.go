@@ -174,8 +174,15 @@ type personMint struct {
 // an external account's, take the gcloud mint instead — that is the old path
 // word for word, its argv is chosen from the account gcloud would mint as, and
 // nothing that worked before stops working.
+//
+// It is also where the address is checked, when a published config named it
+// (checkSharedAddress): every person token starts here, so none leaves for an
+// address that is not the installation's own.
 func personIdentity(ctx context.Context, url, what string) (personMint, error) {
 	if err := checkTokenProjects(); err != nil {
+		return personMint{}, err
+	}
+	if err := checkSharedAddress(ctx, url); err != nil {
 		return personMint{}, err
 	}
 	cctx, cancel := context.WithTimeout(ctx, reviewIdentityTimeout)

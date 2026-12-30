@@ -813,6 +813,42 @@ func TestTickRecordsAMergeRefusalAsItsClosedCode(t *testing.T) {
 	}
 }
 
+// TestTickFilesNothingForAPersonsCommit: the item a triage's merge leaves names
+// no finding the run set aside for a person's commit, and is not filed for one alone.
+func TestTickFilesNothingForAPersonsCommit(t *testing.T) {
+	person := orchestrator.Finding{Severity: orchestrator.SeverityLow, Path: "docs/a.md", Key: "aaaaaaaaaaaaaaaa"}
+	other := orchestrator.Finding{Severity: orchestrator.SeverityMedium, Path: "docs/b.md", Key: "bbbbbbbbbbbbbbbb"}
+	for _, tc := range []struct {
+		name string
+		open []orchestrator.Finding
+		want string
+	}{
+		{"alone", []orchestrator.Finding{person}, ""},
+		{"beside another", []orchestrator.Finding{person, other}, "still open: medium."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := o6Now()
+			const runID = "20261106-090000-aaaa"
+			w, it := o6OpenItem("wi-old", runID, now.Add(-30*time.Hour), now.Add(-20*time.Hour))
+			h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
+			h.reader.reports = []orchestrator.RunReport{{RunID: runID, Started: true}}
+			stub := &triageStub{input: triageMergeable(runID, orchestrator.TriageAfter(rigor.Default))}
+			stub.input.Findings.List = tc.open
+			stub.input.Record.Deferred = runstore.NewDeferred([]runstore.DeferredFinding{
+				{Key: person.Key, Summary: "not asked for", Reason: "a person's commit", Source: runstore.TriageSourcePerson}})
+			h.tick.Triage = orchestrator.TriageSeams{Read: stub, Act: stub, Log: stub}
+			h.step()
+			if len(stub.merged) != 1 {
+				t.Fatalf("merged %d, want one", len(stub.merged))
+			}
+			got, filed := h.state().Item(runID + "-follow-up")
+			if filed != (tc.want != "") || !strings.Contains(got.Brief, tc.want) {
+				t.Errorf("filed %v with brief %q, want %q", filed, got.Brief, tc.want)
+			}
+		})
+	}
+}
+
 // TestTickNeverMergesAnAdoptedItemWithoutAPerson is D2702 at the second place
 // this package lands work: the long-run rule reads a run's inputs and never the
 // item they belong to, so an item the daemon adopted at start-up — the one
