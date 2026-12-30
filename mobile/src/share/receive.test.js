@@ -10,7 +10,7 @@
 // mailbox nor a send.
 //
 // The rest are the answers the acceptance asks for: a text or a file opens the
-// composer with the text loaded, under the `/fugaro:spec-to-pr` prefix, and
+// composer with the text loaded, under the `/fugaro:refine-spec` prefix, and
 // nothing is lost -- a shared file's text is read where the phone can read it
 // (its name is the fallback), and the owner's own draft is kept rather than
 // replaced. The payloads are synthetic, the shape `expo-share-intent` hands
@@ -73,10 +73,10 @@ test('the red step: a shared spec waits in the composer and is never sent', asyn
 
 test('the prefix is the one the acceptance names, verbatim', () => {
   // The acceptance (and this file's header) name the literal
-  // `/fugaro:spec-to-pr`, but every other assertion compares against the
+  // `/fugaro:refine-spec`, but every other assertion compares against the
   // imported constant -- so without this pin a rename of `SHARE_PREFIX` would
   // regress the one string the task is about and pass unseen.
-  assert.equal(SHARE_PREFIX, '/fugaro:spec-to-pr');
+  assert.equal(SHARE_PREFIX, '/fugaro:refine-spec');
 });
 
 // ---------------------------------------------------------------------------
