@@ -226,6 +226,15 @@ func TestMailboxSaysWhoMaySignWhenTheKeyRefuses(t *testing.T) {
 	if f.db.Value("mailbox/"+mailboxDeviceUID+"/heartbeat") != nil {
 		t.Error("a heartbeat was written unsigned")
 	}
+
+	mailboxTestSigners(t, status.Error(codes.PermissionDenied, "serviceusage.services.use denied"))
+	out, _, err = execute(t, "mailbox", "--once", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(mailboxJSON(t, out)["warnings"]); strings.Contains(got, mailboxMayNotSign) || !strings.Contains(got, "serviceusage") {
+		t.Errorf("a denial of something else reads %s, want its own cause", got)
+	}
 }
 
 // TestMailboxDeletedDeviceNodeEndsAcceptance is O6's "deleting the device node

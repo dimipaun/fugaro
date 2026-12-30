@@ -659,7 +659,7 @@ func mailboxKMSOptions(lc *localcfg.Config) []option.ClientOption {
 }
 
 // mailboxMayNotSign is what a login Cloud KMS refuses the consumer's key reads.
-const mailboxMayNotSign = "only a project admin may sign answers to phones. An admin: run `fugaro update`, then retry. Anyone else: ask an admin to run this"
+const mailboxMayNotSign = "this login may not sign answers to phones; only an admin in `fugaro user ls` may. Newly an admin: have a project owner run `fugaro update`"
 
 // mailboxNow is this process's own clock. The pass reads it for exactly two
 // things: the instant a take is decided at when the database has not answered
@@ -1383,7 +1383,12 @@ func (c *mailboxConsumer) pass(ctx context.Context, pairing mailboxPairing) (mai
 		// key for its replies and its heartbeat is J5c's KMS signer.
 		pass.lease = mailboxLease{State: string(mailbox.LeaseLost)}
 		if status.Code(err) == codes.PermissionDenied {
-			pass.notes = append(pass.notes, mailboxMayNotSign)
+			note := mailboxMayNotSign
+			// Any other denial, the quota project's for one, keeps its own words.
+			if !strings.Contains(err.Error(), "useToSign") {
+				note = "the heartbeat could not be signed, so nothing was acted on: " + safetext.OneLine(err.Error())
+			}
+			pass.notes = append(pass.notes, note)
 			return pass, nil
 		}
 		pass.notes = append(pass.notes, fmt.Sprintf("the heartbeat for %s could not be signed, so no lease was taken and nothing was acted on", pairing.uid))
