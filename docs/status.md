@@ -84,6 +84,7 @@ As of 2026-12-30 (US Eastern), after release 0.52.0: read from `main` at `9fc4bc
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
 | project-repos-add-shared-jobs | 4/4 | owner decision: the T1 `shared` marker fails closed; docs/project-repos-add-shared-jobs |
 | release-safety-audit | 19/19 | owner: TF2's `ci.yml` copy-in and Check 990 (on the first release carrying the canary); docs/release-safety-audit |
+| rename-profile | 11/11 | owner-run Check 1820, once the next release is out and before `brew upgrade` to it; docs/rename-profile |
 | required-version-stamp | 12/12 | lift L1 of the repo-coupling audit, then L8 |
 | review-levels-ab-jobmax | about 31/34 | owner T3.2 (the store privacy forms) and T4 (Terms §7.3, with counsel); owner-run Checks 270 (a Critical run whose L3 rejects once), 271 (a scrubbed console crash report) and 272 (the app's crash reports before pairing; its paired half waits on mobile-identity-pairing M2 and M3); model-ab-testing's Check 211, until which U4's miss rate stays `unreliable` |
 | rigor-modes | about 46/48 | owner-run T7.3 (this repository's own rigor block) and T8.2 (Check 127) |
@@ -114,7 +115,6 @@ As of 2026-12-30 (US Eastern), after release 0.52.0: read from `main` at `9fc4bc
 | Spec | Merged | Left |
 | --- | --- | --- |
 | mobile-identity-pairing | about 58/59 | S5 (Google, Microsoft and Apple sign-in) waits on owner-run Check 733; owner-run Checks 731 to 736; pairing opens in the release that ships the app |
-| rename-profile | 9/11 | U2 (a local agent's build), then N1; no release may be cut before U2 is on `main` (#7496); owner-run Check 1820, before `brew upgrade` to the release; D5490–D5497 answered; docs/rename-profile |
 
 ## Work in progress (WIP)
 
