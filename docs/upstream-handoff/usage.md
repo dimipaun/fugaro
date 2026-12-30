@@ -30,7 +30,41 @@ See [SECURITY.md](../../SECURITY.md) for what a publication secret is exposed to
 fugaro run --task-file task.md --publish client-lib
 ```
 
-Publishing happens only when the run ends `ready`, and never changes its outcome. `fugaro runs show` lists each name as `published`, `reused` (this chain already published that version for that commit) or `failed`. A cloud run whose agent ran unfenced records `failed`. A follow-up keeps its pull request's list. Review, artifact and change-set launches refuse `--publish`.
+Publishing happens when the run ends `ready`, or [while the agent works](#publish-early), and never changes its outcome. `fugaro runs show` lists each name as `published`, `reused` (this chain already published that version for that commit) or `failed`. A cloud run whose agent ran unfenced records `failed`. A follow-up keeps its pull request's list. Review, artifact and change-set launches refuse `--publish`.
+
+## Publish early
+
+A downstream can start before the upstream run ends. Add `publish_at` to the entry:
+
+```yaml
+publications:
+  - names: [client-lib]
+    publish_at: on_request
+    version:
+      - ./scripts/prerelease-version.sh
+    build:
+      - ./scripts/publish-prerelease.sh
+```
+
+- `on_request` publishes when the agent asks, and again at the end if the final commit has another version. `ready`, the default, publishes only at the end.
+- `on_request` refuses a secret with `file: true`: pass it as a variable.
+- Add the key after `fugaro update`: older versions refuse a `fugaro.yaml` or project layer with `publish_at`.
+
+Launch with `--publish client-lib`, and say in the brief when to publish:
+
+```markdown
+Publish `client-lib` early, once its public API is final and its tests pass.
+Then carry on with the server. Publish it again if you change that API.
+```
+
+Fugaro tells the agent how to ask. It pushes the commit, then runs `version` and `build` on it while the agent carries on.
+
+- **A clean checkout.** An early build has only the commit's files: no installed dependencies, nothing uncommitted. Git LFS files are pointers. `version` and `build` must work from that.
+- **Limits.** One early build runs at a time, for at most 15 minutes, beside the agent. If the job runs out of memory, raise its `resources`.
+- **First runs only.** A follow-up publishes at the end. So does a run with `git.pr.checkpoints` or `git.pr.early_draft` off.
+- **All names of an entry.** Asking for one publishes them all.
+- **A failure** is recorded as `failed`. That commit is not tried again early; the end of a `ready` run publishes.
+- **What stays.** A version published early stays recorded if the run does not end `ready`, or if the publish at the end fails.
 
 ## Take a version
 
@@ -38,7 +72,7 @@ Publishing happens only when the run ends `ready`, and never changes its outcome
 fugaro run --task-file task.md --publication-from <run-id>:client-lib
 ```
 
-The agent and the build, test, lint and fix commands get `FUGARO_PUBLICATION_CLIENT_LIB_VERSION`. A name that is not `published` or `reused` is refused.
+The agent and the build, test, lint and fix commands get `FUGARO_PUBLICATION_CLIENT_LIB_VERSION`. A name that is not `published` or `reused` is refused. The upstream run may still be going.
 
 ## A prerelease gate
 
@@ -60,6 +94,7 @@ publications:
 ```
 
 - The last non-empty line of its last command is the released version. Print nothing while there is none.
+- It may be asked about a prerelease that a later one replaced. Answer with the release that holds that work, even when the merge squashed its commit.
 - It is read from the upstream's default branch and runs in the downstream's job, for at most 2 minutes.
 - It gets only `PATH`, `LANG`, an empty `HOME` and `FUGARO_PUBLICATION_CLIENT_LIB_VERSION` (the prerelease). It needs a shell and an HTTP client, and no `mise` tools.
 - The downstream image's `egress` must reach the registry it asks.
@@ -71,6 +106,13 @@ publications:
 ## Waiting on the upstream
 
 A run on another pull request's publication adds `Waits on: owner/name#N (publication client-lib <version>)` to its own pull request, and `fugaro runs show` lists it. Its agent is told never to change that version. The `landing` skill does not land it until the upstream is merged and the pin bumped.
+
+## A superseded version
+
+An upstream that publishes again leaves its downstream on the older version. The downstream keeps its pin, and the bump replaces it after the merge.
+
+- `fugaro runs show` on the downstream prints `Superseded: client-lib 2.0.0-a by 2.0.0-b`; `--json` lists it under `superseded`.
+- An orchestrator item gets the note `client-lib 2.0.0-a is superseded by 2.0.0-b; the release bump will replace it`. A bump, or a retry on the newer version, clears it.
 
 ## The bump
 
@@ -106,5 +148,6 @@ It takes no task text, and adds the upstream to `--context` (the project's `allo
 These are only the hand-off fields; a new item also needs its title, repository, recipe, rigor tier and brief.
 
 - `b` starts once `a` is in `review`; a plain `depends_on` still waits for the merge.
+- With `publications_from` and no `@item:a`, `b` can start while `a` runs, once `a` has a pull request and has published every name `b` takes. Until then `b` waits, even if an early publish failed.
 - `@item:a` pins `a`'s pushed commit, or the default branch once `a` is merged. `acme/library` must be `a`'s repository.
-- If `a` is cancelled, fails for good or does not publish the name, `b` goes to a person.
+- If `a` is cancelled, fails for good or ends without publishing the name, `b` goes to a person.
