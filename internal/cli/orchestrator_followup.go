@@ -77,7 +77,7 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	}
 	if stored != nil && stored.PreviousRunNewest && !l.chain.PreviousNewest {
 		// A newer run stays newer, while a doubt of the listing passes by itself.
-		if newest := l.chain.Runs[0]; newest.RunID != l.chain.Previous.RunID {
+		if newest := l.chain.newest(); newest.RunID != l.chain.Previous.RunID {
 			return followUpRefused(staleRunID{userErr("run %s on PR #%d is newer than the one run %s follows", task.ShortRun(newest.RunID), req.Spec.PR, task.ShortRun(req.RunID))})
 		}
 		return followUpBusy(userErr("a run on PR #%d may be newer than the one run %s follows", req.Spec.PR, task.ShortRun(req.RunID)))
@@ -106,8 +106,7 @@ func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, 
 	pr := req.Spec.PR
 	busy := func(format string, a ...any) error { return followUpBusy(userErr(format, a...)) }
 	for _, row := range l.chain.Runs {
-		// A run cancelled before it wrote a record did nothing to the pull request.
-		if row.Status == runview.StatusUnlaunched || row.Status == string(runstore.StatusCancelled) && row.StartedAt == nil {
+		if row.Status == runview.StatusUnlaunched || cancelledUnstarted(row) {
 			continue
 		}
 		spec, err := readTask(ctx, l.env, slug, row.RunID)
