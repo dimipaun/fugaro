@@ -140,8 +140,9 @@ func TestRelayCountsRepeatedCommand(t *testing.T) {
 // loaded, in order and once each. Claude Code 2.1.283 -- the version
 // images/base/Dockerfile pins -- emits that list in init: testdata/
 // stream-skills.jsonl is that event (its volatile identity fields, the
-// session id, cwd, model and home paths, replaced), followed by a
-// repository skill by name and a plugin's by "plugin:name". An init that
+// session id, cwd, model and home paths, replaced, and its slash_commands
+// trimmed), followed by two hand-written Skill calls: a repository skill by
+// name and a plugin's by "plugin:name". An init that
 // carries no list leaves SkillsKnown false, and then a skill it never
 // mentions is unknown, not missing (spec R5, U1).
 func TestRelaySkills(t *testing.T) {
@@ -222,6 +223,27 @@ func TestRelaySkills(t *testing.T) {
 		}
 		if got, want := r.SkillsLoaded, []string{"edge-review"}; !slices.Equal(got, want) {
 			t.Errorf("SkillsLoaded = %v, want %v: a load is still recorded without a list", got, want)
+		}
+	})
+
+	t.Run("a skills field of another shape loses no event", func(t *testing.T) {
+		shape := `"skills":[{"name":"edge-review"}]`
+		var buf bytes.Buffer
+		r := NewRelay(slog.New(slog.NewJSONHandler(&buf, nil)), nil)
+		for _, l := range []string{
+			`{"type":"system","subtype":"init","session_id":"s1","model":"m",` + shape + `}`,
+			`{` + shape + `,` + skill("null", "edge-review")[1:],
+		} {
+			_, _ = r.Write([]byte(l + "\n"))
+		}
+		if r.SkillsKnown || r.Skills != nil {
+			t.Errorf("Skills = %v (known %v), want unknown", r.Skills, r.SkillsKnown)
+		}
+		if !strings.Contains(buf.String(), "session s1") {
+			t.Errorf("the init event was dropped:\n%s", buf.String())
+		}
+		if got, want := r.SkillsLoaded, []string{"edge-review"}; !slices.Equal(got, want) {
+			t.Errorf("SkillsLoaded = %v, want %v", got, want)
 		}
 	})
 }
