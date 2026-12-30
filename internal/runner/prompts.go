@@ -112,6 +112,9 @@ type PromptData struct {
 	// KnownFailuresNonce fences their names. The run draws it once, so its
 	// stages share one system prompt; "" draws a fresh one.
 	KnownFailuresNonce string
+	// EarlyPublish are the names the agent may ask to have published while it
+	// works (earlyPublishNames).
+	EarlyPublish []string
 }
 
 // imageReadKinds is the kinds agent.ImageBlockExtensions names, spelled as the
@@ -348,6 +351,10 @@ func SystemPrompt(d PromptData, instructions, persona string) string {
 		}
 	}
 	lines = append(lines, fmt.Sprintf("- Tell Fugaro what you found out about the order of the work by writing %s/%s, which is outside your checkout: a JSON object with `blocks` (the items that must wait for this run) and `needed` (the items this run found it needed first), each a list of entries naming a plan task as `plan_task`, or a path your change touches as `path`, with a one-line `reason`. Fugaro reads it when the run ends, and a file that is missing or unreadable changes nothing.", d.StateDir, discoveredFile))
+	if len(d.EarlyPublish) > 0 {
+		lines = append(lines, fmt.Sprintf("- When your task says to publish `%s` early, commit that part, then write %s/%s, which is outside your checkout: one JSON object from the name to the full commit ID `git rev-parse HEAD` prints, such as `{\"%s\": \"<full commit ID>\"}`. Fugaro publishes that commit in the background, so carry on without waiting. If you later change what you published, commit it and write the file again with the new commit ID.",
+			strings.Join(d.EarlyPublish, "`, `"), d.StateDir, publishRequestFile, d.EarlyPublish[0]))
+	}
 	s := strings.Join(lines, "\n") + "\n"
 	if strings.TrimSpace(d.Promote) != "" {
 		// The promote brief comes after the rules and before the repository's

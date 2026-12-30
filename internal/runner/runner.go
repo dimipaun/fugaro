@@ -5424,6 +5424,7 @@ func (r *run) systemPromptData() PromptData {
 		// why denyBinaryReads' review half cannot reach it (D2014).
 		NoImageReads:      r.denyBinaryReads("implement"),
 		PublicationInputs: r.spec.PublicationInputs,
+		EarlyPublish:      r.earlyPublishNames(), // none in a follow-up, which a rebase always is
 		ReleaseBump:       r.spec.ReleaseBump, Released: r.released}
 	if k := r.spec.KnownFailures; k != nil {
 		r.knownNonce = cmp.Or(r.knownNonce, followup.NewNonce())
