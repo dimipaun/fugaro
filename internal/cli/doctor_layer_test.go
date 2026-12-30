@@ -198,7 +198,7 @@ default_template: svc
 	rf := resolvedLayerFixture(t, ctx, lc, dir)
 
 	c := layerCheck(doctorLayerChecks(ctx, lc, dir, rf), "image-config-"+config.ImplicitWorkflow)
-	if c == nil || !strings.Contains(c.Problem, "its base comes from default") || !strings.Contains(c.Problem, "its image settings from template svc, repo") {
+	if c == nil || !strings.Contains(c.Problem, "its base comes from default") || !strings.Contains(c.Problem, "its image settings from repo, template svc") {
 		t.Fatalf("check %+v", c)
 	}
 }
@@ -342,7 +342,7 @@ func TestDoctorLayerUnknownWhenBucketUnreachable(t *testing.T) {
 //
 // Mutation (run, restore): reverse the sorted slice before joining it
 // (`s := slices.Sorted(...); slices.Reverse(s)`), and this test fails: the
-// message lists "repo, template zzz" instead of "template zzz, repo".
+// message lists "template zzz, repo" instead of "repo, template zzz".
 func TestImageConfigReasonSortsMultipleSources(t *testing.T) {
 	res := &config.Resolution{Sources: map[string]string{
 		"workflows.default.base":        config.SourceDefault,
@@ -350,7 +350,7 @@ func TestImageConfigReasonSortsMultipleSources(t *testing.T) {
 		"workflows.default.image.setup": config.SourceTemplate("zzz"),
 	}}
 	got := imageConfigReason(res, "default")
-	want := "its base comes from default and its image settings from template zzz, repo"
+	want := "its base comes from default and its image settings from repo, template zzz"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}

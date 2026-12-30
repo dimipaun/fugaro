@@ -246,6 +246,10 @@ layer.defaults.rigor.default	open:writer-unproven
 layer.defaults.rigor.repos	open:writer-unproven
 layer.gcp_project	label:file
 layer.preflight	label:file
+layer.project	label:file
+layer.security.patterns.secret.category	open:writer-unproven
+layer.security.patterns.secret.match	open:writer-unproven
+layer.security.patterns.secret.name	open:writer-unproven
 layer.templates.web.base	open:writer-unproven
 layer.templates.web.cache.conformance.key	open:writer-unproven
 layer.templates.web.cache.conformance.paths	open:writer-unproven
@@ -273,10 +277,6 @@ layer.templates.web.rebuild.paths	open:writer-unproven
 layer.templates.web.secrets.conformance.env	open:no-writer
 layer.templates.web.secrets.conformance.file	open:no-writer
 layer.templates.web.secrets.conformance.name	open:no-writer
-layer.project	label:file
-layer.security.patterns.secret.category	open:writer-unproven
-layer.security.patterns.secret.match	open:writer-unproven
-layer.security.patterns.secret.name	open:writer-unproven
 layer.version	label:file
 layer_generation	label:plumbing
 local.gcp_project	label:plumbing
@@ -333,7 +333,6 @@ pools.conformance.principal.kind	open:writer-unproven
 pools.conformance.rule	open:writer-unproven
 pools.conformance.strategy	open:writer-unproven
 pools.conformance.threshold	open:no-writer
-template	label:file
 project	label:file
 project_config_generation	label:plumbing
 project_secrets.CONFORMANCE.allow_data_to	open:no-writer
@@ -367,6 +366,7 @@ scheduler_region	label:plumbing
 secret_expires	open:writer-unproven
 security.patterns	open:writer-unproven
 setup_pending	label:plumbing
+template	label:file
 terraform.admins	label:plumbing
 terraform.alert_email	label:plumbing
 terraform.budget_admins	label:plumbing
@@ -395,9 +395,9 @@ workflows.web.image.setup	open:writer-unproven
 workflows.web.image.tools	open:writer-unproven
 workflows.web.known_failures.max	open:writer-unproven
 workflows.web.needs	open:writer-unproven
-workflows.web.template	open:writer-unproven
 workflows.web.publications	open:no-writer
 workflows.web.rebuild.paths	open:writer-unproven
+workflows.web.template	open:writer-unproven
 workspace	open:no-writer
 workspace_cap.monthly	open:no-writer
 workspace_members.main.database_region	open:no-writer
