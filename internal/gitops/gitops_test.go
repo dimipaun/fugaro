@@ -1912,7 +1912,7 @@ func TestRemoteTipRefusesAnUnsafeOriginURL(t *testing.T) {
 	testutil.Git(t, repo.Dir, "config", "protocol.ext.allow", "always")
 	for _, url := range []string{"--upload-pack=touch " + marker, "ext::sh -c 'touch " + marker + "'"} {
 		testutil.Git(t, repo.Dir, "config", "remote.origin.url", url)
-		if tip, err := repo.RemoteTip(ctx, "main"); tip != "" || !errors.Is(err, errUnsafeURL) || strings.Contains(err.Error(), "push") {
+		if tip, err := repo.RemoteTip(ctx, "main"); tip != "" || !errors.Is(err, errUnsafeURL) || !strings.HasPrefix(err.Error(), "refusing origin's URL: ") || strings.Contains(err.Error(), "push") {
 			t.Errorf("url %q: RemoteTip = %q, %v", url, tip, err)
 		}
 	}

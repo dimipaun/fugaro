@@ -14,8 +14,9 @@ import (
 // errCancelNow is a push not made because of fugaro cancel --now.
 var errCancelNow = errors.New("not pushed: " + cancelNowPrefix)
 
-// settleTimeout bounds the reads of the remote after a push was cut short: a
-// stopped container has about 10 seconds, and its ending is still to be saved.
+// settleTimeout bounds the reads of the remote after a push that failed without
+// a refusal: a stopped container has about 10 seconds, and its ending is still
+// to be saved.
 const (
 	settleTimeout = 3 * time.Second
 	settlePoll    = 500 * time.Millisecond
@@ -39,11 +40,14 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	err = do()
 	landed, cut := err == nil, err != nil && (ctx.Err() != nil || !pushRefused(err))
 	if cut {
-		var serr error
-		if landed, serr = r.settlePush(ctx, sha); serr != nil {
-			r.d.Log.Warn("reading the branch after a push was cut short failed; it may have landed", "err", r.redact(serr.Error()))
+		tip, serr := r.settlePush(ctx, sha)
+		if serr != nil {
+			r.d.Log.Warn("a push failed and the branch could not be read; it may have landed", "err", r.redact(serr.Error()))
 			return err
 		}
+		landed = tip == sha
+		// Over someone else's commit the push's lease can no longer hold.
+		cut = !errors.Is(err, gitops.ErrForeignTip) || tip == "" || tip == r.rec.PushedHead || r.follow != nil && tip == r.follow.startSHA
 	}
 	r.rec.PushingHead = ""
 	switch {
@@ -54,6 +58,9 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	}
 	r.save(ctx)
 	if landed && ctx.Err() == nil {
+		if err != nil {
+			r.d.Log.Warn("a push failed but landed; carrying on", "sha", shortSHA(sha), "err", r.redact(err.Error()))
+		}
 		return nil
 	}
 	return err
@@ -61,33 +68,38 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 
 // pushRefused reports whether err says the push did not land. ErrForeignTip
 // does not: PushExisting also returns it when its own push landed and the
-// connection dropped.
+// connection dropped. After ErrLFSUpload the branch can be at the commit only
+// by the agent's own push, without its LFS objects.
 func pushRefused(err error) bool {
 	var rej *gitops.PushRejected
-	return errors.As(err, &rej) || errors.Is(err, gitops.ErrBranchGone) || errors.Is(err, gitops.ErrNotFastForward)
+	return errors.As(err, &rej) || errors.Is(err, gitops.ErrBranchGone) || errors.Is(err, gitops.ErrNotFastForward) || errors.Is(err, gitops.ErrLFSUpload)
 }
 
-// settlePush asks the remote whether a push of sha that was cut short landed,
-// again until settleTimeout, since the host may still be applying it and a read
-// can fail in passing. An error is a remote that never answered.
+// settlePush is the branch's tip on the remote after a push of sha that failed:
+// it reads until that is sha or settleTimeout passes, since the host may still
+// be applying it and a read can fail in passing. An error is a remote that never
+// answered.
 // shortcut: a push applied later than settleTimeout reads as not landed, and
 // only cut_head names it; wait longer only if the container's time allows it.
-func (r *run) settlePush(ctx context.Context, sha string) (landed bool, err error) {
+func (r *run) settlePush(ctx context.Context, sha string) (tip string, err error) {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
+	// A killed read's own child can hold its output open past settleTimeout.
+	repo := *r.repo
+	repo.WaitDelay = 100 * time.Millisecond
 	for read := false; ; {
-		tip, rerr := r.repo.RemoteTip(sctx, r.rec.Branch)
+		now, rerr := repo.RemoteTip(sctx, r.rec.Branch)
 		switch {
-		case rerr == nil && tip == sha:
-			return true, nil
+		case rerr == nil && now == sha:
+			return now, nil
 		case rerr == nil:
-			read, err = true, nil
+			tip, read, err = now, true, nil
 		case !read:
 			err = rerr
 		}
 		select {
 		case <-sctx.Done():
-			return false, err
+			return tip, err
 		case <-time.After(settlePoll):
 		}
 	}

@@ -5542,7 +5542,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// plain cancel — a halt may have landed first and must not be
 			// lost as an infra_error.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			// A cancel landing mid-command (verify.Run / procgroup.Run)
@@ -5566,7 +5566,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// which checks haltValue() at its own top). A halt ends the run
 			// regardless of follow-up status.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			if r.follow == nil {
@@ -5615,7 +5615,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// A halt recorded while the step read or committed outranks the
 			// error, exactly as it does around the check gate.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			if errors.Is(context.Cause(ctx), ErrCancelled) && r.markCancelled() {
@@ -5632,7 +5632,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// review round follows this path to check it (g.Clean's own
 			// haltValue check is the same guard on the same race).
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 			}
 			return // nothing was due: the step ended the run with no pull request
 		}
@@ -5656,7 +5656,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			// error, exactly as it does around the check gate and the digest
 			// step.
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 				return
 			}
 			if errors.Is(context.Cause(ctx), ErrCancelled) && r.markCancelled() {
@@ -5668,7 +5668,7 @@ func (r *run) agentLoop(ctx context.Context) {
 		}
 		if r.skipPR {
 			if h := r.haltValue(); h != nil {
-				r.endHalted(ctx, h)
+				r.endHalted(ctx, h, "")
 			}
 			return // nothing differed: the step ended the run with no pull request
 		}
@@ -7993,8 +7993,8 @@ func (r *run) skippable(ctx, stageCtx context.Context) bool {
 	return ctx.Err() == nil && !r.budget.Exhausted() && !errors.Is(cause, ErrCancelled) && !errors.Is(cause, errSidecarDead)
 }
 
-// stageReason turns an "interrupted" stage reason into the cancel --now one
-// when the cancel marker is there: cancel --now writes the marker, then stops
+// stageReason turns an "interrupted" stage reason into the cancel's when
+// the cancel marker is there: cancel --now writes the marker, then stops
 // the execution, so the runner gets SIGTERM before its poll sees the marker.
 // Any other reason, and the recorded status, are left as they are.
 func (r *run) stageReason(ctx context.Context, name, reason string) string {
@@ -8013,7 +8013,11 @@ func (r *run) stageReason(ctx context.Context, name, reason string) string {
 func (r *run) cancelledBy(ctx context.Context) string {
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusCallTimeout)
 	defer cancel()
-	if now, _ := r.d.Store.CancelNowRequested(cctx); now {
+	now, err := r.d.Store.CancelNowRequested(cctx)
+	if err != nil {
+		r.d.Log.Warn("reading the cancel marker failed; a cancel --now may be recorded as a plain one", "err", r.redact(err.Error()))
+	}
+	if now {
 		return cancelNowPrefix
 	}
 	if marked, _ := r.d.Store.CancelRequested(cctx); marked || r.isCancelled() {
