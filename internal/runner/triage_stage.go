@@ -158,7 +158,10 @@ func (r *run) triageUnserved() bool {
 // findings the round still blocks on, the ones a judge deferred, and whether a
 // judge was asked at all.
 type triageOutcome struct {
-	// Judged is false where the stage did not run — the switch is off, the mode
+	// Judged is true too where no judge was asked and a person's findings left
+	// the round (deferPersonFindings): Blocking is then the rest of it.
+	//
+	// It is false where the stage did not run — the switch is off, the mode
 	// is POC, Critical or Hotfix, or the repository never opted in to modes at
 	// all — and every field below is empty then. The loops read it to tell "this
 	// round's findings are all deferred" from "no judge was asked", which is
@@ -248,9 +251,19 @@ func triageOutcomeOf(v Verdict, out triage.Outcome) triageOutcome {
 // bounce runs a level's numbering again from 1 (D727), and the ordinal this
 // function hands the stage is the round's own place in the record
 // (r.triageRounds), which is what the report's row marks are keyed on.
+//
+// The findings that call a person's commit out of scope leave the round before
+// anything else reads it, in every mode and with or without a judge.
 func (r *run) triageRound(ctx context.Context, round int, level policy.Level, v Verdict) (triageOutcome, bool) {
+	v, person := r.deferPersonFindings(ctx, level, v)
+	if person > 0 && len(v.Findings) == 0 {
+		return triageOutcome{Judged: true, AllDeferred: true}, true
+	}
 	if !r.triageOn() {
 		r.forgetRoundDeferred(ctx, v)
+		if person > 0 {
+			return triageOutcome{Judged: true, Blocking: v.Findings}, true
+		}
 		return triageOutcome{}, true
 	}
 	mode := r.reachedRigor()

@@ -768,7 +768,10 @@ func toleratedSection(rec *runstore.Record) string {
 		// nothing.
 		last = decidingRound(rec.Reviews, ac.Round)
 	}
-	if last == nil || tf.Total != last.Findings {
+	// The record's count also holds the findings about a person's commit, which
+	// no mode tolerates, so a round that has some is whole when the run is ready.
+	_, person := rec.Deferred.Split()
+	if last == nil || tf.Total != last.Findings && (person == nil || rec.Outcome != runstore.OutcomeReady) {
 		return ""
 	}
 	var b strings.Builder
@@ -813,12 +816,20 @@ func toleratedSection(rec *runstore.Record) string {
 // — and for a block holding no entry, which a hand-edited record can carry: a
 // section over an empty list would claim a decision no run made.
 func deferralsSection(rec *runstore.Record) string {
-	df := rec.Deferred
-	if df == nil || len(df.Findings) == 0 {
-		return ""
+	df, person := rec.Deferred.Split()
+	out := ""
+	if df != nil && len(df.Findings) > 0 {
+		out = "#### Deferred (follow-ups)\n\n" + deferralLines(df) + "\n" + followupsLine(rec.RunID) + "\n"
 	}
-	return "#### Deferred (follow-ups)\n\n" + deferralLines(df) + "\n" + followupsLine(rec.RunID) + "\n"
+	if person != nil {
+		out += "#### " + personDeferralsHead + "\n\n" + deferralLines(person) + "\n"
+	}
+	return out
 }
+
+// personDeferralsHead heads the findings about a person's commits, which are
+// listed apart because `fugaro followups` files the other list and not this.
+const personDeferralsHead = "On a person's commits (not filed as follow-ups)"
 
 // deferralLines is one line per finding whose deferral took effect: the key it
 // is known by (the one a follow-up task carries), the reviewer's own summary

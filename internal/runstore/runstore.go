@@ -783,6 +783,10 @@ const (
 	// triage budget defers the findings it could not judge, and this is the
 	// source that says the deferral is the cap's rather than anyone's call.
 	TriageSourceCap TriageSource = "cap"
+	// TriageSourcePerson is a finding about the task's scope on a file only a
+	// person's commits changed (docs/persons-commits, R7). No judge placed it, no
+	// triage round carries it, and no follow-up is filed for it.
+	TriageSourcePerson TriageSource = "person"
 )
 
 // The causes a triage round records that are not a service's own words
@@ -1118,7 +1122,7 @@ type DeferredFinding struct {
 	// the others that carry it, empty for a finding that is its own task.
 	Group string `json:"group,omitempty"`
 	// Source is where the deferral came from: the judge's word, the table's
-	// tolerance, or the cap's.
+	// tolerance, the cap's, or a person's commit (TriageSourcePerson).
 	Source TriageSource `json:"source"`
 }
 
@@ -1129,14 +1133,14 @@ type DeferredFinding struct {
 // deferred, the summary is clipped to MaxToleratedTitle and the reason and the
 // group to MaxTriageLine, and an entry a follow-up cannot be built from is
 // dropped: one with no key, no summary, no reason, or a source outside the
-// four.
+// four and TriageSourcePerson.
 func NewDeferred(findings []DeferredFinding) *DeferredFindings {
 	if len(findings) == 0 {
 		return nil
 	}
 	df := &DeferredFindings{Findings: []DeferredFinding{}, Total: len(findings)}
 	for _, f := range findings {
-		if f.Key == "" || f.Summary == "" || f.Reason == "" || !knownSource(f.Source) {
+		if f.Key == "" || f.Summary == "" || f.Reason == "" || !knownSource(f.Source) && f.Source != TriageSourcePerson {
 			continue
 		}
 		if len(df.Findings) >= MaxDeferred {
@@ -1150,6 +1154,29 @@ func NewDeferred(findings []DeferredFinding) *DeferredFindings {
 		return nil
 	}
 	return df
+}
+
+// Split parts the deferrals a follow-up is filed for from the ones about a
+// person's commit, which no command files. person is nil when there are none.
+func (d *DeferredFindings) Split() (followUps, person *DeferredFindings) {
+	if d == nil {
+		return nil, nil
+	}
+	var filed, own []DeferredFinding
+	for _, f := range d.Findings {
+		if f.Source == TriageSourcePerson {
+			own = append(own, f)
+		} else {
+			filed = append(filed, f)
+		}
+	}
+	if len(own) == 0 {
+		return d, nil
+	}
+	if len(filed) > 0 {
+		followUps = &DeferredFindings{Findings: filed, Total: d.Total - len(own)}
+	}
+	return followUps, &DeferredFindings{Findings: own, Total: len(own)}
 }
 
 // knownVerdict and knownSource are the two vocabularies' membership tests, the
