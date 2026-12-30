@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -102,6 +103,26 @@ func TestUndone(t *testing.T) {
 		}
 		return out
 	}
+	guard := func(name string) []string { return []string{"  if " + name + " == nil {", "    return", "  }"} }
+	// calls are two functions, each with a guard or none.
+	calls := func(inA, inB []string) []string {
+		return slices.Concat([]string{"func a() {"}, inA, []string{"  x()", "}", "", "func b() {"}, inB, []string{"  y()", "}", ""})
+	}
+	// methods is calls in a class, its braces on their own lines.
+	methods := func(inA, inB []string) []string {
+		return slices.Concat([]string{"class C", "{", "  a()", "  {"}, inA, []string{"    x()", "  }", "", "  b()", "  {"}, inB, []string{"    y()", "  }", "}"})
+	}
+	deep := []string{"    if u == nil", "    {", "      return", "    }"}
+	testFile := func(name string, body ...string) string {
+		return fileOf(slices.Concat([]string{"package p", "", `import "testing"`, ""}, goFunc("Test"+name+"(t *testing.T)", append([]string{"  t.Helper()"}, body...)...)))
+	}
+	// small is a tree of a file there before, whose boilerplate others share.
+	small := func(files tree) tree {
+		out := tree{"f": testFile("F", "  f(t)")}
+		maps.Copy(out, files)
+		return out
+	}
+	mine := testFile("Mine", "  mine(t)")
 	line := func(l string) tree { return f(e(map[int]string{10: l})) }
 	onOneLine := []commit{p(line("a")), r(line("b")), p(line("c"))}
 	onNewLine := []commit{p(f(with(base, 10, "a"))), r(f(with(base, 10, "b"))), p(f(with(base, 10, "c")))}
@@ -173,6 +194,16 @@ func TestUndone(t *testing.T) {
 			f(slices.Concat(goFunc("z", "  q()"), goFunc("mine", "  one()", "  two()", "  three()"), src)), false},
 		{"the person's own move put back", f(imports("a", "b", "c")), []commit{p(f(imports("c", "a", "b")))}, f(imports("a", "b", "c")), true},
 		{"a value put back, the same one set elsewhere", f(base), []commit{p(f(e(map[int]string{10: "ten"})))}, f(e(map[int]string{30: "ten"})), true},
+		// Moved to where it does not do what it did (#7492).
+		{"a guard dropped, the same added to another function", f(calls(nil, nil)), []commit{p(f(calls(nil, guard("u"))))}, f(calls(guard("u"), nil)), true},
+		{"the same, a guard like it there already", f(slices.Concat(calls(nil, nil), goFunc("c", guard("u")...))),
+			[]commit{p(f(slices.Concat(calls(nil, guard("u")), goFunc("c", guard("u")...))))}, f(slices.Concat(calls(guard("u"), nil), goFunc("c", guard("u")...))), true},
+		{"the same, braces on their own lines", f(methods(nil, nil)), []commit{p(f(methods(nil, deep)))}, f(methods(deep, nil)), true},
+		{"a common line dropped, the same added elsewhere", f(with(base, 5, "new")), []commit{p(f(with(with(base, 10, "new"), 5, "new")))}, f(with(with(base, 30, "new"), 5, "new")), true},
+		{"a guard moved within its function", f(calls(nil, nil)), []commit{p(f(calls(nil, guard("u"))))},
+			f(slices.Concat([]string{"func a() {", "  x()", "}", "", "func b() {", "  y()"}, guard("u"), []string{"}", ""})), false},
+		{"a guard moved to a new function", f(calls(nil, nil)), []commit{p(f(calls(nil, guard("u"))))},
+			f(slices.Concat(calls(nil, []string{"  check()"}), []string{"func check() {"}, guard("u"), []string{"}", ""})), false},
 
 		// A path the person deleted, in use again.
 		{"a shim where the person deleted", tree{"f": fileOf(base), "old": fileOf(src)}, []commit{p(f(base))}, tree{"f": fileOf(base), "old": "func a() { b.A() }\n"}, false},
@@ -196,6 +227,9 @@ func TestUndone(t *testing.T) {
 		{"a new file renamed and edited", f(base), []commit{p(added("one\ntwo\nthree\n"))}, tree{"f": fileOf(base), "newer": "one\ntwo\n3\n"}, false},
 		{"a new file deleted, a long one with its common lines written", f(base), []commit{p(added(fileOf(goFunc("mine", "  t.Helper()", "  return nil"))))},
 			tree{"f": fileOf(base), "g": fileOf(slices.Concat(goFunc("a", "  t.Helper()", "  x()"), goFunc("b", "  y()", "  z()", "  return nil"), goFunc("c", "  q()")))}, true},
+		{"a small file deleted, another with its boilerplate written", small(nil), []commit{p(small(tree{"mine": mine}))}, small(tree{"other": testFile("Other", "  other(t)")}), true},
+		{"a small file renamed, its test renamed too", small(nil), []commit{p(small(tree{"mine": mine}))}, small(tree{"other": testFile("Other", "  mine(t)")}), false},
+		{"a small file renamed, a line added", small(nil), []commit{p(small(tree{"mine": mine}))}, small(tree{"other": testFile("Mine", "  mine(t)", "  more(t)")}), false},
 		{"a changed binary file deleted", tree{"f": bin("a"), "g": "g\n"}, []commit{p(tree{"f": bin("b"), "g": "g\n"})}, tree{"g": "g\n"}, true},
 		{"a changed binary file renamed", tree{"f": bin("a")}, []commit{p(tree{"f": bin("b")})}, tree{"g": bin("b")}, false},
 		{"a file deleted whose change was gone at the start", tree{"f": fileOf(base), "g": "g\n"},
