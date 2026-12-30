@@ -5,13 +5,20 @@ package runner
 import (
 	"context"
 	"errors"
+	"net"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"gocloud.dev/blob/memblob"
+
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gitops"
+	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -22,12 +29,14 @@ func TestCutOffPushIsSettledFromTheRemote(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		lands, unread   bool
+		silent          bool
 		pushed, pushing bool
 		cut             bool
 	}{
 		{name: "never landed", cut: true},
 		{name: "landed", lands: true, pushed: true},
 		{name: "remote unreadable", unread: true, pushing: true},
+		{name: "remote never answers", silent: true, pushing: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newRORig(t)
@@ -41,6 +50,9 @@ func TestCutOffPushIsSettledFromTheRemote(t *testing.T) {
 				}
 				if tc.unread {
 					testutil.Git(t, g.dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+				}
+				if tc.silent {
+					testutil.Git(t, g.dir, "remote", "set-url", "origin", silentRemote(t))
 				}
 				stop()
 				cutAt = time.Now()
@@ -65,6 +77,17 @@ func TestCutOffPushIsSettledFromTheRemote(t *testing.T) {
 	}
 }
 
+// silentRemote is the URL of a remote that accepts and never answers.
+func silentRemote(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	return "http://" + l.Addr().String() + "/x.git"
+}
+
 // TestALaterPushClearsTheCutOne: once a push lands, the one cut before it no
 // longer can.
 func TestALaterPushClearsTheCutOne(t *testing.T) {
@@ -81,29 +104,55 @@ func TestALaterPushClearsTheCutOne(t *testing.T) {
 
 // TestDroppedPushIsSettledFromTheRemote: a push that failed while its context
 // lives, as on a network drop, is settled too, and is no failure if it landed.
+// The agent's own push of the commit does not stand in for a failed LFS upload.
 func TestDroppedPushIsSettledFromTheRemote(t *testing.T) {
 	dropped := errors.New("the remote end hung up unexpectedly")
 	for name, tc := range map[string]struct {
-		err   error
-		lands bool
+		err    error
+		atSHA  bool // the branch is at the pushed commit
+		other  bool // the branch is at someone else's
+		start  bool // the branch is where the run started
+		pushed bool // the branch is at the run's earlier push
+		landed bool
+		cut    bool
 	}{
-		"landed":                        {err: dropped, lands: true},
-		"landed, read as a foreign tip": {err: gitops.ErrForeignTip, lands: true},
-		"never landed":                  {err: dropped},
+		"landed":                        {err: dropped, atSHA: true, landed: true},
+		"landed, read as a foreign tip": {err: gitops.ErrForeignTip, atSHA: true, landed: true},
+		"never landed":                  {err: dropped, cut: true},
+		"someone else's tip":            {err: gitops.ErrForeignTip, other: true},
+		"back at the start":             {err: gitops.ErrForeignTip, start: true, cut: true},
+		"back at its earlier push":      {err: gitops.ErrForeignTip, pushed: true, cut: true},
+		"foreign, then gone":            {err: gitops.ErrForeignTip, cut: true},
+		"no LFS upload":                 {err: gitops.ErrLFSUpload, atSHA: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newRORig(t)
+			g.r.follow = &followState{startSHA: g.start}
+			g.r.rec.PushedHead = g.commit(t, map[string]string{"earlier.txt": "earlier\n"})
 			sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
 			err := g.r.push(t.Context(), sha, func() error {
-				if tc.lands {
+				if tc.atSHA {
 					testutil.Git(t, g.dir, "push", "--quiet", "origin", "HEAD:refs/heads/"+roBranch)
+				}
+				if tc.start {
+					testutil.Git(t, g.dir, "push", "--quiet", "origin", g.start+":refs/heads/"+roBranch)
+				}
+				if tc.pushed {
+					testutil.Git(t, g.dir, "push", "--quiet", "origin", g.r.rec.PushedHead+":refs/heads/"+roBranch)
+				}
+				if tc.other {
+					theirs := testutil.Git(t, g.dir, "commit-tree", g.start+"^{tree}", "-p", g.start, "-m", "theirs")
+					testutil.Git(t, g.dir, "push", "--quiet", "origin", theirs+":refs/heads/"+roBranch)
 				}
 				return tc.err
 			})
 			rec := g.r.rec
-			if tc.lands && (err != nil || rec.PushedHead != sha || rec.CutHead != "") ||
-				!tc.lands && (!errors.Is(err, tc.err) || rec.PushedHead != "" || rec.CutHead != sha) || rec.PushingHead != "" {
+			if tc.landed != (err == nil) || !tc.landed && !errors.Is(err, tc.err) || tc.landed != (rec.PushedHead == sha) ||
+				tc.cut != (rec.CutHead == sha) || rec.PushingHead != "" {
 				t.Fatalf("err = %v, pushed_head = %q, pushing_head = %q, cut_head = %q", err, rec.PushedHead, rec.PushingHead, rec.CutHead)
+			}
+			if logged := strings.Contains(g.logs.String(), tc.err.Error()); logged != tc.landed {
+				t.Fatalf("the error is in the log: %v, want %v\n%s", logged, tc.landed, g.logs)
 			}
 		})
 	}
@@ -189,5 +238,101 @@ func TestCancelNowReasonNamesAnUnsettledPush(t *testing.T) {
 	g.r.endCancelNow(t.Context(), nil)
 	if rec := g.r.rec; rec.Status != runstore.StatusCancelled || !strings.Contains(rec.Reason, shortSHA(sha)+" may have landed") {
 		t.Fatalf("status %s, reason %q", rec.Status, rec.Reason)
+	}
+}
+
+// TestCancelReasonLogsAnUnreadableMarker: a cancel --now recorded as a plain
+// one, because its marker could not be read, says so in the log.
+func TestCancelReasonLogsAnUnreadableMarker(t *testing.T) {
+	g := newRORig(t)
+	b := memblob.OpenBucket(nil)
+	if err := b.Close(); err != nil {
+		t.Fatal(err)
+	}
+	g.r.d.Store = runstore.Open(b, "acme-app", "20260101-000000-abcd")
+	g.r.cancelled = true
+	if by := g.r.cancelledBy(t.Context()); by != cancelPrefix || !strings.Contains(g.logs.String(), "reading the cancel marker failed") {
+		t.Fatalf("by = %q, logs:\n%s", by, g.logs)
+	}
+}
+
+// TestRebaseEndingSaysWhatItsPushDid: a halt included.
+func TestRebaseEndingSaysWhatItsPushDid(t *testing.T) {
+	const sha = "1111111111111111111111111111111111111111"
+	for name, tc := range map[string]struct {
+		pushed, pushing string
+		halt            *runstore.Halt
+		status          runstore.Status
+		want            string
+	}{
+		"unknown":         {pushing: sha, status: runstore.StatusInfraError, want: "; 1111111 may have landed"},
+		"halted, landed":  {pushed: sha, halt: &runstore.Halt{Reason: runstore.HaltTokenCap}, status: runstore.StatusHalted, want: "; 1111111 was pushed"},
+		"halted, unknown": {pushing: sha, halt: &runstore.Halt{Reason: runstore.HaltTokenCap}, status: runstore.StatusHalted, want: "; 1111111 may have landed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRORig(t)
+			g.r.rec.PushedHead, g.r.rec.PushingHead, g.r.halt = tc.pushed, tc.pushing, tc.halt
+			g.r.endRebase(t.Context(), runstore.StatusInfraError, failure.InfraError, "pushing failed", nil)
+			if rec := g.r.rec; rec.Status != tc.status || !strings.HasSuffix(rec.Reason, tc.want) {
+				t.Fatalf("status %s, reason %q, want it to end %q", rec.Status, rec.Reason, tc.want)
+			}
+		})
+	}
+}
+
+// cutOpen is a provider whose first EnsurePR is cut short by its stage's end.
+type cutOpen struct {
+	*fake.Provider
+	stop  func()
+	calls int
+}
+
+func (p *cutOpen) EnsurePR(ctx context.Context, spec gitprov.PRSpec) (gitprov.PR, error) {
+	if p.calls++; p.calls == 1 {
+		p.stop()
+		return gitprov.PR{}, ctx.Err()
+	}
+	return p.Provider.EnsurePR(ctx, spec)
+}
+
+// TestStageEndLeavesTheDraftToTheBoundary: a checkpoint that landed counts even
+// when its stage ended, and the boundary opens the draft the stage's end cut
+// short, once, the checkout busy or not.
+func TestStageEndLeavesTheDraftToTheBoundary(t *testing.T) {
+	for name, tc := range map[string]struct{ opening, busy bool }{
+		"ended as the push landed":            {},
+		"ended as the push landed, then busy": {busy: true},
+		"ended as the draft opened":           {opening: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRORig(t)
+			g.r.budget = Budget{Start: time.Now(), Total: time.Hour, Now: time.Now}
+			g.r.baseSHA, g.r.wf = g.start, config.Workflow{}
+			g.r.ckpt.sched, g.r.ckpt.openTries = newCheckpointSchedule(g.start), checkpointOpenTries-1
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			p := &cutOpen{Provider: &fake.Provider{}, stop: stop}
+			if !tc.opening {
+				p.calls = 1
+				checkpointPushedSeam = stop
+				t.Cleanup(func() { checkpointPushedSeam = nil })
+			}
+			g.r.provider = p
+			sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
+			g.r.checkpointPush(ctx, "implement", sha, true)
+			if g.r.rec.PushedHead != sha || g.r.ckpt.pushes != 1 || g.r.ckpt.sched.lastPush.IsZero() || !strings.Contains(g.logs.String(), "checkpoint pushed") {
+				t.Fatalf("pushed_head = %q, %d pushes, last at %v, logs:\n%s", g.r.rec.PushedHead, g.r.ckpt.pushes, g.r.ckpt.sched.lastPush, g.logs)
+			}
+			if g.r.rec.PR != nil {
+				t.Fatal("the draft opened before the boundary")
+			}
+			if tc.busy {
+				testutil.WriteFiles(t, g.dir, map[string]string{".git/BISECT_LOG": ""})
+			}
+			g.r.boundaryCheckpoint(t.Context(), "implement")
+			if g.r.rec.PR == nil {
+				t.Fatalf("the boundary opened no draft, logs:\n%s", g.logs)
+			}
+		})
 	}
 }

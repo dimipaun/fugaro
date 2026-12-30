@@ -766,7 +766,15 @@ const PolicyRulesVersion = 1
 // binary under an equal marker would redeploy its own document over this one.
 // No write moves, so a run in flight keeps every one it makes
 // (TestUpdateConvergesTheLiveRunListFromThePreviousGeneration).
-const RulesVersion = 13
+//
+// Generation 14 admits a paired phone only while the project's phone-access
+// switch is on (issue #7357), so an app someone altered loses the database with
+// the switch. It bumps because an older binary under an equal marker would
+// redeploy its own document and give that access back. Only phones carry the
+// claim it narrows, so no run's read or write moves, and the update writes the
+// switch an older release's choice became before it deploys this document
+// (TestUpdateKeepsAPhoneConnectedAcrossTheSwitchRule).
+const RulesVersion = 14
 
 // VersionError is the refusal of a node written in a version this Fugaro does
 // not understand. It carries both versions, so each side prints its own

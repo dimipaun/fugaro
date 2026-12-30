@@ -430,7 +430,7 @@ func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
 	for _, want := range []string{
 		// A profile serves no account, and a launch selects none: the routing
 		// table picks the credential, and --token is refused naming --pool.
-		"**A job profile is cpu and memory** (job-model P5)",
+		"**A job shape is cpu and memory** (job-model P5)",
 		"a launch selects no account: a run's credential is the routing table's",
 		"`fugaro run --token` is refused naming `--pool`",
 	} {
@@ -837,7 +837,7 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	doc := readDoc(t, "docs/repo-settings.md")
 	for _, want := range []string{
-		"A publish writes no per-repository record; an account serves every repository the project admits, and nothing a profile or a repository names narrows it",
+		"A publish writes no per-repository record; an account serves every repository the project admits, and nothing a job shape or a repository names narrows it",
 		"The diff also **warns** when the node it wrote carries a member an older",
 		"`routing.claude.via: cascade`, which stops those **and**",
 		"refuses to **turn the credentials cascade off**",

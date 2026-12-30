@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -158,8 +159,8 @@ func TestLFSPushFailureFailsPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := repo.Push(ctx, "fugaro/x", headOf(repo))
-	if err == nil {
-		t.Fatal("a push whose LFS object is missing succeeded")
+	if !errors.Is(err, ErrLFSUpload) {
+		t.Fatalf("a push whose LFS object is missing: err = %v, want ErrLFSUpload", err)
 	}
 	if strings.Contains(err.Error(), "\n") {
 		t.Errorf("the error is more than one line: %q", err)

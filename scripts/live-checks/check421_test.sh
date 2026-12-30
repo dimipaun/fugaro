@@ -869,6 +869,7 @@ test_a_failover_pool_is_a_finding() {
   expect_status "$status" 1 "a failover pool"
   expect_contains "$out" "FACT pool: FAIL" "a failover pool: the row"
   expect_contains "$out" "walks its members with strategy 'failover'" "a failover pool: what it found"
+  expect_contains "$out" "fugaro accounts pool add --shared ${pool} " "a failover pool: the fix"
   expect_contains "$out" "Check 420's reading" "a failover pool: where that reading lives"
   assert_no_run "$dir" "a failover pool"
 }

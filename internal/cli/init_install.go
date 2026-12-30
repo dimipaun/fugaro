@@ -2552,6 +2552,17 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 			return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
 		}
 	} else {
+		// The rules admit a phone only under the switch, so an on that an older
+		// release left to its running service is written before they deploy.
+		mc := &r.mobileChoice
+		mc.running = infra.MobileServicePublic(st)
+		if mc.running && mc.settled && mc.unread == nil && mc.wanted == nil {
+			on := true
+			mc.wanted, mc.publish = &on, true
+			if doc, err = infra.SetMobileServiceSwitch(doc, mc.wanted); err != nil {
+				return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
+			}
+		}
 		stays, err := infra.OrchestratorRecorded(doc)
 		if err != nil {
 			return userErr("reading the installation's %s: %v", infra.VarsFile, err)

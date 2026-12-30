@@ -670,7 +670,10 @@ providers:
 func TestPoolLsWithNoSharedPools(t *testing.T) {
 	const launcher = "\nmodel_routing:\n  - match: claude-*\n    chain:\n      - kind: launcher-pool\n"
 	unusable := func(name string) string {
-		return "shared pools: none, and no shared pool may be named " + name + ": change the source with fugaro routing set\n"
+		return "shared pools: none, and no shared pool may be named " + name + ": change the source with fugaro routing set 'claude-*' SOURCE...\n"
+	}
+	twoBroken := func(names string) string {
+		return "shared pools: none, and no shared pool may be named " + names + ": edit model_routing in the project's config\n"
 	}
 	for name, c := range map[string]struct{ routing, want string }{
 		"no routing":                       {"", "shared pools: none\n"},
@@ -685,6 +688,8 @@ func TestPoolLsWithNoSharedPools(t *testing.T) {
 		"the built-in credential's name":   {launcher + "      - kind: pool\n        pool: vertex\n", unusable("vertex")},
 		"a leading dash and a good name":   {launcher + "      - kind: pool\n        pool: subs\n      - kind: pool\n        pool: -bad\n", unusable("-bad")},
 		"a name with a space":              {launcher + "      - kind: pool\n        pool: my pool\n", unusable("my pool")},
+		"two entries name unusable pools":  {launcher + "      - kind: pool\n        pool: mine\n  - match: glm-*\n    chain:\n      - kind: pool\n        pool: default\n", twoBroken("mine, default")},
+		"an unusable and a missing pool":   {launcher + "      - kind: pool\n        pool: mine\n  - match: glm-*\n    chain:\n      - kind: pool\n        pool: subs\n", twoBroken("mine")},
 		"another entry's source":           {launcher + "  - match: glm-*\n    chain:\n      - kind: vertex\n", "shared pools: none\n"},
 	} {
 		t.Run(name, func(t *testing.T) {

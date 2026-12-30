@@ -4,7 +4,7 @@ A run publishes a prerelease of its work, and a downstream run builds against th
 
 ## Declare what a workflow publishes
 
-In `fugaro.yaml`, under a workflow (or a project profile):
+In `fugaro.yaml`, under a workflow (or a project template):
 
 ```yaml
 publications:

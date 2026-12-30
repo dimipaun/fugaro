@@ -56,6 +56,8 @@ func (f *fakeVerifier) Verify(_ context.Context, assertion string, want mobilese
 type fakeMembership struct {
 	verdict mobilesession.Verdict
 	err     error
+	// errFrom is the first Allow call err answers; 0 is every one.
+	errFrom int
 
 	crashReports    bool
 	crashReportsErr error
@@ -68,7 +70,7 @@ type fakeMembership struct {
 func (f *fakeMembership) Allow(_ context.Context, project string, claims mobilesession.Claims) (mobilesession.Verdict, error) {
 	f.projects = append(f.projects, project)
 	f.claims = append(f.claims, claims)
-	if f.err != nil {
+	if f.err != nil && len(f.claims) >= f.errFrom {
 		return mobilesession.Verdict{}, f.err
 	}
 	return f.verdict, nil
@@ -1364,6 +1366,9 @@ func TestMobileRestoreLeavesNothingBehindWhenItCannotAnswer(t *testing.T) {
 		mutate func(*restoreFixture)
 	}{
 		{"the family cannot start", func(f *restoreFixture) { f.refresh.issueErr = errors.New("the family store is down") }},
+		{"the roster cannot be read again", func(f *restoreFixture) {
+			f.membership.err, f.membership.errFrom = errors.New("the roster is down"), 2
+		}},
 		{"the token cannot be minted", func(f *restoreFixture) { f.minter.err = errors.New("the signer grant is gone") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
