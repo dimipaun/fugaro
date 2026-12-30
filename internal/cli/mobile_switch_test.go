@@ -14,8 +14,7 @@ const mobileOffOut = "phone access is off for aurora: no new phone can join, and
 // The one switch writes one value in the project's database, says what happens to
 // phones now and what the next update does, and asks nothing.
 func TestSettingsSetMobileEnabled(t *testing.T) {
-	on := "phone access is on for aurora: the next `fugaro update` starts its public mobile service\n" +
-		"this release does not pair phones through it yet\n"
+	on := "phone access is on for aurora: the next `fugaro update` starts its public mobile service\n"
 	for name, tc := range map[string]struct {
 		was, node, want any
 		args            []string
@@ -28,7 +27,7 @@ func TestSettingsSetMobileEnabled(t *testing.T) {
 			out: "phone access is off for aurora once the next `fugaro update` removes the mobile service: an older release's ignores this switch\nnothing of the paired phones is deleted\n"},
 		"off, never run": {args: []string{"false"}, want: false, out: mobileOffOut},
 		"on before the update that removes it": {was: false, node: map[string]any{"serving": true}, args: []string{"true"}, want: true,
-			out: "phone access is on for aurora: its paired phones connect\nthis release does not pair phones through it yet\n"},
+			out: "phone access is on for aurora: its paired phones connect\n"},
 		"a value nobody could read": {was: "maybe", args: []string{"false"}, want: false, out: mobileOffOut},
 		"a dry run":                 {was: false, args: []string{"true", "--dry-run"}, want: false, out: "dry run: phone access would be on for aurora; nothing was written\n"},
 	} {

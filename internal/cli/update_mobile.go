@@ -40,7 +40,8 @@ import (
 // (infra.SettleMobileService). A run in flight calls none of it.
 
 // mobileServiceByDefault is whether an update creates the service on an
-// installation whose switch nobody has set (update_mobile_choice.go). The release that ships the app's screens sets it true.
+// installation whose switch nobody has set (update_mobile_choice.go). It stays
+// false: phone access is off until an admin turns it on (R18).
 const mobileServiceByDefault = false
 
 // The tail steps, by the names the run prints.

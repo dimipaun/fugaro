@@ -59,11 +59,6 @@ const (
 	mobileServiceName = "fugaro-mobile"
 )
 
-// pairInvitesOpen is whether an invitation can be sent. No released app has the
-// sign-in screens that read its QR: the release that ships them sets this true.
-// A variable so the tests of the invitation itself still run.
-var pairInvitesOpen = false
-
 // pairMemberRecord is the member record (D2791 as amended by O14): the address
 // and when the invitation created it, and nothing else. It carries no role copy
 // — the role is the roster's — and no provider or sub, which the pairing
@@ -253,9 +248,6 @@ func pairInviteWrote(key string) []string {
 // It writes nothing until every refusal has been answered, and it waits for
 // nothing and asks nothing: no terminal, no stdin, no clock.
 func pairRunInvite(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev *pairEventWriter, lc *localcfg.Config, db *rtdb.Client, req pairInviteRequest, now time.Time) error {
-	if !pairInvitesOpen {
-		return pairRefuse(ev, o, pairRefusedInviteClosed, errInvitesClosed)
-	}
 	// --name names a device, and an invitation is not one: the phone's device
 	// node is written when it pairs (P3). The flag is kept for the bootstrap
 	// pairing's sake and a value for it is refused rather than dropped.

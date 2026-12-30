@@ -161,9 +161,6 @@ func inviteOpen(cmd *cobra.Command, o *inviteOptions) (localcfg.Selection, *loca
 	return pairOpen(cmd, o.cloudOptions, &pairEventWriter{w: io.Discard, now: pairNow}, false, pairRefusedDatabaseAdmin)
 }
 
-// errInvitesClosed is why nobody can be invited while pairInvitesOpen is false.
-var errInvitesClosed = userErr("the mobile app cannot read an invitation yet, so nobody can be invited: `fugaro pair` pairs your own phone")
-
 // inviteMobileOn refuses while the project's phone access is off: a link to a
 // service that answers nobody would look like a broken invitation.
 func inviteMobileOn(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) error {
@@ -238,9 +235,6 @@ func runInvite(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	sel, lc, db, err := inviteOpen(cmd, o)
 	if err != nil {
 		return err
-	}
-	if !pairInvitesOpen {
-		return errInvitesClosed
 	}
 
 	// Everything the link needs comes before the first write, so a project that

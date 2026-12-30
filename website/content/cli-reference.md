@@ -7211,11 +7211,16 @@ This command has no subcommands.
 
 Pair a phone with this installation
 
-Pair a phone with this installation: the operator shows a QR code, the
-phone scans it, writes its public key and shows a code derived from that
-key, and the operator types the code back to bind the two.
+Show a one-time code for your own phone: scan it in the mobile app, signed
+in with the same address. Any member of the project can, with no database
+access. An admin turns phone access on first, with
+`fugaro settings set mobile.enabled true` and then `fugaro update`.
 
-Pairing is an admin act, and it needs both of the installation's two role
+--email naming your own address pairs at the terminal instead: the operator
+shows a QR code, the phone scans it, writes its public key and shows a code
+derived from that key, and the operator types the code back to bind the two.
+
+Pairing at the terminal is an admin act, and it needs both of the installation's two role
 sets: the signer account's fugaroTokenMinter role to mint the pairing
 token and the device token, and roles/firebasedatabase.admin to write the
 device node and the delivery node.
@@ -7261,7 +7266,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--email` | string | "" | no | the administered email for the device (default, and normally the value: your own verified address); somebody else's address is an invitation, refused until the mobile app can read one |
+| `--email` | string | "" | no | your own verified address pairs at the terminal (default: a code from the mobile service); somebody else's address is an invitation |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for pair |
 | `--json` | bool | `false` | no | stream the pairing as newline-delimited JSON events on stdout |

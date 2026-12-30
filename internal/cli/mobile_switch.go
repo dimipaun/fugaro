@@ -138,9 +138,6 @@ func runSetMobileEnabled(cmd *cobra.Command, o settingsWriteOptions, values []st
 				fmt.Fprintln(out, "nothing of theirs is deleted; the next `fugaro update` removes the public mobile service")
 			}
 		}
-		if on && !pairInvitesOpen && !pairSelfCodesOpen {
-			fmt.Fprintln(out, "this release does not pair phones through it yet")
-		}
 		return nil
 	}
 	return remote(fmt.Errorf("%s kept changing under the write; run it again", mobileEnabledKey))
