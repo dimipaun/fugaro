@@ -166,6 +166,14 @@ var planTaskReaders = map[string]string{
 	// was taken -- which makes an orchestrator SKIP work rather than start a
 	// second run of it, the refusing direction this rule cares about.
 	"internal/orchestrator/claim.go": "keys an item's claim node by the plan task it stands for, so the project's orchestrators claim one node per task (CG4, D3209)",
+	// The move of a queue to its person (#7364): it does more than copy the id.
+	// The id picks which claims go with the items, under ClaimPath's escaping,
+	// and only a claim the old queue itself holds is ever rewritten, to the
+	// queue its items went to. The worst a forged id can do is hand over
+	// another of that same queue's claims, or leave a finished one behind. It
+	// approves nothing: an item still needs its own approval, the caps and the
+	// breaker before it starts.
+	"internal/orchestrator/move.go": "copies an item's plan task with the item, and hands over the claims the old queue held for those tasks (#7364)",
 	// Adoption (R4, D2702): a run in flight whose launch recorded a plan task
 	// is filed in that plan's own node rather than beside it, which is the one
 	// thing here the id decides -- and it decides it about a record of a run
