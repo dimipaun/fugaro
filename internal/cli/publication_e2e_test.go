@@ -25,13 +25,16 @@ import (
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
-type scriptedSteps []sharedJobE2EStep
+// scriptedSteps answers each agent call with the next step, the last one for
+// every call after it, and counts the calls.
+type scriptedSteps struct {
+	steps []sharedJobE2EStep
+	calls int
+}
 
 func (s *scriptedSteps) Run(ctx context.Context, req agent.Request) (agent.Result, error) {
-	step := (*s)[0]
-	if len(*s) > 1 { // a recipe may review more than once
-		*s = (*s)[1:]
-	}
+	step := s.steps[min(s.calls, len(s.steps)-1)]
+	s.calls++
 	return step(nil, ctx, req)
 }
 
@@ -62,7 +65,7 @@ func runStoredTaskIn(t *testing.T, store *runstore.Store, spec *task.Spec, cfg s
 	if err := os.Mkdir(managed, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	steps := scriptedSteps{
+	steps := scriptedSteps{steps: []sharedJobE2EStep{
 		func(_ *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
 			working(req)
 			res, err := implement("feature")(t, ctx, req)
@@ -75,7 +78,7 @@ func runStoredTaskIn(t *testing.T, store *runstore.Store, spec *task.Spec, cfg s
 		func(_ *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
 			return review("ship", 0)(t, ctx, req)
 		},
-	}
+	}}
 	budget := testutil.NewBudget(t)
 	rec, err := runner.Run(context.Background(), runner.Deps{
 		Store: store, OpenProvider: gitprov.Static(&fake.Provider{Repo: spec.Repo, Remote: remote}), Agent: &steps,
@@ -87,6 +90,13 @@ func runStoredTaskIn(t *testing.T, store *runstore.Store, spec *task.Spec, cfg s
 	})
 	if err != nil || rec.Outcome != runstore.OutcomeReady {
 		t.Fatalf("run %s: %+v, %v", spec.RunID, rec, err)
+	}
+	want := 2 // one implement, one review
+	if spec.Recipe != nil {
+		want = 3 // the daemon launches with standard, whose first line reviews too
+	}
+	if steps.calls != want {
+		t.Errorf("run %s called the agent %d times, want %d", spec.RunID, steps.calls, want)
 	}
 	return rec
 }

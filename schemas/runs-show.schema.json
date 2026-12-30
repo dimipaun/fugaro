@@ -107,7 +107,7 @@
     },
     "superseded": {
       "type": "array",
-      "description": "The waits_on versions the upstream has since replaced, read from its run record now: `version` is the one this run pinned, `by` the one the upstream holds; strings are redacted. Absent when there is none, or the upstream could not be read.",
+      "description": "The waits_on versions the upstream has since replaced, read from its run record now: `version` is the one this run pinned, `by` the one the upstream holds; strings are redacted. Only the first 20 waits_on entries are checked. Absent when there is none, or the upstream could not be read.",
       "items": {
         "type": "object",
         "required": ["publication", "version", "by"],
