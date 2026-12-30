@@ -2877,17 +2877,19 @@ func (c *cycle) smallerScopes(target TriageTarget, out TriageOutcome) []Op {
 
 // followUp is the work a merge leaves behind: the findings the run wrote that
 // did not block the landing are still open, and a person decides what to do
-// about them. A merge with nothing open leaves nothing to file.
+// about them. A merge with nothing open leaves nothing to file, and a finding
+// about a person's commit is not filed (toFile).
 func (c *cycle) followUp(target TriageTarget, in TriageInput) (Op, bool) {
-	if len(in.Findings.List) == 0 || in.Record == nil {
+	open := toFile(in.Record, in.Findings.List)
+	if len(open) == 0 || in.Record == nil {
 		return Op{}, false
 	}
 	id := target.RunID + "-follow-up"
 	if _, ok := c.state.Item(id); ok {
 		return Op{}, false
 	}
-	lines := make([]string, 0, len(in.Findings.List))
-	for _, f := range in.Findings.List {
+	lines := make([]string, 0, len(open))
+	for _, f := range open {
 		lines = append(lines, string(f.Severity))
 	}
 	return newItemOp(id,

@@ -78,7 +78,7 @@ func (s *reposMoveStage) plan(ctx context.Context) (*reposMovePlan, error) {
 		return nil, userErr("the repo settings: %v", err)
 	}
 	p.newPath = np
-	p.oldPath = strings.TrimSuffix(np, ".repos.yaml") + legacyReposFileSuffix
+	p.oldPath = legacyReposFile(np)
 	if _, oerr := os.Lstat(p.oldPath); oerr == nil {
 		if _, nerr := os.Lstat(np); nerr == nil {
 			p.fileBoth = true

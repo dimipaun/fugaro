@@ -123,6 +123,9 @@ func (b *bbProjects) RepoProject(ctx context.Context, canonical string) (project
 		ask = unanswered()
 	}
 	client, clientErr := personProjects(b.lc)
+	if clientErr == nil && len(ask) != 0 {
+		clientErr = checkSharedAddress(ctx, configuredCredentialsServiceURL(b.lc))
+	}
 	for batch := range slices.Chunk(ask, personProjectsBatch) {
 		var ans creds.PersonProjectsAnswer
 		err := clientErr

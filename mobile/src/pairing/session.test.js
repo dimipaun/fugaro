@@ -356,6 +356,15 @@ test('a lookup sends the contract’s request for the invited identity, and read
   assert.deepEqual([...devicePort.keys(), ...sessionPort.keys()], []);
 });
 
+test('a role this build does not know is not handed on as a word to show', async () => {
+  for (const role of ['viewer', 'operator', 'admin']) {
+    assert.equal((await lookupInvite(harness({ text: link(), fetch: found({ role }) }).options)).role, role);
+  }
+  const answer = await lookupInvite(harness({ text: link(), fetch: found({ role: 'verified' }) }).options);
+  assert.equal(answer.ok, true);
+  assert.equal(answer.role, null);
+});
+
 test('a lookup refuses another project’s answer, and one it cannot read', async () => {
   for (const [change, field] of [
     [{ project_id: 'another' }, 'project_id'],

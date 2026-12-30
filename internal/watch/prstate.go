@@ -81,6 +81,12 @@ var (
 	errGHNotLoggedIn = errors.New("gh is not logged in")
 )
 
+// LookupRefused is a lookup the caller made nothing of, for a reason of its own.
+// Reason is the caller's own sentence, safe to draw.
+type LookupRefused struct{ Reason string }
+
+func (e *LookupRefused) Error() string { return e.Reason }
+
 // ghHost is the one GitHub a ready row's URL may name, and the host every
 // lookup is pinned to (ask). It is written once so the two cannot drift: the
 // URL that is parsed and the repository gh is asked for name the same host.
@@ -352,6 +358,12 @@ func (p *PRState) noteLocked() string {
 	if len(p.fail) == 0 {
 		return ""
 	}
+	for _, err := range p.fail {
+		var r *LookupRefused
+		if errors.As(err, &r) {
+			return "PR state unavailable: " + r.Reason
+		}
+	}
 	for _, err := range []error{errGHNotFound, errGHRateLimited, errGHNotLoggedIn} {
 		if p.anyFailedWith(err) {
 			return "PR state unavailable: " + err.Error()
@@ -503,9 +515,14 @@ func (p *PRState) ask(ctx context.Context, ref prRef) (prStateKind, error) {
 }
 
 // askBitbucket reads the state through the caller's lookup. Whatever that
-// printed is dropped: a failure is only ever our own fixed sentence.
+// printed is dropped: a failure is only ever our own fixed sentence, or the
+// caller's own (LookupRefused).
 func (p *PRState) askBitbucket(ctx context.Context, ref prRef) (prStateKind, error) {
 	st, err := p.bitbucket(ctx, ref.owner, ref.repo, ref.number)
+	var refused *LookupRefused
+	if errors.As(err, &refused) {
+		return prUnknown, refused
+	}
 	if err != nil {
 		return prUnknown, errBBNoAnswer
 	}

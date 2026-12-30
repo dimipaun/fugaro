@@ -205,7 +205,7 @@ case_dir() { # case_dir <name> [checkout-version]
   printf 'warning: %s\n' "$NOTICE" >"$answers/validate-sandbox.err"
   printf 0 >"$answers/validate-sandbox.status"
   printf 0 >"$answers/validate-layer-v2.yaml.status"
-  printf 'profiles.default.commands.test: must be a list of lines: write test: [make]\n' >"$answers/validate-layer-v2-bad.yaml.err"
+  printf 'templates.default.commands.test: must be a list of lines: write test: [make]\n' >"$answers/validate-layer-v2-bad.yaml.err"
   printf 1 >"$answers/validate-layer-v2-bad.yaml.status"
   config_json "$answers/config-v1.json" 'echo V1'
   config_json "$answers/config-v2-list.json" "$JOIN_TWO"
@@ -322,7 +322,7 @@ test_a_join_that_does_not_stop_is_a_finding() {
 test_a_refused_good_layer_is_a_finding() {
   case_dir layerfail 1
   printf 1 >"$answers/validate-layer-v2.yaml.status"
-  printf 'profiles.default.commands.test: must be a list of lines: write test: [make]\n' >"$answers/validate-layer-v2.yaml.err"
+  printf 'templates.default.commands.test: must be a list of lines: write test: [make]\n' >"$answers/validate-layer-v2.yaml.err"
   run1120
   expect_status "$status" 1 "a good layer this CLI refuses is a finding"
   expect_row "$out" layer FAIL "the project layer's version rule"

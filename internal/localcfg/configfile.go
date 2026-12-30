@@ -12,6 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -43,11 +44,14 @@ func singleDocument(doc []byte, name string) error {
 // <project>.local.yaml's keys joined in, the local value winning (R4, R13).
 // A missing local half is an empty one.
 func ReadConfigFile(path string) ([]byte, error) {
-	project, err := os.ReadFile(path)
+	return readConfigFile(path, config.ReadsOldNames())
+}
+
+// readConfigFile is ReadConfigFile that takes an old key's name when oldNames
+// says so.
+func readConfigFile(path string, oldNames bool) ([]byte, error) {
+	project, err := readProjectHalf(path, oldNames)
 	if err != nil {
-		return nil, err
-	}
-	if err := singleDocument(project, path); err != nil {
 		return nil, err
 	}
 	lp := localPathOf(path)
@@ -68,12 +72,34 @@ func ReadConfigFile(path string) ([]byte, error) {
 	return joined, nil
 }
 
+func readProjectHalf(path string, oldNames bool) ([]byte, error) {
+	project, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := singleDocument(project, path); err != nil {
+		return nil, err
+	}
+	if oldNames {
+		if project, err = RenameOldKeys(project); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	return project, nil
+}
+
 // retiredTopLevel are keys Config no longer has that Parse refuses by name,
 // so setting them aside would hide its refusal.
 var retiredTopLevel = map[string]bool{"project": true, "base_image": true, oldJobShapesKey: true}
 
 // oldJobShapesKey is job_shapes' name before 0.53.0.
 const oldJobShapesKey = "profiles"
+
+// RenameOldKeys is a project config with the old name of its key renamed, or
+// data itself where there is none or, with an error, it cannot be.
+func RenameOldKeys(data []byte) ([]byte, error) {
+	return config.RenameTopLevel(data, oldJobShapesKey, "job_shapes")
+}
 
 // ErrOldJobShapes refuses a project config that says profiles: read as an
 // unknown key it would be a project with no job shapes.
@@ -243,11 +269,8 @@ func withLocalClosing(lp string, local []byte) []byte {
 // local half with those keys joined under its own, its value winning (R4). A
 // missing local half is nil.
 func ReadConfigHalves(path string) (project, local []byte, err error) {
-	raw, err := os.ReadFile(path)
+	raw, err := readProjectHalf(path, config.ReadsOldNames())
 	if err != nil {
-		return nil, nil, err
-	}
-	if err := singleDocument(raw, path); err != nil {
 		return nil, nil, err
 	}
 	project, moved, err := SplitLocal(raw, IsLocalKey)

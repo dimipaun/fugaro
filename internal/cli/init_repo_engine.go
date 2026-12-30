@@ -258,6 +258,11 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 			return err
 		}
 	}
+	if !embedded {
+		if err := r.refuseOldPublishedNames(ctx, lc); err != nil {
+			return err
+		}
+	}
 	// The spec is computed before the lease, which is a cloud write: a
 	// refused spec reaches no cloud.
 	in := infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: fileSetsBaseBranch(rf), RepoURL: repoURL, GitHubAppID: o.githubAppID}
@@ -281,6 +286,11 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 			return err
 		}
 		defer unlock()
+		if !o.printVars && !o.planOnly {
+			if err := renameThisMachinesFiles(r.w, path, lc.Name); err != nil {
+				return err
+			}
+		}
 	}
 	r.res.Repo = repo
 	if !o.forget {

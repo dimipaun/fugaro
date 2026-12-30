@@ -52,8 +52,8 @@ const ACTION_OF = Object.freeze({
 
 const HOME = Object.freeze({ step: STEPS.HOME, invite: null, held: Object.freeze([]), found: null, refusal: null, paired: null, sent: false, notice: null });
 
-/** Controls, and the marks that turn or hide text: an address is shown without them. */
-const UNSEEN_RE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+/** Controls, and the marks that turn or hide text or draw nothing: an address is shown without them. */
+const UNSEEN_RE = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e0fff}]/gu;
 
 const shownAddress = (email) => email.replace(UNSEEN_RE, '').slice(0, 254);
 
@@ -180,7 +180,7 @@ export function createPairing({ ports, projects, scanner = null, onProjects = ()
     const mine = turn;
     attempt = accept;
     go(STEPS.PAIRING);
-    const { priorDeviceIdToken, end } = await projects.begin(readInvite(current).payload.endpoint);
+    const { priorDeviceIdToken, end } = await projects.begin(readInvite(current).payload.endpoint, request.signal);
     let answer;
     let saved;
     try {

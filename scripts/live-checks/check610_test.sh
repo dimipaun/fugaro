@@ -447,12 +447,15 @@ out("config-nonbaked-two.json", configure(("agent.model", "claude-sonnet-5"),
 
 # ------------------------------------------------------------------- policy
 policy = {"policy": {"allow_repos": ["github/acme-owner/chk610-sandbox"],
-                     "profiles": {"standard": {"cpu": 4, "memory": "8Gi"}},
+                     "job_shapes": {"standard": {"cpu": 4, "memory": "8Gi"}},
                      "budget": {"mode": "observe"}}}
 out("policy.json", policy)
 p = clone(policy)
-del p["policy"]["profiles"]
+p["policy"]["job_shapes"] = {}
 out("policy-no-profiles.json", p)
+p = clone(policy)
+p["policy"]["profiles"] = p["policy"].pop("job_shapes")
+out("policy-old-name.json", p)
 p = clone(policy)
 del p["policy"]["budget"]
 out("policy-no-mode.json", p)
@@ -538,7 +541,7 @@ YAML_EOF
 write_checkout_with_profiles() { # dir
   write_checkout "$1"
   cat >>"$1/fugaro.yaml" <<'YAML_EOF'
-profiles:
+job_shapes:
   shared:
     provider: github
 YAML_EOF
@@ -733,7 +736,7 @@ test_happy_path() {
   run_check "$dir"
   expect_status "$status" 0 "the happy path"
   expect_row sandbox "PASS — $dir/sandbox is a Fugaro repository's checkout of the GITHUB repository $repo with a clean working tree, and it belongs to the $install installation ($gcp_project, region $region)" "the happy path: the sandbox row"
-  expect_row config "PASS — $repo's own fugaro.yaml carries no \`profiles:\` key and every one of its 1 workflow(s) resolves checkout 'baked' (chk=baked)" "the happy path: the config row"
+  expect_row config "PASS — $repo's own fugaro.yaml carries no \`job_shapes:\` key and every one of its 1 workflow(s) resolves checkout 'baked' (chk=baked)" "the happy path: the config row"
   expect_row config "the derived image holds a clone the runner moves into place" "the happy path: what the config row read"
   expect_row policy "PASS — $install's published policy admits $repo, 1 profile(s) serve it (standard) and its budget mode is 'observe'" "the happy path: the policy row"
   expect_row job "PASS — the review landed on '$job', which mounts no GitHub App key" "the happy path: the job row"
@@ -984,7 +987,7 @@ test_a_checkout_whose_fugaro_yaml_carries_profiles_is_not_measured() {
   write_checkout_with_profiles "$dir/sandbox"
   run_check "$dir"
   expect_status "$status" 2 "a checkout whose own file carries profiles"
-  expect_row config "FAIL — the checkout's own fugaro.yaml carries a \`profiles:\` key" "a checkout whose own file carries profiles: the row"
+  expect_row config "FAIL — the checkout's own fugaro.yaml carries a \`job_shapes:\` key" "a checkout whose own file carries profiles: the row"
   expect_row pull "FAIL — the checkout is not the baked repository this check is for; the config row says why, so no pull request is opened" "a checkout whose own file carries profiles: nothing is launched on it"
   assert_no_launch "$dir" "a checkout whose own file carries profiles"
 }
@@ -1054,6 +1057,15 @@ test_a_policy_with_no_profile_is_not_measured() {
   expect_status "$status" 2 "a policy with no profile"
   expect_row policy "FAIL — no profile of $install's published policy serves $repo" "a policy with no profile: the row"
   assert_no_launch "$dir" "a policy with no profile"
+}
+
+test_a_policy_with_the_old_name_is_not_measured() {
+  local dir=$work/old-name
+  prepare "$dir"
+  run_check "$dir" FAKE_POLICY_FILE=policy-old-name.json
+  expect_status "$status" 2 "a policy that says profiles"
+  expect_contains "$out" "the published policy has no job_shapes: run fugaro update" "a policy that says profiles: the cause"
+  assert_no_launch "$dir" "a policy that says profiles"
 }
 
 test_a_policy_with_no_budget_mode_is_not_measured() {
@@ -1548,6 +1560,7 @@ t test_a_log_read_that_failed_leaves_u3_unmeasured
 t test_the_log_read_asks_for_the_oldest_lines
 t test_the_log_window_is_widened_by_the_time_since_the_launch
 t test_a_policy_with_no_profile_is_not_measured
+t test_a_policy_with_the_old_name_is_not_measured
 t test_no_profile_job_is_not_measured
 t test_a_review_job_that_mounts_the_app_key_is_a_finding
 t test_the_routed_credential_is_named_not_judged

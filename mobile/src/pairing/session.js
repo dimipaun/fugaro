@@ -40,7 +40,7 @@
 // the project, and the new seed is written over it there.
 
 import { REFUSAL_CODES, ROUTES, audienceOf } from '../../../shared/mobile-session/index.js';
-import { isEndpoint } from '../../../shared/mobile-session/port.js';
+import { SESSION_ROLES, isEndpoint } from '../../../shared/mobile-session/port.js';
 import { consumerKeyFingerprint, isHttpsEndpoint, isPairedProjectId } from '../continuity/index.js';
 import { ASSERTION_REFUSALS, HTTP_CODES, bounded } from '../identity/index.js';
 import { SESSION_CODES, createProjectSession } from '../session/index.js';
@@ -352,13 +352,13 @@ async function prove({ payload, identities, assertionFor, signal }) {
   return Object.freeze({ ...refuse(code, 'assertion'), identityId });
 }
 
-/** The invitation's role, as C1 spells one: a newer project's own word is shown as it is. */
+/** How C1 spells a role. One this build does not know is answered as null: it is the project's own word. */
 const ROLE_RE = /^[a-z][a-z_-]{0,31}$/;
 
 /**
  * Ask the project what an invitation is for, before accepting it: the project,
- * the role and the expiry. It uses nothing up. `text`, `signal` and the ports
- * are `pairProject`'s.
+ * the role (null for one this build does not know) and the expiry. It uses
+ * nothing up. `text`, `signal` and the ports are `pairProject`'s.
  */
 export async function lookupInvite({ text, identities, assertionFor, fetch, signal } = {}) {
   const read = readInvite(text);
@@ -388,7 +388,8 @@ export async function lookupInvite({ text, identities, assertionFor, fetch, sign
   if (typeof found.role !== 'string' || !ROLE_RE.test(found.role)) return refuse(PAIR_CODES.BAD_RESPONSE, 'role');
   const expiresAt = typeof found.expires_at === 'string' ? Date.parse(found.expires_at) : NaN;
   if (Number.isNaN(expiresAt)) return refuse(PAIR_CODES.BAD_RESPONSE, 'expires_at');
-  return Object.freeze({ ok: true, projectId: found.project_id, role: found.role, expiresAt });
+  const role = Object.values(SESSION_ROLES).includes(found.role) ? found.role : null;
+  return Object.freeze({ ok: true, projectId: found.project_id, role, expiresAt });
 }
 
 /**

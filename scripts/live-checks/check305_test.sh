@@ -74,7 +74,7 @@ expect_file() { # path what
 }
 
 INSTALLATION=sandbox305
-AGENT=sandbox305
+AGENT="sandbox305~me-example-com"
 GCP_PROJECT=prj-sandbox305
 FB_PROJECT=prj-sandbox305
 MCP_ACCOUNT="fugaro-mcp@$FB_PROJECT.iam.gserviceaccount.com"
@@ -97,6 +97,22 @@ status_of() { # FILE — a case turns a read into a refusal with this file
   if [ -f "$FAKE305_DIR/$1.status" ]; then
     printf 'fake fugaro: %s failed\n' "$1" >&2
     exit "$(cat "$FAKE305_DIR/$1.status")"
+  fi
+}
+# As the real CLI: --project is the installation, and --name picks a queue of it
+# (none is the person's own). Another queue than the fixture's has nothing.
+select_queue() {
+  local project="" name=me-example-com
+  while [ $# -gt 0 ]; do
+    case "$1" in
+    --project) project=$2; shift ;;
+    --name) name=$2; shift ;;
+    esac
+    shift
+  done
+  if [ "$project" != sandbox305 ] || [ "$name" != me-example-com ]; then
+    printf 'fake fugaro: no queue %s of project %s\n' "$name" "$project" >&2
+    exit 1
   fi
 }
 case "${1:-}" in
@@ -138,10 +154,12 @@ orchestrator)
     ;;
   state)
     status_of state
+    select_queue "$@"
     cat "$FAKE305_DIR/state.json"
     ;;
   events)
     status_of events
+    select_queue "$@"
     since=no
     for a in "$@"; do
       case "$a" in --since=* | --since) since=yes ;; esac
@@ -246,7 +264,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 STATE = os.environ.get("FAKE305_DIR", "")
 AGENT = os.environ.get("FAKE305_AGENT", "")
 ACCOUNT = os.environ.get("FAKE305_ACCOUNT", "")
-NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+NAME_RE = re.compile(r"^[A-Za-z0-9._~-]+$")
 
 
 def read(name, default=""):
@@ -582,7 +600,7 @@ write_ls() { # dir [ID]
 }
 
 write_state() { # dir [REV]
-  printf '{"version": 1, "kind": "state", "id": "%s", "source": "node", "rev": %s, "schema_version": 1, "brief": "goal: read this project'"'"'s state through the front door\\n\\nwork items: 1, 1 still open\\n  work-item-1 [ready] a piece of work\\n\\ndecisions: 0, 0 waiting\\n\\nfacts: 0"}\n' \
+  printf '{"version": 1, "kind": "state", "id": "%s", "source": "node", "rev": %s, "schema_version": 1, "brief": "goal: read this project'"'"'s state through the front door\\n\\nwork items: 1, 1 still open\\n  work-item-1 [ready] a piece of work\\n\\ndecisions: 0, 0 waiting\\n\\nfacts: 0", "items": [{"id": "work-item-1", "phase": "ready"}]}\n' \
     "$AGENT" "${2:-7}" >"$1/state/state.json"
 }
 
@@ -886,11 +904,19 @@ case_state_cli_refused() {
   setup_case staterefused
   printf '1\n' >"$dir/state/state.status"
   BROWSER_WANT=2
-  run305 --installation "$INSTALLATION" --door "$DOOR"
+  run305 --installation "$INSTALLATION" --agent "$AGENT" --door "$DOOR"
   expect_status "$status" 2 "staterefused: the CLI's own read failing stops the reading"
   expect_fact state FAIL "staterefused"
   expect_contains "$errtext" "the CLI could not read the node" "staterefused: the stop says so"
   expect_no_writes "staterefused"
+}
+
+case_own_id_refused() {
+  setup_case ownrefused
+  printf '1\n' >"$dir/state/state.status"
+  run305 --installation "$INSTALLATION" --door "$DOOR"
+  expect_status "$status" 2 "ownrefused: with no --agent and no answer from the CLI there is no queue to read"
+  expect_fact agent FAIL "ownrefused"
 }
 
 case_state_refusal_answered() {
@@ -1124,6 +1150,27 @@ case_agent_id_path() {
   if [ -s "$dir/state/calls" ]; then fail "agentid: fugaro was called"; fi
 }
 
+# The id a person names is read as one queue of the installation, and one the CLI
+# cannot select (#7364) is a stop rather than a comparison of two queues.
+case_agent_named() {
+  setup_case agentnamed
+  BROWSER_WANT=2
+  run305 --installation "$INSTALLATION" --agent "$AGENT" --door "$DOOR"
+  expect_status "$status" 0 "agentnamed: a person's queue is read by its id"
+  expect_fact agent PASS "agentnamed"
+  expect_fact state PASS "agentnamed"
+  expect_fact events PASS "agentnamed"
+}
+
+case_agent_project_alone() {
+  setup_case agentproject
+  write_ls "$dir" "$INSTALLATION"
+  run305 --installation "$INSTALLATION" --agent "$INSTALLATION" --door "$DOOR"
+  expect_status "$status" 2 "agentproject: the project's name alone is no queue the CLI reads"
+  expect_fact agent FAIL "agentproject"
+  expect_absent "$out" "FACT state: PASS" "agentproject: no document was compared"
+}
+
 case_xtrace() {
   setup_case xtrace
   RUN305_BASH=(-x)
@@ -1252,6 +1299,7 @@ t case_release_gate
 t case_apply_patch_listed
 t case_state_mismatch
 t case_state_cli_refused
+t case_own_id_refused
 t case_state_refusal_answered
 t case_state_refusal_other_loop
 t case_events_cursor
@@ -1274,6 +1322,8 @@ t case_dev_version
 t case_no_installation
 t case_unknown_arg
 t case_agent_id_path
+t case_agent_named
+t case_agent_project_alone
 t case_xtrace
 t case_missing_python
 t case_missing_tools

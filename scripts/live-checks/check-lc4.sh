@@ -59,7 +59,7 @@
 #             name), and it must be the project `fugaro doctor --json` names: the
 #             check stops rather than read another installation's job. --account
 #             is the name you gave `fugaro accounts add`. --profile defaults to
-#             `standard` (config.DefaultJobProfile, the profile a workflow that
+#             `standard` (config.DefaultJobShape, the shape a workflow that
 #             names none runs on). --region defaults to the region doctor
 #             records. `--dry-run` prints every command a real run would make and
 #             runs none of them: no gcloud call, no fugaro call, no verdict.
@@ -370,7 +370,7 @@ step_doctor() {
   else
     stop "--region $R is not the installation's region: fugaro doctor --json records $DOC_REGION. The job is deployed in one region and a list of another answers no job at all"
   fi
-  fact profile PASS "$PROFILE (the job profile; a workflow that names none runs on config.DefaultJobProfile, standard)"
+  fact profile PASS "$PROFILE (the job shape; a workflow that names none runs on config.DefaultJobShape, standard)"
   fact account PASS "$ACCOUNT (the named Claude account; its job wears fugaro_account=$ACCOUNT_LABEL and its derived secret is $ACCOUNT_SECRET, config.ClaudeAccountSecret)"
 }
 
@@ -966,7 +966,7 @@ parse_args() {
       shift 2
       ;;
     --profile)
-      [ $# -ge 2 ] || die "--profile needs a job profile name. usage: $USAGE"
+      [ $# -ge 2 ] || die "--profile needs a job shape name. usage: $USAGE"
       PROFILE=$2
       shift 2
       ;;
@@ -1011,7 +1011,7 @@ main() {
     else
       fact region PASS "not typed: a real run takes the region from fugaro doctor --json's own record"
     fi
-    fact profile PASS "$PROFILE (the job profile; a workflow that names none runs on config.DefaultJobProfile, standard)"
+    fact profile PASS "$PROFILE (the job shape; a workflow that names none runs on config.DefaultJobShape, standard)"
     fact account PASS "$ACCOUNT (the named Claude account; its job wears fugaro_account=$ACCOUNT_LABEL and its derived secret is $ACCOUNT_SECRET, config.ClaudeAccountSecret)"
     fact dry-run PASS "guards and the plan only: no gcloud call and no fugaro call was made, nothing was read and no verdict is printed"
     print_plan

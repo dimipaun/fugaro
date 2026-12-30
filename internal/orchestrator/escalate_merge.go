@@ -603,7 +603,7 @@ func mergeGate(in MergeInput) MergeOutcome {
 				Kind:      MergeAlready,
 				Replay:    true,
 				Verdict:   in.Read.Verdict,
-				FollowUps: mergeFollowUps(headFindings(in.Read), in.Read.Verdict),
+				FollowUps: mergeFollowUps(toFile(in.Read.Record, headFindings(in.Read)), in.Read.Verdict),
 			}
 		}
 		return MergeOutcome{Kind: MergeAlready}
@@ -750,7 +750,7 @@ func mergeGate(in MergeInput) MergeOutcome {
 		Kind:      MergeLand,
 		Reasons:   reasons,
 		Verdict:   in.Read.Verdict,
-		FollowUps: mergeFollowUps(findings, in.Read.Verdict),
+		FollowUps: mergeFollowUps(toFile(in.Read.Record, findings), in.Read.Verdict),
 	}
 }
 
@@ -1679,6 +1679,22 @@ func mergePhase(rung escalation.Rung, kind MergeKind) string {
 		return prefix + "-split"
 	}
 	return prefix + "-none"
+}
+
+// toFile is the open findings a landing files work for: not the ones rec set
+// aside for a person's commit, which `fugaro followups` skips too, because the
+// work would be to replace what the person did (docs/persons-commits, R7).
+func toFile(rec *runstore.Record, open []Finding) []Finding {
+	if rec == nil {
+		return open
+	}
+	_, person := rec.Deferred.Split()
+	if person == nil {
+		return open
+	}
+	return slices.DeleteFunc(slices.Clone(open), func(f Finding) bool {
+		return slices.ContainsFunc(person.Findings, func(d runstore.DeferredFinding) bool { return d.Key == f.Key })
+	})
 }
 
 // mergeFollowUps is the list a landing files: every finding the merge did not
