@@ -79,8 +79,8 @@ func TestSetupSkillStoresTheGitCredentialWithoutRepo(t *testing.T) {
 // TestSecurityMdStatesTheProjectScopeDefault (plan Task 2.1 step 5): D2
 // changes a security default, so SECURITY.md has to say what the default is,
 // what it reverses, what "every enrolled repository" means before and after a
-// policy is published, the profile as the boundary between repositories in a
-// shared job, and that the data-policy gate is unchanged. The sentences wrap
+// policy is published, that a shared job's job shape is no boundary between
+// repositories, and that the data-policy gate is unchanged. The sentences wrap
 // in the file, so the assertions are made against the whitespace-normalized
 // text.
 func TestSecurityMdStatesTheProjectScopeDefault(t *testing.T) {
@@ -98,7 +98,7 @@ func TestSecurityMdStatesTheProjectScopeDefault(t *testing.T) {
 		"**The reach is every enrolled repository.**",
 		"every repository the local config knows",
 		"every repository that policy admits",
-		"Inside a shared job there is no IAM boundary between repositories — the profile is the boundary.",
+		"Inside a shared job there is no IAM boundary between repositories, and the job shape is not one either.",
 		"**The data-policy gate is the project's `allow_repos`.**",
 		"`workflows.<n>.secrets` **can** be shared this way, through the operator's own `workflow_secrets.<name>` entry",
 		"A **shared project job** never mounts one at all",
@@ -394,7 +394,7 @@ func TestDocsStateTheBitbucketProjectTokenReach(t *testing.T) {
 // 2026-10-27 that Bitbucket repositories run in shared project jobs too (D460),
 // and on 2026-11-13 that such a job holds no token at all (D2302), the
 // credentials service's Bitbucket proxy serving it and pairing the run to the
-// repositories the job's own profile admits (`internal/credsvc`'s `pairShared`,
+// repositories the project's `allow_repos` admits (`internal/credsvc`,
 // `internal/gitproxy/rules.go` behind it).
 //
 // The pin is written twice over for the same reason T1.1's is: the page an
@@ -419,14 +419,14 @@ func TestDocsStateBitbucketSharedJobIsolation(t *testing.T) {
 	sec := strings.Join(strings.Fields(readDoc(t, "SECURITY.md")), " ")
 
 	// The model, in both documents: the job holds no token, and the proxy
-	// serves it by pairing the run to the profile's repositories.
+	// serves it by pairing the run to the repositories the project admits.
 	for _, doc := range []struct {
 		path  string
 		text  string
 		pairs string
 	}{
 		{"docs/git-providers.md", providers, "pairs the verified run identity to the repositories the job's own job shape admits"},
-		{"SECURITY.md", sec, "pairs the verified run identity to the repositories the job's own profile admits"},
+		{"SECURITY.md", sec, "pairs the verified run identity to the repositories the project's `allow_repos` admits"},
 	} {
 		for _, want := range []string{
 			"A shared Bitbucket job holds no token at all",
@@ -494,15 +494,15 @@ func TestDocsStateBitbucketSharedJobIsolation(t *testing.T) {
 	}
 
 	// SECURITY.md's half is the isolation stated plainly (F12), in the section
-	// a reader meets the proxy in: the boundary is the profile, the runs share
-	// the profile's service account while the bucket condition on it is the
-	// same whole-prefix one every project job account carries ("Known limits"
-	// below says why: a profile separates secrets, not bucket objects), and the
+	// a reader meets the proxy in: the job shape is no boundary, every
+	// run shares one service account that holds no secret and no bucket grant,
+	// the proxy's check holds a run to its repository, and the
 	// flip that would put a real credential in the job is not this model's —
 	// there is none to put there.
 	for _, want := range []string{
-		"**The profile is the boundary, and the job holds no Bitbucket credential at all**",
-		"its service account is the profile's, so every run the profile serves shares it, while the condition on that account is the one whole-prefix condition every project job account carries, whatever its profile, because a profile separates secrets and not bucket objects",
+		"**The job shape is not a boundary, and the job holds no Bitbucket credential at all**",
+		"every job-shape job runs as one service account, so every run shares it, whatever its job shape, and that account holds no secret grant and no bucket grant",
+		"what holds a run to its own repository is the proxy's check and not the token",
 		"there is no Bitbucket credential in the job for the flip to take away",
 	} {
 		if !strings.Contains(sec, strings.Join(strings.Fields(want), " ")) {
