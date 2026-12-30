@@ -666,6 +666,9 @@ type orchestratorLauncher struct {
 	chain *prChain
 	// pullRequest reads a pull request from its host. With none, a retry waits.
 	pullRequest func(ctx context.Context, repo string, pr int) (gitprov.PRInfo, error)
+	// ladderRuns is every run the ladder's log names for an item: its state holds
+	// the last one alone. With none, an earlier one reads as somebody else's.
+	ladderRuns func(ctx context.Context, item string) ([]string, error)
 	// engine is set on the copy the ladder's escalate launches with.
 	engine string
 	// ciReads and ciLeft are one cycle's (newCycle), shared by its follow-ups.

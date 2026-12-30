@@ -44,8 +44,11 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 		}
 	}
 	r.rec.PushingHead = ""
-	if landed {
-		r.rec.PushedHead = sha
+	switch {
+	case landed:
+		r.rec.PushedHead, r.rec.CutHead = sha, ""
+	case ctx.Err() != nil:
+		r.rec.CutHead = sha
 	}
 	r.save(ctx)
 	return err
@@ -54,8 +57,8 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 // settlePush asks the remote whether a push of sha that was cut short landed,
 // again until settleTimeout, since the host may still be applying it. An error
 // is a remote that never answered.
-// shortcut: a push applied later than settleTimeout reads as not landed; wait
-// longer only if the stopped container's time allows it.
+// shortcut: a push applied later than settleTimeout reads as not landed, and
+// only cut_head names it; wait longer only if the container's time allows it.
 func (r *run) settlePush(ctx context.Context, sha string) (landed bool, err error) {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
