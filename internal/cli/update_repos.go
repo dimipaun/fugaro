@@ -63,6 +63,9 @@ type repoView struct {
 	// it could. It is sanitised: it can quote a branch name, a provider's own
 	// sentence or a file's first problem.
 	Unread string
+	// Renames is every edit an unread repository's fugaro.yaml needs before it
+	// reads, one per line on an old key name: Unread holds the first alone.
+	Renames []string
 	// Throttle is set beside Unread when Bitbucket's rate limit is why.
 	Throttle *repofiles.Throttled
 }

@@ -94,6 +94,9 @@ func repoNotices(v repoView) []repoNotice {
 func noticeRepoLines(views []repoView) []initflow.RepoLine {
 	var lines []initflow.RepoLine
 	for _, v := range views {
+		for _, edit := range v.Renames {
+			lines = append(lines, newRepoLine(v.Repo, initflow.RepoNeedsYou, edit))
+		}
 		for _, n := range repoNotices(v) {
 			lines = append(lines, newRepoLine(v.Repo, initflow.RepoNeedsYou, n.File+": "+n.Detail))
 		}
@@ -116,7 +119,8 @@ func noticeRepoLines(views []repoView) []initflow.RepoLine {
 // than moving one, and both values are ones only a release behind this one
 // wrote. It never fails the update (CLAUDE.md's HARD RULE): a repository the
 // reader could not read earns no line here, because the reader's own unread
-// line is where that is said.
+// line is where that is said — but a file on old key names has one line per
+// edit, and the unread line holds only the first.
 func (e *initEngine) noticeRepoValues(ctx context.Context) {
 	o := e.r.o
 	if o.doorName() != updateDoor.name {
