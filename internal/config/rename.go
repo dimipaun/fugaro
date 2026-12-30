@@ -16,8 +16,8 @@ var readOldNames atomic.Int32
 
 // ReadOldNames makes this process's reads of the project config and the repo
 // settings take a key's old name, until the function it returns is called. Only
-// the commands that move an installation past the rename turn it on, and `budget
-// kill`; for every other one an old name is refused.
+// the commands that move an installation past the rename turn it on, `config
+// pull` and `budget kill`; for every other one an old name is refused.
 func ReadOldNames() (done func()) {
 	readOldNames.Add(1)
 	return func() { readOldNames.Add(-1) }

@@ -510,6 +510,11 @@ func layerRecorded(lc *localcfg.Config) bool {
 // unrecordedLayerDiffers refuses two layers that differ in a value, naming the
 // keys and the two ways on. The retired keys are set aside on both sides.
 func unrecordedLayerDiffers(lc *localcfg.Config, ours, theirs []byte) error {
+	keep := "fugaro config publish sends yours"
+	if config.ReadsOldNames() && onOldNames(theirs) {
+		// That publish refuses old names in the bucket.
+		keep = "with --ours it keeps yours"
+	}
 	ours, _, _ = retiredKeysRemoved(ours, config.InProject)
 	theirs, _, _ = retiredKeysRemoved(currentRepos(theirs), config.InProject)
 	if err := publishedLayerRefusal(theirs, lc); err != nil {
@@ -522,7 +527,7 @@ func unrecordedLayerDiffers(lc *localcfg.Config, ours, theirs []byte) error {
 	if len(changes) == 0 {
 		return nil
 	}
-	return userErr("repo settings differ (%s): fugaro config pull takes the published, fugaro config publish sends yours", fewKeys(changes, 40))
+	return userErr("repo settings differ (%s): fugaro config pull takes the published, %s", fewKeys(changes, 40), keep)
 }
 
 // publishedLayerRefusal is why this machine cannot take the published repo
