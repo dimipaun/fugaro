@@ -3133,9 +3133,12 @@ func doctorRulesSkew(ctx context.Context, db *rtdb.Client, lc *localcfg.Config) 
 		// it (mobile identity-pairing task J5r), and a signature-generation
 		// marker already has those shapes and only the shaped task a launch may
 		// carry is new to it (mobile plan task P5.4.3); a brief-generation marker
-		// lacks only the phone's read of the live runs.
+		// lacks the phone's read of the live runs, and a live-runs-generation one
+		// only the phone-access switch.
 		adds := "the mailbox, the device binding and the coordinator's read grant"
 		switch {
+		case gen >= rulesLiveRunsGeneration:
+			adds = "the phone-access switch"
 		case gen >= rulesBriefGeneration:
 			adds = "the paired phone's read of the live runs"
 		case gen >= rulesSignatureGeneration:

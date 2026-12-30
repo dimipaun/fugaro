@@ -29,12 +29,14 @@ package rules
 // to it, and not the admission of an entry that predates them.
 
 import (
+	"os"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 )
 
 // The pairing identities. They are `p~` uids because the rules now require one:
@@ -189,6 +191,7 @@ func pairedEntry() map[string]any {
 // that path rather than of a token the rules admit nowhere.
 func TestDeviceNodeFieldsUnreadableByThePhone(t *testing.T) {
 	h := newHarness(t)
+	h.set(mobilesession.EnabledPath, true)
 	h.mustAllow(h.consumer(mbAlice), "alice's heartbeat", put(beat(mbAlice), aHeartbeat()))
 	h.set(PathDevices+"/"+mbAlice, pairedEntry())
 	alice := h.unpaired(mbAlice)
@@ -213,6 +216,7 @@ func TestDeviceNodeFieldsUnreadableByThePhone(t *testing.T) {
 // of *that* write rather than of a tree the write had already emptied.
 func TestDeviceNodeFieldsUnwritableByThePhone(t *testing.T) {
 	h := newHarness(t)
+	h.set(mobilesession.EnabledPath, true)
 	h.mustAllow(h.consumer(mbAlice), "alice's heartbeat", put(beat(mbAlice), aHeartbeat()))
 	h.set(PathDevices+"/"+mbAlice, pairedEntry())
 	alice := h.unpaired(mbAlice)
@@ -828,4 +832,60 @@ func optionList(n int) []any {
 		opts = append(opts, "option-"+string(rune('a'+i%26))+string(rune('0'+i/26)))
 	}
 	return opts
+}
+
+// TestPhoneAccessSwitchGatesPairedPhonesAlone: a paired phone that kept its login
+// reads and writes only while the switch is true. Everyone else keeps what they
+// had, a run in flight across the deploy among them.
+func TestPhoneAccessSwitchGatesPairedPhonesAlone(t *testing.T) {
+	previous, err := os.ReadFile("testdata/rules.generation13.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithRules(t, previous)
+	w := leased(2 * usd)
+	h.seed(w)
+	const slug, run = "aurora", "r1"
+	agent := budget.PathAgent(slug, run)
+	h.mustAllow(h.run(slug, run), "a run registering under the document behind",
+		map[string]any{agent: map[string]any{"repo": "aurora/app", "stage": "implement", "requestedBy": "alice@example.invalid"}})
+	h.mustAllow(h.consumer(mbAlice), "an outbox message", put(outbox(mbAlice, "c1"), aMessage("c1", mbAlice)))
+	alice := h.phone(mbAlice)
+	h.set(mobilesession.EnabledPath, false)
+	h.mustRead(alice, "agents")
+
+	h.deployRules(current)
+	for i, tc := range []struct {
+		name  string
+		value any
+		on    bool
+	}{{"off", false, false}, {"on", true, true}, {"absent", nil, false}, {"not a bool", "true", false}, {"on again", true, true}} {
+		h.set(mobilesession.EnabledPath, tc.value)
+		id := "m" + strconv.Itoa(i)
+		message := put(inbox(mbAlice, id), aMessage(id, mbAlice))
+		paths := []string{budget.PathCapsGlobal, budget.PathKillGlobal, budget.PathSpendGlobal(w.day), "agents", "coordinator", "orchestrator", "mailbox/" + mbAlice + "/outbox"}
+		if tc.on {
+			for _, p := range paths {
+				h.mustRead(alice, p)
+			}
+			h.mustAllow(alice, tc.name+": an inbox message", message)
+		} else {
+			for _, p := range paths {
+				h.mustReadDenied(alice, p)
+			}
+			h.mustDeny(alice, tc.name+": an inbox message", message)
+			h.mustDeny(alice, tc.name+": an ack", put(outbox(mbAlice, "c1")+"/acked", true))
+		}
+		h.mustDeny(alice, tc.name+": a phone writing the switch", put(mobilesession.EnabledPath, true))
+
+		h.mustAllow(h.run(slug, run), tc.name+": the run in flight", map[string]any{agent + "/stage": "stage" + id})
+		for _, p := range []string{agent, budget.PathCapsGlobal, budget.PathKillGlobal, budget.PathSpendGlobal(w.day)} {
+			h.mustRead(h.run(slug, run), p)
+		}
+		h.mustAllow(h.consumer(mbAlice), tc.name+": the consumer's heartbeat", put(beat(mbAlice), aHeartbeat()))
+	}
 }
