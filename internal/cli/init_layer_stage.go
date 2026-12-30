@@ -1161,11 +1161,7 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	defer b.Close()
 	at := &layerAt{old: p.published, gen: p.gen, exists: p.pubExists}
 	rec := layerRecord{path: p.configPath, lc: p.lc, file: p.path, resolve: s.e.r.o.layerMerge}
-	reached := false
-	confirm := func() error {
-		reached = true
-		return s.e.r.asking(func() error { return s.confirmWrite(p.lc, env, layerPublishWhat) })
-	}
+	confirm := func() error { return s.e.r.asking(func() error { return s.confirmWrite(p.lc, env, layerPublishWhat) }) }
 	// After a write the screen keeps what a person must act on (the banner, a
 	// conflict, a failed copy) and the log the rest; a run with no log keeps
 	// every line on the screen. The publish sends the whole local layer file,
@@ -1182,9 +1178,8 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 		pubLog = screen
 	}
 	gen, err := publishLayerSplit(ctx, screen, pubLog, b, p.l, false, at, rec, confirm)
-	renamed := err != nil && !reached && s.publishRename(ctx, b, p, screen, log, fanLog, confirm)
 	if errors.Is(err, errExecutableRefused) {
-		if renamed {
+		if s.publishRename(ctx, b, p, screen, log, fanLog, confirm) {
 			return initflow.Outcome{}, userErr("your changes are not published: review the executable changes above, then run %s config publish --executable-changes", selfCommand())
 		}
 		return initflow.Outcome{}, userErr("nothing was published: review the executable changes above, then run %s config publish --executable-changes", selfCommand())
@@ -1221,7 +1216,7 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 }
 
 // publishRename publishes the published layer with only its key names changed,
-// where this machine's own file was refused: the command that refusal names
+// where this machine's executable change was refused: the command that refusal names
 // refuses old names in the bucket, and so would send the person back here. The
 // executable gate judges it as any publish, and nothing of this machine's goes
 // with it: no merge, and no generation recorded for a file it did not come from.

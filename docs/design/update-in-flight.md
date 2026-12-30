@@ -326,9 +326,9 @@ other's policy version. Read off the code of `v0.52.0`, not from a live run.
 
 | Who | Meets | What happens | Ends when |
 | --- | --- | --- | --- |
-| A 0.52 run past bootstrap | anything the update writes | Nothing it holds changes: its policy, repo settings and `fugaro.yaml` are read once, at bootstrap. Its calls to the credentials service are the last row | — |
+| A 0.52 run past bootstrap | anything the update writes | Nothing it holds changes: its policy, repo settings and `fugaro.yaml` are read once, at bootstrap. Its workflow-secret calls are the last row; its cascade and proxied git calls are the `policy` and `credentials-service` rows of the table above | — |
 | A 0.53 runner | the policy still at version 15 | Stopped before any stage, told to run `fugaro update`. It happens: the first installation apply moves the shared jobs that run the base image, and the policy stage comes later | The policy stage, minutes later. An update stopped between the two leaves it open until the rerun |
-| A 0.52 runner | the policy at version 16, a task or `fugaro.yaml` with the new names | Stopped before any stage | The job's image is rebuilt: the catalog-images step, the last stage |
+| A 0.52 runner | the policy at version 16, a task or `fugaro.yaml` with the new names | Stopped before any stage | The job's image is rebuilt: the catalog-images step, near the end of the update |
 | A 0.53 runner | a stored task, or a `fugaro.yaml`, with the old names | `config_invalid`, naming the keys | The task is launched again; the file is edited |
 | Either credentials service | a default branch on the other release's names | A workflow secret asked for by name is served: that call reads no file. One the project's record does not admit falls back to the call by variable, which reads the file and is refused | The service is moved (the credentials-service stage) and the file is edited |
 

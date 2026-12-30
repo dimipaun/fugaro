@@ -396,6 +396,39 @@ func (p *pinRig) configPublish(t *testing.T, executable bool) error {
 	return err
 }
 
+// TestRenameLeavesATeammatesPublishSinceThePin: the rename is written over the
+// generation the update pinned, or it would undo what was published since.
+func TestRenameLeavesATeammatesPublishSinceThePin(t *testing.T) {
+	p := newPinRig(t)
+	p.oldBucket(t)
+	p.oldFiles(t)
+	unpublished(t, "build: sh build.sh", "build: sh mine.sh")
+	theirs := strings.Replace(toOldRepos.Replace(testProjectLayer), "defaults:\n", "defaults:\n  rigor: { default: poc }\n", 1)
+	open, moved := openRecordBucket, false
+	t.Cleanup(func() { openRecordBucket = open })
+	openRecordBucket = func(ctx context.Context, url string) (*blobx.Bucket, error) {
+		if !moved {
+			moved = true
+			p.moveRepos(t, theirs)
+		}
+		return open(ctx, url)
+	}
+	out, errOut, err := executeStdin(t, "", "update")
+	all := out + errOut + updateLogs(t)
+	if !strings.Contains(all, "config pinned: layer generation "+strconv.FormatInt(p.layerGen, 10)+",") || !moved {
+		t.Fatalf("the teammate did not publish after the pin:\n%s", all)
+	}
+	if err == nil || !strings.HasPrefix(err.Error(), "nothing was published: review the executable changes") {
+		t.Errorf("update = %v", err)
+	}
+	if got := p.object(t, config.ReposKey); got != theirs {
+		t.Errorf("the teammate's publish was lost:\n%s", lineDiff(theirs, got))
+	}
+	if strings.Contains(all, "published the new key names") || !strings.Contains(all, "keep their old key names") {
+		t.Errorf("the update does not say the names stay:\n%s", all)
+	}
+}
+
 // TestUpdateWritesCopiesLeftOnOldNames: an update stopped between the publish
 // and its fan-out leaves the copies the daily image check reads behind.
 func TestUpdateWritesCopiesLeftOnOldNames(t *testing.T) {
