@@ -3,12 +3,15 @@ package cli
 //fugaro:labels mailbox,access,cancel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +22,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // A phone's cancel or merge needs its own person's role in the repository, and
@@ -405,7 +409,13 @@ func TestMailboxOwedAnswerIsRetriedAndTheActionIsNot(t *testing.T) {
 			c := f.consumer(t, "boot-a")
 			signer := &failingSigner{ReplySigner: c.pairings[0].signer}
 			c.pairings[0].signer = signer
-			mend := breaks(f, signer)
+			// It breaks once the action runs: before that, nothing would run.
+			var mend func()
+			run := mailboxCancelRun
+			mailboxCancelRun = func(ctx context.Context, c *mailboxConsumer, ref string) (mailbox.ActionAnswer, error) {
+				mend = breaks(f, signer)
+				return run(ctx, c, ref)
+			}
 			pass := mailboxPassOver(t, c)
 			if len(*cancelled) != 1 || len(pass.acted) != 1 || len(pass.notes) == 0 {
 				t.Fatalf("cancelled %v, acted %v, notes %v: want the cancel reported and its answer noted as owed", *cancelled, pass.acted, pass.notes)
@@ -476,4 +486,387 @@ func TestMailboxHeartbeatIsRenewedWhileACancelWaits(t *testing.T) {
 	f.writeCancel(t, "msg-1")
 	mailboxPassOver(t, f.consumer(t, "boot-a"))
 	f.wantAnswer(t, "msg-1", mailbox.AnswerCancelled)
+}
+
+const mailboxSecondUID = "m~BBBBBBBBBBBBBBBBBBBBBB"
+
+// newMailboxPair is the fixture with a second phone, which the same operator
+// carries.
+func newMailboxPair(t *testing.T) *mailboxFixture {
+	t.Helper()
+	const second = "fugaro-mailbox-aurora-b1"
+	f := newMailboxFixture(t, "mailbox:\n  keychain_item:\n    \""+mailboxUID+"\": \""+mailboxItem+"\"\n    \""+mailboxSecondUID+"\": \""+second+"\"\n")
+	f.keys.Keys[second] = mailboxOtherKey
+	return f
+}
+
+// writeSecondCancel is the second phone's cancel.
+func (f *mailboxFixture) writeSecondCancel(t *testing.T, id string) {
+	t.Helper()
+	at := mailboxNowMs()
+	extra := mailboxActionExtra(mailboxCancelAction("act-"+id, "conf-"+id, at))
+	extra["sender"] = mailboxSecondUID
+	f.db.Set("mailbox/"+mailboxSecondUID+"/inbox/"+id, f.signed(t, id, extra, at, mailboxOtherKey))
+	f.db.Set(rules.PathDevices+"/"+mailboxSecondUID, map[string]any{"name": "phone", "email": "operator@example.com", "role": "admin", "at": "2026-12-01T00:00:00Z"})
+}
+
+func (f *mailboxFixture) secondAnswer(id string) string {
+	node, _ := f.db.Value("mailbox/" + mailboxSecondUID + "/outbox/" + mailbox.ReplyID(id)).(map[string]any)
+	text, _ := node["text"].(string)
+	return text
+}
+
+// An id with no room for its answer's key stops nothing: not the pass, not the
+// other phone, not the next start.
+func TestMailboxLongIDsStopNobody(t *testing.T) {
+	for _, kind := range []string{"cancel", "expired cancel", "stop"} {
+		for _, n := range []int{98, 99, 100} {
+			t.Run(kind+"/"+strconv.Itoa(n), func(t *testing.T) {
+				f := newMailboxPair(t)
+				cancelled := f.cancels(t)
+				now := time.Now().UTC().Truncate(time.Second)
+				f.db.SetClock(func() time.Time { return now })
+				long := strings.Repeat("a", n)
+				at := now.UnixMilli()
+				want := mailbox.AnswerCancelled.Text()
+				switch kind {
+				case "cancel":
+					f.writeConfirm(t, long, mailboxCancelAction("act-long", "conf-long", at), at)
+				case "expired cancel":
+					at -= 7 * 60 * 60 * 1000
+					f.writeConfirm(t, long, mailboxCancelAction("act-long", "conf-long", at), at)
+					want = mailbox.AnswerExpired.Text()
+				case "stop":
+					f.writeRecord(t, long, map[string]any{"kind": "stop"}, at, mailboxKeyMaterial)
+					want = mailboxStopReply
+				}
+				f.writeSecondCancel(t, "second-1")
+				c := f.consumer(t, "boot-a")
+				for range 2 {
+					if _, err := c.cycle(context.Background()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if got := f.secondAnswer("second-1"); got != mailbox.AnswerCancelled.Text() {
+					t.Errorf("the second phone was told %q", got)
+				}
+				if n > 98 {
+					want = ""
+				}
+				if got := f.answered(t, long); got != want {
+					t.Errorf("the long id was answered %q, want %q", got, want)
+				}
+				if wantRuns := map[bool]int{true: 2, false: 1}[kind == "cancel" && n == 98]; len(*cancelled) != wantRuns {
+					t.Errorf("cancelled %v, want %d", *cancelled, wantRuns)
+				}
+				now = now.Add(mailbox.ClaimTTL*time.Millisecond + time.Second)
+				f.writeSecondCancel(t, "second-2")
+				if _, err := f.consumer(t, "boot-b").cycle(context.Background()); err != nil {
+					t.Fatalf("after a restart: %v", err)
+				}
+				if got := f.secondAnswer("second-2"); got != mailbox.AnswerCancelled.Text() {
+					t.Errorf("after a restart the second phone was told %q", got)
+				}
+			})
+		}
+	}
+}
+
+// A memory an earlier build filled with an answer that can never be sent, and
+// one too old to matter, recovers by itself.
+func TestMailboxPoisonedOwedAnswersRecover(t *testing.T) {
+	f := newMailboxFixture(t, "")
+	f.cancels(t)
+	memory := f.promptMemory(t)
+	for _, owed := range []mailbox.ConfirmOwed{
+		{ID: strings.Repeat("a", 100), Mailbox: mailboxUID, At: mailboxNowMs(), Answer: mailbox.AnswerFailed},
+		{ID: "old", Mailbox: mailboxSecondUID, At: mailboxNowMs() - mailboxPromptRetentionMs() + 60_000, Answer: mailbox.AnswerFailed},
+	} {
+		if err := memory.Owe(owed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.writeCancel(t, "msg-1")
+	mailboxPassOver(t, f.consumer(t, "boot-a"))
+	f.wantAnswer(t, "msg-1", mailbox.AnswerCancelled)
+	memory = f.promptMemory(t)
+	if owed := memory.Owed(mailboxUID); len(owed) != 0 {
+		t.Errorf("still owed: %v", owed)
+	}
+	if err := memory.PruneOwed(mailboxNowMs() + 120_000); err != nil {
+		t.Fatal(err)
+	}
+	if owed := f.promptMemory(t).Owed(mailboxSecondUID); len(owed) != 0 {
+		t.Errorf("the old answer is still owed: %v", owed)
+	}
+}
+
+// An answer that cannot be sent holds back neither the answer after it nor the
+// inbox.
+func TestMailboxOneOwedAnswerDoesNotStopTheNext(t *testing.T) {
+	f := newMailboxFixture(t, "")
+	f.cancels(t)
+	memory := f.promptMemory(t)
+	for _, id := range []string{"owed-1", "owed-2"} {
+		if err := memory.Owe(mailbox.ConfirmOwed{ID: id, Mailbox: mailboxUID, At: mailboxNowMs(), Answer: mailbox.AnswerFailed}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.db.DenyRead("mailbox/" + mailboxUID + "/outbox/" + mailbox.ReplyID("owed-1"))
+	f.writeCancel(t, "msg-1")
+	mailboxPassOver(t, f.consumer(t, "boot-a"))
+	f.wantAnswer(t, "owed-2", mailbox.AnswerFailed)
+	f.wantAnswer(t, "msg-1", mailbox.AnswerCancelled)
+	if owed := f.promptMemory(t).Owed(mailboxUID); len(owed) != 1 || owed[0].ID != "owed-1" {
+		t.Errorf("owed %v, want the one that could not be sent", owed)
+	}
+}
+
+func TestMailboxOwedAnswerNeverReachesAnotherMailbox(t *testing.T) {
+	f := newMailboxPair(t)
+	if err := f.promptMemory(t).Owe(mailbox.ConfirmOwed{ID: "msg-1", Mailbox: mailboxSecondUID, At: mailboxNowMs(), Answer: mailbox.AnswerFailed}); err != nil {
+		t.Fatal(err)
+	}
+	c := f.consumer(t, "boot-a")
+	for _, pairing := range c.pairings {
+		if pairing.uid == mailboxUID {
+			if _, err := c.pass(context.Background(), pairing); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got := f.answered(t, "msg-1"); got != "" {
+		t.Errorf("the first phone was sent the second's answer: %q", got)
+	}
+	if owed := f.promptMemory(t).Owed(mailboxSecondUID); len(owed) != 1 {
+		t.Errorf("the second phone is owed %v, want its one answer", owed)
+	}
+}
+
+// One phone's failing pass, and one message left for later, stop nothing else.
+func TestMailboxOneFailureServesTheRest(t *testing.T) {
+	t.Run("a pairing whose inbox cannot be read", func(t *testing.T) {
+		f := newMailboxPair(t)
+		f.cancels(t)
+		f.db.DenyRead("mailbox/" + mailboxUID + "/inbox")
+		f.writeSecondCancel(t, "second-1")
+		verdict, err := f.consumer(t, "boot-a").cycle(context.Background())
+		if err == nil || !verdict.served {
+			t.Errorf("err = %v, served %v: want the failure reported and the loop kept going", err, verdict.served)
+		}
+		if got := f.secondAnswer("second-1"); got != mailbox.AnswerCancelled.Text() {
+			t.Errorf("the second phone was told %q", got)
+		}
+	})
+	t.Run("a registration the database refuses", func(t *testing.T) {
+		f := newMailboxFixture(t, "")
+		f.cancels(t)
+		f.db.Deny(pairPushPath(mailboxUID))
+		f.writeRecord(t, "reg-1", mailboxRegistration(mailboxRegistrationToken, "ios", nil), mailboxNowMs()-1000, mailboxKeyMaterial)
+		f.writeCancel(t, "msg-1")
+		verdict, err := f.consumer(t, "boot-a").cycle(context.Background())
+		if err == nil || !verdict.served {
+			t.Errorf("err = %v, served %v: want the registration reported and the loop kept going", err, verdict.served)
+		}
+		f.wantAnswer(t, "msg-1", mailbox.AnswerCancelled)
+	})
+}
+
+// A second computer has neither the first one's ledger nor its spent ids: the
+// answer in the outbox is what tells it.
+func TestMailboxAnotherComputerDoesNotRunAnAnsweredAction(t *testing.T) {
+	f := newMailboxFixture(t, "")
+	cancelled := f.cancels(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	f.db.SetClock(func() time.Time { return now })
+	f.phoneOf(t, accessOperator, accesslib.RoleViewer, accessRepoA)
+	f.writeCancel(t, "msg-1")
+	mailboxPassOver(t, f.consumer(t, "computer-a"))
+	f.wantAnswer(t, "msg-1", mailbox.AnswerRoleRefused)
+
+	f.phoneOf(t, accessOperator, accesslib.RoleOperator, accessRepoA)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	now = now.Add(mailbox.ClaimTTL*time.Millisecond + time.Second)
+	b := f.consumer(t, "computer-b")
+	outbox := "mailbox/" + mailboxUID + "/outbox/" + mailbox.ReplyID("msg-1")
+	f.db.DenyRead(outbox)
+	if _, err := b.pass(context.Background(), b.pairings[0]); !errors.As(err, new(mailboxLeft)) {
+		t.Fatalf("err = %v, want the message left for the next pass", err)
+	}
+	if len(*cancelled) != 0 || b.ledger.Holds(mailboxUID, "msg-1") {
+		t.Fatalf("cancelled %v: an outbox that cannot be read must run and record nothing", *cancelled)
+	}
+	f.db.DenyRead("")
+	if pass := mailboxPassOver(t, b); pass.verdict.duplicates != 1 {
+		t.Errorf("duplicates = %d, want the answered message counted as one", pass.verdict.duplicates)
+	}
+	if len(*cancelled) != 0 {
+		t.Errorf("the second computer ran %v", *cancelled)
+	}
+	f.wantAnswer(t, "msg-1", mailbox.AnswerRoleRefused)
+}
+
+// The ids are spent before the action, on disk: a process that dies in it must
+// not find them unspent.
+func TestMailboxIDsAreSpentBeforeTheActionRuns(t *testing.T) {
+	f := newMailboxFixture(t, "")
+	f.cancels(t)
+	ran := false
+	mailboxCancelRun = func(context.Context, *mailboxConsumer, string) (mailbox.ActionAnswer, error) {
+		ran = true
+		memory := f.promptMemory(t)
+		if !memory.Spent(mailbox.ConfirmLedgerConfirmation, "conf-msg-1") || !memory.Spent(mailbox.ConfirmLedgerAction, "act-msg-1") {
+			t.Error("the action runs with its ids unspent")
+		}
+		return mailbox.AnswerCancelled, nil
+	}
+	f.writeCancel(t, "msg-1")
+	mailboxPassOver(t, f.consumer(t, "boot-a"))
+	if !ran {
+		t.Fatal("nothing ran")
+	}
+}
+
+func TestMailboxUnwritableMemoryLeavesTheMessage(t *testing.T) {
+	f := newMailboxFixture(t, "")
+	cancelled := f.cancels(t)
+	c := f.consumer(t, "boot-a")
+	blocked := filepath.Join(c.memory.Path(), "in-the-way")
+	if err := os.MkdirAll(blocked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.writeCancel(t, "msg-1")
+	if _, err := c.pass(context.Background(), c.pairings[0]); !errors.As(err, new(mailboxLeft)) {
+		t.Fatalf("err = %v, want the message left for the next pass", err)
+	}
+	if len(*cancelled) != 0 {
+		t.Fatalf("cancelled %v", *cancelled)
+	}
+	if err := os.RemoveAll(c.memory.Path()); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond) // the ledger refuses a clock that steps back, and the fake's is only as fine as a request
+	mailboxPassOver(t, c)
+	f.wantAnswer(t, "msg-1", mailbox.AnswerCancelled)
+}
+
+// `gh`'s exit code does not say whether the pull request merged; GitHub does.
+func TestMailboxMergeAnswerIsWhatGitHubSays(t *testing.T) {
+	for name, tc := range map[string]struct {
+		exit, state string
+		want        mailbox.ActionAnswer
+	}{
+		"merged":                       {"0", "MERGED", mailbox.AnswerMerged},
+		"only queued":                  {"0", "OPEN", mailbox.AnswerMergeUnconfirmed},
+		"accepted, state unreadable":   {"0", "", mailbox.AnswerMergeUnconfirmed},
+		"merged, then gh failed":       {"1", "MERGED", mailbox.AnswerMerged},
+		"refused":                      {"1", "OPEN", mailbox.AnswerFailed},
+		"gh failed, state unreadable":  {"1", "", mailbox.AnswerMergeUnconfirmed},
+		"gh failed on a closed one":    {"1", "CLOSED", mailbox.AnswerFailed},
+		"accepted, closed not merged?": {"0", "CLOSED", mailbox.AnswerMergeUnconfirmed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newMailboxFixture(t, "")
+			f.phoneOf(t, accessOperator, accesslib.RoleOperator, accessRepoA)
+			state := "echo '{\"state\":\"" + tc.state + "\"}'"
+			if tc.state == "" {
+				state = "exit 1"
+			}
+			testutil.FakeCommand(t, "gh", "case \"$*\" in\n"+
+				"*\"pr merge\"*) exit "+tc.exit+" ;;\n"+
+				"*headRefOid*) echo '{\"headRefOid\":\""+mailboxHeadSHA+"\"}' ;;\n"+
+				"*state*) "+state+" ;;\nesac\n")
+			f.writeMerge(t, "msg-1")
+			mailboxPassOver(t, f.consumer(t, "boot-a"))
+			f.wantAnswer(t, "msg-1", tc.want)
+		})
+	}
+}
+
+// An implicit admin is one by the config as it is now, not as it was when the
+// command started.
+func TestMailboxImplicitAdminIsReadAtDecisionTime(t *testing.T) {
+	f := newMailboxFixture(t, "")
+	cancelled := f.cancels(t)
+	f.phoneOf(t, accessOperator, accesslib.RoleOperator, accessRepoA)
+	f.db.Set(accesslib.PathNode, nil)
+	path := os.Getenv("FUGARO_CONFIG")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.appendConfig(t, "terraform:\n  budget_admins: ['"+accessOperator+"']\n")
+	c := f.consumer(t, "boot-a")
+	f.writeCancel(t, "msg-1")
+	mailboxPassOver(t, c)
+	f.wantAnswer(t, "msg-1", mailbox.AnswerCancelled)
+	if err := os.WriteFile(path, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.writeCancel(t, "msg-2")
+	mailboxPassOver(t, c)
+	f.wantAnswer(t, "msg-2", mailbox.AnswerRoleRefused)
+	if len(*cancelled) != 1 {
+		t.Errorf("cancelled %v, want the one while the person was an admin", *cancelled)
+	}
+}
+
+// hookedBackend is a backend whose execution keeps running through a cancel.
+type hookedBackend struct {
+	backend.Backend
+	onRead func()
+}
+
+func (b hookedBackend) Execution(ctx context.Context, name string) (backend.Execution, error) {
+	if b.onRead != nil {
+		b.onRead()
+	}
+	return b.Backend.Execution(ctx, name)
+}
+
+func (b hookedBackend) Cancel(context.Context, string) error { return nil }
+
+func TestMailboxCancelIsNotCalledStoppedEarly(t *testing.T) {
+	const id = "20260927-100000-abcd"
+	open := func(t *testing.T) (*cloudFixture, *cloudEnv, string) {
+		t.Helper()
+		noAgentSession(t)
+		f := newLaunchBudget(t, "off").cloudFixture
+		exec := seedRun(t, f, id, "", "", true)
+		f.run.SetState(exec, backend.StateRunning)
+		bucket, err := blobx.Open(context.Background(), f.bucket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := envOn(t, f, bucket)
+		t.Cleanup(env.Close)
+		return f, env, exec
+	}
+	t.Run("an execution that keeps running", func(t *testing.T) {
+		prev := nowStopWait
+		nowStopWait = 20 * time.Millisecond
+		t.Cleanup(func() { nowStopWait = prev })
+		_, env, _ := open(t)
+		env.be = hookedBackend{Backend: env.be}
+		var out bytes.Buffer
+		o := &cancelOptions{poll: time.Millisecond, floorSet: true, asJSON: true, confirmStop: true}
+		if err := cancelRun(context.Background(), env, o, appSlug+"/"+id, &out, io.Discard, nil); err != nil {
+			t.Fatal(err)
+		}
+		var result cancelResult
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if got := mailboxCancelAnswer(result); got != mailbox.AnswerCancelUnconfirmed {
+			t.Errorf("%+v is answered %s", result, got)
+		}
+	})
+	t.Run("a run that pauses itself while the cancel waits", func(t *testing.T) {
+		f, env, exec := open(t)
+		env.be = hookedBackend{Backend: env.be, onRead: func() { pausedRunRecord(t, f, id, exec) }}
+		got, err := cancelFromMailbox(context.Background(), &mailboxConsumer{lc: env.lc, env: env}, appSlug+"/"+id)
+		if err != nil || got != mailbox.AnswerCancelUnconfirmed {
+			t.Errorf("cancelFromMailbox = %s, %v", got, err)
+		}
+	})
 }

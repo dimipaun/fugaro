@@ -710,9 +710,10 @@ func (l *Ledger) Perform(msg *Message, kind string, now int64, perform func(Ledg
 // at-most-once (Perform's own note), so taking one back is sound only where
 // repeating the act costs nothing: P5.2.4's registration, whose act merges the
 // phone's own token into the phone's own push node (§3.5 (b)) — the same values,
-// written again, with a fresher `updated_at`. Every other act the caller runs
-// must not be repeated (a hand-off to the orchestrator, a prompt settled, an
-// action run), and none of them calls this.
+// written again, with a fresher `updated_at` — or where nothing was acted on: a
+// cancel or a merge left for the next pass before any of it ran. Every act that
+// was made must not be repeated (a hand-off to the orchestrator, a prompt
+// settled, an action run), and none of them calls this.
 //
 // A record the phone has already spoken for is not retracted: `acked` is history
 // rather than a delivery, and it stays. A caller that asks for one is reaching

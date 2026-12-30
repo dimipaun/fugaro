@@ -54,7 +54,7 @@ type ConfirmOwed struct {
 
 // Owe records the answer a message is owed, replacing the one it was owed
 // before. It is written before the answer is sent, so an action that ran and
-// could not be answered is answered by a later pass and never run again.
+// could not be answered is answered by a later pass on this computer.
 func (m *ConfirmMemory) Owe(owed ConfirmOwed) error {
 	return m.settleOwed(owed.Mailbox, owed.ID, owed.At, &owed)
 }
@@ -62,6 +62,21 @@ func (m *ConfirmMemory) Owe(owed ConfirmOwed) error {
 // Paid takes back an owed answer the outbox now holds.
 func (m *ConfirmMemory) Paid(mailbox, id string, now int64) error {
 	return m.settleOwed(mailbox, id, now, nil)
+}
+
+// PruneOwed drops the answers owed past the retention window, and writes nothing
+// when there are none: without it a memory nothing else writes keeps them.
+func (m *ConfirmMemory) PruneOwed(now int64) error {
+	next := m.prune(m.state, now)
+	if len(next.Owed) == len(m.state.Owed) {
+		return nil
+	}
+	next.Now = now
+	if err := m.commit(next); err != nil {
+		return err
+	}
+	m.state = next
+	return nil
 }
 
 // Owed is the answers one mailbox is owed.

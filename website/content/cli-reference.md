@@ -5807,7 +5807,7 @@ platform and the time it was written and leaves the rest of the node alone.
 The write needs roles/firebasedatabase.admin, the role a pairing needs, since
 every node under config/admin is the operator's own credential's and no
 client token's: where the credential does not hold it, or the database cannot
-be reached, the pass stops and says so rather than pretending the phone
+be reached, the pass says so and goes on rather than pretending the phone
 registered — and the delivery is not consumed, so the first pass after the
 role is granted or the outage ends writes the node.
 

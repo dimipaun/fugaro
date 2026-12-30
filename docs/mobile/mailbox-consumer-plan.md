@@ -1029,7 +1029,9 @@ closes, and it is why P6.7 is written as an extension of this command rather tha
 **A cancel or a merge also needs the role of the phone's own person**, read from the roster at that
 moment for the target's repository, beside the login the command runs as. Every end of one is
 answered in the outbox with one exact sentence of `shared/mailbox-answers`, and an answer that could
-not be written is owed in `pending.json` and sent by a later pass; the action is never run again.
+not be written is owed in `pending.json` and sent by a later pass, which does not run the action again. Another computer
+reads the outbox first and leaves an answered message alone; a computer that dies before it answers
+is the case that can run twice.
 These answers do not count as a reply in M12's predicate.
 
 The allow-list is a **value in code** (a slice of action kinds, each with the argv shape it may

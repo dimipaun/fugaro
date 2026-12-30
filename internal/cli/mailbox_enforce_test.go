@@ -949,7 +949,7 @@ func mailboxFakeGH(t *testing.T, head string) (calls string) {
 			"  esac\n"+
 			"  ;;\n"+
 			"esac\n"+
-			"echo '{\"headRefOid\":\""+head+"\"}'\n")
+			"echo '{\"headRefOid\":\""+head+"\",\"state\":\"MERGED\"}'\n")
 }
 
 // TestMailboxMergeRefusesAHeadThatMoved is D169's read-back: the consumer
