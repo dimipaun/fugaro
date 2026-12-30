@@ -5,6 +5,11 @@ package cli
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,6 +63,24 @@ func TestCallerRole(t *testing.T) {
 			db.Set(accesslib.PathNode, accessNodeDoc(grant(accesslib.RoleOperator, "project")))
 			g.RefuseTestPermissions(bucket)
 		}, callerRoleAnswer{Converges: true}},
+		{"a brief error on the probe", func(lc *localcfg.Config, db *gcpfake.RTDB, _ *gcpfake.GCS) {
+			db.Set(accesslib.PathNode, accessNodeDoc(grant(accesslib.RoleOperator, "project")))
+			to, err := url.Parse(lc.Endpoints.Storage)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fake := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: to.Scheme, Host: to.Host})
+			var seen atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if seen.Add(1) == 1 {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				fake.ServeHTTP(w, r)
+			}))
+			t.Cleanup(srv.Close)
+			lc.Endpoints.Storage = srv.URL + to.Path
+		}, callerRoleAnswer{Member: me, Role: "operator"}},
 		{"no credential", func(_ *localcfg.Config, db *gcpfake.RTDB, _ *gcpfake.GCS) {
 			db.Set(accesslib.PathNode, accessNodeDoc(grant(accesslib.RoleOperator, "project")))
 			userCallerLookup = func(context.Context) (string, error) { return "", errors.New("no credential") }
