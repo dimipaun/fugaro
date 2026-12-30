@@ -107,6 +107,58 @@ func TestEmulatorRunsADeviceReadsOutcomes(t *testing.T) {
 	h.mustReadDenied(h.run(slug, finished), "outcomes")
 }
 
+// TestEmulatorRunsADeviceListsLiveRuns: generation 13's grant against the
+// document of the release behind and this binary's. A paired phone lists every
+// live run of its project and writes none; an unpaired or revoked one reads
+// nothing; and a run's own read did not widen with the phone's.
+func TestEmulatorRunsADeviceListsLiveRuns(t *testing.T) {
+	previous, err := os.ReadFile("testdata/rules.generation12.json")
+	if err != nil {
+		t.Fatalf("reading the generation-12 fixture: %v", err)
+	}
+	current, err := Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithRules(t, previous)
+	const slug, other = "aurora-app", "aurora-web"
+	const run, second = "20261229-100000-ab12", "20261229-110000-cd34"
+	entry := map[string]any{"repo": "aurora/app", "title": "Fix the login page", "stage": "review", "requestedBy": "alice@example.invalid"}
+	agent := budget.PathAgent(slug, run)
+
+	h.mustAllow(h.run(slug, run), "a run registering under the document behind", map[string]any{agent: entry})
+	alice := h.phone(mbAlice)
+	h.mustReadDenied(alice, "agents")
+	h.mustReadDenied(alice, agent)
+
+	// `fugaro update` deploys the new document under the run: its entry and its
+	// writes stand.
+	h.deployRules(current)
+	h.mustAllow(h.run(slug, run), "the run in flight moving its stage", map[string]any{agent + "/stage": "fix"})
+	h.mustAllow(h.run(other, second), "another repository's run registering", map[string]any{budget.PathAgent(other, second): entry})
+
+	for _, p := range []string{"agents", "agents/" + slug, agent, budget.PathAgent(other, second) + "/title"} {
+		h.mustRead(alice, p)
+		h.mustReadDenied(h.unpaired(mbBob), p)
+	}
+
+	h.mustDeny(alice, "a phone registering a run", map[string]any{budget.PathAgent(slug, "20261229-120000-ef56"): entry})
+	h.mustDeny(alice, "a phone rewriting a run's stage", map[string]any{agent + "/stage": "done"})
+	h.mustDeny(alice, "a phone deleting a run", map[string]any{agent: nil})
+	h.mustReadDenied(alice, "runs")
+	h.mustReadDenied(alice, budget.PathRun(slug, run))
+
+	c := h.run(slug, run)
+	h.mustRead(c, agent)
+	for _, p := range []string{"agents", "agents/" + slug, budget.PathAgent(other, second)} {
+		h.mustReadDenied(c, p)
+	}
+
+	h.unpairDevice(mbAlice)
+	h.mustReadDenied(alice, "agents")
+	h.mustReadDenied(alice, agent)
+}
+
 // anOutcome is a well-formed outcome record: the two fields the node's
 // validator requires, with `requestedBy` naming the token's own rb (RBOK).
 func anOutcome() map[string]any {
