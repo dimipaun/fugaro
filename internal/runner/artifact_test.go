@@ -89,13 +89,13 @@ func renderScript(body string) map[string]string {
 	return map[string]string{"render.sh": body}
 }
 
-// sizedLayer is a project layer whose profile sized states the workflow's
+// sizedLayer is a project layer whose template sized states the workflow's
 // memory: a repository's workflows.*.resources is read and ignored (D3421),
-// so the sizing a gate judges is the profile's, and the fixture file starts
-// its workflow from that profile.
+// so the sizing a gate judges is the template's, and the fixture file starts
+// its workflow from that template.
 func sizedLayer(memory string) string {
 	return "version: 1\nproject: aurora\ngcp_project: " + testutil.PinsGCPProject + "\n" +
-		"profiles:\n  sized:\n    commands: { build: sh build.sh, test: sh test.sh }\n" +
+		"templates:\n  sized:\n    commands: { build: sh build.sh, test: sh test.sh }\n" +
 		"    resources: { memory: " + memory + " }\n"
 }
 
@@ -2990,12 +2990,12 @@ func TestTheReportEscapesANameThatCouldBreakTheTable(t *testing.T) {
 // run reaches the render, ends failed with artifacts or not, and this test
 // fails on the status and the reason.
 func TestAnOverMemoryArtifactRecipeIsRefusedAtBootstrap(t *testing.T) {
-	// The 3Gi is the profile's: a repository's workflows.*.resources is read
+	// The 3Gi is the template's: a repository's workflows.*.resources is read
 	// and ignored (D3421), so the file starts its workflow from the layer's
-	// sized profile, which states it.
-	cfg := strings.Replace(renderCfg(t, "", ""), "  app:\n", "  app:\n    profile: sized\n", 1)
-	if !strings.Contains(cfg, "profile: sized") {
-		t.Fatal("the fixture has no workflow block to name a profile on")
+	// sized template, which states it.
+	cfg := strings.Replace(renderCfg(t, "", ""), "  app:\n", "  app:\n    template: sized\n", 1)
+	if !strings.Contains(cfg, "template: sized") {
+		t.Fatal("the fixture has no workflow block to name a template on")
 	}
 	spec := artifactSpec(sizzleRenderOnlyYAML)
 	spec.ProjectLayer = &task.ProjectLayer{YAML: sizedLayer("3Gi")}

@@ -38,7 +38,9 @@ type Launch struct {
 	PlanTask string `json:"plan_task,omitempty"`
 	// PersonInstructed is whether a person's own words asked for this follow-up,
 	// so its implement stage may undo what a person committed. Absent grants
-	// nothing. It is here and not in the task, whose decoder is strict.
+	// nothing. It is here and not in the task, whose decoder is strict. The
+	// job's service account can write this object, so a run could forge it: that
+	// only lets its implement stage undo a commit, as every stage once could.
 	PersonInstructed bool `json:"person_instructed,omitempty"`
 }
 

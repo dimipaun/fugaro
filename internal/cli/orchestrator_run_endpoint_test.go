@@ -76,7 +76,7 @@ func TestRunServesAndRemovesItsRegistryOnTheWayOut(t *testing.T) {
 	d, out := f.daemon(t, "")
 	getenv, dir := endpointState(t)
 	d.registryGetenv, d.registryGOOS = getenv, "linux"
-	path := filepath.Join(dir, "aurora.json")
+	path := filepath.Join(dir, orchestratorTestID+".json")
 
 	var served bool
 	var failed error
@@ -124,7 +124,7 @@ func TestTheEndpointsRefusalsReachTheDaemonsStream(t *testing.T) {
 	d, out := f.daemon(t, "")
 	getenv, dir := endpointState(t)
 	d.registryGetenv, d.registryGOOS = getenv, "linux"
-	path := filepath.Join(dir, "aurora.json")
+	path := filepath.Join(dir, orchestratorTestID+".json")
 
 	var refused error
 	d.wake = func(ctx context.Context) error {

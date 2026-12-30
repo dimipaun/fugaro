@@ -7,12 +7,12 @@ import (
 )
 
 // This file is the metadata (meta.go, D2908) of the project layer's own keys:
-// the file header's default_profile, the defaults: overlay, the profiles, the
+// the file header's default_template, the defaults: overlay, the templates, the
 // ab: block and the two jobs: schedules. It is SM3 of
 // docs/console-improvements/implementation-plan.md, which splits the backfill
 // four ways by family; the workflows.* half is meta_workflows.go.
 //
-// Every key here belongs to GroupProfiles, because MetaGroups gives that group
+// Every key here belongs to GroupTemplates, because MetaGroups gives that group
 // "the project layer's own file: layer.*" — a person looking for what a project
 // sets for every repository of it looks in one section, and not in the section
 // of each block the key happens to name. The console draws a key with no entry
@@ -20,7 +20,7 @@ import (
 // file is missing is a screen a person cannot read rather than a failure.
 //
 // The bounds and the enumerations are the ones the layer's own reader enforces
-// (internal/config's validateLayer, validateProfile, validateGovernance and
+// (internal/config's validateLayer, validateTemplate, validateGovernance and
 // validateAB), and internal/cli's TestSettingsMetaLayerBoundariesAreAccepted
 // sets each of them through settingsReparse — the strict decode `settings set`
 // re-reads the bytes it wrote with — so a bound a person is offered is a bound
@@ -39,10 +39,10 @@ func registerLayerMeta() {
 		}
 	}
 
-	each("layer.default_profile", Meta{
-		Label:       "Default profile",
-		Description: "The profile every workflow of the project starts from when its own profile names none.",
-		Group:       GroupProfiles,
+	each("layer.default_template", Meta{
+		Label:       "Default template",
+		Description: "The template every workflow of the project starts from when it names none.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 
@@ -53,13 +53,13 @@ func registerLayerMeta() {
 	each("layer.ab", Meta{
 		Label:       "A/B sampling",
 		Description: "The project's A/B sampler: how many runs are sampled, which models may challenge and what a pair may cost.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.ab.rate", Meta{
 		Label:       "Sampling rate",
 		Description: "The share of eligible first runs sampled for a pair, where 0 turns sampling off.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeFloat,
 		Min:         "0",
 		Max:         "0.1",
@@ -67,32 +67,32 @@ func registerLayerMeta() {
 	each("layer.ab.repos", Meta{
 		Label:       "Sampling rate by repository",
 		Description: "The sampling rate the project names for one repository, inside the block's own rate, where 0 opts that repository out.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.ab.max_pairs_per_day", Meta{
 		Label:       "Pairs per day",
 		Description: "The most pairs one repository is sampled for in a day, where 0 takes the built-in cap.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeInt,
 		Min:         "0",
 	})
 	each("layer.ab.challengers", Meta{
 		Label:       "Challenger models",
 		Description: "The models the project allows as a challenger, in priority order.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.ab.judge_model", Meta{
 		Label:       "Judge model",
 		Description: "The model a pair's blind judge run uses.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.ab.exchange_rate", Meta{
 		Label:       "Extra cost by mode",
 		Description: "The extra median cost a pair may carry under each rigor mode, as a fraction of the champion's.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 
@@ -101,13 +101,13 @@ func registerLayerMeta() {
 	each("layer.jobs.catalog_check.paused", Meta{
 		Label:       "Pause catalog check",
 		Description: "Whether the project's periodic image-catalog check is paused.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeBool,
 	})
 	each("layer.jobs.reports.paused", Meta{
 		Label:       "Pause reports",
 		Description: "Whether the project's periodic reports job is paused.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeBool,
 	})
 
@@ -116,39 +116,39 @@ func registerLayerMeta() {
 	each("layer.defaults.git.provider", Meta{
 		Label:       "Git provider",
 		Description: "The git host every repository of the project is reached through.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeEnum,
 		Enum:        []string{"github", "bitbucket"},
 	})
 	each("layer.defaults.git.pr.labels", Meta{
 		Label:       "Pull request labels",
 		Description: "The labels every pull request of the project carries.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.git.pr.early_draft", Meta{
 		Label:       "Open early drafts",
 		Description: "Whether a first run opens its draft pull request at the first checkpoint push rather than at finalize: with checkpoints off a stage's own verify is no proof of the branch, so nothing opens it earlier.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeBool,
 	})
 	each("layer.defaults.git.pr.checkpoints", Meta{
 		Label:       "Push checkpoints",
 		Description: "Whether a first run pushes its new commits to its branch while a stage runs and at every stage boundary, so a container that dies keeps its committed work.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeBool,
 	})
 
 	each("layer.defaults.git.pr.title_pattern", Meta{
 		Label:       "Pull request title pattern",
 		Description: "The RE2 pattern every pull request title of the project should match.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.git.pr.title_fallback_prefix", Meta{
 		Label:       "Title fallback prefix",
 		Description: "What goes in front of a title that does not match the title pattern.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 
@@ -156,121 +156,121 @@ func registerLayerMeta() {
 	each("layer.defaults.agent.auth", Meta{
 		Label:       "Model access",
 		Description: "How the project's model calls authenticate.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.model", Meta{
 		Label:       "Default model",
 		Description: "The model every repository of the project runs on unless a slot or the repository itself names another.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.models.coder", Meta{
 		Label:       "Coder model",
 		Description: "The model the coder role runs on for every repository of the project.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.models.reviewer", Meta{
 		Label:       "Reviewer model",
 		Description: "The model the reviewer role runs on for every repository of the project.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.models.background", Meta{
 		Label:       "Background model",
 		Description: "The model the background role runs on for every repository of the project.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.models.vision", Meta{
 		Label:       "Vision model",
 		Description: "The model a run's coder stages run when the task names an image their own model cannot read.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.models.diagnose", Meta{
 		Label:       "Diagnose model",
 		Description: "The model a local diagnosis runs on for every repository of the project.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.coder.model", Meta{
 		Label:       "Coder craft model",
 		Description: "The model the coder craft runs on for every repository of the project.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.coder.access", Meta{
 		Label:       "Coder craft credential",
 		Description: "The credential or pool the coder craft's calls go out on, which no project layer may name.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.review.model", Meta{
 		Label:       "Review craft model",
 		Description: "The model the review craft runs on for every repository of the project.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.review.access", Meta{
 		Label:       "Review craft credential",
 		Description: "The credential or pool the review craft's calls go out on, which no project layer may name.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.senior-review.model", Meta{
 		Label:       "Senior review craft model",
 		Description: "The model the senior review craft runs on for every repository of the project.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.senior-review.access", Meta{
 		Label:       "Senior review craft credential",
 		Description: "The credential or pool the senior review craft's calls go out on, which no project layer may name.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.security-review.model", Meta{
 		Label:       "Security review craft model",
 		Description: "The model the security review craft runs on for every repository of the project.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.security-review.access", Meta{
 		Label:       "Security review craft credential",
 		Description: "The credential or pool the security review craft's calls go out on, which no project layer may name.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.merge-judge.model", Meta{
 		Label:       "Merge judge craft model",
 		Description: "The model the merge-judge craft runs on for every repository of the project.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.merge-judge.access", Meta{
 		Label:       "Merge judge craft credential",
 		Description: "The credential or pool the merge-judge craft's calls go out on, which no project layer may name.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.test-selector.model", Meta{
 		Label:       "Test selector craft model",
 		Description: "The model the test-selector craft runs on for every repository of the project.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.crafts.test-selector.access", Meta{
 		Label:       "Test selector craft credential",
 		Description: "The credential or pool the test-selector craft's calls go out on, which no project layer may name.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.agent.review_rounds", Meta{
 		Label:       "Review rounds",
 		Description: "How many review rounds a run spends for every repository of the project, where 0 leaves it to the rigor mode.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeInt,
 		Min:         "0",
 		Max:         "10",
@@ -278,21 +278,21 @@ func registerLayerMeta() {
 	each("layer.defaults.agent.max_budget_usd", Meta{
 		Label:       "Run budget",
 		Description: "The most money a run of the project's repositories may spend, in US dollars.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeFloat,
 		Min:         "0",
 	})
 	each("layer.defaults.agent.first_line_review", Meta{
 		Label:       "First-line review",
 		Description: "Whether a run's first diff is reviewed before the rest of the work continues.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeEnum,
 		Enum:        []string{"auto", "on", "off"},
 	})
 	each("layer.defaults.agent.first_line_rounds", Meta{
 		Label:       "First-line rounds",
 		Description: "How many rounds the first-line review spends, where 0 leaves it to the rigor mode.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeInt,
 		Min:         "0",
 		Max:         "3",
@@ -300,7 +300,7 @@ func registerLayerMeta() {
 	each("layer.defaults.agent.adversarial_rounds", Meta{
 		Label:       "Adversarial rounds",
 		Description: "How many rounds the adversarial review level spends, where 0 leaves it to the rigor mode.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeInt,
 		Min:         "0",
 		Max:         "10",
@@ -308,7 +308,7 @@ func registerLayerMeta() {
 	each("layer.defaults.agent.review_stop_fraction", Meta{
 		Label:       "Review stop fraction",
 		Description: "The share of the run's time budget after which the review loop starts no further round.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeFloat,
 		Min:         "0",
 		Max:         "1",
@@ -316,39 +316,39 @@ func registerLayerMeta() {
 	each("layer.defaults.agent.workspace_beat", Meta{
 		Label:       "Workspace keep-warm beat",
 		Description: "Whether the project's runs keep their workspace's credentials service warm between calls.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeBool,
 	})
 	each("layer.defaults.agent.recipe", Meta{
 		Label:       "Model recipe",
 		Description: "The named recipe the project's model choices are taken from.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	for level, n := range map[string]string{"l1": "1", "l2": "2", "l3": "3"} {
 		each("layer.defaults.agent.levels."+level+".model", Meta{
 			Label:       "Level " + n + " model",
 			Description: "The model review level " + n + " runs on for every repository of the project, or none for a level that does not run.",
-			Group:       GroupProfiles,
+			Group:       GroupTemplates,
 			Type:        TypeString,
 		})
 		each("layer.defaults.agent.levels."+level+".effort", Meta{
 			Label:       "Level " + n + " effort",
 			Description: "Ignored: crafts." + map[string]string{"l1": "review", "l2": "senior-review", "l3": "security-review"}[level] + ".effort decides.",
-			Group:       GroupProfiles,
+			Group:       GroupTemplates,
 			Type:        TypeEnum,
 			Enum:        config.Efforts,
 		})
 		each("layer.defaults.agent.levels."+level+".none", Meta{
 			Label:       "Disable level " + n,
 			Description: "Whether review level " + n + " does not run for the project at all.",
-			Group:       GroupProfiles,
+			Group:       GroupTemplates,
 			Type:        TypeBool,
 		})
 		each("layer.defaults.agent.levels."+level+".focus", Meta{
 			Label:       "Level " + n + " focus",
 			Description: "What review level " + n + "'s reviewer is asked to look at, in the owner's own words.",
-			Group:       GroupProfiles,
+			Group:       GroupTemplates,
 			Type:        TypeString,
 		})
 	}
@@ -357,51 +357,51 @@ func registerLayerMeta() {
 	each("layer.defaults.rigor.default", Meta{
 		Label:       "Default rigor mode",
 		Description: "The rigor mode every repository of the project runs at unless its own file names another.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeEnum,
 		Enum:        []string{"poc", "startup", "pro", "critical", "hotfix"},
 	})
 	each("layer.defaults.rigor.areas.*.name", Meta{
 		Label:       "Rigor rule name",
 		Description: "The name of a path rule, which is what the run record and the pull request say decided the level.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.rigor.areas.*.match", Meta{
 		Label:       "Rigor rule paths",
 		Description: "The repository-relative glob whose matching changes the rigor mode of the project's runs.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.rigor.areas.*.level", Meta{
 		Label:       "Rigor rule mode",
 		Description: "The rigor mode a run takes when its diff matches this rule's paths.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeEnum,
 		Enum:        []string{"poc", "startup", "pro", "critical", "hotfix"},
 	})
 	each("layer.defaults.rigor.areas.*.members.*.repo", Meta{
 		Label:       "Rigor area member repository",
 		Description: "The repository of the project that one member of a rigor area names.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.rigor.areas.*.members.*.paths", Meta{
 		Label:       "Rigor area member paths",
 		Description: "The repository-relative paths of the member's repository that belong to the rigor area.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.rigor.repos", Meta{
 		Label:       "Rigor mode by repository",
 		Description: "The rigor mode the project names for one of its repositories.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
 	each("layer.defaults.planning.decoupling", Meta{
 		Label:       "Plan before coding",
 		Description: "Whether a run of the project writes its plan before it writes code.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeBool,
 	})
 
@@ -413,7 +413,7 @@ func registerLayerMeta() {
 	each("layer.governance.review_ratio", Meta{
 		Label:       "Review ratio",
 		Description: "Review calls above this multiple of the implement stage's calls stop the review stage.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeInt,
 		Min:         "0",
 		Max:         "1000",
@@ -421,7 +421,7 @@ func registerLayerMeta() {
 	each("layer.governance.review_floor_calls", Meta{
 		Label:       "Review floor calls",
 		Description: "The count of implement calls below which the ratio does not apply, so a short implementation is still reviewed.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeInt,
 		Min:         "0",
 		Max:         "100000",
@@ -429,7 +429,7 @@ func registerLayerMeta() {
 	each("layer.governance.max_subagents", Meta{
 		Label:       "Subagent cap",
 		Description: "The most distinct subagents one stage of a run of the project may start.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeInt,
 		Min:         "0",
 		Max:         "100",
@@ -438,7 +438,7 @@ func registerLayerMeta() {
 		each("layer.governance.stage_timeout."+stage, Meta{
 			Label:       "Stage timeout: " + stage,
 			Description: "How long the " + stage + " stage may take before the run's own cap ends it.",
-			Group:       GroupProfiles,
+			Group:       GroupTemplates,
 			Type:        TypeDuration,
 		})
 		// 0.99 and not 1: the decoder refuses a share of 1 or more — the run's
@@ -448,7 +448,7 @@ func registerLayerMeta() {
 		each("layer.governance.stage_budget."+stage, Meta{
 			Label:       "Stage budget: " + stage,
 			Description: "The share of the run's cap the " + stage + " stage may spend, a fraction below 1.",
-			Group:       GroupProfiles,
+			Group:       GroupTemplates,
 			Type:        TypeFloat,
 			Min:         "0",
 			Max:         "0.99",
@@ -456,7 +456,7 @@ func registerLayerMeta() {
 		each("layer.governance.stage_tokens."+stage, Meta{
 			Label:       "Stage tokens: " + stage,
 			Description: "The most model tokens the " + stage + " stage may spend.",
-			Group:       GroupProfiles,
+			Group:       GroupTemplates,
 			Type:        TypeInt,
 			Min:         "0",
 			Max:         "1000000000000",
@@ -466,276 +466,276 @@ func registerLayerMeta() {
 		each("layer.governance.tiers."+size+".expected_usd", Meta{
 			Label:       "Tier cost: " + size,
 			Description: "The dollars a " + size + " task is expected to cost, which the report compares a run against.",
-			Group:       GroupProfiles,
+			Group:       GroupTemplates,
 			Type:        TypeFloat,
 			Min:         "0",
 		})
 		each("layer.governance.tiers."+size+".expected_minutes", Meta{
 			Label:       "Tier minutes: " + size,
 			Description: "The minutes a " + size + " task is expected to take, which the report compares a run against.",
-			Group:       GroupProfiles,
+			Group:       GroupTemplates,
 			Type:        TypeInt,
 			Min:         "0",
 		})
 		each("layer.governance.tiers."+size+".max_subagents", Meta{
 			Label:       "Tier subagents: " + size,
 			Description: "The most subagents a " + size + " task may fan out to.",
-			Group:       GroupProfiles,
+			Group:       GroupTemplates,
 			Type:        TypeInt,
 			Min:         "0",
 			Max:         "100",
 		})
 	}
 
-	// profiles.*: the named workflow templates. The labels name the profile
+	// templates.*: the named workflow templates. The labels name the template
 	// rather than repeating its name, because the console shows the key beside
 	// the label and the block is what a person picked in the list.
-	each("layer.profiles.*.description", Meta{
-		Label:       "Profile description",
-		Description: "One line saying what this profile is for, shown beside it in the list.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.description", Meta{
+		Label:       "Template description",
+		Description: "One line saying what this template is for, shown beside it in the list.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.base", Meta{
-		Label:       "Profile base image",
-		Description: "The base image of the profile, which 0.7.0 removed in favour of the one Fugaro base.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.base", Meta{
+		Label:       "Template base image",
+		Description: "The base image of the template, which 0.7.0 removed in favour of the one Fugaro base.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.image.node", Meta{
-		Label:       "Profile Node version",
-		Description: "The Node version of the profile's image, which 0.7.0 removed in favour of mise tools.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.image.node", Meta{
+		Label:       "Template Node version",
+		Description: "The Node version of the template's image, which 0.7.0 removed in favour of mise tools.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.image.jdk", Meta{
-		Label:       "Profile Java version",
-		Description: "The Java version of the profile's image, which 0.7.0 removed in favour of mise tools.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.image.jdk", Meta{
+		Label:       "Template Java version",
+		Description: "The Java version of the template's image, which 0.7.0 removed in favour of mise tools.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.image.apt", Meta{
-		Label:       "Profile system packages",
-		Description: "The system packages the profile's image installs as root.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.image.apt", Meta{
+		Label:       "Template system packages",
+		Description: "The system packages the template's image installs as root.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.image.setup", Meta{
-		Label:       "Profile image steps",
-		Description: "The extra build steps the profile's image runs after its warm-up.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.image.setup", Meta{
+		Label:       "Template image steps",
+		Description: "The extra build steps the template's image runs after its warm-up.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.image.skip_build_scripts", Meta{
-		Label:       "Profile skips build scripts",
-		Description: "Whether the profile's Node dependency install skips package lifecycle and build scripts.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.image.skip_build_scripts", Meta{
+		Label:       "Template skips build scripts",
+		Description: "Whether the template's Node dependency install skips package lifecycle and build scripts.",
+		Group:       GroupTemplates,
 		Type:        TypeBool,
 	})
-	each("layer.profiles.*.image.tools", Meta{
-		Label:       "Profile mise tools",
-		Description: "The mise tools and versions the profile's image writes into its global config.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.image.tools", Meta{
+		Label:       "Template mise tools",
+		Description: "The mise tools and versions the template's image writes into its global config.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.image.key_files", Meta{
-		Label:       "Profile key files",
-		Description: "The files the profile's dependency install reads, whose change rebuilds its image.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.image.key_files", Meta{
+		Label:       "Template key files",
+		Description: "The files the template's dependency install reads, whose change rebuilds its image.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.commands.build", Meta{
+	each("layer.templates.*.commands.build", Meta{
 		Label:       "Build command",
-		Description: "The command a workflow starting from this profile runs to build.",
-		Group:       GroupProfiles,
+		Description: "The command a workflow starting from this template runs to build.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.commands.test", Meta{
+	each("layer.templates.*.commands.test", Meta{
 		Label:       "Test command",
-		Description: "The command a workflow starting from this profile runs to test.",
-		Group:       GroupProfiles,
+		Description: "The command a workflow starting from this template runs to test.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.commands.lint", Meta{
+	each("layer.templates.*.commands.lint", Meta{
 		Label:       "Lint command",
-		Description: "The gate command a workflow starting from this profile runs after its fix command.",
-		Group:       GroupProfiles,
+		Description: "The gate command a workflow starting from this template runs after its fix command.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.commands.fix", Meta{
+	each("layer.templates.*.commands.fix", Meta{
 		Label:       "Fix command",
 		Description: "The command the check step runs before lint to repair what the gate finds.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.commands.render", Meta{
+	each("layer.templates.*.commands.render", Meta{
 		Label:       "Render command",
-		Description: "The command an artifact run of this profile runs once to render its outputs.",
-		Group:       GroupProfiles,
+		Description: "The command an artifact run of this template runs once to render its outputs.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.commands.probe", Meta{
+	each("layer.templates.*.commands.probe", Meta{
 		Label:       "Probe command",
-		Description: "The command an artifact run of this profile runs to check what it rendered.",
-		Group:       GroupProfiles,
+		Description: "The command an artifact run of this template runs to check what it rendered.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.commands.reports", Meta{
+	each("layer.templates.*.commands.reports", Meta{
 		Label:       "Report globs",
-		Description: "The paths an artifact run of this profile collects as its report.",
-		Group:       GroupProfiles,
+		Description: "The paths an artifact run of this template collects as its report.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.commands.rerun_failed", Meta{
+	each("layer.templates.*.commands.rerun_failed", Meta{
 		Label:       "Rerun failed tests",
-		Description: "The command that reruns the tests a failed run left behind, built from the profile's own command and per-test arguments.",
-		Group:       GroupProfiles,
+		Description: "The command that reruns the tests a failed run left behind, built from the template's own command and per-test arguments.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.commands.rerun_failed.command", Meta{
+	each("layer.templates.*.commands.rerun_failed.command", Meta{
 		Label:       "Rerun command",
-		Description: "The test command a rerun of this profile's failed tests starts from.",
-		Group:       GroupProfiles,
+		Description: "The test command a rerun of this template's failed tests starts from.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.commands.rerun_failed.each", Meta{
+	each("layer.templates.*.commands.rerun_failed.each", Meta{
 		Label:       "Rerun per-test arguments",
 		Description: "The arguments appended once per failed test, with {id} standing for the test it names.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.cache", Meta{
-		Label:       "Profile caches",
-		Description: "The dependency caches the profile's jobs restore and write back.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.cache", Meta{
+		Label:       "Template caches",
+		Description: "The dependency caches the template's jobs restore and write back.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.cache.*.key", Meta{
+	each("layer.templates.*.cache.*.key", Meta{
 		Label:       "Cache key files",
-		Description: "The files whose hash decides which cached entry this profile restores.",
-		Group:       GroupProfiles,
+		Description: "The files whose hash decides which cached entry this template restores.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.cache.*.paths", Meta{
+	each("layer.templates.*.cache.*.paths", Meta{
 		Label:       "Cache paths",
-		Description: "The directories the profile's cache saves and restores.",
-		Group:       GroupProfiles,
+		Description: "The directories the template's cache saves and restores.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.cache.*.rollover", Meta{
+	each("layer.templates.*.cache.*.rollover", Meta{
 		Label:       "Cache rollover",
 		Description: "How often the cache's key rolls over, so a stale archive is not restored for ever.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeEnum,
 		Enum:        []string{"week", "month", "none"},
 	})
-	each("layer.profiles.*.cache.*.warm", Meta{
+	each("layer.templates.*.cache.*.warm", Meta{
 		Label:       "Cache warm command",
 		Description: "The command that fetches what the cache holds on a miss, run before the first stage.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.cache.*.shards", Meta{
+	each("layer.templates.*.cache.*.shards", Meta{
 		Label:       "Cache shards",
 		Description: "The test shards that use the cache: it is restored just before the first of them runs.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.resources.cpu", Meta{
-		Label:       "Profile CPU",
-		Description: "The number of CPUs a job of this profile's workflows runs with.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.resources.cpu", Meta{
+		Label:       "Template CPU",
+		Description: "The number of CPUs a job of this template's workflows runs with.",
+		Group:       GroupTemplates,
 		Type:        TypeInt,
 		Min:         "0",
 	})
-	each("layer.profiles.*.resources.memory", Meta{
-		Label:       "Profile memory",
-		Description: "The memory a job of this profile's workflows runs with, such as 8Gi.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.resources.memory", Meta{
+		Label:       "Template memory",
+		Description: "The memory a job of this template's workflows runs with, such as 8Gi.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 		Format:      FormatMemory,
 	})
 	for to, name := range map[string]string{
-		"total":            "Profile timeout",
-		"stage":            "Profile stage timeout",
-		"verify":           "Profile verify timeout",
-		"render":           "Profile render timeout",
-		"finalize_reserve": "Profile finalize reserve",
+		"total":            "Template timeout",
+		"stage":            "Template stage timeout",
+		"verify":           "Template verify timeout",
+		"render":           "Template render timeout",
+		"finalize_reserve": "Template finalize reserve",
 	} {
-		each("layer.profiles.*.timeouts."+to, Meta{
+		each("layer.templates.*.timeouts."+to, Meta{
 			Label:       name,
-			Description: "The " + strings.ToLower(strings.TrimPrefix(name, "Profile ")) + " of a job of this profile's workflows, a positive duration such as 90m.",
-			Group:       GroupProfiles,
+			Description: "The " + strings.ToLower(strings.TrimPrefix(name, "Template ")) + " of a job of this template's workflows, a positive duration such as 90m.",
+			Group:       GroupTemplates,
 			Type:        TypeDuration,
 			Format:      FormatDuration,
 		})
 	}
-	each("layer.profiles.*.rebuild.check", Meta{
+	each("layer.templates.*.rebuild.check", Meta{
 		Label:       "Rebuild check",
-		Description: "Whether an image built from this profile is checked daily or only rebuilt by hand.",
-		Group:       GroupProfiles,
+		Description: "Whether an image built from this template is checked daily or only rebuilt by hand.",
+		Group:       GroupTemplates,
 		Type:        TypeEnum,
 		Enum:        []string{"daily", "off"},
 	})
-	each("layer.profiles.*.rebuild.max_age", Meta{
+	each("layer.templates.*.rebuild.max_age", Meta{
 		Label:       "Rebuild max age",
-		Description: "The age at which an image built from this profile is rebuilt, or 0 for no age limit.",
-		Group:       GroupProfiles,
+		Description: "The age at which an image built from this template is rebuilt, or 0 for no age limit.",
+		Group:       GroupTemplates,
 		Type:        TypeDuration,
 		Format:      FormatDuration,
 	})
-	each("layer.profiles.*.rebuild.lockfiles", Meta{
+	each("layer.templates.*.rebuild.lockfiles", Meta{
 		Label:       "Rebuild on lockfiles",
-		Description: "Whether a lockfile change on the base branch rebuilds an image built from this profile.",
-		Group:       GroupProfiles,
+		Description: "Whether a lockfile change on the base branch rebuilds an image built from this template.",
+		Group:       GroupTemplates,
 		Type:        TypeBool,
 	})
-	each("layer.profiles.*.rebuild.base", Meta{
+	each("layer.templates.*.rebuild.base", Meta{
 		Label:       "Rebuild on base image",
-		Description: "Whether a move of the base image's digest rebuilds an image built from this profile.",
-		Group:       GroupProfiles,
+		Description: "Whether a move of the base image's digest rebuilds an image built from this template.",
+		Group:       GroupTemplates,
 		Type:        TypeBool,
 	})
-	each("layer.profiles.*.rebuild.paths", Meta{
+	each("layer.templates.*.rebuild.paths", Meta{
 		Label:       "Rebuild paths",
-		Description: "The globs whose change on the base branch rebuilds an image built from this profile.",
-		Group:       GroupProfiles,
+		Description: "The globs whose change on the base branch rebuilds an image built from this template.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.secrets", Meta{
-		Label:       "Profile workflow secrets",
-		Description: "The Secret Manager entries this profile's workflows mount, each as one environment variable.",
-		Group:       GroupProfiles,
+	each("layer.templates.*.secrets", Meta{
+		Label:       "Template workflow secrets",
+		Description: "The Secret Manager entries this template's workflows mount, each as one environment variable.",
+		Group:       GroupTemplates,
 		Type:        TypeString,
 	})
-	each("layer.profiles.*.inputs.max_files", Meta{
+	each("layer.templates.*.inputs.max_files", Meta{
 		Label:       "Input file cap",
-		Description: "The most files a launcher may attach to a run of this profile's workflows.",
-		Group:       GroupProfiles,
+		Description: "The most files a launcher may attach to a run of this template's workflows.",
+		Group:       GroupTemplates,
 		Type:        TypeInt,
 		Min:         "0",
 		Max:         "64",
 	})
-	each("layer.profiles.*.inputs.max_bytes", Meta{
+	each("layer.templates.*.inputs.max_bytes", Meta{
 		Label:       "Input file size",
 		Description: "The most bytes one attached file may hold.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeInt,
 		Min:         "0",
 		Max:         "1073741824",
 	})
-	each("layer.profiles.*.inputs.max_total_bytes", Meta{
+	each("layer.templates.*.inputs.max_total_bytes", Meta{
 		Label:       "Input total size",
 		Description: "The most bytes the files attached to one run may hold together.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeInt,
 		Min:         "0",
 		Max:         "4294967296",
 	})
-	each("layer.profiles.*.checkout", Meta{
-		Label:       "Profile checkout kind",
+	each("layer.templates.*.checkout", Meta{
+		Label:       "Template checkout kind",
 		Description: "Retired: the key decides nothing — the runner fetches a usable baked copy or clones fresh, and the job's image is its catalog entry's.",
-		Group:       GroupProfiles,
+		Group:       GroupTemplates,
 		Type:        TypeEnum,
 		Enum:        []string{"baked", "clone", "shared"},
 	})

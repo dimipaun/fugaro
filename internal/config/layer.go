@@ -29,17 +29,17 @@ import (
 
 // The project layer (docs/layered-config/spec.md): one object per project
 // in the runs bucket, published by fugaro config publish, holding the
-// defaults and the workflow profiles of every repository of the project.
+// defaults and the workflow templates of every repository of the project.
 const (
 	// ReposKey is the project layer's object in the runs bucket.
 	ReposKey = "fugaro/project-repos.yaml"
 	// ReposMaxBytes caps the object, as the shared config is capped.
 	ReposMaxBytes = 64 << 10
 	// ImplicitWorkflow is the workflow a fugaro.yaml with no workflows:
-	// gets from its profile.
+	// gets from its template.
 	ImplicitWorkflow = "default"
-	// maxProfileDescription bounds a profile's description.
-	maxProfileDescription = 200
+	// maxTemplateDescription bounds a template's description.
+	maxTemplateDescription = 200
 )
 
 // buildsPrefix is where everything a build reads out of the runs bucket
@@ -61,12 +61,12 @@ type ReposAnchor struct{ Project, GCPProject string }
 
 // ProjectRepos is a parsed, validated project layer.
 type ProjectRepos struct {
-	Version        int                `yaml:"version"`
-	Project        string             `yaml:"project"`
-	GCPProject     string             `yaml:"gcp_project"`
-	Defaults       LayerDefaults      `yaml:"defaults"`
-	Profiles       map[string]Profile `yaml:"profiles"`
-	DefaultProfile string             `yaml:"default_profile"`
+	Version         int                 `yaml:"version"`
+	Project         string              `yaml:"project"`
+	GCPProject      string              `yaml:"gcp_project"`
+	Defaults        LayerDefaults       `yaml:"defaults"`
+	Templates       map[string]Template `yaml:"templates"`
+	DefaultTemplate string              `yaml:"default_template"`
 
 	// ClaudeModels are the Claude model IDs a project layer adds to the
 	// owner's routes: provider name -> explicit "anthropic/<id>" entries
@@ -649,8 +649,8 @@ type LayerAgent struct {
 	Crafts Crafts `yaml:"crafts"`
 }
 
-// Profile is a named workflow template (scope profile).
-type Profile struct {
+// Template is a named workflow template (scope template).
+type Template struct {
 	Description string       `yaml:"description"`
 	Base        string       `yaml:"base"`
 	Image       Image        `yaml:"image"`
@@ -659,35 +659,35 @@ type Profile struct {
 	Resources   Resources    `yaml:"resources"`
 	Timeouts    Timeouts     `yaml:"timeouts"`
 	Rebuild     Rebuild      `yaml:"rebuild"`
-	// Secrets is workflows.*.secrets through this profile (scope
-	// InProfile|InRepo): the names a shared workflow needs, mapped to the
+	// Secrets is workflows.*.secrets through this template (scope
+	// InTemplate|InRepo): the names a shared workflow needs, mapped to the
 	// variables the job exports them as. The layer only declares the name;
 	// the value stays in the owner's Secret Manager entries, and the
 	// workflow_secrets rule decides which repository may fetch it. A
 	// repository's own file replaces the list whole, as every list does.
 	Secrets []Secret `yaml:"secrets"`
-	// Publications is workflows.*.publications through this profile.
+	// Publications is workflows.*.publications through this template.
 	Publications []Publication `yaml:"publications"`
-	// Inputs is workflows.*.inputs through this profile (scope
-	// InProfile|InRepo): the caps a launcher may attach to a run of the
+	// Inputs is workflows.*.inputs through this template (scope
+	// InTemplate|InRepo): the caps a launcher may attach to a run of the
 	// workflows that start from it.
 	Inputs Inputs `yaml:"inputs"`
-	// Checkout is workflows.*.checkout's value through this profile. The key
+	// Checkout is workflows.*.checkout's value through this template. The key
 	// retires (D3440): it still loads and validation still judges it, but the
 	// runner fetches a usable bake or clones, so ParseProjectRepos drops it
 	// from the tree Resolve merges and it decides nothing downstream.
 	Checkout string `yaml:"checkout,omitempty"`
 }
 
-// HasExecutable reports whether the profile sets a key that runs as shell
+// HasExecutable reports whether the template sets a key that runs as shell
 // (ExecutableKeys). Image.SkipBuildScripts is deliberately not one of
 // these: true is the safe setting (it skips third-party install/build
-// scripts), so a profile whose only setting is skip_build_scripts: true
+// scripts), so a template whose only setting is skip_build_scripts: true
 // must not count as executable on its own; only a change to the value
 // (true -> false, or a true removed) is gated, through the direct
 // executableChanges key comparison in internal/cli/config_publish.go, not
 // through this method.
-func (p Profile) HasExecutable() bool {
+func (p Template) HasExecutable() bool {
 	if slices.ContainsFunc(p.Cache, func(c CacheEntry) bool { return c.Warm != "" }) {
 		return true
 	}
@@ -702,7 +702,7 @@ func LayerSum(data []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-var layerTopKeys = []string{"version", "project", "gcp_project", "defaults", "profiles", "default_profile", "claude_models", "governance", "ab", "jobs", "security", "preflight"}
+var layerTopKeys = []string{"version", "project", "gcp_project", "defaults", "templates", "default_template", "claude_models", "governance", "ab", "jobs", "security", "preflight"}
 
 // CodeUnknownKey is the Code of a layer key this release does not read: a
 // mistake, or a newer release's.
@@ -712,7 +712,7 @@ const CodeUnknownKey = "unknown_key"
 // with a message saying so.
 var layerReserved = map[string]string{
 	"environments": "the image catalog (named environments) arrives with the single base image (docs/layered-config/spec.md, Phase 2); this release refuses it",
-	"extends":      "profiles do not extend each other in this release",
+	"extends":      "templates do not extend each other in this release",
 }
 
 // tokenRE is pluginwire.TokenRE: a match in the layer is refused, key or value.
@@ -809,6 +809,8 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	for _, k := range sortedKeys(tree) {
 		if msg, ok := layerReserved[k]; ok {
 			ps = append(ps, Problem{Path: k, Message: msg, Code: CodeUnknownKey})
+		} else if now, ok := renamedLayerKeys[k]; ok {
+			ps = append(ps, Problem{Path: k, Message: "is now " + now + ": run fugaro update"})
 		} else if !slices.Contains(layerTopKeys, k) {
 			ps = append(ps, Problem{Path: showKey(k), Message: "is not a project layer key (" + strings.Join(layerTopKeys, ", ") + ")", Code: CodeUnknownKey})
 		}
@@ -816,21 +818,21 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	if d, ok := tree["defaults"].(map[string]any); ok {
 		ps = append(ps, scopeProblems("defaults", "", d, InProject)...)
 	}
-	if prs, ok := tree["profiles"].(map[string]any); ok {
+	if prs, ok := tree["templates"].(map[string]any); ok {
 		for _, name := range sortedKeys(prs) {
-			// A null profile (profiles: {name:}) would decode as a valid
-			// empty Profile, usable as default_profile, with no scope
-			// check ever run on it; Resolve's own tree has no such profile
+			// A null template (templates: {name:}) would decode as a valid
+			// empty Template, usable as default_template, with no scope
+			// check ever run on it; Resolve's own tree has no such template
 			// (null, not a mapping), so it would then refuse to find a
-			// profile ParseProjectRepos just accepted. Fail closed instead.
+			// template ParseProjectRepos just accepted. Fail closed instead.
 			if prs[name] == nil {
-				ps = append(ps, Problem{Path: "profiles." + showKey(name), Message: "must be a mapping of profile keys, not null"})
+				ps = append(ps, Problem{Path: "templates." + showKey(name), Message: "must be a mapping of template keys, not null"})
 				continue
 			}
 			if p, ok := prs[name].(map[string]any); ok {
 				q := maps1(p)
 				delete(q, "description")
-				ps = append(ps, scopeProblems("profiles."+showKey(name), "workflows.*", q, InProfile)...)
+				ps = append(ps, scopeProblems("templates."+showKey(name), "workflows.*", q, InTemplate)...)
 			}
 		}
 	}
@@ -852,7 +854,7 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 		return nil, ps
 	}
 	// R3's rule is the layer's own, judged on its tree before the decode (F9):
-	// a version-2 layer refuses a string in a profile's six command keys and a
+	// a version-2 layer refuses a string in a template's six command keys and a
 	// version-1 layer refuses a list there. An unsupported version is left to
 	// validateLayer, which refuses it once.
 	if v, ok := VersionOf(data); ok && layerVersionSupported(v) {
@@ -875,12 +877,12 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	if ps := rawTextProblems(data); len(ps) > 0 {
 		return nil, ps
 	}
-	// A profile's checkout retires with the repository's (D3440), every kind
+	// A template's checkout retires with the repository's (D3440), every kind
 	// of it (IM1, F9): the key decides nothing, so all three are dropped
-	// from the tree Resolve merges (Profiles still carries the key, so the
+	// from the tree Resolve merges (Templates still carries the key, so the
 	// layer decodes what a person wrote), and it names no note, the layer
 	// being the project's own document.
-	if prs, ok := tree["profiles"].(map[string]any); ok {
+	if prs, ok := tree["templates"].(map[string]any); ok {
 		for _, name := range sortedKeys(prs) {
 			p, ok := prs[name].(map[string]any)
 			if !ok {
@@ -936,21 +938,21 @@ func strictProblems(data, decoded []byte, retired []string, err error) []Problem
 const layerNewestVersion = 2
 
 // layerVersionSupported is whether this release reads a project layer at
-// version v: 1, whose profile commands are strings, or 2, whose are lists (R4).
+// version v: 1, whose template commands are strings, or 2, whose are lists (R4).
 // The layer carries its own version and has no conversion chain (F1), so this
 // is not fugaro.yaml's SupportedVersions, and it is the one place the layer's
 // support is recorded.
 func layerVersionSupported(v int) bool { return v == 1 || v == layerNewestVersion }
 
 // layerCommandShapeProblems is R3's rule on the project layer's own tree (F9):
-// a version-2 layer refuses a string in a profile's six command keys, and a
+// a version-2 layer refuses a string in a template's six command keys, and a
 // version-1 layer refuses a list there, naming version: 2. It walks the
-// layer's profiles and reuses commandShapeProblems, the repository file's own
+// layer's templates and reuses commandShapeProblems, the repository file's own
 // six-key rule (commands.go), so one rule judges both documents — and, like
 // the repository's, it is checked on each file's own tree before any merge,
 // never in the decoder, which accepts both shapes (F9, R3).
 func layerCommandShapeProblems(root *yaml.Node, version int) []Problem {
-	prs := mappingValue(root, "profiles")
+	prs := mappingValue(root, "templates")
 	if prs == nil {
 		return nil
 	}
@@ -963,8 +965,8 @@ func layerCommandShapeProblems(root *yaml.Node, version int) []Problem {
 		if p.Kind != yaml.MappingNode {
 			continue
 		}
-		ps = append(ps, commandShapeProblems("profiles."+showKey(name.Value)+".commands", mappingValue(p, "commands"), version)...)
-		ps = append(ps, cacheWarmShapeProblems("profiles."+showKey(name.Value), p, version)...)
+		ps = append(ps, commandShapeProblems("templates."+showKey(name.Value)+".commands", mappingValue(p, "commands"), version)...)
+		ps = append(ps, cacheWarmShapeProblems("templates."+showKey(name.Value), p, version)...)
 	}
 	return ps
 }
@@ -1324,19 +1326,19 @@ func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 		p.Path = "defaults." + p.Path
 		ps = append(ps, p)
 	}
-	for _, name := range sortedKeys(l.Profiles) {
-		p := "profiles." + showKey(name)
+	for _, name := range sortedKeys(l.Templates) {
+		p := "templates." + showKey(name)
 		if !ProjectNameRE.MatchString(name) {
-			add(p, "a profile name must be 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit")
+			add(p, "a template name must be 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit")
 		}
-		ps = append(ps, validateProfile(p, l.Profiles[name])...)
+		ps = append(ps, validateTemplate(p, l.Templates[name])...)
 	}
-	// Across profiles too: one profile's publication secret must reach no agent.
+	// Across templates too: one template's publication secret must reach no agent.
 	secrets, pubs := map[string][]Secret{}, map[string][]Publication{}
-	for name, pr := range l.Profiles {
+	for name, pr := range l.Templates {
 		secrets[name], pubs[name] = pr.Secrets, pr.Publications
 	}
-	ps = append(ps, publicationSecretOverlaps("profiles", secrets, pubs)...)
+	ps = append(ps, publicationSecretOverlaps("templates", secrets, pubs)...)
 	for _, name := range sortedKeys(l.ClaudeModels) {
 		p := "claude_models." + showKey(name)
 		if !providerNameRE.MatchString(name) {
@@ -1369,27 +1371,27 @@ func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 			}
 		}
 	}
-	if l.DefaultProfile != "" {
-		if _, ok := l.Profiles[l.DefaultProfile]; !ok {
-			names := sortedKeys(l.Profiles)
+	if l.DefaultTemplate != "" {
+		if _, ok := l.Templates[l.DefaultTemplate]; !ok {
+			names := sortedKeys(l.Templates)
 			for i, n := range names {
 				names[i] = showKey(n)
 			}
-			add("default_profile", "names %q, which is not one of profiles: (%s)", showKey(l.DefaultProfile), strings.Join(names, ", "))
+			add("default_template", "names %q, which is not one of templates: (%s)", showKey(l.DefaultTemplate), strings.Join(names, ", "))
 		}
 	}
 	return ps
 }
 
-// validateProfile checks what a profile sets; what it leaves out the
+// validateTemplate checks what a template sets; what it leaves out the
 // repository may set, and Validate checks the merged workflow.
-func validateProfile(p string, pr Profile) []Problem {
+func validateTemplate(p string, pr Template) []Problem {
 	var ps []Problem
 	add := func(path, format string, args ...any) {
 		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
 	}
-	if utf8.RuneCountInString(pr.Description) > maxProfileDescription || strings.ContainsFunc(pr.Description, badKeyRune) {
-		add(p+".description", "must be one line of at most %d characters, with no control or formatting characters", maxProfileDescription)
+	if utf8.RuneCountInString(pr.Description) > maxTemplateDescription || strings.ContainsFunc(pr.Description, badKeyRune) {
+		add(p+".description", "must be one line of at most %d characters, with no control or formatting characters", maxTemplateDescription)
 	}
 	if pr.Base != "" {
 		add(p+".base", legacyBaseMessage, MigrationDoc)
@@ -1406,7 +1408,7 @@ func validateProfile(p string, pr Profile) []Problem {
 			add(p+".commands.rerun_failed.each", "must contain {id}")
 		}
 	}
-	// A profile's test may be a list of shards at version 2 (docs/test-shards
+	// A template's test may be a list of shards at version 2 (docs/test-shards
 	// T2): the same rules a workflow's shards are held to (R2), one function
 	// judging both.
 	ps = append(ps, validateShards(p+".commands.test", pr.Commands.Shards)...)
@@ -1464,7 +1466,7 @@ func cutLayerDefaultsKeys(data []byte, keys ...string) ([]byte, error) {
 // CutLayerKeys is a layer's bytes without the keys at paths, and whether the
 // document had to be rendered. The keys are spliced out of the text so the
 // rest reads as written: a plain re-render changes a folded scalar's value,
-// and a profile command that moved would be an executable change nobody made.
+// and a template command that moved would be an executable change nobody made.
 //
 // A splice can leave a block's tail behind as live YAML, so the spliced bytes
 // are trusted only if they pass the shape check the file passed and read back

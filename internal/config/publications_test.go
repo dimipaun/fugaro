@@ -50,11 +50,11 @@ func TestPublicationsRefused(t *testing.T) {
 	}
 }
 
-func TestPublicationsProfile(t *testing.T) {
-	l := mustLayer(t, layerHead+"profiles:\n  svc:\n    publications:\n      - {names: [api], build: [echo build], version: [echo 1]}\n")
-	p := l.Profiles["svc"]
+func TestPublicationsTemplate(t *testing.T) {
+	l := mustLayer(t, layerHead+"templates:\n  svc:\n    publications:\n      - {names: [api], build: [echo build], version: [echo 1]}\n")
+	p := l.Templates["svc"]
 	if len(p.Publications) != 1 || !p.HasExecutable() {
-		t.Fatalf("profile = %+v", p)
+		t.Fatalf("template = %+v", p)
 	}
 }
 
@@ -81,17 +81,17 @@ func TestPublicationSecretOverlapRefused(t *testing.T) {
 
 	pub := "    publications:\n      - {names: [api], build: [b], version: [v], secrets: [{name: deploy, env: DEPLOY}]}\n"
 	sec := "    secrets: [{name: deploy, env: DEPLOY}]\n"
-	_, ps := ParseProjectRepos([]byte(layerHead+"profiles:\n  svc:\n"+sec+pub), testAnchor)
-	if !has(ps, "profiles.svc.publications[0].secrets[0]") {
-		t.Errorf("one profile: %v", ps)
+	_, ps := ParseProjectRepos([]byte(layerHead+"templates:\n  svc:\n"+sec+pub), testAnchor)
+	if !has(ps, "templates.svc.publications[0].secrets[0]") {
+		t.Errorf("one template: %v", ps)
 	}
-	_, ps = ParseProjectRepos([]byte(layerHead+"profiles:\n  a:\n"+pub+"  b:\n"+sec), testAnchor)
-	if !has(ps, "profiles.a.publications[0].secrets[0]") {
-		t.Errorf("across profiles: %v", ps)
+	_, ps = ParseProjectRepos([]byte(layerHead+"templates:\n  a:\n"+pub+"  b:\n"+sec), testAnchor)
+	if !has(ps, "templates.a.publications[0].secrets[0]") {
+		t.Errorf("across templates: %v", ps)
 	}
-	// The overlap that only the merge of profile and repository makes.
-	l := mustLayer(t, layerHead+"profiles:\n  web:\n"+pub)
-	repo := "version: 2\nproject: acme\ngcp_project: acme-fugaro\ngit: {provider: github}\nworkflows:\n  web:\n    profile: web\n    commands: {test: [t]}\n" + sec
+	// The overlap that only the merge of template and repository makes.
+	l := mustLayer(t, layerHead+"templates:\n  web:\n"+pub)
+	repo := "version: 2\nproject: acme\ngcp_project: acme-fugaro\ngit: {provider: github}\nworkflows:\n  web:\n    template: web\n    commands: {test: [t]}\n" + sec
 	if _, _, ps := Resolve([]byte(repo), l); !has(ps, at) {
 		t.Errorf("merged: %v", ps)
 	}

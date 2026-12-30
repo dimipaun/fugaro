@@ -37,7 +37,7 @@ func newConfigPublishCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "publish [FILE]",
-		Short: "Publish the repo settings: defaults and profiles for every repository of the project (fugaro/project-repos.yaml in the runs bucket)",
+		Short: "Publish the repo settings: defaults and templates for every repository of the project (fugaro/project-repos.yaml in the runs bucket)",
 		Long: "Publish the repo settings. FILE defaults to this project's one local repo settings file " +
 			"(<config home>/fugaro/projects/<project>.repos.yaml), which is the file the owner " +
 			"edits and the file fugaro update publishes: the argument is only for publishing a " +
@@ -242,14 +242,14 @@ func newConfigPublishCmd() *cobra.Command {
 			bucket := "fugaro-runs-" + env.lc.GCPProject
 			_ = localcfg.SaveReposCache(os.Getenv, env.lc.Name, localcfg.SharedCacheEntry{GCPProject: env.lc.GCPProject, Bucket: bucket, Generation: gen, CheckedAt: time.Now(), YAML: string(l.Raw)})
 			fmt.Fprintf(rep.Log(), "published the repo settings of %s to gs://%s/%s (generation %d, sha256 %s)\n", env.lc.Name, bucket, config.ReposKey, gen, l.SHA256)
-			// A profile secret is a key a Fugaro one release behind does not
+			// A template secret is a key a Fugaro one release behind does not
 			// know: it refuses the whole layer and every launch that resolves
 			// it until it is upgraded, the cost the policy node's own skew
 			// warning names for its members (D4030). Said once, after the
 			// write, as a claim about the layer that now is.
-			if layerDeclaresProfileSecrets(l) {
+			if layerDeclaresTemplateSecrets(l) {
 				rep.Pause()
-				fmt.Fprintln(cmd.ErrOrStderr(), layerProfileSecretsSkew)
+				fmt.Fprintln(cmd.ErrOrStderr(), layerTemplateSecretsSkew)
 				rep.Resume()
 			}
 			// The layer's step ends after the fan-out so its line can say how
@@ -263,7 +263,7 @@ func newConfigPublishCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a profile's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it")
+	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it")
 	addMergeFlags(cmd, &merge)
 	addCloudFlags(cmd, &o)
 	return cmd
@@ -300,34 +300,34 @@ func projectLayerProblems(data []byte, lc *localcfg.Config) (*config.ProjectRepo
 	if len(ps) > 0 {
 		return l, ps
 	}
-	if ps := profileSecretProblems(l, lc); len(ps) > 0 {
+	if ps := templateSecretProblems(l, lc); len(ps) > 0 {
 		return l, ps
 	}
 	_, cps := config.ApplyClaudeClaims(lc.Providers, l.ClaudeModels)
 	return l, cps
 }
 
-// codeNoSecretEntry is the Code of a profile secret with no workflow_secrets
+// codeNoSecretEntry is the Code of a template secret with no workflow_secrets
 // entry: the config lacks something, and the settings file is not at fault.
 const codeNoSecretEntry = "no_secret_entry"
 
-// profileSecretProblems refuses a profile secret whose name has no
+// templateSecretProblems refuses a template secret whose name has no
 // workflow_secrets entry in the owner's local config (R8). The entry is what
 // admits the value to a repository, so a name without one reaches nothing: the
 // declaration is refused here, where the layer is published, rather than left
-// to fail at every launch of every repository that takes the profile. The
+// to fail at every launch of every repository that takes the template. The
 // name's and the variable's own rules are the layer parse's
 // (validateWorkflowSecrets, shared with a repository's file), so only the entry
 // is judged here.
-func profileSecretProblems(l *config.ProjectRepos, lc *localcfg.Config) []config.Problem {
+func templateSecretProblems(l *config.ProjectRepos, lc *localcfg.Config) []config.Problem {
 	var ps []config.Problem
-	for _, name := range slices.Sorted(maps.Keys(l.Profiles)) {
-		for i, s := range l.Profiles[name].Secrets {
+	for _, name := range slices.Sorted(maps.Keys(l.Templates)) {
+		for i, s := range l.Templates[name].Secrets {
 			if _, ok := lc.WorkflowSecrets[s.Name]; ok {
 				continue
 			}
 			ps = append(ps, config.Problem{
-				Path:    fmt.Sprintf("profiles.%s.secrets[%d].name", name, i),
+				Path:    fmt.Sprintf("templates.%s.secrets[%d].name", name, i),
 				Message: fmt.Sprintf("add workflow_secrets.%s to the local config, which has no entry for it", s.Name),
 				Code:    codeNoSecretEntry,
 			})
@@ -336,17 +336,17 @@ func profileSecretProblems(l *config.ProjectRepos, lc *localcfg.Config) []config
 	return ps
 }
 
-// layerProfileSecretsSkew is the one line `fugaro config publish` prints after
-// writing a layer that declares a profile secret (D4030): the key is new, so a
+// layerTemplateSecretsSkew is the one line `fugaro config publish` prints after
+// writing a layer that declares a template secret (D4030): the key is new, so a
 // Fugaro one release behind refuses the layer whole — and every launch and
 // update that resolves it — until it is upgraded, the same cost the policy
 // node's skew warning names for its own members.
-const layerProfileSecretsSkew = "  warning: this layer declares profile secrets, which an older Fugaro refuses: upgrade the CLI before the next launch"
+const layerTemplateSecretsSkew = "  warning: this layer declares template secrets, which an older Fugaro refuses: upgrade the CLI before the next launch"
 
-// layerDeclaresProfileSecrets reports whether any profile of l declares a
+// layerDeclaresTemplateSecrets reports whether any template of l declares a
 // secret: the member whose presence makes the skew line true.
-func layerDeclaresProfileSecrets(l *config.ProjectRepos) bool {
-	for _, p := range l.Profiles {
+func layerDeclaresTemplateSecrets(l *config.ProjectRepos) bool {
+	for _, p := range l.Templates {
 		if len(p.Secrets) > 0 {
 			return true
 		}
@@ -762,24 +762,24 @@ func cappedDiffText(a, b string) string {
 // reads one of them has read the other, which is what the flag on both asks.
 const executableChangesBanner = "=== EXECUTABLE CHANGES: these run as shell in every repository they apply to ==="
 
-// executableChanges lists, per profile, each executable key
+// executableChanges lists, per template, each executable key
 // (config.ExecutableKeys) whose stored value differs between prev (nil:
 // none published, or an invalid old object) and next, as
-// `profile p: commands.test: "old" -> "new"`, plus one line when
-// default_profile changes and either profile names has an executable
-// setting (decision L7; the owner's ruling on default_profile), plus one for
+// `template p: commands.test: "old" -> "new"`, plus one line when
+// default_template changes and either template names has an executable
+// setting (decision L7; the owner's ruling on default_template), plus one for
 // the project's own preflight. An error
 // names a config.ExecutableKeys entry executableKeyValues does not know
 // (a landed key missing its case): the caller must refuse the publish,
 // never guess whether it is executable.
 func executableChanges(prev, next *config.ProjectRepos) ([]string, error) {
 	values := func(l *config.ProjectRepos, name string) (map[string]string, error) {
-		var p config.Profile
+		var p config.Template
 		if l != nil {
-			// A missing profile reads as the zero Profile{}, exactly what
+			// A missing template reads as the zero Template{}, exactly what
 			// an explicitly empty one decodes to: adding or removing a
-			// profile with no executable keys is not a change.
-			p = l.Profiles[name]
+			// template with no executable keys is not a change.
+			p = l.Templates[name]
 		}
 		out := map[string]string{}
 		for _, key := range config.ExecutableKeys {
@@ -792,7 +792,7 @@ func executableChanges(prev, next *config.ProjectRepos) ([]string, error) {
 	names := map[string]bool{}
 	for _, l := range []*config.ProjectRepos{prev, next} {
 		if l != nil {
-			for n := range l.Profiles {
+			for n := range l.Templates {
 				names[n] = true
 			}
 		}
@@ -818,14 +818,14 @@ func executableChanges(prev, next *config.ProjectRepos) ([]string, error) {
 			if a[k] != b[k] {
 				// a[k], b[k] are already display-ready (strconv.Quote or
 				// %q, done once in executableKeyValues): not quoted again.
-				out = append(out, fmt.Sprintf("profile %s: %s: %s -> %s", name, k, a[k], b[k]))
+				out = append(out, fmt.Sprintf("template %s: %s: %s -> %s", name, k, a[k], b[k]))
 			}
 		}
 	}
-	if c := defaultProfileChange(prev, next); c != "" {
+	if c := defaultTemplateChange(prev, next); c != "" {
 		out = append(out, c)
 	}
-	// The project's preflight belongs to no profile. %q of the whole list, so
+	// The project's preflight belongs to no template. %q of the whole list, so
 	// a reorder is a change and nil and empty are equal.
 	list := func(l *config.ProjectRepos) string {
 		if l == nil {
@@ -840,7 +840,7 @@ func executableChanges(prev, next *config.ProjectRepos) ([]string, error) {
 }
 
 // executableKeyValues inserts into out the display label(s) and value(s)
-// of profile p's key, an entry of config.ExecutableKeys, with every value
+// of template p's key, an entry of config.ExecutableKeys, with every value
 // already quoted for the banner. commands.rerun_failed is two entries
 // (its Command and Each quoted separately, never concatenated: two
 // different (command, each) pairs could otherwise join into the same
@@ -850,7 +850,7 @@ func executableChanges(prev, next *config.ProjectRepos) ([]string, error) {
 // is the CI guard that a landed config.ExecutableKeys entry always has
 // one; this is the live path's own backstop, which must refuse the
 // publish instead of crashing it).
-func executableKeyValues(out map[string]string, p config.Profile, key string) error {
+func executableKeyValues(out map[string]string, p config.Template, key string) error {
 	switch key {
 	case "workflows.*.commands.build":
 		out["commands.build"] = strconv.Quote(p.Commands.Build)
@@ -877,7 +877,7 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 	case "workflows.*.commands.probe":
 		out["commands.probe"] = strconv.Quote(p.Commands.Probe)
 	case "workflows.*.commands.preflight":
-		// A profile may not set it, so this is always empty here.
+		// A template may not set it, so this is always empty here.
 		out["commands.preflight"] = fmt.Sprintf("%q", p.Commands.Preflight)
 	case "workflows.*.commands.rerun_failed":
 		var cmd, each string
@@ -929,13 +929,13 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 	return nil
 }
 
-// defaultProfileChange is the change line for default_profile itself
-// (first set, or a -> b), when either the old or the new profile
+// defaultTemplateChange is the change line for default_template itself
+// (first set, or a -> b), when either the old or the new template
 // HasExecutable, or the switch turns image.skip_build_scripts off:
-// repositories with no workflows: run that profile's commands and image
-// settings, so changing it changes what they run even though no profile's
+// repositories with no workflows: run that template's commands and image
+// settings, so changing it changes what they run even though no template's
 // own fields moved. HasExecutable deliberately ignores SkipBuildScripts
-// (true is the safe setting, so a profile whose only setting is
+// (true is the safe setting, so a template whose only setting is
 // skip_build_scripts: true must not count as executable on its own,
 // decision L7's ruling), but that means a switch whose only difference is
 // SkipBuildScripts going from true (old default) to false or unset (new
@@ -945,31 +945,31 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 // this one unsafe direction is still gated. The opposite direction
 // (false/unset -> true, switching onto a safer default) is deliberately
 // not gated here, matching the same ruling.
-func defaultProfileChange(prev, next *config.ProjectRepos) string {
+func defaultTemplateChange(prev, next *config.ProjectRepos) string {
 	var oldDefault string
-	var oldProfile config.Profile
+	var oldTemplate config.Template
 	if prev != nil {
-		oldDefault = prev.DefaultProfile
-		oldProfile = prev.Profiles[oldDefault]
+		oldDefault = prev.DefaultTemplate
+		oldTemplate = prev.Templates[oldDefault]
 	}
-	newDefault := next.DefaultProfile
-	newProfile := next.Profiles[newDefault]
-	reenabled := oldProfile.Image.SkipBuildScripts && !newProfile.Image.SkipBuildScripts
-	if oldDefault == newDefault || (!oldProfile.HasExecutable() && !newProfile.HasExecutable() && !reenabled) {
+	newDefault := next.DefaultTemplate
+	newTemplate := next.Templates[newDefault]
+	reenabled := oldTemplate.Image.SkipBuildScripts && !newTemplate.Image.SkipBuildScripts
+	if oldDefault == newDefault || (!oldTemplate.HasExecutable() && !newTemplate.HasExecutable() && !reenabled) {
 		return ""
 	}
-	return fmt.Sprintf("default_profile: %q -> %q (repositories without workflows: now run %s's commands)", oldDefault, newDefault, profileClause(newDefault))
+	return fmt.Sprintf("default_template: %q -> %q (repositories without workflows: now run %s's commands)", oldDefault, newDefault, templateClause(newDefault))
 }
 
-// profileClause names name, a default_profile value, for the banner's
-// prose: "profile svc" or, when name is "" (no default_profile set, either
-// before or after), "no profile" instead of "profile " with nothing after
-// it, which would leave a sentence such as "now run profile 's commands".
-func profileClause(name string) string {
+// templateClause names name, a default_template value, for the banner's
+// prose: "template svc" or, when name is "" (no default_template set, either
+// before or after), "no template" instead of "template " with nothing after
+// it, which would leave a sentence such as "now run template 's commands".
+func templateClause(name string) string {
 	if name == "" {
-		return "no profile"
+		return "no template"
 	}
-	return "profile " + name
+	return "template " + name
 }
 
 // fanOutLayer copies l's exact bytes to every repository the installation

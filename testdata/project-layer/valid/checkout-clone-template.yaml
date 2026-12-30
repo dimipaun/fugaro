@@ -1,8 +1,7 @@
 version: 1
 project: aurora
 gcp_project: proj-1234
-profiles:
+templates:
   p:
     checkout: clone
-    image: { setup: ["make deps"] }
     commands: { build: npm run build, test: npm test }

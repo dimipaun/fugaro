@@ -75,6 +75,9 @@ type followState struct {
 	// run's own (readPersonCommits).
 	personCommits       []string
 	personCommitsUnsure bool
+	// implemented is what the implement stage left, nil when it did not end or
+	// could not be read (noteImplemented).
+	implemented *implementedTree
 }
 
 // followupFile is where a follow-up's agent writes its account.
@@ -601,6 +604,10 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 	err = r.push(ctx, r.rec.HeadSHA, func() error { return r.repo.PushExisting(ctx, branch, r.follow.startSHA) })
 	if errors.Is(err, errCancelNow) {
 		r.endCancelNow(ctx, records)
+		return true, nil
+	}
+	if errors.Is(err, errUndone) {
+		r.endUndone(ctx, err, records)
 		return true, nil
 	}
 	switch rejected := r.asRefusal(err); {

@@ -1794,7 +1794,7 @@ func previewLayer(mode string) string {
 // a checkout publishes the pins its file wrote over.
 const previewLayerNoMode = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n" +
 	"  git: { provider: github }\n  agent: {}\n" +
-	"profiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
+	"templates:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_template: svc\n"
 
 // TestBudgetPreviewRecipeNote: resolveRecipe's note explains figures that did
 // not come from the layer they should have, so the preview prints it, as run
@@ -1909,9 +1909,9 @@ func TestBudgetPreviewSaysTheCeilingIsNotCapped(t *testing.T) {
 }
 
 // TestBudgetPreviewComputeCeilingFollowsTheWorkflowsResources: the figure is
-// the machine the workflow really runs with — the profile's, a repository's
+// the machine the workflow really runs with — the template's, a repository's
 // workflows.*.resources being read and ignored (D3421) — over its own
-// timeouts.total, so a workflow starting from a heavier profile costs more and
+// timeouts.total, so a workflow starting from a heavier template costs more and
 // the preview prints one line for each.
 func TestBudgetPreviewComputeCeilingFollowsTheWorkflowsResources(t *testing.T) {
 	f := newBudgetFixture(t, "")
@@ -1921,7 +1921,7 @@ func TestBudgetPreviewComputeCeilingFollowsTheWorkflowsResources(t *testing.T) {
 			"  sized:\n    commands: { build: sh build.sh, test: sh test.sh }\n    resources: { cpu: 8, memory: 32Gi }\n", 1))
 	checkoutWorkflows(t, "  max_budget_usd: 0.5\n",
 		"  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"+
-			"  render: { profile: sized, commands: { build: sh build.sh, test: sh test.sh }, timeouts: { total: 2h } }\n")
+			"  render: { template: sized, commands: { build: sh build.sh, test: sh test.sh }, timeouts: { total: 2h } }\n")
 	anchorCheckoutFile(t)
 	out, _, err := execute(t, "budget", "preview", "--recipe", "standard", "--runs", "6")
 	if err != nil {

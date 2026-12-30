@@ -257,7 +257,7 @@ func TestOrchestratorFollowUpRefusesEditedTicket(t *testing.T) {
 	f.service.put(7, issueTitle, issueBody+"\nedited")
 	item := issueItem(t, 7, issueBody)
 	f.putState(t, orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
 	})
 	l := *d.tick.Launcher.(*orchestratorLauncher)
@@ -410,6 +410,58 @@ func TestAPersonsPushStopsTheRetry(t *testing.T) {
 			wantRetried(t, f, l, req)
 		})
 	}
+}
+
+// A person approves the item over their own commit, and the first attempt dies
+// before it pushes: the retry may start from that commit, and from nothing else.
+func TestARetryStartsFromTheCommitTheApprovalStandsOn(t *testing.T) {
+	const later = "4444444444444444444444444444444444444444"
+	first, resumed := wallRunIDAt(1, "000100", "bbbb"), wallRunIDAt(1, "000200", "cccc")
+	at := time.Now().Add(-30 * time.Minute)
+	startedOn := func(sha string) func(*runstore.Record) {
+		return func(r *runstore.Record) { r.PushedHead, r.FollowUp.StartSHA = "", sha }
+	}
+	for name, c := range map[string]struct {
+		head  string
+		first func(*runstore.Record)
+		seed  func(*testing.T, *launcherFixture)
+		want  string
+	}{
+		"the approved commit": {head: pushedByPerson, first: startedOn(pushedByPerson)},
+		"a later push":        {head: later, first: startedOn(pushedByPerson), want: personMoved},
+		"the first attempt pushed": {head: pushedByPerson, want: personMoved, first: func(r *runstore.Record) {
+			r.PushedHead, r.FollowUp.StartSHA = pushedByRebase, pushedByPerson
+		}},
+		"a rebase's start": {head: pushedByPerson, want: personMoved, first: func(r *runstore.Record) {
+			startedOn(pushedByPerson)(r)
+			r.Recipe = &runstore.RecipeRecord{Name: orchestrator.RecipeRebase, Source: "catalog"}
+		}},
+		"a resume's start": {head: later, want: personMoved, first: startedOn(pushedByPerson), seed: func(t *testing.T, f *launcherFixture) {
+			gateRun(t, f, resumed, at.Add(time.Minute), func(s *task.Spec) { s.PreviousRun, s.Resumes = first, first }, startedOn(later))
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, l, req := retryFixture(t)
+			gateRun(t, f, first, at, nil, c.first)
+			if c.seed != nil {
+				c.seed(t, f)
+			}
+			req.Own, req.First = append(req.Own, first), first
+			l.base.pullRequest = hostHead(c.head)
+			if c.want != "" {
+				wantNotRetried(t, f, l, req, c.want)
+				return
+			}
+			wantRetried(t, f, l, req)
+		})
+	}
+	t.Run("the ladder's escalate", func(t *testing.T) {
+		f, l, req := retryFixture(t)
+		gateRun(t, f, first, at, nil, startedOn(pushedByPerson))
+		req.Own = append(req.Own, first)
+		l.base.pullRequest = hostHead(pushedByPerson)
+		wantNotRetried(t, f, l, req, personMoved)
+	})
 }
 
 // The ladder's rebase puts a person's commit under a head of its own.

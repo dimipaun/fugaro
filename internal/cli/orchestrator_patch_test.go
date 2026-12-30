@@ -639,7 +639,11 @@ func TestPatchStopsAnItemOfAnotherNode(t *testing.T) {
 			if tc.node != orchestrator.BacklogNode {
 				seed = planItemUpsert("T1", tc.node, "work that merged by another route")
 			}
-			s, err := orchestrator.Apply(orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator},
+			owner := orchestratorTestID
+			if tc.node == orchestrator.BacklogNode {
+				owner = orchestratorTestProject
+			}
+			s, err := orchestrator.Apply(orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: owner, Role: orchestrator.RoleOrchestrator},
 				orchestrator.Patch{Ops: []orchestrator.Op{seed}}, orchestrator.Actor{Class: orchestrator.Session, Now: orchestratorTestNow})
 			if err != nil {
 				t.Fatal(err)

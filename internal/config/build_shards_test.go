@@ -84,19 +84,19 @@ func TestBuildShardScriptCheck(t *testing.T) {
 	}
 }
 
-func TestLayerProfileBuildShards(t *testing.T) {
-	l := mustLayer(t, "version: 2\nproject: acme\ngcp_project: acme-fugaro\nprofiles:\n  svc:\n    commands:\n      build:\n        - {name: api, run: [make api]}\n        - {name: web, run: [make web]}\n      test: [make test]\n")
-	c := l.Profiles["svc"].Commands
+func TestLayerTemplateBuildShards(t *testing.T) {
+	l := mustLayer(t, "version: 2\nproject: acme\ngcp_project: acme-fugaro\ntemplates:\n  svc:\n    commands:\n      build:\n        - {name: api, run: [make api]}\n        - {name: web, run: [make web]}\n      test: [make test]\n")
+	c := l.Templates["svc"].Commands
 	if len(c.BuildShards) != 2 || c.Build != joinShards(c.BuildShards) {
-		t.Fatalf("profile build = %q, shards %+v", c.Build, c.BuildShards)
+		t.Fatalf("template build = %q, shards %+v", c.Build, c.BuildShards)
 	}
-	got := layerProblems(t, "version: 2\nproject: acme\ngcp_project: acme-fugaro\nprofiles:\n  svc:\n    commands:\n      build:\n        - {name: api, run: [make], reports: [r.xml]}\n      test: [make test]\n")
+	got := layerProblems(t, "version: 2\nproject: acme\ngcp_project: acme-fugaro\ntemplates:\n  svc:\n    commands:\n      build:\n        - {name: api, run: [make], reports: [r.xml]}\n      test: [make test]\n")
 	if !strings.Contains(got, "no reports or rerun_failed") {
-		t.Errorf("a profile build shard with reports is not refused: %s", got)
+		t.Errorf("a template build shard with reports is not refused: %s", got)
 	}
-	repo := "version: 2\nproject: acme\ngcp_project: acme-fugaro\ngit: { provider: github }\nworkflows:\n  server:\n    profile: svc\n"
+	repo := "version: 2\nproject: acme\ngcp_project: acme-fugaro\ngit: { provider: github }\nworkflows:\n  server:\n    template: svc\n"
 	cfg, _, rps := Resolve([]byte(repo), l)
 	if len(rps) > 0 || len(cfg.Workflows["server"].Commands.BuildShards) != 2 {
-		t.Errorf("a workflow does not inherit the profile's build shards: %v", rps)
+		t.Errorf("a workflow does not inherit the template's build shards: %v", rps)
 	}
 }

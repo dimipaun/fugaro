@@ -194,7 +194,7 @@ func TestSettingsWrongLayerRefusesNamingTheRight(t *testing.T) {
 		{"governance.max_subagents", settingsLayerLocal, []string{"project", "repo"}},
 		// A key whose only store is the layer file, asked for in the
 		// repository.
-		{"layer.default_profile", settingsLayerRepo, []string{"project"}},
+		{"layer.default_template", settingsLayerRepo, []string{"project"}},
 		// A ceiling of a repository's own file, asked for in the project
 		// layer: the short spelling does not widen the key's layers either.
 		{"budget.per_run_usd", settingsLayerProject, []string{"repo", "local"}},

@@ -1,6 +1,6 @@
 # A person's commits are theirs (#7345)
 
-Status: plan only; nothing is implemented; no task approved.
+Status: done. All five tasks are merged: T1 #7386, T2 #7384, T3 #7397, T4 #7417, T5 #7408.
 
 Owner: Dimi Paun. Reconciled and planned on 2026-12-29.
 

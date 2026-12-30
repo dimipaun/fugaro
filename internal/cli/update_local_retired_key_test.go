@@ -217,7 +217,7 @@ func TestAnAgentsSessionLeavesThePublishedRetiredKey(t *testing.T) {
 // TestUpdateStripsALocalRetiredKeyNeverPublished: the file loses the key, and
 // its first publish meets the ordinary gate on executable keys.
 func TestUpdateStripsALocalRetiredKeyNeverPublished(t *testing.T) {
-	plain := strings.Split(retiredLayer(), "profiles:")[0]
+	plain := strings.Split(retiredLayer(), "templates:")[0]
 	for name, tc := range map[string]struct {
 		local   string
 		refused bool
@@ -284,7 +284,7 @@ func TestJobsPausedReadsPastALocalRetiredKey(t *testing.T) {
 // layerNewer is retiredLayer as another machine left it: a newer value, and no
 // commands, so that no gate on them is what protects the bucket below.
 func layerNewer(rounds string) string {
-	plain, _, _ := strings.Cut(retiredLayer(), "profiles:")
+	plain, _, _ := strings.Cut(retiredLayer(), "templates:")
 	return strings.Replace(plain, layerMergeRounds, "review_rounds: "+rounds+", "+layerMergeRounds, 1)
 }
 
@@ -782,7 +782,7 @@ func TestUpdateNamesWhatThePublishedSettingsNeed(t *testing.T) {
 	t.Run("an entry missing here", func(t *testing.T) {
 		r := newLocalRetiredRig(t)
 		fakeTerminal(t)
-		published := newer + "profiles:\n  svc:\n    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n"
+		published := newer + "templates:\n  svc:\n    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n"
 		r.b.moveBucket(t, published)
 		recordLayer(t, layerNewer("2"), "")
 		_, _, err := executeStdin(t, "", "update")

@@ -26,6 +26,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/orchestrator/endpoint"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -106,7 +107,7 @@ func newOrchestratorRunCmd() *cobra.Command {
 			"release does not read is reported as an update being due rather than\n" +
 			"touched. Run it in the foreground to watch it; the login unit is what keeps\n" +
 			"it running (fugaro setup installs it).\n\n" +
-			"One process drives one orchestrator: the project's own unless --name\n" +
+			"One process drives one orchestrator: your own unless --name\n" +
 			"names one of its named ones, whose id is `<project>~<name>`.\n\n" +
 			"--all drives the same id for every project of this machine that opts in\n" +
 			"(orchestrator_daemon in the project config), one loop each: it is what the\n" +
@@ -170,7 +171,7 @@ var desktopGOOS = runtime.GOOS
 // command's own writers are, which the supervisor shares across every project's
 // loop.
 func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *localcfg.Config, db *rtdb.Client, out, warn io.Writer) (d *orchestratorDaemon, err error) {
-	id, err := orchestratorIDFor(lc, o.name)
+	id, err := orchestratorIDFor(ctx, lc, o.name)
 	if err != nil {
 		return nil, err
 	}
@@ -251,13 +252,16 @@ func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *l
 // reads and writes through, the lease it holds and everything a tick acts
 // with.
 type orchestratorDaemon struct {
-	lc     *localcfg.Config
-	id     string
-	db     *rtdb.Client
-	env    *cloudEnv
-	node   *orchestrator.Node
-	lease  *orchestrator.Lease
-	holder string
+	lc    *localcfg.Config
+	id    string
+	db    *rtdb.Client
+	env   *cloudEnv
+	node  *orchestrator.Node
+	lease *orchestrator.Lease
+	// syncLease is the project's, held by the one daemon that syncs the issues
+	// into the backlog every daemon shares. Nil until a sync is configured.
+	syncLease *orchestrator.Lease
+	holder    string
 	// interval and binary are the two flags, and running is the version of
 	// this process, which the version check compares the unit's binary with.
 	interval time.Duration
@@ -782,7 +786,16 @@ func (d *orchestratorDaemon) migrate(ctx context.Context) error {
 // orchestrator over the one step whose whole effect is to make work it does not
 // know about visible.
 func (d *orchestratorDaemon) adopt(ctx context.Context) {
-	n, err := orchestrator.Adopt(ctx, &orchestratorRunLister{lc: d.lc, env: d.env, warn: d.warn, breakers: d.breakers}, d.node)
+	// Until `fugaro update` moves the project's old queue, its items name runs
+	// this daemon would adopt a second time.
+	if old, kept, err := orchestrator.MoveQueue(ctx, d.db, d.lc.Name, d.id, orchestrator.RoleOrchestrator, true); err != nil {
+		fmt.Fprintf(d.warn, "orchestrator %s: the runs already in flight were not adopted: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+		return
+	} else if len(old)+len(kept) > 0 {
+		fmt.Fprintf(d.warn, "orchestrator %s: the project's old queue is not moved yet: run fugaro update\n", safetext.Field(d.id))
+		return
+	}
+	n, err := orchestrator.Adopt(ctx, &orchestratorRunLister{lc: d.lc, env: d.env, warn: d.warn, breakers: d.breakers, mine: d.approvers(ctx)}, d.node)
 	if err != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: the runs already in flight were not adopted (%s); they are still in flight and the next start adopts them\n",
 			safetext.Field(d.id), safetext.OneLine(err.Error()))
@@ -938,15 +951,17 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	pauses, resume := orchestratorPauseSeams(d, merge)
 	d.desktop = &orchestrator.DesktopSink{Next: orchestrator.LogSink{W: d.out}, GOOS: desktopGOOS, Title: "Fugaro " + d.id}
 	ladder := orchestratorLadderSeams(d)
+	upstream := &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: d.warn}
 	return &orchestrator.Tick{
 		Store: d.node,
 		// The nodes beside the state node: the standing backlog's and one per
 		// imported plan (D2735), which refreshNodes has built before this tick
 		// was and rebuilds after it.
-		Nodes:    d.nodes,
-		Runs:     &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn, breakers: d.breakers},
-		Upstream: (&orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: d.warn}).upstreamRecord,
-		Launcher: d.launcher,
+		Nodes:          d.nodes,
+		Runs:           &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn, breakers: d.breakers},
+		Upstream:       upstream.upstreamRecord,
+		IndexedThrough: upstream.indexedThrough,
+		Launcher:       d.launcher,
 		// The release bump's follow-up, on the pull request the item's run left.
 		FollowUp: &orchestratorFollowUpLauncher{base: d.launcher},
 		// The project's claims (D3209): the daemon takes the claim of a plan
@@ -1286,8 +1301,10 @@ func (d *orchestratorDaemon) caps(ctx context.Context) (orchestrator.Caps, error
 // login's. It is never nil, so a daemon that can read neither starts nothing.
 func (d *orchestratorDaemon) approvers(ctx context.Context) []string {
 	names := []string{}
-	if me, err := d.lc.Me(ctx); err == nil {
-		names = append(names, me)
+	for _, who := range []func(context.Context) (string, error){d.lc.Me, func(ctx context.Context) (string, error) { return queuePerson(ctx, d.lc) }} {
+		if me, err := who(ctx); err == nil && !slices.Contains(names, me) {
+			names = append(names, me)
+		}
 	}
 	if d.login == "" {
 		// Asked again each cycle until it answers: one failed read must not
@@ -1553,8 +1570,13 @@ const orchestratorReleaseGrace = 5 * time.Second
 func (d *orchestratorDaemon) release(ctx context.Context) {
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), orchestratorReleaseGrace)
 	defer cancel()
-	if _, err := d.lease.Release(rctx); err != nil {
-		fmt.Fprintf(d.warn, "orchestrator %s: the lease could not be released: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+	for _, l := range []*orchestrator.Lease{d.lease, d.syncLease} {
+		if l == nil {
+			continue
+		}
+		if _, err := l.Release(rctx); err != nil {
+			fmt.Fprintf(d.warn, "orchestrator %s: the lease could not be released: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+		}
 	}
 }
 
@@ -2089,13 +2111,15 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 
 // upstreamRecord is orchestrator.UpstreamRead over the runs bucket (F21). The
 // pull request is the one the newest of the item's runs that names one names;
-// the pull-request index adds the runs on it the state never recorded, and each
-// is believed only as far as its own record agrees (D2963). With no ready run
+// the run index adds the runs on it the state never recorded, and each is
+// believed only as far as its own record agrees (D2963). With no ready run
 // there it answers the running one of the item's newest run, or of a later run
 // on that run's pull request: an earlier attempt's may be a killed run's (R7).
+// A running review is looked past, since it publishes nothing.
 //
-// shortcut: a run whose index entry is gone is not seen (D2964); scan the
-// recent runs beside the index if that ever picks a stale record.
+// shortcut: a run is not seen before the index's next fold (15 minutes), so an
+// older ready run answers until then and an absent publication waits
+// (indexedThrough); read the recent runs beside it if that delay ever matters.
 func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, runIDs []string) (_ *runstore.Record, err error) {
 	defer func() {
 		if err != nil {
@@ -2151,13 +2175,16 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 		return nil, nil
 	}
 	newest := ids[0]
-	entries, err := runstore.ListPRIndex(ctx, v.bucket, slug, pr, func(format string, a ...any) {
-		fmt.Fprintf(v.warn, format+"\n", a...)
-	})
+	entries, err := prEntries(ctx, v.env, slug, pr)
 	if err != nil {
 		return nil, err
 	}
 	for _, e := range entries {
+		// A settled record never changes, so one that is not ready is not opened.
+		// The entry's own status may be newer than the record folded into it.
+		if e.Record != nil && e.Record.Status.Terminal() && e.Record.Outcome != runstore.OutcomeReady {
+			continue
+		}
 		ids = append(ids, e.RunID)
 	}
 	slices.Sort(ids)
@@ -2175,10 +2202,39 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 			return rec, nil
 		}
 		if running == nil && from == newest && id >= newest && rec.Status == runstore.StatusRunning {
-			running = rec
+			spec, err := runstore.Open(v.bucket, slug, id).ReadTask(ctx)
+			// A task that does not say what the run is leaves it the newest: its dependents wait.
+			if err != nil && !errors.Is(err, runstore.ErrNotFound) && !errors.Is(err, runstore.ErrCorrupt) {
+				return nil, err
+			}
+			if spec == nil || spec.Mode != recipe.ModeReview && spec.Mode != recipe.ModeEvaluate {
+				running = rec
+			}
 		}
 	}
 	return running, nil
+}
+
+// indexedThrough is orchestrator.Tick's: the moment every run that changed
+// before it is in the run index, an error for an index that is not whole.
+func (v *orchestratorRunView) indexedThrough(ctx context.Context) (_ time.Time, err error) {
+	defer func() {
+		if err != nil {
+			fmt.Fprintf(v.warn, "cannot read the run index, so items missing a publication wait: %s\n", safetext.OneLine(err.Error()))
+		}
+	}()
+	idx, err := runIndexReader(ctx, v.env)
+	if err != nil {
+		return time.Time{}, err
+	}
+	sum, err := idx.Summary(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !sum.Complete || sum.FoldedThrough == nil {
+		return time.Time{}, errors.New("the run index is still being built")
+	}
+	return *sum.FoldedThrough, nil
 }
 
 // pauseNode reads the node the credentials service recorded for a run that

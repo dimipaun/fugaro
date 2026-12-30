@@ -1,0 +1,351 @@
+package orchestrator_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
+)
+
+const (
+	moveFrom = "aurora"
+	moveTo   = "aurora~me"
+)
+
+type moveRig struct {
+	t *testing.T
+	f *gcpfake.RTDB
+}
+
+func newMoveRig(t *testing.T) moveRig {
+	f := gcpfake.NewRTDB(t)
+	f.SetClock(func() time.Time { return o6Now() })
+	return moveRig{t: t, f: f}
+}
+
+func (r moveRig) node(id string, shard orchestrator.Shard) *orchestrator.Node {
+	r.t.Helper()
+	n, err := orchestrator.NewNode(orchestrator.NodeOptions{DB: rtdbClient(r.t, r.f), AgentID: id, Role: orchestrator.RoleOrchestrator, Shard: shard})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return n
+}
+
+func (r moveRig) put(id string, shard orchestrator.Shard, items []orchestrator.WorkItem, intents ...orchestrator.Intent) {
+	r.t.Helper()
+	n := r.node(id, shard)
+	s, etag, err := n.Load(r.t.Context())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	s.WorkItems, s.Intents, s.Rev = items, intents, s.Rev+1
+	if err := n.Save(r.t.Context(), s, etag); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r moveRig) ids(id string, shard orchestrator.Shard) string {
+	r.t.Helper()
+	s, _, err := r.node(id, shard).Load(r.t.Context())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var out []string
+	for _, w := range s.WorkItems {
+		out = append(out, w.ID)
+	}
+	return strings.Join(out, " ")
+}
+
+func (r moveRig) move(db orchestrator.QueueDB, dry bool) (int, error) {
+	items, _, err := orchestrator.MoveQueue(r.t.Context(), db, moveFrom, moveTo, orchestrator.RoleOrchestrator, dry)
+	return len(items), err
+}
+
+func TestMoveQueue(t *testing.T) {
+	now := o6Now()
+	r := newMoveRig(t)
+	failed, attempt := o6FailedItem("wi-1", now.Add(-time.Hour), now.Add(-30*time.Minute))
+	waits := workItemOf("wi-2")
+	waits.DependsOn = []string{"wi-1"}
+	r.put(moveFrom, orchestrator.ShardState, []orchestrator.WorkItem{failed, waits}, attempt)
+	r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{workItemOf("demo-a")})
+	r.put(moveFrom, orchestrator.ShardBacklog, []orchestrator.WorkItem{workItemOf("b-1")})
+	r.put(moveTo, orchestrator.ShardState, []orchestrator.WorkItem{workItemOf("mine")})
+
+	if n, err := r.move(rtdbClient(t, r.f), true); err != nil || n != 3 {
+		t.Fatalf("a dry run answered %d (%v), want 3", n, err)
+	}
+	if got := r.ids(moveTo, orchestrator.ShardState); got != "mine" {
+		t.Fatalf("a dry run wrote: %q", got)
+	}
+	if n, err := r.move(rtdbClient(t, r.f), false); err != nil || n != 3 {
+		t.Fatalf("the move answered %d (%v), want 3", n, err)
+	}
+	if got := r.ids(moveTo, orchestrator.ShardState); got != "mine wi-1 wi-2" {
+		t.Errorf("the state node holds %q", got)
+	}
+	if got := r.ids(moveTo, orchestrator.PlanShard("demo")); got != "demo-a" {
+		t.Errorf("the plan's node holds %q", got)
+	}
+	s, _, err := r.node(moveTo, orchestrator.ShardState).Load(t.Context())
+	if err != nil || len(s.Intents) != 1 || s.Intents[0].RunID != attempt.RunID {
+		t.Errorf("the attempt did not move with its item: %+v (%v)", s.Intents, err)
+	}
+	for _, shard := range []orchestrator.Shard{orchestrator.ShardState, orchestrator.PlanShard("demo")} {
+		if got := r.ids(moveFrom, shard); got != "" {
+			t.Errorf("%s still holds %q", shard, got)
+		}
+	}
+	for _, id := range []string{moveFrom, moveTo} {
+		if got := r.ids(id, orchestrator.ShardBacklog); got != "b-1" {
+			t.Errorf("%s reads the backlog as %q: it is the project's one, and stays", id, got)
+		}
+	}
+	if n, err := r.move(rtdbClient(t, r.f), false); err != nil || n != 0 {
+		t.Errorf("a second move answered %d (%v)", n, err)
+	}
+}
+
+// raceDB lets a test write between the copy and the delete.
+type raceDB struct {
+	orchestrator.QueueDB
+	onDelete func()
+}
+
+func (d *raceDB) PutIfMatch(ctx context.Context, path, etag string, v any) error {
+	if v == nil && d.onDelete != nil {
+		f := d.onDelete
+		d.onDelete = nil
+		f()
+	}
+	return d.QueueDB.PutIfMatch(ctx, path, etag, v)
+}
+
+func TestMoveQueueTakesAWriteThatLandsMeanwhile(t *testing.T) {
+	r := newMoveRig(t)
+	r.put(moveFrom, orchestrator.ShardState, []orchestrator.WorkItem{workItemOf("wi-1")})
+	db := &raceDB{QueueDB: rtdbClient(t, r.f), onDelete: func() {
+		edited := workItemOf("wi-1")
+		edited.Title = "edited meanwhile"
+		r.put(moveFrom, orchestrator.ShardState, []orchestrator.WorkItem{edited, workItemOf("wi-2")})
+	}}
+	if n, err := r.move(db, false); err != nil || n != 2 {
+		t.Fatalf("the move answered %d (%v), want 2", n, err)
+	}
+	s, _, err := r.node(moveTo, orchestrator.ShardState).Load(t.Context())
+	if err != nil || len(s.WorkItems) != 2 || s.WorkItems[0].Title != "edited meanwhile" {
+		t.Errorf("the write that landed during the move is lost: %+v (%v)", s.WorkItems, err)
+	}
+}
+
+// An item both queues hold keeps the copy that went further, and holds nothing
+// else back.
+func TestMoveQueueSettlesAClash(t *testing.T) {
+	now := o6Now()
+	r := newMoveRig(t)
+	ran, attempt := o6FailedItem("ran", now.Add(-time.Hour), now.Add(-30*time.Minute))
+	edited, fresh := workItemOf("edited"), workItemOf("ran")
+	edited.Title = "my newer copy"
+	r.put(moveFrom, orchestrator.ShardState, []orchestrator.WorkItem{workItemOf("edited"), ran, workItemOf("other")}, attempt)
+	r.put(moveTo, orchestrator.ShardState, []orchestrator.WorkItem{edited, fresh})
+
+	moved, kept, err := orchestrator.MoveQueue(t.Context(), rtdbClient(t, r.f), moveFrom, moveTo, orchestrator.RoleOrchestrator, false)
+	if err != nil || len(moved) != 2 || strings.Join(kept, " ") != "edited" {
+		t.Fatalf("moved %d, kept %v (%v)", len(moved), kept, err)
+	}
+	s, _, err := r.node(moveTo, orchestrator.ShardState).Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := s.Item("edited"); w.Title != "my newer copy" {
+		t.Error("the target's copy was overwritten")
+	}
+	if w, _ := s.Item("ran"); w.Attempts != ran.Attempts || len(s.Intents) != 1 {
+		t.Error("the attempt already made was lost, so the work would run twice")
+	}
+	if _, ok := s.Item("other"); !ok || r.ids(moveFrom, orchestrator.ShardState) != "" {
+		t.Error("the clash held the rest of the queue back")
+	}
+}
+
+// A move died after its copy, and the new daemon went on since.
+func TestMoveQueueFinishesAfterTheNewDaemonWentOn(t *testing.T) {
+	now := o6Now()
+	r := newMoveRig(t)
+	settled, attempt := o6FailedItem("wi-1", now.Add(-time.Hour), now.Add(-30*time.Minute))
+	running, open := settled, attempt
+	running.Phase, open.Outcome = orchestrator.PhaseRunning, ""
+	r.put(moveFrom, orchestrator.ShardState, []orchestrator.WorkItem{running, workItemOf("finished")}, open)
+	r.put(moveTo, orchestrator.ShardState, []orchestrator.WorkItem{settled}, attempt)
+	n := r.node(moveTo, orchestrator.ShardState)
+	s, etag, err := n.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Archived = []orchestrator.Archived{{ID: "finished", Outcome: "done", At: now}}
+	s.Rev++
+	if err := n.Save(t.Context(), s, etag); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.move(rtdbClient(t, r.f), false); err != nil {
+		t.Fatal(err)
+	}
+	s, _, err = n.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := s.Item("wi-1"); w.Phase != orchestrator.PhaseFailed || len(s.Intents) != 1 || s.Intents[0].Outcome == "" {
+		t.Errorf("the stale copy came back: %+v %+v", w, s.Intents)
+	}
+	if _, ok := s.Item("finished"); ok {
+		t.Error("finished work came back")
+	}
+	if r.ids(moveFrom, orchestrator.ShardState) != "" {
+		t.Error("the old queue still stands")
+	}
+}
+
+func TestMoveQueueTrimsHistory(t *testing.T) {
+	now := o6Now()
+	r := newMoveRig(t)
+	for i, id := range []string{moveFrom, moveTo} {
+		n := r.node(id, orchestrator.ShardState)
+		s, etag, err := n.Load(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k := range orchestrator.MaxArchived {
+			s.Archived = append(s.Archived, orchestrator.Archived{ID: fmt.Sprintf("a-%d-%d", i, k), Outcome: "done", At: now})
+		}
+		s.Rev++
+		if err := n.Save(t.Context(), s, etag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.move(rtdbClient(t, r.f), false); err != nil {
+		t.Errorf("history blocked the move: %v", err)
+	}
+}
+
+// A started plan task goes on in the queue it moved to, and stays closed to
+// everybody else.
+func TestMoveQueueHandsOverThePlansClaims(t *testing.T) {
+	r := newMoveRig(t)
+	db := rtdbClient(t, r.f)
+	task := workItemOf("demo-a")
+	task.PlanTask = cg4PlanTask
+	r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{task})
+	take := func(id string) bool {
+		t.Helper()
+		ok, err := cg4Claim(t, db, id, clockAt(o6Now())).Take(t.Context(), cg4Ref(t, id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !take(moveFrom) || take(moveTo) {
+		t.Fatal("the fixture's claim is not the old queue's")
+	}
+	if _, err := r.move(db, false); err != nil {
+		t.Fatal(err)
+	}
+	if !take(moveTo) || take(moveFrom) || take("aurora~other") {
+		t.Error("the claim did not move with its task")
+	}
+}
+
+// The shared backlog's claim follows the approval; nobody else's does.
+func TestABacklogClaimFollowsTheApprover(t *testing.T) {
+	r := newMoveRig(t)
+	db := rtdbClient(t, r.f)
+	for _, tc := range []struct {
+		owner string
+		want  bool
+	}{{moveFrom, true}, {"aurora~a", false}} {
+		ref := orchestrator.ItemRef{Orchestrator: tc.owner, Item: "b-1"}
+		if ok, err := cg4Claim(t, db, "aurora~a", clockAt(o6Now())).Take(t.Context(), ref); err != nil || !ok {
+			t.Fatalf("the first take: %v (%v)", ok, err)
+		}
+		if ok, err := cg4Claim(t, db, "aurora~b", clockAt(o6Now())).Take(t.Context(), ref); err != nil || ok != tc.want {
+			t.Errorf("an item of %s: taken %v (%v), want %v", tc.owner, ok, err, tc.want)
+		}
+	}
+}
+
+func TestPersonalOrchestratorID(t *testing.T) {
+	seen := map[string]string{}
+	for person, want := range map[string]string{
+		"Someone@Example.com": "aurora~someone-example-com",
+		"o'brien@example.com": "",
+		"o-brien@example.com": "",
+		"a.very.long.address.of.somebody@a-long-company-name.example.com": "",
+		"山田": "",
+	} {
+		id, err := orchestrator.PersonalOrchestratorID(moveFrom, person)
+		if err != nil || !orchestrator.ValidOrchestratorID(id) || want != "" && id != want {
+			t.Errorf("%s: %q (%v), want %q", person, id, err, want)
+		}
+		if who, dup := seen[id]; dup {
+			t.Errorf("%s and %s share %s", who, person, id)
+		}
+		seen[id] = person
+	}
+	if _, err := orchestrator.PersonalOrchestratorID(moveFrom, " "); err == nil {
+		t.Error("nobody has an orchestrator")
+	}
+}
+
+func TestReadProjectStatesKeepsTheReadableOnes(t *testing.T) {
+	r := newMoveRig(t)
+	r.put(moveFrom, orchestrator.ShardState, []orchestrator.WorkItem{workItemOf("wi-1")})
+	r.put(moveTo, orchestrator.ShardState, []orchestrator.WorkItem{workItemOf("wi-2")})
+	r.put("belong", orchestrator.ShardState, []orchestrator.WorkItem{workItemOf("wi-3")})
+	r.f.Set("orchestrator/aurora~broken/state", json.RawMessage(`{"schema_version":999}`))
+	states, err := orchestrator.ReadProjectStates(t.Context(), rtdbClient(t, r.f), moveFrom, orchestrator.RoleOrchestrator)
+	if err == nil || len(states) != 2 || states[0].AgentID != moveFrom || states[1].AgentID != moveTo {
+		t.Errorf("read %d states (%v), want the project's two readable ones and the error", len(states), err)
+	}
+}
+
+// An archived plan task has no item left to name it, so its claim is found by the
+// plan. A claim of another orchestrator, or of a plan that did not move, stays.
+func TestMoveQueueHandsOverAnArchivedTasksClaim(t *testing.T) {
+	r := newMoveRig(t)
+	db := rtdbClient(t, r.f)
+	n := r.node(moveFrom, orchestrator.PlanShard("demo"))
+	s, etag, err := n.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Archived, s.Rev = []orchestrator.Archived{{ID: "A", Outcome: "done", At: o6Now()}}, s.Rev+1
+	if err := n.Save(t.Context(), s, etag); err != nil {
+		t.Fatal(err)
+	}
+	take := func(id, item string) bool {
+		t.Helper()
+		ok, err := cg4Claim(t, db, id, clockAt(o6Now())).Take(t.Context(), orchestrator.ItemRef{Orchestrator: id, Item: item})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !take(moveFrom, cg4PlanTask) || !take("aurora~other", "demo/B") || !take(moveFrom, "elsewhere/A") {
+		t.Fatal("the fixture's claims were not taken")
+	}
+	if _, err := r.move(db, false); err != nil {
+		t.Fatal(err)
+	}
+	if !take(moveTo, cg4PlanTask) {
+		t.Error("the archived task cannot run again from the queue it moved to")
+	}
+	if take(moveTo, "demo/B") || take(moveTo, "elsewhere/A") {
+		t.Error("the move took a claim that was not the moved plan's")
+	}
+}

@@ -99,8 +99,9 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 const hostLag = 5 * time.Minute
 
 // checkUntouched refuses a retry on a pull request that moved on: the newest run
-// that worked on it is not the item's, or its head is not one a run pushed. What
-// it cannot read is busy, never a launch over a person's commit.
+// that worked on it is not the item's, or its head is neither one a run pushed
+// nor the one the approval's first attempt started from. What it cannot read is
+// busy, never a launch over a person's commit.
 func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, req orchestrator.FollowUpRequest) error {
 	pr := req.Spec.PR
 	busy := func(format string, a ...any) error { return followUpBusy(userErr(format, a...)) }
@@ -155,6 +156,11 @@ func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, 
 			heads = append(heads, rec.FollowUp.StartSHA)
 		}
 		if !slices.ContainsFunc(heads, func(sha string) bool { return gitprov.SameCommit(sha, head) }) {
+			if approved, err := l.firstStartedFrom(ctx, slug, req.First, head); err != nil {
+				return followUpBusy(shortErr{fmt.Sprintf("the record of run %s on PR #%d could not be read", task.ShortRun(req.First), pr), err})
+			} else if approved {
+				return nil
+			}
 			if lagging {
 				return busy("PR #%d is not yet at the head run %s pushed", pr, task.ShortRun(l.chain.Previous.RunID))
 			}
@@ -171,6 +177,23 @@ func (l *orchestratorLauncher) checkUntouched(ctx context.Context, slug string, 
 		head = rec.FollowUp.StartSHA
 	}
 	return busy("the run PR #%d was rebased from has no record left", pr)
+}
+
+// firstStartedFrom reports whether run first, which pushed nothing, started from
+// head. A rebase's start does not count: nobody approved what it found.
+func (l *orchestratorLauncher) firstStartedFrom(ctx context.Context, slug, first, head string) (bool, error) {
+	i := slices.IndexFunc(l.chain.Runs, func(row runview.Row) bool { return row.RunID == first })
+	if i < 0 || l.chain.Runs[i].Pushed {
+		return false, nil
+	}
+	rec, err := readRunRecord(ctx, runstore.Open(l.env.bucket.Bucket, slug, first))
+	if errors.Is(err, runstore.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return rec.FollowUp != nil && !rebased(l.chain.Runs[i], rec) && gitprov.SameCommit(rec.FollowUp.StartSHA, head), nil
 }
 
 // ownRun reports whether run id is one of own, or picks up the pause of one: a

@@ -1,8 +1,8 @@
 version: 1
 project: aurora
 gcp_project: proj-1234
-profiles:
+templates:
   p:
-    checkout: clone
-    image: { tools: { node: "24" } }
+    checkout: shared
+    image: { setup: ["./scripts/warm.sh"] }
     commands: { build: npm run build, test: npm test }

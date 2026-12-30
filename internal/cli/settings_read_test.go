@@ -141,19 +141,19 @@ workflows:
 ` + extra
 }
 
-// settingsRepoFromProfile is a repository's own file anchored to the GCP
-// project testProjectLayer's cache carries, whose one workflow names profile
+// settingsRepoFromTemplate is a repository's own file anchored to the GCP
+// project testProjectLayer's cache carries, whose one workflow names template
 // svc and leaves commands.build to it. The resolved config then holds a value
 // neither the repository's file nor the layer's defaults wrote — the one origin
-// whose WINS word is `profile <name>` and not a layer name.
-const settingsRepoFromProfile = `version: 1
+// whose WINS word is `template <name>` and not a layer name.
+const settingsRepoFromTemplate = `version: 1
 project: aurora
 gcp_project: proj-1234
 git:
   provider: github
 workflows:
   web:
-    profile: svc
+    template: svc
     commands: { test: go test ./... }
 `
 
@@ -459,14 +459,14 @@ func TestSettingsAllReposShowsUnknownWithoutACheckout(t *testing.T) {
 }
 
 // TestSettingsWinsNamesALayerTheRowHas: WINS is either `default` or a layer the
-// key's own row says it may be set in — `profile <name>` being the profile
+// key's own row says it may be set in — `template <name>` being the template
 // level's own spelling — so the column can never name a store that could not
 // have decided the value. The read used to print WINS env for update_check — a
 // layer that row does not carry, and printed precisely when the environment was
 // not what decided the value.
 func TestSettingsWinsNamesALayerTheRowHas(t *testing.T) {
 	home := settingsFixture(t, "max_parallel: 3\n")
-	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromProfile)
+	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromTemplate)
 	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now(), YAML: testProjectLayer,
@@ -474,7 +474,7 @@ func TestSettingsWinsNamesALayerTheRowHas(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := readSettingsJSON(t, "--all-repos")
-	won, profile, scopes := 0, 0, map[string]bool{}
+	won, template, scopes := 0, 0, map[string]bool{}
 	for _, r := range doc.Settings {
 		if r.Wins == "default" {
 			continue
@@ -487,8 +487,8 @@ func TestSettingsWinsNamesALayerTheRowHas(t *testing.T) {
 			continue
 		}
 		layer := r.Wins
-		if strings.HasPrefix(layer, "profile ") {
-			layer, profile = settings.LayerProfile, profile+1
+		if strings.HasPrefix(layer, "template ") {
+			layer, template = settings.LayerTemplate, template+1
 		}
 		if !slices.Contains(row.Layers, layer) {
 			t.Errorf("%s (%s): wins = %q, and the row's layers are %v", r.Key, r.Scope, r.Wins, row.Layers)
@@ -497,15 +497,15 @@ func TestSettingsWinsNamesALayerTheRowHas(t *testing.T) {
 	if won == 0 {
 		t.Fatal("no row was decided by a layer, so this test checked nothing")
 	}
-	// Both scopes, and a profile-decided row among them: a read that answered
+	// Both scopes, and a template-decided row among them: a read that answered
 	// the repository scope from the project scope's layers would leave the
-	// profile spelling unchecked, and the mapping above is what makes it
+	// template spelling unchecked, and the mapping above is what makes it
 	// checkable at all.
 	if !scopes["project"] || !scopes["repo:owner/repo-a"] {
 		t.Errorf("the rows a layer decided are in %v, want both scopes", scopes)
 	}
-	if profile == 0 {
-		t.Error("no row's WINS named a profile, so the profile spelling is unchecked")
+	if template == 0 {
+		t.Error("no row's WINS named a template, so the template spelling is unchecked")
 	}
 }
 
@@ -755,8 +755,8 @@ func TestSettingsGlobMatchesNestedKeys(t *testing.T) {
 		}
 	}
 
-	exact := readSettingsJSON(t, "layer.profiles.*.commands.test")
-	if len(exact.Settings) != 1 || exact.Settings[0].Key != "layer.profiles.*.commands.test" {
+	exact := readSettingsJSON(t, "layer.templates.*.commands.test")
+	if len(exact.Settings) != 1 || exact.Settings[0].Key != "layer.templates.*.commands.test" {
 		t.Errorf("a key named with its own * segment matched %d rows", len(exact.Settings))
 	}
 
@@ -770,9 +770,9 @@ func TestSettingsGlobMatchesNestedKeys(t *testing.T) {
 	if out, _, err := execute(t, "settings", "budget*usd"); err == nil {
 		t.Errorf("budget*usd matched a key, so * crossed a dot:\n%s", out)
 	}
-	mid := readSettingsJSON(t, "layer.profiles.**.commands.test")
-	if len(mid.Settings) != 1 || mid.Settings[0].Key != "layer.profiles.*.commands.test" {
-		t.Errorf("layer.profiles.**.commands.test matched %d rows, want the one key", len(mid.Settings))
+	mid := readSettingsJSON(t, "layer.templates.**.commands.test")
+	if len(mid.Settings) != 1 || mid.Settings[0].Key != "layer.templates.*.commands.test" {
+		t.Errorf("layer.templates.**.commands.test matched %d rows, want the one key", len(mid.Settings))
 	}
 	all := readSettingsJSON(t)
 	everything := readSettingsJSON(t, "**")
@@ -931,9 +931,9 @@ func TestSettingsLayerRestrictsTheRows(t *testing.T) {
 	if !keys["max_parallel"] {
 		t.Errorf("--layer local left out a key the local config sets: %v", keys)
 	}
-	if keys["agent.review_rounds"] || keys["layer.default_profile"] {
-		t.Errorf("--layer local kept a key whose layers are not local (review_rounds %v, layer.default_profile %v)",
-			keys["agent.review_rounds"], keys["layer.default_profile"])
+	if keys["agent.review_rounds"] || keys["layer.default_template"] {
+		t.Errorf("--layer local kept a key whose layers are not local (review_rounds %v, layer.default_template %v)",
+			keys["agent.review_rounds"], keys["layer.default_template"])
 	}
 	if row := rowOf(t, local, "max_parallel", "project"); row.Wins != "local" {
 		t.Errorf("max_parallel wins = %q, want local", row.Wins)
@@ -1151,15 +1151,15 @@ func TestSettingsRepoScopeRendersADurationAsItsOwnText(t *testing.T) {
 	}
 }
 
-// TestSettingsRepoScopeNamesTheProfileThatDecidedAValue: a value the project
-// layer's profile supplied is still the value a run gets, and WINS says so in
-// the resolution's own words — `profile <name>`, the spelling spec §2.2 pins to
-// `config show`'s (config.SourceProfile). A row that printed the bare layer
-// name would not say which profile decided it, and the level is not the ten
+// TestSettingsRepoScopeNamesTheTemplateThatDecidedAValue: a value the project
+// layer's template supplied is still the value a run gets, and WINS says so in
+// the resolution's own words — `template <name>`, the spelling spec §2.2 pins to
+// `config show`'s (config.SourceTemplate). A row that printed the bare layer
+// name would not say which template decided it, and the level is not the ten
 // names `--layer` takes.
-func TestSettingsRepoScopeNamesTheProfileThatDecidedAValue(t *testing.T) {
+func TestSettingsRepoScopeNamesTheTemplateThatDecidedAValue(t *testing.T) {
 	home := settingsFixture(t, "")
-	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromProfile)
+	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromTemplate)
 	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now(), YAML: testProjectLayer,
@@ -1167,18 +1167,18 @@ func TestSettingsRepoScopeNamesTheProfileThatDecidedAValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := readSettingsJSON(t, "workflows.*.commands.build", "workflows.*.commands.test", "--repo", "owner/repo-a")
-	fromProfile := rowOf(t, doc, "workflows.*.commands.build", "repo:owner/repo-a")
-	if fromProfile.Value == nil || *fromProfile.Value != "sh build.sh" {
-		t.Fatalf("the repository scope = %q, wins = %q, state = %q, want the profile's sh build.sh", deref(fromProfile.Value), fromProfile.Wins, fromProfile.State)
+	fromTemplate := rowOf(t, doc, "workflows.*.commands.build", "repo:owner/repo-a")
+	if fromTemplate.Value == nil || *fromTemplate.Value != "sh build.sh" {
+		t.Fatalf("the repository scope = %q, wins = %q, state = %q, want the template's sh build.sh", deref(fromTemplate.Value), fromTemplate.Wins, fromTemplate.State)
 	}
-	if fromProfile.Wins != config.SourceProfile("svc") {
-		t.Errorf("wins = %q, want %q: the workflow named profile svc, which supplied the value", fromProfile.Wins, config.SourceProfile("svc"))
+	if fromTemplate.Wins != config.SourceTemplate("svc") {
+		t.Errorf("wins = %q, want %q: the workflow named template svc, which supplied the value", fromTemplate.Wins, config.SourceTemplate("svc"))
 	}
-	if fromProfile.State != "ok" {
-		t.Errorf("state = %q, want ok", fromProfile.State)
+	if fromTemplate.State != "ok" {
+		t.Errorf("state = %q, want ok", fromTemplate.State)
 	}
 	// The key the checkout does set is the checkout's, so the two words are not
-	// one: the row is not reporting the profile for a value the repository
+	// one: the row is not reporting the template for a value the repository
 	// wrote.
 	fromRepo := rowOf(t, doc, "workflows.*.commands.test", "repo:owner/repo-a")
 	if fromRepo.Value == nil || *fromRepo.Value != "go test ./..." || fromRepo.Wins != "repo" {
@@ -1265,7 +1265,7 @@ func TestSettingsScopesAgreeOnADefaultedValue(t *testing.T) {
 // a repository's own project from this machine's local file.
 func TestSettingsGcpProjectRowsAreTwoKeys(t *testing.T) {
 	home := settingsFixture(t, "")
-	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromProfile)
+	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromTemplate)
 	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now(), YAML: testProjectLayer,

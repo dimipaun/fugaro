@@ -261,7 +261,7 @@ func TestFugaroSchemaCorpus(t *testing.T) {
 func TestFugaroSchemaCacheEntry(t *testing.T) {
 	const repoHead = "version: 1\nproject: aurora\ngit: { provider: github }\n" +
 		"workflows:\n  default:\n    commands: { build: make, test: make test }\n    cache:\n"
-	const layerHead = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    cache:\n"
+	const layerHead = "version: 1\nproject: aurora\ngcp_project: proj-1234\ntemplates:\n  p:\n    cache:\n"
 	entry := func(fields string) string {
 		return "      - { key: [\"go.sum\"], paths: [\"~/go/pkg/mod\"]" + fields + " }\n"
 	}
@@ -301,7 +301,7 @@ func TestFugaroSchemaCacheEntry(t *testing.T) {
 func TestFugaroSchemaCacheShards(t *testing.T) {
 	const repoHead = "version: 1\nproject: aurora\ngit: { provider: github }\n" +
 		"workflows:\n  default:\n    commands: { build: make, test: make test }\n    cache:\n"
-	const layerHead = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    cache:\n"
+	const layerHead = "version: 1\nproject: aurora\ngcp_project: proj-1234\ntemplates:\n  p:\n    cache:\n"
 	entry := func(fields string) string {
 		return "      - { key: [\"go.sum\"], paths: [\"~/go/pkg/mod\"]" + fields + " }\n"
 	}
@@ -485,9 +485,9 @@ func TestSchemaDescriptionsNameMigrationDoc(t *testing.T) {
 		{"fugaro.schema.json", []string{"$defs", "workflow", "properties", "base"}},
 		{"fugaro.schema.json", []string{"$defs", "workflow", "properties", "image", "properties", "node"}},
 		{"fugaro.schema.json", []string{"$defs", "workflow", "properties", "image", "properties", "jdk"}},
-		{"project-repos.schema.json", []string{"$defs", "profile", "properties", "base"}},
-		{"project-repos.schema.json", []string{"$defs", "profile", "properties", "image", "properties", "node"}},
-		{"project-repos.schema.json", []string{"$defs", "profile", "properties", "image", "properties", "jdk"}},
+		{"project-repos.schema.json", []string{"$defs", "template", "properties", "base"}},
+		{"project-repos.schema.json", []string{"$defs", "template", "properties", "image", "properties", "node"}},
+		{"project-repos.schema.json", []string{"$defs", "template", "properties", "image", "properties", "jdk"}},
 	} {
 		desc := schemaDescriptionAt(t, tc.file, tc.path...)
 		if !strings.Contains(desc, config.MigrationDoc) {
@@ -2516,7 +2516,7 @@ func TestFugaroSchemaReservesTheSameEnv(t *testing.T) {
 func TestProjectLayerSchemaReservesTheSameEnv(t *testing.T) {
 	sch := compile(t, "project-repos.schema.json")
 	doc := func(env string) []byte {
-		return []byte("version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n" +
+		return []byte("version: 1\nproject: aurora\ngcp_project: proj-1234\ntemplates:\n  p:\n" +
 			"    commands: { build: make, test: make test }\n    secrets: [{ name: tok, env: " + env + " }]\n")
 	}
 	if err := sch.Validate(yamlInstance(t, doc("NPM_TOKEN"))); err != nil {
@@ -3846,23 +3846,23 @@ func TestResultSchemaProjectLayer(t *testing.T) {
 	}
 }
 
-func TestFugaroSchemaProfileKeys(t *testing.T) {
+func TestFugaroSchemaTemplateKeys(t *testing.T) {
 	sch := compile(t, "fugaro.schema.json")
 	for text, valid := range map[string]bool{
-		"version: 1\nproject: acme\ngcp_project: acme-fugaro\n":                                               true,
-		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nprofile: node-web\n":                            true,
-		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { profile: java-service }\n": true,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\n":                                                true,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\ntemplate: node-web\n":                            true,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { template: java-service }\n": true,
 		"version: 1\nproject: acme\n": false,
-		"version: 1\nproject: acme\ngit: { provider: github }\nworkflows:\n  api: { profile: java-service }\n":  true,
+		"version: 1\nproject: acme\ngit: { provider: github }\nworkflows:\n  api: { template: java-service }\n": true,
 		"version: 1\nproject: acme\ngit: { provider: github }\nworkflows:\n  api: { commands: { build: a } }\n": false,
-		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nprofile: Bad_Name\n":                              false,
-		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { profile: Bad_Name }\n":       false,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\ntemplate: Bad_Name\n":                             false,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { template: Bad_Name }\n":      false,
 		// The job profile's selection: the same name rule, on its own key —
-		// profile is the project layer's template and job_profile the policy's
+		// template is the project layer's template and job_profile the policy's
 		// job, so a file may carry both and neither may be a bad name.
-		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { job_profile: standard-bitbucket, commands: { build: make, test: make } }\n":     true,
-		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { profile: node-web, job_profile: big, commands: { build: make, test: make } }\n": true,
-		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { job_profile: Bad_Name, commands: { build: make, test: make } }\n":               false,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { job_profile: standard-bitbucket, commands: { build: make, test: make } }\n":      true,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { template: node-web, job_profile: big, commands: { build: make, test: make } }\n": true,
+		"version: 1\nproject: acme\ngcp_project: acme-fugaro\nworkflows:\n  api: { job_profile: Bad_Name, commands: { build: make, test: make } }\n":                false,
 	} {
 		if err := sch.Validate(yamlInstance(t, []byte(text))); (err == nil) != valid {
 			t.Errorf("%q: valid = %v, want %v (%v)", text, err == nil, valid, err)
@@ -3888,7 +3888,7 @@ func TestProjectLayerSchemaCorpus(t *testing.T) {
 
 // TestProjectLayerSchemaRigorMembers keeps the project layer's LD4 shapes in
 // step with the Go reader, the way TestProjectLayerSchemaArtifactKeys keeps a
-// profile's: an area made of members and a per-repo map are keys the schema an
+// template's: an area made of members and a per-repo map are keys the schema an
 // editor validates against must accept, and a member's path that climbs out of
 // its own repository must be refused by both. A corpus fixture can show the
 // refusal and not the reason, so the last part of this test names it: the
@@ -4002,14 +4002,14 @@ func TestProjectLayerSchemaABRepos(t *testing.T) {
 	}
 }
 
-// TestProjectLayerSchemaCommandsLintFix checks the profile schema's
+// TestProjectLayerSchemaCommandsLintFix checks the template schema's
 // commands.lint and commands.fix the same way TestSchemaBudgetBlock checks
 // budget: inline snippets, not the shared testdata/project-layer corpus.
 // They can't live in that corpus: TestProjectLayerCorpus (layer_test.go)
 // requires every file there to agree with config.ParseProjectRepos too, and
 // the Go parser deliberately leaves both rules to the merged config's
-// Validate (validateProfile's own comment: "what [a profile] leaves out the
-// repository may set, and Validate checks the merged workflow") — a profile
+// Validate (validateTemplate's own comment: "what [a template] leaves out the
+// repository may set, and Validate checks the merged workflow") — a template
 // may ship commands.fix alone and let a repository supply commands.lint by
 // its own key, which the key-by-key merge (docs/layered-config/spec.md
 // §4) allows. The schema is intentionally stricter here, to catch the
@@ -4017,7 +4017,7 @@ func TestProjectLayerSchemaABRepos(t *testing.T) {
 // worst, never a false negative, so it doesn't need Go to agree.
 func TestProjectLayerSchemaCommandsLintFix(t *testing.T) {
 	sch := compile(t, "project-repos.schema.json")
-	const base = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    commands: "
+	const base = "version: 1\nproject: aurora\ngcp_project: proj-1234\ntemplates:\n  p:\n    commands: "
 	for _, c := range []struct {
 		commands string
 		ok       bool
@@ -4037,14 +4037,14 @@ func TestProjectLayerSchemaCommandsLintFix(t *testing.T) {
 
 // TestSchemaCommandListsV2: at version 2 a workflow's six commands are lists of
 // non-empty lines (spec §1, R2), in a repository's fugaro.yaml and in a project
-// layer's profile alike — the two schemas carry the rule separately, so both are
+// layer's template alike — the two schemas carry the rule separately, so both are
 // judged. test needs at least one item and build may be empty; an empty list clears lint, fix,
 // render and probe (D3954); a string is refused, and an item may span lines
 // (D3952).
 func TestSchemaCommandListsV2(t *testing.T) {
 	for _, s := range []struct{ name, file, head string }{
 		{"fugaro.yaml", "fugaro.schema.json", "version: 2\nproject: aurora\ngit: { provider: github }\nworkflows:\n  default:\n    "},
-		{"project layer", "project-repos.schema.json", "version: 2\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    "},
+		{"project layer", "project-repos.schema.json", "version: 2\nproject: aurora\ngcp_project: proj-1234\ntemplates:\n  p:\n    "},
 	} {
 		sch := compile(t, s.file)
 		for _, c := range []struct {
@@ -4072,12 +4072,12 @@ func TestSchemaCommandListsV2(t *testing.T) {
 
 // TestSchemaCommandStringsV1: a version-1 file reads exactly as today (R3) —
 // each of the six commands is one non-empty string, in a repository's
-// fugaro.yaml and in a project layer's profile, and a list is refused. This is
+// fugaro.yaml and in a project layer's template, and a list is refused. This is
 // the half that must not move when version 2 arrives.
 func TestSchemaCommandStringsV1(t *testing.T) {
 	for _, s := range []struct{ name, file, head string }{
 		{"fugaro.yaml", "fugaro.schema.json", "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  default:\n    "},
-		{"project layer", "project-repos.schema.json", "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    "},
+		{"project layer", "project-repos.schema.json", "version: 1\nproject: aurora\ngcp_project: proj-1234\ntemplates:\n  p:\n    "},
 	} {
 		sch := compile(t, s.file)
 		for _, c := range []struct {
@@ -4096,11 +4096,11 @@ func TestSchemaCommandStringsV1(t *testing.T) {
 	}
 }
 
-// TestProjectLayerSchemaArtifactKeys keeps the profile schema's 0.8.0 keys
+// TestProjectLayerSchemaArtifactKeys keeps the template schema's 0.8.0 keys
 // (commands.render, commands.probe, timeouts.render, inputs) in step with the
 // Go parser the way TestProjectLayerSchemaClaudeModels keeps claude_models:
 // each snippet must be accepted or refused by both. Without the properties a
-// profile carrying any of them was refused by the schema an editor validates
+// template carrying any of them was refused by the schema an editor validates
 // against while config.ParseProjectRepos accepted it (additionalProperties:
 // false), which is the gap that made the docs example carrying claude_models
 // fail before that property existed. The bounds are deliberately narrower
@@ -4109,7 +4109,7 @@ func TestSchemaCommandStringsV1(t *testing.T) {
 // against the Go constants by TestInputCapCeilingsAgreeWithGo.
 func TestProjectLayerSchemaArtifactKeys(t *testing.T) {
 	sch := compile(t, "project-repos.schema.json")
-	head := "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n"
+	head := "version: 1\nproject: aurora\ngcp_project: proj-1234\ntemplates:\n  p:\n"
 	anchor := config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for _, entry := range []string{
 		"    commands: { render: make shots, probe: make check }\n",
@@ -4285,7 +4285,7 @@ func TestSchemasReviewLevelsMatchDecoder(t *testing.T) {
 func TestInputCapCeilingsAgreeWithGo(t *testing.T) {
 	for _, tc := range []struct{ file, root string }{
 		{"fugaro.schema.json", "workflow"},
-		{"project-repos.schema.json", "profile"},
+		{"project-repos.schema.json", "template"},
 	} {
 		data, err := os.ReadFile(tc.file)
 		if err != nil {
@@ -6188,7 +6188,7 @@ func TestSchemaDescribesCheckoutSharedAsRetired(t *testing.T) {
 
 // TestProjectLayerSchemaCoversCheckoutShared: the same retired kind in the
 // other layer. One validateCheckout serves both (config.ParseProjectRepos's
-// validateProfile calls it), so the project layer's profile schema accepts
+// validateTemplate calls it), so the project layer's template schema accepts
 // the same three values, and the shared kind no longer carries rules of its
 // own — image.setup included, which the layer may write under any kind. The
 // schema and config.ParseProjectRepos agree, key by key (IM1, F9).
@@ -6209,16 +6209,16 @@ func TestProjectLayerSchemaCoversCheckoutShared(t *testing.T) {
 			Enum []string `json:"enum"`
 		} `json:"properties"`
 	}
-	if err := json.Unmarshal(doc.Defs["profile"], &def); err != nil {
+	if err := json.Unmarshal(doc.Defs["template"], &def); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{config.CheckoutBaked, config.CheckoutClone, config.CheckoutShared}
 	if got := def.Properties["checkout"].Enum; !slices.Equal(got, want) {
-		t.Errorf("project-repos.schema.json's profile checkout enum = %v, want the Go constants %v", got, want)
+		t.Errorf("project-repos.schema.json's template checkout enum = %v, want the Go constants %v", got, want)
 	}
 
 	a := config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
-	const base = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    checkout: shared\n    commands: { build: make, test: make }\n"
+	const base = "version: 1\nproject: aurora\ngcp_project: proj-1234\ntemplates:\n  p:\n    checkout: shared\n    commands: { build: make, test: make }\n"
 
 	for _, tc := range []struct{ name, image string }{
 		{"the dependency-layer keys", "image: { apt: [libvips-dev], tools: { node: \"24.19.0\" }, skip_build_scripts: true }"},
@@ -6227,7 +6227,7 @@ func TestProjectLayerSchemaCoversCheckoutShared(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			body := strings.Replace(base, "    commands:", "    "+tc.image+"\n    commands:", 1)
 			if err := sch.Validate(yamlInstance(t, []byte(body))); err != nil {
-				t.Errorf("the schema rejects a checkout: shared profile with %s: %v", tc.name, err)
+				t.Errorf("the schema rejects a checkout: shared template with %s: %v", tc.name, err)
 			}
 			if _, ps := config.ParseProjectRepos([]byte(body), a); len(ps) != 0 {
 				t.Errorf("config.ParseProjectRepos problems = %v, want none: the key decodes and is ignored (IM1)", ps)
@@ -6435,8 +6435,8 @@ func TestSettingsSchema(t *testing.T) {
 		t.Errorf("$defs.source: the layer enum is %v, and settings.Layers is %v", got, wantLayers)
 	}
 	// WINS and --why's level name where a value came from, which is a layer of
-	// settings.Layers — or `profile <name>` when one of the project layer's
-	// profiles decided it, the spelling config.SourceProfile holds and spec
+	// settings.Layers — or `template <name>` when one of the project layer's
+	// templates decided it, the spelling config.SourceTemplate holds and spec
 	// §2.2 says is config show's own. The two nodes share one definition, so a
 	// consumer reads one vocabulary and WINS cannot accept what a level does
 	// not.
@@ -6446,7 +6446,7 @@ func TestSettingsSchema(t *testing.T) {
 	}
 	branches, ok := dec["anyOf"].([]any)
 	if !ok || len(branches) != 2 {
-		t.Fatalf("$defs.decider: want an anyOf of two branches — the layer names and the profile form — got %v", dec["anyOf"])
+		t.Fatalf("$defs.decider: want an anyOf of two branches — the layer names and the template form — got %v", dec["anyOf"])
 	}
 	first, ok := branches[0].(map[string]any)
 	if !ok {
@@ -6457,22 +6457,22 @@ func TestSettingsSchema(t *testing.T) {
 	}
 	second, ok := branches[1].(map[string]any)
 	if !ok {
-		t.Fatalf("$defs.decider: the second branch is %v, not the profile form", branches[1])
+		t.Fatalf("$defs.decider: the second branch is %v, not the template form", branches[1])
 	}
 	pattern, _ := second["pattern"].(string)
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		t.Fatalf("$defs.decider: the profile pattern %q does not compile: %v", pattern, err)
+		t.Fatalf("$defs.decider: the template pattern %q does not compile: %v", pattern, err)
 	}
-	for _, want := range []string{config.SourceProfile("svc"), config.SourceProfile("node-web-2")} {
+	for _, want := range []string{config.SourceTemplate("svc"), config.SourceTemplate("node-web-2")} {
 		if !re.MatchString(want) {
-			t.Errorf("$defs.decider: the pattern %q refuses %q, which a profile source is", pattern, want)
+			t.Errorf("$defs.decider: the pattern %q refuses %q, which a template source is", pattern, want)
 		}
 	}
-	// A bare `profile` is the layer, and the enum's member: the pattern must
+	// A bare `template` is the layer, and the enum's member: the pattern must
 	// not be the thing that admits it, or the list would stop being the pin.
-	if re.MatchString(settings.LayerProfile) {
-		t.Errorf("$defs.decider: the pattern %q matches %q, so a bare layer name comes in through the profile branch", pattern, settings.LayerProfile)
+	if re.MatchString(settings.LayerTemplate) {
+		t.Errorf("$defs.decider: the pattern %q matches %q, so a bare layer name comes in through the template branch", pattern, settings.LayerTemplate)
 	}
 	for _, tc := range []struct{ def, path string }{
 		{"row", "row.properties.wins"},
@@ -9114,13 +9114,13 @@ func TestSummarySchemaRoundTrip(t *testing.T) {
 	}
 }
 
-// TestProjectLayerSchemaProfileSecrets (B0): a project-layer profile may
+// TestProjectLayerSchemaTemplateSecrets (B0): a project-layer template may
 // declare secrets, and the schema holds them to the same shape and name and
 // variable checks config.ParseProjectRepos does — the two must agree, so a
-// profile an editor accepts is one the decoder accepts.
-func TestProjectLayerSchemaProfileSecrets(t *testing.T) {
+// template an editor accepts is one the decoder accepts.
+func TestProjectLayerSchemaTemplateSecrets(t *testing.T) {
 	sch := compile(t, "project-repos.schema.json")
-	const head = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    commands: { build: make, test: make test }\n    secrets: "
+	const head = "version: 1\nproject: aurora\ngcp_project: proj-1234\ntemplates:\n  p:\n    commands: { build: make, test: make test }\n    secrets: "
 	anchor := config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for _, c := range []struct {
 		name, secrets string
@@ -9187,7 +9187,7 @@ func TestFugaroSchemaBuildShards(t *testing.T) {
 
 func TestLayerSchemaBuildShards(t *testing.T) {
 	sch := compile(t, "project-repos.schema.json")
-	for text, ok := range buildShardCases("version: 2\nproject: a\ngcp_project: proj-1234\nprofiles:\n  p:\n    commands: ") {
+	for text, ok := range buildShardCases("version: 2\nproject: a\ngcp_project: proj-1234\ntemplates:\n  p:\n    commands: ") {
 		if err := sch.Validate(yamlInstance(t, []byte(text+"\n"))); (err == nil) != ok {
 			t.Errorf("%q: err = %v, want ok=%v", text, err, ok)
 		}

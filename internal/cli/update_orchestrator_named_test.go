@@ -46,7 +46,7 @@ import (
 // project's name, the separator and a slug (D3207). The project's own name is
 // the default orchestrator's id, which is what `fugaro update` installs the
 // resident daemon's unit for, and it is the id beside it here.
-var namedOrchestratorID = orchestratorTestID + orchestrator.NameSeparator + "night"
+var namedOrchestratorID = orchestratorTestProject + orchestrator.NameSeparator + "night"
 
 // prevStateSchemaPath is the release behind's own strict decoder for an
 // orchestrator node's document, frozen where internal/orchestrator's
@@ -115,7 +115,7 @@ func TestUpdateNamedMigrationWithRunInFlight(t *testing.T) {
 
 	// The nodes the release behind left, both orchestrators of the project: the
 	// state, the lease, and the driver node beside them.
-	for _, id := range []string{orchestratorTestID, namedOrchestratorID} {
+	for _, id := range []string{orchestratorTestProject, namedOrchestratorID} {
 		seedUpdateOrchestratorNodes(t, r.db, id)
 	}
 	before := orchestratorSubtree(t, r.db)
@@ -144,16 +144,16 @@ func TestUpdateNamedMigrationWithRunInFlight(t *testing.T) {
 	// gains no node at all.
 	after := orchestratorSubtree(t, r.db)
 	beforeTree, afterTree := objectOf(t, before), objectOf(t, after)
-	beforeDefault, _ := beforeTree[orchestratorTestID].(map[string]any)
-	afterDefault, _ := afterTree[orchestratorTestID].(map[string]any)
+	beforeDefault, _ := beforeTree[orchestratorTestProject].(map[string]any)
+	afterDefault, _ := afterTree[orchestratorTestProject].(map[string]any)
 	if beforeDefault == nil || afterDefault == nil {
-		t.Fatalf("the subtree does not hold %s's nodes, so nothing below is a reading of them:\nbefore: %s\nafter:  %s", orchestratorTestID, before, after)
+		t.Fatalf("the subtree does not hold %s's nodes, so nothing below is a reading of them:\nbefore: %s\nafter:  %s", orchestratorTestProject, before, after)
 	}
 	if _, ok := beforeDefault[orchestrator.BacklogNode]; ok {
 		t.Fatalf("the fixture holds a backlog node already, so the node below is not the update's own write:\n%s", before)
 	}
 	if _, ok := afterDefault[orchestrator.BacklogNode]; !ok {
-		t.Fatalf("fugaro update folded nothing into %s's backlog node, so the subtree below is unchanged for a reason other than the one it claims: the checkout's %s holds an open item, and the fold is the update's one write into an orchestrator node (D2716)\n%s", orchestratorTestID, backlog.Dir, after)
+		t.Fatalf("fugaro update folded nothing into %s's backlog node, so the subtree below is unchanged for a reason other than the one it claims: the checkout's %s holds an open item, and the fold is the update's one write into an orchestrator node (D2716)\n%s", orchestratorTestProject, backlog.Dir, after)
 	}
 	// The document it wrote is one the release behind reads. The backlog node is
 	// a state document through and through (D2735), so the release behind's
@@ -161,7 +161,7 @@ func TestUpdateNamedMigrationWithRunInFlight(t *testing.T) {
 	// this release added to either is refused here exactly as it is there (F35).
 	// This is the update's own write path, which is the one a field added to the
 	// state would reach a release behind through first.
-	folded := storedNode(t, r.db, updateOrchestratorPath(t, orchestratorTestID, orchestrator.BacklogNode))
+	folded := storedNode(t, r.db, updateOrchestratorPath(t, orchestratorTestProject, orchestrator.BacklogNode))
 	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(folded))
 	if err != nil {
 		t.Fatalf("the backlog node this update wrote is not JSON: %v\n%s", err, folded)
@@ -195,7 +195,7 @@ func TestUpdateNamedMigrationWithRunInFlight(t *testing.T) {
 	delete(afterDefault, orchestrator.BacklogNode)
 	if !reflect.DeepEqual(beforeTree, afterTree) {
 		t.Errorf("fugaro update changed an orchestrator node other than the one it folds, %s's backlog node. The subtree it leaves is the subtree it found with that one node added, and D3218 as amended is that no second node of it moves: a member still on the release behind, or a resident daemon whose image it has not rebuilt, refuses a node that carries a field it does not model (F35)\nbefore: %s\nafter:  %s",
-			orchestratorTestID, before, after)
+			orchestratorTestProject, before, after)
 	}
 
 	// And the run the update found in flight goes on: its lease, its ledger,

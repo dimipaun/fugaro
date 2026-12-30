@@ -407,10 +407,10 @@ func TestPullWritesNeitherDocumentIfOneConflicts(t *testing.T) {
 	}
 }
 
-// layerNeeding is settings whose profile needs a workflow_secrets entry, and
+// layerNeeding is settings whose template needs a workflow_secrets entry, and
 // nexusEntry is that entry.
 func layerNeeding(t *testing.T) string {
-	return belongOf(layerWithProfiles(t, "    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n"))
+	return belongOf(layerWithTemplates(t, "    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n"))
 }
 
 const nexusEntry = "workflow_secrets:\n  nexus-username: { allow_data_to: [acme/app] }\n"

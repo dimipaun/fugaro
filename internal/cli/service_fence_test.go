@@ -288,3 +288,57 @@ func TestAConsoleReadIsNotFenced(t *testing.T) {
 		t.Errorf("the fence read the installation's service for a console read: %q", notes.String())
 	}
 }
+
+// TestUpdateReadsOutlastABriefGoogleError: each one-off read an update makes
+// is answered 503 once and then as usual, and a refusal is asked only once.
+func TestUpdateReadsOutlastABriefGoogleError(t *testing.T) {
+	const service = "/services/" + infra.CredentialsServiceName
+	for name, read := range map[string]func(lc *localcfg.Config) error{
+		"the credentials service's address": func(lc *localcfg.Config) error {
+			_, err := installationCredentialsServiceURI(t.Context(), lc)
+			return err
+		},
+		"the serving images": func(lc *localcfg.Config) error {
+			if images, _, why := servingImages(t.Context(), lc, infra.CredentialsServiceName); why != "" || len(images) != 1 {
+				return fmt.Errorf("%v: %s", images, why)
+			}
+			return nil
+		},
+		"the published project config": func(lc *localcfg.Config) error {
+			svc, err := agentViewStorage(t.Context(), lc)
+			if err != nil {
+				return err
+			}
+			_, err = svc.Objects.Get("b", "o").Context(t.Context()).Do()
+			return err
+		},
+	} {
+		for status, want := range map[int]int{http.StatusServiceUnavailable: 2, http.StatusForbidden: 1} {
+			t.Run(fmt.Sprintf("%s, %d", name, status), func(t *testing.T) {
+				seen := map[string]int{}
+				first := ""
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if first == "" {
+						first = r.URL.Path
+					}
+					if seen[r.URL.Path]++; r.URL.Path == first && seen[first] == 1 {
+						w.WriteHeader(status)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					if strings.HasSuffix(r.URL.Path, service) {
+						fmt.Fprint(w, `{"uri":"https://own.example","latestReadyRevision":"r1","traffic":[{"type":"TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST","percent":100}]}`)
+						return
+					}
+					fmt.Fprint(w, `{"containers":[{"image":"example/image:v1"}]}`)
+				}))
+				defer srv.Close()
+				err := read(&localcfg.Config{GCPProject: "proj-1234", Region: "us-east5",
+					Endpoints: localcfg.Endpoints{Run: srv.URL + "/", Storage: srv.URL + "/", NoAuth: true}})
+				if (err == nil) != (want == 2) || seen[first] != want {
+					t.Errorf("err = %v after %d requests, want %d", err, seen[first], want)
+				}
+			})
+		}
+	}
+}

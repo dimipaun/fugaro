@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	secretmanager "google.golang.org/api/secretmanager/v1"
+
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -336,5 +338,46 @@ func TestSecretsSetLabelsReplacesTheWholeMap(t *testing.T) {
 	// container that went away between the two calls.
 	if err := s.SetLabels(ctx, "sev-missing", map[string]string{LabelRetired: "x"}); err == nil {
 		t.Fatal("SetLabels on an absent container succeeded")
+	}
+}
+
+// The `latest` alias names the newest version whatever its state, so List says
+// when that version cannot be read, beside the older enabled one (#7401).
+func TestSecretsListSaysTheNewestVersionIsOff(t *testing.T) {
+	ctx := context.Background()
+	s, sm := newTestSecrets(t)
+	sm.AllowAccess()
+	labels := map[string]string{"fugaro": "managed"}
+	for _, act := range []string{"", "disable", "destroy"} {
+		id := "s-" + act
+		for range 2 {
+			if _, err := s.Set(ctx, id, []byte("value"), labels); err != nil {
+				t.Fatal(err)
+			}
+		}
+		name := s.name(id) + "/versions/2"
+		var err error
+		switch act {
+		case "disable":
+			_, err = s.svc.Projects.Secrets.Versions.Disable(name, &secretmanager.DisableSecretVersionRequest{}).Do()
+		case "destroy":
+			_, err = s.svc.Projects.Secrets.Versions.Destroy(name, &secretmanager.DestroySecretVersionRequest{}).Do()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := s.List(ctx, labels)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("List = %+v, %v", list, err)
+	}
+	for _, x := range list {
+		off := x.ID != "s-"
+		if x.NewestOff != off || (off && x.Latest != "1") {
+			t.Errorf("%s: %+v, want NewestOff %v", x.ID, x, off)
+		}
+		if _, err := s.Access(ctx, x.ID); (err != nil) != off {
+			t.Errorf("%s: reading versions/latest: %v", x.ID, err)
+		}
 	}
 }

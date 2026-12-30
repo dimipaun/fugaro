@@ -1,6 +1,9 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -235,46 +238,46 @@ func TestTheExampleWritesNoRetiredKey(t *testing.T) {
 
 // TestRetiredWorkflowResources is D3421's
 // (docs/ground-rules/reconciliation.md): every repository runs on the project's
-// shared jobs, the profile the workflow starts from decides the sizing, and a
+// shared jobs, the template the workflow starts from decides the sizing, and a
 // repository's workflows.*.resources is read and ignored. The key still loads
 // and the file is still judged as written — nothing refuses a document for it —
-// and the resolution drops the block and names the profile in its place.
+// and the resolution drops the block and names the template in its place.
 //
 // The drop is in both arms, as the lifted keys' is (R2): a file resolved with
 // no project layer is the config Parse reads, byte for byte
-// (TestResolveOverAnEmptyLayerIsParse), so the arm that has no profile to name
+// (TestResolveOverAnEmptyLayerIsParse), so the arm that has no template to name
 // drops the block just the same and names Fugaro's defaults.
 //
-// Mutation (honour the repository's block again, drop the note, name a profile
+// Mutation (honour the repository's block again, drop the note, name a template
 // the workflow does not start from, or drop the key before the file is judged):
 // this test fails.
 func TestRetiredWorkflowResources(t *testing.T) {
 	const written = "    resources: { cpu: 16, memory: 32Gi }\n"
 	const git = "git: { provider: github }\n"
-	const api = git + "workflows:\n  api:\n    profile: java-service\n    commands: { build: ./gradlew assemble, test: ./gradlew test }\n" + written
+	const api = git + "workflows:\n  api:\n    template: java-service\n    commands: { build: ./gradlew assemble, test: ./gradlew test }\n" + written
 	const web = git + "workflows:\n  web:\n    commands: { build: make, test: make test }\n" + written
 
-	// A workflow that starts from a profile is sized by that profile's own
+	// A workflow that starts from a template is sized by that template's own
 	// resources: java-service's 4/16Gi, not the file's 16/32Gi.
 	c, res, ps := Resolve([]byte(minimalRepo+api), mustLayer(t, testLayer))
 	if len(ps) > 0 {
 		t.Fatalf("a file that writes workflows.*.resources is refused: %v", ps)
 	}
 	if got := c.Workflows["api"].Resources; got != (Resources{CPU: 4, Memory: "16Gi"}) {
-		t.Errorf("workflows.api.resources = %+v, want the profile's own 4/16Gi", got)
+		t.Errorf("workflows.api.resources = %+v, want the template's own 4/16Gi", got)
 	}
-	if got := res.SourceOf("workflows.api.resources.memory"); got != SourceProfile("java-service") {
-		t.Errorf("the memory in force is sourced %q, want the profile's", got)
+	if got := res.SourceOf("workflows.api.resources.memory"); got != SourceTemplate("java-service") {
+		t.Errorf("the memory in force is sourced %q, want the template's", got)
 	}
 	if len(res.IgnoredKeys) != 1 || res.IgnoredKeys[0].Path != "workflows.api.resources" {
 		t.Fatalf("the resolution names %+v, want the one resources block the file wrote", res.IgnoredKeys)
 	}
 	if why := res.IgnoredKeys[0].Why; !strings.HasPrefix(why, "workflows.api.resources") || !strings.Contains(why, "java-service") {
-		t.Errorf("the note is %q, want it to open with the key and name the profile that decides the sizing", why)
+		t.Errorf("the note is %q, want it to open with the key and name the template that decides the sizing", why)
 	}
 
-	// A workflow that names no profile is sized by Fugaro's defaults, and the
-	// note names none: no profile decides that workflow's sizing.
+	// A workflow that names no template is sized by Fugaro's defaults, and the
+	// note names none: no template decides that workflow's sizing.
 	c, res, ps = Resolve([]byte(minimalRepo+web), mustLayer(t, testLayer))
 	if len(ps) > 0 {
 		t.Fatalf("a file that writes workflows.*.resources is refused: %v", ps)
@@ -283,10 +286,10 @@ func TestRetiredWorkflowResources(t *testing.T) {
 		t.Errorf("workflows.web.resources = %+v, want Fugaro's own defaults", got)
 	}
 	if len(res.IgnoredKeys) != 1 || strings.Contains(res.IgnoredKeys[0].Why, "java-service") {
-		t.Errorf("the resolution names %+v, want one note that names no profile", res.IgnoredKeys)
+		t.Errorf("the resolution names %+v, want one note that names no template", res.IgnoredKeys)
 	}
 
-	// Without a project layer there is no profile at all, and the block is
+	// Without a project layer there is no template at all, and the block is
 	// dropped all the same.
 	c, res, ps = Resolve([]byte(minimalRepo+web), nil)
 	if len(ps) > 0 {
@@ -309,7 +312,7 @@ func TestRetiredWorkflowResources(t *testing.T) {
 // TestRetiredCheckoutKey is CF2b's red step (docs/ground-rules,
 // implementation-plan.md; D3440): the checkout key is read and ignored. A
 // repository's file may still write workflows.*.checkout and a project layer
-// may still write a profile's checkout — both load — and the resolution drops
+// may still write a template's checkout — both load — and the resolution drops
 // the value, so the workflow runs the baked default the run decides for itself
 // (a usable bake or a fresh clone), and leaves one note naming it. The
 // clone-only key refusals go with the key: checkout: clone beside image.apt is
@@ -317,7 +320,7 @@ func TestRetiredWorkflowResources(t *testing.T) {
 //
 // The file as written is still judged (as for D3421's resources): the enum
 // still refuses a value that is not baked, clone or shared, and only the
-// repository's own key leaves a note — a profile's checkout is dropped with the
+// repository's own key leaves a note — a template's checkout is dropped with the
 // layer and names nothing, its document being the project's own.
 //
 // Mutation (re-instate the clone refusals, honour the key again, drop the note,
@@ -344,21 +347,21 @@ workflows:
 		t.Errorf("the note is %q, want it to name the key and the baked image every run gets", why)
 	}
 
-	// A profile's checkout loads and is dropped with the layer: the workflow
+	// A template's checkout loads and is dropped with the layer: the workflow
 	// runs the baked default, and the repository's file wrote no key of its own.
-	l := mustLayer(t, "version: 1\nproject: acme\ngcp_project: acme-fugaro\nprofiles:\n  p:\n    checkout: clone\n    commands: { build: make, test: make test }\n")
+	l := mustLayer(t, "version: 1\nproject: acme\ngcp_project: acme-fugaro\ntemplates:\n  p:\n    checkout: clone\n    commands: { build: make, test: make test }\n")
 	c, res, ps = Resolve([]byte(minimalRepo+`git: { provider: github }
 workflows:
-  web: { profile: p, commands: { build: make, test: make test } }
+  web: { template: p, commands: { build: make, test: make test } }
 `), l)
 	if len(ps) > 0 {
-		t.Fatalf("a workflow whose profile writes checkout: clone is refused: %v", ps)
+		t.Fatalf("a workflow whose template writes checkout: clone is refused: %v", ps)
 	}
 	if got := c.Workflows["web"].Checkout; got != CheckoutBaked {
-		t.Errorf("a profile's checkout reached the resolved config: %q", got)
+		t.Errorf("a template's checkout reached the resolved config: %q", got)
 	}
 	if len(res.IgnoredKeys) != 0 {
-		t.Errorf("a profile's checkout left the note %+v, want none: the project owns the layer", res.IgnoredKeys)
+		t.Errorf("a template's checkout left the note %+v, want none: the project owns the layer", res.IgnoredKeys)
 	}
 
 	// The drop is not a loosening: the enum still refuses a value that is not a
@@ -393,4 +396,89 @@ func docKindName(doc Scope) string {
 		return "project layer"
 	}
 	return "repository's file"
+}
+
+// TestOldTemplateKeysAreRefusedByName: a fugaro.yaml that says profile is
+// refused with one problem per key, all at once and each at its own line,
+// however the key got there and whatever it holds, by every reader of the file.
+func TestOldTemplateKeysAreRefusedByName(t *testing.T) {
+	const fix = "is now template: rename it in fugaro.yaml"
+	for _, tc := range []struct {
+		name, text string
+		want       []Problem
+	}{
+		{"every key", minimalRepo + "agent: { auth: oauth }\nprofile: web\nworkflows:\n  api: { profile: api }\n  web:\n    commands: { build: make, test: make }\n    profile: web\n", []Problem{
+			{Path: "profile", Line: 5, Message: fix},
+			{Path: "workflows.api.profile", Line: 7, Message: fix},
+			{Path: "workflows.web.profile", Line: 10, Message: fix},
+		}},
+		{"a null value", minimalRepo + "profile:\n", []Problem{{Path: "profile", Line: 4, Message: fix}}},
+		{"both keys", minimalRepo + "template: web\nprofile: web\n", []Problem{{Path: "profile", Line: 5, Message: fix}}},
+		{"a merge key", minimalRepo + "workflows:\n  api: { <<: { profile: api }, commands: { build: make, test: make } }\n", []Problem{
+			{Path: "workflows.api.profile", Message: fix}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := []byte(tc.text)
+			for mode, resolve := range map[string]func([]byte, *ProjectRepos) (*Config, *Resolution, []Problem){
+				"any ref": Resolve, "the runner": ResolveKeepingRetired, "the default branch": ResolveDefaultBranch,
+			} {
+				if _, _, ps := resolve(data, mustLayer(t, testLayer)); !slices.Equal(ps, tc.want) {
+					t.Errorf("%s: problems = %v, want %v", mode, ps, tc.want)
+				}
+			}
+			if _, ok := RepoOf(data); ok {
+				t.Error("RepoOf reads the file")
+			}
+			if _, ok := AgentOf(data); ok {
+				t.Error("AgentOf reads the file")
+			}
+			for _, p := range tc.want {
+				if n := len(p.String()); n > 140 {
+					t.Errorf("%q is %d characters", p, n)
+				}
+			}
+		})
+	}
+	// A workflow or a template a person named profile is not the old key.
+	repo := minimalRepo + "git: { provider: github }\nworkflows:\n  profile: { template: profiles }\n"
+	l := mustLayer(t, "version: 1\nproject: acme\ngcp_project: acme-fugaro\ntemplates:\n  profiles:\n    commands: { build: make, test: make }\n")
+	if _, _, ps := Resolve([]byte(repo), l); len(ps) > 0 {
+		t.Errorf("a workflow named profile over a template named profiles: %v", ps)
+	}
+}
+
+// TestInvalidRepoSettingsFixturesFailForTheirOwnReason: each invalid fixture
+// fails for the one thing it is about, never for an old key name.
+func TestInvalidRepoSettingsFixturesFailForTheirOwnReason(t *testing.T) {
+	a := ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	read := func(path string) []byte {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	root := filepath.Join("..", "..", "testdata")
+	files, err := filepath.Glob(filepath.Join(root, "project-layer", "invalid", "*.yaml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no invalid repo settings (%v)", err)
+	}
+	for _, f := range files {
+		if _, ps := ParseProjectRepos(read(f), a); len(ps) != 1 || strings.Contains(ps[0].Message, "is now ") {
+			t.Errorf("%s: problems = %v, want its own one", f, ps)
+		}
+	}
+	l, ps := ParseProjectRepos(read(filepath.Join(root, "project-layer", "valid", "full.yaml")), a)
+	if len(ps) > 0 {
+		t.Fatal(ps)
+	}
+	files, err = filepath.Glob(filepath.Join(root, "config", "layered", "invalid", "*.yaml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no invalid layered files (%v)", err)
+	}
+	for _, f := range files {
+		if _, _, ps := Resolve(read(f), l); len(ps) == 0 || strings.Contains(ps[0].Message, "is now ") {
+			t.Errorf("%s: problems = %v, want its own", f, ps)
+		}
+	}
 }

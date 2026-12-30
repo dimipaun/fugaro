@@ -194,10 +194,15 @@ func runCmd(ctx context.Context, cmd *exec.Cmd, fence []string) error {
 	code, err := procgroup.Run(ctx, procgroup.Cmd{Name: cmd.Path, Args: cmd.Args[1:], Fence: fence, Dir: cmd.Dir, Env: cmd.Env,
 		Stdin: cmd.Stdin, Stdout: cmd.Stdout, Stderr: cmd.Stderr, Grace: gitWaitDelay})
 	if err == nil && code != 0 {
-		err = fmt.Errorf("exit status %d", code)
+		err = fencedExit(code)
 	}
 	return err
 }
+
+// fencedExit is a fenced git's failure, as exec.ExitError is another's.
+type fencedExit int
+
+func (e fencedExit) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
 // runsACommand reports whether git or git-lfs may run a command key names.
 func runsACommand(key, value string) bool {

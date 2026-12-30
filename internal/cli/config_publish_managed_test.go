@@ -431,7 +431,7 @@ func TestConfigPublishManagedRefusesAnExecutableChangeTheOwnerDidNotName(t *test
 	r := newManagedPublishRig(t)
 	agentSession(t)
 	publishedLayer(t, r.cloudFixture, minimalAnchored)
-	withCommands := minimalAnchored + "profiles:\n  svc:\n    commands: { test: sh test.sh }\n"
+	withCommands := minimalAnchored + "templates:\n  svc:\n    commands: { test: sh test.sh }\n"
 	if err := os.WriteFile(localLayerPath(t), []byte(withCommands), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +461,7 @@ func TestConfigPublishManagedRefusesAnExecutableChangeTheSessionNamed(t *testing
 	r := newManagedPublishRig(t)
 	agentSession(t)
 	publishedLayer(t, r.cloudFixture, minimalAnchored)
-	withCommands := minimalAnchored + "profiles:\n  svc:\n    commands: { test: sh test.sh }\n"
+	withCommands := minimalAnchored + "templates:\n  svc:\n    commands: { test: sh test.sh }\n"
 	path := layerFile(t, withCommands)
 	out, _, err := execute(t, "config", "publish", "--executable-changes", path)
 	if err == nil {
@@ -1407,13 +1407,13 @@ func TestConfigPublishManagedRefusesAKeyOutsideTheAllowlist(t *testing.T) {
 // is reached by a different walk than the cases above: the whole block the
 // registry spells as one row (`claude_models`, so the walk stops above it and
 // the block's own members are never paths of their own), a key under a
-// wildcard row of the registry (`profiles.*.resources.memory`, where `*` is the
-// profile's name and not a level the visitor chooses), and an ordinary key
+// wildcard row of the registry (`templates.*.resources.memory`, where `*` is the
+// template's name and not a level the visitor chooses), and an ordinary key
 // outside the agent block nobody has decided about. Each is refused here and
 // by no other rule of the gate: a walk that stopped descending, or a
 // comparison that only looked under `defaults.agent`, would admit them.
 func TestConfigPublishManagedRefusesAKeyOutsideTheAllowlistInEveryShape(t *testing.T) {
-	profile := "default_profile: web\nprofiles:\n  web:\n    resources: { memory: %s }\n"
+	template := "default_template: web\ntemplates:\n  web:\n    resources: { memory: %s }\n"
 	cases := []struct {
 		name      string
 		published string
@@ -1428,9 +1428,9 @@ func TestConfigPublishManagedRefusesAKeyOutsideTheAllowlistInEveryShape(t *testi
 		},
 		{
 			"a key under a wildcard row",
-			minimalAnchored + fmt.Sprintf(profile, "8Gi"),
-			minimalAnchored + fmt.Sprintf(profile, "16Gi"),
-			"layer.profiles.web.resources.memory",
+			minimalAnchored + fmt.Sprintf(template, "8Gi"),
+			minimalAnchored + fmt.Sprintf(template, "16Gi"),
+			"layer.templates.web.resources.memory",
 		},
 		{
 			"an ordinary key outside the agent block",
@@ -1497,19 +1497,19 @@ func TestConfigPublishManagedRefusesADottedKeyFlattenedOntoTheAllowlist(t *testi
 // A block with nothing under it is still a key the document writes, and the
 // walk visits it: a document that adds one, or drops one the published layer
 // has, changes the layer even though no leaf under it moved — the hole the
-// security review of this change found, where `profiles: {web: {}}` read as
+// security review of this change found, where `templates: {web: {}}` read as
 // unchanged in both directions. No other rule has anything to say about it: an
 // empty block sets no cap, claim, floor or round.
 func TestConfigPublishManagedRefusesAnEmptyBlockAddedOrDropped(t *testing.T) {
-	withProfile := minimalAnchored + "profiles:\n  web: {}\n"
+	withTemplate := minimalAnchored + "templates:\n  web: {}\n"
 	cases := []struct {
 		name      string
 		published string
 		next      string
 		names     string
 	}{
-		{"an empty profile added", minimalAnchored, withProfile, "layer.profiles.web"},
-		{"an empty profile dropped", withProfile, minimalAnchored, "layer.profiles.web"},
+		{"an empty template added", minimalAnchored, withTemplate, "layer.templates.web"},
+		{"an empty template dropped", withTemplate, minimalAnchored, "layer.templates.web"},
 		{"an empty governance block added", minimalAnchored, minimalAnchored + "governance: {}\n", "layer.governance"},
 		{"an empty defaults block dropped", minimalAnchored + "defaults: {}\n", minimalAnchored, "layer.defaults"},
 	}
@@ -1556,7 +1556,7 @@ func TestConfigPublishManagedRefusesAnEmptyBlockAddedOrDropped(t *testing.T) {
 // because the collision is symmetric and a fix that caught only one of them
 // would still be a hole.
 func TestConfigPublishManagedRefusesAValueSpelledAsAnotherValue(t *testing.T) {
-	head := minimalAnchored + "default_profile: web\nprofiles:\n  web:\n    rebuild:\n      paths: "
+	head := minimalAnchored + "default_template: web\ntemplates:\n  web:\n    rebuild:\n      paths: "
 	plain := head + "[go.mod, go.sum]\n"
 	spelled := head + "[\"go.mod, !!str go.sum\"]\n"
 	labelsHead := minimalAnchored + "defaults:\n  git:\n    pr:\n      labels: "
@@ -1568,8 +1568,8 @@ func TestConfigPublishManagedRefusesAValueSpelledAsAnotherValue(t *testing.T) {
 		next      string
 		names     string
 	}{
-		{"two paths spelled as one", plain, spelled, "layer.profiles.web.rebuild.paths"},
-		{"one path spelled as two", spelled, plain, "layer.profiles.web.rebuild.paths"},
+		{"two paths spelled as one", plain, spelled, "layer.templates.web.rebuild.paths"},
+		{"one path spelled as two", spelled, plain, "layer.templates.web.rebuild.paths"},
 		{"two labels whose text carries the next", first, second, "layer.defaults.git.pr.labels"},
 		{"the same two labels the other way round", second, first, "layer.defaults.git.pr.labels"},
 	}

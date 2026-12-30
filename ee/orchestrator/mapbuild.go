@@ -386,7 +386,11 @@ func readOrchestrator(ctx context.Context, in MapInput, id string, serverNow tim
 // work than it does because a read failed is a figure a screen must not show as
 // the whole answer (D3718).
 func readShards(ctx context.Context, in MapInput, id string) ([]orchestrator.State, error) {
-	shards := []orchestrator.Shard{orchestrator.ShardState, orchestrator.ShardBacklog}
+	shards := []orchestrator.Shard{orchestrator.ShardState}
+	// The standing backlog is the project's one, so it counts on one box.
+	if id == in.Project {
+		shards = append(shards, orchestrator.ShardBacklog)
+	}
 	plans, err := orchestrator.PlanNames(ctx, in.DB, id)
 	if err != nil {
 		return nil, fmt.Errorf("listing the plans of %s: %w", safetext.OneLine(id), err)

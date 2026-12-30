@@ -2360,7 +2360,7 @@ func newValidateCmd() *cobra.Command {
 
 // validateLayerLines are validate's project layer summary and warning
 // lines: which layer the file resolved against, why none or the cache was
-// used, and that profiles need layeredSince everywhere.
+// used, and that templates need templateSince everywhere.
 func validateLayerLines(rf resolvedFile) (*validateLayer, []config.Problem) {
 	var layer *validateLayer
 	var warnings []config.Problem
@@ -2371,17 +2371,21 @@ func validateLayerLines(rf resolvedFile) (*validateLayer, []config.Problem) {
 	if rf.Layer.Note != "" {
 		warnings = append(warnings, config.Problem{Path: "project layer", Message: rf.Layer.Note})
 	}
-	if rf.Cfg != nil && usesProfiles(rf.Cfg) {
-		warnings = append(warnings, config.Problem{Path: "profile", Message: "profiles need fugaro " + layeredSince + ": every teammate's CLI, every CI pin and every job image must be on it before this file is merged (older ones refuse it)"})
+	if rf.Cfg != nil && usesTemplates(rf.Cfg) {
+		warnings = append(warnings, config.Problem{Path: "template", Message: "templates need fugaro " + templateSince + ": every teammate's CLI, every CI pin and every job image must be on it before this file is merged (older ones refuse it)"})
 	}
 	return layer, warnings
 }
 
-// usesProfiles reports whether a resolved config took any workflow from a
-// profile: what binaries before layeredSince refuse.
-func usesProfiles(c *config.Config) bool {
+// templateSince is the first fugaro release that reads fugaro.yaml's template:
+// key, the one that moves the policy to version 16; an older one refuses it.
+var templateSince = projectpolicy.VersionSince[16]
+
+// usesTemplates reports whether a resolved config took any workflow from a
+// template: what binaries before templateSince refuse.
+func usesTemplates(c *config.Config) bool {
 	for _, w := range c.Workflows {
-		if w.Profile != "" {
+		if w.Template != "" {
 			return true
 		}
 	}

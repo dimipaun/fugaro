@@ -366,7 +366,7 @@ var settingsOwnerChanges = []struct{ key, was, now string }{
 	{"orchestrator.spawn_per_hour", "config", "settings set"},
 	{"orchestrator.spawn_per_minute", "config", "settings set"},
 	{"planning.decoupling", "config", "settings set"},
-	{"profile", "settings set", "config init"},
+	{"template", "settings set", "config init"},
 	{"project", "settings set", "config init"},
 	{"triage", "project", "settings set"},
 	{"update_check", "setup", "settings set"},

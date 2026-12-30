@@ -68,7 +68,7 @@ func newOrchestratorStateCmd() *cobra.Command {
 			"(schemas/orchestrator-output.schema.json).\n\n" +
 			"--plan reads one imported plan's node instead, and --backlog the standing\n" +
 			"backlog's: the items `fugaro orchestrator patch` changes under the same flag.\n\n" +
-			"--name reads one of the project's named orchestrators instead of the project's\n" +
+			"--name reads one of the project's named orchestrators instead of your\n" +
 			"own: `--name night` reads `<project>~night`, its node and its cached brief.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runOrchestratorState(cmd, &o) },
@@ -669,7 +669,7 @@ func newOrchestratorEventsCmd() *cobra.Command {
 			"oldest first. --since takes a duration (1h, 30m) and keeps the entries the\n" +
 			"database's own clock puts inside it. --json prints a versioned document\n" +
 			"(schemas/orchestrator-output.schema.json).\n\n" +
-			"--name reads one of the project's named orchestrators instead of the project's\n" +
+			"--name reads one of the project's named orchestrators instead of your\n" +
 			"own: `--name night` reads `<project>~night`'s log, which is the log its own\n" +
 			"daemon writes.",
 		Args: cobra.NoArgs,

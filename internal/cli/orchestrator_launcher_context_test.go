@@ -22,7 +22,7 @@ func contextState(phase orchestrator.Phase, entry string) (orchestrator.State, o
 	b := orchestrator.WorkItem{ID: "b", Title: "the app", Repo: "acme/app", Recipe: "standard", RigorTier: "medium", Brief: "Use it.", Phase: orchestrator.PhaseQueued,
 		Context: []string{entry}, Publish: []string{"api"}}
 	b.Approved = &orchestrator.Approval{By: "owner", At: at, SpecDigest: orchestrator.SpecDigest(b), Attempts: orchestrator.ApprovalAttempts}
-	s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, Rev: 1, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
+	s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, Rev: 1, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "g", WorkItems: []orchestrator.WorkItem{a, b}}
 	return s, orchestrator.Action{Kind: orchestrator.ActionLaunch, ItemID: "b", IntentID: orchestrator.IntentID("b", 1), Attempt: 1,
 		Digest: orchestrator.SpecDigest(b), ApprovalAt: at}

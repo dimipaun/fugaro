@@ -3,5 +3,5 @@ project: aurora
 gcp_project: proj-1234
 workflows:
   api:
-    profile: java-service
+    template: java-service
     timeouts: { stage: 3h }

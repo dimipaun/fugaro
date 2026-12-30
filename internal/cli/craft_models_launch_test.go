@@ -241,6 +241,97 @@ func TestANodesSelectorNeverStopsALaunch(t *testing.T) {
 	}
 }
 
+// A launch is refused over the models its recipe calls: a review calls no coder
+// but a provider's, as its background model, and only a judge calls the judge's.
+// The grant still covers every one of them.
+func TestALaunchIsJudgedOnTheModelsItsRecipeCalls(t *testing.T) {
+	noAgentSession(t)
+	f := newCloudFixture(t)
+	configSkewCheckout(t, f, nodeCraftsYAML)
+	pool := func(vendor string, kind routing.Kind) routing.Entry {
+		return routing.Entry{Match: vendor + "/*", Chain: []routing.Source{{Kind: kind}}}
+	}
+	a, b, c := config.Craft{Model: "a/one"}, config.Craft{Model: "b/one"}, config.Craft{Model: "c/one"}
+	provider := map[string]config.ModelProvider{"or": {Models: []string{"a/*"}}}
+	for name, tc := range map[string]struct {
+		crafts    config.Crafts
+		engines   config.Engines
+		providers map[string]config.ModelProvider
+		recipe    string
+		unread    bool
+		every     bool // every model is judged; only the local crafts name the refused one
+		table     routing.Table
+		refused   string // the model the routing gate names
+		pool      bool   // the launch needs the launcher's own pool
+	}{
+		"a review beside a pool-only coder": {crafts: config.Crafts{Coder: a, SeniorReview: b}, recipe: "review-only",
+			table: routing.Table{pool("a", routing.KindLauncherPool), pool("b", routing.KindAnthropic)}},
+		"a review beside a coder with no route": {crafts: config.Crafts{Coder: a, SeniorReview: b}, recipe: "review-only",
+			table: routing.Table{pool("b", routing.KindAnthropic)}},
+		"a coding run of the same": {crafts: config.Crafts{Coder: a, SeniorReview: b},
+			table: routing.Table{pool("a", routing.KindLauncherPool), pool("b", routing.KindAnthropic)}, pool: true},
+		"a review on the launcher's pool": {crafts: config.Crafts{Coder: a, SeniorReview: b}, recipe: "review-only",
+			table: routing.Table{pool("a", routing.KindAnthropic), pool("b", routing.KindLauncherPool)}, pool: true},
+		"a review whose reviewer has no route": {crafts: config.Crafts{Coder: a, SeniorReview: b}, recipe: "review-only",
+			table: routing.Table{pool("a", routing.KindAnthropic)}, refused: "b/one"},
+		"a review's second listed model": {crafts: config.Crafts{Coder: a, SeniorReview: listCraft("b/one", "c/two")}, recipe: "review-only",
+			table: routing.Table{pool("a", routing.KindAnthropic), pool("b", routing.KindAnthropic)}, refused: "c/two"},
+		"a review beside a provider's coder": {crafts: config.Crafts{Coder: a, SeniorReview: b}, providers: provider, recipe: "review-only",
+			table: routing.Table{pool("b", routing.KindAnthropic)}, refused: "a/one"},
+		"a review whose own model is not known": {crafts: config.Crafts{Coder: a}, recipe: "review-only", every: true,
+			table: routing.Table{pool("b", routing.KindAnthropic)}, refused: "a/one"},
+		"a judge's craft in a coding run": {crafts: config.Crafts{Coder: a, SeniorReview: b, MergeJudge: listCraft("c/one", "c/two")},
+			table: routing.Table{pool("a", routing.KindAnthropic), pool("b", routing.KindAnthropic)}},
+		"an engine's judge in a coding run": {crafts: config.Crafts{Coder: a, SeniorReview: b},
+			engines: config.Engines{"fast": {Crafts: map[string]config.Craft{config.CraftMergeJudge: c}}},
+			table:   routing.Table{pool("a", routing.KindAnthropic), pool("b", routing.KindAnthropic)}},
+		"a judge": {crafts: config.Crafts{Coder: a, SeniorReview: b, MergeJudge: c}, recipe: "merge-judge",
+			table: routing.Table{pool("a", routing.KindAnthropic), pool("b", routing.KindAnthropic)}, refused: "c/one"},
+		"a recipe nobody can read": {crafts: config.Crafts{Coder: a, SeniorReview: b, MergeJudge: c}, unread: true, every: true,
+			table: routing.Table{pool("a", routing.KindAnthropic), pool("b", routing.KindAnthropic)}, refused: "c/one"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, local := range []bool{false, true} {
+				env := fileEnv(t, f)
+				env.lc.ModelRouting, env.lc.Providers = tc.table, tc.providers
+				node := &projectpolicy.Policy{Crafts: &tc.crafts, Engines: tc.engines, ModelRouting: &projectpolicy.ModelRouting{Entries: tc.table}}
+				if tc.engines != nil {
+					node.Engine = &config.LayerEngine{Default: "fast"}
+				}
+				if local {
+					env.lc.Crafts = tc.crafts
+				}
+				env.policy = policyReadOnce{done: true, found: true, p: node}
+				spec := &task.Spec{Version: 1, Repo: "acme/other", Workflow: "plain"}
+				if tc.recipe != "" {
+					text, _ := recipe.CatalogText(tc.recipe)
+					spec.Recipe = &task.Recipe{Name: tc.recipe, Source: string(recipe.SourceCatalog), YAML: string(text)}
+				}
+				if tc.unread {
+					spec.Recipe = &task.Recipe{Name: "ours", Source: string(recipe.SourceRepo)}
+				}
+				err := env.chainRoutingGate(t.Context(), spec)
+				if refused := tc.refused != "" && (local || !tc.every); (err != nil) != refused || err != nil && !strings.Contains(err.Error(), tc.refused) {
+					t.Errorf("local crafts %v: the routing gate: %v, want a refusal naming %q", local, err, tc.refused)
+				}
+				if got := env.requiresPool(t.Context(), spec); got != tc.pool {
+					t.Errorf("local crafts %v: requires a pool: %v, want %v", local, got, tc.pool)
+				}
+				all := launchRunModels(t.Context(), env, spec)
+				called := launchCalledModels(t.Context(), env, spec)
+				if tc.every && !slices.Equal(called, all) {
+					t.Errorf("local crafts %v: judged on %v, want every model %v", local, called, all)
+				}
+				for _, m := range called {
+					if !slices.Contains(all, m) {
+						t.Errorf("local crafts %v: %s is judged and not granted: %v", local, m, all)
+					}
+				}
+			}
+		})
+	}
+}
+
 // A second ask in a spent context fails for a reason of its own and hides the
 // real one, and a resume's grant takes a once-only mark.
 func TestTheGrantIsAskedOnceAfterATimeoutOrForAResume(t *testing.T) {

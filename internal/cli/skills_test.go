@@ -322,9 +322,9 @@ func TestSkillJSONClaimsMatchTheTable(t *testing.T) {
 // above), so it cannot catch a bad rename of a bare single-word field like
 // `yaml` or `sha256`. A review on this PR found exactly that kind of bug:
 // the setup skill's "Does the project publish a project layer?" step
-// (plan Task 19) claimed `profiles` as a top-level field of `fugaro config
+// (plan Task 19) claimed `templates` as a top-level field of `fugaro config
 // layer --json`, when configLayerDoc (config_show.go) has only where,
-// generation, sha256 and yaml — profiles and default_profile are keys
+// generation, sha256 and yaml — templates and default_template are keys
 // inside the yaml field's text, not of the envelope. This checks that
 // step's claims directly against configLayerDoc, on both sides: a rename in
 // the skill's prose (the backtick-quoted word disappears from the section)
@@ -349,11 +349,11 @@ func TestProjectLayerSkillClaimsRealFields(t *testing.T) {
 			t.Errorf("the project-layer step claims `%s` for fugaro config repos --json, but configLayerDoc has no such field", c.path)
 		}
 	}
-	// profiles and default_profile are real project-layer keys, but of the
+	// templates and default_template are real project-layer keys, but of the
 	// embedded yaml text, never of the --json envelope: the step must say
 	// so (with a trailing colon, the convention this file uses for a YAML
 	// key rather than a JSON field), and configLayerDoc must stay flat.
-	for _, key := range []string{"profiles", "default_profile"} {
+	for _, key := range []string{"templates", "default_template"} {
 		if !strings.Contains(section, "`"+key+":`") {
 			t.Errorf("the project-layer step does not read `%s:` from the yaml field", key)
 		}

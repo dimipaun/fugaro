@@ -116,6 +116,7 @@ func TestReviewUpstreamIgnoresRunningRecord(t *testing.T) {
 	}
 	h = upHarness(t, orchestrator.PhaseDone, rec, byPublication)
 	h.step()
+	h.step()
 	if got := h.state(); len(got.Intents) != 0 || itemPhase(t, got, "b") != orchestrator.PhaseBlocked {
 		t.Fatalf("publication: intents %+v, b %s, want it blocked", got.Intents, itemPhase(t, got, "b"))
 	}
@@ -165,5 +166,23 @@ func TestRunningUpstreamHoldsAStalledFollowUp(t *testing.T) {
 				t.Fatalf("%d follow-ups, want %d", len(seams.launch), tc.want)
 			}
 		})
+	}
+}
+
+// The ladder's resume waits for review, whatever its upstream published early.
+func TestRunningUpstreamHoldsTheLadderResume(t *testing.T) {
+	now := o6Now()
+	at := now.Add(-2 * time.Hour)
+	for phase, want := range map[orchestrator.Phase]bool{orchestrator.PhaseRunning: false, orchestrator.PhaseReview: true} {
+		b := spentItem(t, "b", now, at)
+		b.Phase = orchestrator.PhaseFailed
+		byPublication(&b)
+		b.Escalation = atRung1(now.Add(-90*time.Minute), 0)
+		a, ai := o6OpenItem("a", upRun, now, now)
+		a.Phase = phase
+		s := tickState(t, now, []orchestrator.WorkItem{a, b}, append(twoAttempts("b", at, now.Add(-100*time.Minute), b), ai))
+		if _, ok := orchestrator.LadderLaunch(s, b, orchestrator.RunView{}, o6Caps(), now); ok != want {
+			t.Errorf("upstream %s: the resume is planned: %v, want %v", phase, ok, want)
+		}
 	}
 }

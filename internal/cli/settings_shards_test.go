@@ -36,7 +36,7 @@ workflows:
 ` + extra
 }
 
-// settingsShardLayer is the project layer fixture at version 2 whose profile svc
+// settingsShardLayer is the project layer fixture at version 2 whose template svc
 // carries a sharded test, the second scope R9 names.
 const settingsShardLayer = `version: 2
 project: aurora
@@ -44,7 +44,7 @@ gcp_project: proj-1234
 defaults:
   git: { provider: github }
   agent: { model: claude-sonnet-5-5, models: { reviewer: claude-opus-5, background: claude-haiku-4-5 } }
-profiles:
+templates:
   svc:
     commands:
       build: [sh build.sh]
@@ -59,7 +59,7 @@ profiles:
 const shardJSON = `[{"name":"cli","run":["go test ./..."],"when":{"changed":["cli/**"]}},{"name":"unit","run":["go vet ./..."],"when":{}}]`
 
 // TestSettingsShowsShards is T8's red step: a sharded commands.test prints as
-// the JSON array of its shards, at a repository scope and at a layer profile's,
+// the JSON array of its shards, at a repository scope and at a layer template's,
 // rather than the joined fallback string a reader that never learned shards
 // runs.
 func TestSettingsShowsShards(t *testing.T) {
@@ -73,7 +73,7 @@ func TestSettingsShowsShards(t *testing.T) {
 		}
 	})
 
-	t.Run("layer profile", func(t *testing.T) {
+	t.Run("layer template", func(t *testing.T) {
 		settingsFixture(t, "")
 		if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 			GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
@@ -81,8 +81,8 @@ func TestSettingsShowsShards(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		doc := readSettingsJSON(t, "layer.profiles.*.commands.test")
-		row := rowOf(t, doc, "layer.profiles.*.commands.test", "project")
+		doc := readSettingsJSON(t, "layer.templates.*.commands.test")
+		row := rowOf(t, doc, "layer.templates.*.commands.test", "project")
 		const want = `[{"name":"cli","run":["go test ./..."],"when":{}}]`
 		if row.Value == nil || *row.Value != want {
 			t.Fatalf("the layer read prints %q, want the shards as JSON %q", deref(row.Value), want)

@@ -2713,3 +2713,52 @@ func TestDoctorPrintsNoAuth(t *testing.T) {
 		}
 	}
 }
+
+// retireVersion disables or destroys (act) one version of a container in the
+// fake, as an operator does by hand.
+func retireVersion(t *testing.T, sm *gcpfake.Secrets, id, version, act string) {
+	t.Helper()
+	resp, err := http.Post(sm.URL+"/v1/projects/proj-1234/secrets/"+id+"/versions/"+version+":"+act, "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%s version %s of %s: %s", act, version, id, resp.Status)
+	}
+}
+
+// The credentials service reads a workflow secret's newest version whatever its
+// state, so an older enabled version, or a project copy, is no pass (#7401).
+func TestDoctorFlagsAWorkflowSecretWhoseNewestVersionIsOff(t *testing.T) {
+	for _, act := range []string{"disable", "destroy"} {
+		r := newDoctorRig(t)
+		dir := checkoutWith(t, map[string]string{"fugaro.yaml": checkoutYAML("github", "oauth", "aurora", ", secrets: [{ name: registry-password, env: REGISTRY_PASSWORD }]")})
+		testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
+		addLocalLines(t, r, projectSecretsConfig+"workflow_secrets:\n  registry-password:\n    allow_data_to: [acme/app]\n")
+		putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
+		putProjectSecret(t, r.sm, "aurora", "registry-password", []byte("project-value"))
+		id, err := secretname.Project("registry-password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.sm.Seed(id, map[string]string{intake.LabelScope: string(intake.ScopeShared), intake.LabelWorkflowSecret: intake.WorkflowSecretMarker}, []byte("stored-one"))
+		r.sm.AddVersion(id, []byte("stored-two"))
+		retireVersion(t, r.sm, id, "2", act)
+
+		out, _, _ := execute(t, "doctor", "--json")
+		var o doctorOutput
+		if err := json.Unmarshal([]byte(out), &o); err != nil {
+			t.Fatalf("json: %v\n%s", err, out)
+		}
+		c, ok := doctorCheckByID(o.Checks, "project-secret-stored")
+		if !ok || c.OK || c.Severity != "" || len(c.Problem) > 140 ||
+			!strings.Contains(c.Problem, "newest version of registry-password is disabled or destroyed") ||
+			!strings.HasSuffix(c.Fix, " secrets set registry-password") {
+			t.Errorf("%s: project-secret-stored = %+v", act, c)
+		}
+		if strings.Contains(out, "stored-one") || strings.Contains(out, "stored-two") {
+			t.Errorf("%s: doctor printed a value", act)
+		}
+	}
+}

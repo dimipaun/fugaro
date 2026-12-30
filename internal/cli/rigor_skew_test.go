@@ -173,7 +173,7 @@ func validateRigor(t *testing.T, rigorLines string) (validateOutput, error) {
 
 // TestValidateWarnsThatRigorNeedsEveryJobImage: the file is valid — the skew is
 // the installation's, not the file's — so validate warns rather than refusing,
-// the shape usesProfiles' profile warning and cloneWorkflowWarnings have, and
+// the shape usesTemplates' template warning and cloneWorkflowWarnings have, and
 // names both ways to move an image (the installation's base, and a workflow's
 // own). An explicit null counts: it is the key an older runner refuses.
 

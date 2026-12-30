@@ -29,35 +29,35 @@ import (
 // ones this edit makes over its own.
 //
 // What each of these holds: the layer file is the document that decides which
-// profile a project's repositories run under, so the two writes that are new
+// template a project's repositories run under, so the two writes that are new
 // here are asserted on the file itself and read back through the loader the
 // runner reads it with, and the two refusals are asserted to be the ones that
 // name what the person reached for rather than the generic allowlist.
 
-// settingsLayerProfiles is a layer file carrying one profile, the shape every
+// settingsLayerTemplates is a layer file carrying one template, the shape every
 // executable key of a layer is written through (config.ProjectRepos's
-// profiles.*, spec §3.6).
-const settingsLayerProfiles = "default_profile: web\nprofiles:\n  web:\n    description: the web profile\n    commands:\n      rerun_failed:\n        command: pytest\n        each: pytest {id}\n"
+// templates.*, spec §3.6).
+const settingsLayerTemplates = "default_template: web\ntemplates:\n  web:\n    description: the web template\n    commands:\n      rerun_failed:\n        command: pytest\n        each: pytest {id}\n"
 
-// TestSettingsSetLayerProfileEntryWritesTheLayerFile: an entry of the layer's
-// `profiles.<n>.commands.rerun_failed` reaches the layer file through
+// TestSettingsSetLayerTemplateEntryWritesTheLayerFile: an entry of the layer's
+// `templates.<n>.commands.rerun_failed` reaches the layer file through
 // --add-entry (D1162), which is the mechanism a map's entry has — the
 // registry spells the block's leaves one at a time
-// (`layer.profiles.*.commands.rerun_failed.command`) and holds no row for the
+// (`layer.templates.*.commands.rerun_failed.command`) and holds no row for the
 // block a person names. The entry is addressed by its field and never by
 // position (D1163).
 //
 // The entry is a command, so the owner's --executable-changes is named with it:
-// every executable key of a layer lives in a profile, and this is the document
+// every executable key of a layer lives in a template, and this is the document
 // the gate below refuses without it.
-func TestSettingsSetLayerProfileEntryWritesTheLayerFile(t *testing.T) {
+func TestSettingsSetLayerTemplateEntryWritesTheLayerFile(t *testing.T) {
 	settingsWriteHome(t)
-	path := settingsWriteLayerFile(t, settingsLayerProfiles)
+	path := settingsWriteLayerFile(t, settingsLayerTemplates)
 	noTerminal(t)
-	out, _, err := execute(t, "settings", "set", "layer.profiles.web.commands.rerun_failed",
+	out, _, err := execute(t, "settings", "set", "layer.templates.web.commands.rerun_failed",
 		"--add-entry", "command=pytest -k", "--layer", "project", "--executable-changes")
 	if err != nil {
-		t.Fatalf("the layer's profile entry was refused: %v\n%s", err, out)
+		t.Fatalf("the layer's template entry was refused: %v\n%s", err, out)
 	}
 	got := readFileString(t, path)
 	if !strings.Contains(got, "rerun_failed:") || !strings.Contains(got, "command: pytest -k") {
@@ -66,9 +66,9 @@ func TestSettingsSetLayerProfileEntryWritesTheLayerFile(t *testing.T) {
 	// The file the write produced is the one the loader reads: an entry this
 	// command can write and the run cannot read would be a setting nobody has.
 	l := parseLayerOrFatal(t, got)
-	rf := l.Profiles["web"].Commands.RerunFailed
+	rf := l.Templates["web"].Commands.RerunFailed
 	if rf == nil || rf.Command != "pytest -k" {
-		t.Errorf("the loader reads the profile's rerun command as %v, want %q", rf, "pytest -k")
+		t.Errorf("the loader reads the template's rerun command as %v, want %q", rf, "pytest -k")
 	}
 	// And the write ends where every project-layer write ends: the publish is
 	// the layer stage, which this command runs itself (composite AP5, D830/D831),
@@ -254,7 +254,7 @@ func TestSettingsSetLayerRigorEntryRemovalIsAFloorRemoval(t *testing.T) {
 	}
 
 	// The class is the write's and not the window's: a floor taken off a
-	// profile is a rigor lowering, the direction AG3 hands a coding agent's
+	// template is a rigor lowering, the direction AG3 hands a coding agent's
 	// session — neither a budget nor an allow_data_to widening (D3425 as
 	// amended) — so the same removal lands and the file loses the entry.
 	agentSession(t)
@@ -302,7 +302,7 @@ func TestSettingsSetLayerRigorEntryRemovingTheAreasIsAFloorRemoval(t *testing.T)
 	}
 
 	// The class is the write's and not the window's: a session asking for the
-	// same removal writes it — a rigor rule taken off a profile is neither a
+	// same removal writes it — a rigor rule taken off a template is neither a
 	// budget nor allow_data_to, and AG3 hands the lowering direction to a
 	// coding agent's session (D3425 as amended).
 	agentSession(t)
@@ -345,20 +345,20 @@ func TestSettingsSetLayerRefusesAReservedKey(t *testing.T) {
 }
 
 // TestSettingsSetLayerRefusesAnExecutableChangeWithoutTheOwnersFlag: the
-// profile keys that run as shell are the reason the layer file is the widest
+// template keys that run as shell are the reason the layer file is the widest
 // surface this design touches (§3.6, spec §4.2). A layer edit that moves one
 // is refused with `fugaro config publish`'s own comparison and sentence
 // (executableChanges, config.ExecutableKeys), and the owner's flag is what
 // lets it through — exactly as it is on a repository's workflows.
 func TestSettingsSetLayerRefusesAnExecutableChangeWithoutTheOwnersFlag(t *testing.T) {
 	settingsWriteHome(t)
-	path := settingsWriteLayerFile(t, settingsLayerProfiles)
+	path := settingsWriteLayerFile(t, settingsLayerTemplates)
 	before := readFileString(t, path)
 	noTerminal(t)
 
-	out, _, err := execute(t, "settings", "set", "layer.profiles.web.commands.build", "sh build.sh", "--layer", "project")
+	out, _, err := execute(t, "settings", "set", "layer.templates.web.commands.build", "sh build.sh", "--layer", "project")
 	if err == nil {
-		t.Fatalf("an executable key of a profile was written without the owner's flag:\n%s", out)
+		t.Fatalf("an executable key of a template was written without the owner's flag:\n%s", out)
 	}
 	if !strings.Contains(out, "commands.build") || !strings.Contains(out, "sh build.sh") {
 		t.Errorf("the banner does not name the executable change:\n%s", out)
@@ -372,29 +372,29 @@ func TestSettingsSetLayerRefusesAnExecutableChangeWithoutTheOwnersFlag(t *testin
 
 	// The flag is the owner's word and the write lands with it, in the same
 	// document and through the same entry the run reads.
-	out, _, err = execute(t, "settings", "set", "layer.profiles.web.commands.build", "sh build.sh", "--layer", "project", "--executable-changes")
+	out, _, err = execute(t, "settings", "set", "layer.templates.web.commands.build", "sh build.sh", "--layer", "project", "--executable-changes")
 	if err != nil {
 		t.Fatalf("the layer's build command was refused with the owner's flag: %v\n%s", err, out)
 	}
 	got := readFileString(t, path)
 	l := parseLayerOrFatal(t, got)
-	if got := l.Profiles["web"].Commands.Build; got != "sh build.sh" {
-		t.Errorf("the loader reads the profile's build command as %q:\n%s", got, readFileString(t, path))
+	if got := l.Templates["web"].Commands.Build; got != "sh build.sh" {
+		t.Errorf("the loader reads the template's build command as %q:\n%s", got, readFileString(t, path))
 	}
 	if !strings.Contains(out, "commands.build") || !strings.Contains(out, "sh build.sh") {
 		t.Errorf("the write does not report the executable change it made:\n%s", out)
 	}
 }
 
-// settingsLayerProfileCommands is the fixture the unset path's two refusals
-// are read over: one profile whose commands run as shell, and the governance
+// settingsLayerTemplateCommands is the fixture the unset path's two refusals
+// are read over: one template whose commands run as shell, and the governance
 // block `fugaro config publish` reserves.
-const settingsLayerProfileCommands = "profiles:\n  web:\n    commands:\n      build: sh build.sh\n      test: pytest\n"
+const settingsLayerTemplateCommands = "templates:\n  web:\n    commands:\n      build: sh build.sh\n      test: pytest\n"
 
 // TestSettingsUnsetLayerRefusesAnExecutableChangeWithoutTheOwnersFlag: the
 // unset path meets the layer's own gate exactly as the set path does
-// (settingsLayerGate, spec §3.6) — taking a profile's command away moves what a
-// run of every repository that takes the profile runs as shell just as writing
+// (settingsLayerGate, spec §3.6) — taking a template's command away moves what a
+// run of every repository that takes the template runs as shell just as writing
 // one does, and the owner's --executable-changes is the word for it on both.
 //
 // It is asserted on `unset` and not only on `set` because the two paths call
@@ -402,13 +402,13 @@ const settingsLayerProfileCommands = "profiles:\n  web:\n    commands:\n      bu
 // build commands a session can still take away.
 func TestSettingsUnsetLayerRefusesAnExecutableChangeWithoutTheOwnersFlag(t *testing.T) {
 	settingsWriteHome(t)
-	path := settingsWriteLayerFile(t, settingsLayerProfileCommands)
+	path := settingsWriteLayerFile(t, settingsLayerTemplateCommands)
 	before := readFileString(t, path)
 	noTerminal(t)
 
-	out, _, err := execute(t, "settings", "unset", "layer.profiles.web.commands.build", "--layer", "project")
+	out, _, err := execute(t, "settings", "unset", "layer.templates.web.commands.build", "--layer", "project")
 	if err == nil {
-		t.Fatalf("an executable key of a profile was removed without the owner's flag:\n%s", out)
+		t.Fatalf("an executable key of a template was removed without the owner's flag:\n%s", out)
 	}
 	if !strings.Contains(out, "commands.build") || !strings.Contains(out, "sh build.sh") {
 		t.Errorf("the banner does not name the executable change:\n%s", out)
@@ -422,16 +422,16 @@ func TestSettingsUnsetLayerRefusesAnExecutableChangeWithoutTheOwnersFlag(t *test
 
 	// The flag is the owner's word and the removal lands with it, in the same
 	// document the loader reads.
-	out, _, err = execute(t, "settings", "unset", "layer.profiles.web.commands.build", "--layer", "project", "--executable-changes")
+	out, _, err = execute(t, "settings", "unset", "layer.templates.web.commands.build", "--layer", "project", "--executable-changes")
 	if err != nil {
 		t.Fatalf("the layer's build command was refused the owner's flag: %v\n%s", err, out)
 	}
 	l := parseLayerOrFatal(t, readFileString(t, path))
-	if got := l.Profiles["web"].Commands.Build; got != "" {
-		t.Errorf("the loader still reads the profile's build command as %q:\n%s", got, readFileString(t, path))
+	if got := l.Templates["web"].Commands.Build; got != "" {
+		t.Errorf("the loader still reads the template's build command as %q:\n%s", got, readFileString(t, path))
 	}
-	if got := l.Profiles["web"].Commands.Test; got != "pytest" {
-		t.Errorf("the removal took the profile's other command with it: test reads %q", got)
+	if got := l.Templates["web"].Commands.Test; got != "pytest" {
+		t.Errorf("the removal took the template's other command with it: test reads %q", got)
 	}
 }
 
@@ -442,7 +442,7 @@ func TestSettingsUnsetLayerRefusesAnExecutableChangeWithoutTheOwnersFlag(t *test
 // the key.
 func TestSettingsUnsetLayerRefusesAReservedKeyInASession(t *testing.T) {
 	settingsWriteHome(t)
-	path := settingsWriteLayerFile(t, settingsLayerProfileCommands+"governance:\n  review_ratio: 0.5\n")
+	path := settingsWriteLayerFile(t, settingsLayerTemplateCommands+"governance:\n  review_ratio: 0.5\n")
 	before := readFileString(t, path)
 	agentSession(t)
 
@@ -541,11 +541,11 @@ func TestSettingsLayerEntryBlocksResolveToTheirLeaves(t *testing.T) {
 // repository's own cache is.
 func TestSettingsSetLayerCacheEntryIsRefusedByTheKeyFieldRule(t *testing.T) {
 	settingsWriteHome(t)
-	path := settingsWriteLayerFile(t, settingsLayerProfiles)
+	path := settingsWriteLayerFile(t, settingsLayerTemplates)
 	before := readFileString(t, path)
 	noTerminal(t)
 
-	out, _, err := execute(t, "settings", "set", "layer.profiles.web.cache", "--add-entry", "key=pip", "--layer", "project")
+	out, _, err := execute(t, "settings", "set", "layer.templates.web.cache", "--add-entry", "key=pip", "--layer", "project")
 	if err == nil {
 		t.Fatalf("a cache entry of the layer was written:\n%s", out)
 	}
@@ -573,25 +573,25 @@ func TestSettingsSetLayerCacheEntryIsRefusedByTheKeyFieldRule(t *testing.T) {
 
 // settingsLayerObject is the published object the tests below compare this
 // machine's file with: the layer every other layer test in this package uses,
-// so the two sides differ in one registry key (default_profile) and nothing
+// so the two sides differ in one registry key (default_template) and nothing
 // else.
 const settingsLayerObject = testProjectLayer
 
 // settingsLayerOwnFileBody is this machine's own layer file for the budget
 // fixture's project, under the header settingsLayerOwnLayerFile writes:
-// settingsLayerObject with the profile the project defaults to changed, which
+// settingsLayerObject with the template the project defaults to changed, which
 // is the edit the state this read exists for is about. The header is written by
 // the helper, so the body carries no version:, project: or gcp_project: of its
 // own — one file with two of each is a file no reader accepts.
 const settingsLayerOwnFileBody = `defaults:
   git: { provider: github }
   agent: {}
-profiles:
+templates:
   svc:
     commands: { build: sh build.sh, test: sh test.sh }
   web:
     commands: { build: sh build-web.sh }
-default_profile: web
+default_template: web
 `
 
 // settingsLayerOwnFile is that file whole: the bytes the read compares with the
@@ -670,7 +670,7 @@ func settingsLayerBucketUnreachable(t *testing.T) {
 // TestSettingsMarksAPublishedLayerThatIsUnpublished is S4's red step: the
 // layer's rows read this machine's own file — the layer's one store (spec §2.2)
 // — and the STATE says whether what they read is what a run gets. The file's
-// default_profile is `web` while the published object carries `svc`, so the row
+// default_template is `web` while the published object carries `svc`, so the row
 // reads the file's value with WINS project and the state is `unpublished`: the
 // edit reaches runs on the next `fugaro update` and not before (SD3).
 //
@@ -682,7 +682,7 @@ func TestSettingsMarksAPublishedLayerThatIsUnpublished(t *testing.T) {
 	f := settingsLayerPublished(t, settingsLayerObject)
 	path := settingsLayerOwnLayerFile(t, settingsLayerOwnFileBody)
 
-	row := rowOf(t, readSettingsJSON(t, "layer.default_profile"), "layer.default_profile", "project")
+	row := rowOf(t, readSettingsJSON(t, "layer.default_template"), "layer.default_template", "project")
 	if deref(row.Value) != "web" || row.Wins != "project" {
 		t.Errorf("value/wins = %q/%q, want the file's web decided by project: the file is the layer's one store", deref(row.Value), row.Wins)
 	}
@@ -699,14 +699,14 @@ func TestSettingsMarksAPublishedLayerThatIsUnpublished(t *testing.T) {
 	// Published: the object now carries the file's own bytes, so nothing is
 	// waiting for an update.
 	settingsLayerPublish(t, f, settingsLayerOwnFile)
-	row = rowOf(t, readSettingsJSON(t, "layer.default_profile"), "layer.default_profile", "project")
+	row = rowOf(t, readSettingsJSON(t, "layer.default_template"), "layer.default_template", "project")
 	if deref(row.Value) != "web" || row.State != "ok" {
 		t.Errorf("value/state = %q/%q, want web/ok: the object carries what the file says", deref(row.Value), row.State)
 	}
 
 	// --offline: no published value was read, so the comparison is not claimed
 	// and no source names the file (spec §2.5).
-	offline := readSettingsJSON(t, "layer.default_profile", "--offline")
+	offline := readSettingsJSON(t, "layer.default_template", "--offline")
 	for _, s := range offline.Settings {
 		if s.State == stateUnpublished {
 			t.Errorf("%s reads unpublished offline, and --offline read no published value to differ from", s.Key)
@@ -724,8 +724,8 @@ func TestSettingsMarksAPublishedLayerThatIsUnpublished(t *testing.T) {
 	// bucket — but no key is unpublished, because a comparison nobody could make
 	// decides no difference. The source says which of the two it got.
 	settingsLayerBucketUnreachable(t)
-	unread := readSettingsJSON(t, "layer.default_profile")
-	row = rowOf(t, unread, "layer.default_profile", "project")
+	unread := readSettingsJSON(t, "layer.default_template")
+	row = rowOf(t, unread, "layer.default_template", "project")
 	if deref(row.Value) != "web" || row.State != stateOK {
 		t.Errorf("value/state = %q/%q with the bucket unreachable, want the file's web/ok: nothing was compared, so nothing differs", deref(row.Value), row.State)
 	}
@@ -746,8 +746,8 @@ func TestSettingsLayerRowsNameTheLocalFileAndBothShas(t *testing.T) {
 	settingsLayerPublished(t, settingsLayerObject)
 	path := settingsLayerOwnLayerFile(t, settingsLayerOwnFileBody)
 
-	doc := readSettingsJSON(t, "layer.default_profile", "--why")
-	row := rowOf(t, doc, "layer.default_profile", "project")
+	doc := readSettingsJSON(t, "layer.default_template", "--why")
+	row := rowOf(t, doc, "layer.default_template", "project")
 	if row.State != stateUnpublished {
 		t.Fatalf("state = %q, want unpublished: this test is about what the state's sentence says", row.State)
 	}
@@ -778,8 +778,8 @@ func TestSettingsLayerRowsNameTheLocalFileAndBothShas(t *testing.T) {
 func TestSettingsWithNoLocalLayerFileReadsThePublishedOneAndSaysSo(t *testing.T) {
 	settingsLayerPublished(t, settingsLayerObject)
 
-	doc := readSettingsJSON(t, "layer.default_profile")
-	row := rowOf(t, doc, "layer.default_profile", "project")
+	doc := readSettingsJSON(t, "layer.default_template")
+	row := rowOf(t, doc, "layer.default_template", "project")
 	if deref(row.Value) != "svc" || row.Wins != "project" {
 		t.Errorf("value/wins = %q/%q, want the published object's svc decided by project", deref(row.Value), row.Wins)
 	}
@@ -821,8 +821,8 @@ func TestSettingsReadsTheLayerSideWithoutABudgetBackend(t *testing.T) {
 	settingsLayerPublish(t, f, settingsLayerObject)
 	settingsLayerOwnLayerFile(t, settingsLayerOwnFileBody)
 
-	doc := readSettingsJSON(t, "layer.default_profile")
-	row := rowOf(t, doc, "layer.default_profile", "project")
+	doc := readSettingsJSON(t, "layer.default_template")
+	row := rowOf(t, doc, "layer.default_template", "project")
 	if deref(row.Value) != "web" || row.Wins != settings.LayerProject {
 		t.Errorf("value/wins = %q/%q, want the file's web decided by project: the file is what these rows read, and reading it needs no backend", deref(row.Value), row.Wins)
 	}
@@ -847,10 +847,10 @@ func TestSettingsWithALayerFileThatDoesNotParseSaysSo(t *testing.T) {
 	settingsLayerPublished(t, settingsLayerObject)
 	// A layer file without its header, which every reader of one refuses: the
 	// problems name the three keys the anchor needs.
-	path := settingsLayerFileText(t, "default_profile: web\n")
+	path := settingsLayerFileText(t, "default_template: web\n")
 
-	doc := readSettingsJSON(t, "layer.default_profile")
-	row := rowOf(t, doc, "layer.default_profile", "project")
+	doc := readSettingsJSON(t, "layer.default_template")
+	row := rowOf(t, doc, "layer.default_template", "project")
 	if deref(row.Value) != "svc" || row.Wins != settings.LayerProject {
 		t.Errorf("value/wins = %q/%q, want the published object's svc: a file no reader parses states no value to print", deref(row.Value), row.Wins)
 	}
@@ -881,13 +881,13 @@ func TestSettingsWithNoLocalLayerFileAndAnUnreadableObjectSaysWhich(t *testing.T
 	f := settingsCloudFixture(t)
 	settingsLayerBucketUnreachable(t)
 
-	doc := readSettingsJSON(t, "layer.default_profile")
+	doc := readSettingsJSON(t, "layer.default_template")
 	// The row is what this project printed before the read looked at all: the
 	// default, with WINS default. `unpublished` is not claimed — nothing was
 	// compared — and the reason the comparison could not be made is on the
 	// layer's own source rather than on each of its rows: one sentence beside
 	// the layer, which is the shape the two cloud sources already have.
-	row := rowOf(t, doc, "layer.default_profile", "project")
+	row := rowOf(t, doc, "layer.default_template", "project")
 	if row.Wins != "default" || row.State != stateOK {
 		t.Errorf("wins/state = %q/%q, want default/ok: no layer decided this key, and the reason is the source's", row.Wins, row.State)
 	}

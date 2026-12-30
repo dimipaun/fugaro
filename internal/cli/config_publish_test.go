@@ -97,7 +97,7 @@ func TestPublishRefusesExecutableChangeWithoutFlag(t *testing.T) {
 	noAgentSession(t)
 	_, errOut, err := execute(t, "config", "publish", layerFile(t, testProjectLayer))
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "run again with --executable-changes") ||
-		!strings.Contains(errOut, "EXECUTABLE CHANGES") || !strings.Contains(errOut, `profile svc: commands.test: "" -> "sh test.sh"`) {
+		!strings.Contains(errOut, "EXECUTABLE CHANGES") || !strings.Contains(errOut, `template svc: commands.test: "" -> "sh test.sh"`) {
 		t.Fatalf("stderr %q, err %v", errOut, err)
 	}
 	if bucketText(t, f, config.ReposKey) != "" {
@@ -144,45 +144,45 @@ func TestPublishRefusesAnInvalidLayer(t *testing.T) {
 	}
 }
 
-// TestConfigPublishRefusesAProfileSecretWithNoEntry: a profile secret's name
+// TestConfigPublishRefusesATemplateSecretWithNoEntry: a template secret's name
 // must have a workflow_secrets entry in the owner's config, or the value
 // reaches no repository (R8). The publish refuses it, naming the entry to add,
 // and the same layer publishes once the entry is there.
-func TestConfigPublishRefusesAProfileSecretWithNoEntry(t *testing.T) {
+func TestConfigPublishRefusesATemplateSecretWithNoEntry(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, "")
 	noAgentSession(t)
-	layer := layerWithProfiles(t, "    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n")
+	layer := layerWithTemplates(t, "    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n")
 	_, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, layer))
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "workflow_secrets.nexus-username") {
 		t.Fatalf("err = %v", err)
 	}
 	if bucketText(t, f, config.ReposKey) != "" {
-		t.Fatal("a profile secret with no workflow_secrets entry was published")
+		t.Fatal("a template secret with no workflow_secrets entry was published")
 	}
 	f.appendConfig(t, "workflow_secrets:\n  nexus-username: { allow_data_to: [acme/app] }\n")
 	if _, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, layer)); err != nil {
-		t.Fatalf("a covered profile secret was refused: %v", err)
+		t.Fatalf("a covered template secret was refused: %v", err)
 	}
 }
 
-// TestConfigPublishSkewLineForProfileSecrets: a layer that declares a profile
+// TestConfigPublishSkewLineForTemplateSecrets: a layer that declares a template
 // secret is refused whole by a Fugaro one release behind, so the publish says
 // so once, after the write (D4030).
-func TestConfigPublishSkewLineForProfileSecrets(t *testing.T) {
+func TestConfigPublishSkewLineForTemplateSecrets(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, "")
 	noAgentSession(t)
 	f.appendConfig(t, "workflow_secrets:\n  nexus-username: { allow_data_to: [acme/app] }\n")
-	layer := layerWithProfiles(t, "    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n")
+	layer := layerWithTemplates(t, "    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n")
 	_, errOut, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, layer))
 	if err != nil {
 		t.Fatalf("config publish: %v\n%s", err, errOut)
 	}
-	if !strings.Contains(errOut, layerProfileSecretsSkew) {
-		t.Fatalf("no skew line for profile secrets: %q", errOut)
+	if !strings.Contains(errOut, layerTemplateSecretsSkew) {
+		t.Fatalf("no skew line for template secrets: %q", errOut)
 	}
 }
 

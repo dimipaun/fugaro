@@ -574,10 +574,10 @@ func TestDocsRepoImageRemovalCountsTheRemovedSurfaces(t *testing.T) {
 		}},
 		{"../../internal/settings/registry.go", &registryRows, []*regexp.Regexp{
 			regexp.MustCompile(`^\s*"workflows\.\*\.` + rirKeysRE.String() + `"`),
-			regexp.MustCompile(`layerRow\("profiles\.\*\.` + rirKeysRE.String() + `"`),
+			regexp.MustCompile(`layerRow\("templates\.\*\.` + rirKeysRE.String() + `"`),
 		}},
 		{"../../schemas/settings.schema.json", &schemaMembers, []*regexp.Regexp{
-			regexp.MustCompile(`^\s*"(?:workflows|layer\.profiles|profiles)\.\*\.` + rirKeysRE.String() + `"`),
+			regexp.MustCompile(`^\s*"(?:workflows|layer\.templates|templates)\.\*\.` + rirKeysRE.String() + `"`),
 		}},
 	} {
 		body, err := os.ReadFile(c.path)

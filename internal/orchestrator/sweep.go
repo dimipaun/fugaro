@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -33,6 +34,8 @@ const (
 	// heldLaunchLimit is how long a hold only a person may be able to lift stands
 	// before it is asked about (LaunchHeld.AskPerson).
 	heldLaunchLimit = 24 * time.Hour
+	// unreadLimit is how long upstreams may stay unread before a person is asked.
+	unreadLimit = 30 * time.Minute
 	// overduePrefix is the daemon's own: it closes these questions itself.
 	overduePrefix = "overdue-"
 )
@@ -43,6 +46,7 @@ const (
 	WaitStarting = "starting" // an attempt whose run never started
 	WaitRunning  = "running"
 	WaitReview   = "review"
+	WaitUpstream = "upstream" // approved, and its upstream cannot be looked up
 )
 
 // Sweep is what the sweep keeps between cycles and across a restart. A daemon
@@ -119,6 +123,10 @@ func sweepKey(agentID string, w WorkItem) string { return claimKey(agentID, w) +
 // overdueID names one attempt's wait in one state, and starts the id of every
 // question about it.
 func overdueID(agentID string, w WorkItem, state string) string {
+	if state == WaitUpstream {
+		// One index serves every item, so all of them are one question.
+		agentID, w = "", WorkItem{}
+	}
 	sum := sha256.Sum256([]byte(sweepKey(agentID, w) + "\n" + w.RunID + "\n" + strconv.Itoa(w.Attempts)))
 	return overduePrefix + state + "-" + hex.EncodeToString(sum[:6])
 }
@@ -135,7 +143,7 @@ func (x wait) questionID() string {
 
 // overdueShape is questionID's: an item may itself be named overdue-something,
 // and the questions other steps ask about it are not the sweep's.
-var overdueShape = regexp.MustCompile(`^overdue-(ready|starting|running)-[0-9a-f]{12}-[0-9a-z]+(-lost)?$`)
+var overdueShape = regexp.MustCompile(`^overdue-(ready|starting|running|upstream)-[0-9a-f]{12}-[0-9a-z]+(-lost)?$`)
 
 // OverdueQuestion reports whether id is a question the sweep asked.
 func OverdueQuestion(id string) bool { return overdueShape.MatchString(id) }
@@ -327,10 +335,10 @@ func (c *cycle) sweep(ctx context.Context) error {
 			// An item the cycle did not reach is judged only by what is known of
 			// it anyway: its run, or why it was not started.
 			if started := hasOpen && c.reports[it.RunID].Started; !c.fresh || !c.carried[i] && !started && c.why[sweepKey(c.state.AgentID, w)] == nil {
-				for _, state := range []string{WaitReady, WaitStarting, WaitRunning, WaitReview} {
+				for _, state := range []string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitUpstream} {
 					key := overdueID(c.state.AgentID, w, state)
 					live[key] = true
-					if e, ok := was[key]; ok {
+					if e, ok := was[key]; ok && e.Item == w.ID {
 						waiting = append(waiting, e)
 					}
 				}
@@ -478,6 +486,16 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 		default:
 			x.HeldBy, x.Reason = c.heldBy(w.Repo, why), why.Error()
 		}
+		return x, true
+	}
+	if err := c.unreadUpstream[sweepKey(c.state.AgentID, w)]; err != nil {
+		cross := maps.Clone(c.nodeCross[c.at])
+		delete(cross, upstreamWait+w.ID)
+		if _, ok := nextAttempt(c.state, cross, w); !ok {
+			return x, false
+		}
+		x.State, x.deadline, x.Reason = WaitUpstream, unreadLimit, err.Error()
+		x.ask = fmt.Sprintf("Items wait: their upstream runs cannot be looked up: %s. They go on by themselves once it reads.", brief(err.Error()))
 		return x, true
 	}
 	if !c.ready(w) {

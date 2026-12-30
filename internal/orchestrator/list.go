@@ -16,9 +16,11 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -236,4 +238,26 @@ func CachedBriefs(getenv func(string) string, goos string) ([]CachedBrief, error
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
+}
+
+// ReadProjectStates reads the state node of every orchestrator of one project,
+// the project's own first. A node that cannot be read is in the error and takes
+// none of the others with it.
+func ReadProjectStates(ctx context.Context, db ShardDB, project, role string) ([]State, error) {
+	ids, err := NodeIDs(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return id == project || projectOf(id) != project })
+	var states []State
+	var errs []error
+	for _, id := range append([]string{project}, ids...) {
+		s, err := ReadState(ctx, db, id, role)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		states = append(states, s)
+	}
+	return states, errors.Join(errs...)
 }

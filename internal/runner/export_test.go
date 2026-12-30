@@ -634,6 +634,9 @@ func SetMemoryRoot(t *testing.T, dir string) {
 // PublishRequestFile is publishRequestFile, the file an agent's step writes.
 const PublishRequestFile = publishRequestFile
 
+// PublishRequestWarnings is publishRequestWarnings.
+const PublishRequestWarnings = publishRequestWarnings
+
 // SetEarlyPublishLimit bounds an early publish to d for the rest of t.
 func SetEarlyPublishLimit(t *testing.T, d time.Duration) {
 	prev := earlyPublishLimit
@@ -648,4 +651,22 @@ func SetPublishGrace(t *testing.T, d time.Duration) time.Duration {
 	publishGrace = d
 	t.Cleanup(func() { publishGrace = prev })
 	return prev
+}
+
+// FailPersonCheck makes every read of the check for people's commits fail with
+// err for the rest of t, and counts them.
+func FailPersonCheck(t *testing.T, err error) (reads func() int) {
+	n, u, w := 0, undone, worktreeTree
+	undone = func(*gitops.Repo, context.Context, []string, string, string, string) ([]gitops.UndoneChange, error) {
+		n++
+		return nil, err
+	}
+	worktreeTree = func(*gitops.Repo, context.Context) (string, error) { n++; return "", err }
+	t.Cleanup(func() { undone, worktreeTree = u, w })
+	return func() int { return n }
+}
+
+// UndoneRefusal is the reason of a refused push that undid commit in path.
+func UndoneRefusal(commit, path string) string {
+	return (&run{}).undoneRefusal("undid", commit, path, false).Error()
 }

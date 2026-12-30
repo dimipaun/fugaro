@@ -64,7 +64,7 @@ type resolvedFile struct {
 var getenvOS = os.Getenv
 
 // layerRead reads the canonical object, or the one under its old name while
-// the move is owed, so a resolve sees the profiles and floors until then; tests
+// the move is owed, so a resolve sees the templates and floors until then; tests
 // replace it.
 var layerRead = func(ctx context.Context, b *blobx.Bucket) ([]byte, int64, error) {
 	data, gen, err := b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)

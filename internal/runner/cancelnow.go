@@ -20,17 +20,21 @@ const (
 	settlePoll    = 500 * time.Millisecond
 )
 
-// push is the one way a run's commits leave it: refused after a cancel --now,
-// and on the record before and after, so a run killed at any point of it does
+// push is the one way a run's commits leave it: refused after a cancel --now or
+// over a person's commit (errUndone), and on the record before and after, so a run killed at any point of it does
 // not read as one that pushed nothing. ctx is the one do pushes under.
 func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	if r.cancelNow(ctx) {
 		return errCancelNow
 	}
-	r.recordCarried(ctx, sha)
+	kept, dropped, err := r.checkPersonCommits(ctx, sha)
+	if err != nil {
+		return err
+	}
+	r.recordCarried(kept, dropped)
 	r.rec.PushingHead = sha
 	r.save(ctx)
-	err := do()
+	err = do()
 	landed := err == nil
 	if err != nil && ctx.Err() != nil {
 		var serr error

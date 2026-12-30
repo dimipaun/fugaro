@@ -31,7 +31,7 @@ func settingsMetaLayerKey(key string) bool {
 }
 
 // settingsMetaLayerFamily is every key of the family, in key order: the
-// spellings settingsGenericKeys names — the profiles, the A/B keys, the jobs
+// spellings settingsGenericKeys names — the templates, the A/B keys, the jobs
 // and the entry blocks a write adds a member to — together with every registry
 // row the family's prefixes reach (layer.defaults., layer.governance.). The
 // rows are read rather than listed, so a key added to the registry and to the
@@ -82,7 +82,7 @@ func TestSettingsMetaLayerComplete(t *testing.T) {
 			if strings.Contains(strings.TrimSuffix(m.Description, "."), ". ") {
 				t.Errorf("the description %q is more than one sentence", m.Description)
 			}
-			want := settings.GroupProfiles
+			want := settings.GroupTemplates
 			if strings.HasPrefix(key, "workflows.") {
 				want = settings.GroupWorkflows
 			}
@@ -290,14 +290,14 @@ func settingsMetaLayerReparse(t *testing.T, key string, value any) error {
 // against: a repository's own file for workflows.*, the project layer for
 // layer.*, each with the anchors its loader requires and one concrete name
 // where the registry's row carries a `*` (web for a workflow, svc for a
-// profile).
+// template).
 //
 // The document holds only the key under test, which is what makes the decode
 // the answer about that key: a value it takes, or a problem that names it. The
-// two paths whose `*` is a list entry rather than a name — a profile's cache
+// two paths whose `*` is a list entry rather than a name — a template's cache
 // and the rigor rules of defaults.rigor.areas — are written whole, because
 // those readers judge the entry's other keys together with the one under test
-// (validateProfile's cache rule, rigor.Area.Validate), so a half-written entry
+// (validateTemplate's cache rule, rigor.Area.Validate), so a half-written entry
 // would answer about the missing key instead.
 func settingsMetaLayerDoc(t *testing.T, key string, value any) (settingsTarget, []byte) {
 	t.Helper()
@@ -357,7 +357,7 @@ func settingsMetaLayerPath(rest, name string) []string {
 }
 
 // settingsMetaLayerSet puts value at path, the two list-shaped paths written
-// whole: one rigor rule and a profile's cache entry.
+// whole: one rigor rule and a template's cache entry.
 func settingsMetaLayerSet(doc map[string]any, path []string, value any) {
 	// Areas is a list of rules, and Area.Validate reads the name and the match
 	// before it reaches the level, so the rule is written whole and the field
@@ -368,12 +368,12 @@ func settingsMetaLayerSet(doc map[string]any, path []string, value any) {
 		settingsMetaLayerPut(doc, []string{"defaults", "rigor", "areas"}, []any{rule})
 		return
 	}
-	// A profile's cache is a list of entries, and validateProfile refuses one
+	// A template's cache is a list of entries, and validateTemplate refuses one
 	// that names no file or no path, so both members are written.
-	if len(path) == 5 && path[0] == "profiles" && path[2] == "cache" {
+	if len(path) == 5 && path[0] == "templates" && path[2] == "cache" {
 		entry := map[string]any{"key": []any{"go.sum"}, "paths": []any{"go/pkg/mod"}}
 		entry[path[4]] = value
-		settingsMetaLayerPut(doc, []string{"profiles", path[1], "cache"}, []any{entry})
+		settingsMetaLayerPut(doc, []string{"templates", path[1], "cache"}, []any{entry})
 		return
 	}
 	settingsMetaLayerPut(doc, path, value)

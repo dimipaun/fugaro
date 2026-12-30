@@ -1,6 +1,6 @@
 version: 1
 project: aurora
 gcp_project: proj-1234
-profile: node-web
+template: node-web
 workflows:
-  api: { profile: java-service }
+  api: { template: java-service }

@@ -53,10 +53,10 @@ func TestTestSelection(t *testing.T) {
 	}
 }
 
-// The key is the repository's own: a project profile may not turn it on.
-func TestTestSelectionNotInProfile(t *testing.T) {
-	const layer = "version: 1\nproject: example\ngcp_project: example-1a2b3c\nprofiles:\n  p:\n    test_selection: {}\n"
+// The key is the repository's own: a project template may not turn it on.
+func TestTestSelectionNotInTemplate(t *testing.T) {
+	const layer = "version: 1\nproject: example\ngcp_project: example-1a2b3c\ntemplates:\n  p:\n    test_selection: {}\n"
 	if _, ps := ParseProjectRepos([]byte(layer), ReposAnchor{Project: "example", GCPProject: "example-1a2b3c"}); len(ps) == 0 {
-		t.Error("a profile set test_selection")
+		t.Error("a template set test_selection")
 	}
 }

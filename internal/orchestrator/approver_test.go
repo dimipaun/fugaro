@@ -135,3 +135,24 @@ func TestStalledStepLeavesATeammatesItem(t *testing.T) {
 		}
 	}
 }
+
+func TestATeammatesRunTakesNoneOfMySlots(t *testing.T) {
+	now := o6Now()
+	theirs, attempt := o6FailedItem("wi-1", now.Add(-time.Hour), now.Add(-30*time.Minute))
+	theirs.Phase = orchestrator.PhaseRunning
+	attempt.Outcome = ""
+	mine := workItemOf("wi-2")
+	mine.Approved = &orchestrator.Approval{By: "me", At: now.Add(-time.Minute), SpecDigest: orchestrator.SpecDigest(mine), Attempts: orchestrator.ApprovalAttempts}
+	for _, tc := range []struct {
+		me   []string
+		want int
+	}{{[]string{"me"}, 1}, {[]string{"me", "owner"}, 0}} {
+		h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{theirs, mine}, []orchestrator.Intent{attempt}), now, "20261107-120500-ff01")
+		h.tick.Caps.MaxRunning = 1
+		h.tick.Caps.Approvers = tc.me
+		h.step()
+		if w, _ := h.state().Item("wi-2"); w.Attempts != tc.want {
+			t.Errorf("as %v the cycle started wi-2 %d time(s), want %d", tc.me, w.Attempts, tc.want)
+		}
+	}
+}

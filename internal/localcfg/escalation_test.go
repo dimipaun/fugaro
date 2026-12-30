@@ -216,7 +216,7 @@ func TestEscalationKeysRefusedInProjectLayer(t *testing.T) {
 	for _, doc := range []string{
 		escalationLayerHead + "escalation:\n  r2_after_hours: 6\n",
 		escalationLayerHead + "defaults:\n  escalation:\n    ready_drafts: true\n",
-		escalationLayerHead + "profiles:\n  web:\n    escalation:\n      r2_coder: strongest\n",
+		escalationLayerHead + "templates:\n  web:\n    escalation:\n      r2_coder: strongest\n",
 	} {
 		_, ps := config.ParseProjectRepos([]byte(doc), config.ReposAnchor{})
 		if !strings.Contains(problemText(ps), "escalation") {

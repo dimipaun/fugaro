@@ -1268,6 +1268,8 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		// A local run has no duplicate to tell apart: its record is its own.
 		owned: d.Execution == "",
 	}
+	// Runs after the last save, which the deferred function below makes.
+	defer r.removeEarlyCheckout()
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("panic: %v", p)
@@ -5726,6 +5728,7 @@ func (r *run) agentLoop(ctx context.Context) {
 			r.noteSession(req, res)
 			r.countTokens(res)
 		}
+		r.noteImplemented(ctx)
 		if !ok || r.capReached() {
 			return
 		}
@@ -7097,8 +7100,8 @@ func stageTimeoutKey(stage string) string {
 //
 // Source is the layer the run's own timeouts.stage came from, which is the
 // bound actually in force: the project layer's governance (the ceiling) when
-// its profile set it, the branch when either file set it, and the branch as
-// well when neither did — workflows.*.timeouts.stage is InProfile | InRepo, so
+// its template set it, the branch when either file set it, and the branch as
+// well when neither did — workflows.*.timeouts.stage is InTemplate | InRepo, so
 // the common case, Fugaro's own 40m default, has no layer that set it and is
 // recorded as the branch's, the layer the run's file would have said it in.
 // Value is the bound the layer in From asked for. From is the layer the

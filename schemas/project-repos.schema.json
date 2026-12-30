@@ -2,19 +2,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/project-repos.schema.json",
   "title": "fugaro/project-repos.yaml",
-  "description": "A Fugaro project's layer: project-wide defaults and workflow profiles for every repository whose fugaro.yaml names the project and its gcp_project. See docs/repo-settings.md.",
+  "description": "A Fugaro project's layer: project-wide defaults and workflow templates for every repository whose fugaro.yaml names the project and its gcp_project. See docs/repo-settings.md.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "project", "gcp_project"],
   "allOf": [
     {
       "if": { "required": ["version"], "properties": { "version": { "const": 2 } } },
-      "then": { "properties": { "profiles": { "additionalProperties": { "properties": { "commands": { "$ref": "#/$defs/commandsV2" } } } } } },
-      "else": { "properties": { "profiles": { "additionalProperties": { "properties": { "commands": { "$ref": "#/$defs/commandsV1" } } } } } }
+      "then": { "properties": { "templates": { "additionalProperties": { "properties": { "commands": { "$ref": "#/$defs/commandsV2" } } } } } },
+      "else": { "properties": { "templates": { "additionalProperties": { "properties": { "commands": { "$ref": "#/$defs/commandsV1" } } } } } }
     }
   ],
   "properties": {
-    "version": { "enum": [1, 2], "description": "The project-layer version. Version 1 writes each of a profile's six commands as a string; version 2 writes them as lists of lines (R2, R4). A layer moves to version 2 by setting this key and publishing; this release's update does not rewrite it." },
+    "version": { "enum": [1, 2], "description": "The project-layer version. Version 1 writes each of a template's six commands as a string; version 2 writes them as lists of lines (R2, R4). A layer moves to version 2 by setting this key and publishing; this release's update does not rewrite it." },
     "project": { "type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$" },
     "gcp_project": { "type": "string", "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$" },
     "defaults": {
@@ -118,12 +118,12 @@
         }
       }
     },
-    "profiles": {
+    "templates": {
       "type": "object",
       "propertyNames": { "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$" },
-      "additionalProperties": { "$ref": "#/$defs/profile" }
+      "additionalProperties": { "$ref": "#/$defs/template" }
     },
-    "default_profile": { "type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$" },
+    "default_template": { "type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$" },
     "preflight": {
       "type": "array",
       "items": { "type": "string", "pattern": "\\S" },
@@ -249,7 +249,7 @@
       "type": "object",
       "additionalProperties": false,
       "dependentRequired": { "fix": ["lint"] },
-      "description": "A version-1 profile's commands: each of the six is one string. A version-2 layer writes them as lists of lines instead (R2, R4), and the version the layer carries decides which shape is read.",
+      "description": "A version-1 template's commands: each of the six is one string. A version-2 layer writes them as lists of lines instead (R2, R4), and the version the layer carries decides which shape is read.",
       "properties": {
         "build": { "type": "string" },
         "test": { "type": "string", "minLength": 1 },
@@ -265,7 +265,7 @@
       "type": "object",
       "additionalProperties": false,
       "dependentRequired": { "fix": ["lint"] },
-      "description": "A version-2 profile's commands: each of the six is a list of lines, run in sequence and stopping at the first that fails, a single command being a one-item list (R1, R2). test needs at least one line; on build, lint, fix, render and probe an empty list clears a command the profile sets (D3954). A string is refused, and the one-line fix is `build: make` → `build: [make]`.",
+      "description": "A version-2 template's commands: each of the six is a list of lines, run in sequence and stopping at the first that fails, a single command being a one-item list (R1, R2). test needs at least one line; on build, lint, fix, render and probe an empty list clears a command the template sets (D3954). A string is refused, and the one-line fix is `build: make` → `build: [make]`.",
       "properties": {
         "build": {
           "oneOf": [
@@ -298,7 +298,7 @@
     "commandListOptional": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
-      "description": "The lines of an optional command (R2), each non-empty; the list may be empty, which clears a command the profile sets (D3954). An item is shell text and may span lines (D3952)."
+      "description": "The lines of an optional command (R2), each non-empty; the list may be empty, which clears a command the template sets (D3954). An item is shell text and may span lines (D3952)."
     },
     "shardList": {
       "type": "array",
@@ -327,7 +327,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "run"],
-      "description": "One named test shard (docs/test-shards §1): Run runs when its conditions (When) match, with the shard's own reports and rerun syntax over the profile's. name is unique in its workflow.",
+      "description": "One named test shard (docs/test-shards §1): Run runs when its conditions (When) match, with the shard's own reports and rerun syntax over the template's. name is unique in its workflow.",
       "properties": {
         "name": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$" },
         "run": { "$ref": "#/$defs/commandListRequired" },
@@ -473,13 +473,13 @@
       }
     },
     "duration": { "type": "string", "minLength": 2, "pattern": "^([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?$" },
-    "profile": {
+    "template": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "description": { "type": "string", "maxLength": 200, "pattern": "^[^\\r\\n]*$" },
         "base": { "not": {}, "$comment": "not: {} forbids this key outright (matches nothing), including an explicit null: the removed-key tombstone idiom (6x across fugaro.schema.json and project-repos.schema.json: base, image.node and image.jdk), not dead code. It keeps the key documented in an editor's tooltip (see description) while still refusing any value. Do not delete when touching this key.", "description": "Removed in 0.7.0: delete it and declare runtimes in mise.toml (docs/base-image-migration.md)" },
-        "checkout": { "enum": ["baked", "clone", "shared"], "description": "The same three values as fugaro.schema.json's workflows.*.checkout. The key is retired: it still loads and validation still judges a bad value, but ParseProjectLayer drops it from the tree Resolve merges, so a profile's checkout decides nothing." },
+        "checkout": { "enum": ["baked", "clone", "shared"], "description": "The same three values as fugaro.schema.json's workflows.*.checkout. The key is retired: it still loads and validation still judges a bad value, but ParseProjectLayer drops it from the tree Resolve merges, so a template's checkout decides nothing." },
         "image": {
           "type": "object",
           "additionalProperties": false,
@@ -497,7 +497,7 @@
           }
         },
         "commands": {
-          "description": "A profile's commands. Their shape is the layer's version: version 1 writes each as a string, version 2 as a list of lines (R2, R4). The document-level version rule the root allOf carries reads one shape or the other; this base accepts both so that rule is what decides."
+          "description": "A template's commands. Their shape is the layer's version: version 1 writes each as a string, version 2 as a list of lines (R2, R4). The document-level version rule the root allOf carries reads one shape or the other; this base accepts both so that rule is what decides."
         },
         "cache": {
           "type": "array",
@@ -525,9 +525,12 @@
               "names": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9-]+$" } },
               "build": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
               "version": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
-              "publish_at": { "enum": ["on_request", "ready"] },
-              "secrets": { "$ref": "#/$defs/profile/properties/secrets" }
-            }
+              "released": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+              "publish_at": { "enum": ["", null, "on_request", "ready"], "description": "When it is published: ready (once the run is ready; also empty, null or absent) or on_request (when the agent asks, too), which refuses a file: true secret." },
+              "secrets": { "$ref": "#/$defs/template/properties/secrets" }
+            },
+            "if": { "required": ["publish_at"], "properties": { "publish_at": { "const": "on_request" } } },
+            "then": { "properties": { "secrets": { "items": { "properties": { "file": { "not": { "const": true } } } } } } }
           }
         },
         "secrets": {

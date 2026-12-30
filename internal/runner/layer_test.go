@@ -12,7 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
-// runnerLayer's profile app is the fixture's workflow app, minus its
+// runnerLayer's template app is the fixture's workflow app, minus its
 // secrets, which the fixture's repository file declares itself.
 const runnerLayer = `version: 1
 project: aurora
@@ -20,7 +20,7 @@ gcp_project: proj-1234
 defaults:
   git: { provider: github }
   agent: { review_rounds: 2, models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
-profiles:
+templates:
   app:
     commands:
       build: sh build.sh
@@ -28,17 +28,17 @@ profiles:
       rerun_failed: { command: sh test.sh, each: "{id}" }
       reports: ["build/test-results/*.xml"]
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
-default_profile: app
+default_template: app
 `
 
-// layeredRepo names profile app and adds the fixture's repo-only secret.
+// layeredRepo names template app and adds the fixture's repo-only secret.
 const layeredRepo = `version: 1
 project: aurora
 gcp_project: proj-1234
 agent: { auth: api-key }
 workflows:
   app:
-    profile: app
+    template: app
     secrets:
       - { name: fixture-fails, env: FIXTURE_FAILS_FILE }
 `
@@ -163,7 +163,7 @@ gcp_project: proj-1234
 defaults:
   git: { provider: github }
   agent: { review_rounds: 4, models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
-profiles:
+templates:
   app:
     commands:
       build: sh build.sh
@@ -171,7 +171,7 @@ profiles:
       rerun_failed: { command: sh test.sh, each: "{id}" }
       reports: ["build/test-results/*.xml"]
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
-default_profile: app
+default_template: app
 `
 
 // Review Focus 1 (Task 7 follow-up): a follow-up resolves fugaro.yaml at
