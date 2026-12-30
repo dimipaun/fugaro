@@ -162,6 +162,12 @@ func (s *cfgSession) base(ctx context.Context, d *cfgDoc) (data []byte, known bo
 	data, err = cfgReadGeneration(ctx, s.b, d.key, gen)
 	switch {
 	case err == nil:
+		// History, not a config in use: with its old names, both keys would read
+		// as changed on both sides.
+		if d.name == docLayer {
+			return historyRepos(data), true, nil
+		}
+		data, _, _ = renamedProjectConfig(data)
 		return data, true, nil
 	case errors.Is(err, blobx.ErrNotExist), errors.Is(err, blobx.ErrNoGenerations):
 		return nil, false, nil
@@ -570,6 +576,10 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if err := s.check(d, d.theirs); err != nil {
 		return nil, err
 	}
+	theirs := currentRepos(d.theirs)
+	if d.name == docProject {
+		theirs = currentProject(d.theirs)
+	}
 	base, known, err := s.base(ctx, d)
 	if err != nil {
 		return nil, err
@@ -584,18 +594,17 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 		return nil, err
 	}
 	if d.name == docLayer && !d.hasOurs {
-		return &pullPlan{d: d, merged: d.theirs}, nil
+		return &pullPlan{d: d, merged: theirs}, nil
 	}
 	if _, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docLayer && perr != nil && !toOurs {
 		// Nothing says which side a key was removed on, so the pull is the
 		// published layer whole; the file it replaces is backed up.
-		return &pullPlan{d: d, ours: ours, merged: d.theirs, replaces: true}, nil
+		return &pullPlan{d: d, ours: ours, merged: theirs, replaces: true}, nil
 	}
 	mine := ours
 	if d.name == docLayer {
 		mine, _, _ = retiredKeysRemoved(ours, config.InProject)
 	}
-	theirs := d.theirs
 	if baseGen, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docProject && known && perr == nil {
 		theirs = guardMovedKeys(ctx, s.b, baseGen, base, ours, theirs, s.warnLine)
 	}

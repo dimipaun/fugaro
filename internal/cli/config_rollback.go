@@ -95,6 +95,12 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 		}
 	}
 	if err := s.restorable(d, old); err != nil {
+		if errors.Is(err, errBeforeRename) {
+			// The published one has the old name too: there is no later one to choose.
+			if now, _, rerr := s.b.ReadMaxStrict(ctx, d.key, d.limit); rerr == nil && errors.Is(s.restorable(d, now), errBeforeRename) {
+				err = errors.New("is from before the rename: run fugaro update")
+			}
+		}
 		return userErr("nothing was published: generation %d %s", gen, err)
 	}
 	if err := settingsAccessGate(ctx, s.lc, "fugaro config rollback"); err != nil {

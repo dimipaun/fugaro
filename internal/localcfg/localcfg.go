@@ -3065,6 +3065,12 @@ func Parse(data []byte) (c *Config, err error) {
 }
 
 func parse(data []byte) (*Config, error) {
+	if config.ReadsOldNames() {
+		var err error
+		if data, err = RenameOldKeys(data); err != nil {
+			return nil, fmt.Errorf("local config: %w", err)
+		}
+	}
 	var top map[string]yaml.Node
 	if yaml.Unmarshal(data, &top) == nil {
 		if _, ok := top["project"]; ok {

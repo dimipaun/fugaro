@@ -176,6 +176,10 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	}
 
 	res.Published = theirs
+	// What is published is compared by its own bytes, and merged by the names
+	// this command reads.
+	published := theirs
+	theirs = currentProject(theirs)
 	// base is what this machine last published or pulled; resolution is how a
 	// key that differs on both sides is settled when no flag did it.
 	var base []byte
@@ -210,6 +214,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		case err != nil:
 			return res, gen, false, bucketErr("gs://"+a.Bucket, "reading "+infra.ProjectConfigObject+" at generation "+lc.ProjectConfigGeneration, err)
 		}
+		base, _, _ = renamedProjectConfig(base) // history, as cfgSession.base
 		baseBad = checkProjectDocument(base, a) != nil
 	}
 
@@ -241,7 +246,6 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		}
 		res.LostBase = gen
 	}
-	published := theirs
 	if baseGen > 0 && !lost {
 		theirs = guardMovedKeys(ctx, b, baseGen, base, ours, theirs, warn)
 	}
@@ -294,7 +298,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	projectPublishRace(ctx, b)
 	var newGen int64
 	if exists {
-		newGen, err = b.ReplaceIfType(ctx, infra.ProjectConfigObject, merged, "application/yaml", gen, theirs)
+		newGen, err = b.ReplaceIfType(ctx, infra.ProjectConfigObject, merged, "application/yaml", gen, published)
 	} else {
 		newGen, err = b.Create(ctx, infra.ProjectConfigObject, merged, "application/yaml")
 	}
@@ -1011,7 +1015,10 @@ func checkProjectDocument(data []byte, a SharedAnchor) error {
 // publishedProjectWhy ends a refusal of the published project config: the
 // reason and what fixes it.
 func publishedProjectWhy(err error) string {
+	old := new(config.OldNameError)
 	switch {
+	case errors.As(err, &old):
+		return ": " + old.Error() + "; fugaro config rollback restores a valid one"
 	case errors.Is(err, localcfg.ErrOldJobShapes):
 		return ": " + localcfg.ErrOldJobShapes.Error()
 	case errors.Is(err, errProjectNewer):

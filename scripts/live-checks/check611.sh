@@ -8,7 +8,7 @@
 # repository and reads back:
 #
 #   * the checkout: Bitbucket origin, its installation (`fugaro doctor --json`),
-#     every workflow `checkout: baked` and no `profiles:` key;
+#     every workflow `checkout: baked` and no `job_shapes:` key;
 #   * the published policy: it admits the repository, a profile serves it, the
 #     budget mode is set and `bitbucket_token` brokers it (`proxy: true`);
 #   * the launch: a `fugaro-p-…` job that `gcloud run jobs list` carries, as the
@@ -521,9 +521,10 @@ elif cmd == "policy":
     if not isinstance(policy, dict):
         policy = {}
     project = policy.get("allow_repos") or []
-    profiles = policy.get("profiles") or {}
+    # `fugaro update` always publishes the block: without it nothing below was measured.
+    profiles = policy.get("job_shapes")
     if not isinstance(profiles, dict):
-        profiles = {}
+        sys.exit("the published policy has no job_shapes: run fugaro update")
     # A published profile names no provider and no repositories: the project's
     # admission covers every one.
     names = list(profiles) if any_admits(project, canonical) else []
@@ -780,7 +781,7 @@ step_sandbox() {
 }
 
 # step_config: the repository half of the premise — a BAKED workflow and no
-# `profiles:` block — read from the checkout's own resolved config rather than by
+# `job_shapes:` block — read from the checkout's own resolved config rather than by
 # parsing YAML here. A baked repository resolves no shared coding job, which is
 # the case a review has to work on.
 step_config() {
@@ -791,13 +792,13 @@ step_config() {
   fi
   # The literal premise, before the resolved one: a project's profiles are the
   # owner's, written in the project's config and published, never in a repository's
-  # file (localcfg's Profiles says so in one sentence: "They are the owner's to
+  # file (localcfg's JobShapes says so in one sentence: "They are the owner's to
   # write, here, never in fugaro.yaml"). A repository that writes the key anyway is
   # not the sandbox this check is written for.
   local stray
-  stray=$(grep -nE '^[[:space:]]*profiles:' "$SANDBOX/fugaro.yaml" 2>/dev/null | head -n 1 || true)
+  stray=$(grep -nE '^[[:space:]]*job_shapes:' "$SANDBOX/fugaro.yaml" 2>/dev/null | head -n 1 || true)
   if [ -n "$stray" ]; then
-    unmeasured config "the checkout's own fugaro.yaml carries a \`profiles:\` key (${stray}): profiles are the project's to publish, never a repository's. Name a sandbox repository whose fugaro.yaml has no profiles: key and run this check again"
+    unmeasured config "the checkout's own fugaro.yaml carries a \`job_shapes:\` key (${stray}): job shapes are the project's to publish, never a repository's. Name a sandbox repository whose fugaro.yaml has no job_shapes: key and run this check again"
     CONFIG_STOP=yes
     return 0
   fi
@@ -827,7 +828,7 @@ step_config() {
     CONFIG_STOP=yes
     return 0
   fi
-  fact config PASS "${REPO}'s own fugaro.yaml carries no \`profiles:\` key and every one of its ${n} workflow(s) resolves checkout 'baked' (${workflows}): the derived image holds a clone the runner moves into place"
+  fact config PASS "${REPO}'s own fugaro.yaml carries no \`job_shapes:\` key and every one of its ${n} workflow(s) resolves checkout 'baked' (${workflows}): the derived image holds a clone the runner moves into place"
 }
 
 # step_policy: the project half of the premise: the repository is admitted, a
@@ -846,7 +847,7 @@ step_policy() {
     return 0
   fi
   if ! reader policy "$SCRATCH/policy.out" "$REPO" bitbucket >"$SCRATCH/policy.txt" 2>"$SCRATCH/policy.reader.err"; then
-    unmeasured policy "fugaro project policy show --json printed a document this check could not read: what it printed is in $SCRATCH/policy.out"
+    unmeasured policy "fugaro project policy show --json printed a document this check could not read ($(last_lines "$SCRATCH/policy.reader.err")): what it printed is in $SCRATCH/policy.out"
     POLICY_STOP=yes
     return 0
   fi
@@ -1147,7 +1148,7 @@ step_answers() {
 plan() {
   say "CHECK 611 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [read] fugaro doctor --json in ${SANDBOX} — the installation, the project and the region the checkout belongs to"
-  say "  [read] fugaro config show --json — the checkout's workflows (every one has to resolve checkout: baked) and the absence of a profiles: key"
+  say "  [read] fugaro config show --json — the checkout's workflows (every one has to resolve checkout: baked) and the absence of a job_shapes: key"
   say "  [read] fugaro project policy show --json — the project's admission, a profile that serves the repository, the budget mode and the Bitbucket token's brokering"
   say "  [network, read-only] gcloud run jobs list — the fugaro-p-… jobs, and whether the one the review lands on holds a Bitbucket token"
   say "  [network, BILLABLE] ONE review: fugaro review --pr ${PR} — about 25 minutes, its model calls billed"

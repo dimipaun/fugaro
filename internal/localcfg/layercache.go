@@ -37,6 +37,11 @@ func LoadReposCache(getenv func(string) string, project string) (SharedCacheEntr
 	if json.Unmarshal(data, &e) != nil || e.GCPProject == "" || e.Bucket == "" || e.CheckedAt.IsZero() || e.YAML == "" || len(e.YAML) > config.ReposMaxBytes {
 		return SharedCacheEntry{}, false
 	}
+	// A copy kept from before the rename, read as no settings, would hide the
+	// project's security paths. One that cannot be renamed is a copy to refuse.
+	if text, err := config.RenameReposKeys([]byte(e.YAML)); err == nil {
+		e.YAML = string(text)
+	}
 	return e, true
 }
 
@@ -49,6 +54,9 @@ func SaveReposCache(getenv func(string) string, project string, e SharedCacheEnt
 	}
 	if len(e.YAML) > config.ReposMaxBytes {
 		return fmt.Errorf("project layer is %d bytes, over the %d byte cap", len(e.YAML), config.ReposMaxBytes)
+	}
+	if text, err := config.RenameReposKeys([]byte(e.YAML)); err == nil {
+		e.YAML = string(text)
 	}
 	data, err := json.Marshal(e)
 	if err != nil {

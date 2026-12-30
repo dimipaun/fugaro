@@ -234,6 +234,9 @@ func (r *settingsRead) readPublishedLayer(ctx context.Context) (l *config.Projec
 		return nil, 0, oneLineCLI(bucketErrFor(url, "reading "+config.ReposKey, "the project layer of "+r.project, err).Error()), where
 	}
 	parsed, ps := config.ParseProjectRepos(text, config.ReposAnchor{Project: r.project, GCPProject: r.local.GCPProject})
+	if why := renamedRefusal(text, ps); len(ps) > 0 && why != "" {
+		return nil, 0, where + ": " + why, where
+	}
 	if len(ps) > 0 {
 		return nil, 0, fmt.Sprintf("%s is invalid: %s; ask an operator to publish a valid one (%s), or upgrade Fugaro", where, pluginwire.Printable(layerProblemsText(ps)), selfCommand()+" config publish"), where
 	}

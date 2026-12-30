@@ -1706,7 +1706,13 @@ func newBudgetKillCmd(kill bool) *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use: use, Short: short, Long: long, Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error { return runBudgetKill(cmd, &o, kill) },
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if kill {
+				// Stopping spend works whatever the config's keys are called.
+				defer config.ReadOldNames()()
+			}
+			return runBudgetKill(cmd, &o, kill)
+		},
 	}
 	f := cmd.Flags()
 	f.BoolVar(&o.all, "all", false, "the whole project")

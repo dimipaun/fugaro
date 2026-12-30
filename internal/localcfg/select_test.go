@@ -370,3 +370,32 @@ func TestSelectNameWithOneConfig(t *testing.T) {
 		t.Fatalf("--name without Creating: %+v, %v", sel, err)
 	}
 }
+
+// A config that still says profiles counts among the projects that list a
+// repository: the other one is not selected in silence, and the old one is
+// refused by name when it is the only one.
+func TestSelectOriginCountsAConfigOnTheOldNames(t *testing.T) {
+	const lists = "repos:\n  acme/web:\n    provider: github\n    workflows: [fix]\n"
+	const old = "profiles:\n  standard: { cpu: 2, memory: 4Gi }\n"
+	for _, tc := range []struct{ name, aurora, borealis, want string }{
+		{"both list it", lists + old, lists, "aurora, borealis"},
+		{"only the old one", lists + old, "", ErrOldJobShapes.Error()},
+		{"only the new one", old, lists, ""},
+		{"an old one with both names", lists + old + "job_shapes: {}\n", lists, "both set"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			xdg := t.TempDir()
+			getenv := func(k string) string { return map[string]string{"XDG_CONFIG_HOME": xdg}[k] }
+			writeFile(t, filepath.Join(xdg, "fugaro", "projects", "aurora.yaml"), projectYAML("aurora", "aurora-gcp-1")+tc.aurora)
+			writeFile(t, filepath.Join(xdg, "fugaro", "projects", "borealis.yaml"), projectYAML("borealis", "proj-1234")+tc.borealis)
+			sel, _, err := Select(SelectInput{Origin: func() (string, string) { return "github.com", "acme/web" }, Getenv: getenv})
+			if tc.want == "" {
+				if err != nil || sel.Name != "borealis" {
+					t.Errorf("= %+v, %v", sel, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("= %+v, %v, want %q", sel, err, tc.want)
+			}
+		})
+	}
+}

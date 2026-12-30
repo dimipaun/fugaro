@@ -271,9 +271,9 @@ account holds no accessor on it. Check 192 reads that and that a run in the repo
 There is no row for a repository that is not proxied: shared jobs mount no Bitbucket token and a
 repository has no job of its own, so a per-repository job is not something to read.
 
-**What the repository needs first.** Check 192 runs from the proxied repository's own checkout, and that
-repository's `fugaro.yaml` must select a shared profile with `workflows.<name>.job_profile`; without it
-the launch has no shared job to land on.
+**What the repository needs first.** Check 192 runs from the proxied repository's own checkout. Its run lands
+on the shared job of the job shape its workflow names with `workflows.<name>.job_shape`, or of `standard`
+when it names none; the published policy must define that shape.
 
 **Run it from the proxied repository's own checkout** (the directory `fugaro update --repo` was run
 in), or name that directory with `CHECK191_CHECKOUT`. One of its rows is `fugaro doctor`'s
@@ -330,8 +330,8 @@ block's keys are account-axis values, two of which are no Claude account at all,
 `anthropic-api-key--project` or `provider-key--project` admits a run to the project's paid key and
 settles nothing here — and the check stops before any run is launched, naming the `credentials.fallback`
 in force and, under it, whether the working run would be refused or served by the project's paid key
-and the review-only run's pairing refusal in either arm, plus the account's `allow_data_to`, the profile
-that must name it and the owner-run `fugaro project policy publish` that carries it to the node),
+and the review-only run's pairing refusal in either arm, plus the enrolment, the account
+and the owner-run `fugaro project policy publish` that carries both to the node),
 `run-launch` and
 `run-outcome` (the working run reached a final status, succeeded, and the service served its push and
 its pull request — the branch and the number the check leaves for you), the seven refusal rows
@@ -439,14 +439,11 @@ knowing by name:
   a spend it will not launch on. The review-only run is refused in either arm: a review caller's identity
   is paired against this same admission, which the fallback never enters (internal/credsvc's
   `pairReview`), and the ended-identity probe is not part of this reading at all, since its first call is
-  refused as an identity before any route is reached. Either way it is not a reading about the proxy. Add
-  `CHECK191_REPO` to the account's own list in the
-  local config (`claude_accounts.<name>.allow_data_to`, or
-  `project_secrets.claude-oauth-token.allow_data_to` for the default account; `fugaro accounts add
-  <name> --repos owner/name` writes that list and the profile's entry in one step), name that account
-  in the profile the repository's workflow uses (`profiles.<profile>.claude_accounts`), have the owner
-  run `fugaro project policy publish` — the account's `allow_repos` is derived from that config and
-  nothing else writes the node — and run the check again. The node's half is one leg of three: the
+  refused as an identity before any route is reached. Either way it is not a reading about the proxy. Every
+  account serves every enrolled repository, so enrol `CHECK191_REPO` (`fugaro project repos add
+  bitbucket/<workspace>/<repo>`), store a Claude account if the project has none (`fugaro accounts add
+  <name>`), have the owner run `fugaro project policy publish` — the account's `allow_repos` is derived
+  from the enrolled repositories and nothing else writes the node — and run the check again. The node's half is one leg of three: the
   service's admission is the intersection of the account's list with the node's own top-level
   `allow_repos` and the repository child node's `credentials.accounts`, so this row passing does not by
   itself mean a run is served — a repository the project's allow-list has stopped admitting is caught
