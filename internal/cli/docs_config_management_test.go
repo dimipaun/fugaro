@@ -522,8 +522,12 @@ const (
 //
 // P1 of docs/early-publish/ adds one row and none of the named half:
 // `profiles.*.publications.*.publish_at`, written by hand.
+//
+// T1 of docs/craft-skills/ adds eight rows and none of the named half: a
+// craft's `skills` in both files, four keys each, carried by the `agent.` and
+// `layer.defaults.` prefixes.
 const (
-	cfmRegistryRows   = 626
+	cfmRegistryRows   = 634
 	cfmAllowlistNamed = 152
 )
 

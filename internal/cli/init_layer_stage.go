@@ -178,6 +178,12 @@ type layerPlan struct {
 	// recordGen: the file and the object agree and the record is not the
 	// generation the file is written from.
 	recordGen bool
+	// renameSeed: the published object is on the old names, so the seed is
+	// followed by the publish of its rename: one update is the whole upgrade.
+	renameSeed bool
+	// oldCopies: the object is on the new names and a repository's copy is not,
+	// as an update that stopped before its fan-out leaves them.
+	oldCopies bool
 	// stale: D854's refusal — the published object has moved past the
 	// generation this machine's file was written from, so publishing would
 	// replace someone else's newer layer with this older file.
@@ -304,8 +310,56 @@ func (s *layerStage) plan(ctx context.Context) (*layerPlan, error) {
 			return s.p, nil
 		}
 		s.p, s.err = layerPlanFor(withConfigPin(ctx, s.e.r.pin), s.e.lc, s.rigorMode())
+		if s.err == nil {
+			s.findOldNames(ctx)
+		}
 	}
 	return s.p, s.err
+}
+
+// findOldNames marks what this update still owes the rename beside the local
+// layer file. Only the owner writes either (D5495).
+func (s *layerStage) findOldNames(ctx context.Context) {
+	p := s.p
+	if !config.ReadsOldNames() || !p.pubExists || p.publish || p.skip != "" {
+		return
+	}
+	if agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" {
+		return
+	}
+	if onOldNames(p.published) {
+		_, ok := p.renamedPublished()
+		p.renameSeed = p.seed && ok
+		return
+	}
+	b, err := openRecordBucket(ctx, p.url)
+	if err != nil {
+		return
+	}
+	defer b.Close()
+	env := &cloudEnv{lc: p.lc, bucket: b}
+	for repo := range p.lc.Repos {
+		slug, err := env.repoSlug(repo, checkoutOf(ctx, repo))
+		if err != nil {
+			continue
+		}
+		data, _, err := b.ReadMax(ctx, config.ReposCopyKey(slug), config.ReposMaxBytes)
+		if err == nil && onOldNames(data) {
+			p.oldCopies = true
+			return
+		}
+	}
+}
+
+// onOldNames is whether repo settings as published still have an old key name.
+func onOldNames(data []byte) bool { return !bytes.Equal(historyRepos(data), data) }
+
+// renamedPublished is the published layer with only its key names changed;
+// false when that is no valid layer. The local config is not asked: an entry a
+// teammate's settings need and this machine lacks is no fault of the rename.
+func (p *layerPlan) renamedPublished() (*config.ProjectRepos, bool) {
+	l, ps := config.ParseProjectRepos(currentRepos(p.published), config.ReposAnchor{Project: p.lc.Name, GCPProject: p.lc.GCPProject})
+	return l, len(ps) == 0
 }
 
 // rigorMode is the wizard's rigor answer this run writes (task W of
@@ -665,6 +719,8 @@ func (s *layerStage) Check(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the layer's level efforts move into the local config's crafts: this run writes %s", p.path)}, nil
 	case p.shell:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("there is no local layer file at %s and this project has published no layer: this run writes the minimal one (version, project, gcp_project)", p.path)}, nil
+	case p.renameSeed:
+		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("there is no local layer file at %s: this run seeds it from the published project layer (generation %d) and publishes its new key names", p.path, p.gen)}, nil
 	case p.seed:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("there is no local layer file at %s: this run seeds it from the published project layer (generation %d)", p.path, p.gen)}, nil
 	case p.stale != nil:
@@ -673,6 +729,8 @@ func (s *layerStage) Check(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the local layer file %s is unpublished: this run publishes it, after your confirmation", p.path)}, nil
 	case p.recordGen:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("this machine's config records %s as the generation its layer file was written from: this run records %d", generationText(p.recorded), p.gen)}, nil
+	case p.oldCopies:
+		return initflow.Status{State: initflow.Todo, Detail: "a repository's copy of the repo settings has old key names: this run writes the copies again"}, nil
 	}
 	return initflow.Status{State: initflow.Done, Detail: fmt.Sprintf("the local layer file %s is the published project layer (generation %d)", p.path, p.gen)}, nil
 }
@@ -710,6 +768,8 @@ func (p *layerPlan) planDetail() string {
 		return "move the layer's level efforts into the local config's crafts"
 	case p.shell:
 		return fmt.Sprintf("write the minimal local layer file at %s (version, project, gcp_project): it is a new file, so nothing is asked", p.path)
+	case p.renameSeed:
+		return fmt.Sprintf("seed %s from the published project layer (generation %d) and publish its new key names", p.path, p.gen)
 	case p.seed:
 		return fmt.Sprintf("seed %s from the published project layer (generation %d), after your confirmation", p.path, p.gen)
 	case p.stale != nil:
@@ -718,6 +778,8 @@ func (p *layerPlan) planDetail() string {
 		return fmt.Sprintf("publish the project layer from %s, after your confirmation", p.path)
 	case p.recordGen:
 		return fmt.Sprintf("record the published project layer's generation (%d) in %s", p.gen, p.configPath)
+	case p.oldCopies:
+		return "write the repositories' copies of the repo settings again, on the new key names"
 	}
 	return fmt.Sprintf("the local layer file is the published project layer (generation %d)", p.gen)
 }
@@ -731,6 +793,33 @@ func (p *layerPlan) planDetail() string {
 // nothing published — and it is the file `fugaro models use` sends the session
 // to `fugaro update` to find. A move of the level efforts is neither.
 func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
+	out, err := s.apply(ctx, env)
+	if err != nil || s.p == nil || !s.p.oldCopies || s.published {
+		return out, err
+	}
+	return s.writeOldCopies(ctx, out)
+}
+
+// writeOldCopies writes the published layer to every repository's copy again.
+func (s *layerStage) writeOldCopies(ctx context.Context, out initflow.Outcome) (initflow.Outcome, error) {
+	l, ok := s.p.renamedPublished()
+	if !ok {
+		return out, nil
+	}
+	b, err := openRecordBucket(ctx, s.p.url)
+	if err != nil {
+		return out, remote(fmt.Errorf("opening %s to write the repositories' copies: %w", s.p.url, err))
+	}
+	defer b.Close()
+	if failed := fanOutLayerSplit(ctx, nil, s.e.r.w, nil, &cloudEnv{lc: s.p.lc, bucket: b}, l, s.p.gen); failed > 0 {
+		return out, remote(fmt.Errorf("%d repository copy(ies) of the repo settings failed (listed above); run %s update again", failed, selfCommand()))
+	}
+	out.Changed = true
+	out.Detail = strings.TrimPrefix(out.Detail+"; wrote the repositories' copies on the new key names", "; ")
+	return out, nil
+}
+
+func (s *layerStage) apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
 	marker := agentMarker(os.Getenv, s.e.r.stdinTerminal())
 	p, err := s.plan(ctx)
 	if err != nil {
@@ -775,6 +864,20 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 		return s.publish(ctx, env, p)
 	case p.shell:
 		return s.writeShell(p)
+	case p.renameSeed:
+		out, err := s.seed(env, p)
+		if err != nil {
+			return out, err
+		}
+		l, ok := p.renamedPublished()
+		if !ok {
+			return out, nil
+		}
+		// From here the plan is the ordinary publish of the file just seeded.
+		p.local, p.l, p.exists, p.seed, p.renameSeed, p.publish = l.Raw, l, true, false, false, true
+		pub, err := s.publish(ctx, env, p)
+		pub.Changed = true
+		return pub, err
 	case p.seed:
 		return s.seed(env, p)
 	case p.stale != nil:
@@ -1076,6 +1179,9 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	}
 	gen, err := publishLayerSplit(ctx, screen, pubLog, b, p.l, false, at, rec, confirm)
 	if errors.Is(err, errExecutableRefused) {
+		if s.publishRename(ctx, b, p, screen, log, fanLog, confirm) {
+			return initflow.Outcome{}, userErr("your changes are not published: review the executable changes above, then run %s config publish --executable-changes", selfCommand())
+		}
 		return initflow.Outcome{}, userErr("nothing was published: review the executable changes above, then run %s config publish --executable-changes", selfCommand())
 	}
 	if err != nil {
@@ -1107,6 +1213,32 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	}
 	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer from %s (generation %d)", p.path, gen),
 		Summary: fmt.Sprintf("published the project layer (generation %d)", gen)}, nil
+}
+
+// publishRename publishes the published layer with only its key names changed,
+// where this machine's executable change was refused: the command that refusal names
+// refuses old names in the bucket, and so would send the person back here. The
+// executable gate judges it as any publish, and nothing of this machine's goes
+// with it: no merge, and no generation recorded for a file it did not come from.
+func (s *layerStage) publishRename(ctx context.Context, b *blobx.Bucket, p *layerPlan, screen, log, fanLog io.Writer, confirm func() error) bool {
+	if !config.ReadsOldNames() || !p.pubExists || !onOldNames(p.published) {
+		return false
+	}
+	l, ok := p.renamedPublished()
+	if !ok {
+		return false
+	}
+	unrecorded := *p.lc
+	unrecorded.LayerGeneration = ""
+	gen, err := publishLayerSplit(ctx, screen, log, b, l, false, &layerAt{old: p.published, gen: p.gen, exists: true}, layerRecord{lc: &unrecorded}, confirm)
+	if err != nil {
+		fmt.Fprintf(screen, "warning: the published repo settings keep their old key names: %s\n", oneLineCLI(err.Error()))
+		return false
+	}
+	s.e.r.pin.layerForward(gen, l.Raw)
+	fmt.Fprintln(screen, "published the new key names in the repo settings, and nothing else")
+	fanOutLayerSplit(ctx, nil, screen, fanLog, &cloudEnv{lc: p.lc, bucket: b}, l, gen)
+	return true
 }
 
 // layerDiffersOnlyAt is whether the one leaf that differs between the published

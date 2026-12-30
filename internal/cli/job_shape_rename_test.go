@@ -43,7 +43,8 @@ func TestOldBucketProjectConfigIsRefused(t *testing.T) {
 		t.Errorf("an agent session's read = %v", err)
 	}
 	before, versions := a.fileText(), a.r.versions()
-	for _, cmd := range []string{"pull", "diff"} {
+	// `config pull` reads them: TestPullSettlesAClashOnTheOldNames.
+	for _, cmd := range []string{"diff"} {
 		out, err := a.run("config", cmd)
 		if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), oldJobShapesRefusal) || strings.Contains(err.Error(), "rollback") {
 			t.Errorf("config %s = %v\n%s", cmd, err, out)
@@ -106,10 +107,10 @@ func TestRollbackBeforeTheRenameIsRefused(t *testing.T) {
 	})
 }
 
-// TestConfigPullOverAnOldFileSaysRunUpdate: a local config that still says
-// profiles is named by every command that selects it, never reported as no
+// TestAnOldFileSaysRunUpdate: a local config that still says profiles is named
+// by every command that selects it but `config pull`, never reported as no
 // project selected, and stays as it was.
-func TestConfigPullOverAnOldFileSaysRunUpdate(t *testing.T) {
+func TestAnOldFileSaysRunUpdate(t *testing.T) {
 	noAgentSession(t)
 	a, _ := newCfgMachines(t)
 	a.use()
@@ -123,7 +124,7 @@ func TestConfigPullOverAnOldFileSaysRunUpdate(t *testing.T) {
 	}
 	t.Chdir(t.TempDir())
 	for _, args := range [][]string{
-		{"config", "pull"}, {"config", "status"}, {"config", "diff"}, {"config", "history"}, {"config", "repos"},
+		{"apply"}, {"config", "status"}, {"config", "diff"}, {"config", "history"}, {"config", "repos"},
 		{"config", "publish"}, {"config", "rollback", "1"}, {"runs", "ls", "--repo", "github/acme/app"},
 	} {
 		out, err := a.run(args...)

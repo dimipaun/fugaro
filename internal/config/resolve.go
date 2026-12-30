@@ -297,6 +297,14 @@ func resolve(data []byte, l *ProjectRepos, refuseLifted, keepRetired bool) (*Con
 	setRepoOwn(out, dropped, droppedTree, tree)
 	applyDefaults(out)
 	tightenFocus(out, tree, layerDefaults(l))
+	// The craft skill lists join here, after Validate, for tightenFocus's
+	// reason: the project's list and the repository's are joined project first,
+	// and the bound is the joined list's and neither file's (R2, F8). Both
+	// trees are the ones the merge read, so a repository's `skills: []` adds
+	// nothing and removes nothing.
+	if ps := tightenCraftSkills(out, tree, layerDefaults(l)); len(ps) > 0 {
+		return nil, nil, annotate(ps, res, templateOf)
+	}
 	res.ConfigSHA256 = out.SHA256()
 	return out, res, nil
 }

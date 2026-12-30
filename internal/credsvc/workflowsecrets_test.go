@@ -1495,6 +1495,26 @@ func TestWorkflowSecretsFromDefaultBranch(t *testing.T) {
 	}
 }
 
+// TestWorkflowSecretsOverAFileOnTheOtherReleasesNames: a run started before an
+// update asks a service of the other release, whose strict read refuses the
+// repository's key names (docs/rename-profile). A call by the secret's name
+// reads no file and is served; one by the variable is refused.
+func TestWorkflowSecretsOverAFileOnTheOtherReleasesNames(t *testing.T) {
+	f := newWorkflowSvc(t)
+	f.files.unreachable = false
+	f.files.yaml = map[string][]byte{testRepo: append(repoYAML(testWorkflow, testWorkflowEnv, testSharedName), "    profile: svc\n"...)}
+
+	if resp, body := f.fetchV2(t, testSharedName); resp.StatusCode != http.StatusOK {
+		t.Errorf("a call by name was answered %d, want the secret: %s", resp.StatusCode, body)
+	}
+	if len(f.files.reads) != 0 {
+		t.Errorf("a call by name read the repository's file: %v", f.files.reads)
+	}
+	if resp, body := f.fetchApp(t, testWorkflowEnv, testAppID); resp.StatusCode == http.StatusOK {
+		t.Errorf("a call by variable was served from a file this release refuses: %s", body)
+	}
+}
+
 // TestWorkflowSecretsIgnoreRunBranch is D3459's other half: the file is read at
 // the repository's DEFAULT branch and never at the branch the run itself pushes
 // (Identity.Branch, the fb claim).

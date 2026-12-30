@@ -235,7 +235,7 @@ func credentialsServiceDeployedChecks(ctx context.Context, lc *localcfg.Config) 
 	// default view prints the first sentence alone (doctorShortFix): it is the
 	// line a reader copies.
 	return []doctorCheck{{ID: id, Severity: "warning",
-		Problem: fmt.Sprintf("the credentials service does not admit the installation's job account. The credentials service %s is deployed and grants no %s to %s: every run of this project runs on the profile job as that one account, so a run on the switch would fail to fetch a model credential. The grant is the project's and it is written once: an ordinary %s writes it for every repository at once",
+		Problem: fmt.Sprintf("the credentials service does not admit the installation's job account. The credentials service %s is deployed and grants no %s to %s: every run of this project runs on the job-shape job as that one account, so a run on the switch would fail to fetch a model credential. The grant is the project's and it is written once: an ordinary %s writes it for every repository at once",
 			infra.CredentialsServiceName, runInvokeRoles[0], pluginwire.Printable(member), selfCommand()+" update"),
 		Fix: "run " + selfCommand() + " update (re-applies the installation root, which grants the installation's job account " + runInvokeRoles[0] + " on the service)"}}
 }

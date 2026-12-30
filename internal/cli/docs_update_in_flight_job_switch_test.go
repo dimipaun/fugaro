@@ -50,7 +50,7 @@ func TestDocsUpdateInFlightDefaultProfilesRowCarriesTheJobSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "job model switch: a paused run resumes on the profile jobs") {
+	if !strings.Contains(string(src), "job model switch: a paused run resumes on the job-shape jobs") {
 		t.Errorf("internal/cli/update_in_flight.go prints no line for the job-model switch %s's default-job-shapes row names: the note is one short line per step that can reach a run (J4)", path)
 	}
 }

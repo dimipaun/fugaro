@@ -942,10 +942,10 @@ func TestUpdateRetiresAProfileJobTheConfigStoppedDeclaring(t *testing.T) {
 	if removed := stateRemovals(t, r); !slices.Contains(removed, wantGone) {
 		t.Errorf("terraform state rm was handed %v; want %s among them", removed, wantGone)
 	}
-	if !strings.Contains(out, "removed 1 retired profile job from Terraform's state; nothing was destroyed") {
+	if !strings.Contains(out, "removed 1 retired job-shape job from Terraform's state; nothing was destroyed") {
 		t.Errorf("the run did not report the state removal:\n%s", out)
 	}
-	if !strings.Contains(out, "retired profile jobs: 1 deleted, 0 left for a later update") {
+	if !strings.Contains(out, "retired job-shape jobs: 1 deleted, 0 left for a later update") {
 		t.Errorf("the run did not report the retirement:\n%s", out)
 	}
 }
@@ -985,7 +985,7 @@ func TestUpdateKeepsAProfileJobARunIsInFlightOn(t *testing.T) {
 	if !strings.Contains(out, "a run in flight is on it, so it is not destroyed; a later update retires it") {
 		t.Errorf("the run did not say why the job stayed:\n%s", out)
 	}
-	if !strings.Contains(out, "retired profile jobs: 0 deleted, 1 left for a later update") {
+	if !strings.Contains(out, "retired job-shape jobs: 0 deleted, 1 left for a later update") {
 		t.Errorf("the run did not report the job it left:\n%s", out)
 	}
 	for _, addr := range stateRemovals(t, r) {
@@ -1020,7 +1020,7 @@ func TestUpdateRetiresAnOrphanedProfileJob(t *testing.T) {
 	if r.run.HasJob(orphan) {
 		t.Errorf("the orphaned %s job is still there; want it retired", orphan)
 	}
-	if !strings.Contains(out, "retired profile jobs: 1 deleted, 0 left for a later update") {
+	if !strings.Contains(out, "retired job-shape jobs: 1 deleted, 0 left for a later update") {
 		t.Errorf("the run did not report the orphan's retirement:\n%s", out)
 	}
 	// Nothing of it is in the state, so nothing of it is there to remove.
@@ -1065,7 +1065,7 @@ func TestUpdateKeepsAProfileJobWhoseEntryThePolicyStoppedNaming(t *testing.T) {
 	if !r.run.HasJob(gone) {
 		t.Errorf("the %s job is gone; want a job a run is on left exactly as it is", gone)
 	}
-	if !strings.Contains(out, "retired profile jobs: 0 deleted, 1 left for a later update") {
+	if !strings.Contains(out, "retired job-shape jobs: 0 deleted, 1 left for a later update") {
 		t.Errorf("the run did not report the job it left:\n%s", out)
 	}
 	for _, addr := range stateRemovals(t, r) {
@@ -1085,7 +1085,7 @@ func TestUpdateKeepsAProfileJobWhoseEntryThePolicyStoppedNaming(t *testing.T) {
 	if r.run.HasJob(gone) {
 		t.Errorf("job %s survives the update after its run ended:\n%s", gone, out)
 	}
-	if !strings.Contains(out, "retired profile jobs: 1 deleted, 0 left for a later update") {
+	if !strings.Contains(out, "retired job-shape jobs: 1 deleted, 0 left for a later update") {
 		t.Errorf("the update after the run ended did not report the retirement:\n%s", out)
 	}
 }
@@ -1433,7 +1433,7 @@ func TestRefinedJobsSkipInAnAgentSession(t *testing.T) {
 	if d := r.run.JobDeletes(); len(d) != 0 {
 		t.Errorf("deleted jobs = %v; a session deletes nothing", d)
 	}
-	if !strings.Contains(out, "retired profile jobs: 1 left out of the plan") {
+	if !strings.Contains(out, "retired job-shape jobs: 1 left out of the plan") {
 		t.Errorf("the update did not name the job it left:\n%s", out)
 	}
 }

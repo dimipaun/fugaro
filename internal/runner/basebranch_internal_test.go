@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -74,5 +75,16 @@ func TestResolveConfigLayerBaseIsOurs(t *testing.T) {
 	}
 	if out.Res.ConfigSHA256 != out.Cfg.SHA256() {
 		t.Errorf("sum = %s, the resolved config's is %s", out.Res.ConfigSHA256, out.Cfg.SHA256())
+	}
+}
+
+// TestATaskStoredWithOldLayerKeysIsRefused: a task keeps the repo settings it
+// was launched with, so one stored before the keys were renamed is refused by
+// name when this runner starts it.
+func TestATaskStoredWithOldLayerKeysIsRefused(t *testing.T) {
+	pl := &task.ProjectLayer{SHA256: "x", YAML: "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  svc: { commands: { test: go test } }\ndefault_profile: svc\n"}
+	out := ResolveConfig([]byte("version: 1\nproject: aurora\ngcp_project: proj-1234\n"), pl, "aurora", "main")
+	if out.LayerErr == nil || !strings.Contains(out.LayerErr.Error(), "profiles: is now templates") {
+		t.Errorf("LayerErr = %v", out.LayerErr)
 	}
 }

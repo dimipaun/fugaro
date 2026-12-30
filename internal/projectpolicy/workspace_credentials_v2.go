@@ -46,7 +46,7 @@ import (
 // where they are written, by the same grammar that refuses them in an
 // allow-list. The reason is F42's: a pattern is a declaration about
 // repositories that do not exist yet, checked by the workspace against a
-// member's live profile only when a run arrives, and the workspace's list is
+// member's live policy only when a run arrives, and the workspace's list is
 // meant to be the owner's own statement of the jobs they declared. What the
 // member's own policy admits is still asked, on the intersection (R5); this
 // column is what the run is held to *before* that.

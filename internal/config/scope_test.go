@@ -205,6 +205,11 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"agent.crafts.test-selector.model":    InProject,
 		"agent.crafts.merge-judge.access":     InRepo,
 		"agent.crafts.test-selector.access":   InRepo,
+		// A craft's skill list is both layers' (docs/craft-skills, D5520).
+		"agent.crafts.coder.skills":           InProject | InRepo,
+		"agent.crafts.review.skills":          InProject | InRepo,
+		"agent.crafts.senior-review.skills":   InProject | InRepo,
+		"agent.crafts.security-review.skills": InProject | InRepo,
 		// The retired grades' models stay lifted keys (D4577).
 		"model_grades.strong.model":        InNoLayer,
 		"model_grades.strongest.model":     InNoLayer,

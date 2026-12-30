@@ -125,3 +125,4 @@ summaries:
   v0.50.0: Give a craft several models and each run takes the cheapest, edit account pools and engines in place, and stop runs repeating passed tests or chasing tests that already fail on the base branch.
   v0.49.0: fugaro update is faster and shows its progress, a run can test what its change is likely to break and stops early in a broken environment, and a project can run on personal Claude tokens alone.
   v0.52.0: A run that runs out of memory now stops and says so, fugaro update keeps what other machines published, and the escalation ladder can be switched on.
+  v0.53.0: Your phone can join a project, each person has their own orchestrator, and runs leave your own commits alone.

@@ -824,6 +824,11 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 		}
 	}
 	if d, ok := tree["defaults"].(map[string]any); ok {
+		// A craft's skill list is judged before the scope check (R2): the two
+		// crafts that make one narrow call have no scope row, so their lists are
+		// refused in R2's words and cut from the tree, and the scope check below
+		// reports neither of them as a key the layer does not know.
+		ps = append(ps, layerCraftSkillProblems(d)...)
 		ps = append(ps, scopeProblems("defaults", "", d, InProject)...)
 	}
 	if prs, ok := tree["templates"].(map[string]any); ok {
@@ -1536,11 +1541,15 @@ func splicedReadsAs(spliced []byte, want *yaml.Node) bool {
 	return read == nil && want.Decode(&held) == nil && reflect.DeepEqual(got, held)
 }
 
-// clearLocalCraftKeys zeroes what the tree drop took from the decoded defaults,
-// so no reader of the struct meets a value the layer was not allowed to write.
+// clearLocalCraftKeys zeroes what the tree drop took, or what leaves the crafts
+// for the join, from the decoded defaults, so no reader of the struct meets a
+// value the layer was not allowed to write or a list that is not the crafts'.
 func clearLocalCraftKeys(d *LayerDefaults) {
 	c := &d.Agent.Crafts
 	for _, cr := range []*Craft{&c.Coder, &c.Review, &c.SeniorReview, &c.SecurityReview, &c.MergeJudge, &c.TestSelector} {
 		cr.Effort, cr.MaxOutputTokens, cr.Models = "", 0, ""
+		// The skill lists are the join's, read from the layer's own tree
+		// (tightenCraftSkills, F8): judged above, they leave the crafts here.
+		cr.Skills = ""
 	}
 }

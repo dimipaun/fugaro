@@ -326,7 +326,13 @@ func enrolledView(r repofiles.Repo, layer *config.ProjectRepos, layerErr error) 
 		if layerErr != nil {
 			return unread("the project layer could not be read: " + oneLine(layerErr.Error()))
 		}
-		return unread(enrolledInvalidYAML + firstProblemText(problems))
+		v := unread(enrolledInvalidYAML + firstProblemText(problems))
+		for _, p := range problems {
+			if p.Code == config.CodeRenamedKey {
+				v.Renames = append(v.Renames, p.String())
+			}
+		}
+		return v
 	}
 	return repoView{
 		Repo:     enrolledRepoName(r.Repo),
