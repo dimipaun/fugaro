@@ -421,14 +421,14 @@ func workflowExecutableGate(cmd *cobra.Command, target settingsTarget, o setting
 	if target.kind == settingsDocLayer {
 		// The layer's own gate is settingsLayerGate, and it runs after the
 		// managed gate rather than here: a managed project's session is refused
-		// and recorded by that gate, with its own rule over the profiles block
-		// (settingsProfilesRule, D1025), and a refusal printed before it would
+		// and recorded by that gate, with its own rule over the templates block
+		// (settingsTemplatesRule, D1025), and a refusal printed before it would
 		// leave the record with nothing to say.
 		return nil
 	}
 	if target.kind != settingsDocRepo {
 		if o.executableChanges {
-			return userErr("--executable-changes goes with --layer repo or --layer project: it is the owner's word for a change to a repository's own workflows, or to the project layer's profiles, whose commands and image steps run as shell in every run of the repositories that take them")
+			return userErr("--executable-changes goes with --layer repo or --layer project: it is the owner's word for a change to a repository's own workflows, or to the project layer's templates, whose commands and image steps run as shell in every run of the repositories that take them")
 		}
 		return nil
 	}
@@ -454,11 +454,11 @@ const layerExecutableRefusal = "nothing was written: the layer changes commands 
 // settingsLayerGate is the two refusals a write into this machine's project
 // layer file meets (G4, D1175; spec §3.6), in the order the file's own rules are
 // read: the reserved runs no coding agent's session writes (config publish's
-// layerReservedRuns), and then the executable keys of a profile, which the
+// layerReservedRuns), and then the executable keys of a template, which the
 // owner's --executable-changes is the word for.
 //
 // It is read after the managed gate and never instead of it: a managed project's
-// session meets settingsProfilesRule over this same document, is refused by it
+// session meets settingsTemplatesRule over this same document, is refused by it
 // and leaves the refusal in the record (D1025), and a sentence printed before
 // that read would be an answer with no record behind it.
 func settingsLayerGate(cmd *cobra.Command, target settingsTarget, o settingsWriteOptions, key, keep string, old, newData []byte) error {
@@ -472,9 +472,9 @@ func settingsLayerGate(cmd *cobra.Command, target settingsTarget, o settingsWrit
 }
 
 // layerExecutableGate is workflowExecutableGate for a write into this machine's
-// project layer file (G4, D1175; spec §3.6). A profile is where a repository's
+// project layer file (G4, D1175; spec §3.6). A template is where a repository's
 // commands and image steps are templated from — every repository that takes the
-// profile runs them — so a layer edit that moves one is the owner's own step
+// template runs them — so a layer edit that moves one is the owner's own step
 // exactly as a change to a repository's own workflows is, and it is the same
 // step and the same flag `fugaro config publish` asks for on the document it
 // uploads.
@@ -587,7 +587,7 @@ func workflowExecutableChanges(name string, old, next []byte) []string {
 }
 
 // cacheWarmChanges compares the warm commands of a workflow's cache list per
-// entry, labelled by the %q of its key list as the profile side is (so a shared
+// entry, labelled by the %q of its key list as the template side is (so a shared
 // key list or a comma in a key hides nothing) with the warms of entries sharing
 // one sorted. An entry with no warm adds nothing, so a plain cache edit is no change.
 func cacheWarmChanges(name string, old, next []byte) []string {

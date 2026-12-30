@@ -141,19 +141,19 @@ func TestValidateStaysLenientWhenTheBucketIsUnreadable(t *testing.T) {
 	}
 }
 
-// A workflow that took its commands from a profile needs every consumer on
-// layeredSince: validate must say so, not only name the layer.
+// A workflow that took its commands from a template needs every consumer on
+// templateSince: validate must say so, not only name the layer.
 //
-// Mutation (run, restore): make usesProfiles always return false, and this
+// Mutation (run, restore): make usesTemplates always return false, and this
 // test fails (the warning line disappears though minimalAnchored's only
-// workflow comes entirely from profile svc).
-func TestValidateWarnsWhenAWorkflowUsesAProfile(t *testing.T) {
+// workflow comes entirely from template svc).
+func TestValidateWarnsWhenAWorkflowUsesATemplate(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
 	layerCheckout(t, f, pinnedMinimal)
 	_, errOut, err := execute(t, "validate")
-	if err != nil || !strings.Contains(errOut, "profiles need fugaro "+layeredSince) {
+	if err != nil || !strings.Contains(errOut, "templates need fugaro "+templateSince) {
 		t.Fatalf("stderr %q, err %v", errOut, err)
 	}
 }

@@ -24,7 +24,7 @@ const MigrationDoc = "docs/base-image-migration.md"
 var Bases = []string{BaseKind}
 
 // legacyBaseMessage is the "base: removed in 0.7.0" refusal, shared by
-// validate.go's workflows.*.base check and layer.go's profiles.*.base
+// validate.go's workflows.*.base check and layer.go's templates.*.base
 // check: TestBadBaseMessageConsistency pins that both give byte-for-byte
 // the same message, which a shared constant, not two independent literals,
 // is what actually guarantees. %s is MigrationDoc. It does not repeat

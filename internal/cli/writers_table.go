@@ -113,7 +113,7 @@ const writersValueWord = "<value>"
 // follows the key's merge rule (D2605) — and it is written into the argv rather
 // than left to the command's default, so the line a refusal prints says where
 // the value lands. A row whose layers are
-// none of `--layer`'s three (a `profile` row, a cloud `caps` row) is not this
+// none of `--layer`'s three (a `template` row, a cloud `caps` row) is not this
 // path's to write at all: no layer word would make the command line work.
 func writersTableGeneric(row settings.Row) (settings.Writer, bool) {
 	if row.Owner != "settings set" || row.Sensitive || !settingsGenericKey(row.Key) {
@@ -140,35 +140,35 @@ func writersTableGeneric(row settings.Row) (settings.Writer, bool) {
 
 // writersExecutableKey reports whether writing the key runs as shell and so
 // needs the owner's --executable-changes: the keys config.ExecutableKeys names
-// in a repository's file, and the same keys at the project layer's profile
-// spelling, where one profile templates the commands and image steps of every
+// in a repository's file, and the same keys at the project layer's template
+// spelling, where one template holds the commands and image steps of every
 // repository that takes it. The gate the write path reads is the one this flag
 // answers (workflowExecutableGate, layerExecutableGate), so the command line
 // the table registers is the one that works rather than one the gate refuses.
 func writersExecutableKey(key string) bool {
-	if key == writersDefaultProfileKey {
+	if key == writersDefaultTemplateKey {
 		return true
 	}
 	// A cache list is the workflow's own key and its entries' warm is shell: the
-	// list's row and the profile's per-entry row are not spellings of the
+	// list's row and the template's per-entry row are not spellings of the
 	// scalar pattern below.
-	if key == "workflows.*.cache" || key == "layer.profiles.*.cache" || key == "layer.profiles.*.cache.*.warm" {
+	if key == "workflows.*.cache" || key == "layer.templates.*.cache" || key == "layer.templates.*.cache.*.warm" {
 		return true
 	}
 	for _, pattern := range config.ExecutableKeys {
-		if pattern == key || settingsPatternMatch(strings.Replace(pattern, "workflows.*.", "layer.profiles.*.", 1), key) {
+		if pattern == key || settingsPatternMatch(strings.Replace(pattern, "workflows.*.", "layer.templates.*.", 1), key) {
 			return true
 		}
 	}
 	return false
 }
 
-// writersDefaultProfileKey is the one key outside config.ExecutableKeys whose
+// writersDefaultTemplateKey is the one key outside config.ExecutableKeys whose
 // write the layer's own gate refuses without the acknowledgement: the edit
-// re-points which profile's commands and image steps apply to every repository
-// of the project, so layerExecutableGate counts the commands of the profile it
+// re-points which template's commands and image steps apply to every repository
+// of the project, so layerExecutableGate counts the commands of the template it
 // leaves as changed.
-const writersDefaultProfileKey = "layer.default_profile"
+const writersDefaultTemplateKey = "layer.default_template"
 
 // writersTableValue is the words of the argv that carry the value: the
 // positional value of a scalar row, `--add` for the rows whose value is a list

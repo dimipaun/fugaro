@@ -30,12 +30,12 @@ defaults:
     models:
       reviewer: claude-opus-5
       background: claude-haiku-4-5
-profiles:
+templates:
   svc:
     commands:
       build: sh build.sh
       test: sh test.sh
-default_profile: svc
+default_template: svc
 `
 
 const writeOutputKey = "layer.defaults.agent.models.vision"
@@ -235,10 +235,10 @@ func TestWriteOutputLinesAreShort(t *testing.T) {
 // (acbca4a08b); %s is the local layer file. The update screen around them was
 // rewritten by update-output, so these are what is left to hold byte for byte.
 var writeOutputUpdateLayerLines = []string{
-	"replacing the repo settings (sha256 c29a524813249c7c44cf36886deb6e1b86dc38109209cf6706a48fe188c99424 -> 51aa820df3f02b1c328774df81d6472187f5d6947a7d54c6cb8ce0d498f897ee):",
+	"replacing the repo settings (sha256 734eef36067d364e65147ec7cec7307ac16d96941dcc426b8471040a84029490 -> 8b34e583bef6cf56784dfbfd684cb69fe35f8caf92cf941245a8b2b9703587fd):",
 	"  + governance: { review_ratio: 20 }",
 	"note: this rewrites the published project layer from your local layer file: every repository of the project resolves against it, and so does every run of them",
-	"published the project layer of aurora (generation 0, sha256 51aa820df3f02b1c328774df81d6472187f5d6947a7d54c6cb8ce0d498f897ee) from %s",
+	"published the project layer of aurora (generation 0, sha256 8b34e583bef6cf56784dfbfd684cb69fe35f8caf92cf941245a8b2b9703587fd) from %s",
 	"  acme/sandbox: copied to builds/acme-sandbox-100024cb41873d4e/project-repos.yaml",
 }
 

@@ -88,12 +88,12 @@ func TestLayerDropsRetiredEngineBlocks(t *testing.T) {
 			if body == "alone" {
 				text, rigor = enginesHead+"defaults:\n  engines: {}\n  engine:\n    default: fast\n", ""
 			}
-			l, ps := ParseProjectRepos([]byte(text+"default_profile: p\nprofiles:\n  p:\n    description: after the blocks\n"), testAnchor)
+			l, ps := ParseProjectRepos([]byte(text+"default_template: p\ntemplates:\n  p:\n    description: after the blocks\n"), testAnchor)
 			if len(ps) > 0 {
 				t.Fatalf("the layer is refused for a retired block: %v", ps)
 			}
-			if string(l.Defaults.Rigor.Default) != rigor || l.Profiles["p"].Description != "after the blocks" {
-				t.Errorf("rigor %q, profiles %+v: the rest of the file is not read", l.Defaults.Rigor.Default, l.Profiles)
+			if string(l.Defaults.Rigor.Default) != rigor || l.Templates["p"].Description != "after the blocks" {
+				t.Errorf("rigor %q, templates %+v: the rest of the file is not read", l.Defaults.Rigor.Default, l.Templates)
 			}
 			_, res, ps := Resolve([]byte(liftFileHead+liftFileWorkflows), l)
 			if len(ps) > 0 {
@@ -119,18 +119,18 @@ func TestLayerDropsRetiredEngineBlocks(t *testing.T) {
 
 // TestLayerDropsRetiredEngineBlocksAsWritten: cutting the blocks leaves the
 // rest of the file's values as written. yaml re-emits a folded scalar with a
-// more-indented line as another value, and a profile command that read differently with the
+// more-indented line as another value, and a template command that read differently with the
 // blocks than without is an executable change nobody made, which stops
 // `fugaro update`.
 func TestLayerDropsRetiredEngineBlocksAsWritten(t *testing.T) {
-	const profiles = "default_profile: p\nprofiles:\n  p:\n    commands:\n      build: >\n        mvn install\n          -DskipTests\n      test: mvn test\n"
+	const templates = "default_template: p\ntemplates:\n  p:\n    commands:\n      build: >\n        mvn install\n          -DskipTests\n      test: mvn test\n"
 	const blocks = "defaults:\n  engines:\n    fast:\n      crafts: {coder: {model: vendor/model-a}}\n  engine:\n    default: fast\n"
-	with, without := mustLayer(t, enginesHead+blocks+profiles), mustLayer(t, enginesHead+profiles)
-	if got, want := with.Profiles["p"].Commands.Build, without.Profiles["p"].Commands.Build; got != want {
+	with, without := mustLayer(t, enginesHead+blocks+templates), mustLayer(t, enginesHead+templates)
+	if got, want := with.Templates["p"].Commands.Build, without.Templates["p"].Commands.Build; got != want {
 		t.Errorf("build = %q with the retired blocks, %q without", got, want)
 	}
-	if !reflect.DeepEqual(with.Profiles, without.Profiles) {
-		t.Errorf("profiles = %+v with the retired blocks, %+v without", with.Profiles, without.Profiles)
+	if !reflect.DeepEqual(with.Templates, without.Templates) {
+		t.Errorf("templates = %+v with the retired blocks, %+v without", with.Templates, without.Templates)
 	}
 }
 
@@ -139,7 +139,7 @@ func TestLayerDropsRetiredEngineBlocksAsWritten(t *testing.T) {
 // quoted scalar), which the sibling above then swallows. The cut is read back,
 // so each file parses to the layer the same file without the blocks does.
 func TestLayerDropsRetiredEngineBlocksReadBack(t *testing.T) {
-	const tail = "default_profile: p\nprofiles:\n  p:\n    description: after\n"
+	const tail = "default_template: p\ntemplates:\n  p:\n    description: after\n"
 	focus := func(style string) string {
 		return "defaults:\n  agent:\n    levels:\n      l3:\n        focus: " + style + "\n          races and money\n"
 	}
@@ -169,8 +169,8 @@ func TestLayerDropsRetiredEngineBlocksReadBack(t *testing.T) {
 			if !reflect.DeepEqual(with.Defaults, without.Defaults) {
 				t.Errorf("defaults = %+v with the block, %+v without", with.Defaults, without.Defaults)
 			}
-			if !reflect.DeepEqual(with.Profiles, without.Profiles) {
-				t.Errorf("profiles = %+v with the block, %+v without", with.Profiles, without.Profiles)
+			if !reflect.DeepEqual(with.Templates, without.Templates) {
+				t.Errorf("templates = %+v with the block, %+v without", with.Templates, without.Templates)
 			}
 			// A leaf of the tree is a node carrying its own line, so the two
 			// are compared as the text they marshal to.

@@ -160,7 +160,7 @@ func TestAgentBudgetRaiseRefused(t *testing.T) {
 // that runs as shell. It is the flag and not the key, so it is refused before
 // the document is read, and it is refused at both spellings the flag has: a
 // session that could pass it at one layer would reach the class the other
-// layer's profiles rule refuses.
+// layer's templates rule refuses.
 func TestAgentExecutableChangesSettingRefused(t *testing.T) {
 	settingsWriteHome(t)
 	repoPath := settingsWriteCheckout(t, settingsRepoYAML(""))
@@ -179,9 +179,9 @@ func TestAgentExecutableChangesSettingRefused(t *testing.T) {
 		t.Error("the refused write changed the checkout")
 	}
 
-	layerPath := settingsWriteLayerFile(t, "profiles:\n  web:\n    commands:\n      build: sh build.sh\n")
+	layerPath := settingsWriteLayerFile(t, "templates:\n  web:\n    commands:\n      build: sh build.sh\n")
 	beforeLayer := readFileString(t, layerPath)
-	out, _, err = execute(t, "settings", "set", "layer.profiles.web.commands.build", "sh release.sh", "--layer", "project", "--executable-changes")
+	out, _, err = execute(t, "settings", "set", "layer.templates.web.commands.build", "sh release.sh", "--layer", "project", "--executable-changes")
 	if err == nil {
 		t.Fatalf("a session passed the owner's own flag at the project layer:\n%s", out)
 	}

@@ -1,7 +1,7 @@
 version: 1
 project: aurora
 gcp_project: proj-1234
-profiles:
+templates:
   p:
     base: go # any base: was removed in 0.7.0, with checkout: clone too
     checkout: clone

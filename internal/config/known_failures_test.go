@@ -33,9 +33,9 @@ func TestKnownFailuresConfig(t *testing.T) {
 			t.Errorf("%s: %v, want %q", extra, ps, want)
 		}
 	}
-	// The key is the repository's own: a project profile may not turn it on.
-	const layer = "version: 1\nproject: example\ngcp_project: example-1a2b3c\nprofiles:\n  p:\n    known_failures: {workflow: ci}\n"
+	// The key is the repository's own: a project template may not turn it on.
+	const layer = "version: 1\nproject: example\ngcp_project: example-1a2b3c\ntemplates:\n  p:\n    known_failures: {workflow: ci}\n"
 	if _, ps := ParseProjectRepos([]byte(layer), ReposAnchor{Project: "example", GCPProject: "example-1a2b3c"}); len(ps) == 0 {
-		t.Error("a profile set known_failures")
+		t.Error("a template set known_failures")
 	}
 }

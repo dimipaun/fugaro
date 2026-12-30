@@ -33,12 +33,15 @@ type Config struct {
 	// GCPProject is the GCP project of the installation this repository
 	// belongs to (GCPProjectRE); optional. Never derived from Project.
 	GCPProject string `yaml:"gcp_project,omitempty"`
-	// Profile names the project layer's profile of the implicit workflow
+	// Template names the project layer's template of the implicit workflow
 	// (ImplicitWorkflow), for a file with no workflows:. "" is the
-	// project's default_profile. Binaries before 0.6.0 refuse the key.
-	Profile string `yaml:"profile,omitempty"`
-	Git     Git    `yaml:"git"`
-	Agent   Agent  `yaml:"agent"`
+	// project's default_template. Binaries before 0.53.0 refuse the key.
+	//
+	// The json tag is the name Config.SHA256 has always hashed: a new one would
+	// change every configuration's hash.
+	Template string `yaml:"template,omitempty" json:"Profile"`
+	Git      Git    `yaml:"git"`
+	Agent    Agent  `yaml:"agent"`
 	// Budget is the repository's cost and model policy. It can only
 	// tighten the owner's ceiling (the project config); see Policy.
 	Budget    *Budget             `yaml:"budget,omitempty"`
@@ -575,7 +578,7 @@ type Git struct {
 	// the run's own identity — the same as the key being absent, which is
 	// what every repository has today (D606). It is the repository's own
 	// opt-in and no other layer sets it: Scopes gives it InRepo alone, so a
-	// project layer or a profile that writes it is refused for being out of
+	// project layer or a template that writes it is refused for being out of
 	// scope, and a repository decides for itself whose name goes into its
 	// history.
 	//
@@ -714,7 +717,7 @@ type Agent struct {
 	// the stage back into, and the switch can only ever take it away. The
 	// repository is the only layer that may name it — config.Scopes gives the
 	// key InRepo and nothing else, the refusal agent.compression carries, so a
-	// project layer or a profile (the same launcher-writable bucket object)
+	// project layer or a template (the same launcher-writable bucket object)
 	// cannot, and a task's own embedded layer cannot put the stage back after
 	// the base branch turned it off. The owner's published policy node is the
 	// other home (policy.Layer.Triage, merged tighter-only), read beside this
@@ -732,7 +735,7 @@ type Agent struct {
 	//
 	// The repository is the only layer that may name it — config.Scopes gives
 	// the key InRepo and nothing else, Triage's own refusal, so a project layer
-	// or a profile (the same launcher-writable bucket object) cannot, and a
+	// or a template (the same launcher-writable bucket object) cannot, and a
 	// task's own embedded layer cannot turn the check off after the base branch
 	// turned it on. The value is read from the **base** configuration and never
 	// from the run's branch (R7), so a run's own agent cannot switch off the
@@ -773,7 +776,7 @@ type Agent struct {
 	// over it. A name must still be allowed for this repository
 	// (AllowedClaudeAccounts), checked at launch, not here: Validate checks
 	// the name's shape, and refuses the reserved name. Repo and override scope
-	// only (Scopes): neither the project layer nor a profile may set it
+	// only (Scopes): neither the project layer nor a template may set it
 	// (design §3 T2). A binary before 0.6.5 refuses the key (strict decoder).
 	OAuthToken string `yaml:"oauth_token,omitempty" json:"OAuthToken,omitempty"`
 	// Compression names the context-compression proxy this workflow's model
@@ -790,7 +793,7 @@ type Agent struct {
 	// cannot live here, because no fugaro.yaml resolution knows the
 	// installation's ceiling; the runner's bootstrap checks that instead.
 	// Repo and override scope only (Scopes), for the reason agent.oauth_token
-	// is: the project layer and a profile are the same launcher-writable
+	// is: the project layer and a template are the same launcher-writable
 	// bucket object. Binaries before this key's release refuse it outright.
 	Compression string `yaml:"compression,omitempty" json:"Compression,omitempty"`
 	// CI sets CI=true in every stage when true. Off by default: package
@@ -1014,25 +1017,19 @@ func (a Agent) PinnedModels() []string {
 
 // Workflow is one buildable unit of the repository, such as a server or a web app.
 type Workflow struct {
-	// Profile names the project layer's profile this workflow starts from;
+	// Template names the project layer's template this workflow starts from;
 	// the workflow's own keys override it field by field. "" is none.
-	// Binaries before 0.6.0 refuse the key.
-	Profile string `yaml:"profile,omitempty"`
+	// Binaries before 0.53.0 refuse the key.
+	// The json tag is kept for the hash, as Config.Template's is.
+	Template string `yaml:"template,omitempty" json:"Profile"`
 	// JobProfile names the project policy's job profile
 	// (projectpolicy.Profile, design project-centric §4.1) this workflow
 	// runs on: the Cloud Run job's shape — its provider, cpu, memory, task
 	// timeout, secret mounts and admission list — selected by name from the
 	// published policy. "" is the default, DefaultJobProfile.
 	//
-	// It is job_profile and NOT profile: profile: has named the project
-	// layer's workflow template since 0.6.0 (internal/config/layer.go's
-	// Profiles), and one key cannot carry both meanings — a layered
-	// repository's `profile: server` would then also have to be a policy
-	// profile called server, and `fugaro project policy publish` would
-	// refuse every installation that uses a layer profile. The design's
-	// §4.1 writes the selection as `workflows.<name>.profile`; this release
-	// spells it job_profile, and the design needs the same one-word
-	// correction (flagged for the plan's task 3.1 review).
+	// It is not the project layer's workflow template (Template above): the
+	// two are chosen by separate keys.
 	//
 	// The json tag is what Config.SHA256 hashes: a field without one changes
 	// every configuration hash in the installation — the goldens of
@@ -1919,6 +1916,10 @@ func decodeRepo(data []byte) (*Config, []Problem) {
 
 // decodeBytes is the strict decode of a fugaro.yaml already at CurrentVersion.
 func decodeBytes(data []byte) (*Config, []Problem) {
+	// Before the drops below, which re-render the file and lose its lines.
+	if ps := renamedKeyProblems(data); len(ps) > 0 {
+		return nil, ps
+	}
 	// The retired agent auth key is dropped before the strict decode (RA20, F12):
 	// the field is gone, so a document that still writes the key would be
 	// refused here as an unknown field, and every caller of this decode —

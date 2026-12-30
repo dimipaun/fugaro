@@ -1,7 +1,7 @@
 version: 1
 project: aurora
 gcp_project: proj-1234
-profiles:
+templates:
   app:
     image:
       tools: { node: "24.19.0", "npm:firebase-tools": "15.32.1" }

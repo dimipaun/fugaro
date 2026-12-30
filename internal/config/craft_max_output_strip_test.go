@@ -9,7 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const foldedCommand = "profiles:\n  svc:\n    commands:\n      test: >\n        sh test.sh\n          --continued\n        --end\n"
+const foldedCommand = "templates:\n  svc:\n    commands:\n      test: >\n        sh test.sh\n          --continued\n        --end\n"
 
 // yaml re-emits a folded scalar with an indented continuation as another
 // value. The first layer is cut in place; the second leaves a block-style
@@ -30,12 +30,12 @@ func TestStripCraftMaxOutputKeepsAFoldedCommand(t *testing.T) {
 			}
 			command := func(doc []byte) string {
 				var l struct {
-					Profiles map[string]struct{ Commands map[string]string }
+					Templates map[string]struct{ Commands map[string]string }
 				}
 				if err := yaml.Unmarshal(doc, &l); err != nil {
 					t.Fatal(err)
 				}
-				return l.Profiles["svc"].Commands["test"]
+				return l.Templates["svc"].Commands["test"]
 			}
 			if got, want := command(out), command([]byte(in)); got != want {
 				t.Errorf("command %q, want %q", got, want)

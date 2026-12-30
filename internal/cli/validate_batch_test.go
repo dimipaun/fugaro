@@ -91,15 +91,15 @@ func batchValidateConfig(t *testing.T, yaml string) *config.Config {
 }
 
 // batchValidateSizedConfig is the rig's fugaro.yaml with the workflow's sizing
-// stated where it decides: the profile the workflow starts from. A
+// stated where it decides: the template the workflow starts from. A
 // repository's workflows.*.resources is read and ignored (D3421), so a case
 // about a size a backend accepts or refuses writes it in the project layer's
-// profile and has the file name that profile — a file that wrote the size
+// template and has the file name that template — a file that wrote the size
 // itself would be sized by Fugaro's defaults whatever the case says.
 func batchValidateSizedConfig(t *testing.T, resources string) *config.Config {
 	t.Helper()
 	layer, ps := config.ParseProjectRepos([]byte("version: 1\nproject: aurora\ngcp_project: proj-1234\n"+
-		"profiles:\n  sized:\n    commands: { build: \"true\", test: \"true\" }\n    resources: "+resources+"\n"),
+		"templates:\n  sized:\n    commands: { build: \"true\", test: \"true\" }\n    resources: "+resources+"\n"),
 		config.ReposAnchor{})
 	if len(ps) > 0 {
 		t.Fatalf("the rig's project layer has problems: %v", ps)
@@ -110,7 +110,7 @@ gcp_project: proj-1234
 git: { provider: github }
 workflows:
   web:
-    profile: sized
+    template: sized
     commands: { build: "true", test: "true" }
 `), layer)
 	if len(ps) > 0 {
@@ -472,7 +472,7 @@ func TestValidateRefusesABackendNameWithNoOpener(t *testing.T) {
 }
 
 // TestComputeProblemsUsesTheBackendsOwnLimits: the resources a workflow runs
-// with — the profile's, a repository's workflows.*.resources being read and
+// with — the template's, a repository's workflows.*.resources being read and
 // ignored (D3421) — are checked against the backend the installation selects,
 // and the two backends have different answers (design §4.4 item 3). 8 CPUs are
 // a Cloud Run job task's; on e2-standard-4 they are more than the share of the

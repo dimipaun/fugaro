@@ -26,26 +26,26 @@ func TestProfileDefaultsToStandard(t *testing.T) {
 	}
 }
 
-// TestJobProfileDoesNotStealTheLayerProfileKey: job_profile and profile are two
+// TestJobProfileDoesNotStealTheTemplateKey: job_profile and template are two
 // different selections — the project layer's workflow template and the
 // project policy's job profile — and one key cannot carry both. A repository
-// that uses a layer profile (profile: server) must not thereby also select a
+// that uses a layer template (template: server) must not thereby also select a
 // job profile called server.
-func TestJobProfileDoesNotStealTheLayerProfileKey(t *testing.T) {
+func TestJobProfileDoesNotStealTheTemplateKey(t *testing.T) {
 	var w Workflow
-	if err := yaml.Unmarshal([]byte("profile: server\njob_profile: big\n"), &w); err != nil {
+	if err := yaml.Unmarshal([]byte("template: server\njob_profile: big\n"), &w); err != nil {
 		t.Fatal(err)
 	}
-	if w.Profile != "server" {
-		t.Errorf("profile = %q, want the layer profile server", w.Profile)
+	if w.Template != "server" {
+		t.Errorf("template = %q, want the layer template server", w.Template)
 	}
 	if w.JobProfile != "big" {
 		t.Errorf("job_profile = %q, want big", w.JobProfile)
 	}
-	// And a workflow that names only a layer profile keeps the default job
+	// And a workflow that names only a layer template keeps the default job
 	// profile.
 	var onlyLayer Workflow
-	if err := yaml.Unmarshal([]byte("profile: server\n"), &onlyLayer); err != nil {
+	if err := yaml.Unmarshal([]byte("template: server\n"), &onlyLayer); err != nil {
 		t.Fatal(err)
 	}
 	if onlyLayer.JobProfileOrDefault() != "standard" {

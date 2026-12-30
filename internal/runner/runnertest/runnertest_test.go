@@ -29,20 +29,20 @@ workflows:
     timeouts: { total: 1m, stage: 300ms, verify: 5s, finalize_reserve: 5s }
 `
 
-// layerProfile is a project layer a repository names: the same workflow the
+// layerTemplate is a project layer a repository names: the same workflow the
 // fixture declares, with a stage bound of its own, which is what a harness
 // that seeds the project layer sets the run's timeouts.stage from. Its agent
 // defaults carry the pins a run must name to be priced — layeredRepo below
 // names no model of its own, and since the gateway runs in every mode (AB1b,
 // D3009) the price rule reaches every run, so the pins have to arrive from
 // the layer, which is where a real installation's do (config.ProjectRepos).
-const layerProfile = `version: 1
+const layerTemplate = `version: 1
 project: aurora
 gcp_project: proj-1234
 defaults:
   git: { provider: github }
   agent: { review_rounds: 2, models: { coder: claude-sonnet-5-5, reviewer: claude-opus-5, background: claude-haiku-4-5 } }
-profiles:
+templates:
   app:
     commands:
       build: sh build.sh
@@ -50,10 +50,10 @@ profiles:
       rerun_failed: { command: sh test.sh, each: "{id}" }
       reports: ["build/test-results/*.xml"]
     timeouts: { total: 1m, stage: 300ms, verify: 5s, finalize_reserve: 5s }
-default_profile: app
+default_template: app
 `
 
-// layeredRepo names the layer's profile and adds the fixture's repo-only
+// layeredRepo names the layer's template and adds the fixture's repo-only
 // secret, and carries a budget key of its own: the keys the merge records are
 // read back off the record, and a budget key is not a governance one, so what
 // a test proves about reading them holds in every build.
@@ -64,7 +64,7 @@ agent: { auth: api-key }
 budget: { per_run_usd: 9 }
 workflows:
   app:
-    profile: app
+    template: app
     secrets:
       - { name: fixture-fails, env: FIXTURE_FAILS_FILE }
 `
@@ -145,24 +145,24 @@ func TestHarnessBlocksAStageUntilTheContextEnds(t *testing.T) {
 }
 
 // TestHarnessSeedsTheProjectLayer: the task a test builds carries the project
-// layer it resolved, and the run applies it — the layer's profile supplies the
+// layer it resolved, and the run applies it — the layer's template supplies the
 // workflow the repository names, its stage bound is the run's own, and its
 // record says the layer was applied. The policy object the record carries
 // comes back too, key by key: here the repository's own budget key, which no
 // layer tightened, is sourced to the branch and the run is held to it.
 func TestHarnessSeedsTheProjectLayer(t *testing.T) {
 	spec := runnertest.Task()
-	spec.ProjectLayer = runnertest.Layer(layerProfile)
+	spec.ProjectLayer = runnertest.Layer(layerTemplate)
 	h := runnertest.New(t, layeredRepo, spec)
 	rec, err := h.Run(t, runnertest.Blocked(1))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec.Status != runstore.StatusFailed || rec.Reason != "stage implement timed out after 300ms" {
-		t.Fatalf("record = %+v, want the stage bounded by the layer's profile", rec)
+		t.Fatalf("record = %+v, want the stage bounded by the layer's template", rec)
 	}
 	pl := rec.ProjectLayer
-	if pl == nil || !pl.Applied || pl.SHA256 != config.LayerSum([]byte(layerProfile)) || pl.Generation != 3 {
+	if pl == nil || !pl.Applied || pl.SHA256 != config.LayerSum([]byte(layerTemplate)) || pl.Generation != 3 {
 		t.Fatalf("project_layer = %+v, want the layer the task carried, applied", pl)
 	}
 	pol := rec.Policy

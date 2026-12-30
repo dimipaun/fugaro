@@ -21,7 +21,7 @@ func tightenPlanCfg(t *testing.T, agent string) (*config.Config, *config.Resolut
 	t.Helper()
 	const layer = "version: 1\nproject: aurora\ngcp_project: aurora-fugaro\n" +
 		"defaults: { git: { provider: github } }\n" +
-		"profiles:\n  p:\n    commands: { build: make, test: make test }\ndefault_profile: p\n"
+		"templates:\n  p:\n    commands: { build: make, test: make test }\ndefault_template: p\n"
 	l, ps := config.ParseProjectRepos([]byte(layer), config.ReposAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
@@ -109,7 +109,7 @@ func TestUncheckedRoundsTakeTheMode(t *testing.T) {
 func stageBudgetLayer(t *testing.T, usd, stop float64) *config.ProjectRepos {
 	t.Helper()
 	l, ps := config.ParseProjectRepos([]byte(fmt.Sprintf(
-		"version: 1\nproject: aurora\ngcp_project: aurora-fugaro\ndefaults: { git: { provider: github }, agent: { max_budget_usd: %v, review_stop_fraction: %v } }\nprofiles:\n  p:\n    commands: { build: make, test: make test }\ndefault_profile: p\n", usd, stop)),
+		"version: 1\nproject: aurora\ngcp_project: aurora-fugaro\ndefaults: { git: { provider: github }, agent: { max_budget_usd: %v, review_stop_fraction: %v } }\ntemplates:\n  p:\n    commands: { build: make, test: make test }\ndefault_template: p\n", usd, stop)),
 		config.ReposAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)

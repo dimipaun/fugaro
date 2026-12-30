@@ -78,7 +78,7 @@ func TestRunEmbedsTheProjectLayer(t *testing.T) {
 	if pl == nil || pl.SHA256 != config.LayerSum([]byte(testProjectLayer)) || pl.YAML != testProjectLayer || pl.Generation != 7 {
 		t.Fatalf("task project_layer = %+v", pl)
 	}
-	for _, want := range []string{"project layer: aurora generation 7", "commands: from profile svc (build, test; project layer generation 7)"} {
+	for _, want := range []string{"project layer: aurora generation 7", "commands: from template svc (build, test; project layer generation 7)"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr %q lacks %q", errOut, want)
 		}
@@ -93,20 +93,20 @@ func TestRunEmbedsTheProjectLayer(t *testing.T) {
 }
 
 // Review fix (1), mutation M5: the launch line used to check only
-// workflows.<w>.commands.test, so a profile that sets only commands.build
+// workflows.<w>.commands.test, so a template that sets only commands.build
 // (or only commands.rerun_failed) ran shell from the bucket with zero
 // announcement. The repository here keeps its own commands.test (overriding
-// the profile's), so the only run-time key the profile actually supplies is
+// the template's), so the only run-time key the template actually supplies is
 // build.
-func TestRunAnnouncesABuildOnlyProfile(t *testing.T) {
+func TestRunAnnouncesABuildOnlyTemplate(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	layer := strings.Replace(testProjectLayer, "commands: { build: sh build.sh, test: sh test.sh }", "commands: { build: sh build.sh }", 1)
 	if layer == testProjectLayer {
-		t.Fatal("testProjectLayer's profile commands line changed shape")
+		t.Fatal("testProjectLayer's template commands line changed shape")
 	}
 	publishedLayer(t, f, layer)
-	layerCheckout(t, f, minimalAnchored+"workflows:\n  svc: { profile: svc, commands: { test: sh test.sh } }\n")
+	layerCheckout(t, f, minimalAnchored+"workflows:\n  svc: { template: svc, commands: { test: sh test.sh } }\n")
 	f.run.AddJob(testutil.JobNamed(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
 	f.appendConfig(t, "  acme/other: { provider: github, base_branch: main, workflows: [svc] }\n")
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
@@ -114,7 +114,7 @@ func TestRunAnnouncesABuildOnlyProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(errOut, "commands: from profile svc (build; project layer generation") {
+	if !strings.Contains(errOut, "commands: from template svc (build; project layer generation") {
 		t.Errorf("stderr %q lacks the build-only announcement", errOut)
 	}
 	if strings.Contains(errOut, "(build, test;") || strings.Contains(errOut, "(test;") {
@@ -125,18 +125,18 @@ func TestRunAnnouncesABuildOnlyProfile(t *testing.T) {
 // Merge of base kind task 9 (commands.lint/commands.fix, generic-tool Task
 // 9) into the layered-config work: layerAnnounceKeys originally listed only
 // the run-time keys that existed when it was written (build, test,
-// rerun_failed), so a profile whose only run-time key is commands.lint ran
+// rerun_failed), so a template whose only run-time key is commands.lint ran
 // shell from the bucket with zero announcement, the exact gap
-// TestRunAnnouncesABuildOnlyProfile above pins for commands.build.
-func TestRunAnnouncesALintOnlyProfile(t *testing.T) {
+// TestRunAnnouncesABuildOnlyTemplate above pins for commands.build.
+func TestRunAnnouncesALintOnlyTemplate(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	layer := strings.Replace(testProjectLayer, "commands: { build: sh build.sh, test: sh test.sh }", "commands: { lint: sh lint.sh }", 1)
 	if layer == testProjectLayer {
-		t.Fatal("testProjectLayer's profile commands line changed shape")
+		t.Fatal("testProjectLayer's template commands line changed shape")
 	}
 	publishedLayer(t, f, layer)
-	layerCheckout(t, f, minimalAnchored+"workflows:\n  svc: { profile: svc, commands: { build: sh build.sh, test: sh test.sh } }\n")
+	layerCheckout(t, f, minimalAnchored+"workflows:\n  svc: { template: svc, commands: { build: sh build.sh, test: sh test.sh } }\n")
 	f.run.AddJob(testutil.JobNamed(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
 	f.appendConfig(t, "  acme/other: { provider: github, base_branch: main, workflows: [svc] }\n")
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
@@ -144,7 +144,7 @@ func TestRunAnnouncesALintOnlyProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(errOut, "commands: from profile svc (lint; project layer generation") {
+	if !strings.Contains(errOut, "commands: from template svc (lint; project layer generation") {
 		t.Errorf("stderr %q lacks the lint-only announcement", errOut)
 	}
 }
@@ -290,7 +290,7 @@ func TestEmbedProjectLayerUsesTheCheckoutsOwnProject(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer) // aurora/proj-1234's; must not be the one embedded
-	otherLayer := "version: 1\nproject: otherproj\ngcp_project: proj-9999\nprofiles:\n  x:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: x\n"
+	otherLayer := "version: 1\nproject: otherproj\ngcp_project: proj-9999\ntemplates:\n  x:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_template: x\n"
 	otherBucket := blobx.Wrap(memblob.OpenBucket(nil))
 	if _, err := otherBucket.Create(context.Background(), config.ReposKey, []byte(otherLayer), "application/yaml"); err != nil {
 		t.Fatal(err)
@@ -407,8 +407,8 @@ func TestEmbedProjectLayerStaysQuietWithNoFugaroYAMLYet(t *testing.T) {
 
 // Review fix (5): when the checkout's fugaro.yaml resolves fine for
 // findLayer (which only needs the lenient project:/gcp_project: scalars)
-// but fails the full, strict Resolve announceProfileCommands uses to pick
-// out which profile applies (an unknown top-level key here), the launch
+// but fails the full, strict Resolve announceTemplateCommands uses to pick
+// out which template applies (an unknown top-level key here), the launch
 // still carries the layer (embedProjectLayer already set it), so it must
 // say a note instead of silently announcing nothing.
 func TestRunAnnouncesWhenLocalResolutionFails(t *testing.T) {
@@ -486,10 +486,10 @@ func TestEmbedProjectLayerEscapesAReadError(t *testing.T) {
 	}
 }
 
-// Round-2 review fix (3), B14: the L7 line is one per distinct profile; a
+// Round-2 review fix (3), B14: the L7 line is one per distinct template; a
 // bug that appended a duplicate would pass every existing assertion, since
 // they only use strings.Contains.
-func TestRunAnnouncesEachProfileLineExactlyOnce(t *testing.T) {
+func TestRunAnnouncesEachTemplateLineExactlyOnce(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
@@ -500,7 +500,7 @@ func TestRunAnnouncesEachProfileLineExactlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := "commands: from profile svc (build, test; project layer generation 0)\n"
+	line := "commands: from template svc (build, test; project layer generation 0)\n"
 	if n := strings.Count(errOut, line); n != 1 {
 		t.Fatalf("stderr %q has the commands line %d times, want 1", errOut, n)
 	}
@@ -582,7 +582,7 @@ func TestRunOutsideACheckoutEmbedsTheInstallationLayer(t *testing.T) {
 
 // TestLayerAnnounceKeysCoversEveryExecutableKey (0.7.0 reconciliation):
 // every config.ExecutableKeys entry is either one of this launch's run-time
-// keys (layerAnnounceKeys, printed by announceProfileCommands) or an
+// keys (layerAnnounceKeys, printed by announceTemplateCommands) or an
 // image-time one (workflows.*.image.*, which runs later in Cloud Build, not
 // as part of this launch; see layerAnnounceKeys' own comment). A key that is
 // neither falls silently out of the launch-time announcement.
@@ -599,7 +599,7 @@ func TestLayerAnnounceKeysCoversEveryExecutableKey(t *testing.T) {
 }
 
 func TestLayerAnnouncesCacheWarmOnlyWhenSet(t *testing.T) {
-	data := []byte(minimalAnchored + "git: { provider: github }\nworkflows:\n  svc: { profile: svc, commands: { build: b, test: t } }\n")
+	data := []byte(minimalAnchored + "git: { provider: github }\nworkflows:\n  svc: { template: svc, commands: { build: b, test: t } }\n")
 	for name, c := range map[string]struct {
 		cache string
 		want  bool
@@ -607,12 +607,12 @@ func TestLayerAnnouncesCacheWarmOnlyWhenSet(t *testing.T) {
 		"set":   {"{ key: [go.sum], paths: [/c], warm: go mod download }", true},
 		"unset": {"{ key: [go.sum], paths: [/c] }", false},
 	} {
-		l, ps := config.ParseProjectRepos([]byte(minimalAnchored+"profiles:\n  svc:\n    cache: [ "+c.cache+" ]\ndefault_profile: svc\n"), config.ReposAnchor{})
+		l, ps := config.ParseProjectRepos([]byte(minimalAnchored+"templates:\n  svc:\n    cache: [ "+c.cache+" ]\ndefault_template: svc\n"), config.ReposAnchor{})
 		if len(ps) > 0 {
 			t.Fatalf("%s: %v", name, ps)
 		}
 		var b strings.Builder
-		announceProfileCommands(&b, data, l, "svc", 1)
+		announceTemplateCommands(&b, data, l, "svc", 1)
 		if got := strings.Contains(b.String(), "cache.warm"); got != c.want {
 			t.Errorf("%s: announced=%v, want %v: %q", name, got, c.want, b.String())
 		}

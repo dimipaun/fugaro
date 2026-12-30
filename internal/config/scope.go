@@ -10,7 +10,7 @@ type Scope uint8
 // The layers a key may be set in, narrowest last.
 const (
 	InProject  Scope = 1 << iota // the project layer's defaults:
-	InProfile                    // a profile of the project layer
+	InTemplate                   // a template of the project layer
 	InRepo                       // the repository's fugaro.yaml
 	InOverride                   // a task flag (--model, --review-rounds, ...)
 )
@@ -56,7 +56,7 @@ const (
 	whyPeople           = "reviewers are people of one repository"
 	whyFiles            = "it names a file in the repository"
 	whyPolicy           = "it is policy: the owner's ceiling lives in the installation config, and a repository can only tighten it"
-	whySecrets          = "a profile may declare the names a shared workflow needs; the owner's workflow_secrets rule decides which repository may fetch each value"
+	whySecrets          = "a template may declare the names a shared workflow needs; the owner's workflow_secrets rule decides which repository may fetch each value"
 	whyFollowup         = "it decides whose comments steer a run with the repository's credentials"
 	whyRepoShape        = "it is the repository's own"
 	whyMerge            = "it is read from the repository's file at its base branch, never from the pull request it judges"
@@ -110,7 +110,7 @@ var Scopes = []ScopeRow{
 	{Key: "version", In: InRepo, Why: whyRepoShape},
 	{Key: "project", In: InRepo, Why: whyAnchor},
 	{Key: "gcp_project", In: InRepo, Why: whyAnchor},
-	{Key: "profile", In: InRepo, Why: "it chooses a profile; the project chooses its default with default_profile"},
+	{Key: "template", In: InRepo, Why: "it chooses a template; the project chooses its default with default_template"},
 	{Key: "git.provider", In: InProject | InRepo},
 	{Key: "git.base_branch", In: InRepo, Why: keptWhy(whyBranch)},
 	{Key: "git.author", In: InRepo, Why: keptWhy(whyRepoShape)},
@@ -207,11 +207,11 @@ var Scopes = []ScopeRow{
 	{Key: "agent.recipe", In: InProject | InRepo | InOverride, Why: whyKept},
 	{Key: "agent.oauth_token", In: InRepo | InOverride, Retired: InRepo, RetiredWhy: whyRetiredAccount, Why: "it names a credential identity that only the repository's own, PR-reviewed fugaro.yaml may choose among names the local config (never the project layer) allow-lists"},
 	// The context-compression proxy (docs/headroom-compression): the project
-	// layer and a profile are the launcher-writable bucket object
+	// layer and a template are the launcher-writable bucket object
 	// agent.oauth_token already distrusts, and a repository's file decides
 	// nothing by writing it either (config.Validate admits no value but off,
 	// F16), so the override --no-compression takes is the one scope left.
-	{Key: "agent.compression", In: InOverride, Why: "it changes what the model sees on every call, and no value but the empty one it defaults to is admitted, so a repository's file sets nothing by writing it; a profile is the same launcher-writable bucket object agent.oauth_token already distrusts for the identical reason"},
+	{Key: "agent.compression", In: InOverride, Why: "it changes what the model sees on every call, and no value but the empty one it defaults to is admitted, so a repository's file sets nothing by writing it; a template is the same launcher-writable bucket object agent.oauth_token already distrusts for the identical reason"},
 	// The triage stage's switch (D1854): the repository's own reviewed file and
 	// nothing else, not even a task flag. A launcher writes the task and the
 	// project layer travels inside it (task.Spec.ProjectRepos), so a layer key
@@ -242,45 +242,45 @@ var Scopes = []ScopeRow{
 	{Key: "governance.stage_tokens", In: InProject | InRepo, Why: keptWhy(whyGovernance)},
 	{Key: "governance.stage_timeout", In: InProject | InRepo, Why: keptWhy(whyGovernance)},
 	{Key: "governance.tiers", In: InProject | InRepo, Why: keptWhy(whyGovernance)},
-	{Key: "workflows.*.profile", In: InRepo, Why: "it chooses a profile"},
+	{Key: "workflows.*.template", In: InRepo, Why: "it chooses a template"},
 	{Key: "workflows.*.job_profile", In: InRepo, Why: keptWhy("it chooses a job profile of the project policy; the policy is the project's, so a repository picks among the profiles it defines and never writes them")},
-	{Key: "workflows.*.base", In: InProfile | InRepo, Why: whyRemoved},
-	{Key: "workflows.*.checkout", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.image.node", In: InProfile | InRepo, Why: whyRemoved},
+	{Key: "workflows.*.base", In: InTemplate | InRepo, Why: whyRemoved},
+	{Key: "workflows.*.checkout", In: InTemplate | InRepo, Why: whyKept},
+	{Key: "workflows.*.image.node", In: InTemplate | InRepo, Why: whyRemoved},
 	{Key: "workflows.*.image.jdk", In: InRepo, Why: whyRemoved},
-	{Key: "workflows.*.image.apt", In: InProfile | InRepo},
-	{Key: "workflows.*.image.setup", In: InProfile | InRepo},
-	{Key: "workflows.*.image.skip_build_scripts", In: InProfile | InRepo},
-	{Key: "workflows.*.image.tools", In: InProfile | InRepo},
+	{Key: "workflows.*.image.apt", In: InTemplate | InRepo},
+	{Key: "workflows.*.image.setup", In: InTemplate | InRepo},
+	{Key: "workflows.*.image.skip_build_scripts", In: InTemplate | InRepo},
+	{Key: "workflows.*.image.tools", In: InTemplate | InRepo},
 	{Key: "workflows.*.image.key_files", In: InRepo, Why: whyFiles},
 	{Key: "workflows.*.dockerfile", In: InRepo, Why: whyFiles},
-	{Key: "workflows.*.commands.build", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.commands.test", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.commands.lint", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.commands.fix", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.commands.render", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.commands.probe", In: InProfile | InRepo, Why: whyKept},
+	{Key: "workflows.*.commands.build", In: InTemplate | InRepo, Why: whyKept},
+	{Key: "workflows.*.commands.test", In: InTemplate | InRepo, Why: whyKept},
+	{Key: "workflows.*.commands.lint", In: InTemplate | InRepo, Why: whyKept},
+	{Key: "workflows.*.commands.fix", In: InTemplate | InRepo, Why: whyKept},
+	{Key: "workflows.*.commands.render", In: InTemplate | InRepo, Why: whyKept},
+	{Key: "workflows.*.commands.probe", In: InTemplate | InRepo, Why: whyKept},
 	{Key: "workflows.*.commands.preflight", In: InRepo, Why: "use the project's top-level preflight"},
-	{Key: "workflows.*.commands.rerun_failed", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.commands.reports", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.cache", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.secrets", In: InProfile | InRepo, Why: whySecrets},
-	{Key: "workflows.*.publications", In: InProfile | InRepo},
-	{Key: "workflows.*.resources.cpu", In: InProfile | InRepo},
-	{Key: "workflows.*.resources.memory", In: InProfile | InRepo},
-	{Key: "workflows.*.timeouts.total", In: InProfile | InRepo | InOverride},
-	{Key: "workflows.*.timeouts.stage", In: InProfile | InRepo},
-	{Key: "workflows.*.timeouts.verify", In: InProfile | InRepo},
-	{Key: "workflows.*.timeouts.render", In: InProfile | InRepo},
-	{Key: "workflows.*.timeouts.finalize_reserve", In: InProfile | InRepo},
-	{Key: "workflows.*.rebuild.check", In: InProfile | InRepo},
-	{Key: "workflows.*.rebuild.max_age", In: InProfile | InRepo},
-	{Key: "workflows.*.rebuild.lockfiles", In: InProfile | InRepo},
-	{Key: "workflows.*.rebuild.base", In: InProfile | InRepo},
-	{Key: "workflows.*.rebuild.paths", In: InProfile | InRepo},
-	{Key: "workflows.*.inputs.max_files", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.inputs.max_bytes", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.inputs.max_total_bytes", In: InProfile | InRepo, Why: whyKept},
+	{Key: "workflows.*.commands.rerun_failed", In: InTemplate | InRepo, Why: whyKept},
+	{Key: "workflows.*.commands.reports", In: InTemplate | InRepo, Why: whyKept},
+	{Key: "workflows.*.cache", In: InTemplate | InRepo, Why: whyKept},
+	{Key: "workflows.*.secrets", In: InTemplate | InRepo, Why: whySecrets},
+	{Key: "workflows.*.publications", In: InTemplate | InRepo},
+	{Key: "workflows.*.resources.cpu", In: InTemplate | InRepo},
+	{Key: "workflows.*.resources.memory", In: InTemplate | InRepo},
+	{Key: "workflows.*.timeouts.total", In: InTemplate | InRepo | InOverride},
+	{Key: "workflows.*.timeouts.stage", In: InTemplate | InRepo},
+	{Key: "workflows.*.timeouts.verify", In: InTemplate | InRepo},
+	{Key: "workflows.*.timeouts.render", In: InTemplate | InRepo},
+	{Key: "workflows.*.timeouts.finalize_reserve", In: InTemplate | InRepo},
+	{Key: "workflows.*.rebuild.check", In: InTemplate | InRepo},
+	{Key: "workflows.*.rebuild.max_age", In: InTemplate | InRepo},
+	{Key: "workflows.*.rebuild.lockfiles", In: InTemplate | InRepo},
+	{Key: "workflows.*.rebuild.base", In: InTemplate | InRepo},
+	{Key: "workflows.*.rebuild.paths", In: InTemplate | InRepo},
+	{Key: "workflows.*.inputs.max_files", In: InTemplate | InRepo, Why: whyKept},
+	{Key: "workflows.*.inputs.max_bytes", In: InTemplate | InRepo, Why: whyKept},
+	{Key: "workflows.*.inputs.max_total_bytes", In: InTemplate | InRepo, Why: whyKept},
 	{Key: "workflows.*.test_selection.loop_budget", In: InRepo, Why: whyRepoShape},
 	{Key: "workflows.*.test_selection.final_budget", In: InRepo, Why: whyRepoShape},
 	{Key: "workflows.*.test_selection.full_ci.workflow", In: InRepo, Why: whyRepoShape},
@@ -340,8 +340,8 @@ var Scopes = []ScopeRow{
 	{Key: "security.patterns", In: InProject | InRepo, Why: whyKept},
 }
 
-// ExecutableKeys are the profile and repository keys whose values run as shell, or control
-// whether shell a profile already describes runs, in the job or in the
+// ExecutableKeys are the template and repository keys whose values run as shell, or control
+// whether shell a template already describes runs, in the job or in the
 // image build (decision L7): a publish that changes one needs
 // --executable-changes. image.skip_build_scripts going from true to false
 // (or being dropped) turns the dependency install/build scripts back on in
@@ -355,12 +355,12 @@ var Scopes = []ScopeRow{
 // "tool" can name an arbitrary git ref or release to fetch and run
 // (install scripts, build.rs, a plugin). That is within the threat model
 // for a repository's own reviewed fugaro.yaml, the same as image.setup; a
-// profile published from the bucket must gate it the same way.
+// template published from the bucket must gate it the same way.
 //
 // commands.render and commands.probe are here for the same reason
 // commands.build is: an artifact recipe's render and probe steps run the
 // workflow's own text as shell in the job (design artifact-runs.md §3), so
-// a profile that sets either must be gated like any other command.
+// a template that sets either must be gated like any other command.
 //
 // workflows.*.image.skip_build_scripts going from true to false (or being
 // dropped) turns the dependency install/build scripts back on in the image
@@ -385,7 +385,7 @@ var ExecutableKeys = []string{
 }
 
 // ShardRerunExecutableKey is the --executable-changes label of a sharded
-// profile's shard-level rerun_failed, F13's gap closed beside
+// template's shard-level rerun_failed, F13's gap closed beside
 // workflows.*.commands.test: commands.test is the shards' run joined and
 // commands.rerun_failed is the workflow-level fallback, so neither moves when
 // only one shard's own rerun syntax does. name is the shard's; field is
@@ -469,7 +469,7 @@ func (s Scope) String() string {
 	for _, l := range []struct {
 		bit  Scope
 		name string
-	}{{InProject, "project"}, {InProfile, "profile"}, {InRepo, "repo"}, {InOverride, "override"}} {
+	}{{InProject, "project"}, {InTemplate, "template"}, {InRepo, "repo"}, {InOverride, "override"}} {
 		if s&l.bit != 0 {
 			out = append(out, l.name)
 		}

@@ -703,7 +703,7 @@ func (e *cloudEnv) repoConfigAtTheRef(ctx context.Context, spec *task.Spec) (*co
 	cfg, err := resolveRepoConfig(ctx, data)
 	if err != nil {
 		// The read answered and the document does not resolve — a file that
-		// names a profile of no layer, a layer that no longer parses. It is
+		// names a template of no layer, a layer that no longer parses. It is
 		// D905's "a read that fails is a refusal": nothing was launched, and
 		// the fix is what `fugaro validate` reports against the file. It is
 		// this repository's own document, so it is marked as a skip a daemon

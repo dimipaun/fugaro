@@ -39,7 +39,7 @@ import (
 //     The published node is derived from it, so a value the node serves lives
 //     there and a write to it is a publish: the policy stage.
 //   - `policy` is the node itself, so its write is the policy stage too.
-//   - `project` is the project layer file and `profile` its profiles block:
+//   - `project` is the project layer file and `template` its templates block:
 //     both are the layer stage's, which publishes the file (D830/D831).
 //   - `repo`, `flag`, `default`, `caps` and `env` name no stage. A checkout's
 //     `fugaro.yaml` is a file the next run reads and the change that makes it
@@ -52,16 +52,16 @@ import (
 // KeySteps answers from this map, and a layer missing from it would be a row
 // whose write silently owes nothing (TestEverySettingKeyDeclaresItsSteps).
 var layerSteps = map[string]string{
-	LayerLocal:   initflow.Policy,
-	LayerShared:  initflow.Policy,
-	LayerPolicy:  initflow.Policy,
-	LayerProject: initflow.Layer,
-	LayerProfile: initflow.Layer,
-	LayerRepo:    "",
-	LayerFlag:    "",
-	LayerDefault: "",
-	LayerCaps:    "",
-	LayerEnv:     "",
+	LayerLocal:    initflow.Policy,
+	LayerShared:   initflow.Policy,
+	LayerPolicy:   initflow.Policy,
+	LayerProject:  initflow.Layer,
+	LayerTemplate: initflow.Layer,
+	LayerRepo:     "",
+	LayerFlag:     "",
+	LayerDefault:  "",
+	LayerCaps:     "",
+	LayerEnv:      "",
 }
 
 // LayerStage is the stage layer names, and false for a layer this build's

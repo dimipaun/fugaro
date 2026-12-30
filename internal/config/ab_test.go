@@ -26,8 +26,8 @@ ab:
   challengers: [deepseek/chat-x, anthropic/claude-haiku-4-5]
   judge_model: anthropic/claude-opus-5-5
   exchange_rate: { poc: 0, startup: 0.25, pro: 0.5, critical: 2, hotfix: 0 }
-default_profile: node-web
-profiles:
+default_template: node-web
+templates:
   node-web:
     commands: { build: npm run build, test: npm test }
 `

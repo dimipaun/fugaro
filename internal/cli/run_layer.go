@@ -20,7 +20,7 @@ import (
 // image.setup are the catalog's other executable keys, but they are
 // image-time, not run-time: per docs/layered-config/spec.md §11 (decision
 // L7, option A, the row this release ships), the line fugaro run prints is
-// `commands: from profile <p> (project layer gen <n>)` — commands only.
+// `commands: from template <p> (project layer gen <n>)` — commands only.
 // image.apt/image.setup run later, in Cloud Build, the next time the
 // image is rebuilt (fugaro image build/refresh or the daily check job),
 // never as part of this launch, so a launch never announces them.
@@ -122,7 +122,7 @@ func embedProjectLayer(ctx context.Context, env *cloudEnv, spec *task.Spec, warn
 }
 
 // announceProjectLayer prints the project-layer summary line and, when the
-// launched workflow's commands came from a profile, the L7 commands line,
+// launched workflow's commands came from a template, the L7 commands line,
 // for spec's FINAL project layer: whatever createTask (run.go) left it as,
 // not necessarily what embedProjectLayer most recently resolved. A repeated
 // --run-id has createTask adopt the stored task's project layer
@@ -145,13 +145,13 @@ func announceProjectLayer(warn io.Writer, spec *task.Spec, data []byte) {
 		return // already validated when first embedded or first stored
 	}
 	fmt.Fprintf(warn, "project layer: %s generation %d (sha256 %s)\n", l.Project, pl.Generation, shortSHA(pl.SHA256))
-	announceProfileCommands(warn, data, l, spec.Workflow, pl.Generation)
+	announceTemplateCommands(warn, data, l, spec.Workflow, pl.Generation)
 }
 
-// announceProfileCommands prints the L7 launch line for every profile that
+// announceTemplateCommands prints the L7 launch line for every template that
 // one of the launched workflow's run-time keys (layerAnnounceKeys) came
-// from: one line per profile, naming which of its keys apply, so a launcher
-// sees which profile commands run from the bucket. The project's own preflight
+// from: one line per template, naming which of its keys apply, so a launcher
+// sees which template commands run from the bucket. The project's own preflight
 // runs from there too and is not announced. When the
 // checkout's fugaro.yaml can't be resolved locally against the layer (ps
 // non-empty: data and l disagree on something Resolve checks, or the
@@ -159,9 +159,9 @@ func announceProjectLayer(warn io.Writer, spec *task.Spec, data []byte) {
 // (embedProjectLayer already set spec.ProjectLayer before calling this), so
 // this prints a note instead of silently announcing nothing: the runner
 // resolves it for real at launch regardless of what could be told here.
-func announceProfileCommands(warn io.Writer, data []byte, l *config.ProjectRepos, workflow string, generation int64) {
+func announceTemplateCommands(warn io.Writer, data []byte, l *config.ProjectRepos, workflow string, generation int64) {
 	note := func(why string) {
-		fmt.Fprintf(warn, "note: could not tell locally which profile workflow %s would use (%s); project layer %s generation %d still applies, and the runner resolves it at launch\n",
+		fmt.Fprintf(warn, "note: could not tell locally which template workflow %s would use (%s); project layer %s generation %d still applies, and the runner resolves it at launch\n",
 			workflow, why, l.Project, generation)
 	}
 	cfg, res, ps := config.Resolve(data, l)
@@ -177,13 +177,13 @@ func announceProfileCommands(warn io.Writer, data []byte, l *config.ProjectRepos
 	var order []string
 	keys := map[string][]string{}
 	for _, key := range layerAnnounceKeys {
-		// SourceOf falls back to the cache list's own source, so a profile
+		// SourceOf falls back to the cache list's own source, so a template
 		// list with no warm in it must not announce one.
 		if key == "cache.warm" && !slices.ContainsFunc(wf.Cache, func(c config.CacheEntry) bool { return c.Warm != "" }) {
 			continue
 		}
 		src := res.SourceOf("workflows." + name + "." + key)
-		if !strings.HasPrefix(src, "profile ") {
+		if !strings.HasPrefix(src, "template ") {
 			continue
 		}
 		if _, ok := keys[src]; !ok {

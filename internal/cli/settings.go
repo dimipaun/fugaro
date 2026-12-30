@@ -83,7 +83,7 @@ workflow key.
 
 The layers are read in this order, loosest first:
 
-  default < project (the project layer's defaults:) < profile < repo < flag
+  default < project (the project layer's defaults:) < template < repo < flag
   caps.defaults < caps.repo
   the deployed ceiling < policy (the published node) < project < repo < branch
 

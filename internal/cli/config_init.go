@@ -22,17 +22,17 @@ import (
 
 // minimalFugaroYAML is the minimal fugaro.yaml of a repository of project
 // whose installation is in GCP project gcp (decision L12): base_branch
-// only when it is not main, profile only when named. version is the file's
+// only when it is not main, template only when named. version is the file's
 // version, from starterFugaroYAMLVersion: 1 for a repository whose
 // installation is behind this release, 2 once it is at it (D3953).
-func minimalFugaroYAML(project, gcp, profile, baseBranch string, version int) string {
+func minimalFugaroYAML(project, gcp, template, baseBranch string, version int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "version: %d\nproject: %s\ngcp_project: %s\n", version, project, gcp)
 	if baseBranch != "" && baseBranch != "main" {
 		fmt.Fprintf(&b, "git:\n  base_branch: %s\n", baseBranch)
 	}
-	if profile != "" {
-		fmt.Fprintf(&b, "profile: %s\n", profile)
+	if template != "" {
+		fmt.Fprintf(&b, "template: %s\n", template)
 	}
 	return b.String()
 }
@@ -122,8 +122,8 @@ var writeMinimalFugaroYAML = func(path, text string) error {
 
 func newConfigInitCmd() *cobra.Command {
 	var (
-		o                   cloudOptions
-		profile, baseBranch string
+		o                    cloudOptions
+		template, baseBranch string
 	)
 	cmd := &cobra.Command{
 		Use:   "init",
@@ -137,8 +137,8 @@ func newConfigInitCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
-			if profile != "" && !config.ProjectNameRE.MatchString(profile) {
-				return userErr("--profile %q is not a profile name", profile)
+			if template != "" && !config.ProjectNameRE.MatchString(template) {
+				return userErr("--template %q is not a template name", template)
 			}
 			if baseBranch != "" && !config.ValidBranchName(baseBranch) {
 				return userErr("--base-branch %q is not a plain git branch name", baseBranch)
@@ -162,12 +162,12 @@ func newConfigInitCmd() *cobra.Command {
 			// the stamp read is networked, and a repository initialized
 			// before the installation's update holds the other version.
 			if stop, err := compareExistingMinimalFile(cmd.OutOrStdout(), path,
-				minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch, 1),
-				minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch, config.CurrentVersion),
+				minimalFugaroYAML(lc.Name, lc.GCPProject, template, baseBranch, 1),
+				minimalFugaroYAML(lc.Name, lc.GCPProject, template, baseBranch, config.CurrentVersion),
 			); stop {
 				return err
 			}
-			text := minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch, starterFugaroYAMLVersion(ctx, lc))
+			text := minimalFugaroYAML(lc.Name, lc.GCPProject, template, baseBranch, starterFugaroYAMLVersion(ctx, lc))
 			rf, err := resolveFugaroYAML(ctx, []byte(text), lc, layerOptions{})
 			if err != nil {
 				return err
@@ -197,8 +197,8 @@ func newConfigInitCmd() *cobra.Command {
 				return userErr("internal error: the minimal fugaro.yaml resolved to gcp_project %q, not %q", pluginwire.Printable(rf.Cfg.GCPProject), lc.GCPProject)
 			case rf.Cfg.Git.BaseBranch != wantBranch:
 				return userErr("internal error: the minimal fugaro.yaml resolved to base branch %q, not %q", pluginwire.Printable(rf.Cfg.Git.BaseBranch), wantBranch)
-			case profile != "" && rf.Cfg.Workflows[config.ImplicitWorkflow].Profile != profile:
-				return userErr("internal error: the minimal fugaro.yaml resolved to profile %q, not %q", pluginwire.Printable(rf.Cfg.Workflows[config.ImplicitWorkflow].Profile), profile)
+			case template != "" && rf.Cfg.Workflows[config.ImplicitWorkflow].Template != template:
+				return userErr("internal error: the minimal fugaro.yaml resolved to template %q, not %q", pluginwire.Printable(rf.Cfg.Workflows[config.ImplicitWorkflow].Template), template)
 			}
 			switch err := writeMinimalFugaroYAML(path, text); {
 			case err == nil:
@@ -214,11 +214,17 @@ func newConfigInitCmd() *cobra.Command {
 			default:
 				return userErr("%v", err)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: workflow %s from profile %s (resolved sha256 %s)\n", path, config.ImplicitWorkflow, rf.Cfg.Workflows[config.ImplicitWorkflow].Profile, rf.Res.ConfigSHA256[:12])
+			fmt.Fprintf(cmd.OutOrStdout(), "wrote %s: workflow %s from template %s (resolved sha256 %s)\n", path, config.ImplicitWorkflow, rf.Cfg.Workflows[config.ImplicitWorkflow].Template, rf.Res.ConfigSHA256[:12])
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&profile, "profile", "", "the repo settings' profile to use (default: its default_profile)")
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		if err.Error() == "unknown flag: --profile" {
+			return userErr("--profile is now --template: pass --template <name>")
+		}
+		return err
+	})
+	cmd.Flags().StringVar(&template, "template", "", "the repo settings' template to use (default: its default_template)")
 	cmd.Flags().StringVar(&baseBranch, "base-branch", "", "the repository's base branch, when it is not main")
 	addCloudFlags(cmd, &o)
 	return cmd

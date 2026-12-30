@@ -32,8 +32,8 @@ func TestLegacyImageNodeAndJDKRefused(t *testing.T) {
 // TestLegacyImageNodeAndJDKEchoIsBounded pins that the legacy value these
 // refusals echo is bounded in length and stripped of control, Cf and
 // line-separator characters (U+2028/2029): image.node and image.jdk reach
-// this from a project layer's profile, which is other repositories' text,
-// so an unbounded, unescaped echo would let one profile fill another
+// this from a project layer's template, which is other repositories' text,
+// so an unbounded, unescaped echo would let one template fill another
 // repository's `fugaro validate` output or a dashboard.
 func TestLegacyImageNodeAndJDKEchoIsBounded(t *testing.T) {
 	long := strings.Repeat("9", 3000)

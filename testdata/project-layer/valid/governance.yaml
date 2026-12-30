@@ -9,6 +9,6 @@ governance:
   tiers:
     small: { expected_usd: 1.5, expected_minutes: 45, max_subagents: 4 }
     large: { expected_usd: 12, expected_minutes: 300 }
-profiles:
+templates:
   app:
     commands: { build: make, test: make test }

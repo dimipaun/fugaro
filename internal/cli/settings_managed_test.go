@@ -1033,34 +1033,34 @@ func TestSettingsSetRepoWriteInAManagedProjectReadsNoMark(t *testing.T) {
 	}
 }
 
-// The project layer's profiles block carries the keys that run as shell — a
+// The project layer's templates block carries the keys that run as shell — a
 // build script, an apt package, a setup command — and a session reaches them
-// through this command at `--layer project`. The key below is a profile's build
+// through this command at `--layer project`. The key below is a template's build
 // command, and the refusal is the executable-key rule's: it names the block
-// rather than the one key, so the profile's next member is refused by the same
+// rather than the one key, so the template's next member is refused by the same
 // rule the day a release adds it.
-func TestSettingsSetManagedRefusesAProfileKeyByTheGate(t *testing.T) {
+func TestSettingsSetManagedRefusesATemplateKeyByTheGate(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	r.managedRunsBucket(t)
 	path := settingsManagedLayerFile(t, minimalAnchored)
 	before := readFileString(t, path)
 	agentSession(t)
 
-	out, _, err := execute(t, "settings", "set", "layer.profiles.web.commands.build", "make all", "--layer", "project")
+	out, _, err := execute(t, "settings", "set", "layer.templates.web.commands.build", "make all", "--layer", "project")
 	if err == nil {
-		t.Fatalf("a profile's build command was written in a coding agent's session:\n%s", out)
+		t.Fatalf("a template's build command was written in a coding agent's session:\n%s", out)
 	}
 	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the profile key was not refused by the gate, so nothing says which control refused it: %v", err)
+		t.Fatalf("the template key was not refused by the gate, so nothing says which control refused it: %v", err)
 	}
 	if !strings.Contains(err.Error(), "carry the keys that run as shell") {
-		t.Errorf("the refusal is not the executable-key rule over the profiles block: %v", err)
+		t.Errorf("the refusal is not the executable-key rule over the templates block: %v", err)
 	}
 	if strings.Contains(err.Error(), "refusing to write") {
 		t.Errorf("the marker's own refusal answered instead of the gate's: %v", err)
 	}
 	if readFileString(t, path) != before {
-		t.Error("the profile key was written under a refused write")
+		t.Error("the template key was written under a refused write")
 	}
 	recs := r.audits(t)
 	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {

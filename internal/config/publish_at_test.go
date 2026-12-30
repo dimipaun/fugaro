@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// publishAtProblems parses one publications entry, with extra keys, in a workflow and in a profile.
+// publishAtProblems parses one publications entry, with extra keys, in a workflow and in a template.
 func publishAtProblems(t *testing.T, extra string) (pubs []Publication, problems [][]Problem) {
 	t.Helper()
 	add := func(doc string) []byte {
@@ -20,7 +20,7 @@ func publishAtProblems(t *testing.T, extra string) (pubs []Publication, problems
 	layer := add(releasedLayer)
 	l, lps := ParseProjectRepos(layer, ReposAnchor{Project: "acme", GCPProject: "acme-gcp"})
 	if l != nil {
-		pubs = append(pubs, l.Profiles["web"].Publications...)
+		pubs = append(pubs, l.Templates["web"].Publications...)
 	}
 	for _, d := range []struct {
 		schema string
@@ -68,15 +68,15 @@ func TestPublishAtFileSecretRefused(t *testing.T) {
 }
 
 // A publications list merges whole: the repository's own replaces the
-// profile's, publish_at with it.
+// template's, publish_at with it.
 func TestPublishAtMerge(t *testing.T) {
-	l := mustLayer(t, layerHead+"profiles:\n  p:\n    commands: {build: make, test: make test}\n    publications:\n      - {names: [api], build: [b], version: [v], publish_at: on_request}\n")
+	l := mustLayer(t, layerHead+"templates:\n  p:\n    commands: {build: make, test: make test}\n    publications:\n      - {names: [api], build: [b], version: [v], publish_at: on_request}\n")
 	for own, onRequest := range map[string]bool{
 		"": true,
 		"    publications:\n      - {names: [api], build: [b], version: [v]}\n":                    false,
 		"    publications:\n      - {names: [api], build: [b], version: [v], publish_at: ready}\n": false,
 	} {
-		c, _, ps := Resolve([]byte(minimalRepo+"git: {provider: github}\nworkflows:\n  web:\n    profile: p\n"+own), l)
+		c, _, ps := Resolve([]byte(minimalRepo+"git: {provider: github}\nworkflows:\n  web:\n    template: p\n"+own), l)
 		if len(ps) != 0 {
 			t.Fatalf("%q: %v", own, ps)
 		}

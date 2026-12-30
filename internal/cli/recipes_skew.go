@@ -365,7 +365,7 @@ var compressionForTest string
 // cannot be read. A file the launcher cannot read at all is never gated on the
 // key: the run's own bootstrap, which reads the file this launcher could not,
 // is what refuses the key then. agent.compression is repository-scope and no
-// project layer or profile may set it (docs/layered-config/spec.md §5), so
+// project layer or template may set it (docs/layered-config/spec.md §5), so
 // the resolved value is this file's own.
 func compressionRequested(ctx context.Context, env *cloudEnv, spec *task.Spec) (on, known bool) {
 	if compressionForTest != "" {
@@ -1140,9 +1140,9 @@ func launchLevelsConfig(ctx context.Context, env *cloudEnv, spec *task.Spec) *co
 // A layer that parses but does not resolve over the anchor is kept all the same,
 // as a configuration carrying the layer alone. The anchor is what fails there,
 // not the layer: it is a stand-in for a file this launcher could not read, it
-// carries no workflow and no profile:, and a layer that names no
-// default_profile of its own has nothing to resolve over it ("workflows: must
-// define at least one workflow, or name a profile with profile:"). The layer is
+// carries no workflow and no template:, and a layer that names no
+// default_template of its own has nothing to resolve over it ("workflows: must
+// define at least one workflow, or name a template with template:"). The layer is
 // still text the run reads — the file at the ref resolves it once the run has
 // one — so the gates that read it off the text see it (SetsLevelsNoneModel),
 // where an empty configuration reads as a layer that says nothing and runs the
@@ -1530,7 +1530,7 @@ func refuseClonesNotShipped(repo, cmd, verb string, names []string) error {
 }
 
 // layeredSince is the first fugaro release whose runner reads a task's
-// project layer and fugaro.yaml's profile keys, and whose base image's
+// project layer, and whose base image's
 // fugaro renders with --repos-bucket; an older one refuses all of them.
 // docs/release.md ("Before you tag") has the checklist verify it.
 const layeredSince = "0.6.0"

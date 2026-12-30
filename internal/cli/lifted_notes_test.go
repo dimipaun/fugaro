@@ -26,12 +26,12 @@ import (
 // TestValidateNotesIgnoredWorkflowResources: a repository's
 // workflows.*.resources is read and ignored (D3421), so the file is valid —
 // release A refuses nothing a repository wrote — and the note names the
-// profile that decides the sizing instead, once, on stderr and in --json's
+// template that decides the sizing instead, once, on stderr and in --json's
 // notes.
 func TestValidateNotesIgnoredWorkflowResources(t *testing.T) {
 	attachLayer(t, "aurora", testProjectLayer)
 	body := strings.Replace(cliMinimalYAML, "  app: { commands:",
-		"  app: { profile: svc, resources: { cpu: 16, memory: 32Gi }, commands:", 1)
+		"  app: { template: svc, resources: { cpu: 16, memory: 32Gi }, commands:", 1)
 	path := writeRawConfig(t, anchoredText(body))
 	out, errOut, err := execute(t, "validate", path)
 	if err != nil {
@@ -40,8 +40,8 @@ func TestValidateNotesIgnoredWorkflowResources(t *testing.T) {
 	if n := strings.Count(errOut, "note: workflows.app.resources is ignored"); n != 1 {
 		t.Errorf("validate printed %d notes for the ignored block, want 1:\n%s", n, errOut)
 	}
-	if !strings.Contains(errOut, "profile svc sizes this workflow") {
-		t.Errorf("the note does not name the profile that decides the sizing:\n%s", errOut)
+	if !strings.Contains(errOut, "template svc sizes this workflow") {
+		t.Errorf("the note does not name the template that decides the sizing:\n%s", errOut)
 	}
 	out, _, err = execute(t, "validate", "--json", path)
 	if err != nil {

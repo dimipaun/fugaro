@@ -2282,7 +2282,7 @@ Subcommands:
 - `fugaro config history` -- List the published generations of the repo settings and project config, newest first
 - `fugaro config init` -- Write the minimal fugaro.yaml of a repository whose project publishes a repo settings
 - `fugaro config list` -- List the Fugaro installations this machine has
-- `fugaro config publish` -- Publish the repo settings: defaults and profiles for every repository of the project (fugaro/project-repos.yaml in the runs bucket)
+- `fugaro config publish` -- Publish the repo settings: defaults and templates for every repository of the project (fugaro/project-repos.yaml in the runs bucket)
 - `fugaro config pull` -- Merge the published repo settings and project config into this machine's files
 - `fugaro config repos` -- Print the repo settings published for this checkout's project
 - `fugaro config rollback` -- Publish an earlier generation of the repo settings or project config again, as a new generation
@@ -2364,9 +2364,9 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for init |
-| `--profile` | string | "" | no | the repo settings' profile to use (default: its default_profile) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--template` | string | "" | no | the repo settings' template to use (default: its default_template) |
 
 Subcommands:
 
@@ -2413,7 +2413,7 @@ This command has no subcommands.
 
 ## `fugaro config publish`
 
-Publish the repo settings: defaults and profiles for every repository of the project (fugaro/project-repos.yaml in the runs bucket)
+Publish the repo settings: defaults and templates for every repository of the project (fugaro/project-repos.yaml in the runs bucket)
 
 Publish the repo settings. FILE defaults to this project's one local repo settings file (<config home>/fugaro/projects/<project>.repos.yaml), which is the file the owner edits and the file fugaro update publishes: the argument is only for publishing a layer kept somewhere else.
 
@@ -2424,7 +2424,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--executable-changes` | bool | `false` | no | allow a change to a profile's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it |
+| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for publish |
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
@@ -2488,7 +2488,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--document` | string | "" | no | layer or project (default: project) |
-| `--executable-changes` | bool | `false` | no | allow a change to a profile's commands or image steps, or the project's preflight (they run as shell in every repository they apply to) |
+| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to) |
 | `-h`, `--help` | bool | `false` | no | help for rollback |
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 
@@ -11702,7 +11702,7 @@ workflow key.
 
 The layers are read in this order, loosest first:
 
-  default < project (the project layer's defaults:) < profile < repo < flag
+  default < project (the project layer's defaults:) < template < repo < flag
   caps.defaults < caps.repo
   the deployed ceiling < policy (the published node) < project < repo < branch
 
@@ -11723,7 +11723,7 @@ Flags:
 | `--grep` | string | "" | no | show only the rows whose key or a rendered column matches this regexp |
 | `-h`, `--help` | bool | `false` | no | help for settings |
 | `--json` | bool | `false` | no | print the versioned document |
-| `--layer` | stringSlice | `[]` | no | read only these layers (default, project, profile, repo, flag, local, shared, policy, caps, env) |
+| `--layer` | stringSlice | `[]` | no | read only these layers (default, project, template, repo, flag, local, shared, policy, caps, env) |
 | `--offline` | bool | `false` | no | read the offline layers only |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 | `--repo` | string | "" | no | read this repository's fugaro.yaml (owner/name, or a path inside its checkout) |
@@ -11904,7 +11904,7 @@ Flags:
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this write would otherwise get (the y/N) instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back — a widening is the owner's own step and is asked nothing with or without it (D1552). Refused where nobody can answer them (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
-| `--executable-changes` | bool | `false` | no | allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a profile's commands or image steps (both run as shell in every run of the repositories that take them) |
+| `--executable-changes` | bool | `false` | no | allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them) |
 | `-h`, `--help` | bool | `false` | no | help for set |
 | `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |
@@ -11962,7 +11962,7 @@ Flags:
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this removal would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed; refused beside --dry-run and --json |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
-| `--executable-changes` | bool | `false` | no | allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a profile's commands or image steps (both run as shell in every run of the repositories that take them) |
+| `--executable-changes` | bool | `false` | no | allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them) |
 | `-h`, `--help` | bool | `false` | no | help for unset |
 | `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |

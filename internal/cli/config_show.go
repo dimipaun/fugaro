@@ -41,7 +41,7 @@ type configShowDoc struct {
 }
 
 // configShowValue is one resolved key, with its source: default, project,
-// profile <name> or repo.
+// template <name> or repo.
 type configShowValue struct {
 	Path   string `json:"path"`
 	Value  any    `json:"value"`
@@ -120,7 +120,7 @@ func showValues(cfg *config.Config, res *config.Resolution, workflow string) ([]
 		out = append(out, configShowValue{Path: path, Value: v, Source: res.SourceOf(path)})
 	}
 	walk("", tree)
-	// project, gcp_project, profile and every workflow's profile are
+	// project, gcp_project, template and every workflow's template are
 	// yaml:"...,omitempty" (config.go): the merge round-trip above leaves
 	// them out of tree entirely when they resolve to "", the same way the
 	// file itself would, so walk never visits their path. config show's
@@ -140,10 +140,10 @@ func showValues(cfg *config.Config, res *config.Resolution, workflow string) ([]
 	}
 	ensure("project")
 	ensure("gcp_project")
-	ensure("profile")
+	ensure("template")
 	for name := range cfg.Workflows {
 		if workflow == "" || name == workflow {
-			ensure("workflows." + name + ".profile")
+			ensure("workflows." + name + ".template")
 		}
 	}
 	slices.SortFunc(out, func(a, b configShowValue) int { return strings.Compare(a.Path, b.Path) })
