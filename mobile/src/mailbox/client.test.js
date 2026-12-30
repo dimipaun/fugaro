@@ -2154,10 +2154,22 @@ test('an action record is written once and never queued', async () => {
   assert.equal(h.store.writes().length, 1, 'flush never re-sends an action');
 });
 
-test('an action whose write did not land is dropped, not retried', async () => {
+test('the same action sent again is the same record, and another under its id is refused', async () => {
+  const h = await harness({ db: new MemoryMailboxStore({ failWrites: true }) });
+  const refused = await h.client.send('cancel the docs refactor', { action: actionRecord(T0) });
+  assert.deepEqual([refused.ok, refused.id], [false, 'm-1']);
+  const other = { ...actionRecord(T0), target: { run: '20261229-120000-9c0d' } };
+  assert.deepEqual(await h.client.send('cancel another', { action: other }), refuse(CLIENT_CODES.ID_CONFLICT, 'action.id'));
+  h.db.setFailures({ failWrites: false });
+  assert.equal((await h.client.send('cancel the docs refactor', { action: actionRecord(T0) })).id, 'm-1');
+  const [first, second] = h.store.writes();
+  assert.equal(h.store.writes().length, 2);
+  assert.deepEqual(second, first);
+});
+
+test('an action whose write did not land is not retried by itself', async () => {
   // The same rule from the other side: an action that reaches the store and is
-  // refused is REPORTED and forgotten. The owner confirms again (P6.2), which
-  // is a new action id and a new confirmation -- not a silent retry of this one.
+  // refused is REPORTED, and nothing here sends it again.
   const h = await harness({ db: new MemoryMailboxStore({ failWrites: true }) });
   const refused = await h.client.send('cancel the docs refactor', { action: actionRecord(T0) });
   assert.equal(refused.ok, false);

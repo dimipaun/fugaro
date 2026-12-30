@@ -7,7 +7,9 @@
 // the list is said to be no longer running, over what was last known of it.
 
 import { validateExternalUrl } from '../../../shared/url/index.js';
+import { confirmIds } from '../connection/index.js';
 import { STYLES, createKit } from '../kit/index.js';
+import { blockedOf, buttonOf, effectOf, outcomeOf } from './cancel.js';
 import { costOf, doingOf, lasted, stageOf, titleOf } from './live.js';
 
 /** The element names, in one place so a test can look them up. */
@@ -20,6 +22,11 @@ export const RUN_SCREEN = Object.freeze({
   STAGE: 'run-stage',
   LATEST: 'run-latest',
   PULL: 'run-pull',
+  CANCEL: 'run-cancel',
+  AGAIN: 'run-cancel-again',
+  CONFIRM: 'run-cancel-confirm',
+  KEEP: 'run-cancel-keep',
+  QUESTION: 'run-cancel-question',
 });
 
 const GONE = 'This run is no longer running.';
@@ -52,7 +59,8 @@ export function pullOf({ prUrl }) {
 /**
  * Build the page, a component. It is drawn while its project's data may be shown.
  * `opened` is the run that was pressed and when it was read; `found` is the
- * projects' `found`, and `readAt` its data's.
+ * projects' `found`, and `readAt` its data's. `cancel` is what `createRunCancels`
+ * knows of the run, its `state`, with the `project`'s name, `onConfirm` and `onRetry`.
  *
  * @param {object} options React, react-native's primitives and, besides them:
  * @param {Function} options.Page the page component of `src/app/page.js`
@@ -63,16 +71,18 @@ export function createRunPage({ React, View, Text, Pressable, ScrollView, Page, 
   const S = RUN_SCREEN;
   const kit = createKit({ React, View, Text, Pressable, ScrollView, status: S.STATUS });
 
-  return function RunPage({ scheme, opened, found: { data, old, trouble }, readAt, now, onBack }) {
+  return function RunPage({ scheme, opened, found: { data, old, trouble }, readAt, now, cancel, onBack }) {
     const [seen, setSeen] = useState(opened);
     const [failed, setFailed] = useState(false);
+    /** The question that is open: the run it is about and its ids, as they were when it was asked. */
+    const [asking, setAsking] = useState(null);
     const listed = data.runs?.find(({ slug, run }) => slug === opened.run.slug && run === opened.run.run);
     useEffect(() => {
       if (listed !== undefined) setSeen({ run: listed, readAt });
     }, [listed, readAt]);
     const last = listed === undefined ? seen : { run: listed, readAt };
     const { run } = last;
-    const { C, page, header, section, row, facts, button, say, announce } = kit(scheme);
+    const { C, page, header, section, row, facts, button, danger, off, note, say, announce } = kit(scheme);
 
     // Runs that could not be read say nothing of this one.
     const gone = data.runs !== null && listed === undefined;
@@ -97,13 +107,44 @@ export function createRunPage({ React, View, Text, Pressable, ScrollView, Page, 
         setFailed(true);
       }
     };
+    const blocked = gone ? goneWords : blockedOf(cancel.state, run, aged);
+    if (asking !== null) {
+      const { run: named, ids } = asking;
+      const question = `Cancel ${named.title === null ? titleOf(named) : `“${named.title}”`}?`;
+      const effect = effectOf(run.waitingUntil !== null && run.waitingUntil > now);
+      const keep = () => setAsking(null);
+      return h(Page, { key: 'confirm', onBack: keep, spoken: [question, effect, blocked].filter((part) => part !== null).join(' ') }, page(
+        S.QUESTION,
+        header({ back: S.BACK, title: S.TITLE }, 'Confirm', keep),
+        h(
+          View,
+          { key: 'question', style: STYLES.middle },
+          h(Text, { accessibilityRole: 'header', style: [STYLES.heading, { color: C.ink }] }, question),
+          note('which', `${named.repo} · run ${named.run.slice(-4)} · ${cancel.project}`),
+          note('effect', effect),
+        ),
+        blocked === null ? null : h(View, { key: 'blocked' }, announce(blocked)),
+        blocked === null ? danger(S.CONFIRM, 'Cancel the run', () => {
+          keep();
+          cancel.onConfirm(named.run, ids);
+        }) : off(S.CONFIRM, 'Cancel the run'),
+        button(S.KEEP, 'Keep it running', keep),
+      ));
+    }
+    const outcome = outcomeOf(cancel.state, gone);
+    const action = gone ? null : buttonOf(cancel.state);
+    const [type, label, press] = action === 'again'
+      ? [S.AGAIN, 'Try again', () => cancel.onRetry(run.run)]
+      : [S.CANCEL, 'Cancel this run', () => setAsking({ run, ids: confirmIds() })];
+    let footer = [];
+    if (action !== null) footer = blocked === null ? [danger(type, label, press)] : [off(type, label), note('why', blocked)];
     let heading = 'Now';
     if (gone) heading = 'Last known';
     else if (aged) heading = 'At the last check';
     const said = [trouble, gone ? goneWords : null].filter((sentence) => sentence !== null);
-    const spoken = [`${titleOf(run)}.`, special === null || gone ? null : `${special}.`, ...said, failed && pull !== null ? notOpened : null].filter((part) => part !== null).join(' ');
+    const spoken = [`${titleOf(run)}.`, special === null || gone ? null : `${special}.`, ...said, failed && pull !== null ? notOpened : null, outcome].filter((part) => part !== null).join(' ');
 
-    return h(Page, { onBack, spoken }, page(
+    return h(Page, { key: 'run', onBack, spoken }, page(
       S.ROOT,
       header({ back: S.BACK, title: S.TITLE }, 'Run', onBack),
       ...said.map((sentence) => h(View, { key: sentence }, announce(sentence))),
@@ -128,6 +169,8 @@ export function createRunPage({ React, View, Text, Pressable, ScrollView, Page, 
       run.requestedBy === null ? null : facts([['Started by', run.requestedBy]]),
       failed && pull !== null ? h(View, { key: 'failed' }, announce(notOpened)) : null,
       pull === null ? null : button(S.PULL, 'Open the pull request', open),
+      outcome === null ? null : h(View, { key: 'outcome' }, announce(outcome)),
+      ...footer,
     ));
   };
 }

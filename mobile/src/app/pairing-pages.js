@@ -6,7 +6,7 @@
 
 import { IdentitySessionStore } from '../accounts/index.js';
 import { createAccounts, createAccountsScreen } from '../accounts-screen/index.js';
-import { createProjectConnections } from '../connection/index.js';
+import { createProjectConnections, createRunCancels } from '../connection/index.js';
 import { PairedListStore } from '../continuity/index.js';
 import { STALE_AFTER_MS } from '../feed/index.js';
 import { IdentityStore, createAssertionFor } from '../identity/index.js';
@@ -53,8 +53,10 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
   const assertionFor = createAssertionFor({ identities, fetch });
   const projects = createPairedProjects({ identities, list: new PairedListStore({ port: keychain }), projectStore, deviceKey, assertionFor, fetch });
   const connections = createProjectConnections({ access: projects.access, fetch, AppState });
+  const cancels = createRunCancels({ projects, ed25519, fetch, AppState });
   const remove = (id) => {
     connections.stop(id);
+    cancels.drop(id);
     return projects.remove(id);
   };
   const scanner = createScanner({ React, AppState, Linking: native.Linking, load: loadCamera });
@@ -82,6 +84,7 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
     // A sign-out among them, and no project's page is drawn under the accounts.
     confirm() {
       connections.stopAll();
+      cancels.dropAll();
       return accountsOf.confirm();
     },
   });
@@ -115,6 +118,13 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
     const spoken = state.visit === null ? pairingScreen.spoken(state) : '';
     return createElement(Page, { onBack: pairing.back, onLeave: pairing.leave, spoken }, page);
   }
+
+  const cancelOf = (id, run) => ({
+    project: id,
+    state: cancels.state(id, run),
+    onConfirm: (one, ids) => cancels.confirm(id, one, ids),
+    onRetry: (one) => cancels.retry(id, one),
+  });
 
   function ProjectPage({ state }) {
     const scheme = useColorScheme();
@@ -153,6 +163,9 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
       if (!shows) setOpened(null);
     }, [shows]);
     const run = shows && opened?.id === id ? opened : null;
+    const isOpen = run !== null;
+    useEffect(() => (isOpen ? cancels.watch(id) : undefined), [id, isOpen]);
+    useSyncExternalStore(cancels.subscribe, cancels.version);
     return createElement(
       Page,
       { onBack: paired.close, spoken: run === null ? projectsScreen.spoken(state, connection, now) : '' },
@@ -162,7 +175,7 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
         { key: 'project', style: run === null ? { flex: 1 } : { display: 'none' } },
         projectsScreen.page(state, scheme, { connection, now, onOpen: (one) => setOpened({ id, run: one, readAt: connection.readAt }) }),
       ),
-      run === null ? null : createElement(RunPage, { key: `${run.run.slug}/${run.run.run}`, scheme, opened: run, found, readAt: connection.readAt, now, onBack: () => setOpened(null) }),
+      run === null ? null : createElement(RunPage, { key: `${run.run.slug}/${run.run.run}`, scheme, opened: run, found, readAt: connection.readAt, now, cancel: cancelOf(id, run.run.run), onBack: () => setOpened(null) }),
     );
   }
 

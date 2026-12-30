@@ -379,11 +379,14 @@ run "an action record is recognised as one" \
   "    const isAction = Object.hasOwn(opts, 'action');" \
   "    const isAction = false;"
 run "an action that landed is not put in the outbox queue" \
-  "      if (!isAction) outbound.set(id, { record, landed: true });" \
+  "      unlanded.delete(record.action.id);" \
   "      outbound.set(id, { record, landed: true });"
-run "an action whose write failed is not kept for a retry" \
-  "    if (!isAction) outbound.set(id, { record, landed: false });" \
+run "an action whose write failed is not queued for a retry" \
+  "    unlanded.set(record.action.id, record);" \
   "    outbound.set(id, { record, landed: false });"
+run "an action sent again is the same record" \
+  "      return writeAction(kept);" \
+  "      unlanded.delete(kept.action.id);"
 run "flush writes nothing with no connection" \
   "    const verdict = evaluateConnection(connection.isOnline());
     if (!verdict.ok) return refuse(verdict.code, verdict.field);" \

@@ -15,7 +15,7 @@
 // phone: the account still has it, and can bring it back.
 
 import { audienceOf } from '../../../shared/mobile-session/index.js';
-import { RESTORE_CODES, SYNC_CODES, deletePairedList, readPairedList, restoreProject, syncEntry } from '../continuity/index.js';
+import { RESTORE_CODES, SYNC_CODES, consumerKeyFingerprint, deletePairedList, readPairedList, restoreProject, syncEntry } from '../continuity/index.js';
 import { IDENTITY_SERVICE, isLapsed } from '../identity/index.js';
 import { PAIR_CODES } from '../pairing/index.js';
 import { REFRESH_CODES, wirePolicyOf } from '../session/refresh.js';
@@ -57,6 +57,12 @@ const OVER = Object.freeze([SESSION_CODES.SIGNED_OUT, SESSION_CODES.DEVICE_REVOK
 
 /** What a project the phone cannot name is called, after "didn’t confirm: ". */
 const LOST_NAME = 'any the phone can no longer list';
+
+/** The project's public key as it was saved, or null when none was or it is not the one the pairing pinned. */
+function consumerKeyOf({ consumer_public_key: key }, { consumer_key_fingerprint: pinned }) {
+  const derived = consumerKeyFingerprint(key);
+  return derived.ok && derived.fingerprint === pinned ? key : null;
+}
 
 /**
  * @param {object} options
@@ -202,7 +208,7 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
       const { api_key: apiKey, role, policy } = kept.details;
       const built = createProjectSession({ projectId: id, endpoint: entry.endpoint, role, policy, refreshToken: stored.token, store: projectStore, deviceKey, apiKey, fetch });
       if (built.ok) {
-        live.set(id, Object.freeze({ ...entry, session: built.session, databaseUrl: kept.details.database_url }));
+        live.set(id, Object.freeze({ ...entry, session: built.session, databaseUrl: kept.details.database_url, consumerKey: consumerKeyOf(kept.details, entry) }));
         return live.get(id);
       }
     }
@@ -320,7 +326,7 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
   /** `keep`'s own work, for a caller whose turn it already is. */
   async function save({ session, identityId, entry, details }) {
     const kept = Object.freeze({ ...entry, name: '' });
-    live.set(entry.project_id, Object.freeze({ ...kept, session, databaseUrl: details.database_url }));
+    live.set(entry.project_id, Object.freeze({ ...kept, session, databaseUrl: details.database_url, consumerKey: consumerKeyOf(details, entry) }));
     try {
       const { identities: held } = must(await identities.list());
       if (!held.some(({ id }) => id === identityId)) {
@@ -411,6 +417,16 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
      * or the session's refusal `code`. `fresh` asks the project for a new token.
      */
     access: (projectId, { fresh = false } = {}) => track(projectId, credentials(projectId, fresh)),
+
+    /**
+     * What an open project's commands are signed and its answers checked with,
+     * `{ session, consumerKey }`, or null while it is not open. `consumerKey` is
+     * null when this phone has none it can trust.
+     */
+    signer(projectId) {
+      const held = live.get(projectId);
+      return held === undefined ? null : { session: held.session, consumerKey: held.consumerKey };
+    },
 
     /** Where `projectId` was paired, or null when no key of it is held. Throws when the phone cannot tell. */
     endpointOf: (projectId) => serial(async () => {
