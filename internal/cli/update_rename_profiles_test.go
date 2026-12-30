@@ -207,14 +207,17 @@ func TestMachineOnlyUpdateRenames(t *testing.T) {
 }
 
 // stopsOnOldNames runs an agent's update that must refuse and change nothing.
-func (p *pinRig) stopsOnOldNames(t *testing.T, want string) {
+func (p *pinRig) stopsOnOldNames(t *testing.T, want string, args ...string) {
 	t.Helper()
+	if len(args) == 0 {
+		args = []string{"update"}
+	}
 	t.Setenv("CLAUDECODE", "1")
 	cfg, repos := readWhole(t, p.cfg), readWhole(t, localLayerPath(t))
 	calls, seeded := len(p.calls(t)), len(p.gcs.Requests())
-	out, errOut, err := executeStdin(t, "", "update")
+	out, errOut, err := executeStdin(t, "", args...)
 	if err == nil || !strings.Contains(err.Error(), want) || len([]rune(err.Error())) > 140 {
-		t.Fatalf("update = %v, want %q in at most 140 characters\n%s%s", err, want, out, errOut)
+		t.Fatalf("%v = %v, want %q in at most 140 characters\n%s%s", args, err, want, out, errOut)
 	}
 	if readWhole(t, p.cfg) != cfg || readWhole(t, localLayerPath(t)) != repos || len(p.calls(t)) != calls {
 		t.Error("the refused update changed something")
@@ -250,6 +253,16 @@ func TestAgentUpdateStopsOnOldPublishedNames(t *testing.T) {
 		}
 		p.stopsOnOldNames(t, "the published repo settings use old key names")
 	})
+	// Nothing but runInit's own check stops these.
+	for _, args := range [][]string{{"setup"}, {"setup", "--config-only"}, {"setup", "--publish-config"},
+		{"update", "--config-only"}, {"update", "--publish-config"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			p := newPinRig(t)
+			p.oldFiles(t)
+			p.moveProject(t, []byte(string(p.projectBytes)+oldJobShapesBlock))
+			p.stopsOnOldNames(t, "the published project config still says profiles; run fugaro update "+terminal, args...)
+		})
+	}
 	t.Run("both keys", func(t *testing.T) {
 		p := newPinRig(t)
 		p.moveProject(t, []byte(string(p.projectBytes)+oldJobShapesBlock+"job_shapes: {}\n"))
@@ -354,6 +367,47 @@ func TestRestoreCommandReadsOldNames(t *testing.T) {
 	oldConfigFile(t, r.cfg)
 	if _, _, err := executeStdin(t, "", "restore", newProj, t.TempDir()); err == nil || strings.Contains(err.Error(), "profiles") {
 		t.Errorf("restore = %v", err)
+	}
+}
+
+// TestRestoreIsFencedOnTheOldNames: the root's own fence cannot read a config
+// on the old names, so the restore asks it again.
+func TestRestoreIsFencedOnTheOldNames(t *testing.T) {
+	for _, names := range []string{"old", "new"} {
+		t.Run(names, func(t *testing.T) {
+			r, db := stampGuardRig(t)
+			stampNode(db, "9.0.0")
+			if names == "old" {
+				oldConfigFile(t, r.cfg)
+			}
+			cfg, before, seeded := readWhole(t, r.cfg), db.Value("/"), len(r.gcs.Requests())
+			refuseBelowTheStamp(t, "9.0.0", "restore", newProj, t.TempDir())
+			if readWhole(t, r.cfg) != cfg || len(backups(t, r.cfg)) != 0 {
+				t.Error("a restore the fence refused wrote the config")
+			}
+			nothingWritten(t, r, db, before, seeded)
+		})
+	}
+}
+
+// TestPublishRenamesAnOldPublishedConfig: a published config that differs from
+// this machine's only by the old name is written again. Compared by the names
+// this command reads, it would count as published already.
+func TestPublishRenamesAnOldPublishedConfig(t *testing.T) {
+	noAgentSession(t)
+	a, _ := newCfgMachines(t)
+	a.use()
+	a.r.put(string(mustObject(a.r)) + oldJobShapesBlock)
+	setConfigJoined(t, a.cfg, func(s string) string {
+		return strings.Replace(s, a.r.lc().ProjectConfigGeneration, `""`, 1)
+	})
+	defer config.ReadOldNames()()
+	res, err := a.r.publish(projectPublishOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(mustObject(a.r)); !res.Written || strings.Contains(got, "\nprofiles:") || !strings.Contains(got, "\njob_shapes:") {
+		t.Errorf("written %v, the bucket holds:\n%s", res.Written, got)
 	}
 }
 

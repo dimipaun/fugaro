@@ -155,6 +155,11 @@ re-created rather than lost, and the output says so.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer config.ReadOldNames()()
+			// The root's own fence runs before the old names are read, and passes a
+			// config it cannot load.
+			if err := fenceCommand(cmd); err != nil {
+				return err
+			}
 			return runRestore(cmd, o, args[0], args[1])
 		},
 	}
