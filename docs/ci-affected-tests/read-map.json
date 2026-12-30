@@ -8460,6 +8460,7 @@
         "docs/how-to/*.md",
         "docs/how-to/offboarding.md",
         "docs/how-to/orchestrator-cutover.md",
+        "docs/how-to/project-skills.md",
         "docs/how-to/teammates.md",
         "docs/image-map-by-provider/**",
         "docs/image-refresh/**",
