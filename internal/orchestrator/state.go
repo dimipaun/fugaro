@@ -50,7 +50,7 @@ import (
 // the version is what tells it to stop instead (F20 of docs/outer-loop-
 // escalation, where the ladder's ledger bought the same bump, and E12 of the
 // same plan, where the block's repo and run id did).
-const SchemaVersion = 8
+const SchemaVersion = 9
 
 // ApprovalAttempts is what one approval covers: the attempt the person
 // approved and at most one automatic retry of that same spec (the owner's
@@ -114,6 +114,8 @@ const (
 // exists because the decision agent's brief carries the node.
 const (
 	MaxStateBytes = 32 << 10
+	// MaxStoredBriefBytes bounds a brief kept outside the node (BriefSHA256).
+	MaxStoredBriefBytes = 64 << 10
 
 	MaxWorkItems = 100
 	MaxDecisions = 100
@@ -135,6 +137,7 @@ const (
 	MaxGoalRunes      = 600
 	MaxTitleRunes     = 200
 	MaxBriefRunes     = 2000
+	BriefSummaryRunes = 300
 	MaxNoteRunes      = 600
 	MaxFactKeyRunes   = 64
 	MaxFactValueRunes = 300
@@ -446,9 +449,13 @@ type WorkItem struct {
 	// daemon adopted from a duplicate of the one the session's import is about
 	// to write: the two meet on this name instead of both existing (D2702). It
 	// is digested: the plan task is part of what the person approved.
-	PlanTask  string   `json:"plan_task,omitempty"`
-	Brief     string   `json:"brief"`
-	DependsOn []string `json:"depends_on"`
+	PlanTask string `json:"plan_task,omitempty"`
+	Brief    string `json:"brief"`
+	// BriefSHA256 names a brief too long for the node: the lower-hex SHA-256 of
+	// the text, which is the object briefs/<sha256> of the runs bucket (#7546).
+	// Brief is then its summary. It is digested, so an approval covers one text.
+	BriefSHA256 string   `json:"brief_sha256,omitempty"`
+	DependsOn   []string `json:"depends_on"`
 	// Context is the repositories the item's run reads: `owner/name`,
 	// `owner/name@<ref>` or `owner/name@item:<id>` (ContextEntry). Publish is
 	// the publications its run publishes, and PublicationsFrom the upstream
@@ -913,6 +920,10 @@ func specDigestSkipping(w WorkItem, skip ...string) Digest {
 		if name == "" || name == "-" || slices.Contains(skip, name) || isBookkeeping(name) {
 			continue
 		}
+		// Walked only where it is set: every digest stored before schema 9 stands.
+		if name == "brief_sha256" && w.BriefSHA256 == "" {
+			continue
+		}
 		raw, err := json.Marshal(v.Field(i).Interface())
 		if err != nil {
 			// A WorkItem is marshalled on every save, so a field the encoder
@@ -986,6 +997,8 @@ var digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 //     an item's digest, so the stamp is the whole step.
 //   - 7 is the node from before a spent approval kept who gave it. The name is
 //     gone from such a node, so the stamp is the whole step.
+//   - 8 is the node from before a brief could live outside it. An item without
+//     brief_sha256 digests as it did, so the stamp is the whole step.
 //
 // A state newer than this release is left exactly as it is and reported as
 // unchanged: the caller's validator refuses it, which is the fail-closed
@@ -1014,6 +1027,8 @@ func Migrate(s State) (State, bool) {
 			s.SchemaVersion = 7
 		case 7:
 			s.SchemaVersion = 8
+		case 8:
+			s.SchemaVersion = 9
 		default:
 			// A version with no step of its own is one this release cannot
 			// place — the chain has a hole in it, which is a bug here rather

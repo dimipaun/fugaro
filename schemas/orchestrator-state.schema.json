@@ -20,8 +20,8 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": 8,
-      "$comment": "orchestrator.SchemaVersion. Migrate raises a document written by an earlier release (0 to 7) to this value, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason. 5 and 6 are the nodes from before context and publications (digests rewritten) and before the release bump's fields (stamp only), and 7 the node from before spent_approval_by (stamp only)."
+      "const": 9,
+      "$comment": "orchestrator.SchemaVersion. Migrate raises a document written by an earlier release (0 to 8) to this value, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason. 5 and 6 are the nodes from before context and publications (digests rewritten) and before the release bump's fields (stamp only), 7 the node from before spent_approval_by and 8 the node from before brief_sha256 (both stamp only)."
     },
     "rev": {
       "type": "integer",
@@ -144,7 +144,12 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 2000,
-          "description": "What the work is. It is one of the fields a person approves, so an edit to it revokes a standing approval."
+          "description": "What the work is. It is one of the fields a person approves, so an edit to it revokes a standing approval. The summary where brief_sha256 is set."
+        },
+        "brief_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "The SHA-256, in lower-case hex, of a brief too long for this document: the object briefs/<sha256> of the runs bucket holds the text and `brief` its summary. A launch checks the text against it. Part of the spec a person approves."
         },
         "context": { "type": "array", "maxItems": 5, "description": "Repositories the item's run reads: owner/name, owner/name@<ref>, or owner/name@item:<id> for another item of this document, whose repository it names. Part of the spec a person approves.", "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+(@(item:[A-Za-z0-9][A-Za-z0-9_-]{0,63}|[^\\s*?\\[\\\\:@-][^\\s*?\\[\\\\:@]{0,199}))?$" } },
         "publish": { "type": "array", "maxItems": 32, "description": "Publications the item's run publishes. Part of the spec a person approves.", "items": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" } },
