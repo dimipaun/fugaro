@@ -1967,8 +1967,14 @@ func (r *Repo) Push(ctx context.Context, branch string) error {
 	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
 		return err
 	}
-	_, err = r.git(ctx, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", "HEAD:"+ref)
-	return classified(err)
+	return classified(r.pushHead(ctx, ref, tip))
+}
+
+// pushHead pushes HEAD to ref, leased on tip. git sends the commits it walks,
+// so they must be the ones the guards read (trueHistory).
+func (r *Repo) pushHead(ctx context.Context, ref, tip string) error {
+	env, prefix := r.trueHistory()
+	return r.gitRun(ctx, env, prefix, nil, nil, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", "HEAD:"+ref)
 }
 
 // pushLFS uploads the LFS objects sha reaches and tip does not, before the
@@ -1990,12 +1996,13 @@ func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
 		return err
 	}
 	// The endpoint goes in the prefix, which an error never prints.
-	prefix := append(slices.Clone(noHooks), "-c", "lfs.locksverify=false")
+	env, prefix := r.trueHistory()
+	prefix = append(prefix, "-c", "lfs.locksverify=false")
 	if endpoint != "" {
 		prefix = append(prefix, "-c", "lfs.pushurl="+endpoint)
 	}
 	var out bytes.Buffer
-	if err := r.gitRun(ctx, r.processEnv(), prefix, strings.NewReader(ref+" "+sha+" "+ref+" "+tip+"\n"), &out, "lfs", "pre-push", "origin"); err != nil {
+	if err := r.gitRun(ctx, env, prefix, strings.NewReader(ref+" "+sha+" "+ref+" "+tip+"\n"), &out, "lfs", "pre-push", "origin"); err != nil {
 		msg := strings.TrimSpace(err.Error())
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 			msg = msg[i+1:]
@@ -2036,7 +2043,8 @@ func (r *Repo) lfsPushEndpoint(ctx context.Context) (string, error) {
 // usesLFS reports whether any .gitattributes in sha's tree names the lfs
 // filter.
 func (r *Repo) usesLFS(ctx context.Context, sha string) (bool, error) {
-	_, err := r.git(ctx, "grep", "-q", "-F", "filter=lfs", sha, "--", ".gitattributes", ":(glob)**/.gitattributes")
+	env, prefix := r.trueHistory()
+	err := r.gitRun(ctx, env, prefix, nil, nil, "grep", "-q", "-F", "filter=lfs", sha, "--", ".gitattributes", ":(glob)**/.gitattributes")
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
 		return false, nil
@@ -2074,7 +2082,7 @@ func (r *Repo) PushExisting(ctx context.Context, branch, expected string) error 
 	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
 		return err
 	}
-	if _, err = r.git(ctx, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", "HEAD:"+ref); err != nil {
+	if err = r.pushHead(ctx, ref, tip); err != nil {
 		// A push that landed after the check fails the lease: that is
 		// someone else's push, like one the check saw.
 		now, rerr := r.remoteTip(ctx, ref)

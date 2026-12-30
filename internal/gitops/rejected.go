@@ -214,14 +214,15 @@ func (r *Repo) WorkflowFilesInExcept(ctx context.Context, since, until string, e
 // it changes against all of its parents.
 func (r *Repo) workflowFiles(ctx context.Context, since, until string, except []string) ([]string, error) {
 	except = r.readableBounds(ctx, except)
-	revs := []string{"--no-replace-objects", "log", "--format=", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
+	revs := []string{"log", "--format=", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
 		"-c", "--full-history", "--root", "--ignore-submodules=none", "--end-of-options", since + ".." + until}
 	for _, e := range except {
 		revs = append(revs, "^"+e)
 	}
 	revs = append(revs, "--", ":(icase)"+workflowRoot)
-	out, err := r.gitRaw(ctx, revs...)
-	if err != nil {
+	env, prefix := r.trueHistory()
+	var out bytes.Buffer
+	if err := r.gitRun(ctx, env, prefix, nil, &out, revs...); err != nil {
 		if len(except) == 0 {
 			return nil, err
 		}
@@ -233,7 +234,7 @@ func (r *Repo) workflowFiles(ctx context.Context, since, until string, except []
 	}
 	seen := make(map[string]bool)
 	var files []string
-	for _, f := range strings.Split(string(out), "\x00") {
+	for _, f := range strings.Split(out.String(), "\x00") {
 		if !strings.EqualFold(f, workflowRoot) && !hasPrefixFold(f, WorkflowDir) {
 			continue
 		}
