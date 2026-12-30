@@ -321,8 +321,8 @@ func TestFollowUpRemovedEngineIsRefused(t *testing.T) {
 	}
 }
 
-// TestLaunchRunModelsCarryTheEnginesModels: the grant, the routing gate and the
-// pool gate read launchRunModels, so an engine's coder model and a level craft
+// TestLaunchRunModelsCarryTheEnginesModels: the grant and the pool gate
+// read launchRunModels, so an engine's coder model and a level craft
 // model it writes over a level's own must be in it: a grant without the source
 // of one is refused by the credentials service mid-run, after the job is paid.
 func TestLaunchRunModelsCarryTheEnginesModels(t *testing.T) {

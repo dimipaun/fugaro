@@ -565,9 +565,9 @@ type launchResolution struct {
 	craftErr error
 	// lineup is the engine's models, which the run's grant must cover (D4136).
 	lineup config.Crafts
-	// listed is every model a list of the resolved crafts names, before the
-	// engine: the grant covers the published node's lists (D5335).
-	listed []string
+	// listed is every model a list of the resolved crafts names, by craft and
+	// before the engine: the grant covers the published node's lists (D5335).
+	listed map[string][]string
 	// roles is every model of the coder and the merge judge this run calls: no
 	// review level names one, so the grant reads them here. selector is the test
 	// selector's, apart because the run goes on without it. Both are empty where
@@ -644,9 +644,9 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 	if engineErr != nil {
 		return launchResolution{craftErr: engineErr, raised: fromTask || fromSwitch, floor: floor}
 	}
-	var listed []string
+	listed := map[string][]string{}
 	for _, cn := range config.CraftNames {
-		listed = append(listed, cr.eff[cn].Models.IDs()...)
+		listed[cn] = cr.eff[cn].Models.IDs()
 	}
 	launchEngineCrafts(&cr, name, lineup, engineNodeCatalog(node, foundNode))
 	claimed := providers

@@ -110,9 +110,9 @@ func orchestratorID(ctx context.Context, lc *localcfg.Config) (string, error) {
 	return orchestratorIDFor(ctx, lc, "")
 }
 
-// queuePerson is who this machine's own orchestrator belongs to. Git's
-// global email comes before a checkout's own, because a session in any checkout
-// and the login unit in none must all name one queue.
+// queuePerson is who this machine's own orchestrator belongs to. A checkout's
+// own email never answers, because a session in any checkout and the login unit
+// in none must all name one queue.
 func queuePerson(ctx context.Context, lc *localcfg.Config) (string, error) {
 	if lc.User != "" {
 		return lc.User, nil
@@ -124,7 +124,11 @@ func queuePerson(ctx context.Context, lc *localcfg.Config) (string, error) {
 			return me, nil
 		}
 	}
-	return lc.Me(ctx)
+	file := "the local config"
+	if p := policyConfigPath(lc); p != "" {
+		file = localcfg.LocalHalfPath(p)
+	}
+	return "", userErr("cannot tell whose queue to use: add `user: <email>` to %s", file)
 }
 
 // orchestratorIDFor is the orchestrator a command acts on: the person's own of

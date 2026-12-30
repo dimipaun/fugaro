@@ -1415,7 +1415,7 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 		RunID: spec.RunID, Title: spec.TitleLine(), Repo: spec.Repo, Brief: spec.Task,
 		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: by,
 	}
-	next, _, err := orchestrator.RegisterLaunch(state, item, now)
+	next, itemID, err := orchestrator.RegisterLaunch(state, item, now)
 	if err != nil {
 		failed(err)
 		return
@@ -1430,7 +1430,10 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 		failed(err)
 		return
 	}
-	fmt.Fprintln(warn, "If it fails, a running orchestrator retries it once, unless the pull request has moved on.")
+	// The launch that spends the approval's last attempt clears it.
+	if w, ok := next.Item(itemID); ok && w.Approved != nil {
+		fmt.Fprintln(warn, "If it fails, a running orchestrator retries it once, unless the pull request has moved on.")
+	}
 	appendAudit(ctx, t.db, t.id, orchestrator.ChangeEntries(t.node.Path(), state, next, orchestrator.ActorPerson), warn)
 }
 
@@ -6789,7 +6792,7 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		// Read before the two lists below join the set: neither the diagnose
 		// model's sources nor the selector's may cost the launch the slip the
 		// run's own models have (#7147).
-		needed = chainGrantSources(env.routes(ctx), models, spec.Repo)
+		needed = chainGrantSources(env.routes(ctx), launchCalledModels(ctx, env, spec), spec.Repo)
 		// The model the run's diagnose step calls, where its recipe holds that
 		// step: the table may route it to a source no other model of the run
 		// reaches, and a grant that left that source out is the diagnosis
@@ -6973,11 +6976,9 @@ func launchCraftModelLayers(env *cloudEnv, co *config.Config) []craft.Layer {
 // override a task carries (task.Overrides.Model), which is the lowest rung of
 // the same ladder (D1660) and which no flag of this launcher writes.
 //
-// It is the set the project's routing table is judged against at launch (R22):
-// a model the table does not route is a run with no source to be served from,
-// refused before anything is written. It is also the set the run's grant is
-// read from — the entries these models resolve to are the sources the grant
-// asks for (chainGrantSources).
+// It is the set the run's grant is read from: the entries these models resolve
+// to are the sources the grant asks for (chainGrantSources). What the routing
+// table is judged against at launch (R22) is launchCalledModels, a part of it.
 //
 // Each rung is read from the document the run's own resolution reads, resolved
 // over the installation's config: the crafts through the same two layers
@@ -6986,6 +6987,44 @@ func launchCraftModelLayers(env *cloudEnv, co *config.Config) []craft.Layer {
 // resolves them with (launchLevelModels), so the launcher and the runner cannot
 // disagree about what one configuration means.
 func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []string {
+	return launchModels(ctx, env, spec, nil)
+}
+
+// launchCalledModels are the models of launchRunModels a launch may be refused
+// over: without the merge judge's where the recipe never judges, and for a review
+// the reviewer's and the background model alone. A recipe that cannot be read, or
+// a review whose own model is not known, keeps every model.
+func launchCalledModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []string {
+	rcp, unknown := launchRecipeForLevels(ctx, spec)
+	if unknown {
+		return launchRunModels(ctx, env, spec)
+	}
+	return launchModels(ctx, env, spec, &calledBy{rcp})
+}
+
+// calledBy narrows launchModels to what one recipe calls; a nil *calledBy keeps
+// every model, and a nil recipe is the catalog's default.
+type calledBy struct{ rcp *recipe.Recipe }
+
+func (c *calledBy) review() bool { return c != nil && c.rcp != nil && c.rcp.Mode == recipe.ModeReview }
+
+// craft reports whether the recipe calls model as craft name's.
+func (c *calledBy) craft(cfg *config.Config, providers map[string]config.ModelProvider, name, model string) bool {
+	switch {
+	case c == nil:
+		return true
+	case !c.review():
+		return name != config.CraftMergeJudge || c.rcp != nil && recipe.UsesMergeJudge(c.rcp)
+	case name == config.CraftCoder:
+		// A provider coder's model is every stage's background model.
+		agent := cfg.Agent
+		agent.Models.Coder = model
+		return c.rcp.ReviewerIsCoder || config.EffectiveBackground(agent, providers) == model
+	}
+	return name == config.CraftSeniorReview
+}
+
+func launchModels(ctx context.Context, env *cloudEnv, spec *task.Spec, only *calledBy) []string {
 	cfg := launchLevelsConfig(ctx, env, spec)
 	// A launch with no checkout takes its models from the file at the ref, where
 	// the project layer's apply: one that knows none asks for no slip, and a pool
@@ -7003,21 +7042,34 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 			models = append(models, model)
 		}
 	}
-	levels, roles := launchLevelModels(ctx, env, spec, cfg)
+	providers, _, _ := layerRoutes(env.lc, cfg.Layer, spec.Repo)
+	called := func(craftName, model string) bool { return only.craft(cfg, providers, craftName, model) }
+	levels, roles, reviewer := launchLevelModels(ctx, env, spec, cfg, called)
+	if only.review() && reviewer == "" {
+		return launchRunModels(ctx, env, spec)
+	}
 	for _, model := range levels {
 		add(model)
 	}
 	eff, _ := craft.Resolve(launchCraftModelLayers(env, cfg), false)
 	for _, name := range config.CraftNames {
 		for _, model := range eff[name].Models.Or(eff[name].Model) {
-			add(model)
+			if called(name, model) {
+				add(model)
+			}
 		}
 	}
-	for _, model := range cfg.Agent.PinnedModels() {
-		add(model)
+	if only.review() {
+		add(config.EffectiveBackground(cfg.Agent, providers))
+	} else {
+		for _, model := range cfg.Agent.PinnedModels() {
+			add(model)
+		}
+		add(cfg.Agent.Model)
 	}
-	add(cfg.Agent.Model)
-	add(spec.Overrides.Model)
+	if called(config.CraftCoder, spec.Overrides.Model) {
+		add(spec.Overrides.Model)
+	}
 	// Alone and with no file read, these are not the run's models but the few
 	// this launch happens to know: a slip for them would refuse all the others.
 	if len(models) > 0 || co != nil || launchFileConfig(ctx, env, spec) != nil {
@@ -7092,25 +7144,35 @@ func launchSelectorModel(ctx context.Context, env *cloudEnv, spec *task.Spec) st
 // refused before its grant — so the configuration's own level blocks stand in
 // and this read asks about no model the refusal did not already cover.
 //
-// roles is that resolution's models of the crafts no level runs.
-func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config) (models, roles []string) {
+// roles is that resolution's models of the crafts no level runs, and reviewer the
+// model level 2 resolved to. called leaves out a craft's model the run never calls.
+func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, called func(craftName, model string) bool) (models, roles []string, reviewer string) {
 	recipe, _ := launchRecipeForLevels(ctx, spec)
 	r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard, false)
 	// The engine's write overwrites a running level's model and its coder fills a role, so its models are called whatever the resolution returns.
-	models = r.listed
+	add := func(craftName string, listed []string) {
+		for _, model := range listed {
+			if called(craftName, model) {
+				models = append(models, model)
+			}
+		}
+	}
+	for _, cn := range config.CraftNames {
+		add(cn, r.listed[cn])
+	}
 	for _, cn := range config.CraftNames {
 		c := r.lineup.Of(cn)
-		models = append(models, c.Models.Or(c.Model)...)
+		add(cn, c.Models.Or(c.Model))
 	}
 	if r.err == nil {
-		return append(models, r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model), r.roles
+		return append(models, r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model), r.roles, r.levels.L2.Model
 	}
 	for _, level := range []*config.LevelSetting{cfg.Agent.Levels.L1, cfg.Agent.Levels.L2, cfg.Agent.Levels.L3} {
 		if level != nil {
 			models = append(models, level.Model)
 		}
 	}
-	return models, r.roles
+	return models, r.roles, ""
 }
 
 // chainGrantSources are the sources of the table this run's grant covers: every
@@ -7193,7 +7255,7 @@ func (e *cloudEnv) requiresPool(ctx context.Context, spec *task.Spec) bool {
 	if spec.Resumes != "" || e.lc == nil || len(e.lc.ModelRouting) == 0 {
 		return false
 	}
-	table, models := e.routes(ctx), launchRunModels(ctx, e, spec)
+	table, models := e.routes(ctx), launchCalledModels(ctx, e, spec)
 	if len(models) > 0 {
 		return chainRequiresPool(table, models, spec.Repo)
 	}
@@ -7211,7 +7273,7 @@ func (e *cloudEnv) requiresPool(ctx context.Context, spec *task.Spec) bool {
 // earlier, wherever it is written (claudeAccountFor).
 //
 // It runs after chainRoutingGate, which refuses a model no entry of the table
-// matches: the two read one table and one set of models (launchRunModels).
+// matches; this reads every model, so it refuses no name the grant could use.
 func (e *cloudEnv) poolGate(ctx context.Context, o *runOptions, spec *task.Spec) error {
 	if o == nil || o.pool == "" {
 		return nil

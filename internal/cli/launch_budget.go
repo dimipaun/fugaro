@@ -746,9 +746,8 @@ func (e *cloudEnv) routes(ctx context.Context) routing.Table {
 // the run that cannot start.
 //
 // It reads the project's table (the local config's `model_routing`, the
-// document `fugaro update` publishes from, CS11) and the models the rungs can
-// choose, the same two the launch's grant is read from (launchRunModels), so
-// the sources asked for and the refusal are one answer.
+// document `fugaro update` publishes from, CS11) and the models the run's recipe
+// calls (launchCalledModels), which the launch's grant always covers.
 //
 // A repository the table does not serve is not judged either: a project that
 // publishes no table and one whose every source is admitted to another
@@ -761,12 +760,19 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 		return nil
 	}
 	table := e.routes(ctx)
-	for _, model := range launchRunModels(ctx, e, spec) {
+	for _, model := range launchCalledModels(ctx, e, spec) {
 		if _, err := routing.Resolve(table, model); errors.Is(err, routing.ErrNoEntry) {
-			return userErr("no model_routing entry matches %s: this run has no source to be served from, so add one with fugaro routing set", oneLineCLI(model))
+			return userErr("%w", &noRouteError{model})
 		}
 	}
 	return nil
+}
+
+// noRouteError refuses a launch over a model no entry of the table matches.
+type noRouteError struct{ model string }
+
+func (e *noRouteError) Error() string {
+	return fmt.Sprintf("no model_routing entry matches %s: this run has no source to be served from, so add one with fugaro routing set", oneLineCLI(e.model))
 }
 
 // warnEmptyPools is D5127: one line per pool where a model the launch reads has

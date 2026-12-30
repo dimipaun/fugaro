@@ -48,6 +48,7 @@ func TestLauncherHeldPoolSaysWhatLiftsIt(t *testing.T) {
 		"fugaro accounts add":                      userErr("%w", &noPoolError{"you have no pool"}),
 		"fugaro accounts pool designate NAME":      userErr("%w", &multiplePoolsError{pools: []string{"a", "b"}}),
 		"a slip: the service could not be reached": noSlipRefusal("the service could not be reached"),
+		"a route for c/one: fugaro routing set":    userErr("%w", &noRouteError{"c/one"}),
 	} {
 		var held *orchestrator.LaunchHeld
 		if got := holdForPool(err); !errors.As(got, &held) || !held.CycleGoesOn || !strings.Contains(held.By, want) || got.Error() != err.Error() {
@@ -85,6 +86,21 @@ func TestLauncherHeldPoolLeavesTheAttemptToStartLater(t *testing.T) {
 	refusal = nil
 	if got, err := l.Launch(context.Background(), spec, runID); err != nil || got != runID {
 		t.Fatalf("once the pool exists Launch = %q, %v", got, err)
+	}
+}
+
+// A model no route serves holds its item, and leaves the cycle to the others.
+func TestLauncherHoldsAModelWithNoRoute(t *testing.T) {
+	f := newLauncherFixture(t)
+	f.appendConfig(t, "model_routing:\n  - {match: \"a/*\", chain: [{kind: launcher-pool}]}\ncrafts:\n  coder: {model: claude-sonnet-5-5}\n")
+	spec := orchestrator.Spec{ItemID: "wi-1", Title: "Start the run", Repo: "acme/app", Recipe: "standard", Brief: "Start the run."}
+	_, err := f.launcher(t).Launch(context.Background(), spec, "20261109-101500-abcd")
+	var held *orchestrator.LaunchHeld
+	if !errors.As(err, &held) || !held.CycleGoesOn || !strings.Contains(err.Error(), "no model_routing entry matches claude-sonnet-5-5") {
+		t.Fatalf("the launch answered %v, want it held", err)
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Errorf("%d executions of a held launch", n)
 	}
 }
 

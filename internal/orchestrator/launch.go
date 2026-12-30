@@ -838,7 +838,8 @@ func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID
 	if w.Escalation != nil {
 		own = append(own, w.Escalation.RunID)
 	}
-	err := d.FollowUp.LaunchFollowUp(ctx, FollowUpRequest{Item: w, RunID: runID, Spec: spec, Retry: retries(s, spec.ItemID, intentID), Own: own})
+	first := retried(s, spec.ItemID, intentID)
+	err := d.FollowUp.LaunchFollowUp(ctx, FollowUpRequest{Item: w, RunID: runID, Spec: spec, Retry: first != "", First: first, Own: own})
 	if errors.Is(err, ErrFollowUpRefused) {
 		return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpRefused.Error()+": "))}, now)
 	}
@@ -850,16 +851,19 @@ func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID
 	return d.refused(ctx, s, spec, intentID, now, err)
 }
 
-// retries reports whether an intent is a further attempt under its approval. A
-// release bump is none: it starts on a pull request whatever moved it.
-func retries(s State, itemID, intentID string) bool {
+// retried is the run of the first attempt under an intent's approval, or "" when
+// the intent is that attempt. A release bump retries nothing: it starts on a
+// pull request whatever moved it.
+func retried(s State, itemID, intentID string) string {
 	for _, it := range s.Intents {
 		if it.ID == intentID {
 			attempts, _, _ := approvalAttempts(s, itemID, it.ApprovalAt)
-			return slices.IndexFunc(attempts, func(a Intent) bool { return a.ID == intentID }) > 0
+			if slices.IndexFunc(attempts, func(a Intent) bool { return a.ID == intentID }) > 0 {
+				return attempts[0].RunID
+			}
 		}
 	}
-	return false
+	return ""
 }
 
 // refused blocks the item of a launch refused as ItemRefused and hands back
