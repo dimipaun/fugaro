@@ -525,9 +525,12 @@
               "names": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9-]+$" } },
               "build": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
               "version": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
-              "publish_at": { "enum": ["on_request", "ready"] },
+              "released": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+              "publish_at": { "enum": ["", null, "on_request", "ready"], "description": "When it is published: ready (once the run is ready; also empty, null or absent) or on_request (when the agent asks, too), which refuses a file: true secret." },
               "secrets": { "$ref": "#/$defs/profile/properties/secrets" }
-            }
+            },
+            "if": { "required": ["publish_at"], "properties": { "publish_at": { "const": "on_request" } } },
+            "then": { "properties": { "secrets": { "items": { "properties": { "file": { "not": { "const": true } } } } } } }
           }
         },
         "secrets": {
