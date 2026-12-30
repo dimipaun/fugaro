@@ -362,3 +362,51 @@ func TestSupersededNoteClearMakesRoomForTheQuestion(t *testing.T) {
 		t.Fatalf("decisions %+v, c is %s, want the question asked", got.Decisions, itemPhase(t, got, "c"))
 	}
 }
+
+// Near the target the first pair may not fit: the one that does is kept, and
+// the text is the same whether or not the first upstream is read.
+func TestSupersededNoteDropsThePairThatDoesNotFit(t *testing.T) {
+	const end = "; the release bump will replace it"
+	const second = "other 2.0 is superseded by 2.1" + end
+	long := "1." + strings.Repeat("a", 120)
+	for name, tc := range map[string]struct {
+		note, lib string
+		over      int // bytes past the target
+	}{
+		"the first is too long":       {"", long, -90},
+		"the second is said above it": {second, "1.1", 1000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			now := o6Now()
+			a, ai := o6OpenItem("a", upRun, now, now)
+			a2, a2i := o6OpenItem("a2", "20261107-080000-cccc", now, now)
+			a2.Repo = "owner/second"
+			b, bi := o6OpenItem("b", downRun, now, now)
+			b.PublicationsFrom, b.Note = []string{"a:lib", "a2:other"}, tc.note
+			bi.PublicationInputs = []orchestrator.PublicationInput{{Name: "lib", Version: "1.0", Run: upRun}, {Name: "other", Version: "2.0", Run: upRun}}
+			s := tickState(t, now, []orchestrator.WorkItem{a, a2, b}, []orchestrator.Intent{ai, a2i, bi})
+			padTo(&s, orchestrator.CompactTarget+tc.over)
+			h := newHarness(t, s, now)
+			h.reader.reports = []orchestrator.RunReport{{RunID: upRun, Started: true}, {RunID: a2.RunID, Started: true}, {RunID: downRun, Started: true}}
+			down := false
+			h.tick.Upstream = func(_ context.Context, repo string, _ []string) (*runstore.Record, error) {
+				if repo == "owner/second" {
+					return runningRecord(runstore.Publication{Name: "other", Version: "2.1", Status: runstore.PublicationPublished}), nil
+				}
+				if down {
+					return nil, errors.New("bucket unavailable")
+				}
+				return runningRecord(libVersion(tc.lib)), nil
+			}
+			wantNote(t, h, second)
+			rev := h.rev()
+			for range 4 {
+				down = !down
+				wantNote(t, h, second)
+			}
+			if h.rev() != rev {
+				t.Error("the note is written again as the first upstream's reads fail")
+			}
+		})
+	}
+}

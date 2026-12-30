@@ -150,4 +150,4 @@ These are only the hand-off fields; a new item also needs its title, repository,
 - `b` starts once `a` is in `review`; a plain `depends_on` still waits for the merge.
 - With `publications_from` and no `@item:a`, `b` can start while `a` runs, once `a` has a pull request and has published every name `b` takes. Until then `b` waits, even if an early publish failed.
 - `@item:a` pins `a`'s pushed commit, or the default branch once `a` is merged. `acme/library` must be `a`'s repository.
-- If `a` is cancelled, fails for good or ends without publishing the name, `b` goes to a person.
+- If `a` is cancelled, fails for good or ends ready or merged without publishing the name, `b` goes to a person. A missing name takes until the run index catches up, about 15 minutes.

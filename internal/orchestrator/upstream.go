@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -83,8 +84,9 @@ func attemptLeft(s State, w WorkItem) bool {
 
 // upstreamState reads what w's `@item:` and publications_from upstreams allow:
 // dead is why one never will be built on, wait that one is not yet, and early
-// the running ones that already published all w takes from them.
-func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]upstreamAnswer) (dead string, wait bool, early []string) {
+// the running ones that already published all w takes from them. through is what
+// the run index was folded through before this cycle read any record.
+func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]upstreamAnswer, through time.Time) (dead string, wait bool, early []string) {
 	byItem := WorkItem{Context: w.Context}.Upstreams()
 	for _, id := range w.Upstreams() {
 		up, ok := c.state.Item(id)
@@ -149,11 +151,22 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 			}
 			published := found && (p.Status == runstore.PublicationPublished || p.Status == runstore.PublicationReused)
 			usable = usable && published
+			// A new run or the merge is a new question, so its miss starts over.
+			key := strings.Join([]string{c.nodeName(c.at), w.ID, id, name, string(up.Phase), up.RunID}, "/")
+			if published {
+				delete(c.tick.missing, key)
+			}
 			switch {
 			case up.Phase == PhaseRunning:
 				// Missing or failed is not dead: the run may still publish it.
+			case up.Phase == PhaseReview && rec == nil:
+				// No ready run yet: a follow-up may still make one.
+				wait = true
 			case !found || p.Status == runstore.PublicationFailed:
-				return id + " has no publication " + name, false, nil
+				if c.absent(key, through) {
+					return id + " has no publication " + name, false, nil
+				}
+				wait = true
 			case !published:
 				wait = true
 			}
@@ -165,21 +178,53 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]u
 	return "", wait, early
 }
 
+// absent reports whether an upstream's publication, missing from its runs as
+// read this cycle, is missing for good: the index of its later runs lags, so
+// only one folded through the first miss tells.
+func (c *cycle) absent(key string, through time.Time) bool {
+	since, seen := c.tick.missing[key]
+	if !seen {
+		if c.tick.missing == nil {
+			c.tick.missing = map[string]time.Time{}
+		}
+		c.tick.missing[key] = c.now
+	}
+	return seen && through.After(since)
+}
+
 const supersededEnd = "; the release bump will replace it"
 
-// supersededNoteRE is a whole note supersededNote wrote, the only one it replaces.
+// supersededNoteRE is a whole note writeNotes wrote, the only one it replaces.
 var supersededNoteRE = regexp.MustCompile(`^[a-z0-9-]+ \S+ is superseded by \S+(, [a-z0-9-]+ \S+ is superseded by \S+)*` + supersededEnd + `$`)
 
-// supersededNote names the versions w's launch pinned that its upstreams have
-// since replaced, "" where none is (R8 of docs/early-publish). It answers false
+// itemNote is what one item's superseded note should say, pair by pair.
+type itemNote struct {
+	item  WorkItem
+	pairs []string
+}
+
+func noteOf(pairs []string) string {
+	if len(pairs) == 0 {
+		return ""
+	}
+	return strings.Join(pairs, ", ") + supersededEnd
+}
+
+// pairsOf is the pairs a note of this rule's own says.
+func pairsOf(note string) []string {
+	return strings.Split(strings.TrimSuffix(note, supersededEnd), ", ")
+}
+
+// supersededPairs names the versions w's launch pinned that its upstreams have
+// since replaced, none where none is (R8 of docs/early-publish). It answers false
 // where the note is another's, and keeps what the note says of an upstream whose
 // record does not tell. It reads only what upstreamState read this cycle.
-func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) (string, bool) {
+func supersededPairs(s State, w WorkItem, read map[string]upstreamAnswer) ([]string, bool) {
 	if w.Phase != PhaseRunning && w.Phase != PhaseReview || w.Note != "" && !supersededNoteRE.MatchString(w.Note) {
-		return "", false
+		return nil, false
 	}
 	if w.Bump != nil && w.Bump.Done {
-		return "", true
+		return nil, true
 	}
 	pinned := map[string]PublicationInput{}
 	for _, it := range s.Intents {
@@ -190,8 +235,8 @@ func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) (string
 			pinned[in.Name] = in
 		}
 	}
-	said := strings.Split(strings.TrimSuffix(w.Note, supersededEnd), ", ")
-	pairs := ""
+	said := pairsOf(w.Note)
+	var pairs []string
 	for _, e := range w.PublicationsFrom {
 		id, name, _ := strings.Cut(e, ":")
 		in, ok := pinned[name]
@@ -211,19 +256,9 @@ func supersededNote(s State, w WorkItem, read map[string]upstreamAnswer) (string
 		} else {
 			continue
 		}
-		if pairs != "" {
-			pair = ", " + pair
-		}
-		// A note cut at its limit would not be known as this rule's own again.
-		if over(pairs+pair+supersededEnd, MaxNoteRunes) {
-			break
-		}
-		pairs += pair
+		pairs = append(pairs, pair)
 	}
-	if pairs == "" {
-		return "", true
-	}
-	return cleanLine(pairs+supersededEnd, MaxNoteRunes), true
+	return pairs, true
 }
 
 // heldVersion is the version rec holds of in's publication, "" where it does not tell.
@@ -242,29 +277,46 @@ func heldVersion(rec *runstore.Record, in PublicationInput) string {
 
 // writeNotes writes the notes the bound node has room for. One is optional, so
 // none grows the node past the compaction target, where it would take the room
-// of a write that matters: a refused note loses its last pairs until it fits or
-// is what the item already says, so a stale one never stays.
-func (c *cycle) writeNotes(ctx context.Context, notes []Op) error {
+// of a write that matters: a pair that does not fit is left out, and a stale one
+// never stays. A pair the item already says goes first, so an upstream read only
+// now and then never swaps it.
+func (c *cycle) writeNotes(ctx context.Context, notes []itemNote) error {
 	next := c.state
 	var kept []Op
-	for _, op := range notes[:min(len(notes), MaxOps)] {
-		w, _ := c.state.Item(op.WorkItem.ID)
-		for note := *op.WorkItem.Note; note != w.Note; {
-			ops := append(slices.Clone(kept), Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Note: &note}})
-			got, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
-			if err == nil && stateBytes(got) <= max(CompactTarget, stateBytes(next)) {
-				next, kept = got, ops
-				break
+	for _, n := range notes[:min(len(notes), MaxOps)] {
+		said := pairsOf(n.item.Note)
+		first := slices.Clone(n.pairs)
+		slices.SortStableFunc(first, func(a, b string) int {
+			switch had := slices.Contains(said, a); {
+			case had == slices.Contains(said, b):
+				return 0
+			case had:
+				return -1
 			}
-			if note == "" {
-				break
+			return 1
+		})
+		var pairs []string
+		best, ops := next, kept
+		try := func(pairs []string) bool {
+			note := noteOf(pairs)
+			with := append(slices.Clone(kept), Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: n.item.ID, Note: &note}})
+			got, err := Apply(c.state, Patch{BaseRev: c.state.Rev, Ops: with}, Actor{Class: Daemon, Now: c.now})
+			if err != nil || over(note, MaxNoteRunes) || stateBytes(got) > max(CompactTarget, stateBytes(next)) {
+				return false
 			}
-			if i := strings.LastIndex(note, ", "); i >= 0 {
-				note = note[:i] + supersededEnd
-			} else {
-				note = ""
+			best, ops = got, with
+			return true
+		}
+		for _, p := range first {
+			with := slices.DeleteFunc(slices.Clone(n.pairs), func(q string) bool { return q != p && !slices.Contains(pairs, q) })
+			if try(with) {
+				pairs = with
 			}
 		}
+		if noteOf(pairs) == n.item.Note || len(pairs) == 0 && !try(nil) {
+			continue
+		}
+		next, kept = best, ops
 	}
 	if len(kept) == 0 {
 		return nil
@@ -281,14 +333,22 @@ func (c *cycle) upstream(ctx context.Context) error {
 			delete(c.cross, k)
 		}
 	}
+	var through time.Time
+	// Read before any record, so a fold in between never makes a miss a fact.
+	if len(c.tick.missing) > 0 && c.tick.IndexedThrough != nil {
+		if at, err := c.tick.IndexedThrough(ctx); err == nil {
+			through = at
+		}
+	}
 	read := map[string]upstreamAnswer{}
-	var ops, notes, clears []Op
+	var ops []Op
+	var notes, clears []itemNote
 	var told []Notification
 	for _, w := range c.state.WorkItems {
 		if w.Phase.Done() || len(w.Upstreams()) == 0 {
 			continue
 		}
-		dead, wait, early := c.upstreamState(ctx, w, read)
+		dead, wait, early := c.upstreamState(ctx, w, read, through)
 		if c.cross == nil {
 			c.cross = crossPhases{}
 		}
@@ -299,12 +359,11 @@ func (c *cycle) upstream(ctx context.Context) error {
 			c.cross[earlyKey(w.ID, id)] = ""
 		}
 		if dead == "" {
-			if note, ok := supersededNote(c.state, w, read); ok && note != w.Note {
-				op := Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Note: &note}}
-				if note == "" {
-					clears = append(clears, op)
+			if pairs, ok := supersededPairs(c.state, w, read); ok && noteOf(pairs) != w.Note {
+				if len(pairs) == 0 {
+					clears = append(clears, itemNote{item: w})
 				} else {
-					notes = append(notes, op)
+					notes = append(notes, itemNote{w, pairs})
 				}
 			}
 			continue

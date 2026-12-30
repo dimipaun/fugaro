@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -24,7 +25,13 @@ func upHarness(t *testing.T, phase orchestrator.Phase, rec *runstore.Record, edi
 	edit(&b)
 	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{a, o6ApprovedBy(b, now)}, nil), now, "20261107-120000-bbbb")
 	h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) { return rec, nil }
+	indexed(h, o6Now().Add(time.Minute))
 	return h
+}
+
+// indexed makes at the moment the run index is folded through.
+func indexed(h *harness, at time.Time) {
+	h.tick.IndexedThrough = func(context.Context) (time.Time, error) { return at, nil }
 }
 
 func byContext(w *orchestrator.WorkItem)     { w.Context = []string{"owner/repo@item:a"} }
@@ -145,6 +152,7 @@ func TestDeadUpstreamBlocks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := upHarness(t, tc.phase, tc.rec, tc.edit)
 			h.step()
+			h.step() // an absent publication is a fact only on the second look
 			got := h.state()
 			if p := itemPhase(t, got, "b"); p != orchestrator.PhaseBlocked {
 				t.Fatalf("b is %s, not blocked", p)
@@ -246,6 +254,8 @@ func TestDeadUpstreamPastOnePatchLaunchesNone(t *testing.T) {
 	h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) {
 		return upRecord(runstore.Publication{Name: "lib", Status: runstore.PublicationFailed}), nil
 	}
+	indexed(h, now.Add(time.Minute))
+	h.step()
 	h.step()
 	h.step()
 	got := h.state()
@@ -274,5 +284,82 @@ func TestUpstreamReadErrorHoldsOnlyItsDependents(t *testing.T) {
 	got := h.state()
 	if len(got.Intents) != 1 || orchestrator.IntentItem(got.Intents[0].ID) != "c" || len(got.Decisions) != 0 {
 		t.Fatalf("intents %+v, decisions %+v, want c alone launched", got.Intents, got.Decisions)
+	}
+}
+
+// The index of an upstream's later runs lags, so what it does not show is no
+// fact until it is folded through the moment the daemon first missed it.
+func TestUpstreamPublicationMissingWaitsForTheIndex(t *testing.T) {
+	now := o6Now()
+	other := upRecord()
+	for name, tc := range map[string]struct {
+		phase   orchestrator.Phase
+		rec     *runstore.Record
+		through func(context.Context) (time.Time, error)
+		want    orchestrator.Phase
+	}{
+		"folded before":     {orchestrator.PhaseDone, other, func(context.Context) (time.Time, error) { return now, nil }, orchestrator.PhaseQueued},
+		"never folded":      {orchestrator.PhaseDone, other, func(context.Context) (time.Time, error) { return time.Time{}, nil }, orchestrator.PhaseQueued},
+		"unreadable":        {orchestrator.PhaseDone, other, func(context.Context) (time.Time, error) { return now.Add(time.Hour), errors.New("down") }, orchestrator.PhaseQueued},
+		"no reading":        {orchestrator.PhaseDone, other, nil, orchestrator.PhaseQueued},
+		"folded since":      {orchestrator.PhaseDone, other, func(context.Context) (time.Time, error) { return now.Add(time.Second), nil }, orchestrator.PhaseBlocked},
+		"merged unready":    {orchestrator.PhaseDone, nil, func(context.Context) (time.Time, error) { return now.Add(time.Second), nil }, orchestrator.PhaseBlocked},
+		"a draft in review": {orchestrator.PhaseReview, nil, func(context.Context) (time.Time, error) { return now.Add(time.Second), nil }, orchestrator.PhaseQueued},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := upHarness(t, tc.phase, tc.rec, byPublication)
+			h.tick.IndexedThrough = tc.through
+			h.step()
+			if got := h.state(); itemPhase(t, got, "b") != orchestrator.PhaseQueued || len(got.Decisions) != 0 {
+				t.Fatalf("the first look blocked b: %+v", got.Decisions)
+			}
+			for range 2 {
+				h.step()
+			}
+			got := h.state()
+			if p := itemPhase(t, got, "b"); p != tc.want || len(got.Intents) != 0 {
+				t.Fatalf("b is %s, intents %+v, want %s and none", p, got.Intents, tc.want)
+			}
+		})
+	}
+}
+
+// A follow-up outside the item that the index shows later unblocks the wait.
+func TestUpstreamFollowUpFoldedLaterLaunches(t *testing.T) {
+	h := upHarness(t, orchestrator.PhaseDone, nil, byPublication)
+	indexed(h, time.Time{})
+	h.step()
+	h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) {
+		return upRecord(libVersion("1.0")), nil
+	}
+	indexed(h, o6Now().Add(time.Minute))
+	h.step()
+	if got := h.state(); len(got.Intents) != 1 || len(got.Decisions) != 0 {
+		t.Fatalf("intents %+v, decisions %+v, want b launched", got.Intents, got.Decisions)
+	}
+}
+
+// A miss while the upstream was in review says nothing of what merged it.
+func TestUpstreamPublicationMissingStartsOverAtTheMerge(t *testing.T) {
+	now := o6Now()
+	h := upHarness(t, orchestrator.PhaseReview, upRecord(), byPublication)
+	indexed(h, now.Add(-time.Minute))
+	h.step()
+	s, etag, err := h.node.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range s.WorkItems {
+		if s.WorkItems[i].ID == "a" {
+			s.WorkItems[i].Phase = orchestrator.PhaseDone
+		}
+	}
+	if err := h.node.Save(t.Context(), s, etag); err != nil {
+		t.Fatal(err)
+	}
+	indexed(h, now.Add(time.Minute))
+	h.step()
+	if got := h.state(); itemPhase(t, got, "b") != orchestrator.PhaseQueued || len(got.Decisions) != 0 {
+		t.Fatalf("the merge's first look blocked b: %+v", got.Decisions)
 	}
 }

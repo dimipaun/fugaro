@@ -864,6 +864,16 @@ func mayReadUpstream(ctx context.Context, env *cloudEnv, repo string) bool {
 	return ok && requireAccess(ctx, env, accesslib.ActionViewRepo, canonical, "nothing was read") == nil
 }
 
+// prEntries is the run index's entries of pull request pr of the repository slug.
+func prEntries(ctx context.Context, env *cloudEnv, slug string, pr int) ([]runindex.Entry, error) {
+	idx, err := runIndexReader(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	page, err := idx.List(ctx, runindex.Filter{Slugs: []string{slug}, PR: pr})
+	return page.Entries, err
+}
+
 // laterBumps is what the runs after s's on pull request pr replaced.
 //
 // shortcut: read off the run index alone, so a bump shows after the next fold
@@ -872,16 +882,10 @@ func laterBumps(ctx context.Context, env *cloudEnv, s *runstore.Store, pr int) [
 	if pr <= 0 {
 		return nil
 	}
-	idx, err := runIndexReader(ctx, env)
-	if err != nil {
-		return nil
-	}
-	page, err := idx.List(ctx, runindex.Filter{Slugs: []string{s.Slug()}, PR: pr})
-	if err != nil {
-		return nil
-	}
+	// An error leaves none: the note is a courtesy.
+	entries, _ := prEntries(ctx, env, s.Slug(), pr)
 	var out []runstore.Bump
-	for _, e := range page.Entries {
+	for _, e := range entries {
 		if e.Record != nil && e.RunID > s.RunID() {
 			out = append(out, e.Record.Bumped...)
 		}

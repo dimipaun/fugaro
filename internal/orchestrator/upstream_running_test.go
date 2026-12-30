@@ -116,6 +116,7 @@ func TestReviewUpstreamIgnoresRunningRecord(t *testing.T) {
 	}
 	h = upHarness(t, orchestrator.PhaseDone, rec, byPublication)
 	h.step()
+	h.step()
 	if got := h.state(); len(got.Intents) != 0 || itemPhase(t, got, "b") != orchestrator.PhaseBlocked {
 		t.Fatalf("publication: intents %+v, b %s, want it blocked", got.Intents, itemPhase(t, got, "b"))
 	}

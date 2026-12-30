@@ -951,15 +951,17 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	pauses, resume := orchestratorPauseSeams(d, merge)
 	d.desktop = &orchestrator.DesktopSink{Next: orchestrator.LogSink{W: d.out}, GOOS: desktopGOOS, Title: "Fugaro " + d.id}
 	ladder := orchestratorLadderSeams(d)
+	upstream := &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: d.warn}
 	return &orchestrator.Tick{
 		Store: d.node,
 		// The nodes beside the state node: the standing backlog's and one per
 		// imported plan (D2735), which refreshNodes has built before this tick
 		// was and rebuilds after it.
-		Nodes:    d.nodes,
-		Runs:     &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn, breakers: d.breakers},
-		Upstream: (&orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: d.warn}).upstreamRecord,
-		Launcher: d.launcher,
+		Nodes:          d.nodes,
+		Runs:           &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn, breakers: d.breakers},
+		Upstream:       upstream.upstreamRecord,
+		IndexedThrough: upstream.indexedThrough,
+		Launcher:       d.launcher,
 		// The release bump's follow-up, on the pull request the item's run left.
 		FollowUp: &orchestratorFollowUpLauncher{base: d.launcher},
 		// The project's claims (D3209): the daemon takes the claim of a plan
@@ -2109,14 +2111,15 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 
 // upstreamRecord is orchestrator.UpstreamRead over the runs bucket (F21). The
 // pull request is the one the newest of the item's runs that names one names;
-// the pull-request index adds the runs on it the state never recorded, and each
-// is believed only as far as its own record agrees (D2963). With no ready run
+// the run index adds the runs on it the state never recorded, and each is
+// believed only as far as its own record agrees (D2963). With no ready run
 // there it answers the running one of the item's newest run, or of a later run
 // on that run's pull request: an earlier attempt's may be a killed run's (R7).
 // A running review is looked past, since it publishes nothing.
 //
-// shortcut: a run whose index entry is gone is not seen (D2964); scan the
-// recent runs beside the index if that ever picks a stale record.
+// shortcut: a run is not seen before the index's next fold (15 minutes), so an
+// older ready run answers until then and an absent publication waits
+// (indexedThrough); read the recent runs beside it if that delay ever matters.
 func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, runIDs []string) (_ *runstore.Record, err error) {
 	defer func() {
 		if err != nil {
@@ -2172,13 +2175,15 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 		return nil, nil
 	}
 	newest := ids[0]
-	entries, err := runstore.ListPRIndex(ctx, v.bucket, slug, pr, func(format string, a ...any) {
-		fmt.Fprintf(v.warn, format+"\n", a...)
-	})
+	entries, err := prEntries(ctx, v.env, slug, pr)
 	if err != nil {
 		return nil, err
 	}
 	for _, e := range entries {
+		// A settled record never changes, so one that is not ready is not opened.
+		if e.Status.Terminal() && e.Record != nil && e.Record.Outcome != runstore.OutcomeReady {
+			continue
+		}
 		ids = append(ids, e.RunID)
 	}
 	slices.Sort(ids)
@@ -2207,6 +2212,25 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 		}
 	}
 	return running, nil
+}
+
+// indexedThrough is orchestrator.Tick's: the moment every run that changed
+// before it is in the run index, zero for an index that is not whole.
+func (v *orchestratorRunView) indexedThrough(ctx context.Context) (_ time.Time, err error) {
+	defer func() {
+		if err != nil {
+			fmt.Fprintf(v.warn, "cannot read the run index, so items missing a publication wait: %s\n", safetext.OneLine(err.Error()))
+		}
+	}()
+	idx, err := runIndexReader(ctx, v.env)
+	if err != nil {
+		return time.Time{}, err
+	}
+	sum, err := idx.Summary(ctx)
+	if err != nil || !sum.Complete || sum.FoldedThrough == nil {
+		return time.Time{}, err
+	}
+	return *sum.FoldedThrough, nil
 }
 
 // pauseNode reads the node the credentials service recorded for a run that

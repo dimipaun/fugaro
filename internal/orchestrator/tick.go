@@ -66,6 +66,13 @@ type Tick struct {
 	// Upstream reads what an `@item:` or publications_from edge builds on; with
 	// none, such an item waits.
 	Upstream UpstreamRead
+	// IndexedThrough is the moment the run index Upstream finds later runs in
+	// is complete through, zero where it does not tell. With none, an absent
+	// publication is waited for and never a question.
+	IndexedThrough func(context.Context) (time.Time, error)
+	// missing is when a cycle first found each publication absent, by node, item,
+	// entry and the upstream's phase and run. A restart forgets it, which only waits again.
+	missing map[string]time.Time
 	// Launcher starts one run for one attempt, under the run id the state has
 	// already recorded.
 	Launcher Launcher
