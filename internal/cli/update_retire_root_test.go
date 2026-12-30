@@ -910,7 +910,7 @@ func TestUnservedRepoRunsOnDefault(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the update failed over a repository no profile serves: %v\n%s", err, out)
 		}
-		want := "note: " + repo + " runs on no shared profile: add profiles." + projectpolicy.DefaultJobShapeName +
+		want := "note: " + repo + " runs on no shared job shape: add job_shapes." + projectpolicy.DefaultJobShapeName +
 			" (its resources and image) to the project's settings and update again"
 		if !strings.Contains(out, want) {
 			t.Errorf("the run does not say %q:\n%s", want, out)

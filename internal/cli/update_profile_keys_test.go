@@ -400,7 +400,7 @@ func TestUpdateKeepsNamedForgeDefault(t *testing.T) {
 	if _, ok := publishedProfiles(t, r)["standard-bitbucket"]; !ok {
 		t.Errorf("the published policy lost standard-bitbucket, which a workflow names:\n%s", out)
 	}
-	line := "kept profiles.standard-bitbucket: named by acme/app (app)"
+	line := "kept job_shapes.standard-bitbucket: named by acme/app (app)"
 	if !strings.Contains(out, line) {
 		t.Errorf("the update does not print %q:\n%s", line, out)
 	}
@@ -426,7 +426,7 @@ func TestUpdateKeepsForgeDefaultWithARunOnItsJob(t *testing.T) {
 	if _, ok := publishedProfiles(t, r)["standard-bitbucket"]; !ok {
 		t.Errorf("the published policy lost standard-bitbucket while a run is on its job:\n%s", out)
 	}
-	if line := "kept profiles.standard-bitbucket: a run is on " + job; !strings.Contains(out, line) {
+	if line := "kept job_shapes.standard-bitbucket: a run is on " + job; !strings.Contains(out, line) {
 		t.Errorf("the update does not print %q:\n%s", line, out)
 	}
 }
@@ -443,7 +443,7 @@ func TestForgeDefaultKeptForAnUnexpandedPattern(t *testing.T) {
 	if _, ok := updatedConfig(t).JobShapes["standard-bitbucket"]; !ok {
 		t.Errorf("the local config lost standard-bitbucket, which an unread repository may name:\n%s", out)
 	}
-	if line := "kept profiles.standard-bitbucket: named by bitbucket/ws/* (unread)"; !strings.Contains(out, line) {
+	if line := "kept job_shapes.standard-bitbucket: named by bitbucket/ws/* (unread)"; !strings.Contains(out, line) {
 		t.Errorf("the update does not print %q:\n%s", line, out)
 	}
 }
