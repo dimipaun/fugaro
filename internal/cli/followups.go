@@ -185,6 +185,7 @@ func runFollowUps(cmd *cobra.Command, o cloudOptions, ref string, launch bool, m
 	if max < 1 {
 		return userErr("--max %d: a call that files nothing is not a cap; ask for 1 or more", max)
 	}
+	o.launch = launch
 	env, err := openCloud(ctx, o)
 	if err != nil {
 		return err

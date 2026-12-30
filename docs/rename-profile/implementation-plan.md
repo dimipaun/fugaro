@@ -213,10 +213,10 @@ Not quoted: in an agent's session `fugaro plan graph` prints only JSON, which le
 For the release notes' `### For operators`:
 
 1. Everyone upgrades the CLI, and one operator runs `fugaro update` **in their own terminal**: an agent's session cannot do this one.
-2. If it stops halfway, run it again before anyone still on 0.52 updates or publishes (F22).
+2. If it stops halfway, run it again before anyone still on 0.52 updates or publishes (F22, D5496).
 3. In each repository it lists, change the lines it prints: the default branch first, then open branches. Until then that repository's runs are refused.
 4. Run `fugaro update` again, to refresh those repositories' jobs and images.
-5. A run paused or stored before the update may end `config_invalid` on resume: launch it again.
+5. A run paused or stored before the update may end `config_invalid` on resume: launch it again (D5497).
 
 ## Considered and declined
 

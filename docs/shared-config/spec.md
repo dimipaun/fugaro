@@ -13,7 +13,7 @@ Every person who uses an installation keeps a local project config, `~/.config/f
 ## 2. Decisions (from the user)
 
 1. The project ID comes from an optional `gcp_project:` in the checkout's `fugaro.yaml`, next to `project:`. It is never guessed from the project name (§5).
-2. A fetched config is cached in the user's cache directory and refreshed daily (§6).
+2. A fetched config is cached in the user's cache directory and refreshed daily, and at every launch (§6).
 3. `init` publishes the shared file; plain `fugaro init`, run in a repository's checkout, writes the `gcp_project:` line (§4, §8).
 
 ## 3. Approach
@@ -64,7 +64,7 @@ Error messages quote hostile text (`%q`) so a writer cannot inject terminal esca
 
 ## 6. Cache
 
-One file per project in the user's cache directory (not the config directory), holding the validated config, the object's generation, the bucket and the last check time. Within a day it is used as is. After a day: the object is re-read (at most 64 KiB) and its generation compared with the cached one (unchanged only refreshes the stamp); `blobx` has no conditional-read primitive, and the extra read is small. If the refresh fails for lack of network, the cache is used for up to 7 days with a warning, then the command fails. The cache is dropped only when the entry itself fails validation, or when the marker or object has vanished or been refused; a cancel, a 5xx, a 403 or an unreachable bucket past the allowance fails the command and leaves the entry in place. The offline fallback applies only when the bucket cannot be reached at all (no route, DNS failure, timeout): any answer from the server, a refusal above all, means no fallback, so a revoked or tampered installation does not keep working from the cache. The existing name-check cache (`localcfg/checkcache.go`) is the pattern to follow, including its location (see §12).
+One file per project in the user's cache directory (not the config directory), holding the validated config, the object's generation, the bucket and the last check time. Within a day it is used as is, except by a command that starts a run, which reads the bucket every time (#7372). After a day: the object is re-read (at most 64 KiB) and its generation compared with the cached one (unchanged only refreshes the stamp); `blobx` has no conditional-read primitive, and the extra read is small. If the refresh fails for lack of network, the cache is used for up to 7 days with a warning, then the command fails. The cache is dropped only when the entry itself fails validation, or when the marker or object has vanished or been refused; a cancel, a 5xx, a 403 or an unreachable bucket past the allowance fails the command and leaves the entry in place. The offline fallback applies only when the bucket cannot be reached at all (no route, DNS failure, timeout): any answer from the server, a refusal above all, means no fallback, so a revoked or tampered installation does not keep working from the cache. The existing name-check cache (`localcfg/checkcache.go`) is the pattern to follow, including its location (see §12).
 
 ## 7. Selection and commands
 
@@ -116,6 +116,6 @@ Found in review and not fixed, on purpose:
 - **A writer can relax policy for people who use the shared file.** Anyone holding `objectAdmin` on the runs bucket — operators (and, before 0.7.0, launchers) — can set `budget.mode: off`, `per_run_usd` or `allowed_models`. A launcher can already launch with `--no-budget-check`, so before 0.7.0 this added no capability for them; since 0.7.0, once an operator applies it, only an operator can write the shared file, but teammates without a local config still inherit whatever the writer sets.
 - **A foreign `firebase_api_key`** can only cause denial of service.
 - **Repository keys such as `../..`** are accepted; no sink that builds a path from one is known.
-- **A fixed object can outlive its fix in a cache** for up to 24 hours, by design (§6).
+- **A fixed object can outlive its fix in a cache** for up to 24 hours, by design (§6), but not in a launch.
 - **Custom runs-bucket names are unsupported for auto-fetch.** The anchor is written only for default names because a stranger could create `fugaro-runs-<project>` for a custom-bucket installation, and a teammate who passed that project with `--gcp-project` would read the stranger's object (it must still pass every check of §5, but a squatter controls the marker too).
 - **The publish convention check and the write differ in source.** The check compares `RunsBucketName()`; the write goes to `lc.BucketURL()`. A config whose `bucket_url` does not match its runs bucket publishes where teammates do not look.

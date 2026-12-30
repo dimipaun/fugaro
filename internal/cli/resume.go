@@ -71,6 +71,7 @@ func newResumeCmd() *cobra.Command {
 			"is refused with the full IDs to paste.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.cloud.launch = true
 			env, err := openCloud(cmd.Context(), o.cloud)
 			if err != nil {
 				return err

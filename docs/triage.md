@@ -184,7 +184,8 @@ The run records every verdict, and the record has two blocks in `result.json`:
   own deferrals (`agent`), the findings the mode's **table tolerates** (`table` —
   the judge's reach is only what the table blocks, so a finding the table already
   lets through is a follow-up with no call behind it, and it is filed as one),
-  and a review cap's (`cap`). A finding the floor or the owner flag holds is in
+  a review cap's (`cap`), and a scope finding on a person's commit (`person`,
+  which `fugaro followups` skips). A finding the floor or the owner flag holds is in
   `triage` and never here: it blocked, whatever any verdict said, and a verdict
   the floor overrode is not a deferral that took effect. This is the block the
   pull request, the report and the follow-up command read.

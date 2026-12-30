@@ -260,7 +260,7 @@ function text(value) {
  */
 const UNSAFE_TEXT_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu;
 
-function cleanText(value) {
+export function cleanText(value) {
   if (typeof value !== 'string') return null;
   return text(value.replace(UNSAFE_TEXT_RE, ''));
 }

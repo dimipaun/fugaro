@@ -18,7 +18,7 @@ import { encodeBase64url } from '../pairing/base64url.js';
 import { PAIRING_SCREEN } from '../pairing-screen/index.js';
 import { PROJECTS_SCREEN } from '../projects-screen/index.js';
 import { DeviceKeyStore } from '../session/devicekey.js';
-import { FAKE_POLICY, fakeFetch } from '../session/fake.js';
+import { FAKE_DATABASE_URL, FAKE_POLICY, fakeFetch } from '../session/fake.js';
 import { ProjectSessionStore } from '../session/refresh.js';
 import { PRIMITIVES, renderer, textsOf } from './fake.js';
 import { FIRST_SCREEN, createFirstScreen } from './first-screen.js';
@@ -53,7 +53,7 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
     const store = new ProjectSessionStore(keychain);
     await new DeviceKeyStore({ port: keychain, ed25519 }).create('fugaro-example');
     await store.put('fugaro-example', 'synthetic-project-refresh');
-    await store.putDetails('fugaro-example', { api_key: 'synthetic-api-key', database_url: 'https://db.example.test', role: 'operator', policy: FAKE_POLICY });
+    await store.putDetails('fugaro-example', { api_key: 'synthetic-api-key', database_url: FAKE_DATABASE_URL, role: 'operator', policy: FAKE_POLICY });
     await new PairedListStore({ port: keychain }).put('google.com.g', [{ project_id: 'fugaro-example', endpoint: ENDPOINT, identity: 'google.com.g', consumer_key_fingerprint: 'Zm9vYmFyYmF6cXV1eC1ub3QtYS1jcmVkZW50aWFsLXRlc3Q', name: '' }]);
   }
   // The identity store renews an account with the platform's own.
@@ -90,6 +90,7 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
     fetch,
     loadCamera: () => camera ?? assert.fail('no camera'),
   });
+  world.connections = pages.connections;
   world.openAccounts = pages.openAccounts;
   world.demo = false;
   const Root = () => {
@@ -217,6 +218,35 @@ test('signing out everywhere tells the project and leaves nothing stored', async
   await world.find(ACCOUNTS_SCREEN.NOTICE);
   assert.ok(asked.includes('revoke-self'));
   assert.deepEqual(world.keychain.keys(), []);
+});
+
+/** A phone whose one project is being read, over a database that answers every node with null. */
+async function reading() {
+  const others = fakeFetch();
+  const world = await build({ fetch: async (url, init) => (url.startsWith(FAKE_DATABASE_URL) ? { status: 200, text: async () => 'null' } : others(url, init)) });
+  await world.find(PROJECTS_SCREEN.ROOT);
+  const listening = world.active.length;
+  world.connections.start('fugaro-example');
+  for (let i = 0; i < 1000 && world.connections.state('fugaro-example').status !== 'live'; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(world.connections.state('fugaro-example').status, 'live');
+  world.stopped = () => {
+    assert.equal(world.connections.state('fugaro-example').status, 'loading');
+    assert.equal(world.active.length, listening);
+  };
+  return world;
+}
+
+test('removing a project stops reading it', async () => {
+  const world = await reading();
+  for (const type of [PROJECTS_SCREEN.REMOVE, PROJECTS_SCREEN.CONFIRM]) (await world.find(type)).props.onPress();
+  world.stopped();
+});
+
+test('signing out everywhere stops reading every project', async () => {
+  const world = await reading();
+  world.openAccounts();
+  for (const type of [ACCOUNTS_SCREEN.SIGN_OUT, ACCOUNTS_SCREEN.CONFIRM]) (await world.find(type)).props.onPress();
+  world.stopped();
 });
 
 test('leaving for the demo drops the invitation in hand and every listener', async () => {

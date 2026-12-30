@@ -13,6 +13,7 @@
 // with the words the review wrote for them and the key the record's own triage
 // entries carry (findingKey). A round a later fix resolved is not the round the
 // run ends on, so what is here is what was still open when the run stopped.
+// The ones set aside for a person's commit, in any round, are here too.
 
 package runner
 
@@ -20,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -96,7 +98,10 @@ func (r *run) writeFindings(ctx context.Context) {
 	}
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
 	defer cancel()
-	if err := WriteFindings(wctx, r.d.Store, r.rec.RunID, r.lastSenior.Findings); err != nil {
+	// A finding set aside for a person's commit is still open, and an unattended
+	// merge has nobody to read it on the pull request.
+	open := slices.Concat(r.lastSenior.Findings, r.openPersonFindings())
+	if err := WriteFindings(wctx, r.d.Store, r.rec.RunID, open); err != nil {
 		r.d.Log.Warn("writing the run's open findings failed", "err", err)
 	}
 }

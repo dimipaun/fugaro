@@ -1104,6 +1104,9 @@ type Config struct {
 	// effortHold is why a publish of the node leaves this file's craft efforts
 	// off it (SetEffortHold); effortHeld says the question was asked at all.
 	effortHold string
+	// published says this value was read from the project's runs bucket, not
+	// from a file of this machine (MarkPublished).
+	published  bool
 	effortHeld bool
 	// emptyPoolHold and emptyPoolHeld are the same pair for an empty pool.
 	emptyPoolHold string
@@ -1128,6 +1131,13 @@ func (c *Config) RemovalHeld(name string) bool { return c.removalHold[name] }
 // SetEffortHold records, for the publishes made from this value, why the node
 // does not yet take a craft effort ("" when it may).
 func (c *Config) SetEffortHold(why string) { c.effortHold, c.effortHeld = why, true }
+
+// MarkPublished records that this value is the project's published config, for a
+// machine with no local one.
+func (c *Config) MarkPublished() { c.published = true }
+
+// Published reports MarkPublished.
+func (c *Config) Published() bool { return c.published }
 
 // EffortHold is the reason set by SetEffortHold, and whether one was set.
 func (c *Config) EffortHold() (why string, decided bool) { return c.effortHold, c.effortHeld }

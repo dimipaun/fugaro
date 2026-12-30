@@ -21,7 +21,7 @@
 // **What is deliberately NOT a field here.**
 //
 //   * **A run.** A run's own record and its registry entry (`agents/$slug/$run`)
-//     carry no read for a user claim, so no field of this table can come from a
+//     are not read by this list, so no field of this table can come from a
 //     run: there is no run title, no stage, no deadline and no agent on this
 //     screen. The one node of the outcomes family a paired device reads
 //     (`outcomes/$day/$slug/$run`, J1; D2797) is a run's **state**, not a field
