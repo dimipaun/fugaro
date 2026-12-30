@@ -72,6 +72,7 @@ type testSelection struct {
 	started       time.Time
 	took          time.Duration
 	usd, notional float64
+	peak          *int64
 }
 
 // baseTestSelection is test_selection as the base branch's fugaro.yaml writes
@@ -497,6 +498,8 @@ func (r *run) selectorAsk(ctx context.Context, system, prompt string) (testreg.A
 	t.took += r.d.Now().Sub(start)
 	t.usd += answer.USD
 	t.notional += answer.NotionalUSD
+	// Read here: at the gateway's close it would hold a later stage's rise.
+	t.peak = peakMemory()
 	if errors.Is(err, errNoAnswer) {
 		return testreg.Answer{CostUSD: answer.USD}, fmt.Errorf("%w: %w", testreg.ErrUnusableAnswer, err)
 	}
@@ -532,7 +535,7 @@ func (r *run) closeTestSelection() {
 	r.rec.Stages = append(r.rec.Stages, runstore.StageTiming{
 		Name: selectorStage, StartedAt: t.started.UTC(), DurationS: t.took.Seconds(),
 		Model: r.stageModel(selectorStage), Calls: &calls, ModelUSD: t.usd, ModelNotionalUSD: t.notional,
-		PeakMemoryBytes: peakMemory(),
+		PeakMemoryBytes: t.peak,
 	})
 }
 

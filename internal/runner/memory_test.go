@@ -95,6 +95,17 @@ func TestMemoryKillInTheGateIsTold(t *testing.T) {
 	}
 }
 
+func TestGateFailureWithNoMemoryKillIsNotToldOfOne(t *testing.T) {
+	memoryFixture(t)
+	h := newHarnessFiles(t, gateCfg(t, "test-and-fix", 1, "exit 1", "", ""), nil, gateFiles("test-and-fix", testAndFixRecipe))
+	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.agent.calls) == 0 || strings.Contains(h.agent.calls[0].Prompt, "ran out of memory") {
+		t.Fatalf("calls = %+v, want an implement prompt that names no memory kill", h.agent.calls)
+	}
+}
+
 func TestMemoryKillInARebase(t *testing.T) {
 	kill := memoryFixture(t)
 	_, rec, _ := rebasedRecord(t, map[string]string{"test.sh": kill + "\nexit 1\n"}, resolveTheConflict)

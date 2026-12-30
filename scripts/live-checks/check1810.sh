@@ -35,7 +35,7 @@ cleanup() {
   git -C "$SANDBOX" worktree remove --force "$SCRATCH/wt" >/dev/null 2>&1
   git -C "$SANDBOX" branch -D "$PROBE" >/dev/null 2>&1
   if [ -n "$LAUNCHED" ] && [ -z "$ENDED" ]; then
-    fact cleanup INFO "a run may still be going: when it ends, git -C $SANDBOX push origin --delete $PROBE, and close its pull request"
+    fact cleanup INFO "${RUN:-a run (its ID: cd $SANDBOX && fugaro runs ls)} may still be going: when it ends, git -C $SANDBOX push origin --delete $PROBE, and close its pull request"
     return 0
   fi
   [ -z "$ENDED" ] || [ -n "$RUN_BRANCH" ] ||
@@ -67,6 +67,10 @@ git -C "$SANDBOX" fetch -q origin "$BASE_REF" || stop "origin/$BASE_REF of $SAND
 name=check1810-$(date -u +%Y%m%d-%H%M%S)
 git -C "$SANDBOX" worktree add -q -b "$name" "$SCRATCH/wt" "origin/$BASE_REF" || stop "no worktree of $SANDBOX could be made"
 PROBE=$name
+# The base branch may name another project than the checkout does, and the run launches from here.
+(cd "$SCRATCH/wt" && fugaro doctor --json) >"$SCRATCH/doctor.json" 2>/dev/null || [ $? = 1 ] ||
+  stop "\`fugaro doctor --json\` did not answer on origin/$BASE_REF"
+[ "$(jget "$SCRATCH/doctor.json" project.name)" = sandbox ] || stop "origin/$BASE_REF is not in project sandbox: Check $CHECK runs only there"
 # The probe always exits 0 and measures once: the run's later test verifies only print the file.
 cat >"$SCRATCH/wt/check1810-probe.sh" <<'PROBE_SH'
 R=${CHECK1810_ROOT:-}
