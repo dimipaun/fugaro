@@ -126,7 +126,7 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 
 | Spec | State |
 | --- | --- |
-| craft-skills | spec only, awaiting the owner's approval; no plan; docs/craft-skills |
+| craft-skills | 0/4 merged; planned 2026-12-30, no task approved; D5520 answered; owner-run Check 1840 after its release; docs/craft-skills |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
