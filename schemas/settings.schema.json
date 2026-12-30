@@ -323,6 +323,9 @@
           "default": "unset = required: the coder implements, so a run needs its model",
           "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.coder.model."
         },
+        "agent.crafts.coder.skills": {
+          "default": "unset = none: no craft loads a skill"
+        },
         "agent.crafts.merge-judge.access": {
           "default": "unset = the coder's access",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
@@ -347,6 +350,9 @@
           "default": "unset = the coder's model",
           "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.review.model."
         },
+        "agent.crafts.review.skills": {
+          "default": "unset = none: no craft loads a skill"
+        },
         "agent.crafts.security-review.access": {
           "default": "unset = the senior review's access",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
@@ -355,6 +361,9 @@
           "default": "unset = the senior review's model",
           "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.security-review.model."
         },
+        "agent.crafts.security-review.skills": {
+          "default": "unset = none: no craft loads a skill"
+        },
         "agent.crafts.senior-review.access": {
           "default": "unset = required: the senior review's calls go out on a credential or a pool",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
@@ -362,6 +371,9 @@
         "agent.crafts.senior-review.model": {
           "default": "unset = required: the senior review is the second opinion a run needs",
           "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.senior-review.model."
+        },
+        "agent.crafts.senior-review.skills": {
+          "default": "unset = none: no craft loads a skill"
         },
         "agent.first_line_review": {
           "$comment": "config.FirstLineAuto",
@@ -1182,6 +1194,9 @@
         "layer.defaults.agent.crafts.coder.model": {
           "default": "unset = defaults.agent.model"
         },
+        "layer.defaults.agent.crafts.coder.skills": {
+          "default": "unset = none: no craft loads a skill"
+        },
         "layer.defaults.agent.crafts.merge-judge.access": {
           "default": "unset = none: only the local config and the policy node name a credential"
         },
@@ -1200,17 +1215,26 @@
         "layer.defaults.agent.crafts.review.model": {
           "default": "unset = the coder's model"
         },
+        "layer.defaults.agent.crafts.review.skills": {
+          "default": "unset = none: no craft loads a skill"
+        },
         "layer.defaults.agent.crafts.security-review.access": {
           "default": "unset = none: only the local config and the policy node name a credential"
         },
         "layer.defaults.agent.crafts.security-review.model": {
           "default": "unset = the senior review's model"
         },
+        "layer.defaults.agent.crafts.security-review.skills": {
+          "default": "unset = none: no craft loads a skill"
+        },
         "layer.defaults.agent.crafts.senior-review.access": {
           "default": "unset = none: only the local config and the policy node name a credential"
         },
         "layer.defaults.agent.crafts.senior-review.model": {
           "default": "unset = defaults.agent.model"
+        },
+        "layer.defaults.agent.crafts.senior-review.skills": {
+          "default": "unset = none: no craft loads a skill"
         },
         "layer.defaults.agent.first_line_review": {
           "default": "unset = auto"

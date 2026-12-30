@@ -1031,7 +1031,16 @@ func validateAgentModels(a Agent) []Problem {
 			ps = append(ps, Problem{Path: m.path, Message: msg})
 		}
 	}
-	return append(append(ps, ValidateCrafts(a.Crafts)...), validateAgentTokens(a)...)
+	ps = append(ps, ValidateCrafts(a.Crafts)...)
+	// The craft skill lists are judged here, where the repository's file is
+	// validated: R1's decode lifted them out of the crafts, and the two crafts
+	// that make one narrow call refuse the key with their own sentence rather
+	// than as an unknown field (R2). The project layer's own lists are judged
+	// where that file is read, whose scope check runs first
+	// (layerCraftSkillProblems); the joined list's bound is neither file's and
+	// is judged after the merge (tightenCraftSkills).
+	ps = append(ps, CraftSkillProblems("agent.crafts", a.CraftSkills)...)
+	return append(ps, validateAgentTokens(a)...)
 }
 
 // validateAgentTokens checks the token limits, which are policy keys.

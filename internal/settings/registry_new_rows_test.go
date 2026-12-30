@@ -22,6 +22,16 @@ const maxOutputIgnored = "a craft's output limit is the local config's alone (D4
 
 const modelsIgnored = "a craft's model list is the local config's alone: a repository's or a layer's is dropped with a note, so the key a person sets is crafts.<craft>.models"
 
+// skillNotRead is R2's refusal of a skill list on the two crafts that make one
+// narrow call: the merge judge's one verdict, the test selector's one pick. The
+// key has no row in either file, the way `effort` has none.
+const skillNotRead = "a craft that makes one narrow call refuses a skill list (R2 of docs/craft-skills)"
+
+// skillLocalOnly is why the local config's own craft keys are excused: skills
+// are the project layer's and the repository's, and this machine's config
+// refuses the key rather than dropping it in silence (A2).
+const skillLocalOnly = "the local config refuses it: skills are the project layer's and the repository's (agent.crafts.<craft>.skills)"
+
 var registryFieldExemptions = map[string]string{
 	"local_runs.repos":                                              "written one repository at a time: the row is local_runs.repos.*",
 	"layer.templates.*.commands.preflight":                          "a template may not set it (a repository's list would replace it); the project's own list is the top-level preflight",
@@ -66,6 +76,17 @@ var registryFieldExemptions = map[string]string{
 	"layer.defaults.agent.crafts.security-review.models":            modelsIgnored,
 	"layer.defaults.agent.crafts.merge-judge.models":                modelsIgnored,
 	"layer.defaults.agent.crafts.test-selector.models":              modelsIgnored,
+	"agent.crafts.merge-judge.skills":                               skillNotRead,
+	"agent.crafts.test-selector.skills":                             skillNotRead,
+	"layer.defaults.agent.crafts.merge-judge.skills":                skillNotRead,
+	"layer.defaults.agent.crafts.test-selector.skills":              skillNotRead,
+	"crafts.coder.skills":                                           skillLocalOnly,
+	"crafts.review.skills":                                          skillLocalOnly,
+	"crafts.senior-review.skills":                                   skillLocalOnly,
+	"crafts.security-review.skills":                                 skillLocalOnly,
+	"crafts.merge-judge.skills":                                     skillLocalOnly,
+	"crafts.test-selector.skills":                                   skillLocalOnly,
+	"engines.*.crafts.*.skills":                                     skillLocalOnly,
 	"engines.*.crafts.*.max_output_tokens":                          "an engine's craft output limit is dropped (D4928)",
 	"workflows.*.image_name":                                        "the image catalog's key: `fugaro image promote` wrote it into the checkout's fugaro.yaml, and it is gone with the per-repository image commands (job-model IM5), so no settings command reads or writes it — the configuration audit's C-not-S list carries it for that reason, and R1's row list does not name it",
 }

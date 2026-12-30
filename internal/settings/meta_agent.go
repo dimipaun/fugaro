@@ -66,6 +66,13 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeString,
 	}},
+	{"agent.crafts.coder.skills", Meta{
+		Label:       "Coder craft skills",
+		Description: "The skills the coder's stages load, each named as Claude Code lists it; the project's list and the repository's are joined.",
+		Group:       GroupRuns,
+		// A string list, for git.pr.labels' reason (meta_git.go).
+		Type: TypeString,
+	}},
 	{"agent.crafts.merge-judge.access", Meta{
 		Label:       "Merge judge craft access",
 		Description: "The credential or pool the merge judge craft's calls go out on.",
@@ -102,6 +109,13 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeString,
 	}},
+	{"agent.crafts.review.skills", Meta{
+		Label:       "Review craft skills",
+		Description: "The skills the review's stages load, each named as Claude Code lists it; the project's list and the repository's are joined.",
+		Group:       GroupRuns,
+		// A string list, for git.pr.labels' reason (meta_git.go).
+		Type: TypeString,
+	}},
 	{"agent.crafts.security-review.access", Meta{
 		Label:       "Security review craft access",
 		Description: "The credential or pool the security review craft's calls go out on.",
@@ -114,6 +128,13 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeString,
 	}},
+	{"agent.crafts.security-review.skills", Meta{
+		Label:       "Security review craft skills",
+		Description: "The skills the security review's stages load, each named as Claude Code lists it; the project's list and the repository's are joined.",
+		Group:       GroupRuns,
+		// A string list, for git.pr.labels' reason (meta_git.go).
+		Type: TypeString,
+	}},
 	{"agent.crafts.senior-review.access", Meta{
 		Label:       "Senior review craft access",
 		Description: "The credential or pool the senior review craft's calls go out on.",
@@ -125,6 +146,13 @@ var metaAgent = []struct {
 		Description: "The model the senior review craft runs.",
 		Group:       GroupRuns,
 		Type:        TypeString,
+	}},
+	{"agent.crafts.senior-review.skills", Meta{
+		Label:       "Senior review craft skills",
+		Description: "The skills the senior review's stages load, each named as Claude Code lists it; the project's list and the repository's are joined.",
+		Group:       GroupRuns,
+		// A string list, for git.pr.labels' reason (meta_git.go).
+		Type: TypeString,
 	}},
 	{"agent.first_line_review", Meta{
 		Label:       "First-line review",

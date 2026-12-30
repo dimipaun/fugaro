@@ -87,6 +87,14 @@ type Craft struct {
 	// Models is the models a run picks one of, "" for unset; project-only. Model
 	// is then the list's first, for a reader that knows no list.
 	Models ModelList `yaml:"models,omitempty" json:"models,omitempty"`
+	// Skills is the skills this craft's stages load, "" for none. The key is
+	// `agent.crafts.<craft>.skills`; the list is read from a repository's
+	// fugaro.yaml and the project layer and joined, and it never travels inside
+	// a craft past the decode (R1) — Agent.CraftSkills is where a reader finds
+	// it. `json:"-"` is what makes that true of the published policy node with
+	// no new code: its writer decodes this block strictly and so refuses the
+	// key, and its readers skip it.
+	Skills SkillList `yaml:"skills,omitempty" json:"-"`
 }
 
 // MarshalYAML leaves model out beside a list: in a file a person edits, it

@@ -276,6 +276,16 @@ var yamlMeta = map[string]Row{
 	"agent.crafts.merge-judge.access":     {Owner: "accounts", Default: unset("the coder's access"), Doc: docCrafts},
 	"agent.crafts.test-selector.model":    {Owner: "models", Default: unset("the coder's model"), Doc: docCrafts},
 	"agent.crafts.test-selector.access":   {Owner: "accounts", Default: unset("the coder's access"), Doc: docCrafts},
+	// A craft's skills (docs/craft-skills, D5520): the names Claude Code lists
+	// for the checkout, which the stages that craft runs load. Union, and not
+	// the ordinary rule: the project's list and the repository's are joined,
+	// the project's first, with a name kept once — a repository's list adds to
+	// the project's rather than replacing it. The two crafts that make one
+	// narrow call have no row at all (R2), the way `effort` has none here.
+	"agent.crafts.coder.skills":           {Merge: Union, Default: unset("none: no craft loads a skill"), Doc: docCraftSkills},
+	"agent.crafts.review.skills":          {Merge: Union, Default: unset("none: no craft loads a skill"), Doc: docCraftSkills},
+	"agent.crafts.senior-review.skills":   {Merge: Union, Default: unset("none: no craft loads a skill"), Doc: docCraftSkills},
+	"agent.crafts.security-review.skills": {Merge: Union, Default: unset("none: no craft loads a skill"), Doc: docCraftSkills},
 
 	// The escalation ladder's two model grades (docs/outer-loop-escalation E2,
 	// D2039): the model each rung runs and the credential or pool its calls go
@@ -618,6 +628,9 @@ const (
 	docModels     = "docs/multi-model.md"
 	docRigor      = "docs/rigor-modes/spec.md"
 	docCrafts     = "docs/model-crafts/spec.md"
+	// docCraftSkills is the document that states a craft's skill list
+	// (docs/craft-skills): the key, the join and the two crafts that refuse it.
+	docCraftSkills = "docs/craft-skills/spec.md"
 	// docRouting is the document that states the project's routing table
 	// (docs/model-credentials-routing/): where a project's models are reached,
 	// the five kinds of source a chain may name and the per-source admission
@@ -902,6 +915,13 @@ var layerRows = []Row{
 	layerRow("defaults.agent.crafts.merge-judge.access", "none: only the local config and the policy node name a credential", "accounts", docCrafts),
 	layerRow("defaults.agent.crafts.test-selector.model", "the coder's model", "models", docCrafts),
 	layerRow("defaults.agent.crafts.test-selector.access", "none: only the local config and the policy node name a credential", "accounts", docCrafts),
+	// A craft's skills in the project layer (docs/craft-skills, D5520): the
+	// list every repository of the project starts from, which its own file's
+	// list is joined onto. Union, as the repository's row is.
+	unionRow(layerRow("defaults.agent.crafts.coder.skills", "none: no craft loads a skill", "settings set", docCraftSkills)),
+	unionRow(layerRow("defaults.agent.crafts.review.skills", "none: no craft loads a skill", "settings set", docCraftSkills)),
+	unionRow(layerRow("defaults.agent.crafts.senior-review.skills", "none: no craft loads a skill", "settings set", docCraftSkills)),
+	unionRow(layerRow("defaults.agent.crafts.security-review.skills", "none: no craft loads a skill", "settings set", docCraftSkills)),
 	// The grades' layer rows (E2, D2039): the project layer sets both halves
 	// for every repository of it, and a repository's own entry is dropped
 	// rather than applied (config.LiftedKeys). A grade nobody set

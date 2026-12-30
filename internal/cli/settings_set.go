@@ -1080,6 +1080,17 @@ var settingsHintListKeys = map[string]bool{
 	"merge.rules":                  true, // config.Merge.Rules
 	"escalation.merge_rules":       true, // localcfg.Escalation.MergeRules
 	"layer.defaults.git.pr.labels": true, // config.LayerPR.Labels
+	// A craft's skills (docs/craft-skills, D5520), in both files: the project
+	// layer's list and the repository's are joined, so --add is how one skill
+	// joins the other rather than replacing it.
+	"agent.crafts.coder.skills":                          true, // config.Craft.Skills
+	"agent.crafts.review.skills":                         true, // config.Craft.Skills
+	"agent.crafts.senior-review.skills":                  true, // config.Craft.Skills
+	"agent.crafts.security-review.skills":                true, // config.Craft.Skills
+	"layer.defaults.agent.crafts.coder.skills":           true, // config.Craft.Skills
+	"layer.defaults.agent.crafts.review.skills":          true, // config.Craft.Skills
+	"layer.defaults.agent.crafts.senior-review.skills":   true, // config.Craft.Skills
+	"layer.defaults.agent.crafts.security-review.skills": true, // config.Craft.Skills
 	// The pause block's step list (C1 of docs/credsrv-on-exhausted/): the steps
 	// a run takes when a credential is exhausted past the in-job floor, each
 	// held to `halt` or `pause` (projectpolicy.Pause.OnExhausted), so a scalar
