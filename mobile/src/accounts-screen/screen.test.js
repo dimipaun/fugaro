@@ -97,6 +97,16 @@ test('while it signs out, every control but back is off', () => {
   assert.deepEqual(live.map((node) => node.props.type), [S.BACK]);
 });
 
+test('a screen reader is told which control is at work, and why an account can’t pair', () => {
+  const busyIn = (over) => draw({ rows: [...ROWS, OWN], ...over }).nodes.filter((node) => node.props.accessibilityState?.busy).map((node) => [node.props.type, node.props.accessibilityLabel]);
+  assert.deepEqual(busyIn({}), []);
+  assert.deepEqual(busyIn({ signingOut: true }), [[S.SIGN_OUT, 'Signing out…']]);
+  assert.deepEqual(busyIn({ deleting: 'p' }), [[S.DELETE, 'Delete the account sam@example.com']]);
+  assert.deepEqual(busyIn({ rows: [{ ...ROWS[0], busy: true }, ROWS[1]] }), [[S.REMOVE, 'Remove dana@example.com']]);
+  const cannot = draw().nodes.find((node) => node.type === Text && node.children[0] === 'Can’t pair');
+  assert.match(cannot.props.accessibilityLabel, /^Can’t pair: .*email address/);
+});
+
 test('an unreadable list and an empty one read differently', () => {
   const unreadable = draw({ status: 'unreadable', rows: [] });
   unreadable.of(S.RETRY)[0].props.onPress();

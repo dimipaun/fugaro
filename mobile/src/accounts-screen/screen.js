@@ -76,7 +76,7 @@ export function createAccountsScreen({ React, View, Text, Pressable, ScrollView,
   return function AccountsScreen(state, scheme) {
     const C = paletteOf(scheme);
 
-    function press({ type, label, hint = label, onPress, disabled = false, style, color, textStyle = KIT.label }) {
+    function press({ type, label, hint = label, onPress, disabled = false, busy = false, style, color, textStyle = KIT.label }) {
       return h(
         Pressable,
         {
@@ -86,7 +86,7 @@ export function createAccountsScreen({ React, View, Text, Pressable, ScrollView,
           disabled,
           accessibilityRole: 'button',
           accessibilityLabel: hint,
-          accessibilityState: { disabled },
+          accessibilityState: { disabled, busy },
           style: [...style, disabled ? STYLES.off : null],
         },
         h(Text, { style: [textStyle, { color }] }, label),
@@ -122,7 +122,7 @@ export function createAccountsScreen({ React, View, Text, Pressable, ScrollView,
         });
       }
       if (row.state === ACCOUNT_STATES.CANNOT_PAIR) {
-        return h(Text, { key: 'state', style: [STYLES.state, { color: C.bad }] }, 'Can’t pair');
+        return h(Text, { key: 'state', accessibilityLabel: 'Can’t pair: this account shares no real email address.', style: [STYLES.state, { color: C.bad }] }, 'Can’t pair');
       }
       return null;
     }
@@ -152,6 +152,7 @@ export function createAccountsScreen({ React, View, Text, Pressable, ScrollView,
               hint: `Remove ${row.title}`,
               onPress: () => accounts.askRemove(row.id),
               disabled,
+              busy: row.busy,
               style: [KIT.target],
               textStyle: STYLES.state,
               color: C.muted,
@@ -166,6 +167,7 @@ export function createAccountsScreen({ React, View, Text, Pressable, ScrollView,
           hint: `Delete the account ${row.title}`,
           onPress: () => accounts.askDelete(row.id),
           disabled,
+          busy: deleting === row.id,
           style: [KIT.target],
           textStyle: STYLES.state,
           color: C.bad,
@@ -214,6 +216,7 @@ export function createAccountsScreen({ React, View, Text, Pressable, ScrollView,
           label: signingOut ? 'Signing out…' : 'Sign out everywhere',
           onPress: () => accounts.askSignOut(),
           disabled: working,
+          busy: signingOut,
           color: C.bad,
         })]),
       h(Text, { type: S.DELETE_PAGE, key: S.DELETE_PAGE, selectable: true, style: [KIT.name, { color: C.muted }] }, `Without the app, delete an account at ${DELETE_ACCOUNT_PAGE}`),
