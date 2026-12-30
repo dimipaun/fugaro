@@ -6,7 +6,9 @@
 
 import { IdentitySessionStore } from '../accounts/index.js';
 import { createAccounts, createAccountsScreen } from '../accounts-screen/index.js';
+import { createProjectConnections } from '../connection/index.js';
 import { PairedListStore } from '../continuity/index.js';
+import { STALE_AFTER_MS } from '../feed/index.js';
 import { IdentityStore, createAssertionFor } from '../identity/index.js';
 import { createPairedProjects, createPairing, createPairingScreen, createScanner, isPageOpen, watchInviteLinks } from '../pairing-screen/index.js';
 import { createPasswordScreen } from '../password-screen/index.js';
@@ -32,7 +34,7 @@ import { ProjectSessionStore } from '../session/refresh.js';
  * @param {Function} options.loadCamera answers the `expo-camera` module, or throws
  */
 export function createPairingPages({ React, native, first, shell, guard, keychain, settings, linking, ed25519, apiKey, fetch, loadCamera }) {
-  const { createElement, useEffect, useMemo, useSyncExternalStore } = React;
+  const { createElement, useEffect, useMemo, useState, useSyncExternalStore } = React;
   const { AppState, useColorScheme } = native;
   const { Page, useSpoken } = shell;
 
@@ -50,6 +52,11 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
   const projectStore = new ProjectSessionStore(keychain);
   const assertionFor = createAssertionFor({ identities, fetch });
   const projects = createPairedProjects({ identities, list: new PairedListStore({ port: keychain }), projectStore, deviceKey, assertionFor, fetch });
+  const connections = createProjectConnections({ access: projects.access, fetch, AppState });
+  const remove = (id) => {
+    connections.stop(id);
+    return projects.remove(id);
+  };
   const scanner = createScanner({ React, AppState, Linking: native.Linking, load: loadCamera });
   const pairs = createPairing({
     ports: { identities, assertionFor, deviceKey, projectStore, ed25519, fetch },
@@ -60,17 +67,25 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
   const pairing = guarded('pairing this phone', pairs);
   // Not guarded: whoever asks for a sign-in shows its failure.
   const signIns = { onAdd: () => pairs.signIn(), onSignInAgain: pairs.signInAgain };
-  const accounts = guarded('the accounts', createAccounts({
+  const accountsOf = createAccounts({
     identities,
     projects: projects.all,
     forgetProjects: projects.clear,
-    endProject: projects.remove,
+    endProject: remove,
     saved: { read: projects.offered, erase: projects.deleteSaved, hold: projects.hold },
     fetch,
     ...signIns,
     onChanged: () => paired.refresh(),
-  }));
-  const paired = guarded('the projects', createProjects({ identities, projects, ...signIns }));
+  });
+  const accounts = guarded('the accounts', {
+    ...accountsOf,
+    // A sign-out among them, and no project's page is drawn under the accounts.
+    confirm() {
+      connections.stopAll();
+      return accountsOf.confirm();
+    },
+  });
+  const paired = guarded('the projects', createProjects({ identities, projects: { ...projects, remove }, ...signIns }));
   watchInviteLinks({ linking, onLink: pairing.open });
 
   const primitives = { ...native, React };
@@ -100,11 +115,40 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
     return createElement(Page, { onBack: pairing.back, onLeave: pairing.leave, spoken }, page);
   }
 
-  const ProjectPage = ({ state }) => createElement(
-    Page,
-    { onBack: paired.close, spoken: projectsScreen.spoken(state) },
-    projectsScreen.page(state, useColorScheme()),
-  );
+  function ProjectPage({ state }) {
+    const scheme = useColorScheme();
+    const { id, busy, session } = state.rows.find((row) => row.id === state.open);
+    const connection = useSyncExternalStore(connections.subscribe, () => connections.state(id));
+    const [, setLooked] = useState(0);
+    useEffect(() => {
+      // Back in front, what was read before is drawn as old until the project answers.
+      const watched = AppState.addEventListener('change', (to) => {
+        if (to === 'active') setLooked(Date.now());
+      });
+      return () => {
+        watched.remove();
+        connections.stop(id);
+      };
+    }, [id]);
+    // With `session`, because a row that was asked again is a reason to try a connection that is over again.
+    useEffect(() => {
+      if (busy) connections.stop(id);
+      else connections.start(id);
+    }, [id, busy, session]);
+    const { readAt } = connection;
+    // A read that hangs publishes nothing, and what was read is old all the same.
+    useEffect(() => {
+      if (readAt === null) return undefined;
+      const timer = setTimeout(() => setLooked(Date.now()), Math.max(readAt + STALE_AFTER_MS - Date.now(), 0) + 1);
+      return () => clearTimeout(timer);
+    }, [readAt]);
+    const now = Date.now();
+    return createElement(
+      Page,
+      { onBack: paired.close, spoken: projectsScreen.spoken(state, connection, now) },
+      projectsScreen.page(state, scheme, { connection, now }),
+    );
+  }
 
   const usePaired = () => useSyncExternalStore(paired.subscribe, paired.state);
 
@@ -134,6 +178,8 @@ export function createPairingPages({ React, native, first, shell, guard, keychai
   }
 
   return Object.freeze({
+    /** The paired projects' connections, which a project's page starts and stops. */
+    connections,
     home: ({ onMenu }) => createElement(Home, { key: 'home', onMenu }),
     openAccounts: () => pairing.openAccounts(),
     /** The open pairing step, sign-in or accounts page, or null. */

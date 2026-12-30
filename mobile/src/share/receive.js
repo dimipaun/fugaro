@@ -5,9 +5,9 @@
 //
 // **What it does, and the whole of it.** A text or a file shared into Fugaro is
 // loaded into the composer as one unsent draft, prefixed with
-// `/fugaro:spec-to-pr` -- the spec's "preselected" skill, which F21 spells as a
+// `/fugaro:refine-spec` -- the spec's "preselected" skill, which F21 spells as a
 // prompt prefix because a phone cannot preselect a skill the way the CLI does.
-// A shared spec therefore arrives ready to start the spec-to-PR flow, and the
+// A shared spec therefore arrives ready to start the refine-spec flow, and the
 // owner still reads it before sending. `expo-share-intent` -- the package M0
 // names and the owner approved (2026-12-01) -- hands this module the payload at
 // runtime; this module is the part with no device in it, so `receive.test.js`
@@ -49,7 +49,7 @@
 import { readFileText } from './file-text.js';
 
 /** The prompt prefix a shared item is loaded under, as F21 settled it. */
-export const SHARE_PREFIX = '/fugaro:spec-to-pr';
+export const SHARE_PREFIX = '/fugaro:refine-spec';
 
 /** The kinds of share this route recognises. */
 export const SHARE_KINDS = Object.freeze({

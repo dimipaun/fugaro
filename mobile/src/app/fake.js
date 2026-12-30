@@ -12,6 +12,7 @@ export const PRIMITIVES = Object.freeze(Object.fromEntries(
 export function renderer() {
   const mounted = new Map();
   let at = null;
+  let asked = 0;
   const hook = (make) => {
     const index = at.next++;
     if (!(index in at.hooks)) at.hooks[index] = make();
@@ -21,7 +22,10 @@ export function renderer() {
     createElement: (type, props, ...children) => ({ type, props: { ...props, ...(children.length > 0 && { children: children.length === 1 ? children[0] : children }) } }),
     useState: (first) => {
       const held = hook(() => ({ value: first }));
-      return [held.value, (value) => { held.value = value; }];
+      return [held.value, (value) => {
+        held.value = value;
+        asked += 1;
+      }];
     },
     useMemo: (make, deps) => {
       const held = hook(() => ({}));
@@ -41,6 +45,8 @@ export function renderer() {
   };
   return {
     React,
+    /** How often a component's own state asked to be drawn again. */
+    asked: () => asked,
     /** Draw `root`, a component, and answer every element drawn. */
     draw(root) {
       const seen = new Set();

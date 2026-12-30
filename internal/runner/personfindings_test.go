@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -90,6 +91,11 @@ func TestAScopeFindingOnAPersonsCommitIsDeferred(t *testing.T) {
 			d, ok := deferredOf(rec)[findingKeyOf("a.txt", scopeSummary)]
 			if !ok || d.Source != runstore.TriageSourcePerson {
 				t.Fatalf("deferred = %+v, want the finding under source person", rec.Deferred)
+			}
+			// The merge ladder reads the open findings here, with no person looking.
+			if data, err := h.store.Sibling(followID).ReadFile(context.Background(), runner.FindingsName); err != nil ||
+				strings.Count(string(data), findingKeyOf("a.txt", scopeSummary)) != 1 {
+				t.Errorf("%s = %s, err = %v; want the finding in it once", runner.FindingsName, data, err)
 			}
 			for _, call := range h.agent.calls {
 				if (strings.Contains(call.Prompt, "<<<fugaro-triage-goal-") || strings.Contains(call.Prompt, "unbounded retry")) &&

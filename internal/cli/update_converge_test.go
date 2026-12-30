@@ -2061,6 +2061,37 @@ func TestUpdateConvergesTheBriefFromThePreviousGeneration(t *testing.T) {
 	}
 }
 
+// TestUpdateConvergesTheLiveRunListFromThePreviousGeneration: an installation on
+// generation 12, whose document gives a phone no read of `/agents`, reaches it
+// with `fugaro update` alone.
+func TestUpdateConvergesTheLiveRunListFromThePreviousGeneration(t *testing.T) {
+	// Read before the rig is built: newConvergeRig changes directory.
+	raw, err := os.ReadFile("../budget/rules/testdata/rules.generation12.json")
+	if err != nil {
+		t.Fatalf("reading the generation-12 fixture: %v", err)
+	}
+	r := newConvergeRig(t, currentNode())
+	currentRelease(t)
+	r.db.SetRules(raw)
+	r.db.Set(projectpolicy.PathRulesMarker(), 12)
+	if _, ok := deployedNodeOf(t, deployedRulesOf(t, r.db.Rules()), "agents")[".read"]; ok {
+		t.Fatal("the fixture's document already grants a read of /agents, so nothing has to converge")
+	}
+
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if got := r.db.Value(projectpolicy.PathRulesMarker()); fmt.Sprint(got) != fmt.Sprint(projectpolicy.RulesVersion) {
+		t.Errorf("after one fugaro update, %s = %v, want %d", projectpolicy.PathRulesMarker(), got, projectpolicy.RulesVersion)
+	}
+	if !infra.SameJSON(r.db.Rules(), generatedRules(t)) {
+		t.Errorf("the update did not leave this binary's document deployed:\n%s", r.db.Rules())
+	}
+	read, _ := deployedNodeOf(t, deployedRulesOf(t, r.db.Rules()), "agents")[".read"].(string)
+	if !strings.Contains(read, "auth.token.mu") {
+		t.Errorf("the deployed /agents .read = %q, want the paired phone's claim", read)
+	}
+}
+
 // previousGenerationRulesDocument is the document the release before this one
 // deployed: the frozen copy of the golden this generation's leaves were added
 // to (internal/budget/rules/testdata/rules.generation6.json). It is read from

@@ -588,7 +588,7 @@ var mobileAuthProviderSymbols = map[string][]string{
 	// carry, mobile plan task P5.4.3), which is
 	// the point of citing the constant rather than a number: the sentence this
 	// holds is about the *bump*, not about which generation it currently is.
-	"internal/projectpolicy/version.go": {"const RulesVersion = 12"},
+	"internal/projectpolicy/version.go": {"const RulesVersion = 13"},
 	// The proof vehicles of section 6: the denial table, the synthetic token
 	// builder it drives, and the node's own gate.
 	"internal/budget/rules/emulator_test.go":         {"func TestDenialTable("},

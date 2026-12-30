@@ -1,7 +1,7 @@
 package plugin_test
 
 // S6 of docs/orchestrator-graph-estimates: the estimate reaches the plan and
-// the pull-request body through the spec-to-pr skill (D2714's four surfaces,
+// the pull-request body through the refine-spec skill (D2714's four surfaces,
 // its second one), and there is no planner code behind the skill — the planner
 // is the user's own agent — so this text is the whole mechanism. A planner not
 // told to write a `tier` on each node writes none, and every node of the plan
@@ -38,15 +38,15 @@ import (
 )
 
 const (
-	specToPRSkillPath = "plugin/skills/spec-to-pr/SKILL.md"
-	specToPRPlanPath  = "plugin/skills/spec-to-pr/reference/plan.md"
+	refineSpecSkillPath = "plugin/skills/refine-spec/SKILL.md"
+	refineSpecPlanPath  = "plugin/skills/refine-spec/reference/plan.md"
 )
 
-// specToPRExampleGraph is the plan the reference's example line is the output
+// refineSpecExampleGraph is the plan the reference's example line is the output
 // of: three tasks of the medium tier, no edges, no tier left out and no history
 // cached, so every figure comes from the seed and the cost has none — the state
 // every repository starts in.
-const specToPRExampleGraph = `{
+const refineSpecExampleGraph = `{
   "schema_version": 3,
   "plan": "docs/plans/example.md",
   "nodes": [
@@ -60,10 +60,10 @@ const specToPRExampleGraph = `{
   "edges": []
 }`
 
-// specToPRExampleLine runs `fugaro plan graph` over specToPRExampleGraph on a
+// refineSpecExampleLine runs `fugaro plan graph` over refineSpecExampleGraph on a
 // machine with no cache, no project and no home of its own, and returns the
 // estimate line it printed.
-func specToPRExampleLine(t *testing.T) string {
+func refineSpecExampleLine(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	// The read is offline and answers from the seeds only where the cache is
@@ -76,7 +76,7 @@ func specToPRExampleLine(t *testing.T) string {
 	if err := os.WriteFile(planPath, []byte("# a plan\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(plan.ArtifactPath(planPath), []byte(specToPRExampleGraph), 0o600); err != nil {
+	if err := os.WriteFile(plan.ArtifactPath(planPath), []byte(refineSpecExampleGraph), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	root := cli.NewRootCmd()
@@ -100,16 +100,16 @@ func specToPRExampleLine(t *testing.T) string {
 // the one backticked span of that file that starts with the line's first words.
 var estimateExampleRE = regexp.MustCompile("`(ready in [^`\n]+)`")
 
-// specToPRStep returns one numbered step of SKILL.md, up to the next heading.
+// refineSpecStep returns one numbered step of SKILL.md, up to the next heading.
 // The step is where a rule has to sit: the plan step is read while the plan is
 // written, and a rule filed under another step is one that step's reader never
 // arrives at.
-func specToPRStep(t *testing.T, body, heading string) string {
+func refineSpecStep(t *testing.T, body, heading string) string {
 	t.Helper()
 	head := "### " + heading + "\n"
 	i := strings.Index(body, head)
 	if i < 0 {
-		t.Fatalf("%s has no %q step", specToPRSkillPath, head)
+		t.Fatalf("%s has no %q step", refineSpecSkillPath, head)
 	}
 	rest := body[i+len(head):]
 	if j := strings.Index(rest, "\n### "); j >= 0 {
@@ -118,14 +118,14 @@ func specToPRStep(t *testing.T, body, heading string) string {
 	return rest
 }
 
-// TestSpecToPRAsksForTierAndEstimate: the plan step asks for a tier on every
+// TestRefineSpecAsksForTierAndEstimate: the plan step asks for a tier on every
 // node, and both the plan and the pull-request body quote the estimate line
 // `fugaro plan graph` prints, marked informational and not a reservation.
-func TestSpecToPRAsksForTierAndEstimate(t *testing.T) {
-	skill := readRepoFile(t, specToPRSkillPath)
-	plan := readRepoFile(t, specToPRPlanPath)
-	planStep := specToPRStep(t, skill, "6. Write the plan")
-	bodyStep := specToPRStep(t, skill, "8. Check and open the pull request")
+func TestRefineSpecAsksForTierAndEstimate(t *testing.T) {
+	skill := readRepoFile(t, refineSpecSkillPath)
+	plan := readRepoFile(t, refineSpecPlanPath)
+	planStep := refineSpecStep(t, skill, "6. Write the plan")
+	bodyStep := refineSpecStep(t, skill, "8. Check and open the pull request")
 
 	for _, want := range []struct{ what, text string }{
 		{"that every node is tagged with its `tier`", "Tag every node with a `tier`"},
@@ -134,7 +134,7 @@ func TestSpecToPRAsksForTierAndEstimate(t *testing.T) {
 		{"that the estimate is informational and reserves no budget", "informational and reserves no budget"},
 	} {
 		if !strings.Contains(planStep, want.text) {
-			t.Errorf("%s's plan step never says %s (%q): the graph is what the orchestrator launches from and what the estimate reads each node's figure off, and a planner not told this writes no tier and quotes no estimate", specToPRSkillPath, want.what, want.text)
+			t.Errorf("%s's plan step never says %s (%q): the graph is what the orchestrator launches from and what the estimate reads each node's figure off, and a planner not told this writes no tier and quotes no estimate", refineSpecSkillPath, want.what, want.text)
 		}
 	}
 
@@ -145,17 +145,17 @@ func TestSpecToPRAsksForTierAndEstimate(t *testing.T) {
 	// a skill that no longer spells what `--tier` takes.
 	for _, tr := range tier.Tiers {
 		if !strings.Contains(plan, "`"+string(tr)+"`") {
-			t.Errorf("%s never names the tier %q: the estimate has no figure for a node whose tier the planner was never told, and the launcher has no value to dispatch it at", specToPRPlanPath, tr)
+			t.Errorf("%s never names the tier %q: the estimate has no figure for a node whose tier the planner was never told, and the launcher has no value to dispatch it at", refineSpecPlanPath, tr)
 		}
 	}
 	if !strings.Contains(plan, "`tier`") {
-		t.Errorf("%s never names the node's `tier`: the field is additive to schema 3 (D2711), so a planner who is not told it exists writes a graph with none and every node is estimated at the assumed medium", specToPRPlanPath)
+		t.Errorf("%s never names the node's `tier`: the field is additive to schema 3 (D2711), so a planner who is not told it exists writes a graph with none and every node is estimated at the assumed medium", refineSpecPlanPath)
 	}
 	if !strings.Contains(plan, "informational and reserves no budget") {
-		t.Errorf("%s never says the estimate is informational and reserves no budget: the spec's own goal sentence says so (spec.md §1), and a figure read as a reservation is one the first overshoot discredits", specToPRPlanPath)
+		t.Errorf("%s never says the estimate is informational and reserves no budget: the spec's own goal sentence says so (spec.md §1), and a figure read as a reservation is one the first overshoot discredits", refineSpecPlanPath)
 	}
 	if !strings.Contains(plan, "`no history yet for N tasks`") {
-		t.Errorf("%s never says the cost reads `no history yet for N tasks` where the history does not cover the plan: there is no cost seed, so a planner told only that the line carries a cost expects a dollar figure the read cannot print", specToPRPlanPath)
+		t.Errorf("%s never says the cost reads `no history yet for N tasks` where the history does not cover the plan: there is no cost seed, so a planner told only that the line carries a cost expects a dollar figure the read cannot print", refineSpecPlanPath)
 	}
 
 	for _, want := range []struct{ what, text string }{
@@ -163,7 +163,7 @@ func TestSpecToPRAsksForTierAndEstimate(t *testing.T) {
 		{"marks the estimate informational and not a reservation", "not a reservation"},
 	} {
 		if !strings.Contains(bodyStep, want.text) {
-			t.Errorf("%s's pull-request step never says the body %s (%q): the estimate is one of the four surfaces it appears on (D2714), and the body is the one a reviewer reads before anything is launched", specToPRSkillPath, want.what, want.text)
+			t.Errorf("%s's pull-request step never says the body %s (%q): the estimate is one of the four surfaces it appears on (D2714), and the body is the one a reviewer reads before anything is launched", refineSpecSkillPath, want.what, want.text)
 		}
 	}
 
@@ -181,10 +181,10 @@ func TestSpecToPRAsksForTierAndEstimate(t *testing.T) {
 	// shown it would take the real line for a broken one.
 	example := estimateExampleRE.FindStringSubmatch(plan)
 	if example == nil {
-		t.Fatalf("%s shows no `ready in ...` example of the estimate line: a planner has nothing to compare the read's output against", specToPRPlanPath)
+		t.Fatalf("%s shows no `ready in ...` example of the estimate line: a planner has nothing to compare the read's output against", refineSpecPlanPath)
 	}
-	if got := specToPRExampleLine(t); example[1] != got {
+	if got := refineSpecExampleLine(t); example[1] != got {
 		t.Errorf("%s shows the estimate line as %q, but `fugaro plan graph` prints %q for the plan that example describes: the skill's example has to be a line the read really prints, or a planner reads the real one as wrong",
-			specToPRPlanPath, example[1], got)
+			refineSpecPlanPath, example[1], got)
 	}
 }

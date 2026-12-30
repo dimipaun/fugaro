@@ -36,6 +36,7 @@ func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Ver
 			rest = append(rest, f)
 			continue
 		}
+		r.follow.personFindings = append(r.follow.personFindings, f)
 		r.rememberDeferred(runstore.DeferredFinding{
 			Key: findingKey(f), Summary: r.redact(f.Summary), Reason: personFindingReason, Source: runstore.TriageSourcePerson,
 		})
@@ -53,6 +54,24 @@ func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Ver
 	r.rec.Deferred = runstore.NewDeferred(r.deferred)
 	r.save(ctx)
 	return v, taken
+}
+
+// openPersonFindings is each finding set aside for a person's commit that no
+// later round took back, once.
+func (r *run) openPersonFindings() []Finding {
+	if r.follow == nil {
+		return nil
+	}
+	var open []Finding
+	for _, d := range r.deferred {
+		if d.Source != runstore.TriageSourcePerson {
+			continue
+		}
+		if i := slices.IndexFunc(r.follow.personFindings, func(f Finding) bool { return findingKey(f) == d.Key }); i >= 0 {
+			open = append(open, r.follow.personFindings[i])
+		}
+	}
+	return open
 }
 
 // aboutScopeAlone reports whether a finding only says the change is not what

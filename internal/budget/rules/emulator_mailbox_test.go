@@ -639,12 +639,14 @@ func TestMailboxReadsAreTheGrantedSet(t *testing.T) {
 	// The granted set: the eight expressions that carried a run's read now carry
 	// `|| USER`, the mailbox's two carry MAILBOX, and — since J1 (mobile
 	// identity-pairing, F30, D2797, O3) — the outcome node carries USER alone,
-	// one location rather than a family.
+	// one location rather than a family, and since generation 13 the live-run
+	// list whole.
 	for _, p := range []string{
 		budget.PathCapsGlobal, budget.PathCapsDefaults, budget.PathCapsRepo(slug),
 		budget.PathKillGlobal, budget.PathKillRepo(slug),
 		budget.PathSpendGlobal(day), budget.PathSpendRepo(day, slug), budget.PathSpendRun(day, slug, run),
 		budget.PathOutcome(day, slug, run),
+		"agents", "agents/" + slug, budget.PathAgent(slug, run),
 		"mailbox/" + mbAlice + "/outbox", outbox(mbAlice, "c1"), outbox(mbAlice, "c1") + "/acked",
 		beat(mbAlice),
 	} {
@@ -652,7 +654,7 @@ func TestMailboxReadsAreTheGrantedSet(t *testing.T) {
 	}
 
 	// Every family the grant does not name, one explicit case each. The run's
-	// slices (`agents/$slug/$run`, `runs/**`) are what tension (b1) struck, and
+	// ledger (`runs/**`) is what tension (b1) struck, and
 	// the two parents of the outcome node J1 opened are the same row one
 	// generation later — the grant is on the location it sits at and not on the
 	// days above it, so the app reads the run it names and no list of runs; the
@@ -662,7 +664,6 @@ func TestMailboxReadsAreTheGrantedSet(t *testing.T) {
 	// inbox is the phone's write, not its read — the consumer, not the phone,
 	// collects what the phone wrote (§6.4).
 	for _, p := range []string{
-		budget.PathAgent(slug, run), "agents", "agents/" + slug,
 		"outcomes", "outcomes/" + budget.DayKey(day),
 		"runs", budget.PathRun(slug, run),
 		budget.PathLimits, budget.PathMode, "config", "config/caps", "config/caps/repos",

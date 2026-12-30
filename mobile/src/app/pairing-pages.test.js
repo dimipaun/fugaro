@@ -18,7 +18,7 @@ import { encodeBase64url } from '../pairing/base64url.js';
 import { PAIRING_SCREEN } from '../pairing-screen/index.js';
 import { PROJECTS_SCREEN } from '../projects-screen/index.js';
 import { DeviceKeyStore } from '../session/devicekey.js';
-import { FAKE_POLICY, fakeFetch } from '../session/fake.js';
+import { FAKE_DATABASE_URL, FAKE_POLICY, fakeFetch } from '../session/fake.js';
 import { ProjectSessionStore } from '../session/refresh.js';
 import { PRIMITIVES, renderer, textsOf } from './fake.js';
 import { FIRST_SCREEN, createFirstScreen } from './first-screen.js';
@@ -35,6 +35,17 @@ const LINK = `https://join.fugaro.dev/#${encodeBase64url(Buffer.from(JSON.string
   nonce: encodeBase64url(new Uint8Array(32).fill(7)),
   consumer_key_fingerprint: createHash('sha256').update(CONSUMER_KEY).digest('base64url'),
 })))}`;
+
+/** Every phone of a test. A connection left open would keep the process alive. */
+const worlds = [];
+test.afterEach(() => {
+  for (const world of worlds.splice(0)) {
+    // The demo takes every page off the screen, and with it what the page set.
+    world.demo = true;
+    world.draw();
+    world.connections.stopAll();
+  }
+});
 
 async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } = {}) {
   const keychain = new MemorySecureStore();
@@ -53,12 +64,12 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
     const store = new ProjectSessionStore(keychain);
     await new DeviceKeyStore({ port: keychain, ed25519 }).create('fugaro-example');
     await store.put('fugaro-example', 'synthetic-project-refresh');
-    await store.putDetails('fugaro-example', { api_key: 'synthetic-api-key', database_url: 'https://db.example.test', role: 'operator', policy: FAKE_POLICY });
+    await store.putDetails('fugaro-example', { api_key: 'synthetic-api-key', database_url: FAKE_DATABASE_URL, role: 'operator', policy: FAKE_POLICY });
     await new PairedListStore({ port: keychain }).put('google.com.g', [{ project_id: 'fugaro-example', endpoint: ENDPOINT, identity: 'google.com.g', consumer_key_fingerprint: 'Zm9vYmFyYmF6cXV1eC1ub3QtYS1jcmVkZW50aWFsLXRlc3Q', name: '' }]);
   }
   // The identity store renews an account with the platform's own.
   globalThis.fetch = fetch;
-  const { React, draw } = renderer();
+  const { React, draw, asked } = renderer();
   const world = { keychain, guarded: [], spoken: [], back: [], active: [], links: null };
   const listen = (listeners) => (event, listener) => {
     listeners.push(listener);
@@ -90,6 +101,9 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
     fetch,
     loadCamera: () => camera ?? assert.fail('no camera'),
   });
+  world.connections = pages.connections;
+  world.asked = asked;
+  worlds.push(world);
   world.openAccounts = pages.openAccounts;
   world.demo = false;
   const Root = () => {
@@ -219,6 +233,89 @@ test('signing out everywhere tells the project and leaves nothing stored', async
   assert.deepEqual(world.keychain.keys(), []);
 });
 
+/** `fakeFetch`, and a database that answers each node with what `nodes` has of it, or null. */
+function readingFetch(nodes = {}) {
+  const others = fakeFetch();
+  return async (url, init) => {
+    if (!url.startsWith(FAKE_DATABASE_URL)) return others(url, init);
+    const path = url.slice(FAKE_DATABASE_URL.length + 1).split('.json')[0];
+    return { status: 200, text: async () => JSON.stringify(nodes[path] ?? null) };
+  };
+}
+
+/** A phone whose one project's page is open and live. */
+async function reading(nodes) {
+  const world = await build({ fetch: readingFetch(nodes) });
+  await world.find(PROJECTS_SCREEN.SPEND);
+  assert.equal(world.connections.state('fugaro-example').status, 'live');
+  world.stopped = () => assert.equal(world.connections.state('fugaro-example').status, 'loading');
+  return world;
+}
+
+test('an open project is read, and leaving its page stops that', async () => {
+  const now = Date.now();
+  const run = { repo: 'acme/web', title: 'Add export to CSV', stage: 'implement', spent: 1_850_000, startedAt: now - 18 * 60_000, updatedAt: now };
+  const world = await reading({ agents: { 'acme-web': { '20261229-120000-1f2a': run } }, 'config/caps/global': { dailyMicros: 40_000_000 } });
+  assert.equal((await world.find(PROJECTS_SCREEN.RUN)).props.accessibilityLabel, 'Add export to CSV, acme/web, 18 min, $1.85, Writing');
+  assert.ok(textsOf(world.draw()).includes('$0 of $40'));
+  world.back[0]();
+  world.draw();
+  world.stopped();
+  assert.equal(world.active.length, 1, 'only the home screen listens on');
+  (await world.find(PROJECTS_SCREEN.ROW)).props.onPress();
+  await world.find(PROJECTS_SCREEN.RUN);
+});
+
+test('removing a project stops reading it, and one that could not be removed is read again', async () => {
+  const world = await reading();
+  // A store that refuses the delete leaves the project on the list.
+  world.keychain.deleteItem = async () => { throw new Error('locked'); };
+  for (const type of [PROJECTS_SCREEN.REMOVE, PROJECTS_SCREEN.CONFIRM]) (await world.find(type)).props.onPress();
+  world.draw();
+  world.stopped();
+  world.gone(PROJECTS_SCREEN.SPEND);
+  // The project ended the session before the store refused, so that is what reading it again finds.
+  await world.find(PROJECTS_SCREEN.REMOVE);
+  for (let i = 0; i < 1000 && world.connections.state('fugaro-example').status === 'loading'; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(world.connections.state('fugaro-example').status, 'renew');
+});
+
+test('what was read is drawn as old in time, whether or not another read ends', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_764_000_000_000 });
+  const world = await reading();
+  assert.ok(textsOf(world.draw()).includes('Today'));
+  // Out of sight nothing is read, as when a read hangs.
+  for (const listener of [...world.active]) listener('background');
+  const before = world.asked();
+  t.mock.timers.tick(45_000);
+  assert.equal(world.asked(), before);
+  t.mock.timers.tick(1);
+  assert.equal(world.asked(), before + 1);
+  assert.ok(textsOf(world.draw()).includes('Spend at the last check'));
+  // Back in front it is drawn again at once, before any answer.
+  for (const listener of [...world.active]) listener('active');
+  assert.equal(world.asked(), before + 2);
+});
+
+test('trying again reads a project whose phone access came back', async () => {
+  let off = true;
+  const answers = { live: readingFetch(), off: fakeFetch({ refresh: { status: 403, body: JSON.stringify({ code: 'mobile_disabled' }) } }) };
+  const world = await build({ fetch: (url, init) => answers[off ? 'off' : 'live'](url, init) });
+  const again = await world.find(PROJECTS_SCREEN.ACT);
+  for (let i = 0; i < 1000 && world.connections.state('fugaro-example').status !== 'mobile-off'; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(world.connections.state('fugaro-example').status, 'mobile-off');
+  off = false;
+  again.props.onPress();
+  await world.find(PROJECTS_SCREEN.SPEND);
+});
+
+test('signing out everywhere stops reading every project', async () => {
+  const world = await reading();
+  world.openAccounts();
+  for (const type of [ACCOUNTS_SCREEN.SIGN_OUT, ACCOUNTS_SCREEN.CONFIRM]) (await world.find(type)).props.onPress();
+  world.stopped();
+});
+
 test('leaving for the demo drops the invitation in hand and every listener', async () => {
   const world = await build({ paired: false });
   world.draw();
@@ -260,7 +357,7 @@ test('coming back to the front asks the project again, once a minute at most', a
   t.mock.timers.enable({ apis: ['Date'], now: 1_764_000_000_000 });
   let revoked = false;
   let refreshes = 0;
-  const answers = { live: fakeFetch(), revoked: fakeFetch({ refresh: { status: 403, body: JSON.stringify({ code: 'device_revoked' }) } }) };
+  const answers = { live: readingFetch(), revoked: fakeFetch({ refresh: { status: 403, body: JSON.stringify({ code: 'device_revoked' }) } }) };
   const world = await build({ fetch: async (url, init) => {
     if (url.endsWith('/refresh')) refreshes += 1;
     return answers[revoked ? 'revoked' : 'live'](url, init);

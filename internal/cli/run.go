@@ -6566,6 +6566,14 @@ type noPoolError struct{ line string }
 
 func (e *noPoolError) Error() string { return e.line }
 
+// gonePoolError refuses a launch the routing leaves only pools that are not
+// published.
+type gonePoolError struct{ pools []string }
+
+func (e *gonePoolError) Error() string {
+	return fmt.Sprintf("the pool %q no longer exists; ask an operator to check the routing", strings.Join(e.pools, ", "))
+}
+
 // noSlipError refuses a launch that requires a pool and cannot have a slip.
 type noSlipError struct{ cause string }
 
@@ -6840,7 +6848,7 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 			return runSlipEnv(ctx, env, spec, slug, account, serviceURL)
 		}
 		if gone, stranded := env.gonePools(ctx, table, launchCalledModels(ctx, env, spec), spec.Repo); stranded {
-			return nil, userErr("the pool %q no longer exists; ask an operator to check the routing", strings.Join(gone, ", "))
+			return nil, userErr("%w", &gonePoolError{gone})
 		}
 	}
 	if spec.Resumes == "" {
