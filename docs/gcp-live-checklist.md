@@ -1305,6 +1305,7 @@ probe account carries predefined grants only).
 | 1730 | **An engine set on 0.44.0 to 0.48.0 reaches the node with its models** ([`docs/engines-one-home/`](engines-one-home/implementation-plan.md), its **Check 1730** and task **CK1**, U1; #6790): after the release carrying it, `fugaro update` on project `fugaro` ends with no policy error and names each engine it moved, `fugaro engines list` shows every moved engine that had a model or `extends`, and a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort | See "Check 1730" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: two updates and one read. **OWNER-RUN, PASSED 2026-12-27.** |
 | 1750 | **`engines use --none` clears the default, and a removed engine leaves the published policy** ([`docs/engines-default/`](engines-default/implementation-plan.md), its **Check 1750** and task **CK1**): after 0.50.0 and `fugaro update` on project `fugaro`, `fugaro engines rm` is refused while the default names the engine, `fugaro engines use --none` clears it, the next `fugaro update` names the removal, and a second one publishes no policy | See "Check 1750" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: four updates on one engine made for the check. **OWNER-RUN, PASSED 2026-12-27.** |
 | 1760 | **A run picks the cheaper model of a coder's list, and its follow-up keeps it** ([`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md), its **Check 1760**, U1): after `brew upgrade` to the release carrying it, the record's `model_choices.coder` names the cheaper model with both estimates, then `kept` | See "Check 1760" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two small paid runs, $5 each at most. **OWNER-RUN, PASSED 2026-12-27.** |
+| 1840 | **A senior review loads the skill its craft lists** ([`docs/craft-skills/`](craft-skills/implementation-plan.md), its **Check 1840**, task **O1**; U1 to U3): with `edge-review` listed on `senior-review`, the `review` stage loads it, changes no file and returns a verdict | See "Check 1840" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1831 | **A dependent item starts while its upstream runs, and says when its version is superseded** ([`docs/early-publish/`](early-publish/implementation-plan.md), its **Check 1831**, U2): on the live daemon, B starts on A's early version, shows the note after A publishes another, and the bump takes the released version | See "Check 1831" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two paid runs and a bump. **OWNER-RUN, NOT RUN.** |
 | 1830 | **A run publishes while its agent works** ([`docs/early-publish/`](early-publish/implementation-plan.md), its **Check 1830**, U1): a second run starts on the version before the first ends, the secret is in no log or transcript, and the job does not run out of memory | See "Check 1830" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two paid runs. **OWNER-RUN, NOT RUN.** |
 | 1820 | **`fugaro update` renames the profiles and a run in flight outlives it** ([`docs/rename-profile/`](rename-profile/implementation-plan.md), its **Check 1820** and task **K1**, U2): from 0.52.0 with a job shape and a template of its own, `brew upgrade` and `fugaro update` leave no old name, a second update publishes nothing, a run started before it keeps going while the credentials service refuses calls, and a run that sets `template` and `job_shape` lands on that shape's job | See "Check 1820" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**: `sh scripts/live-checks/check1820.sh`; **no agent runs any step of it** | Two paid runs, one before the update and one after. **OWNER-RUN, NOT RUN.** |
@@ -31823,3 +31824,60 @@ echo "Check 1831 ready"
 **Restore.** Cancel or archive both items and close their pull requests.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Written from the code and the usage page; nobody has rehearsed it.
+
+## Check 1840: a senior review loads the skill its craft lists (EdgeServer, on `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/craft-skills/`](craft-skills/implementation-plan.md) **O1**. **Owner-run**, after the release carrying it, `brew upgrade` and `fugaro update`. Check 1430 has passed. It runs on EdgeServer because `/edge-review` lives there. The key goes on a throwaway branch, never on `master`.
+
+```bash
+# === Check 1840: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1840 stopped: you run this, not a coding agent" >&2; exit 1; }
+for c in fugaro git gh gcloud jq; do command -v "$c" >/dev/null || { echo "Check 1840 stopped: no $c on PATH" >&2; exit 1; }; done
+echo "Check 1840 ready"
+```
+
+1. **Launch.**
+
+   ```sh
+   git -C ~/git.lattica/EdgeServer fetch -q origin
+   git -C ~/git.lattica/EdgeServer worktree add -b chk1840 /tmp/chk1840 origin/master
+   cd /tmp/chk1840
+   fugaro settings set agent.crafts.senior-review.skills --add edge-review --layer repo
+   fugaro validate && git commit -qm "Check 1840 setup" fugaro.yaml && git push -q -u origin chk1840
+   R="$(date -u +%Y%m%d-%H%M%S)-1840"; echo "$R" > ~/check1840-run.txt
+   fugaro run --ref chk1840 --run-id "$R" --title "Check 1840 edge-review in the senior review" "Add a one-sentence Javadoc comment to the class AllUnitTestsSuite saying which tests it leaves out. Change nothing else."
+   ```
+
+2. **Read the record**, when `fugaro runs ls` shows the run ended.
+
+   ```sh
+   R="$(cat ~/check1840-run.txt)"; B="gs://fugaro-runs-fugaro-belong/runs/*/$R"
+   gcloud storage cat "$B/result.json" > /tmp/chk1840-result.json
+   jq '{status, outcome, pr: .pr.number, reviews: [.reviews[]? | {round, tier, verdict}], review: [.stages[]? | select(.name == "review") | {started_at, duration_s, model_usd, skills}]}' /tmp/chk1840-result.json
+   ```
+
+   **FACT:** a `review` stage has `edge-review` in `skills.loaded`, and `reviews` holds a senior verdict (`tier` is `senior` or absent). **The failure is `edge-review` in `skills.missing`, in neither list, or no verdict.**
+
+3. **The review changed no file.**
+
+   ```sh
+   gcloud storage cat "$B/transcripts/review-*.jsonl" | jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and (.name == "Edit" or .name == "Write" or .name == "NotebookEdit")) | .input.file_path // .input.notebook_path'
+   gh pr view "$(jq -r .pr.number /tmp/chk1840-result.json)" --repo youkno-ai/EdgeServer --json commits --jq '.commits[] | [.committedDate, .messageHeadline] | @tsv'
+   ```
+
+   **FACT:** the first command prints no file of the checkout, and no commit falls inside a `review` stage or reads `fugaro: uncommitted work at finalize`. **The failure is either one.**
+
+**Passes when** steps 2 and 3 hold. **Record** the run ID and the `review` stage's `model_usd` and `duration_s`: they settle U3.
+
+**Restore.**
+
+```sh
+gh pr close "$(jq -r .pr.number /tmp/chk1840-result.json)" --repo youkno-ai/EdgeServer --delete-branch
+git -C ~/git.lattica/EdgeServer worktree remove --force /tmp/chk1840
+git -C ~/git.lattica/EdgeServer branch -D chk1840
+git -C ~/git.lattica/EdgeServer push origin --delete chk1840
+rm -f ~/check1840-run.txt /tmp/chk1840-result.json
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Written from the code and the plan; nobody has rehearsed it.

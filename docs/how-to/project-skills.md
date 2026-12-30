@@ -23,6 +23,45 @@ fugaro skills ls
 
 Publishing again replaces the set for every later launch; runs already started keep the set they pinned. Run `fugaro update` once after the release that adds this, so runs may read the store.
 
+## Make a craft use a skill
+
+A run can load a skill without using it. List it on a craft (`coder`, `review`, `senior-review` or `security-review`) and every stage of that craft loads it first. Review-only runs ignore the lists.
+
+First upgrade every CLI and run `fugaro update`: an older one refuses the key.
+
+**Per installation**, in the project layer, for every repository:
+
+```bash
+fugaro settings set agent.crafts.coder.skills --add project:go-style --layer project
+```
+
+```yaml
+defaults:
+  agent:
+    crafts:
+      coder: { skills: [project:go-style] }
+```
+
+**Per repository**, in its `fugaro.yaml`, then commit and merge:
+
+```bash
+fugaro settings set agent.crafts.senior-review.skills --add edge-review --layer repo
+```
+
+```yaml
+agent:
+  crafts:
+    senior-review: { skills: [edge-review] }
+```
+
+- A published skill is `project:<name>`, a plugin's `<plugin>:<name>`, a repository's or the image's `<name>`.
+- The project's list comes first. A repository adds to it and never removes. Crafts do not share lists.
+- Name few, 10 at most: each costs tokens in every stage of its craft.
+- Put a heavy review skill on `senior-review`: `review` is the cheap, repeated loop and often does not run.
+- Leave out a skill that asks the user questions, or that `agent.review` already runs. One marked `disable-model-invocation` is never loaded.
+- A skill that is not found stops nothing: the log and the pull request say so.
+- A pull request can change a repository skill its own reviewer follows, but not a published one; see `SECURITY.md`.
+
 ## What never starts
 
 No MCP server runs in a cloud run: every stage passes `--strict-mcp-config`. A plugin's `.mcp.json` and `mcpServers` are dropped when the run lays it out, and the repository's own `.mcp.json` is ignored.
