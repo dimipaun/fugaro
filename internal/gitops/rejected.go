@@ -30,6 +30,8 @@ const (
 	// found" (GH013): signed commits, linear history, branch naming and so
 	// on. Only a message that also speaks of secrets is RejectSecretScanning.
 	RejectRepoRules RejectKind = "repository_rules"
+	// RejectForeignTip is Push's own refusal (ErrForeignTip), which no host sends.
+	RejectForeignTip RejectKind = "foreign_tip"
 )
 
 // PushRejected is a push the host refused for a permanent reason. It wraps

@@ -3,6 +3,7 @@ package runner_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -292,6 +293,38 @@ func TestALatePushIsNotAPersons(t *testing.T) {
 			}
 		})
 	}
+	t.Run("under a person's commit, its answer lost", func(t *testing.T) {
+		h := harness(t)
+		hook := filepath.Join(h.remote, "hooks", "post-receive")
+		if err := os.WriteFile(hook, []byte("#!/bin/sh\nb=refs/heads/fugaro/"+runID+"\n"+
+			"git update-ref $b $(git -c user.name=p -c user.email=p@example.com commit-tree \"$b^{tree}\" -p $b -m theirs)\nkill -9 $PPID\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		h.followUp(t, followID, runID, "Go on.")
+		rec, err := h.run(t, implement("work"), review("ship", 0))
+		if err != nil || rec.Outcome != runstore.OutcomeNone || rec.CutHead != "" || !slices.Equal(rec.CutHeads, []string{rec.HeadSHA}) {
+			t.Fatalf("err = %v, record = %+v", err, rec)
+		}
+		if err := os.Remove(hook); err != nil {
+			t.Fatal(err)
+		}
+		theirs := h.remoteTip(t)
+		retry(t, h)
+		h.wantList(t, false, theirs)
+	})
+	t.Run("one of several", func(t *testing.T) {
+		h := harness(t)
+		h.follows(t, followID, runID)
+		h.editRecord(t, followID, func(rec *runstore.Record) {
+			landed := rec.PushedHead
+			rec.PushedHead, rec.CutHead = "", strings.Repeat("a", 40)
+			// The agent went back to where the run started and pushed that too.
+			rec.CutHeads = []string{landed, rec.FollowUp.StartSHA, rec.CutHead}
+		})
+		b := h.personCommits(t, "b.txt")
+		retry(t, h)
+		h.wantList(t, true, b)
+	})
 	t.Run("the previous run's own, over an earlier push", func(t *testing.T) {
 		h := harness(t)
 		h.follows(t, followID, runID)

@@ -8485,6 +8485,9 @@ func (r *run) finalize(ctx context.Context) error {
 		if rejected := r.asRefusal(err); rejected != nil {
 			return r.endRefused(ctx, rejected, r.prNumber(), records)
 		}
+		if errors.Is(err, gitops.ErrForeignTip) {
+			return r.endRefused(ctx, &gitops.PushRejected{Kind: gitops.RejectForeignTip}, r.prNumber(), records)
+		}
 		return fmt.Errorf("pushing %s: %w", r.rec.Branch, err)
 	}
 	// What the run pushed is final from here: the commits are all made, and

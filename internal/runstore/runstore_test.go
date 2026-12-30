@@ -1990,3 +1990,19 @@ func TestCancelNowMarkerStands(t *testing.T) {
 		}
 	}
 }
+
+func TestCutPushes(t *testing.T) {
+	old := Record{CutHead: "a"}
+	if got := old.CutPushes(); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("an older release's record: %q", got)
+	}
+	var rec Record
+	for i := range maxCutHeads + 2 {
+		rec.NoteCut(fmt.Sprint(i))
+		rec.NoteCut(fmt.Sprint(i))
+	}
+	rec.CutHead = fmt.Sprint(maxCutHeads + 1)
+	if got := rec.CutPushes(); len(got) != maxCutHeads || got[0] != rec.CutHead || got[len(got)-1] != "2" {
+		t.Errorf("%d cut pushes, %q to %q", len(got), got[0], got[len(got)-1])
+	}
+}
