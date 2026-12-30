@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
-	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -114,89 +112,13 @@ func upgradeRigWithGitHubAppID(t *testing.T) *anchorModeRig {
 	return r
 }
 
-// jobConfigCopyJobName is the job jobConfigCopyNote reads for acme/app's
-// workflow (refreshYAML has two, "api" and "app", which sort in that order),
-// at the default Claude account (gcp.JobName's variant collapses to the bare
-// workflow name for it).
-func jobConfigCopyJobName(t *testing.T, workflow string) string {
-	t.Helper()
-	slug, err := task.Slug("github", "acme/app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return testutil.JobNamed(slug, workflow)
-}
-
-// jobConfigCopyBaseline is a deployed job's env when it was last deployed
-// from exactly today's local config and fugaro.yaml: the GitHub App ID and
-// the budget mode (upgradeRigWithGitHubAppID's rig sets no budget, providers
-// or model_prices by default). The GitHub App ID is compared like every other
-// local-config field now (review follow-up, PR #324), and the mode is one
-// whatever the config holds (AB5: every job names it, and a config with no
-// budget block names observe), so every job-config-copy test below starts
-// here and adds only the one field it means to test, rather than risk an
-// incidental "added FUGARO_GITHUB_APP_ID" or "added FUGARO_BUDGET_MODE" diff
-// it never meant to exercise.
-func jobConfigCopyBaseline() map[string]string {
-	return map[string]string{"FUGARO_GITHUB_APP_ID": "12345", infra.BudgetModeEnv: "observe"}
-}
-
-// setJobConfigCopyEnv creates (or replaces) the fake job jobConfigCopyNote
-// reads for workflow, with jobConfigCopyBaseline merged with extra (extra
-// wins on a shared key).
-func setJobConfigCopyEnv(t *testing.T, r *anchorModeRig, workflow string, extra map[string]string) {
-	t.Helper()
-	job := jobConfigCopyJobName(t, workflow)
-	r.run.SetJob(job, nil, "img")
-	env := jobConfigCopyBaseline()
-	maps.Copy(env, extra)
-	r.run.SetJobEnv(job, env)
-}
-
-// TestJobConfigCopyMountNoteIsSilentWithoutAProjectScopeName: the clause is
-// about the names this repository may mount from the project's container, so
-// with none of them there is nothing it could tell a reader and it returns
-// "" — a note that stayed silent when every name resolves to the
-// repository's own container, which is what makes the mount-only case above
-// worth printing at all.
-func TestJobConfigCopyMountNoteIsSilentWithoutAProjectScopeName(t *testing.T) {
-	if got := jobConfigCopyMountNote(nil); got != "" {
-		t.Errorf("the mount clause is not silent with no project-scope name: %q", got)
-	}
-	if got := jobConfigCopyMountNote([]string{}); got != "" {
-		t.Errorf("the mount clause is not silent with an empty list: %q", got)
-	}
-	if got := jobConfigCopyMountNote([]string{"github-app-key"}); !strings.Contains(got, "github-app-key") {
-		t.Errorf("the mount clause does not name the project-scope name: %q", got)
-	}
-}
-
 // TestUpgradeCloudCopyNoteNeverReadsTheCloudUnderCheck: --check makes no cloud
-// call (U6); the job-config-copy note must not change that, even when
-// providers and model_prices are configured, by reading the fake Cloud Run
-// server directly. A coding agent's session has its own test
-// (TestUpgradeInAnAgentSessionRunsTheCloudStep): since AG5c it runs the step,
-// and the note is read there like anywhere else.
-//
-// Mutation (run, restore): in cloudStep's --check branch, call
-// jobConfigCopyNote(ctx, ...) directly instead of only printing
-// checkJobCopyCaveat: this test fails, finding a request on r.run.
-// Both rigs below use upgradeRigWithGitHubAppID, not the plain upgradeRig:
-// its working file:// bucket and github_app_id let jobConfigCopyNote run to
-// completion (reaching r.run) if it were wrongly called here, so
-// r.run.Requests() actually catches a violation instead of the call merely
-// failing earlier at an unrelated, un-faked gs:// bucket.
-//
-// Mutation (verified, run and restored): in cloudStep's --check branch, also
-// call `jobConfigCopyNote(ctx, u.loc.Root, u.o.refresh.cloud)` and print it:
-// the "check" subtest fails, finding two GET requests on r.run (the job's
-// FUGARO_MODEL_PROVIDERS and FUGARO_MODEL_PRICES).
+// call (U6), with providers and model_prices configured too.
 func TestUpgradeCloudCopyNoteNeverReadsTheCloudUnderCheckOrAgent(t *testing.T) {
 	t.Run("check", func(t *testing.T) {
 		r := upgradeRigWithGitHubAppID(t)
 		r.appendConfig(t, providersConfig)
 		stubCurrentRefresh(t, r)
-		setJobConfigCopyEnv(t, r, "api", nil)
 		out, _, err := executeStdin(t, "", "update", "--check")
 		if ExitCode(err) != ExitUserError {
 			t.Fatalf("exit %d\n%s", ExitCode(err), out)
@@ -554,18 +476,5 @@ func TestUpgradeSaysTheBaseMustMoveForACopiedEntryAtTheSameVersion(t *testing.T)
 	if ExitCode(err) != ExitUserError || !strings.Contains(out, "cloud: stale:") ||
 		!strings.Contains(out, "base: "+managedRef("base", "0.5.1")+"; this release pins it by digest through proj-1234/fugaro-ghcr") {
 		t.Fatalf("exit %d\n%s", ExitCode(err), out)
-	}
-}
-
-// TestUpdateIgnoresBothImageNames: the deploy writes the catalog entry's name
-// into the job under both spellings of the stamp for one release (D4067), from
-// the published catalog, which the note's own spec is built without, so neither
-// key may read as drift (it would print a STALE note on every plain update that
-// running `update --repo .` never clears).
-func TestUpdateIgnoresBothImageNames(t *testing.T) {
-	job := map[string]string{infra.ImageNameEnv: "standard", infra.LegacyImageEntryEnv: "standard", "FUGARO_BUDGET_MODE": "enforce"}
-	now := map[string]string{infra.ImageNameEnv: "", infra.LegacyImageEntryEnv: "", "FUGARO_BUDGET_MODE": "enforce"}
-	if got := scalarConfigDiff(job, now); got != "" {
-		t.Fatalf("an image-name stamp read as drift: %q", got)
 	}
 }

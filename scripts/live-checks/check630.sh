@@ -505,7 +505,7 @@ step_preflight() {
     if [ -n "$existing" ]; then
       preflight_block refused-at-add \
         "the pool ${POOL_NAME} is already declared (${existing}), and the write door is asked to declare it" \
-        "fugaro accounts pool rm $POOL_NAME"
+        "fugaro accounts pool rm --shared $POOL_NAME"
     fi
     local crossed
     crossed=$(crossing_pools "$SCRATCH/pf-pools.out")
@@ -624,8 +624,8 @@ step_refused_at_add() {
     unmeasured refused-at-add "${INSTALLATION}'s config declares no pair to cross (an OpenRouter or vertex member: ${RUNNER_MEMBER:-none}; an Anthropic-key member: ${CREDSVCC_MEMBER:-none}, ${CREDSVCC_FALLBACK:+a Claude OAuth credential '${CREDSVCC_FALLBACK}' beside it}): the acceptance's pool names one member of each half, and without both there is nothing for the door to refuse. Declare one of each — 'fugaro accounts add <name> --type openrouter' and 'fugaro accounts add <name> --type anthropic' at your own terminal — or name the pair with CHECK630_OPENROUTER_MEMBER and CHECK630_ANTHROPIC_MEMBER, and run this check again"
     return 0
   fi
-  say "asking the write door to declare a crossing pool: fugaro accounts pool add ${POOL_NAME} ${RUNNER_MEMBER} ${CREDSVCC_MEMBER}"
-  run_bounded "$CLI_TIMEOUT" add "$SANDBOX" "$FUGARO_BIN" accounts pool add "$POOL_NAME" "$RUNNER_MEMBER" "$CREDSVCC_MEMBER"
+  say "asking the write door to declare a crossing pool: fugaro accounts pool add --shared ${POOL_NAME} ${RUNNER_MEMBER} ${CREDSVCC_MEMBER}"
+  run_bounded "$CLI_TIMEOUT" add "$SANDBOX" "$FUGARO_BIN" accounts pool add --shared "$POOL_NAME" "$RUNNER_MEMBER" "$CREDSVCC_MEMBER"
   ADD_STATUS=$BOUNDED_STATUS
   ADD_TIMED_OUT=$BOUNDED_TIMED_OUT
   local add_words
@@ -634,7 +634,7 @@ step_refused_at_add() {
   local written
   written=$(pool_ls_row "$SCRATCH/add-read-back.out" "$POOL_NAME")
   if [ -n "$written" ]; then
-    fact refused-at-add FAIL "the write door ACCEPTED the crossing list and wrote the pool: ${written}. The rule (config.ValidatePoolPaths, D1668) is not held where a new member list is written, which is the one door it has. Remove what it wrote with 'fugaro accounts pool rm ${POOL_NAME}' and report this"
+    fact refused-at-add FAIL "the write door ACCEPTED the crossing list and wrote the pool: ${written}. The rule (config.ValidatePoolPaths, D1668) is not held where a new member list is written, which is the one door it has. Remove what it wrote with 'fugaro accounts pool rm --shared ${POOL_NAME}' and report this"
     return 0
   fi
   if [ "$ADD_TIMED_OUT" = yes ]; then
@@ -891,7 +891,7 @@ plan() {
   say "  [read] ${SANDBOX}/fugaro.yaml and fugaro doctor --all — the installation this checkout belongs to"
   say "  [read] fugaro project policy show --json — the node's own door (config.ValidatePublishedPools)"
   say "  [read] fugaro accounts ls --json — the OpenRouter and Anthropic members the crossing list needs"
-  say "  [write, must be REFUSED] fugaro accounts pool add ${POOL_NAME} <openrouter-member> <anthropic-member> — the write door, and the pool is read back to be sure it is absent"
+  say "  [write, must be REFUSED] fugaro accounts pool add --shared ${POOL_NAME} <openrouter-member> <anthropic-member> — the write door, and the pool is read back to be sure it is absent"
   say "  [read] fugaro validate --json in ${SANDBOX} — the command the acceptance names, and what it really reads"
   say "  [read] fugaro accounts pool ls — the config-side crossing, before the update"
   say "  [write] fugaro update — the acceptance's own convergence (it splits a crossing pool in the config and in the node)"
