@@ -538,7 +538,7 @@ func writeAccountsPoolLs(w interface {
 // advises declaring one only where the routing names one.
 func noSharedPools(table routing.Table) string {
 	var missing []string
-	launcher := false
+	launcher, other := false, false
 	for _, e := range table {
 		for _, s := range e.Chain {
 			switch s.Kind {
@@ -546,13 +546,20 @@ func noSharedPools(table routing.Table) string {
 				missing = appendName(missing, pluginwire.Printable(s.Pool))
 			case routing.KindLauncherPool:
 				launcher = true
+			default:
+				other = true
 			}
 		}
 	}
 	switch {
 	case len(missing) > 0:
-		return fmt.Sprintf("shared pools: none, but the routing names %s: declare it with fugaro accounts pool add --shared", strings.Join(missing, ", "))
-	case launcher:
+		declare := "it with"
+		if len(missing) > 1 {
+			declare = "them one by one:"
+		}
+		return fmt.Sprintf("shared pools: none, but the routing names %s: declare %s fugaro accounts pool add --shared %s MEMBER...",
+			strings.Join(missing, ", "), declare, quoteWord(missing[0]))
+	case launcher && !other:
 		return "shared pools: none (each run uses its launcher's own pool)"
 	}
 	return "shared pools: none"

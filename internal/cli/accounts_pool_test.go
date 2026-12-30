@@ -659,9 +659,12 @@ func TestPoolLsReadsAPoolAnEarlierReleaseWrote(t *testing.T) {
 func TestPoolLsWithNoSharedPools(t *testing.T) {
 	const launcher = "\nmodel_routing:\n  - match: claude-*\n    chain:\n      - kind: launcher-pool\n"
 	for name, c := range map[string]struct{ routing, want string }{
-		"no routing":          {"", "shared pools: none\n"},
-		"launcher-pool only":  {launcher, "shared pools: none (each run uses its launcher's own pool)\n"},
-		"a pool that is gone": {launcher + "      - kind: pool\n        pool: subs\n", "shared pools: none, but the routing names subs: declare it with fugaro accounts pool add --shared\n"},
+		"no routing":                       {"", "shared pools: none\n"},
+		"launcher-pool only":               {launcher, "shared pools: none (each run uses its launcher's own pool)\n"},
+		"a pool that is gone":              {launcher + "      - kind: pool\n        pool: subs\n", "shared pools: none, but the routing names subs: declare it with fugaro accounts pool add --shared subs MEMBER...\n"},
+		"two pools are gone":               {launcher + "      - kind: pool\n        pool: subs\n      - kind: pool\n        pool: spare\n", "shared pools: none, but the routing names subs, spare: declare them one by one: fugaro accounts pool add --shared subs MEMBER...\n"},
+		"launcher-pool, then the paid key": {launcher + "      - kind: anthropic\n", "shared pools: none\n"},
+		"another entry's source":           {launcher + "  - match: glm-*\n    chain:\n      - kind: vertex\n", "shared pools: none\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			accountsPoolHomeWith(t, accountsPoolCredentials+c.routing)
