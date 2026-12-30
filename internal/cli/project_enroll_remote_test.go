@@ -47,7 +47,7 @@ func remoteRig(t *testing.T, yaml string) *addRig {
 			return held(repo, nil, yaml), nil, nil
 		}
 	})
-	r.db.Set(projectpolicy.PathShared()+"/profiles", map[string]any{"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"}})
+	r.db.Set(projectpolicy.PathShared()+"/job_shapes", map[string]any{"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"}})
 	return r
 }
 
@@ -77,7 +77,7 @@ func TestReposAddOwnRootRepositoryStillNeedsItsCheckout(t *testing.T) {
 	r := remoteRig(t, remoteYAML)
 	// No profile of the repository's provider serves it, so its job is its own
 	// root's and nothing outside a checkout can deploy that.
-	r.db.Set(projectpolicy.PathShared()+"/profiles", nil)
+	r.db.Set(projectpolicy.PathShared()+"/job_shapes", nil)
 	before := readFileString(t, r.cfg)
 	out, _, err := r.enrolOwnerAt(t, enrolEntry)
 	if err == nil || !strings.Contains(err.Error(), "run this from its checkout") {
@@ -217,7 +217,7 @@ func TestReposAddWithoutCheckoutAgentSessionAdmitsNothing(t *testing.T) {
 
 func TestReposAddWithoutCheckoutOwnRootAdmitsNothing(t *testing.T) {
 	r, _ := unadmittedRemoteRig(t, remoteYAML, nil)
-	r.db.Set(projectpolicy.PathShared()+"/profiles", nil)
+	r.db.Set(projectpolicy.PathShared()+"/job_shapes", nil)
 	if _, _, err := r.enrolOwnerAt(t, enrolEntry); err == nil || !strings.Contains(err.Error(), "run this from its checkout") {
 		t.Fatalf("err = %v, want the refusal naming the checkout", err)
 	}
