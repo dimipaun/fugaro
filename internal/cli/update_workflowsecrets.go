@@ -165,6 +165,9 @@ func (e *initEngine) copyWorkflowSecretsToGrammar(ctx context.Context) {
 				already++
 				copied = append(copied, name)
 			}
+		case copyNewestOff:
+			skipped++
+			r.warnOnce("newest off "+name, newestOffKeepsLine(name))
 		default:
 			skipped++
 			r.warn(copySkipLine(state, name, cause))
@@ -201,6 +204,10 @@ const (
 	// intake does not write, or no marker on it. It is the one skip that gets
 	// the fix rather than the summary line.
 	copyForeign
+	// copyNewestOff is a name whose grammar container holds an older enabled
+	// version under a newest one that is off. Nothing is copied over it: the
+	// owner turned that version off, and the project copy may be the older value.
+	copyNewestOff
 )
 
 // copyOneWorkflowSecret moves one name's project copy into the grammar and
@@ -255,6 +262,13 @@ func copyOneWorkflowSecret(ctx context.Context, svc *gcp.Secrets, fugaroProject,
 		if v, err := svc.LatestEnabled(ctx, dst); err != nil {
 			return name, copyFailed, err
 		} else if v != "" {
+			off, err := svc.NewestOff(ctx, dst)
+			switch {
+			case err != nil:
+				return name, copyFailed, err
+			case off:
+				return name, copyNewestOff, nil
+			}
 			return name, copyAlready, nil
 		}
 	} else if err := svc.Create(ctx, dst, intakeSharedLabels(), map[string]string{intake.AnnotationCreatedBy: who}); err != nil {
