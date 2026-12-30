@@ -217,11 +217,21 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 	both, one := []string{"team-a", "team-b"}, []string{"team-b"}
 	narrowed := node(both, both)
 	narrowed.ModelRouting.Entries = append(narrowed.ModelRouting.Entries, routing.Entry{Match: "claude-opus-*", Chain: []routing.Source{{Kind: routing.KindPool, Pool: "team-a"}}})
+	staged := func(p *projectpolicy.Policy, def, review string) *projectpolicy.Policy {
+		p.DefaultClaudeAccount = def
+		if review != "" {
+			p.ClaudeAccountStages = map[string]string{"review": review}
+		}
+		return p
+	}
 	for _, tc := range []struct {
 		name     string
 		old, new *projectpolicy.Policy
 		loosens  bool
 	}{
+		{"an account removed beside another default", staged(node(both, both), "team-b", ""), staged(node(one, one), "team-b", ""), true},
+		{"an account removed beside another stage account", staged(node(both, both), "", "team-b"), staged(node(one, one), "", "team-b"), true},
+		{"an account removed beside the unnamed default", staged(node(both, both), "default", ""), staged(node(one, one), "default", ""), false},
 		{"an account removed", node(both, both), node(one, one), false},
 		{"an account added", node(one, one), node(both, both), true},
 		{"an account swapped", node([]string{"team-a"}, one), node(one, one), true},

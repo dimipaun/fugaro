@@ -2620,6 +2620,21 @@ func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 				return false
 			}
 		}
+		// A run holding a removed account has no repository limit left where a stage names another (admitStageAccount).
+		stages := policyAccountValues(new)
+		if new.DefaultClaudeAccount == config.DefaultClaudeAccount {
+			delete(stages, "default_claude_account")
+		}
+		for name := range old.Accounts {
+			if _, kept := new.Accounts[name]; kept || name == config.DefaultClaudeAccount {
+				continue
+			}
+			for _, stage := range stages {
+				if stage != name {
+					return false
+				}
+			}
+		}
 		return true
 	case "model_routing":
 		was, now := old.ModelRouting, new.ModelRouting
