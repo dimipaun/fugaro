@@ -161,8 +161,8 @@ func inviteOpen(cmd *cobra.Command, o *inviteOptions) (localcfg.Selection, *loca
 	return pairOpen(cmd, o.cloudOptions, &pairEventWriter{w: io.Discard, now: pairNow}, false, pairRefusedDatabaseAdmin)
 }
 
-// inviteMobileOn refuses while the project's phone access is off: a link to a
-// service that answers nobody would look like a broken invitation.
+// inviteMobileOn refuses while no phone could join: a link to a service that is off,
+// not running yet or without a policy to judge by would look like a broken invitation.
 func inviteMobileOn(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) error {
 	s, err := readMobileSwitch(ctx, db)
 	if err != nil {
@@ -171,7 +171,18 @@ func inviteMobileOn(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) e
 	if !s.on() {
 		return errMobileOff(lc)
 	}
-	return nil
+	if !s.serving {
+		return errMobileNotRunning(lc)
+	}
+	_, published, _, err := readPolicyNode(ctx, db, lc)
+	if err == nil && !published {
+		err = userErr("%s has no published policy, so no phone can join: run `fugaro project policy publish`", safetext.Field(lc.Name))
+	}
+	return err
+}
+
+func errMobileNotRunning(lc *localcfg.Config) error {
+	return userErr("the mobile service of %s is not running yet: run `fugaro update`", safetext.Field(lc.Name))
 }
 
 func errMobileOff(lc *localcfg.Config) error {

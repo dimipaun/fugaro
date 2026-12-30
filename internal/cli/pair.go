@@ -97,9 +97,10 @@ func newPairCmd() *cobra.Command {
 			"access. An admin turns phone access on first, with\n" +
 			"`fugaro settings set mobile.enabled true` and then `fugaro update`.\n" +
 			"\n" +
-			"--email naming your own address pairs at the terminal instead: the operator\n" +
-			"shows a QR code, the phone scans it, writes its public key and shows a code\n" +
-			"derived from that key, and the operator types the code back to bind the two.\n" +
+			"--email naming your own address pairs at the terminal instead, for a mobile\n" +
+			"app older than this release: the operator shows a QR code, the phone scans\n" +
+			"it, writes its public key and shows a code derived from that key, and the\n" +
+			"operator types the code back to bind the two.\n" +
 			"\n" +
 			"Pairing at the terminal is an admin act, and it needs both of the installation's two role\n" +
 			"sets: the signer account's fugaroTokenMinter role to mint the pairing\n" +

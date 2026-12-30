@@ -140,6 +140,20 @@ func (pairNoDatabase) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":"Permission denied"}`)), Request: r}, nil
 }
 
+// Only a bare `fugaro pair` asks the service: --email names the invitation, or the
+// terminal pairing of the caller's own address.
+func TestPairEmailNeverAsksForASelfCode(t *testing.T) {
+	for _, email := range []string{pairLauncher, pairMe} {
+		f := newPairFixture(t, pairMe, pairInviteEndpoint)
+		pairMobileService(t, pairSelfAnswer(pairInviteEndpointURL))
+		// Another project's database refuses both; the service would answer a code.
+		f.db.Set("fugaro/project", "borealis")
+		if out, _, err := pairRun(t, "--json", "--email", email); err == nil || strings.Contains(out, pairEventSelfCode) {
+			t.Errorf("--email %s asked for a self code: %v\n%s", email, err, out)
+		}
+	}
+}
+
 func TestPairSelfCodeIsDrawn(t *testing.T) {
 	newPairFixture(t, pairLauncher, pairInviteEndpoint)
 	pairMobileService(t, pairSelfAnswer(pairInviteEndpointURL))

@@ -7216,9 +7216,10 @@ in with the same address. Any member of the project can, with no database
 access. An admin turns phone access on first, with
 `fugaro settings set mobile.enabled true` and then `fugaro update`.
 
---email naming your own address pairs at the terminal instead: the operator
-shows a QR code, the phone scans it, writes its public key and shows a code
-derived from that key, and the operator types the code back to bind the two.
+--email naming your own address pairs at the terminal instead, for a mobile
+app older than this release: the operator shows a QR code, the phone scans
+it, writes its public key and shows a code derived from that key, and the
+operator types the code back to bind the two.
 
 Pairing at the terminal is an admin act, and it needs both of the installation's two role
 sets: the signer account's fugaroTokenMinter role to mint the pairing

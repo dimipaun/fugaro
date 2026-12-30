@@ -138,6 +138,12 @@ func runSetMobileEnabled(cmd *cobra.Command, o settingsWriteOptions, values []st
 				fmt.Fprintln(out, "nothing of theirs is deleted; the next `fugaro update` removes the public mobile service")
 			}
 		}
+		if on {
+			// Said and not done: a first publish decides which repositories run.
+			if _, published, _, err := readPolicyNode(ctx, db, lc); err == nil && !published {
+				fmt.Fprintln(out, "no phone can join until the project has a policy: run `fugaro project policy publish`")
+			}
+		}
 		return nil
 	}
 	return remote(fmt.Errorf("%s kept changing under the write; run it again", mobileEnabledKey))

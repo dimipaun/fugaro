@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/mobilesession"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 const mobileOffOut = "phone access is off for aurora: no new phone can join, and paired phones stop within about an hour\n"
@@ -17,10 +18,12 @@ func TestSettingsSetMobileEnabled(t *testing.T) {
 	on := "phone access is on for aurora: the next `fugaro update` starts its public mobile service\n"
 	for name, tc := range map[string]struct {
 		was, node, want any
+		noPolicy        bool
 		args            []string
 		out             string
 	}{
 		"on":            {args: []string{"true"}, want: true, out: on},
+		"on, no policy": {noPolicy: true, args: []string{"true"}, want: true, out: on + "no phone can join until the project has a policy: run `fugaro project policy publish`\n"},
 		"on again":      {was: true, args: []string{"true"}, want: true, out: strings.Replace(on, "is on", "is already on", 1)},
 		"off, deployed": {was: true, node: map[string]any{"serving": true}, args: []string{"false"}, want: false, out: mobileOffOut + "nothing of theirs is deleted; the next `fugaro update` removes the public mobile service\n"},
 		"off, a service of an older release": {was: true, node: map[string]any{"endpoint": "https://m.example.com"}, args: []string{"false"}, want: false,
@@ -35,6 +38,9 @@ func TestSettingsSetMobileEnabled(t *testing.T) {
 			f := newProjectFixture(t, "")
 			f.db.Set(mobilesession.EnabledPath, tc.was)
 			f.db.Set(mobileDeploymentPath, tc.node)
+			if !tc.noPolicy {
+				f.db.Set(projectpolicy.PathShared(), map[string]any{"version": projectpolicy.Version})
+			}
 			out, _, err := execute(t, append([]string{"settings", "set", mobileEnabledKey}, tc.args...)...)
 			if err != nil || out != tc.out {
 				t.Errorf("err %v, printed\n%s\nwant\n%s", err, out, tc.out)
