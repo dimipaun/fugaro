@@ -5,11 +5,71 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
+
+// settleQueuePerson writes the signed-in Google email as this machine's `user`
+// when nothing else says whose orchestrator queue is theirs (#7437). It never
+// fails an update: what it could not settle is a warning.
+func (e *initEngine) settleQueuePerson(ctx context.Context) {
+	r := e.r
+	if r.o.doorName() != updateDoor.name || e.lc == nil || e.path == "" || e.lc.Budget == nil || e.lc.Budget.RTDBURL == "" {
+		return
+	}
+	if _, err := queuePerson(ctx, e.lc); err == nil {
+		return
+	}
+	file := localcfg.LocalHalfPath(e.path)
+	fail := func(err error) {
+		r.warn(fmt.Sprintf("no user was written to %s: %s", file, safetext.FieldErr(err)))
+	}
+	// The file and not the run's copy, which may be older than an edit of it.
+	cur, err := localcfg.ReadConfigFile(e.path)
+	if err != nil {
+		fail(err)
+		return
+	}
+	if held, err := localcfg.ParseJoined(cur); err != nil {
+		fail(err)
+		return
+	} else if held.User != "" {
+		e.lc.User = held.User
+		return
+	}
+	// Refreshing the credentials has no limit of its own.
+	actx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	email, err := authenticatedUser(actx, e.lc)
+	if err != nil {
+		fail(err)
+		return
+	}
+	if r.o.planOnly {
+		e.lc.User = email
+		fmt.Fprintf(r.w, "user: %s would be written to %s, to name your orchestrator queue\n", email, file)
+		return
+	}
+	out, err := yamledit.SetScalar(cur, []string{"user"}, email)
+	if err == nil {
+		_, err = backupConfigFile(e.path, time.Now())
+	}
+	if err == nil {
+		err = localcfg.WriteConfigFile(e.path, out)
+	}
+	if err != nil {
+		fail(err)
+		return
+	}
+	e.reloadOld()
+	e.lc.User = email
+	fmt.Fprintf(r.w, "user: %s is now in %s: your Google login names your orchestrator queue\n", email, file)
+}
 
 // moveOrchestratorQueue moves the project's one queue of an earlier release
 // into the queue of the person running the update (#7364). Approvals and runs

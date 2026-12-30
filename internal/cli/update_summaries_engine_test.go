@@ -147,8 +147,8 @@ func TestEveryTailStepHasAGroup(t *testing.T) {
 	consts := map[string]string{"layerRoutingStep": layerRoutingStep, "profileKeysStep": profileKeysStep, "reviewSigningOrphansStep": reviewSigningOrphansStep, "mobileServiceStep": mobileServiceStep, "consumerKeyStep": consumerKeyStep, "macSweepStep": macSweepStep}
 	neverChange := []string{"Naming the values a release behind left", layerRoutingStep, reviewSigningOrphansStep, "Checking the orchestrator state's size"}
 	calls := regexp.MustCompile(`e\.tailStep\(("[^"]+"|\w+),`).FindAllStringSubmatch(string(src), -1)
-	if len(calls) != 19 {
-		t.Fatalf("%d tailStep calls, want 19", len(calls))
+	if len(calls) != 20 {
+		t.Fatalf("%d tailStep calls, want 20", len(calls))
 	}
 	for _, c := range calls {
 		name, ok := consts[c[1]]
@@ -163,8 +163,8 @@ func TestEveryTailStepHasAGroup(t *testing.T) {
 			t.Errorf("tail step %q has no group", name)
 		}
 	}
-	if len(tailSummaries) != 15 {
-		t.Errorf("%d tail summaries, want 15", len(tailSummaries))
+	if len(tailSummaries) != 16 {
+		t.Errorf("%d tail summaries, want 16", len(tailSummaries))
 	}
 	for name, sum := range tailSummaries {
 		if len(sum) > 60 {
