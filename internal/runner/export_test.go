@@ -640,3 +640,12 @@ func SetEarlyPublishLimit(t *testing.T, d time.Duration) {
 	earlyPublishLimit = d
 	t.Cleanup(func() { earlyPublishLimit = prev })
 }
+
+// SetPublishGrace gives a stopped publish command d for the rest of t, and
+// returns the grace a real run gives it.
+func SetPublishGrace(t *testing.T, d time.Duration) time.Duration {
+	prev := publishGrace
+	publishGrace = d
+	t.Cleanup(func() { publishGrace = prev })
+	return prev
+}
