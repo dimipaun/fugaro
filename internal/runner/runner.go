@@ -683,7 +683,10 @@ type run struct {
 	caches []cacheSlot // the cache entries restored, for writeback
 	// secretBuild is set once a build holds a publication secret: it may have
 	// written it under a cached path, which a later run's agent would restore.
+	// An early build sets it under lazyMu, where a lazy warm reads it.
 	secretBuild bool
+	// early is the early publishes' state (publish_early.go).
+	early earlyPublishState
 	// lazy holds the entries with shards, restored when a shard runs
 	// (cachelazy.go); lazyMu guards it and caches against the hook.
 	lazy      []cacheSlot
@@ -1269,6 +1272,9 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("panic: %v", p)
 		}
+		// Before anything it could still use is closed, and before the record's
+		// last write: no early build outlives the run.
+		r.settleEarlyPublish(ctx, "")
 		// First, on every path out of here: the keep-warm beats are the two
 		// goroutines of this run that are not waited for anywhere else, and a
 		// request still in flight when the run ends is a request of a
@@ -1440,6 +1446,9 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		return nil, err
 	}
 	r.inheritVerifies(runCtx)
+	// Before the first agent stage, whose transcript is redacted of the values
+	// known when it starts.
+	r.fetchEarlySecrets(runCtx)
 	stopMessages := r.watchMessages(runCtx)
 	switch {
 	case r.artifact:
@@ -3416,7 +3425,7 @@ func clearStateDir(stateDir string) error {
 	if err := verify.ClearState(stateDir); err != nil {
 		return err
 	}
-	for _, name := range []string{prFile, followupFile, discoveredFile} {
+	for _, name := range []string{prFile, followupFile, discoveredFile, publishRequestFile} {
 		if err := os.Remove(filepath.Join(stateDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("removing stale %s: %w", name, err)
 		}
@@ -5415,6 +5424,7 @@ func (r *run) systemPromptData() PromptData {
 		// why denyBinaryReads' review half cannot reach it (D2014).
 		NoImageReads:      r.denyBinaryReads("implement"),
 		PublicationInputs: r.spec.PublicationInputs,
+		EarlyPublish:      r.earlyPublishNames(), // none in a follow-up, which a rebase always is
 		ReleaseBump:       r.spec.ReleaseBump, Released: r.released}
 	if k := r.spec.KnownFailures; k != nil {
 		r.knownNonce = cmp.Or(r.knownNonce, followup.NewNonce())

@@ -3,6 +3,7 @@ package runner
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -28,14 +29,14 @@ import (
 // what an earlier one's agent wrote.
 const discoveredFile = "discovered.json"
 
-// maxDiscoveredFileBytes bounds how much of the agent's file is read. What the
-// record can carry is at most runstore.MaxDiscoveredItems entries of
-// runstore.MaxDiscoveredText runes in each list — a few KiB — so a file this
-// size is already far more than any block the brief asks for, and everything
+// maxStateJSONBytes bounds how much of a file the agent left there is read.
+// What the record can carry of discoveredFile is at most
+// runstore.MaxDiscoveredItems entries of runstore.MaxDiscoveredText runes in
+// each list — a few KiB — so a file this size is already far more than any block the brief asks for, and everything
 // past the cut is not read at all: the object is decoded from the first
-// maxDiscoveredFileBytes bytes, and an object the cut lands in the middle of
+// maxStateJSONBytes bytes, and an object the cut lands in the middle of
 // fails to decode and is dropped like any other file no reader can use.
-const maxDiscoveredFileBytes = 64 << 10
+const maxStateJSONBytes = 64 << 10
 
 // copyDiscovered reads what the run's agent wrote about the graph and puts it
 // on the record, bounded and redacted as everything the run publishes is.
@@ -62,36 +63,42 @@ func (r *run) copyDiscovered() {
 // a key the brief never named is not the object the brief asked for, and
 // reading it as a nearly-right one would silently drop whatever it meant.
 func (r *run) readDiscovered() *runstore.Discovered {
-	if r.d.StateDir == "" {
-		return nil
-	}
-	f, err := openNoFollow(filepath.Join(r.d.StateDir, discoveredFile))
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			r.d.Log.Warn("reading "+discoveredFile+" failed", "err", r.redact(err.Error()))
-		}
-		return nil
-	}
-	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		r.d.Log.Warn(discoveredFile + " is not a regular file; ignoring it")
-		return nil
-	}
 	var block runstore.Discovered
-	dec := json.NewDecoder(io.LimitReader(f, maxDiscoveredFileBytes))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&block); err != nil {
-		r.d.Log.Warn(discoveredFile+" is not the JSON object the brief asks for; ignoring it", "err", r.redact(err.Error()))
-		return nil
-	}
-	// One object and nothing after it: a second one is not the file the brief
-	// asked for either, and reading the first of two would be a guess.
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		r.d.Log.Warn(discoveredFile + " carries more than the one JSON object; ignoring it")
+	if err := r.readStateJSON(discoveredFile, &block); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			r.d.Log.Warn("ignoring "+discoveredFile, "err", r.redact(err.Error()))
+		}
 		return nil
 	}
 	red := r.redactor()
 	return runstore.NewDiscovered(redactedItems(block.Blocks, red), redactedItems(block.Needed, red))
+}
+
+// readStateJSON decodes the one JSON object an agent left in the state
+// directory's file name into v, strictly: a link, anything but a regular file,
+// an unknown key and a second object are errors. No file is os.ErrNotExist.
+func (r *run) readStateJSON(name string, v any) error {
+	if r.d.StateDir == "" {
+		return os.ErrNotExist
+	}
+	f, err := openNoFollow(filepath.Join(r.d.StateDir, name))
+	if err != nil {
+		return fmt.Errorf("reading %s failed: %w", name, err)
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", name)
+	}
+	dec := json.NewDecoder(io.LimitReader(f, maxStateJSONBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("%s is not the JSON object the brief asks for: %w", name, err)
+	}
+	// One object and nothing after it: reading the first of two would be a guess.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%s carries more than the one JSON object", name)
+	}
+	return nil
 }
 
 // redactedItems is items with every text redacted: an agent wrote them, and

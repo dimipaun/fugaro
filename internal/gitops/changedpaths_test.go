@@ -432,3 +432,45 @@ func TestTreeEntryIgnoresCommitGraph(t *testing.T) {
 		t.Fatalf("TreeEntry = %q, %v; want the entry in the commit's own tree", got, err)
 	}
 }
+
+// TestIsAncestorIgnoresForgedAncestry: each way the agent can give a commit
+// another parent makes plain git call base an ancestor of head, and IsAncestor
+// does not. Mutation (drop any one protection from isAncestor): its case fails.
+func TestIsAncestorIgnoresForgedAncestry(t *testing.T) {
+	plain := func(t *testing.T) (*Repo, string, string) {
+		t.Helper()
+		repo, _ := setup(t)
+		root := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+		tree := testutil.Git(t, repo.Dir, "rev-parse", "HEAD^{tree}")
+		commit := func(msg string) string {
+			return testutil.Git(t, repo.Dir, "commit-tree", tree, "-p", root, "-m", msg)
+		}
+		return repo, commit("never pushed"), commit("pushed")
+	}
+	for name, forge := range map[string]func(t *testing.T) (*Repo, string, string){
+		"a graft": func(t *testing.T) (*Repo, string, string) {
+			repo, base, head := plain(t)
+			testutil.WriteFiles(t, repo.Dir, map[string]string{".git/info/grafts": head + " " + base + "\n"})
+			return repo, base, head
+		},
+		"a replacement ref": func(t *testing.T) (*Repo, string, string) {
+			repo, base, head := plain(t)
+			testutil.Git(t, repo.Dir, "replace", "--graft", head, base)
+			return repo, base, head
+		},
+		"a commit-graph": func(t *testing.T) (*Repo, string, string) {
+			repo, _, base, head := forgedParentGraph(t)
+			return repo, base, head
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, base, head := forge(t)
+			if _, err := repo.git(ctx, "merge-base", "--is-ancestor", base, head); err != nil {
+				t.Fatalf("the forgery does not fool plain git: %v", err)
+			}
+			if got, err := repo.IsAncestor(ctx, base, head); err != nil || got {
+				t.Errorf("IsAncestor = %v, %v; want false", got, err)
+			}
+		})
+	}
+}

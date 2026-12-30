@@ -915,6 +915,19 @@ func TestNewDeferredBoundsWhatItStores(t *testing.T) {
 	if df := NewDeferred(nil); df != nil {
 		t.Errorf("NewDeferred(nil) = %+v, want nil", df)
 	}
+
+	// A person's commit is a source of this block alone, and Split sets it apart.
+	own := DeferredFinding{Key: "p", Summary: "s", Reason: "why", Source: TriageSourcePerson}
+	followUps, person := NewDeferred([]DeferredFinding{entry, own, {Key: "dropped"}}).Split()
+	if followUps == nil || len(followUps.Findings) != 1 || followUps.Findings[0] != entry || followUps.Total != 2 {
+		t.Errorf("Split's follow-ups = %+v, want the table's deferral and the dropped one counted", followUps)
+	}
+	if person == nil || len(person.Findings) != 1 || person.Findings[0] != own || person.Total != 1 {
+		t.Errorf("Split's person deferrals = %+v, want the one", person)
+	}
+	if knownSource(TriageSourcePerson) {
+		t.Error("a triage round may carry a person's source, which the schema refuses there")
+	}
 }
 
 // TestToleratedKeepsItsMeaning: the triage block is a new block beside

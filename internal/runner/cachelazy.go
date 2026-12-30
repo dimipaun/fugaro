@@ -120,6 +120,9 @@ func (r *run) lazyWarm(ctx, bound context.Context, s cacheSlot) bool {
 	if !r.codingRun() || r.repo == nil || r.env == nil {
 		return skip("not a coding run")
 	}
+	if r.secretBuild {
+		return skip("a build held a publication secret")
+	}
 	head, err := replayGit(ctx, r.repo, nil, "--no-replace-objects", "rev-parse", "HEAD")
 	if err != nil || start == "" || strings.TrimSpace(head) != start {
 		return skip("HEAD is not the start commit")

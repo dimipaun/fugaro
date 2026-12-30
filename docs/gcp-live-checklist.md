@@ -1305,6 +1305,8 @@ probe account carries predefined grants only).
 | 1730 | **An engine set on 0.44.0 to 0.48.0 reaches the node with its models** ([`docs/engines-one-home/`](engines-one-home/implementation-plan.md), its **Check 1730** and task **CK1**, U1; #6790): after the release carrying it, `fugaro update` on project `fugaro` ends with no policy error and names each engine it moved, `fugaro engines list` shows every moved engine that had a model or `extends`, and a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort | See "Check 1730" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: two updates and one read. **OWNER-RUN, PASSED 2026-12-27.** |
 | 1750 | **`engines use --none` clears the default, and a removed engine leaves the published policy** ([`docs/engines-default/`](engines-default/implementation-plan.md), its **Check 1750** and task **CK1**): after 0.50.0 and `fugaro update` on project `fugaro`, `fugaro engines rm` is refused while the default names the engine, `fugaro engines use --none` clears it, the next `fugaro update` names the removal, and a second one publishes no policy | See "Check 1750" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: four updates on one engine made for the check. **OWNER-RUN, PASSED 2026-12-27.** |
 | 1760 | **A run picks the cheaper model of a coder's list, and its follow-up keeps it** ([`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md), its **Check 1760**, U1): after `brew upgrade` to the release carrying it, the record's `model_choices.coder` names the cheaper model with both estimates, then `kept` | See "Check 1760" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two small paid runs, $5 each at most. **OWNER-RUN, PASSED 2026-12-27.** |
+| 1831 | **A dependent item starts while its upstream runs, and says when its version is superseded** ([`docs/early-publish/`](early-publish/implementation-plan.md), its **Check 1831**, U2): on the live daemon, B starts on A's early version, shows the note after A publishes another, and the bump takes the released version | See "Check 1831" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two paid runs and a bump. **OWNER-RUN, NOT RUN.** |
+| 1830 | **A run publishes while its agent works** ([`docs/early-publish/`](early-publish/implementation-plan.md), its **Check 1830**, U1): a second run starts on the version before the first ends, the secret is in no log or transcript, and the job does not run out of memory | See "Check 1830" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two paid runs. **OWNER-RUN, NOT RUN.** |
 | 1810 | **A job can see a memory kill** ([`docs/environment-faults/`](environment-faults/implementation-plan.md), its **Check 1810** and task **T2**, U1): a run whose test command has a child killed for memory reads the kill counters and peaks before and after, and a kill counter moves | See "Check 1810" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**: `sh scripts/live-checks/check1810.sh`; **no agent runs any step of it** | One paid run. **OWNER-RUN, PASSED 2026-12-28.** |
 | 1800 | **A run leaves the tests already failing in CI alone, and its pull request names them** ([`docs/known-failing-tests/`](known-failing-tests/implementation-plan.md), its **Check 1800** and task **T8**, U1): after the release carrying it and `fugaro update`, with a red CI run on the sandbox repository | See "Check 1800" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small paid run. **OWNER-RUN, NOT RUN.** |
 | 1770 | **A paused run that reads another repository resumes and still reads it** ([`docs/issue-6687/`](issue-6687/implementation-plan.md), its **Check 1770**): after the release carrying it and `fugaro update`, a run with `--context` is paused, the orchestrator resumes it, and the resumed run reads the context repository and ends on the same pull request | See "Check 1770" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One small paid run in two halves. **OWNER-RUN, NOT RUN.** |
@@ -31695,3 +31697,50 @@ sh scripts/live-checks/check1810.sh
 **Passes when** a kill counter moved (`counter PASS`); the `kill` and `peak` rows name each source, before and after. Record them and the run ID: they are what T3 reads. `counter FAIL` drops the out-of-memory part; no readable peak drops only its display. It refuses `belong`, `edge-devel-dimi`, `edgeappinc` and a coding agent's session, and ends `CHECK 1810 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Its own proof is `scripts/live-checks/check1810_test.sh`, run by `go test ./scripts`.
+
+## Check 1830: a run publishes while its agent works (a sandbox repository that publishes a prerelease, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/early-publish/`](early-publish/implementation-plan.md) **U1**. **Owner-run**, after the release carrying it and `fugaro update`. The repository's workflow has a publication `client-lib` with `publish_at: on_request` and a registry secret, as in [usage](upstream-handoff/usage.md#publish-early); `git.pr.checkpoints` and `git.pr.early_draft` are not off. `<A>` and `<B>` are the two runs' IDs.
+
+```bash
+# === Check 1830: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1830 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1830 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1830 stopped: never belong" >&2; exit 1; }
+echo "Check 1830 ready"
+```
+
+1. Write `/tmp/chk1830-a.md`: first line `# Task: Check 1830 upstream`, then a small change to the library, "Publish `client-lib` early, once that change is committed", and a second, longer change after it. Launch it: `fugaro run --title "Check 1830 upstream" --task-file /tmp/chk1830-a.md --publish client-lib`.
+2. While `<A>` runs, repeat `fugaro runs show <A>` until its Publications section reads `client-lib <version> published`. Write `/tmp/chk1830-b.md` (first line `# Task: Check 1830 downstream`, then any change that uses the library) and run `fugaro run --title "Check 1830 downstream" --task-file /tmp/chk1830-b.md --publication-from <A>:client-lib`. **FACT:** it starts, and `fugaro runs ls` shows `<A>` still running.
+3. When `<A>` has ended, search `fugaro logs <A>` and the transcripts for the secret's value. Its pull request gives their path after `Transcripts and verify records:`, and the bucket is `fugaro-runs-<GCP project>`: `gcloud storage cat 'gs://fugaro-runs-<GCP project>/<path>transcripts/*'`. **FACT:** neither holds it.
+4. `fugaro runs show <A>`. **FACT:** it did not end out of memory.
+
+**Passes when** steps 2 to 4 hold. **Fails when** the version appears only after `<A>` ends, the second launch is refused, or the value is found: then replace the secret at once.
+
+**Restore.** Close both pull requests, `rm -f /tmp/chk1830-a.md /tmp/chk1830-b.md`, and delete the prereleases from the registry.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Written from the code and the usage page; nobody has rehearsed it.
+
+## Check 1831: a dependent item starts early and says when its version is superseded (a sandbox project with a live daemon, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/early-publish/`](early-publish/implementation-plan.md) **U2**. **Owner-run**, after Check 1830 passes. The upstream's publication also has `released`, as in [usage](upstream-handoff/usage.md#declare-how-to-read-the-release).
+
+```bash
+# === Check 1831: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1831 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1831 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1831 stopped: never belong" >&2; exit 1; }
+echo "Check 1831 ready"
+```
+
+1. Queue two items with `fugaro orchestrator patch -f <file>` (`work_item_upsert`), then approve both (`work_item_approve`). A has `publish: [client-lib]` and a brief that says to publish early, then to change the library and publish `client-lib` again. B has `publications_from` naming A's item and `client-lib`, and no `@item:` context. **FACT:** B starts while A is still running.
+2. Wait until `fugaro runs show` on A's run lists the second version. **FACT:** `fugaro orchestrator state` shows B's note saying its version is superseded, and `fugaro runs show` on B's run prints a `Superseded:` line.
+3. Merge A and release it. **FACT:** the bump replaces B's version with the released one, and B's note is gone.
+
+**Passes when** steps 1 to 3 hold. **Fails when** B waits for A's review, no note appears, or the bump finds no release: then `released` must answer for the replaced version too.
+
+**Restore.** Cancel or archive both items and close their pull requests.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Written from the code and the usage page; nobody has rehearsed it.

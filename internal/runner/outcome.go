@@ -487,11 +487,10 @@ func Decide(records []verify.Record, finalSHA string, last *runstore.ReviewSumma
 			// staying a draft, and the reason names the half of the stop
 			// rule that ended the rounds — the record's own two words
 			// (runstore.StopRoundsSpent, StopTimeThreshold).
-			return pol.ready(fmt.Sprintf("review round %d left %s, accepted at %s (%s)",
-				last.Round, Plural(pol.through(), "finding"), pol.Mode, pol.AtStop), hb, fromAgent, owes)
+			return pol.ready(pol.leftReason(last.Round, fmt.Sprintf("accepted at %s (%s)", pol.Mode, pol.AtStop)), hb, fromAgent, owes)
 		}
 		if pol.tolerates(last) && !pol.raisedAfterReview() {
-			return pol.ready(fmt.Sprintf("review round %d left %s, tolerated at %s", last.Round, Plural(pol.through(), "finding"), pol.Mode), hb, fromAgent, owes)
+			return pol.ready(pol.leftReason(last.Round, fmt.Sprintf("tolerated at %s", pol.Mode)), hb, fromAgent, owes)
 		}
 		if pol.Raised != nil {
 			return blockedDecision(pol.raiseReason(last), failure.ReviewNotConverged)
@@ -787,7 +786,7 @@ func (r *run) levelTolerated(l policy.Level, rs runstore.ReviewSummary) bool {
 	// not carry: a level-2 round a judge deferred whole left the pull request
 	// nothing to be a draft on, and level 3 shipping over it does not change
 	// that (F21).
-	pol := findingsPolicyOf(r.rigorCfg, r.spec.Repo, r.reachedRigor(), rs.Round, scoresOf(sr.Findings), r.stopAt).withDeferred(sr.Deferred)
+	pol := findingsPolicyOf(r.rigorCfg, r.spec.Repo, r.reachedRigor(), rs.Round, scoresOf(sr.Findings), r.stopAt).withDeferred(sr.Deferred).withPerson(sr)
 	return pol.tolerates(&rs)
 }
 
@@ -925,6 +924,10 @@ type FindingsPolicy struct {
 	// empty, and the policy that only reads the record's tolerated block has no
 	// use for it.
 	Deferred []rigor.Score
+	// Person is how many findings left the round because they call a person's
+	// commit out of scope (deferPersonFindings). No mode weighs them, and the
+	// record's count of the round still holds them.
+	Person int
 	// Raised is the raise the run's mode took during the run, nil when it never
 	// rose (T3.5, D19). It is what makes a raised mode decide readiness and
 	// name itself in the reason.
@@ -1037,11 +1040,39 @@ func (pol FindingsPolicy) tolerates(last *runstore.ReviewSummary) bool {
 }
 
 // through is how many of the round's findings the policy lets through: the ones
-// the mode's own table tolerates and the ones a judge deferred (Deferred,
-// T-TR7b). It is what tolerates counts and what Decide's own reasons name — a
-// round a judge deferred whole was left with its findings, and a reason saying
-// it left none of them would report a review that found nothing (F21).
-func (pol FindingsPolicy) through() int { return len(pol.Tolerated) + len(pol.Deferred) }
+// the mode's own table tolerates, the ones a judge deferred (Deferred,
+// T-TR7b) and the ones about a person's commit (Person). It is what tolerates
+// counts and what Decide's own reasons name — a round a judge deferred whole
+// was left with its findings, and a reason saying it left none of them would
+// report a review that found nothing (F21).
+func (pol FindingsPolicy) through() int { return len(pol.Tolerated) + len(pol.Deferred) + pol.Person }
+
+// leftReason is the reason of a run made ready over what its round left: how is
+// what the mode did with the findings that are not about a person's commit.
+func (pol FindingsPolicy) leftReason(round int, how string) string {
+	left := fmt.Sprintf("review round %d left %s", round, Plural(pol.through(), "finding"))
+	switch pol.Person {
+	case 0:
+		return left + ", " + how
+	case pol.through():
+		return left + " on a person's commits"
+	}
+	return fmt.Sprintf("%s, %d on a person's commits and the rest %s", left, pol.Person, how)
+}
+
+// withPerson counts the findings a person's commits took out of the round. It
+// names the round because the zero policy of a repository with no mode has
+// none, and with nothing else left there is nothing for a stop to accept.
+func (pol FindingsPolicy) withPerson(last seniorRound) FindingsPolicy {
+	if last.Person == 0 {
+		return pol
+	}
+	pol.Round, pol.Person = last.Round, last.Person
+	if len(last.Findings) == 0 {
+		pol.AtStop = ""
+	}
+	return pol
+}
 
 // withDeferred folds the round's deferrals into the policy at the one moment
 // they are the policy's to count, which is what keeps a finding from being
@@ -1172,7 +1203,7 @@ func (r *run) findingsPolicy() FindingsPolicy {
 	// The deciding round's deferrals, read from the round the loop kept and
 	// never from the recorded verdict word: a round a judge deferred whole
 	// records `changes` and is a round the mode does not block on (F21).
-	pol := findingsPolicyOf(r.rigorCfg, r.spec.Repo, r.reachedRigor(), r.lastSenior.Round, scoresOf(r.lastSenior.Findings), r.stopAt).withDeferred(r.lastSenior.Deferred)
+	pol := findingsPolicyOf(r.rigorCfg, r.spec.Repo, r.reachedRigor(), r.lastSenior.Round, scoresOf(r.lastSenior.Findings), r.stopAt).withDeferred(r.lastSenior.Deferred).withPerson(r.lastSenior)
 	// The level the run resolved, whatever its row tolerates: findingsPolicyOf
 	// writes Mode only where the mode let a finding through, and readiness owes
 	// the hand-back of every level (LV5.1), so the gap is filled here rather
@@ -1445,6 +1476,9 @@ type seniorRound struct {
 	Round    int
 	Findings []Finding
 	Deferred []rigor.Score
+	// Person is how many findings about a person's commit were taken out of
+	// Findings (deferPersonFindings).
+	Person int
 }
 
 // scoresOf presents the reviewer's findings to the threshold table: the three
