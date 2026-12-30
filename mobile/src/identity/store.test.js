@@ -280,7 +280,7 @@ async function renewing() {
   await store.add({ provider: APPLE.provider, idToken: 'a' });
   const waiting = store.idToken(idOf(GOOGLE));
   await new Promise((resolve) => { setImmediate(resolve); });
-  return { store, renewals, waiting, item: () => secrets.getItem(`fugaro.identity-session.${idOf(GOOGLE)}`) };
+  return { store, renewals, waiting, secrets, item: () => secrets.getItem(`fugaro.identity-session.${idOf(GOOGLE)}`) };
 }
 const RENEWED = { ok: true, tokens: { idToken: 'synthetic-late', refreshToken: 'synthetic-late-refresh', expiresIn: 3600 } };
 
@@ -314,6 +314,22 @@ test('calls that meet share one renewal, and a refused one is asked again', { ti
   await new Promise((resolve) => { setImmediate(resolve); });
   renewals[1](RENEWED);
   assert.equal((await third).idToken, 'synthetic-late');
+});
+
+test('a keychain read that fails once as a renewal lands costs one more renewal, not a loop', { timeout: 5_000 }, async () => {
+  const { renewals, waiting, secrets } = await renewing();
+  const real = secrets.getItem;
+  let reads = 0;
+  secrets.getItem = async (key) => {
+    reads += 1;
+    if (reads === 1 || reads > 20) throw new Error('the keychain is locked');
+    return real.call(secrets, key);
+  };
+  renewals[0](RENEWED);
+  for (let i = 0; i < 20 && renewals.length < 2; i += 1) await new Promise((resolve) => { setImmediate(resolve); });
+  assert.equal(renewals.length, 2);
+  renewals[1](RENEWED);
+  assert.equal((await waiting).idToken, 'synthetic-late');
 });
 
 test('an identity whose session item is gone answers session-absent, not a token', async () => {

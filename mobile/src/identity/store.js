@@ -481,12 +481,15 @@ export class IdentityStore {
       return this.#renewals.get(id);
     });
     if (step.answer === undefined) return step;
+    let answer;
     try {
-      // Null when the session it renewed was removed or replaced meanwhile.
-      return (await step.answer) ?? (await this.idToken(id));
+      answer = await step.answer;
     } finally {
+      // Before asking again, or the retry would find this same settled answer.
       if (this.#renewals.get(id) === step) this.#renewals.delete(id);
     }
+    // Null when the session it renewed was not the one held when it answered.
+    return answer ?? this.idToken(id);
   }
 
   /** Renew one stored session, and keep the answer only if that session is still the one held. */
