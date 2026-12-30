@@ -418,6 +418,30 @@ func TestAClaimSkipIsInFlightNotEmpty(t *testing.T) {
 	}
 }
 
+// An item the project's old queue still holds waits for a person's update, so
+// the cycle says so; one another orchestrator works needs nobody.
+func TestTheCycleSaysWhyAnItemOfTheOldQueueWaits(t *testing.T) {
+	now := o6Now()
+	item := cg4PlanItem("wi-1", now.Add(-time.Minute))
+
+	f := gcpfake.NewRTDB(t)
+	o := cg4OrchestratorAt(t, f, cg4First, "demo", now, item, "20261107-120000-aaaa")
+	cg4SeedNode(t, rtdbClient(t, f), "fugaro", orchestrator.PlanShard("demo"), o6Node(t, now, item))
+	rep := o.step()
+	if rep.Skipped != 1 || rep.Carried != 0 || len(rep.OldQueue) != 1 || rep.OldQueue[0] != "wi-1" {
+		t.Errorf("skipped %d, carried %d, and the cycle names %v", rep.Skipped, rep.Carried, rep.OldQueue)
+	}
+
+	f = gcpfake.NewRTDB(t)
+	o = cg4OrchestratorAt(t, f, cg4First, "demo", now, item, "20261107-120000-aaaa")
+	if ok, err := cg4Claim(t, rtdbClient(t, f), cg4Rival, clockAt(now)).Take(t.Context(), cg4Ref(t, cg4Rival)); err != nil || !ok {
+		t.Fatalf("the rival's take: %v (%v)", ok, err)
+	}
+	if rep := o.step(); rep.Skipped != 1 || len(rep.OldQueue) != 0 {
+		t.Errorf("skipped %d for a rival's item, and the cycle names %v", rep.Skipped, rep.OldQueue)
+	}
+}
+
 // TestAClaimSkipLeavesTheCycleItsRoom is what a skip costs the cycle that made
 // it: nothing. An item another orchestrator holds is work this daemon was not
 // going to start, so the room the plan gave it goes back to the cycle and the

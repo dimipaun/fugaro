@@ -35,7 +35,7 @@ func (r *run) releaseBump(ctx context.Context) bool {
 		version, listed, err := r.releasedVersion(ctx, r.spec.PublicationInputs[i])
 		switch {
 		case r.haltValue() != nil:
-			r.endHalted(ctx, r.haltValue())
+			r.endHalted(ctx, r.haltValue(), "")
 			return false
 		case errors.Is(context.Cause(ctx), ErrCancelled) && r.markCancelled():
 			r.endCancelled(ctx, "cancelled while reading the released version")
