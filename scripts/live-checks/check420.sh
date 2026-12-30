@@ -576,7 +576,7 @@ step_pool() {
   if [ -z "$members" ] && [ -z "$strategy" ]; then
     typ=$(cred_type "$SCRATCH/policy.txt" "$CRAFT_POOL")
     if [ -n "$typ" ]; then
-      fact pool FAIL "the chain the coder craft goes out on names the pool '${CRAFT_POOL}', and the published node holds that name as a CREDENTIAL of type ${typ} and not as a pool: a single credential has nothing to fail over TO, which is the whole of what this check measures. Declare a pool of two or more members ('fugaro accounts pool add <name> <member> <member>') and route the craft's model through it, then run this check again"
+      fact pool FAIL "the chain the coder craft goes out on names the pool '${CRAFT_POOL}', and the published node holds that name as a CREDENTIAL of type ${typ} and not as a pool: a single credential has nothing to fail over TO, which is the whole of what this check measures. Declare a pool of two or more members ('fugaro accounts pool add --shared <name> <member> <member>') and route the craft's model through it, then run this check again"
       return 0
     fi
     fact pool FAIL "the chain the coder craft goes out on names the pool '${CRAFT_POOL}', and the published node holds neither a pool nor a credential of that name: the node's crafts name ${node_access:-nothing} for the coder, and a name the node does not hold is one no run can resolve. Re-publish the node ('fugaro project publish') and run this check again"
@@ -591,7 +591,7 @@ step_pool() {
   first=${members%%,*}
   second=${members#*,}
   if [ "$second" = "$members" ] || [ -z "$second" ]; then
-    fact pool FAIL "the pool '${POOL_NAME}' lists one member (${members}): failover needs a second member to move TO, and a pool of one is the credential it names. Add the member you want the run to fall over onto ('fugaro accounts pool add ${POOL_NAME} <first> <second>') and run this check again"
+    fact pool FAIL "the pool '${POOL_NAME}' lists one member (${members}): failover needs a second member to move TO, and a pool of one is the credential it names. Add the member you want the run to fall over onto ('fugaro accounts pool add --shared ${POOL_NAME} <first> <second>') and run this check again"
     return 0
   fi
   POOL_FIRST=$first
