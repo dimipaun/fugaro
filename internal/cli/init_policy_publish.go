@@ -2620,13 +2620,13 @@ func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 				return false
 			}
 		}
-		// A run holding a removed account has no repository limit left where a stage names another (admitStageAccount).
+		// A run holding a removed account (a project key is none) has no repository limit left where a stage names another (admitStageAccount).
 		stages := policyAccountValues(new)
 		if new.DefaultClaudeAccount == config.DefaultClaudeAccount {
 			delete(stages, "default_claude_account")
 		}
 		for name := range old.Accounts {
-			if _, kept := new.Accounts[name]; kept || name == config.DefaultClaudeAccount {
+			if _, kept := new.Accounts[name]; kept || name == config.DefaultClaudeAccount || config.AxisNonAccountValue(name) {
 				continue
 			}
 			for _, stage := range stages {
@@ -2640,16 +2640,24 @@ func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 		was, now := old.ModelRouting, new.ModelRouting
 		return was != nil && now != nil && was.MigratedRelease == now.MigratedRelease &&
 			poolsOnlyShrink(was.Pools, now.Pools) &&
-			// A removed entry's models go to the next broader one, which may hold more.
-			!slices.ContainsFunc(was.Entries, func(o routing.Entry) bool {
-				return !slices.ContainsFunc(now.Entries, func(e routing.Entry) bool { return e.Match == o.Match })
-			}) &&
+			// A removed entry's models go to the next broader one, which may hold
+			// more, and one of two with the same match had its models refused.
+			slices.Equal(sortedMatches(was.Entries), sortedMatches(now.Entries)) &&
 			!slices.ContainsFunc(now.Entries, func(e routing.Entry) bool {
 				i := slices.IndexFunc(was.Entries, func(o routing.Entry) bool { return o.Match == e.Match })
-				return i < 0 || !heldIn(was.Entries[i].Chain, e.Chain)
+				return !heldIn(was.Entries[i].Chain, e.Chain)
 			})
 	}
 	return false
+}
+
+func sortedMatches(t routing.Table) []string {
+	var out []string
+	for _, e := range t {
+		out = append(out, e.Match)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // poolsOnlyShrink is whether every pool of now is one of was with, at most,
@@ -2666,11 +2674,17 @@ func poolsOnlyShrink(was, now []config.Pool) bool {
 	})
 }
 
-// heldIn is whether was holds every item of now.
+// heldIn is whether was holds every item of now, in now's order: the first
+// usable source or member serves, so a new order can put the paid one first.
 func heldIn[T any](was, now []T) bool {
-	return !slices.ContainsFunc(now, func(n T) bool {
-		return !slices.ContainsFunc(was, func(w T) bool { return jsonText(w) == jsonText(n) })
-	})
+	for _, n := range now {
+		i := slices.IndexFunc(was, func(w T) bool { return jsonText(w) == jsonText(n) })
+		if i < 0 {
+			return false
+		}
+		was = was[i+1:]
+	}
+	return true
 }
 
 // printPolicyPublishDiff is what the operator confirms: which members this

@@ -441,7 +441,7 @@ preflight_pool_declaration() {
   if [ -z "$row" ]; then
     preflight_block declaration \
       "the config of ${INSTALLATION:-the installation} declares no pool '${POOL}', and the acceptance is about a run served by that pool" \
-      "cd $SANDBOX && fugaro accounts pool add ${POOL} $(pf_example_members)"
+      "cd $SANDBOX && fugaro accounts pool add --shared ${POOL} $(pf_example_members)"
     return 0
   fi
   members=$(printf '%s' "$row" | awk -F'  +' '{ print $3 }' | tr -d ' ')
@@ -450,7 +450,7 @@ preflight_pool_declaration() {
   *)
     preflight_block declaration \
       "the pool ${POOL} declares only ${members:-no member}, and the acceptance needs its second member to serve a run once the first is exhausted" \
-      "cd $SANDBOX && fugaro accounts pool add ${POOL} $(pf_example_member_not_in "$members")"
+      "cd $SANDBOX && fugaro accounts pool add --shared ${POOL} $(pf_example_member_not_in "$members")"
     return 0
     ;;
   esac
@@ -597,7 +597,7 @@ step_declaration() {
   local row
   row=$(awk -F'  +' -v want="$POOL" '$1 == want { print; exit }' "$SCRATCH/pools.out" 2>/dev/null || true)
   if [ -z "$row" ]; then
-    fact declaration FAIL "fugaro accounts pool ls in ${SANDBOX} names no pool '${POOL}' among the pools of ${INSTALLATION} (its listing is in $SCRATCH/pools.out). Declare it with 'fugaro accounts pool add ${POOL} <member> <member>' — the second member being the one that should answer once the first is exhausted — and run this check again"
+    fact declaration FAIL "fugaro accounts pool ls in ${SANDBOX} names no pool '${POOL}' among the pools of ${INSTALLATION} (its listing is in $SCRATCH/pools.out). Declare it with 'fugaro accounts pool add --shared ${POOL} <member> <member>' — the second member being the one that should answer once the first is exhausted — and run this check again"
     return 0
   fi
   local strategy members served
@@ -609,7 +609,7 @@ step_declaration() {
   case "$members" in
   *,*) ;;
   *)
-    fact declaration FAIL "the pool ${POOL} of ${INSTALLATION} declares ${members:-no member at all} (strategy ${strategy:-unknown}, served by ${served:-unknown}), and the acceptance is about a run served by the pool's SECOND member after the first is exhausted: a pool needs two members for that. Add the second with 'fugaro accounts pool add ${POOL} <member>' and run this check again"
+    fact declaration FAIL "the pool ${POOL} of ${INSTALLATION} declares ${members:-no member at all} (strategy ${strategy:-unknown}, served by ${served:-unknown}), and the acceptance is about a run served by the pool's SECOND member after the first is exhausted: a pool needs two members for that. Add the second with 'fugaro accounts pool add --shared ${POOL} <member>' and run this check again"
     return 0
     ;;
   esac

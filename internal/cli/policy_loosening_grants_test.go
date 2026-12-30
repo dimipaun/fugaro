@@ -3,6 +3,7 @@ package cli
 //fugaro:labels unplaced
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -224,6 +225,16 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 		}
 		return p
 	}
+	keyed := func(p *projectpolicy.Policy, names ...string) *projectpolicy.Policy {
+		for _, n := range names {
+			p.Accounts[n] = projectpolicy.Account{AllowDataTo: []string{"acme/app"}}
+		}
+		return p
+	}
+	twin := node(both, both)
+	twin.ModelRouting.Entries = append(twin.ModelRouting.Entries, twin.ModelRouting.Entries[0])
+	reordered := node(both, both)
+	slices.Reverse(reordered.ModelRouting.Entries[0].Chain)
 	for _, tc := range []struct {
 		name     string
 		old, new *projectpolicy.Policy
@@ -232,6 +243,12 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 		{"an account removed beside another default", staged(node(both, both), "team-b", ""), staged(node(one, one), "team-b", ""), true},
 		{"an account removed beside another stage account", staged(node(both, both), "", "team-b"), staged(node(one, one), "", "team-b"), true},
 		{"an account removed beside the unnamed default", staged(node(both, both), "default", ""), staged(node(one, one), "default", ""), false},
+		{"a project key removed beside another default", staged(keyed(node(both, both), config.AnthropicKeyAccount, config.ProviderKeyAccount, "team-b"), "team-b", ""), staged(keyed(node(one, one), "team-a"), "team-b", ""), false},
+		{"the default account removed beside another default", staged(keyed(node(both, both), "team-a", config.DefaultClaudeAccount), "team-b", ""), staged(keyed(node(one, one), "team-a"), "team-b", ""), false},
+		{"an account removed that a stage still names", staged(node(both, both), "", "team-a"), staged(node(one, one), "", "team-a"), false},
+		{"one of two entries with one match removed", twin, node(both, both), true},
+		{"a chain reordered", node(both, both), reordered, true},
+		{"a pool's members reordered", node(both, both), node(both, []string{"team-b", "team-a"}), true},
 		{"an account removed", node(both, both), node(one, one), false},
 		{"an account added", node(one, one), node(both, both), true},
 		{"an account swapped", node([]string{"team-a"}, one), node(one, one), true},

@@ -604,7 +604,7 @@ test_a_pool_the_config_does_not_declare_is_a_finding() {
   expect_status "$status" 1 "a pool the config does not declare"
   expect_contains "$out" "FACT declaration: FAIL" "a pool the config does not declare: the row"
   expect_contains "$out" "names no pool '$pool' among the pools of $installation" "a pool the config does not declare: the row names the pool"
-  expect_contains "$out" "fugaro accounts pool add $pool <member> <member>" "a pool the config does not declare: the remedy is a command"
+  expect_contains "$out" "fugaro accounts pool add --shared $pool <member> <member>" "a pool the config does not declare: the remedy is a command"
   expect_absent "$fugaro_calls" "policy publish" "a pool the config does not declare: no node is published for a pool nothing declares"
   expect_absent "$fugaro_calls" "fugaro run " "a pool the config does not declare: no run is launched"
   assert_scratch_removed "$dir" "a pool the config does not declare"
@@ -966,7 +966,7 @@ test_preflight_names_the_pool_fix_with_real_values() {
   run_check "$dir" FAKE_MODE=pool-none -- --preflight
   expect_status "$status" 1 "a preflight with no declared pool"
   expect_contains "$err" "declares no pool '$pool'" "a preflight: the pool blocker"
-  expect_contains "$err" "fix: cd $dir/sandbox && fugaro accounts pool add $pool $first_member $second_member" "a preflight: the pool fix names the declared credentials"
+  expect_contains "$err" "fix: cd $dir/sandbox && fugaro accounts pool add --shared $pool $first_member $second_member" "a preflight: the pool fix names the declared credentials"
   expect_absent "$fugaro_calls" "policy publish" "a preflight: no node is published"
 }
 
