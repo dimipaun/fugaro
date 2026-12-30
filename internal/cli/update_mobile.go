@@ -167,6 +167,11 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 	}
 	if !bytes.Equal(before, after) {
 		if outs, err = e.applyMobileService(ctx, before, after); err != nil {
+			var wrong *mailboxKeyWrong
+			if errors.As(err, &wrong) {
+				r.warn(oneLineCLI("mobile service not deployed: " + wrong.why))
+				return
+			}
 			r.warn(oneLineCLI("the mobile service was not deployed, and the next update tries again: " + mobileCause(err)))
 			return
 		}
