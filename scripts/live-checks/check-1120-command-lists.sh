@@ -517,7 +517,7 @@ layer_v2_yaml() {
 version: 2
 project: check1120
 gcp_project: check1120-live
-profiles:
+templates:
   default:
     commands:
       test:
@@ -530,7 +530,7 @@ layer_v2_bad_yaml() {
 version: 2
 project: check1120
 gcp_project: check1120-live
-profiles:
+templates:
   default:
     commands:
       test: echo LAYER
@@ -544,7 +544,7 @@ step_layer() {
   (cd "$CHECKOUT" && fugaro validate --offline --project-layer "$SCRATCH/layer-v2.yaml" "$SCRATCH/v1.yaml") >"$SCRATCH/layer-good.out" 2>&1 || grc=$?
   (cd "$CHECKOUT" && fugaro validate --offline --project-layer "$SCRATCH/layer-v2-bad.yaml" "$SCRATCH/v1.yaml") >"$SCRATCH/layer-bad.out" 2>&1 || brc=$?
   if [ "$grc" != 0 ]; then
-    fact layer FAIL "a version-2 project layer whose profile commands are lists was refused: fugaro validate exited $grc (T2)"
+    fact layer FAIL "a version-2 project layer whose template commands are lists was refused: fugaro validate exited $grc (T2)"
     return 0
   fi
   if [ "$brc" = 0 ]; then

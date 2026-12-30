@@ -249,7 +249,7 @@ doc = load(sys.argv[2])
 
 if what == "config":
     # Every resolved key with the layer that wrote it (internal/cli/config_show.go):
-    # "default", "repo", "project" or "profile <name>".
+    # "default", "repo", "project" or "template <name>".
     print("count=%d" % len(doc.get("values") or []))
     for row in doc.get("values") or []:
         print("value\t%s\t%s\t%s" % (

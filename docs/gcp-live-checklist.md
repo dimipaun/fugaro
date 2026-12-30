@@ -1307,6 +1307,7 @@ probe account carries predefined grants only).
 | 1760 | **A run picks the cheaper model of a coder's list, and its follow-up keeps it** ([`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md), its **Check 1760**, U1): after `brew upgrade` to the release carrying it, the record's `model_choices.coder` names the cheaper model with both estimates, then `kept` | See "Check 1760" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two small paid runs, $5 each at most. **OWNER-RUN, PASSED 2026-12-27.** |
 | 1831 | **A dependent item starts while its upstream runs, and says when its version is superseded** ([`docs/early-publish/`](early-publish/implementation-plan.md), its **Check 1831**, U2): on the live daemon, B starts on A's early version, shows the note after A publishes another, and the bump takes the released version | See "Check 1831" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two paid runs and a bump. **OWNER-RUN, NOT RUN.** |
 | 1830 | **A run publishes while its agent works** ([`docs/early-publish/`](early-publish/implementation-plan.md), its **Check 1830**, U1): a second run starts on the version before the first ends, the secret is in no log or transcript, and the job does not run out of memory | See "Check 1830" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two paid runs. **OWNER-RUN, NOT RUN.** |
+| 1820 | **`fugaro update` renames the profiles and a run in flight outlives it** ([`docs/rename-profile/`](rename-profile/implementation-plan.md), its **Check 1820** and task **K1**, U2): from 0.52.0 with a job shape and a template of its own, `brew upgrade` and `fugaro update` leave no old name, a second update publishes nothing, a run started before it keeps going while the credentials service refuses calls, and a run that sets `template` and `job_shape` lands on that shape's job | See "Check 1820" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**: `sh scripts/live-checks/check1820.sh`; **no agent runs any step of it** | Two paid runs, one before the update and one after. **OWNER-RUN, NOT RUN.** |
 | 1810 | **A job can see a memory kill** ([`docs/environment-faults/`](environment-faults/implementation-plan.md), its **Check 1810** and task **T2**, U1): a run whose test command has a child killed for memory reads the kill counters and peaks before and after, and a kill counter moves | See "Check 1810" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**: `sh scripts/live-checks/check1810.sh`; **no agent runs any step of it** | One paid run. **OWNER-RUN, PASSED 2026-12-28.** |
 | 1800 | **A run leaves the tests already failing in CI alone, and its pull request names them** ([`docs/known-failing-tests/`](known-failing-tests/implementation-plan.md), its **Check 1800** and task **T8**, U1): after the release carrying it and `fugaro update`, with a red CI run on the sandbox repository | See "Check 1800" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small paid run. **RUN 2026-12-28: PASS.** |
 | 1770 | **A paused run that reads another repository resumes and still reads it** ([`docs/issue-6687/`](issue-6687/implementation-plan.md), its **Check 1770**): after the release carrying it and `fugaro update`, a run with `--context` is paused, the orchestrator resumes it, and the resumed run reads the context repository and ends on the same pull request | See "Check 1770" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One small paid run in two halves. **RUN 2026-12-28 and 2026-12-29: FAIL.** |
@@ -7738,7 +7739,7 @@ until you type the owner gate.
 
 **This is the phone's installation switcher, and it is not `fugaro accounts switch`.** The subject lives in `mobile/src/accounts/` (the store: `account.js`, `secure-store.js`,
 `secret.js`, `resources.js`, `store.js`) and `mobile/src/overview/` (P6.8's switcher, tiles and screen). `fugaro accounts switch FROM TO` is a different command entirely — it moves a
-machine's **model-account** keys (`default_claude_account`, `stages.*.claude_account`, `profiles.*.claude_accounts`) in the local project
+machine's **model-account** keys (`default_claude_account`, `stages.*.claude_account`) in the local project
 config (`internal/cli/accounts_switch.go`, `internal/localcfg`) and touches **no phone**; nothing here exercises it.
 
 **Why it is a live check when the store is tested.** The isolation is a pure function and the tests already prove it — `mobile/src/accounts/store.test.js`'s *"switching closes the
@@ -13436,10 +13437,7 @@ not a read this check makes. The review-only run is refused in either arm: a rev
 paired against this same admission, which the fallback never enters (`internal/credsvc`'s `pairReview`).
 The ended-identity probe is not part of this reading at all: its first call is the bootstrap git
 traffic, refused as an identity before any route — and so before this admission — is reached. The
-row's remedy is to admit the repository in the project's `allow_repos`, name the account in the
-profile the repository's workflow uses
-(`profiles.<profile>.claude_accounts` — `fugaro accounts add <name>` writes both),
-and have the owner run `fugaro project policy publish`. A switch the reading cannot settle — and a
+row's remedy is to admit the repository in the project's `allow_repos` and have the owner run `fugaro project policy publish`. A switch the reading cannot settle — and a
 service doctor reports as not there or as having nothing to serve a run's model credential out of,
 where every model call of a run is refused — is recorded as **unmeasured** (exit `2`, nothing
 launched) rather than as a pass. Three **sandbox** Bitbucket repositories — the proxied one the runs work
@@ -13595,7 +13593,7 @@ plan's B1.9 built). It reads no repository that is not proxied: shared jobs moun
 and a repository has no job of its own.
 
 **Run it from the proxied repository's own checkout** — the directory `fugaro update` was run in,
-whose `fugaro.yaml` must select a shared profile with `workflows.<name>.job_profile` — or name that directory with `CHECK191_CHECKOUT`. The `doctor` row is one of the five, and doctor has
+whose runs land on the job shape `workflows.<name>.job_shape` names, or on `standard` — or name that directory with `CHECK191_CHECKOUT`. The `doctor` row is one of the five, and doctor has
 no `--repo`: it resolves the repository it answers about from the **working directory**, and prints no
 `bitbucket-direct` line at all anywhere else, which would read as a finding about the flip when it is a
 finding about where you were standing. The check therefore requires `git` on PATH, resolves the
@@ -14237,7 +14235,7 @@ that image does. Never `belong`. `bash`, `mktemp`, `python3`, `gcloud` (authenti
 job list, a job and Cloud Logging) and `fugaro` on PATH. **No `curl`, no access token and no Realtime
 Database read**: a shared job's credential is the service's own bundle, and the one record this path
 could read — `creds/repoauth`, Check 193's subject — belongs to a per-repository job. The owner names a
-sandbox repository whose own `fugaro.yaml` selects a job profile (`CHECK197_OUTSIDE`: a second one the
+sandbox repository whose own `fugaro.yaml` selects a job shape (`CHECK197_OUTSIDE`: a second one the
 project admits and that profile's own `allow_repos` does not); the GitHub and Bitbucket sandbox
 repositories and the published policy's profile are the check's own defaults. **A coding agent's
 session is refused** (the coding-agent markers, `CLAUDECODE` and the like) before anything is read,
@@ -15008,7 +15006,7 @@ read is never a pass and never a finding**: it ends the run at 2 and names itsel
    the service holds.
 3. **The refusal** — in a sandbox repository whose `agent.auth` is `api-key` and whose profile's `claude_accounts` does **not** name
    the key, run `fugaro review --pr N` and read that the launch is **refused**: nothing launched, no claim and no budget token, with
-   the sentence AK5 rewrote, naming the value, its two kinds and the fix (`profiles.<profile>.claude_accounts`, then `fugaro update`).
+   the sentence AK5 rewrote, naming the value, its two kinds and the fix.
 4. **Slice C — the OpenRouter path — is not run.** It may not be run before Check 50, which gates a third-party route for a Claude
    model, and `internal/creds/select.go` refuses every tier-C candidate today, so a run of it would measure that refusal rather than
    the path. `--provider`, `--provider-key` and `--slice-c` are refused by the script outright, which reads nothing.
@@ -17327,7 +17325,7 @@ installation beyond the project you type.
 bash scripts/live-checks/check-lc4.sh --project <project> --account <name>
 ```
 
-`--profile` defaults to `standard` (the profile a workflow that names none runs on) and `--region`
+`--profile` defaults to `standard` (the job shape a workflow that names none runs on) and `--region`
 defaults to the region `fugaro doctor --json` records; `--dry-run` prints every command a real run
 would make and runs none of them. **You** run it, on the **throwaway installation** 600c used and
 **never `belong`**: a project or an account whose name contains `belong` (or the other
@@ -21318,7 +21316,7 @@ and **M2** launch only after this check passes.
   (`projects/<project>/locations/<region>/jobs/<job>/executions/<name>`, `internal/backend`'s `Execution.Name`)
   is the only place a run's job is written down, and the job it names has to be one of the profile's **shared
   Bitbucket jobs** read above. A run on a per-repository job is a launch that selected no profile — the
-  repository's `fugaro.yaml` carries `job_profile:` for that, and the row's finding says so — and a run on
+  repository's `fugaro.yaml` carries `job_shape:` for that, and the row's finding says so — and a run on
   another profile's job is not this check's subject at all.
 - **The git traffic, out of the service's own lines.** `gcloud logging read` is read over the credentials
   service's own audit (`credsvc: audit`, filtered by the run id), and the row holds at least one line of
@@ -21943,7 +21941,7 @@ Task **RJ9** of [review-job/implementation-plan.md](review-job/implementation-pl
 reviews moved to the profile job. It opens one throwaway pull request in the sandbox, launches one
 `fugaro review --pr N` and reads back:
 
-- every workflow resolves `checkout: baked`, and the repository's `fugaro.yaml` has no `profiles:` key;
+- every workflow resolves `checkout: baked`, and the repository's `fugaro.yaml` has no `job_shapes:` key;
 - the published policy admits the repository, a profile serves it and the budget mode is set;
 - the review lands on a `fugaro-p-…` job from `gcloud run jobs list`, as the account `default`, and that job mounts
   no GitHub App key;
@@ -22141,7 +22139,7 @@ Task **RJ10** of [review-job/implementation-plan.md](review-job/implementation-p
 reviews moved to the profile job: Check 610's Bitbucket half. It launches one `fugaro review --pr N` of an open pull
 request you name and reads back:
 
-- every workflow resolves `checkout: baked`, and the repository's `fugaro.yaml` has no `profiles:` key;
+- every workflow resolves `checkout: baked`, and the repository's `fugaro.yaml` has no `job_shapes:` key;
 - the published policy admits the repository, a profile serves it, the budget mode is set and `bitbucket_token`
   brokers it with `proxy: true`;
 - the review lands on a `fugaro-p-…` job from `gcloud run jobs list`, as the account `default`, and that job holds no
@@ -29570,11 +29568,11 @@ fugaro config show 2>&1 | grep -qi belong && { echo "Check 1200 stopped: never b
 echo "Check 1200 ready"
 ```
 
-**Setup.** A checkout of one repository of a Bitbucket-served project: base branch `master` (set project-wide with `fugaro settings set base_branch master --layer local`, not in `fugaro.yaml`), at least one enrolled repository whose `fugaro.yaml` names a profile from the published project layer, and at least one with no `.fugaro/recipes/` directory. Run every step from that checkout.
+**Setup.** A checkout of one repository of a Bitbucket-served project: base branch `master` (set project-wide with `fugaro settings set base_branch master --layer local`, not in `fugaro.yaml`), at least one enrolled repository whose `fugaro.yaml` names a template from the published project layer, and at least one with no `.fugaro/recipes/` directory. Run every step from that checkout.
 
 **One FACT line per step, and what makes each pass.**
 
-1. **The layer is resolved.** `fugaro update 2>&1 | tee /tmp/check1200.txt`. **FACT:** the `checkout` line names every enrolled repository and carries no `unread`, and no line says `names profile`. **The failure is `unread: its fugaro.yaml is not valid: workflows.default.profile: names profile`.**
+1. **The layer is resolved.** `fugaro update 2>&1 | tee /tmp/check1200.txt`. **FACT:** the `checkout` line names every enrolled repository and carries no `unread`, and no line says `names template`. **The failure is `unread: its fugaro.yaml is not valid: workflows.default.template: names template`.**
 2. **The recipes folder is confirmed absent.** **FACT:** the `secrets` line carries no `unread`, and no line says `its .fugaro/recipes/ could not be read`. **The failure is any repository without `.fugaro/recipes/` still listed as unread.**
 3. **The origin check reads the base branch.** **FACT:** `grep -c "couldn't check origin/main" /tmp/check1200.txt` prints `0`. **The failure is `couldn't check origin/main's fugaro.yaml` on a `master` checkout.**
 4. **An unread repository, if one remains, says why in one line.** `grep unread /tmp/check1200.txt`. **FACT:** each line ends with `HTTP <status>: <message>` and no request URL. **The failure is a cut line holding a method and a URL.** This step is vacuous when steps 1 and 2 pass.
@@ -30002,7 +30000,7 @@ fugaro config show 2>&1 | grep -qi belong && { echo "Check 1490 stopped: never b
 echo "Check 1490 ready"
 ```
 
-**(a) Fresh project.** A sandbox project whose local config has `profiles` and a default entry built from `<ws>/<tools-repo>`. Run outside any checkout:
+**(a) Fresh project.** A sandbox project whose local config has `job_shapes` and a default entry built from `<ws>/<tools-repo>`. Run outside any checkout:
 
 ```sh
 fugaro update
@@ -31749,6 +31747,35 @@ sh scripts/live-checks/check1810.sh
 **Passes when** a kill counter moved (`counter PASS`); the `kill` and `peak` rows name each source, before and after. Record them and the run ID: they are what T3 reads. `counter FAIL` drops the out-of-memory part; no readable peak drops only its display. It refuses every project but `sandbox` and a coding agent's session, and ends `CHECK 1810 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Its own proof is `scripts/live-checks/check1810_test.sh`, run by `go test ./scripts`.
+
+## Check 1820: `fugaro update` renames the profiles (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/rename-profile/`](rename-profile/implementation-plan.md) task **K1**, U2. **Owner-run**, after the release that renames the profiles is out and **before** you run `brew upgrade`: it starts from 0.52.0, and does the upgrade itself. An agent's session cannot run this update at all (D5495). It launches **two paid runs**, one before the update and one after it, and takes about two hours.
+
+```sh
+cd /Users/dimi/git.lattica/Fugaro
+sh scripts/live-checks/check1820.sh --dry-run   # calls NOTHING
+sh scripts/live-checks/check1820.sh
+```
+
+**Before you start.** Every other project on this machine has its commands refused, once the CLI is upgraded, until its own `fugaro update`. Pause no run of `sandbox` first: one paused before the update is refused when it resumes, which is expected (D5497).
+
+**Setup** and **Restore** are the script's own: it adds a job shape and a template named `check1820`, pushes two `check1820-<stamp>` branches of the sandbox repository, and removes them all with a last `fugaro update`. No command removes a template, so the script takes its block out of `~/.config/fugaro/projects/sandbox.repos.yaml`. It then reads the config, the policy, both published documents and the jobs: while any still names `check1820`, `restore` is FAIL and the rows after it are the steps to run. `main` is not touched. The upgraded CLI and the updated installation stay.
+
+**Passes when** no row reads FAIL or UNVERIFIED:
+
+- `renamed`: the policy, both published documents and the local config hold `check1820` under the new names, and no old one.
+- `again`: the second update changed neither the policy nor the documents.
+- `in-flight`: the run started before the update made a call after the policy was raised, and ended `ready` or `draft`.
+- `calls`: its model calls were served again after the last refusal, or none was refused though some fell while the service was behind the policy.
+- `both`: the run that sets `template` and `job_shape` ended well on the job of `check1820`.
+- `restore`: nothing named `check1820` is left.
+
+**The first run must outlast the update's policy stage.** It makes about seventy calls half a minute apart, so it lasts 35 minutes or more, and the upgrade starts at its first call. If images are rebuilt first and the update takes longer, `in-flight` reads UNVERIFIED: U2 is then not settled.
+
+**Record** `window` (how long the service refused calls), `refused` (how many of that run's calls, from when to when, and why) and both run IDs: they settle U2. It ends `CHECK 1820 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Its own proof is `scripts/live-checks/check1820_test.sh`, run by `go test ./scripts`.
 
 ## Check 1830: a run publishes while its agent works (a sandbox repository that publishes a prerelease, never `belong`; run by you; NOT RUN)
 
