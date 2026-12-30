@@ -25,7 +25,7 @@ Publishing again replaces the set for every later launch; runs already started k
 
 ## Make a craft use a skill
 
-A run can load a skill without using it. List it on a craft (`coder`, `review`, `senior-review` or `security-review`) and every stage of that craft loads it first. Review-only runs ignore the lists.
+A run can load a skill without using it. List it on a craft (`coder`, `review`, `senior-review` or `security-review`) and every stage of that craft loads it first. Review-only, artifact and evaluate runs ignore the lists.
 
 First upgrade every CLI and run `fugaro update`: an older one refuses the key.
 
@@ -60,7 +60,7 @@ agent:
 - Put a heavy review skill on `senior-review`: `review` is the cheap, repeated loop and often does not run.
 - Leave out a skill that asks the user questions, or that `agent.review` already runs. One marked `disable-model-invocation` is never loaded.
 - A skill that is not found stops nothing: the log and the pull request say so.
-- A pull request can change a repository skill its own reviewer follows, but not a published one; see `SECURITY.md`.
+- A pull request can change a repository skill its own reviewer follows; a published one does not come from the branch. See `SECURITY.md`.
 
 ## What never starts
 
