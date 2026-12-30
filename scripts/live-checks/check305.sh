@@ -23,8 +23,8 @@
 #             Cloud Run URLs and takes the one whose protected-resource metadata
 #             answers. A front door that answers 404 on every path is the
 #             installation that never turned the switch on, and the run stops.
-#             --agent is the orchestrator to read (default: the installation's
-#             own id, `fugaro orchestrator ls --json`).
+#             --agent is the orchestrator to read, <project>~<name> as
+#             `fugaro orchestrator ls --json` lists it (default: your own).
 #             --firebase-project is the project the role is declared in. It
 #             defaults to the installation's own project: one Fugaro project has
 #             one Firebase project (D3), and the check says which one it used.
@@ -674,7 +674,7 @@ guard_belong() { # guard_belong NAME WHERE
 # on.
 guard_agent_id() { # guard_agent_id WHAT VALUE
   case "$1:$2" in
-  *:"" | *:*[!A-Za-z0-9._-]*) die "$1 is not an orchestrator id: an id is letters, digits, '.', '_' and '-' only, because it names the node under orchestrator/. Nothing was read, and the value is not printed here — an id is put into a path and a tool argument, never echoed" ;;
+  *:"" | *:*[!A-Za-z0-9._~-]*) die "$1 is not an orchestrator id: an id is letters, digits, '.', '_', '-' and '~' only, because it names the node under orchestrator/. Nothing was read, and the value is not printed here — an id is put into a path and a tool argument, never echoed" ;;
   esac
 }
 
@@ -686,7 +686,7 @@ parse_args() {
       printf 'usage: %s\n' "$USAGE"
       printf '  --installation <name>       the Fugaro project the local config in force carries (never belong)\n'
       printf '  --door <url>                the front door URL (default: found through gcloud, by its metadata)\n'
-      printf '  --agent <id>                the orchestrator to read (default: the installation\x27s own id)\n'
+      printf '  --agent <id>                the orchestrator to read, <project>~<name> (default: your own)\n'
       printf '  --firebase-project <id>     the project the role is declared in (default: the installation\x27s own)\n'
       printf '  --repo <checkout>           read the tree half of the catalogue reading from this checkout\n'
       printf '  --save <dir>                keep the documents this check read, for pasting back\n'
@@ -827,7 +827,7 @@ PY
 # doc_diff CLI_FILE TOOL_FILE [DROP…] — how the CLI's document and the door's
 # answer differ, member for member, which is the register's own reading ("one
 # node, two surfaces"). Prints "same", or one line per differing member; the
-# members named as DROP… are the surface's own (the CLI's `since` and its
+# members named as DROP… are the surface's own (the CLI's `since`, `items` and
 # `cached_at`), which the register's reading does not hold the door to.
 doc_diff() { # doc_diff CLI_FILE TOOL_FILE [DROP…]
   python3 - "$@" <<'PY'
@@ -1026,31 +1026,42 @@ EOF
 }
 
 # step_agent picks the orchestrator the register's second and third readings are
-# about: the id a person names, or the installation's own id.
+# about: the id a person names, or their own as the CLI resolves it.
 step_agent() {
   if ! fg 60 fugaro orchestrator ls --json >"$SCRATCH/ls.json" 2>"$SCRATCH/ls.err"; then
     sed -n '1,5p' "$SCRATCH/ls.err" >&4 || true
     stop "fugaro orchestrator ls --json did not answer, so this run cannot name the orchestrator to read. Run it yourself: it needs your own credentials and the installation's database"
   fi
-  # An orchestrator id IS the project's own name (internal/cli/orchestrator_cmd.go,
-  # orchestratorID), so this installation's node is the one the register's second
-  # and third readings are about, and a name typed here has to be one the listing
-  # holds: a node nothing holds would compare two empty documents and read as a
-  # pass, which is the reading this check exists to not make.
+  # Each person has their own orchestrator (#7364), and only the CLI knows which
+  # is theirs, so its own answer names the default. The id has to be one the
+  # listing holds: a node nothing holds would compare two empty documents and
+  # read as a pass, which is the reading this check exists to not make.
   if [ "$AGENT_NAMED" = no ]; then
-    AGENT=$INSTALLATION
+    if ! fg 60 fugaro orchestrator state --json --project "$INSTALLATION" >"$SCRATCH/own.json" 2>"$SCRATCH/own.err"; then
+      sed -n '1,5p' "$SCRATCH/own.err" >&4 || true
+      fact agent FAIL "fugaro orchestrator state --json did not answer, so your own orchestrator's id is not known"
+      stop "fix that read first, or name the orchestrator: --agent <project>~<name>"
+    fi
+    AGENT=$(json_get "$SCRATCH/own.json" 'doc.get("id", "")')
   fi
   AGENT=$(safe_field "$AGENT")
   guard_agent_id "--agent" "$AGENT"
+  case "$AGENT" in
+  "$INSTALLATION~"?*) ;;
+  *)
+    fact agent FAIL "$AGENT is not <project>~<name> of $INSTALLATION, so the CLI cannot read it and the door's answer has nothing to be held to"
+    stop "name one 'fugaro orchestrator ls' lists: --agent $INSTALLATION~<name>"
+    ;;
+  esac
   local listed kind holder
   listed=$(json_get "$SCRATCH/ls.json" 'any(o.get("project") == "'"$AGENT"'" for o in doc.get("orchestrators", []))')
   if [ "$listed" != "True" ]; then
-    fact agent FAIL "the listing holds no orchestrator whose id is $AGENT, and an orchestrator id is the project's own name (internal/cli/orchestrator_cmd.go: the id the daemon drives is the project's name). Reading a node nothing holds would compare two empty documents and read as a pass"
-    stop "this installation has no orchestrator node for $AGENT, so 'one node, two surfaces' would be read over an empty state and prove nothing. Start the installation's own daemon ('fugaro orchestrator run') at least once, or name an id the listing holds: --agent <id>"
+    fact agent FAIL "the listing holds no orchestrator whose id is $AGENT. Reading a node nothing holds would compare two empty documents and read as a pass"
+    stop "this installation has no orchestrator node for $AGENT, so 'one node, two surfaces' would be read over an empty state and prove nothing. Start your own daemon ('fugaro orchestrator run') at least once, or name an id the listing holds: --agent <id>"
   fi
   kind=$(json_get "$SCRATCH/ls.json" 'next((o.get("kind") for o in doc.get("orchestrators", []) if o.get("project") == "'"$AGENT"'"), "")')
   holder=$(json_get "$SCRATCH/ls.json" 'next((o.get("lease_holder") for o in doc.get("orchestrators", []) if o.get("project") == "'"$AGENT"' and o.get("lease_holder")), "")')
-  fact agent PASS "the orchestrator this check reads is $AGENT — an id is the project's own name (internal/cli/orchestrator_cmd.go), and the listing holds it (kind ${kind:-unknown}${holder:+, lease held by $holder}). The CLI's own documents for it are read below and the door's answers are held to them, member for member"
+  fact agent PASS "the orchestrator this check reads is $AGENT, and the listing holds it (kind ${kind:-unknown}${holder:+, lease held by $holder}). The CLI's own documents for it are read below and the door's answers are held to them, member for member"
 }
 
 # step_signin runs the check's own OAuth client for one scope and keeps the token
@@ -1136,9 +1147,9 @@ step_tools() {
 # own, member for member (one contract, schemas/orchestrator-output.schema.json,
 # stateOutputVersion shared by both surfaces — R3).
 step_state() {
-  if ! fg 60 fugaro orchestrator state --json --project "$AGENT" >"$SCRATCH/state.cli.json" 2>"$SCRATCH/state.cli.err"; then
+  if ! fg 60 fugaro orchestrator state --json --project "$INSTALLATION" --name "${AGENT#*~}" >"$SCRATCH/state.cli.json" 2>"$SCRATCH/state.cli.err"; then
     sed -n '1,5p' "$SCRATCH/state.cli.err" >&4 || true
-    fact state FAIL "fugaro orchestrator state --json --project $AGENT did not answer, so the door's document has nothing to be held to"
+    fact state FAIL "fugaro orchestrator state --json --project $INSTALLATION --name ${AGENT#*~} did not answer, so the door's document has nothing to be held to"
     stop "the CLI could not read the node this check is about, so the register's 'one node, two surfaces' cannot be read. Fix that read first (your own credentials and the installation's database) and run this check again"
   fi
   local out="$SCRATCH/state.tool.out" rc=0
@@ -1151,14 +1162,14 @@ step_state() {
     stop "the door refused or failed the get_state call this reading is made of, and what it said is above. Nothing about the state group is concluded"
   fi
   local diff
-  diff=$(doc_diff "$SCRATCH/state.cli.json" "$SCRATCH/state.tool.json" cached_at | head -n 4)
+  diff=$(doc_diff "$SCRATCH/state.cli.json" "$SCRATCH/state.tool.json" cached_at items | head -n 4)
   local brief
   brief=$(safe_field "$(json_get "$SCRATCH/state.tool.json" 'doc.get("brief", "")')" | cut -c1-90)
   if [ "$diff" != "same" ]; then
-    fact state FAIL "the door's get_state and the CLI's state --json are two documents, member for member: $(safe_field "$diff") — one node, two surfaces is not met. The readings after this one do not rest on it and are still made (the CLI's cached_at is the cache source's own member and is not held against the door)"
+    fact state FAIL "the door's get_state and the CLI's state --json are two documents, member for member: $(safe_field "$diff") — one node, two surfaces is not met. The readings after this one do not rest on it and are still made (the CLI's cached_at and items are its own members and are not held against the door)"
     return 0
   fi
-  fact state PASS "one node, two surfaces: get_state for $AGENT answers what 'fugaro orchestrator state --json --project $AGENT' answers, member for member (version, kind, id, source, rev, schema_version, brief — the stateOutputVersion both surfaces are held to, R3). This node's own, as the door read it: revision $(json_get "$SCRATCH/state.tool.json" 'doc.get("rev")'), schema_version $(json_get "$SCRATCH/state.tool.json" 'doc.get("schema_version")'), brief '${brief}'"
+  fact state PASS "one node, two surfaces: get_state for $AGENT answers what 'fugaro orchestrator state --json --project $INSTALLATION --name ${AGENT#*~}' answers, member for member (version, kind, id, source, rev, schema_version, brief — the stateOutputVersion both surfaces are held to, R3). This node's own, as the door read it: revision $(json_get "$SCRATCH/state.tool.json" 'doc.get("rev")'), schema_version $(json_get "$SCRATCH/state.tool.json" 'doc.get("schema_version")'), brief '${brief}'"
 }
 
 # step_state_refusal reads what the door does with an id that is not this
@@ -1200,9 +1211,9 @@ step_state_refusal() {
 # (D1230), the CLI's `since` member excepted because the door cannot state the
 # instant it cut at (it is handed a duration).
 step_events() {
-  if ! fg 60 fugaro orchestrator events --json --project "$AGENT" >"$SCRATCH/events.cli.json" 2>"$SCRATCH/events.cli.err"; then
+  if ! fg 60 fugaro orchestrator events --json --project "$INSTALLATION" --name "${AGENT#*~}" >"$SCRATCH/events.cli.json" 2>"$SCRATCH/events.cli.err"; then
     sed -n '1,5p' "$SCRATCH/events.cli.err" >&4 || true
-    fact events FAIL "fugaro orchestrator events --json --project $AGENT did not answer, so the door's log has nothing to be held to"
+    fact events FAIL "fugaro orchestrator events --json --project $INSTALLATION --name ${AGENT#*~} did not answer, so the door's log has nothing to be held to"
     return 0
   fi
   local out="$SCRATCH/events.tool.out" rc=0
@@ -1221,7 +1232,7 @@ step_events() {
   fi
   case "$shape" in
   "clean "*)
-    fact events PASS "one log, one sort, the server's stamp's: get_events for $AGENT answers the entries 'fugaro orchestrator events --json --project $AGENT' prints, in the same order and member for member, and the door's document carries no cursor (D1229 — a client asks again with a since). The CLI's own 'since' member is deliberately not held against it: the door is handed a duration and cannot state the instant it cut at (StateReach.Events). ${shape#clean } entries, each entry's free text one plain line, cut at the log's own cap (300) — the cleaning the register names"
+    fact events PASS "one log, one sort, the server's stamp's: get_events for $AGENT answers the entries 'fugaro orchestrator events --json --project $INSTALLATION --name ${AGENT#*~}' prints, in the same order and member for member, and the door's document carries no cursor (D1229 — a client asks again with a since). The CLI's own 'since' member is deliberately not held against it: the door is handed a duration and cannot state the instant it cut at (StateReach.Events). ${shape#clean } entries, each entry's free text one plain line, cut at the log's own cap (300) — the cleaning the register names"
     ;;
   *)
     fact events FAIL "the door's log is not the shape the register reads: $(safe_field "$shape")"
@@ -1233,9 +1244,9 @@ step_events() {
 # database's own clock's (D1230), so the CLI and the door have to answer the same
 # entries for the same duration.
 step_events_cut() {
-  if ! fg 60 fugaro orchestrator events --json --project "$AGENT" --since 1h >"$SCRATCH/events.cut.cli.json" 2>"$SCRATCH/events.cut.cli.err"; then
+  if ! fg 60 fugaro orchestrator events --json --project "$INSTALLATION" --name "${AGENT#*~}" --since 1h >"$SCRATCH/events.cut.cli.json" 2>"$SCRATCH/events.cut.cli.err"; then
     sed -n '1,5p' "$SCRATCH/events.cut.cli.err" >&4 || true
-    fact events-cut FAIL "fugaro orchestrator events --json --project $AGENT --since 1h did not answer, so the door's cut has nothing to be held to"
+    fact events-cut FAIL "fugaro orchestrator events --json --project $INSTALLATION --name ${AGENT#*~} --since 1h did not answer, so the door's cut has nothing to be held to"
     return 0
   fi
   local out="$SCRATCH/events.cut.tool.out" rc=0
@@ -1252,7 +1263,7 @@ step_events_cut() {
     fact events-cut FAIL "the same duration cuts the two surfaces differently: $(safe_field "$diff")"
     return 0
   fi
-  fact events-cut PASS "since=1h cuts one log one way: the door answers exactly the entries 'fugaro orchestrator events --json --project $AGENT --since 1h' answers, for a duration and not a stamp — the cut is taken inside orchestrator.ReadAudit on the database's own clock (D1230), which is the instant the CLI prints as since=${cut:-none} and which the door cannot carry (StateReach.Events is handed a duration and answers entries). There is no cursor (D1229): a client asks again with a since"
+  fact events-cut PASS "since=1h cuts one log one way: the door answers exactly the entries 'fugaro orchestrator events --json --project $INSTALLATION --name ${AGENT#*~} --since 1h' answers, for a duration and not a stamp — the cut is taken inside orchestrator.ReadAudit on the database's own clock (D1230), which is the instant the CLI prints as since=${cut:-none} and which the door cannot carry (StateReach.Events is handed a duration and answers entries). There is no cursor (D1229): a client asks again with a since"
 }
 
 # step_tasks_token is the register's fourth reading, and it is what the second
