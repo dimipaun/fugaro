@@ -61,8 +61,8 @@ func fenceSharedFetched(t *testing.T) func() *localcfg.Config {
 	return func() *localcfg.Config { return last }
 }
 
-// fenceNotes is the fence's own lines in s: the notes this package prints
-// beside a command's output, and the one thing a console read adds to stderr.
+// fenceNotes is the notes in s: the lines this package prints beside a
+// command's output.
 func fenceNotes(s string) []string {
 	var notes []string
 	for _, line := range strings.Split(strings.TrimSuffix(s, "\n"), "\n") {
@@ -71,18 +71,6 @@ func fenceNotes(s string) []string {
 		}
 	}
 	return notes
-}
-
-// fenceStampNotes is the notes that are the fence's own line, told from the
-// other notes a shared-config read prints beside its output.
-func fenceStampNotes(s string) []string {
-	var lines []string
-	for _, note := range fenceNotes(s) {
-		if strings.Contains(note, "requires fugaro") {
-			lines = append(lines, note)
-		}
-	}
-	return lines
 }
 
 // TestFenceCoversTheSharedConfigFallback: a project this machine has no local
@@ -134,8 +122,8 @@ func TestDoctorOnTheSharedConfigPassesBelowTheStamp(t *testing.T) {
 }
 
 // TestRunsLsOnTheSharedConfigPassesBelowTheStamp: runs ls is a read the console
-// spawns, so it passes below the stamp with one line beside its answer — here
-// through the shared config, where the line comes from selectProject's own
+// spawns, so it passes below the stamp with a warning beside its answer — here
+// through the shared config, where the warning comes from selectProject's own
 // check rather than the hook's.
 func TestRunsLsOnTheSharedConfigPassesBelowTheStamp(t *testing.T) {
 	rig, _ := fenceShared(t, fenceAbove)
@@ -148,12 +136,11 @@ func TestRunsLsOnTheSharedConfigPassesBelowTheStamp(t *testing.T) {
 		t.Errorf("stdout = %q, want the run list: a console read's answer must survive the fence", out)
 	}
 	notes := fenceNotes(errOut)
-	if len(notes) != 2 {
-		t.Errorf("stderr carries %d notes, want the fence's and the shared config's:\n%s", len(notes), errOut)
+	if len(notes) != 1 {
+		t.Errorf("stderr carries %d notes, want the shared config's alone:\n%s", len(notes), errOut)
 	}
-	stamps := fenceStampNotes(errOut)
-	if len(stamps) != 1 || !strings.Contains(stamps[0], fenceAbove) {
-		t.Errorf("the fence's lines in stderr = %q, want exactly one naming %s:\n%s", stamps, fenceAbove, errOut)
+	if n := strings.Count(errOut, "Warning: this project requires fugaro CLI "+fenceAbove); n != 1 {
+		t.Errorf("stderr carries the upgrade warning %d times, want once:\n%s", n, errOut)
 	}
 	if len(rig.queries) != 1 {
 		t.Errorf("the fence read the stamp %v, want one read", rig.queries)

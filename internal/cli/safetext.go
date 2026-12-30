@@ -7,6 +7,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/versionstamp"
 )
 
 // Terminal-safe text. Much of what the views print
@@ -69,9 +70,15 @@ func (e *shownError) shownOnScreen() bool { return true }
 // already carried that error — the step that failed, why, the log's path and
 // the command that resumes the run — because that line would be the same
 // failure a second time (the owner's feedback of 2026-11-13). The exit code and
-// the error the caller gets are untouched either way.
+// the error the caller gets are untouched either way. A CLI below the project's
+// required release gets its own text, with the commands on lines of their own.
 func PrintFailure(w io.Writer, err error) {
 	if err == nil || ShownOnScreen(err) {
+		return
+	}
+	var below *versionstamp.BelowError
+	if errors.As(err, &below) {
+		fmt.Fprintln(w, multiLine(below.Screen()))
 		return
 	}
 	fmt.Fprintln(w, "fugaro:", ErrorText(err))

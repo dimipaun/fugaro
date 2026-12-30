@@ -48,7 +48,7 @@ In scope: the node, its writer in `update`, the check in the CLI, the refusal, a
   - `doctor`, which reports the stamp instead (below).
   - `update`, `setup` and `update-skills`.
   - The retired tombstone (`newRetiredInitCmd`, `internal/cli/retired.go`).
-  - The console's read paths (`consoleReadPaths`). These pass and print one stderr line, never on stdout.
+  - The console's read paths (`consoleReadPaths`). These pass and print a warning on stderr, never on stdout.
   - Every in-cloud process: `exec`, anything `backend.OnPlatform` claims, and the hidden service commands (`credentials serve`, `orchestrator serve`, `voice serve`, `intake serve`, `history`).
 - **`update` checks for itself.** Before its first write, an `update` from a binary below the stamp refuses: "this installation was updated by fugaro X; upgrade first". The precedent is `internal/infra`'s `DB.Plan`, which already refuses to deploy older rules over a newer marker. Without this, an older admin's update would put older images and a re-rendered unit over a newer installation.
 - **Cache:** one file per project's RTDB URL, under `localcfg.UserDir(..., DirCache)`, the place `updatecheck` keeps its cache (`internal/updatecheck/updatecheck.go`, `cachePath`). It stores the stamp value, not a verdict. Each command compares it with the running `Version`, so a fresh `brew upgrade` passes at once. A value no older than 15 minutes is used without a read (Q4). A cached value above this binary refuses without a read, because the stamp never falls.
@@ -60,9 +60,17 @@ In scope: the node, its writer in `update`, the check in the CLI, the refusal, a
 
 ## The refusal
 
-One sentence on the error path every refusal takes (`PrintFailure`, `internal/cli/safetext.go`), exit code 1 (`ExitUserError`), and no prompt:
+One text on the error path every refusal takes (`PrintFailure`, `internal/cli/safetext.go`), exit code 1 (`ExitUserError`), and no prompt:
 
-> this project requires fugaro 0.29.0 or newer (set by fugaro update on 2026-11-23) and this is 0.28.0, so nothing was done: upgrade with brew upgrade dimipaun/tap/fugaro, then run fugaro update
+```
+This project requires fugaro CLI 0.29.0 or newer, and the current version is 0.28.0
+
+To upgrade:
+  brew upgrade dimipaun/tap/fugaro
+  fugaro update-skills
+```
+
+A read that is served anyway prints the same text as a warning. The orchestrator daemon prints it on one line, with the date the stamp was set. It names `update-skills` and not `fugaro update`, because an update is what raised the stamp: this machine is what is behind (#7541).
 
 The brew command is `updatecheck.BrewCommand`, which is also the one in `CLISkew`. `--json` changes nothing: the error goes to stderr, as every refusal does.
 
@@ -100,7 +108,7 @@ The brew command is `updatecheck.BrewCommand`, which is also the one in `CLISkew
 
 1. An `update` from release R on an installation whose stamp is absent or below R leaves `min = R`. An `update` from an older release leaves it unchanged and refuses before its first write.
 2. With the stamp above `Version`, `run`, `budget set`, `settings set` and a sample of every top-level command refuse with exit 1 and the sentence above. A test walks the whole command tree and fails on a command that is neither checked nor on the exempt list.
-3. Every exempt command, `OnPlatform` and `exec` pass with the stamp above `Version`. Console read paths print the line on stderr and nothing on stdout.
+3. Every exempt command, `OnPlatform` and `exec` pass with the stamp above `Version`. Console read paths print the warning on stderr and nothing on stdout.
 4. An unreadable database passes with one stderr line. A cached value above `Version` refuses offline. A malformed stamp refuses and names the node.
 5. A `dev` binary neither checks nor writes the stamp.
 6. A failed `Policy` stage leaves the stamp unchanged.

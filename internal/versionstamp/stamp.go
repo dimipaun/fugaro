@@ -20,7 +20,7 @@
 // A command that reads it through `Source` fails open on every read failure
 // except two: a stamp that is present and malformed, and a cached value above
 // the running binary that is younger than `CacheTTL` (D3264, bounded by D3268).
-// The refusal itself is `BelowError`, whose sentence is the one the spec pins,
+// The refusal itself is `BelowError`, whose texts are the ones the spec pins,
 // with `updatecheck.BrewCommand` as the fix.
 //
 // The comparison and the version shapes are `updatecheck`'s (`Valid`, `Newer`,
@@ -307,7 +307,7 @@ func Below(stamp Stamp, version string) bool {
 }
 
 // BelowError is the refusal of a command whose project requires a newer CLI. It
-// takes the ordinary refusal path — PrintFailure's sentence on stderr, exit code
+// takes the ordinary refusal path — PrintFailure prints Screen on stderr, exit code
 // ExitUserError — and there is no flag, no environment switch and no prompt that
 // overrides it (A5).
 type BelowError struct {
@@ -318,12 +318,25 @@ type BelowError struct {
 	Version string
 }
 
-// Error is the spec's one refusal sentence. Every word of it is fixed: the
-// required release and the date come from the node, the running version from the
-// binary, and the fix is updatecheck.BrewCommand, the same command CLISkew
-// names.
+// Error is the refusal on one line, for a JSON field and the
+// orchestrator daemon's report; a terminal gets Screen. It names update-skills
+// and not `fugaro update`: an update is what raised the stamp, so this machine
+// is what is behind.
 func (e *BelowError) Error() string {
 	return fmt.Sprintf(
-		"this project requires fugaro %s or newer (set by fugaro update on %s) and this is %s, so nothing was done: upgrade with %s, then run fugaro update",
+		"this project requires fugaro %s or newer (set by fugaro update on %s) and this is %s, so nothing was done: upgrade with %s, then run fugaro update-skills",
 		e.Stamp.Min, e.Stamp.SetAt.UTC().Format("2006-01-02"), e.Version, updatecheck.BrewCommand)
+}
+
+// Screen is the refusal as a terminal shows it: what is wrong on one line, then
+// the commands on lines of their own.
+func (e *BelowError) Screen() string { return "This" + e.screen() }
+
+// Warning is Screen for a read that is served anyway.
+func (e *BelowError) Warning() string { return "Warning: this" + e.screen() }
+
+func (e *BelowError) screen() string {
+	return fmt.Sprintf(
+		" project requires fugaro CLI %s or newer, and the current version is %s\n\nTo upgrade:\n  %s\n  fugaro update-skills",
+		e.Stamp.Min, e.Version, updatecheck.BrewCommand)
 }

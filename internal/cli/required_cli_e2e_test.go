@@ -62,12 +62,12 @@ func TestRequiredCLIEndToEnd(t *testing.T) {
 		t.Fatalf("the node names %s, want this run's own release %s:\n%s%s", stamp.Min, release, out, errOut)
 	}
 
-	// 2. A binary at R-1 is refused by `fugaro run`, with the sentence and exit
-	// 1 — one line on stderr, nothing on stdout, `--json` included.
+	// 2. A binary at R-1 is refused by `fugaro run`, with exit 1
+	// — the text on stderr, nothing on stdout, `--json` included.
 	useVersion(t, behind)
 	out, _, err = execute(t, "run", "--json")
 	line := fenceRefusal(t, out, err)
-	for _, want := range []string{"requires fugaro " + release + " or newer", "this is " + behind, updatecheck.BrewCommand} {
+	for _, want := range []string{"requires fugaro CLI " + release + " or newer", "current version is " + behind, updatecheck.BrewCommand} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the refusal of `fugaro run` does not say %q: %s", want, line)
 		}

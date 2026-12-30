@@ -186,7 +186,7 @@ func fenceHook(t *testing.T, args ...string) (string, error) {
 }
 
 // fenceRefusal asserts that err is the fence's refusal of a command, and
-// returns the line main prints for it. The refusal is an error like every other
+// returns the text main prints for it. The refusal is an error like every other
 // (PrintFailure, exit code 1) and not output, so a command that refuses writes
 // nothing to stdout — `--json` included.
 func fenceRefusal(t *testing.T, out string, err error) string {
@@ -203,11 +203,11 @@ func fenceRefusal(t *testing.T, out string, err error) string {
 	}
 	var errOut bytes.Buffer
 	PrintFailure(&errOut, err)
-	line := errOut.String()
-	if !strings.HasPrefix(line, "fugaro: ") || !strings.HasSuffix(line, "\n") || strings.Count(line, "\n") != 1 {
-		t.Errorf("the printed refusal is %q, want one \"fugaro: ...\" line", line)
+	text := errOut.String()
+	if want := below.Screen() + "\n"; text != want {
+		t.Errorf("the printed refusal is %q, want %q", text, want)
 	}
-	return line
+	return text
 }
 
 // TestEveryCommandIsFencedOrExempt is the tree walk (R6): the fence hangs off
@@ -406,10 +406,10 @@ func TestBudgetKillPassesBelowTheStamp(t *testing.T) {
 	}
 }
 
-// TestConsoleReadsPrintOneStderrLineAndCleanStdout is D3265: a read the console
-// spawns passes below the stamp, with one line on stderr and its answer
+// TestConsoleReadsWarnOnStderrAndKeepStdoutClean is D3265: a read the console
+// spawns passes below the stamp, with a warning on stderr and its answer
 // untouched on stdout.
-func TestConsoleReadsPrintOneStderrLineAndCleanStdout(t *testing.T) {
+func TestConsoleReadsWarnOnStderrAndKeepStdoutClean(t *testing.T) {
 	rig := newFenceRig(t).above(fenceAbove)
 	withVersion(t, fenceVersion)
 	fenceProjectConfig(t, fenceURL)
@@ -426,11 +426,11 @@ func TestConsoleReadsPrintOneStderrLineAndCleanStdout(t *testing.T) {
 	if len(rig.queries) != 1 {
 		t.Errorf("the fence read the stamp %v, want one read", rig.queries)
 	}
-	if !isOneFenceNote(errOut) {
-		t.Errorf("stderr = %q, want exactly one \"fugaro: note: ...\" line", errOut)
+	if !isFenceWarning(errOut) {
+		t.Errorf("stderr = %q, want the upgrade warning alone", errOut)
 	}
 
-	// And every console read path the tree has, through the hook: the line, and
+	// And every console read path the tree has, through the hook: the warning, and
 	// no refusal.
 	for path := range consoleReadPaths {
 		if _, ok := fenceExemptions[path]; ok {
@@ -447,10 +447,16 @@ func TestConsoleReadsPrintOneStderrLineAndCleanStdout(t *testing.T) {
 		if err != nil {
 			t.Errorf("fugaro %s below the stamp: %v, want a console read to pass (D3265)", strings.Join(args, " "), err)
 		}
-		if !isOneFenceNote(errOut) {
-			t.Errorf("fugaro %s: stderr = %q, want exactly one \"fugaro: note: ...\" line", strings.Join(args, " "), errOut)
+		if !isFenceWarning(errOut) {
+			t.Errorf("fugaro %s: stderr = %q, want the upgrade warning alone", strings.Join(args, " "), errOut)
 		}
 	}
+}
+
+// isFenceWarning reports whether s is the upgrade warning and nothing else.
+func isFenceWarning(s string) bool {
+	return strings.HasPrefix(s, "Warning: this project requires fugaro CLI "+fenceAbove+" or newer, and the current version is "+fenceVersion+"\n") &&
+		strings.HasSuffix(s, "\n  fugaro update-skills\n") && strings.Count(s, "\n") == 5
 }
 
 // isOneFenceNote reports whether s is exactly one line, and a note.
@@ -483,8 +489,8 @@ func TestBareApplyIsFencedButApplyStatusPasses(t *testing.T) {
 			if err != nil {
 				t.Errorf("fugaro %s: %v, want it to pass", strings.Join(tc.args, " "), err)
 			}
-			if !isOneFenceNote(errOut) {
-				t.Errorf("fugaro %s: stderr = %q, want one line", strings.Join(tc.args, " "), errOut)
+			if !isFenceWarning(errOut) {
+				t.Errorf("fugaro %s: stderr = %q, want the upgrade warning", strings.Join(tc.args, " "), errOut)
 			}
 			continue
 		}
