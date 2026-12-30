@@ -218,6 +218,29 @@ func TestMemoryKillServed(t *testing.T) {
 	}
 }
 
+func TestMemoryKillInTheGate(t *testing.T) {
+	f, _ := memoryServed(t, "")
+	steps := []recipe.Step{{Command: recipe.CheckTest}}
+	if g, err := f.r.runGate(context.Background(), steps); err != nil || len(g.Failures) != 1 || f.r.stoppedForEnvironment() {
+		t.Fatalf("first: %+v, %v; want a red gate and no stop", g, err)
+	}
+	if _, err := f.r.runGate(context.Background(), steps); !errors.Is(err, errEnvironment) || f.r.failureClass() != failure.Environment {
+		t.Fatalf("second: %v, class %q; want errEnvironment", err, f.r.failureClass())
+	}
+}
+
+// A report run's last verify is its only attempt, so its first kill stops it.
+func TestMemoryKillInAReportRun(t *testing.T) {
+	for _, final := range []bool{false, true} {
+		f, _ := memoryServed(t, "")
+		f.r.digest = true
+		f.r.verifyOnce(context.Background(), verify.KindTest, "the digest", final)
+		if f.r.countedKills() != 1 || f.r.stoppedForEnvironment() != final {
+			t.Fatalf("final %v: %d kills, stopped %v", final, f.r.countedKills(), f.r.stoppedForEnvironment())
+		}
+	}
+}
+
 func TestMemoryKillBesideAFailedTest(t *testing.T) {
 	f, cause := memoryServed(t, reportCases("-A"))
 	for range 2 {

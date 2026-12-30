@@ -31705,7 +31705,7 @@ sh scripts/live-checks/check1810.sh
 
 **Setup** and **Restore** are the script's own: it pushes a `check1810-<stamp>` branch of the sandbox repository whose test command is the probe, runs on it, and deletes that branch and the run's, which closes the pull request. `main` is not touched.
 
-**Passes when** a kill counter moved (`counter PASS`); the `kill` and `peak` rows name each source, before and after. Record them and the run ID: they are what T3 reads. `counter FAIL` drops the out-of-memory part; no readable peak drops only its display. It refuses `belong`, `edge-devel-dimi`, `edgeappinc` and a coding agent's session, and ends `CHECK 1810 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED.
+**Passes when** a kill counter moved (`counter PASS`); the `kill` and `peak` rows name each source, before and after. Record them and the run ID: they are what T3 reads. `counter FAIL` drops the out-of-memory part; no readable peak drops only its display. It refuses every project but `sandbox` and a coding agent's session, and ends `CHECK 1810 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Its own proof is `scripts/live-checks/check1810_test.sh`, run by `go test ./scripts`.
 

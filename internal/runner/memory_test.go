@@ -69,6 +69,32 @@ if [ ! -f "$HOME/killed" ]; then : > "$HOME/killed"; ` + kill + "; exit 1; fi"
 	}
 }
 
+// A last verify that timed out, whose second attempt memory killed, is run
+// again whole: only the second kill of a run ends it (R3).
+func TestMemoryKillAfterATimeout(t *testing.T) {
+	kill := memoryFixture(t)
+	script := flakeHangScript("sleep 60", `if [ ! -f "$HOME/killed" ]; then : > "$HOME/killed"; `+kill+"; exit 1; fi")
+	h := flakeHarness(t, flakeCfg(t, "3s", true), script)
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(runScopeTestRecords(flakeTestRecords(t, h))); n != 3 || rec.Outcome != runstore.OutcomeReady {
+		t.Fatalf("%d whole attempts, outcome %s (%s), want 3 and ready", n, rec.Outcome, rec.Reason)
+	}
+}
+
+func TestMemoryKillInTheGateIsTold(t *testing.T) {
+	cfg := gateCfg(t, "test-and-fix", 1, memoryFixture(t)+"; exit 1", "", "")
+	h := newHarnessFiles(t, cfg, nil, gateFiles("test-and-fix", testAndFixRecipe))
+	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.agent.calls) == 0 || !strings.Contains(h.agent.calls[0].Prompt, "The check gate's tests ran out of memory.") {
+		t.Fatalf("calls = %+v, want the implement prompt to name the memory kill", h.agent.calls)
+	}
+}
+
 func TestMemoryKillInARebase(t *testing.T) {
 	kill := memoryFixture(t)
 	_, rec, _ := rebasedRecord(t, map[string]string{"test.sh": kill + "\nexit 1\n"}, resolveTheConflict)

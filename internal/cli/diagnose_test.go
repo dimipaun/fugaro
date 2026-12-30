@@ -613,10 +613,15 @@ func TestDiagnosePrintsPeakMemory(t *testing.T) {
 	ctx := context.Background()
 	b, _ := blob.OpenBucket(ctx, f.bucket)
 	defer b.Close()
-	peak, limit := int64(3<<29), int64(8<<30)
+	low, peak, limit := int64(1<<30), int64(3<<29), int64(8<<30)
 	rec := &runstore.Record{Version: 1, RunID: id, Repo: "acme/app", Workflow: "web", Execution: exec,
 		Status: runstore.StatusSucceeded, Stage: "writeback", Outcome: runstore.OutcomeReady, MemoryLimitBytes: &limit,
-		Stages: []runstore.StageTiming{{Name: "implement", PeakMemoryBytes: &peak}, {Name: "review"}}}
+		Stages: []runstore.StageTiming{{Name: "implement", PeakMemoryBytes: &low}, {Name: "review"}}}
+	// The peak is in a stage past those the document keeps.
+	for range diagnoseStages {
+		rec.Stages = append(rec.Stages, runstore.StageTiming{Name: "fix"})
+	}
+	rec.Stages[len(rec.Stages)-1].PeakMemoryBytes = &peak
 	if err := runstore.Open(b, appSlug, id).WriteRecord(ctx, rec); err != nil {
 		t.Fatal(err)
 	}
