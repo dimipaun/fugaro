@@ -2207,7 +2207,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// A delete is never covered, so the step still asks its own name.
 		hardening := infra.HardeningAllowDelete(plan, spec.Launchers, spec.Operators)
 		// The upgrade replaces each launcher's grant under an earlier form of
-		// the launchers' condition with the current runs/, tokens/ and issues/
+		// the launchers' condition with the current runs/, tokens/, issues/ and briefs/
 		// one (a condition is ForceNew); exactly that replace is allowed, and
 		// named (bucket-iam.md H5).
 		upgrade := infra.LauncherGrantUpgrade(plan, spec.RunsBucket, spec.Launchers, spec.Operators)

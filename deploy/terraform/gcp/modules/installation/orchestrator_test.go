@@ -260,8 +260,8 @@ func TestOrchestratorModuleGrantsTheDesignsTable(t *testing.T) {
 	// gcp.LauncherBucketCondition builds, as iam.tf's own does, so a plan that
 	// widened the write area fails at apply rather than being applied.
 	write := tfBlock(src, "google_storage_bucket_iam_member", "orchestrator_runs_launcher")
-	if !strings.Contains(write, "precondition") || !strings.Contains(write, "fugaro-launchers-runs-tokens-issues") {
-		t.Errorf("%s: the bucket write carries no precondition pinning the condition to runs/, tokens/ and issues/ of the runs bucket: the condition arrives as a variable, and a widened one would be applied as the launchers' own (D1727):\n%s", orchestratorTF, write)
+	if !strings.Contains(write, "precondition") || !strings.Contains(write, "fugaro-launchers-runs-tokens-issues-briefs") {
+		t.Errorf("%s: the bucket write carries no precondition pinning the condition to runs/, tokens/, issues/ and briefs/ of the runs bucket: the condition arrives as a variable, and a widened one would be applied as the launchers' own (D1727):\n%s", orchestratorTF, write)
 	}
 }
 

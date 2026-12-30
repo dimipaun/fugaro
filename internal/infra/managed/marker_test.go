@@ -945,17 +945,18 @@ func TestRunAccountsHaveNoWritePathToTheMarker(t *testing.T) {
 	// sealed budget token moved there, tokens/ (budget-token-channel.md §7.2,
 	// D16: the deliberate widening), and, since the shared issue store, issues/
 	// (docs/troubleshoot-issue/reconciliation.md D1727: the launcher who files
-	// an issue writes it with their own credential). tokens/ and issues/ are
+	// an issue writes it with their own credential), and briefs/ for a work
+	// item's long brief (#7546). tokens/, issues/ and briefs/ are
 	// not a run account's write prefix — the job's grant on tokens/ is
 	// objectViewer, checked by runAccountGrants and by the scan's write-role
-	// rules, and no run account holds issues/ at all.
+	// rules, and no run account holds issues/ or briefs/ at all.
 	if !slices.Equal(gcp.JobBucketPrefixes, []string{"runs", "cache", "locks"}) {
 		t.Errorf("gcp.JobBucketPrefixes = %v", gcp.JobBucketPrefixes)
 	}
 	if !slices.Equal(gcp.BuildBucketPrefixes, []string{"builds"}) {
 		t.Errorf("gcp.BuildBucketPrefixes = %v", gcp.BuildBucketPrefixes)
 	}
-	if got := startsWithPrefixes(gcp.LauncherBucketCondition(testBucket), testBucket); !slices.Equal(got, []string{"runs/", "tokens/", "issues/"}) {
+	if got := startsWithPrefixes(gcp.LauncherBucketCondition(testBucket), testBucket); !slices.Equal(got, []string{"runs/", "tokens/", "issues/", "briefs/"}) {
 		t.Errorf("the launcher condition grants %v", got)
 	}
 	// The catalog's build records (D1148, D3812), written by the project's
@@ -2739,7 +2740,7 @@ var runAccountGrants = setOf(
 	//   - the runs bucket's objectUser carries the launchers' OWN condition, the
 	//     same title and expression the launcher list's write carries, pinned in
 	//     modules/installation/orchestrator.tf by a precondition — so its
-	//     create, delete and update are runs/, tokens/ and issues/, and the
+	//     create, delete and update are runs/, tokens/, issues/ and briefs/, and the
 	//     bucket's root, where the marker is, is outside every one of the
 	//     condition's prefixes;
 	//   - the runs bucket's objectViewer carries no create, no delete and no

@@ -276,10 +276,13 @@ func TestDisplayNamesAndConditions(t *testing.T) {
 		{BucketConditionTitle("fugaro-x-12345678"), "fugaro-fugaro-x-12345678"},
 		{BucketCondition("b", []string{"runs", "cache"}, "s"),
 			`resource.name.startsWith("projects/_/buckets/b/objects/runs/s/") || resource.name.startsWith("projects/_/buckets/b/objects/cache/s/")`},
-		{LauncherBucketConditionTitle, "fugaro-launchers-runs-tokens-issues"},
+		{LauncherBucketConditionTitle, "fugaro-launchers-runs-tokens-issues-briefs"},
 		{LauncherBucketCondition("fugaro-runs-proj-1234"),
+			`resource.name.startsWith("projects/_/buckets/fugaro-runs-proj-1234/objects/runs/") || resource.name.startsWith("projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/") || resource.name.startsWith("projects/_/buckets/fugaro-runs-proj-1234/objects/issues/") || resource.name.startsWith("projects/_/buckets/fugaro-runs-proj-1234/objects/briefs/")`},
+		{IssuesLauncherBucketConditionTitle, "fugaro-launchers-runs-tokens-issues"},
+		{IssuesLauncherBucketCondition("fugaro-runs-proj-1234"),
 			`resource.name.startsWith("projects/_/buckets/fugaro-runs-proj-1234/objects/runs/") || resource.name.startsWith("projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/") || resource.name.startsWith("projects/_/buckets/fugaro-runs-proj-1234/objects/issues/")`},
-		// The launchers' grant as every release before this one wrote it: what a
+		// The launchers' grant as earlier releases wrote it: what a
 		// reader must recognise as that grant's old form rather than as a
 		// stranger's condition (internal/infra's RunsBucketFindings and
 		// LauncherGrantUpgrade), and the bytes no release writes any more.
@@ -474,6 +477,14 @@ func TestLauncherBucketConditionRejectsBadBucketNames(t *testing.T) {
 	// The historical forms embed the bucket the same way, so they take the
 	// same guard.
 	for _, bad := range []string{`fugaro-runs-proj-1234"`, "fugaro runs proj", ""} {
+		t.Run("issues "+bad, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("IssuesLauncherBucketCondition(%q) did not panic", bad)
+				}
+			}()
+			IssuesLauncherBucketCondition(bad)
+		})
 		t.Run("legacy "+bad, func(t *testing.T) {
 			defer func() {
 				if recover() == nil {
@@ -500,6 +511,7 @@ func TestLauncherBucketConditionRejectsBadBucketNames(t *testing.T) {
 	b := "fugaro-runs-proj-1234"
 	forms := []struct{ title, expr string }{
 		{LauncherBucketConditionTitle, LauncherBucketCondition(b)},
+		{IssuesLauncherBucketConditionTitle, IssuesLauncherBucketCondition(b)},
 		{LegacyLauncherBucketConditionTitle, LegacyLauncherBucketCondition(b)},
 		{RunsOnlyLauncherBucketConditionTitle, RunsOnlyLauncherBucketCondition(b)},
 	}
@@ -729,7 +741,7 @@ func TestLauncherConditionCoversIssuesPrefix(t *testing.T) {
 // could write it could forge or bury another team's issue.
 func TestJobPrefixesExcludeIssues(t *testing.T) {
 	for _, p := range append(append([]string{}, JobBucketPrefixes...), BuildBucketPrefixes...) {
-		if p == IssuesBucketPrefix {
+		if p == IssuesBucketPrefix || p == BriefsBucketPrefix {
 			t.Errorf("%q is a prefix an account may write", p)
 		}
 	}
@@ -738,8 +750,8 @@ func TestJobPrefixesExcludeIssues(t *testing.T) {
 		BucketCondition(bucket, JobBucketPrefixes, "acme-web-0123456789abcdef"),
 		ProjectBucketCondition(bucket, JobBucketPrefixes),
 	} {
-		if strings.Contains(expr, "/objects/"+IssuesBucketPrefix+"/") {
-			t.Errorf("a job account's condition reaches %s/: %q", IssuesBucketPrefix, expr)
+		if strings.Contains(expr, "/objects/"+IssuesBucketPrefix+"/") || strings.Contains(expr, "/objects/"+BriefsBucketPrefix+"/") {
+			t.Errorf("a job account's condition reaches %s/ or %s/: %q", IssuesBucketPrefix, BriefsBucketPrefix, expr)
 		}
 	}
 }
@@ -768,7 +780,7 @@ func TestTheTokenPrefixIsTheMessagesPrefix(t *testing.T) {
 // the shared issue store a launcher writes. Every one of them is a write
 // someone else owns, and a listing there is a peer repository's records.
 var reportsDeniedPrefixes = []string{
-	TokenBucketPrefix, "cache", "locks", IssuesBucketPrefix, CatalogBucketPrefix,
+	TokenBucketPrefix, "cache", "locks", IssuesBucketPrefix, BriefsBucketPrefix, CatalogBucketPrefix,
 }
 
 // reportsAccount is the account id the installation module gives the reports

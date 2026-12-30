@@ -140,7 +140,7 @@ func TestInitAdmitsTheLauncherGrantUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the upgrade plan is refused: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "bucket access (0.22.0)") || !strings.Contains(out, "  "+a+"\n") {
+	if !strings.Contains(out, "bucket access (0.54.0)") || !strings.Contains(out, "  "+a+"\n") {
 		t.Errorf("no banner naming %s:\n%s", a, out)
 	}
 	if len(r.ran(t, "apply")) != 1 {
@@ -154,7 +154,7 @@ func TestInitAdmitsTheLauncherGrantUpgrade(t *testing.T) {
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), `runs_launcher["`+a+`"]`) {
 		t.Fatalf("a replace from another condition: exit %d, err %v", ExitCode(err), err)
 	}
-	if strings.Contains(out, "bucket access (0.22.0)") {
+	if strings.Contains(out, "bucket access (0.54.0)") {
 		t.Errorf("a refused plan printed the upgrade banner:\n%s", out)
 	}
 	if len(r.ran(t, "apply")) != 0 {
@@ -166,7 +166,7 @@ func TestInitAdmitsTheLauncherGrantUpgrade(t *testing.T) {
 // own test for this grant. An installation whose launchers carry an earlier
 // form of the condition — the runs/ and tokens/ one every release from 0.9.0
 // wrote, or the pre-0.9.0 runs/-only one — ends a plain `fugaro update` with
-// the grant replaced by the runs/, tokens/ and issues/ one (D1727), applied
+// the grant replaced by the runs/, tokens/, issues/ and briefs/ one (D1727), applied
 // with no --allow-delete and named in the banner. The update is the whole
 // upgrade: the launchers file their issues from that installation afterwards,
 // and no second command is owed.
@@ -174,6 +174,7 @@ func TestInstallationAtThePreviousVersionConvergesIssuesGrant(t *testing.T) {
 	const a, o = "user:a@example.com", "user:o@example.com"
 	bucket := "fugaro-runs-" + initProject
 	for _, tc := range []struct{ name, title, expr string }{
+		{"the runs/, tokens/ and issues/ condition", gcp.IssuesLauncherBucketConditionTitle, gcp.IssuesLauncherBucketCondition(bucket)},
 		{"the runs/ and tokens/ condition", gcp.LegacyLauncherBucketConditionTitle, gcp.LegacyLauncherBucketCondition(bucket)},
 		{"the pre-0.9.0 runs/-only condition", gcp.RunsOnlyLauncherBucketConditionTitle, gcp.RunsOnlyLauncherBucketCondition(bucket)},
 	} {
@@ -200,7 +201,7 @@ func TestInstallationAtThePreviousVersionConvergesIssuesGrant(t *testing.T) {
 				t.Fatalf("fugaro update left an installation at the previous version behind: %v\n%s%s", err, out, errOut)
 			}
 			all := out + errOut
-			if !strings.Contains(all, "bucket access (0.22.0)") || !strings.Contains(all, "  "+a+"\n") {
+			if !strings.Contains(all, "bucket access (0.54.0)") || !strings.Contains(all, "  "+a+"\n") {
 				t.Errorf("the update does not name the launcher whose grant it replaces:\n%s", all)
 			}
 			// Two applies: the converge's own, and installation-2's, which

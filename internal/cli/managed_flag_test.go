@@ -928,8 +928,8 @@ func TestManagedFlagRefusesWhenTheRunsBucketRootRefusesTheWrite(t *testing.T) {
 	// The reach it names is the launcher condition's (gcp.LauncherBucketCondition):
 	// runs/, tokens/ since 0.9.0's sealed budget token, and issues/ since the
 	// shared issue store.
-	if !strings.Contains(err.Error(), "a launcher writes only runs/, tokens/ and issues/") {
-		t.Errorf("the refusal does not name the launcher's write reach as runs/, tokens/ and issues/: %v", err)
+	if !strings.Contains(err.Error(), "a launcher writes only runs/, tokens/, issues/ and briefs/") {
+		t.Errorf("the refusal does not name the launcher's write reach as runs/, tokens/, issues/ and briefs/: %v", err)
 	}
 	if got, ok := managedFlagAt(t, r.gcs, initRunsBucket); ok {
 		t.Errorf("a refused run wrote gs://%s/%s = %s", initRunsBucket, managed.MarkerObject, got)

@@ -4436,10 +4436,10 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 				return ""
 			}
 		}
-		return "grants objectUser on the bucket to a person under a condition that is not the launchers' runs/, tokens/ and issues/ condition"
+		return "grants objectUser on the bucket to a person under a condition that is not the launchers' runs/, tokens/, issues/ and briefs/ condition"
 	case role == "roles/storage.objectUser" && c.isOrchestratorMember(str(ch.After["member"])):
 		// The resident orchestrator's write (mobile plan task P5.1b) is the
-		// launchers' own, byte for byte: runs/, tokens/ and issues/ of this
+		// launchers' own, byte for byte: runs/, tokens/, issues/ and briefs/ of this
 		// run's bucket, under the same title and the same expression, so the
 		// account's reach is the list's rather than a second spelling of it that
 		// happens to look similar. It is a case of its own because the `person`
@@ -4455,7 +4455,7 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 				return ""
 			}
 		}
-		return "grants objectUser on the bucket to the resident orchestrator under a condition that is not the launchers' runs/, tokens/ and issues/ condition: the account's write area is the launchers' and the bucket root stays out of it, because the managed marker is written there (docs/mobile/design/always-on-orchestrator.md §4.3, §6 rule 2)"
+		return "grants objectUser on the bucket to the resident orchestrator under a condition that is not the launchers' runs/, tokens/, issues/ and briefs/ condition: the account's write area is the launchers' and the bucket root stays out of it, because the managed marker is written there (docs/mobile/design/always-on-orchestrator.md §4.3, §6 rule 2)"
 	case role == "roles/storage.objectUser":
 		if len(conds) == 0 {
 			return "grants objectUser on the bucket to an account with no condition"

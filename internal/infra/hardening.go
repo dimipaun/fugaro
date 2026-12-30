@@ -36,6 +36,10 @@ const sealRelease = "0.9.0"
 // not exist yet.
 const issuesGrantRelease = "0.22.0"
 
+// briefsGrantRelease is the release whose launchers store a work item's long
+// brief under briefs/ (#7546), and so need the condition widened again.
+const briefsGrantRelease = "0.54.0"
+
 // bucketWriteRoles are the predefined Cloud Storage roles that create, change
 // or delete objects: the ones Google's list gives storage.objects.create,
 // .update or .delete
@@ -240,7 +244,7 @@ func removeBindingCommand(bucket, member string, bd *storage.PolicyBindings) str
 const removeCommandMax = 1500
 
 // launcherForm is the title of the launchers' condition bd carries, byte for
-// byte: this Fugaro's or one of its two earlier forms; "" for any other grant.
+// byte: this Fugaro's or one of its earlier forms; "" for any other grant.
 func launcherForm(bd *storage.PolicyBindings, bucket string) string {
 	c := bd.Condition
 	if c == nil || bd.Role != "roles/storage.objectUser" || c.Description != "" || !gcp.ValidBucketName(bucket) {
@@ -250,6 +254,8 @@ func launcherForm(bd *storage.PolicyBindings, bucket string) string {
 	switch c.Title {
 	case gcp.LauncherBucketConditionTitle:
 		expression = gcp.LauncherBucketCondition(bucket)
+	case gcp.IssuesLauncherBucketConditionTitle:
+		expression = gcp.IssuesLauncherBucketCondition(bucket)
 	case gcp.LegacyLauncherBucketConditionTitle:
 		expression = gcp.LegacyLauncherBucketCondition(bucket)
 	case gcp.RunsOnlyLauncherBucketConditionTitle:
@@ -352,6 +358,11 @@ func RunsBucketFindings(p *storage.Policy, bucket, project, firebaseProject stri
 					Fix:     stray(m, bd)})
 			case form == gcp.LauncherBucketConditionTitle:
 				writer[strings.ToLower(m)] = true
+			case form == gcp.IssuesLauncherBucketConditionTitle:
+				// The launchers' own grant before briefs/, for the reasons below.
+				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
+					Problem: pm + " cannot store a long brief in gs://" + bucket + ": this grant is an earlier release's (titled " + gcp.IssuesLauncherBucketConditionTitle + ")",
+					Fix:     "an operator runs fugaro update (" + briefsGrantRelease + " or later), which replaces the grant"})
 			case form == gcp.LegacyLauncherBucketConditionTitle:
 				// The launchers' own grant in the form 0.9.0 wrote, on an
 				// installation not re-applied since the shared issue store
@@ -362,7 +373,7 @@ func RunsBucketFindings(p *storage.Policy, bucket, project, firebaseProject stri
 				// runs/ and tokens/ write it is supposed to hold, and taking
 				// it away would break launching (the catch-all below would print one).
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
-					Problem: pm + " holds " + role + " on gs://" + bucket + " and cannot upload an issue: the installation has not been re-applied since the shared issue store moved to issues/, so this grant (under the launchers' runs/ and tokens/ condition, titled " + gcp.LegacyLauncherBucketConditionTitle + ") is one release behind",
+					Problem: pm + " holds " + role + " on gs://" + bucket + " and cannot upload an issue: the installation has not been re-applied since the shared issue store moved to issues/, so this grant (under the launchers' runs/ and tokens/ condition, titled " + gcp.LegacyLauncherBucketConditionTitle + ") is an earlier release's",
 					Fix:     "an operator runs fugaro update (" + issuesGrantRelease + " or later), which replaces the grant"})
 			case form == gcp.RunsOnlyLauncherBucketConditionTitle:
 				// The same grant in its pre-0.9.0 form, on an installation
@@ -383,7 +394,7 @@ func RunsBucketFindings(p *storage.Policy, bucket, project, firebaseProject stri
 					fix = "review the role, or " + fix
 				}
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
-					Problem: pm + " holds " + role + " on gs://" + bucket + " under a condition that is not the launchers' runs/, tokens/ and issues/ condition",
+					Problem: pm + " holds " + role + " on gs://" + bucket + " under a condition that is not the launchers' runs/, tokens/, issues/ and briefs/ condition",
 					Fix:     fix})
 			case inMembers(operators, m) && bd.Role == "roles/storage.objectAdmin":
 			case unclearRole(bd.Role):
@@ -443,8 +454,8 @@ func RunsBucketFindings(p *storage.Policy, bucket, project, firebaseProject stri
 	for _, m := range launchers {
 		if launcherOnly(m) && (!reader[strings.ToLower(m)] || !writer[strings.ToLower(m)]) {
 			out = append(out, BucketFinding{Severity: "warning", Member: pluginwire.Printable(m),
-				Problem: "launcher " + pluginwire.Printable(m) + " lacks the runs bucket grants (read everything, write runs/, tokens/ and issues/: the 0.7.0 hardening, widened to tokens/ when the budget token moved there and to issues/ with the shared issue store)",
-				Fix:     "an operator runs fugaro update (" + issuesGrantRelease + " or later)"})
+				Problem: "launcher " + pluginwire.Printable(m) + " lacks the runs bucket grants (read everything, write runs/, tokens/, issues/ and briefs/: the 0.7.0 hardening, widened to tokens/ for the budget token, issues/ for the issue store and briefs/ for long briefs)",
+				Fix:     "an operator runs fugaro update (" + briefsGrantRelease + " or later)"})
 		}
 	}
 	return out
@@ -641,8 +652,8 @@ func HardeningAllowDelete(p *tf.Plan, launchers, operators []string) []string {
 // LauncherGrantUpgrade is the upgrade's allow-list for p
 // (docs/bucket-iam/spec.md H5): each replace of a launcher's
 // runs_launcher["<m>"] grant on bucket whose before is one of the earlier
-// forms of that grant (objectUser under gcp.LegacyLauncherBucketCondition or
-// gcp.RunsOnlyLauncherBucketCondition and its title, no description) and
+// forms of that grant (objectUser under one of
+// launcherGrantOfAnEarlierRelease's conditions, no description) and
 // whose after is the same member's objectUser grant on the same bucket under
 // gcp.LauncherBucketCondition and its title. The widened condition is
 // ForceNew, so every installation that has not been re-applied since the
@@ -680,14 +691,13 @@ func LauncherGrantUpgrade(p *tf.Plan, bucket string, launchers, operators []stri
 }
 
 // launcherGrantOfAnEarlierRelease reports whether side is the launchers' own
-// objectUser grant as some release before this one wrote it: the runs/ and
-// tokens/ form 0.9.0 wrote (gcp.LegacyLauncherBucketCondition) or the
-// pre-0.9.0 runs/-only one (gcp.RunsOnlyLauncherBucketCondition). Both are
+// objectUser grant as some release before this one wrote it. All are
 // the same grant under an older condition, and an installation sits at
-// whichever of them it was last applied at, so a replace from either is the
+// whichever of them it was last applied at, so a replace from any is the
 // upgrade.
 func launcherGrantOfAnEarlierRelease(side map[string]any, bucket, member, role string) bool {
 	for _, form := range []struct{ title, expr string }{
+		{gcp.IssuesLauncherBucketConditionTitle, gcp.IssuesLauncherBucketCondition(bucket)},
 		{gcp.LegacyLauncherBucketConditionTitle, gcp.LegacyLauncherBucketCondition(bucket)},
 		{gcp.RunsOnlyLauncherBucketConditionTitle, gcp.RunsOnlyLauncherBucketCondition(bucket)},
 	} {
@@ -718,14 +728,14 @@ func launcherGrantIs(side map[string]any, bucket, member, role, title, expr stri
 }
 
 // LauncherGrantUpgradeBanner names the launchers whose runs_launcher grant
-// the plan replaces with the runs/, tokens/ and issues/ condition, "" when
+// the plan replaces with the runs/, tokens/, issues/ and briefs/ condition, "" when
 // there are none.
 func LauncherGrantUpgradeBanner(allowed []string) string {
 	if len(allowed) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("bucket access (" + issuesGrantRelease + "): these launchers' bucket write is replaced by one on runs/, tokens/ and issues/, so the launchers who file an issue can upload it:\n")
+	b.WriteString("bucket access (" + briefsGrantRelease + "): these launchers' bucket write is replaced by one on runs/, tokens/, issues/ and briefs/, so a launcher can store a long brief:\n")
 	for _, a := range allowed {
 		m, _ := grantMember(a, "runs_launcher")
 		b.WriteString("  " + pluginwire.Printable(m) + "\n")

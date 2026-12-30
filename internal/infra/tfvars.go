@@ -196,7 +196,7 @@ type InstallationSpec struct {
 	// handed it before the list existed.
 	Viewers []string `json:"viewers,omitempty"`
 	// LauncherBucketCondition limits the launchers' write grant on the runs
-	// bucket to runs/, tokens/ and issues/ (gcp.LauncherBucketCondition).
+	// bucket to runs/, tokens/, issues/ and briefs/ (gcp.LauncherBucketCondition).
 	LauncherBucketCondition Condition       `json:"launcher_bucket_condition"`
 	Budget                  *Budget         `json:"budget"`
 	AlertEmail              *string         `json:"alert_email"`
