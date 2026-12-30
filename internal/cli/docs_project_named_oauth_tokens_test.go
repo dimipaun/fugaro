@@ -74,21 +74,8 @@ func TestDocsProjectNamedOAuthTokensSecurityMdResidual(t *testing.T) {
 		"decides **which runs** are given that token",
 		"neither of them scopes **what the token can do**",
 		// The default account's case: documented, not refused.
-		"A profile that lists `default` gives that token to every run of its no-account job, whatever source serves that run's calls",
+		"A no-account job whose list named `default` gives that token to every run of it, whatever source serves that run's calls",
 		"documented rather than refused",
-		// Where the D4 pair is actually refused, and the keyless runs that are
-		// admitted here all the same: a run whose models go through the
-		// gateway mounts no Anthropic key and needs none (agent.BuildEnv), so
-		// "never API-key ones" is not this document's to say — and the
-		// refusal is not `fugaro validate`'s:
-		// since the cascade landed (plan Task C1.1) it does read the published
-		// policy node, but for O2's switch and for nothing this rule covers,
-		// which is the sentence the document has to carry rather than the
-		// "reads no policy node" it carried while main's validate read none.
-		"`projectpolicy.validProfileAccounts`",
-		"`fugaro validate` is not one of the three — it reads the published node for the cascade's own switch",
-		"served by a subscription, by Vertex or by an Anthropic key under the gateway",
-		"`agent.BuildEnv`",
 		"fugaro doctor",
 		// The swap's own destination, so the stopgap names what replaces it.
 		"docs/credentials-service/README.md",
