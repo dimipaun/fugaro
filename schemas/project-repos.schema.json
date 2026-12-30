@@ -613,7 +613,8 @@
       "properties": {
         "model": { "type": "string", "maxLength": 100, "pattern": "^\\S*$", "description": "the model this craft's calls use" },
         "max_output_tokens": { "type": "integer", "description": "Accepted and ignored: only the local config's crafts.<craft>.max_output_tokens sets it, and no publish writes it here." },
-        "models": { "type": "array", "items": { "type": "string" }, "description": "Accepted and ignored: only the local config's crafts.<craft>.models sets it, and no publish writes it here." }
+        "models": { "type": "array", "items": { "type": "string" }, "description": "Accepted and ignored: only the local config's crafts.<craft>.models sets it, and no publish writes it here." },
+        "skills": { "type": "array", "items": { "type": "string", "maxLength": 129 }, "description": "The skills the stages of this craft load for every repository of the project, each named as Claude Code lists it; the repository's own list is joined onto this one, the project's first and a name kept once (docs/craft-skills). A list on merge-judge or test-selector is refused: those crafts make one narrow call (R2)." }
       }
     }
   }

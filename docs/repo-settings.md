@@ -336,9 +336,9 @@ The merge rules (design §4):
 |---|---|
 | map (`git`, `git.pr`, `agent`, `agent.models`, a workflow, `image`, `commands`, `rerun_failed`, `resources`, `timeouts`, `rebuild`) | merged key by key, recursively |
 | scalar (string, number, bool, duration) | the narrower layer's value replaces the wider one when the key is present, even as `""`, `0` or `false` |
-| list (`git.pr.labels`, `image.apt`, `image.setup`, `commands.reports`, `cache`, `secrets`, `rebuild.paths`, and any repo-only list) | replaced whole, **never appended**. To add to a template's list, repeat it; `fugaro config show` prints the list that results |
+| list (`git.pr.labels`, `image.apt`, `image.setup`, `commands.reports`, `cache`, `secrets`, `rebuild.paths`, and any repo-only list) | replaced whole, **never appended**. To add to a template's list, repeat it; `fugaro config show` prints the list that results. `agent.crafts.<craft>.skills` is the exception: the project's list and the repository's are **joined**, the project's first |
 | `null` or an empty value (`key:`) | "not set here": the wider layer's value stays. This is today's meaning of null |
-| `[]` | an empty list replaces the wider one, which clears it |
+| `[]` | an empty list replaces the wider one, which clears it. `agent.crafts.<craft>.skills: []` is the exception: it adds nothing to the join and clears nothing from it |
 
 In a version-2 file the six `commands` keys (`build`, `test`, `lint`, `fix`, `render`, `probe`) are lists, so both rules apply to each: a repository's `commands.test` replaces its template's own list, and `[]` on `lint`, `fix`, `render` or `probe` clears a command the template set. `test` needs at least one item; `build` may be left out or `[]` (no build). In a version-1 file the six keys are strings, as they always were.
 
