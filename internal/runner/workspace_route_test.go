@@ -50,7 +50,7 @@ func routeRecord(t *testing.T, r creds.Route) json.RawMessage {
 // leaves behind.
 func TestTheGatewayStopsOnARouteRecordItCannotRead(t *testing.T) {
 	b := admissionRun(t, "github", "acme/app", "enforce", "",
-		`{"version":9,"allow_repos":["github/acme/*"]}`, out4k())
+		`{"version":16,"allow_repos":["github/acme/*"]}`, out4k())
 	// A run the platform started: only a job run is routed at all.
 	b.deps.Local = false
 	b.deps.Project = "aurora"
@@ -91,7 +91,7 @@ func wsAnswer() anthropicfake.Reply {
 
 // routePolicy is the project policy every run here is admitted under: this
 // repository, and nothing else about the route.
-const routePolicy = `{"version":9,"allow_repos":["github/acme/*"]}`
+const routePolicy = `{"version":16,"allow_repos":["github/acme/*"]}`
 
 // TestTheGatewayReadsARecordTheRulesDenyAsNoRecord: the node exists and this run's token may
 // not read it, which is the state of every member until WS22 deploys the rule

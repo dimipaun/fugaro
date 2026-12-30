@@ -119,7 +119,7 @@ func TestRunningDaemonFollowsIssueSync(t *testing.T) {
 		t.Error("a policy that could not be read changed the sync")
 	}
 	f.db.DenyRead("")
-	publishPolicy(t, f.launchBudgetFixture, `{"version":9}`)
+	publishPolicy(t, f.launchBudgetFixture, `{"version":16}`)
 	d.refreshCaps(ctx)
 	if d.tick.Issues.Set() {
 		t.Error("a cleared issue_sync is still read")

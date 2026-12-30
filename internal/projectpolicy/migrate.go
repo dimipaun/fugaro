@@ -55,6 +55,7 @@ var migrators = map[int]migrator{
 	12: migrateV12ToV13,
 	13: migrateV13ToV14,
 	14: migrateV14ToV15,
+	15: migrateV15ToV16,
 }
 
 // tooOld names the versions this Fugaro reads but has no migrator for. The
@@ -188,6 +189,9 @@ func Migratable(v int) bool {
 // the node a publish from this release writes carries `allow_data_to` alone,
 // and a node `fugaro update` migrated in place keeps the member until its next
 // publish.
+//
+// Version 15 is NOT one: its step renames `profiles` to `job_shapes`, and a
+// reader that skipped it would see a node with no job shapes.
 //
 // The retired `pause.mode` switch leaves the node in the same release, and it
 // leaves from the other side of the chain: migrateRetiredPauseSwitch is a step
@@ -1522,6 +1526,37 @@ func migrateV14ToV15(raw json.RawMessage) (json.RawMessage, Change, error) {
 		Changed: "the version field: 14 to 15",
 		Kept:    keptKeys(doc, "version"),
 	}, nil
+}
+
+// migrateV15ToV16 renames the node's top-level `profiles` to `job_shapes`
+// (D5492), key bytes only. A node that already holds `job_shapes` beside it is
+// refused: which of the two admits the runs is not a step's to pick.
+func migrateV15ToV16(raw json.RawMessage) (json.RawMessage, Change, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, Change{}, fmt.Errorf("projectpolicy: the version-15 node is not a JSON object: %w", err)
+	}
+	out, err := writeVersionField(raw, 15, 16)
+	if err != nil {
+		return nil, Change{}, err
+	}
+	ch := Change{From: 15, To: 16, Changed: "the version field: 15 to 16", Kept: keptKeys(doc, "version")}
+	if _, ok := doc["profiles"]; !ok {
+		return out, ch, nil
+	}
+	if _, ok := doc["job_shapes"]; ok {
+		return nil, Change{}, errors.New("projectpolicy: the policy node holds both profiles and job_shapes: remove one by hand")
+	}
+	ks, vs, _, ok := memberBytes(out, "profiles")
+	if !ok {
+		return nil, Change{}, errors.New("projectpolicy: the version-15 node's profiles field could not be located")
+	}
+	// Only space can follow the key's colon, so the last one is the separator.
+	key := bytes.TrimRight(out[ks:ks+bytes.LastIndexByte(out[ks:vs], ':')], " \t\r\n")
+	out = spliceMember(out, ks, ks+len(key), []byte(`"job_shapes"`))
+	ch.Changed += ", and profiles is now job_shapes"
+	ch.Kept = keptKeys(doc, "version", "profiles")
+	return out, ch, nil
 }
 
 // migrateRetiredPauseSwitch is the chain's step for the retired `pause.mode`

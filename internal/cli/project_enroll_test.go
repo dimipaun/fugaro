@@ -475,7 +475,7 @@ func TestProjectSyncNeedsAnAppID(t *testing.T) {
 // listing a repository the removal was asked to take away.
 func TestProjectRemoveRepoStopsAdmittingTheRepo(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
-	publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/app"]}`)
+	publishPolicy(t, f, `{"version":16,"allow_repos":["github/acme/app"]}`)
 	if allow := allowReposOf(t, f.db); !projectpolicy.AdmitRepo(allow, "github/acme/app") {
 		t.Fatalf("allow_repos = %v: the fixture does not start with the repository admitted", allow)
 	}

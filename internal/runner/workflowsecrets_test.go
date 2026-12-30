@@ -318,7 +318,7 @@ func (secretsRoutePolicy) Shared(context.Context) (*projectpolicy.Policy, bool, 
 	p, found, err := projectpolicy.Decode([]byte(`{
 		"version": ` + strconv.Itoa(projectpolicy.Version) + `,
 		"allow_repos": ["` + secretsSlug + `"],
-		"profiles": {"standard": {"provider": "github", "cpu": 1, "memory": "2Gi", "timeout_class": "1h", "allow_repos": ["` + secretsSlug + `"]}},
+		"job_shapes": {"standard": {"provider": "github", "cpu": 1, "memory": "2Gi", "timeout_class": "1h", "allow_repos": ["` + secretsSlug + `"]}},
 		"image_catalog": {"entries": [{"name": "app", "default": true, "source": {"kind": "dockerfile", "repo": "acme/app", "path": ".fugaro/app.Dockerfile"}}]}
 	}`))
 	return p, found, err

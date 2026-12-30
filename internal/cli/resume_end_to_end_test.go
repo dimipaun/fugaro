@@ -508,7 +508,7 @@ func (w *resumeWorld) runsLocally(t *testing.T) *localFakeDocker {
 	w.env.lc.LocalRuns.MaxJobs = 1
 	// The launch is the person's own, not a service's.
 	w.env.identity = nil
-	w.f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["*"],"local_runs":{"mode":"no-secrets"},"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`))
+	w.f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"allow_repos":["*"],"local_runs":{"mode":"no-secrets"},"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`))
 	digest := "sha256:" + strings.Repeat("a", 64)
 	job := gcp.ProfileJobName("standard", joinEntry)
 	w.f.run.SetJob(job, nil, "us-east5-docker.pkg.dev/proj-1234/"+gcp.SharedRegistryRepoID()+"/catalog-"+joinEntry+"@"+digest)

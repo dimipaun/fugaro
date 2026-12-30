@@ -112,7 +112,7 @@ func TestSecretReachAndSettingsAccessHoldPins(t *testing.T) {
 		f := &fakeProjects{keys: map[string]string{projectCanon: "core"}, repoUUIDs: map[string]string{projectCanon: uuid}}
 		useFakeProjects(t, f)
 		lb := newLaunchBudget(t, "enforce")
-		publishPolicy(t, lb, `{"version":9,"allow_repos":["*"],"bitbucket_project_pins":{"workspace-a%2Fcore":"{p1}"}}`)
+		publishPolicy(t, lb, `{"version":16,"allow_repos":["*"],"bitbucket_project_pins":{"workspace-a%2Fcore":"{p1}"}}`)
 		lc := fileEnv(t, lb.cloudFixture).lc
 		cfg := projectSecretConfig(config.AnthropicSecret)
 		lc.Repos, lc.ProjectSecrets = cfg.Repos, cfg.ProjectSecrets

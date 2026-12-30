@@ -587,7 +587,7 @@ func publishSharedNodeAt(t *testing.T, db *gcpfake.RTDB, version int, provider s
 	db.Set(projectpolicy.PathShared(), map[string]any{
 		"version":     version,
 		"allow_repos": repos,
-		"profiles": map[string]any{
+		shapesKey(version): map[string]any{
 			projectpolicy.DefaultProfileName: map[string]any{
 				"provider": provider, "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
 				"allow_repos": repos,

@@ -173,7 +173,9 @@ func routeFactsOf(ctx context.Context, r *initRun, lc *localcfg.Config) (routeFa
 			undone: true,
 		}
 	}
-	policy, found, err := projectPolicyRead(ctx, lc)
+	// The preview checks this stage before the policy stage has migrated the
+	// node, and the answer is kept: a strict read would skip the stage for good.
+	policy, found, err := repoPolicyRead(ctx, lc)
 	if err != nil {
 		// A read that FAILED is not a project that admits nothing: publishing
 		// an all-workspace route over a node nobody could read would send every

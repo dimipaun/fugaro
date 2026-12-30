@@ -56,7 +56,7 @@ func useFakeProjects(t *testing.T, f *fakeProjects) {
 
 const (
 	projectCanon = "bitbucket/" + proxiedRepo
-	corePolicy   = `{"version":9,"allow_repos":["bitbucket/workspace-a/core/*"]}`
+	corePolicy   = `{"version":16,"allow_repos":["bitbucket/workspace-a/core/*"]}`
 )
 
 func projectLaunch(t *testing.T, f *fakeProjects) (string, error) {
@@ -314,7 +314,7 @@ func TestBBProjectsLaunchAsksOnce(t *testing.T) {
 	}
 	useFakeProjects(t, f)
 	lb := newLaunchBudget(t, "enforce")
-	publishPolicy(t, lb, `{"version":9,"allow_repos":["bitbucket/workspace-a/*"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/core/*"],"proxy":true}}`)
+	publishPolicy(t, lb, `{"version":16,"allow_repos":["bitbucket/workspace-a/*"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/core/*"],"proxy":true}}`)
 	err := launchPolicyGates(context.Background(), fileEnv(t, lb.cloudFixture), mustSlug("bitbucket", proxiedRepo), bbContextSpec(names...), "app", false, false, io.Discard)
 	if err != nil || len(f.asked) != 1 || len(f.asked[0]) != 6 {
 		t.Fatalf("%v; asked %v, want one call for all six", err, f.asked)

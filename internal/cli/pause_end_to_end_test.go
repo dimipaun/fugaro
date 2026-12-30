@@ -246,7 +246,7 @@ func (w *pauseWorld) publish(t *testing.T, mutate ...func(node map[string]any)) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		node["profiles"] = map[string]any{"standard": map[string]any{"provider": chainProviderA, "cpu": 2, "memory": "4Gi", "timeout_class": "6h"}}
+		node["job_shapes"] = map[string]any{"standard": map[string]any{"provider": chainProviderA, "cpu": 2, "memory": "4Gi", "timeout_class": "6h"}}
 		node["workflow_images"] = map[string]any{strings.ReplaceAll(key, "/", "%2F"): "app-web"}
 		// The service holds a ticket's job to the repository's own entry
 		// (RS1), so the repository maps to the job its workflow runs in.

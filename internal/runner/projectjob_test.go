@@ -210,7 +210,7 @@ func projectPolicyFor(project, profile string) string {
 // profile pins (projectpolicy.Admits), so a fixture whose run is for a
 // bitbucket repository needs a node whose default profile serves bitbucket.
 func projectPolicyServingProvider(provider, project string) string {
-	return `{"version":9,"allow_repos":` + project + `,"profiles":{"` + projectpolicy.DefaultProfileName +
+	return `{"version":16,"allow_repos":` + project + `,"job_shapes":{"` + projectpolicy.DefaultProfileName +
 		`":{"provider":"` + provider + `",` + profileShape + `}}}`
 }
 
@@ -236,7 +236,7 @@ func projectPolicyNamed(name, project, profile string) string {
 		// The node must define the default profile whatever else it holds.
 		profiles = `"` + projectpolicy.DefaultProfileName + `":{"provider":"github",` + profileShape + `},` + profiles
 	}
-	return `{"version":9,"allow_repos":` + project + `,"profiles":{` + profiles + `}}`
+	return `{"version":16,"allow_repos":` + project + `,"job_shapes":{` + profiles + `}}`
 }
 
 // projectPolicyCloning is projectPolicyFor plus the one clone_urls entry the
@@ -247,8 +247,8 @@ func projectPolicyNamed(name, project, profile string) string {
 // one (projectpolicy's CloneURLs) — so the fixture publishes what a real
 // publish publishes.
 func projectPolicyCloning(project, url string) string {
-	return `{"version":9,"allow_repos":` + project + `,"clone_urls":{"github%2Facme%2Fapp":"` + url + `"},` +
-		`"profiles":{"standard":{"provider":"github",` + profileShape + `}}}`
+	return `{"version":16,"allow_repos":` + project + `,"clone_urls":{"github%2Facme%2Fapp":"` + url + `"},` +
+		`"job_shapes":{"standard":{"provider":"github",` + profileShape + `}}}`
 }
 
 // projectPolicyMapped is projectPolicyFor plus the workflow_images mapping the
@@ -259,8 +259,8 @@ func projectPolicyCloning(project, url string) string {
 // (projectpolicy's WorkflowImages) — so the fixture publishes what a real
 // publish publishes.
 func projectPolicyMapped(project, entry string) string {
-	return `{"version":9,"allow_repos":` + project + `,"workflow_images":{"github%2Facme%2Fapp%2Fapp":"` + entry + `"},` +
-		`"profiles":{"standard":{"provider":"github",` + profileShape + `}}}`
+	return `{"version":16,"allow_repos":` + project + `,"workflow_images":{"github%2Facme%2Fapp%2Fapp":"` + entry + `"},` +
+		`"job_shapes":{"standard":{"provider":"github",` + profileShape + `}}}`
 }
 
 // projectPolicyClass is projectPolicyFor with the standard profile's timeout
@@ -1053,7 +1053,7 @@ func TestProjectJobBindsTheSlugToTheJobsRepository(t *testing.T) {
 // requires every account it lists to cover it — so the two lists here are the
 // same one repository.
 func projectPolicyServing(account string) string {
-	return `{"version":9,"allow_repos":["github/acme/app"],"profiles":{"standard":{"provider":"github",` +
+	return `{"version":16,"allow_repos":["github/acme/app"],"job_shapes":{"standard":{"provider":"github",` +
 		`"claude_accounts":["` + account + `"],"allow_repos":["github/acme/app"],` + profileShape + `}},` +
 		`"accounts":{"` + account + `":{"allow_repos":["github/acme/app"]}}}`
 }
@@ -1106,14 +1106,14 @@ func refusedBeforeTheAgent(t *testing.T, b *bk, rec *runstore.Record, err error,
 // It is the runner's half of the agreement C1 requires (contract.md: the
 // launcher and the runner's candidate logic "must agree name for name").
 func TestDefaultProfileServesEveryForge(t *testing.T) {
-	const legacy = `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
-		`"profiles":{"standard":{"provider":"github",` + profileShape + `},` +
+	const legacy = `{"version":16,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
+		`"job_shapes":{"standard":{"provider":"github",` + profileShape + `},` +
 		`"standard-bitbucket":{"provider":"bitbucket",` + profileShape + `}}}`
 	for _, tc := range []struct {
 		name   string
 		policy string
 	}{
-		{"a profile that names no provider", `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],"profiles":{"standard":{` + profileShape + `}}}`},
+		{"a profile that names no provider", `{"version":16,"allow_repos":["github/acme/*","bitbucket/acme/*"],"job_shapes":{"standard":{` + profileShape + `}}}`},
 		{"a node a release behind wrote", legacy},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1139,7 +1139,7 @@ func TestDefaultProfileServesEveryForge(t *testing.T) {
 	if got := runner.ProjectJobDefaultProfile(nil); got != "" {
 		t.Fatalf("a project that published no policy resolves the default profile %q", got)
 	}
-	none, _, err := projectpolicy.Decode([]byte(`{"version":9,"allow_repos":["github/acme/*"]}`))
+	none, _, err := projectpolicy.Decode([]byte(`{"version":16,"allow_repos":["github/acme/*"]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

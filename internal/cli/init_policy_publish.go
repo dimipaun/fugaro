@@ -711,7 +711,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 			// the reason above them: a publish that fired on those would
 			// rewrite the node on every run without closing the gap it fired
 			// on.
-			out = append(out, policyDrift{Member: "profiles." + name, File: jsonText(profiles[name])})
+			out = append(out, policyDrift{Member: "job_shapes." + name, File: jsonText(profiles[name])})
 		}
 	}
 	// The account-choice keys are compared too — the project's

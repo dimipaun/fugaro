@@ -165,7 +165,7 @@ func TestRunLauncherRunsThePolicyGate(t *testing.T) {
 	ctx := context.Background()
 	// A policy that admits a different repository: what refuses below is the
 	// allow-list and not the budget, which the fixture leaves enforcing.
-	publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/other"]}`)
+	publishPolicy(t, f.launchBudgetFixture, `{"version":16,"allow_repos":["github/acme/other"]}`)
 	l := f.launcher(t)
 	spec := orchestrator.Spec{ItemID: "wi-1", Title: "land the daemon", Repo: "acme/app", Recipe: "standard", Brief: "This is the launch the policy refuses."}
 	const runID = "20261109-101500-abcd"

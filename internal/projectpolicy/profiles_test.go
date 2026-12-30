@@ -13,7 +13,7 @@ import (
 // the minimum the decoder otherwise needs.
 func decodeProfiles(t *testing.T, profiles string) (*Policy, error) {
 	t.Helper()
-	raw := `{"version":` + itoa(Version) + `,"budget":{"mode":"enforce"},"allow_repos":["github/acme/app"],"profiles":` + profiles + `}`
+	raw := `{"version":` + itoa(Version) + `,"budget":{"mode":"enforce"},"allow_repos":["github/acme/app"],"job_shapes":` + profiles + `}`
 	p, found, err := Decode([]byte(raw))
 	if err != nil {
 		return nil, err
@@ -259,7 +259,7 @@ func TestDecodeRefusesAProfileNameWrittenTwice(t *testing.T) {
 	if err == nil {
 		t.Fatal("a profile name written twice was accepted")
 	}
-	for _, want := range []string{"profiles", `"standard"`, "twice"} {
+	for _, want := range []string{"job_shapes", `"standard"`, "twice"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
@@ -304,7 +304,7 @@ func TestDecodeRefusesAProfileMemberWrittenTwice(t *testing.T) {
 			t.Errorf("a profile with %s written twice was accepted", tc.what)
 			continue
 		}
-		for _, want := range []string{"profiles.standard", "twice"} {
+		for _, want := range []string{"job_shapes.standard", "twice"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("the refusal for %s does not say %q: %v", tc.what, want, err)
 			}
@@ -378,7 +378,7 @@ func TestDecodeRefusesARepeatedProfileMember(t *testing.T) {
 			t.Errorf("%s was accepted, read as %+v: a repeated member is decided by the last write with nothing left in the decoded value to refuse", tc.what, p.Profiles["standard"])
 			continue
 		}
-		for _, want := range []string{"profiles.standard", "twice"} {
+		for _, want := range []string{"job_shapes.standard", "twice"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("the refusal for %s does not say %q: %v", tc.what, want, err)
 			}
@@ -462,8 +462,8 @@ func TestProfileAdmitsEveryForge(t *testing.T) {
 }
 
 // TestDecodeProfileErrorsCarryTheirPrefixOnce: a refusal inside the profiles
-// block names its place once ("projectpolicy: profiles.standard..."), not
-// behind a second "projectpolicy: profiles:" the caller used to add.
+// block names its place once ("projectpolicy: job_shapes.standard..."), not
+// behind a second "projectpolicy: job_shapes:" the caller used to add.
 func TestDecodeProfileErrorsCarryTheirPrefixOnce(t *testing.T) {
 	for _, doc := range []string{
 		`{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","Provider":"github"}}`,
@@ -479,8 +479,8 @@ func TestDecodeProfileErrorsCarryTheirPrefixOnce(t *testing.T) {
 		if n := strings.Count(err.Error(), "projectpolicy:"); n != 1 {
 			t.Errorf("%s: the error carries the prefix %d times: %v", doc, n, err)
 		}
-		if !strings.HasPrefix(err.Error(), "projectpolicy: profiles") {
-			t.Errorf("%s: the error does not name the profiles block: %v", doc, err)
+		if !strings.HasPrefix(err.Error(), "projectpolicy: job_shapes") {
+			t.Errorf("%s: the error does not name the job_shapes block: %v", doc, err)
 		}
 	}
 }
@@ -491,7 +491,7 @@ func TestDecodeProfileErrorsCarryTheirPrefixOnce(t *testing.T) {
 func TestAdmitsIntersectsABitbucketTokenProfile(t *testing.T) {
 	p, err := decodeBitbucketNode(t,
 		`"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/repo-a","bitbucket/workspace-a/repo-b"],"proxy":true}`,
-		`"profiles":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":["bitbucket-token"],"allow_repos":["bitbucket/workspace-a/repo-a"]}}`)
+		`"job_shapes":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":["bitbucket-token"],"allow_repos":["bitbucket/workspace-a/repo-a"]}}`)
 	if err != nil {
 		t.Fatal(err)
 	}

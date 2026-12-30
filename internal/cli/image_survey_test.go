@@ -391,7 +391,7 @@ func TestSurveySetupIsTheProjectOwnOrSaysWhyNot(t *testing.T) {
 
 	// A node that was read: its own map and switch, and still no reason.
 	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"image_map":{"acme/app":"go"},"bake_repos":false}`))
+	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"image_map":{"acme/app":"go"},"bake_repos":false}`))
 	doc = surveyDoc(t)
 	if doc.Setup.Unread != "" {
 		t.Errorf("a policy node that was read is reported unread: %q", doc.Setup.Unread)
@@ -402,7 +402,7 @@ func TestSurveySetupIsTheProjectOwnOrSaysWhyNot(t *testing.T) {
 
 	// The node's map without a bake switch: absent means baking, and the
 	// document reports that default rather than leaving the member out.
-	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"image_map":{"acme/app":"go"}}`))
+	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"image_map":{"acme/app":"go"}}`))
 	doc = surveyDoc(t)
 	if !doc.Setup.BakeRepos || doc.Setup.Unread != "" {
 		t.Errorf("setup = %+v, want bake_repos true (a node that states no switch bakes) and no reason", doc.Setup)
@@ -711,7 +711,7 @@ func TestImageSurveyRepoImagesV2(t *testing.T) {
 	f := newBudgetFixture(t, "")
 	surveyStub(t, map[string]map[string]string{"acme/app": {"Dockerfile": "FROM node:20\n"}})
 	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"repo_images":{"github/acme/app":"go","bitbucket/acme/app":"data"}}`))
+	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"repo_images":{"github/acme/app":"go","bitbucket/acme/app":"data"}}`))
 
 	doc, raw := surveyDocOf(t)
 	if doc.Version != 2 {
@@ -745,7 +745,7 @@ func TestImageSurveyLegacyMapV2(t *testing.T) {
 	f := newBudgetFixture(t, "")
 	surveyStub(t, map[string]map[string]string{"acme/app": {"Dockerfile": "FROM node:20\n"}})
 	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"image_map":{"acme/app":"go"}}`))
+	f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"image_map":{"acme/app":"go"}}`))
 
 	doc, _ := surveyDocOf(t)
 	if doc.Version != 2 {

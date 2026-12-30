@@ -33,8 +33,8 @@ func TestLaunchWithNoBaseEntry(t *testing.T) {
 	if lc.ImageCatalog == nil || len(lc.ImageCatalog.Entries) != 1 {
 		t.Fatalf("the fixture lost its catalog: %+v", lc.ImageCatalog)
 	}
-	p, found, err := projectpolicy.Decode([]byte(`{"version":9,"allow_repos":["github/acme/*"],` +
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`))
+	p, found, err := projectpolicy.Decode([]byte(`{"version":16,"allow_repos":["github/acme/*"],` +
+		`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`))
 	if err != nil || !found {
 		t.Fatalf("policy: %v", err)
 	}

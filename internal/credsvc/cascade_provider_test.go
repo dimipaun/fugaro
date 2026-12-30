@@ -130,7 +130,7 @@ func testPolicyDocProvidersWith(credentials string, names ...string) string {
 			`"auth": "bearer", "secret": "`+n+`-secret", "models": ["`+n+`/*"]}`)
 	}
 	return `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 		"accounts": {

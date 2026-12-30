@@ -321,7 +321,7 @@ func (r *psRig) publishPolicy() {
 	r.db.Set(projectpolicy.PathShared(), json.RawMessage(fmt.Sprintf(
 		`{"version":%d,"allow_repos":["*"],"workflow_images":{"bitbucket%%2Facme%%2Fsandbox%%2Fweb":"web-web"},`+
 			`"bitbucket_token":{"allow_repos":["bitbucket/acme/sandbox"],"proxy":true},`+
-			`"profiles":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h"}},"routing":{"claude":{"via":"cascade"}},"budget":{"mode":"enforce","allowed_models":["claude-haiku-4-5","claude-sonnet-5-5"]}}`,
+			`"job_shapes":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h"}},"routing":{"claude":{"via":"cascade"}},"budget":{"mode":"enforce","allowed_models":["claude-haiku-4-5","claude-sonnet-5-5"]}}`,
 		projectpolicy.Version)))
 }
 
@@ -765,7 +765,7 @@ type psPolicy struct{}
 
 func (psPolicy) Shared(context.Context) (*projectpolicy.Policy, bool, error) {
 	p, found, err := projectpolicy.Decode([]byte(fmt.Sprintf(
-		`{"version":%d,"allow_repos":["*"],"profiles":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["bitbucket/acme/sandbox"]}},`+
+		`{"version":%d,"allow_repos":["*"],"job_shapes":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["bitbucket/acme/sandbox"]}},`+
 			`"image_catalog":{"entries":[{"name":"web-web","default":true,"source":{"kind":"dockerfile","repo":"acme/sandbox","path":".fugaro/web.Dockerfile"}}]}}`,
 		projectpolicy.Version)))
 	return p, found, err

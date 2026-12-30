@@ -2683,7 +2683,7 @@ func policyProviders(lc *localcfg.Config) map[string]projectpolicy.Provider {
 	return out
 }
 
-// policyProfiles is the policy's profiles block, built from the operator's
+// policyProfiles is the policy's job_shapes block, built from the operator's
 // config.
 //
 // Each entry is the operator's own carrier, copied whole, for the reason
@@ -4002,7 +4002,7 @@ func policyLines(p *projectpolicy.Policy) map[string]string {
 		"budget.max_run_tokens": fmt.Sprintf("%d", p.Budget.MaxRunTokens),
 		"allow_repos":           fmt.Sprintf("%v", nonNil(p.AllowRepos)),
 		"providers":             strings.Join(slices.Sorted(maps.Keys(p.Providers)), ", "),
-		"profiles":              profilesText(p),
+		"job_shapes":            profilesText(p),
 		"accounts":              accountsText(p),
 		"review_floor":          reviewFloorText(p),
 		"reports_commit":        reportsCommitText(p),

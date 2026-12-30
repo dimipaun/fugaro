@@ -35,6 +35,12 @@ var configMirrorPublished = func(ctx context.Context, lc *localcfg.Config) (*pro
 	if err != nil {
 		return nil, err
 	}
+	// `fugaro update` publishes the project config before it migrates the node.
+	if found {
+		if raw, _, err = projectpolicy.Migrate(raw); err != nil {
+			return nil, err
+		}
+	}
 	return publishedPolicyOf(raw, found)
 }
 

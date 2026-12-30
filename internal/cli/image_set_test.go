@@ -126,7 +126,7 @@ func TestImageSetUnknownEntry(t *testing.T) {
 func TestImageSetSeedsFromTheNode(t *testing.T) {
 	f := newCloudFixture(t)
 	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":11,
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,
 		"image_catalog":{"entries":[{"name":"tools","tags":["node"],"source":{"kind":"inline","inline":"FROM scratch\n"}}]}}`))
 	if out, _, err := execute(t, "image", "set", "tools", "--download", dlKafka+"=sha512:"+dlHex512, "--no-apply"); err != nil {
 		t.Fatalf("%v\n%s", err, out)

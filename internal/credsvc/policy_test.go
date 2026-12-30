@@ -34,7 +34,7 @@ func (g *policyGetter) Get(_ context.Context, path string, out any) (bool, error
 // publishes and this release's own, so a node the database holds one step back
 // is this document with the older number in it.
 func atVersion(doc string, v int) json.RawMessage {
-	return json.RawMessage(strings.Replace(doc, `"version": 9`, `"version": `+strconv.Itoa(v), 1))
+	return json.RawMessage(strings.Replace(doc, `"version": 16`, `"version": `+strconv.Itoa(v), 1))
 }
 
 // TestRTDBPolicyServesThisReleasesNodeAndTheOneBehindIt: this service is

@@ -143,7 +143,7 @@ func newJoinWorldOn(t *testing.T, f *cloudFixture, open func(*testing.T, *cloudF
 	// answers a repository's entry (repoEntriesFor) and the launcher a
 	// workflow's, and only a workflow the mapping does not name is one they
 	// answer alike.
-	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["*"],"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`))
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"allow_repos":["*"],"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`))
 	f.run.AddJob(gcp.ProfileJobName("standard", joinEntry), "2", "4Gi")
 	f.run.SetJobTimeout(gcp.ProfileJobName("standard", joinEntry), projectJobTimeout+backend.TaskTimeoutSlack)
 	w.env = open(t, f)
@@ -968,7 +968,7 @@ func TestLaunchEndToEndRepostCannotStartTwice(t *testing.T) {
 func TestLaunchEndToEndWorkflowPinnedEntry(t *testing.T) {
 	const pinned = "pinned"
 	w := newJoinWorld(t)
-	w.f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["*"],"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}},"workflow_images":{"github/acme/app/web":"`+pinned+`"}}`))
+	w.f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":16,"allow_repos":["*"],"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}},"workflow_images":{"github/acme/app/web":"`+pinned+`"}}`))
 	job := gcp.ProfileJobName("standard", pinned)
 	w.f.run.AddJob(job, "2", "4Gi")
 	w.f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)

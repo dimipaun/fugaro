@@ -750,15 +750,9 @@ func TestImagesStageSkipsASharedRepo(t *testing.T) {
 // step submits and bills the per-repository builds the same run's repository
 // stage has stopped applying for: one decision read two ways inside one run.
 //
-// The two versions are both real states and only the second one is refused by
-// the strict read: ReadsVersion accepts a node one shape-free step behind (step
-// 9 is shape-free, projectpolicy's shapeFreeSteps), so a one-behind node is
-// read member for member by both reads and the subtest above it passes either
-// way; two versions back is the state the carry exists for (ShapeFreeFloor up)
-// and the one a strict read turns into a refusal. Mutation (run, restore): read
-// the node with nodePolicy here rather than repoPolicyRead and the two-versions
-// subtest fails on both counts — a Cloud Build for api and a job patch for app —
-// while the one-version subtest and TestImagesStageSkipsASharedRepo still pass.
+// Both versions are real states, and the strict read refuses both since version
+// 16 (its step renames a member). Mutation: read the node with nodePolicy here
+// rather than repoPolicyRead — a Cloud Build for api and a job patch for app.
 func TestImagesStageSkipsASharedRepoBehind(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

@@ -298,7 +298,7 @@ func TestPolicyCarriesBitbucketAPIRoots(t *testing.T) {
 		t.Errorf("trimmed root = %q", got)
 	}
 	// No block at all is an empty list, never an error.
-	p, err = decodeBitbucketNode(t, `"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`)
+	p, err = decodeBitbucketNode(t, `"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`)
 	if err != nil {
 		t.Fatalf("a node without bitbucket_api_roots was refused: %v", err)
 	}

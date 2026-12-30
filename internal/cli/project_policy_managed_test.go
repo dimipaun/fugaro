@@ -792,7 +792,7 @@ func TestPolicyPublishManagedRefusesAChangedBaseBranch(t *testing.T) {
 // profiles: a job profile's size is what every run of it is given, so a raised
 // cpu is more compute spent in the project's name, and no rule reads it.
 func TestPolicyPublishManagedRefusesAChangedProfile(t *testing.T) {
-	refusedMemberChange(t, "profiles", "profiles:\n  standard: { cpu: 1, memory: 512Mi }\n",
+	refusedMemberChange(t, "job_shapes", "profiles:\n  standard: { cpu: 1, memory: 512Mi }\n",
 		rewriteWith("profiles:\n  standard: { cpu: 2, memory: 512Mi }\n"))
 }
 

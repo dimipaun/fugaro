@@ -214,7 +214,7 @@ type Policy struct {
 	// that selects one is then refused at run start rather than run on
 	// something else. validProfiles holds the block to the rule that makes that
 	// safe — a block that is present must define the default.
-	Profiles map[string]Profile `json:"profiles,omitempty"`
+	Profiles map[string]Profile `json:"job_shapes,omitempty"`
 
 	// Accounts are the project's Claude accounts, keyed by account name (D3,
 	// design project-named-oauth-tokens §4.1): which repositories each
@@ -1012,7 +1012,7 @@ type Policy struct {
 var KnownTopLevelKeys = map[string]bool{
 	"version": true, "budget": true, "allow_repos": true,
 	"providers": true, "model_prices": true, "routing": true,
-	"profiles": true, "clone_urls": true, "accounts": true,
+	"job_shapes": true, "clone_urls": true, "accounts": true,
 	"credentials": true, "base_branch": true,
 	"bitbucket_token": true, "bitbucket_tokens": true, "bitbucket_api_roots": true, "bitbucket_project_pins": true,
 	"review_floor": true, "verifier_accounts": true,
@@ -2251,6 +2251,13 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 	if p.Version != Version && !ReadsVersion(p.Version) {
 		return nil, true, &VersionError{Found: p.Version, Understood: Version}
 	}
+	// The retired key, in any case, would otherwise be one more unknown key and
+	// the node one with no job shapes.
+	for _, n := range names {
+		if strings.EqualFold(n, "profiles") {
+			return nil, true, errors.New("projectpolicy: profiles is now job_shapes: rename the key in the policy node")
+		}
+	}
 
 	if braw, ok := doc["base_branch"]; ok && !IsNull(braw) {
 		if err := json.Unmarshal(braw, &p.BaseBranch); err != nil {
@@ -2713,7 +2720,7 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			}
 		}
 	}
-	// The Bitbucket block is judged *before* the profiles block, and the
+	// The Bitbucket block is judged *before* the job_shapes block, and the
 	// profiles against it: a profile that mounts the token admits a subset of
 	// this block's repositories, which is a property of the two together, and
 	// the profiles are the side that may not widen it. Reading them the other
@@ -2745,9 +2752,9 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		}
 		p.BitbucketTokens = tokens
 	}
-	if fraw, ok := doc["profiles"]; ok && !IsNull(fraw) {
+	if fraw, ok := doc["job_shapes"]; ok && !IsNull(fraw) {
 		// decodeProfileBlock's errors name their place themselves
-		// ("projectpolicy: profiles.<name>..."), so they are returned as they are.
+		// ("projectpolicy: job_shapes.<name>..."), so they are returned as they are.
 		ps, err := decodeProfileBlock(fraw)
 		if err != nil {
 			return nil, true, err
@@ -3607,7 +3614,7 @@ func sortedStringKeys[V any](m map[string]V) []string {
 	return out
 }
 
-// decodeProfileBlock reads the profiles block off the node, refusing a key inside
+// decodeProfileBlock reads the job_shapes block off the node, refusing a key inside
 // an entry this Fugaro does not know. A profile is what a job is deployed as, so
 // a misspelt key is not a dropped field: a misspelt memory would deploy the job
 // at the default. The node tolerates unknown *top-level* keys so a newer
@@ -3626,33 +3633,33 @@ func sortedStringKeys[V any](m map[string]V) []string {
 func decodeProfileBlock(raw json.RawMessage) (map[string]Profile, error) {
 	names, err := objectMemberNames(raw)
 	if err != nil {
-		return nil, fmt.Errorf("projectpolicy: profiles: %w", err)
+		return nil, fmt.Errorf("projectpolicy: job_shapes: %w", err)
 	}
-	if err := checkNoDuplicateNames("profiles", names); err != nil {
+	if err := checkNoDuplicateNames("job_shapes", names); err != nil {
 		return nil, fmt.Errorf("projectpolicy: %w", err)
 	}
 	var entries map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &entries); err != nil {
-		return nil, fmt.Errorf("projectpolicy: profiles: %w", err)
+		return nil, fmt.Errorf("projectpolicy: job_shapes: %w", err)
 	}
 	out := make(map[string]Profile, len(entries))
 	for _, name := range sortedProfileNames(entries) {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(entries[name], &fields); err != nil {
-			return nil, fmt.Errorf("projectpolicy: profiles.%s: %w", name, err)
+			return nil, fmt.Errorf("projectpolicy: job_shapes.%s: %w", name, err)
 		}
 		for _, k := range config.RetiredJobProfileKeys {
 			delete(fields, k)
 		}
 		kept, err := json.Marshal(fields)
 		if err != nil {
-			return nil, fmt.Errorf("projectpolicy: profiles.%s: %w", name, err)
+			return nil, fmt.Errorf("projectpolicy: job_shapes.%s: %w", name, err)
 		}
 		dec := json.NewDecoder(bytes.NewReader(kept))
 		dec.DisallowUnknownFields()
 		var pr Profile
 		if err := dec.Decode(&pr); err != nil {
-			return nil, fmt.Errorf("projectpolicy: profiles.%s: %w", name, err)
+			return nil, fmt.Errorf("projectpolicy: job_shapes.%s: %w", name, err)
 		}
 		if err := checkWrittenProfileFields(name, entries[name]); err != nil {
 			return nil, err
@@ -3716,14 +3723,14 @@ func checkWrittenProfileFields(name string, raw json.RawMessage) error {
 	// repeat the same way (checkNoDuplicateNames).
 	names, err := objectMemberNames(raw)
 	if err != nil {
-		return fmt.Errorf("projectpolicy: profiles.%s: %w", name, err)
+		return fmt.Errorf("projectpolicy: job_shapes.%s: %w", name, err)
 	}
-	if err := checkNoDuplicateNames("profiles."+name, names); err != nil {
+	if err := checkNoDuplicateNames("job_shapes."+name, names); err != nil {
 		return fmt.Errorf("projectpolicy: %w", err)
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
-		return fmt.Errorf("projectpolicy: profiles.%s: %w", name, err)
+		return fmt.Errorf("projectpolicy: job_shapes.%s: %w", name, err)
 	}
 	for _, member := range memberNames(fields) {
 		known := spelledMember(profileMembers, member)
@@ -3734,9 +3741,9 @@ func checkWrittenProfileFields(name string, raw json.RawMessage) error {
 			// Unreachable through Decode: decodeProfileBlock decodes the entry
 			// with DisallowUnknownFields first, so a name no member answers to
 			// is refused there. Kept so this function holds on its own too.
-			return fmt.Errorf("projectpolicy: profiles.%s: unknown field %q", name, member)
+			return fmt.Errorf("projectpolicy: job_shapes.%s: unknown field %q", name, member)
 		}
-		return fmt.Errorf("projectpolicy: profiles.%s.%s: a profile's members are spelled as fugaro.yaml spells them — write %s. A name that differs only in case is read by the decoder and not by this document's own checks", name, member, known)
+		return fmt.Errorf("projectpolicy: job_shapes.%s.%s: a profile's members are spelled as fugaro.yaml spells them — write %s. A name that differs only in case is read by the decoder and not by this document's own checks", name, member, known)
 	}
 	return nil
 }
@@ -4136,11 +4143,11 @@ func objectMemberNames(raw json.RawMessage) ([]string, error) {
 // same key twice, and a caller naming the keys reads them as a set rather than
 // as a count of profile objects.
 //
-// A node with no profiles block, a null one, or a profiles block with none of
+// A node with no job_shapes block, a null one, or a job_shapes block with none of
 // the keys comes back unchanged with no names, so a caller rewrites only a
 // node that carries one.
 func RemoveRetiredProfileKeys(raw json.RawMessage) (json.RawMessage, []string, error) {
-	start, end, ok := memberValueSpan(raw, "profiles")
+	start, end, ok := memberValueSpan(raw, "job_shapes")
 	if !ok {
 		return raw, nil, nil
 	}
@@ -4159,18 +4166,18 @@ func RemoveRetiredProfileKeys(raw json.RawMessage) (json.RawMessage, []string, e
 }
 
 // RemoveProfiles returns the published node raw with the named profiles taken
-// out of its profiles block in place, and the names it removed. Every other
+// out of its job_shapes block in place, and the names it removed. Every other
 // byte is kept and the version is left alone, as RemoveRetiredProfileKeys does.
 // DefaultProfileName is never removed: every node with profiles defines it.
 func RemoveProfiles(raw json.RawMessage, names []string) (json.RawMessage, []string, error) {
 	names = slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == DefaultProfileName })
-	start, end, ok := memberValueSpan(raw, "profiles")
+	start, end, ok := memberValueSpan(raw, "job_shapes")
 	if !ok || len(names) == 0 || IsNull(raw[start:end]) {
 		return raw, nil, nil
 	}
 	out, met, err := stripObjectMembers(raw[start:end], names)
 	if err != nil {
-		return raw, nil, fmt.Errorf("projectpolicy: profiles: %w", err)
+		return raw, nil, fmt.Errorf("projectpolicy: job_shapes: %w", err)
 	}
 	if len(met) == 0 {
 		return raw, nil, nil
@@ -4192,34 +4199,34 @@ func distinctStrings(s []string) []string {
 	return out
 }
 
-// stripProfileKeys rewrites the profiles block: every profile object loses
+// stripProfileKeys rewrites the job_shapes block: every profile object loses
 // config.RetiredJobProfileKeys, and every profile name, every kept member and the block's
 // own bytes are kept as the document wrote them.
 func stripProfileKeys(block []byte) ([]byte, []string, error) {
 	dec := json.NewDecoder(bytes.NewReader(block))
 	tok, err := dec.Token()
 	if err != nil {
-		return nil, nil, fmt.Errorf("projectpolicy: the profiles block is not readable: %w", err)
+		return nil, nil, fmt.Errorf("projectpolicy: the job_shapes block is not readable: %w", err)
 	}
 	if d, isDelim := tok.(json.Delim); !isDelim || d != '{' {
-		return nil, nil, errors.New("projectpolicy: the profiles block is not an object")
+		return nil, nil, errors.New("projectpolicy: the job_shapes block is not an object")
 	}
 	out := append([]byte(nil), block[:dec.InputOffset()]...)
 	prev := int(dec.InputOffset())
 	var removed []string
 	for dec.More() {
 		if _, err := dec.Token(); err != nil { // the profile's name
-			return nil, nil, fmt.Errorf("projectpolicy: the profiles block is not readable: %w", err)
+			return nil, nil, fmt.Errorf("projectpolicy: the job_shapes block is not readable: %w", err)
 		}
 		keyEnd := int(dec.InputOffset())
 		var v json.RawMessage
 		if err := dec.Decode(&v); err != nil {
-			return nil, nil, fmt.Errorf("projectpolicy: the profiles block is not readable: %w", err)
+			return nil, nil, fmt.Errorf("projectpolicy: the job_shapes block is not readable: %w", err)
 		}
 		valEnd := int(dec.InputOffset())
 		keyStart := prev + bytes.IndexByte(block[prev:keyEnd], '"')
 		if keyStart < prev {
-			return nil, nil, errors.New("projectpolicy: the profiles block has a member without a name")
+			return nil, nil, errors.New("projectpolicy: the job_shapes block has a member without a name")
 		}
 		valStart := valEnd
 		if colon := bytes.IndexByte(block[keyEnd:valEnd], ':'); colon >= 0 {
@@ -4233,7 +4240,7 @@ func stripProfileKeys(block []byte) ([]byte, []string, error) {
 		if len(value) > 0 && value[0] == '{' {
 			stripped, names, err := stripObjectMembers(value, config.RetiredJobProfileKeys)
 			if err != nil {
-				return nil, nil, fmt.Errorf("projectpolicy: profiles: %w", err)
+				return nil, nil, fmt.Errorf("projectpolicy: job_shapes: %w", err)
 			}
 			removed = append(removed, names...)
 			out = append(out, stripped...)
@@ -4243,7 +4250,7 @@ func stripProfileKeys(block []byte) ([]byte, []string, error) {
 		prev = valEnd
 	}
 	if _, err := dec.Token(); err != nil { // the closing brace
-		return nil, nil, fmt.Errorf("projectpolicy: the profiles block is not readable: %w", err)
+		return nil, nil, fmt.Errorf("projectpolicy: the job_shapes block is not readable: %w", err)
 	}
 	out = append(out, block[prev:]...)
 	return out, removed, nil

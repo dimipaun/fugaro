@@ -696,6 +696,11 @@ func (e *initEngine) profileProviderGoes(ctx context.Context, db *rtdb.Client) b
 	if err != nil || !found {
 		return false
 	}
+	// The removal reads the node the policy stage leaves, so the node every
+	// installation holds here is carried forward first.
+	if raw, _, err = projectpolicy.Migrate(raw); err != nil {
+		return false
+	}
 	_, removed, err := projectpolicy.RemoveRetiredProfileKeys(raw)
 	return err == nil && slices.Contains(removed, "provider")
 }

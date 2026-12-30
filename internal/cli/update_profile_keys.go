@@ -153,7 +153,7 @@ func withoutRetiredProfileKeys(raw json.RawMessage, gone []string) (json.RawMess
 		return nil, nil, err
 	}
 	for _, name := range names {
-		removed = append(removed, "profiles."+name)
+		removed = append(removed, "job_shapes."+name)
 	}
 	return out, removed, nil
 }

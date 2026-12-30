@@ -49,7 +49,7 @@ func TestLaunchLadderRebaseFollowsUp(t *testing.T) {
 
 func TestLaunchLadderEscalateNamesTheEngine(t *testing.T) {
 	f, l, req := ladderFixture(t)
-	publishPolicy(t, f.launchBudgetFixture, withLaunchJob(`{"version":9,"allow_repos":["*"],`+engineCatalog+`}`))
+	publishPolicy(t, f.launchBudgetFixture, withLaunchJob(`{"version":16,"allow_repos":["*"],`+engineCatalog+`}`))
 	req.Recipe, req.Engine = orchestrator.RecipeEscalate, "fast"
 	if err := l.LaunchLadder(context.Background(), req); err != nil {
 		t.Fatal(err)

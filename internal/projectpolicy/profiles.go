@@ -135,11 +135,11 @@ func validProfiles(profiles map[string]Profile) error {
 		// A block that carries nothing defines nothing — not even the profile
 		// every workflow defaults to. Leaving the key out is how a policy says
 		// it sets no profile at all.
-		return fmt.Errorf("projectpolicy: profiles: a profiles block must define %s; leave the block out to set no profile", DefaultProfileName)
+		return fmt.Errorf("projectpolicy: job_shapes: a job_shapes block must define %s; leave the block out to set no profile", DefaultProfileName)
 	}
 	for _, name := range profileMapNames(profiles) {
 		pr := profiles[name]
-		at := fmt.Sprintf("projectpolicy: profiles.%s", name)
+		at := fmt.Sprintf("projectpolicy: job_shapes.%s", name)
 		if err := ValidProfileName(name); err != nil {
 			return fmt.Errorf("%s: %w", at, err)
 		}
@@ -152,7 +152,7 @@ func validProfiles(profiles map[string]Profile) error {
 		}
 	}
 	if _, ok := profiles[DefaultProfileName]; !ok {
-		return fmt.Errorf("projectpolicy: profiles: %s must be defined: it is the profile every workflow that names none runs on", DefaultProfileName)
+		return fmt.Errorf("projectpolicy: job_shapes: %s must be defined: it is the profile every workflow that names none runs on", DefaultProfileName)
 	}
 	return nil
 }

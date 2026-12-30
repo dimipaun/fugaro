@@ -255,7 +255,13 @@ import (
 // accountOf) — so it keeps its bytes while `fugaro update`'s policy stage moves
 // it in place, and the member it carries there is the one a publish from this
 // release stops writing.
-const Version = 15
+//
+// Version 16 (rename-profile, D5492 of docs/rename-profile/reconciliation.md)
+// renames the node's `profiles` to `job_shapes`. **The step from 15 is not
+// shape-free**: a reader that tolerated a version-15 node would find no job
+// shapes in it, so a strict read refuses one until `fugaro update` migrates it,
+// and a version-16 node that says `profiles` is refused by name.
+const Version = 16
 
 // VersionSince names, for each policy version, the fugaro release that
 // introduced it: 1 is the model itself (0.8.0, internal/cli's policySince), 2
@@ -267,9 +273,10 @@ const Version = 15
 // (0.26.0), 11 the version an identity-issuing installation publishes
 // (0.30.0), 12 the version that carries the pause switch (0.36.0), 13 the
 // version that makes the pause an on-exhausted list (0.38.0), 14 the version
-// whose account reach may be a workspace pattern (0.40.0) and 15 the version
-// whose account record states allow_data_to alone (0.41.0). It sits beside
-// Version because a bump of Version adds its row in the same change
+// whose account reach may be a workspace pattern (0.40.0), 15 the version
+// whose account record states allow_data_to alone (0.41.0) and 16 the version
+// that says job_shapes (0.53.0). It sits beside Version because a bump of
+// Version adds its row in the same change
 // (TestVersionSinceCoversEveryVersion fails until it does), and it is
 // read by every message about a node *ahead* of its reader (SkewSentence, so
 // the launch gate, the CLI's other reads, `fugaro project policy`, doctor and
@@ -297,6 +304,7 @@ var VersionSince = map[int]string{
 	13: "0.38.0",
 	14: "0.40.0",
 	15: "0.41.0",
+	16: "0.53.0",
 }
 
 // VersionRelease is the release that introduced policy version v, and false

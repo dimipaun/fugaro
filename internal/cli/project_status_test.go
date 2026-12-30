@@ -213,7 +213,7 @@ func jobGrantFixture(t *testing.T, yaml string, extra map[string]string, mapping
 	})
 	viewCatalogNodeBase(t, f.db, []string{"github/acme/app"}, "")
 	node, _ := f.db.Value(projectpolicy.PathShared()).(map[string]any)
-	node["profiles"] = map[string]any{
+	node["job_shapes"] = map[string]any{
 		"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "4Gi", "timeout_class": "6h"},
 		"other":    map[string]any{"provider": "github", "cpu": 2, "memory": "4Gi", "timeout_class": "6h"},
 	}

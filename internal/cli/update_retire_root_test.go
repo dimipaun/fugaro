@@ -424,7 +424,7 @@ func publishProfilesNode(t *testing.T, db *gcpfake.RTDB, version int, proxy bool
 			pr["allow_repos"] = list
 		}
 	}
-	node := map[string]any{"version": version, "allow_repos": repos, "profiles": profiles}
+	node := map[string]any{"version": version, "allow_repos": repos, shapesKey(version): profiles}
 	if proxy {
 		node["bitbucket_token"] = map[string]any{"allow_repos": repos, "proxy": true}
 	}

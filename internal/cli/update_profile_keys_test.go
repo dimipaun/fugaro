@@ -123,7 +123,7 @@ func publishedProfiles(t *testing.T, r *convergeRig) map[string]map[string]json.
 		t.Fatal(err)
 	}
 	var profiles map[string]map[string]json.RawMessage
-	if raw, ok := top["profiles"]; ok {
+	if raw, ok := top["job_shapes"]; ok {
 		if err := json.Unmarshal(raw, &profiles); err != nil {
 			t.Fatal(err)
 		}
@@ -137,7 +137,7 @@ func publishedProfiles(t *testing.T, r *convergeRig) map[string]map[string]json.
 func releaseNNode(t *testing.T) json.RawMessage {
 	t.Helper()
 	node := currentNode()
-	node["profiles"] = map[string]any{
+	node["job_shapes"] = map[string]any{
 		projectpolicy.DefaultProfileName: map[string]any{
 			"provider":        "github",
 			"cpu":             1,
@@ -319,7 +319,7 @@ const forgeDefaultsYAML = "profiles:\n" +
 // forgeDefaultsNode is the node that release published for that config.
 func forgeDefaultsNode() map[string]any {
 	n := currentNode()
-	n["profiles"] = map[string]any{
+	n["job_shapes"] = map[string]any{
 		"standard":           map[string]any{"provider": "github", "cpu": 1, "memory": "2Gi"},
 		"standard-bitbucket": map[string]any{"provider": "bitbucket", "cpu": 1, "memory": "2Gi"},
 	}
@@ -507,7 +507,7 @@ func TestUpdateRemovesRetiredKeysFromFlowStyleProfile(t *testing.T) {
 func TestUpdateRetiredProfileKeysWriteNothingElse(t *testing.T) {
 	node := forgeDefaultsNode()
 	node["a_later_release_key"] = map[string]any{"kept": true}
-	profiles := node["profiles"].(map[string]any)
+	profiles := node["job_shapes"].(map[string]any)
 	profiles["standard"].(map[string]any)["claude_accounts"] = []any{"default"}
 	profiles["standard"].(map[string]any)["a_later_profile_key"] = "kept"
 	profiles["big"] = map[string]any{"cpu": 4, "memory": "8Gi", "secrets": []any{"deploy-key"}}
@@ -528,7 +528,7 @@ func TestUpdateRetiredProfileKeysWriteNothingElse(t *testing.T) {
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("the written node does not parse: %v\n%s", err, out)
 	}
-	wantProfiles := want["profiles"].(map[string]any)
+	wantProfiles := want["job_shapes"].(map[string]any)
 	delete(wantProfiles, "standard-bitbucket")
 	for _, pr := range wantProfiles {
 		for _, key := range config.RetiredJobProfileKeys {
@@ -538,7 +538,44 @@ func TestUpdateRetiredProfileKeysWriteNothingElse(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("the written node differs from the read node by more than the retired keys and profiles.standard-bitbucket:\ngot  %s\nwant %v", out, want)
 	}
-	if !slices.Contains(removed, "profiles.standard-bitbucket") || !slices.Contains(removed, "claude_accounts") {
+	if !slices.Contains(removed, "job_shapes.standard-bitbucket") || !slices.Contains(removed, "claude_accounts") {
 		t.Errorf("removed = %v, want the profile and the retired keys named", removed)
+	}
+}
+
+// version15Node is currentNode as release 0.52.0 published it: its one job
+// shape is under profiles, with a retired provider on it.
+func version15Node() map[string]any {
+	n := currentNode()
+	n["version"] = 15
+	n["profiles"] = map[string]any{"standard": map[string]any{"provider": "github", "cpu": 1, "memory": "2Gi"}}
+	return n
+}
+
+// TestProfileProviderGoesOnAVersion15Node: the in-flight line is asked before
+// the policy stage, so the node it reads still says profiles.
+func TestProfileProviderGoesOnAVersion15Node(t *testing.T) {
+	r := newConvergeRig(t, version15Node())
+	e := rigEngine(t, r.initRig, &initOptions{door: updateDoor.name})
+	_, db, err := budgetDBFor(t.Context(), e.lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !e.profileProviderGoes(t.Context(), db) {
+		t.Error("the update takes a profile's provider off a version-15 node and does not say so")
+	}
+}
+
+// TestEnginesMoveReadsAVersion15Node: the stage runs before the policy stage
+// migrates the node (R11).
+func TestEnginesMoveReadsAVersion15Node(t *testing.T) {
+	r := newConvergeRig(t, version15Node())
+	e := rigEngine(t, r.initRig, &initOptions{door: updateDoor.name})
+	p, err := (&enginesMoveStage{e: e}).publishedNode(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := p.Profiles["standard"]; !ok {
+		t.Errorf("the node read has job shapes %v, want standard", p.ProfileNames())
 	}
 }

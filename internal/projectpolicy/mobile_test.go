@@ -17,7 +17,7 @@ import (
 // node the runs and the pairing route read, so every fixture here is a node and
 // not a bare block.
 func mobileNode(block string) []byte {
-	return []byte(`{"version": 15, "budget": {"mode": "observe"}, "mobile": ` + block + `}`)
+	return []byte(`{"version": 16, "budget": {"mode": "observe"}, "mobile": ` + block + `}`)
 }
 
 // TestProjectPolicyMobileDefaults pins the value `fugaro update` publishes when
@@ -134,8 +134,8 @@ func TestProjectPolicyMobileDefaultsRoundTrip(t *testing.T) {
 // stores nothing in the identity project.
 func TestProjectPolicyMobileAbsentBlockIsOff(t *testing.T) {
 	for _, tc := range []struct{ name, node string }{
-		{name: "no member at all", node: `{"version": 10, "budget": {"mode": "observe"}}`},
-		{name: "a written null", node: `{"version": 10, "mobile": null}`},
+		{name: "no member at all", node: `{"version": 16, "budget": {"mode": "observe"}}`},
+		{name: "a written null", node: `{"version": 16, "mobile": null}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, found, err := Decode([]byte(tc.node))
@@ -280,7 +280,7 @@ func TestProjectPolicyMobileCrashReportsHoldsTheSwitch(t *testing.T) {
 		t.Fatalf("MobileCrashReportsKey = %q: the key's spelling is the node's, and this test writes nodes with it", MobileCrashReportsKey)
 	}
 	crashNode := func(key string) []byte {
-		return []byte(`{"version": 10, "budget": {"mode": "observe"}, "mobile": {"enabled": true}, "mobile_crash_reports": ` + key + `}`)
+		return []byte(`{"version": 16, "budget": {"mode": "observe"}, "mobile": {"enabled": true}, "mobile_crash_reports": ` + key + `}`)
 	}
 	for _, tc := range []struct {
 		name string
@@ -306,8 +306,8 @@ func TestProjectPolicyMobileCrashReportsHoldsTheSwitch(t *testing.T) {
 	// A node that carries no key at all, and one whose value is null: both are
 	// the absent switch, and both answer off.
 	for _, node := range []string{
-		`{"version": 10, "budget": {"mode": "observe"}, "mobile": {"enabled": true}}`,
-		`{"version": 10, "budget": {"mode": "observe"}, "mobile": {"enabled": true}, "mobile_crash_reports": null}`,
+		`{"version": 16, "budget": {"mode": "observe"}, "mobile": {"enabled": true}}`,
+		`{"version": 16, "budget": {"mode": "observe"}, "mobile": {"enabled": true}, "mobile_crash_reports": null}`,
 	} {
 		p, found, err := Decode([]byte(node))
 		if err != nil || !found || p == nil {
@@ -426,8 +426,8 @@ func TestProjectPolicyMobileCrashReportsToleratedByAReaderThatPredatesIt(t *test
 // (P8), which is what keeps an update safe with runs in flight
 // (docs/design/update-in-flight.md).
 func TestProjectPolicyMobileToleratedByAReaderThatPredatesIt(t *testing.T) {
-	if Version != 15 {
-		t.Fatalf("the policy Version is %d, and this test's node is written for 15: update both together, deliberately", Version)
+	if Version != 16 {
+		t.Fatalf("the policy Version is %d, and this test's node is written for 16: update both together, deliberately", Version)
 	}
 	raw := mobileNode(`{"enabled": true, "strict_new_device": true, "max_auth_age": "6h"}`)
 	p, found, err := Decode(raw)
@@ -638,7 +638,7 @@ func TestProjectPolicyMobileCompactionThresholdHoldsTheThreshold(t *testing.T) {
 		t.Fatalf("MobileCompactionThresholdKey = %q: the key's spelling is the node's, and this test writes nodes with it", MobileCompactionThresholdKey)
 	}
 	thresholdNode := func(key string) []byte {
-		return []byte(`{"version": 10, "budget": {"mode": "observe"}, "mobile": {"enabled": true}, "mobile_compaction_threshold": ` + key + `}`)
+		return []byte(`{"version": 16, "budget": {"mode": "observe"}, "mobile": {"enabled": true}, "mobile_compaction_threshold": ` + key + `}`)
 	}
 	for _, tc := range []struct {
 		name string
@@ -666,8 +666,8 @@ func TestProjectPolicyMobileCompactionThresholdHoldsTheThreshold(t *testing.T) {
 	// the absent threshold, and both mean no automatic compaction — the
 	// default, not a value this Fugaro invented.
 	for _, node := range []string{
-		`{"version": 10, "budget": {"mode": "observe"}, "mobile": {"enabled": true}}`,
-		`{"version": 10, "budget": {"mode": "observe"}, "mobile": {"enabled": true}, "mobile_compaction_threshold": null}`,
+		`{"version": 16, "budget": {"mode": "observe"}, "mobile": {"enabled": true}}`,
+		`{"version": 16, "budget": {"mode": "observe"}, "mobile": {"enabled": true}, "mobile_compaction_threshold": null}`,
 	} {
 		p, found, err := Decode([]byte(node))
 		if err != nil || !found || p == nil {

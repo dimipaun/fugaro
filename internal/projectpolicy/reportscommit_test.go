@@ -34,7 +34,7 @@ func TestAReportsCommitNodeWithoutTheMemberDesignatesNothing(t *testing.T) {
 		{"a node of the release behind", []byte(`{"version": 9, "allow_repos": ["github/acme/app"]}`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, found, err := Decode(tc.raw)
+			p, found, err := DecodeCarriedForward(tc.raw)
 			if err != nil || !found || p == nil {
 				t.Fatalf("Decode = (%v, %v, %v), want the node read", p, found, err)
 			}

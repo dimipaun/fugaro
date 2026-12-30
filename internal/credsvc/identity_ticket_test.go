@@ -811,14 +811,14 @@ func rs1Catalog(marked bool) string {
 // admitted for a repository the policy really gives a profile job.
 func rs1PolicyNode(mapping string, catalogMarked bool) string {
 	return `{
-			"version": 9,
+			"version": 16,
 			"budget": ` + testBudgetDoc + `,
 			"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
 			"accounts": {
 				"default": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]}
 			},
 			"credentials": {"fallback": "auto"},
-			"profiles": {
+			"job_shapes": {
 				"standard": ` + rs1ProfileDoc("github", testRepo) + `,
 				"strict": ` + rs1ProfileDoc("github", testRepo) + `,
 				"elsewhere": ` + rs1ProfileDoc("bitbucket", "bitbucket/"+testRepoPath) + `

@@ -215,9 +215,9 @@ type abLaunchFixture struct {
 // abLaunchPolicy is the policy the fixture publishes: one github profile, every
 // acme repository admitted and the mapping that places acme/app's web workflow
 // on its job.
-const abLaunchPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
+const abLaunchPolicy = `{"version":16,"allow_repos":["github/acme/*"],` +
 	`"workflow_images":{"github%2Facme%2Fapp%2Fweb":"app-web"},` +
-	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
+	`"job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 
 // abLaunchRepoYAML is the checkout's fugaro.yaml: the layer's web profile as the web workflow. agent.recipe is set so
 // that --recipe default is carried in the task, which the pair planner needs to sample it.

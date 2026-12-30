@@ -1427,7 +1427,7 @@ func TestUpdateEngineMoveStaleGenerationWithOtherDrift(t *testing.T) {
 func TestUpdateEngineMoveStaleGenerationKeepsANewerProfile(t *testing.T) {
 	r := newEnginesMoveRig(t, "")
 	r.staleMachine(t, func(node map[string]any) {
-		profiles, _ := node["profiles"].(map[string]any)
+		profiles, _ := node["job_shapes"].(map[string]any)
 		if profiles == nil {
 			t.Fatalf("the converged node holds no profiles: %v", node)
 		}

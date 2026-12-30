@@ -417,7 +417,7 @@ func TestARebaseDoesNotHideAPersonsPush(t *testing.T) {
 	rebase := wallRunIDAt(1, "000100", "bbbb")
 	seed := func(t *testing.T, start string, rec func(*runstore.Record)) (*launcherFixture, *orchestratorLadderLauncher, orchestrator.LadderRequest) {
 		f, l, req := ladderFixture(t)
-		publishPolicy(t, f.launchBudgetFixture, withLaunchJob(`{"version":9,"allow_repos":["*"],`+engineCatalog+`}`))
+		publishPolicy(t, f.launchBudgetFixture, withLaunchJob(`{"version":16,"allow_repos":["*"],`+engineCatalog+`}`))
 		req.Recipe, req.Engine = orchestrator.RecipeEscalate, "fast"
 		req.Item.Escalation = &orchestrator.Escalation{RunID: rebase}
 		gateRun(t, f, rebase, time.Now().Add(-30*time.Minute), nil, func(r *runstore.Record) {
@@ -527,7 +527,7 @@ func (stateNode) Save(context.Context, orchestrator.State, orchestrator.ETag) er
 func TestTheItemsOwnAttemptsDoNotStopTheRetryOfTheLadder(t *testing.T) {
 	attempt := wallRunIDAt(1, "000100", "bbbb")
 	f, l, req := ladderFixture(t)
-	publishPolicy(t, f.launchBudgetFixture, withLaunchJob(`{"version":9,"allow_repos":["*"],`+engineCatalog+`}`))
+	publishPolicy(t, f.launchBudgetFixture, withLaunchJob(`{"version":16,"allow_repos":["*"],`+engineCatalog+`}`))
 	req.Recipe, req.Engine = orchestrator.RecipeEscalate, "fast"
 	gateRun(t, f, attempt, time.Now().Add(-30*time.Minute), nil, nil)
 

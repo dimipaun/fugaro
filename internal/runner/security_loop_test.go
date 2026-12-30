@@ -299,7 +299,7 @@ func securityRefusedCfg(t *testing.T) string {
 	return out
 }
 
-const securityRefusedFloor = `{"version":9,"review_floor":{"critical":["l2"]}}`
+const securityRefusedFloor = `{"version":16,"review_floor":{"critical":["l2"]}}`
 
 func securityRefusedSpec() *task.Spec {
 	return &task.Spec{Version: 1, RunID: runID, Repo: "acme/app", Ref: "main", Workflow: "app", Task: "Add a feature",

@@ -156,7 +156,7 @@ func sharedJobE2EPolicy(githubRepos, bitbucketRepos string) string {
 	return `{"version":` + strconv.Itoa(projectpolicy.Version) + `,"allow_repos":` + project + `,` +
 		`"budget":{"mode":"observe","per_run_usd":20},` +
 		`"bitbucket_token":{"proxy":true,"allow_repos":` + bitbucketRepos + `},` +
-		`"profiles":{` +
+		`"job_shapes":{` +
 		`"standard":{"provider":"github","allow_repos":` + githubRepos + `,` +
 		`"cpu":2,"memory":"8Gi","timeout_class":"6h"},` +
 		`"standard-bitbucket":{"provider":"bitbucket","allow_repos":` + bitbucketRepos + `,` +

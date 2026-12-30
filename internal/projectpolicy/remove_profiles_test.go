@@ -10,7 +10,7 @@ import (
 // place, standard is never one of them, and the rest of the node is the bytes
 // it was (job-model P4).
 func TestRemoveProfilesKeepsEveryOtherByte(t *testing.T) {
-	raw := json.RawMessage(`{"version":9,"profiles":{"standard":{"cpu":2,"memory":"4Gi"},"standard-bitbucket":{"cpu":2,"memory":"4Gi"}},"allow_repos":["github/acme/app"]}`)
+	raw := json.RawMessage(`{"version":16,"job_shapes":{"standard":{"cpu":2,"memory":"4Gi"},"standard-bitbucket":{"cpu":2,"memory":"4Gi"}},"allow_repos":["github/acme/app"]}`)
 	out, gone, err := RemoveProfiles(raw, []string{"standard-bitbucket", DefaultProfileName})
 	if err != nil {
 		t.Fatal(err)
@@ -18,7 +18,7 @@ func TestRemoveProfilesKeepsEveryOtherByte(t *testing.T) {
 	if !slices.Equal(gone, []string{"standard-bitbucket"}) {
 		t.Errorf("removed %v, want standard-bitbucket alone", gone)
 	}
-	want := `{"version":9,"profiles":{"standard":{"cpu":2,"memory":"4Gi"}},"allow_repos":["github/acme/app"]}`
+	want := `{"version":16,"job_shapes":{"standard":{"cpu":2,"memory":"4Gi"}},"allow_repos":["github/acme/app"]}`
 	if string(out) != want {
 		t.Errorf("got\n%s\nwant\n%s", out, want)
 	}

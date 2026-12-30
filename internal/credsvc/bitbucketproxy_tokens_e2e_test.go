@@ -115,14 +115,14 @@ func proxyTokenNodeDoc(t *testing.T, legacy bool, entries ...projectpolicy.Bitbu
 		profiles += `, "` + sharedCodingProfile + `": ` + body
 	}
 	doc := `{
-		"version": 9,
+		"version": 16,
 		"budget": ` + testBudgetDoc + `,
 		"allow_repos": ` + both + `,
 		"accounts": {
 			"default": {"allow_repos": ` + both + `},
 			"` + testReviewAccount + `": {"allow_repos": ` + both + `}
 		},
-		"profiles": {` + profiles + `},
+		"job_shapes": {` + profiles + `},
 		"credentials": {"fallback": "auto"}`
 	if legacy {
 		doc += `,

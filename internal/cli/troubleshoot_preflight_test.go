@@ -122,7 +122,7 @@ func TestTroubleshootPreflightLaunchesNothing(t *testing.T) {
 	// The implicit review-only job is composed only from a config that records
 	// one GitHub App ID; without it the launch, and so the pre-flight, refuse.
 	recordGitHubAppID(t)
-	publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/*"]}`)
+	publishPolicy(t, f, `{"version":16,"allow_repos":["github/acme/*"]}`)
 	before := bucketTree(t, preflightRuns(f.cloudFixture))
 	spec := preflightSpec()
 	if err := runPreflight(t, f, spec); err != nil {
