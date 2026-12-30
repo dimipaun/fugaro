@@ -1516,6 +1516,16 @@ func BoundedRulings(rs []OwnerRuling) []OwnerRuling {
 	return out
 }
 
+// StageSkills is a stage's listed skills. One in neither Loaded nor Missing
+// was not seen to load: a session that never said which skills it has calls
+// none missing.
+type StageSkills struct {
+	Listed []string `json:"listed"`
+	// Loaded counts a load by an earlier stage of the same session.
+	Loaded  []string `json:"loaded,omitempty"`
+	Missing []string `json:"missing,omitempty"`
+}
+
 // StageTiming records how long one stage took, and what its model calls
 // cost (generic-tool plan Task 24). ModelUSD is the gateway's StageReport
 // figure for the stage when the run went through the gateway, and the
@@ -1548,6 +1558,9 @@ type StageTiming struct {
 	// counted at zero, and a record written before the field existed carries
 	// none.
 	Repeats *int `json:"repeats,omitempty"`
+	// Skills is what became of the skills the stage's craft lists; nil when
+	// it lists none.
+	Skills *StageSkills `json:"skills,omitempty"`
 	// ModelUSD is what this stage's calls cost, in USD, whatever model they
 	// were on: under the gateway, every call the stage's report carried,
 	// the background model's (haiku, say) included. The stages sum to

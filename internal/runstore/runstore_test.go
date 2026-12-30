@@ -1400,6 +1400,22 @@ func TestStageTimingCallsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStageSkillsAbsentWhenNil(t *testing.T) {
+	for want, skills := range map[string]*StageSkills{
+		`"duration_s":0}`:                                               nil,
+		`"skills":{"listed":["go-style"]}}`:                             {Listed: []string{"go-style"}},
+		`"skills":{"listed":["a","b"],"loaded":["a"],"missing":["b"]}}`: {Listed: []string{"a", "b"}, Loaded: []string{"a"}, Missing: []string{"b"}},
+	} {
+		data, err := json.Marshal(StageTiming{Name: "implement", Skills: skills})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(string(data), want) {
+			t.Errorf("stage = %s, want it to end %s", data, want)
+		}
+	}
+}
+
 func TestRecordPushedHead(t *testing.T) {
 	s := newStore(t)
 	head := "0123456789abcdef0123456789abcdef01234567"

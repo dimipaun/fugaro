@@ -595,6 +595,17 @@ func SetContextCheckouts(t *testing.T, lay func(workDir string) error) {
 	t.Cleanup(func() { cloneContextsAtBootstrap = prev })
 }
 
+// SetCraftSkills gives every run of t the lists by craft, as its resolved
+// config would carry them.
+func SetCraftSkills(t *testing.T, lists map[string][]string) {
+	prev := cloneContextsAtBootstrap
+	cloneContextsAtBootstrap = func(r *run, ctx context.Context) error {
+		r.cfg.Agent.CraftSkills = lists
+		return prev(r, ctx)
+	}
+	t.Cleanup(func() { cloneContextsAtBootstrap = prev })
+}
+
 // SetReleaseCap caps a released list at d for the rest of t.
 func SetReleaseCap(t *testing.T, d time.Duration) {
 	prev := releaseCap
