@@ -167,3 +167,21 @@ func TestRunningUpstreamHoldsAStalledFollowUp(t *testing.T) {
 		})
 	}
 }
+
+// The ladder's resume waits for review, whatever its upstream published early.
+func TestRunningUpstreamHoldsTheLadderResume(t *testing.T) {
+	now := o6Now()
+	at := now.Add(-2 * time.Hour)
+	for phase, want := range map[orchestrator.Phase]bool{orchestrator.PhaseRunning: false, orchestrator.PhaseReview: true} {
+		b := spentItem(t, "b", now, at)
+		b.Phase = orchestrator.PhaseFailed
+		byPublication(&b)
+		b.Escalation = atRung1(now.Add(-90*time.Minute), 0)
+		a, ai := o6OpenItem("a", upRun, now, now)
+		a.Phase = phase
+		s := tickState(t, now, []orchestrator.WorkItem{a, b}, append(twoAttempts("b", at, now.Add(-100*time.Minute), b), ai))
+		if _, ok := orchestrator.LadderLaunch(s, b, orchestrator.RunView{}, o6Caps(), now); ok != want {
+			t.Errorf("upstream %s: the resume is planned: %v, want %v", phase, ok, want)
+		}
+	}
+}

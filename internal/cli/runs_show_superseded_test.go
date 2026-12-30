@@ -14,6 +14,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -130,6 +131,62 @@ func TestRunsShowSupersededByAFollowUp(t *testing.T) {
 	}
 }
 
+// A later run on the same pull request that replaced the pin settles it.
+func TestRunsShowSupersededBumpedLater(t *testing.T) {
+	const later = "20261031-120000-ff66"
+	f := newCloudFixture(t)
+	seedSpec(t, f, firstRunSpec(supDown), false)
+	supPut(t, f, supUp, 7, runstore.StatusRunning, published("api", "2.0.0-b"))
+	supWait(t, f, []runstore.WaitsOn{supPin("api", "2.0.0-a", supUp)})
+	entry := func(id, from string) runindex.Entry {
+		return runindex.Entry{RunID: id, Slug: appSlug, PR: 9,
+			Record: &runstore.Record{Bumped: []runstore.Bump{{Name: "api", From: from, To: "2.0.0", By: runstore.BumpByReleased}}}}
+	}
+	for name, tc := range map[string]struct {
+		entry runindex.Entry
+		want  int
+	}{
+		"the pin":        {entry(later, "2.0.0-a"), 0},
+		"another pin":    {entry(later, "1.0.0-a"), 1},
+		"an earlier run": {entry(supFollow, "2.0.0-a"), 1},
+		"no record":      {runindex.Entry{RunID: later, Slug: appSlug, PR: 9}, 1},
+	} {
+		lsIndex(t, &indexFake{entries: []runindex.Entry{tc.entry}})
+		if lines, sup := supShow(t); len(lines) != tc.want || len(sup) != tc.want {
+			t.Errorf("%s: %q, %+v, want %d", name, lines, sup, tc.want)
+		}
+	}
+
+	// A run that waits on nothing asks the index nothing.
+	idx := &indexFake{}
+	lsIndex(t, idx)
+	supWait(t, f, nil)
+	if supShow(t); len(idx.asked()) != 0 {
+		t.Errorf("the index was asked %+v", idx.asked())
+	}
+}
+
+// waits_on is the job's to write, so only its first entries are checked.
+func TestRunsShowSupersededCapped(t *testing.T) {
+	f := newCloudFixture(t)
+	seedSpec(t, f, firstRunSpec(supDown), false)
+	supPut(t, f, supUp, 7, runstore.StatusRunning, published("api", "2.0.0-b"))
+	waits := slices.Repeat([]runstore.WaitsOn{supPin("api", "2.0.0-a", supUp)}, maxSupersededChecks)
+	for extra, note := range map[int]bool{0: false, 3: true} {
+		supWait(t, f, append(slices.Clone(waits), waits[:extra]...))
+		out, errOut, err := execute(t, "runs", "show", supDown)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(out, "Superseded:"); got != maxSupersededChecks {
+			t.Errorf("%d over the cap: %d lines, want %d", extra, got, maxSupersededChecks)
+		}
+		if strings.Contains(errOut, "3 more were not checked") != note {
+			t.Errorf("%d over the cap: stderr %q", extra, errOut)
+		}
+	}
+}
+
 func TestRunsShowSupersededUnreadable(t *testing.T) {
 	f := newCloudFixture(t)
 	seedSpec(t, f, firstRunSpec(supDown), false)
@@ -183,5 +240,18 @@ func TestRunsShowSupersededNeedsARoleInTheUpstream(t *testing.T) {
 	accessRunAs(t, accessViewer)
 	if lines, sup := supShow(t); len(lines) != 0 || len(sup) != 0 {
 		t.Errorf("a caller with no role in acme/lib reads its version: %q, %+v", lines, sup)
+	}
+
+	// The repository is judged once, however many versions come from it.
+	judged := func(waits ...runstore.WaitsOn) (n int) {
+		supWait(t, f.cloudFixture, waits)
+		accessCallerLookup = func(context.Context) (string, error) { n++; return accessViewer, nil }
+		if _, _, err := execute(t, "runs", "show", supDown); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if one, three := judged(pin), judged(pin, pin, pin); one != three {
+		t.Errorf("one version asks for the caller %d times, three from the same repository %d", one, three)
 	}
 }
