@@ -251,6 +251,12 @@ export function createProjectsScreen({ React, View, Text, Pressable, ScrollView,
       const conflicts = conflictsOf(state, row);
       return [...general({ ...state, offline: false }), `${row.id}. ${word}.`, body, data?.kill ? `${killWords(isOld(connection, now))}.` : null, savedOf(row, conflicts), ...spokenOf(conflicts, state), state.confirming ? removeQuestion(row) : null].filter(Boolean).join(' ');
     },
+    /** What a run's page is drawn from: the open project's data, or null when none may be shown, whether it is old, and what is wrong. */
+    found(state, connection, now) {
+      const row = openRow(state);
+      const { state: shown, data, old } = openState(row, connection, now);
+      return { data, old, trouble: shown === PROJECT_STATES.SIGNED_OUT ? null : wordsOf(row, shown)[1] };
+    },
     /** The open project's page, over its connection's snapshot. `onOpen` is given a run that is pressed; without it no run is a control. */
     page(state, scheme, { connection, now, onOpen }) {
       const pieces = kit(scheme);

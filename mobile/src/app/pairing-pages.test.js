@@ -16,7 +16,7 @@ import { PairedListStore } from '../continuity/index.js';
 import { IdentityStore } from '../identity/index.js';
 import { encodeBase64url } from '../pairing/base64url.js';
 import { PAIRING_SCREEN } from '../pairing-screen/index.js';
-import { PROJECTS_SCREEN } from '../projects-screen/index.js';
+import { PROJECTS_SCREEN, RUN_SCREEN } from '../projects-screen/index.js';
 import { DeviceKeyStore } from '../session/devicekey.js';
 import { FAKE_DATABASE_URL, FAKE_POLICY, fakeFetch } from '../session/fake.js';
 import { ProjectSessionStore } from '../session/refresh.js';
@@ -70,7 +70,7 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
   // The identity store renews an account with the platform's own.
   globalThis.fetch = fetch;
   const { React, draw, asked } = renderer();
-  const world = { keychain, guarded: [], spoken: [], back: [], active: [], links: null };
+  const world = { keychain, guarded: [], spoken: [], back: [], active: [], links: null, opened: [] };
   const listen = (listeners) => (event, listener) => {
     listeners.push(listener);
     return { remove: () => listeners.splice(listeners.indexOf(listener), 1) };
@@ -80,7 +80,7 @@ async function build({ paired = true, os = 'ios', fetch = fakeFetch(), camera } 
     AccessibilityInfo: { announceForAccessibility: (text) => world.spoken.push(text) },
     AppState: { currentState: 'active', addEventListener: listen(world.active) },
     BackHandler: { addEventListener: listen(world.back) },
-    Linking: {},
+    Linking: { openURL: async (url) => world.opened.push(url) },
     Platform: { OS: os },
     useColorScheme: () => 'dark',
   };
@@ -264,6 +264,38 @@ test('an open project is read, and leaving its page stops that', async () => {
   assert.equal(world.active.length, 1, 'only the home screen listens on');
   (await world.find(PROJECTS_SCREEN.ROW)).props.onPress();
   await world.find(PROJECTS_SCREEN.RUN);
+});
+
+const listed = (over) => ({ 'acme-web': { '20261229-120000-1f2a': { repo: 'acme/web', title: 'Add export to CSV', stage: 'implement', startedAt: Date.now(), updatedAt: Date.now(), prUrl: 'https://github.com/acme/web/pull/412', ...over } } });
+
+test('a run opens over its project, and back leaves only the run', async () => {
+  const world = await reading({ agents: { ...listed(), 'acme-api': listed({ title: 'Another' })['acme-web'] } });
+  const row = world.draw().find(({ props }) => props.type === PROJECTS_SCREEN.RUN && /Add export/.test(props.accessibilityLabel));
+  row.props.onPress();
+  assert.equal((await world.find(RUN_SCREEN.NAME)).props.children, 'Add export to CSV');
+  const holder = () => world.draw().find(({ props }) => props.children?.props?.type === PROJECTS_SCREEN.ROOT);
+  assert.deepEqual(holder().props.style, { display: 'none' }, 'the project page is kept, where it was scrolled to');
+  (await world.find(RUN_SCREEN.PULL)).props.onPress();
+  assert.deepEqual(world.opened, ['https://github.com/acme/web/pull/412']);
+  assert.equal(world.back.length, 2);
+  world.back.at(-1)();
+  world.gone(RUN_SCREEN.ROOT);
+  assert.deepEqual(holder().props.style, { flex: 1 });
+  assert.equal(world.connections.state('fugaro-example').status, 'live');
+});
+
+test('access that ends takes an open run off the screen, and it does not come back by itself', async () => {
+  const world = await reading({ agents: listed() });
+  (await world.find(PROJECTS_SCREEN.RUN)).props.onPress();
+  await world.find(RUN_SCREEN.ROOT);
+  // As a connection that is over: nothing of the project is held.
+  world.connections.stop('fugaro-example');
+  world.gone(RUN_SCREEN.ROOT);
+  world.gone(PROJECTS_SCREEN.RUN);
+  await world.find(PROJECTS_SCREEN.ROOT);
+  world.connections.start('fugaro-example');
+  await world.find(PROJECTS_SCREEN.RUN);
+  world.gone(RUN_SCREEN.ROOT);
 });
 
 test('removing a project stops reading it, and one that could not be removed is read again', async () => {

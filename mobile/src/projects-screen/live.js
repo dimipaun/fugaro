@@ -36,7 +36,7 @@ const BAR = Object.freeze({ height: 8, borderRadius: 4, overflow: 'hidden' });
 export const isOld = ({ status, readAt }, now) => readAt !== null
   && (![CONNECTION.LIVE, CONNECTION.NEEDS_UPDATE].includes(status) || now - readAt > STALE_AFTER_MS);
 
-function lasted(ms) {
+export function lasted(ms) {
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return 'under 1 min';
   if (minutes < 60) return `${minutes} min`;
@@ -46,8 +46,17 @@ function lasted(ms) {
 
 const money = (dollars) => `$${Number.isInteger(dollars) ? dollars : dollars.toFixed(2)}`;
 
+/** A run's cost, or null when it is not known. */
+export function costOf({ spent }) {
+  const cost = usd(spent);
+  return cost === null ? null : money(cost);
+}
+
+/** A run without a title is known by the last four characters of its id. */
+export const titleOf = ({ title, run }) => title ?? `Run ${run.slice(-4)}`;
+
 /** A stage this build does not know is drawn by its own name. */
-function stageOf({ stage }) {
+export function stageOf({ stage }) {
   if (stage === null) return 'Running';
   if (Object.hasOwn(STAGES, stage)) return STAGES[stage];
   const words = stage.replaceAll('_', ' ');
@@ -55,7 +64,7 @@ function stageOf({ stage }) {
 }
 
 /** What a run was doing at `readAt`: its state, the kit's colour for it, and how long. */
-function doingOf(run, readAt) {
+export function doingOf(run, readAt) {
   const age = run.startedAt === null ? null : lasted(readAt - run.startedAt);
   const heard = run.updatedAt ?? run.startedAt;
   if (run.halted !== null) return ['Stopped', 'warn', age];
@@ -68,15 +77,13 @@ function doingOf(run, readAt) {
 export function createLive({ React, View, Text, types }) {
   const h = React.createElement;
 
-  /** `run`'s id ends in the four characters a person knows it by. */
   function rowOf(run, readAt, old, { C, row }, onOpen) {
     const [state, color, since] = doingOf(run, readAt);
-    const cost = usd(run.spent);
     return row({
       type: types.RUN,
       key: `${run.slug}/${run.run}`,
-      name: run.title ?? `Run ${run.run.slice(-4)}`,
-      detail: [run.repo, since, cost === null ? null : money(cost)].filter((part) => part !== null),
+      name: titleOf(run),
+      detail: [run.repo, since, costOf(run)].filter((part) => part !== null),
       state,
       color: old ? C.muted : C[color],
       onPress: onOpen && (() => onOpen(run)),
