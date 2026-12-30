@@ -316,13 +316,18 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
   async function remove(id) {
     setRows((row) => row.id === id, { busy: true });
     let notice;
+    let gone = false;
     try {
-      notice = NOTICES[await projects.remove(id)](id);
+      const code = await projects.remove(id);
+      notice = NOTICES[code](id);
+      gone = code !== REMOVALS.PAIRING;
     } catch {
       // Only a store's code, and the project is still on the list.
       notice = NOTICES.REMOVE_FAILED;
     }
-    setRows((row) => row.id === id, { busy: false });
+    // Off the screen at once: its page would start reading it again before the lists are read.
+    if (gone) publish({ rows: Object.freeze(snapshot.rows.filter((row) => row.id !== id)), open: snapshot.open === id ? null : snapshot.open });
+    else setRows((row) => row.id === id, { busy: false });
     publish({ notice });
     await refresh();
   }
@@ -443,12 +448,12 @@ export function createProjects({ identities, projects, onAdd, onSignInAgain, now
     },
     /** Bring back every offered project that a sign-in is not in the way of. */
     restoreAll: () => restoreOffers(snapshot.offers),
-    /** Do the one thing the open project's state offers besides removing it. */
-    async act() {
+    /** Do the one thing the open project's state offers besides removing it. `over` is whether its connection found the access ended. */
+    async act(over = false) {
       const row = rowOf(snapshot.open);
       if (row === undefined || row.busy) return;
       publish({ notice: null });
-      const ended = stateOf(row) === PROJECT_STATES.ENDED;
+      const ended = over || stateOf(row) === PROJECT_STATES.ENDED;
       if (stateOf(row) === PROJECT_STATES.SIGNED_OUT || (ended && row.signedOut)) await signIn(row);
       else await (ended ? restoreRow(row) : refresh());
     },

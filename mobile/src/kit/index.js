@@ -106,21 +106,21 @@ export function createKit({ React, View, Text, Pressable, ScrollView, status }) 
       ),
       /** The title of a group of cards. */
       section: (title) => h(Text, { key: title, accessibilityRole: 'header', style: [STYLES.section, { color: C.muted }] }, title),
-      /** A card of one thing and its state. It is a control only with `onPress`, and `color` is the state's. */
+      /** A card of one thing and its state. `detail` may be several, it is a control only with `onPress`, and `color` is the state's. */
       row: ({ type, key = type, name, detail = null, state = null, color = C.muted, onPress, role = 'button' }) => h(
         onPress === undefined ? View : Pressable,
         {
           type,
           key,
           ...(onPress === undefined ? { accessible: true } : { onPress, accessibilityRole: role }),
-          accessibilityLabel: [name, detail, state].filter((part) => part !== null).join(', '),
+          accessibilityLabel: [name, detail, state].flat().filter((part) => part !== null).join(', '),
           style: [STYLES.card, STYLES.row, { backgroundColor: C.card, borderColor: C.line }],
         },
         h(
           View,
           { style: STYLES.who },
           h(Text, { style: [STYLES.value, { color: C.ink }] }, name),
-          detail === null ? null : h(Text, { style: [STYLES.name, { color: C.muted }] }, detail),
+          detail === null ? null : h(Text, { style: [STYLES.name, { color: C.muted }] }, [detail].flat().join(' · ')),
         ),
         state === null ? null : h(Text, { style: [STYLES.state, { color }] }, state),
       ),
