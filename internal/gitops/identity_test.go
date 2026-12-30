@@ -69,8 +69,8 @@ func TestNoBotIdentityKeepsTheDefault(t *testing.T) {
 // commits as that account, end to end through git -- the author and committer
 // of the commit on the remote are the bot's -- and the run still recognises
 // the commit as its own. Every decision about whose a commit is (Push's
-// lease, tipBelongsToRun, OwnCommits) is by branch, merge-base or reflog and
-// never by the author, so a changed identity cannot cost a run its own
+// lease, tipBelongsToRun, OwnCommits) is by branch, merge-base or what the run
+// pushed, and never by the author, so a changed identity cannot cost a run its own
 // commits: the second push here overwrites the run's own earlier tip, which
 // is the lease tipBelongsToRun decides.
 //

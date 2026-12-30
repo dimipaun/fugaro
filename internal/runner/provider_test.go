@@ -72,28 +72,57 @@ func TestGitCredentialsOverHTTP(t *testing.T) {
 	}
 }
 
-// TestAgentPushAndAmendIsTolerated covers an agent that pushes the run
-// branch itself and then amends it: finalize must still push the amended
-// commit rather than fail.
-func TestAgentPushAndAmendIsTolerated(t *testing.T) {
-	h := newHarness(t, "", nil)
-	h.useHTTPRemote(t, testutil.Token("x-token-auth", gitToken))
-	h.provider.Auth = staticAuth(gitToken)
-	pushThenAmend := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
-		shell(t, req, "echo v1 > feature.txt && git add -A && git commit -qm 'Add feature' && git push -q origin HEAD")
-		shell(t, req, "echo v2 > feature.txt && git commit -qa --amend -m 'Add feature, amended'")
-		verifyTest(t, ctx, req)
-		return agent.Result{}, nil
-	}
-	rec, err := h.run(t, pushThenAmend, review("ship", 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rec.Outcome != runstore.OutcomeReady {
-		t.Fatalf("record = %+v", rec)
-	}
-	if got := testutil.Git(t, h.remote, "log", "-1", "--format=%s", "refs/heads/fugaro/"+runID); got != "Add feature, amended" {
-		t.Fatalf("remote branch tip = %q, want the amended commit", got)
+// TestAgentsOwnPush: an agent told never to push may still do it. What it
+// builds on that push is delivered; a rewrite of it is refused, since nothing
+// the runner can trust tells that tip from a person's, and its work is saved.
+func TestAgentsOwnPush(t *testing.T) {
+	const pushed = "echo v1 > feature.txt && git add -A && git commit -qm 'Add feature' && git push -q origin HEAD"
+	for name, tc := range map[string]struct {
+		then    string
+		refused bool
+	}{
+		"nothing after it": {then: "true"},
+		"a commit on top":  {then: "echo v2 > feature.txt && git commit -qam 'Go on'"},
+		"amended":          {then: "echo v2 > feature.txt && git commit -qa --amend -m 'Amended'", refused: true},
+		"rebased":          {then: "git checkout -q --detach origin/main && git commit -q --allow-empty -m 'Go on' && git rebase -q HEAD fugaro/" + runID, refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, "", nil)
+			h.useHTTPRemote(t, testutil.Token("x-token-auth", gitToken))
+			h.provider.Auth = staticAuth(gitToken)
+			var tip, head string
+			rec, err := h.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+				shell(t, req, pushed)
+				tip = testutil.Git(t, req.Dir, "rev-parse", "HEAD")
+				shell(t, req, tc.then)
+				head = testutil.Git(t, req.Dir, "rev-parse", "HEAD")
+				verifyTest(t, ctx, req)
+				return agent.Result{}, nil
+			}, review("ship", 0))
+			remote := testutil.Git(t, h.remote, "rev-parse", "refs/heads/fugaro/"+runID)
+			if !tc.refused {
+				if err != nil || rec.Outcome != runstore.OutcomeReady || remote != head {
+					t.Fatalf("err = %v, remote branch %s, want %s; record = %+v", err, remote, head, rec)
+				}
+				return
+			}
+			if err == nil || rec.Status != runstore.StatusInfraError || rec.Outcome != runstore.OutcomeNone || remote != tip {
+				t.Fatalf("err = %v, remote branch %s, want the agent's own push %s; record = %+v", err, remote, tip, rec)
+			}
+			if !strings.HasPrefix(rec.Reason, "the run branch has a commit Fugaro did not push, so it was not overwritten (the work is saved at ") {
+				t.Errorf("reason = %q", rec.Reason)
+			}
+			bundle := filepath.Join(t.TempDir(), "work.bundle")
+			if err := os.WriteFile(bundle, readWork(t, h), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			clone := filepath.Join(t.TempDir(), "clone")
+			testutil.Git(t, filepath.Dir(clone), "clone", "--quiet", h.remote, clone)
+			testutil.Git(t, clone, "fetch", "--quiet", bundle, "HEAD")
+			if got := testutil.Git(t, clone, "rev-parse", "FETCH_HEAD"); got != head {
+				t.Errorf("the saved work is at %s, want %s", got, head)
+			}
+		})
 	}
 }
 
