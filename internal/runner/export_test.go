@@ -600,8 +600,10 @@ func SetContextCheckouts(t *testing.T, lay func(workDir string) error) {
 func SetCraftSkills(t *testing.T, lists map[string][]string) {
 	prev := cloneContextsAtBootstrap
 	cloneContextsAtBootstrap = func(r *run, ctx context.Context) error {
+		// After prev, so a second call in one test wins over the first.
+		err := prev(r, ctx)
 		r.cfg.Agent.CraftSkills = lists
-		return prev(r, ctx)
+		return err
 	}
 	t.Cleanup(func() { cloneContextsAtBootstrap = prev })
 }
