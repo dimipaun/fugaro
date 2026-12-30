@@ -1009,6 +1009,7 @@ var tailSummaries = map[string]string{
 	"Recording the credentials service's first deploy": "recorded the first service deploy",
 	"Backfilling run summaries":                        "backfilled run summaries",
 	"Folding the checkout's backlog":                   "folded the checkout's backlog",
+	"Moving the orchestrator queue":                    "moved the orchestrator queue",
 	"Rebuilding the run index":                         "rebuilt the run index",
 	"Moving repository jobs":                           "moved repository jobs",
 	"Filing resolved issues":                           "filed resolved issues",
@@ -1220,6 +1221,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// otherwise converged, never a reason to fail one (the HARD RULE). It is the
 	// one step here that reads the checkout this run was started in, and the one
 	// that does nothing at all outside one.
+	e.settleQueuePerson(ctx)
 	e.tailStep("Folding the checkout's backlog", func() { e.foldBacklog(ctx) })
 	e.tailStep("Moving the orchestrator queue", func() { e.moveOrchestratorQueue(ctx) })
 	// And RI5's: the run index an installation of an earlier release has never

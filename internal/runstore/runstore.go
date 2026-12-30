@@ -1928,6 +1928,10 @@ type Record struct {
 	// cleared once its result is known: a record that still has one is of a run
 	// that stopped during the push, or could not tell its result: it may have landed.
 	PushingHead string `json:"pushing_head,omitempty"`
+	// CutHead is the commit of a push that was cut short and that the branch did
+	// not show while the run could still look: it may have landed since. Cleared
+	// by a later push that landed.
+	CutHead string `json:"cut_head,omitempty"`
 	// Halt is set when Status is halted.
 	Halt *Halt `json:"halt,omitempty"`
 	// Policy is the budget and model policy the run ran under, set only

@@ -918,6 +918,16 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 			}
 			return prov.PullRequest(ctx, pr)
 		},
+		ladderRuns: func(ctx context.Context, item string) ([]string, error) {
+			log, err := orchestrator.ReadAudit(ctx, d.db, d.id, 0)
+			var runs []string
+			for _, e := range log.Entries {
+				if e.Subject == item && e.RunID != "" {
+					runs = append(runs, e.RunID)
+				}
+			}
+			return runs, err
+		},
 		// The ticket behind an item is read through the installation's
 		// credentials service (B9, D2720), and the one write a launch may
 		// make under the state — putting an item whose issue was edited back
