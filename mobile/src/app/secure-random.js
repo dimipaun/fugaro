@@ -7,13 +7,16 @@
 
 const SEED_BYTES = 32;
 
-/** Whether `fill` fills: a native half that failed quietly leaves zeros, or repeats itself. */
+/** Enough that a working source leaves a byte the same in all of them once in 2^51 starts. */
+const DRAWS = 8;
+
+/** Whether `fill` fills every byte: a native half that failed leaves zeros, in all or a part, or repeats itself. */
 function works(fill) {
-  const [one, two] = [new Uint8Array(SEED_BYTES), new Uint8Array(SEED_BYTES)];
-  fill(one);
-  fill(two);
-  const filled = (bytes) => bytes.some((byte) => byte !== 0);
-  return filled(one) && filled(two) && one.some((byte, i) => byte !== two[i]);
+  const draws = Array.from({ length: DRAWS }, () => new Uint8Array(SEED_BYTES));
+  for (const draw of draws) fill(draw);
+  return new Set(draws.map(String)).size === DRAWS
+    && draws.every((draw) => draw.some((byte) => byte !== 0))
+    && draws[0].every((byte, i) => draws.some((draw) => draw[i] !== byte));
 }
 
 /**

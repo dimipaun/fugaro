@@ -321,11 +321,13 @@ else:
         "budget": {"mode": s("FIX_BUDGET_MODE", "enforce")},
         "default_claude_account": s("FIX_DEFAULT_ACCOUNT", "anthropic-api-key--project"),
         "claude_account_stages": {"review": s("FIX_STAGE_ACCOUNT", "provider-key--project")},
-        "profiles": {s("FIX_PROFILE_NAME", "standard"): {
+        "job_shapes": {s("FIX_PROFILE_NAME", "standard"): {
             "provider": "github",
             "claude_accounts": [s("FIX_PROFILE_ACCOUNT", "anthropic-api-key--project")],
         }},
     }
+if flag("FIX_POLICY_OLD_NAME"):
+    policy["profiles"] = policy.pop("job_shapes")
 write("policy.json", {"project": project, "policy": policy})
 
 rows = []
@@ -1177,6 +1179,13 @@ test_an_installation_with_no_published_policy_reads_as_one() {
 # The project the sandbox belongs to is read, not typed, so the guard is over
 # what fugaro doctor answers: an installation named `belong` is refused before a
 # single run is read.
+test_a_policy_with_the_old_name_stops() {
+  prepare "$work/old-name" FIX_POLICY_OLD_NAME=1
+  run330_default
+  expect_status "$status" 2 "a policy that says profiles"
+  expect_contains "$out" "the published policy has no job_shapes: run fugaro update" "a policy that says profiles: the cause"
+}
+
 test_belong_is_refused() {
   prepare "$work/own-installation" FIX_PROJECT=prj-belong-sandbox
   run330_default
@@ -1444,6 +1453,7 @@ t test_the_log_view_scopes_the_read
 t test_without_a_log_view_the_read_is_scoped_to_the_project
 t test_a_read_that_does_not_come_back_is_bounded
 t test_an_installation_with_no_published_policy_reads_as_one
+t test_a_policy_with_the_old_name_stops
 t test_belong_is_refused
 t test_belong_in_a_run_reference_is_refused
 t test_belong_in_a_log_view_is_refused

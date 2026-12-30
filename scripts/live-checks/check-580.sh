@@ -571,9 +571,10 @@ elif cmd == "policy":
     if not isinstance(policy, dict):
         policy = {}
     project = policy.get("allow_repos") or []
-    profiles = policy.get("profiles") or {}
+    # `fugaro update` always publishes the block: without it nothing below was measured.
+    profiles = policy.get("job_shapes")
     if not isinstance(profiles, dict):
-        profiles = {}
+        sys.exit("the published policy has no job_shapes: run fugaro update")
     names = []
     for name in sorted(profiles):
         pr = profiles.get(name) or {}
@@ -838,7 +839,7 @@ step_policy() {
     return 0
   fi
   if ! reader policy "$SCRATCH/policy.out" "$REPO" "$REPO_PROVIDER" >"$SCRATCH/policy.txt" 2>"$SCRATCH/policy.reader.err"; then
-    unmeasured policy "fugaro project policy show --json printed a document this check could not read: what it printed is in $SCRATCH/policy.out"
+    unmeasured policy "fugaro project policy show --json printed a document this check could not read ($(last_lines "$SCRATCH/policy.reader.err")): what it printed is in $SCRATCH/policy.out"
     PROFILE_STOP=yes
     return 0
   fi
@@ -1050,7 +1051,7 @@ step_landed() {
     fact landed PASS "the run (${RUN_ID}) ran on '${job}', one of the profile '${PROFILE}''s shared Bitbucket jobs (the installation's are: $(printf '%s' "$SHARED_JOBS" | tr ',' ' ')) — so the launch landed on a SHARED job and the rows below are about that job's run"
     ;;
   *)
-    fact landed FAIL "the run (${RUN_ID}) ran on '${job}', which is not one of the profile '${PROFILE}''s shared Bitbucket jobs (the installation's are: $(printf '%s' "${SHARED_JOBS:-<none>}" | tr ',' ' ')): a run lands on a shared job only when the repository's own fugaro.yaml SELECTS the profile — 'job_profile:' in ${REPO}'s fugaro.yaml — and this installation deploys that profile's job. Make the repository select the profile (and re-apply: 'fugaro update'), then run this check again"
+    fact landed FAIL "the run (${RUN_ID}) ran on '${job}', which is not one of the profile '${PROFILE}''s shared Bitbucket jobs (the installation's are: $(printf '%s' "${SHARED_JOBS:-<none>}" | tr ',' ' ')): a run lands on a shared job only when the repository's own fugaro.yaml SELECTS the profile — 'job_shape:' in ${REPO}'s fugaro.yaml — and this installation deploys that profile's job. Make the repository select the profile (and re-apply: 'fugaro update'), then run this check again"
     ;;
   esac
 }

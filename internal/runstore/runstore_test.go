@@ -925,6 +925,25 @@ func TestNewDeferredBoundsWhatItStores(t *testing.T) {
 	if person == nil || len(person.Findings) != 1 || person.Findings[0] != own || person.Total != 1 {
 		t.Errorf("Split's person deferrals = %+v, want the one", person)
 	}
+	// Past the cap the dropped ones still count on their own side.
+	for name, tc := range map[string]struct{ kept, dropped DeferredFinding }{
+		"a person's dropped": {entry, own}, "a follow-up dropped": {own, entry},
+	} {
+		all := append(slices.Repeat([]DeferredFinding{tc.kept}, MaxDeferred), tc.dropped, tc.dropped)
+		followUps, person := NewDeferred(all).Split()
+		if tc.kept == own {
+			followUps, person = person, followUps
+		}
+		if followUps == nil || len(followUps.Findings) != MaxDeferred || followUps.Total != MaxDeferred ||
+			person == nil || len(person.Findings) != 0 || person.Total != 2 {
+			t.Errorf("%s: Split = %+v and %+v, want %d kept and 2 only counted", name, followUps, person, MaxDeferred)
+		}
+	}
+	// A record from before person_total is read by what it lists.
+	followUps, person = (&DeferredFindings{Findings: []DeferredFinding{entry, own}, Total: 2}).Split()
+	if followUps == nil || followUps.Total != 1 || person == nil || person.Total != 1 {
+		t.Errorf("an older record's Split = %+v and %+v, want one each", followUps, person)
+	}
 	if knownSource(TriageSourcePerson) {
 		t.Error("a triage round may carry a person's source, which the schema refuses there")
 	}

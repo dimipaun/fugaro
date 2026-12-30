@@ -197,11 +197,19 @@ func (e *cloudEnv) readConfig(ctx context.Context) (*localcfg.Config, error) {
 		return nil, userErr("%v", err)
 	}
 	if lc.Published() {
-		if err := verifyInstallationServiceAddress(ctx, lc, launchWarn); err != nil {
+		if err := newSharedAddress(lc, e.warnTo).check(ctx); err != nil {
 			return nil, err
 		}
 	}
 	return lc, nil
+}
+
+// warnTo is where e's own notes go: launchWarn, unless e was given a writer.
+func (e *cloudEnv) warnTo() io.Writer {
+	if e.launchWarn != nil {
+		return e.launchWarn
+	}
+	return launchWarn
 }
 
 // budgetDatabaseURL is the database lc's budget lives in, "" for none.

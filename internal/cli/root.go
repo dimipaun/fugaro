@@ -375,6 +375,7 @@ var managedExemptCommands = map[string]string{
 	"pause":                      "the run reads its own messages (D2219: the run's own records)",
 	"plan graph":                 "it only reads: a plan's tasks, their dependencies and their footprints",
 	"plan status":                "it only reads: every plan's tasks joined to the runs working on them",
+	"project profile":            "it is retired: it refuses and names project job-shape",
 	"tests filter":               "it only reads: the selection file and the checkout's test files",
 	"tests report":               "it only reads: run records and the test registry",
 	"project binaries add":       "it writes a binaries.allow leaf of this machine's project config, and nothing in the project",

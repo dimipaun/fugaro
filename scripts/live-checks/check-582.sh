@@ -632,9 +632,10 @@ elif cmd == "policy":
     if not isinstance(policy, dict):
         policy = {}
     project = policy.get("allow_repos") or []
-    profiles = policy.get("profiles") or {}
+    # `fugaro update` always publishes the block: without it nothing below was measured.
+    profiles = policy.get("job_shapes")
     if not isinstance(profiles, dict):
-        profiles = {}
+        sys.exit("the published policy has no job_shapes: run fugaro update")
     names = []
     for name in sorted(profiles):
         pr = profiles.get(name) or {}
@@ -893,7 +894,7 @@ step_policy() {
     return 0
   fi
   if ! reader policy "$SCRATCH/policy.out" "$REPO" "$REPO_PROVIDER" >"$SCRATCH/policy.txt" 2>"$SCRATCH/policy.reader.err"; then
-    unmeasured profile "fugaro project policy show --json printed a document this check could not read: what it printed is in $SCRATCH/policy.out"
+    unmeasured profile "fugaro project policy show --json printed a document this check could not read ($(last_lines "$SCRATCH/policy.reader.err")): what it printed is in $SCRATCH/policy.out"
     PROFILE_STOP=yes
     return 0
   fi

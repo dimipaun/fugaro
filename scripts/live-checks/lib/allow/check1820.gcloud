@@ -1,0 +1,9 @@
+# gcloud calls scripts/live-checks/check1820.sh makes. See lib/strict.sh.
+cmd	logging read
+cmd	run jobs list
+cmd	run services describe
+cmd	storage cat
+cmd	storage objects describe
+flag	--freshness
+flag	--limit
+flag	--region
