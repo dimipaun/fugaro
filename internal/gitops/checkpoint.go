@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -274,9 +275,46 @@ func (r *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 
 // trueHistory is the environment and prefix of a git that reads each commit's
 // parents and tree from the commit itself: the agent can write a graft, a
-// replacement ref and a commit-graph that each say otherwise.
+// replacement ref, a commit-graph, a bitmap and .git/shallow, which each can
+// say otherwise. An empty GIT_SHALLOW_FILE is no boundary at all: a walk that
+// needs what a shallow checkout lacks fails until completeHistory.
 func (r *Repo) trueHistory() (env, prefix []string) {
-	return append(r.processEnv(), "GIT_GRAFT_FILE="+os.DevNull), append(slices.Clone(noHooks), "-c", "core.commitGraph=false", "--no-replace-objects")
+	return append(r.processEnv(), "GIT_GRAFT_FILE="+os.DevNull, "GIT_SHALLOW_FILE="),
+		append(slices.Clone(noHooks), "-c", "core.commitGraph=false", "-c", "pack.useBitmaps=false",
+			// Any graft file, the empty one too, gets git's hint, which would start every error.
+			"-c", "advice.graftFileDeprecated=false", "--no-replace-objects")
+}
+
+// readTrueHistory runs a git that reads trueHistory into out, a second time
+// when it failed for commits a shallow checkout lacks.
+func (r *Repo) readTrueHistory(ctx context.Context, out *bytes.Buffer, args ...string) error {
+	env, prefix := r.trueHistory()
+	err := r.gitRun(ctx, env, prefix, nil, out, args...)
+	if exitCode(err) <= 1 || !r.completeHistory(ctx) { // 1 is merge-base's "no"
+		return err
+	}
+	out.Reset()
+	return r.gitRun(ctx, env, prefix, nil, out, args...)
+}
+
+// pushTrueHistory runs send, a second time when it failed in a shallow checkout
+// whose missing commits could be fetched.
+func (r *Repo) pushTrueHistory(ctx context.Context, send func() error) error {
+	err := send()
+	if err != nil && r.completeHistory(ctx) {
+		return send()
+	}
+	return err
+}
+
+// completeHistory fetches the commits a shallow checkout lacks, moving no ref,
+// and reports whether it did.
+func (r *Repo) completeHistory(ctx context.Context) bool {
+	if shallow, err := r.git(ctx, "rev-parse", "--is-shallow-repository"); err != nil || shallow != "true" {
+		return false
+	}
+	_, err := r.git(ctx, "fetch", "--quiet", "--unshallow", "--refmap=", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "origin", "HEAD")
+	return err == nil
 }
 
 // isAncestor reports whether a is an ancestor of b (or b itself). A commit
@@ -285,8 +323,7 @@ func (r *Repo) trueHistory() (env, prefix []string) {
 // The agent can forge an ancestry with a replacement ref, a graft or a
 // commit-graph: none is read (trueHistory).
 func (r *Repo) isAncestor(ctx context.Context, a, b string) (bool, error) {
-	env, prefix := r.trueHistory()
-	err := r.gitRun(ctx, env, prefix, nil, nil, "merge-base", "--is-ancestor", "--end-of-options", a, b)
+	err := r.readTrueHistory(ctx, new(bytes.Buffer), "merge-base", "--is-ancestor", "--end-of-options", a, b)
 	switch {
 	case err == nil:
 		return true, nil

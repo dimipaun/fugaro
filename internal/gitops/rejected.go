@@ -220,9 +220,8 @@ func (r *Repo) workflowFiles(ctx context.Context, since, until string, except []
 		revs = append(revs, "^"+e)
 	}
 	revs = append(revs, "--", ":(icase)"+workflowRoot)
-	env, prefix := r.trueHistory()
 	var out bytes.Buffer
-	if err := r.gitRun(ctx, env, prefix, nil, &out, revs...); err != nil {
+	if err := r.readTrueHistory(ctx, &out, revs...); err != nil {
 		if len(except) == 0 {
 			return nil, err
 		}
@@ -368,10 +367,9 @@ func (r *Repo) ScanRange(ctx context.Context, since, until string, scan func(tex
 func (r *Repo) scanWork(ctx context.Context, since, until string, scan func(text string) bool, maxBytes int64) (WorkScan, error) {
 	var res WorkScan
 	rng := []string{"--end-of-options", "^" + since, until}
-	env, prefix := r.trueHistory()
 	var nums bytes.Buffer
 	// A binary change shows as "-<TAB>-" in numstat.
-	err := r.gitRun(ctx, env, prefix, nil, &nums, append([]string{"log", "-m", "--numstat", "--format=", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}, rng...)...)
+	err := r.readTrueHistory(ctx, &nums, append([]string{"log", "-m", "--numstat", "--format=", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}, rng...)...)
 	if err != nil {
 		return res, err
 	}
@@ -383,6 +381,7 @@ func (r *Repo) scanWork(ctx context.Context, since, until string, scan func(text
 	}
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	env, prefix := r.trueHistory()
 	cmd, err := r.Command(sctx, env, append(prefix, append([]string{"log", "-m", "-p", "--format=%an <%ae> %cn <%ce>%n%B", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}, rng...)...)...)
 	if err != nil {
 		return res, err

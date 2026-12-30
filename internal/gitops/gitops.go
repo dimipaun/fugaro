@@ -1967,14 +1967,17 @@ func (r *Repo) Push(ctx context.Context, branch string) error {
 	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
 		return err
 	}
-	return classified(r.pushHead(ctx, ref, tip))
+	return classified(r.pushCommit(ctx, ref, head, tip))
 }
 
-// pushHead pushes HEAD to ref, leased on tip. git sends the commits it walks,
-// so they must be the ones the guards read (trueHistory).
-func (r *Repo) pushHead(ctx context.Context, ref, tip string) error {
+// pushCommit pushes sha, never HEAD, which can move after a check, to ref,
+// leased on tip. git sends the commits it walks, so they must be the ones the
+// guards read (trueHistory).
+func (r *Repo) pushCommit(ctx context.Context, ref, sha, tip string) error {
 	env, prefix := r.trueHistory()
-	return r.gitRun(ctx, env, prefix, nil, nil, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", "HEAD:"+ref)
+	return r.pushTrueHistory(ctx, func() error {
+		return r.gitRun(ctx, env, prefix, nil, nil, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", sha+":"+ref)
+	})
 }
 
 // pushLFS uploads the LFS objects sha reaches and tip does not, before the
@@ -2001,8 +2004,9 @@ func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
 	if endpoint != "" {
 		prefix = append(prefix, "-c", "lfs.pushurl="+endpoint)
 	}
-	var out bytes.Buffer
-	if err := r.gitRun(ctx, env, prefix, strings.NewReader(ref+" "+sha+" "+ref+" "+tip+"\n"), &out, "lfs", "pre-push", "origin"); err != nil {
+	if err := r.pushTrueHistory(ctx, func() error {
+		return r.gitRun(ctx, env, prefix, strings.NewReader(ref+" "+sha+" "+ref+" "+tip+"\n"), io.Discard, "lfs", "pre-push", "origin")
+	}); err != nil {
 		msg := strings.TrimSpace(err.Error())
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 			msg = msg[i+1:]
@@ -2082,7 +2086,7 @@ func (r *Repo) PushExisting(ctx context.Context, branch, expected string) error 
 	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
 		return err
 	}
-	if err = r.pushHead(ctx, ref, tip); err != nil {
+	if err = r.pushCommit(ctx, ref, head, tip); err != nil {
 		// A push that landed after the check fails the lease: that is
 		// someone else's push, like one the check saw.
 		now, rerr := r.remoteTip(ctx, ref)
