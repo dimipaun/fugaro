@@ -917,3 +917,23 @@ test('a pairing waits for a fresh token that is under way', async (t) => {
   await during;
   assert.equal(answered, true);
 });
+
+test('after a restart too, a project paired again is read with the new pairing’s session', async (t) => {
+  const first = await build(t);
+  await pairs(first);
+  const now = await restart(t, first);
+  now.pairing.open(linkOf({ fill: 8 }));
+  await now.pairing.proceed();
+  now.routes.pair = () => answer(200, { ...SESSION, refresh_token: 'synthetic-second-pairing' });
+  const pairAnswer = held(now.routes);
+  const accepting = now.pairing.accept();
+  await until(() => now.pairing.state().sent, 'the pair request');
+  const reading = now.projects.access(PROJECT);
+  for (let i = 0; i < 20; i += 1) await tick();
+  const refreshed = () => now.asked.filter(({ route }) => route === 'refresh').map(({ body }) => body.refresh_token);
+  assert.deepEqual(refreshed(), []);
+  pairAnswer();
+  await accepting;
+  assert.equal((await reading).ok, true);
+  assert.deepEqual(refreshed(), ['synthetic-second-pairing']);
+});

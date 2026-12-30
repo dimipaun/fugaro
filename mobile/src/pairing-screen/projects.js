@@ -289,9 +289,11 @@ export function createPairedProjects({ identities, list, projectStore, deviceKey
   }
 
   async function credentials(projectId, fresh) {
-    await pairingsOver(projectId);
     try {
-      const held = live.get(projectId) ?? (await serial(read)).find((one) => one.project_id === projectId);
+      // A pairing is known by the project's address, so the project is read before the wait.
+      const found = live.get(projectId) ?? (await serial(read)).find((one) => one.project_id === projectId);
+      await pairingsOver(projectId);
+      const held = live.get(projectId) ?? found;
       if (held?.session === undefined) return { ok: false, code: held?.code ?? REFRESH_CODES.ABSENT };
       const idToken = await (fresh ? renewSession(held.session, 0) : held.session.idToken());
       return { ok: true, databaseUrl: held.databaseUrl, idToken };
