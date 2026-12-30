@@ -75,6 +75,8 @@ type followState struct {
 	// run's own (readPersonCommits).
 	personCommits       []string
 	personCommitsUnsure bool
+	// personFindings is what deferPersonFindings set aside, every round's.
+	personFindings []Finding
 	// implemented is what the implement stage left, nil when it did not end or
 	// could not be read (noteImplemented).
 	implemented *implementedTree
