@@ -28,28 +28,31 @@ One capability, so no module map: each row of the rule only adds people to one t
 
 - **F1 Wrong.** Copying derived entries into the policy breaks publishing. Any change to `config/policy/shared` makes every other machine's `policy_generation` stale, and `publishPlanFor` then declines its publish. A `user link` on one laptop would block a colleague's update → D5530.
 - **F2 Wrong.** "Stops at once" fails with a copy: an older CLI's `user revoke` does not know the key and leaves the person trusted → D5530.
-- **F3 Gap.** A grant can be scoped to a Bitbucket project. A run has no resolver for one, so it could not judge the copied entry. The service can → D5530.
+- **F3 Gap.** A grant can be scoped to a Bitbucket project. A run has a resolver only where a policy pattern names the workspace, so it could not always judge the copied entry. The service can → D5530.
 - **F4 Gap.** `config.Followup` is one type for `fugaro.yaml`, the local config and the policy, so a new key would also appear in `fugaro.yaml` → D5530.
-- **F5 Exists.** The service knows the budget admins (`ImplicitAdmins`), so a linked one counts with no stored grant. A Google Cloud owner who is not one still needs a grant → R4.
+- **F5 Exists.** The spec is right that an implicit admin needs a stored grant. The service knows the budget admins only from its deployed environment, so one who was offboarded would count until the next `fugaro update` → R4.
 - **F6 Wrong.** The spec's report says `operator`, while it also says no role reaches a run. A run's own agent can call any run route → R3.
 - **F7 Gap.** The spec lets "whoever may grant roles" link. An admin of one repository could then link a project-wide operator's address to another account and widen trust beyond that repository → R5.
 - **F8 Gap.** `user grant` is refused on a project linked to a workspace (`installationMemberRefusal`), and `link` must not be. The spec says so; the shared code does not → R5.
 - **F9 Gap.** `localrelay` forwards only `LocalRunRoutes`, so a local run needs the new route listed → R3.
+- **F21 Gap.** The roster treats one address in any case as one person (`access.FindMember`), and `EffectiveIn` compares it exactly. A link to `ana@` would miss a grant to `Ana@` → R4.
 
 **The Host row**
 
 - **F10 Gap.** The published Bitbucket answer shows only `uuid` and `display_name` for a reviewer, not `account_id`. A comment carries both, and `gitprov.Comment` drops the UUID → R7.
 - **F11 Gap.** `gitprov.Comment` does not say who is a bot. GitHub names it (`__typename`, and `[bot]` over REST); Bitbucket has the type `app_user`, seen in the recorded answers → R6, R7.
 - **F12 Exists.** A 403 on this read does not sideline a Bitbucket token: `reactToBitbucket` only drops a cached project lookup.
-- **F13 Gap.** With `allow_public`, strangers can fill any lookup cap and push a real reviewer out of it → R6.
+- **F13 Gap.** With `allow_public`, strangers can fill any lookup cap and push a real reviewer out of it. Bitbucket says `Collaborator` of everyone, and GitHub's private members look like strangers → R3, R6.
 - **F14 Wrong.** `Allows` requires `Collaborator` for everyone. GitHub's association can miss a private member, so the Host row must not need it → R2.
 - **F15 Wrong.** `fugaro doctor` runs on a person's machine with that person's login. It cannot see what the App or the run's token is refused → R8.
+
+- **F20 Gap.** `gitproxy.DecideIn` serves people every REST call a run may make, so a new call would also widen the person proxy → R7.
 
 **Checks and words**
 
 - **F16 Wrong.** The Bitbucket check "through the proxy" cannot run before the proxy knows the call → D5531.
 - **F17 Exists.** GitHub's published API description marks the permission read as open to App tokens, so the risk is smaller than the spec says → D5531, U1.
-- **F18 Gap.** The report, the `diagnose` line and the agent's prompt say "outside the trusted list", untrue once a list is not the rule → R8.
+- **F18 Gap.** The report and the agent's prompt say "outside the trusted list", untrue once a list is not the rule → R8.
 - **F19 Exists.** Independent review runs decide by `author_association` alone (`reviewmode.go`). Nothing here touches them.
 
 ## Decisions
@@ -65,13 +68,13 @@ Answered in the design conversation of 2026-12-29 and recorded in the spec: what
 
 - **R1. Order.** List, then Role, then Host, each asked only about authors still undecided. Only authors whose comments would otherwise be used are asked about. No undecided author, no call. With no known pull request author, nothing is asked.
 - **R2. The association check** stays on the List and Role rows for GitHub. The Host row does not need it.
-- **R3. The route.** `POST /v1/followup/trust`, on a verified run identity, takes at most 100 account IDs and answers those that count, for the run's own repository and its host. It returns no address, role or name, and the report says `Fugaro role`. It joins `LocalRunRoutes`. Residual: a run's agent can learn which account IDs hold a role here.
-- **R4. Who counts.** An account linked to exactly one person whose effective role is operator or admin. An ID that two people hold counts for nobody. No roster, no map, or an unadmitted repository answers nobody; an unreadable one is an error, never "nobody".
+- **R3. The route.** `POST /v1/followup/trust`, on a verified run identity, review runs included, takes at most 100 account IDs and answers those that count, for the run's own repository and its host. The runner asks in as many batches as it needs, so nobody is crowded out. It returns no address, role or name, and the report says `Fugaro role`. It joins `LocalRunRoutes`. Residual: a run's agent can learn which account IDs hold a role here.
+- **R4. Who counts.** An account linked to exactly one person whose **stored grants** make them operator or admin there. The budget admins are not passed to the resolver: without a grant they do not count. The person is found with `access.FindMember`, whatever the case of the address. An ID that two people hold counts for nobody. No roster, no map, or an unadmitted repository answers nobody; an unreadable one is an error, never "nobody".
 - **R5. The commands.** `fugaro user link user:EMAIL --github ID --bitbucket ID` (either or both) and `fugaro user unlink user:EMAIL`, by a project-scope admin only, refused in an agent's session, allowed on a linked workspace project. Relinking replaces that host's ID. `user revoke` and `user offboard` leave the link, which counts for nothing alone and shows in `user ls`.
-- **R6. GitHub.** One permission read per author, at most 50: collaborators by association first, then the newest. Bots are never asked about. The answer's `user.id` must match.
-- **R7. Bitbucket.** The reviewers are matched on UUID, and on `account_id` where the answer has one. An `app_user` never matches.
+- **R6. GitHub.** One permission read per author, at most 50: collaborators by association first, then the newest. Past 50, one `trust_notes` line says how many were not asked about. Bots are never asked about. The answer's `user.id` must match.
+- **R7. Bitbucket.** The reviewers are matched on UUID, and on `account_id` where the answer has one. An `app_user` never matches. The proxy serves this read to runs only: a person's proxy call is refused.
 - **R8. What people see.** The report, `comments.json`, the record and `diagnose` give each author's reasons, and one line for a row that could not be asked, with its cause. This replaces the spec's `doctor` line.
-- **R9. Failures.** As the spec says for the hosts. The service is treated the same way: three attempts, then the run stops. A service without the route, or a job with no service address, is a definite answer: the Role row matches nobody and the report says why.
+- **R9. Failures.** As the spec says for the hosts. The service is treated the same way: three attempts, then the run stops. An older proxy refuses the new Bitbucket call with a 400 (`call_not_allowed`): that is a definite answer too. A service without the route, or a job with no service address, is a definite answer: the Role row matches nobody and the report says why.
 - **R10. No version gate.** A new image on an older service, and the reverse, trusts fewer people, never more.
 
 ## Open tensions and items

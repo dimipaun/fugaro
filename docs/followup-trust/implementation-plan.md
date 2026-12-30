@@ -13,7 +13,8 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 ## Global constraints and review focus
 
 - The pull request's author and Fugaro's own identities never count, and with no known author nobody does (T4's `TestNobodyIsAskedAboutTheAuthor`).
-- `followup.allow_public` is unchanged. Strangers cannot push a reviewer out of the lookup cap (T2's `TestCollaboratorsAreAskedFirst`).
+- Only stored grants count: an offboarded budget admin stops at once (T6's `TestABudgetAdminNeedsAGrant`).
+- `followup.allow_public` is unchanged. Strangers cannot push out a collaborator (T2's `TestCollaboratorsAreAskedFirst`), the service is asked about everyone (T4's `TestTheServiceIsAskedInBatches`), and a cap that was hit is reported (T4's `TestAHitCapIsReported`).
 - A read that fails is an error and never "nobody"; a definite refusal is "nobody", with its cause (T4's `TestAHostThatFailsStopsTheRun`, `TestARefusedHostCountsNobody`).
 - No role, address or name leaves the service (T6's `TestTheAnswerNamesNoPerson`).
 - A run asks about its own repository only (T6's `TestARunIsAnsweredForItsOwnRepository`, T3's `TestReviewersOfAnotherRepositoryAreRefused`).
@@ -29,7 +30,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 - Reuses: `access.Read`'s ETag read; `creds.RunProjectsPath`'s file as the pattern.
 - Interfaces: produces
   - `gitprov.Comment.AuthorUUID string` (`author_uuid,omitempty`) and `Comment.Bot bool` (`bot,omitempty`);
-  - `type gitprov.HostTrust struct { Reasons map[string]string; Refused string }`, keyed by `AuthorID`, with `ReasonWriteAccess` (`write_access`) and `ReasonDefaultReviewer` (`default_reviewer`). `Refused` is the cause of a definite refusal, one line with no response body;
+  - `type gitprov.HostTrust struct { Reasons map[string]string; Refused string; NotAsked int }`, keyed by `AuthorID`, with `ReasonWriteAccess` (`write_access`) and `ReasonDefaultReviewer` (`default_reviewer`), and `NotAsked int`, the authors past the adapter's cap. `Refused` is the cause of a definite refusal, one line with no response body;
   - `type gitprov.TrustReader interface { HostTrust(ctx context.Context, comments []Comment) (HostTrust, error) }`. An error is a passing failure and may be asked again;
   - `creds.FollowUpTrustPath` (`/v1/followup/trust`), `FollowUpTrustRequest{IDs []string}` (`ids`), `FollowUpTrustAnswer{Trusted []string}` (`trusted`), `MaxFollowUpTrustIDs` (100);
   - `access.PathAccounts` (`config/admin/git_accounts`), `type Account struct { User, GitHub, Bitbucket string }` (`user`, `github`, `bitbucket`), `type Accounts struct { List []Account; ETag string }`, stored as `{"accounts": [...]}`; `func ReadAccounts(ctx context.Context, db *rtdb.Client) (Accounts, error)`; `func (a Accounts) Holder(provider, id string) (user string, ok bool)`.
@@ -46,8 +47,8 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 - Size: eighteen files, seven of them tests; one field from the selection to each place that shows it, and the schemas refuse a field they do not name.
 - Reuses: `Select`'s own reason switch for `Undecided`; `followUpOf`'s redaction; `displayName`.
 - Interfaces: produces `Trust.Roles map[string]bool`, `Trust.Host map[string]string`, `func (t Trust) Reason(c gitprov.Comment) string` (empty when not allowed), `func Undecided(all []gitprov.Comment, since time.Time, t Trust) []gitprov.Comment`, `Selection.AuthorReasons map[string][]string`, and on `runstore.FollowUp`: `AuthorReasons map[string][]string` (`author_reasons,omitempty`) and `TrustNotes []string` (`trust_notes,omitempty`, at most 3), which T4 fills. The words are `listed`, `fugaro_role`, `write_access`, `default_reviewer`. Two accounts with one display name keep both reasons.
-- Tests: `TestReasonOrder`, `TestHostNeedsNoAssociation`, `TestUndecided` (each earlier omission reason, an unknown author), `TestSnapshotReasons`, `TestFollowUpReportNamesReasons`, `TestDiagnoseFollowUpReasons`.
-- Command: `go test ./internal/followup/ ./internal/runstore/ ./schemas/ -count=1 && go test ./internal/runner/ -run 'FollowUpReport' -count=1 && go test ./internal/cli/ -run 'Diagnose.*FollowUp|FollowUpLine|Docs' -count=1 && go test ./internal/e2e/ -run 'TestCloudFollowUpOnePR' -count=1`
+- Tests: `TestReasonOrder`, `TestHostNeedsNoAssociation`, `TestUndecided` (each earlier omission reason, an unknown author), `TestSnapshotReasons`, `TestFollowUpReportNamesReasons`, `TestDiagnoseFollowUpReasons`. `TestFollowUpUnknownPRAuthor` asserts that a line is absent by its old words: point it at the new ones.
+- Command: `go test ./internal/followup/ ./internal/runstore/ ./schemas/ -count=1 && go test ./internal/runner/ -run 'FollowUpReport|FollowUpUnknownPRAuthor' -count=1 && go test ./internal/cli/ -run 'Diagnose.*FollowUp|FollowUpLine|Docs' -count=1 && go test ./internal/e2e/ -run 'TestCloudFollowUpOnePR' -count=1`
 - Red step: `TestFollowUpReportNamesReasons` finds no reason.
 - Depends on: none.
 - Commit: `feat(followup): say why each author counted`
@@ -69,13 +70,13 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 - Reviewer tier: opus; it decides who steers an agent.
 
 ### T3: Bitbucket says who reviews
-- Acceptance: R7. The adapter answers `default_reviewer` for an author whose UUID, or `account_id` where the answer has one, is an effective default reviewer's; all pages, once per call. An `app_user` never matches. A 403 or 404 is `Refused`. The proxy carries `GET .../effective-default-reviewers` with `pagelen` and `page` only, as a read, for the run's own repository, and refuses it for any other. A proxy that does not know the call yet is `Refused` with that cause.
+- Acceptance: R7. The adapter answers `default_reviewer` for an author whose UUID, or `account_id` where the answer has one, is an effective default reviewer's; all pages, once per call. An `app_user` never matches. A 403 or 404 is `Refused`, and so is the 400 (`call_not_allowed`) of a proxy that does not know the call yet, with that cause. The proxy carries `GET .../effective-default-reviewers` with `pagelen` and `page` only, as a read, for a run's own repository, and refuses it for any other and for a person (`Identity.Person`).
 - Files: `internal/gitprov/bitbucket/trust.go` (new), `internal/gitprov/bitbucket/trust_test.go` (new), `internal/gitprov/bitbucket/comments.go`, `internal/gitprov/bitbucket/comments_test.go`, `internal/gitprov/bitbucket/testdata/default_reviewers.json` (new), `internal/gitproxy/rules.go`, `internal/gitproxy/rules_test.go`, `internal/credsvc/bitbucketproxy.go`, `internal/credsvc/bitbucketproxy_test.go`.
 - Size: nine files, four of them tests or fixtures; the adapter's call is refused until the proxy names it, so they land together.
 - Reuses: `listComments`' paging; `restCall`, `allowedParams` and `queryURL`.
 - Interfaces: consumes C1's `TrustReader`; fills `Comment.AuthorUUID` and `Comment.Bot`. Produces `gitproxy.CallDefaultReviewers` (`default_reviewers`).
-- Tests: `TestHostTrustBitbucket` (repository and inherited, two pages, no `account_id`), `TestAnAppIsNoReviewer`, `TestReviewersRefused` (403, 404, the proxy's refusal, a 429 is an error), `TestReviewersOfAnotherRepositoryAreRefused`, `TestDefaultReviewersURL`.
-- Command: `go test ./internal/gitprov/bitbucket/ ./internal/gitproxy/ -count=1 && go test ./internal/credsvc/ -run 'BitbucketProxy|DefaultReviewers' -count=1`
+- Tests: `TestHostTrustBitbucket` (repository and inherited, two pages, no `account_id`), `TestAnAppIsNoReviewer`, `TestReviewersRefused` (403, 404, the proxy's 400; a 429 is an error), `TestReviewersOfAnotherRepositoryAreRefused`, `TestAPersonMayNotReadReviewers` (these two in `rules_test.go`), `TestDefaultReviewersURL`.
+- Command: `go test ./internal/gitprov/bitbucket/ ./internal/gitproxy/ -count=1 && go test ./internal/credsvc/ -run 'BitbucketRoute|BitbucketProxy|DefaultReviewers' -count=1`
 - Red step: `TestReviewersOfAnotherRepositoryAreRefused` has no such call to name.
 - The fixture is written from Check 1850's field names, with invented values.
 - Depends on: C1 (interface); O1 (data: whether the token may read this at all, and the answer's fields).
@@ -85,26 +86,26 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 ## Slice 3: `role`
 
 ### T5: link a person to their accounts
-- Acceptance: R5. `fugaro user link user:EMAIL --github ID --bitbucket ID` (at least one) writes the map and `fugaro user unlink user:EMAIL` drops the person. Refused, with nothing written: a caller who is not a project-scope admin, an agent's session, an ID linked to someone else, a malformed ID. A person with no operator or admin role is linked with one line: `Linked. It counts once they are an operator or admin: fugaro user grant`. A linked workspace project admits both. `user ls` shows the accounts, and its JSON gains `git_accounts`, always an array.
-- Files: `internal/access/accounts_write.go` (new), `internal/access/accounts_write_test.go` (new), `internal/cli/user_link.go` (new), `internal/cli/user_link_test.go` (new), `internal/cli/user.go`, `internal/cli/user_ls.go`, `internal/cli/root.go`, `internal/cli/report_exempt.go`, `internal/cli/report_census_test.go`, `internal/cli/report_json_fixtures_test.go`, `internal/cli/managed_require_test.go`, `internal/cli/noprompt_harness_test.go`, `internal/cli/docs_desktop_console_test.go`, `website/content/cli-reference.md`, `console/docs/json-contract.md`.
-- Size: fifteen files, eight of them tests; the repository's censuses force one line each for a new command.
-- Reuses: `userPair`'s checks in its order, without `installationMemberRefusal`; `userPairWrite`'s ETag loop; `userPairMember`; `access.EffectiveAtProject` with the implicit admins; `validate.go`'s account ID rule for `followup.trusted`.
+- Acceptance: R5. `fugaro user link user:EMAIL --github ID --bitbucket ID` (at least one) writes the map and `fugaro user unlink user:EMAIL` drops the person. Refused, with nothing written: a caller the roster places who is not a project-scope admin, an agent's session, an ID linked to someone else, a malformed ID. A caller neither the roster nor this machine places is let through to the database's own check, as `userPairJudge` does. A person with no stored operator or admin grant at any scope is linked with one line: `Linked. It counts once they are an operator or admin: fugaro user grant`. A linked workspace project admits both. `user ls` shows the accounts, and its JSON gains `git_accounts`, always an array.
+- Files: `internal/access/accounts_write.go` (new), `internal/access/accounts_write_test.go` (new), `internal/cli/user_link.go` (new), `internal/cli/user_link_test.go` (new), `internal/cli/user.go`, `internal/cli/user_ls.go`, `internal/cli/root.go`, `internal/cli/report_exempt.go`, `internal/cli/report_census_test.go`, `internal/cli/report_json_fixtures_test.go`, `internal/cli/managed_require_test.go`, `internal/cli/noprompt_harness_test.go`, `internal/cli/docs_desktop_console_test.go`, `website/content/cli-reference.md`, `console/docs/json-contract.md`, `scripts/live-checks/lib/fugaro-surface.tsv`.
+- Size: sixteen files, eight of them tests; the repository's censuses force one line each for a new command.
+- Reuses: `userPair`'s checks in its order, without `installationMemberRefusal`; `userPairWrite`'s ETag loop; `userPairMember`; `access.EffectiveAtProject` with the implicit admins for the caller; `access.FindMember` and `access.Self` without them for the linked person, so an address in another case is the same person; `validate.go`'s account ID rule for `followup.trusted`.
 - Interfaces: consumes C1's `Accounts`. Produces `func WriteAccounts(ctx context.Context, db *rtdb.Client, list []Account, etag string) error`.
 - Tests: `TestUserLink` (each host, both, a relink, a lost race), `TestUserLinkRefusals`, `TestUserLinkOnALinkedProject`, `TestUserUnlink`, `TestUserLsShowsAccounts`. The new test files carry `//fugaro:labels`.
-- Command: `go test ./internal/access/ -run Accounts -count=1 && go test ./internal/cli/ -run 'UserLink|UserUnlink|UserLs|Census|NoPrompt|Managed.*Fence|TestLabels|Docs' -count=1`
+- Command: `go test ./internal/access/ -run Accounts -count=1 && go test ./internal/cli/ -run 'UserLink|UserUnlink|UserLs|FencedCommandRefuses|EveryWritingCommand|EveryCommandRunsWithClosedStdin|EveryCommandIsOnTheReporter|EveryMutatingCommand|JSON|Laconic|Docs' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1 && go test ./scripts/ -run TestLiveCheckCLISurface -count=1 && go test ./internal/clidoc/... -count=1`
 - Red step: `TestUserLink` finds no such command.
 - Depends on: C1 (interface).
 - Commit: `feat(user): link a person to their git accounts`
 - Reviewer tier: opus; a write beside the roster.
 
 ### T6: the service says who holds a role
-- Acceptance: R3 and R4. `POST /v1/followup/trust` answers, for a verified run identity, which of at most 100 IDs belong to one person whose effective role on the run's own repository is operator or admin, budget admins included. The provider and repository come from the identity. The roster, the map and the policy are read on every call. An unreadable one answers 503; none at all answers an empty list. More than 100 IDs, or an empty one, is a 400. Every answer and refusal leaves one audit line, with no ID in it.
-- Files: `internal/credsvc/followuptrust.go` (new), `internal/credsvc/followuptrust_test.go` (new), `internal/credsvc/server.go`, `internal/credsvc/audit.go`, `internal/credsvc/wire.go`, `internal/credsvc/localruns_test.go`, `internal/credsvc/slip_test.go`, `internal/cli/credentials_serve.go`, `docs/local-runs/contract-local-claim.md`, `.claude/rules/credentials-service.md`.
-- Size: ten files, three of them tests; a route is named in each of the service's tables.
+- Acceptance: R3 and R4. `POST /v1/followup/trust` answers, for a verified run identity, which of at most 100 IDs belong to one person whose stored grants make them operator or admin on the run's own repository (R4). The provider and repository come from the identity. The roster, the map and the policy are read on every call. An unreadable one answers 503; none at all answers an empty list. More than 100 IDs, or an empty one, is a 400. A review run is answered; every other class of caller is refused by name. A deployment with no database answers an empty list, and one with `Config.FollowUpTrust` unset answers 503. Every answer and refusal leaves one audit line, with no ID in it, under the run, repository and job. The line names no credential, so `Auditor.checked` stops requiring one on this purpose's `ok` line; the purpose does not join `credentiallessPurpose`, which would refuse the run and the job.
+- Files: `internal/credsvc/followuptrust.go` (new), `internal/credsvc/followuptrust_test.go` (new), `internal/credsvc/server.go`, `internal/credsvc/scope_installation.go`, `internal/credsvc/audit.go`, `internal/credsvc/audit_test.go`, `internal/credsvc/wire.go`, `internal/credsvc/localruns_test.go`, `internal/credsvc/slip_test.go`, `internal/cli/credentials_serve.go`, `docs/local-runs/contract-local-claim.md`, `.claude/rules/credentials-service.md`.
+- Size: twelve files, four of them tests; a route is named in each of the service's tables.
 - Reuses: `runProjects` for the shape; `refuseOutsider`; `serviceProjects` for project scopes; `RTDBAccess`; `launchScope.accessInput`'s way of building the input.
-- Interfaces: consumes C1's `Accounts`, `ReadAccounts` and wire types. Produces `PurposeFollowUpTrust` (`followup_trust`) and `Config.FollowUpTrust`, holding the records, the map's reader and the implicit admins; nil answers an empty list.
-- Tests: `TestFollowUpTrust` (operator, admin, viewer, unlinked, two holders, a project scope, another repository's grant, a budget admin, an unadmitted repository), `TestARevokedRoleStopsAtOnce`, `TestTheAnswerNamesNoPerson`, `TestARunIsAnsweredForItsOwnRepository`, `TestFollowUpTrustUnreadable`, `TestFollowUpTrustBounds`.
-- Command: `go test ./internal/credsvc/ -run 'FollowUpTrust|ARevokedRole|TheAnswerNames|ARunIsAnswered|LocalRun|Slip' -count=1 && go test ./internal/cli/ -run 'CredentialsServe|Docs' -count=1`
+- Interfaces: consumes C1's `Accounts`, `ReadAccounts` and wire types. Produces `PurposeFollowUpTrust` (`followup_trust`) and `Config.FollowUpTrust`, holding the records and the map's reader.
+- Tests: `TestFollowUpTrust` (operator, admin, viewer, unlinked, two holders, an address in another case, a project scope, another repository's grant, an unadmitted repository, a review run), `TestABudgetAdminNeedsAGrant`, `TestARevokedRoleStopsAtOnce`, `TestFollowUpTrustRefusesOtherClasses` (as `TestRepoProjectRouteRefusesOtherClasses`), `TestTheAnswerNamesNoPerson`, `TestARunIsAnsweredForItsOwnRepository`, `TestFollowUpTrustUnreadable`, `TestFollowUpTrustBounds`.
+- Command: `go test ./internal/credsvc/ -run 'FollowUpTrust|ABudgetAdmin|ARevokedRole|TheAnswerNames|ARunIsAnswered|LocalRun|LocalRecord|ServedRoutes|Audit' -count=1 && go test ./internal/localrelay/ -count=1 && go test ./internal/cli/ -run 'CredentialsServe|Docs' -count=1`
 - Red step: `TestFollowUpTrust` gets a 404.
 - Depends on: C1 (interface).
 - Commit: `feat(credsvc): tell a run which commenters hold a role`
@@ -113,29 +114,29 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 ## Slice 4: `join`
 
 ### T4: a follow-up asks who counts
-- Acceptance: R1, R9 and R10. `prepareFollowUp` asks about undecided authors only: the service first, then the host, when its adapter is a `gitprov.TrustReader`. No undecided author, no call. Each ask gets three attempts (`prAttempts`, `RetryDelay`), then the run stops, as an unreadable comment list does. A refused host, a service without the route and a job with no service address count nobody, and each leaves one line in `trust_notes`, the report and the log. `SECURITY.md` states the three rows and the residuals (R3, U4, an agent using a person's own account).
-- Files: `internal/runner/trust.go` (new), `internal/runner/trust_test.go` (new), `internal/runner/followup.go`, `internal/runner/report.go`, `internal/creds/followuptrust_client.go` (new), `internal/creds/followuptrust_client_test.go` (new), `internal/gitprov/fake/fake.go`, `SECURITY.md`, `website/content/security.md`.
-- Size: nine files, two of them tests; one decision and the page that states it.
-- Reuses: `readPRRetrying`'s loop; `ServiceRunProjects` as the client's pattern; `askRunProjects` for the address, job and tokens; `slipRouteAbsent`.
+- Acceptance: R1, R9 and R10. `prepareFollowUp` asks about undecided authors only: the service first, then the host, when its adapter is a `gitprov.TrustReader`. No undecided author, no call. Authors with no ID are never asked about, each ID is asked once, and on GitHub the service is asked only about authors who pass the `Collaborator` check. Each ask gets three attempts (`prAttempts`, `RetryDelay`), then the run stops, as an unreadable comment list does. A refused host, a service without the route and a job with no service address count nobody, and each leaves one line in `trust_notes`, the report and the log. Authors past the host's cap leave a line too. `SECURITY.md` states the GitHub, role and list rows and the residuals (R3, U4, an agent using a person's own account), in each place it states the rule; T7 adds the Bitbucket reviewers.
+- Files: `internal/runner/trust.go` (new), `internal/runner/trust_test.go` (new), `internal/runner/followup.go`, `internal/runner/report.go`, `internal/creds/followuptrust_client.go` (new), `internal/creds/followuptrust_client_test.go` (new), `internal/gitprov/fake/fake.go`, `SECURITY.md`, `website/content/security.md`, `internal/cli/docs_security_test.go`.
+- Size: ten files, three of them tests; the last pins "its list is the only gate there", which stops being true; one decision and the page that states it.
+- Reuses: `readPRRetrying`'s loop; `ServiceRunProjects` as the client's pattern; `askRunProjects` for the address, job and tokens; `slipRouteAbsent`'s rule (404 and 405), restated in the client because it is private to the runner.
 - Interfaces: consumes `Undecided`, `Trust.Roles`, `Trust.Host` and `TrustNotes` (T1), `TrustReader` and the wire types (C1). Produces `creds.ServiceFollowUpTrust` with `FollowUpTrust(ctx context.Context, ids []string) ([]string, error)` and `creds.ErrFollowUpTrustAbsent`; `fake.Provider` implements `TrustReader`.
-- More than 100 undecided authors: the first 100 in R6's order.
-- Tests: `TestWhoCounts` (each row alone; the first that matches decides), `TestNobodyIsAskedAboutTheAuthor`, `TestNoCallWithoutAnUndecidedAuthor`, `TestAHostThatFailsStopsTheRun`, `TestARefusedHostCountsNobody`, `TestAServiceWithoutTheRouteCountsNobody`, `TestAServiceThatFailsStopsTheRun`, `TestAFirstRunAsksNobody`.
-- Command: `go test ./internal/runner/ -run 'WhoCounts|IsAskedAbout|UndecidedAuthor|StopsTheRun|CountsNobody|AsksNobody|FollowUp' -count=1 && go test ./internal/creds/ -run FollowUpTrust -count=1 && go test ./internal/cli/ -run Docs -count=1`
+- More than `MaxFollowUpTrustIDs` authors are asked about in batches.
+- Tests: `TestWhoCounts` (each row alone; the first that matches decides), `TestNobodyIsAskedAboutTheAuthor`, `TestNoCallWithoutAnUndecidedAuthor`, `TestADeletedAuthorIsNotAsked`, `TestTheServiceIsAskedInBatches`, `TestAHitCapIsReported`, `TestAHostThatFailsStopsTheRun`, `TestARefusedHostCountsNobody`, `TestAServiceWithoutTheRouteCountsNobody`, `TestAServiceThatFailsStopsTheRun`, `TestAFirstRunAsksNobody`.
+- Command: `go test ./internal/runner/ -run 'WhoCounts|IsAskedAbout|UndecidedAuthor|IsNotAsked|AskedInBatches|HitCap|StopsTheRun|CountsNobody|AsksNobody|FollowUp' -count=1 && go test ./internal/creds/ -run FollowUpTrust -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: `TestWhoCounts` leaves the reviewer's comment out.
 - Depends on: C1 (interface); T1 (behaviour: `Undecided` and the reasons; and two files, `followup.go` and `report.go`).
 - Commit: `feat(runner): a follow-up listens to people who have a say`
 - Reviewer tier: opus; it decides who steers an agent.
 
 ### T7: the docs and the skills
-- Acceptance: `docs/design/v1.md` ("2. Trust"), `docs/git-providers.md`, `docs/repo-settings.md` and both skills say who counts without being listed, that `followup.trusted` is for anyone else, that `trusted: []` means nobody extra, and how to link an account. The skills keep their rules: never copy a comment into the instructions, never add an account unless asked. The next release's notes say who starts to count, and `### For operators` is `fugaro update`; linking is optional. The live checklist holds Checks 1851 and 1852.
-- Files: `docs/design/v1.md`, `docs/git-providers.md`, `docs/repo-settings.md`, `plugin/skills/working/SKILL.md`, `plugin/skills/working/reference/followup.md`, `plugin/skills/setup/SKILL.md`, `plugin/skills/setup/reference/decisions.md`, `docs/gcp-live-checklist.md`, the next release's file under `docs/releases/`.
-- Size: nine files, no code; one rule in each place that states it.
+- Acceptance: `SECURITY.md` says Bitbucket default reviewers count. `docs/design/v1.md` ("2. Trust", and each place that lists the fields of `comments.json` and `follow_up` or restates the rule), `docs/git-providers.md`, `docs/repo-settings.md` and both skills say who counts without being listed, that `followup.trusted` is for anyone else, that `trusted: []` means nobody extra, and how to link an account. The skills keep their rules: never copy a comment into the instructions, never add an account unless asked. The next release's notes say who starts to count, and `### For operators` is `fugaro update`; linking is optional. The live checklist holds Checks 1851 and 1852. If Check 1850 dropped T3, no page names the reviewers and Check 1851 covers the role alone.
+- Files: `SECURITY.md`, `website/content/security.md`, `internal/cli/docs_security_test.go`, `docs/design/v1.md`, `docs/git-providers.md`, `docs/repo-settings.md`, `plugin/skills/working/SKILL.md`, `plugin/skills/working/reference/followup.md`, `plugin/skills/setup/SKILL.md`, `plugin/skills/setup/reference/decisions.md`, `docs/gcp-live-checklist.md`, the next release's file under `docs/releases/`.
+- Size: twelve files, no code; one rule in each place that states it.
 - Reuses: none for a documents task.
 - Interfaces: none.
 - Tests: the docs tests and `plugin/`'s, which check each command a skill names.
 - Command: `go test ./plugin/ -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: none; `plugin/`'s test refuses `user link` before T5.
-- Depends on: T5 (behaviour: the plugin test needs the command).
+- Depends on: T3 (behaviour: whether reviewers count), T4 (three files: `SECURITY.md`, its website copy and its test), T5 (behaviour: the plugin test needs the command).
 - Commit: `docs(followup): who counts without being listed`
 - Reviewer tier: opus; it edits the skills.
 
@@ -161,13 +162,14 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 | --- | --- | --- |
 | 1 | C1, T1, O1 | nothing |
 | 2 | T2, T3, T4, T5, T6 | C1; T3 also O1; T4 also T1 |
-| 3 | T7, I1 | T5; I1 also T2, T3, T4 and T6 |
+| 3 | T7, I1 | T3, T4 and T5; I1 also T2 and T6 |
 
 Critical path: 3 tasks; by weight T1, T4, I1. C1 is the bottleneck: five tasks wait for it.
 
 | Shared file | Writers, in level order |
 | --- | --- |
 | `internal/runner/followup.go`, `internal/runner/report.go` | T1 (1), T4 (2) |
+| `SECURITY.md`, `website/content/security.md`, `internal/cli/docs_security_test.go` | T4 (2), T7 (3) |
 
 C1 owns its six files; no other task edits one. All tasks ship in one release: a cut after T4 and before T7 leaves the docs behind.
 
@@ -178,7 +180,7 @@ The decoupling pass is on. C1 settles the shapes, so these edges are gone, and I
 - **T6 on T5**: the service needs the map's shape and reader, not the command that writes it.
 - **T3 on T2**, and **T4 on T2**: they need `TrustReader`, not the GitHub adapter.
 
-Kept: T4 on T1 (it calls `Undecided`, and both edit the same files), T3 on O1 (a fact about a real token), T7 on T5 (the plugin test runs against the command).
+Kept: T4 on T1 (it calls `Undecided`, and both edit the same files), T3 on O1 (a fact about a real token), T7 on T3, T4 and T5 (it states what they built, and shares three files with T4).
 
 The gain, by hand from the graph's sizes: the longest path was T5, T6, T4, I1 (4 tasks, weight 9) and is T1, T4, I1 (3 tasks, weight 7). In the graph C1 and I1 are ordinary tasks and `decoupling` is empty: `fugaro plan graph` takes a contract only where every task waiting on it had an edge before, and T2 and T5 had none.
 

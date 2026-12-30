@@ -118,7 +118,8 @@
      "internal/cli/noprompt_harness_test.go",
      "internal/cli/docs_desktop_console_test.go",
      "website/content/cli-reference.md",
-     "console/docs/json-contract.md"
+     "console/docs/json-contract.md",
+     "scripts/live-checks/lib/fugaro-surface.tsv"
     ]
    }
   },
@@ -135,7 +136,9 @@
      "internal/credsvc/followuptrust.go",
      "internal/credsvc/followuptrust_test.go",
      "internal/credsvc/server.go",
+     "internal/credsvc/scope_installation.go",
      "internal/credsvc/audit.go",
+     "internal/credsvc/audit_test.go",
      "internal/credsvc/wire.go",
      "internal/credsvc/localruns_test.go",
      "internal/credsvc/slip_test.go",
@@ -163,7 +166,8 @@
      "internal/creds/followuptrust_client_test.go",
      "internal/gitprov/fake/fake.go",
      "SECURITY.md",
-     "website/content/security.md"
+     "website/content/security.md",
+     "internal/cli/docs_security_test.go"
     ]
    }
   },
@@ -177,6 +181,9 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     "internal/cli/docs_security_test.go",
      "docs/design/v1.md",
      "docs/git-providers.md",
      "docs/repo-settings.md",
@@ -252,6 +259,16 @@
    "task": "T6",
    "needs": "C1",
    "reason": "it reads the map and answers the wire the contract settles"
+  },
+  {
+   "task": "T7",
+   "needs": "T3",
+   "reason": "it says whether default reviewers count"
+  },
+  {
+   "task": "T7",
+   "needs": "T4",
+   "reason": "both edit SECURITY.md, its website copy and its test"
   },
   {
    "task": "T7",
