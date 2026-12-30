@@ -255,9 +255,6 @@ func doctorCheckoutStage(ctx context.Context, in doctorStageInputs) doctorStageO
 			if facts, ok := doctorRepoSecretsOf(lc, rf, repo); ok {
 				stored, storedOK := slices.Concat(sh.projSecrets, sh.workflowSecrets), sh.projOK && sh.workflowOK
 				add(doctorProjectSecretStoredChecks(ctx, lc, facts, sh.repoSecrets, stored, storedOK)...)
-				if c := doctorProjectSecretScopeCheck(ctx, lc, facts, sh.repoSecrets, sh.projSecrets); c != nil {
-					add(*c)
-				}
 				add(doctorSecretScopeChecks(facts, sh.repoSecrets, stored, storedOK)...)
 				add(doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider)...)
 			}

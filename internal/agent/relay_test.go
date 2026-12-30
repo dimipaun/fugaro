@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -130,6 +132,98 @@ func TestRelayCountsRepeatedCommand(t *testing.T) {
 	if r.Repeats != 0 {
 		t.Errorf("Repeats = %d, want 0: six Read and six Agent calls are not a repeated shell command", r.Repeats)
 	}
+}
+
+// TestRelaySkills: the relay reads a stage's skills off its stream
+// (craft-skills T2). init's own list says whether the session has skills at
+// all and which; the Skill calls the main session makes say which it
+// loaded, in order and once each. Claude Code 2.1.283 -- the version
+// images/base/Dockerfile pins -- emits that list in init: testdata/
+// stream-skills.jsonl is that event (its volatile identity fields, the
+// session id, cwd, model and home paths, replaced), followed by a
+// repository skill by name and a plugin's by "plugin:name". An init that
+// carries no list leaves SkillsKnown false, and then a skill it never
+// mentions is unknown, not missing (spec R5, U1).
+func TestRelaySkills(t *testing.T) {
+	// stage runs stream lines through a fresh relay.
+	stage := func(t *testing.T, lines ...string) *Relay {
+		t.Helper()
+		var buf bytes.Buffer
+		r := NewRelay(slog.New(slog.NewJSONHandler(&buf, nil)), nil)
+		for _, l := range lines {
+			if _, err := r.Write([]byte(l + "\n")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.Flush()
+		return r
+	}
+	skill := func(pre string, name string) string {
+		return `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"` + name + `"}}]},"parent_tool_use_id":` + pre + `}`
+	}
+	noList := `{"type":"system","subtype":"init","session_id":"s1","model":"claude-opus-5-5"}`
+
+	t.Run("the fixture's init and two loads", func(t *testing.T) {
+		raw, err := os.ReadFile("testdata/stream-skills.jsonl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := stage(t, strings.TrimRight(string(raw), "\n"))
+		want := []string{
+			"deep-research", "design", "design-sync", "dataviz",
+			"update-config", "verify", "debug", "code-review", "simplify",
+			"batch", "fewer-permission-prompts", "doctor", "loop",
+			"claude-api", "workflow-authoring", "run", "run-skill-generator",
+		}
+		if !r.SkillsKnown {
+			t.Error("SkillsKnown = false, want true: init listed the session's skills")
+		}
+		if !slices.Equal(r.Skills, want) {
+			t.Errorf("Skills = %v, want %v", r.Skills, want)
+		}
+		if got, want := r.SkillsLoaded, []string{"edge-review", "fugaro:code-review"}; !slices.Equal(got, want) {
+			t.Errorf("SkillsLoaded = %v, want %v: the two Skill calls, in order", got, want)
+		}
+	})
+
+	t.Run("a repeated call loads once", func(t *testing.T) {
+		r := stage(t,
+			`{"type":"system","subtype":"init","session_id":"s1","model":"m","skills":["edge-review"]}`,
+			skill("null", "edge-review"),
+			skill("null", "edge-review"),
+			skill("null", "fugaro:code-review"),
+		)
+		if !r.SkillsKnown || !slices.Equal(r.Skills, []string{"edge-review"}) {
+			t.Errorf("init list = %v (known %v), want [edge-review]", r.Skills, r.SkillsKnown)
+		}
+		if got, want := r.SkillsLoaded, []string{"edge-review", "fugaro:code-review"}; !slices.Equal(got, want) {
+			t.Errorf("SkillsLoaded = %v, want %v: the repeat adds no second entry", got, want)
+		}
+	})
+
+	t.Run("a sub-agent's call is not the main session's", func(t *testing.T) {
+		r := stage(t,
+			`{"type":"system","subtype":"init","session_id":"s1","model":"m","skills":["edge-review"]}`,
+			skill("null", "edge-review"),
+			skill(`"toolu_parent"`, "code-review"),
+		)
+		if got, want := r.SkillsLoaded, []string{"edge-review"}; !slices.Equal(got, want) {
+			t.Errorf("SkillsLoaded = %v, want %v: the sub-agent's code-review call is ignored", got, want)
+		}
+	})
+
+	t.Run("an init with no list leaves SkillsKnown false", func(t *testing.T) {
+		r := stage(t, noList, skill("null", "edge-review"))
+		if r.SkillsKnown {
+			t.Error("SkillsKnown = true, want false: init carried no skills list, so nothing is missing")
+		}
+		if r.Skills != nil {
+			t.Errorf("Skills = %v, want nil", r.Skills)
+		}
+		if got, want := r.SkillsLoaded, []string{"edge-review"}; !slices.Equal(got, want) {
+			t.Errorf("SkillsLoaded = %v, want %v: a load is still recorded without a list", got, want)
+		}
+	})
 }
 
 func TestRelayRedactsAfterDecoding(t *testing.T) {

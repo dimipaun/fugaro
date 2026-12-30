@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4ccf5`.
+As of 2026-12-30 (US Eastern), after release 0.52.0: read from `main` at `9fc4bc461f`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -120,13 +120,14 @@ As of 2026-12-29 (US Eastern), after release 0.52.0: read from `main` at `d0cbe4
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; steps 2 to 6 passed 2026-12-29, step 7 is due after 23:55 UTC that day. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
+| craft-skills | 1/4 | T1 (draft #7508, in a run, `7d19`), then the other 2 tasks; D5520 answered; owner-run Check 1840 after its release; docs/craft-skills |
+| orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after `fugaro update` on 0.49.0, which carries slices 1 to 3; its step 7 (owner-run) is due now: the window ended 2026-12-29 23:55 UTC. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
-| craft-skills | 0/4 merged; planned 2026-12-30, no task approved; D5520 answered; owner-run Check 1840 after its release; docs/craft-skills |
+| followup-trust | 0/9 merged; planned 2026-12-30, no task approved; D5530 and D5531 answered; owner-run Check 1850 before T3, 1851 and 1852 after its release; docs/followup-trust |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 

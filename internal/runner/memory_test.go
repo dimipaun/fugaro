@@ -101,8 +101,15 @@ func TestGateFailureWithNoMemoryKillIsNotToldOfOne(t *testing.T) {
 	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.agent.calls) == 0 || strings.Contains(h.agent.calls[0].Prompt, "ran out of memory") {
-		t.Fatalf("calls = %+v, want an implement prompt that names no memory kill", h.agent.calls)
+	if len(h.agent.calls) == 0 {
+		t.Fatal("no stage ran")
+	}
+	prompt := h.agent.calls[0].Prompt
+	if !strings.HasPrefix(prompt, "Add a feature\n\n") || !strings.Contains(prompt, "The check gate ran before you started and found a failure: ") {
+		t.Fatalf("prompt = %q, want the implement prompt after a failed check gate", prompt)
+	}
+	if strings.Contains(prompt, "ran out of memory") {
+		t.Fatalf("prompt = %q, want no memory kill named", prompt)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
@@ -229,6 +230,24 @@ const ReasonVerifyTimeout = "the final commit's test verify ran out of time"
 // failed and its reports named no failed test (verify.Record.Unfinished).
 const ReasonUnfinishedSuite = "the test suite did not finish: the command failed and named no failed test"
 
+// unfinishedReason is why an unfinished rec left its commit unverified. One that
+// follows an attempt that named failed tests names the first of them.
+func unfinishedReason(rec verify.Record) string {
+	if len(rec.Named) == 0 {
+		return ReasonUnfinishedSuite
+	}
+	// The end of a test ID is what tells it from its package's others.
+	name := []rune(safetext.OneLine(rec.Named[0]))
+	if len(name) > 50 {
+		name = append([]rune("…"), name[len(name)-49:]...)
+	}
+	more := ""
+	if n := len(rec.Named) - 1; n > 0 {
+		more = fmt.Sprintf(" and %d more", n)
+	}
+	return fmt.Sprintf("the first test run failed %s%s; the rerun failed and named no failed test", string(name), more)
+}
+
 // ReasonNoHandBack is Decide's reason when the level the run resolved owes the
 // agent's own hand-back file and the agent wrote none (LV5.1). The file is
 // pr.md on a first run and followup.md on a follow-up, which is handBack's own
@@ -420,7 +439,7 @@ func Decide(records []verify.Record, finalSHA string, last *runstore.ReviewSumma
 		}
 		reason := "tests failing on the final commit"
 		if latest.Unfinished {
-			reason = ReasonUnfinishedSuite
+			reason = unfinishedReason(*latest)
 		}
 		return blockedDecision(reason, failure.ClassForVerify(*latest, finalSHA))
 	case pendingOwner(owner) > 0:

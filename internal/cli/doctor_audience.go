@@ -31,7 +31,7 @@ var doctorAudiences = map[string]string{
 		batch-job-definition batch-image-family batch-network batch-subnetwork batch-job-image
 		batch-launcher-iam batch-run-accounts batch-run-account-roles
 		workspace-service workspace-node workspace-pool workspace-route workspace-firebase
-		routing-table project-secret-scope-stale`,
+		routing-table`,
 	doctorAudienceAdmin: `terraform iam-policy runs-bucket-iam* token-signers* secret-readers-unexpected
 		credentials-service-deployers security-list project-secret-extra-accessors shared-config-differs provider-* secrets-intake
 		batch-* workspace-* orchestrator-identity* docker orchestrator-state-size default-service-accounts

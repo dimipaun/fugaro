@@ -85,7 +85,6 @@ var doctorShorts = map[string]doctorShort{
 	"project-secret-extra-accessors": {"a project-wide secret still grants a job a repository no longer holds.", "run `fugaro update`"},
 	"secret-scope":                   {"which copy Fugaro resolves for each secret this checkout's jobs mount.", "run `fugaro secrets ls --json`"},
 	"secret-scope-shadowed":          {"the project's copy is the one a run uses, so a repository copy stored beside it is not read.", ""},
-	"project-secret-scope-stale":     {"a deployed job mounts the copy the secret's scope no longer resolves to.", ""},
 	"project-secret-optional":        {"a workflow's optional key is not stored, and a run of it needs one.", "run `fugaro secrets set anthropic-api-key`"},
 	"project-default":                {"the saved default project has no project config.", ""},
 	"provider-secret-name":           {"a provider's key is stored under a name Fugaro's convention does not give it.", ""},
