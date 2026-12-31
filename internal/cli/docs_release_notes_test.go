@@ -549,7 +549,7 @@ func watchHasBYColumn(t *testing.T) bool {
 	var b strings.Builder
 	v := watch.View{Mode: "enforce", Day: "2026-10-19", Conn: watch.Connection{Kind: watch.ConnLive},
 		Repos: []watch.RepoBlock{{Name: "acme/app", Runs: []watch.RunRow{{Run: "r-1", Title: "work", Stage: "coding", LaunchedBy: "dana"}}}}}
-	if err := watch.RenderPlain(&b, "aurora", v, nil, watch.PlainOptions{ASCII: true}); err != nil {
+	if err := watch.RenderPlain(&b, "aurora", v, watch.PlainOptions{ASCII: true}); err != nil {
 		t.Fatalf("rendering fugaro watch's plain frame: %v", err)
 	}
 	for _, line := range strings.Split(b.String(), "\n") {

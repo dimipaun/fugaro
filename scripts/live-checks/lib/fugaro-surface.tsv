@@ -2006,7 +2006,6 @@ flag	watch	bool		--all
 flag	watch	bool		--ascii
 flag	watch	bool		--json
 flag	watch	bool		--no-color
-flag	watch	bool		--no-pr-state
 flag	watch	bool		--once
 flag	watch	bool		--plain
 flag	watch	bool		--poll

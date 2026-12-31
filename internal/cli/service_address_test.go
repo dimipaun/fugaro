@@ -169,23 +169,22 @@ func TestDoctorSendsAForeignServiceNothing(t *testing.T) {
 	})
 }
 
-func TestWatchSendsAForeignServiceNothing(t *testing.T) {
+// watch looks no pull request up (#7547), so neither service hears from it.
+func TestWatchSendsTheServiceNothing(t *testing.T) {
 	eachAddress(t, func(t *testing.T, own bool) {
-		longPRStateBudget(t)
 		s, f := newAddressedService(t), newBudgetFixture(t, "")
 		seedWatch(f, "mine")
 		run := runID(10*time.Minute, "be07")
 		f.writeTask(t, appSlug, run, "")
-		f.writeFinishedResult(t, appSlug, run, "succeeded", "ready", 7, "https://bitbucket.org/acme/app/pull-requests/7", 10*time.Minute)
+		f.writeFinishedResult(t, appSlug, run, "succeeded", "ready", 7, "https://bitbucket.org/acme/app/pull-requests/7", time.Minute)
 		s.publishFixture(t, os.Getenv("FUGARO_CONFIG"), gcpfake.NewRun(t), own, true)
-		out, errOut, err := execute(t, "watch", "--once", "--plain")
-		if err != nil {
-			t.Fatal(err)
+		out, _, err := execute(t, "watch", "--once", "--plain")
+		if err != nil || !strings.Contains(out, "pull-requests/7") {
+			t.Fatalf("the finished row is not listed (%v):\n%s", err, out)
 		}
-		if listed := strings.Contains(out, "Ready for your review (1)"); listed == own {
-			t.Errorf("the merged pull request is listed: %v\n%s", listed, out)
+		if n := s.got(); n != 0 {
+			t.Errorf("watch sent the service %d tokens", n)
 		}
-		s.wantTokens(t, own, out+errOut)
 	})
 }
 

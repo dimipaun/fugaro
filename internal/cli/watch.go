@@ -52,16 +52,6 @@ const (
 // the sentinel for the defaults.
 var watchIntervalFloor = 5 * time.Second
 
-// prStateOnceWait is how long one --once snapshot waits for the ready list's
-// pull request states before printing without them. The live screen never
-// waits: it draws from the cache (internal/watch PRState). A var, not a const,
-// so a test that asserts the ANSWER can give a loaded machine's fork and exec
-// more room than production does — the same seam queuedOnceWait is. A test
-// that widens prStateTimeout must widen this past it too: a lookup killed at
-// its own budget records "no answer", so a wait that expired first would leave
-// the test reading the clock instead of the answer.
-var prStateOnceWait = 3 * time.Second
-
 // bitbucketPRState reads a Bitbucket pull request's state through the
 // credentials service's person proxy; nil when the installation has no service.
 func bitbucketPRState(lc *localcfg.Config) func(ctx context.Context, workspace, repo string, number int) (string, error) {
@@ -85,14 +75,6 @@ func bitbucketPRState(lc *localcfg.Config) func(ctx context.Context, workspace, 
 		return string(info.State), err
 	}
 }
-
-// prStateTimeout is the budget one gh lookup gets (watch.PRStateTimeout). A var
-// for the same reason prStateOnceWait is: the production value is the watch
-// package's, and a test that is about which rows survive, or what gh was asked,
-// must not also be a test of how fast a loaded machine can start a shell — a
-// lookup killed at a short budget answers "unknown" and fails open, which the
-// test then reads as a broken filter.
-var prStateTimeout = watch.PRStateTimeout
 
 // WatchDeps is everything the interactive screen needs; the command has
 // already selected the project, opened and checked its database, and started
@@ -144,10 +126,6 @@ type WatchDeps struct {
 	// Acks is the local dismissal set the screen's x key writes and the plain
 	// path checks finished rows against (--json never filters).
 	Acks *watch.Acks
-	// PRState drops a ready row whose pull request the operator's own gh
-	// reports merged or closed (--no-pr-state leaves it out). --json never
-	// consults it: the feed's ready[] is the runs bucket's own record.
-	PRState *watch.PRState
 }
 
 // watchStdoutTTY says whether w is a terminal; tests replace it.
@@ -170,7 +148,7 @@ var runTUI = func(ctx context.Context, d *WatchDeps) error {
 func watchTUIOptions(ctx context.Context, d *WatchDeps, by string) watch.TUIOptions {
 	return watch.TUIOptions{
 		In: d.In, Out: d.Out, Project: d.LC.Name, Updates: d.Sup.Updates(), Config: d.Config,
-		RepoKey: d.RepoKey, Repo: d.Repo, Queued: d.Queued, Facts: d.Facts, Paused: d.Paused, Orchestrator: d.Orchestrator, PRState: d.PRState,
+		RepoKey: d.RepoKey, Repo: d.Repo, Queued: d.Queued, Facts: d.Facts, Paused: d.Paused, Orchestrator: d.Orchestrator,
 		RunFilter: d.RunFilter,
 		All:       d.Filter.All, Keep: d.Filter.Keep, KeepCount: d.Filter.KeepCount, AckPath: watch.AckPath(os.Getenv),
 		ASCII:   watch.UseASCII(d.ASCII, os.Getenv),
@@ -217,7 +195,6 @@ type watchOptions struct {
 	all                                   bool
 	keep                                  time.Duration
 	keepCount                             int
-	noPRState                             bool
 	state, launchedBy, recipe             []string
 }
 
@@ -256,16 +233,7 @@ func newWatchCmd() *cobra.Command {
 			"finished run again, the ones the window or a dismissal hid included; --all\n" +
 			"starts that way. --json is not narrowed by that window: it carries every\n" +
 			"finished run, and among them the ones ready for review, whatever --keep,\n" +
-			"--keep-count or --all say.\n\n" +
-			"The \"Ready for your review\" list drops a pull request that is already merged\n" +
-			"or closed (declined on Bitbucket). The state is asked of your own gh (when it\n" +
-			"is installed and logged in), or, for a Bitbucket pull request, of the\n" +
-			"credentials service, by pull request number and repository, never through a\n" +
-			"shell and never with the run's title or any other run text; the answer is cached, and\n" +
-			"anything that goes wrong — no gh, no login, a rate limit, a failure, a\n" +
-			"timeout — leaves the pull request listed as it is today, with one note saying\n" +
-			"so. --no-pr-state turns the lookup off entirely (nothing is executed), and\n" +
-			"--json is unaffected: its ready[] is the runs bucket's own record.",
+			"--keep-count or --all say.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runWatch(cmd, &o) },
 	}
@@ -284,7 +252,6 @@ func newWatchCmd() *cobra.Command {
 	f.BoolVar(&o.all, "all", false, "show every finished run, not just the ones that finished within --keep")
 	f.DurationVar(&o.keep, "keep", watch.FinishedKeep, "how long a finished run stays shown after it finishes, failed runs included and never for less (with --keep-count, whichever is stricter)")
 	f.IntVar(&o.keepCount, "keep-count", 15, "how many finished runs stay shown, failed runs included (with --keep, whichever is stricter)")
-	f.BoolVar(&o.noPRState, "no-pr-state", false, "do not ask gh about the ready PRs: list every one of them, run nothing")
 	addCloudFlags(cmd, &o.cloud)
 	return cmd
 }
@@ -349,10 +316,7 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 		Config: watch.Config{BurnAlertPerHour: lc.BurnAlert(), RepoNames: repoNames(lc)}, RepoKey: repoKey, Repo: o.repo, ASCII: o.ascii, NoColor: o.noClr,
 		Filter:    watch.Filter{All: o.all, Keep: o.keep, KeepCount: o.keepCount, FailedKeep: watch.FinishedKeep},
 		RunFilter: watch.RunFilter{States: o.state, Launchers: o.launchedBy, Recipes: o.recipe},
-		Acks:      watch.LoadAcks(watch.AckPath(os.Getenv)),
-		// The ready list's PR states come from the operator's own gh, when
-		// there is one; nothing here ever holds a credential of its own.
-		PRState: watch.NewPRState(watch.PRStateOptions{Disabled: o.noPRState, Timeout: prStateTimeout, Bitbucket: bitbucketPRState(lc)})}
+		Acks:      watch.LoadAcks(watch.AckPath(os.Getenv))}
 
 	// The published policy, read once: it is what turns the job name a run's
 	// launch.json records into the (profile, provider, account) the job was
@@ -462,8 +426,7 @@ func repoNames(lc *localcfg.Config) map[string]string {
 // --all) is the plain and interactive views' alone: --json stays unfiltered by
 // it (design generic-tool §10.3: it is the machine view, and its ready[] is the
 // runs bucket's own record, not a live claim about the pull request). The plain
-// text frame gets the same finished-run filter the interactive screen uses, and
-// the same PR-state filter on the ready list.
+// text frame gets the same finished-run filter the interactive screen uses.
 func (d *WatchDeps) emit(o *watchOptions, v watch.View, header bool) error {
 	if d.RepoKey != "" {
 		v = watch.FilterRepo(v, d.RepoKey)
@@ -477,26 +440,13 @@ func (d *WatchDeps) emit(o *watchOptions, v watch.View, header bool) error {
 		doc.Total.MaxParallel = maxParallelOf(d.LC)
 		return json.NewEncoder(d.Out).Encode(doc)
 	}
-	ready := watch.ReadyRowsOf(v) // before the filter: a ready PR outlives --keep (design generic-tool §10.1)
-	// The lookups start here and run in the background, so the frame is never
-	// held up by a gh; a row stays listed until an answer says otherwise
-	// (fail open). The result is the whole point: a live frame drops a merged
-	// or closed PR from the answers already cached, and starts what is
-	// missing for the frames after this one. --once is one snapshot, so it
-	// waits for the answers it just started, briefly, before printing the
-	// count.
-	ready = d.PRState.Filter(ready)
-	if o.once {
-		d.PRState.Settle(prStateOnceWait)
-		ready = d.PRState.Filter(ready)
-	}
 	filtered, _ := d.Filter.Apply(v, d.Acks.Has)
 	filtered = watch.DropEmptyFinishedBlocks(filtered)
 	if header {
 		fmt.Fprintf(d.Out, "--- %s ---\n", v.Now.UTC().Format(time.RFC3339))
 	}
-	if err := watch.RenderPlain(d.Out, d.LC.Name, filtered, ready,
-		watch.PlainOptions{ASCII: o.ascii, Repo: d.Repo, PRNote: d.PRState.Note()}); err != nil {
+	if err := watch.RenderPlain(d.Out, d.LC.Name, filtered,
+		watch.PlainOptions{ASCII: o.ascii, Repo: d.Repo}); err != nil {
 		return err
 	}
 	if header {
@@ -619,7 +569,6 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 	var lastFacts watch.Facts
 	var lastPauses watch.Pauses
 	var lastOrch string
-	var lastPR uint64
 	dirty := false
 	for {
 		var u watch.Update
@@ -685,11 +634,6 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 		}
 		if !last.IsZero() && v.Conn.Kind != lastConn {
 			dirty = true
-		}
-		// A PR-state answer lands off this loop; a frame again is what shows
-		// the ready list without the PR it was about.
-		if ver := d.PRState.Version(); ver != lastPR {
-			dirty, lastPR = true, ver
 		}
 		refused := v.Conn.Kind == watch.ConnRefused
 		ready := seen == [4]bool{true, true, true, true} || time.Since(started) >= watchFirstFrame

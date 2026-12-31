@@ -783,36 +783,6 @@ func TestFooterNamesTheView(t *testing.T) {
 	}
 }
 
-// "Ready for your review" lists only runs whose outcome is ready (a senior
-// ship and a verified passing test, design generic-tool §10.1): a draft
-// outcome (passed review on a draft whose test failed) stays out of it even
-// though it is also a finished row.
-func TestReadyForReviewSection(t *testing.T) {
-	v := fixture()
-	v = MergeFinished(v, Config{}, []FinishedRun{
-		{Run: "20261023-021512-abcd", Slug: "acme__app", Title: "Fix the login bug", Status: "succeeded", Outcome: "ready",
-			PRURL: "https://github.com/acme/app/pull/101", PRNumber: 101, FinishedAt: t0.Add(-30 * time.Minute)},
-		{Run: "20261023-021512-ef01", Slug: "acme__lib", Title: "Speed up the parser", Status: "succeeded", Outcome: "ready",
-			PRURL: "https://github.com/acme/lib/pull/55", PRNumber: 55, FinishedAt: t0.Add(-5 * time.Minute)},
-		{Run: "20261023-021512-1122", Slug: "acme__app", Title: "Half-done refactor", Status: "failed", Outcome: "draft",
-			PRURL: "https://github.com/acme/app/pull/102", PRNumber: 102, FinishedAt: t0.Add(-10 * time.Minute)},
-	}, t0)
-	got := frame(v, 100, 0, func(o *RenderOptions) { o.Ready = ReadyRowsOf(v) })
-	if !strings.Contains(got, "Ready for your review (2)") {
-		t.Fatalf("missing header:\n%s", got)
-	}
-	for _, want := range []string{"https://github.com/acme/app/pull/101", "https://github.com/acme/lib/pull/55", "Fix the login bug", "Speed up the parser"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("missing %q:\n%s", want, got)
-		}
-	}
-	section := got[strings.Index(got, "Ready for your review"):]
-	if strings.Contains(section, "pull/102") || strings.Contains(section, "Half-done refactor") {
-		t.Fatalf("the draft outcome must not be listed in the review section:\n%s", section)
-	}
-	golden(t, "ready_for_review_100", got)
-}
-
 // TestWatchBarWarnsAtEightyPercent: pctColour's warning at 80% is colour, and
 // colour can be off, so the bar's tier also carries a marker. The share is the
 // ratio, not the rounded figure: 79.9% draws "(80%)" and no marker, and 80.0%

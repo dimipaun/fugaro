@@ -26,7 +26,7 @@ func orchFrames(t *testing.T, s *OrchestratorSnapshot) (plain, screen, doc strin
 	v = FilterRuns(FilterRepo(v, "r"), RunFilter{States: []string{"running"}})
 	v, _ = Filter{}.Apply(v, func(string, string) bool { return false })
 	var b bytes.Buffer
-	if err := RenderPlain(&b, "belong", v, nil, PlainOptions{}); err != nil {
+	if err := RenderPlain(&b, "belong", v, PlainOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	j, err := json.Marshal(BuildJSON("belong", v))

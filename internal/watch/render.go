@@ -47,16 +47,6 @@ type RenderOptions struct {
 	// generic-tool §10.3): false shows "showing active + recent · a: all",
 	// true shows "showing all · a: recent". Always drawn, at every width.
 	FilterAll bool
-	// Ready is ReadyRowsOf the view before the finished-run filter hid
-	// anything: a ready PR stays listed past --keep and --keep-count, since
-	// those bound how much history to show, not what still needs a look
-	// (design generic-tool §10.1). The caller computes it, since by the time
-	// Render runs the row's own block may already be gone from v.
-	Ready []ReadyRow
-	// PRNote is a one-line reason the ready list's pull request states could
-	// not be read from the operator's gh (not installed, not answering); it
-	// is drawn faint above the key line, never once per row.
-	PRNote string
 }
 
 // Frame is a drawn screen.
@@ -317,9 +307,6 @@ func Render(v View, o RenderOptions) Frame {
 			body = append(body, r.line(seg{msg, cFaint}))
 		}
 	}
-	if !o.Help && len(o.Ready) > 0 {
-		body = append(body, r.readyForReview(o.Ready)...)
-	}
 
 	// Footer: the prompt or notice (wrapped), then the key line (which leads
 	// with the finished-run filter's state, design generic-tool §10.3, so it
@@ -330,9 +317,6 @@ func Render(v View, o RenderOptions) Frame {
 		for _, l := range wrap(f, o.Width) {
 			foot = append(foot, r.line(seg{l, cWarn}))
 		}
-	}
-	if o.PRNote != "" {
-		foot = append(foot, r.line(seg{o.PRNote, cFaint}))
 	}
 	if !live && o.Keys {
 		foot = append(foot, r.line(seg{"kill and resume keys are off until the data is live", cFaint}))
@@ -801,17 +785,14 @@ func (r *rend) filterNote(all bool) string {
 	return "showing active + recent" + r.g.sep + "a: all"
 }
 
-// ReadyRow is one row of the "Ready for your review" section: a finished
-// run with its repository already resolved to a display name, since by the
-// time it is drawn the run's own block may be gone from the (filtered) view
-// (design generic-tool §10.1: a ready item outlives the recency filter).
+// ReadyRow is one row of the feed's ready[]: a finished run whose outcome is
+// ready, with its repository resolved to a display name.
 type ReadyRow struct {
 	Repo string
 	Run  RunRow
 }
 
-// ReadyRowsOf resolves ReadyForReview(v) to its repositories' display names,
-// while every block is still in v (before a filter can drop one).
+// ReadyRowsOf resolves ReadyForReview(v) to its repositories' display names.
 func ReadyRowsOf(v View) []ReadyRow {
 	var out []ReadyRow
 	for _, row := range ReadyForReview(v) {
@@ -827,27 +808,6 @@ func repoNameOf(v View, slug string) string {
 		}
 	}
 	return "-"
-}
-
-// readyForReview is the "Ready for your review" section (design
-// generic-tool §10.1): a header with the count, then one line per run with
-// its repository, PR number and link, and its title.
-func (r *rend) readyForReview(ready []ReadyRow) []string {
-	out := []string{"", r.line(seg{fmt.Sprintf("Ready for your review (%d)", len(ready)), cBold})}
-	for _, item := range ready {
-		row := item.Run
-		pr := "-"
-		if row.PRURL != "" {
-			pr = row.PRURL
-		}
-		out = append(out, r.line(
-			seg{"  " + r.fit(item.Repo, 18) + " ", ""},
-			seg{r.fit(fmt.Sprintf("#%d", row.PRNumber), 6) + " ", ""},
-			seg{pr + "  ", cInfo},
-			seg{dash(row.Title), cFaint},
-		))
-	}
-	return out
 }
 
 func (r *rend) runRows(tier int, c runCols, run RunRow, selected bool, ending string) []string {

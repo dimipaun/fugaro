@@ -72,7 +72,7 @@ func TestWatchShowsAPausedRun(t *testing.T) {
 		t.Errorf("the frame does not say the pause, its resume and its resumer:\n%s", f)
 	}
 	plain := new(strings.Builder)
-	if err := RenderPlain(plain, "acme", v, ReadyRowsOf(v), PlainOptions{}); err != nil {
+	if err := RenderPlain(plain, "acme", v, PlainOptions{}); err != nil {
 		t.Fatalf("RenderPlain: %v", err)
 	}
 	if !strings.Contains(plain.String(), "PAUSED") ||

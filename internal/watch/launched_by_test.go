@@ -42,7 +42,7 @@ func launcherView(by string) View {
 func plainFrame(t *testing.T, v View) string {
 	t.Helper()
 	var b strings.Builder
-	if err := RenderPlain(&b, "aurora", v, nil, PlainOptions{ASCII: true}); err != nil {
+	if err := RenderPlain(&b, "aurora", v, PlainOptions{ASCII: true}); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()

@@ -48,6 +48,10 @@ func TestMergeNowNeverSpawnsOnAURLOurPatternRefuses(t *testing.T) {
 		"https://github.com/acme/../app/pull/1",
 		"https://github.com/acme/app/pull/0",
 		"https://evil.example/github.com/acme/app/pull/1",
+		"https://github.com.evil.example/a/b/pull/1",
+		"https://github.com/a/b/pull/1 --json state",
+		"https://github.com/a/b/pull/1\nhttps://github.com/c/d/pull/2",
+		"https://github.com/a/b/pull/$(rm -rf x)",
 	} {
 		if merged, known := p.MergeNow(context.Background(), url); merged || known {
 			t.Errorf("MergeNow(%q) = %v, %v, want no answer", url, merged, known)
@@ -74,11 +78,10 @@ func TestPRRepoReadsWhatMergeNowWouldAsk(t *testing.T) {
 	}
 }
 
-// TestMergeNowReadsTheCacheAndBoundsItself: an answer already in hand is that
-// answer rather than a second question, a disabled resolver and a nil one ask
-// nothing, and a gh that never answers ends the call at the resolver's own
-// timeout instead of hanging the read.
-func TestMergeNowReadsTheCacheAndBoundsItself(t *testing.T) {
+// TestMergeNowBoundsItself: a gh that never answers ends the call at the
+// resolver's own timeout instead of hanging the read, and a nil resolver asks
+// nothing.
+func TestMergeNowBoundsItself(t *testing.T) {
 	calls := fakeGH(t, "sleep 30\n")
 	// Long enough that a loaded runner starts the fake gh and it logs its call before the kill.
 	p := NewPRState(PRStateOptions{Timeout: 2 * time.Second})
@@ -93,22 +96,6 @@ func TestMergeNowReadsTheCacheAndBoundsItself(t *testing.T) {
 		t.Fatalf("gh calls = %q, want one", got)
 	}
 
-	// The cache: a merged answer in hand is merged, and asks gh nothing.
-	cached := NewPRState(PRStateOptions{})
-	cached.mu.Lock()
-	cached.seen["https://github.com/acme/app/pull/2"] = prAnswer{state: prMerged, at: cached.now()}
-	cached.mu.Unlock()
-	if merged, known := cached.MergeNow(context.Background(), "https://github.com/acme/app/pull/2"); !merged || !known {
-		t.Errorf("a cached merge = %v, %v, want merged", merged, known)
-	}
-	if got := ghCalls(t, calls); len(got) != 1 {
-		t.Errorf("a cached answer spawned gh: %q", got)
-	}
-
-	off := NewPRState(PRStateOptions{Disabled: true})
-	if merged, known := off.MergeNow(context.Background(), "https://github.com/acme/app/pull/1"); merged || known {
-		t.Errorf("a disabled resolver = %v, %v", merged, known)
-	}
 	var none *PRState
 	if merged, known := none.MergeNow(context.Background(), "https://github.com/acme/app/pull/1"); merged || known {
 		t.Errorf("a nil resolver = %v, %v", merged, known)
