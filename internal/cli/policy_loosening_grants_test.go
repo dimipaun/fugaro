@@ -235,6 +235,12 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 		p.Accounts["team-b"] = projectpolicy.Account{AllowDataTo: []string{"acme/app", "acme/other"}}
 		return p
 	}
+	withThird := func(p *projectpolicy.Policy, reach []string) *projectpolicy.Policy {
+		p.Accounts["team-c"] = projectpolicy.Account{AllowDataTo: reach}
+		return staged(p, "team-b", "team-c")
+	}
+	third := func(reach ...string) *projectpolicy.Policy { return withThird(node(both, both), reach) }
+	thirdLeft := func(reach ...string) *projectpolicy.Policy { return withThird(node(one, one), reach) }
 	twin := node(both, both)
 	twin.ModelRouting.Entries = append(twin.ModelRouting.Entries, twin.ModelRouting.Entries[0])
 	reordered := node(both, both)
@@ -245,6 +251,9 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 		loosens  bool
 	}{
 		{"an account removed beside another default", staged(node(both, both), "team-b", ""), staged(node(one, one), "team-b", ""), false},
+		{"an account removed beside a third a stage names, no wider", third("acme/app"), thirdLeft("acme/app"), false},
+		{"an account removed beside a third a stage names, wider", third("acme/app", "acme/other"), thirdLeft("acme/app", "acme/other"), true},
+		{"an account removed beside a third with no entry", staged(node(both, both), "team-b", "team-c"), staged(node(one, one), "team-b", "team-c"), true},
 		{"an account removed beside another default a stage names too", staged(node(both, both), "team-b", "team-b"), staged(node(one, one), "team-b", "team-b"), false},
 		{"an account removed with a limit its project's default lacks", staged(wide(node(both, both)), "team-b", ""), staged(wide(node(one, one)), "team-b", ""), true},
 		{"an account removed beside a default with no entry", staged(node(both, both), "team-c", ""), staged(node(one, one), "team-c", ""), true},
@@ -274,6 +283,62 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 			}
 			if !tc.loosens && got != "policy changes: pool paid, accounts, model_routing" {
 				t.Errorf("looseningWhy() = %q", got)
+			}
+		})
+	}
+}
+
+// TestLooseningWhyOfANewOrder: a new order loosens only where it can put a paid
+// key, or somebody else's subscription, ahead of what stood before it. The gate
+// waits on the same members either way (#7431).
+func TestLooseningWhyOfANewOrder(t *testing.T) {
+	launcher := routing.Source{Kind: routing.KindLauncherPool}
+	paid := routing.Source{Kind: routing.KindAnthropic}
+	vertex := routing.Source{Kind: routing.KindVertex}
+	pool := func(name string) routing.Source { return routing.Source{Kind: routing.KindPool, Pool: name} }
+	down := routing.Source{Kind: routing.KindPool, Pool: "subs", Model: "claude-haiku-4-5"}
+	node := func(members []string, chain ...routing.Source) *projectpolicy.Policy {
+		pools := []config.Pool{{Name: "subs", Members: []string{"a"}}, {Name: "spare", Members: []string{"b"}}, {Name: "keyed", Members: []string{"b", "key"}}, {Name: "walked", Members: members}}
+		return &projectpolicy.Policy{
+			CraftCredentials: []config.Credential{{Name: "a", Type: config.CredentialTypeClaudeOAuth}, {Name: "b", Type: config.CredentialTypeClaudeOAuth}, {Name: "key", Type: config.CredentialTypeAnthropic}},
+			CraftPools:       pools,
+			ModelRouting:     &projectpolicy.ModelRouting{Entries: routing.Table{{Match: "claude-*", Chain: chain}}, Pools: pools},
+		}
+	}
+	chain := func(s ...routing.Source) *projectpolicy.Policy { return node(nil, s...) }
+	members := func(m ...string) *projectpolicy.Policy { return node(m, launcher) }
+	for _, tc := range []struct {
+		name     string
+		old, new *projectpolicy.Policy
+		loosens  bool
+	}{
+		{"the paid key to last", chain(paid, launcher, pool("subs")), chain(launcher, pool("subs"), paid), false},
+		{"the paid key to first", chain(launcher, pool("subs"), paid), chain(paid, launcher, pool("subs")), true},
+		{"the paid key one step up", chain(launcher, pool("subs"), paid), chain(launcher, paid, pool("subs")), true},
+		{"two shared pools swapped", chain(pool("subs"), pool("spare"), paid), chain(pool("spare"), pool("subs"), paid), false},
+		{"a shared pool with a key moved up", chain(pool("subs"), pool("keyed")), chain(pool("keyed"), pool("subs")), true},
+		{"a pool nobody declares moved up", chain(pool("subs"), pool("gone")), chain(pool("gone"), pool("subs")), true},
+		{"two paid keys swapped", chain(paid, vertex), chain(vertex, paid), true},
+		{"a shared pool ahead of the launcher's", chain(launcher, pool("subs")), chain(pool("subs"), launcher), true},
+		{"a downgrade moved down", chain(down, pool("spare")), chain(pool("spare"), down), true},
+		{"a source added beside a new order", chain(paid, launcher), chain(launcher, pool("subs"), paid), true},
+		{"subscriptions of a pool reordered", members("a", "b"), members("b", "a"), false},
+		{"a pool's key to last", members("key", "a"), members("a", "key"), false},
+		{"a pool's key to first", members("a", "key"), members("key", "a"), true},
+		{"a pool's member of no known type to first", members("a", "vertex"), members("vertex", "a"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &policyMigration{node: tc.old, pub: &policyPublish{pol: tc.new}}
+			loosening := m.loosening()
+			want := "model_routing"
+			if tc.old.CraftPools[3].Members != nil {
+				want = "craft_pools walked"
+			}
+			if got := policyCeilingNames(loosening); got != want {
+				t.Fatalf("the gate waits on %q, want %q", got, want)
+			}
+			if got := m.looseningWhy(loosening); strings.Contains(got, "loosens") != tc.loosens {
+				t.Errorf("looseningWhy() = %q, want loosens %v", got, tc.loosens)
 			}
 		})
 	}

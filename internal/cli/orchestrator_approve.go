@@ -414,13 +414,9 @@ func wholeBrief(ctx context.Context, lc *localcfg.Config, w orchestrator.WorkIte
 
 // personNames are the names an approval of this person may carry.
 func personNames(ctx context.Context, lc *localcfg.Config) []string {
-	var names []string
-	for _, who := range []func(context.Context, *localcfg.Config) (string, error){
-		func(ctx context.Context, lc *localcfg.Config) (string, error) { return lc.Me(ctx) }, queuePerson, authenticatedUser,
-	} {
-		if me, err := who(ctx, lc); err == nil {
-			names = append(names, me)
-		}
+	names := localNames(ctx, lc)
+	if me, err := authenticatedUser(ctx, lc); err == nil {
+		names = append(names, me)
 	}
 	return names
 }

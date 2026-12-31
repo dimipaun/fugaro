@@ -63,7 +63,7 @@ type prRef struct {
 	number int
 }
 
-// parseGHPRURL parses a ready row's PR URL. ok is false for everything that is
+// parseGHPRURL parses a GitHub pull request URL. ok is false for everything that is
 // not exactly a GitHub pull request URL, including URLs whose owner or
 // repository name contains "..": the charset above allows a dot inside a
 // repository name, and a traversal-looking one is refused rather than handed
@@ -151,8 +151,8 @@ func NewPRState(o PRStateOptions) *PRState {
 // *default* host instead, and GH_HOST is what sets that default — a variable
 // ghEnv forwards, so an operator whose gh is set up for an enterprise host
 // keeps the setup. The lookup would then ask that other GitHub for a
-// repository of the same name and take its answer: a MERGED there drops a row
-// whose github.com pull request is still open. With the host written out,
+// repository of the same name and take its answer: a MERGED there would report
+// a github.com pull request that is still open as merged. With the host written out,
 // GH_HOST cannot move the question; a gh that is not logged in to ghHost
 // answers nothing, which fails open like every other bad answer.
 //
