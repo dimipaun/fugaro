@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/report"
@@ -22,12 +24,10 @@ import (
 // Workflow secrets only: they are all stored one way, so what refuses one name
 // is known for every name before a value is asked for.
 func secretsSetTogether(cmd *cobra.Command, o secretsOptions, names []string) error {
-	for _, f := range []string{"repo", "allow-data-to", "dry-run", "expires", "rotation-days", "bitbucket-api-root", "remove-bitbucket-api-root", "layer"} {
-		if cmd.Flags().Changed(f) {
-			return userErr("--%s takes one NAME at most; nothing was stored", f)
-		}
+	if err := refuseTogetherFlags(cmd); err != nil {
+		return err
 	}
-	ctx := cmd.Context()
+	ctx := withOneIntakeSignIn(cmd.Context())
 	env, err := openCloud(ctx, o.cloud)
 	if err != nil {
 		return err
@@ -105,7 +105,8 @@ func secretsSetTogether(cmd *cobra.Command, o secretsOptions, names []string) er
 	if o.asJSON {
 		enc := json.NewEncoder(cmd.OutOrStdout())
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(map[string]any{"project": env.lc.Name, "secrets": stored}); err != nil {
+		// A failed store is what the person has to act on, so it is the error told.
+		if err := enc.Encode(map[string]any{"project": env.lc.Name, "secrets": stored}); err != nil && failed == nil {
 			return err
 		}
 	}
@@ -116,11 +117,32 @@ func secretsSetTogether(cmd *cobra.Command, o secretsOptions, names []string) er
 	if n > 0 {
 		did = strings.Join(names[:n], ", ")
 	}
-	left := names[n]
+	left := "failed: " + names[n]
+	if errors.As(failed, new(*intakeUnconfirmed)) {
+		left = "no answer, so maybe stored: " + names[n]
+	}
 	if n+1 < len(names) {
 		left += "; not tried: " + strings.Join(names[n+1:], ", ")
 	}
-	return fmt.Errorf("stored: %s; failed: %s; run the same command again: %w", did, left, failed)
+	// The cause is on the failed step's own line, just above.
+	return &ExitError{Code: ExitCode(failed), Err: fmt.Errorf("stored: %s; %s; run the same command again", did, left)}
+}
+
+// togetherFlags are the command's own flags that several names take, beside the
+// ones that select the project (addCloudFlags). Any other is refused, so a flag
+// added to the command later is never ignored in silence.
+var togetherFlags = []string{"project-wide", "json"}
+
+func refuseTogetherFlags(cmd *cobra.Command) error {
+	taken := &cobra.Command{}
+	addCloudFlags(taken, &cloudOptions{})
+	var err error
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		if err == nil && cmd.InheritedFlags().Lookup(f.Name) == nil && taken.Flags().Lookup(f.Name) == nil && !slices.Contains(togetherFlags, f.Name) {
+			err = userErr("--%s takes one NAME at most; nothing was stored", f.Name)
+		}
+	})
+	return err
 }
 
 // readValuesTogether reads one value per name: a hidden prompt each at a
@@ -145,6 +167,13 @@ func readValuesTogether(run *stepRun, cmd *cobra.Command, names []string) ([][]b
 	run.hold(raw)
 	if len(raw) > 0 {
 		values = bytes.Split(bytes.TrimSuffix(raw, []byte("\n")), []byte("\n"))
+	}
+	// Before the count: a value past the limit is cut short by the read, and its
+	// lines are then no count of anything.
+	for i, v := range values[:min(len(values), len(names))] {
+		if len(bytes.TrimSuffix(v, []byte("\r"))) > maxSecretBytes {
+			return values, userErr("%s: %w", pluginwire.Printable(names[i]), validateSecret(v, false))
+		}
 	}
 	if len(values) != len(names) {
 		lines := "lines"

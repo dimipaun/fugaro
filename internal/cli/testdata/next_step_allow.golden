@@ -67,8 +67,8 @@ doctor_layer.go	run fugaro update
 doctor_mobile.go	run fugaro update
 doctor_orchestrator_identity.go	run fugaro update
 doctor_render.go	Run fugaro update
-doctor_render.go	run brew upgrade fugaro, then fugaro update
 doctor_render.go	run fugaro update
+doctor_render.go	then fugaro update
 doctor_routing.go	run fugaro update
 doctor_titles.go	run fugaro config publish
 doctor_titles.go	run fugaro project policy publish

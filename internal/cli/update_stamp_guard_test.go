@@ -205,7 +205,13 @@ func TestPrintVarsReadsNoStamp(t *testing.T) {
 func TestSetupBelowTheStampRefuses(t *testing.T) {
 	_, db := stampGuardRig(t)
 	stampNode(db, "0.9.9")
-	refuseBelowTheStamp(t, "0.9.9", "setup")
+	const again = "then run fugaro update and fugaro setup again"
+	if said := refuseBelowTheStamp(t, "0.9.9", "setup"); !strings.Contains(said, again) {
+		t.Errorf("the refusal does not say to run setup again:\n%s", said)
+	}
+	if said := refuseBelowTheStamp(t, "0.9.9", "update"); strings.Contains(said, "again") {
+		t.Errorf("a refused update names a third command:\n%s", said)
+	}
 }
 
 // A stamp this binary cannot read refuses with *versionstamp.MalformedError's

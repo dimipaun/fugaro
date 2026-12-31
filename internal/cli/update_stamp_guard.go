@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -97,7 +98,12 @@ func refuseUpdateBelowTheStamp(cmd *cobra.Command, o *initOptions, d stampDoor) 
 	if err := checkGoogleLogin(cmd.Context(), lc); err != nil {
 		return err
 	}
-	return refuseBelowStampOf(cmd, lc)
+	err := refuseBelowStampOf(cmd, lc)
+	var below *versionstamp.BelowError
+	if o.doorName() == setupDoor.name && errors.As(err, &below) {
+		below.Again = "fugaro setup"
+	}
+	return err
 }
 
 // refuseBelowStampOf is the fence over a config already selected.

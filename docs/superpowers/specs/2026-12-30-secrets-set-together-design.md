@@ -15,11 +15,11 @@
 ## Behavior
 
 1. **Names.** With two or more, each must be in the project's `workflow_secrets` with a non-empty `allow_data_to`, and appear once. From a checkout whose repository a name does not list, `--project-wide` is needed, as with one name. Otherwise nothing is asked for or stored. The refusal gives the position ("name 2"), never the word: it may be a pasted value.
-2. **Flags.** `--project-wide`, `--json` and the project flags work. `--repo`, `--allow-data-to`, `--dry-run` and the record flags (such as `--expires`) are refused with several names.
+2. **Flags.** `--project-wide`, `--json` and the project flags work. Every other flag of the command is refused with several names, one added later included.
 3. **Before any value is asked for:** the same access check, address check and agent-session refusal as for one name.
 4. **Values.** At a terminal, one hidden prompt per name, in order. Otherwise stdin holds one line per name, in order; a missing or extra line stores nothing. Every value is checked before the first is stored. Ctrl-C at any prompt stores nothing.
 5. **Store.** In the order given, one step line per name, through the existing intake call.
-6. **A store that fails** stops the rest. The error names what was stored and what was not, and says to run the command again. The old values cannot be put back: the intake never returns a value.
+6. **A store that fails** stops the rest. The error names what was stored, what was not and what may have been (the intake gave no answer), and says to run the command again. The cause is on the failed step's line. The old values cannot be put back: the intake never returns a value.
 7. **`--json`** with several names prints one document, also when a store fails: `{"project": "...", "secrets": [{"secret": "...", "version": "..."}]}`, holding what was stored.
 8. **One name** works exactly as today, output included.
 

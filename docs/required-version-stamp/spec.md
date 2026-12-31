@@ -70,6 +70,8 @@ To upgrade:
   fugaro update
 ```
 
+A refused `fugaro setup` ends with one more line, `Then run fugaro setup again.` (#7551).
+
 A read that is served anyway prints the same text as a warning. The orchestrator daemon prints it on one line, with the date the stamp was set. For a known non-admin, `fugaro update` touches their machine alone (#7541).
 
 The brew command is `updatecheck.BrewCommand`, which is also the one in `CLISkew`. `--json` changes nothing: the error goes to stderr, as every refusal does.
@@ -83,7 +85,7 @@ The brew command is `updatecheck.BrewCommand`, which is also the one in `CLISkew
 
 ## Console and plugin
 
-- **The console:** its handshake compares the CLI with the console's own floors (`classifyCliVersion`, `console/src/shared/version.ts`), not with the installation. That does not change. Its read paths stay exempt, so a dashboard keeps drawing. A write it spawns comes back with the refusal sentence, which the console shows as it shows any CLI error. The console's version is not enforced.
+- **The console:** its handshake compares the CLI with the console's own floors (`classifyCliVersion`, `console/src/shared/version.ts`), not with the installation. That does not change. Its read paths stay exempt, so a dashboard keeps drawing. A write it spawns comes back with the refusal sentence, which the console shows as it shows any CLI error, with the two commands joined by `&&` on its one line. The console's version is not enforced.
 - **Doctor:** a new check, `cli-below-required` (warning, fix `brew upgrade …` then `fugaro update`), beside `cli-version` (`internal/cli/doctor.go`, `cliVersionCheck`). `--offline` skips it with a reason. Doctor is what the skill reads to notice that an update is due (CLAUDE.md).
 - **The plugin:** the `working` skill names the refusal. The agent hands the user the two commands for their own terminal and never runs `brew` itself (the rule the `update` skill sets, `plugin/skills/update/SKILL.md`). The skill names only commands that exist, which `plugin/` tests already enforce.
 
