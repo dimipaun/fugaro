@@ -2667,7 +2667,7 @@ func (c Cover) notCoveredSplit(p *Plan, imports []ImportKey) (all, integrity, co
 			// removal's own warning.
 			addContent(rc, "actions "+strings.Join(acts, ", "))
 			if slices.Equal(acts, []string{"delete"}) {
-				rc = removed(rc)
+				rc = c.removed(rc)
 			}
 		}
 		if allOf(acts, "no-op", "read") && rc.Change.Importing == nil {

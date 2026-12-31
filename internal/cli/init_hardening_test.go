@@ -13,7 +13,7 @@ func grantChange(name, member, role string, actions ...string) planChange {
 	addr := `module.installation.google_storage_bucket_iam_member.` + name + `["` + member + `"]`
 	ch := map[string]any{"actions": actions, "before": map[string]any{}, "after": nil}
 	if actions[0] == "delete" {
-		ch["before"] = map[string]any{"role": role, "member": member, "bucket": "fugaro-runs-proj-1234"}
+		ch["before"] = map[string]any{"role": role, "member": member, "bucket": "b/fugaro-runs-proj-1234"}
 	} else {
 		ch["after"] = map[string]any{"role": role, "member": member, "bucket": "fugaro-runs-proj-1234", "condition": []any{}}
 	}

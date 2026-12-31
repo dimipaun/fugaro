@@ -505,7 +505,7 @@ func (c ManagedCover) notCoveredSplit(p *Plan, imports []ImportKey) (all, integr
 			}
 		}
 		if removes {
-			for _, f := range c.notCoveredResource(removed(rc), declared, imports) {
+			for _, f := range c.notCoveredResource(c.removed(rc), declared, imports) {
 				addFinding(rc, f)
 			}
 		}
@@ -565,13 +565,44 @@ func managedActions(acts []string) bool {
 // both. Reading the rules on this view is what judges the removed resource —
 // its name, its type, the account it is on — rather than reading the empty
 // after a delete has.
-func removed(rc ResourceChange) ResourceChange {
+//
+// For a plain delete the view also names a grant's bucket or registry as the
+// rules do (shortStoredName). A replace keeps the stored text, so its old half
+// is read exactly.
+func (c Cover) removed(rc ResourceChange) ResourceChange {
 	rc.Change.After = rc.Change.Before
+	if slices.Equal(rc.Change.Actions, []string{"delete"}) {
+		if attr, name := c.shortStoredName(rc); name != "" {
+			rc.Change.After = maps.Clone(rc.Change.Before)
+			rc.Change.After[attr] = name
+		}
+	}
 	rc.Change.AfterUnknown = nil
 	// An import is about the resource the plan takes over, which is the after
 	// view's; a removed resource is imported by nothing.
 	rc.Change.Importing = nil
 	return rc
+}
+
+// shortStoredName is the attribute naming what a removed bucket or registry
+// grant is on, and the name its stored form stands for: the provider's read
+// writes b/<bucket> and projects/<p>/locations/<l>/repositories/<r> into the
+// state. "" for any other type or text, and for a registry outside this run's
+// projects and region: the rules then read the text as it is and refuse it.
+func (c Cover) shortStoredName(rc ResourceChange) (attr, name string) {
+	switch rc.Type {
+	case "google_storage_bucket_iam_member":
+		if b, ok := strings.CutPrefix(str(rc.Change.Before["bucket"]), "b/"); ok {
+			return "bucket", b
+		}
+	case "google_artifact_registry_repository_iam_member":
+		for _, p := range c.Projects {
+			if r, ok := strings.CutPrefix(str(rc.Change.Before["repository"]), "projects/"+p+"/locations/"+c.Region+"/repositories/"); ok {
+				return "repository", r
+			}
+		}
+	}
+	return "", ""
 }
 
 // coverFinding is what one rule of the resource chain answers about a change's
@@ -617,7 +648,7 @@ func removalRefuses(rc ResourceChange) bool {
 // managed plan may contain, nil when it is: the rule chain NotCovered reads a
 // create through, which a delete and both halves of a replace are judged by as
 // well. rc is either the change itself (the resource the plan creates, in
-// after) or removed(rc) (the resource it removes, in before).
+// after) or c.removed(rc) (the resource it removes, in before).
 //
 // It is read for a removal only once rule 1 admitted it (notCoveredSplit), so
 // every finding here is about the resource rather than about what it deletes.
