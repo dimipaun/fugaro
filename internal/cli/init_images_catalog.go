@@ -454,6 +454,9 @@ type catalogBuildResult struct {
 	// head is the branch head the rebuild staged and builds, and info the line
 	// for an entry that stayed at its recorded commit (stageCatalogHead).
 	head, info string
+	// warns are an early build's own warnings, held for the stage that collects
+	// it: another stage has the run's output by then (earlyBuild).
+	warns []string
 }
 
 // catalogLeasePoll is how often a run waiting on another update's lease looks
@@ -575,21 +578,7 @@ func (s *imagesStage) catalogLeases(ctx context.Context) catalogLeaseEnv {
 func (s *imagesStage) rebuildCatalog(ctx context.Context, entries []catalogStaleEntry) []catalogBuildResult {
 	r := s.e.r
 	res := make([]catalogBuildResult, len(entries))
-	// Every nested command and its own flag set is built before the first
-	// goroutine starts: pflag's AddFlag writes the *Flag it is handed
-	// (flag.Name = …), and the flags handed to it here are the run's own, so
-	// four AddFlagSet calls at once — or one beside a build already running —
-	// is a data race on the command this run is.
-	subs := make([]*cobra.Command, len(entries))
-	for i := range entries {
-		sub := &cobra.Command{Use: r.cmd.Use}
-		sub.Flags().AddFlagSet(r.cmd.Flags())
-		sub.SetIn(r.cmd.InOrStdin())
-		sub.SetOut(&res[i].out)
-		sub.SetErr(&res[i].out)
-		sub.SetContext(ctx)
-		subs[i] = sub
-	}
+	subs := s.rebuildCommands(ctx, len(entries), func(i int) *catalogBuildResult { return &res[i] })
 	env := s.catalogLeases(ctx)
 	defer env.close()
 	slots := make(chan struct{}, catalogRebuildAtOnce)
@@ -603,7 +592,7 @@ func (s *imagesStage) rebuildCatalog(ctx context.Context, entries []catalogStale
 			label := fmt.Sprintf("%d/%d %s", i+1, len(entries), pluginwire.Printable(se.entry.Name))
 			fmt.Fprintf(r.w, "  rebuilding %s\n", label)
 			start := time.Now()
-			s.rebuildCatalogEntry(ctx, subs[i], se, &res[i], env)
+			s.rebuildCatalogEntry(ctx, subs[i], se, &res[i], env, nil)
 			if res[i].err == nil && !res[i].rebuiltElsewhere {
 				fmt.Fprintf(r.w, "  %s took %s\n", label, time.Since(start).Round(time.Second))
 			}
@@ -611,6 +600,29 @@ func (s *imagesStage) rebuildCatalog(ctx context.Context, entries []catalogStale
 	}
 	wg.Wait()
 	return res
+}
+
+// rebuildCommands is the command each of n rebuilds runs on, writing into its
+// own result.
+func (s *imagesStage) rebuildCommands(ctx context.Context, n int, res func(i int) *catalogBuildResult) []*cobra.Command {
+	r := s.e.r
+	// Every nested command and its own flag set is built before the first
+	// goroutine starts: pflag's AddFlag writes the *Flag it is handed
+	// (flag.Name = …), and the flags handed to it here are the run's own, so
+	// four AddFlagSet calls at once — or one beside a build already running —
+	// is a data race on the command this run is.
+	subs := make([]*cobra.Command, n)
+	for i := range subs {
+		out := &res(i).out
+		sub := &cobra.Command{Use: r.cmd.Use}
+		sub.Flags().AddFlagSet(r.cmd.Flags())
+		sub.SetIn(r.cmd.InOrStdin())
+		sub.SetOut(out)
+		sub.SetErr(out)
+		sub.SetContext(ctx)
+		subs[i] = sub
+	}
+	return subs
 }
 
 // rebuildCatalogEntry rebuilds one entry under its build lease (UP2, D3465):
@@ -627,13 +639,19 @@ func (s *imagesStage) rebuildCatalog(ctx context.Context, entries []catalogStale
 // build. It is what a waiting run watches that is the point: the entry's own
 // build record, which the holder's build writes, so the wait ends on the
 // fact that the entry is rebuilt and not on a claim about it.
-func (s *imagesStage) rebuildCatalogEntry(ctx context.Context, sub *cobra.Command, se catalogStaleEntry, res *catalogBuildResult, env catalogLeaseEnv) {
+func (s *imagesStage) rebuildCatalogEntry(ctx context.Context, sub *cobra.Command, se catalogStaleEntry, res *catalogBuildResult, env catalogLeaseEnv, early *earlyBuild) {
 	name := se.entry.Name
 	o := imageBuildOptions{cloud: s.e.r.o.cloud}
 	o.head = func(ctx context.Context, e config.Entry) catalogHead {
 		h, info := s.e.stageCatalogHead(ctx, e)
 		res.head, res.info = h.Commit, info
 		return h
+	}
+	if early != nil {
+		o.submitted = func(id string) {
+			early.id = id
+			early.submitted()
+		}
 	}
 	if env.store == nil {
 		res.err = catalogRebuild(sub, name, o)
@@ -646,6 +664,9 @@ func (s *imagesStage) rebuildCatalogEntry(ctx context.Context, sub *cobra.Comman
 	}
 	hold, err := imagecheck.TakeLease(ctx, env.store, imagecheck.NewLease(name, catalogLeaseHolder(), time.Now()))
 	switch {
+	case errors.Is(err, imagecheck.ErrLeaseHeld) && early != nil:
+		res.err = errLeftToCollect
+		return
 	case errors.Is(err, imagecheck.ErrLeaseHeld):
 		taken, rebuilt, err := s.waitForCatalogHolder(ctx, env, se, key)
 		if err != nil {
@@ -670,7 +691,12 @@ func (s *imagesStage) rebuildCatalogEntry(ctx context.Context, sub *cobra.Comman
 	// waiting on this entry can tell a build that is running from a lease
 	// whose holder is gone (rebuildCatalogEntry's own rule, and the reason the
 	// callback is set here and not on the build).
+	signal := o.submitted
 	o.submitted = func(id string) {
+		if signal != nil {
+			// Last: the engine is another stage's once an early build signals.
+			defer signal(id)
+		}
 		next, err := hold.NameBuild(ctx, env.store, id)
 		if err != nil {
 			s.e.r.warn(fmt.Sprintf("%s: the build lease does not name Cloud Build %s (%s): another update may build this entry too", pluginwire.Printable(name), oneLine(id), oneLine(err.Error())))
@@ -683,7 +709,12 @@ func (s *imagesStage) rebuildCatalogEntry(ctx context.Context, sub *cobra.Comman
 	// build has ended, and releasing while it ran is a second machine building
 	// the same entry beside it.
 	if err := imagecheck.ReleaseLease(ctx, env.store, hold); err != nil && !errors.Is(err, imagecheck.ErrLeaseMoved) {
-		s.e.r.warn(fmt.Sprintf("%s: the build lease was not released (%s); it expires on its own", pluginwire.Printable(name), oneLine(err.Error())))
+		msg := fmt.Sprintf("%s: the build lease was not released (%s); it expires on its own", pluginwire.Printable(name), oneLine(err.Error()))
+		if early != nil {
+			res.warns = append(res.warns, msg)
+			return
+		}
+		s.e.r.warn(msg)
 	}
 }
 
@@ -892,7 +923,9 @@ func (s *imagesStage) registryRecreation(ctx context.Context, eager []catalogSta
 // (catalogSkipLine, D3819 as the owner ruled 2026-12-09), with no command, and
 // the stage goes on rather than failing over a build the gate did not admit.
 func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, out initflow.Outcome) (initflow.Outcome, error) {
-	if !set.any() && !set.uncertain() {
+	collected := s.collectEarly()
+	set.entries = withoutEntries(set.entries, collected)
+	if !set.any() && !set.uncertain() && len(collected) == 0 {
 		if lines := s.behindInfo(nil); len(lines) > 0 {
 			out.Detail = strings.Join(append([]string{out.Detail}, lines...), "; ")
 			out.Detail = strings.TrimPrefix(out.Detail, "; ")
@@ -911,7 +944,12 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		parts = append(parts, "the shared image registry is not rebuilt while a run in flight uses its images; a later update rebuilds it")
 	}
 	covered := map[string]bool{}
-	for i, res := range s.rebuildCatalog(ctx, eager) {
+	late := s.rebuildCatalog(ctx, eager)
+	for i := range late {
+		collected = append(collected, catalogBuilt{eager[i], &late[i]})
+	}
+	for _, b := range collected {
+		se, res := b.se, b.res
 		// A session the managed gate refused, or a caller the project-admin
 		// gate refused, submitted nothing: the entry is not rebuilt here, and
 		// one line per entry names who does rebuild it — the nightly check for
@@ -923,9 +961,9 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		var refusedAgent *initflow.AgentError
 		var refusedNotAdmin *catalogNotAdminError
 		if errors.As(res.err, &refusedAgent) || errors.As(res.err, &refusedNotAdmin) {
-			name := pluginwire.Printable(eager[i].entry.Name)
-			s.e.r.warn(catalogSkipLine(name, eager[i].recreated))
-			if eager[i].recreated {
+			name := pluginwire.Printable(se.entry.Name)
+			s.e.r.warn(catalogSkipLine(name, se.recreated))
+			if se.recreated {
 				refusedAdmin = append(refusedAdmin, name)
 			} else {
 				refusedNightly = append(refusedNightly, name)
@@ -934,20 +972,20 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		}
 		var throttled *catalogThrottledError
 		if errors.As(res.err, &throttled) {
-			return initflow.Outcome{}, userErr("%s: %w", pluginwire.Printable(eager[i].entry.Name), throttled)
+			return initflow.Outcome{}, userErr("%s: %w", pluginwire.Printable(se.entry.Name), throttled)
 		}
 		if res.err != nil {
 			// The nested run's own account is what says why, in as much detail
 			// as the build had; the step's line is the one sentence.
 			_, _ = errw.Write(res.out.Bytes())
-			return initflow.Outcome{}, userErr("%s: the rebuild from this release's base image did not finish (%s); run %s again", pluginwire.Printable(eager[i].entry.Name), oneLine(res.err.Error()), selfCommand()+" update")
+			return initflow.Outcome{}, userErr("%s: the rebuild from this release's base image did not finish (%s); run %s again", pluginwire.Printable(se.entry.Name), oneLine(res.err.Error()), selfCommand()+" update")
 		}
 		if res.rebuiltElsewhere {
-			byOther = append(byOther, pluginwire.Printable(eager[i].entry.Name))
+			byOther = append(byOther, pluginwire.Printable(se.entry.Name))
 			continue
 		}
-		name := pluginwire.Printable(eager[i].entry.Name)
-		sha := cmp.Or(res.head, s.e.catalogBuiltAt[eager[i].entry.Name])
+		name := pluginwire.Printable(se.entry.Name)
+		sha := cmp.Or(res.head, s.e.catalogBuiltAt[se.entry.Name])
 		if sha != "" {
 			name += "@" + shortGitHead(sha)
 		}
@@ -955,7 +993,7 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		if res.info != "" {
 			parts = append(parts, res.info)
 		}
-		covered[eager[i].entry.Name] = true
+		covered[se.entry.Name] = true
 	}
 	parts = append(parts, s.behindInfo(covered)...)
 	parts = append(parts, reportCatalogBuilds(w, built, byOther)...)
@@ -1038,10 +1076,11 @@ func reportCatalogBuilds(w io.Writer, built, byOther []string) []string {
 	return parts
 }
 
-// catalogImagesStage rebuilds the stale catalog images. It is its own stage,
-// after the credentials service's, because the build's credential step calls
-// that service: a service a release behind cannot read the policy node this
-// release published, so a rebuild before it is deployed fails every update.
+// catalogImagesStage collects the builds the catalog-submit stage started and
+// rebuilds the stale images it left. It comes after the credentials service's
+// stage because the build's credential step calls that service, and one a
+// release behind cannot read the policy node this release published: a build
+// started early waits that out (mintRetrying), one started here never meets it.
 // Nothing needs it, so a rebuild that fails stops no other step.
 type catalogImagesStage struct{ e *initEngine }
 
@@ -1055,6 +1094,9 @@ func (s *catalogImagesStage) Left() initflow.Left {
 }
 
 func (s *catalogImagesStage) Check(ctx context.Context) (initflow.Status, error) {
+	if early := s.e.earlyEntries(); len(early) > 0 {
+		return initflow.Status{State: initflow.Todo, Detail: collectDetail(early)}, nil
+	}
 	set := s.e.images.staleCatalog(ctx, false)
 	switch {
 	case set.any() || set.uncertain():
@@ -1074,6 +1116,9 @@ func (s *catalogImagesStage) Check(ctx context.Context) (initflow.Status, error)
 }
 
 func (s *catalogImagesStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
+	if early := s.e.earlyEntries(); len(early) > 0 {
+		return initflow.Plan{Detail: collectDetail(early)}, nil
+	}
 	set := s.e.images.staleCatalog(ctx, false)
 	if !set.any() && !set.uncertain() {
 		if due, _ := s.e.images.armDue(ctx); len(due) > 0 && armHostArch == "arm64" {

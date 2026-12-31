@@ -3,6 +3,7 @@
 {"type":"stage","name":"installation","state":"will-do","detail":"0 imports, 1 creates, 0 updates","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"firebase","state":"skipped","detail":"no budget database was created: nothing answers this run's confirmation (no terminal, --json, a pipe and a coding agent never do); a project owner runs fugaro setup once","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"images","state":"skipped","detail":"no image to pin or copy: the history image goes with the history job (which this run deploys where it has just created or adopted the budget database, or where --firebase-project names it), and a base image with --base KIND, with a checkout whose fugaro.yaml names it, or with a project image catalog whose entries this installation builds","after":"","undone":false,"repos":[]}
+{"type":"stage","name":"catalog-submit","state":"skipped","detail":"no catalog image to start","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"installation-2","state":"skipped","detail":"the installation has no budget backend, so there is no history job to deploy: run fugaro update once a project owner has created one","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"secrets","state":"skipped","detail":"not in a checkout of a repository: run fugaro setup there to take its secrets","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"plugin","state":"skipped","detail":"a development build has no release plugin to install","after":"","undone":false,"repos":[]}
@@ -37,6 +38,7 @@
 {"type":"stage","name":"installation","state":"needs-you","detail":"a coding agent's session is present (CLAUDECODE is set), so nothing is applied: run this in your own terminal window, not through a coding agent","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"firebase","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"images","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
+{"type":"stage","name":"catalog-submit","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"installation-2","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"secrets","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]}
 {"type":"step","stage":"plugin","name":"plugin","detail":""}

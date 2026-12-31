@@ -121,9 +121,12 @@ type initEngine struct {
 	// the guard's read of both commits; the images stage stages the head for a
 	// rebuild and names the rest.
 	catalogBehind map[string]catalogBehind
-	headMu        sync.Mutex
-	repo          *repositoryStage
-	policy        *policyMigrateStage
+	// earlyBuilds is the catalog builds submitted and not collected yet
+	// (update_catalog_submit.go).
+	earlyBuilds []*earlyBuild
+	headMu      sync.Mutex
+	repo        *repositoryStage
+	policy      *policyMigrateStage
 
 	// The lift stage, which names what each repository of the project still
 	// writes that release B refuses and writes nothing of its own
@@ -472,7 +475,7 @@ func (e *initEngine) options() initflow.Options {
 // list: initflow.Services is a slot in the canonical order nothing registers.
 func initStages(e *initEngine) []initflow.Stage {
 	e.images, e.repo = newImagesStage(e), newRepositoryStage(e)
-	stages := []initflow.Stage{&preflightStage{e}, newReposMoveStage(e), newInstallationStage(e), newFirebaseStage(e), e.images, newInstallation2Stage(e)}
+	stages := []initflow.Stage{&preflightStage{e}, newReposMoveStage(e), newInstallationStage(e), newFirebaseStage(e), e.images, newCatalogSubmitStage(e), newInstallation2Stage(e)}
 	// The policy stage last: it writes the node every run of the project is
 	// admitted by — migrated in place when it is an older node, built from the
 	// local config when it does not carry what the config states — and the
@@ -525,7 +528,7 @@ func initStages(e *initEngine) []initflow.Stage {
 	// The re-checks of what was read before the service moved, in a slot of
 	// their own (initflow.Reread).
 	stages = append(stages, projectPinsStage{newRereadStage(e)})
-	// The catalog rebuild after the service it calls (initflow.CatalogImages).
+	// The catalog collect after the service its own rebuilds call (initflow.CatalogImages).
 	stages = append(stages, newCatalogImagesStage(e))
 	// The craft efforts reach the node after the images and the service that
 	// refuse them are this release's (update_effort_publish_stage.go).

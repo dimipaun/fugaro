@@ -97,6 +97,10 @@ const (
 	Installation = "installation"
 	Firebase     = "firebase"
 	Images       = "images"
+	// CatalogSubmit starts the rebuild of the catalog's stale images
+	// (internal/cli/update_catalog_submit.go) once the base they start FROM is
+	// pinned, so that they build beside the steps after it.
+	CatalogSubmit = "catalog-submit"
 	// CatalogImages is the rebuild of the catalog's stale images
 	// (internal/cli/init_images_catalog.go), after the credentials service's
 	// stage: the build calls that service, and one a release behind cannot
@@ -372,6 +376,8 @@ var order = []slot{
 	{name: Installation, needs: []string{Services, ReposMove}},
 	{name: Firebase, needs: []string{Installation}},
 	{name: Images, needs: []string{Installation, Firebase}},
+	// Nothing needs this one: what it could not start, CatalogImages builds.
+	{name: CatalogSubmit, needs: []string{Images}},
 	{name: Installation2, needs: []string{Firebase, Images}},
 	{name: Secrets, needs: []string{Installation2}, noYes: true},
 	{name: Plugin, needs: []string{Preflight}},
@@ -560,6 +566,7 @@ var displayNames = map[string]string{
 	Installation:       "Applying infrastructure changes",
 	Firebase:           "Setting up the Firebase project",
 	Images:             "Pinning the release images",
+	CatalogSubmit:      "Starting the catalog image builds",
 	CatalogImages:      "Rebuilding the catalog images",
 	EffortPublish:      "Publishing the pools and craft efforts",
 	Installation2:      "Deploying the scheduled jobs",
