@@ -332,6 +332,45 @@ run "service_account_grants_are_the_history_account_only" {
   }
 }
 
+# The shared accounts of signed-in people read what a launcher and a viewer
+# read, and write nothing.
+run "the_shared_accounts_read_and_nothing_else" {
+  command = plan
+
+  module {
+    source = "../../modules/firebase"
+  }
+
+  variables {
+    person_operator_account = "fugaro-person-operator@proj-1234.iam.gserviceaccount.com"
+    person_viewer_account   = "fugaro-person-viewer@proj-1234.iam.gserviceaccount.com"
+  }
+
+  assert {
+    condition = alltrue([for grants in [google_project_iam_member.viewer, google_project_iam_member.datastore_viewer, google_project_iam_member.usage_consumer] :
+    setintersection(keys(grants), ["serviceAccount:fugaro-person-operator@proj-1234.iam.gserviceaccount.com", "serviceAccount:fugaro-person-viewer@proj-1234.iam.gserviceaccount.com"]) == toset(["serviceAccount:fugaro-person-operator@proj-1234.iam.gserviceaccount.com", "serviceAccount:fugaro-person-viewer@proj-1234.iam.gserviceaccount.com"])])
+    error_message = "both shared accounts read the database and the spend history"
+  }
+  assert {
+    condition     = !anytrue([for m in google_project_iam_member.admin : startswith(m.member, "serviceAccount:")])
+    error_message = "no shared account administers the database"
+  }
+}
+
+run "bad_person_account" {
+  command = plan
+
+  module {
+    source = "../../modules/firebase"
+  }
+
+  variables {
+    person_operator_account = "fugaro-person-viewer@proj-1234.iam.gserviceaccount.com"
+  }
+
+  expect_failures = [var.person_operator_account]
+}
+
 run "TestAdminGrantsFromOwnersAndEditors" {
   command = plan
 

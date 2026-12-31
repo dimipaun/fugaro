@@ -149,7 +149,7 @@ for pair in installation:installation installation-accounts:installation install
       installation-managed) jq '. + {managed_deployer_scoped: true}' "$repo/internal/infra/testdata/installation-budget-job.tfvars.json" > terraform.tfvars.json ;;
       installation-credentials) cp "$repo/internal/infra/testdata/installation-credentials.tfvars.json" terraform.tfvars.json ;;
       installation-mobile) jq '. + {enable_mobile_service: true}' "$repo/internal/infra/testdata/installation-credentials.tfvars.json" > terraform.tfvars.json ;;
-      firebase-mobile) jq '. + {mobile_account: "fugaro-mobile@proj-1234.iam.gserviceaccount.com"}' "$repo/internal/infra/testdata/firebase.tfvars.json" > terraform.tfvars.json ;;
+      firebase-mobile) jq '. + {mobile_account: "fugaro-mobile@proj-1234.iam.gserviceaccount.com", person_operator_account: "fugaro-person-operator@proj-1234.iam.gserviceaccount.com", person_viewer_account: "fugaro-person-viewer@proj-1234.iam.gserviceaccount.com"}' "$repo/internal/infra/testdata/firebase.tfvars.json" > terraform.tfvars.json ;;
       firebase-eu) cp "$repo/internal/infra/testdata/firebase-eu.tfvars.json" terraform.tfvars.json ;;
       firebase-issuer) jq '. + {issuer_account: "fugaro-credentials@proj-1234.iam.gserviceaccount.com"}' "$repo/internal/infra/testdata/firebase.tfvars.json" > terraform.tfvars.json ;;
       installation-voice) cp "$repo/internal/infra/testdata/installation-voice.tfvars.json" terraform.tfvars.json ;;

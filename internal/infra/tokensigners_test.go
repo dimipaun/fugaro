@@ -12,6 +12,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 )
 
 const (
@@ -161,12 +162,18 @@ func TestTokenSignersExpected(t *testing.T) {
 func TestTokenSignersOperatorImpersonationIsDesigned(t *testing.T) {
 	orch := OrchestratorAccountID + "@" + tsProject + ".iam.gserviceaccount.com"
 	verifier := VerifierAccountID + "@" + tsProject + ".iam.gserviceaccount.com"
+	mobile := "serviceAccount:" + tf.MobileAccountID + "@" + tsProject + ".iam.gserviceaccount.com"
+	person := tf.PersonAccount(tf.PersonOperatorAccountID, tsProject)
 	for name, tc := range map[string]struct {
 		account, member string
 		designed        bool
 	}{
 		"the resident orchestrator's account":        {orch, "user:ops@example.com", true},
 		"the verifier account":                       {verifier, "user:ops@example.com", true},
+		"the signed-in operators' account":           {person, mobile, true},
+		"the signed-in viewers' account":             {tf.PersonAccount(tf.PersonViewerAccountID, tsProject), mobile, true},
+		"the public service on another account":      {orch, mobile, false},
+		"an operator on the signed-in account":       {person, "user:ops@example.com", false},
 		"a principal the installation does not name": {orch, "user:eve@example.com", false},
 		"the signer account":                         {tsSigner, "user:ops@example.com", false},
 		"an account nobody here creates":             {"fugaro-else@fp-1.iam.gserviceaccount.com", "user:ops@example.com", false},

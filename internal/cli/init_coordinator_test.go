@@ -51,7 +51,8 @@ func TestTheCoordinatorIsOffByDefault(t *testing.T) {
 func TestTheCoordinatorOptInIsRecordedAndKept(t *testing.T) {
 	r := newFBRig(t)
 	r.historyImage()
-	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"history_service_account": historyAccount, "history_job": nil, "coordinator_service_account": coordinatorAccount})}
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"history_service_account": historyAccount, "history_job": nil, "coordinator_service_account": coordinatorAccount,
+		"person_operator_account": "fugaro-person-operator@proj-1234.iam.gserviceaccount.com", "person_viewer_account": "fugaro-person-viewer@proj-1234.iam.gserviceaccount.com"})}
 	r.save(t)
 	fakeTerminal(t)
 	out, _, err := executeStdin(t, names(3)+"us-east5\n"+names(1), "setup", "--firebase-project", fpID, "--coordinator")
@@ -64,6 +65,9 @@ func TestTheCoordinatorOptInIsRecordedAndKept(t *testing.T) {
 	}
 	if got := r.fbVars(t)["coordinator_account"]; got != coordinatorAccount {
 		t.Errorf("the Firebase root's coordinator_account = %v, want %s", got, coordinatorAccount)
+	}
+	if v := r.fbVars(t); v["person_operator_account"] != "fugaro-person-operator@proj-1234.iam.gserviceaccount.com" || v["person_viewer_account"] != "fugaro-person-viewer@proj-1234.iam.gserviceaccount.com" {
+		t.Errorf("the Firebase root's shared accounts are %v and %v, want the installation's outputs", v["person_operator_account"], v["person_viewer_account"])
 	}
 	if !r.localConfig(t).Terraform.Coordinator {
 		t.Fatalf("the opt-in is not recorded in the local config")

@@ -53,6 +53,8 @@ func grantRoleString(key string) string {
 // function checks them.
 func withCondFor(after map[string]any, typ, role string, person bool) {
 	switch {
+	case typ == "google_cloud_run_v2_service_iam_member":
+		after["name"] = "fugaro-credentials" // the one service every caller here may invoke
 	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectUser" && person:
 		after["condition"] = []any{map[string]any{"title": gcp.LauncherBucketConditionTitle, "expression": gcp.LauncherBucketCondition("fugaro-runs-proj-1"), "description": nil}}
 	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectUser":
@@ -317,7 +319,7 @@ func TestGrantRulesNameOnlyKnownTypesAndRoles(t *testing.T) {
 			// added the hop's account, P5 the public mobile service's; both of
 			// those accounts' allUsers bindings are deliberately not a kind —
 			// cover.go's toVoice and toMobile say why).
-			if w == 0 || w&^(toPeople|toAccounts|toDeployer|toCredentials|toCoordinator|toVerifier|toCatalogCheck|toMCP|toIntake|toReports|toLicence|toOrchestrator|toVoice|toBuildIdentity|toMobile|toProfileJob) != 0 {
+			if w == 0 || w&^(toPeople|toAccounts|toDeployer|toCredentials|toCoordinator|toVerifier|toCatalogCheck|toMCP|toIntake|toReports|toLicence|toOrchestrator|toVoice|toBuildIdentity|toMobile|toProfileJob|toPersonOperator|toPersonViewer) != 0 {
 				t.Errorf("%s %s: bad principal kinds %d", typ, key, w)
 			}
 			if id, ok := strings.CutPrefix(key, customKey); ok {
@@ -1484,13 +1486,15 @@ func TestIntakeAccountIsItsOwnPrincipalKind(t *testing.T) {
 	if slices.Contains(FugaroAccounts, IntakeAccountID) {
 		t.Errorf("the intake is one of FugaroAccounts, so every toAccounts row accepts it: one confirmation would then cover granting the account that writes the project's dynamic secret containers a build account's registry role or a job's vertex role")
 	}
-	// The three rows it may hold, and nothing else.
+	// The rows it may hold, and nothing else.
 	allowed := map[string]map[string]bool{
 		"google_project_iam_member": {
 			customKey + IntakeSecretsRole: true,
 			customKey + SecretListerRole:  true,
 		},
 		"google_storage_bucket_iam_member": {"roles/storage.objectViewer": true},
+		// It asks the credentials service who a signed-in computer's caller is.
+		"google_cloud_run_v2_service_iam_member": {"roles/run.invoker": true},
 	}
 	for typ, row := range grantRules {
 		for key, w := range row {
@@ -3417,6 +3421,7 @@ func TestMobileAccountIsItsOwnPrincipalKind(t *testing.T) {
 	want := []string{
 		"google_project_iam_member|" + customKey + CredentialsDatabaseRole,
 		"google_service_account_iam_member|" + customKey + "fugaroTokenMinter",
+		"google_service_account_iam_member|" + DeployerTokenCreatorRole, // on the two person accounts alone
 	}
 	var got []string
 	for typ, row := range grantRules {
@@ -3429,7 +3434,7 @@ func TestMobileAccountIsItsOwnPrincipalKind(t *testing.T) {
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("the cells carrying toMobile are %v, want exactly %v: the account's whole reach is the unchanged database role O1 approved and the signJwt on the devices' signer, and a cell beside them is a grant nobody priced (P5)", got, want)
+		t.Errorf("the cells carrying toMobile are %v, want exactly %v: the account's whole reach is the unchanged database role O1 approved, the signJwt on the devices' signer and the token creator on the two person accounts, and a cell beside them is a grant nobody priced (P5)", got, want)
 	}
 
 	for _, tc := range []struct {
