@@ -125,8 +125,8 @@ type Diagnosis struct {
 	// an empty block -- for a run with neither a block nor an object there,
 	// which is every run whose runner predates the channel. The fates are the
 	// run's own account of itself and are labelled as such: the record is
-	// written by the run, whose agent can rewrite it (F20), and the objects are
-	// the one part of a message it cannot write (D2941).
+	// written by the run, whose agent can rewrite it (F20), and the objects
+	// are listed from the bucket (D2941).
 	Messages     *MessagesDoc     `json:"messages,omitempty"`
 	Verify       []verify.Record  `json:"verify,omitempty"`   // result.json's verify records
 	Failed       []string         `json:"failed,omitempty"`   // the last test record's failed tests
