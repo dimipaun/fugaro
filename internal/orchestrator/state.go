@@ -137,7 +137,7 @@ const (
 	MaxGoalRunes      = 600
 	MaxTitleRunes     = 200
 	MaxBriefRunes     = 2000
-	BriefSummaryRunes = 300
+	BriefSummaryRunes = 300 // a launch holds a summary to it: another value blocks the items approved under this one
 	MaxNoteRunes      = 600
 	MaxFactKeyRunes   = 64
 	MaxFactValueRunes = 300
