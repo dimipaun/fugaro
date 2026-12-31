@@ -121,7 +121,7 @@ func printOnboardingNext(w io.Writer, member, role, project, words string) {
 // Fugaro. token is whether it asks for their Claude token.
 func OnboardingText(address, project, gcp string, token bool) string {
 	steps := []string{
-		"Install the Fugaro CLI:\n   " + userInstallLine,
+		"Install the Fugaro CLI:\n   " + userInstallLine + "\n   If Homebrew isn't installed: https://brew.sh",
 		"Check that you have the gcloud CLI:\n   gcloud version\n   If it isn't installed: https://cloud.google.com/sdk/docs/install",
 		"Check that you have Claude Code:\n   claude --version\n   If it isn't installed: https://code.claude.com/docs/en/setup",
 		"Sign in to Google as " + address + ":\n   gcloud auth application-default login",
@@ -131,7 +131,7 @@ func OnboardingText(address, project, gcp string, token bool) string {
 	if token {
 		steps = append(steps, "Store your Claude token:\n   fugaro accounts add my-claude-token --claude --project "+shellword.Quote(project))
 	}
-	steps = append(steps, "Check that it works:\n   fugaro watch")
+	steps = append(steps, "Check that it works:\n   fugaro watch --project "+shellword.Quote(project))
 	var b strings.Builder
 	b.WriteString("Fugaro setup\n\n")
 	for i, step := range steps {

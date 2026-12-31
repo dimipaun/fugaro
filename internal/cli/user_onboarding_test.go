@@ -65,7 +65,7 @@ func TestOnboardingTextIsTheSpecs(t *testing.T) {
 		t.Errorf("the message is\n%s\nwant\n%s", got, want)
 	}
 	got := OnboardingText(onboardNew, "acme", "acme-fugaro", false)
-	if strings.Contains(got, "accounts add") || !strings.HasSuffix(got, "7. Check that it works:\n   fugaro watch\n") {
+	if strings.Contains(got, "accounts add") || !strings.HasSuffix(got, "7. Check that it works:\n   fugaro watch --project acme\n") {
 		t.Errorf("with no token step the message is\n%s", got)
 	}
 }

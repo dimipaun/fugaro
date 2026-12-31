@@ -97,6 +97,7 @@ Fugaro setup
 
 1. Install the Fugaro CLI:
    brew install dimipaun/tap/fugaro
+   If Homebrew isn't installed: https://brew.sh
 2. Check that you have the gcloud CLI:
    gcloud version
    If it isn't installed: https://cloud.google.com/sdk/docs/install
@@ -112,7 +113,7 @@ Fugaro setup
 7. Store your Claude token:
    fugaro accounts add my-claude-token --claude --project acme
 8. Check that it works:
-   fugaro watch
+   fugaro watch --project acme
 ```
 
 - Step 7 appears only where the project's routing names the launcher's own pool. If the routing cannot be read, it appears, with a note to the admin on stderr.
