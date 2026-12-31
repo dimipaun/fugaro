@@ -6789,7 +6789,8 @@ This command has no subcommands.
 Approve queued items, or list the ones waiting for approval
 
 Approve work items as they stand in the queue now, so the daemon may spend
-money on them, and print what was approved. It asks nothing.
+money on them, and print what was approved. It asks nothing. An item that is
+already running is refused.
 
 With no item it approves nothing: it lists the items waiting for approval,
 in your queue, its plans and the backlog, with the command for each.
@@ -7179,6 +7180,9 @@ carrying hold true holds it, so the daemon's launch selection starts nothing
 for it, and hold false releases it, with the approval already standing.
 Nothing here asks for a confirmation, and
 --json, a pipe and a coding agent's session work like any other command.
+An item that is already running takes no approval: a work_item_approve of one
+refuses the patch, and a plan_approve skips it.
+
 An approval carries the digest of the spec it approves, which
 `fugaro orchestrator state --json` prints for each item: an approval whose
 digest is not the item's now is refused, and an edit to the spec revokes it.
@@ -10355,6 +10359,8 @@ launched already, so a --retry of it would do nothing, and a --continues of
 it would start a second run of the task this refusal just stopped.
 --allow-duplicate launches anyway, for a second attempt that is deliberate,
 such as the redundant attempts of one hard task.
+A launch with no --plan-task is refused the same way while a run still going has
+the same repository, ref and task text; a run that ended never refuses it.
 The check reads the run records and never the code host, so a pull request a
 run left is still refused once it has been merged; a read that cannot be made
 is skipped with one warning, and the launch goes ahead: it never blocks on its
@@ -10387,7 +10393,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--allow-duplicate` | bool | `false` | no | launch even though the plan task named by --plan-task is already being worked on: a run of it in flight, or a pull request a run of it left behind. It turns that one refusal off, for a second attempt that is deliberate (the redundant attempts of a hard task); it records nothing, and with no --plan-task there is nothing to duplicate and it changes nothing |
+| `--allow-duplicate` | bool | `false` | no | launch even though the task is already being worked on: with --plan-task, a run of it in flight or a pull request a run of it left behind; without, a run still going with the same repository, ref and task text. For a second attempt that is deliberate (the redundant attempts of a hard task); it records nothing |
 | `--attach` | stringArray | `[]` | no | attach a file to the run: repeatable, uploaded to the run's own inputs/ and downloaded by a mode: artifact run into the checkout's inputs/ (needs a mode: artifact recipe; refused on a run ID that already has a task) |
 | `--attempts` | int | `0` | no | launch N (2 to 4) independent runs of the same task, workflow, ref and recipe as a best-of-N batch (bestof-<first run id> unless --batch is given); refused with --pr, --run-id, --retry or a review-mode recipe |
 | `--batch` | string | "" | no | batch label, to group runs in fugaro runs ls |
@@ -11425,8 +11431,8 @@ Manager, creating the secret if it doesn't exist.
 
 NAME is one of anthropic-api-key, bitbucket-token, claude-oauth-token, github-app-key,
 the secret of a model provider in the local config's providers block or a secret some workflow
-declares under secrets: in the repository's fugaro.yaml (run it from a
-checkout of the repository for those).
+declares under secrets: in the repository's fugaro.yaml, once your local
+config's workflow_secrets lists it (no checkout needed).
 
 The value is read only from stdin: pipe or redirect it in
 (fugaro secrets set npm-token < token-file), or, when stdin is a
@@ -11457,9 +11463,11 @@ project_secrets entry, and a model provider's key, reach every
 enrolled repository, while an entry that
 names repositories -- project_secrets' or workflow_secrets' -- reaches
 exactly those. A workflow's own secret is stored once
-for the project only through such an entry: with no workflow_secrets entry
-it stays in the repository's own container as before, and an entry present
-with an empty allow_data_to is refused, since it would mount nowhere.
+for the project only through such an entry: with no workflow_secrets entry,
+or one with an empty allow_data_to (it would mount nowhere), nothing is
+stored; in a checkout of a repository the entry does not list, only
+--project-wide stores it. Write the entry in the local config yourself;
+fugaro secrets allow NAME OWNER/NAME then adds repositories to it.
 
 bitbucket-token is not stored by this command: fugaro creds set
 bitbucket-token puts it in the credentials service's bundle. An operator
@@ -11482,9 +11490,10 @@ means every repository it matches, now and later: onboarding one mounts the
 project copy with nothing else to do.
 
 With --repo (owner/name, or with no value for this checkout's origin) the
-value is stored as the repository's own copy instead. Where the project also
-holds a copy, that is the one a run uses: a repository's own copy no longer
-wins over it.
+value is stored as the repository's own copy instead, except a workflow's own
+secret: a repository's copy of one is disabled, so nothing is stored.
+Where the project also holds a copy, that is the one a run uses: a
+repository's own copy no longer wins over it.
 
 The policy flags write the entry that decides who may mount the value,
 instead of reading one:

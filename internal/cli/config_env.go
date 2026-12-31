@@ -301,6 +301,13 @@ func runConfigEnvWrite(cmd *cobra.Command, verb, template string, args []string)
 		}); err != nil {
 			return err
 		}
+	} else {
+		// The file holds the values already: what this publishes is still shown.
+		changes, err := executableChanges(base, want)
+		if err != nil {
+			return userErr("nothing was written: this fugaro cannot compare executable key %s: upgrade it or file a bug", err)
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), envChangeLines(changes))
 	}
 	if err := runAfterWrite(ctx, cmd, afterWriteChange{Key: key, Store: settings.StoreProject, Details: strings.Join(details, ""), Env: approved}); err != nil {
 		return err

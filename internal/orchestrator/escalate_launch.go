@@ -174,6 +174,25 @@ type LadderLauncher interface {
 	LaunchLadder(ctx context.Context, req LadderRequest) error
 }
 
+// ClaimedLadder is launcher behind claims: a ladder run works its item as an
+// attempt does, so another queue that holds the item stops it too.
+func ClaimedLadder(claims ClaimGuard, agentID string, launcher LadderLauncher) LadderLauncher {
+	return claimedLadder{claims, agentID, launcher}
+}
+
+type claimedLadder struct {
+	claims   ClaimGuard
+	agentID  string
+	launcher LadderLauncher
+}
+
+func (l claimedLadder) LaunchLadder(ctx context.Context, req LadderRequest) error {
+	if err := takeClaim(ctx, l.claims, l.agentID, req.Item); err != nil {
+		return err
+	}
+	return l.launcher.LaunchLadder(ctx, req)
+}
+
 // LadderCommenter posts one comment on the pull request of the item: the
 // transition the ladder made, ending in the marker E8 reads back. A host that
 // will not take it is a channel that failed and not a record (the triage's own
@@ -591,16 +610,28 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 // is. Its own rung 3 balance is what the rule reads, so a launch the hook makes
 // is counted here and not only in the transition a rung below writes.
 func ladderLaunchable(s State, other crossPhases, w WorkItem) bool {
+	// An item still waiting on work that is not done gets no run: the rebase
+	// would move a head under the item waiting on it.
+	return ladderAllowed(s, w) && dependenciesMet(s, other, w)
+}
+
+// LadderMayRun reports whether the ladder may yet start a run for w, now or once
+// its dependencies are done. It walks failed items that had a run (ladderRead).
+func LadderMayRun(s State, w WorkItem) bool {
+	return w.Phase == PhaseFailed && w.RunID != "" && ladderAllowed(s, w)
+}
+
+// ladderAllowed is ladderLaunchable without the item's dependencies.
+func ladderAllowed(s State, w WorkItem) bool {
 	if s.Holds(w.ID) {
 		// A hold stops every run the daemon would make for the item, and a rung
 		// is a run like any other: the pause is the same one the brief prints,
 		// and an item a person held is left at its rung until it is cleared.
 		return false
 	}
-	if !startable(w.Phase) || !dependenciesMet(s, other, w) {
+	if !startable(w.Phase) {
 		// A ladder run is a run: an item a run is moving through is not one to
-		// start beside it, and neither is one still waiting on work that is not
-		// done — the rebase would move a head under the item waiting on it.
+		// start beside it.
 		return false
 	}
 	if w.Bump != nil && !w.Bump.Bumped {
@@ -735,6 +766,9 @@ func (c *cycle) ladderFailed(ctx context.Context, w WorkItem, err error) error {
 	switch {
 	case !c.fresh || ctx.Err() != nil || errors.Is(err, ErrLeaseLost) || errors.Is(err, ErrStateMoved) || errors.Is(err, ErrNoServerTime):
 		return err
+	case errors.Is(err, ErrItemClaimed):
+		c.note(w.ID, err)
+		c.skipClaimed(w.ID, err)
 	case errors.Is(err, ErrHeld):
 		// The breaker says its own line, and an outage is not the item's wait.
 		c.ladderWait(w, c.ladderSince)

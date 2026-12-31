@@ -2611,7 +2611,7 @@ func (m *policyMigration) looseningWhy(loosening []policyCeiling) string {
 func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 	if name, ok := strings.CutPrefix(member, "craft_pools "); ok {
 		i := slices.IndexFunc(new.CraftPools, func(p config.Pool) bool { return p.Name == name })
-		return i >= 0 && poolsOnlyShrink(old.CraftPools, new.CraftPools[i:i+1])
+		return i >= 0 && poolsOnlyShrink(old.CraftPools, new.CraftPools[i:i+1], new.CraftCredentials)
 	}
 	switch member {
 	case "accounts":
@@ -2629,12 +2629,11 @@ func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 			if _, kept := new.Accounts[name]; kept || name == config.DefaultClaudeAccount || config.AxisNonAccountValue(name) {
 				continue
 			}
-			// Beside another named default, only a limit narrower than the default's goes with the account.
-			if def, held := new.Accounts[stages["default_claude_account"]]; held && widenedAllowList(old.Accounts[name].Reach(), def.Reach()) == "" {
-				continue
-			}
+			// Beside another named default, only a limit narrower than that of an account a stage names goes with it.
+			_, named := new.Accounts[stages["default_claude_account"]]
 			for _, stage := range stages {
-				if stage != name {
+				other, held := new.Accounts[stage]
+				if stage != name && (!named || !held || widenedAllowList(old.Accounts[name].Reach(), other.Reach()) != "") {
 					return false
 				}
 			}
@@ -2643,13 +2642,13 @@ func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 	case "model_routing":
 		was, now := old.ModelRouting, new.ModelRouting
 		return was != nil && now != nil && was.MigratedRelease == now.MigratedRelease &&
-			poolsOnlyShrink(was.Pools, now.Pools) &&
+			poolsOnlyShrink(was.Pools, now.Pools, new.CraftCredentials) &&
 			// A removed entry's models go to the next broader one, which may hold
 			// more, and one of two with the same match had its models refused.
 			slices.Equal(sortedMatches(was.Entries), sortedMatches(now.Entries)) &&
 			!slices.ContainsFunc(now.Entries, func(e routing.Entry) bool {
 				i := slices.IndexFunc(was.Entries, func(o routing.Entry) bool { return o.Match == e.Match })
-				return !heldIn(was.Entries[i].Chain, e.Chain)
+				return !heldIn(was.Entries[i].Chain, e.Chain, chainCost(new, e.Chain))
 			})
 	}
 	return false
@@ -2665,11 +2664,12 @@ func sortedMatches(t routing.Table) []string {
 }
 
 // poolsOnlyShrink is whether every pool of now is one of was with, at most,
-// fewer members.
-func poolsOnlyShrink(was, now []config.Pool) bool {
+// fewer members, and no paid one moved ahead.
+func poolsOnlyShrink(was, now []config.Pool, creds []config.Credential) bool {
+	cost := func(member string) sourceCost { return memberCost(creds, member) }
 	return !slices.ContainsFunc(now, func(p config.Pool) bool {
 		i := slices.IndexFunc(was, func(o config.Pool) bool { return o.Name == p.Name })
-		if i < 0 || !heldIn(was[i].Members, p.Members) {
+		if i < 0 || !heldIn(was[i].Members, p.Members, cost) {
 			return true
 		}
 		before := was[i]
@@ -2678,15 +2678,60 @@ func poolsOnlyShrink(was, now []config.Pool) bool {
 	})
 }
 
-// heldIn is whether was holds every item of now, in now's order: the first
-// usable source or member serves, so a new order can put the paid one first.
-func heldIn[T any](was, now []T) bool {
-	for _, n := range now {
-		i := slices.IndexFunc(was, func(w T) bool { return jsonText(w) == jsonText(n) })
-		if i < 0 {
+// sourceCost is who pays for a source or a pool member.
+type sourceCost int
+
+const (
+	costPaid     sourceCost = iota // a paid key, and whatever cannot be told
+	costShared                     // shared pools of Claude subscriptions
+	costLauncher                   // the launcher's own pool
+)
+
+func memberCost(creds []config.Credential, member string) sourceCost {
+	if c, ok := config.CredentialNamed(creds, member); ok && c.Type == config.CredentialTypeClaudeOAuth {
+		return costShared
+	}
+	return costPaid
+}
+
+// chainCost is the cost of each source of chain in p. A written downgrade makes
+// every order matter, because the order also decides which model serves.
+func chainCost(p *projectpolicy.Policy, chain []routing.Source) func(routing.Source) sourceCost {
+	downgrades := slices.ContainsFunc(chain, func(s routing.Source) bool { return s.Model != "" })
+	pools := p.RoutingPools()
+	return func(s routing.Source) sourceCost {
+		switch {
+		case downgrades:
+			return costPaid
+		case s.Kind == routing.KindLauncherPool:
+			return costLauncher
+		case s.Kind != routing.KindPool:
+			return costPaid
+		}
+		i := slices.IndexFunc(pools, func(pool config.Pool) bool { return pool.Name == s.Pool })
+		if i < 0 || len(pools[i].Members) == 0 || slices.ContainsFunc(pools[i].Members, func(m string) bool { return memberCost(p.CraftCredentials, m) == costPaid }) {
+			return costPaid
+		}
+		return costShared
+	}
+}
+
+// heldIn is whether was holds every item of now, and none moved ahead of one it
+// may not pass: the first usable serves, so a new order can put the paid one
+// first. An unpaid item may pass a paid one or one of its own cost.
+func heldIn[T any](was, now []T, cost func(T) sourceCost) bool {
+	at := func(n T) int {
+		return slices.IndexFunc(was, func(w T) bool { return jsonText(w) == jsonText(n) })
+	}
+	for i, n := range now {
+		if at(n) < 0 {
 			return false
 		}
-		was = was[i+1:]
+		for _, passed := range now[i+1:] {
+			if at(passed) < at(n) && (cost(n) == costPaid || cost(passed) != costPaid && cost(passed) != cost(n)) {
+				return false
+			}
+		}
 	}
 	return true
 }

@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -215,6 +216,7 @@ func (r *run) pushBranch(ctx context.Context, sha string) error {
 			return err
 		}
 	}
+	ctx = gitops.ShareHistoryLimit(ctx)
 	if rej := r.workflowGuard(ctx); rej != nil {
 		return rej // no network call for a push GitHub is sure to refuse
 	}

@@ -1043,6 +1043,71 @@ func TestShallowFetchFailureIsReported(t *testing.T) {
 	}
 }
 
+// sshOrigin makes repo's origin one that runs script, which logs its calls.
+func sshOrigin(t *testing.T, repo *Repo, script string) (calls func() int) {
+	t.Helper()
+	dir := t.TempDir()
+	log, ssh := filepath.Join(dir, "log"), filepath.Join(dir, "ssh")
+	if err := os.WriteFile(ssh, []byte("#!/bin/sh\necho x >>'"+log+"'\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo.Env = []string{"GIT_SSH=" + ssh, "GIT_SSH_VARIANT=simple"}
+	testutil.Git(t, repo.Dir, "remote", "set-url", "origin", "ssh://git.example.com/r.git")
+	return func() int { b, _ := os.ReadFile(log); return len(b) / 2 }
+}
+
+// A push reads the history many times: a silent host is waited for once.
+func TestHistoryLimitIsSharedByAPush(t *testing.T) {
+	defer func(d time.Duration) { historyFetchTimeout = d }(historyFetchTimeout)
+	historyFetchTimeout = time.Second
+	repo, _, tip := shallowJob(t)
+	calls := sshOrigin(t, repo, "exec sleep 60")
+	unrelated := testutil.Git(t, repo.Dir, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+	push := ShareHistoryLimit(ctx)
+	for range 3 {
+		if _, err := repo.ScanRange(ShareHistoryLimit(push), unrelated, tip, hasSecret); err == nil || !strings.Contains(err.Error(), "fetching the history") {
+			t.Fatalf("err = %v, want the scan to fail for the history it lacks", err)
+		}
+	}
+	if n := calls(); n != 1 {
+		t.Errorf("the host was asked %d times in one push, want 1", n)
+	}
+	if _, err := repo.ScanRange(ctx, unrelated, tip, hasSecret); err == nil || calls() != 2 {
+		t.Errorf("err = %v after %d calls; the next push has a limit of its own", err, calls())
+	}
+}
+
+// A fetch stopped at its limit takes its lock with it, so a later one works.
+func TestStoppedHistoryFetchLeavesNoLock(t *testing.T) {
+	defer func(d time.Duration) { historyFetchTimeout = d }(historyFetchTimeout)
+	historyFetchTimeout = 3 * time.Second
+	repo, origin, tip := shallowJob(t)
+	dir := t.TempDir()
+	stall, stalled := filepath.Join(dir, "pack"), filepath.Join(dir, "stalled")
+	lock := filepath.Join(repo.Dir, ".git", "shallow.lock")
+	// The first fetch passes; the second, of the whole history, stalls once it
+	// holds the lock.
+	if err := os.WriteFile(stall, []byte("#!/bin/sh\nif mkdir '"+stalled+".first' 2>/dev/null; then exec \"$@\"; fi\n"+
+		"for i in 1 2 3 4 5 6 7 8 9 10; do [ -e '"+lock+"' ] && : >'"+stalled+"'; sleep 0.1; done\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sshOrigin(t, repo, "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=uploadpack.packObjectsHook GIT_CONFIG_VALUE_0='"+stall+"' exec git upload-pack '"+origin+"'")
+	unrelated := testutil.Git(t, repo.Dir, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+	if _, err := repo.ScanRange(ctx, unrelated, tip, hasSecret); err == nil {
+		t.Fatal("the stalled fetch did not fail the scan")
+	}
+	if !exists(stalled) {
+		t.Fatal("the fetch never held the lock: the test proves nothing")
+	}
+	if exists(lock) {
+		t.Fatal("the stopped fetch left .git/shallow.lock")
+	}
+	testutil.Git(t, repo.Dir, "remote", "set-url", "origin", "file://"+origin)
+	if _, err := repo.ScanRange(ctx, unrelated, tip, hasSecret); err != nil {
+		t.Fatalf("the next fetch failed: %v", err)
+	}
+}
+
 // A refusal has nothing to do with history: it is not pushed a second time.
 func TestShallowRefusedPushIsNotRepeated(t *testing.T) {
 	repo, origin, tip := shallowJob(t)
@@ -1385,6 +1450,22 @@ func TestFormsInErrorHoldsNoForm(t *testing.T) {
 	_, err := repo.FormsIn(ctx, strings.Repeat("ab", 20), []string{"S3CRET-VALUE"})
 	if err == nil || hasSecret(err.Error()) {
 		t.Fatalf("err = %v; want one without the form", err)
+	}
+}
+
+// A form found everywhere is no answer at all, whichever read goes over.
+func TestFormsInOutputIsCapped(t *testing.T) {
+	defer func(n int) { maxFormsBytes = n }(maxFormsBytes)
+	repo := branchWith(t, commitSpec{msg: "base", files: map[string]string{"a.txt": strings.Repeat("S3CRET-VALUE\n", 50)}})
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	for name, c := range map[string]struct {
+		max  int
+		form string
+	}{"the matches": {100, "S3CRET-VALUE"}, "the paths": {3, "S3CRET-ABSENT"}} {
+		maxFormsBytes = c.max
+		if got, err := repo.FormsIn(ctx, base, []string{c.form}); !errors.Is(err, errFormsTooLarge) || got != nil || strings.Contains(err.Error(), "S3CRET") {
+			t.Errorf("%s: %q, %v; want the cap's error without the form", name, got, err)
+		}
 	}
 }
 

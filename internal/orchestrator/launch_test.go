@@ -1091,7 +1091,11 @@ func TestRecoveryBeforeTaskJSONAfterAnEditAbandonsTheIntent(t *testing.T) {
 	reapproved, replaced := o6OpenItem("wi-4", "20261107-120000-eeee", approvedAt, now)
 	again := o6Node(t, now, reapproved)
 	again.Intents = []orchestrator.Intent{replaced}
-	again = o6Approve(t, again, "wi-4", now.Add(2*time.Minute))
+	// A running item takes no approval now (Approvable), but a node an earlier
+	// release wrote may carry one.
+	again.WorkItems[0].Approved = &orchestrator.Approval{By: "owner", At: now.Add(2 * time.Minute).UTC(),
+		SpecDigest: orchestrator.SpecDigest(reapproved), Attempts: orchestrator.ApprovalAttempts}
+	again.WorkItems[0].SpentApprovalAt = nil
 
 	a = onlyAction(t, orchestrator.Plan(again, orchestrator.RunView{}, o6Caps(), later))
 	if a.Kind != orchestrator.ActionAbandon || a.ItemID != "wi-4" {

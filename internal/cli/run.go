@@ -326,17 +326,12 @@ type runOptions struct {
 	// one attempt's drop never lands in the next attempt's document.
 	reviewSpecReason string
 	// allowDuplicate is --allow-duplicate: the launcher's own word that a
-	// second run of the plan task above is deliberate, and the one way past
-	// the duplicate refusal (planTaskDuplicate). False (the default) is the
-	// ordinary launch: a task a run in flight, or a pull request a run of it
-	// left behind, already holds is refused, because a second run of it spends
-	// the money and the review time twice. Nothing else reads it, and it
-	// records nothing: a launch that passes it stores a task byte-identical
-	// to one that does not, and it turns the one refusal off for this launch
-	// alone. With no --plan-task there is no claim to duplicate and it is
-	// inert, deliberately: it is a permission and not an instruction, so a
-	// caller that passes it to every launch of a batch is not refused by the
-	// launches that have nothing to duplicate.
+	// second run of the task is deliberate, and the one way past the duplicate
+	// refusal (refuseDuplicate). Nothing else reads it, and it records nothing:
+	// a launch that passes it stores a task byte-identical to one that does
+	// not. It is a permission and not an instruction, so a caller that passes
+	// it to every launch of a batch is not refused by the launches that have
+	// nothing to duplicate.
 	allowDuplicate bool
 	// planTask is --plan-task, as the task stores it: the id of one task in
 	// one plan ("setup-wizard/W1.3"), recorded so the console can join this
@@ -568,6 +563,8 @@ func newRunCmd() *cobra.Command {
 			"it would start a second run of the task this refusal just stopped.\n" +
 			"--allow-duplicate launches anyway, for a second attempt that is deliberate,\n" +
 			"such as the redundant attempts of one hard task.\n" +
+			"A launch with no --plan-task is refused the same way while a run still going has\n" +
+			"the same repository, ref and task text; a run that ended never refuses it.\n" +
 			"The check reads the run records and never the code host, so a pull request a\n" +
 			"run left is still refused once it has been merged; a read that cannot be made\n" +
 			"is skipped with one warning, and the launch goes ahead: it never blocks on its\n" +
@@ -605,7 +602,7 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.batch, "batch", "", "batch label, to group runs in fugaro runs ls")
 	f.StringVar(&o.title, "title", "", "the run's title, one line: what fugaro watch and runs ls list the run by, and the pull request's title until the agent's own replaces it when the run ends (default: the task's first line); a follow-up (--pr) keeps its run's title unless this is given, and one whose chain names nothing and which has no task of its own is refused, naming --title")
 	f.StringVar(&o.planTask, "plan-task", "", "record the plan task this run works on, as <plan>/<task> (for example setup-wizard/W1.3): the id the console's graph joins this run to a node by; it changes nothing about what the run does, and a follow-up (--pr) records one only when given. A plan task that a run in flight, or a pull request a run of it left behind, already holds is refused (--allow-duplicate launches it anyway)")
-	f.BoolVar(&o.allowDuplicate, "allow-duplicate", false, "launch even though the plan task named by --plan-task is already being worked on: a run of it in flight, or a pull request a run of it left behind. It turns that one refusal off, for a second attempt that is deliberate (the redundant attempts of a hard task); it records nothing, and with no --plan-task there is nothing to duplicate and it changes nothing")
+	f.BoolVar(&o.allowDuplicate, "allow-duplicate", false, "launch even though the task is already being worked on: with --plan-task, a run of it in flight or a pull request a run of it left behind; without, a run still going with the same repository, ref and task text. For a second attempt that is deliberate (the redundant attempts of a hard task); it records nothing")
 	f.StringVar(&o.tf, "task-file", "", "read the task from this file, or - for stdin")
 	f.StringVar(&o.retry, "retry", "", "launch the stored task of RUN (a full run ID, or <repo-slug>/<run-id>) that never started: a run that already started is refused with nothing launched, which names the way on from the run's own record — the pull request to continue, a new run once it has ended without one, or the wait while it is still going; a run an ending names is never launched, since the bucket cannot vouch for which run an ending means")
 	f.StringVar(&o.totalTimeout, "total-timeout", "", "override the workflow's timeouts.total for this run, such as 45m")
@@ -806,13 +803,13 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	if prSet && o.continues != "" {
 		return userErr("--continues names the run this launch continues, and --pr names the pull request whose chain it joins; pass one of them")
 	}
-	// --allow-duplicate answers the duplicate refusal (planTaskDuplicate),
+	// --allow-duplicate answers the duplicate refusal (refuseDuplicate),
 	// which only a new task's launch can meet: a --pr follow-up continues the
 	// pull request that already exists and a --continues launch continues a
 	// run of its chain, so neither starts a second run of a plan task and
 	// neither has a duplicate to allow.
 	if (prSet || o.continues != "") && cmd.Flags().Changed("allow-duplicate") {
-		return userErr("--allow-duplicate is for a deliberate second run of a plan task, and this launch continues one that exists (--pr, --continues): it takes no --allow-duplicate")
+		return userErr("--allow-duplicate is for a deliberate second run of a task, and this launch continues one that exists (--pr, --continues): it takes no --allow-duplicate")
 	}
 	var text string
 	var total time.Duration
@@ -1274,7 +1271,7 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	// for a launch that starts a new task, since a --pr, --retry or --continues
 	// launch is a way out of its refusal rather than one that could meet it.
 	if o.retry == "" && !prSet && o.continues == "" {
-		if err := planTaskDuplicate(ctx, env, o, slug, spec.Repo, spec.RunID, cmd.ErrOrStderr()); err != nil {
+		if err := refuseDuplicate(ctx, env, o, slug, spec.Repo, spec.Ref, spec.Task, spec.RunID, cmd.ErrOrStderr()); err != nil {
 			return err
 		}
 	}
@@ -3157,7 +3154,7 @@ func runAttempts(cmd *cobra.Command, env *cloudEnv, o *runOptions, text string, 
 	// that is already being worked on is exactly the second run the guard
 	// refuses, and it costs the batch's own run ids nothing -- none of them
 	// exists yet, so the read has no run of this launch's to leave out.
-	if err := planTaskDuplicate(ctx, env, o, plan.slug, plan.repo, "", warn); err != nil {
+	if err := refuseDuplicate(ctx, env, o, plan.slug, plan.repo, plan.ref, text, "", warn); err != nil {
 		return err
 	}
 	noteRigorRequest(ctx, o, plan.repo, warn)
@@ -3324,7 +3321,7 @@ func runChangeSet(ctx context.Context, cmd *cobra.Command, env *cloudEnv, o *run
 	// read which lets each member's own launch skip the check (skipBudget).
 	for i := range plans {
 		o.repo = plans[i].repo
-		if err := planTaskDuplicate(ctx, env, o, slugs[i], plans[i].repo, specs[i].RunID, warn); err != nil {
+		if err := refuseDuplicate(ctx, env, o, slugs[i], plans[i].repo, specs[i].Ref, specs[i].Task, specs[i].RunID, warn); err != nil {
 			return err
 		}
 		noteRigorRequest(ctx, o, plans[i].repo, warn)

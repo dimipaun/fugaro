@@ -1536,6 +1536,9 @@ func TestTheLayerStageAfterAWriteNamesFailedCopies(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a failed copy ended the command 0:\n%s", screen)
 	}
+	if want := "layer.defaults.agent.max_budget_usd is published, but a repository's copy is not written: run `fugaro config publish`"; ErrorText(err) != want {
+		t.Errorf("the command ends on %q, want %q", ErrorText(err), want)
+	}
 	all := screen + err.Error()
 	if !strings.Contains(all, "1 copy failed; see the log") || strings.Contains(all, "listed above") {
 		t.Errorf("the failure does not name the log:\n%s", all)
@@ -1711,6 +1714,37 @@ func TestLayerDiffersOnlyAt(t *testing.T) {
 	}
 	if layerDiffersOnlyAt(nil, []byte("version: 1\nagent: { max_budget_usd: 50 }\n"), "layer.agent.max_budget_usd") {
 		t.Error("a first publish counts as the one key")
+	}
+}
+
+func TestLayerDiffersOnlyInEnv(t *testing.T) {
+	const old = "version: 1\nenv: { A: a }\ntemplates: { p: {}, q: { env: { A: a } }, n: }\n"
+	set := func(template string) []envApproval {
+		return []envApproval{{Template: template, Name: "A", Value: envText("b")}}
+	}
+	for _, c := range []struct {
+		name, next string
+		approved   []envApproval
+		want       bool
+	}{
+		{"the project's", strings.Replace(old, "env: { A: a }\n", "env: { A: b }\n", 1), set(""), true},
+		{"its last one removed", strings.Replace(old, "env: { A: a }\n", "", 1), set(""), true},
+		{"a bare template's first", strings.Replace(old, "p: {}", "p: { env: { A: b } }", 1), set("p"), true},
+		{"an empty template's first", strings.Replace(old, "n: }", "n: { env: { A: b } } }", 1), set("n"), true},
+		{"a template's last removed", strings.Replace(old, "q: { env: { A: a } }", "q: {}", 1), set("q"), true},
+		{"another name", strings.Replace(old, "env: { A: a }\n", "env: { A: b, B: b }\n", 1), set(""), false},
+		{"the same name on a template", strings.Replace(old, "p: {}", "p: { env: { A: b } }", 1), set(""), false},
+		{"another key", strings.Replace(old, "env: { A: a }\n", "env: { A: b }\nsecrets: [x]\n", 1), set(""), false},
+		{"a template nobody published", strings.Replace(old, "p: {}", "p: {}, new: { env: { A: b } }", 1), set("new"), false},
+		{"no approval", old, nil, false},
+		{"a document that does not parse", "env: [", set(""), false},
+	} {
+		if got := layerDiffersOnlyInEnv([]byte(old), []byte(c.next), c.approved); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+	if layerDiffersOnlyInEnv(nil, []byte("env: { A: b }\n"), set("")) {
+		t.Error("a first publish counts as the values alone")
 	}
 }
 

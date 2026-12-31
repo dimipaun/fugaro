@@ -2181,7 +2181,7 @@ func TestSecretsSetRefusesAWorkflowSecretWhoseEntryListsNobody(t *testing.T) {
 	cmd.SetErr(&errOut)
 	cmd.SetArgs([]string{"secrets", "set", "npm-token", "--project-wide"})
 	err := cmd.Execute()
-	want := "npm-token is not stored project-wide: workflow_secrets.npm-token must list at least one repository in allow_data_to"
+	want := "npm-token is not stored: workflow_secrets.npm-token lists no repository; add one with"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want the sentence %q", err, want)
 	}

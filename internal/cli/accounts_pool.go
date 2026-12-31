@@ -561,7 +561,11 @@ func noSharedPools(lc *localcfg.Config) string {
 	}
 	switch {
 	case len(unusable) > 0:
-		fix := "change the source with fugaro routing set " + quoteWord(pluginwire.Printable(broken[0])) + " SOURCE..."
+		pattern := quoteWord(pluginwire.Printable(broken[0]))
+		if strings.HasPrefix(broken[0], "-") {
+			pattern = "-- " + pattern // else it reads as a flag
+		}
+		fix := "change the source with fugaro routing set " + pattern + " SOURCE..."
 		if len(broken) > 1 {
 			// routing set judges the whole table, so either entry's fix is refused over the other.
 			fix = "edit model_routing in the project's config"

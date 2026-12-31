@@ -8483,13 +8483,14 @@ func (r *run) finalize(ctx context.Context) error {
 	if err := r.refreshGitAuth(ctx, authValidity(max(r.wf.Timeouts.FinalizeReserve.Duration, bootstrapAuthMinValid))); err != nil {
 		r.warnAuthRefresh(err)
 	}
+	hctx := gitops.ShareHistoryLimit(ctx) // the push's alone: saving the work has its own
 	if r.follow != nil {
 		if done, err := r.pushFollowUp(ctx, records); done || err != nil {
 			return err
 		}
-	} else if rej := r.workflowGuard(ctx); rej != nil {
+	} else if rej := r.workflowGuard(hctx); rej != nil {
 		return r.endRefused(ctx, rej, r.prNumber(), records)
-	} else if err := r.push(ctx, sha, func() error { return r.repo.Push(ctx, r.rec.Branch, sha) }); err != nil {
+	} else if err := r.push(hctx, sha, func() error { return r.repo.Push(hctx, r.rec.Branch, sha) }); err != nil {
 		if errors.Is(err, errCancelNow) {
 			r.endCancelNow(ctx, records)
 			return nil

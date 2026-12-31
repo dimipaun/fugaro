@@ -108,7 +108,7 @@ func upgradeTo(data []byte, target int) ([]byte, []Problem) {
 		return data, nil
 	}
 	if v > target {
-		return nil, []Problem{{Path: "version", Message: fmt.Sprintf("is %d, newer than the %d this release reads: run `brew upgrade`", v, target)}}
+		return nil, []Problem{{Path: "version", Message: fmt.Sprintf("is %d, newer than the %d this release reads: run `brew upgrade dimipaun/tap/fugaro`", v, target)}}
 	}
 	if v < OldestVersion() {
 		// Below every version this release supports: Validate's own version

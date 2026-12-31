@@ -4647,16 +4647,30 @@ export interface RunResult {
   readonly wrapperStarted: boolean | null
 }
 
+/** UPGRADE_BLOCK_RE matches the block of the CLI's older-release refusal: its two commands, one a line. */
+const UPGRADE_BLOCK_RE = /\r?\n\r?\nTo upgrade:\r?\n {2}(.+)\r?\n {2}(.+)(\r?\n\r?\n(?=\S))?/
+
 /** cliSentence turns the CLI's stderr into the sentence a screen shows. The CLI
  * prints `fugaro: <sentence>` (`cmd/fugaro/main.go`), and design section 6.3
  * says a refused read shows the CLI's own text verbatim -- so the prefix is
  * removed and the rest is kept exactly as it arrived, trimmed only of the
- * newline. `null` when the child said nothing. */
+ * newline. `null` when the child said nothing.
+ *
+ * One text is reworded: the older-CLI refusal (`internal/versionstamp`) puts its
+ * two commands on lines of their own, and a screen draws a sentence on one line,
+ * where they would read as one command. */
 export function cliSentence(stderr: string): string | null {
   const text = stderr.trim()
   if (text === '') return null
   const withoutPrefix = text.startsWith('fugaro: ') ? text.slice('fugaro: '.length) : text
-  return withoutPrefix.trim() === '' ? null : withoutPrefix.trim()
+  const sentence = withoutPrefix
+    .trim()
+    .replace(
+      UPGRADE_BLOCK_RE,
+      (_block, first: string, second: string, more?: string) =>
+        `. To upgrade, run: ${first} && ${second}${more === undefined ? '' : '. '}`,
+    )
+  return sentence === '' ? null : sentence
 }
 
 /**

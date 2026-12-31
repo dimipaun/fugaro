@@ -295,6 +295,37 @@ func TestEagerEntryWaitsOnHolder(t *testing.T) {
 	}
 }
 
+// TestLandedHolderBuildTakenOver: an update that stopped before it collected its
+// build leaves a lease naming a build that landed. A later release finds the
+// entry stale again and builds it, instead of waiting out the lease.
+func TestLandedHolderBuildTakenOver(t *testing.T) {
+	r := newCatalogLeaseRig(t)
+	r.writeRecord(serverEntry, releaseBehindBuild())
+	held, err := imagecheck.TakeLease(t.Context(), r.store(), imagecheck.NewLease(serverEntry, "the other machine", time.Now()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := held.NameBuild(t.Context(), r.store(), "b-other"); err != nil {
+		t.Fatal(err)
+	}
+	r.builder.statuses = map[string]string{"b-other": "SUCCESS"}
+	release := make(chan struct{})
+	close(release)
+	var mu sync.Mutex
+	var submissions []string
+	r.build(release, &submissions, &mu)
+
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	res := r.machine().rebuildCatalog(ctx, catalogLeaseEntries())
+	if ctx.Err() != nil {
+		t.Error("the run waited on a build that had landed")
+	}
+	if len(submissions) != 1 || len(res) != 1 || res[0].err != nil || res[0].rebuiltElsewhere {
+		t.Errorf("%d builds submitted and the run came to %+v, want its own rebuild", len(submissions), res)
+	}
+}
+
 // A lease whose holder's build ended in a failure does not stop the entry: the
 // run takes the lease over at the generation it read — naming its own build in
 // it — and rebuilds the entry, then releases the lease it holds (D3465).

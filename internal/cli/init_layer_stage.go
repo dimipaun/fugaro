@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -1166,7 +1168,7 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	// conflict, a failed copy) and the log the rest; a run with no log keeps
 	// every line on the screen. The publish sends the whole local layer file,
 	// so its diff stays on the screen when it is a first publish or more than
-	// the one key just written: that diff is the only place an unpublished hand
+	// what was just written: that diff is the only place an unpublished hand
 	// edit shows.
 	screen, log, fanLog := w, w, io.Writer(nil)
 	logOnly := s.e.r.o.afterWrite && s.e.r.repLog != nil
@@ -1174,7 +1176,7 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 		screen, log, fanLog = s.e.r.w, s.e.r.repLog, s.e.r.repLog
 	}
 	pubLog := log
-	if logOnly && !layerDiffersOnlyAt(p.published, p.l.Raw, s.e.r.o.afterWriteKey) {
+	if logOnly && !layerDiffersOnlyAt(p.published, p.l.Raw, s.e.r.o.afterWriteKey) && !layerDiffersOnlyInEnv(p.published, p.l.Raw, s.e.r.o.approvedEnv) {
 		pubLog = screen
 	}
 	gen, err := publishLayerSplit(ctx, screen, pubLog, b, p.l, false, at, rec, confirm)
@@ -1185,6 +1187,7 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 		return initflow.Outcome{}, userErr("nothing was published: review the executable changes above, then run %s config publish --executable-changes", selfCommand())
 	}
 	if err != nil {
+		s.e.r.copiesOwed = errors.Is(err, errLayerWritten)
 		return initflow.Outcome{}, err
 	}
 	// A merge wrote the layer back into the file: what Verify reads back is it.
@@ -1204,12 +1207,17 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	// run's writer, exactly as they were before the step-printing tasks reached
 	// the door (fanOutLayer, config_publish.go).
 	failed := fanOutLayerSplit(ctx, nil, screen, fanLog, &cloudEnv{lc: p.lc, bucket: b}, p.l, gen)
+	s.e.r.copiesOwed = failed > 0
 	if logOnly {
 		return layerPublishedAfterWrite(p, gen, failed)
 	}
 	if failed > 0 {
+		again := " update"
+		if s.e.r.o.afterWrite {
+			again = " config publish"
+		}
 		return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer (generation %d)", gen)},
-			remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above); run %s again", failed, selfCommand()+" update"))
+			remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above); run %s again", failed, selfCommand()+again))
 	}
 	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer from %s (generation %d)", p.path, gen),
 		Summary: fmt.Sprintf("published the project layer (generation %d)", gen)}, nil
@@ -1273,6 +1281,39 @@ func layerDiffersOnlyAt(published, next []byte, key string) bool {
 	return !la && !lb
 }
 
+// layerDiffersOnlyInEnv is whether the two layers are one once the approved
+// plain values are out of both. A document that does not parse, or a template
+// only one of them has, says no.
+func layerDiffersOnlyInEnv(published, next []byte, approved []envApproval) bool {
+	var a, b map[string]any
+	if len(approved) == 0 || yaml.Unmarshal(published, &a) != nil || yaml.Unmarshal(next, &b) != nil || a == nil || b == nil {
+		return false
+	}
+	for _, tree := range []map[string]any{a, b} {
+		for _, v := range approved {
+			at := tree
+			if v.Template != "" {
+				templates, _ := tree["templates"].(map[string]any)
+				t, there := templates[v.Template]
+				if !there {
+					return false
+				}
+				if t == nil {
+					t = map[string]any{}
+					templates[v.Template] = t
+				}
+				at, _ = t.(map[string]any)
+			}
+			env, isMap := at["env"].(map[string]any)
+			delete(env, v.Name)
+			if held, there := at["env"]; there && len(env) == 0 && (isMap || held == nil) {
+				delete(at, "env")
+			}
+		}
+	}
+	return reflect.DeepEqual(a, b)
+}
+
 // layerPublishedAfterWrite is the stage's answer to a write that published:
 // who reads the layer and, for a failed copy, how many and where the rest is.
 func layerPublishedAfterWrite(p *layerPlan, gen int64, failed int) (initflow.Outcome, error) {
@@ -1284,8 +1325,8 @@ func layerPublishedAfterWrite(p *layerPlan, gen int64, failed int) (initflow.Out
 	if failed == 0 {
 		return out, nil
 	}
-	return out, remote(fmt.Errorf("the project layer is published, but %d %s failed; see the log; run %s again",
-		failed, plural(failed, "copy", "copies"), selfCommand()+" update"))
+	return out, remote(fmt.Errorf("the project layer is published, but %d %s failed; see the log; run %s",
+		failed, plural(failed, "copy", "copies"), selfCommand()+" config publish"))
 }
 
 // printReseedState is D854's three-way state: the file this machine has, the

@@ -1474,7 +1474,7 @@ func TestLaunchCarriesPlanTask(t *testing.T) {
 
 	// A launch without the flag carries none of it.
 	plain := time.Now().UTC().Format("20060102") + "-130000-abcd"
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", plain, "Add a feature"); err != nil {
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", plain, "Add another feature"); err != nil {
 		t.Fatal(err)
 	}
 	if got := readSpec(t, f, plain).PlanTask; got != "" {

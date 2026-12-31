@@ -740,12 +740,16 @@ func (d Starter) claim(ctx context.Context, s State, itemID string) error {
 	if !ok {
 		return fmt.Errorf("%w: the state holds no item %q, so no claim of it can be taken", ErrInvalid, safetext.OneLine(itemID))
 	}
-	taken, err := d.Claims.Take(ctx, ClaimRef(s.AgentID, w))
+	return takeClaim(ctx, d.Claims, s.AgentID, w)
+}
+
+func takeClaim(ctx context.Context, claims ClaimGuard, agentID string, w WorkItem) error {
+	taken, err := claims.Take(ctx, ClaimRef(agentID, w))
 	if err != nil {
 		return err
 	}
 	if !taken {
-		return fmt.Errorf("%w: the claim on the item %q is held by another orchestrator", ErrItemClaimed, safetext.OneLine(itemID))
+		return fmt.Errorf("%w: the claim on the item %q is held by another orchestrator", ErrItemClaimed, safetext.OneLine(w.ID))
 	}
 	return nil
 }

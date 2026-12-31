@@ -688,6 +688,7 @@ func TestPoolLsWithNoSharedPools(t *testing.T) {
 		"the built-in credential's name":   {launcher + "      - kind: pool\n        pool: vertex\n", unusable("vertex")},
 		"a leading dash and a good name":   {launcher + "      - kind: pool\n        pool: subs\n      - kind: pool\n        pool: -bad\n", unusable("-bad")},
 		"a name with a space":              {launcher + "      - kind: pool\n        pool: my pool\n", unusable("my pool")},
+		"a pattern with a leading dash":    {"\nmodel_routing:\n  - match: -x*\n    chain:\n      - kind: pool\n        pool: mine\n", strings.Replace(unusable("mine"), "'claude-*'", "-- '-x*'", 1)},
 		"two entries name unusable pools":  {launcher + "      - kind: pool\n        pool: mine\n  - match: glm-*\n    chain:\n      - kind: pool\n        pool: default\n", twoBroken("mine, default")},
 		"an unusable and a missing pool":   {launcher + "      - kind: pool\n        pool: mine\n  - match: glm-*\n    chain:\n      - kind: pool\n        pool: subs\n", twoBroken("mine")},
 		"another entry's source":           {launcher + "  - match: glm-*\n    chain:\n      - kind: vertex\n", "shared pools: none\n"},

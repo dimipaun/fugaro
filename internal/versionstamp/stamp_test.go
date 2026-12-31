@@ -375,6 +375,14 @@ func TestBelowErrorIsTheSpecSentence(t *testing.T) {
 	if got := err.Warning(); got != "Warning: this"+screen {
 		t.Errorf("BelowError.Warning() = %q, want %q", got, "Warning: this"+screen)
 	}
+	again := *err
+	again.Again = "fugaro setup"
+	if got := again.Error(); got != want+" and fugaro setup again" {
+		t.Errorf("BelowError.Error() of a setup = %q", got)
+	}
+	if got := again.Screen(); got != "This"+screen+"\n\nThen run fugaro setup again." {
+		t.Errorf("BelowError.Screen() of a setup = %q", got)
+	}
 	var asErr error = err
 	var bad *BelowError
 	if !errors.As(asErr, &bad) {
