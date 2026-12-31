@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"io"
+	"net/http"
 	"os"
 	"reflect"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	infraTF "github.com/dimipaun/fugaro/internal/infra/tf"
+	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -140,6 +142,61 @@ func TestCredentialsMobileReadsTheOwnerAndThePriorDevice(t *testing.T) {
 	want := credsvc.ComputerDeployment{GCPProject: "p", Region: "r", Services: []string{"https://a"}, Config: "c"}
 	if got, err := computers.Deployment(context.Background()); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("the computer keys read %+v, %v with no restart", got, err)
+	}
+}
+
+// TestCredentialsMobileMintsWithTheCloudPlatformScope: IAM Credentials refuses a token
+// of the database's scopes, so the database and the two minters have separate ones.
+func TestCredentialsMobileMintsWithTheCloudPlatformScope(t *testing.T) {
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	db := gcpfake.NewRTDB(t)
+	db.Set(mobileDeploymentPath, map[string]any{
+		"endpoint": "https://mobile.example.com", "api_key": "an-api-key", "signer_account": "s@p.iam.gserviceaccount.com",
+		"challenge_key": base64.RawURLEncoding.EncodeToString(make([]byte, mobileChallengeKeyBytes)),
+	})
+	oldSource, oldTransport := serviceTokenSource, http.DefaultTransport
+	t.Cleanup(func() {
+		credentialsTest, serviceTokenSource, http.DefaultTransport = nil, oldSource, oldTransport
+	})
+	// The token's text is its scopes, so whoever presents it says what it was built with.
+	serviceTokenSource = func(_ context.Context, scopes ...string) (oauth2.TokenSource, error) {
+		return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: strings.Join(scopes, ",")}), nil
+	}
+	var database string
+	credentialsTest = &credentialsWiring{database: func(ctx context.Context, _ string, ts oauth2.TokenSource) (*rtdb.Client, error) {
+		tok, err := ts.Token()
+		if err != nil {
+			return nil, err
+		}
+		database = tok.AccessToken
+		return newBudgetClient(ctx, db.URL, true)
+	}}
+	cfg, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Join(budgetScopes, ","); database != want {
+		t.Errorf("the database is read with %q, want %q", database, want)
+	}
+
+	presented := map[string]string{}
+	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		_, method, _ := strings.Cut(r.URL.Path, ":")
+		presented[method] = r.Header.Get("Authorization")
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r,
+			Body: io.NopCloser(strings.NewReader(`{"accessToken":"a","expireTime":"2027-01-01T00:00:00Z","token":"i"}`))}, nil
+	})
+	if _, _, _, err := cfg.Mobile.Computers.Tokens.Lend(context.Background(), "v@p.iam.gserviceaccount.com", []string{"https://a"}); err != nil {
+		t.Error(err)
+	}
+	// The answer holds no signed token, so only what the call presented matters here.
+	_, _ = cfg.Mobile.Pair.Minter.Mint(context.Background(), mobilesession.MintRequest{UID: "m~" + base64.RawURLEncoding.EncodeToString(make([]byte, 16))})
+	for _, method := range []string{"generateAccessToken", "generateIdToken", "signJwt"} {
+		if presented[method] != "Bearer "+cloudPlatformScope {
+			t.Errorf("%s was called with %q, want the cloud-platform scope", method, presented[method])
+		}
 	}
 }
 

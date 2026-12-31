@@ -427,14 +427,27 @@ func TestComputerRefusalsWriteOneAuditLine(t *testing.T) {
 }
 
 func TestComputerLoginUndoesWhenStrictTurnsOnMidway(t *testing.T) {
-	f := newComputerE2E(t, "operator")
-	f.hook.after = func(path string, _ any) error {
-		if path == computersession.ComputersRoot {
-			f.hook.after = nil
-			f.publishPolicy(true)
-		}
-		return nil
+	for name, proof := range map[string]func(f *mobileE2EFixture) (nonce, gcloud string){
+		"gcloud": func(f *mobileE2EFixture) (string, string) { return "", f.googleToken() },
+		"the member's own code": func(f *mobileE2EFixture) (string, string) {
+			return f.publishInviteIn(mobilesession.InviteSlotSelf, f.now().Add(time.Hour)), ""
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newComputerE2E(t, "operator")
+			nonce, gcloud := proof(f)
+			f.hook.after = func(path string, _ any) error {
+				if path == computersession.ComputersRoot {
+					f.hook.after = nil
+					f.publishPolicy(true)
+				}
+				return nil
+			}
+			wantComputer(t, f.newComputer().login(nonce, gcloud), computersession.CodeStrictNeedsLink)
+			f.wantNoComputer()
+			if node, _ := f.db.Value(invitePath(t, mobilesession.InviteSlotSelf)).(map[string]any); node["computer_used_by"] != nil {
+				t.Error("the code was not put back")
+			}
+		})
 	}
-	wantComputer(t, f.newComputer().login("", f.googleToken()), computersession.CodeStrictNeedsLink)
-	f.wantNoComputer()
 }

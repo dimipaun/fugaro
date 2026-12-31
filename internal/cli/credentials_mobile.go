@@ -40,6 +40,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runner"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/oauth2"
 )
 
 // mobileFlagName is the mode's own name: `credentials serve --mobile`. It is
@@ -115,12 +116,20 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	}
 
 	tokens, _ := credentialsProductionWiring()
+	// IAM Credentials refuses the database's scopes, so what mints has a source of its own.
+	iamTokens := func(ctx context.Context) (oauth2.TokenSource, error) {
+		return serviceTokenSource(ctx, cloudPlatformScope)
+	}
 	if credentialsTest != nil && credentialsTest.tokens != nil {
-		tokens = credentialsTest.tokens
+		tokens, iamTokens = credentialsTest.tokens, credentialsTest.tokens
 	}
 	ts, err := tokens(ctx)
 	if err != nil {
 		return credsvc.Config{}, remote(fmt.Errorf("no credentials for the installation's database: %w", err))
+	}
+	iam, err := iamTokens(ctx)
+	if err != nil {
+		return credsvc.Config{}, remote(fmt.Errorf("no credentials to mint a session with: %w", err))
 	}
 	db, err := credentialsDatabase(ctx, env[envRTDBURL], ts)
 	if err != nil {
@@ -142,7 +151,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		return credsvc.Config{}, userErr("the mobile service cannot record an act, so it will not start: %v", err)
 	}
 
-	minter, err := credsvc.NewDeviceMinter(deployment.SignerAccount, ts)
+	minter, err := credsvc.NewDeviceMinter(deployment.SignerAccount, iam)
 	if err != nil {
 		return credsvc.Config{}, userErr("the mobile service cannot mint a device session, so it will not start: %v", err)
 	}
@@ -242,7 +251,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		Records:        records,
 		ImplicitAdmins: implicit,
 		Minter:         minter,
-		Tokens:         credsvc.NewPersonTokens(ts),
+		Tokens:         credsvc.NewPersonTokens(iam),
 		Audit:          audit,
 		Log:            log,
 	})
