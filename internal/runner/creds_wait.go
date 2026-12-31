@@ -2,7 +2,9 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -68,6 +70,9 @@ type exhaustedError struct {
 	// one no reset frees, so a halt that named only the exhausted credential
 	// would send the operator to wait for the wrong thing.
 	Tried []credsvc.Tried
+	// Model is the refused call's model, "" when the service cannot be asked
+	// about it again (gateway.Exhausted.Model).
+	Model string
 	// Requested says this suspension is the run's LAUNCHER's own ask rather
 	// than a refused credential's (contract-pause, the message channel's pause
 	// flag, PR22): no credential ran out, nothing was refused, and neither
@@ -165,7 +170,7 @@ func (e *exhaustedError) cause() string {
 // while a call — and so a stage — is running, so there is no answer to keep
 // for later. A halt recorded first wins, exactly as it does everywhere else:
 // that path cancels the stage itself, and stage's own checks decide.
-func (r *run) noteExhausted(e credsvc.ExhaustedUntil, action runstore.PauseAction, resumeAt time.Time) {
+func (r *run) noteExhausted(e credsvc.ExhaustedUntil, action runstore.PauseAction, resumeAt time.Time, model string) {
 	if e.ResetAt.IsZero() {
 		// ReadExhaustedUntil refuses an answer with no reset instant, so a
 		// zero one is a caller's bug: it is not a reason to end a stage.
@@ -182,7 +187,7 @@ func (r *run) noteExhausted(e credsvc.ExhaustedUntil, action runstore.PauseActio
 		r.d.Log.Warn("the credential service answered exhausted-until between stages; ignoring it")
 		return
 	}
-	stop(&exhaustedError{Until: e.ResetAt.UTC(), Action: action, ResumeAt: resumeAt.UTC(), Why: e.Why, Tried: e.Tried})
+	stop(&exhaustedError{Until: e.ResetAt.UTC(), Action: action, ResumeAt: resumeAt.UTC(), Why: e.Why, Tried: e.Tried, Model: model})
 }
 
 // followExhaustedAnswer carries out the action the exhausted answer named, and
@@ -337,7 +342,12 @@ func (r *run) setWaitingUntil(at time.Time) {
 // the job's own clock: a wait that would end after the job must already be
 // over resumes nothing, so it halts the run named (HaltNoCredential) instead
 // of idling into a timeout whose message would blame the wrong limit.
-func (r *run) waitForCredential(ctx context.Context, name string, until time.Time) error {
+//
+// A wait for another run's lease ends early: that run can finish at any moment,
+// so the service is asked every leaseAskEvery whether the credential is free. A
+// usage limit's reset is known, so that wait is one sleep.
+func (r *run) waitForCredential(ctx context.Context, name string, ex exhaustedError) error {
+	until := ex.Until
 	if final := r.budget.finalizeAt(); !until.Before(final) {
 		return r.haltNoCredential(fmt.Sprintf("no credential was usable before this job's own timeout: the credential service answered that the earliest reset is %s, and this job must be finished by %s (see 'fugaro accounts ls' for the accounts' states; a model route in the project's routing table decides whether another credential may serve the call)",
 			until.UTC().Format(time.RFC3339), final.UTC().Format(time.RFC3339)))
@@ -351,14 +361,23 @@ func (r *run) waitForCredential(ctx context.Context, name string, until time.Tim
 		return &HaltError{*h}
 	}
 	d := until.Sub(r.d.Now())
-	r.d.Log.Info("waiting for a credential", "stage", name, "resume_at", until.UTC().Format(time.RFC3339), "wait", d.String())
+	what, wait := "waiting for a credential", sleepFor(d)
+	if holder := credsvc.LeaseHolder(ex.Why); holder != "" {
+		what = budget.AccountHeldPrefix + holder
+		if ex.Model != "" {
+			wait = func(ctx context.Context) error { return r.waitForLease(ctx, d, ex.Model) }
+		}
+		r.setAction(what)
+		defer r.setAction("")
+	}
+	r.d.Log.Info(what, "stage", name, "resume_at", until.UTC().Format(time.RFC3339), "wait", d.String())
 	r.setWaitingUntil(until)
 	defer r.setWaitingUntil(time.Time{})
 	// The sleep is the wait; the runner watches beside it, because neither
 	// the sleep nor the run's context hears a halt: a kill switch, a cap or
 	// the backend's grace recorded while the run idles must end the wait at
 	// once, not when the reset arrives.
-	done, stopSleep := credsSleep(ctx, d)
+	done, stopSleep := credsSleep(ctx, wait)
 	defer stopSleep()
 	select {
 	case err := <-done:
@@ -367,6 +386,54 @@ func (r *run) waitForCredential(ctx context.Context, name string, until time.Tim
 		return ctx.Err()
 	case <-r.haltCh():
 		return &HaltError{*r.haltValue()}
+	}
+}
+
+// leaseAskEvery is how often a run waiting for another run's lease asks whether
+// the credential is free.
+const leaseAskEvery = 45 * time.Second
+
+// leaseAskBudget bounds one ask.
+const leaseAskBudget = 10 * time.Second
+
+// waitForLease sleeps for d, or until the service says the credential is free.
+func (r *run) waitForLease(ctx context.Context, d time.Duration, model string) error {
+	for ; d > leaseAskEvery; d -= leaseAskEvery {
+		if err := credsWait(ctx, leaseAskEvery); err != nil {
+			return err
+		}
+		if r.credentialReady(ctx, model) {
+			return nil
+		}
+	}
+	return credsWait(ctx, d)
+}
+
+// credentialReady asks the service whether a call of model would be served now;
+// yes also takes the slot for this run. Every failure is a no, a service that
+// lacks the route included: the run then sleeps to the instant it was given.
+func (r *run) credentialReady(ctx context.Context, model string) bool {
+	svc, url, err := r.workflowSecretsService()
+	if err != nil || svc == nil {
+		return false
+	}
+	body, err := json.Marshal(map[string]string{"model": model})
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, leaseAskBudget)
+	defer cancel()
+	status, _, err := svc.Post(ctx, url, credsvc.CredentialReadyPath, body)
+	return err == nil && status == http.StatusOK
+}
+
+// setAction writes the action the run's registry entry shows.
+func (r *run) setAction(s string) {
+	r.mu.Lock()
+	sess := r.sess
+	r.mu.Unlock()
+	if sess != nil {
+		sess.Update(func(e *budget.AgentEntry) { e.Action = s })
 	}
 }
 
@@ -402,7 +469,7 @@ func (r *run) waitForService(ctx context.Context, name, service string, until ti
 	d := until.Sub(r.d.Now())
 	r.d.Log.Info("waiting for the credentials service", "stage", name, "service", service,
 		"resume_at", until.UTC().Format(time.RFC3339), "wait", d.String())
-	done, stopSleep := credsSleep(ctx, d)
+	done, stopSleep := credsSleep(ctx, sleepFor(d))
 	defer stopSleep()
 	select {
 	case err := <-done:
@@ -414,15 +481,19 @@ func (r *run) waitForService(ctx context.Context, name, service string, until ti
 	}
 }
 
+func sleepFor(d time.Duration) func(context.Context) error {
+	return func(ctx context.Context) error { return credsWait(ctx, d) }
+}
+
 // credsSleep starts the wait's sleep and returns its result and the function
 // that ends it. The sleep runs on a context of its own, derived from ctx, so
 // that it ends with the wait whichever way waitForCredential's select
 // returns: what it waits for is the reset the service named, minutes or hours
 // away, and a sleep left running behind a wait that ended on a halt would be
 // a goroutine and a timer left behind for the rest of the job.
-func credsSleep(ctx context.Context, d time.Duration) (<-chan error, func()) {
+func credsSleep(ctx context.Context, wait func(context.Context) error) (<-chan error, func()) {
 	sleepCtx, stop := context.WithCancel(ctx)
 	done := make(chan error, 1)
-	go func() { done <- credsWait(sleepCtx, d) }()
+	go func() { done <- wait(sleepCtx) }()
 	return done, stop
 }

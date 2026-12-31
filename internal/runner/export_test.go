@@ -213,7 +213,7 @@ func SetSuspend(t *testing.T, f func(ctx context.Context, stage, session string,
 // session. An answer carrying an action goes through ServiceAnswer, the way a
 // real one does.
 func (h *RunHandle) NoteExhausted(reset time.Time) {
-	h.r.noteExhausted(credsvc.ExhaustedUntil{ResetAt: reset}, "", time.Time{})
+	h.r.noteExhausted(credsvc.ExhaustedUntil{ResetAt: reset}, "", time.Time{}, "")
 }
 
 // NoteUnreachable is a call that could not reach the credentials service

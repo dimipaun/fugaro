@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
@@ -132,6 +133,7 @@ type pauseService struct {
 	status   int
 	body     string
 	observe  func()
+	ready    http.HandlerFunc
 }
 
 func (s *pauseService) serve(w http.ResponseWriter, r *http.Request) {
@@ -218,6 +220,10 @@ func pauseRunCfg(t *testing.T, svc *pauseService, cfg string) *bk {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == runstore.PausePath {
 			svc.serve(w, r)
+			return
+		}
+		if r.URL.Path == credsvc.CredentialReadyPath && svc.ready != nil {
+			svc.ready(w, r)
 			return
 		}
 		relayTo(svc.upstream, w, r)

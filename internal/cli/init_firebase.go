@@ -320,7 +320,7 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 		rootOwed := false
 		if lc.Budget != nil && lc.Budget.RTDBURL != "" {
 			var why string
-			rootOwed, why = r.firebaseRootWait(ctx, c, bin, spec.StateBucket, fp, lc, r.issuerAccount(ctx, c, t, wd, lc, spec))
+			rootOwed, why = r.firebaseRootWait(ctx, c, bin, spec.StateBucket, fp, lc, spec, r.issuerAccount(ctx, c, t, wd, lc, spec))
 			if rootOwed && why != "" {
 				fmt.Fprintln(r.w, why)
 			}
@@ -843,7 +843,8 @@ func workspaceReadMissing(managed map[string]bool, lc *localcfg.Config) bool {
 // owes that apply while its root's state is readable, leaves out either of them
 // (runIndexIndexesMissing: a row a later release added is a row such an
 // installation has not been given yet; workspaceReadMissing: the pin a member
-// wrote when it joined), and this credential may make the project's IAM changes.
+// wrote when it joined), or the project's grants to people differ from the
+// roster, and this credential may make the project's IAM changes.
 //
 // The last of those is F34's own reason for the skip, and it is the run
 // that skip was written for: an operator's update, whose credential may not
@@ -861,7 +862,7 @@ func workspaceReadMissing(managed map[string]bool, lc *localcfg.Config) bool {
 // direction is not a preference: the read that failed is also the only thing
 // that could tell the root what it must not plan away, and a root handed a state
 // nobody saw plans the resources that are already there away.
-func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, stateBucket, fp string, lc *localcfg.Config, issuer string) (wait bool, why string) {
+func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, stateBucket, fp string, lc *localcfg.Config, spec infra.InstallationSpec, issuer string) (wait bool, why string) {
 	managed, ok := r.firebaseIndexesInState(ctx, c, bin, stateBucket, fp)
 	if !ok {
 		return false, " (the Firebase root's state could not be read, so the run index's composite indexes, the workspace's read and the removal of people's minter rows wait for the update that can)"
@@ -884,8 +885,18 @@ func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, s
 			minters = true
 		}
 	}
-	if !indexes && !read && !grant && !minters {
-		return false, " (and the state already carries the run index's composite indexes and the workspace's read)"
+	// The people's rows are the root's too (#7556). Only a roster read from the
+	// node is compared: this machine's own lists may be behind it.
+	var missing, stale []string
+	unread := ""
+	if r.accessDerive != nil {
+		var err error
+		if missing, stale, err = infra.FirebasePeopleDrift(ctx, c, fp, slices.Concat(spec.Launchers, spec.Operators, spec.Viewers), managed); err != nil {
+			unread = "; who holds the Firebase roles could not be read: " + oneLineCLI(err.Error())
+		}
+	}
+	if !indexes && !read && !grant && !minters && len(missing) == 0 && len(stale) == 0 {
+		return false, " (and the state already carries the run index's composite indexes and the workspace's read" + unread + ")"
 	}
 	var what []string
 	if indexes {
@@ -899,6 +910,12 @@ func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, s
 	}
 	if minters {
 		what = append(what, "the removal of the people's minter rows on the token signer")
+	}
+	if len(missing) > 0 {
+		what = append(what, "the Firebase roles of "+strings.Join(missing, ", "))
+	}
+	if len(stale) > 0 {
+		what = append(what, "the removal of the Firebase roles of "+strings.Join(stale, ", "))
 	}
 	if may, err := infra.CanMakeIAMChanges(ctx, c, fp); err != nil || !may {
 		return false, " (and " + strings.Join(what, " and ") + " wait for an update that may make project " + fp + "'s IAM changes, which an apply of the Firebase root does)"

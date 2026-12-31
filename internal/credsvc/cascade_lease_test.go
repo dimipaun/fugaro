@@ -416,3 +416,42 @@ func TestDroppedLeaseLineNamesTheShortIdOnly(t *testing.T) {
 		t.Fatalf("the line is %q, want the short id alone and no credential data", line)
 	}
 }
+
+// TestReadyRouteAnswersWhenTheHolderEnds is #7557: a run waiting for another
+// run's lease asks whether a call would be served, and the yes takes the slot
+// and sends nothing upstream.
+func TestReadyRouteAnswersWhenTheHolderEnds(t *testing.T) {
+	f := newLeaseFixture(t)
+	sl := f.claimedSlip(t, 3600, testAccount)
+	holders := f.holdAll(t, 5*time.Minute, "ef56")
+	eu := waited(t, f, sl, "implement")
+	if got := LeaseHolder(eu.Why); got != "ef56" {
+		t.Fatalf("LeaseHolder(%q) = %q, want ef56", eu.Why, got)
+	}
+	ask := func() (*http.Response, []byte) {
+		return f.slipPost(t, CredentialReadyPath, `{"model":"`+testModel+`"}`, f.jobIdentities(), withSlip(sl.id, sl.secret))
+	}
+	resp, body := ask()
+	if held := readExhausted(t, resp, body); held.Action != "" {
+		t.Fatalf("an ask decided the action %q: only a stage's call may", held.Action)
+	}
+	sent := f.up.Count()
+	f.end(holders[0])
+	if resp, body = ask(); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the holder ended and the ask is answered %d: %s", resp.StatusCode, body)
+	}
+	if f.state.hasLease(holders[0]) || !f.state.hasLease(f.credsRun()) {
+		t.Fatal("the slot did not move from the ended run to the asking one")
+	}
+	if n := f.up.Count(); n != sent {
+		t.Fatalf("an ask sent %d calls upstream", n-sent)
+	}
+}
+
+func TestLeaseHolderReadsOnlyALeaseCause(t *testing.T) {
+	for _, why := range []string{"", "no credential usable until 2026-12-30T20:58:09Z", "main: 429 rate_limit_error"} {
+		if got := LeaseHolder(why); got != "" {
+			t.Errorf("LeaseHolder(%q) = %q, want none", why, got)
+		}
+	}
+}

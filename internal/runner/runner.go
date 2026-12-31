@@ -7044,7 +7044,7 @@ func (r *run) stage(ctx context.Context, name string, req agent.Request, opts st
 				"the credential service answered that no credential was usable %d times while stage %s ran, the last until %s; the run stopped rather than resume the stage again (see 'fugaro accounts ls' for the accounts' states)",
 				resumes, name, ex.Until.UTC().Format(time.RFC3339)))
 		}
-		if werr := r.waitForCredential(ctx, name, ex.Until); werr != nil {
+		if werr := r.waitForCredential(ctx, name, *ex); werr != nil {
 			return res, false, werr
 		}
 		r.d.Log.Info("the credential wait is over; resuming the stage", "stage", name, "session", session, "resume", resumes)
