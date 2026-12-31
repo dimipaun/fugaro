@@ -105,7 +105,7 @@ func (l *orchestratorRunLister) RunsInFlight(ctx context.Context) ([]orchestrato
 	since := l.clock().UTC().Add(-runInFlightWindow)
 	var out []orchestrator.RunInFlight
 	for _, repo := range repos {
-		slug, err := l.env.repoSlug(repo, checkoutOf(withoutCheckout(ctx), repo))
+		slug, err := l.env.repoSlug(withoutCheckout(ctx), repo, checkoutOf(withoutCheckout(ctx), repo))
 		if err != nil {
 			l.warnf("the runs of %s are not read for adoption: %s", repo, err)
 			continue

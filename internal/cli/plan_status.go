@@ -463,7 +463,7 @@ func openPlanStatusCloud(ctx context.Context, o *planStatusOptions) (planStatusC
 	if err != nil {
 		return c, false, err
 	}
-	slug, err := env.repoSlug(repo, checkoutOf(ctx, repo))
+	slug, err := env.repoSlug(ctx, repo, checkoutOf(ctx, repo))
 	if err != nil {
 		env.Close()
 		return c, false, err

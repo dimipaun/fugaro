@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -17,9 +18,11 @@ import (
 
 	"gocloud.dev/blob"
 	"gocloud.dev/blob/memblob"
+	"google.golang.org/api/googleapi"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/skillset"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -541,16 +544,15 @@ func TestRunMakesOneLayerBucketRead(t *testing.T) {
 // (layerCacheScope), never share it across a different, or absent, one. A
 // cache entry from checkoutConfig's lenient resolution, made with no
 // project selected at all (selectedProjectConfig(ctx) == nil), must never
-// stand in for this launch's own strict resolution, which has a real,
-// different scope (env.lc, aurora/proj-1234): reusing it would have let a
-// stale or wrong answer (and, with a nil lc, L13's offline exception a
-// correctly-scoped strict call would never trigger) slip into a launch.
+// stand in for this launch's own strict resolution, whose config names
+// another bucket (env.lc, aurora/proj-1234).
 func TestEmbedProjectLayerIgnoresACacheEntryFromADifferentProjectSelection(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
-	root := layerCheckout(t, f, minimalAnchored)
-	env := fileEnv(t, f) // this launch's real scope: aurora/proj-1234
+	layerCheckout(t, f, minimalAnchored)
+	root := checkoutRoot(t.Context(), "acme/other") // git's own spelling, which is the cache's key
+	env := fileEnv(t, f)                            // this launch's real scope: aurora/proj-1234
 
 	ctx := withCheckoutParseCache(context.Background())
 	fake := foundLayer{Layer: &config.ProjectRepos{
@@ -564,6 +566,103 @@ func TestEmbedProjectLayerIgnoresACacheEntryFromADifferentProjectSelection(t *te
 	}
 	if spec.ProjectLayer == nil || spec.ProjectLayer.SHA256 != config.LayerSum([]byte(testProjectLayer)) {
 		t.Fatalf("spec.ProjectLayer = %+v, want the real published layer, resolved fresh under env.lc's own scope", spec.ProjectLayer)
+	}
+}
+
+// A launch and runs ls --repo on a machine with no local config find the git
+// provider in the published settings, and otherwise say why those are unread
+// (#7657).
+func TestLaunchFindsTheProviderWithNoLocalConfig(t *testing.T) {
+	f := sharedEnd2End(t)
+	isolateCache(t)
+	fetch := sharedFetch
+	sharedFetch = func(ctx context.Context, getenv func(string) string, now time.Time, name, gcp string) (*localcfg.Config, string, error) {
+		c, note, err := fetch(ctx, getenv, now, name, gcp)
+		if err == nil {
+			c.Budget.RTDBURL = f.budget.DB.URL
+		}
+		return c, note, err
+	}
+	layerServedAt(t, "gs://fugaro-runs-proj-1234", testProjectLayer)
+	writeBucketFile(t, f, config.ReposKey, testProjectLayer)
+	testutil.Git(t, layerCheckout(t, f, minimalAnchored), "config", "user.email", "someone@example.com")
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, releaseIdentity)
+	// The fixture's service takes no launch: the resolved plan is what shows the
+	// provider and the template were found.
+	_, errOut, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
+	if !strings.Contains(errOut, "commands: from template svc") || (err != nil && !strings.Contains(err.Error(), "can't take launches yet")) {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+}
+
+func TestRunsLsRepoFindsTheProviderWithNoLocalConfig(t *testing.T) {
+	f := sharedEnd2End(t)
+	isolateCache(t)
+	layerServedAt(t, "gs://fugaro-runs-proj-1234", testProjectLayer)
+	layerCheckout(t, f, minimalAnchored)
+	if out, errOut, err := execute(t, "runs", "ls", "--repo", "acme/other"); err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+}
+
+func TestNoProviderNamesTheUnreadSettings(t *testing.T) {
+	f := sharedEnd2End(t)
+	isolateCache(t)
+	unreadLayer(t, nil, &googleapi.Error{Code: 403, Message: "forbidden"})
+	layerCheckout(t, f, minimalAnchored)
+	for _, args := range [][]string{{"run", "A task"}, {"runs", "ls", "--repo", "acme/other"}} {
+		_, _, err := execute(t, args...)
+		if err == nil || err.Error() != "project settings: could not be read, no access: ask an admin for a role in proj-1234" || ExitCode(err) != ExitUserError {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	env := &cloudEnv{lc: &localcfg.Config{}}
+	if _, err := reviewHead(t.Context(), env, "acme/other", 7); err == nil || !strings.Contains(err.Error(), "project settings: ") {
+		t.Errorf("reviewHead: %v", err)
+	}
+	testutil.WriteFiles(t, ".", map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\nnope: 1\n"})
+	if _, err := env.repoSlug(t.Context(), "acme/other", checkoutOf(t.Context(), "acme/other")); err == nil || !strings.Contains(err.Error(), "does not parse: ") || !strings.Contains(err.Error(), "nope") {
+		t.Errorf("a file that does not parse: %v", err)
+	}
+}
+
+// A launch never goes by what a lenient read could not tell: it reads again,
+// strictly, and refuses.
+func TestLaunchNeverUsesAnUnknownLayer(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	publishedLayer(t, f, testProjectLayer)
+	layerCheckout(t, f, completeAnchored)
+	unreadLayer(t, nil, &googleapi.Error{Code: 403, Message: "forbidden"})
+	ctx := withCheckoutParseCache(t.Context())
+	if checkoutConfig(ctx, "acme/other") == nil {
+		t.Fatal("the lenient read refused a complete file")
+	}
+	spec := &task.Spec{Version: 1, RunID: "20261008-100000-abcd", Repo: "acme/other", Ref: "main", Workflow: "web", Task: "x"}
+	if _, err := embedProjectLayer(ctx, fileEnv(t, f), spec, io.Discard); err == nil || !strings.Contains(err.Error(), "no access") {
+		t.Fatalf("err = %v, want the unread settings", err)
+	}
+}
+
+// With no config selected for the checkout, the launch's own config still
+// shares the one read: both name the project's default bucket.
+func TestLaunchWithNoSelectedConfigReadsTheSettingsOnce(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	publishedLayer(t, f, "")
+	layerCheckout(t, f, minimalAnchored)
+	env := fileEnv(t, f)
+	env.lc.Bucket = ""
+	isolateProjects(t, t.TempDir())
+	t.Setenv("FUGARO_CONFIG", "")
+	opens := layerServedAt(t, "gs://fugaro-runs-proj-1234", testProjectLayer)
+	ctx := withCheckoutParseCache(t.Context())
+	if c := checkoutConfig(ctx, "acme/other"); c == nil || c.Git.Provider != "github" {
+		t.Fatalf("checkout = %+v", c)
+	}
+	spec := &task.Spec{Version: 1, RunID: "20261008-100000-abcd", Repo: "acme/other", Ref: "main", Workflow: config.ImplicitWorkflow, Task: "x"}
+	if _, err := embedProjectLayer(ctx, env, spec, io.Discard); err != nil || spec.ProjectLayer == nil || *opens != 1 {
+		t.Fatalf("%v, layer %v, %d opens", err, spec.ProjectLayer, *opens)
 	}
 }
 

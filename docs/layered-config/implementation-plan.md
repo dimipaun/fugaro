@@ -114,7 +114,7 @@ L1 to L4 are the owner's D-a to D-d; L4 is narrowed by the consolidation ruling.
   - `git.provider` when the project does not set it.
 
   The project layer may set `git.provider`; it may not set `git.base_branch` (L3).
-- **L13. Every read goes to the bucket when it can (L16 says when a lenient command may not).** There is no 24-hour fresh window, unlike recipes and the shared config, because a stale layer is the classic failure mode.
+- **L13. Every read goes to the bucket when it can.** There is no 24-hour fresh window, unlike recipes and the shared config, because a stale layer is the classic failure mode.
   - The cache answers only when the bucket cannot be reached at all (`isUnreachable`), for up to 7 days, with a warning.
   - A 403, a 5xx or a refusal never falls back.
   - A present but invalid object fails the command.
@@ -129,12 +129,12 @@ L1 to L4 are the owner's D-a to D-d; L4 is narrowed by the consolidation ruling.
 - **L15. Follow-ups use the current project layer.** They already re-read the base branch's `fugaro.yaml`, so they resolve against today's project, not the previous run's.
 - **L16. Strict where it runs or builds, lenient where it only reads.** Every in-checkout command resolves through one seam, in one of two modes.
   - **Strict:** `fugaro run`, the cloud image build, `init`'s builds, `config show`, `config layer`, `config init` and `config publish`. A bucket that cannot be read fails the command; a launch never goes ahead without the layer it should carry.
-  - **Lenient** (`layerOptions.Lenient`): `validate`, `doctor`, `init`'s repository and anchor stages, `secrets` and `image render`. These are the commands that worked offline before 0.6.0, and `TestOfflineCommandsNeverFetchTheSharedConfig` keeps them that way.
-    - With no project config selected, they read only the cache.
-    - A bucket that cannot be read leaves the layer unknown, with a note saying it was not checked. A file that needs the layer then gets a problem naming `--project-layer FILE`.
+  - **Lenient** (`layerOptions.Lenient`): `validate`, `doctor`, `init`'s repository and anchor stages, `secrets` and `image render`. These are the commands that worked offline before 0.6.0. `TestOfflineCommandsNeverFetchTheSharedConfig` keeps them from fetching the shared config.
+    - They read the bucket with or without a project config selected (#7657: a new machine has no cache to read instead).
+    - A bucket that cannot be read leaves the layer unknown, with a note saying it was not checked. A file that needs the layer then gets one problem, `project settings`, naming the cause and the fix.
     - An invalid published object still fails them.
 
-  `fugaro validate` therefore resolves exactly as the runner will whenever the project config is selected, and says so when it could not. `--offline` forces the cache, and `--project-layer FILE` validates the checkout against a layer file and also checks the file. That covers checking a layer before publishing it, and CI without bucket access. Veto alternative: `validate` always reads the bucket, reversing shared-config.md §7's "validate stays offline".
+  `fugaro validate` therefore resolves exactly as the runner will, and says so when it could not. `--offline` forces the cache, and `--project-layer FILE` validates the checkout against a layer file and also checks the file. That covers checking a layer before publishing it, and CI without bucket access. This reverses shared-config.md §7's "validate stays offline" for the project layer only.
 - **L17. Commands.** These are `fugaro config show [--workflow] [--json]`, `fugaro config layer [--json]`, `fugaro config publish FILE [--executable-changes]` and `fugaro config init [--profile] [--base-branch] [--yes]`. There is no `fugaro config extract` in 0.6.0.
 - **L18. Credential-shaped values are refused in the project layer:** `sk-ant-…`, `ghp_…`, `github_pat_…`, `gh[osu]_…`, `xox?-…`, `AIza…`, `ATBB…` and PEM private keys (`config.tokenRE`).
 - **L19. `config publish` fans out.**

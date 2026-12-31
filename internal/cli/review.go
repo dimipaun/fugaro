@@ -570,7 +570,7 @@ func reviewFindings(ctx context.Context, env *cloudEnv, repo, reviewRun string, 
 	} else if !task.ValidRunID(reviewRun) {
 		return "", userErr("--review-run %q must look like 20260926-221530-a1b2, or <repo-slug>/<run-id>", oneLineCLI(reviewRun))
 	}
-	own, err := env.repoSlug(repo, checkoutOf(ctx, repo))
+	own, err := env.repoSlug(ctx, repo, checkoutOf(ctx, repo))
 	if err != nil {
 		return "", err
 	}

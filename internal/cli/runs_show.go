@@ -856,7 +856,7 @@ func supersededOf(ctx context.Context, env *cloudEnv, s *runstore.Store, pr int,
 
 // mayReadUpstream reports whether this caller has a role in the upstream repo.
 func mayReadUpstream(ctx context.Context, env *cloudEnv, repo string) bool {
-	slug, err := env.repoSlug(repo, checkoutOf(ctx, repo))
+	slug, err := env.repoSlug(ctx, repo, checkoutOf(ctx, repo))
 	if err != nil {
 		return false
 	}

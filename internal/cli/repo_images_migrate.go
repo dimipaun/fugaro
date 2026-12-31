@@ -74,7 +74,7 @@ func repoImageKey(ctx context.Context, lc *localcfg.Config, node *projectpolicy.
 	if p := checkoutGitProvider(ctx, repo); p != "" {
 		return servedImageKey(p, repo)
 	}
-	return "", userErr("cannot tell the git provider of %s: name the repository as provider/owner/name, as in github/acme/app, or run from its checkout", pluginwire.Printable(repo))
+	return "", noProvider(ctx, repo, "cannot tell the git provider of %s: name the repository as provider/owner/name, as in github/acme/app, or run from its checkout", pluginwire.Printable(repo))
 }
 
 // migrateImageMap is R1's union mode: the map the project serves today, with

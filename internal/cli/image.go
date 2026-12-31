@@ -718,6 +718,9 @@ func loadCheckoutResolved(ctx context.Context, dir string, lc *localcfg.Config, 
 		// only the compute half.
 		problems = computeCheckoutProblems(rf.Cfg, root, lc)
 	}
+	if p, ok := layerProblemOf(problems); ok && len(problems) == 1 {
+		return "", rf, userErr("%s", p)
+	}
 	if len(problems) > 0 {
 		msgs := make([]string, len(problems))
 		for i, p := range problems {

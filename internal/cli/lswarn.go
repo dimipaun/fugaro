@@ -39,7 +39,7 @@ func imageWarnings(ctx context.Context, env *cloudEnv, slugs []string, now time.
 	}
 	for _, repo := range slices.Sorted(maps.Keys(env.lc.Repos)) {
 		checkout := checkoutOf(ctx, repo)
-		slug, err := env.repoSlug(repo, checkout)
+		slug, err := env.repoSlug(ctx, repo, checkout)
 		if err != nil || !listed[slug] {
 			continue // ls has already said why it skipped a repository
 		}

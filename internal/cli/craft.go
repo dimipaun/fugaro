@@ -188,9 +188,9 @@ func runCraftLs(cmd *cobra.Command, o *craftLsOptions) error {
 	if err != nil {
 		return err
 	}
-	project := ""
+	project, gcp := "", ""
 	if lc != nil {
-		project = lc.Name
+		project, gcp = lc.Name, lc.GCPProject
 	}
 	files := craftLsFiles{lc: lc}
 	if data, ok := checkoutFugaroYAML(cmd); ok {
@@ -202,7 +202,7 @@ func runCraftLs(cmd *cobra.Command, o *craftLsOptions) error {
 			files.repo = false
 		}
 	}
-	files.layer = modelsLayer(project)
+	files.layer = modelsLayer(project, gcp)
 	eff, ps := craft.Resolve(craftLsLayers(files), craftLsSpread(lc))
 	serves := craftLsServes(cmd, files)
 	doc := craftLsDoc{Version: craftLsDocVersion, Project: project}

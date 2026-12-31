@@ -265,7 +265,7 @@ func (s *reposMoveStage) moveObjectOnce(ctx context.Context, p *reposMovePlan) e
 	}
 	env := &cloudEnv{lc: lc, bucket: b}
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
-		slug, serr := env.repoSlug(repo, checkoutOf(ctx, repo))
+		slug, serr := env.repoSlug(ctx, repo, checkoutOf(ctx, repo))
 		if serr != nil {
 			continue
 		}

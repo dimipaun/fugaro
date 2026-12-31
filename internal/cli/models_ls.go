@@ -380,7 +380,7 @@ func modelsUsage(ctx context.Context, lc *localcfg.Config, table *pricing.Table)
 	for _, c := range checkouts.ProjectCheckouts(lc.Name) {
 		remembered[localcfg.CheckoutIdentity{Provider: c.Provider, Repo: c.Repo}.Key()] = checkoutPath(c)
 	}
-	layer := modelsLayer(lc.Name)
+	layer := modelsLayer(lc.Name, lc.GCPProject)
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
 		row := modelsRepo{Name: name, State: stateUnknown}
 		dir := remembered[checkoutKeyFor(name, remembered)]
@@ -444,8 +444,18 @@ func modelsBaseBranch(lc *localcfg.Config, name, dir string) string {
 
 // modelsLayer is the project layer the last cloud read cached, or nil when
 // there is none: a repository's file resolves over it exactly as a run's does,
-// and a machine that has never read the layer resolves the file alone.
-func modelsLayer(project string) *config.ProjectRepos {
+// and a machine that has never read the layer resolves the file alone. A copy
+// of a project of that name in another GCP project is none.
+func modelsLayer(project, gcpProject string) *config.ProjectRepos {
+	if l := cachedLayer(project); l.Applies(project, gcpProject) {
+		return l
+	}
+	return nil
+}
+
+// cachedLayer is the cached layer of a project by that name, in whichever GCP
+// project: the caller asks Applies.
+func cachedLayer(project string) *config.ProjectRepos {
 	e, ok := localcfg.LoadReposCache(os.Getenv, project)
 	if !ok {
 		return nil

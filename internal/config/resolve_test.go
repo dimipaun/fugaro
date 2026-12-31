@@ -270,6 +270,13 @@ func TestResolveWithoutLayerIsParse(t *testing.T) {
 	if len(ps) == 0 || !strings.Contains(ps[len(ps)-1].Message, "takes one from project acme's layer") || ps[len(ps)-1].Code != CodeNeedsLayer {
 		t.Fatalf("an anchored file with no workflows: %v", ps)
 	}
+	// A missing git.provider may be the layer's; a wrong one written is not.
+	for text, want := range map[string]string{"": CodeNeedsLayer, "git: { provider: gitlab }\n": ""} {
+		_, _, ps := Resolve([]byte(minimalRepo+text), nil)
+		if len(ps) == 0 || ps[0].Path != "git.provider" || ps[0].Code != want {
+			t.Errorf("%q: %v", text, ps)
+		}
+	}
 	// Without a layer every key the file sets is the repository's.
 	_, res, ps := Resolve([]byte(minimalRepo+"git: { provider: github }\nworkflows:\n  api: { commands: { build: a, test: b } }\n"), nil)
 	if len(ps) > 0 {

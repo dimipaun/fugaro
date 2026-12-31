@@ -321,7 +321,7 @@ func runFollowUps(cmd *cobra.Command, o cloudOptions, ref string, launch bool, m
 // (F24, F30).
 func followUpsRepo(ctx context.Context, env *cloudEnv, slug, runID string, parent *task.Spec) (string, error) {
 	if parent.Repo != "" {
-		if got, err := env.repoSlug(parent.Repo, checkoutOf(ctx, parent.Repo)); err == nil && got == slug {
+		if got, err := env.repoSlug(ctx, parent.Repo, checkoutOf(ctx, parent.Repo)); err == nil && got == slug {
 			return parent.Repo, nil
 		}
 	}
@@ -337,7 +337,7 @@ func followUpsRepo(ctx context.Context, env *cloudEnv, slug, runID string, paren
 		if env.repoProvider(repo, co) == "" {
 			continue
 		}
-		got, err := env.repoSlug(repo, checkoutOf(ctx, repo))
+		got, err := env.repoSlug(ctx, repo, checkoutOf(ctx, repo))
 		if err != nil || got != slug {
 			continue
 		}

@@ -170,7 +170,7 @@ func projectCheckoutWritten(lc *localcfg.Config) (map[string]*config.Config, map
 // `agent.auth` the file writes, and the repositories it cannot read.
 func readCheckoutConfigs(lc *localcfg.Config) (map[string]*config.Config, map[string]*config.Resolution, map[string]*config.Config, map[string]string, []string) {
 	remembered := rememberedCheckoutDirs(lc)
-	layer := modelsLayer(lc.Name)
+	layer := modelsLayer(lc.Name, lc.GCPProject)
 	out := map[string]*config.Config{}
 	resolved := map[string]*config.Resolution{}
 	written := map[string]*config.Config{}

@@ -659,7 +659,7 @@ func digestRepo(ctx context.Context, env *cloudEnv, o cloudOptions, repo string)
 	if _, err := task.CanonicalRepo(repo); err != nil {
 		return "", "", userErr("--repo: %v", err)
 	}
-	slug, err := env.repoSlug(repo, checkoutOf(ctx, repo))
+	slug, err := env.repoSlug(ctx, repo, checkoutOf(ctx, repo))
 	if err != nil {
 		return "", "", err
 	}

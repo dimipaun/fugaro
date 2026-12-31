@@ -150,7 +150,7 @@ func troubleshootPlanJob(ctx context.Context, ev diagnoseagent.Evidence, co clou
 // diagnose step (T-TC12).
 func troubleshootDiagnosisSpec(ctx context.Context, env *cloudEnv, ev diagnoseagent.Evidence, repo string) (string, *task.Spec, error) {
 	checkout := checkoutOf(ctx, repo)
-	slug, err := env.repoSlug(repo, checkout)
+	slug, err := env.repoSlug(ctx, repo, checkout)
 	if err != nil {
 		return "", nil, err
 	}

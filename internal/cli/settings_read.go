@@ -267,7 +267,7 @@ func localWritten(path string) map[string]any {
 // then print their defaults, and nothing claims the layer says otherwise.
 func (r *settingsRead) readLayerCache() {
 	e, ok := localcfg.LoadReposCache(os.Getenv, r.project)
-	if !ok {
+	if !ok || r.local != nil && e.GCPProject != r.local.GCPProject {
 		return
 	}
 	l, ps := config.ParseProjectRepos([]byte(e.YAML), config.ReposAnchor{Project: r.project, GCPProject: e.GCPProject})

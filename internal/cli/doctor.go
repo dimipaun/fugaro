@@ -1190,7 +1190,7 @@ func fugaroYAMLCheck(ctx context.Context, root string, lc *localcfg.Config) (*do
 	if rerr != nil {
 		problems = []config.Problem{{Path: "project layer", Message: oneLineCLI(rerr.Error())}}
 	} else {
-		problems = rf.Problems
+		problems = slices.Clone(rf.Problems)
 		if rf.Cfg != nil {
 			problems = append(problems, config.Check(rf.Cfg, root)...)
 		}
@@ -1198,6 +1198,9 @@ func fugaroYAMLCheck(ctx context.Context, root string, lc *localcfg.Config) (*do
 	fy := &doctorFugaroYAML{Path: path, Valid: len(problems) == 0, Problems: problems}
 	if len(problems) == 0 {
 		return &doctorCheck{ID: "fugaro-yaml", OK: true}, fy, &rf
+	}
+	if p, ok := layerProblemOf(problems); ok && len(problems) == 1 {
+		return &doctorCheck{ID: "fugaro-yaml", OK: false, Problem: p.Path + " could not be read, " + rf.Layer.Cause, Fix: rf.Layer.Fix}, fy, nil
 	}
 	return &doctorCheck{ID: "fugaro-yaml", OK: false,
 		Problem: fmt.Sprintf("%s has %d problem(s)", path, len(problems)),

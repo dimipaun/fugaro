@@ -600,7 +600,7 @@ func runBudgetPreview(cmd *cobra.Command, o *budgetPreviewOptions) error {
 		}
 		defer env.Close()
 	}
-	slug, err := env.repoSlug(repo, func() *config.Config { return cfg })
+	slug, err := env.repoSlug(ctx, repo, func() *config.Config { return cfg })
 	if err != nil {
 		return err
 	}

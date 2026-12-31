@@ -727,7 +727,7 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 	if err := l.readCheckEnv(ctx); err != nil {
 		return err
 	}
-	if slug, err := l.checkEnv.repoSlug(spec.Repo, checkoutOf(ctx, spec.Repo)); err == nil {
+	if slug, err := l.checkEnv.repoSlug(ctx, spec.Repo, checkoutOf(ctx, spec.Repo)); err == nil {
 		if err := l.checkEnv.holdGateOf(ctx, slug, spec.Repo); err != nil {
 			return err
 		}
@@ -735,7 +735,7 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 	quiet := *l
 	quiet.env, quiet.stderr = l.checkEnv, io.Discard
 	if spec.PR != 0 {
-		slug, err := quiet.env.repoSlug(spec.Repo, checkoutOf(ctx, spec.Repo))
+		slug, err := quiet.env.repoSlug(ctx, spec.Repo, checkoutOf(ctx, spec.Repo))
 		if err != nil {
 			return nil
 		}
@@ -934,7 +934,7 @@ func (l *orchestratorLauncher) PinRef(ctx context.Context, itemRepo, repo, ref s
 	if p := contextRefProblem(ctx, ref); p != "" {
 		return "", userErr("the ref %q of %s %s", ref, repo, p)
 	}
-	slug, err := l.env.repoSlug(itemRepo, checkoutOf(ctx, itemRepo))
+	slug, err := l.env.repoSlug(ctx, itemRepo, checkoutOf(ctx, itemRepo))
 	if err != nil {
 		return "", err
 	}
@@ -981,7 +981,7 @@ func tagLaunchError(err error) error {
 // clearHold is the launch's context once no hold refuses it. It comes before any
 // read through the credentials service, whose outage would hide the hold.
 func (l *orchestratorLauncher) clearHold(ctx context.Context, repo, planTask, runID string) (context.Context, error) {
-	slug, err := l.env.repoSlug(repo, checkoutOf(ctx, repo))
+	slug, err := l.env.repoSlug(ctx, repo, checkoutOf(ctx, repo))
 	if err != nil {
 		return ctx, err
 	}
@@ -1006,7 +1006,7 @@ var errRunLaunched = errors.New("the run already launched")
 // otherwise be requeued under a live run (requeueBodyChanged), and refusing the
 // item would abandon the attempt under it.
 func (l *orchestratorLauncher) briefForAttempt(ctx context.Context, spec orchestrator.Spec, runID string) (string, error) {
-	slug, err := l.env.repoSlug(spec.Repo, checkoutOf(ctx, spec.Repo))
+	slug, err := l.env.repoSlug(ctx, spec.Repo, checkoutOf(ctx, spec.Repo))
 	if err != nil {
 		return "", err
 	}

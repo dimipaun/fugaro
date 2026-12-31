@@ -35,7 +35,7 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 		// Held, not busy: a config nobody could read must not block the item at 24h.
 		return err
 	}
-	slug, err := l.env.repoSlug(req.Spec.Repo, checkoutOf(ctx, req.Spec.Repo))
+	slug, err := l.env.repoSlug(ctx, req.Spec.Repo, checkoutOf(ctx, req.Spec.Repo))
 	if err != nil {
 		// Busy, so a repository gone from the local config reaches the 24h block.
 		return followUpBusy(err)

@@ -683,7 +683,7 @@ func lsSlugs(ctx context.Context, env *cloudEnv, o *lsOptions, warn io.Writer) (
 // to the index and to the window rather than resolving it twice (runLs).
 func lsSlugsOf(ctx context.Context, env *cloudEnv, o *lsOptions, conf []string, warn io.Writer) ([]string, error) {
 	if o.repo != "" {
-		slug, err := env.repoSlug(o.repo, checkoutOf(ctx, o.repo))
+		slug, err := env.repoSlug(ctx, o.repo, checkoutOf(ctx, o.repo))
 		if err != nil {
 			return nil, err
 		}
@@ -711,7 +711,7 @@ func lsSlugsOf(ctx context.Context, env *cloudEnv, o *lsOptions, conf []string, 
 // knows the workflow of (imageWarnings).
 func lsIndexSlugs(ctx context.Context, env *cloudEnv, o *lsOptions, conf []string) (ask, about []string, err error) {
 	if o.repo != "" {
-		slug, err := env.repoSlug(o.repo, checkoutOf(ctx, o.repo))
+		slug, err := env.repoSlug(ctx, o.repo, checkoutOf(ctx, o.repo))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -735,7 +735,7 @@ func configSlugs(ctx context.Context, env *cloudEnv, warn io.Writer) []string {
 		if r.Provider == "" {
 			checkout = checkoutOf(ctx, name)
 		}
-		slug, err := env.repoSlug(name, checkout)
+		slug, err := env.repoSlug(ctx, name, checkout)
 		if err != nil {
 			fmt.Fprintf(warn, "warning: skipping %s: %v\n", name, err)
 			continue

@@ -51,7 +51,7 @@ const (
 // The two written layers are read offline and at the base branch (D1518): the
 // repository's own rows out of its fugaro.yaml at the default branch's ref, and
 // the project layer's out of this machine's cached copy of the published layer
-// (modelsLayer). A project layer's rows are missing from the count in two states,
+// (cachedLayer). A project layer's rows are missing from the count in two states,
 // which this check cannot tell apart from a project that wrote none: this machine
 // holds no cached layer for the project, or the cached one is not the base file's
 // — a layer applies only to a file that names its project and gcp_project
@@ -91,7 +91,7 @@ func doctorSecurityChecks(ctx context.Context, root string) []doctorCheck {
 			// (config.ProjectRepos.Applies, the rule ResolveConfig's Applied is):
 			// counting a layer this base file does not anchor to would report rows
 			// in the list in force that no run of this checkout escalates on.
-			layer := modelsLayer(project)
+			layer := cachedLayer(project)
 			if !layer.Applies(project, gcpProject) {
 				return own, nil
 			}

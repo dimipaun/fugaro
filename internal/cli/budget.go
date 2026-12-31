@@ -217,7 +217,7 @@ func openBudget(ctx context.Context, o cloudOptions) (*localcfg.Config, *rtdb.Cl
 
 // repoSlugOf is repo's slug, as run and ls take it.
 func repoSlugOf(ctx context.Context, lc *localcfg.Config, repo string) (string, error) {
-	return (&cloudEnv{lc: lc}).repoSlug(repo, func() *config.Config { return checkoutConfig(ctx, repo) })
+	return (&cloudEnv{lc: lc}).repoSlug(ctx, repo, func() *config.Config { return checkoutConfig(ctx, repo) })
 }
 
 // raiseOwnerOnly is the fence on every form that raises what runs may spend

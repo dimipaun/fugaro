@@ -68,7 +68,7 @@ import (
 // the layer it came from. The two written halves are read offline, like every
 // other read here: the repository's own rows out of its fugaro.yaml at the base
 // ref, and the project layer's out of this machine's cached copy of the
-// published layer (modelsLayer, the read `fugaro models ls` makes), never out of
+// published layer (cachedLayer, the read `fugaro models ls` makes), never out of
 // the bucket the published layer lives in. The cached copy is read by project
 // name, so it is used only when the file at that ref names the layer's project
 // and gcp_project (config.ProjectRepos.Applies) — the rule a run applies a layer
@@ -286,12 +286,12 @@ func runSecurityPaths(cmd *cobra.Command, o *securityPathsOptions) error {
 	// The list in force is the one resolution (SC9, D1506, D1511): the engine's
 	// floor, the project layer that applies to this repository and the
 	// repository's own rows, each row carrying the layer it came from. The
-	// cached layer is read by project name alone (modelsLayer), while a run
+	// cached layer is read by project name alone (cachedLayer), while a run
 	// applies a layer only to a file whose project: and gcp_project: are the
 	// layer's own (config.ProjectRepos.Applies, the rule ResolveConfig's Applied
 	// is), so one this file does not anchor to is not the layer a run of this
 	// checkout resolves and is dropped here rather than printed as in force.
-	cached := modelsLayer(doc.Project)
+	cached := cachedLayer(doc.Project)
 	layer := cached
 	if !cached.Applies(doc.Project, gcpProject) {
 		layer = nil

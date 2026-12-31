@@ -1084,7 +1084,8 @@ func (e *cloudEnv) providerFix(repo string) string {
 // when the checkout's origin is repo; see checkoutOf). Either may be
 // missing, but when both are set they must agree: the slug depends on it.
 // It never comes from the origin host.
-func (e *cloudEnv) repoSlug(repo string, checkout func() *config.Config) (string, error) {
+// ctx is the one checkout reads with.
+func (e *cloudEnv) repoSlug(ctx context.Context, repo string, checkout func() *config.Config) (string, error) {
 	local := e.localRepoProvider(repo)
 	fromCheckout := ""
 	if c := checkout(); c != nil {
@@ -1098,13 +1099,26 @@ func (e *cloudEnv) repoSlug(repo string, checkout func() *config.Config) (string
 		provider = fromCheckout
 	}
 	if provider == "" {
-		return "", userErr("cannot tell the git provider of %s: %s, or run from its checkout", repo, e.providerFix(repo))
+		return "", noProvider(ctx, repo, "cannot tell the git provider of %s: %s, or run from its checkout", repo, e.providerFix(repo))
 	}
 	slug, err := task.Slug(provider, repo)
 	if err != nil {
 		return "", userErr("%v", err)
 	}
 	return slug, nil
+}
+
+// noProvider refuses a repository whose git provider nothing names: with the
+// problem that left its checkout unread, else with the caller's sentence.
+func noProvider(ctx context.Context, repo, format string, args ...any) error {
+	_, ps := checkoutParse(ctx, repo)
+	if p, ok := layerProblemOf(ps); ok {
+		return userErr("%s", p)
+	}
+	if len(ps) > 0 {
+		return userErr("this checkout's fugaro.yaml does not parse: %s", ps[0])
+	}
+	return userErr(format, args...)
 }
 
 // originRepo is owner/name of the checkout's origin remote.
@@ -1256,27 +1270,25 @@ type layerCacheEntry struct {
 // layerCacheScope is the part of findLayer's input, besides the checkout's
 // own bytes, that decides what it does: which local project config (if
 // any) is selected. findLayer's bucket URL comes from lc when lc names the
-// same project and GCP project the checkout does, and a nil lc forces a
-// lenient call offline (findLayer, "offline is forced"). checkoutParse
+// same project and GCP project the checkout does. checkoutParse
 // resolves against selectedProjectConfig(ctx) (the ambient selection: a
 // committed project, FUGARO_PROJECT, FUGARO_CONFIG...); embedProjectLayer
 // resolves against env.lc (the one openCloud actually selected for this
 // command, which may differ: --project, --config and --gcp-project all
 // select env.lc without changing what selectedProjectConfig(ctx) sees).
 // Two resolutions only ever share a cache entry when their scopes are
-// equal, so a strict launch (decision L16) never reuses a lenient
-// resolution made under a different, or absent, project selection — which
-// would otherwise also smuggle in decision L13's offline exception for a
-// nil lc (a stale local cache standing in for a bucket read that a
-// differently-scoped strict call would have made for real).
+// equal, so a launch never reuses a resolution of another bucket.
 type layerCacheScope struct {
 	selected         bool
 	name, gcpProject string
 	bucketURL        string
 }
 
+// layerScopeOf is lc's scope. No config, and one whose runs bucket is the GCP
+// project's default, read the same object (findLayer), so they share the empty
+// scope: a launch with no local config reads it once.
 func layerScopeOf(lc *localcfg.Config) layerCacheScope {
-	if lc == nil {
+	if lc == nil || (lc.BucketURL() == "gs://fugaro-runs-"+lc.GCPProject && projectLayerBucketNote(lc) == "" && !fakeEndpointsOnGS(lc, lc.BucketURL())) {
 		return layerCacheScope{}
 	}
 	return layerCacheScope{selected: true, name: lc.Name, gcpProject: lc.GCPProject, bucketURL: lc.BucketURL()}
@@ -1362,7 +1374,7 @@ func checkoutParse(ctx context.Context, repo string) (*config.Config, []config.P
 		lc := selectedProjectConfig(ctx)
 		rf, rerr := resolveFugaroYAML(ctx, data, lc, layerOptions{Lenient: true})
 		if rerr != nil {
-			result.problems = []config.Problem{{Path: "project layer", Message: oneLineCLI(rerr.Error())}}
+			result.problems = []config.Problem{{Path: layerProblemPath, Message: oneLineCLI(rerr.Error())}}
 		} else {
 			result.cfg, result.problems = rf.Cfg, rf.Problems
 			cacheProjectLayer(ctx, root, lc, rf.Layer)

@@ -578,7 +578,7 @@ func resolveSecretRepo(cmd *cobra.Command, env *cloudEnv, o cloudOptions, flag s
 		return nil, userErr("--repo: %v", err) // CanonicalRepo's error doesn't quote its input
 	}
 	r.checkout = checkoutOf(ctx, r.repo)
-	if r.slug, err = env.repoSlug(r.repo, r.checkout); err != nil {
+	if r.slug, err = env.repoSlug(ctx, r.repo, r.checkout); err != nil {
 		return nil, err
 	}
 	if r.label, err = gcp.RepoLabel(r.slug); err != nil {
@@ -1041,6 +1041,9 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		cfg := r.checkout()
 		if cfg == nil {
 			if _, problems := checkoutParse(ctx, r.repo); len(problems) > 0 {
+				if p, ok := layerProblemOf(problems); ok {
+					return userErr("%s", p)
+				}
 				return userErr("this checkout's fugaro.yaml has %d problem(s), so it can't confirm a workflow secret's NAME; see fugaro validate", len(problems))
 			}
 			return userErr("a workflow secret's NAME is checked against the repository's fugaro.yaml; run this from a checkout of %s", r.repo)
@@ -2667,7 +2670,10 @@ func listRepoScope(cmd *cobra.Command, env *cloudEnv, o secretsOptions, r *secre
 	// read as an all-clear.
 	var required []string
 	cfg, problems := checkoutParse(ctx, r.repo)
+	unread, settings := layerProblemOf(problems)
 	switch {
+	case cfg == nil && settings:
+		fmt.Fprintf(cmd.ErrOrStderr(), "note: the secrets its jobs mount were not checked: %s\n", unread)
 	case cfg == nil && len(problems) > 0:
 		fmt.Fprintf(cmd.ErrOrStderr(), "note: this checkout's fugaro.yaml has %d problem(s), so the secrets its jobs mount were not checked; see fugaro validate\n", len(problems))
 	case cfg == nil:

@@ -3602,7 +3602,7 @@ func (c *mailboxConsumer) frontAgentHeld(ctx context.Context, answer mailbox.Fro
 		return nil
 	}
 	env, repo := &cloudEnv{lc: c.lc}, answer.Action.Target.Repo
-	slug, err := env.repoSlug(repo, checkoutOf(withoutCheckout(ctx), repo))
+	slug, err := env.repoSlug(withoutCheckout(ctx), repo, checkoutOf(withoutCheckout(ctx), repo))
 	if err != nil {
 		return nil
 	}

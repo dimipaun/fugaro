@@ -327,11 +327,11 @@ func TestRepoSlugNamesAMissingEntry(t *testing.T) {
 	lc := &localcfg.Config{Repos: map[string]localcfg.Repo{"acme/bare": {}}}
 	env := &cloudEnv{lc: lc}
 	none := func() *config.Config { return nil }
-	_, err := env.repoSlug("acme/app", none)
+	_, err := env.repoSlug(t.Context(), "acme/app", none)
 	if err == nil || !strings.Contains(err.Error(), "fugaro project repos add") {
 		t.Errorf("no entry: %v", err)
 	}
-	_, err = env.repoSlug("acme/bare", none)
+	_, err = env.repoSlug(t.Context(), "acme/bare", none)
 	if err == nil || !strings.Contains(err.Error(), "set provider in its repos entry") {
 		t.Errorf("entry with no provider: %v", err)
 	}

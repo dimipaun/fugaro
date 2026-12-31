@@ -2286,6 +2286,16 @@ func newValidateCmd() *cobra.Command {
 					}
 				}
 			}
+			// The pins unread settings may supply are not missing from the file.
+			if missing := missingModelProblems(problems); rf.Layer.Unknown && len(missing) > 0 {
+				kept := []config.Problem{rf.Layer.problem()}
+				for i, p := range problems {
+					if !slices.Contains(missing, i) {
+						kept = append(kept, p)
+					}
+				}
+				problems, layerWarnings = kept, nil
+			}
 			// A file that names a project but no gcp_project: resolves with no
 			// project layer (decision L9): none of the layer applies, and a role
 			// it would have pinned reads as missing. Name the cause once. As a
@@ -2368,7 +2378,7 @@ func validateLayerLines(rf resolvedFile) (*validateLayer, []config.Problem) {
 		layer = &validateLayer{Where: rf.Layer.Where, Generation: rf.Layer.Generation, SHA256: l.SHA256}
 		warnings = append(warnings, config.Problem{Path: "project layer", Message: fmt.Sprintf("uses the project layer %s (generation %d, sha256 %s); fugaro config show prints where each value comes from", l.Project, rf.Layer.Generation, shortSHA(l.SHA256))})
 	}
-	if rf.Layer.Note != "" {
+	if _, reported := layerProblemOf(rf.Problems); rf.Layer.Note != "" && !reported {
 		warnings = append(warnings, config.Problem{Path: "project layer", Message: rf.Layer.Note})
 	}
 	if rf.Cfg != nil && usesTemplates(rf.Cfg) {

@@ -317,7 +317,7 @@ func TestDaemonHoldClocksKnowARepositoryAddedSince(t *testing.T) {
 	lc.Repos = maps.Clone(lc.Repos)
 	lc.Repos["acme/added"] = lc.Repos["acme/app"]
 	fresh := &cloudEnv{lc: &lc}
-	slug, err := fresh.repoSlug("acme/added", checkoutOf(withoutCheckout(f.ctx), "acme/added"))
+	slug, err := fresh.repoSlug(withoutCheckout(f.ctx), "acme/added", checkoutOf(withoutCheckout(f.ctx), "acme/added"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -374,7 +374,7 @@ func mapClaim(repo string) string {
 func catalogEntryDigest(ctx context.Context, env *cloudEnv, records *blobx.Bucket, entry string) (digest, sourceCommit, contextCommit string) {
 	var slugs []string
 	for _, repo := range slices.Sorted(maps.Keys(env.lc.Repos)) {
-		slug, err := env.repoSlug(repo, func() *config.Config { return checkoutConfig(ctx, repo) })
+		slug, err := env.repoSlug(ctx, repo, func() *config.Config { return checkoutConfig(ctx, repo) })
 		if err != nil {
 			continue
 		}
