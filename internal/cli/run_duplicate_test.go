@@ -634,7 +634,7 @@ func TestRunDuplicateCheckFailsOpen(t *testing.T) {
 	if err := refuseDuplicate(ctx, envOn(t, f, blobx.Wrap(b)), o, appSlug, &task.Spec{RunID: dupNext, Repo: "acme/app", Ref: "main", Task: "Add a feature"}, &warn); err != nil {
 		t.Fatalf("a read the guard cannot make must not refuse: %v", err)
 	}
-	if !strings.Contains(warn.String(), "could not check whether plan task "+duplicatePlan) {
+	if !strings.Contains(warn.String(), "launching without the plan-task duplicate check: ") {
 		t.Fatalf("warning = %q, want the line about the check that did not run", warn.String())
 	}
 }
@@ -957,12 +957,11 @@ func dupUnreadable(t *testing.T, f *cloudFixture, id string) {
 func TestRunDuplicateTextOldPauseUnreadBesideAnother(t *testing.T) {
 	f := duplicateRig(t)
 	old := dupOldPause(t, f, time.Now().Add(time.Hour), false)
-	for i := range 4 {
-		id := wallRunID(t, runInFlightWindow+3*time.Hour, fmt.Sprintf("e5e%d", i))
-		dupTextRun(t, f, appSlug, "acme/app", id, nil)
-		pausedNode(t, f, id, id, time.Now().Add(time.Hour), false)
-		dupUnreadable(t, f, id)
-	}
+	// Minted first, so it is read first.
+	id := wallRunID(t, runInFlightWindow+3*time.Hour, "e5e5")
+	dupTextRun(t, f, appSlug, "acme/app", id, nil)
+	pausedNode(t, f, id, id, time.Now().Add(time.Hour), false)
+	dupUnreadable(t, f, id)
 	dupRefused(t, f, "run "+task.ShortRun(appSlug+"/"+old)+", started ", dupTextArgs()...)
 }
 
@@ -972,6 +971,51 @@ func TestWarnUncheckedFitsOneLine(t *testing.T) {
 	line := strings.TrimSpace(out.String())
 	if len([]rune(line)) > 140 || !strings.Contains(line, "rtdb: GET /paused: ") || !strings.HasSuffix(line, ": connection refused") {
 		t.Fatalf("%d characters: %q", len([]rune(line)), line)
+	}
+}
+
+func TestWarnUncheckedKeepsTheMissingPermission(t *testing.T) {
+	for _, tc := range []struct{ text, want string }{
+		{"blob (key \"runs/acme-app/x/task.json\") (code=PermissionDenied): googleapi: Error 403: someone@example.com does not have storage.objects.get access to the Google Cloud Storage object. Permission 'storage.objects.get' denied on resource (or it may not exist)., forbidden", "does not have storage.objects.get access"},
+		{"run d4d4: " + strings.Repeat("é", 90) + ": Permission 'storage.objects.list' denied on resource (or it may not exist)., forbidden", "Permission 'storage.objects.list' denied"},
+	} {
+		var out strings.Builder
+		warnUnchecked(&out, "older paused runs not all checked for this task", errors.New(tc.text))
+		line := strings.TrimSpace(out.String())
+		if n := len([]rune(line)); n > 140 || !strings.HasSuffix(line, tc.want) || !strings.Contains(line, tc.text[:8]) {
+			t.Errorf("%d characters: %q, want its start and %q", n, line, tc.want)
+		}
+	}
+}
+
+// TestRunDuplicateTextPauseNobodyResumes: the credentials service may still
+// resume the run from its own record, so the launch is refused, and the warning
+// beside the refusal agrees with it.
+func TestRunDuplicateTextPauseNobodyResumes(t *testing.T) {
+	for name, node := range map[string]any{
+		"no launcher and no chain": json.RawMessage(fmt.Sprintf(`{"resume_at":%d}`, time.Now().Add(time.Hour).UnixMilli())),
+		"no pause recorded":        nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := duplicateRig(t)
+			dupTextRun(t, f, appSlug, "acme/app", dupLive, nil)
+			dupPaused(t, f, dupLive)
+			if node != nil {
+				f.budget.DB.Set(runstore.PauseNodePath(appSlug, dupLive), node)
+			}
+			_, errOut, err := execute(t, dupTextArgs()...)
+			if err == nil || !strings.Contains(err.Error(), "to launch it again: --allow-duplicate") {
+				t.Fatalf("err = %v, want the refusal", err)
+			}
+			i := strings.Index(errOut, "warning: ")
+			if i < 0 {
+				t.Fatalf("no warning: %q", errOut)
+			}
+			line, _, _ := strings.Cut(errOut[i:], "\n")
+			if !strings.Contains(line, "still counts as paused") || len([]rune(line)) > 140 {
+				t.Errorf("warning = %q", line)
+			}
+		})
 	}
 }
 
