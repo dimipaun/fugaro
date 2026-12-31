@@ -272,12 +272,12 @@ func textDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug strin
 	since := now.Add(-runInFlightWindow)
 	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: since, warn: warn, noCache: true, noPauses: true}, now)
 	if err != nil {
-		fmt.Fprintf(warn, "fugaro: warning: could not check whether this task is already running, so launching anyway: %s\n", oneLine(strings.TrimSpace(err.Error())))
+		warnUnchecked(warn, "launching without the running-task check", err)
 		return nil
 	}
-	older, err := pausedBefore(ctx, env, slug, since, now, warn)
+	older, err := pausedBefore(ctx, env, slug, since, now, resumers, warn)
 	if err != nil {
-		fmt.Fprintf(warn, "fugaro: warning: could not check older paused runs for this task: %s\n", oneLine(strings.TrimSpace(err.Error())))
+		warnUnchecked(warn, "older paused runs not all checked for this task", err)
 	}
 	rows = append(rows, older...)
 	pauses := pauseFactsFor(ctx, env, func(format string, a ...any) { fmt.Fprintf(warn, format, a...) })
@@ -310,7 +310,7 @@ func textDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug strin
 		newest = &rows[i]
 	}
 	if newest == nil && unread != nil {
-		fmt.Fprintf(warn, "fugaro: warning: could not compare this task with every run still going: %s\n", oneLine(unread.Error()))
+		warnUnchecked(warn, "this task not compared with every running one", unread)
 	}
 	if newest == nil {
 		return nil
@@ -323,13 +323,29 @@ func textDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug strin
 	return userErr("%s; to launch it again: --allow-duplicate", what)
 }
 
+// warnUnchecked is one line of at most 140 characters: what was not checked, and
+// err. A long err loses its middle, because its cause is at one end or the other.
+func warnUnchecked(warn io.Writer, what string, err error) {
+	line := "fugaro: warning: " + what + ": "
+	msg := []rune(oneLine(strings.TrimSpace(err.Error())))
+	if room := 140 - len(line); len(msg) > room {
+		half := (room - 1) / 2
+		msg = slices.Concat(msg[:half], []rune("…"), msg[len(msg)-half:])
+	}
+	fmt.Fprintf(warn, "%s%s\n", line, string(msg))
+}
+
 // pausedBefore is slug's runs minted before since that a pause may still hold,
 // found from the pauses the service recorded rather than from the history. A
 // node is never deleted, so only a pause due after since counts: whatever
-// resumed one was minted after that too, and is among the window's own runs.
+// resumed one was minted after that too, and is among the window's own runs, so
+// resumers names it. The error is the first run that could not be read; the rows
+// are every other one's.
 //
 // shortcut: a pause overdue by more than the window is missed; doctor names it.
-func pausedBefore(ctx context.Context, env *cloudEnv, slug string, since, now time.Time, warn io.Writer) ([]runview.Row, error) {
+// shortcut: it fetches the repository's whole pause history, which nothing prunes;
+// query by resume_at if a launch gets slow.
+func pausedBefore(ctx context.Context, env *cloudEnv, slug string, since, now time.Time, resumers map[string]string, warn io.Writer) ([]runview.Row, error) {
 	_, db, err := budgetDBFor(ctx, env.lc)
 	if err != nil {
 		return nil, err
@@ -339,25 +355,30 @@ func pausedBefore(ctx context.Context, env *cloudEnv, slug string, since, now ti
 		return nil, err
 	}
 	var rows []runview.Row
+	var unread error
 	for key, raw := range nodes {
-		node, err := runstore.ParsePauseNode(raw)
-		if err != nil || node.Cancelled || time.UnixMilli(node.ResumeAt).Before(since) {
+		// Not ParsePauseNode: it refuses a member a newer service added.
+		var node struct {
+			ResumeAt  int64 `json:"resume_at"`
+			Cancelled bool  `json:"cancelled"`
+		}
+		if json.Unmarshal(raw, &node) != nil || node.Cancelled || time.UnixMilli(node.ResumeAt).Before(since) {
 			continue
 		}
 		run, err := budget.Unkey(key)
-		if err != nil {
+		if err != nil || resumers[pauseRowKey(slug, run)] != "" {
 			continue
 		}
 		if minted, err := runstore.RunTime(run); err != nil || !minted.Before(since) {
 			continue
 		}
 		got, err := loadRows(ctx, env, lsFilter{runRef: slug + "/" + run, warn: warn, noCache: true, noPauses: true}, now)
-		if err != nil {
-			return rows, err
+		if err != nil && unread == nil {
+			unread = fmt.Errorf("run %s: %w", task.ShortRun(run), err)
 		}
 		rows = append(rows, got...)
 	}
-	return rows, nil
+	return rows, unread
 }
 
 // abShadow reports whether a task is an A/B pair's challenger: it never opens a
