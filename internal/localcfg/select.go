@@ -355,6 +355,9 @@ func (s *selector) named(name, from string) (Selection, *Config, error) {
 		// No canonical config: a $FUGARO_CONFIG holding this very project
 		// is its config.
 		if ec, eerr := Load(in.EnvConfig); eerr == nil && ec.Name == name {
+			if err := s.agreesWithJoin(name, ec.GCPProject); err != nil {
+				return Selection{}, nil, err
+			}
 			return s.withNotes(Selection{Path: in.EnvConfig, Name: name, From: from}, ec)
 		}
 	}
@@ -380,6 +383,27 @@ func (s *selector) named(name, from string) (Selection, *Config, error) {
 	return s.withNotes(Selection{Path: path, Name: name, From: from}, c)
 }
 
+// agreesWithJoin refuses a $FUGARO_CONFIG that says project name is gcp where
+// this machine joined it as another. fugaro setup reads no joins.
+func (s *selector) agreesWithJoin(name, gcp string) error {
+	if s.in.Creating {
+		return nil
+	}
+	joined, err := Joined(s.in.Getenv)
+	if err != nil {
+		return err
+	}
+	was := joined[name]
+	if was == "" || was == gcp {
+		return nil
+	}
+	dir, err := joinedPath(s.in.Getenv)
+	if err != nil {
+		return err
+	}
+	return s.refuse("%s is joined as %s, but FUGARO_CONFIG says %s: unset it, or remove %s", name, was, gcp, filepath.Join(dir, name))
+}
+
 // shared fetches the project's published config when the caller allows it
 // (cloud commands) and the GCP project is known from the checkout,
 // --gcp-project or the join; ok says it did (or tried to: err). The GCP
@@ -401,7 +425,7 @@ func (s *selector) shared(name, from string) (sel Selection, c *Config, ok bool,
 		if err != nil {
 			return Selection{}, nil, true, err
 		}
-		return Selection{}, nil, true, s.refuse("project %s was joined as %s, not %s: fix gcp_project, or remove %s", name, was, gcp, filepath.Join(dir, name))
+		return Selection{}, nil, true, s.refuse("project %s was joined as %s, not %s: use %s, or remove %s", name, was, gcp, was, filepath.Join(dir, name))
 	}
 	if in.Shared == nil && was != "" {
 		names, err := s.projects()

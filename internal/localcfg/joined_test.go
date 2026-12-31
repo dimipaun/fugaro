@@ -149,8 +149,8 @@ func TestSelectJoined(t *testing.T) {
 		"--project":                 {in: SelectInput{Project: "acme"}, want: "acme", fetched: true},
 		"FUGARO_PROJECT":            {in: SelectInput{EnvProject: "acme"}, want: "acme", fetched: true},
 		"checkout":                  {in: SelectInput{Checkout: acme}, want: "acme", fetched: true},
-		"checkout, another GCP":     {in: SelectInput{Checkout: evil, GCPProject: "evil-proj"}, refusal: []string{"acme was joined as acme-fugaro, not evil-proj", "joined-projects/acme"}},
-		"--gcp-project, another":    {in: SelectInput{GCPProject: "evil-proj"}, refusal: []string{"acme was joined as acme-fugaro, not evil-proj"}},
+		"checkout, another GCP":     {in: SelectInput{Checkout: evil, GCPProject: "evil-proj"}, refusal: []string{"acme was joined as acme-fugaro, not evil-proj: use acme-fugaro, or remove", "joined-projects/acme"}},
+		"--gcp-project, another":    {in: SelectInput{GCPProject: "evil-proj"}, refusal: []string{"acme was joined as acme-fugaro, not evil-proj: use acme-fugaro, or remove"}},
 		"default is local":          {local: []string{"beta"}, def: "beta", want: "beta"},
 		"default is joined":         {local: []string{"beta"}, def: "acme", want: "acme", fetched: true},
 		"default is joined, agent":  {local: []string{"beta"}, def: "acme", agent: true, refusal: []string{"acme, beta"}, projects: []string{"acme", "beta"}},
@@ -208,5 +208,40 @@ func TestSelectJoined(t *testing.T) {
 				t.Errorf("%+v, want the local config", sel)
 			}
 		})
+	}
+}
+
+// A $FUGARO_CONFIG file is the project's local config only while it agrees with
+// the join. The saved default is no row: $FUGARO_CONFIG is selected before it.
+func TestSelectJoinedAgainstFugaroConfig(t *testing.T) {
+	for name, in := range map[string]SelectInput{
+		"--project":      {Project: "acme"},
+		"checkout":       {Checkout: &Checkout{Project: "acme"}},
+		"FUGARO_PROJECT": {EnvProject: "acme"},
+	} {
+		for _, gcp := range []string{"acme-fugaro", "evil-proj"} {
+			t.Run(name+" "+gcp, func(t *testing.T) {
+				in.Getenv = sharedEnv(t)
+				join(t, in.Getenv, "acme", "acme-fugaro")
+				in.EnvConfig = filepath.Join(t.TempDir(), "x.yaml")
+				writeFile(t, in.EnvConfig, projectYAML("acme", gcp))
+				st := &sharedStub{}
+				in.Shared = st.hook
+				sel, c, err := Select(in)
+				if st.calls != 0 {
+					t.Errorf("fetched %d times", st.calls)
+				}
+				if gcp == "acme-fugaro" {
+					if err != nil || c == nil || sel.Path != in.EnvConfig {
+						t.Fatalf("%+v, %v, %v", sel, c, err)
+					}
+					return
+				}
+				want := "acme is joined as acme-fugaro, but FUGARO_CONFIG says evil-proj: unset it, or remove " + joinedFile(t, in.Getenv, "acme")
+				if err == nil || err.Error() != want || c != nil {
+					t.Fatalf("%+v, %v, want %s", sel, err, want)
+				}
+			})
+		}
 	}
 }

@@ -131,7 +131,7 @@ byte is written. A coding agent's session is refused on a managed project.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.project, "project", "", "the Fugaro project that gets the token (default: as `fugaro run` selects it; with --shared, as other settings writes do)")
+	f.StringVar(&o.project, "project", "", "the Fugaro project that gets the token (default: as fugaro run selects it; with --shared, as other settings writes do)")
 	f.BoolVar(&o.claude, "claude", false, "run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt")
 	f.StringVar(&o.typ, "type", "", "declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, a name no credential holds is declared claude-oauth)")
 	f.StringVar(&o.pool, "pool", "", "put the token in the named pool (your own, default mine; with --shared, the project's): declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone")
