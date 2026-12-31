@@ -1835,7 +1835,7 @@ func TestGateDefersJobDeleteWithRunInFlight(t *testing.T) {
 	job := destroyed(managedKeptFixture["google_cloud_run_v2_job"])
 	jobName, jobAccount := ManagedPrefix+"job", "fmgd-run"
 	g, c := gateOn(job, RemovalFacts{InFlight: inFlight(jobName, jobAccount)}).refused(t, "a job's delete while it runs")
-	if g == "" || !strings.Contains(g, "a later update removes it once that run has finished") || !strings.Contains(c, "a later update removes it once that run has finished") {
+	if g == "" || !strings.Contains(g, "run `fugaro update` after it ends") || !strings.Contains(c, "run `fugaro update` after it ends") {
 		t.Fatalf("a job's delete with an execution in flight gives %q (guard) and %q (cover), want both to leave it to a later update", g, c)
 	}
 	// The account those executions run as: the same fact, named by the job.
@@ -1881,9 +1881,9 @@ func TestCoverAndGuardAgree(t *testing.T) {
 		"a recorded person's grant":     {person, RemovalFacts{People: []string{"user:owner@example.com"}}, ""},
 		"an unclassified type":          {destroyed(mrc("google_compute_instance", map[string]any{"name": ManagedPrefix + "vm"})), RemovalFacts{}, irreplaceableRemovalReason},
 		"a job with an execution in flight": {destroyed(managedKeptFixture["google_cloud_run_v2_job"]),
-			RemovalFacts{InFlight: inFlight(ManagedPrefix+"job", "fmgd-run")}, "a later update removes it once that run has finished"},
+			RemovalFacts{InFlight: inFlight(ManagedPrefix+"job", "fmgd-run")}, "run `fugaro update` after it ends"},
 		"the account a job runs as": {destroyed(managedKeptFixture["google_service_account"]),
-			RemovalFacts{InFlight: inFlight(ManagedPrefix+"job", "fmgd-sa")}, "a later update removes it once that run has finished"},
+			RemovalFacts{InFlight: inFlight(ManagedPrefix+"job", "fmgd-sa")}, "run `fugaro update` after it ends"},
 		"a removal moved here": {moved, RemovalFacts{}, "moved here from"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -434,7 +434,7 @@ func inFlightRemovalReason(rc ResourceChange, inFlight []InFlightJob) string {
 // line about it: the line names the job and not the address, because the job is
 // what its reader has to wait for.
 func InFlightReason(j InFlightJob) string {
-	return "a run is executing on " + safetext.Field(j.Name) + ", and a later update removes it once that run has finished"
+	return "a run is executing on " + safetext.Field(j.Name) + "; run `fugaro update` after it ends"
 }
 
 // inFlightRemoval is the job whose execution in flight defers rc's removal, ""

@@ -58,7 +58,7 @@ func TestUpdateKeepsBaseWithARunInFlight(t *testing.T) {
 	if !r.run.HasJob(base) {
 		t.Errorf("the %s job is gone; want it kept while a run is on it", base)
 	}
-	if !strings.Contains(out, "left for a later update") {
+	if !strings.Contains(out, "1 kept") {
 		t.Errorf("the run did not say the job stays:\n%s", out)
 	}
 }

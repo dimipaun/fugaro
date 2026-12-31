@@ -150,7 +150,7 @@ func TestGuardDefersJobInFlight(t *testing.T) {
 		t.Errorf("a job's delete with a run in flight was refused rather than deferred: %v", err)
 	}
 	d := Deferred(p, RemovalFacts{InFlight: inFlight(jobName, jobAccount)})
-	if len(d) != 1 || !strings.Contains(d[0], jobName) || !strings.Contains(d[0], "a later update removes it once that run has finished") {
+	if len(d) != 1 || !strings.Contains(d[0], jobName) || !strings.Contains(d[0], "run `fugaro update` after it ends") {
 		t.Fatalf("Deferred = %q, want one line naming %s and leaving it to a later update", d, jobName)
 	}
 	// The account those executions run as: the same fact, named by the job.

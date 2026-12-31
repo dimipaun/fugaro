@@ -71,7 +71,7 @@ func TestPublishOnlyApplyTakesNoLease(t *testing.T) {
 	if holder, _, ok := leaseOf(t, r); !ok || holder != heldBy {
 		t.Errorf("the lease is %+v (there=%v), want the update's own", holder, ok)
 	}
-	if !strings.Contains(errOut, "this change applies at its next update") {
+	if !strings.Contains(errOut, "run `fugaro update` after it ends to apply this change") {
 		t.Errorf("no line says an update is running:\n%s", errOut)
 	}
 }
@@ -130,7 +130,7 @@ func TestPublishDuringUpdateSaysSo(t *testing.T) {
 	if v := nodeVersionOn(t, db); v == 3 {
 		t.Error("the publish did not reach the node")
 	}
-	if want := "another fugaro update on builder-7 (pid 4211) is updating project " + initProject + "; this change applies at its next update"; !strings.Contains(out.String(), want) {
+	if want := "another fugaro update on builder-7 (pid 4211) is updating project " + initProject + " from earlier settings; run `fugaro update` after it ends to apply this change"; !strings.Contains(out.String(), want) {
 		t.Errorf("the output lacks %q:\n%s", want, out.String())
 	}
 }

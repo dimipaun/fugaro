@@ -175,7 +175,7 @@ func (e *initEngine) copyWorkflowSecretsToGrammar(ctx context.Context) {
 	}
 	if len(copied) > 0 {
 		if err := recordCopiedWorkflowSecrets(ctx, db, lc, copied); err != nil {
-			r.warn(fmt.Sprintf("workflow secrets were copied but not recorded (%s), so their mounts and project copies stay until the next update", safetext.FieldErr(err)))
+			r.warn(fmt.Sprintf("workflow secrets were copied but not recorded (%s), so their mounts and project copies stay: fix that and run `fugaro update` again", safetext.FieldErr(err)))
 			return
 		}
 	}
@@ -352,7 +352,7 @@ func copySkipLine(state copyState, name string, cause error) string {
 		return fmt.Sprintf("%s was not copied: %s%s is not a container the intake made. Remove it with `%s secrets shared rm %s`",
 			name, secretname.ProjectPrefix, name, selfCommand(), name)
 	}
-	return fmt.Sprintf("workflow secret %s was not copied into the %s grammar (%s), so its mount and its project copy stay until the next update",
+	return fmt.Sprintf("workflow secret %s was not copied into the %s grammar (%s); its mount and project copy stay: fix that and run `fugaro update` again",
 		name, secretname.ProjectPrefix, safetext.FieldErr(cause))
 }
 

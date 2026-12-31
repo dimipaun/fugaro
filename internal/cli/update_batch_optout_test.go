@@ -48,13 +48,13 @@ const optOutRemoves = "opted out: the Batch grants come off (the credentials ser
 // optOutInFlightLine is the line the step prints when a Batch run is in flight:
 // the count, and that this update removes none of the grants. The next update
 // takes them off, which is what the second half says.
-const optOutInFlightLine = " in flight: the Batch grants stay; the next update takes them off"
+const optOutInFlightLine = " in flight: the Batch grants stay; run `fugaro update` once none is"
 
 // optOutUnreadableLine is the line the step prints when the count itself could
 // not be read. It names the read that failed and makes the same promise, because
 // an unreadable count is not an empty one: the removal is IAM and cannot be
 // undone, so the grants stay until an update that can see the runs.
-const optOutUnreadableLine = "the runs in flight could not be read (the registry): the Batch grants stay; the next update takes them off"
+const optOutUnreadableLine = "the runs in flight could not be read (the registry), so the Batch grants stay: fix that and run `fugaro update` again"
 
 // optedOutRig is what every case below starts from: BR6's rig with the fact's
 // third state, the compute root provisioned, and the registry a managed

@@ -1677,7 +1677,7 @@ func TestAMigrationThatCannotRecordItselfIsNotAFailure(t *testing.T) {
 	for _, w := range []string{
 		"roles/firebasedatabase.admin",
 		"nothing in this run depends on it",
-		"a project Owner's next update records it",
+		"a project Owner runs `fugaro update`",
 	} {
 		if !strings.Contains(all, w) {
 			t.Errorf("the run does not say %q, so an operator whose installation stays unrecorded is told nothing:\n%s", w, all)

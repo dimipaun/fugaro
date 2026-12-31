@@ -52,12 +52,12 @@ const (
 	// localJobShapeKeysWarn is that removal's failure: the keys stay, ignored.
 	localJobShapeKeysWarn = "the local config's job shapes keep %s, ignored: %s; no action needed"
 	// jobShapeKeysWarn is the read's failure: the node still writes the keys.
-	jobShapeKeysWarn = "the policy still writes %s: %s; a later update retries"
+	jobShapeKeysWarn = "the policy still writes %s, ignored: %s; no action needed"
 	// jobShapeKeysWriteWarn is the write's failure.
-	jobShapeKeysWriteWarn = "the policy still writes %s: writing it failed (%s); a later update retries"
+	jobShapeKeysWriteWarn = "the policy still writes %s, ignored: writing it failed (%s); no action needed"
 	// jobShapeKeysRecordWarn is the generation record's failure, after the write
-	// landed: the removal stands and the next update records the generation.
-	jobShapeKeysRecordWarn = "removed %s from every job shape, but recording the generation failed (%s): the next update records it"
+	// landed: the removal stands and an update records the generation.
+	jobShapeKeysRecordWarn = "removed %s from every job shape, but recording the generation failed (%s): fix that and run `fugaro update` again"
 	// jobShapeKeysAgentWarn is a coding agent's session, which makes no cloud
 	// writes; the command is interpolated so no message names it literally.
 	jobShapeKeysAgentWarn = "the policy still writes %s: a coding agent's session makes no cloud writes. Run `%s update` in your own terminal"
@@ -282,8 +282,8 @@ func retiredLocalJobShapeKeys(src []byte) [][2]string {
 const forgeDefaultKeptLine = "kept job_shapes.%s: named by %s; no action needed"
 
 // forgeDefaultBusyLine is said for a forge default kept because a run may still
-// be on its job; a later update removes it.
-const forgeDefaultBusyLine = "kept job_shapes.%s: %s; a later update removes it"
+// be on its job; it harms nothing, and any later update removes it.
+const forgeDefaultBusyLine = "kept job_shapes.%s: %s; no action needed"
 
 // removeUnnamedForgeDefaults is job-model P4's: a per-forge default job shape
 // (`standard-<provider>`, D2310) out of the local config when no workflow of

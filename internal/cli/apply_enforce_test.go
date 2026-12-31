@@ -313,13 +313,14 @@ const nextStepAllowHeader = `# Every user-facing text of internal/cli that still
 #       run it: doctor's Fixes, init and setup's closing lines, update's own
 #       report, the policy and image doors whose state a run has to be brought
 #       to. AP7 classified these, and the hard rule keeps them.
+#       So does a step a run could not take, over a failed read or a run in
+#       flight: the text gives the cause and says when to run it (#7600).
 #   (c) a text that names the command as what it is, without handing it to the
 #       reader as a step: a claim about the state ("fugaro update re-deploys
 #       this"), a sentence about what a command does, a line the reader of a
 #       diagnostic is told the meaning of.
-#   (d) a text that leaves its step to "the next update" or "a later update".
-#       The lint learned this wording in #7518, which fixed the phone-access
-#       ones; the others were recorded as they stood and are not judged.
+#   (d) a help text that says when a change lands ("until its next update").
+#       A message never does: it names the cause and what to do now (#7600).
 #
 # A phrasing the tree says and this file does not list fails the test, and a
 # line here whose text is gone fails too: the file is the audit's residue, and a

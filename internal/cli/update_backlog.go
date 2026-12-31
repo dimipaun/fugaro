@@ -438,7 +438,7 @@ func foldWroteNote(written, total int) string {
 	if written == 0 {
 		return ""
 	}
-	return fmt.Sprintf(" (%d of %d item(s) were written before it stopped, and the next update folds in the rest)", written, total)
+	return fmt.Sprintf(" (%d of %d item(s) were written before it stopped; run `fugaro update` again for the rest)", written, total)
 }
 
 // backlogFoldItems is the folder's open items as the items to write: the file's
