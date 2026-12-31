@@ -339,7 +339,7 @@ func TestConfigEnvEditsAFlowMap(t *testing.T) {
 	}
 	// The editor cannot take braces over several lines apart.
 	rig := configEnvWorld(t, writeOutputLayer+"env: {\n  A: b,\n  B: zz-value\n}\n")
-	const says = "change it in the file, then fugaro config publish --executable-changes"
+	const says = "edit the file, then fugaro config publish --executable-changes"
 	if out := configEnvRefused(t, rig, "rm", "A"); !strings.Contains(out, says) || strings.Contains(out, "zz-value") {
 		t.Errorf("the refusal is %s", out)
 	}
@@ -353,16 +353,36 @@ func TestConfigEnvEditsAFlowMap(t *testing.T) {
 }
 
 func TestConfigEnvRetriesAFailedPublish(t *testing.T) {
+	const layer = writeOutputLayer + "env:\n  A: old\n"
+	sibling := strings.Replace(writeOutputLayer, "default_template:", "  p:\n    timeouts: { total: 90m }\n    env:\n      A: old\ndefault_template:", 1)
 	for name, tc := range map[string]struct {
 		args []string
 		want map[string]string
+		// Set for a case on template p's env, beside a key that stays.
+		sibling bool
 	}{
-		"set": {[]string{"set", "A=new"}, map[string]string{"A": "new"}},
-		"add": {[]string{"add", "B=new"}, map[string]string{"A": "old", "B": "new"}},
-		"rm":  {[]string{"rm", "A"}, nil},
+		"set":                  {[]string{"set", "A=new"}, map[string]string{"A": "new"}, false},
+		"add":                  {[]string{"add", "B=new"}, map[string]string{"A": "old", "B": "new"}, false},
+		"rm":                   {[]string{"rm", "A"}, nil, false},
+		"rm a template's last": {[]string{"rm", "A", "--template", "p"}, nil, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rig := configEnvWorld(t, writeOutputLayer+"env:\n  A: old\n")
+			start := layer
+			if tc.sibling {
+				start = sibling
+			}
+			rig := configEnvWorld(t, start)
+			check := func(what, text string) {
+				l := parseLayerOrFatal(t, text)
+				got := l.Env
+				if tc.sibling {
+					got = l.Templates["p"].Env
+					configEnvHas(t, what, text, "timeouts: { total: 90m }")
+				}
+				if !maps.Equal(got, tc.want) {
+					t.Errorf("%s: env = %q, want %q", what, got, tc.want)
+				}
+			}
 			published := rig.bucketText(t)
 			open := openRecordBucket
 			openRecordBucket = func(ctx context.Context, url string) (*blobx.Bucket, error) {
@@ -378,16 +398,13 @@ func TestConfigEnvRetriesAFailedPublish(t *testing.T) {
 				t.Fatalf("the publish did not fail:\n%s", out)
 			}
 			configEnvHas(t, "the failure", ErrorText(err), "saved", "not live yet", "run this again")
-			if got := parseLayerOrFatal(t, readFileString(t, localLayerPath(t))).Env; !maps.Equal(got, tc.want) {
-				t.Fatalf("the edit was not left in the file: %q", got)
-			}
+			check("the file after the failure", readFileString(t, localLayerPath(t)))
 			if rig.bucketText(t) != published {
 				t.Fatal("the failed publish wrote")
 			}
 			configEnvOK(t, tc.args...)
-			if got := parseLayerOrFatal(t, rig.bucketText(t)).Env; !maps.Equal(got, tc.want) {
-				t.Errorf("published %q, want %q", got, tc.want)
-			}
+			check("the file", readFileString(t, localLayerPath(t)))
+			check("the bucket", rig.bucketText(t))
 		})
 	}
 }

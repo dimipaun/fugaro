@@ -269,7 +269,7 @@ func runConfigEnvWrite(cmd *cobra.Command, verb, template string, args []string)
 	}
 	next, err := envEdit(old, target.keyPath, have, approved)
 	if err != nil {
-		return userErr("nothing was written: cannot edit env here (%s): change it in the file, then fugaro config publish --executable-changes", yamledit.ReasonOf(err))
+		return userErr("nothing was written: cannot edit env here (%s): edit the file, then fugaro config publish --executable-changes", yamledit.ReasonOf(err))
 	}
 	want, err := envLayer(next, target)
 	if err != nil {
@@ -475,7 +475,8 @@ func envEdit(src []byte, path []string, have *config.ProjectRepos, approved []en
 	if err != nil && yamledit.ReasonOf(err) != yamledit.ReasonFlowCollection {
 		return nil, err
 	}
-	if parent, _ := settingsNodeIn(src, path[:len(path)-1]).(map[string]any); len(parent) == 1 {
+	parent, _ := settingsNodeIn(src, path[:len(path)-1]).(map[string]any)
+	if _, only := parent["env"]; only && len(parent) == 1 {
 		return yamledit.SetEmptyMapping(src, path[:len(path)-1])
 	}
 	return yamledit.RemoveKey(src, path)
