@@ -227,3 +227,27 @@ variable "issuer_account" {
     error_message = "issuer_account must be empty or a service account email, <id>@<project>.iam.gserviceaccount.com."
   }
 }
+
+variable "person_operator_account" {
+  description = "The email of the shared account signed-in operators act as, the installation root's own output. It reads this project like a launcher. Empty grants nobody."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.person_operator_account == "" || can(regex("^fugaro-person-operator@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.person_operator_account))
+    error_message = "person_operator_account must be empty or fugaro-person-operator@<project>.iam.gserviceaccount.com."
+  }
+}
+
+variable "person_viewer_account" {
+  description = "The email of the shared account signed-in viewers act as, the installation root's own output. It reads this project like a viewer. Empty grants nobody."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.person_viewer_account == "" || can(regex("^fugaro-person-viewer@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.person_viewer_account))
+    error_message = "person_viewer_account must be empty or fugaro-person-viewer@<project>.iam.gserviceaccount.com."
+  }
+}

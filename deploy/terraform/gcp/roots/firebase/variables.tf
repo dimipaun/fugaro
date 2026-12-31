@@ -111,3 +111,15 @@ variable "workspace_service_account" {
   type    = string
   default = ""
 }
+
+variable "person_operator_account" {
+  type     = string
+  default  = ""
+  nullable = false
+}
+
+variable "person_viewer_account" {
+  type     = string
+  default  = ""
+  nullable = false
+}

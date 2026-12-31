@@ -58,8 +58,10 @@
 # database role and, in the Firebase root, its signJwt go. The account stays, with
 # no grant and nothing running as it.
 #
-# ITS GRANTS, and the whole of them. The runtime account (below) holds the
-# unchanged database role fugaroCredentialsDatabase, bound in credentials.tf
+# ITS GRANTS, and the whole of them. The runtime account (below) holds
+# roles/iam.serviceAccountTokenCreator on the two shared accounts signed-in
+# people act as, on those accounts and never on the project (person_accounts.tf),
+# the unchanged database role fugaroCredentialsDatabase, bound in credentials.tf
 # beside the private service's own binding, and iam.serviceAccounts.signJwt on
 # the DEVICE-ONLY signer account of the Firebase project — a second signer
 # created beside the runs' own (modules/firebase/iam.tf), because Firebase

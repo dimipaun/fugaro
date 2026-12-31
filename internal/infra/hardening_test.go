@@ -693,6 +693,7 @@ func TestRunsBucketFindingsAcceptsOnlyTheInstallationsOwnWriteGrants(t *testing.
 	own := []storage.PolicyBindings{
 		grant("roles/storage.objectAdmin", "fugaro-credentials", "fugaro-credentials-run-roots", tf.CredentialsRunsCondition(b)),
 		grant("roles/storage.objectCreator", "fugaro-build-identity", "fugaro-mirror-fugaro-build-identity", gcp.MirrorCondition(b)),
+		grant(user, "fugaro-person-operator", "fugaro-launchers-runs-tokens-issues-briefs", gcp.LauncherBucketCondition(b)),
 		grant(user, "fugaro-build-identity", "fugaro-catalog-records-fugaro-build-identity", gcp.CatalogRecordsCondition(b)),
 		grant(user, "fugaro-catalog-check", "fugaro-catalog-records-fugaro-catalog-check", tf.CatalogCheckRecordsCondition(b)),
 		grant(user, "fugaro-reports", "fugaro-reports-write-fugaro-reports", gcp.ReportsWriteCondition(b)),
@@ -930,6 +931,16 @@ func TestRunsBucketStrayIsQuotedOrGivenNoCommand(t *testing.T) {
 		fs := RunsBucketFindings(p, b, hardeningProject, "", nil, []string{"user:a@example.com"})
 		if len(fs) != 1 || !strings.HasPrefix(fs[0].Fix, want) {
 			t.Errorf("%s: want a fix that starts %q: %+v", member, want, fs)
+		}
+	}
+}
+
+// The CLI and the credentials service name the intake's account by its address
+// and read it from no output, so the ID the module is handed is pinned here.
+func TestTheIntakeAccountIsTheOneItsCallersName(t *testing.T) {
+	for _, got := range []string{Intake("img").AccountID, tf.IntakeAccountID} {
+		if got != "fugaro-intake" {
+			t.Errorf("the intake's account is %q, want fugaro-intake", got)
 		}
 	}
 }
