@@ -339,7 +339,7 @@ func TestRunsLsShowsAHold(t *testing.T) {
 	reads := &holdReads{}
 	reads.use(t)
 	f := newCloudFixture(t)
-	run := wallRunIDAt(0, "164000", "5a5a")
+	run := recentRunID(t, time.Minute, "5a5a")
 	seedRun(t, f, run, "", "someone@example.com", false)
 	ls := func(args ...string) string {
 		t.Helper()
