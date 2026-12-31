@@ -164,13 +164,13 @@ oneline() { tr '\n\t' '  ' | tr -s ' ' | sed -e 's/^ //' -e 's/ $//'; }
 # lines — which put a newline in the middle of a row of the block.
 count_lines() { # count_lines FILE
   local n
-  n=$(grep -c . "$1" 2>/dev/null) || n=0
+  n=$(trap exit ERR; grep -c . "$1" 2>/dev/null) || n=0
   printf '%s' "${n:-0}"
 }
 # count_matching: the same, for the lines of a file that match a pattern.
 count_matching() { # count_matching FILE PATTERN
   local n
-  n=$(grep -c -E "$2" "$1" 2>/dev/null) || n=0
+  n=$(trap exit ERR; grep -c -E "$2" "$1" 2>/dev/null) || n=0
   printf '%s' "${n:-0}"
 }
 
@@ -530,7 +530,7 @@ guard_tree() {
   # The wrapped variable's name, out of the plan: U3 is about the variable the
   # blob will travel in (R5), and the documents are where that name is decided
   # until BR1 writes it into the code.
-  MARKER_NAME=$(grep -rhoE 'FUGARO_BUDGET_TOKEN_WRAPPED' "$TREE/docs/batch-run-identity/" 2>/dev/null | head -n 1) || MARKER_NAME=""
+  MARKER_NAME=$(trap exit ERR; grep -rhoE 'FUGARO_BUDGET_TOKEN_WRAPPED' "$TREE/docs/batch-run-identity/" 2>/dev/null | head -n 1) || MARKER_NAME=""
   MARKER_NOTE=""
   if [ -z "$MARKER_NAME" ]; then
     MARKER_NAME=FUGARO_BUDGET_TOKEN_WRAPPED
@@ -915,7 +915,7 @@ print(json.dumps(d))
 # `not-there` or `unreadable`. A failed list is never the answer "not there".
 sa_state() {
   local listed
-  if ! listed=$(gcloud iam service-accounts list --project="${P:?}" --filter="email:${JOB_SA_EMAIL}" --format='value(email)' 2>/dev/null); then
+  if ! listed=$(trap exit ERR; gcloud iam service-accounts list --project="${P:?}" --filter="email:${JOB_SA_EMAIL}" --format='value(email)' 2>/dev/null); then
     printf 'unreadable'
     return 0
   fi
@@ -1433,7 +1433,7 @@ sa_cause_note() { # sa_cause_note TASK_STATES
   case "$1" in *RUNNING* | *SUCCEEDED* | *FAILED*) return 0 ;; esac
   [ -n "$A_VM_SA" ] || return 0
   local held
-  if ! held=$(member_roles "$A_VM_SA" | tr '\n' ' '); then return 0; fi
+  if ! held=$(trap exit ERR; member_roles "$A_VM_SA" | tr '\n' ' '); then return 0; fi
   case " $held" in *" roles/batch.agentReporter "*) return 0 ;; esac
   printf ' The VM runs as %s, which holds no roles/batch.agentReporter in %s (it holds: %s), so the Batch agent on it cannot report and the job stays SCHEDULED with its container never started: this is the service-account cause, not the image pull' "$A_VM_SA" "$P" "${held:-no role}"
 }

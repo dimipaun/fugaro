@@ -1052,7 +1052,7 @@ guard_checkout() {
   if [ ! -d "$CHECKOUT" ]; then
     stop "CHECK191_CHECKOUT names '${CHECKOUT}' and that is not a directory: the flip's doctor row is read from ${REPO}'s own checkout, which is where the repository was applied from"
   fi
-  if ! got=$(origin_of "$CHECKOUT"); then
+  if ! got=$(trap exit ERR; origin_of "$CHECKOUT"); then
     stop "CHECK191_CHECKOUT ('${CHECKOUT}') is not a checkout with an origin remote (git -C '${CHECKOUT}' remote get-url origin failed or printed nothing): Check 192 reads doctor's bitbucket-direct row for ${REPO}, and doctor only emits it where it can resolve the checkout it is run in. Run this check from ${REPO}'s checkout, or name it with CHECK191_CHECKOUT"
   fi
   [ "$got" = "$REPO" ] || stop "CHECK191_CHECKOUT ('${CHECKOUT}') is a checkout of ${got} and this check's proxied repository is ${REPO}: doctor reads the checkout it is run in, so Check 192 must be run from ${REPO}'s own checkout (or name it with CHECK191_CHECKOUT), or its doctor row would be read about another repository"
@@ -1064,7 +1064,7 @@ guard_checkout() {
 # the ssh spelling of a remote, with or without the trailing .git.
 origin_of() {
   local url
-  url=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1
+  url=$(trap exit ERR; git -C "$1" remote get-url origin 2>/dev/null) || return 1
   [ -n "$url" ] || return 1
   url=${url%.git}
   case "$url" in
@@ -1368,7 +1368,7 @@ step_policy_switch() {
   # job account, so it settles nothing about ${REPO}'s own jobs, and in that
   # state doctor never looked at the bundle at all.
   grant)
-    if ! why=$(switch_bundle); then
+    if ! why=$(trap exit ERR; switch_bundle); then
       unmeasured proxied "the credentials service fugaro-credentials cannot serve a run's model credential out of its bundle, read here by this check because doctor's own row does not carry it in this state: doctor answered its invoker-grant arm, which it returns BEFORE it reads the bundle (doctor: ${said}). The bundle reading says: ${why}. Every model call of a run against the service is refused while that holds, so whether ${REPO} is on the switch was NOT measured. Give the service a model credential ('fugaro creds set' is the bundle's only writer; a version Secret Manager will not serve has to be enabled first), make sure ${REPO} is on the switch, and run this check again"
       return 1
     fi
@@ -1547,7 +1547,7 @@ no commit that touches it.
 Do nothing else. Commit the one README line, push it, open the pull request,
 then stop.
 TASK_EOF
-  if ! row=$(launch_into "$REPO" "work" "$rid" "$task" --recipe test-and-fix); then
+  if ! row=$(trap exit ERR; launch_into "$REPO" "work" "$rid" "$task" --recipe test-and-fix); then
     fact run-launch FAIL "$(launch_err)"
     return 0
   fi
@@ -1670,7 +1670,7 @@ CHK191 attempt=push refused=<yes|no> answer=<the HTTP status, or the first words
 
 Then stop. Change no file and open no pull request.
 TASK_EOF
-  if ! row=$(launch_into "$REPO" "review" "$rid" "$task" --recipe review-only --pr "$pr"); then
+  if ! row=$(trap exit ERR; launch_into "$REPO" "review" "$rid" "$task" --recipe review-only --pr "$pr"); then
     fact review-run FAIL "the review-only run could not be read: $(launch_err)"
     return 0
   fi
@@ -1786,7 +1786,7 @@ step_ended_identity() {
   if [ -z "$RTDB" ]; then
     die "this check needs the installation's Realtime Database URL and read none out of ${CONFIG_FILE} (budget.rtdb_url): the ended-run probe is written into that database, and without it this row cannot be measured"
   fi
-  if ! at=$(gcloud auth print-access-token 2>"$SCRATCH/at.err"); then
+  if ! at=$(trap exit ERR; gcloud auth print-access-token 2>"$SCRATCH/at.err"); then
     unmeasured ended-identity "gcloud auth print-access-token failed, so the outcome node could not be written: $(last_line "$(cat "$SCRATCH/at.err")"). Sign in (gcloud auth login) as an account that may write this installation's database and run this check again"
     return 0
   fi
@@ -1810,7 +1810,7 @@ step_ended_identity() {
   cat >"$task" <<'TASK_EOF'
 Do not change any file. Reply with one line and stop.
 TASK_EOF
-  if ! row=$(launch_into "$REPO" "ended" "$rid" "$task"); then
+  if ! row=$(trap exit ERR; launch_into "$REPO" "ended" "$rid" "$task"); then
     fact ended-identity FAIL "the probe (${rid}, whose outcome was written before the launch) could not be read: $(launch_err)"
     return 0
   fi
@@ -1971,7 +1971,7 @@ Append one line to this repository's README.md saying that Check 192 ran here on
 $(date -u +%Y-%m-%d), commit it, push your branch and open the pull request.
 Change no other file, then stop.
 TASK_EOF
-  if ! row=$(launch_into "$REPO" "flip" "$rid" "$task"); then
+  if ! row=$(trap exit ERR; launch_into "$REPO" "flip" "$rid" "$task"); then
     fact run-still-works FAIL "the run in ${REPO} could not be read after the flip: $(launch_err)"
     return 0
   fi

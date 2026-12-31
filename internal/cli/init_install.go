@@ -965,7 +965,7 @@ func (r *initRun) guard(ctx context.Context, c *infra.Clients, plan *tf.Plan, ow
 // the roots that are not held. It is an error rather than a value so that a
 // caller which does not handle it fails the run instead of applying a root the
 // guard left for later, which is the fail-closed direction.
-var errRootDeferred = errors.New("this root's apply is left for a later update")
+var errRootDeferred = errors.New("this root was not applied: a run is executing on a job it removes")
 
 // guardDeferred reports whether err is that deferral, and hands back the one
 // line the step reports as the reason it changed nothing.

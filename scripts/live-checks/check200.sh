@@ -585,7 +585,7 @@ write_ceiling() {
 # repository of the installation, which is not a sandbox check's to change.
 step_config() {
   local dirty rc=0
-  dirty=$(git -C "$SANDBOX" status --porcelain -- fugaro.yaml 2>"$SCRATCH/git.err") || rc=$?
+  dirty=$(trap exit ERR; git -C "$SANDBOX" status --porcelain -- fugaro.yaml 2>"$SCRATCH/git.err") || rc=$?
   if [ "$rc" != 0 ]; then
     unmeasured config "git could not read the checkout at $SANDBOX (exit ${rc}): this check commits its own change to that repository's fugaro.yaml and then puts the file back, so it has to know the file was clean before it wrote. What git printed is in $SCRATCH/git.err"
     return 0

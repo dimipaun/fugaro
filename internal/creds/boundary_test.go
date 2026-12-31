@@ -155,18 +155,12 @@ func TestCredsIsNotReachableFromARun(t *testing.T) {
 // (internal/budget/rules/testdata/rules.golden.json, which
 // TestCredsIsDeniedByAnExplicitNode holds the generated document to).
 //
-// The record is one of the nodes under creds/ whose path is built from a name
-// the CLI and the service share rather than from a run's own identity, so it is
-// where "the rules deny creds/" could quietly stop being true of the node the
-// code writes: a later move of the family out of creds/ — to the runs bucket,
-// under runs/, anywhere a run token reads — would leave every other test in
-// this repository green and hand a run's process the list of containers its
-// repository may fetch. What this pins is the pair: the path the CODE builds,
-// and the grants the DOCUMENT carries over it.
+// Nothing writes or reads the record any more; an installation an earlier
+// release updated still holds one, so its path stays denied.
 func TestBoundaryDeniesRunsTheWorkflowSecretsRecord(t *testing.T) {
 	rules := rulesDocument(t)
 	for _, slug := range boundarySlugs {
-		assertDenied(t, rules, PathWorkflowSecrets(slug), "the record names the containers a repository's job may fetch")
+		assertDenied(t, rules, "creds/workflowsecrets/"+slug, "the record names the containers a repository's job may fetch")
 	}
 }
 

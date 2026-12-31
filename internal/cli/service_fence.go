@@ -306,7 +306,8 @@ func checkRecordedAddress(ctx context.Context, lc *localcfg.Config, doc []byte, 
 // rollbackFix names the rollback that takes a foreign address out of the published
 // project config of generation gen: to the one this machine recorded, where gen
 // directly follows it. A rollback replaces the whole document, so past any other
-// publish in between it would undo that one too.
+// publish in between it would undo that one too. A generation someone deleted by
+// hand leaves no trace in the bucket, so one missing in between is not seen.
 func rollbackFix(ctx context.Context, b *blobx.Bucket, recorded string, gen int64) func() string {
 	return func() string {
 		if vs, err := b.ListVersions(ctx, infra.ProjectConfigObject); err == nil && len(vs) > 1 &&

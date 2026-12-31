@@ -24,9 +24,6 @@ func bareMachine(t *testing.T, old bool) *rename052Rig {
 		repos = toOldRepos.Replace(repos)
 	}
 	p.put(t, config.ReposKey, repos)
-	for _, slug := range p.slugs(t) {
-		p.put(t, config.ReposCopyKey(slug), repos)
-	}
 	strip := func(s string) string {
 		s = strings.Replace(s, "        provider: github\n", "", 1)
 		if !old {

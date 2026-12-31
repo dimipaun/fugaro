@@ -184,7 +184,7 @@ func (e *initEngine) raiseBudgetMode(ctx context.Context) {
 		return
 	}
 	if err := db.PutIfMatch(ctx, budget.PathModeSet, setEtag, budget.ChosenByUpdate); err != nil {
-		r.warn(fmt.Sprintf("the budget mode is %s, but %s could not be written (%s): the next update finds the mode already raised and writes nothing, and `fugaro budget set --global --mode …` records the owner's own choice beside it",
+		r.warn(fmt.Sprintf("the budget mode is now %s, but who set it was not recorded: %s could not be written (%s); no action needed",
 			budget.ModeEnforce, budget.PathModeSet, safetext.FieldErr(err)))
 		return
 	}

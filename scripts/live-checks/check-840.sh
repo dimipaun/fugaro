@@ -381,7 +381,7 @@ guard_probe_names() {
 # the exit trap removes. Non-zero when no token can be minted here.
 mint_token() {
   local tok
-  tok=$(gcloud auth print-access-token --quiet) || return 1
+  tok=$(trap exit ERR; gcloud auth print-access-token --quiet) || return 1
   [ -n "$tok" ] || return 1
   (umask 077 && printf 'header = "Authorization: Bearer %s"\n' "$tok" >"$AUTH_CONF") || return 1
   chmod 600 "$AUTH_CONF" || return 1
@@ -504,7 +504,7 @@ read_job() {
   fi
   write_job_reader
   local out
-  if ! out=$(python3 "$SCRATCH/job_reader.py" "$SCRATCH/job.json" "$SCRATCH/u3.conf" "$FIREBASE_KEY_ENV" "$IDENTITY_URL" 2>"$SCRATCH/job_reader.err"); then
+  if ! out=$(trap exit ERR; python3 "$SCRATCH/job_reader.py" "$SCRATCH/job.json" "$SCRATCH/u3.conf" "$FIREBASE_KEY_ENV" "$IDENTITY_URL" 2>"$SCRATCH/job_reader.err"); then
     fact job-account FAIL "the job '$JOB' was read and could not be parsed, so the account and the web key were not read off it ($(first_line "$SCRATCH/job_reader.err"))"
     stop "the document of the job '$JOB' could not be parsed (the line above). Nothing was created"
   fi
@@ -534,7 +534,7 @@ read_job() {
 create_probe() {
   write_probe
   local b64
-  b64=$(python3 - "$SCRATCH/probe.sh" <<'PY'
+  b64=$(trap exit ERR; python3 - "$SCRATCH/probe.sh" <<'PY'
 import base64
 import sys
 
@@ -620,7 +620,7 @@ launch_probe() {
   (umask 077 && printf '{"overrides":{"containerOverrides":[{"env":[{"name":"%s","value":"%s"}]}]}}\n' \
     "$MARKER_ENV" "$MARKER_VALUE" >"$body") || stop "the override could not be written, so nothing was launched"
   local code=""
-  if ! code=$(curl -sS --max-time "$CURL_SECONDS" -X POST \
+  if ! code=$(trap exit ERR; curl -sS --max-time "$CURL_SECONDS" -X POST \
     -H 'Content-Type: application/json' --config "$AUTH_CONF" \
     -d "@$body" -o "$SCRATCH/run.json" -w '%{http_code}' \
     "$RUN_URL_BASE/projects/$P/locations/$L/jobs/$PROBE_JOB:run" 2>"$SCRATCH/run.err"); then
@@ -703,7 +703,7 @@ PY
 read_execution() {
   local i=0 code=""
   while [ "$i" -lt "$POLL_TRIES" ]; do
-    if ! code=$(curl -sS --max-time "$CURL_SECONDS" --config "$AUTH_CONF" \
+    if ! code=$(trap exit ERR; curl -sS --max-time "$CURL_SECONDS" --config "$AUTH_CONF" \
       -o "$SCRATCH/execution.json" -w '%{http_code}' \
       "$RUN_URL_BASE/$EXEC_FULL" 2>"$SCRATCH/execution.err"); then
       fact probe-exec FAIL "the read of the execution did not answer: curl failed before any HTTP response ($(first_line "$SCRATCH/execution.err"))"
@@ -785,7 +785,7 @@ EXEC_EOF
 judge_u2() {
   write_execution_reader
   local out
-  if ! out=$(python3 "$SCRATCH/execution_reader.py" "$SCRATCH/execution.json" "$MARKER_ENV" "$MARKER_VALUE" 2>"$SCRATCH/execution_reader.err"); then
+  if ! out=$(trap exit ERR; python3 "$SCRATCH/execution_reader.py" "$SCRATCH/execution.json" "$MARKER_ENV" "$MARKER_VALUE" 2>"$SCRATCH/execution_reader.err"); then
     fact u2 FAIL "the execution's document could not be parsed, so what run.executions.get returned is not read ($(first_line "$SCRATCH/execution_reader.err"))"
     stop "the execution's document could not be parsed (the line above). Nothing is concluded about the override"
   fi
@@ -833,7 +833,7 @@ read_probe_log() {
     if python3 "$SCRATCH/log_reader.py" "$SCRATCH/log.txt" "$EXEC_SHORT" \
       >"$SCRATCH/reader.out" 2>"$SCRATCH/log_reader.err"; then
       end=$(sed -n 's/^end=//p' "$SCRATCH/reader.out" | head -1)
-      count=$(grep -c '^claim|' "$SCRATCH/reader.out" 2>/dev/null) || count=0
+      count=$(trap exit ERR; grep -c '^claim|' "$SCRATCH/reader.out" 2>/dev/null) || count=0
       count=${count:-0}
       if [ -n "$end" ] && [ "$end" = "$count" ]; then
         PROBE_READ="$SCRATCH/reader.out"
@@ -927,7 +927,7 @@ judge_u1() {
   # would append a second 0 and the count would read `0\n0`: the test below would
   # then fail on a non-integer and a token with no claims at all would pass as
   # "nothing in it is the execution's".
-  count=$(grep -c '^' "$SCRATCH/claims" 2>/dev/null) || count=0
+  count=$(trap exit ERR; grep -c '^' "$SCRATCH/claims" 2>/dev/null) || count=0
   count=${count:-0}
   if [ "$count" -lt 3 ]; then
     fact claims FAIL "the execution's identity token answered with $count claim(s) — too few to be a Google ID token — so nothing is judged about what it carries (the probe's own lines are in this run's log read)"
@@ -1066,7 +1066,7 @@ judge_u3() {
   python3 "$SCRATCH/mint.py" claims "$SIGNER" "$U3_UID" "$SCRATCH/signjwt-body.json" \
     || stop "the signJwt body could not be written, so nothing was signed"
   local code=""
-  if ! code=$(curl -sS --max-time "$CURL_SECONDS" -X POST \
+  if ! code=$(trap exit ERR; curl -sS --max-time "$CURL_SECONDS" -X POST \
     -H 'Content-Type: application/json' --config "$AUTH_CONF" \
     -d "@$SCRATCH/signjwt-body.json" -o "$SCRATCH/signjwt.json" -w '%{http_code}' \
     "$IAMCRED_URL/$SIGNER:signJwt" 2>"$SCRATCH/signjwt.err"); then
@@ -1139,7 +1139,7 @@ exchange() { # exchange N
   # `200{…the keyless transfer's error…}403` rather than one answer. The keyless
   # second transfer is also the one thing this check must not make: the exchange
   # is addressed with the web API key or it is not measured.
-  if ! code=$(curl -sS --max-time "$CURL_SECONDS" -X POST \
+  if ! code=$(trap exit ERR; curl -sS --max-time "$CURL_SECONDS" -X POST \
     -H 'Content-Type: application/json' --config "$SCRATCH/u3.conf" \
     -d "@$SCRATCH/signin-body.json" -o "$SCRATCH/signin.$n.json" -w '%{http_code}' \
     2>"$SCRATCH/signin.$n.err"); then
@@ -1248,7 +1248,7 @@ restore_auth_user() {
   fi
   local code=""
   (umask 077 && printf '{"localId":"%s"}\n' "$U3_UID" >"$SCRATCH/auth-delete-body.json") || true
-  if ! code=$(curl -sS --max-time "$CURL_SECONDS" -X POST \
+  if ! code=$(trap exit ERR; curl -sS --max-time "$CURL_SECONDS" -X POST \
     -H 'Content-Type: application/json' --config "$AUTH_CONF" \
     -d "@$SCRATCH/auth-delete-body.json" -o "$SCRATCH/auth-delete.json" -w '%{http_code}' \
     "$TOOLKIT_BASE/projects/$FP/accounts:delete" 2>"$SCRATCH/auth-delete.err"); then
@@ -1265,7 +1265,7 @@ restore_auth_user() {
   # counted as the empty user list — a row that reports "gone" off a call that
   # never answered.
   (umask 077 && printf '{"localId":["%s"]}\n' "$U3_UID" >"$SCRATCH/auth-lookup-body.json") || true
-  if ! code=$(curl -sS --max-time "$CURL_SECONDS" -X POST \
+  if ! code=$(trap exit ERR; curl -sS --max-time "$CURL_SECONDS" -X POST \
     -H 'Content-Type: application/json' --config "$AUTH_CONF" \
     -d "@$SCRATCH/auth-lookup-body.json" -o "$SCRATCH/auth-lookup.json" -w '%{http_code}' \
     "$TOOLKIT_BASE/projects/$FP/accounts:lookup" 2>"$SCRATCH/auth-lookup.err"); then
@@ -1277,7 +1277,7 @@ restore_auth_user() {
     return 0
   fi
   local left
-  left=$(python3 - "$SCRATCH/auth-lookup.json" <<'PY'
+  left=$(trap exit ERR; python3 - "$SCRATCH/auth-lookup.json" <<'PY'
 import json
 import sys
 

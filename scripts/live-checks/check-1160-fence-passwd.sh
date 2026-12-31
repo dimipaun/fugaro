@@ -413,11 +413,11 @@ step_checkout() {
   CHECKOUT=$(cd "$top" && pwd)
   [ -f "$CHECKOUT/fugaro.yaml" ] || stop "$CHECKOUT carries no fugaro.yaml, so it is not a repository a run goes out on: point --checkout at the checkout of the repository this check is about"
   local url rc=0
-  url=$(git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || rc=$?
+  url=$(trap exit ERR; git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || rc=$?
   [ "$rc" = 0 ] && [ -n "$url" ] ||
     stop "$CHECKOUT has no 'origin' remote, so this check cannot name the repository the run it launches is charged to (fugaro run resolves it from the same remote)"
   local rc2=0
-  REPO_NAME=$(repo_of "$url") || rc2=$?
+  REPO_NAME=$(trap exit ERR; repo_of "$url") || rc2=$?
   [ "$rc2" = 0 ] && [ -n "$REPO_NAME" ] ||
     stop "the origin remote of $CHECKOUT ($url) does not name a repository this check can read as owner/name"
   fact checkout PASS "$CHECKOUT is a git work tree carrying the fugaro.yaml the run goes out on, and its origin remote names ${REPO_NAME}"
@@ -443,7 +443,7 @@ step_installation() {
   local rc=0
   (cd "$CHECKOUT" && "$FUGARO_BIN" doctor --json) >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" || rc=$?
   local facts rc2=0
-  facts=$(doctor_facts "$SCRATCH/doctor.json") || rc2=$?
+  facts=$(trap exit ERR; doctor_facts "$SCRATCH/doctor.json") || rc2=$?
   if { [ "$rc" != 0 ] && [ "$rc" != 1 ]; } || [ "$rc2" = 1 ]; then
     stop "fugaro doctor --json failed in $CHECKOUT (exit $rc): $(head -c 300 "$SCRATCH/doctor.err" | oneline) — every read below is scoped to the project and region it names"
   fi
@@ -553,7 +553,7 @@ PY
 
 step_build() {
   local rc=0 lines
-  lines=$(record_builds "$SCRATCH/record.json") || rc=$?
+  lines=$(trap exit ERR; record_builds "$SCRATCH/record.json") || rc=$?
   if [ "$rc" != 0 ]; then
     unmeasured build "the run's record is not a JSON document this check can read as a run record: $SCRATCH/record.json"
     stop "the record could not be read as a record"

@@ -360,7 +360,7 @@ func TestDocsCheck96IsWrittenAndSaysWhatIsNotYetTrue(t *testing.T) {
 	if !strings.Contains(check, "it compares only two counts it actually read") {
 		t.Errorf("docs/gcp-live-checklist.md's Check 96 no longer says the `front-end` row compares two counts it actually read: the equality test over two counts that were never taken is true, so the row would record a PASS about the service's log from a document it could not parse")
 	}
-	if body := check96ShellFunc(t, readRepoFile(t, check96Script), "audit_lines() {"); !strings.Contains(body, `ans=$(reader count <"$SCRATCH/audit-count.json") || return 1`) || !strings.Contains(body, "[ -n \"$lines\" ] || return 1") {
+	if body := check96ShellFunc(t, readRepoFile(t, check96Script), "audit_lines() {"); !strings.Contains(body, `ans=$(trap exit ERR; reader count <"$SCRATCH/audit-count.json") || return 1`) || !strings.Contains(body, "[ -n \"$lines\" ] || return 1") {
 		t.Errorf("scripts/live-checks/check96.sh's `audit_lines` no longer checks the count it hands out (%q): the counts this row compares are taken through `field_of`, whose pipeline succeeds on empty input, so an unread log gives two empty counts that compare equal and the row PASSes on a log it never read", strings.TrimSpace(body))
 	}
 	if body := check96ShellFunc(t, readRepoFile(t, check96Script), "step_front_end() {"); !strings.Contains(body, `reader refusal <"$SCRATCH/noident.json"`) || !strings.Contains(body, "BY THE SERVICE") {
@@ -442,7 +442,7 @@ func TestDocsCheck96IsWrittenAndSaysWhatIsNotYetTrue(t *testing.T) {
 	if !strings.Contains(check, "A repository with **several** jobs of its own") {
 		t.Errorf("docs/gcp-live-checklist.md's Check 96 no longer says a repository with several jobs of its own is neither read nor fallen back from: one job per workflow, and the row that reports one of them would report an account, an environment and a mint that are not the repository's")
 	}
-	if body := check96ShellFunc(t, readRepoFile(t, check96Script), "step_job() {"); !strings.Contains(body, `0)`) || !strings.Contains(body, `answer=$(reader projectjob`) || !strings.Contains(body, `stop "the sandbox repository $REPO has $found jobs of its own in $P/$REGION`) {
+	if body := check96ShellFunc(t, readRepoFile(t, check96Script), "step_job() {"); !strings.Contains(body, `0)`) || !strings.Contains(body, `answer=$(trap exit ERR; reader projectjob`) || !strings.Contains(body, `stop "the sandbox repository $REPO has $found jobs of its own in $P/$REGION`) {
 		t.Errorf("scripts/live-checks/check96.sh's `step_job` no longer tells no job of the repository's own from several (%q): the fallback to the installation's shared project job is for none, and a repository with several jobs has one per workflow, so falling back there reads the wrong account, the wrong environment and the wrong mint", strings.TrimSpace(body))
 	}
 	if body := check96PythonFunc(t, readRepoFile(t, check96Script), "def cmd_jobs("); !strings.Contains(body, `print("found=%d" % len(found))`) {

@@ -46,6 +46,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -272,12 +274,12 @@ func textDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug strin
 	since := now.Add(-runInFlightWindow)
 	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: since, warn: warn, noCache: true, noPauses: true}, now)
 	if err != nil {
-		fmt.Fprintf(warn, "fugaro: warning: could not check whether this task is already running, so launching anyway: %s\n", oneLine(strings.TrimSpace(err.Error())))
+		warnUnchecked(warn, "launching without the running-task check", err)
 		return nil
 	}
-	older, err := pausedBefore(ctx, env, slug, since, now, warn)
+	older, err := pausedBefore(ctx, env, slug, since, now, resumers, warn)
 	if err != nil {
-		fmt.Fprintf(warn, "fugaro: warning: could not check older paused runs for this task: %s\n", oneLine(strings.TrimSpace(err.Error())))
+		warnUnchecked(warn, "older paused runs not all checked for this task", err)
 	}
 	rows = append(rows, older...)
 	pauses := pauseFactsFor(ctx, env, func(format string, a ...any) { fmt.Fprintf(warn, format, a...) })
@@ -310,7 +312,7 @@ func textDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug strin
 		newest = &rows[i]
 	}
 	if newest == nil && unread != nil {
-		fmt.Fprintf(warn, "fugaro: warning: could not compare this task with every run still going: %s\n", oneLine(unread.Error()))
+		warnUnchecked(warn, "this task not compared with every running one", unread)
 	}
 	if newest == nil {
 		return nil
@@ -323,13 +325,43 @@ func textDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug strin
 	return userErr("%s; to launch it again: --allow-duplicate", what)
 }
 
+// warnUnchecked is one line: what was not checked, and err.
+func warnUnchecked(warn io.Writer, what string, err error) {
+	fmt.Fprintln(warn, lineWithCause("fugaro: warning: "+what+": ", err))
+}
+
+// missingPermission is the part of a Google refusal that names its cause. It
+// stands in the middle of the text.
+var missingPermission = regexp.MustCompile(`does not have [\w.]+ access|Permission '[\w.]+' denied`)
+
+// lineWithCause is head and err on one line of at most 140 characters. head is a
+// short fixed text. A long err keeps its start, and the permission it says is
+// missing or else its end: its cause is in one of them.
+func lineWithCause(head string, err error) string {
+	text := oneLine(strings.TrimSpace(err.Error()))
+	msg, room := []rune(text), 140-len([]rune(head))
+	if len(msg) <= room {
+		return head + text
+	}
+	start := len(msg) - (room-1)/2
+	tail := msg[start:]
+	if at := missingPermission.FindStringIndex(text); at != nil && at[1]-at[0] < room {
+		tail, start = []rune(text[at[0]:at[1]]), len([]rune(text[:at[0]]))
+	}
+	return head + string(msg[:min(start, room-1-len(tail))]) + "…" + string(tail)
+}
+
 // pausedBefore is slug's runs minted before since that a pause may still hold,
 // found from the pauses the service recorded rather than from the history. A
 // node is never deleted, so only a pause due after since counts: whatever
-// resumed one was minted after that too, and is among the window's own runs.
+// resumed one was minted after that too, and is among the window's own runs, so
+// resumers names it. The error is the first run that could not be read; the rows
+// are every other one's.
 //
 // shortcut: a pause overdue by more than the window is missed; doctor names it.
-func pausedBefore(ctx context.Context, env *cloudEnv, slug string, since, now time.Time, warn io.Writer) ([]runview.Row, error) {
+// shortcut: it fetches the repository's whole pause history, which nothing prunes;
+// query by resume_at if a launch gets slow.
+func pausedBefore(ctx context.Context, env *cloudEnv, slug string, since, now time.Time, resumers map[string]string, warn io.Writer) ([]runview.Row, error) {
 	_, db, err := budgetDBFor(ctx, env.lc)
 	if err != nil {
 		return nil, err
@@ -339,25 +371,30 @@ func pausedBefore(ctx context.Context, env *cloudEnv, slug string, since, now ti
 		return nil, err
 	}
 	var rows []runview.Row
-	for key, raw := range nodes {
-		node, err := runstore.ParsePauseNode(raw)
-		if err != nil || node.Cancelled || time.UnixMilli(node.ResumeAt).Before(since) {
+	var unread error
+	// In order, so that the run the error names is the same one each time.
+	for _, key := range slices.Sorted(maps.Keys(nodes)) {
+		raw := nodes[key]
+		// A node that decodes but is not valid still counts: pauseNode counts it
+		// as standing too.
+		node, _ := runstore.ParsePauseNode(raw)
+		if node == nil || node.Cancelled || time.UnixMilli(node.ResumeAt).Before(since) {
 			continue
 		}
 		run, err := budget.Unkey(key)
-		if err != nil {
+		if err != nil || resumers[pauseRowKey(slug, run)] != "" {
 			continue
 		}
 		if minted, err := runstore.RunTime(run); err != nil || !minted.Before(since) {
 			continue
 		}
 		got, err := loadRows(ctx, env, lsFilter{runRef: slug + "/" + run, warn: warn, noCache: true, noPauses: true}, now)
-		if err != nil {
-			return rows, err
+		if err != nil && unread == nil {
+			unread = fmt.Errorf("run %s: %w", task.ShortRun(run), err)
 		}
 		rows = append(rows, got...)
 	}
-	return rows, nil
+	return rows, unread
 }
 
 // abShadow reports whether a task is an A/B pair's challenger: it never opens a
@@ -387,7 +424,7 @@ func findPlanTaskDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, sl
 	// resolvePR make, over the one repository this launch resolved.
 	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-followUpLookback), warn: warn, noCache: true}, now)
 	if err != nil {
-		warnDuplicateLookup(warn, err, o.planTask)
+		warnUnchecked(warn, "launching without the plan-task duplicate check", err)
 		return duplicateOf{}, false
 	}
 	// The pull request's state comes from the rows themselves, exactly as a
@@ -478,12 +515,4 @@ func liveStatus(s string) bool {
 		return true
 	}
 	return false
-}
-
-// warnDuplicateLookup is the one line a launch prints when the check could not
-// run: the launch goes ahead, and the warning says so plainly rather than
-// leaving the user to think the task was checked.
-func warnDuplicateLookup(warn io.Writer, err error, planTask string) {
-	fmt.Fprintf(warn, "fugaro: warning: could not check whether plan task %s is already being worked on: %s; launching without that check, so the task may already have a run or a pull request\n",
-		oneLine(planTask), oneLine(strings.TrimSpace(err.Error())))
 }

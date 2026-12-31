@@ -338,3 +338,29 @@ func TestFieldUncutIsFieldWithoutTheCut(t *testing.T) {
 		}
 	}
 }
+
+func TestMultiLineKeepsOnlyWhatJoinsEmoji(t *testing.T) {
+	const zwj, vs = "\u200d", "\ufe0f"
+	for in, want := range map[string]string{
+		"👩🏽" + zwj + "💻":           "👩🏽" + zwj + "💻",
+		"❤" + vs + zwj + "🔥":       "❤" + vs + zwj + "🔥",
+		"🤷" + zwj + "♀" + vs + ".": "🤷" + zwj + "♀" + vs + ".",
+		"a" + zwj + "b" + vs:       "a?b?",
+		"👩" + zwj + "b":            "👩?b",
+		"👩" + zwj + zwj + "💻":      "👩??💻",
+		"👩" + vs + vs + zwj:        "👩" + vs + "??",
+		zwj + "💻":                  "?💻",
+		"👩\u200b💻\ufe01":           "👩?💻?",
+		"⏱" + vs + "ℹ" + vs + "▶" + vs + "↩" + vs + "⤴" + vs + "©" + vs: "⏱" + vs + "ℹ" + vs + "▶" + vs + "↩" + vs + "⤴" + vs + "©" + vs,
+		"1" + vs + "\u20e3#" + vs + "\u20e3":                            "1" + vs + "\u20e3#" + vs + "\u20e3",
+		"1" + vs + "2+" + vs + "a" + vs + "\u20e3":                      "1?2+?a?\u20e3",
+		"1" + vs + vs + "\u20e3▶" + vs + vs + "▶" + zwj + "▶":           "1??\u20e3▶" + vs + "?▶?▶",
+	} {
+		if got := MultiLine(in); got != want {
+			t.Errorf("MultiLine(%+q) = %+q, want %+q", in, got, want)
+		}
+	}
+	if got := OneLine("👩" + zwj + "💻"); got != "👩?💻" {
+		t.Errorf("OneLine = %+q", got)
+	}
+}

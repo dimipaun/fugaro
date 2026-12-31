@@ -618,7 +618,7 @@ step_mine_online() { # KEY
 # about the permission and stops the run rather than being recorded as one.
 store_probe() { # KEY PREFIX
   local key=$1 prefix=$2 out st=0 entries
-  out=$(gcloud storage ls --project="$P" "gs://$B/$prefix" 2>&1) || st=$?
+  out=$(trap exit ERR; gcloud storage ls --project="$P" "gs://$B/$prefix" 2>&1) || st=$?
   if [ "$st" -eq 0 ]; then
     entries=$(printf '%s' "$out" | grep -c . || true)
     fact "$key" PASS "the signed-in login may list gs://$B/$prefix (${entries:-0} name(s) came back) — the PARENT of the prefix \`mine\`'s own reader lists, issues/reporters/<digest>/ and issues/occurrences/<NNNN>/<digest>/, so this listing is one path segment above the reader's own and asks GCS for the same storage.objects.list on the bucket"
@@ -684,7 +684,7 @@ record_read() { # KEY
     # recorded as a store that holds no record. Collapsing all three into the
     # empty string is what would report exit 0 on an unmeasured half of U1, with
     # a statement about the store that no call established.
-    names=$(gcloud storage ls --project="$P" "gs://$B/issues/records/" 2>&1) || lst=$?
+    names=$(trap exit ERR; gcloud storage ls --project="$P" "gs://$B/issues/records/" 2>&1) || lst=$?
     if [ "$lst" -ne 0 ] && denial_is_permission "$names"; then
       fact "$key" FAIL "the signed-in login may NOT list gs://$B/issues/records/: gcloud refused it (gcloud's own words: $(bounded "$names" 400)). No row of the document carried a number this check could name a record with — a store whose rows are all this machine's own has none — so that listing was the only way to pick a record, and nothing under issues/records/ was read at all: U1's read half is a login that cannot reach the store's records"
       return 0
@@ -702,7 +702,7 @@ record_read() { # KEY
     return 0
   fi
   object=$(printf '%04d' "$number")
-  out=$(gcloud storage cat --project="$P" "gs://$B/issues/records/$object" 2>&1) || st=$?
+  out=$(trap exit ERR; gcloud storage cat --project="$P" "gs://$B/issues/records/$object" 2>&1) || st=$?
   if [ "$st" -eq 0 ] && [ -n "$out" ]; then
     fact "$key" PASS "the signed-in login read gs://$B/issues/records/$object ($(printf '%s' "$out" | wc -c | tr -d ' ') byte(s)), which is the key the store writes (issues/records/%04d) and what \`mine\` reads to build a row"
     return 0

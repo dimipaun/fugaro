@@ -406,8 +406,8 @@ func (r *run) pushCheckpoint(ctx context.Context, sha string) error {
 	// finalize's guard over the range this push adds: the same two bounds
 	// (checkpointSince and the bases the run works from), so a checkpoint is
 	// refused exactly when the push it makes would be.
-	if rej := r.workflowGuardAt(ctx, r.checkpointSince(), sha); rej != nil {
-		return rej // no network call for a push GitHub is sure to refuse
+	if err := r.workflowGuardAt(ctx, r.checkpointSince(), sha); err != nil {
+		return err // no network call for a push GitHub is sure to refuse
 	}
 	pctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()

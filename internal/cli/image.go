@@ -443,7 +443,7 @@ func printImageResult(w io.Writer, res *image.LocalResult, asJSON bool) error {
 const imageKeyFlag = "key"
 
 func newImageRenderCmd() *cobra.Command {
-	var workflow, cloudOutputs, reposBucket, reposSlug, key string
+	var workflow, cloudOutputs, key string
 	cmd := &cobra.Command{
 		Use:   "render",
 		Short: "Print the Dockerfile that builds the workflow's derived image",
@@ -452,21 +452,8 @@ func newImageRenderCmd() *cobra.Command {
 			"is the Dockerfile itself, not a report about one.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var o layerOptions
-			if reposBucket != "" {
-				data, err := readReposCopy(cmd.Context(), reposBucket, reposSlug)
-				if err != nil {
-					return err
-				}
-				if data == nil {
-					fmt.Fprintf(cmd.ErrOrStderr(), "no repo settings copy for %s: building without it\n", reposSlug)
-				} else {
-					o = layerOptions{Data: data, Where: reposBucket + "/" + config.ReposCopyKey(reposSlug)}
-				}
-			}
-			o.Lenient = true
 			lc := selectedProjectConfig(cmd.Context())
-			root, rf, err := loadCheckoutResolved(cmd.Context(), "", lc, o)
+			root, rf, err := loadCheckoutResolved(cmd.Context(), "", lc, layerOptions{Lenient: true})
 			if err != nil {
 				return err
 			}
@@ -494,12 +481,8 @@ func newImageRenderCmd() *cobra.Command {
 	cmd.Flags().StringVar(&workflow, "workflow", "", "workflow to render; optional when fugaro.yaml defines one")
 	cmd.Flags().StringVar(&cloudOutputs, "cloud-outputs", "", "also write, into this directory, what the Cloud Build steps after render need (used by the image build)")
 	_ = cmd.Flags().MarkHidden("cloud-outputs")
-	cmd.Flags().StringVar(&reposBucket, "repos-bucket", "", "the runs bucket holding the repository's copy of the repo settings (used by the image build)")
-	cmd.Flags().StringVar(&reposSlug, "repos-slug", "", "the repository's storage slug (used by the image build)")
 	cmd.Flags().StringVar(&key, imageKeyFlag, "", "the normalised dependency-set key the operator's machine computed, which the record writes as it was given it (used by the image build)")
-	for _, n := range []string{"repos-bucket", "repos-slug", imageKeyFlag} {
-		_ = cmd.Flags().MarkHidden(n)
-	}
+	_ = cmd.Flags().MarkHidden(imageKeyFlag)
 	return cmd
 }
 

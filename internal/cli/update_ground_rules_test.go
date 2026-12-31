@@ -103,7 +103,7 @@ func TestGroundRulesUpdateEndToEnd(t *testing.T) {
 		// and its root left exactly as it is -- and the run finishes untouched.
 		job := enrolledJobName(r.slug[sibling])
 		want := "note: " + sibling + "'s own root is not retired here: a run is executing on " + job +
-			"; a later update retires it once that run has finished"
+			"; run `fugaro update` after that run ends"
 		if !strings.Contains(out, want) {
 			t.Errorf("the run does not defer %s's root:\n  want %q\n%s", sibling, want, out)
 		}
@@ -136,7 +136,7 @@ func TestGroundRulesUpdateEndToEnd(t *testing.T) {
 		// The in-flight root is the one root the session leaves, in the words
 		// of noteRootRetireHold.
 		want := "note: " + sibling + "'s own root is not retired here: a run is executing on " + job +
-			"; a later update retires it once that run has finished"
+			"; run `fugaro update` after that run ends"
 		if !strings.Contains(out, want) {
 			t.Errorf("the agent's update does not defer %s's root:\n  want %q\n%s", sibling, want, out)
 		}

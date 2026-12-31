@@ -230,8 +230,7 @@ func TestMain(m *testing.M) {
 	repoImagesOff = false
 	// D2313's door (config.RepoSecretsOff) is the third of these, and the one
 	// this package reaches into another one to open: a repository's `secrets:`
-	// is disabled for now, so the repository-scope store answers a notice and
-	// the workflow secrets record names no repository-level container, and the
+	// is disabled for now, so the repository-scope store answers a notice, and the
 	// tests of that machinery -- every one still in the tree because the ruling
 	// keeps the code -- drive it with the door open. Read before it is opened
 	// for the same reason as the two above.

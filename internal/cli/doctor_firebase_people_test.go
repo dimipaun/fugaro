@@ -99,11 +99,13 @@ func TestDoctorNamesAGroupWithoutTheFirebaseRoles(t *testing.T) {
 
 	grant("group:devs@example.com")
 	got := doctorFirebasePeople(t.Context(), lc, c)
-	if len(got) != 1 || got[0].OK || got[0].Severity != "info" || !strings.HasPrefix(got[0].Problem, "group:leads@example.com ") || !strings.Contains(got[0].Problem, "may be out of date") {
+	if len(got) != 1 || got[0].OK || got[0].Severity != "info" || got[0].unread || !strings.HasSuffix(got[0].Problem, " proj-1234: group:leads@example.com") || !strings.Contains(got[0].Problem, "may be out of date") {
 		t.Fatalf("a group of this machine's lists short of the roles: %+v", got)
 	}
 	if title := doctorShortProblem(got[0]); title != got[0].Problem {
 		t.Errorf("the title %q claims more than the finding", title)
+	} else if screen := doctorTitle(title, doctorTitleRoom(got[0].ID)); !strings.Contains(screen, "may be out of date") {
+		t.Errorf("the screen cuts the caveat: %q", screen)
 	}
 	grant("group:devs@example.com", "group:leads@example.com")
 	if got = doctorFirebasePeople(t.Context(), lc, c); len(got) != 1 || !got[0].OK {
@@ -118,7 +120,7 @@ func TestDoctorFirebasePeopleWithoutADatabaseURL(t *testing.T) {
 	}
 	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Budget: &localcfg.Budget{FirebaseProject: "fire-1234"}}
 	got := doctorFirebasePeople(t.Context(), lc, c)
-	if len(got) != 1 || got[0].OK || got[0].Severity != "info" || !strings.Contains(got[0].Problem, "budget.rtdb_url") || !strings.Contains(got[0].Fix, "fugaro update --firebase-project fire-1234") {
+	if len(got) != 1 || got[0].OK || got[0].Severity != "info" || !strings.Contains(got[0].Problem, "budget.rtdb_url") || !strings.HasSuffix(got[0].Fix, " fugaro update") {
 		t.Errorf("a Firebase project with no database URL: %+v", got)
 	}
 }

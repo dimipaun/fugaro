@@ -10,6 +10,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -419,6 +420,16 @@ func TestAccountsRmDeletesNothingOnALateRefusal(t *testing.T) {
 		r, id := accountsRmLateRig(t, poolCheckLocal)
 		accountsRmConflict(t)
 		accountsRmRefusedWhole(t, r, id, "another publisher changed")
+	})
+	t.Run("a published service address that is not this installation's", func(t *testing.T) {
+		typed(t)
+		r, id := accountsRmLateRig(t, poolCheckLocal)
+		old := accountsRmDocDryRun
+		t.Cleanup(func() { accountsRmDocDryRun = old })
+		accountsRmDocDryRun = func(context.Context, *localcfg.Config, projectPublishOptions) (projectPublishResult, error) {
+			return projectPublishResult{Refused: errors.New("nothing was published: the shared config names another service")}, nil
+		}
+		accountsRmRefusedWhole(t, r, id, "the shared config names another service")
 	})
 	t.Run("an install that would be refused", func(t *testing.T) {
 		typed(t)

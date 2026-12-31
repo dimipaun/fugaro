@@ -637,11 +637,11 @@ step_checkout() {
   # where `fugaro run` reads it too. Without it the cap row below could read
   # another repository's cap and call it this one's.
   local url rc=0
-  url=$(git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || rc=$?
+  url=$(trap exit ERR; git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || rc=$?
   [ "$rc" = 0 ] && [ -n "$url" ] ||
     stop "$CHECKOUT has no 'origin' remote, so this check cannot name the repository whose caps the runs it launches are charged to (fugaro run resolves it from the same remote). Run it in the checkout of the repository this check is about"
   local rc2=0
-  REPO_NAME=$(repo_of "$url") || rc2=$?
+  REPO_NAME=$(trap exit ERR; repo_of "$url") || rc2=$?
   [ "$rc2" = 0 ] && [ -n "$REPO_NAME" ] ||
     stop "the origin remote of $CHECKOUT ($url) does not name a repository this check can read as owner/name"
   fact checkout PASS "$CHECKOUT is a git work tree carrying the fugaro.yaml the runs go out on, and its origin remote names ${REPO_NAME}: the runs below are charged to that repository and the cap row reads ITS per-run cap"
@@ -652,7 +652,7 @@ step_installation() {
   local rc=0
   (cd "$CHECKOUT" && "$FUGARO_BIN" doctor --json) >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" || rc=$?
   local facts rc2=0
-  facts=$(doctor_facts "$SCRATCH/doctor.json") || rc2=$?
+  facts=$(trap exit ERR; doctor_facts "$SCRATCH/doctor.json") || rc2=$?
   if { [ "$rc" != 0 ] && [ "$rc" != 1 ]; } || [ "$rc2" = 1 ]; then
     stop "fugaro doctor --json failed in $CHECKOUT (exit $rc): $(head -c 300 "$SCRATCH/doctor.err" | oneline) — every call below is scoped to the project and region it names, and a checkout whose installation cannot be read is not one this check can measure"
   fi
@@ -709,7 +709,7 @@ step_mode() {
   # here is ITS cap: without it a multi-repository installation's first capped row
   # would be reported as this repository's and the R17 gate would pass falsely.
   local cap rc2=0
-  cap=$(python3 - "$SCRATCH/budget.json" <<'PY'
+  cap=$(trap exit ERR; python3 - "$SCRATCH/budget.json" <<'PY'
 import json, sys
 try:
     doc = json.load(open(sys.argv[1]))
@@ -757,7 +757,7 @@ step_mapped() {
     stop "fugaro routing ls --json failed in $CHECKOUT (exit $rc): $(head -c 300 "$SCRATCH/table.err" | oneline) — release 1's table is what this check reads the models out of. Is the installed fugaro the release `fugaro update` brought?"
   fi
   local rows rc2=0
-  rows=$(table_map "$SCRATCH/table.json" "$MODEL") || rc2=$?
+  rows=$(trap exit ERR; table_map "$SCRATCH/table.json" "$MODEL") || rc2=$?
   [ "$rc2" = 0 ] || stop "fugaro routing ls --json printed something this check cannot read as a table: $SCRATCH/table.json (C1's shape: entries with a match and a chain of sources)"
   if [ "$rows" = "nomatch" ]; then
     stop "no entry of the table matches ${MODEL} (fugaro routing ls --json listed the entries above): R1 refuses a model no entry matches, so there is no chain to measure — point --model at a model the table routes, or drop --model and every model the table routes to Vertex is measured"
@@ -852,7 +852,7 @@ step_jobs() {
     stop "gcloud run jobs list failed in ${GCP_PROJECT}/${REGION} (exit $rc): $(head -c 300 "$SCRATCH/jobs.err" | oneline) — the job's account is the identity a call from inside a job carries, and this check probes it"
   fi
   local rows rc2=0
-  rows=$(jobs_list "$SCRATCH/jobs.json") || rc2=$?
+  rows=$(trap exit ERR; jobs_list "$SCRATCH/jobs.json") || rc2=$?
   [ "$rc2" = 0 ] || stop "gcloud run jobs list printed something this check cannot read as a job list: $SCRATCH/jobs.json"
   JOBS=""
   local line name sa list=""
@@ -894,7 +894,7 @@ step_token() {
     sa=${line#*|}
     i=$((i + 1))
     local tok rc=0
-    tok=$(gcloud auth print-access-token --impersonate-service-account="$sa" --quiet 2>"$SCRATCH/token-$i.err") || rc=$?
+    tok=$(trap exit ERR; gcloud auth print-access-token --impersonate-service-account="$sa" --quiet 2>"$SCRATCH/token-$i.err") || rc=$?
     if [ "$rc" != 0 ] || [ -z "$tok" ]; then
       err="the account ${sa} (job ${name}): $(head -c 300 "$SCRATCH/token-$i.err" | oneline)"
       unmeasured token "a token for a job's own account could not be minted, so the call from inside a job was never made and the refusal is NOT measured — ${err}. The caller needs iam.serviceAccounts.getAccessToken on that account: grant yourself roles/iam.serviceAccountTokenCreator on it (gcloud iam service-accounts add-iam-policy-binding ${sa} --member=user:<you> --role=roles/iam.serviceAccountTokenCreator), or run this check with --job naming a job whose account you may impersonate"
@@ -1084,7 +1084,7 @@ TASK
         answered=yes
         local prc=0
         local got
-        got=$(python3 - "$SCRATCH/runs.json" "$id2" <<'PY'
+        got=$(trap exit ERR; python3 - "$SCRATCH/runs.json" "$id2" <<'PY'
 import json, sys
 try:
     doc = json.load(open(sys.argv[1]))
@@ -1149,7 +1149,7 @@ step_served() {
   while IFS='|' read -r model id ref outcome; do
     [ -n "$id" ] || continue
     local rc=0 facts
-    facts=$(record_facts "$SCRATCH/record-${id}.json") || rc=$?
+    facts=$(trap exit ERR; record_facts "$SCRATCH/record-${id}.json") || rc=$?
     if [ "$rc" != 0 ]; then
       unmeasured served "the run ${id}'s record is not a JSON document this check can read as a run record: $SCRATCH/record-${id}.json"
       stop "a record could not be read as a record"
@@ -1182,7 +1182,7 @@ step_priced() {
   while IFS='|' read -r model id ref outcome; do
     [ -n "$id" ] || continue
     local facts
-    facts=$(record_facts "$SCRATCH/record-${id}.json") || true
+    facts=$(trap exit ERR; record_facts "$SCRATCH/record-${id}.json") || true
     local money="" notional="" source="" total="" tag sname smodel usd notion kind sname2
     while IFS='|' read -r tag sname smodel usd notion kind sname2; do
       [ "$tag" = "stage" ] || continue
@@ -1213,7 +1213,7 @@ step_settled() {
   while IFS='|' read -r model id ref outcome; do
     [ -n "$id" ] || continue
     local facts
-    facts=$(record_facts "$SCRATCH/record-${id}.json") || true
+    facts=$(trap exit ERR; record_facts "$SCRATCH/record-${id}.json") || true
     local total cap mode
     total=$(printf '%s\n' "$facts" | sed -n 's/^cost|[^|]*|[^|]*|\([^|]*\)|.*/\1/p' | head -n 1)
     cap=$(printf '%s\n' "$facts" | sed -n 's/^policy|\([^|]*\)|.*/\1/p' | head -n 1)

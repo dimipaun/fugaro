@@ -359,8 +359,10 @@ func (e *mailboxKeyWrong) Error() string { return e.why }
 
 // adoptMailboxKey has the service's own apply import the consumer's key where the
 // state does not hold it: a retired orchestrator left it out, an update was cut off
-// after creating it, or the state was lost. Cloud KMS deletes neither the ring nor
-// the key, so creating them again fails at every update.
+// after creating it, or the state was lost. Cloud KMS keeps both names for good, the
+// key's even after its delete, so creating them again fails at every update. With no
+// phones nothing calls this, but a lost state fails that update without it: discovery
+// does not adopt the credentials service or the orchestrator either.
 func (r *initRun) adoptMailboxKey(ctx context.Context, st *tf.State, wd *infra.Workdir, lc *localcfg.Config, im *infra.Imports) error {
 	if infra.MailboxKeyInState(st) {
 		return nil
@@ -428,7 +430,8 @@ func (r *initRun) mailboxKeyUnusable(k cloudMailboxKey) string {
 
 // checkMailboxGrants refuses a key that anyone but Fugaro's own signers may use. A
 // signer whose removal is recorded is a row an update had not yet deleted: the state
-// that named it is gone, so no later one will, and the owner is told.
+// that named it is gone, so no later one will, and the owner is told, once. The
+// row alone signs but does not deliver: that takes a right on the database as well.
 func (r *initRun) checkMailboxGrants(ctx context.Context, wd *infra.Workdir, lc *localcfg.Config, grants []mailboxGrant) error {
 	vars, err := wd.Vars()
 	if err != nil {

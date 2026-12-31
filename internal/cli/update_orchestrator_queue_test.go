@@ -17,6 +17,24 @@ import (
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
+// withQueuedCopy adds a queued item to a node, approved as its running one is:
+// of the two, only the queued one needs another approval after a move.
+func withQueuedCopy(t *testing.T, doc string) string {
+	t.Helper()
+	s, err := orchestrator.DecodeState([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := s.WorkItems[0]
+	w.ID, w.Phase, w.RunID, w.Attempts = "wi-2", orchestrator.PhaseQueued, "", 0
+	s.WorkItems = append(s.WorkItems, w)
+	raw, err := orchestrator.EncodeState(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
 // An installation of the release before #7364 has one queue. The update moves
 // it to the person who ran it, with a run of it in flight, and leaves a named
 // orchestrator and the shared backlog alone.
@@ -30,7 +48,7 @@ func TestUpdateMovesTheProjectsQueue(t *testing.T) {
 		}
 		r.db.Set(path, json.RawMessage(strings.Replace(doc, `"agent_id":"aurora"`, `"agent_id":"`+id+`"`, 1)))
 	}
-	old := residentNode(t, orchestratorTestNow, [2]string{"wi-1", residentLaunchRun})
+	old := withQueuedCopy(t, residentNode(t, orchestratorTestNow, [2]string{"wi-1", residentLaunchRun}))
 	state(orchestratorTestProject, old)
 	// Another approval: the same one in both would be a cut-off move's copy.
 	state(namedOrchestratorID, residentNode(t, orchestratorTestNow.Add(-time.Hour), [2]string{"wi-1", residentLaunchRun}))
@@ -38,7 +56,7 @@ func TestUpdateMovesTheProjectsQueue(t *testing.T) {
 	out := convergeOn(t, r, []string{"policy-rules-skew", "policy-older-than-binary", "repo-plugin-pin"})
 
 	const mine = orchestratorTestProject + "~test-example-com"
-	if !strings.Contains(out, "moved 1 item(s) from the project's old queue to yours ("+mine+")") ||
+	if !strings.Contains(out, "moved 2 item(s) from the project's old queue to yours ("+mine+")") ||
 		!strings.Contains(out, "1 of them were approved by somebody else") {
 		t.Errorf("the update does not say what moved:\n%s", out)
 	}
@@ -65,7 +83,7 @@ func TestUpdateMovesTheProjectsQueue(t *testing.T) {
 func TestUpdateFinishesAnotherPersonsMove(t *testing.T) {
 	r := newConvergeRig(t, v3Node(nil))
 	const theirs = orchestratorTestProject + "~them-example-com"
-	old := residentNode(t, orchestratorTestNow, [2]string{"wi-1", residentLaunchRun})
+	old := withQueuedCopy(t, residentNode(t, orchestratorTestNow, [2]string{"wi-1", residentLaunchRun}))
 	for _, id := range []string{orchestratorTestProject, theirs} {
 		path, err := orchestrator.PathState(id)
 		if err != nil {
@@ -76,7 +94,7 @@ func TestUpdateFinishesAnotherPersonsMove(t *testing.T) {
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "policy-older-than-binary", "repo-plugin-pin"})
 
-	if !strings.Contains(out, "moved 1 item(s) from the project's old queue to "+theirs+", where an earlier update was moving them") {
+	if !strings.Contains(out, "moved 2 item(s) from the project's old queue to "+theirs+", where an earlier update was moving them") {
 		t.Errorf("the update does not say where the queue went:\n%s", out)
 	}
 	if !strings.Contains(out, "1 of them wait: somebody else approved them, so that queue's owner must approve them again") {

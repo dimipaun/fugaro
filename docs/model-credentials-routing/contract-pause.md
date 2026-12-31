@@ -55,10 +55,10 @@ refuses the record rather than starting from what it finds.
 A reader that does not know the version it finds **ends with a named outcome and never guesses**
 (R18). The name is `runstore.ErrInvalidPause`, and the outcome is the resumed run's own: it ends,
 saying which version it could not read, and starts no stage afresh. The same direction covers a
-record whose shape this release does not know at all — both the record and the node decode
-strictly, so a member a release cannot place is refused rather than dropped (R25's rule for the
-policy, applied to the pause) — and a record whose members a reader acts on are not what the reader
-needs: no stage, no session, a session name that is not one, or a checkpoint that is not a full
+record whose shape this release does not know at all — it decodes strictly, so a member a release
+cannot place is refused rather than dropped (R25's rule for the policy, applied to the pause) — and a
+record whose members a reader acts on are not what the reader needs: no stage, no session, a
+session name that is not one, or a checkpoint that is not a full
 commit id (`runstore.PauseRecord`'s rule, asked by the writer and the reader alike). The
 checkpoint is the one member of the record the job's own agent chooses that reaches a git call:
 the resumed run checks that commit out, so a ref name, `HEAD` or an option-shaped value never
@@ -83,6 +83,9 @@ from the node instead.
 | `paused_seconds` | the chain's paused time so far, this pause included, in seconds |
 | `cancelled` | the mark that stops the pause ever being resumed |
 | `why` | the cause the service named for the suspension, when it named one (optionally, below) |
+
+A reader ignores a member it does not know, because the service that writes the node may be newer,
+and refuses a node whose known member has a bad value.
 
 **The launcher and the resume time are the service's own record and never the job's** (R8, D3189).
 The service resolves the launcher from the verified owner of the run's slip and the pool from its

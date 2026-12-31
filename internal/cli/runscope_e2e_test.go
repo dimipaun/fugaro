@@ -85,8 +85,8 @@ const (
 	rsE2EOtherEntry   = "other"
 
 	// rsE2EWorkflow is the workflow the run claims and rsE2EOtherWorkflow the
-	// sibling it does not: the record holds one variable under each, so which
-	// one answered is a comparison and not a story about a record's shape.
+	// sibling it does not: the file declares one variable under each, so which
+	// one answered is a comparison.
 	rsE2EWorkflow      = "web"
 	rsE2EOtherWorkflow = "nightly"
 	rsE2EEnv           = "DEPLOY_TOKEN"
@@ -208,6 +208,11 @@ func (b rsE2EBundle) Value(_ context.Context, secretID string) (string, bool, er
 	return v, ok, nil
 }
 
+func (b rsE2EBundle) Marked(_ context.Context, secretID string) (bool, error) {
+	_, ok := b.values[secretID]
+	return ok, nil
+}
+
 // rsE2EWorld is the fixture installation with the credentials service a
 // deployment would stand up in front of it: the fixture's own database, this
 // test's two signing keys, and the fakes for everything outside Fugaro.
@@ -223,14 +228,12 @@ type rsE2EWorld struct {
 	// values is the workflow secrets' containers and the value each holds,
 	// keyed by container ID. One container per (repository, workflow), so which
 	// repository and which workflow a value came out of is a fact about the
-	// value: a fixture where both repositories' records named one container
-	// could not tell "the run's own repository answered" from "any repository's
-	// record did".
+	// value.
 	values map[string]string
 }
 
 // rsE2EWorldUp stands the world up: the fixture, its published policy node, the
-// service, and the two records the runs are served out of.
+// service, and the record the runs are admitted by.
 func rsE2EWorldUp(t *testing.T) *rsE2EWorld {
 	t.Helper()
 	if _, found, err := projectpolicy.Decode([]byte(rsE2EPolicyNode())); err != nil || !found {
@@ -259,7 +262,7 @@ func rsE2EWorldUp(t *testing.T) *rsE2EWorld {
 		}
 	}
 	w.answer()
-	w.seedWorkflowSecrets(t)
+	w.allowWorkflowSecrets(t)
 	return w
 }
 
@@ -286,22 +289,23 @@ func (w *rsE2EWorld) answer() {
 		t.Fatalf("the fixture's credentials service's front door could not be built: %v", err)
 	}
 	srv, err := credsvc.NewServer(credsvc.Config{
-		Auth:            auth,
-		AuditLog:        slog.NewTextHandler(io.Discard, nil),
-		Bundles:         &credsvc.BundleLoader{Source: rsE2EBundle{doc: w.side.bundle(), values: w.values}},
-		Policy:          credsvc.RTDBPolicy{DB: w.db},
-		State:           &creds.RTDBStore{DB: w.db},
-		Kills:           credsvc.RTDBKills{DB: w.db},
-		Holds:           credsvc.RTDBHolds{DB: w.db},
-		DB:              w.db,
-		Probes:          w.db,
-		Signs:           w.db,
-		Slips:           &creds.RTDBStore{DB: w.db},
-		BuildPairs:      &creds.RTDBStore{DB: w.db},
-		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: w.db},
-		Client:          w.side.outside.client(),
-		GCPProject:      "proj-1234",
-		RunsBucket:      rsE2EBucket,
+		Auth:           auth,
+		AuditLog:       slog.NewTextHandler(io.Discard, nil),
+		Bundles:        &credsvc.BundleLoader{Source: rsE2EBundle{doc: w.side.bundle(), values: w.values}},
+		Policy:         credsvc.RTDBPolicy{DB: w.db},
+		State:          &creds.RTDBStore{DB: w.db},
+		Kills:          credsvc.RTDBKills{DB: w.db},
+		Holds:          credsvc.RTDBHolds{DB: w.db},
+		DB:             w.db,
+		Probes:         w.db,
+		Signs:          w.db,
+		Slips:          &creds.RTDBStore{DB: w.db},
+		BuildPairs:     &creds.RTDBStore{DB: w.db},
+		ProjectSecrets: credsvc.RTDBProjectSecrets{DB: w.db},
+		RepoFiles:      w,
+		Client:         w.side.outside.client(),
+		GCPProject:     "proj-1234",
+		RunsBucket:     rsE2EBucket,
 		StorageRoot: func(context.Context) (oauth2.TokenSource, error) {
 			return oauth2.StaticTokenSource(&oauth2.Token{
 				AccessToken: e2eValue(t, "the-credentials-account"),
@@ -324,10 +328,14 @@ func (w *rsE2EWorld) canonical(provider, repo string) string {
 func (w *rsE2EWorld) appSlug() string      { return w.slug(rsE2EAppProv, rsE2EAppRepo) }
 func (w *rsE2EWorld) appCanonical() string { return w.canonical(rsE2EAppProv, rsE2EAppRepo) }
 
-// container is one (repository, workflow)'s container ID: a name this test
-// derives from the two, in the grammar the route holds a record's entry to.
+// rsE2ESecretName is one (repository, workflow)'s logical secret name.
+func rsE2ESecretName(repo, workflow string) string {
+	return strings.ReplaceAll(repo, "/", "-") + "-" + workflow
+}
+
+// container is the project container that name builds.
 func (w *rsE2EWorld) container(provider, repo, workflow string) string {
-	return "fugaro-" + strings.ReplaceAll(repo, "/", "-") + "-" + workflow
+	return "fugaro_p_" + rsE2ESecretName(repo, workflow)
 }
 
 // value is the value one (repository, workflow)'s container holds.
@@ -335,26 +343,31 @@ func (w *rsE2EWorld) value(provider, repo, workflow string) string {
 	return w.values[w.container(provider, repo, workflow)]
 }
 
-// seedWorkflowSecrets writes each repository the record a run of the release
-// behind left — its two workflows, each holding one variable out of its own
-// container — through creds.PutWorkflowSecrets, so the route reads back a
-// document a version-1 installation really wrote: `update` writes none of
-// these any more (D3459), and the record is what the route falls back to.
-func (w *rsE2EWorld) seedWorkflowSecrets(t *testing.T) {
+// Read is the code host: one repository's own fugaro.yaml, its two workflows each
+// declaring one variable under a name of its own.
+func (w *rsE2EWorld) Read(_ context.Context, q credsvc.RepoFileQuery) ([]byte, error) {
+	doc := "workflows:\n"
+	for workflow, env := range map[string]string{rsE2EWorkflow: rsE2EEnv, rsE2EOtherWorkflow: rsE2EOtherEnv} {
+		_, repo, _ := strings.Cut(q.Repo, "/")
+		doc += "  " + workflow + ":\n    secrets: [{ name: " + rsE2ESecretName(repo, workflow) + ", env: " + env + " }]\n"
+	}
+	return []byte(doc), nil
+}
+
+// allowWorkflowSecrets writes the project record `fugaro secrets allow` leaves:
+// each repository admitted to its own two names.
+func (w *rsE2EWorld) allowWorkflowSecrets(t *testing.T) {
 	t.Helper()
-	for _, r := range []struct{ provider, repo string }{
-		{rsE2EAppProv, rsE2EAppRepo}, {rsE2EOtherProv, rsE2EOtherRepo},
-	} {
-		rec := creds.WorkflowSecrets{
-			Version: creds.WorkflowSecretsVersion,
-			Workflows: map[string][]creds.WorkflowSecret{
-				rsE2EWorkflow:      {{Env: rsE2EEnv, ID: w.container(r.provider, r.repo, rsE2EWorkflow)}},
-				rsE2EOtherWorkflow: {{Env: rsE2EOtherEnv, ID: w.container(r.provider, r.repo, rsE2EOtherWorkflow)}},
-			},
+	err := creds.WriteProjectSecrets(context.Background(), w.db, func(rec creds.ProjectSecrets, _ bool) (creds.ProjectSecrets, error) {
+		for _, repo := range []string{rsE2EAppRepo, rsE2EOtherRepo} {
+			for _, workflow := range []string{rsE2EWorkflow, rsE2EOtherWorkflow} {
+				rec = rec.WithRule(rsE2ESecretName(repo, workflow), creds.ProjectSecretRule{Repos: []string{repo}})
+			}
 		}
-		if err := creds.PutWorkflowSecrets(context.Background(), w.db, w.slug(r.provider, r.repo), rec); err != nil {
-			t.Fatalf("writing the fixture's workflow secrets record for %s: %v", r.repo, err)
-		}
+		return rec, nil
+	})
+	if err != nil {
+		t.Fatalf("writing the fixture's project record: %v", err)
 	}
 }
 
@@ -489,6 +502,7 @@ func refusalOf(t *testing.T, body []byte) credsvc.WireError {
 // once, and the spelling it answered with — the entry where the provider goes —
 // was refused by nothing until the claim stopped being written from it.
 func TestRunScopeEndToEnd(t *testing.T) {
+	repoSecretsOn(t)
 	w := rsE2EWorldUp(t)
 	otherSlug := w.slug(rsE2EOtherProv, rsE2EOtherRepo)
 	appJob := gcp.ProfileJobName(rsE2EAppProfile, rsE2EEntry)
@@ -537,10 +551,10 @@ func TestRunScopeEndToEnd(t *testing.T) {
 			t.Errorf("the answer is %+v, want the variable the claimed workflow declares and its own container's value", ans)
 		}
 		if ans.Value == otherWeb {
-			t.Errorf("the answer carries a value another repository's record names")
+			t.Errorf("the answer carries another repository's value")
 		}
 		// The SIBLING workflow's variable is not this run's: the workflow is the
-		// claim's, so the record has no such variable under it — the refusal is
+		// claim's, so the file has no such variable under it — the refusal is
 		// the route's own no-such-variable answer and not a serve of the
 		// repository's union.
 		resp, body = w.call(t, credsvc.WorkflowSecretsPath, `{"env":"`+rsE2EOtherEnv+`"}`, app)
@@ -565,7 +579,7 @@ func TestRunScopeEndToEnd(t *testing.T) {
 			t.Errorf("the answer is %+v, want the claimed workflow's own variable and its own container's value", ansNightly)
 		}
 		// And the repository is the RUN's: the sibling repository's run on its
-		// own job is served its own record's value and never this one's.
+		// own job is served its own value and never this one's.
 		otherRun := rsE2ERun{slug: otherSlug, repo: w.canonical(rsE2EOtherProv, rsE2EOtherRepo), run: computeRunID(time.Now(), "cc33"), claims: rsE2ECodeClaims(rsE2EWorkflow, otherJob)}
 		resp, body = w.call(t, credsvc.WorkflowSecretsPath, `{"env":"`+rsE2EEnv+`"}`, otherRun)
 		if resp.StatusCode != http.StatusOK {
@@ -576,7 +590,7 @@ func TestRunScopeEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 		if ansSibling.Value != otherWeb {
-			t.Errorf("the sibling repository's run was served %+v, want its own record's value", ansSibling)
+			t.Errorf("the sibling repository's run was served %+v, want its own value", ansSibling)
 		}
 	})
 

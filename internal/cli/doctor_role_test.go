@@ -159,6 +159,13 @@ func TestDoctorRoleScreen(t *testing.T) {
 	mode := doctorCheck{ID: budgetModeCheckID, Severity: "warning", Problem: "the mode is off. More.", Fix: "set it"}
 	has(t, screen(t, []doctorCheck{mode}, doctorView{}), []string{"the mode is off."}, []string{"could not be read"})
 
+	const why = `new runs are on hold: "Upgrading. Back soon" (dana, 10:00, until 12:00)`
+	hold := doctorCheck{ID: holdCheckID, Severity: "info", Problem: why, Fix: "run `fugaro project hold --lift`"}
+	has(t, screen(t, []doctorCheck{hold}, doctorView{}), []string{"Ask an admin", why}, []string{"fix:"})
+	if title := doctorShortProblem(hold); title != why {
+		t.Errorf("the hold's title is cut: %s", title)
+	}
+
 	got := doctorForRole(all, "viewer")
 	if len(got) != 1 || got[0].ID != runs.ID {
 		t.Errorf("what can fail a viewer = %+v, want the runs finding alone", got)

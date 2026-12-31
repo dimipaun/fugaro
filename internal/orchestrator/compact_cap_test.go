@@ -95,10 +95,10 @@ func TestCompactAgesOutAHeldTailAndTheCycleWritesAgain(t *testing.T) {
 	}
 
 	store := &compactStore{state: s, etag: "etag-0"}
-	// The compaction keeps the newest handful of terminal items (keptTerminal),
-	// so a few of the held approvals survive it and the plan retries them in
-	// this same cycle: one run id per retry the plan may carry (MaxPerCycle).
-	tick := capTick(t, store, now, "20261210-000000-aaaa", "20261210-000000-bbbb", "20261210-000000-cccc", "20261210-000000-dddd")
+	// The compaction keeps the held approvals longest, and a retry of one in this
+	// same cycle would grow the node again: no room for a run, so none starts.
+	tick := capTick(t, store, now)
+	tick.Caps.MaxRunning = 0
 	if _, err := tick.Step(context.Background()); err != nil {
 		t.Fatalf("the cycle over a capped node ended as %v", err)
 	}
@@ -204,10 +204,47 @@ func TestCompactTakesAHoldPastItsGraceWhenTheNodeNeedsTheRoom(t *testing.T) {
 	if kept == 0 || kept >= len(s.WorkItems) {
 		t.Fatalf("the compaction kept %d of %d items, and this case is about a node it has to take part of", kept, len(s.WorkItems))
 	}
-	// The room comes out of the oldest items, and the list is oldest-first, so
-	// what survives is a tail of it.
-	if got, want := got.WorkItems[0].ID, s.WorkItems[len(s.WorkItems)-kept].ID; got != want {
-		t.Errorf("the compaction kept %s as the oldest item it left, and the room has to come out of the oldest items first (%s)", got, want)
+	// The room comes out of the ladder's items first and the approved retries
+	// last, each oldest first, and the list is oldest-first.
+	var want []string
+	for _, approved := range []bool{false, true} {
+		for _, w := range s.WorkItems {
+			if (w.Approved != nil) == approved {
+				want = append(want, w.ID)
+			}
+		}
+	}
+	want = want[len(want)-kept:]
+	for _, w := range got.WorkItems {
+		if !slices.Contains(want, w.ID) {
+			t.Errorf("the compaction kept %s, and the room has to come out of it before %v", w.ID, want)
+		}
+	}
+}
+
+// A hold on new runs may last for days, and the approved retry it keeps waiting
+// must outlive a compaction that has other room to take.
+func TestCompactKeepsAnApprovedRetryThatWaits(t *testing.T) {
+	now := o6Now()
+	s := heldTailState(t, now, 60, 100*time.Hour)
+	at := s.WorkItems[0].Approved.At
+	for i := range s.WorkItems {
+		if i > 0 {
+			s.WorkItems[i].Approved = nil
+		}
+	}
+	w := s.WorkItems[0]
+	s.Intents = []orchestrator.Intent{{ID: orchestrator.IntentID(w.ID, 1), RunID: w.RunID, SpecDigest: orchestrator.SpecDigest(w), ApprovalAt: at, At: at, Outcome: orchestrator.OutcomeFailed}}
+	got, rep := orchestrator.Compact(s, now)
+	if kept, ok := got.Item(w.ID); !ok || kept.Approved == nil || !rep.Reached {
+		t.Errorf("the approved retry is kept: %v, room was made: %v", ok, rep.Reached)
+	}
+	// One whose attempts are used up waits for nothing.
+	second := s.Intents[0]
+	second.ID = orchestrator.IntentID(w.ID, 2)
+	s.Intents = append(s.Intents, second)
+	if got, _ := orchestrator.Compact(s, now); len(got.WorkItems) > 0 && got.WorkItems[0].ID == w.ID {
+		t.Error("an approval with no attempt left still keeps the item")
 	}
 }
 

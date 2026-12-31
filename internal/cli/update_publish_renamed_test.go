@@ -93,9 +93,6 @@ func new052Rig(t *testing.T) *rename052Rig {
 	setConfigJoined(t, cfg, func(string) string { return string(whole) })
 	doc := toOldShapes(published)
 	pg, lg := p.put(t, infra.ProjectConfigObject, doc), p.put(t, config.ReposKey, p.repos)
-	for _, slug := range p.slugs(t) {
-		p.put(t, config.ReposCopyKey(slug), p.repos)
-	}
 	if err := os.WriteFile(localLayerPath(t), []byte(p.repos), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -130,14 +127,11 @@ func (p *rename052Rig) slugs(t *testing.T) []string {
 	return []string{mustSlug("github", "acme/app"), mustSlug("bitbucket", "acme/sandbox")}
 }
 
-// settingsGenerations maps every settings document and copy in b to its generation,
-// and fails for one that has an old name.
+// settingsGenerations maps every settings document in b to its generation, and
+// fails for one that has an old name, or a repository's copy at either name.
 func settingsGenerations(t *testing.T, b *blobx.Bucket, copies []string) map[string]int64 {
 	t.Helper()
 	keys := []string{infra.ProjectConfigObject, config.ReposKey}
-	for _, slug := range copies {
-		keys = append(keys, config.ReposCopyKey(slug))
-	}
 	out := map[string]int64{}
 	for _, key := range keys {
 		data, gen, err := b.ReadMaxStrict(context.Background(), key, projectConfigMaxBytes)
@@ -159,9 +153,12 @@ func settingsGenerations(t *testing.T, b *blobx.Bucket, copies []string) map[str
 	return out
 }
 
+// reposCopyKey is where releases before 0.54.1 wrote a repository's copy.
+func reposCopyKey(slug string) string { return "builds/" + slug + "/project-repos.yaml" }
+
 func legacyCopies(slugs []string) (keys []string) {
 	for _, s := range slugs {
-		keys = append(keys, legacyReposCopyKey(s))
+		keys = append(keys, legacyReposCopyKey(s), reposCopyKey(s))
 	}
 	return keys
 }
@@ -207,9 +204,6 @@ func TestUpdateConvergesFrom052Profiles(t *testing.T) {
 		{name: "the names from before 0.45", with: func(t *testing.T, p *rename052Rig) {
 			for _, slug := range p.slugs(t) {
 				p.put(t, legacyReposCopyKey(slug), p.repos)
-				if err := p.b.Delete(t.Context(), config.ReposCopyKey(slug)); err != nil {
-					t.Fatal(err)
-				}
 			}
 			lg := p.put(t, legacyReposKey, p.repos)
 			if err := p.b.Delete(t.Context(), config.ReposKey); err != nil {
@@ -239,11 +233,6 @@ func TestUpdateConvergesFrom052Profiles(t *testing.T) {
 			repos := read(config.ReposKey)
 			if !strings.Contains(repos, "\ntemplates:") || !strings.Contains(repos, "default_template: svc") || !strings.Contains(repos, command) {
 				t.Errorf("the published repo settings lost something:\n%s", repos)
-			}
-			for _, slug := range p.slugs(t) {
-				if got := read(config.ReposCopyKey(slug)); got != repos {
-					t.Errorf("the copy of %s is not the published settings:\n%s", slug, got)
-				}
 			}
 			shapes := updatedConfig(t).JobShapes
 			node, jobs := convergeNode(t, p.convergeRig).JobShapes, installationProfileJobs(t, p.convergeRig)
@@ -427,25 +416,6 @@ func TestRenameLeavesATeammatesPublishSinceThePin(t *testing.T) {
 	}
 	if strings.Contains(all, "published the new key names") || !strings.Contains(all, "keep their old key names") {
 		t.Errorf("the update does not say the names stay:\n%s", all)
-	}
-}
-
-// TestUpdateWritesCopiesLeftOnOldNames: an update stopped between the publish
-// and its fan-out leaves the copies the daily image check reads behind.
-func TestUpdateWritesCopiesLeftOnOldNames(t *testing.T) {
-	p := newPinRig(t)
-	key := config.ReposCopyKey(mustSlug("bitbucket", "acme/sandbox"))
-	putObject(t, p.bucket, key, toOldRepos.Replace(testProjectLayer))
-	t.Run("not from an agent's session", func(t *testing.T) {
-		t.Setenv("CLAUDECODE", "1")
-		p.update(t)
-		if got := p.object(t, key); got != toOldRepos.Replace(testProjectLayer) {
-			t.Errorf("the agent's update wrote the copy:\n%s", got)
-		}
-	})
-	p.update(t)
-	if got := p.object(t, key); got != testProjectLayer {
-		t.Errorf("the copy holds\n%s", got)
 	}
 }
 

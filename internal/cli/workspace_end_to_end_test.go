@@ -887,19 +887,18 @@ func (s *e2eService) quiet(t *testing.T) {
 // project's database, a workspace from the published node and its own.
 func e2eBaseConfig(s *e2eService, side *e2eSide, db *rtdb.Client) credsvc.Config {
 	return credsvc.Config{
-		AuditLog:        slog.NewTextHandler(s.audit, nil),
-		Bundles:         &credsvc.BundleLoader{Source: e2eBundle{side.bundle()}},
-		Policy:          credsvc.RTDBPolicy{DB: db},
-		State:           &creds.RTDBStore{DB: db},
-		Kills:           credsvc.RTDBKills{DB: db},
-		Holds:           credsvc.RTDBHolds{DB: db},
-		DB:              db,
-		Probes:          db,
-		Signs:           db,
-		Slips:           &creds.RTDBStore{DB: db},
-		BuildPairs:      &creds.RTDBStore{DB: db},
-		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: db},
-		Client:          side.outside.client(),
+		AuditLog:   slog.NewTextHandler(s.audit, nil),
+		Bundles:    &credsvc.BundleLoader{Source: e2eBundle{side.bundle()}},
+		Policy:     credsvc.RTDBPolicy{DB: db},
+		State:      &creds.RTDBStore{DB: db},
+		Kills:      credsvc.RTDBKills{DB: db},
+		Holds:      credsvc.RTDBHolds{DB: db},
+		DB:         db,
+		Probes:     db,
+		Signs:      db,
+		Slips:      &creds.RTDBStore{DB: db},
+		BuildPairs: &creds.RTDBStore{DB: db},
+		Client:     side.outside.client(),
 	}
 }
 

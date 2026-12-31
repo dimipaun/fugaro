@@ -766,7 +766,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 		if why == "" {
 			why = "the project's policy could not be read"
 		}
-		r.noteRootRetireHold(spec, why, "a later update retires it once that read answers")
+		r.noteRootRetireHold(spec, why, "fix that and run `fugaro update` again")
 		return nil
 	}
 	shared, err := infra.SharedRepoIn(ctx, r.bbProjects(lc), policy, spec.Provider, spec.Name)
@@ -788,7 +788,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 			// readRetirements' own rule for a state that would not open.
 			return remote(err)
 		}
-		r.warn(fmt.Sprintf("could not list %s's Terraform state in gs://%s (%v), so nothing is retired here; a later update retires it once that read answers", spec.Name, stateBucket, err))
+		r.warn(fmt.Sprintf("could not list %s's Terraform state in gs://%s (%v), so its own root stays: fix that and run `fugaro update` again", spec.Name, stateBucket, err))
 		return nil
 	}
 	if len(names) == 0 {
@@ -1036,14 +1036,18 @@ func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *loc
 	// image and no catalog default, and a job with an empty image is a
 	// repository with no job at all -- the whole reason this precondition is
 	// asked.
-	if img, err := infra.ProjectJobImage(lc); err != nil || img == "" {
-		why = "the project's image for its shared jobs does not resolve"
+	next := "fix that and run `fugaro update` again"
+	if img, err := infra.ProjectJobImage(lc); err != nil {
+		why = fmt.Sprintf("the project's image for its shared jobs does not resolve (%v)", err)
+	} else if img == "" {
+		why = "the local config names no image for the project's shared jobs"
 	}
 	if why == "" && spec.Provider == "bitbucket" && !spec.BitbucketProxied {
-		why = "the Bitbucket proxy is off"
+		why = "the published policy does not proxy its Bitbucket token"
+		next = "if project_secrets.bitbucket-token.allow_data_to leaves it out, add it; then run `fugaro update` again"
 	}
 	if why != "" {
-		r.noteRootRetireHold(spec, why, "a later update retires it once that holds")
+		r.noteRootRetireHold(spec, why, next)
 		return false, nil
 	}
 	// The build account goes with the whole root, and a build of the repository
@@ -1055,12 +1059,12 @@ func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *loc
 		if act {
 			return false, remote(errors.New(buildWarning))
 		}
-		r.noteRootRetireHold(spec, "whether a build of it is running could not be read", "a later update retires it once that read answers")
+		r.noteRootRetireHold(spec, "whether a build of it is running could not be read", "fix that and run `fugaro update` again")
 		fmt.Fprintf(r.stageDetail(), "%s\n", buildWarning)
 		return false, nil
 	}
 	if buildWhy != "" {
-		r.noteRootRetireHold(spec, buildWhy, "a later update retires it once that build has finished")
+		r.noteRootRetireHold(spec, buildWhy, "run `fugaro update` after that build ends")
 		return false, nil
 	}
 	jobs, answered, warning := infra.InFlightJobs(ctx, c, spec, rets)
@@ -1068,12 +1072,12 @@ func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *loc
 		if act {
 			return false, remote(errors.New(warning))
 		}
-		r.noteRootRetireHold(spec, "whether a run is executing on its jobs could not be read", "a later update retires it once that read answers")
+		r.noteRootRetireHold(spec, "whether a run is executing on its jobs could not be read", "fix that and run `fugaro update` again")
 		fmt.Fprintf(r.stageDetail(), "%s\n", warning)
 		return false, nil
 	}
 	if len(jobs) > 0 {
-		r.noteRootRetireHold(spec, "a run is executing on "+jobs[0].Job, "a later update retires it once that run has finished")
+		r.noteRootRetireHold(spec, "a run is executing on "+jobs[0].Job, "run `fugaro update` after that run ends")
 		return false, nil
 	}
 	return true, nil
@@ -1992,7 +1996,7 @@ func (r *initRun) recordUpdate(ctx context.Context, lc *localcfg.Config, rets []
 	}
 	if err := localcfg.RecordUpdate(os.Getenv, r.projectName, up); err != nil {
 		path, _ := localcfg.UpdateRecordPath(os.Getenv)
-		r.warn(fmt.Sprintf("this update's retirement was not recorded in %s (%v): the console's project screen reads that record, so it keeps drawing whatever the previous update left there. The next update writes it again, once that directory can be written", path, err))
+		r.warn(fmt.Sprintf("this update's retirement was not recorded in %s (%v): the console still shows the update before it; make that file writable", path, err))
 	}
 }
 
@@ -2103,7 +2107,7 @@ func (r *initRun) retireRootsOf(ctx context.Context, e *initEngine, l *initflow.
 	}
 	p, found, err := repoPolicyRead(ctx, lc)
 	if err != nil {
-		r.warn(fmt.Sprintf("no repository's own root is retired here: the project's policy could not be read (%v); the next update retires them once that read answers", err))
+		r.warn(fmt.Sprintf("no repository's own root is retired here: the project's policy could not be read (%v); fix that and run `fugaro update` again", err))
 		return nil
 	}
 	policy := repoPolicyInput(lc, p, found, err)
@@ -2171,7 +2175,7 @@ func (r *initRun) retireRootsOf(ctx context.Context, e *initEngine, l *initflow.
 	// retireSharedRoot), so one plain update leaves a served repository with
 	// nothing a `fugaro update` in its checkout would still write.
 	r.convergeSharedEnrolments(ctx, lc, policy, outs, served)
-	retired, holds := 0, 0
+	retired := 0
 	var rets []infra.Retirement
 	for _, s := range served {
 		slug, err := task.Slug(s.provider, s.view.Repo)
@@ -2195,17 +2199,19 @@ func (r *initRun) retireRootsOf(ctx context.Context, e *initEngine, l *initflow.
 		// a flag left set for the repository before this one would skip its
 		// lift or its own reading of the tree (retireFromStateOnly).
 		r.retired, r.retireWholeRoot, r.retireFromStateOnly, r.retireSet = false, false, false, nil
+		before := r.rootsRetired
 		if err := r.retireSharedRoot(ctx, c, e.bin, rdir, lc, policy, policyHoldCause, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
 			holdRepo(l, s.view.Repo, "its own root is not retired here: "+err.Error())
 			continue
 		}
 		if r.retired {
-			retired++
 			rets = append(rets, r.retireSet...)
-			l.Add(newRepoLine(s.view.Repo, initflow.RepoDone, ""))
-			continue
 		}
-		holds++
+		// A held root is planned and not retired: its own note says why.
+		if r.rootsRetired > before || r.retired && r.o.planOnly {
+			retired++
+			l.Add(newRepoLine(s.view.Repo, initflow.RepoDone, ""))
+		}
 	}
 	if len(rets) > 0 {
 		if only != nil {
@@ -2217,9 +2223,6 @@ func (r *initRun) retireRootsOf(ctx context.Context, e *initEngine, l *initflow.
 		return nil
 	}
 	r.enrolmentNote = fmt.Sprintf("retired the own roots of %d of the project's %d enrolled %s", retired, len(views), plural(len(views), "repository", "repositories"))
-	if holds > 0 {
-		r.enrolmentNote = fmt.Sprintf("%s; %d left for a later update", r.enrolmentNote, holds)
-	}
 	return nil
 }
 

@@ -158,7 +158,7 @@ func TestDeadUpstreamBlocks(t *testing.T) {
 				t.Fatalf("b is %s, not blocked", p)
 			}
 			w, _ := got.Item("b")
-			if len(got.Decisions) != 1 || !strings.HasPrefix(w.Note, "upstream a ") || len(got.Intents) != 0 {
+			if len(got.Decisions) != 1 || !strings.HasPrefix(w.Note, "daemon: upstream a ") || len(got.Intents) != 0 {
 				t.Fatalf("decisions %+v, note %q, intents %+v", got.Decisions, w.Note, got.Intents)
 			}
 			rev := h.rev()

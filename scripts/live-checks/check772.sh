@@ -449,7 +449,7 @@ step_service() {
     die "the Cloud Run service ${SERVICE} could not be described in ${P}/${L} ($(last_line "$(cat "$SCRATCH/service.err" 2>/dev/null || true)")): a cold start is what this service does when it is deployed and idle, and there is none to read. Run 'gcloud run services describe $SERVICE --project $P --region $L' here yourself, or name the service with CHECK772_SERVICE"
   fi
   local out
-  out=$(reader service "$SCRATCH/service.json") || die "the service document could not be read ($(last_line "$out"))"
+  out=$(trap exit ERR; reader service "$SCRATCH/service.json") || die "the service document could not be read ($(last_line "$out"))"
   SERVICE_URL=$(field_of url "$out")
   REVISION=$(field_of revision "$out")
   MIN_INSTANCES=$(field_of min_instances "$out")
@@ -465,7 +465,7 @@ step_beat() {
     return 0
   fi
   local out
-  out=$(reader config "$SCRATCH/config.json" "$BEAT_SETTING") || die "the config document could not be parsed ($(last_line "$out"))"
+  out=$(trap exit ERR; reader config "$SCRATCH/config.json" "$BEAT_SETTING") || die "the config document could not be parsed ($(last_line "$out"))"
   BEAT_VALUE=$(field_of beat "$out")
   BEAT_SOURCE=$(field_of beat_source "$out")
   if [ "$BEAT_VALUE" = "<absent>" ]; then
@@ -512,7 +512,7 @@ step_cold() {
     unmeasured cold-start "the service's log could not be read ($(last_line "$(cat "$SCRATCH/logs.err" 2>/dev/null || true)")): reading it needs roles/logging.viewer on ${P}. Read it yourself: gcloud logging read 'resource.labels.service_name=\"${SERVICE}\"' --project $P --freshness=${WINDOW_MINUTES}m --format=json"
     return 0
   fi
-  COLD_OUT=$(reader cold "$SCRATCH/logs.json" "$IDLE_GAP_SECONDS") || die "the log entries could not be parsed ($(last_line "$COLD_OUT"))"
+  COLD_OUT=$(trap exit ERR; reader cold "$SCRATCH/logs.json" "$IDLE_GAP_SECONDS") || die "the log entries could not be parsed ($(last_line "$COLD_OUT"))"
   local requests span colds steady count
   requests=$(field_of requests "$COLD_OUT")
   span=$(field_of span "$COLD_OUT")
@@ -551,7 +551,7 @@ step_outage_short() {
     return 0
   fi
   local out
-  out=$(reader runs "$SCRATCH/runs.json" "$SHORT_RUN") || die "the run listing could not be parsed ($(last_line "$out"))"
+  out=$(trap exit ERR; reader runs "$SCRATCH/runs.json" "$SHORT_RUN") || die "the run listing could not be parsed ($(last_line "$out"))"
   if [ "$(field_of found "$out")" != yes ]; then
     unmeasured outage-short "no run in the listing has an id ending in ${SHORT_RUN}, so this run cannot read what the short outage did to it. List them: fugaro runs ls --json | grep run_id"
     return 0
@@ -583,7 +583,7 @@ step_outage_long() {
     return 0
   fi
   local out
-  out=$(reader runs "$SCRATCH/runs.json" "$LONG_RUN") || die "the run listing could not be parsed ($(last_line "$out"))"
+  out=$(trap exit ERR; reader runs "$SCRATCH/runs.json" "$LONG_RUN") || die "the run listing could not be parsed ($(last_line "$out"))"
   if [ "$(field_of found "$out")" != yes ]; then
     unmeasured outage-long "no run in the listing has an id ending in ${LONG_RUN}. List them: fugaro runs ls --json | grep run_id"
     return 0

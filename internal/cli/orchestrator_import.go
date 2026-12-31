@@ -391,12 +391,12 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		return dbErr(t.lc, err, true)
 	}
 	logPersonWrite(cmd, t.db, t.id, t.node.Path(), s, next, p)
-	warnRunningNotApproved(cmd, s, p)
+	skipped := warnRunningNotApproved(cmd, s, p)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
 			Version: orchestratorOutputVersion, Kind: "patch", ID: t.id,
-			Rev: next.Rev, Actor: string(orchestrator.Session), Ops: len(p.Ops),
+			Rev: next.Rev, Actor: string(orchestrator.Session), Ops: len(p.Ops), SkippedRunning: skipped,
 		})
 	}
 	fmt.Fprintf(w, "imported %d %s as a session: orchestrator %s is at rev %d\n",

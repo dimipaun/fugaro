@@ -22,10 +22,7 @@ import (
 type layerOptions struct {
 	File    string // --project-layer: read this file, not the bucket
 	Offline bool   // --offline: the cache only
-	Data    []byte // a layer already read and checked (Cloud Build, the check job)
-	Where   string // where Data came from, for messages
-	// NoBucket never reads the canonical object: without Data there is no
-	// layer (the daily check job, whose account cannot read fugaro/).
+	// NoBucket never reads the canonical object: without File there is no layer.
 	NoBucket bool
 	// Lenient is for the commands that worked offline before 0.6.0
 	// (validate, doctor, init's stages, secrets, image render): with no
@@ -180,9 +177,6 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 		return l, nil
 	}
 	switch {
-	case o.Data != nil:
-		l, err := parse(o.Data, o.Where)
-		return foundLayer{Layer: l, Where: o.Where}, err
 	case o.File != "":
 		text, err := readReposFile(o.File)
 		if err != nil {

@@ -683,12 +683,12 @@ run_bounded_here() { # run_bounded_here SECONDS KEY DIR CMD...
 node_read() { # node_read OUTFILE
   local out=$1 url token code
   url="${RTDB%/}/$POLICY_PATH.json"
-  token=$(gcloud auth print-access-token 2>"$SCRATCH/token.err") || {
+  token=$(trap exit ERR; gcloud auth print-access-token 2>"$SCRATCH/token.err") || {
     sed -n '1,3p' "$SCRATCH/token.err" >&4 || true
     return 1
   }
   [ -n "$token" ] || return 1
-  code=$(curl -sS -o "$out" -w '%{http_code}' -H "Authorization: Bearer $token" "$url" 2>"$SCRATCH/curl.err") || {
+  code=$(trap exit ERR; curl -sS -o "$out" -w '%{http_code}' -H "Authorization: Bearer $token" "$url" 2>"$SCRATCH/curl.err") || {
     sed -n '1,3p' "$SCRATCH/curl.err" >&4 || true
     return 1
   }
@@ -750,7 +750,7 @@ step_features() {
   local missing="" help=""
   if ! "$FUGARO_BIN" craft ls --help >/dev/null 2>&1; then
     missing="fugaro craft ls"
-  elif ! help=$("$FUGARO_BIN" update --help 2>&1); then
+  elif ! help=$(trap exit ERR; "$FUGARO_BIN" update --help 2>&1); then
     missing="fugaro update --help"
   elif [[ "$help" != *--verbose* ]]; then
     missing="fugaro update --verbose"
@@ -769,7 +769,7 @@ step_features() {
 # reads the same answer.
 read_config() { # read_config TAG
   local tag=$1 answer
-  answer=$(reader config "$CONFIG") || return 1
+  answer=$(trap exit ERR; reader config "$CONFIG") || return 1
   printf '%s\n' "$answer" >"$SCRATCH/config-$tag.txt"
   case "$answer" in *error=*) return 1 ;; esac
   return 0
@@ -790,7 +790,7 @@ step_installation() {
     stop "fugaro doctor --json did not answer (exit $BOUNDED_STATUS): the check needs your own credentials and a local config for the installation. Fix what it reports and run the check again"
   fi
   local answer
-  answer=$(reader doctor "$SCRATCH/doctor.out") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
+  answer=$(trap exit ERR; reader doctor "$SCRATCH/doctor.out") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
   case "$answer" in *error=*) stop "fugaro doctor --json printed something this check cannot read: run it yourself and see" ;; esac
   printf '%s\n' "$answer" >"$SCRATCH/doctor.txt"
   NAME=$(field "$SCRATCH/doctor.txt" name)
@@ -892,7 +892,7 @@ step_update() {
   fi
   U1_STATUS=$BOUNDED_STATUS
   local answer
-  answer=$(reader update "$SCRATCH/update1.out") || stop "the converge's own account is not one this check can read"
+  answer=$(trap exit ERR; reader update "$SCRATCH/update1.out") || stop "the converge's own account is not one this check can read"
   case "$answer" in *error=*) stop "the converge's own account is not the shape this check reads: run 'fugaro update --verbose' yourself and see" ;; esac
   printf '%s\n' "$answer" >"$SCRATCH/update1.txt"
   if [ "$(field "$SCRATCH/update1.txt" ran)" != yes ]; then
@@ -982,7 +982,7 @@ step_crafts() {
     return 0
   fi
   local answer
-  answer=$(reader crafts "$SCRATCH/crafts.out") || {
+  answer=$(trap exit ERR; reader crafts "$SCRATCH/crafts.out") || {
     unmeasured crafts "the answer to fugaro craft ls --json is not a document this check can read"
     return 0
   }
@@ -1036,7 +1036,7 @@ step_policy_before() {
     return 0
   fi
   local answer
-  answer=$(reader policy "$SCRATCH/policy-before.json") || {
+  answer=$(trap exit ERR; reader policy "$SCRATCH/policy-before.json") || {
     PB_READ="unreadable"
     return 0
   }
@@ -1075,7 +1075,7 @@ step_policy() {
     return 0
   fi
   local answer
-  answer=$(reader policy "$SCRATCH/policy-after.json") || {
+  answer=$(trap exit ERR; reader policy "$SCRATCH/policy-after.json") || {
     unmeasured policy "the node document at $POLICY_PATH is not one this check can read"
     return 0
   }
@@ -1173,7 +1173,7 @@ step_second_update() {
   local answer
   if [ "$status" -ne 0 ]; then
     local at=""
-    answer=$(reader update "$SCRATCH/update2.out") || true
+    answer=$(trap exit ERR; reader update "$SCRATCH/update2.out") || true
     printf '%s\n' "$answer" >"$SCRATCH/update2.txt"
     at=$(field "$SCRATCH/update2.txt" failed)
     owner "the second converge's own output, last lines (this is NOT in the block):"
@@ -1181,7 +1181,7 @@ step_second_update() {
     fact second-update FAIL "the second fugaro update exited $status${at:+, at the stage $at}: a converged installation converges again with the same command, so this is either a finding about the second run or an installation that was still moving"
     return 0
   fi
-  answer=$(reader update "$SCRATCH/update2.out") || {
+  answer=$(trap exit ERR; reader update "$SCRATCH/update2.out") || {
     unmeasured second-update "the second converge's own account is not one this check can read"
     return 0
   }

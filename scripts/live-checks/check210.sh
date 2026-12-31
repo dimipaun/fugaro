@@ -965,7 +965,7 @@ setup_ab() {
     LAYER_SET="ab.rate ${RATE_WANTED}, set with 'fugaro settings set layer.ab --add-entry rate=${RATE_WANTED} --layer project'"
   fi
   if [ "$need_challenger" = yes ]; then
-    model=$(pick_challenger) || return 1
+    model=$(trap exit ERR; pick_challenger) || return 1
     if [ -z "$model" ]; then
       setup_fail "$state" "no model of 'fugaro models ls --json' is priced, free of a refusal, open to every repository and not a repository's own coder, so this check has none to name. Name the model you allow in the layer's challengers list and publish the layer again — the shape is in docs/releases/v0.24.0.md's For operators paragraph — and run this check again. The table it read is in $SCRATCH/setup-models.out"
       return 1

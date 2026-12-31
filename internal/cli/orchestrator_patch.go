@@ -108,6 +108,8 @@ type orchestratorPatchDoc struct {
 	Rev     int64  `json:"rev"`
 	Actor   string `json:"actor"`
 	Ops     int    `json:"ops"`
+	// SkippedRunning is the items a plan approval left out because a run is going.
+	SkippedRunning []string `json:"skipped_running,omitempty"`
 }
 
 // approvalOps counts the ops of p that approve something: a work item, or a
@@ -315,7 +317,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	// the evidence the approval rests on — and a body that no longer hashes to
 	// what the item pins refuses the patch with nothing written.
 	if approvals > 0 {
-		issues, err := approvedIssues(ctx, next, p)
+		issues, err := approvedIssues(ctx, s, next, p)
 		if err != nil {
 			return err
 		}
@@ -364,12 +366,12 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		return dbErr(lc, err, true)
 	}
 	logPersonWrite(cmd, db, id, node.Path(), s, next, p)
-	warnRunningNotApproved(cmd, s, p)
+	skipped := warnRunningNotApproved(cmd, s, p)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
 			Version: orchestratorOutputVersion, Kind: "patch", ID: id,
-			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops),
+			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops), SkippedRunning: skipped,
 		})
 	}
 	if o.report != nil {
@@ -393,9 +395,10 @@ func (o *orchestratorPatchOptions) stateCommand() string {
 	}
 }
 
-// warnRunningNotApproved names the running items a plan approval skipped.
-func warnRunningNotApproved(cmd *cobra.Command, s orchestrator.State, p orchestrator.Patch) {
-	var ids []string
+// warnRunningNotApproved names the running items a plan approval skipped, and
+// returns their ids.
+func warnRunningNotApproved(cmd *cobra.Command, s orchestrator.State, p orchestrator.Patch) (skipped []string) {
+	var names []string
 	for _, op := range p.Ops {
 		if op.PlanApprove == nil {
 			continue
@@ -406,16 +409,17 @@ func warnRunningNotApproved(cmd *cobra.Command, s orchestrator.State, p orchestr
 			if !ok || !errors.As(orchestrator.Approvable(s, w), &running) {
 				continue
 			}
-			id := it.ID
+			name := it.ID
 			if running.Twin != "" {
-				id += " (as " + running.Twin + ")"
+				name += " (as " + running.Twin + ")"
 			}
-			ids = append(ids, id)
+			skipped, names = append(skipped, it.ID), append(names, name)
 		}
 	}
-	if len(ids) > 0 {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: already running, so not approved: %s\n", safetext.OneLine(strings.Join(ids, ", ")))
+	if len(names) > 0 {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: already running, so not approved: %s\n", safetext.OneLine(strings.Join(names, ", ")))
 	}
+	return skipped
 }
 
 // onlyStops refuses any op but a cancel or an archive: the commands that own a
@@ -509,25 +513,42 @@ func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db 
 }
 
 // fenceUnstarted keeps a run that never started from starting, with the marker
-// every launch checks before and after its claim. A launch past both checks
-// holds a fresh claim or left its record, and is an error. fenced is
+// every launch checks before and after its claim. A launch already going is an
+// error and is left alone. One that began since that read, and is past both
+// checks, holds a fresh claim or left its record, and is an error too. fenced is
 // whether the run was told to stop and the error, if any, does not say so.
 func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) (fenced bool, err error) {
+	starting, err := launchStarting(ctx, run)
+	if err != nil {
+		return false, err
+	}
+	if starting {
+		return false, userErr("run %s is starting, and was left alone: try again in ten minutes", safetext.Field(id))
+	}
 	if err := run.RequestCancel(ctx); err != nil {
 		return false, remote(fmt.Errorf("writing the cancel marker: %w", err))
 	}
-	claim, err := absent(run.ReadClaim(ctx))
-	if err != nil {
-		return true, remote(err)
+	if starting, err = launchStarting(ctx, run); err != nil {
+		return true, err
 	}
-	launch, err := absent(run.ReadLaunch(ctx))
-	if err != nil {
-		return true, remote(err)
-	}
-	if launch != nil || claim != nil && time.Since(claim.At) < runstore.ClaimTTL {
+	if starting {
 		return false, userErr("run %s is starting, and was told to stop: try again in ten minutes", safetext.Field(id))
 	}
 	return true, nil
+}
+
+// launchStarting reports whether a launch of run holds a fresh claim or left its
+// record.
+func launchStarting(ctx context.Context, run *runstore.Store) (bool, error) {
+	claim, err := absent(run.ReadClaim(ctx))
+	if err != nil {
+		return false, remote(err)
+	}
+	launch, err := absent(run.ReadLaunch(ctx))
+	if err != nil {
+		return false, remote(err)
+	}
+	return launch != nil || claim != nil && time.Since(claim.At) < runstore.ClaimTTL, nil
 }
 
 func newOrchestratorAnswerCmd() *cobra.Command {

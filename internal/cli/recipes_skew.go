@@ -1530,8 +1530,7 @@ func refuseClonesNotShipped(repo, cmd, verb string, names []string) error {
 }
 
 // layeredSince is the first fugaro release whose runner reads a task's
-// project layer, and whose base image's
-// fugaro renders with --repos-bucket; an older one refuses all of them.
+// project layer; an older one refuses it.
 // docs/release.md ("Before you tag") has the checklist verify it.
 const layeredSince = "0.6.0"
 

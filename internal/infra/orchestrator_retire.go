@@ -13,7 +13,7 @@ import (
 const OrchestratorPairingKeyAddress = "module.installation.google_secret_manager_secret.pairing_key[0]"
 
 // The mailbox key and its ring are counted on the orchestrator or the mobile
-// service. The key carries prevent_destroy, and Cloud KMS deletes neither.
+// service. The key carries prevent_destroy, and Cloud KMS never gives either name again.
 const (
 	mailboxKeyAddress  = "module.installation.google_kms_crypto_key.mailbox_consumer[0]"
 	mailboxRingAddress = "module.installation.google_kms_key_ring.mailbox[0]"

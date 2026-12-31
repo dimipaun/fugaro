@@ -102,6 +102,22 @@ func SetWriteRecord(t *testing.T, f func(s *runstore.Store, ctx context.Context,
 	t.Cleanup(func() { writeRecord = prev })
 }
 
+// WatchPushLimits reports whether every push so far ran under one shared history
+// limit, and that there was one.
+func WatchPushLimits(t *testing.T) func() bool {
+	pushes, shared := 0, 0
+	SetWriteRecord(t, func(s *runstore.Store, ctx context.Context, rec *runstore.Record) error {
+		if rec.PushingHead != "" { // the save before a push, on a context made from the push's
+			pushes++
+			if gitops.ShareHistoryLimit(ctx) == ctx {
+				shared++
+			}
+		}
+		return s.WriteRecord(ctx, rec)
+	})
+	return func() bool { return pushes > 0 && pushes == shared }
+}
+
 // SetLockRelease replaces the branch lock's release for the rest of t.
 func SetLockRelease(t *testing.T, f func(l *lock.Lock, ctx context.Context) error) {
 	prev := releaseBranchLock

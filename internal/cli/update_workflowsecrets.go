@@ -27,10 +27,8 @@ import (
 //
 // The source is `gcp.ProjectSecretID`'s container alone. Under D2313 that is
 // the only copy a run reads, so it is the only copy there is anything to move
-// (F16), and the repository-level `creds/workflowsecrets/<slug>` record is left
-// exactly as it is: version 1 still reads it until the follow-up removes the
-// route, and rewriting it would change what a run of the release behind fetches
-// in the middle of its own `fugaro update` (G4).
+// (F16). A `creds/workflowsecrets/<slug>` record an earlier release left is not
+// touched, and nothing reads it.
 //
 // The newest ENABLED version is the one copied and not the `latest` alias: an
 // operator's disable moves those two apart, and the version a run can read is
@@ -175,7 +173,7 @@ func (e *initEngine) copyWorkflowSecretsToGrammar(ctx context.Context) {
 	}
 	if len(copied) > 0 {
 		if err := recordCopiedWorkflowSecrets(ctx, db, lc, copied); err != nil {
-			r.warn(fmt.Sprintf("workflow secrets were copied but not recorded (%s), so their mounts and project copies stay until the next update", safetext.FieldErr(err)))
+			r.warn(fmt.Sprintf("workflow secrets were copied but not recorded (%s), so their mounts and project copies stay: fix that and run `fugaro update` again", safetext.FieldErr(err)))
 			return
 		}
 	}
@@ -352,7 +350,7 @@ func copySkipLine(state copyState, name string, cause error) string {
 		return fmt.Sprintf("%s was not copied: %s%s is not a container the intake made. Remove it with `%s secrets shared rm %s`",
 			name, secretname.ProjectPrefix, name, selfCommand(), name)
 	}
-	return fmt.Sprintf("workflow secret %s was not copied into the %s grammar (%s), so its mount and its project copy stay until the next update",
+	return fmt.Sprintf("workflow secret %s was not copied into the %s grammar (%s); its mount and project copy stay: fix that and run `fugaro update` again",
 		name, secretname.ProjectPrefix, safetext.FieldErr(cause))
 }
 

@@ -217,18 +217,18 @@ func (r *run) pushBranch(ctx context.Context, sha string) error {
 		}
 	}
 	ctx = gitops.ShareHistoryLimit(ctx)
-	if rej := r.workflowGuard(ctx, sha); rej != nil {
-		return rej // no network call for a push GitHub is sure to refuse
+	if err := r.workflowGuard(ctx, sha); err != nil {
+		return err // no network call for a push GitHub is sure to refuse
 	}
 	pctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
 	return r.push(pctx, sha, func() error { return r.repo.Push(pctx, r.rec.Branch, sha) })
 }
 
-// refreshForPush refreshes the git credentials for a mid-run push, on a
+// refreshForPush refreshes the git credentials for a push, on a
 // bound of its own; a failure warns once and keeps the current ones.
 func (r *run) refreshForPush(ctx context.Context) {
-	actx, cancel := context.WithTimeout(ctx, authRefreshTimeout)
+	actx, cancel := r.hurried(ctx, authRefreshTimeout)
 	err := r.refreshGitAuth(actx, authValidity(max(r.wf.Timeouts.FinalizeReserve.Duration, bootstrapAuthMinValid)))
 	cancel()
 	if err != nil {

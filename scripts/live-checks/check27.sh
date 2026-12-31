@@ -868,7 +868,7 @@ guard_config_root() {
 # the version and nothing else.
 guard_version() {
   VERSION_STATUS=0
-  V=$(fugaro version 2>&1) || VERSION_STATUS=$?
+  V=$(trap exit ERR; fugaro version 2>&1) || VERSION_STATUS=$?
   printf '%s\n' "$V" >"$VERSION_LOG"
   if [ "$VERSION_STATUS" -ne 0 ]; then
     fact version FAIL "fugaro version exited $VERSION_STATUS: a release fugaro on PATH is what this check runs"
@@ -891,7 +891,7 @@ guard_version() {
 # answers one that is not there, and both mean this script may not create it.
 guard_project_absent() {
   local out status=0
-  if out=$(gcloud projects describe "$P" --format='value(projectId,lifecycleState)' 2>&1); then
+  if out=$(trap exit ERR; gcloud projects describe "$P" --format='value(projectId,lifecycleState)' 2>&1); then
     fact project-absent FAIL "the project $P already exists ($(one_line "$out")): this check creates its project and then deletes it, and it never adopts one"
     stop "$P already exists. This check is the create path: delete it first (the Restore's own 'gcloud projects delete $P --quiet'), or point --project at an id that has never been used — a deleted project's ID is never free again"
   else
@@ -908,7 +908,7 @@ READ_OUT=""
 READ_STATUS=0
 read_out() {
   READ_STATUS=0
-  if READ_OUT=$("$@" 2>&1); then
+  if READ_OUT=$(trap exit ERR; "$@" 2>&1); then
     READ_STATUS=0
   else
     READ_STATUS=$?

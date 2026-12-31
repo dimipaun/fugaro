@@ -1187,7 +1187,7 @@ step_audit() {
     return 0
   fi
   local facts lines repo_lines refused callers statuses repos
-  facts=$(reader audit "$SCRATCH/audit.json" "$slug" 2>"$SCRATCH/reader.err") \
+  facts=$(trap exit ERR; reader audit "$SCRATCH/audit.json" "$slug" 2>"$SCRATCH/reader.err") \
     || stop "the service's own lines could not be read: $(head -n 1 "$SCRATCH/reader.err" 2>/dev/null)"
   lines=$(field_of lines "$facts")
   repo_lines=$(field_of repo-lines "$facts")

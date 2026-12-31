@@ -539,11 +539,11 @@ probe_script() {
     return 1
   fi
   local out=""
-  if out=$(script -qec 'printf chk292-pty' /dev/null 2>/dev/null) && [ "${out#*chk292-pty}" != "$out" ]; then
+  if out=$(trap exit ERR; script -qec 'printf chk292-pty' /dev/null 2>/dev/null) && [ "${out#*chk292-pty}" != "$out" ]; then
     SCRIPT_FORM=c
     return 0
   fi
-  if out=$(script -q /dev/null printf chk292-pty 2>/dev/null) && [ "${out#*chk292-pty}" != "$out" ]; then
+  if out=$(trap exit ERR; script -q /dev/null printf chk292-pty 2>/dev/null) && [ "${out#*chk292-pty}" != "$out" ]; then
     SCRIPT_FORM=q
     return 0
   fi
@@ -881,7 +881,7 @@ step_sandbox() {
   fi
   guard_belong "$SANDBOX" "the --sandbox path" belong
   local rc=0 url=""
-  url=$(git -C "$SANDBOX" remote get-url origin 2>"$SCRATCH/origin.err") || rc=$?
+  url=$(trap exit ERR; git -C "$SANDBOX" remote get-url origin 2>"$SCRATCH/origin.err") || rc=$?
   if [ "$rc" -ne 0 ] || [ -z "$url" ]; then
     fact sandbox FAIL "the checkout at $SANDBOX names no origin this check could read (git exited ${rc}): the entry this check adds reads its Dockerfile out of that repository, and the commits it pushes go to it. Point the checkout at the sandbox repository's remote"
     stop "the checkout at $SANDBOX names no origin this check could read (git exited ${rc}). Point it at the sandbox repository's remote"

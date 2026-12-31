@@ -302,7 +302,9 @@ func secretsIntakeRefusal(getenv func(string) string, did string) error {
 // route, the caller's own ID token and an answer read strictly. The callers differ
 // in the request they build and in nothing else. The intake never answers with a
 // value; one that repeated it whole, plain or in a form redact.Exact knows, does
-// not get it printed. A value it cut short or encoded another way is not caught.
+// not get it printed. A value it cut short or encoded another way is not caught,
+// and a value that is an ordinary word is taken out of an error's advice too: no
+// echo can be told from the word, and the value must win.
 func secretsIntakeStore(ctx context.Context, serviceURL string, req intake.CreateRequest, what string) (intake.SecretAnswer, error) {
 	var answer intake.SecretAnswer
 	err := secretsIntakeDo(ctx, serviceURL, secretsIntakeCall{
@@ -314,7 +316,8 @@ func secretsIntakeStore(ctx context.Context, serviceURL string, req intake.Creat
 	value, _ := base64.StdEncoding.DecodeString(req.Value)
 	clean := redact.ExactFunc([]string{string(value), oneLine(string(value)), req.Value})
 	// The container's own name is kept whole: a login's value is often a word of it.
-	if n, perr := secretname.Parse(answer.ID); perr != nil || n.Name != req.Name {
+	// Its owner is not ours to vouch for, so one that holds the value is an echo.
+	if n, perr := secretname.Parse(answer.ID); perr != nil || n.Name != req.Name || clean(n.ID) != n.ID {
 		answer.ID = clean(answer.ID)
 	}
 	answer.Version = clean(answer.Version)
@@ -528,7 +531,6 @@ func intakeSignIn(ctx context.Context, serviceURL, what string) (personMint, err
 	if err != nil || held == nil {
 		return m, err
 	}
-	*held = m
 	if next := m.Gcloud; next != nil {
 		// Asked for only once the service refused m, so later calls present this one.
 		m.Gcloud = func(ctx context.Context) (string, error) {
@@ -539,6 +541,8 @@ func intakeSignIn(ctx context.Context, serviceURL, what string) (personMint, err
 			return tok, err
 		}
 	}
+	// Held with that Gcloud: a later call may be the first one refused.
+	*held = m
 	return m, nil
 }
 
@@ -647,7 +651,8 @@ func intakeRefusal(serviceURL, path string, status int, body []byte) error {
 			msg += "; the intake of a workspace's project admits the people on the workspace's roster, so a person refused here is either not on that roster yet or was added since the workspace's owner last ran `fugaro update`"
 		}
 		if e.Error == intake.ErrorStateUnavailable {
-			// Also what an intake answers when its audit line fails after the write.
+			// Also what an intake answers when its audit line fails after the write. It
+			// answers a failure before the write alike, so "maybe" is all this can say.
 			return remote(&intakeUnconfirmed{errors.New(msg)})
 		}
 		return userErr("%s", msg)

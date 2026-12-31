@@ -728,7 +728,7 @@ func TestUpdateDoesNotRetireBeforeThePrecondition(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the update failed over a repository it may not retire: %v\n%s", err, out)
 		}
-		want := "note: acme/sandbox's own root is not retired here: the Bitbucket proxy is off; a later update retires it once that holds"
+		want := "note: acme/sandbox's own root is not retired here: the published policy does not proxy its Bitbucket token; if project_secrets.bitbucket-token.allow_data_to leaves it out, add it; then run `fugaro update` again"
 		if !strings.Contains(out, want) {
 			t.Errorf("the run does not say %q:\n%s", want, out)
 		}
@@ -770,7 +770,7 @@ func TestUpdateDoesNotRetireBeforeThePrecondition(t *testing.T) {
 		if holds {
 			t.Fatalf("the retirement went ahead with no image for the project's shared jobs: the repository would have nowhere to run")
 		}
-		want := "note: acme/sandbox's own root is not retired here: the project's image for its shared jobs does not resolve; a later update retires it once that holds"
+		want := "note: acme/sandbox's own root is not retired here: the local config names no image for the project's shared jobs; fix that and run `fugaro update` again"
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the hold does not say %q:\n%s", want, out.String())
 		}
@@ -787,7 +787,7 @@ func TestUpdateDoesNotRetireAJobWithARunningExecution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the update failed over a repository whose job is running a run: %v\n%s", err, out)
 	}
-	want := "note: acme/sandbox's own root is not retired here: a run is executing on " + sharedWorkflowJobName + "; a later update retires it once that run has finished"
+	want := "note: acme/sandbox's own root is not retired here: a run is executing on " + sharedWorkflowJobName + "; run `fugaro update` after that run ends"
 	if !strings.Contains(out, want) {
 		t.Errorf("the run does not say %q:\n%s", want, out)
 	}
@@ -974,7 +974,7 @@ func TestRetireHoldsOnANilPolicy(t *testing.T) {
 			if e.r.retired || len(e.r.res.Retire) != 0 {
 				t.Errorf("the run retired %v with no policy to admit the repository", e.r.res.Retire)
 			}
-			want := "note: acme/sandbox's own root is not retired here: " + tc.want + "; a later update retires it once that read answers"
+			want := "note: acme/sandbox's own root is not retired here: " + tc.want + "; fix that and run `fugaro update` again"
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("the hold does not name the real cause %q:\n%s", want, out.String())
 			}

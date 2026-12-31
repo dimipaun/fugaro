@@ -768,9 +768,6 @@ func TestProjectLayerRawAndTree(t *testing.T) {
 	if !ok || prs["node-web"] == nil || nodeValue(l.tree["default_template"]) != "java-service" {
 		t.Fatalf("tree = %v", l.tree)
 	}
-	if got := ReposCopyKey("acme-web"); got != "builds/acme-web/project-repos.yaml" {
-		t.Fatalf("ReposCopyKey = %q", got)
-	}
 }
 
 // nodeValue is a tree leaf's text ("" for anything else).

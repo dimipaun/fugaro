@@ -558,15 +558,15 @@ fugaro_flags() { # fugaro_flags -- extra flags...
 # is the checkout's own, so this check has to know which repository it stands in.
 judge_checkout() {
   local top rc=0 url
-  top=$(git rev-parse --show-toplevel 2>/dev/null) || rc=$?
+  top=$(trap exit ERR; git rev-parse --show-toplevel 2>/dev/null) || rc=$?
   if [ "$rc" != 0 ] || [ -z "$top" ]; then
     stop "this directory is not a git work tree: the redeploy 'image add' runs is the checkout's own repository (D1574), so run this check in a checkout of a repository the project onboards"
   fi
-  url=$(git -C "$top" remote get-url origin 2>/dev/null) || rc=$?
+  url=$(trap exit ERR; git -C "$top" remote get-url origin 2>/dev/null) || rc=$?
   if [ "$rc" != 0 ] || [ -z "$url" ]; then
     stop "$top has no 'origin' remote, so this check cannot name the repository whose jobs the redeploy is for"
   fi
-  REPO_NAME=$(repo_of "$url") || stop "the origin remote of $top ($url) does not name a repository this check can read as owner/name"
+  REPO_NAME=$(trap exit ERR; repo_of "$url") || stop "the origin remote of $top ($url) does not name a repository this check can read as owner/name"
   CHECKOUT=$top
   fact checkout PASS "$CHECKOUT is a git work tree and its origin remote names ${REPO_NAME}: the redeploy below is that repository's, and the jobs this check reads are its own"
 }

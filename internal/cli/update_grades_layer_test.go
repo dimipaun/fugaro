@@ -17,7 +17,7 @@ const gradesLayerYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\nde
 // grades warns once, naming fugaro update.
 func TestLayerReadNamesFugaroUpdateForGrades(t *testing.T) {
 	fl, err := findLayer(context.Background(), getenvOS, []byte("project: aurora\ngcp_project: proj-1234\n"), nil,
-		layerOptions{Data: []byte(gradesLayerYAML), Where: "the layer"}, time.Now())
+		layerOptions{File: layerFile(t, gradesLayerYAML)}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

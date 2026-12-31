@@ -525,11 +525,11 @@ step_checkout() {
   # where `fugaro run` reads it too. Without it the cap row below could read
   # another repository's cap and call it this one's.
   local url rc=0
-  url=$(git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || rc=$?
+  url=$(trap exit ERR; git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || rc=$?
   [ "$rc" = 0 ] && [ -n "$url" ] ||
     stop "$CHECKOUT has no 'origin' remote, so this check cannot name the repository the run it launches is charged to (fugaro run resolves it from the same remote). Run it in the checkout of the repository this check is about"
   local rc2=0
-  REPO_NAME=$(repo_of "$url") || rc2=$?
+  REPO_NAME=$(trap exit ERR; repo_of "$url") || rc2=$?
   [ "$rc2" = 0 ] && [ -n "$REPO_NAME" ] ||
     stop "the origin remote of $CHECKOUT ($url) does not name a repository this check can read as owner/name"
   fact checkout PASS "$CHECKOUT is a git work tree carrying the fugaro.yaml the run goes out on, and its origin remote names ${REPO_NAME}: the run below is charged to that repository and the cap row reads ITS per-run cap"
@@ -540,7 +540,7 @@ step_installation() {
   local rc=0
   (cd "$CHECKOUT" && "$FUGARO_BIN" doctor --json) >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" || rc=$?
   local facts rc2=0
-  facts=$(doctor_facts "$SCRATCH/doctor.json") || rc2=$?
+  facts=$(trap exit ERR; doctor_facts "$SCRATCH/doctor.json") || rc2=$?
   if { [ "$rc" != 0 ] && [ "$rc" != 1 ]; } || [ "$rc2" = 1 ]; then
     stop "fugaro doctor --json failed in $CHECKOUT (exit $rc): $(head -c 300 "$SCRATCH/doctor.err" | oneline) — every call below is scoped to the project and region it names, and a checkout whose installation cannot be read is not one this check can measure"
   fi
@@ -596,7 +596,7 @@ step_mode() {
   # here is ITS cap: without it a multi-repository installation's first capped row
   # would be reported as this repository's and the settled row would pass falsely.
   local cap rc2=0
-  cap=$(python3 - "$SCRATCH/budget.json" <<'PY'
+  cap=$(trap exit ERR; python3 - "$SCRATCH/budget.json" <<'PY'
 import json, sys
 try:
     doc = json.load(open(sys.argv[1]))
@@ -644,7 +644,7 @@ step_mapped() {
     stop "fugaro routing ls --json failed in $CHECKOUT (exit $rc): $(head -c 300 "$SCRATCH/table.err" | oneline) — the published table is what routes a Gemini model to the project's Vertex. Is the installed fugaro the release `fugaro update` brought?"
   fi
   local kinds rc2=0
-  kinds=$(table_chain "$SCRATCH/table.json" "$MODEL") || rc2=$?
+  kinds=$(trap exit ERR; table_chain "$SCRATCH/table.json" "$MODEL") || rc2=$?
   [ "$rc2" = 0 ] || stop "fugaro routing ls --json printed something this check cannot read as a table: $SCRATCH/table.json (C1's shape: entries with a match and a chain of sources)"
   if [ "$kinds" = "nomatch" ]; then
     stop "no entry of the table matches ${MODEL}: R1 refuses a model no entry matches, so no run pinned to it would go out and there is no chain to measure. Put the model in a chain with 'fugaro routing set ${MODEL} vertex', or point --model at a model the table routes"
@@ -700,7 +700,7 @@ TASK
     if (cd "$CHECKOUT" && "$FUGARO_BIN" runs ls --json) >"$SCRATCH/runs.json" 2>"$SCRATCH/runs.err"; then
       answered=yes
       local prc=0 got
-      got=$(python3 - "$SCRATCH/runs.json" "$RUN_ID" <<'PY'
+      got=$(trap exit ERR; python3 - "$SCRATCH/runs.json" "$RUN_ID" <<'PY'
 import json, sys
 try:
     doc = json.load(open(sys.argv[1]))
@@ -757,13 +757,13 @@ PY
 # The coder stage's row of the record, printed as `name|model|usd|notional|kind|source name|calls|agents|fallback`.
 coder_row() {
   local facts
-  facts=$(record_facts "$SCRATCH/record.json") || return 1
+  facts=$(trap exit ERR; record_facts "$SCRATCH/record.json") || return 1
   printf '%s\n' "$facts" | grep -m1 '^stage|coder|' || true
 }
 
 step_served() {
   local row rc=0
-  row=$(coder_row) || rc=$?
+  row=$(trap exit ERR; coder_row) || rc=$?
   if [ "$rc" != 0 ]; then
     unmeasured served "the run's record is not a JSON document this check can read as a run record: $SCRATCH/record.json"
     stop "the record could not be read as a record"
@@ -801,7 +801,7 @@ step_harness() {
   # publisher gave, took the tool call in it, ran the tool and asked again with
   # the result — which is exactly what GV2's translation exists to make possible.
   local row rc=0
-  row=$(coder_row) || rc=$?
+  row=$(trap exit ERR; coder_row) || rc=$?
   if [ "$rc" != 0 ] || [ -z "$row" ]; then
     fact harness FAIL "the coder stage's own call count could not be read (the row above says why), so whether the harness read Vertex's answer is NOT measured: U8 rests on this row"
     return 0
@@ -832,7 +832,7 @@ step_harness() {
 
 step_priced() {
   local facts rc=0
-  facts=$(record_facts "$SCRATCH/record.json") || rc=$?
+  facts=$(trap exit ERR; record_facts "$SCRATCH/record.json") || rc=$?
   if [ "$rc" != 0 ]; then
     fact priced FAIL "the run's record could not be read, so the coder stage's money is NOT measured: $SCRATCH/record.json"
     return 0
@@ -854,7 +854,7 @@ step_priced() {
 
 step_settled() {
   local facts rc=0
-  facts=$(record_facts "$SCRATCH/record.json") || rc=$?
+  facts=$(trap exit ERR; record_facts "$SCRATCH/record.json") || rc=$?
   if [ "$rc" != 0 ]; then
     fact settled FAIL "the run's record could not be read, so its spend against its cap is NOT measured: $SCRATCH/record.json"
     return 0

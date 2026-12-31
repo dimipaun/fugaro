@@ -117,6 +117,13 @@ func TestDaemonFencesAnAttemptItCloses(t *testing.T) {
 	if err := d.tick.Fence(t.Context(), cs.item.Repo, cs.runID); err == nil {
 		t.Error("a run that is starting was taken for one that never will")
 	}
+	// The repository has left the config: the run is where its task was stored.
+	if err := d.tick.Fence(t.Context(), "acme/gone", cs.runID); err == nil {
+		t.Error("a run of an unlisted repository that is starting was taken for one that never will")
+	}
+	if err := d.tick.Fence(t.Context(), "acme/gone", "20261109-101500-abcd"); err != nil {
+		t.Errorf("a run with no task anywhere: %v", err)
+	}
 }
 
 func TestRunDeadline(t *testing.T) {

@@ -12,7 +12,10 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -631,7 +634,7 @@ func TestRunDuplicateCheckFailsOpen(t *testing.T) {
 	if err := refuseDuplicate(ctx, envOn(t, f, blobx.Wrap(b)), o, appSlug, &task.Spec{RunID: dupNext, Repo: "acme/app", Ref: "main", Task: "Add a feature"}, &warn); err != nil {
 		t.Fatalf("a read the guard cannot make must not refuse: %v", err)
 	}
-	if !strings.Contains(warn.String(), "could not check whether plan task "+duplicatePlan) {
+	if !strings.Contains(warn.String(), "launching without the plan-task duplicate check: ") {
 		t.Fatalf("warning = %q, want the line about the check that did not run", warn.String())
 	}
 }
@@ -861,6 +864,12 @@ func TestRunRefusesADuplicateText(t *testing.T) {
 		old := dupOldPause(t, f, time.Now().Add(time.Hour), false)
 		dupRefused(t, f, "run "+task.ShortRun(appSlug+"/"+old)+", started ", dupTextArgs()...)
 	})
+	t.Run("a standing pause a newer service wrote", func(t *testing.T) {
+		f := duplicateRig(t)
+		old := dupOldPause(t, f, time.Now().Add(time.Hour), false)
+		dupNewerNode(t, f, old, false)
+		dupRefused(t, f, "run "+task.ShortRun(appSlug+"/"+old)+", started ", dupTextArgs()...)
+	})
 	t.Run("one stored task unreadable", func(t *testing.T) {
 		f := duplicateRig(t)
 		dupTextRun(t, f, appSlug, "acme/app", dupLive, nil)
@@ -897,7 +906,7 @@ func dupOldPause(t *testing.T, f *cloudFixture, resumeAt time.Time, cancelled bo
 func TestRunDuplicateTextOldPauseIsOver(t *testing.T) {
 	launches := func(t *testing.T) {
 		t.Helper()
-		if _, errOut, err := execute(t, dupTextArgs()...); err != nil || strings.Contains(errOut, "warning: could not") {
+		if _, errOut, err := execute(t, dupTextArgs()...); err != nil || strings.Contains(errOut, "older paused runs not") || strings.Contains(errOut, "this task not compared") {
 			t.Fatalf("launch: %v (%s)", err, errOut)
 		}
 	}
@@ -911,8 +920,103 @@ func TestRunDuplicateTextOldPauseIsOver(t *testing.T) {
 		old := dupOldPause(t, f, time.Now().Add(-2*time.Hour), false)
 		by := wallRunID(t, time.Hour, "d5d5")
 		seedHaltedResumer(t, f, by, "", old, old, 7, time.Now().Add(-time.Hour))
+		dupUnreadable(t, f, old) // known to be over before any of it is read
 		launches(t)
 	})
+	t.Run("due before the window", func(t *testing.T) {
+		f := duplicateRig(t)
+		dupOldPause(t, f, time.Now().Add(-runInFlightWindow-time.Hour), false)
+		launches(t)
+	})
+	t.Run("cancelled, by a newer service", func(t *testing.T) {
+		f := duplicateRig(t)
+		dupNewerNode(t, f, dupOldPause(t, f, time.Now().Add(time.Hour), true), true)
+		launches(t)
+	})
+}
+
+// dupNewerNode rewrites a pause as a newer credentials service would, with a
+// member this release does not know.
+func dupNewerNode(t *testing.T, f *cloudFixture, id string, cancelled bool) {
+	t.Helper()
+	f.budget.DB.Set(runstore.PauseNodePath(appSlug, id), json.RawMessage(fmt.Sprintf(
+		`{"launcher":"1","resume_at":%d,"chain":%q,"cancelled":%t,"later":"x"}`, time.Now().Add(time.Hour).UnixMilli(), id, cancelled)))
+}
+
+// dupUnreadable makes every read of a run's task fail, and not as a missing file does: it links to itself.
+func dupUnreadable(t *testing.T, f *cloudFixture, id string) {
+	t.Helper()
+	p := filepath.Join(strings.TrimPrefix(f.bucket, "file://"), "runs", appSlug, id, "task.json")
+	if err := errors.Join(os.Remove(p), os.Symlink(p, p)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRunDuplicateTextOldPauseUnreadBesideAnother: an old paused run that cannot
+// be read does not hide the one that holds this task.
+func TestRunDuplicateTextOldPauseUnreadBesideAnother(t *testing.T) {
+	f := duplicateRig(t)
+	old := dupOldPause(t, f, time.Now().Add(time.Hour), false)
+	// Minted first, so it is read first.
+	id := wallRunID(t, runInFlightWindow+3*time.Hour, "e5e5")
+	dupTextRun(t, f, appSlug, "acme/app", id, nil)
+	pausedNode(t, f, id, id, time.Now().Add(time.Hour), false)
+	dupUnreadable(t, f, id)
+	dupRefused(t, f, "run "+task.ShortRun(appSlug+"/"+old)+", started ", dupTextArgs()...)
+}
+
+func TestWarnUncheckedFitsOneLine(t *testing.T) {
+	var out strings.Builder
+	warnUnchecked(&out, "x", errors.New("rtdb: GET /paused: "+strings.Repeat("a", 200)+": connection refused"))
+	line := strings.TrimSpace(out.String())
+	if len([]rune(line)) > 140 || !strings.Contains(line, "rtdb: GET /paused: ") || !strings.HasSuffix(line, ": connection refused") {
+		t.Fatalf("%d characters: %q", len([]rune(line)), line)
+	}
+}
+
+func TestWarnUncheckedKeepsTheMissingPermission(t *testing.T) {
+	for _, tc := range []struct{ text, want string }{
+		{"blob (key \"runs/acme-app/x/task.json\") (code=PermissionDenied): googleapi: Error 403: someone@example.com does not have storage.objects.get access to the Google Cloud Storage object. Permission 'storage.objects.get' denied on resource (or it may not exist)., forbidden", "does not have storage.objects.get access"},
+		{"run d4d4: " + strings.Repeat("é", 90) + ": Permission 'storage.objects.list' denied on resource (or it may not exist)., forbidden", "Permission 'storage.objects.list' denied"},
+	} {
+		var out strings.Builder
+		warnUnchecked(&out, "older paused runs not all checked for this task", errors.New(tc.text))
+		line := strings.TrimSpace(out.String())
+		if n := len([]rune(line)); n > 140 || !strings.HasSuffix(line, tc.want) || !strings.Contains(line, tc.text[:8]) {
+			t.Errorf("%d characters: %q, want its start and %q", n, line, tc.want)
+		}
+	}
+}
+
+// TestRunDuplicateTextPauseNobodyResumes: the credentials service may still
+// resume the run from its own record, so the launch is refused, and the warning
+// beside the refusal agrees with it.
+func TestRunDuplicateTextPauseNobodyResumes(t *testing.T) {
+	for name, node := range map[string]any{
+		"no launcher and no chain": json.RawMessage(fmt.Sprintf(`{"resume_at":%d}`, time.Now().Add(time.Hour).UnixMilli())),
+		"no pause recorded":        nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := duplicateRig(t)
+			dupTextRun(t, f, appSlug, "acme/app", dupLive, nil)
+			dupPaused(t, f, dupLive)
+			if node != nil {
+				f.budget.DB.Set(runstore.PauseNodePath(appSlug, dupLive), node)
+			}
+			_, errOut, err := execute(t, dupTextArgs()...)
+			if err == nil || !strings.Contains(err.Error(), "to launch it again: --allow-duplicate") {
+				t.Fatalf("err = %v, want the refusal", err)
+			}
+			i := strings.Index(errOut, "warning: ")
+			if i < 0 {
+				t.Fatalf("no warning: %q", errOut)
+			}
+			line, _, _ := strings.Cut(errOut[i:], "\n")
+			if !strings.Contains(line, "still counts as paused") || len([]rune(line)) > 140 {
+				t.Errorf("warning = %q", line)
+			}
+		})
+	}
 }
 
 // TestRunDuplicateTextWarnsOnlyAboutItsOwnTask: a paused run of other work with
@@ -941,7 +1045,7 @@ func TestRunDuplicateTextWarnsOnceAboutUnreadableTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(errOut, "could not compare this task with every run still going: run "); n != 1 {
+	if n := strings.Count(errOut, "this task not compared with every running one: run "); n != 1 {
 		t.Fatalf("%d warnings, want 1: %q", n, errOut)
 	}
 }
@@ -961,7 +1065,7 @@ func TestRunDuplicateTextOldPausesUnread(t *testing.T) {
 	if err := refuseDuplicate(ctx, envOn(t, f, blobx.Wrap(b)), &runOptions{}, appSlug, &task.Spec{RunID: dupNext, Repo: "acme/app", Ref: "main", Task: dupText}, &warn); err != nil {
 		t.Fatalf("a read the guard cannot make must not refuse: %v", err)
 	}
-	if strings.Count(warn.String(), "could not check older paused runs for this task") != 1 {
+	if strings.Count(warn.String(), "older paused runs not all checked for this task: ") != 1 || len([]rune(strings.TrimSpace(warn.String()))) > 140 {
 		t.Fatalf("warning = %q, want one line", warn.String())
 	}
 }
@@ -1091,7 +1195,7 @@ func TestRunDuplicateTextCheckFailsOpen(t *testing.T) {
 	if err := refuseDuplicate(ctx, envOn(t, f, blobx.Wrap(b)), &runOptions{}, appSlug, &task.Spec{RunID: dupNext, Repo: "acme/app", Ref: "main", Task: dupText}, &warn); err != nil {
 		t.Fatalf("a read the guard cannot make must not refuse: %v", err)
 	}
-	if strings.Count(warn.String(), "could not check whether this task is already running") != 1 {
+	if strings.Count(warn.String(), "launching without the running-task check: ") != 1 {
 		t.Fatalf("warning = %q, want one line about the check that did not run", warn.String())
 	}
 }

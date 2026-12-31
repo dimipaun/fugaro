@@ -25,9 +25,8 @@ const catalogDockerfileType = "text/plain; charset=utf-8"
 // of a checkout (D1140, spec.md §Where Dockerfiles live). The definition is
 // resolved through catalog.Resolve — a repository read with the project's
 // existing credentials, at the commit the entry's branch resolves to, or the
-// entry's own inline bytes — and written only when the object differs, the
-// read-compare-write rule layer_copy.go's writeReposCopy uses, so republishing
-// an unchanged definition does not churn the object.
+// entry's own inline bytes — and written only when the object differs, so
+// republishing an unchanged definition does not churn the object.
 //
 // An entry that names a context stages two objects beside the Dockerfile
 // (CB1's keys): the commit the Dockerfile and the context were both read at,
@@ -203,7 +202,7 @@ func refuseMixedCatalogCopy(e config.Entry, src catalog.Resolved, definition []b
 }
 
 // writeCatalogObject puts data at key unless the object already holds it:
-// layer_copy.go's read-compare-write rule, for every object a catalog copy
+// the read-compare-write rule, for every object a catalog copy
 // stages. max is the ceiling a caller reads the object back with, so an object
 // over it is treated as one this call did not write — the arm that replaces it
 // without a generation to condition on, because there is nothing to read.
@@ -235,8 +234,7 @@ func writeCatalogObject(ctx context.Context, b *blobx.Bucket, key string, data [
 	if errors.Is(werr, blobx.ErrConflict) || errors.Is(werr, blobx.ErrExists) {
 		// Another publisher wrote this copy between the read and the write:
 		// it resolved the same definition this call did, so nothing here is
-		// lost (writeReposCopy's errNewerReposCopy, without a caller that
-		// needs to tell the two apart).
+		// lost.
 		return nil
 	}
 	return operatorWriteErr(url, key, werr, lead)
@@ -268,7 +266,7 @@ const (
 )
 
 // catalogCopyRace is a test seam between a catalog copy and the submission's
-// read-back of it, mirroring layer_copy.go's layerCopyWriteRace: a test hook
+// read-back of it: a test hook
 // can stage another publisher's copy of the entry here, which is the
 // interleaving the read-back refuses (refuseMixedCatalogCopy) and the one
 // nothing else can put in a test's way.

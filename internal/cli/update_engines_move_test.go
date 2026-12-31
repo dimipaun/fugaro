@@ -2205,7 +2205,7 @@ func TestEnginesMoveWaitsWhenTheMergeProbeCannotRunOverANewerFile(t *testing.T) 
 	sharedBucketOpener = func(ctx context.Context, url string) (*blobx.Bucket, error) {
 		if fails < 2 && strings.Contains(string(debug.Stack()), "(*enginesMoveStage).mergeRefusal") {
 			fails++
-			return nil, errors.New("the bucket did not open")
+			return nil, errors.New("the bucket did not open" + strings.Repeat(" again", 30))
 		}
 		return open(ctx, url)
 	}
@@ -2214,6 +2214,10 @@ func TestEnginesMoveWaitsWhenTheMergeProbeCannotRunOverANewerFile(t *testing.T) 
 	file := string(readFile(t, localLayerPath(t)))
 	all := r.update(t)
 	wantLines(t, all, "is a newer version (99)", "the engines wait in the repos file: the bucket did not open")
+	// A cause over the cap that has no fix says no empty line for one.
+	if regexp.MustCompile(`(?m)^Warning:\s*$`).MatchString(all) {
+		t.Errorf("the update prints an empty warning:\n%s", all)
+	}
 	if now := string(readFile(t, localLayerPath(t))); fails == 0 || now != file || r.local(t).Engines["deep"].Crafts["coder"].Model != "" {
 		t.Fatalf("the engines moved over a file this machine cannot read (probe failures: %d):\n%s", fails, all)
 	}
@@ -2421,8 +2425,23 @@ func TestEnginesMoveLines(t *testing.T) {
 				out, errOut, _ := executeStdin(t, "aurora\n", "update")
 				return out + errOut
 			},
-			want: []string{"the engines wait in the repos file: the bucket no longer holds generation 424242, the base of this...; run fugaro config pull\n"},
+			want: []string{"the engines wait in the repos file: the bucket no longer holds generation 424242, the base of this change\n", "Warning: run fugaro config pull\n"},
 			not:  []string{"next fugaro update"},
+		},
+		{
+			name: "a long fix leaves the cause whole",
+			lines: func(t *testing.T) string {
+				r := newEnginesMovePlainRig(t)
+				r.run.AddServiceURI(infra.CredentialsServiceName, fenceOwnAddress)
+				r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n")
+				r.publishProject(t, "credentials_service:\n  url: "+fenceForgedAddress+"\n")
+				out, errOut, _ := executeStdin(t, "aurora\n", "update")
+				return out + errOut
+			},
+			want: []string{
+				"the engines wait in the repos file: the shared config names fugaro-credentials-999999999999.us-east5.run.app, not this",
+				"Warning: find the last good one in fugaro config history, then run fugaro config rollback <generation>\n",
+			},
 		},
 		{
 			name: "an invalid merge's problem is whole",
@@ -2450,7 +2469,7 @@ func TestEnginesMoveLines(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			var said []string
 			for _, line := range strings.Split(row.lines(t), "\n") {
-				if strings.Contains(line, "engine") || strings.Contains(line, "repos file") {
+				if strings.Contains(line, "engine") || strings.Contains(line, "repos file") || strings.Contains(line, "fugaro config ") {
 					said = append(said, line)
 				}
 			}

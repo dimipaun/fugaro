@@ -191,7 +191,7 @@
         "note": {
           "type": "string",
           "maxLength": 600,
-          "description": "A line the daemon keeps for whoever reads the item next. It is not part of the spec, so writing one revokes no approval."
+          "description": "A line the daemon, a session or a person keeps for whoever reads the item next. One that starts with `daemon: ` is the daemon's on a blocked item, and goes when the item starts. It is not part of the spec, so writing one revokes no approval."
         },
         "adopted": {
           "type": "boolean",

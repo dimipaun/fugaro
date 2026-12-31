@@ -175,7 +175,7 @@ func (r *Repo) WorkflowFiles(ctx context.Context, since string) ([]string, error
 // Every member of except is a ref the agent's own git could repoint, so they
 // can only ever make the list shorter; a bound the checkout cannot read as a
 // commit is dropped on its own, and the others still leave out their own
-// commits (see readableBounds). Only when nothing is left to subtract does
+// commits (see ReadableBounds). Only when nothing is left to subtract does
 // the list fall back to the since side alone, which reports more rather than
 // nothing.
 //
@@ -216,12 +216,16 @@ func (r *Repo) WorkflowFilesInExcept(ctx context.Context, since, until string, e
 	return r.workflowFiles(ctx, since, until, except)
 }
 
+// ErrBaseUnread comes with the workflow files that changed since the start
+// when a base's history could not be read: some may be that base's.
+var ErrBaseUnread = errors.New("a base branch's history could not be read")
+
 // workflowFiles lists, sorted and without duplicates, the files under
 // .github/workflows/ (in any case) changed by the commits of since..until
 // that none of except — when they name a revision — has, a merge for what
 // it changes against all of its parents.
 func (r *Repo) workflowFiles(ctx context.Context, since, until string, except []string) ([]string, error) {
-	except = r.readableBounds(ctx, except)
+	except = r.ReadableBounds(ctx, except)
 	revs := []string{"log", "--format=", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
 		"-c", "--full-history", "--root", "--ignore-submodules=none", "--end-of-options", since + ".." + until}
 	for _, e := range except {
@@ -233,11 +237,12 @@ func (r *Repo) workflowFiles(ctx context.Context, since, until string, except []
 		if len(except) == 0 {
 			return nil, err
 		}
-		// The range could not be read with the bounds that are left: report
-		// what the run's own base alone says rather than nothing (the guard
-		// fails closed either way, but this is also what the guard did before
-		// it knew about a base's own commits).
-		return r.workflowFiles(ctx, since, until, nil)
+		// What the start alone says can be a base's own, so it comes with an error.
+		files, serr := r.workflowFiles(ctx, since, until, nil)
+		if serr != nil || len(files) == 0 {
+			return nil, serr
+		}
+		return files, fmt.Errorf("%w: %w", ErrBaseUnread, err)
 	}
 	seen := make(map[string]bool)
 	var files []string
@@ -254,7 +259,7 @@ func (r *Repo) workflowFiles(ctx context.Context, since, until string, except []
 	return files, nil
 }
 
-// readableBounds keeps the bounds of except the checkout can read as a
+// ReadableBounds keeps the bounds of except the checkout can read as a
 // commit, in order, and drops the others. Each bound is read on its own: a
 // bound the checkout lacks — a base branch whose tip the remote has and the
 // agent never fetched — takes nothing with it, so the bounds that do resolve
@@ -268,7 +273,7 @@ func (r *Repo) workflowFiles(ctx context.Context, since, until string, except []
 // cannot hide a workflow file the run changed: it can only report more.
 // Every bound kept is one that resolves, and subtracting it leaves out that
 // base's own commits, which are not the run's to be refused for.
-func (r *Repo) readableBounds(ctx context.Context, except []string) []string {
+func (r *Repo) ReadableBounds(ctx context.Context, except []string) []string {
 	var out []string
 	for _, e := range except {
 		if e == "" {
@@ -400,6 +405,14 @@ func (o *formsOutput) Write(p []byte) (int, error) {
 // returned, as git grep reads a line at a time, nor is one holding \E, which
 // ends the quoting git gives a fixed pattern. More output than maxFormsBytes is
 // an error, never a partial answer.
+//
+// Two forms the commit holds are missed, and stay secrets: one that overlaps
+// another where it stands, as git goes on after a match; and one that ends in a
+// carriage return, which git strips from a pattern.
+//
+// shortcut: git checks no hash here, so an agent that overwrites an object of
+// commit can make a secret look held. It gains the saved bundle and a checkpoint
+// alone, as finalize pushes unscanned; verify the objects read if it ever scans.
 func (r *Repo) FormsIn(ctx context.Context, commit string, forms []string) ([]string, error) {
 	if !IsFullSHA(commit) {
 		return nil, fmt.Errorf("refusing to search %q: not a full commit SHA", commit)

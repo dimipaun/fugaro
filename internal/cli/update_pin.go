@@ -139,7 +139,7 @@ func (r *initRun) pinConfig(ctx context.Context) error {
 // fillFromPublished gives lc's entries the git provider the published repo
 // settings state, where nothing on this machine states one. The settings are kept
 // as any read of them keeps them, so a stage that loads the config again fills it
-// the same way.
+// the same way. They are not judged here: every reader of the cache parses them.
 func fillFromPublished(lc *localcfg.Config, data []byte, gen int64) {
 	if len(data) == 0 || localcfg.LayerProvider(os.Getenv, lc.Name, lc.GCPProject) != "" {
 		return

@@ -812,7 +812,7 @@ step_sandbox() {
     stop "the checkout at $SANDBOX has uncommitted changes, so it is not the clean sandbox this check migrates: the update would apply a retirement over work in progress and the diff the update offers (the plugin pin's removal) could not be told from yours. Commit or stash them and run this check again"
   fi
   local url="" rc=0
-  url=$(git -C "$SANDBOX" remote get-url origin 2>"$SCRATCH/origin.err") || rc=$?
+  url=$(trap exit ERR; git -C "$SANDBOX" remote get-url origin 2>"$SCRATCH/origin.err") || rc=$?
   if [ "$rc" -ne 0 ] || [ -z "$url" ]; then
     stop "the checkout at $SANDBOX names no origin this check could read (git exited ${rc}): $(last_lines "$SCRATCH/origin.err"). The repository this check migrates is the one the checkout's own origin names, and a checkout without one is a repository this check cannot name"
   fi
@@ -820,7 +820,7 @@ step_sandbox() {
   url=$(printf '%s\n' "$url" | strip_credentials)
   printf '%s\n' "$url" >"$SCRATCH/origin.txt"
   local got host
-  got=$(reader origin "$url" 2>"$SCRATCH/origin.reader.err") || stop "the origin of $SANDBOX could not be read: $(last_lines "$SCRATCH/origin.reader.err")"
+  got=$(trap exit ERR; reader origin "$url" 2>"$SCRATCH/origin.reader.err") || stop "the origin of $SANDBOX could not be read: $(last_lines "$SCRATCH/origin.reader.err")"
   host=$(printf '%s\n' "$got" | sed -n 's/^host=//p')
   REPO=$(printf '%s\n' "$got" | sed -n 's/^repo=//p')
   if [ -z "$REPO" ] || [ "$REPO" = - ]; then
@@ -834,7 +834,7 @@ step_sandbox() {
   # (gcp.RepoLabel of task.Slug): the per-repository jobs carry it under
   # `fugaro_repo`, and it is the only way this check can tell them from another
   # repository's in a job list.
-  got=$(reader label "$REPO_PROVIDER" "$REPO" 2>"$SCRATCH/label.reader.err") || stop "the label of $REPO could not be derived: $(last_lines "$SCRATCH/label.reader.err")"
+  got=$(trap exit ERR; reader label "$REPO_PROVIDER" "$REPO" 2>"$SCRATCH/label.reader.err") || stop "the label of $REPO could not be derived: $(last_lines "$SCRATCH/label.reader.err")"
   REPO_LABEL=$(printf '%s\n' "$got" | sed -n 's/^label=//p')
   if [ -z "$REPO_LABEL" ] || [ "$REPO_LABEL" = - ]; then
     stop "$REPO is not a repository this check can name (its label came back '${REPO_LABEL:-none}'): the repository's own jobs are read by that label"
@@ -849,7 +849,7 @@ step_sandbox() {
     return 0
   fi
   local got2
-  if ! got2=$(reader doctor "$SCRATCH/doctor.out" 2>"$SCRATCH/doctor.reader.err"); then
+  if ! got2=$(trap exit ERR; reader doctor "$SCRATCH/doctor.out" 2>"$SCRATCH/doctor.reader.err"); then
     unmeasured sandbox "the doctor document in $SCRATCH/doctor.out could not be read: $(last_lines "$SCRATCH/doctor.reader.err")"
     SANDBOX_STOP=yes
     return 0
@@ -1076,7 +1076,7 @@ step_run() {
   fi
   RUN_ID="${RUN_BASE}-0582"
   local row status pushed pr outcome job
-  if ! row=$(launch_and_wait); then
+  if ! row=$(trap exit ERR; launch_and_wait); then
     LAUNCHED=$(cat "$SCRATCH/launch-state" 2>/dev/null || true)
     unmeasured run "$(cat "$SCRATCH/launch-err" 2>/dev/null || true)"
     return 0

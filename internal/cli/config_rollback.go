@@ -137,9 +137,6 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 		if newGen, err = publishRepos(ctx, errOut, s.b, l, executable, at, layerRecord{}, nil); err != nil {
 			return err
 		}
-		if failed := fanOutLayer(ctx, nil, out, &cloudEnv{lc: s.lc, bucket: s.b}, l, newGen); failed > 0 {
-			return remote(fmt.Errorf("the repo settings is published, but %d repository copy(ies) failed (listed above); run this again", failed))
-		}
 	} else {
 		projectPublishRace(ctx, s.b)
 		switch newGen, err = s.b.ReplaceIfType(ctx, d.key, old, "application/yaml", cur, nil); {
