@@ -124,10 +124,11 @@ func issueBodySHA256(body string) string {
 // transcript included — and a body that no longer hashes to what the item pins
 // refuses the patch with nothing written.
 //
-// Every item the approval ops name is read, an item Apply would skip — a digest
-// the node has since moved past — included: the list is what is being approved,
-// so the body of every item on it belongs on the screen, and a refusal over one
-// of them is answered by the same re-sync as the rest.
+// Every item the approval ops name is read, one skipped over a moved digest
+// included: the list is what is being approved, so the body of every item on it
+// belongs on the screen, and a refusal over one of them is answered by the same
+// re-sync as the rest. Only a running item is left out: no approval lands on it,
+// so its issue has nothing to stop.
 func approvedIssues(ctx context.Context, after orchestrator.State, p orchestrator.Patch) (string, error) {
 	var b strings.Builder
 	seen := make(map[string]bool, len(p.Ops))
@@ -138,7 +139,7 @@ func approvedIssues(ctx context.Context, after orchestrator.State, p orchestrato
 			}
 			seen[id] = true
 			w, ok := after.Item(id)
-			if !ok || w.External == "" {
+			if !ok || w.External == "" || orchestrator.Approvable(after, w) != nil {
 				continue
 			}
 			read, err := issueForApproval(ctx, w)

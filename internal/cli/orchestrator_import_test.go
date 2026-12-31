@@ -853,3 +853,26 @@ func TestOrchestratorImportPlanRefusesAPlanBelowDocs(t *testing.T) {
 		t.Error("the refused plan wrote a node")
 	}
 }
+
+// A dump's plan approval says which running items it left, as patch does.
+func TestImportNamesTheRunningItemItsApprovalSkips(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	going := shardItem("t1", "Going", "small")
+	going.Phase, going.RunID, going.Spec = orchestrator.PhaseRunning, residentLaunchRun, "demo"
+	seedOrchestratorShard(t, f, orchestratorPath(t, orchestrator.StateNode), going)
+	raw, err := json.Marshal(f.db.Value(orchestratorPath(t, orchestrator.StateNode)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := orchestrator.DecodeState(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, err := runOrchestrator(t, "", "orchestrator", "import", "--json", "-f", patchFile(t, patchDoc(t, s.Rev, planApprove(t, s, "demo", "t1"))))
+	if err != nil || !strings.Contains(stderr, "Warning: already running, so not approved: t1\n") ||
+		!strings.Contains(strings.Join(strings.Fields(out), ""), `"skipped_running":["t1"]`) {
+		t.Fatalf("err %v, stderr %q, --json %s", err, stderr, out)
+	}
+	orchestratorDocMatchesSchema(t, out)
+}

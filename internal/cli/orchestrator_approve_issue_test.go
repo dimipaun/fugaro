@@ -315,3 +315,27 @@ func TestApproveIssueItemWritesNothingToGitHub(t *testing.T) {
 		t.Errorf("the call is %q, and the read names the fields and the repository it is about", line)
 	}
 }
+
+// A running item is only skipped, so an edit of its issue holds nothing back.
+func TestPlanApprovalIgnoresTheIssueOfARunningItem(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	s := issueItemSeed(t, f, "issue-1", "github:acme/repo#12", sha256Hex([]byte("as ingested")))
+	s.WorkItems[0].Phase, s.WorkItems[0].RunID = orchestrator.PhaseRunning, residentLaunchRun
+	s.WorkItems = append(s.WorkItems, shardItem("other", "Other", "small"))
+	raw, err := orchestrator.EncodeState(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(orchestratorPath(t, orchestrator.BacklogNode), json.RawMessage(raw))
+	testutil.FakeCommand(t, "gh", issueGHReply(t, "the flaky test", "edited since"))
+
+	_, stderr, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", patchFile(t, patchDoc(t, s.Rev, planApprove(t, s, "backlog", "issue-1", "other"))))
+	if err != nil || !strings.Contains(stderr, "so not approved: issue-1\n") {
+		t.Fatalf("err %v, stderr %q", err, stderr)
+	}
+	after := storedBacklogState(t, f)
+	if w, _ := after.Item("other"); w.Approved == nil {
+		t.Error("the rest of the plan was not approved")
+	}
+}

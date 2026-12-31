@@ -255,6 +255,10 @@ func (c *Claim) Take(ctx context.Context, ref ItemRef) (bool, error) {
 // the task is put back to work. It also takes the finished claim that a move
 // left with the project's old queue, or no queue could start the task again
 // (MoveQueue): that queue's node of the plan is gone, so nothing works it there.
+//
+// shortcut: a claim that 0.53.0's move left carries its last heartbeat and not
+// its finish, so an approval given between the two (about one heartbeat) counts
+// as later and runs the task once more. No record holds the finish to repair it.
 func (c *Claim) TakeApproved(ctx context.Context, ref ItemRef, approvedAt time.Time) (bool, error) {
 	if !isPlanTask(ref.Item) {
 		return c.Take(ctx, ref)

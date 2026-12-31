@@ -279,7 +279,10 @@ func Render(v View, o RenderOptions) Frame {
 				body = append(body, r.line(seg{it.line(), cWarn}))
 			}
 			for _, s := range l.waitingLines() {
-				body = append(body, r.line(seg{s, cWarn}))
+				// Wrapped: it may end in a command to copy.
+				for _, part := range wrap(s, r.w) {
+					body = append(body, r.line(seg{part, cWarn}))
+				}
 			}
 		}
 		for _, run := range v.Runs() {

@@ -211,6 +211,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -732,6 +733,9 @@ type residentOrchestrator struct {
 	open     func(context.Context) (*cloudEnv, error)
 	upstream orchestrator.UpstreamRead
 	log      *slog.Logger
+	// briefsSwept is when this process last asked for the brief sweep, in Unix
+	// seconds; two ticks may overlap.
+	briefsSwept atomic.Int64
 }
 
 // newResidentOrchestrator is the service the host serves with. It refuses a

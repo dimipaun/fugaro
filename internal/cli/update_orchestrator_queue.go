@@ -121,7 +121,8 @@ func (e *initEngine) moveOrchestratorQueue(ctx context.Context) {
 		fmt.Fprintf(r.w, "orchestrator: %s %d item(s) from the project's old queue to %s, where an earlier update was moving them\n", verb, len(items), safetext.Field(target))
 		others := 0
 		for _, w := range items {
-			if w.Approved == nil {
+			// One that has started needs no new approval.
+			if w.Approved == nil || !w.Phase.Startable() {
 				continue
 			}
 			if theirs, err := orchestrator.PersonalOrchestratorID(e.lc.Name, w.Approved.By); err != nil || theirs != target {
@@ -137,7 +138,7 @@ func (e *initEngine) moveOrchestratorQueue(ctx context.Context) {
 	mine := personNames(ctx, e.lc)
 	others := 0
 	for _, w := range items {
-		if w.Approved != nil && !isOneOf(mine, w.Approved.By) {
+		if w.Approved != nil && w.Phase.Startable() && !isOneOf(mine, w.Approved.By) {
 			others++
 		}
 	}

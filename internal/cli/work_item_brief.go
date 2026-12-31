@@ -46,12 +46,14 @@ type itemBrief struct {
 // newItemBrief cleans text as the state and the launch do, so that what is
 // hashed is what a person reads and what the run is given.
 func newItemBrief(text string) itemBrief {
-	text = strings.TrimSpace(safetext.MultiLine(strings.ReplaceAll(text, "\r\n", "\n")))
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
+	text = strings.TrimSpace(safetext.MultiLine(text))
 	if utf8.RuneCountInString(text) <= orchestrator.MaxBriefRunes {
 		return itemBrief{brief: text}
 	}
 	return itemBrief{
-		brief: strings.TrimSpace(safetext.Clip(text, orchestrator.BriefSummaryRunes)), sha256: briefSHA256(text), long: text,
+		// Cleaned again, as the state does: the cut may fall inside an emoji.
+		brief: strings.TrimSpace(safetext.MultiLine(safetext.Clip(text, orchestrator.BriefSummaryRunes))), sha256: briefSHA256(text), long: text,
 	}
 }
 
@@ -270,10 +272,15 @@ func (d *orchestratorDaemon) sweepBriefs(ctx context.Context) {
 	}
 }
 
-// sweepBriefs is the hosted tick's, for a project no laptop's daemon works.
+// sweepBriefs is the hosted tick's, for a project no laptop's daemon works, once
+// a day in one process too.
 func (s *residentOrchestrator) sweepBriefs(ctx context.Context) {
 	now, ok := s.db.ServerNow()
 	if !ok || s.open == nil {
+		return
+	}
+	last := s.briefsSwept.Load()
+	if now.Sub(time.Unix(last, 0)) < briefSweepEvery || !s.briefsSwept.CompareAndSwap(last, now.Unix()) {
 		return
 	}
 	env, err := s.open(ctx)

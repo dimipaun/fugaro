@@ -24,6 +24,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // longBrief is the size of the one #7546 was filed over.
@@ -545,6 +546,12 @@ func TestTheHostedTickSweepsBriefs(t *testing.T) {
 		if _, err := srv.tick(t.Context()); err != nil {
 			t.Fatalf("%s: a cleanup failed the tick: %v", name, err)
 		}
+		if _, err := srv.tick(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(log.String(), "were not cleaned up"); n > 1 {
+			t.Errorf("%s: %d warnings in two ticks, want one a day", name, n)
+		}
 		if failed := strings.Contains(log.String(), "were not cleaned up"); failed != (name == "no bucket") {
 			t.Errorf("%s: the log says %s", name, log.String())
 		}
@@ -579,5 +586,21 @@ func TestSweepBriefsKeepsOneFiledAgainMeanwhile(t *testing.T) {
 	}
 	if !b.held(sum) || b.held(other) {
 		t.Error("the sweep deleted a brief filed again while it ran")
+	}
+}
+
+// A file keeps its joined emoji and its line breaks, what could hide text goes,
+// and the summary is the one a launch works out again, wherever the cut falls.
+func TestABriefKeepsJoinedEmoji(t *testing.T) {
+	const zwj = "\u200d"
+	family := "👩🏽" + zwj + "💻 ❤\ufe0f" + zwj + "🔥"
+	if b := newItemBrief(family + "\rnext\r\nlast a" + zwj + "b\x07"); b.brief != family+"\nnext\nlast a?b?" {
+		t.Errorf("the brief is %q", b.brief)
+	}
+	for pad := orchestrator.BriefSummaryRunes - 8; pad <= orchestrator.BriefSummaryRunes; pad++ {
+		b := newItemBrief(strings.Repeat("a", pad) + family + strings.Repeat(" more", orchestrator.MaxBriefRunes))
+		if again := newItemBrief(b.long); again != b || safetext.MultiLine(b.brief) != b.brief || !strings.Contains(b.long, family) {
+			t.Errorf("at %d the brief changes when it is read again: %q", pad, b.brief)
+		}
 	}
 }
