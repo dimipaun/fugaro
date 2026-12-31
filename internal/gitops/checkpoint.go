@@ -305,22 +305,28 @@ func (r *Repo) readTrueHistory(ctx context.Context, out *bytes.Buffer, args ...s
 	})
 }
 
-// historyFetchTimeout bounds withHistory's fetches, so that a silent host
+// HistoryFetchTimeout bounds withHistory's fetches, so that a silent host
 // cannot use up a stage; tests shorten it.
-var historyFetchTimeout = 2 * time.Minute
+var HistoryFetchTimeout = 2 * time.Minute
 
-// historyLimitKey holds what is left of a push's historyFetchTimeout.
+// historyLimitKey holds what is left of a push's HistoryFetchTimeout.
 type historyLimitKey struct{}
 
-// ShareHistoryLimit gives every call under ctx one historyFetchTimeout for all
+// ShareHistoryLimit gives every call under ctx one HistoryFetchTimeout for all
 // their fetches of missing history, instead of one each. Once it is spent, a
 // call that lacks history fails at once.
 func ShareHistoryLimit(ctx context.Context) context.Context {
 	if ctx.Value(historyLimitKey{}) != nil {
 		return ctx
 	}
+	return OwnHistoryLimit(ctx)
+}
+
+// OwnHistoryLimit is ShareHistoryLimit for calls that must not spend a limit
+// ctx already has.
+func OwnHistoryLimit(ctx context.Context) context.Context {
 	left := new(atomic.Int64)
-	left.Store(int64(historyFetchTimeout))
+	left.Store(int64(HistoryFetchTimeout))
 	return context.WithValue(ctx, historyLimitKey{}, left)
 }
 

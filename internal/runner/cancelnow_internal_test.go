@@ -143,6 +143,63 @@ func TestWorkflowGuardJudgesThePushedCommit(t *testing.T) {
 	}
 }
 
+// TestAStalledGuardLeavesThePushItsTime: the host stalls through the workflow
+// guard's fetch of history and then recovers; the push fetches what it lacks
+// and lands.
+func TestAStalledGuardLeavesThePushItsTime(t *testing.T) {
+	defer func(d time.Duration) { gitops.HistoryFetchTimeout = d }(gitops.HistoryFetchTimeout)
+	gitops.HistoryFetchTimeout = 5 * time.Second
+	for name, push := range map[string]func(*run, context.Context, string) error{
+		"checkpoint":  (*run).pushCheckpoint,
+		"early draft": (*run).pushBranch,
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRORig(t)
+			advance := func(f string) {
+				g.commit(t, map[string]string{f: f})
+				testutil.Git(t, g.dir, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+			}
+			advance("1.txt")
+			shallow := filepath.Join(t.TempDir(), "work")
+			testutil.Git(t, g.dir, "clone", "--quiet", "--depth", "1", "file://"+g.origin, shallow)
+			advance("2.txt") // origin names no commit the checkout has
+			g.dir = shallow
+			testutil.Git(t, shallow, "checkout", "--quiet", "-b", roBranch)
+			sha := g.commit(t, map[string]string{"own.txt": "own"})
+
+			dir := t.TempDir()
+			ssh, pack, stalled := filepath.Join(dir, "ssh"), filepath.Join(dir, "pack"), filepath.Join(dir, "stalled")
+			for file, script := range map[string]string{
+				pack: "if mkdir '" + stalled + "' 2>/dev/null; then exec sleep 60; fi\nexec \"$@\"\n",
+				ssh: "case \"$*\" in *receive-pack*) exec git receive-pack '" + g.origin + "';; esac\n" +
+					"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=uploadpack.packObjectsHook GIT_CONFIG_VALUE_0='" + pack + "' exec git upload-pack '" + g.origin + "'\n",
+			} {
+				if err := os.WriteFile(file, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			testutil.Git(t, shallow, "remote", "set-url", "origin", "ssh://git.example.com/r.git")
+			repo, err := gitops.Open(shallow, []string{"GIT_SSH=" + ssh, "GIT_SSH_VARIANT=simple"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A start the shallow history does not reach makes the guard fetch.
+			g.r.startSHA = testutil.Git(t, shallow, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+			g.r.repo, g.r.readonly, g.r.providerKind = repo, nil, gitprov.KindGitHub
+
+			if err := push(g.r, gitops.ShareHistoryLimit(t.Context()), sha); err != nil {
+				t.Fatalf("the push did not land: %v", err)
+			}
+			if !strings.Contains(g.logs.String(), "checking the commits for workflow files failed") {
+				t.Fatalf("the guard's fetch did not stall: the test proves nothing\n%s", g.logs)
+			}
+			if got := testutil.Git(t, g.origin, "rev-parse", "refs/heads/"+roBranch); got != sha {
+				t.Fatalf("origin is at %s, want %s", got, sha)
+			}
+		})
+	}
+}
+
 // TestFailedLFSUploadNeverLanded: also once the stage has ended, when the
 // branch is at the commit by the agent's own push.
 func TestFailedLFSUploadNeverLanded(t *testing.T) {

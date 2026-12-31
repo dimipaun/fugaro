@@ -1087,8 +1087,8 @@ func TestPushWithAnUncheckedTipIsForeign(t *testing.T) {
 // What keeps the history from being fetched is in the error, and a host that
 // never answers holds the call only so long.
 func TestShallowFetchFailureIsReported(t *testing.T) {
-	defer func(d time.Duration) { historyFetchTimeout = d }(historyFetchTimeout)
-	historyFetchTimeout = 2 * time.Second
+	defer func(d time.Duration) { HistoryFetchTimeout = d }(HistoryFetchTimeout)
+	HistoryFetchTimeout = 2 * time.Second
 	for name, c := range map[string]struct{ ssh, want string }{
 		"a failure":     {"echo the cause >&2; exit 1", "the cause"},
 		"a silent host": {"exec sleep 60", "fetching the history"},
@@ -1129,8 +1129,8 @@ func sshOrigin(t *testing.T, repo *Repo, script string) (calls func() int) {
 
 // A push reads the history many times: a silent host is waited for once.
 func TestHistoryLimitIsSharedByAPush(t *testing.T) {
-	defer func(d time.Duration) { historyFetchTimeout = d }(historyFetchTimeout)
-	historyFetchTimeout = time.Second
+	defer func(d time.Duration) { HistoryFetchTimeout = d }(HistoryFetchTimeout)
+	HistoryFetchTimeout = time.Second
 	repo, _, tip := shallowJob(t)
 	calls := sshOrigin(t, repo, "exec sleep 60")
 	unrelated := testutil.Git(t, repo.Dir, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
@@ -1150,8 +1150,8 @@ func TestHistoryLimitIsSharedByAPush(t *testing.T) {
 
 // A fetch stopped at its limit takes its lock with it, so a later one works.
 func TestStoppedHistoryFetchLeavesNoLock(t *testing.T) {
-	defer func(d time.Duration) { historyFetchTimeout = d }(historyFetchTimeout)
-	historyFetchTimeout = 3 * time.Second
+	defer func(d time.Duration) { HistoryFetchTimeout = d }(HistoryFetchTimeout)
+	HistoryFetchTimeout = 3 * time.Second
 	repo, origin, tip := shallowJob(t)
 	dir := t.TempDir()
 	stall, stalled := filepath.Join(dir, "pack"), filepath.Join(dir, "stalled")

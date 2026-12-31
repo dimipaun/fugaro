@@ -188,6 +188,7 @@ func (r *run) workflowGuard(ctx context.Context, sha string) *gitops.PushRejecte
 	if r.providerKind != gitprov.KindGitHub {
 		return nil
 	}
+	ctx = gitops.OwnHistoryLimit(ctx) // a host that stalls here leaves the push its own
 	since, except := r.guardBounds(ctx)
 	files, err := r.repo.WorkflowFilesExcept(ctx, since, sha, except...)
 	return r.workflowRefusal(files, err)
@@ -205,6 +206,7 @@ func (r *run) workflowGuardAt(ctx context.Context, since, until string) *gitops.
 	if r.providerKind != gitprov.KindGitHub {
 		return nil
 	}
+	ctx = gitops.OwnHistoryLimit(ctx) // as workflowGuard's
 	if _, except := r.guardBounds(ctx); len(except) > 0 {
 		files, err := r.repo.WorkflowFilesInExcept(ctx, since, until, except...)
 		return r.workflowRefusal(files, err)
