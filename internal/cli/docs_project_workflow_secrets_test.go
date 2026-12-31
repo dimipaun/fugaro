@@ -928,7 +928,7 @@ func TestDocsProjectWorkflowSecretsSetHelpSaysTheWorkflowBlock(t *testing.T) {
 	help := flattenDoc(newSecretsSetCmd().Long)
 	for _, want := range []string{
 		"or a secret a workflow declares that your local config's workflow_secrets block lists at least one repository for",
-		"A workflow's own secret is stored once for the project only through such an entry: with no workflow_secrets entry it stays in the repository's own container as before, and an entry present with an empty allow_data_to is refused, since it would mount nowhere.",
+		"A workflow's own secret is stored once for the project only through such an entry: with no workflow_secrets entry, or in a checkout of a repository the entry does not list, nothing is stored, and an entry present with an empty allow_data_to is refused, since it would mount nowhere.",
 	} {
 		if !strings.Contains(help, strings.Join(strings.Fields(want), " ")) {
 			t.Errorf("`fugaro secrets set`'s help does not say %q: the store path is decided there, before the value is typed", want)
