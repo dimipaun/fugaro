@@ -12,10 +12,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 )
 
-// TestUpdateRebuildsTheCatalogAfterTheCredentialsService: the rebuild's
-// credential step calls the credentials service, which one release behind
-// cannot read the policy this release published, so the rebuild runs after the
-// service is moved onto this release and one update converges.
+// TestUpdateRebuildsTheCatalogAfterTheCredentialsService: a rebuild the run
+// did not submit early (this rig's service has no address) runs after the
+// credentials service is moved onto this release, because its credential step
+// calls that service and one a release behind cannot read the policy.
 func TestUpdateRebuildsTheCatalogAfterTheCredentialsService(t *testing.T) {
 	_, built, _ := catalogStaleRig(t, releaseBehindBuild(), thisReleaseBuild())
 
