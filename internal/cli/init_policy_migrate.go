@@ -2848,7 +2848,8 @@ func (s *policyMigrateStage) Check(ctx context.Context) (initflow.Status, error)
 	dry := err == nil && st.State == initflow.Todo && s.e.r.o.planOnly
 	if (dry || err == nil && st.State == initflow.Done) && s.documentPending(ctx) {
 		if s.docRefused != nil {
-			return initflow.Status{State: initflow.Todo, Detail: oneLineCLI(s.docRefused.Error())}, nil
+			// Whole: the command that repairs it ends the line.
+			return initflow.Status{State: initflow.Todo, Detail: strings.TrimPrefix(s.docRefused.Error(), "nothing was published: ")}, nil
 		}
 		if dry {
 			return st, nil

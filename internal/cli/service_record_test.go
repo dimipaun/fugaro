@@ -140,17 +140,16 @@ func TestAnUnreadableServiceIsANoteOnAPull(t *testing.T) {
 // its publish would meet, and the repair.
 func TestUpdatePredictsTheRefusedAddress(t *testing.T) {
 	r := recordRig(t, fenceOwnAddress)
-	r.put(projNaming(fenceOwnAddress))
+	naming := func(address string) string {
+		return projNaming(address) + "budget: { mode: observe, per_run_usd: 5, firebase_project: fugaro-belong, rtdb_url: \"https://fugaro-belong-default-rtdb.firebaseio.com\", token_signer: fugaro-token-signer@fugaro-belong.iam.gserviceaccount.com }\n"
+	}
+	r.put(naming(fenceOwnAddress))
 	if _, _, err := execute(t, "config", "pull"); err != nil {
 		t.Fatal(err)
 	}
 	good := r.lc().ProjectConfigGeneration
-	r.put(projNaming(fenceForgedAddress))
-	lc := r.lc()
-	if lc.Budget == nil {
-		lc.Budget = &localcfg.Budget{RTDBURL: "https://aurora.firebaseio.com"}
-	}
-	s := &policyMigrateStage{e: &initEngine{lc: lc, r: &initRun{o: &initOptions{}}}, planned: true, published: true}
+	r.put(naming(fenceForgedAddress))
+	s := &policyMigrateStage{e: &initEngine{lc: r.lc(), r: &initRun{o: &initOptions{}}}, planned: true, published: true}
 	st, err := s.Check(t.Context())
 	if err != nil || st.State != initflow.Todo || !strings.HasSuffix(st.Detail, "; run fugaro config rollback "+good) {
 		t.Errorf("the check = %+v, %v, want the rollback to %s", st, err, good)
