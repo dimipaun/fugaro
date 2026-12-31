@@ -123,6 +123,12 @@ type WatchDeps struct {
 	// shows, by state, launcher and recipe (D3706). The zero value keeps every
 	// row. It is applied beside --repo's own narrowing.
 	RunFilter watch.RunFilter
+	// Viewer is who is watching and whose work the screen and the text frames
+	// show; --json is everyone's.
+	Viewer watch.Viewer
+	// SetEveryone and Loading are the live scan's; nil under --once.
+	SetEveryone func(bool)
+	Loading     func() bool
 	// Acks is the local dismissal set the screen's x key writes and the plain
 	// path checks finished rows against (--json never filters).
 	Acks *watch.Acks
@@ -149,8 +155,8 @@ func watchTUIOptions(ctx context.Context, d *WatchDeps, by string) watch.TUIOpti
 	return watch.TUIOptions{
 		In: d.In, Out: d.Out, Project: d.LC.Name, Updates: d.Sup.Updates(), Config: d.Config,
 		RepoKey: d.RepoKey, Repo: d.Repo, Queued: d.Queued, Facts: d.Facts, Paused: d.Paused, Orchestrator: d.Orchestrator,
-		RunFilter: d.RunFilter,
-		All:       d.Filter.All, Keep: d.Filter.Keep, KeepCount: d.Filter.KeepCount, AckPath: watch.AckPath(os.Getenv),
+		RunFilter: d.RunFilter, Viewer: d.Viewer, SetEveryone: d.SetEveryone, Loading: d.Loading,
+		All: d.Filter.All, Keep: d.Filter.Keep, KeepCount: d.Filter.KeepCount, AckPath: watch.AckPath(os.Getenv),
 		ASCII:   watch.UseASCII(d.ASCII, os.Getenv),
 		NoColor: watch.UseNoColor(d.NoColor, os.Getenv),
 		Exec: func(ctx context.Context, req watch.Request) watch.Outcome {
@@ -196,6 +202,16 @@ type watchOptions struct {
 	keep                                  time.Duration
 	keepCount                             int
 	state, launchedBy, recipe             []string
+	everyone                              bool
+}
+
+// viewer is who is watching. --json shows every row to anyone, so it asks for no
+// name.
+func (o *watchOptions) viewer(ctx context.Context, lc *localcfg.Config) watch.Viewer {
+	if o.json {
+		return watch.Viewer{Everyone: true}
+	}
+	return watch.Viewer{Names: watchNames(ctx, lc), Everyone: o.everyone, ByFlag: len(o.launchedBy) > 0}
 }
 
 func newWatchCmd() *cobra.Command {
@@ -208,6 +224,8 @@ func newWatchCmd() *cobra.Command {
 			"launched by, silent, lost and near-deadline flags) and one of finished runs,\n" +
 			"each row naming its repositories. It reads the project's Firebase Realtime\n" +
 			"Database as you (the Viewer role), like fugaro budget show.\n\n" +
+			"It shows your own runs; --everyone, or e in the interactive screen, shows\n" +
+			"everyone's, and --launched-by the people you name. --json is always everyone's.\n\n" +
 			"--state, --launched-by and --recipe narrow both lists to the rows that match,\n" +
 			"each repeatable (a row matches any value of a flag) and ANDed with each other\n" +
 			"and with --repo, in every output mode.\n\n" +
@@ -241,6 +259,7 @@ func newWatchCmd() *cobra.Command {
 	f.StringVar(&o.repo, "repo", "", "only this repository (owner/name, or a path inside its checkout)")
 	f.StringArrayVar(&o.state, "state", nil, "only runs in these states (repeatable; one of "+strings.Join(watch.RunStates, ", ")+")")
 	f.StringArrayVar(&o.launchedBy, "launched-by", nil, "only runs launched by these identities (repeatable)")
+	f.BoolVar(&o.everyone, "everyone", false, "show everyone's runs, not just your own")
 	f.StringArrayVar(&o.recipe, "recipe", nil, "only runs of these recipes (repeatable)")
 	f.BoolVar(&o.json, "json", false, "print one JSON document per change instead of a screen")
 	f.BoolVar(&o.once, "once", false, "print one snapshot and exit (with --json or plain text)")
@@ -273,6 +292,9 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	}
 	if o.json && o.plain {
 		return userErr("--json and --plain don't go together")
+	}
+	if o.everyone && len(o.launchedBy) > 0 {
+		return userErr("--everyone and --launched-by don't go together")
 	}
 	if o.keep <= 0 {
 		return userErr("--keep must be positive")
@@ -316,6 +338,7 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 		Config: watch.Config{BurnAlertPerHour: lc.BurnAlert(), RepoNames: repoNames(lc)}, RepoKey: repoKey, Repo: o.repo, ASCII: o.ascii, NoColor: o.noClr,
 		Filter:    watch.Filter{All: o.all, Keep: o.keep, KeepCount: o.keepCount, FailedKeep: watch.FinishedKeep},
 		RunFilter: watch.RunFilter{States: o.state, Launchers: o.launchedBy, Recipes: o.recipe},
+		Viewer:    o.viewer(ctx, lc),
 		Acks:      watch.LoadAcks(watch.AckPath(os.Getenv))}
 
 	// The published policy, read once: it is what turns the job name a run's
@@ -326,7 +349,7 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	// the job and without the triple.
 	index := newProjectJobIndex(ctx, db)
 	if o.once {
-		rows, finished, facts, note := fetchQueuedOnce(ctx, lc, o.repo, nil, index)
+		rows, finished, facts, note := fetchQueuedOnce(ctx, lc, o.repo, d.Viewer.Mine(), index)
 		d.Queued = func() ([]watch.QueuedRun, []watch.FinishedRun, string) { return rows, finished, note }
 		d.Facts = func() watch.Facts { return facts }
 		// One snapshot: the paused subtree is read here and joined to the
@@ -349,7 +372,13 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 		return watchOnce(ctx, d, o)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	qsrc := startQueuedSource(ctx, lc, o.repo, nil, false, index)
+	// A view --launched-by chose needs other people's runs read, and has no e.
+	var names []string
+	if !d.Viewer.ByFlag {
+		names = d.Viewer.Names
+	}
+	qsrc := startQueuedSource(ctx, lc, o.repo, names, d.Viewer.Everyone, index)
+	d.SetEveryone, d.Loading = qsrc.SetEveryone, qsrc.Loading
 	defer qsrc.Wait() // never return while its goroutine might still be running
 	defer cancel()    // runs before Wait (LIFO): cancellation always precedes the wait
 	d.Queued, d.Facts = qsrc.Get, qsrc.Facts
@@ -434,7 +463,10 @@ func (d *WatchDeps) emit(o *watchOptions, v watch.View, header bool) error {
 	// The state, launcher and recipe filters narrow both the running runs and
 	// the finished rows in every mode, --json included: a flag a person typed
 	// is not the recency window --json ignores (D3706).
-	v = watch.FilterRuns(v, d.RunFilter)
+	runFilter := d.RunFilter
+	runFilter.Mine = d.Viewer.Mine()
+	scope := d.Viewer.Scope(v, false, d.Loading != nil && d.Loading())
+	v = watch.FilterRuns(v, runFilter)
 	if o.json {
 		doc := watch.BuildJSON(d.LC.Name, v)
 		doc.Total.MaxParallel = maxParallelOf(d.LC)
@@ -446,7 +478,7 @@ func (d *WatchDeps) emit(o *watchOptions, v watch.View, header bool) error {
 		fmt.Fprintf(d.Out, "--- %s ---\n", v.Now.UTC().Format(time.RFC3339))
 	}
 	if err := watch.RenderPlain(d.Out, d.LC.Name, filtered,
-		watch.PlainOptions{ASCII: o.ascii, Repo: d.Repo}); err != nil {
+		watch.PlainOptions{ASCII: o.ascii, Repo: d.Repo, Scope: scope}); err != nil {
 		return err
 	}
 	if header {
@@ -569,6 +601,7 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 	var lastFacts watch.Facts
 	var lastPauses watch.Pauses
 	var lastOrch string
+	var lastLoading bool
 	dirty := false
 	for {
 		var u watch.Update
@@ -632,6 +665,11 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 				dirty, lastOrch = true, k
 			}
 		}
+		if d.Loading != nil {
+			if l := d.Loading(); l != lastLoading {
+				dirty, lastLoading = true, l
+			}
+		}
 		if !last.IsZero() && v.Conn.Kind != lastConn {
 			dirty = true
 		}
@@ -676,7 +714,8 @@ func runWatchDegraded(cmd *cobra.Command, o *watchOptions, lc *localcfg.Config) 
 	// filters are applied over that shape's fields; the vocabulary and the
 	// matching are watch's, so a flag narrows the same way it does with a
 	// budget backend.
-	runFilter := watch.RunFilter{States: o.state, Launchers: o.launchedBy, Recipes: o.recipe}
+	viewer := o.viewer(ctx, lc)
+	runFilter := watch.RunFilter{States: o.state, Launchers: o.launchedBy, Recipes: o.recipe, Mine: viewer.Mine()}
 	if f.slugs, err = lsSlugs(ctx, env, &lsOptions{repo: o.repo}, errw); err != nil {
 		return err
 	}
@@ -718,6 +757,9 @@ func runWatchDegraded(cmd *cobra.Command, o *watchOptions, lc *localcfg.Config) 
 				Degraded: true, Notice: degradedNotice})
 		} else {
 			fmt.Fprintf(out, "%s\n", degradedNotice)
+			if s := watch.ScopeText(viewer.Scope(watch.View{}, false, false), " · "); s != "" {
+				fmt.Fprintln(out, s)
+			}
 			err = printRows(out, lc.Name, rows, nil, now, false)
 			fmt.Fprintln(out)
 		}

@@ -49,6 +49,13 @@ type TUIOptions struct {
 	// state, launcher and recipe (D3706); the zero value keeps every row. It is
 	// applied beside RepoKey's own narrowing.
 	RunFilter RunFilter
+	// Viewer is who is watching and whose work the screen starts with; e
+	// changes Everyone.
+	Viewer Viewer
+	// SetEveryone tells the scan behind Queued whose runs to read, and Loading
+	// says everyone's were asked for and are not read yet. Both may be nil.
+	SetEveryone func(bool)
+	Loading     func() bool
 	// Queued is the latest queued-run and finished-run rows and degrade
 	// note, read fresh on every rebuild; nil when the project has no
 	// queued-run source.
@@ -144,11 +151,13 @@ type model struct {
 	// read, which lands off this loop the same way.
 	factsSeen  Facts
 	pausesSeen Pauses
-	frame      string
-	notice     string
-	pend       *pending
-	closed     bool
-	act        Kind // the kind of the write in flight or pending
+	// loadingSeen is what loading answered for the last frame.
+	loadingSeen bool
+	frame       string
+	notice      string
+	pend        *pending
+	closed      bool
+	act         Kind // the kind of the write in flight or pending
 }
 
 func newModel(ctx context.Context, o TUIOptions) *model {
@@ -239,7 +248,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// two scans gains its job and its launcher with no change to any row, so
 		// the map is part of what a frame says and so part of what makes one
 		// (watchStream, internal/cli).
-		if m.dirty || !maps.Equal(m.facts(), m.factsSeen) || !maps.Equal(m.pauses(), m.pausesSeen) {
+		if m.dirty || !maps.Equal(m.facts(), m.factsSeen) || !maps.Equal(m.pauses(), m.pausesSeen) || m.loading() != m.loadingSeen {
 			m.rebuild()
 		}
 		return m, m.tick()
@@ -327,10 +336,15 @@ func (m *model) rebuild() {
 		v = MergeOrchestrator(v, m.o.Project, m.o.Orchestrator())
 	}
 	m.pausesSeen = pauses
+	m.flow.SetCounts(RunningCount(v, m.o.Viewer.Names)) // K stops what the view hides too
 	if m.o.RepoKey != "" {
 		v = FilterRepo(v, m.o.RepoKey)
 	}
-	v = FilterRuns(v, m.o.RunFilter)
+	m.loadingSeen = m.loading()
+	scope := m.o.Viewer.Scope(v, true, m.loadingSeen)
+	runFilter := m.o.RunFilter
+	runFilter.Mine = m.o.Viewer.Mine()
+	v = FilterRuns(v, runFilter)
 	v, _ = m.filter.Apply(v, m.acks.Has)
 	v = DropEmptyFinishedBlocks(v)
 	m.view = v
@@ -344,7 +358,7 @@ func (m *model) rebuild() {
 	fr := Render(v, RenderOptions{
 		Width: m.w, Height: m.h, Project: m.o.Project, ASCII: m.o.ASCII, Color: !m.o.NoColor,
 		Selected: m.cur, Expanded: m.expanded, Scroll: m.scroll, Follow: m.follow, Help: m.help,
-		Footer: foot, Keys: m.o.Exec != nil, Repo: m.o.Repo, FilterAll: m.filter.All,
+		Footer: foot, Keys: m.o.Exec != nil, Repo: m.o.Repo, FilterAll: m.filter.All, Scope: scope,
 	})
 	m.scroll, m.follow = fr.Scroll, false
 	m.frame = fr.String()
@@ -457,6 +471,8 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.space()
 		case "a":
 			m.filter.All = !m.filter.All
+		case "e":
+			m.toggleEveryone()
 		case "x":
 			m.dismissSelected()
 		case "K":
@@ -467,6 +483,20 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// toggleEveryone switches between the person's own work and everyone's. There is
+// nothing to switch when nobody knows who they are, or --launched-by chose.
+func (m *model) toggleEveryone() {
+	if m.o.Viewer.ByFlag || len(m.o.Viewer.Names) == 0 {
+		return
+	}
+	m.o.Viewer.Everyone = !m.o.Viewer.Everyone
+	if m.o.SetEveryone != nil {
+		m.o.SetEveryone(m.o.Viewer.Everyone)
+	}
+}
+
+func (m *model) loading() bool { return m.o.Loading != nil && m.o.Loading() }
 
 func (m *model) move(d int) {
 	if len(m.rows) == 0 {

@@ -47,6 +47,7 @@ type RenderOptions struct {
 	// generic-tool §10.3): false shows "showing active + recent · a: all",
 	// true shows "showing all · a: recent". Always drawn, at every width.
 	FilterAll bool
+	Scope     Scope // whose work the frame shows
 }
 
 // Frame is a drawn screen.
@@ -225,6 +226,9 @@ func Render(v View, o RenderOptions) Frame {
 	}
 	top = append(top, r.line(hdr...))
 	top = append(top, r.line(r.connSegs(v)...))
+	if s := ScopeText(o.Scope, r.g.sep); s != "" {
+		top = append(top, r.line(seg{s, cFaint}))
+	}
 	if l := v.Orchestrator; l != nil {
 		colour := map[string]string{OrchHealthy: cOK, OrchDegraded: cWarn, OrchDown: cBad}[l.State]
 		top = append(top, r.line(seg{l.head(o.ASCII), colour}))
@@ -453,6 +457,7 @@ func (r *rend) helpLines(keys bool) []string {
 		{"PgUp PgDn", "scroll"},
 		{"space", "show/hide the selected run's detail"},
 		{"a", "toggle finished runs: recent / all"},
+		{"e", "toggle whose work shows: mine / everyone's"},
 		{"x", "dismiss the selected finished run at once"},
 	}
 	if keys {

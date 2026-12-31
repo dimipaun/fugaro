@@ -91,6 +91,8 @@ type PlainOptions struct {
 	// Repo, when set, is the repository name the view was narrowed to (the
 	// project line then still shows the whole project).
 	Repo string
+	// Scope is whose work the frame shows.
+	Scope Scope
 }
 
 // RenderPlain writes v as one readable text frame: lines of words and
@@ -112,6 +114,9 @@ func RenderPlain(w io.Writer, project string, v View, o PlainOptions) error {
 		warn, sep = "!", " | "
 	}
 	var b strings.Builder
+	if s := ScopeText(o.Scope, sep); s != "" {
+		fmt.Fprintln(&b, s)
+	}
 	if l := v.Orchestrator; l != nil {
 		for _, s := range l.Lines(o.ASCII) {
 			fmt.Fprintln(&b, s)
