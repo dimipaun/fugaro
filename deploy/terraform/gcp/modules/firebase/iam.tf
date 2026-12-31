@@ -139,7 +139,10 @@ locals {
   # viewers. It is a local of its own and not `people` widened, because the
   # minter grant below is exactly `people`: a viewer reads the database and
   # holds no way to mint an identity (roles.md §4).
-  readers = setunion(local.people, toset(var.viewers))
+  readers = setunion(local.people, toset(var.viewers), local.shared_accounts)
+
+  # The shared accounts signed-in operators and viewers act as.
+  shared_accounts = toset([for a in [var.person_operator_account, var.person_viewer_account] : "serviceAccount:${a}" if a != ""])
 }
 
 # The people's minter row stood here — the launchers' and operators'

@@ -622,7 +622,8 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 		if err := r.rosterOfNow(ctx, &spec); err != nil {
 			return infra.FirebaseSpec{}, err
 		}
-		fspec, err := infra.Firebase(spec, infra.FirebaseInputs{FP: in.fp, Admins: in.admins, BudgetAdmins: r.budgetAdmins(lc), HistoryAccount: in.outs.HistoryServiceAccount, CoordinatorAccount: in.outs.CoordinatorServiceAccount, WorkspaceServiceAccount: lc.WorkspacePin.ServiceAccount, IssuerAccount: in.issuer, FirestoreDatabaseExists: in.dbExists})
+		fspec, err := infra.Firebase(spec, infra.FirebaseInputs{FP: in.fp, Admins: in.admins, BudgetAdmins: r.budgetAdmins(lc), HistoryAccount: in.outs.HistoryServiceAccount, CoordinatorAccount: in.outs.CoordinatorServiceAccount, WorkspaceServiceAccount: lc.WorkspacePin.ServiceAccount, IssuerAccount: in.issuer, FirestoreDatabaseExists: in.dbExists,
+			PersonOperatorAccount: in.outs.PersonOperatorAccount, PersonViewerAccount: in.outs.PersonViewerAccount})
 		return fspec, initErr(err)
 	}
 	fspec, err := compose(ctx)

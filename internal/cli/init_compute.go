@@ -887,6 +887,9 @@ func (s *computeStage) prepare(ctx context.Context) error {
 	if s.underUpdate && e.lc.Batch.OptInWithdrawn() {
 		spec.SkipBatchGrants = true
 	}
+	if outs.PersonOperatorAccount != "" {
+		spec.Launchers = append(spec.Launchers, "serviceAccount:"+outs.PersonOperatorAccount)
+	}
 	vars, err := infra.ComputeVars(spec)
 	if err != nil {
 		return userErr("%v; the installation must be applied first", err)

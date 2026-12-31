@@ -12,6 +12,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -231,6 +232,10 @@ const (
 	// grant — its whole reach is the credentials service's invoker bit, which
 	// is the one row that carries the bit.
 	toProfileJob
+	// The shared accounts signed-in people act as, one per role: each holds its
+	// role's rows and never the other's.
+	toPersonOperator
+	toPersonViewer
 )
 
 // customKey is how grantRules names a custom role of the installation (by its
@@ -256,8 +261,8 @@ var grantRules = map[string]map[string]who{
 		// binding at a time rather than by adding it to var.launchers, which is
 		// what the eleventh never-rule forbids and what would widen this row's
 		// meaning to "a list" instead of "a role".
-		customKey + "fugaroLauncher":       toPeople | toOrchestrator,
-		customKey + ViewerRole:             toPeople,
+		customKey + "fugaroLauncher":       toPeople | toOrchestrator | toPersonOperator,
+		customKey + ViewerRole:             toPeople | toPersonViewer,
 		customKey + "fugaroBuildSubmitter": toPeople | toAccounts,
 		customKey + "fugaroHistory":        toAccounts,
 		customKey + "fugaroReaper":         toAccounts,
@@ -340,19 +345,19 @@ var grantRules = map[string]map[string]who{
 		// secretAccessor is precisely what DS2.2 exists to stop.
 		"roles/secretmanager.secretAccessor": toCredentials,
 		"roles/batch.agentReporter":          toAccounts,
-		"roles/batch.jobsEditor":             toPeople, // only under the Fugaro job-name condition (jobsCondition); never an account
+		"roles/batch.jobsEditor":             toPeople | toPersonOperator, // only under the Fugaro job-name condition (jobsCondition); never a job's account
 		"roles/datastore.user":               toAccounts,
-		"roles/datastore.viewer":             toPeople,
+		"roles/datastore.viewer":             toPeople | toPersonOperator | toPersonViewer,
 		"roles/firebaseauth.admin":           toAccounts,
 		"roles/firebasedatabase.admin":       toPeople | toAccounts | toCoordinator,
-		"roles/firebasedatabase.viewer":      toPeople,
+		"roles/firebasedatabase.viewer":      toPeople | toPersonOperator | toPersonViewer,
 		// logging.logWriter's toBuildIdentity is what a catalog build's own
 		// step logs need (B6): a build that names a user-specified service
 		// account is written to Cloud Logging as that account, and the role
 		// is project-wide because Cloud Logging offers the write no narrower
 		// — appending entries, and nothing else.
 		"roles/logging.logWriter":                 toAccounts | toBuildIdentity,
-		"roles/serviceusage.serviceUsageConsumer": toPeople | toAccounts,
+		"roles/serviceusage.serviceUsageConsumer": toPeople | toAccounts | toPersonOperator | toPersonViewer,
 	},
 	"google_service_account_iam_member": {
 		// toOrchestrator is the design's token-minter row (§4.3): "may mint is
@@ -387,7 +392,7 @@ var grantRules = map[string]map[string]who{
 		// as an account of the installation's own is this row's kind; the
 		// account the role is on is what the module's literal spelling pins,
 		// since this table sees only the member.
-		"roles/iam.serviceAccountUser": toPeople | toAccounts,
+		"roles/iam.serviceAccountUser": toPeople | toAccounts | toPersonOperator,
 		// The build identity's own OpenID token minting, on ITSELF: Cloud Build
 		// serves a build's ID token from its metadata server only to a
 		// user-specified account that holds iam.serviceAccounts.getOpenIdToken
@@ -400,7 +405,7 @@ var grantRules = map[string]map[string]who{
 		// grant that makes the managed apply possible and the only grant of
 		// this role anywhere (deployer.tf). Which account it is on is what
 		// deployerGrant checks, since this table sees only the member.
-		DeployerTokenCreatorRole: toPeople,
+		DeployerTokenCreatorRole: toPeople | toMobile,
 	},
 	"google_storage_bucket_iam_member": {
 		// objectAdmin is the operators' role on the runs bucket (iam.tf), and
@@ -474,7 +479,7 @@ var grantRules = map[string]map[string]who{
 		// bytes. Without the check the bit would let a plan hand this account a
 		// builds/ prefix reaching every repository's run records and check
 		// state, or the whole bucket.
-		"roles/storage.objectUser": toPeople | toAccounts | toCatalogCheck | toReports | toLicence | toOrchestrator | toBuildIdentity,
+		"roles/storage.objectUser": toPeople | toAccounts | toCatalogCheck | toReports | toLicence | toOrchestrator | toBuildIdentity | toPersonOperator,
 		// The intake's bit is on the reader row and not on the writer's: what
 		// the class reads is the derived admin list, one object of the runs
 		// bucket (intakeAdminListGrant checks the bucket AND the object), and
@@ -502,7 +507,7 @@ var grantRules = map[string]map[string]who{
 		// (gcp.CatalogReadCondition) and this account's title, which is what
 		// catalogReadGrant reads. A repository's build could not rewrite a
 		// definition before this bit existed, and the identity cannot either.
-		"roles/storage.objectViewer": toPeople | toAccounts | toCoordinator | toIntake | toReports | toLicence | toOrchestrator | toBuildIdentity | toCredentials,
+		"roles/storage.objectViewer": toPeople | toAccounts | toCoordinator | toIntake | toReports | toLicence | toOrchestrator | toBuildIdentity | toCredentials | toPersonOperator | toPersonViewer,
 		// objectCreator's toBuildIdentity is the downloads mirror a catalog
 		// build writes (R3, D4072): the build identity creates the copy of a
 		// pinned download it did not find at mirror/<alg>/<hex>, and reads it
@@ -533,7 +538,7 @@ var grantRules = map[string]map[string]who{
 		// repository's own registry through no grant, which is B6's "nothing
 		// wider".
 		customKey + "fugaroTagMover":    toAccounts | toBuildIdentity,
-		"roles/artifactregistry.reader": toPeople | toAccounts | toBuildIdentity,
+		"roles/artifactregistry.reader": toPeople | toAccounts | toBuildIdentity | toPersonOperator,
 		"roles/artifactregistry.writer": toPeople | toAccounts | toBuildIdentity,
 	},
 	"google_secret_manager_secret_iam_member": {
@@ -661,10 +666,10 @@ var grantRules = map[string]map[string]who{
 		// the account a run claims its identity with (RS1). It is the whole of
 		// that account's reach, and its own kind rather than toAccounts, so a
 		// plan that gave it a second role is refused.
-		"roles/run.invoker": toAccounts | toPeople | toCoordinator | toVerifier | toBuildIdentity | toOrchestrator | toProfileJob,
+		"roles/run.invoker": toAccounts | toPeople | toCoordinator | toVerifier | toBuildIdentity | toOrchestrator | toProfileJob | toIntake | toPersonOperator,
 	},
 	"google_logging_log_view_iam_member": {
-		"roles/logging.viewAccessor": toPeople,
+		"roles/logging.viewAccessor": toPeople | toPersonOperator | toPersonViewer,
 	},
 	"google_kms_crypto_key_iam_member": {
 		// The consumer's signing key (mobile-identity-pairing plan task J6;
@@ -1198,6 +1203,12 @@ const VoiceAccountID = "fugaro-voice"
 // two literals to this constant and to MobileServiceName.
 const MobileAccountID = "fugaro-mobile"
 
+// The two shared accounts signed-in people act as (person_accounts.tf).
+const (
+	PersonOperatorAccountID = computersession.OperatorAccountID
+	PersonViewerAccountID   = computersession.ViewerAccountID
+)
+
 // DeviceSignerAccountID is the devices' own signer in the FIREBASE project
 // (mobile plan task P5; O1, O8), the second google_service_account
 // modules/firebase/iam.tf creates beside the runs' own signer (FugaroAccounts'
@@ -1718,6 +1729,18 @@ func (c Cover) isIntakeMember(m string) bool {
 func (c Cover) isOrchestratorMember(m string) bool {
 	p := c.installationProject()
 	return p != "" && m == "serviceAccount:"+OrchestratorAccountID+"@"+p+".iam.gserviceaccount.com"
+}
+
+// PersonAccount is a shared account's email in the installation's project.
+func PersonAccount(id, project string) string {
+	return id + "@" + project + ".iam.gserviceaccount.com"
+}
+
+// isPersonMember is whether m is the shared account id of this installation, as
+// an IAM member.
+func (c Cover) isPersonMember(m, id string) bool {
+	p := c.installationProject()
+	return p != "" && m == "serviceAccount:"+PersonAccount(id, p)
 }
 
 // isVoiceMember is whether m is the voice hop's own account as an IAM member,
@@ -2442,7 +2465,7 @@ var credentialsServiceEnv = []string{
 // installation record it may read (D3082).
 var (
 	intakeServiceArgs = []string{"intake", "serve"}
-	intakeServiceEnv  = []string{"FUGARO_GCP_PROJECT", "FUGARO_REGION", "FUGARO_INTAKE_URL", "FUGARO_RUNS_BUCKET", "FUGARO_LAUNCHER_ACCOUNTS"}
+	intakeServiceEnv  = []string{"FUGARO_GCP_PROJECT", "FUGARO_REGION", "FUGARO_INTAKE_URL", "FUGARO_RUNS_BUCKET", "FUGARO_CREDENTIALS_SERVICE_URL", "FUGARO_LAUNCHER_ACCOUNTS"}
 )
 
 // voiceServiceArgs and voiceServiceEnv are the argv and the environment
@@ -3172,6 +3195,9 @@ func (c Cover) grant(rc ResourceChange, creates, createdSAIDs, heldSAIDs map[str
 	if why == "" && t == "google_service_account_iam_member" && c.isMobileMember(str(rc.Change.After["member"])) {
 		why = c.mobileMinterGrant(rc.Change)
 	}
+	if why == "" && t == "google_service_account_iam_member" && c.isPersonMember(str(rc.Change.After["member"]), PersonOperatorAccountID) {
+		why = c.personActAsGrant(rc.Change)
+	}
 	// ... and the credentials service's own row on that same signer (LM13):
 	// the design's one NEW grant, and the only one of the three whose member is
 	// a literal of a DIFFERENT root's apply — isCredentialsMember has already
@@ -3491,6 +3517,10 @@ func (c Cover) checkGrant(typ string, ch Change, hasSA, createsRole, createsDepl
 			// plan that listed its address would otherwise be able to grant it
 			// any toAccounts row's role on top of that.
 			kind = toMobile
+		case c.isPersonMember(m, PersonOperatorAccountID):
+			kind = toPersonOperator
+		case c.isPersonMember(m, PersonViewerAccountID):
+			kind = toPersonViewer
 		case c.isBuildIdentityMember(m):
 			// ... and the project's build identity (B5, D2301): its own kind,
 			// which the cells B6 added accept — the invoker bit on the
@@ -3861,6 +3891,9 @@ func (c Cover) onDeployer(ch Change, createsDeployer bool) string {
 // creates the account — the same `fugaro update` that turns the service on —
 // would be refused, which is the non-converging update CLAUDE.md's HARD RULE
 // is about.
+//
+// The public mobile service holds the role too, on the two accounts signed-in
+// people act as and on no other.
 func (c Cover) deployerTokenCreator(ch Change) string {
 	if str(ch.After["role"]) != DeployerTokenCreatorRole {
 		return ""
@@ -3874,6 +3907,12 @@ func (c Cover) deployerTokenCreator(ch Change) string {
 	}
 	m := saName.FindStringSubmatch(id)
 	dp := c.deployerProject()
+	if c.isMobileMember(str(ch.After["member"])) {
+		if m != nil && dp != "" && m[1] == dp && m[3] == dp && (m[2] == PersonOperatorAccountID || m[2] == PersonViewerAccountID) {
+			return ""
+		}
+		return fmt.Sprintf("grants %s on %s to the public mobile service: it lends tokens of %s and %s and of no other account", DeployerTokenCreatorRole, id, PersonOperatorAccountID, PersonViewerAccountID)
+	}
 	if m != nil && dp != "" && m[1] == dp && m[3] == dp && (m[2] == DeployerAccountID || m[2] == VerifierAccountID || m[2] == OrchestratorAccountID) {
 		return ""
 	}
@@ -3882,6 +3921,20 @@ func (c Cover) deployerTokenCreator(ch Change) string {
 		want = DeployerAccount(dp) + ", the verifier account " + VerifierAccountID + "@" + dp + ".iam.gserviceaccount.com or the resident orchestrator's account " + OrchestratorAccountID + "@" + dp + ".iam.gserviceaccount.com"
 	}
 	return fmt.Sprintf("grants %s on %s, which is not %s: the operators' impersonation is on those three accounts alone", DeployerTokenCreatorRole, id, want)
+}
+
+// personActAsGrant says why the signed-in operators' actAs is not the compute
+// module's: it is on a job account of this run, never on the preload account.
+func (c Cover) personActAsGrant(ch Change) string {
+	if unknown(ch, "service_account_id") {
+		return "actAs to the signed-in operators' account on an account that is not known"
+	}
+	id := str(ch.After["service_account_id"])
+	if m := saName.FindStringSubmatch(id); m != nil && !fixedAccountID(m[2]) && m[1] == m[3] && m[1] == c.installationProject() &&
+		c.fugaroAccount("serviceAccount:"+m[2]+"@"+m[3]+".iam.gserviceaccount.com") {
+		return ""
+	}
+	return fmt.Sprintf("grants the signed-in operators' account actAs on %s, which is not a job account of this run", id)
 }
 
 // orchestratorMinterGrant says why a token-minter grant to the resident
@@ -4471,6 +4524,13 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 			}
 		}
 		return "grants objectUser on the bucket to a person under a condition that is not the launchers' runs/, tokens/, issues/ and briefs/ condition"
+	case role == "roles/storage.objectUser" && c.isPersonMember(str(ch.After["member"]), PersonOperatorAccountID):
+		for _, b := range c.Buckets {
+			if gcp.ValidBucketName(b) && (bucket == "" || bucket == b) && title == gcp.LauncherBucketConditionTitle && expr == gcp.LauncherBucketCondition(b) {
+				return ""
+			}
+		}
+		return "grants objectUser on the bucket to the signed-in operators' account under a condition that is not the launchers' runs/, tokens/, issues/ and briefs/ condition"
 	case role == "roles/storage.objectUser" && c.isOrchestratorMember(str(ch.After["member"])):
 		// The resident orchestrator's write (mobile plan task P5.1b) is the
 		// launchers' own, byte for byte: runs/, tokens/, issues/ and briefs/ of this
@@ -5632,7 +5692,7 @@ func (c Cover) accountFrom(a map[string]any, unk any, pre string, plan accountPl
 //     credential in the bundle — the read its own two roles deliberately do not
 //     hold (R3, F30).
 //
-// The environment is the five names the process reads (intakeServiceEnv), held
+// The environment is the six names the process reads (intakeServiceEnv), held
 // to literal values and no value_source for the credentials service's reason:
 // an environment is the one path a value could reach this process without a
 // Secret Manager read, and this process writes containers it never reads.
@@ -6446,6 +6506,7 @@ var fugaroGrantAccountIDs = []string{
 	BuildIdentityAccountID, CatalogCheckAccountID, ReportsAccountID,
 	HistoryAccountID, LicenceAccountID, MCPServerAccountID, IntakeAccountID,
 	OrchestratorAccountID, VoiceAccountID, MobileAccountID,
+	PersonOperatorAccountID, PersonViewerAccountID,
 	DeviceSignerAccountID, DeployerAccountID,
 	WorkspaceServiceAccountID, WorkspaceIAMAccountID,
 	ProfileJobAccountID,
