@@ -1024,7 +1024,7 @@ step_policy() {
   # profile's own word and no sanitizing can move it.
   SHARED_PREFIX="fugaro-p-${PROFILE}-github"
   if [ "$PROVIDER" != github ]; then
-    fact policy FAIL "${REPO} is admitted to the profile '${PROFILE}', which serves provider '${PROVIDER:-<none>}': a shared job serves exactly ONE provider (the provider is part of the job's name and of the git credential the job holds), and this half of the check reads the GitHub one. Name a sandbox GitHub repository of a GitHub profile"
+    fact policy FAIL "${REPO} is admitted to the job shape '${PROFILE}', which serves provider '${PROVIDER:-<none>}': a shared job serves exactly ONE provider (the provider is part of the job's name and of the git credential the job holds), and this half of the check reads the GitHub one. Name a sandbox GitHub repository of a GitHub profile"
     POLICY_STOP=yes
     return 0
   fi
@@ -1032,12 +1032,12 @@ step_policy() {
   mode=$(field_of mode "$got")
   case "$mode" in
   None | - | '')
-    unmeasured policy "${REPO} is on the profile '${PROFILE}' and the policy 'fugaro project policy show --project fugaro --json' printed carries no budget mode (it reads '${mode:-<none>}'), so whether the gateway exists for a run of this repository is NOT measured: the gateway exists in observe and enforce (D2071, GatewayOn), and a mode the document does not carry is neither. Publish the project policy so it carries one ('fugaro project policy publish', observe or enforce) and run this check again"
+    unmeasured policy "${REPO} is on the job shape '${PROFILE}' and the policy 'fugaro project policy show --project fugaro --json' printed carries no budget mode (it reads '${mode:-<none>}'), so whether the gateway exists for a run of this repository is NOT measured: the gateway exists in observe and enforce (D2071, GatewayOn), and a mode the document does not carry is neither. Publish the project policy so it carries one ('fugaro project policy publish', observe or enforce) and run this check again"
     POLICY_STOP=yes
     return 0
     ;;
   esac
-  fact policy PASS "${REPO} is admitted to the profile '${PROFILE}' (provider github), which is the one piece of the policy a shared job's name is built from, and the published budget mode is '${mode}' (the mode is the gateway's, not the credentials-service switch: the switch is the job's own environment, read next)"
+  fact policy PASS "${REPO} is admitted to the job shape '${PROFILE}' (provider github), which is the one piece of the policy a shared job's name is built from, and the published budget mode is '${mode}' (the mode is the gateway's, not the credentials-service switch: the switch is the job's own environment, read next)"
 }
 
 # step_switch: the profile's own SHARED job is deployed and it is on the
@@ -1052,23 +1052,23 @@ step_policy() {
 step_switch() {
   local got n
   if ! jobs_ready; then
-    unmeasured switch "gcloud run jobs list exited non-zero: $(last_lines "$SCRATCH/jobs.err"), so the profile's shared jobs were not read and nothing about the switch or the mounts is settled, and no run is launched onto a job nobody read. Re-run this check when the read answers"
+    unmeasured switch "gcloud run jobs list exited non-zero: $(last_lines "$SCRATCH/jobs.err"), so the job shape's shared jobs were not read and nothing about the switch or the mounts is settled, and no run is launched onto a job nobody read. Re-run this check when the read answers"
     SWITCH_STOP=yes
     return 0
   fi
   got=$(shared_of "$SHARED_PREFIX")
   n=$(field_of jobs "$got")
   if [ "${n:-0}" -lt 1 ]; then
-    fact switch FAIL "no job of the installation is named '${SHARED_PREFIX}…' in 'gcloud run jobs list', so the profile '${PROFILE}' serves no shared project job: the jobs of the profile are the ones a run of ${REPO} would land on, and this check reads a run of a SHARED job (gcp.ProjectJobName: fugaro-p-<profile>-<provider>[-<account>]). Deploy the profile's job ('fugaro update', which deploys one per (profile, provider, account) the config's profiles list) and run this check again"
+    fact switch FAIL "no job of the installation is named '${SHARED_PREFIX}…' in 'gcloud run jobs list', so the job shape '${PROFILE}' serves no shared project job: the jobs of the profile are the ones a run of ${REPO} would land on, and this check reads a run of a SHARED job (gcp.ProjectJobName: fugaro-p-<profile>-<provider>[-<account>]). Deploy the job shape's job ('fugaro update', which deploys one per (profile, provider, account) the config's profiles list) and run this check again"
     SWITCH_STOP=yes
     return 0
   fi
   if [ "$(field_of urls "$got")" -lt "$n" ]; then
-    fact switch FAIL "$(field_of urls "$got") of ${n} shared job(s) of the profile '${PROFILE}' carry FUGARO_CREDENTIALS_SERVICE_URL and the rest do not: the job that names no service holds whatever credential it mounts and reaches nothing, so a run launched onto it would be a row about a job the credentials service does not serve. This is the profile's own switch, and it is turned on for every job of the profile at once ('fugaro update', from this machine's local config: the credentials_service block and the repositories' own entries). Re-apply and run this check again"
+    fact switch FAIL "$(field_of urls "$got") of ${n} shared job(s) of the job shape '${PROFILE}' carry FUGARO_CREDENTIALS_SERVICE_URL and the rest do not: the job that names no service holds whatever credential it mounts and reaches nothing, so a run launched onto it would be a row about a job the credentials service does not serve. This is the profile's own switch, and it is turned on for every job of the profile at once ('fugaro update', from this machine's local config: the credentials_service block and the repositories' own entries). Re-apply and run this check again"
     SWITCH_STOP=yes
     return 0
   fi
-  fact switch PASS "${n} shared job(s) of the profile '${PROFILE}' carry FUGARO_CREDENTIALS_SERVICE_URL — its account axis: $(printf '%s\n' "$got" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | tr '\n' ' ' | sed 's/ *$//') — so every account's job of this profile is on the credentials-service switch (D2072)"
+  fact switch PASS "${n} shared job(s) of the job shape '${PROFILE}' carry FUGARO_CREDENTIALS_SERVICE_URL — its account axis: $(printf '%s\n' "$got" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | tr '\n' ' ' | sed 's/ *$//') — so every account's job of this profile is on the credentials-service switch (D2072)"
 }
 
 # step_run REPO LABEL FACTKEY: one throwaway run, and the service's own lines
@@ -1100,7 +1100,7 @@ step_run() { # step_run REPO LABEL
     fact "run-$label" PASS "the ${label} run (${rid}) of ${repo} ended '${status}' (outcome=$(field_of outcome "$row"), pull request $(field_of pr "$row"))"
     ;;
   *)
-    fact "run-$label" FAIL "the ${label} run (${rid}) of ${repo} ended '${status}' and no pull request was opened: $(field_of halt_detail "$row")$(field_of reason "$row") — a run on a shared job reaches every credential through the credentials service, so a run that could not finish is the service, the profile's shared job or the switch not serving it. Read 'fugaro runs show ${rid} --repo ${repo}' and the service's own lines for it, then run this check again"
+    fact "run-$label" FAIL "the ${label} run (${rid}) of ${repo} ended '${status}' and no pull request was opened: $(field_of halt_detail "$row")$(field_of reason "$row") — a run on a shared job reaches every credential through the credentials service, so a run that could not finish is the service, the job shape's shared job or the switch not serving it. Read 'fugaro runs show ${rid} --repo ${repo}' and the service's own lines for it, then run this check again"
     ;;
   esac
   # The job the run landed on, read off its own execution path (job_of_row). It
@@ -1112,7 +1112,7 @@ step_run() { # step_run REPO LABEL
   if [ -z "$shared_job" ]; then
     unmeasured "job-$label" "the row of the ${label} run (${rid}) names no execution, so the job it ran on cannot be read: the execution path is the only place that job is written down. Read 'fugaro runs show ${rid} --repo ${repo}' — a run whose own record carries no execution is one whose job this row cannot read"
   elif [ ! -f "$SCRATCH/jobs.json" ] || ! grep -qxF -- "$shared_job" <<<"$(shared_of "$SHARED_PREFIX" | sed -n 's/^job=\([^ ]*\) .*/\1/p')"; then
-    fact "job-$label" FAIL "the ${label} run (${rid}) ran on the job '${shared_job}', which is not a shared project job of the profile '${PROFILE}' (their names are '${SHARED_PREFIX}…', and the installation's jobs of that profile are: $(shared_of "$SHARED_PREFIX" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | tr '\n' ' ' | sed 's/ *$//' | sed 's/^$/<none>/')). A run lands on a shared job only when the repository's own fugaro.yaml SELECTS the profile — 'job_shape:' in ${repo}'s fugaro.yaml — and this installation deploys that profile's job. Make the repository select the profile (and re-apply: 'fugaro update'), then run this check again"
+    fact "job-$label" FAIL "the ${label} run (${rid}) ran on the job '${shared_job}', which is not a shared project job of the job shape '${PROFILE}' (their names are '${SHARED_PREFIX}…', and the installation's jobs of that profile are: $(shared_of "$SHARED_PREFIX" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | tr '\n' ' ' | sed 's/ *$//' | sed 's/^$/<none>/')). A run lands on a shared job only when the repository's own fugaro.yaml SELECTS the profile — 'job_shape:' in ${repo}'s fugaro.yaml — and this installation deploys that job shape's job. Make the repository select the profile (and re-apply: 'fugaro update'), then run this check again"
   else
     fact "job-$label" PASS "the ${label} run (${rid}) of ${repo} ran on the shared project job '${shared_job}', whose name is built from one of the policy's profiles ('${SHARED_PREFIX}…'), and not on a per-repository job"
   fi
@@ -1184,12 +1184,12 @@ step_outside() {
   fi
   got=$(reader policy "$SCRATCH/policy.json" "$OUTSIDE")
   if [ "$(field_of proj_admits "$got")" != yes ]; then
-    fact outside-profile FAIL "the published policy does not admit ${OUTSIDE} to the PROJECT either (its own allow_repos does not cover it), so a launch of it would be refused by the project's gate and not by the profile's — which is a different row of a different check. Name a sandbox repository the PROJECT admits and the profile '${PROFILE}' does not (its fugaro.yaml still name the profile: that selection is what puts the launch on the profile's gate at all)"
+    fact outside-profile FAIL "the published policy does not admit ${OUTSIDE} to the PROJECT either (its own allow_repos does not cover it), so a launch of it would be refused by the project's gate and not by the profile's — which is a different row of a different check. Name a sandbox repository the PROJECT admits and the job shape '${PROFILE}' does not (its fugaro.yaml still name the profile: that selection is what puts the launch on the profile's gate at all)"
     return 0
   fi
   n=$(field_of profiles "$got")
   if [ "${n:-0}" -ge 1 ]; then
-    fact outside-profile FAIL "${OUTSIDE} is admitted to ${n} profile(s) of the published policy ('$(field_of profile "$got")'), so it is not outside the profile '${PROFILE}' this check reads: a repository the profile admits is one the launcher launches, and its row would be a row about nothing. Name a sandbox repository whose fugaro.yaml selects the profile '${PROFILE}' and which that profile's own allow_repos does not admit, while the project's does"
+    fact outside-profile FAIL "${OUTSIDE} is admitted to ${n} profile(s) of the published policy ('$(field_of profile "$got")'), so it is not outside the job shape '${PROFILE}' this check reads: a repository the profile admits is one the launcher launches, and its row would be a row about nothing. Name a sandbox repository whose fugaro.yaml selects the job shape '${PROFILE}' and which that profile's own allow_repos does not admit, while the project's does"
     return 0
   fi
   task=$SCRATCH/task-outside.md
@@ -1207,7 +1207,7 @@ step_outside() {
   # launch that was refused correctly.
   sent=$(last_lines "$SCRATCH/run-outside.err" 6)
   if [ "$rc" -eq 0 ]; then
-    fact outside-profile FAIL "the launcher LAUNCHED a run of ${OUTSIDE} (run id ${rid}) — a repository outside the profile '${PROFILE}' — and reached Cloud Run with it: the profile's own allow_repos is the gate that says which repositories a shared job serves, and a repository outside it was admitted to the job anyway. Read 'fugaro runs ls --repo ${OUTSIDE}' and ${OUTSIDE}'s own fugaro.yaml (the profile it selects) before anything else"
+    fact outside-profile FAIL "the launcher LAUNCHED a run of ${OUTSIDE} (run id ${rid}) — a repository outside the job shape '${PROFILE}' — and reached Cloud Run with it: the profile's own allow_repos is the gate that says which repositories a shared job serves, and a repository outside it was admitted to the job anyway. Read 'fugaro runs ls --repo ${OUTSIDE}' and ${OUTSIDE}'s own fugaro.yaml (the profile it selects) before anything else"
     return 0
   fi
   if ! grep -q "the job profile \"${PROFILE}\" does not admit" "$SCRATCH/run-outside.err" 2>/dev/null; then
@@ -1216,7 +1216,7 @@ step_outside() {
     # checkout. Which gate answered is not this row's question, and a row that
     # read any refusal as the profile's would pass on a refusal by something
     # else entirely.
-    unmeasured outside-profile "the launch of ${OUTSIDE} (run id ${rid}) was refused and the refusal does NOT carry the profile's own sentence ('the job profile \"${PROFILE}\" does not admit …'), so which gate refused it is not measured: 'fugaro run' exited ${rc} and printed: ${sent}. Read that sentence and ${OUTSIDE}'s own fugaro.yaml — the repository must SELECT the profile '${PROFILE}' for this row to be about the profile's admission gate at all"
+    unmeasured outside-profile "the launch of ${OUTSIDE} (run id ${rid}) was refused and the refusal does NOT carry the profile's own sentence ('the job profile \"${PROFILE}\" does not admit …'), so which gate refused it is not measured: 'fugaro run' exited ${rc} and printed: ${sent}. Read that sentence and ${OUTSIDE}'s own fugaro.yaml — the repository must SELECT the job shape '${PROFILE}' for this row to be about the profile's admission gate at all"
     return 0
   fi
   if ! grep -q "The launch stops before any execution exists" "$SCRATCH/run-outside.err" 2>/dev/null; then
@@ -1227,10 +1227,10 @@ step_outside() {
   # the sentence is a claim and the listing is the answer.
   if fugaro runs ls --repo "$OUTSIDE" --project fugaro --no-cache --json >"$SCRATCH/rows-outside.json" 2>/dev/null &&
     [ "$(field_of found "$(reader run "$SCRATCH/rows-outside.json" "$rid" || true)")" = yes ]; then
-    fact outside-profile FAIL "the launcher refused the launch of ${OUTSIDE} (a repository outside the profile '${PROFILE}') and the run it refused (${rid}) IS in that repository's listing: the refusal says it stops before any execution exists, and a row for it is an execution that does. Read 'fugaro runs ls --repo ${OUTSIDE}' and the service's lines for that run before anything else"
+    fact outside-profile FAIL "the launcher refused the launch of ${OUTSIDE} (a repository outside the job shape '${PROFILE}') and the run it refused (${rid}) IS in that repository's listing: the refusal says it stops before any execution exists, and a row for it is an execution that does. Read 'fugaro runs ls --repo ${OUTSIDE}' and the service's lines for that run before anything else"
     return 0
   fi
-  fact outside-profile PASS "a launch of ${OUTSIDE} — a repository the profile '${PROFILE}' does not admit, while the project does — was refused by the launcher's own profile gate ('the job profile \"${PROFILE}\" does not admit …'; 'fugaro run' exited ${rc}) and left no row in that repository's listing, so no execution exists. **The SERVICE's own half of this gate is NOT measured here**: a shared caller's call needs both the job's Google ID token and a run identity, so it cannot be made from this machine — what is measured is the installation's refusal of the LAUNCH, decided by the same published policy (profileAdmissionRefusal)"
+  fact outside-profile PASS "a launch of ${OUTSIDE} — a repository the job shape '${PROFILE}' does not admit, while the project does — was refused by the launcher's own profile gate ('the job profile \"${PROFILE}\" does not admit …'; 'fugaro run' exited ${rc}) and left no row in that repository's listing, so no execution exists. **The SERVICE's own half of this gate is NOT measured here**: a shared caller's call needs both the job's Google ID token and a run identity, so it cannot be made from this machine — what is measured is the installation's refusal of the LAUNCH, decided by the same published policy (profileAdmissionRefusal)"
 }
 
 # step_bitbucket: the Bitbucket half. A shared Bitbucket job exists only for a
@@ -1269,14 +1269,14 @@ step_bitbucket() {
   BB_PREFIX="fugaro-p-${bprofile}-bitbucket"
   n=$(field_of jobs "$(shared_of "$BB_PREFIX")")
   if [ "${n:-0}" -lt 1 ]; then
-    bitbucket_absent "the installation deploys no shared job of the profile '${bprofile}' for Bitbucket (no job is named '${BB_PREFIX}…'), so this half was not measured: that job exists only for a profile whose every repository the published block proxies, and it mounts no token. Re-run this check once it is deployed"
+    bitbucket_absent "the installation deploys no shared job of the job shape '${bprofile}' for Bitbucket (no job is named '${BB_PREFIX}…'), so this half was not measured: that job exists only for a profile whose every repository the published block proxies, and it mounts no token. Re-run this check once it is deployed"
     return 0
   fi
   if [ "$(field_of urls "$(shared_of "$BB_PREFIX")")" -lt "$n" ]; then
-    fact "job-$label" FAIL "$(field_of urls "$(shared_of "$BB_PREFIX")") of ${n} shared Bitbucket job(s) of the profile '${bprofile}' carry FUGARO_CREDENTIALS_SERVICE_URL and the rest do not: a proxied shared job names the service, and one that does not reaches nothing. Re-apply ('fugaro update') and run this check again"
+    fact "job-$label" FAIL "$(field_of urls "$(shared_of "$BB_PREFIX")") of ${n} shared Bitbucket job(s) of the job shape '${bprofile}' carry FUGARO_CREDENTIALS_SERVICE_URL and the rest do not: a proxied shared job names the service, and one that does not reaches nothing. Re-apply ('fugaro update') and run this check again"
     return 0
   fi
-  fact "job-$label" PASS "${n} shared Bitbucket job(s) of the profile '${bprofile}' carry FUGARO_CREDENTIALS_SERVICE_URL — $(printf '%s\n' "$(shared_of "$BB_PREFIX")" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | tr '\n' ' ' | sed 's/ *$//') — so a run of ${BITBUCKET} reaches the service on the profile's own shared job (a shared Bitbucket job is deployed for a profile whose every repository the published block proxies, and it mounts no token)"
+  fact "job-$label" PASS "${n} shared Bitbucket job(s) of the job shape '${bprofile}' carry FUGARO_CREDENTIALS_SERVICE_URL — $(printf '%s\n' "$(shared_of "$BB_PREFIX")" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | tr '\n' ' ' | sed 's/ *$//') — so a run of ${BITBUCKET} reaches the service on the profile's own shared job (a shared Bitbucket job is deployed for a profile whose every repository the published block proxies, and it mounts no token)"
   step_run "$BITBUCKET" "$label"
 }
 
@@ -1295,7 +1295,7 @@ step_mounts() {
   got=$(shared_of "$SHARED_PREFIX")
   n=$(field_of jobs "$got")
   if [ "${n:-0}" -lt 1 ]; then
-    unmeasured no-model-mounts "no job of the installation is named '${SHARED_PREFIX}…', so the profile '${PROFILE}' deploys no shared project job whose mounts could be read: run 'fugaro update' to deploy the profile's jobs and run this check again"
+    unmeasured no-model-mounts "no job of the installation is named '${SHARED_PREFIX}…', so the job shape '${PROFILE}' deploys no shared project job whose mounts could be read: run 'fugaro update' to deploy the job shape's jobs and run this check again"
     return 0
   fi
   while IFS= read -r line; do
@@ -1306,10 +1306,10 @@ step_mounts() {
     esac
   done < <(printf '%s\n' "$got" | grep '^job=' || true)
   if [ -n "$bad" ]; then
-    fact no-model-mounts FAIL "${n} shared job(s) of the profile '${PROFILE}' are deployed and these still MOUNT the model credential — <name> <the model containers its env is fed from> <whether the credentials service's URL is in its env>:${bad:0:600} No shared job of a profile the service serves the model path of mounts one (the mounts go when the class does, and R6 keeps only the provider keys). Re-apply ('fugaro update') and run this check again"
+    fact no-model-mounts FAIL "${n} shared job(s) of the job shape '${PROFILE}' are deployed and these still MOUNT the model credential — <name> <the model containers its env is fed from> <whether the credentials service's URL is in its env>:${bad:0:600} No shared job of a profile the service serves the model path of mounts one (the mounts go when the class does, and R6 keeps only the provider keys). Re-apply ('fugaro update') and run this check again"
     return 0
   fi
-  fact no-model-mounts PASS "${n} shared job(s) of the profile '${PROFILE}' are deployed and none mounts a model credential: no job's env is fed from the anthropic-api-key or claude-oauth-token container, and no job carries ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (B5.7, R6)"
+  fact no-model-mounts PASS "${n} shared job(s) of the job shape '${PROFILE}' are deployed and none mounts a model credential: no job's env is fed from the anthropic-api-key or claude-oauth-token container, and no job carries ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (B5.7, R6)"
   local provider=0
   while IFS= read -r job; do
     [ -n "$job" ] || continue
@@ -1322,7 +1322,7 @@ step_mounts() {
 # step_token_mounts: the Bitbucket half of the mount row — no shared job that
 # reads as a Bitbucket one carries FUGARO_BITBUCKET_TOKEN (a shared Bitbucket job
 # mounts no token, which is the whole point of it being proxied). The row is read
-# over the WHOLE job list and not over one profile's jobs, because which profiles
+# over the WHOLE job list and not over one job shape's jobs, because which profiles
 # a Bitbucket job is deployed for is not this check's to assume: a token on ANY
 # shared Bitbucket job is the finding. An installation whose list holds no
 # Bitbucket shared job at all leaves the row INFO with that reason.
@@ -1368,11 +1368,11 @@ run_197() {
   step_mounts
   step_token_mounts
   if [ -n "$SWITCH_STOP" ]; then
-    unmeasured "job-one" "the profile's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row), so no run was launched on it"
-    unmeasured "run-one" "the profile's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row)"
-    unmeasured "audited-one" "the profile's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row)"
-    unmeasured "served-one" "the profile's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row)"
-    unmeasured "outside-profile" "the profile's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row), and a launch in a repository outside the profile is read against that same job: none was attempted"
+    unmeasured "job-one" "the job shape's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row), so no run was launched on it"
+    unmeasured "run-one" "the job shape's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row)"
+    unmeasured "audited-one" "the job shape's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row)"
+    unmeasured "served-one" "the job shape's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row)"
+    unmeasured "outside-profile" "the job shape's shared job is not on the credentials-service switch, or its jobs were not read (see the switch row), and a launch in a repository outside the profile is read against that same job: none was attempted"
     return 0
   fi
   step_run "$REPO" one
@@ -1481,7 +1481,7 @@ P=fugaro-dev
 L=us-east5
 DRY_RUN_CLI=""
 # The installation's own sandbox repositories: the GitHub one a run of which
-# lands on the profile's shared job, and the Bitbucket one the published block
+# lands on the job shape's shared job, and the Bitbucket one the published block
 # proxies. A value the installation itself fixes, so the owner runs with no
 # argument for it; CHECK197_OUTSIDE is the one value only the published policy
 # decides, and it is refused when it is not set.

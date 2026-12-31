@@ -376,7 +376,7 @@ def prefix_overlap_job_doc(repo):
 
 
 def shared_job_doc():
-    """The installation's shared profile job (docs/job-model/, ProfileJobName):
+    """The installation's shared job-shape job (docs/job-model/, ProfileJobName):
     `fugaro-p-<profile>-<entry>-<hash>`, labelled `fugaro_profile`/`fugaro_entry`
     and carrying NO `fugaro_repo` label and no repository's remote. Every
     repository of the profile runs on it, so nothing about it names one
@@ -429,7 +429,7 @@ elif sub == ("run", "jobs", "list"):
     if mode == "no-jobs":
         docs = []
     elif mode == "shared-job":
-        # A repository served by the shared profile job alone: no job of any
+        # A repository served by the shared job-shape job alone: no job of any
         # repository is in the list, so no job carries anyone's `fugaro_repo`
         # label and no job carries a repository's remote.
         docs = [shared_job_doc()]
@@ -947,7 +947,7 @@ test_a_job_list_that_could_not_be_read_leaves_the_rows_that_need_it_unmeasured()
 }
 
 # A job of the repository that carries NO `fugaro_repo` label is the state of a
-# repository served by the installation's shared profile job (docs/job-model/),
+# repository served by the installation's shared job-shape job (docs/job-model/),
 # and it is not the record's key: the label is a cross-check of the slug the
 # installation derives, so its absence leaves that row — and every row read off
 # the record — measured.

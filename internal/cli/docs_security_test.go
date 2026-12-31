@@ -1204,7 +1204,7 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 		"**Who can launch, and what that reaches.** On Batch a launcher needs `roles/batch.jobsEditor` **narrowed by a condition to Fugaro-shaped job names**",
 		"the condition Google was measured accepting on 2026-10-15",
 		"plus `roles/iam.serviceAccountUser` on the accounts a job may run as and on no wider a set",
-		"where Batch is provisioned that includes the shared project job accounts the installation's job shapes run on (D3105)",
+		"where Batch is provisioned that includes the account of every per-account project job not retired by then (D3105)",
 		"narrows the job **names** and not what a Fugaro-named job may contain",
 		// The identity: the ticket, what it is worth, and the VM that claims it.
 		"**A Batch run's identity is claimed by its own VM, and no other VM can take it (D3101 as amended, D3115, D3121).**",
@@ -1387,6 +1387,61 @@ func TestSecurityDocsSayTheServiceMapsTheWorkflowToItsJob(t *testing.T) {
 		} {
 			if !strings.Contains(string(data), want) {
 				t.Errorf("%s lacks %q", p, want)
+			}
+		}
+	}
+}
+
+// TestSecurityDocsSeparateJobShapeJobsFromUnretiredOnes: a job shape is CPU and
+// memory. Each line says what separates repositories instead, and keeps the
+// older per-account jobs' reach a warning about those jobs.
+func TestSecurityDocsSeparateJobShapeJobsFromUnretiredOnes(t *testing.T) {
+	const unretired = "`fugaro update` has not retired yet"
+	for _, p := range []string{"SECURITY.md", "website/content/security.md"} {
+		lines := strings.Split(readDoc(t, p), "\n")
+		for _, c := range []struct {
+			on   string
+			want []string
+		}{
+			{"there is no IAM boundary between repositories", []string{
+				"what separates them is each run's own identity, not an IAM grant",
+				"only for a repository and workflow the published policy maps to that job",
+			}},
+			{"**Per-repository identities.**", []string{
+				"Every job-shape job runs as one service account, which holds no secret grant, and mounts no secret",
+				unretired + " may still hold every secret it was deployed with",
+			}},
+			{`**Today that "everyone" stops at this repository`, []string{
+				"holds no grant on the runs bucket", unretired, "**every repository's** inputs, artifacts and records",
+			}},
+			{"**Signing is the service's", []string{"A job-shape job mounts no App key.", "may still mount one"}},
+			{"**Deployed for every installation, and reached only", []string{
+				"every mint, context, storage, secret and verdict call is held to the same mapping",
+				"A model call and a Bitbucket proxy call are not",
+			}},
+			{"**The drop is installation-wide and per repository", []string{"a job-shape job has nothing to drop", unretired}},
+			{"**the service is wired as of", []string{"a job-shape job mounts no secret", unretired}},
+			{"**Runs of one repository can see each other", []string{
+				"**A job shape separates neither secrets nor bucket objects.**",
+				"A job-shape job's account holds no bucket grant",
+				"widens it to every repository in the runs bucket",
+				"is ACCEPTED",
+			}},
+			{"**A project job holds its Claude account's OAuth token", []string{
+				unretired + ": a job-shape job mounts no token",
+			}},
+			{"**This carrier is a stopgap.**", []string{"**A job-shape job already mounts no token;", unretired}},
+			{"**The IAM boundary is the deployed job's account", []string{"never the job shape", unretired}},
+		} {
+			i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, c.on) })
+			if i < 0 {
+				t.Errorf("%s has no line with %q", p, c.on)
+				continue
+			}
+			for _, want := range c.want {
+				if !strings.Contains(lines[i], want) {
+					t.Errorf("%s:%d does not say %q", p, i+1, want)
+				}
 			}
 		}
 	}

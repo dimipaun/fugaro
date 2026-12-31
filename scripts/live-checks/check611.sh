@@ -2,7 +2,7 @@
 # Check 611 — `fugaro review --pr N` of a Bitbucket pull request on the profile
 # job (docs/review-job/implementation-plan.md, RJ10; the number is that work's own).
 #
-# Check 610's Bitbucket half. A review runs on the profile job the repository's
+# Check 610's Bitbucket half. A review runs on the job-shape job the repository's
 # runs use, and its git traffic goes through the credentials service. The check
 # launches ONE review of the pull request you name in a SANDBOX Bitbucket
 # repository and reads back:
@@ -22,7 +22,7 @@
 #
 # NOT MEASURABLE any more, each an INFO row: U1 (a review no longer runs in the
 # base image), U2 (a project with no profiles cannot launch a review) and U4 (an
-# apply with no project jobs: a review needs a profile job).
+# apply with no project jobs: a review needs a job-shape job).
 #
 # What it creates: ONE review run (**billable**: its model calls are real). A
 # review pushes nothing and posts nothing on the pull request, and this check
@@ -710,7 +710,7 @@ blocks_launch() {
     return 0
   fi
   if [ -n "$JOB_STOP" ]; then
-    printf '%s' "the installation's profile jobs were not read; the job row says why"
+    printf '%s' "the installation's job-shape jobs were not read; the job row says why"
     return 0
   fi
   printf ''
@@ -832,7 +832,7 @@ step_config() {
 }
 
 # step_policy: the project half of the premise: the repository is admitted, a
-# profile serves it (a review runs on a profile job) and the budget mode is set.
+# profile serves it (a review runs on a job-shape job) and the budget mode is set.
 step_policy() {
   if [ -n "$SANDBOX_STOP" ] || [ -z "$INSTALL" ]; then
     unmeasured policy "there is no installation to read the published policy of: the row above says why"
@@ -860,7 +860,7 @@ step_policy() {
   n=$(field "$SCRATCH/policy.txt" profiles)
   names=$(field "$SCRATCH/policy.txt" profile_names)
   if [ "${n:-0}" -lt 1 ]; then
-    unmeasured policy "no profile of ${INSTALL}'s published policy serves ${REPO}, and a review runs on a profile job, so the launch would be refused: publish one ('fugaro update') and run this check again"
+    unmeasured policy "no profile of ${INSTALL}'s published policy serves ${REPO}, and a review runs on a job-shape job, so the launch would be refused: publish one ('fugaro update') and run this check again"
     POLICY_STOP=yes
     return 0
   fi
@@ -880,7 +880,7 @@ step_policy() {
   fact policy PASS "${INSTALL}'s published policy admits ${REPO}, ${n} profile(s) serve it (${names}), its budget mode is '${mode}' and bitbucket_token brokers it with proxy: true"
 }
 
-# step_jobs: the installation's profile jobs, read BEFORE anything is launched.
+# step_jobs: the installation's job-shape jobs, read BEFORE anything is launched.
 step_jobs() {
   if [ -n "$SANDBOX_STOP" ] || [ -z "$PROJECT" ]; then
     unmeasured job "there is no installation to read the jobs of: the row above says why"
@@ -895,7 +895,7 @@ step_jobs() {
     return 0
   fi
   if ! reader jobs "$SCRATCH/jobs.out" >"$SCRATCH/jobs.txt" 2>"$SCRATCH/jobs.reader.err" || ! grep -q '^job=' "$SCRATCH/jobs.txt"; then
-    unmeasured job "gcloud run jobs list shows no 'fugaro-p-…' job this check could read, so there is no profile job for a review to run on: run 'fugaro update' and run this check again"
+    unmeasured job "gcloud run jobs list shows no 'fugaro-p-…' job this check could read, so there is no job-shape job for a review to run on: run 'fugaro update' and run this check again"
     JOB_STOP=yes
     return 0
   fi
@@ -919,7 +919,7 @@ step_job() {
 }
 
 # step_launch: `fugaro review --pr N` from the checkout. It has to land on a
-# profile job of this installation, as the account 'default'.
+# job-shape job of this installation, as the account 'default'.
 step_launch() {
   local why
   why=$(blocks_launch)
@@ -959,18 +959,18 @@ step_launch() {
     return 0
   fi
   if [ -z "$REVIEW_JOB" ] || [ "$REVIEW_JOB" = - ]; then
-    unmeasured launch "the launch of the review run (${RUN_ID}) names no job in its own document ($SCRATCH/launch.out): a review on a job nobody read is a review this check cannot hold to a profile job"
+    unmeasured launch "the launch of the review run (${RUN_ID}) names no job in its own document ($SCRATCH/launch.out): a review on a job nobody read is a review this check cannot hold to a job-shape job"
     return 0
   fi
   if ! grep -q "^job=${REVIEW_JOB} " "$SCRATCH/jobs.txt"; then
-    fact launch FAIL "fugaro review --pr ${PR} launched the run ${RUN_ID} on '${REVIEW_JOB}', which is not a 'fugaro-p-…' profile job of this installation. Read 'fugaro runs show ${RUN_ID} --repo ${REPO}'"
+    fact launch FAIL "fugaro review --pr ${PR} launched the run ${RUN_ID} on '${REVIEW_JOB}', which is not a 'fugaro-p-…' job-shape job of this installation. Read 'fugaro runs show ${RUN_ID} --repo ${REPO}'"
     return 0
   fi
   if [ "$REVIEW_ACCOUNT" != default ]; then
     fact launch FAIL "fugaro review --pr ${PR} launched the run ${RUN_ID} as the account '${REVIEW_ACCOUNT}', not 'default', although no account was named"
     return 0
   fi
-  fact launch PASS "fugaro review --pr ${PR} launched ONE review run of ${REPO} (${RUN_ID}, status '${status:-launched}') on the profile job '${REVIEW_JOB}' as the account 'default'"
+  fact launch PASS "fugaro review --pr ${PR} launched ONE review run of ${REPO} (${RUN_ID}, status '${status:-launched}') on the job-shape job '${REVIEW_JOB}' as the account 'default'"
 }
 
 # step_run: the run's own row, polled until it is terminal. A review that ends
@@ -1018,7 +1018,7 @@ step_run() {
     fact run FAIL "the review run (${RUN_ID}) of ${REPO} ended '${status}' (outcome=${outcome}) and its own row names pull request ${pr:-none} rather than the #${PR} this check was given: a review that ended about another pull request is not a review of this one"
     return 0
   fi
-  fact run PASS "the review run (${RUN_ID}) of ${REPO} ended '${status}' with outcome '${outcome}' on the pull request this check was given (#${pr}, recipe '$(field "$SCRATCH/row.txt" recipe)'): it launched from a baked Bitbucket repository, ran on the profile job, read the pull request, called a model and recorded its review"
+  fact run PASS "the review run (${RUN_ID}) of ${REPO} ended '${status}' with outcome '${outcome}' on the pull request this check was given (#${pr}, recipe '$(field "$SCRATCH/row.txt" recipe)'): it launched from a baked Bitbucket repository, ran on the job-shape job, read the pull request, called a model and recorded its review"
 }
 
 # step_review: what the review wrote, read from the artifact's own bytes. That the
@@ -1105,9 +1105,9 @@ audit_unread() { cat "$1.unread" 2>/dev/null || true; }
 # step_answers: the git route and U3 are measured; U1, U2 and U4 describe a
 # review-only job that no longer exists, and say so.
 step_answers() {
-  fact u1 INFO "not measurable: a review runs on the profile job's image, not the installation's base image"
+  fact u1 INFO "not measurable: a review runs on the job-shape job's image, not the installation's base image"
   fact u2 INFO "not measurable: a project with no profiles cannot launch a review"
-  fact u4 INFO "not measurable: a review needs a profile job, so an apply with no project jobs has none to run on"
+  fact u4 INFO "not measurable: a review needs a job-shape job, so an apply with no project jobs has none to run on"
   local why
   why=$(blocks_launch)
   if [ -n "$why" ]; then

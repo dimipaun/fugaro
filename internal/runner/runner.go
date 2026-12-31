@@ -4464,7 +4464,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// artifact-runs.md §8.5 and D11): an artifact-producing run is never run on
 	// cloud-batch, because a Batch run's account is not per-repository and the
 	// same run's inputs, artifacts and record would then be readable and
-	// overwritable by every run on the job shape.
+	// overwritable by every run on that account.
 	//
 	// This is the arm the launcher's own gate cannot be, and the plan says which
 	// is which: the launch gate reads the REF's copy of the recipe (a repository
@@ -4481,7 +4481,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// else here knows it -- the launch gate runs in the launcher, on the other
 	// side of the job.
 	if r.artifact && r.jobEnv(backend.BackendEnv) == backend.CloudBatch {
-		return fmt.Errorf("recipe %s is mode: artifact, which renders a deliverable into the run's bucket, and this run's job is on the cloud-batch backend: an artifact-producing run is never launched on it, because a Batch run's account is not per-repository -- the same run's inputs, artifacts and record would be readable and overwritable by every run on the job shape (docs/artifact-runs/spec.md §8.5 and D11, plan 2026-10-19-compute-backend.md Global Constraint 13). Launch an artifact recipe on backend: cloud-run", rrec.Name)
+		return fmt.Errorf("recipe %s is mode: artifact, which renders a deliverable into the run's bucket, and this run's job is on the cloud-batch backend: an artifact-producing run is never launched on it, because a Batch run's account is not per-repository -- the same run's inputs, artifacts and record would be readable and overwritable by every run on that account (docs/artifact-runs/spec.md §8.5 and D11, plan 2026-10-19-compute-backend.md Global Constraint 13). Launch an artifact recipe on backend: cloud-run", rrec.Name)
 	}
 	// A task that attached files under a resolved recipe of another mode
 	// fails the run before its first step (design §8.2): the launcher

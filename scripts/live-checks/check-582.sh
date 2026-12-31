@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Check 582 — the migration: `fugaro update` enrols a repository on its
-# profile's shared job and retires the repository's whole per-repository root.
+# job shape's shared job and retires the repository's whole per-repository root.
 #
 # Plan task M5 of docs/shared-jobs-default/implementation-plan.md writes this
 # check; the number is that work's own (its README.md reserves 580-589). What it
 # settles is M2's own behaviour, read from the outside and nowhere else: an
-# update of ONE checkout leaves that repository running on the profile's SHARED
+# update of ONE checkout leaves that repository running on the job shape's SHARED
 # job and takes the repository's per-repository Terraform root away with it — the
 # jobs deleted, the state object forgotten, nothing of it left to apply. Every
 # one of those is a fact about a live installation and a live project, so this
@@ -26,7 +26,7 @@
 #     to the repository's label (gcp.RepoLabel of task.Slug) and no
 #     `fugaro_profile` at all. A repository with none has nothing to retire and
 #     this check says so instead of measuring an update that changes nothing;
-#   * the IMAGE: the profile's shared jobs resolve to a container image —
+#   * the IMAGE: the job shape's shared jobs resolve to a container image —
 #     `fugaro-p-<profile>-bitbucket…` by name or by label, EVERY one of them
 #     carrying a non-empty `spec.template.spec.template.spec.containers[].image`
 #     (S10/D2305: `infra.ProjectJobImage` is what the deployer, the launcher and
@@ -48,7 +48,7 @@
 #   * the RUN: ONE throwaway run of that repository, launched with `fugaro run`
 #     after the retirement, waited for by polling `fugaro runs ls --json` until
 #     its own row is terminal. It has to end `succeeded`, to say `pushed=yes`, to
-#     name a pull request AND to have run on one of the profile's shared jobs —
+#     name a pull request AND to have run on one of the job shape's shared jobs —
 #     the job is read off its execution path
 #     (`projects/<project>/locations/<region>/jobs/<job>/executions/<name>`), the
 #     only place a run's job is written down. A run on a per-repository job after
@@ -57,7 +57,7 @@
 #
 # What it creates: it RETIRES the sandbox repository's per-repository root — the
 # jobs deleted, the state object forgotten, the repository enrolled on the
-# profile's shared job — and that is NOT undone: it is what this check measures,
+# job shape's shared job — and that is NOT undone: it is what this check measures,
 # and the repository runs on the shared job from then on. It also launches ONE
 # throwaway run (**billable**: its model calls are real) whose branch and pull
 # request stay on the repository. Both are yours to settle; the retirement is not
@@ -291,7 +291,7 @@ restore() {
   fi
   local retired_note="nothing was retired (the update did not run, or it held the retirement back — the row above says which)"
   if [ -n "$RETIRED_OK" ]; then
-    retired_note="${REPO}'s whole per-repository root was RETIRED by this check's own update — its jobs deleted and its state object forgotten — and that is NOT undone: it is what the row above measures, and the repository runs on the profile '${PROFILE}'s shared job from now on"
+    retired_note="${REPO}'s whole per-repository root was RETIRED by this check's own update — its jobs deleted and its state object forgotten — and that is NOT undone: it is what the row above measures, and the repository runs on the job shape '${PROFILE}'s shared job from now on"
   fi
   case "$LAUNCHED" in
   yes)
@@ -417,7 +417,7 @@ policy argv: the `fugaro project policy show --json` document, a repository and
        (projectpolicy.MatchRepo, segment wildcards included) and the two together,
        which is the fact M2's retirement precondition reads.
 jobs   argv: the installation's job list, the shared-name prefix, the profile and
-       the repository's label. One line per job that is the profile's shared job
+       the repository's label. One line per job that is the job shape's shared job
        (by label, or by name prefix where the name was truncated) or this
        repository's own (label `fugaro_repo` equal to the label and no
        `fugaro_profile` at all) — `job=<name> kind=<shared|repo> image=<present|
@@ -922,7 +922,7 @@ step_policy() {
   PROVIDER=$(field "$SCRATCH/policy.txt" provider)
   SHARED_PREFIX="fugaro-p-${PROFILE}-bitbucket"
   if [ "$PROVIDER" != bitbucket ]; then
-    fact profile FAIL "${REPO} is admitted to the profile '${PROFILE}', which serves provider '${PROVIDER:-<none>}': a shared job serves exactly ONE provider (the provider is part of the job's name), and this check is the Bitbucket one"
+    fact profile FAIL "${REPO} is admitted to the job shape '${PROFILE}', which serves provider '${PROVIDER:-<none>}': a shared job serves exactly ONE provider (the provider is part of the job's name), and this check is the Bitbucket one"
     PROFILE_STOP=yes
     return 0
   fi
@@ -945,8 +945,8 @@ step_jobs() {
   run_bounded "$CLI_TIMEOUT" jobs gcloud run jobs list --project="$PROJECT" --region="$REGION" --format=json
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
     unmeasured premise "gcloud run jobs list did not answer (exit ${BOUNDED_STATUS}), so the jobs of ${REPO} that the update has to retire are not read: a read that did not answer is not a repository with none. Its output is in $SCRATCH/jobs.out and $SCRATCH/jobs.err"
-    unmeasured image "gcloud run jobs list did not answer (exit ${BOUNDED_STATUS}), so the profile '${PROFILE}''s shared jobs are not read: its output is in $SCRATCH/jobs.out and $SCRATCH/jobs.err"
-    unmeasured proxy "gcloud run jobs list did not answer (exit ${BOUNDED_STATUS}), so the profile '${PROFILE}''s shared jobs are not read: its output is in $SCRATCH/jobs.out and $SCRATCH/jobs.err"
+    unmeasured image "gcloud run jobs list did not answer (exit ${BOUNDED_STATUS}), so the job shape '${PROFILE}''s shared jobs are not read: its output is in $SCRATCH/jobs.out and $SCRATCH/jobs.err"
+    unmeasured proxy "gcloud run jobs list did not answer (exit ${BOUNDED_STATUS}), so the job shape '${PROFILE}''s shared jobs are not read: its output is in $SCRATCH/jobs.out and $SCRATCH/jobs.err"
     JOBS_STOP=yes
     return 0
   fi
@@ -966,28 +966,28 @@ step_jobs() {
   # The premise: the repository has its own jobs. Nothing else here can be read
   # without one — an update that retires nothing is not this check's subject.
   if [ "${listed:-0}" -lt 1 ]; then
-    unmeasured premise "${REPO} has NO per-repository job in 'gcloud run jobs list' — no job carries fugaro_repo=${REPO_LABEL} without a fugaro_profile label — so there is no root for the update to retire and nothing for the retirement row to read. Either the repository is already on the profile '${PROFILE}'s shared job (a previous migration, or a repository that never had a root of its own: this check measures the migration itself), or its root was never applied. Name a sandbox repository that still has its own jobs and run this check again"
-    unmeasured image "the shared jobs of the profile '${PROFILE}' are read, but this check stopped at its premise: the row above says why"
-    unmeasured proxy "the shared jobs of the profile '${PROFILE}' are read, but this check stopped at its premise: the row above says why"
+    unmeasured premise "${REPO} has NO per-repository job in 'gcloud run jobs list' — no job carries fugaro_repo=${REPO_LABEL} without a fugaro_profile label — so there is no root for the update to retire and nothing for the retirement row to read. Either the repository is already on the job shape '${PROFILE}'s shared job (a previous migration, or a repository that never had a root of its own: this check measures the migration itself), or its root was never applied. Name a sandbox repository that still has its own jobs and run this check again"
+    unmeasured image "the shared jobs of the job shape '${PROFILE}' are read, but this check stopped at its premise: the row above says why"
+    unmeasured proxy "the shared jobs of the job shape '${PROFILE}' are read, but this check stopped at its premise: the row above says why"
     JOBS_STOP=yes
     return 0
   fi
   fact premise PASS "${REPO}'s OWN per-repository job(s) are deployed — $(printf '%s' "$REPO_JOBS" | tr ',' ' ') — read by the label fugaro_repo=${REPO_LABEL} (gcp.RepoLabel of task.Slug) and by carrying no fugaro_profile at all. That is the whole per-repository root the update this check runs has to retire, and it is read again after it"
-  # The image: the profile's shared jobs have to resolve one, which is M2's first
+  # The image: the job shape's shared jobs have to resolve one, which is M2's first
   # precondition (S10/D2305) — a job with an empty image is a repository with no
   # job at all.
   if [ "${shared:-0}" -lt 1 ]; then
-    unmeasured image "no job of the installation is the profile '${PROFILE}''s shared Bitbucket job — neither named '${SHARED_PREFIX}…' nor labelled fugaro_profile=${PROFILE} with fugaro_provider=bitbucket — so the image this repository's runs would use does not exist to be read. Deploy the profile's job ('fugaro update') and run this check again"
-    unmeasured proxy "the profile '${PROFILE}' serves no shared Bitbucket job in this project, so the job's own switch is not read: the row above says why"
+    unmeasured image "no job of the installation is the job shape '${PROFILE}''s shared Bitbucket job — neither named '${SHARED_PREFIX}…' nor labelled fugaro_profile=${PROFILE} with fugaro_provider=bitbucket — so the image this repository's runs would use does not exist to be read. Deploy the job shape's job ('fugaro update') and run this check again"
+    unmeasured proxy "the job shape '${PROFILE}' serves no shared Bitbucket job in this project, so the job's own switch is not read: the row above says why"
     JOBS_STOP=yes
     return 0
   fi
   if [ "$(field "$SCRATCH/jobs.txt" shared_images)" -lt "$shared" ]; then
-    fact image FAIL "$(field "$SCRATCH/jobs.txt" shared_images) of ${shared} shared Bitbucket job(s) of the profile '${PROFILE}' carry a container image and the rest do not ($(printf '%s' "$SHARED_JOBS" | tr ',' ' ')): a shared job with an empty image is a repository with no job at all, and this is the fact M2's retirement precondition resolves (infra.ProjectJobImage, S10/D2305) — while it does not resolve, an update holds the repository's root back by name. Re-apply with 'fugaro update' so the profile's jobs are rewritten with the project's image, then run this check again"
+    fact image FAIL "$(field "$SCRATCH/jobs.txt" shared_images) of ${shared} shared Bitbucket job(s) of the job shape '${PROFILE}' carry a container image and the rest do not ($(printf '%s' "$SHARED_JOBS" | tr ',' ' ')): a shared job with an empty image is a repository with no job at all, and this is the fact M2's retirement precondition resolves (infra.ProjectJobImage, S10/D2305) — while it does not resolve, an update holds the repository's root back by name. Re-apply with 'fugaro update' so the job shape's jobs are rewritten with the project's image, then run this check again"
     JOBS_STOP=yes
     return 0
   fi
-  fact image PASS "${shared} shared Bitbucket job(s) of the profile '${PROFILE}' are deployed — $(printf '%s' "$SHARED_JOBS" | tr ',' ' ') — and EVERY one of them carries a container image (${SHARED_IMAGES}): that is the project's image for its shared jobs, which the deployer, the launcher and the retirement's own precondition resolve (infra.ProjectJobImage, S10/D2305)"
+  fact image PASS "${shared} shared Bitbucket job(s) of the job shape '${PROFILE}' are deployed — $(printf '%s' "$SHARED_JOBS" | tr ',' ' ') — and EVERY one of them carries a container image (${SHARED_IMAGES}): that is the project's image for its shared jobs, which the deployer, the launcher and the retirement's own precondition resolve (infra.ProjectJobImage, S10/D2305)"
   # The proxy: the published node AND the job's own switch. Both are M2's
   # precondition for a Bitbucket repository (S6/D2306).
   if [ "$(field "$SCRATCH/policy.txt" proxy_ok)" != yes ]; then
@@ -996,11 +996,11 @@ step_jobs() {
     return 0
   fi
   if [ "$(field "$SCRATCH/jobs.txt" shared_urls)" -lt "$shared" ]; then
-    fact proxy FAIL "$(field "$SCRATCH/jobs.txt" shared_urls) of ${shared} shared Bitbucket job(s) of the profile '${PROFILE}' carry FUGARO_CREDENTIALS_SERVICE_URL and the rest do not: the job that names no service holds whatever credential it mounts and reaches nothing, and a Bitbucket shared job holds NO token at all (D2302), so its git traffic would go nowhere. This is the profile's own switch and it is turned on for every job of the profile at once ('fugaro update', from this machine's local config). Re-apply and run this check again"
+    fact proxy FAIL "$(field "$SCRATCH/jobs.txt" shared_urls) of ${shared} shared Bitbucket job(s) of the job shape '${PROFILE}' carry FUGARO_CREDENTIALS_SERVICE_URL and the rest do not: the job that names no service holds whatever credential it mounts and reaches nothing, and a Bitbucket shared job holds NO token at all (D2302), so its git traffic would go nowhere. This is the profile's own switch and it is turned on for every job of the profile at once ('fugaro update', from this machine's local config). Re-apply and run this check again"
     JOBS_STOP=yes
     return 0
   fi
-  fact proxy PASS "the published bitbucket_token node brokers ${REPO} (proxy: true, and its allow_repos admits it) and every one of the ${shared} shared Bitbucket job(s) of the profile '${PROFILE}' carries FUGARO_CREDENTIALS_SERVICE_URL — so a run of this repository reaches bitbucket.org through the credentials service (D2302/D2306), which is the state M2's retirement precondition needs"
+  fact proxy PASS "the published bitbucket_token node brokers ${REPO} (proxy: true, and its allow_repos admits it) and every one of the ${shared} shared Bitbucket job(s) of the job shape '${PROFILE}' carries FUGARO_CREDENTIALS_SERVICE_URL — so a run of this repository reaches bitbucket.org through the credentials service (D2302/D2306), which is the state M2's retirement precondition needs"
 }
 
 # step_update: the ONE documented command, on the checkout. What it does to the
@@ -1010,7 +1010,7 @@ step_jobs() {
 # the owner — is UNMEASURED and not a FAIL: the release is not what kept it back.
 step_update() {
   if [ -n "$JOBS_STOP" ]; then
-    unmeasured retired "nothing is run before the jobs of ${REPO} and of the profile '${PROFILE}' are read: the row above says why"
+    unmeasured retired "nothing is run before the jobs of ${REPO} and of the job shape '${PROFILE}' are read: the row above says why"
     RETIRED_STOP=yes
     return 0
   fi
@@ -1057,16 +1057,16 @@ step_update() {
   after_jobs=$(printf '%s\n' "$after" | sed -n 's/^repo_names=//p')
   if [ -n "$after_jobs" ]; then
     left=$(printf '%s' "$after_jobs" | tr ',' ' ')
-    fact retired FAIL "the update exited 0 and ${REPO}'s own per-repository job(s) are STILL deployed — ${left} — while its root was supposed to be retired whole: every job carrying fugaro_repo=${REPO_LABEL} has to be gone from 'gcloud run jobs list' when the retirement is done (M2: the destroy plan, the state removal, the API deletes and the state object forgotten). A repository left with its own jobs is a repository that is not on the profile '${PROFILE}'s shared job — its runs would still land on a job the retirement claims to have taken away. Read 'fugaro update' and the update's own output in $SCRATCH/update.out"
+    fact retired FAIL "the update exited 0 and ${REPO}'s own per-repository job(s) are STILL deployed — ${left} — while its root was supposed to be retired whole: every job carrying fugaro_repo=${REPO_LABEL} has to be gone from 'gcloud run jobs list' when the retirement is done (M2: the destroy plan, the state removal, the API deletes and the state object forgotten). A repository left with its own jobs is a repository that is not on the job shape '${PROFILE}'s shared job — its runs would still land on a job the retirement claims to have taken away. Read 'fugaro update' and the update's own output in $SCRATCH/update.out"
     RETIRED_STOP=yes
     return 0
   fi
   RETIRED_OK=yes
-  fact retired PASS "fugaro update --project ${INSTALL} exited 0 and ${REPO}'s whole per-repository root is RETIRED: its own job(s) — $(printf '%s' "$REPO_JOBS" | tr ',' ' ') — are gone from 'gcloud run jobs list' (read before and after the update, by the label fugaro_repo=${REPO_LABEL}), and the profile '${PROFILE}'s shared job(s) — $(printf '%s' "$SHARED_JOBS" | tr ',' ' ') — are what the repository has left to run on. The update is the one documented command and it made the whole migration"
+  fact retired PASS "fugaro update --project ${INSTALL} exited 0 and ${REPO}'s whole per-repository root is RETIRED: its own job(s) — $(printf '%s' "$REPO_JOBS" | tr ',' ' ') — are gone from 'gcloud run jobs list' (read before and after the update, by the label fugaro_repo=${REPO_LABEL}), and the job shape '${PROFILE}'s shared job(s) — $(printf '%s' "$SHARED_JOBS" | tr ',' ' ') — are what the repository has left to run on. The update is the one documented command and it made the whole migration"
 }
 
 # step_run: the ONE run, after the migration. It has to end `succeeded`, to push
-# and to open a pull request AND to land on one of the profile's shared jobs: a
+# and to open a pull request AND to land on one of the job shape's shared jobs: a
 # run that landed on a per-repository job is a repository that was not enrolled,
 # which is exactly what this check exists to catch.
 step_run() {
@@ -1088,7 +1088,7 @@ step_run() {
   pr=$(field "$SCRATCH/row.txt" pr)
   job=$(field "$SCRATCH/row.txt" job)
   if [ "$status" != succeeded ] || [ "$pushed" != yes ] || [ -z "$pr" ] || [ "$pr" = 0 ]; then
-    fact run FAIL "the run (${RUN_ID}) of ${REPO}, launched after its root was retired, did not end with a push and a pull request: status=${status:-unread}, outcome=${outcome:-none}, pushed=${pushed:-none}, pr=${pr:-none (the row names no pull request)}$(printf '%s' "$(field "$SCRATCH/row.txt" halt_detail)" | sed 's/^/, halt: /')$(printf '%s' "$(field "$SCRATCH/row.txt" reason)" | sed 's/^/, reason: /'). The repository runs on the profile '${PROFILE}'s shared job now, and that job reaches every credential through the credentials service, so a run that could not push or open its pull request is the shared job, the profile's account or its own switch not serving it. Read 'fugaro runs show ${RUN_ID} --repo ${REPO}' before anything else"
+    fact run FAIL "the run (${RUN_ID}) of ${REPO}, launched after its root was retired, did not end with a push and a pull request: status=${status:-unread}, outcome=${outcome:-none}, pushed=${pushed:-none}, pr=${pr:-none (the row names no pull request)}$(printf '%s' "$(field "$SCRATCH/row.txt" halt_detail)" | sed 's/^/, halt: /')$(printf '%s' "$(field "$SCRATCH/row.txt" reason)" | sed 's/^/, reason: /'). The repository runs on the job shape '${PROFILE}'s shared job now, and that job reaches every credential through the credentials service, so a run that could not push or open its pull request is the shared job, the profile's account or its own switch not serving it. Read 'fugaro runs show ${RUN_ID} --repo ${REPO}' before anything else"
     return 0
   fi
   if [ -z "$job" ] || [ "$job" = - ]; then
@@ -1097,10 +1097,10 @@ step_run() {
   fi
   case ",$SHARED_JOBS," in
   *",$job,"*)
-    fact run PASS "the run (${RUN_ID}) of ${REPO}, launched after its root was retired, ended '${status}' (outcome=${outcome:-none}), its own row says it pushed (pushed=yes) and names pull request #${pr}, and it ran on '${job}' — one of the profile '${PROFILE}''s SHARED Bitbucket jobs ($(printf '%s' "$SHARED_JOBS" | tr ',' ' ')), read off its execution path. That is the migration's positive half: the repository's own root is gone and its runs land on the shared job"
+    fact run PASS "the run (${RUN_ID}) of ${REPO}, launched after its root was retired, ended '${status}' (outcome=${outcome:-none}), its own row says it pushed (pushed=yes) and names pull request #${pr}, and it ran on '${job}' — one of the job shape '${PROFILE}''s SHARED Bitbucket jobs ($(printf '%s' "$SHARED_JOBS" | tr ',' ' ')), read off its execution path. That is the migration's positive half: the repository's own root is gone and its runs land on the shared job"
     ;;
   *)
-    fact run FAIL "the run (${RUN_ID}) of ${REPO} ended '${status}' with pull request #${pr} and ran on '${job}', which is NOT one of the profile '${PROFILE}''s shared Bitbucket jobs ($(printf '%s' "${SHARED_JOBS:-<none>}" | tr ',' ' ')): the migration is not done — a run lands on a shared job only when the repository is enrolled on a profile that admits it, and a run on a per-repository job is one whose root the retirement did not take away. Read 'fugaro runs show ${RUN_ID} --repo ${REPO}' and 'gcloud run jobs list'"
+    fact run FAIL "the run (${RUN_ID}) of ${REPO} ended '${status}' with pull request #${pr} and ran on '${job}', which is NOT one of the job shape '${PROFILE}''s shared Bitbucket jobs ($(printf '%s' "${SHARED_JOBS:-<none>}" | tr ',' ' ')): the migration is not done — a run lands on a shared job only when the repository is enrolled on a profile that admits it, and a run on a per-repository job is one whose root the retirement did not take away. Read 'fugaro runs show ${RUN_ID} --repo ${REPO}' and 'gcloud run jobs list'"
     ;;
   esac
 }
@@ -1171,8 +1171,8 @@ plan() {
   say "  [read] git status and git remote get-url origin in ${SANDBOX} — the clean checkout and the repository it belongs to"
   say "  [read] fugaro doctor --json in ${SANDBOX} — the installation and the project, which has to be the sandbox"
   say "  [read] fugaro project policy show --json — the ONE profile that admits the repository, and the published bitbucket_token node (proxy, allow_repos)"
-  say "  [network, read-only] gcloud run jobs list — the repository's OWN per-repository jobs (fugaro_repo label), the profile's shared jobs, their image and their credentials-service switch"
-  say "  [network, DESTRUCTIVE] fugaro update --project <the installation> in ${SANDBOX} — the ONE documented command: it enrols the repository on the profile's shared job and RETIRES the repository's whole per-repository root (jobs deleted, state object forgotten, not undone), and it asks its own confirmations at this terminal"
+  say "  [network, read-only] gcloud run jobs list — the repository's OWN per-repository jobs (fugaro_repo label), the job shape's shared jobs, their image and their credentials-service switch"
+  say "  [network, DESTRUCTIVE] fugaro update --project <the installation> in ${SANDBOX} — the ONE documented command: it enrols the repository on the job shape's shared job and RETIRES the repository's whole per-repository root (jobs deleted, state object forgotten, not undone), and it asks its own confirmations at this terminal"
   say "  [network, read-only] gcloud run jobs list — the same jobs again: the repository's own have to be gone"
   say "  [network, BILLABLE] ONE run of the repository: fugaro run --repo <the repository> — one commit, a push and a pull request, about 40 minutes, its model calls billed"
   say "  [read] fugaro runs ls --json — the run's own row, polled until it is terminal: status, pushed, the pull request, and the SHARED job its execution names"

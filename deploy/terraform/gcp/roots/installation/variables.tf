@@ -459,7 +459,7 @@ variable "project_secrets" {
 }
 
 variable "profile_jobs" {
-  description = "The job model's own jobs (design docs/job-model/spec.md items 2 and 5), by Cloud Run job name: one entry per (profile, catalog entry), each the profilejob module's own object type. fugaro update writes it from the local config's profiles and its workflow mapping; empty for an installation that names no profile, which creates no profile job at all."
+  description = "The job model's own jobs (design docs/job-model/spec.md items 2 and 5), by Cloud Run job name: one entry per (job shape, catalog entry), each the profilejob module's own object type. fugaro update writes it from the local config's job shapes and its workflow mapping; empty for an installation that names no job shape, which creates no job-shape job at all."
   type = map(object({
     profile        = string
     entry          = string

@@ -659,13 +659,11 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 			"only the job shape's project-wide ones",
 		}},
 		{"docs/repo-settings.md", layer, []string{
-			"**The provider gate is open (`projectJobGitHubAppID`).**",
-			"`FUGARO_GITHUB_APP_ID`",
-			"internal/infra/projectjobs.go",
+			"**The provider gate is open.** A job-shape job carries no `FUGARO_GITHUB_APP_ID` and mounts no App key",
 		}},
 		{"docs/git-providers.md", providers, []string{
-			"`projectJobGitHubAppID`",
-			"is refused at `fugaro setup` rather than deployed as a job whose every run would halt when it opened its provider",
+			"it carries no App ID and no private key",
+			"the service resolves the App and signs with the key its bundle holds",
 		}},
 	} {
 		for _, want := range tc.want {
@@ -679,6 +677,9 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 	gp := readDoc(t, "internal/gitprov/providers/providers.go")
 	if !strings.Contains(gp, "EnvGitHubAppID") || !strings.Contains(gp, "The App's ID is optional") {
 		t.Errorf("the pages say the github provider reads the App's ID (providers.EnvGitHubAppID) when a job carries it, and internal/gitprov/providers/providers.go no longer says it is optional")
+	}
+	if strings.Contains(readDoc(t, "internal/infra/jobsurvivors.go"), "EnvGitHubAppID") {
+		t.Error("the pages say a job-shape job carries no App ID, and internal/infra/jobsurvivors.go sets one")
 	}
 	// And `checkout: clone` really is shipped in this release, which is what
 	// makes the pages' "reaches a shared job" a statement about this tree.
