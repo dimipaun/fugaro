@@ -53,8 +53,9 @@ const (
 	localJobShapeKeysWarn = "the local config's job shapes keep %s, ignored: %s; no action needed"
 	// jobShapeKeysWarn is the read's failure: the node still writes the keys.
 	jobShapeKeysWarn = "the policy still writes %s, ignored: %s; no action needed"
-	// jobShapeKeysWriteWarn is the write's failure.
-	jobShapeKeysWriteWarn = "the policy still writes %s, ignored: writing it failed (%s); no action needed"
+	// jobShapeKeysWriteWarn is the write's failure. It may name a forge default,
+	// which stays a live job shape, so it does not say "ignored".
+	jobShapeKeysWriteWarn = "the policy still writes %s: writing it failed (%s); no action needed"
 	// jobShapeKeysRecordWarn is the generation record's failure, after the write
 	// landed: the removal stands and an update records the generation.
 	jobShapeKeysRecordWarn = "removed %s from every job shape, but recording the generation failed (%s): fix that and run `fugaro update` again"

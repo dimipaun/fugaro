@@ -197,7 +197,7 @@ const reposMoveTries = 5
 
 // errReposMoved is one try's report that the bucket changed under it, and past
 // the last try the whole line a person reads.
-var errReposMoved = errors.New("the repo settings were not moved: the bucket kept changing; run `fugaro update` again")
+var errReposMoved = errors.New("the repo settings move did not finish: the bucket kept changing; run `fugaro update` again")
 
 // moveObject merges this machine's file with the old object when the bucket
 // moved past the generation the file was written from, copies the object to its

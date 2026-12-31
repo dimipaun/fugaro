@@ -1069,8 +1069,7 @@ func (s *layerStage) seed(env initflow.Env, p *layerPlan) (initflow.Outcome, err
 
 // publish writes the local layer file to the canonical object, against the read
 // this run took (so a publisher that landed in between is refused, not
-// overwritten), and fans the object out to every repository of the installation
-// the way the explicit door does.
+// overwritten), the way the explicit door does.
 //
 // The confirmation is asked inside publishRepos, between the diff it prints and
 // the write it makes: the owner reads what the publish replaces before agreeing

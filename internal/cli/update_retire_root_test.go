@@ -634,6 +634,10 @@ func TestRetireWaitsOnInFlight(t *testing.T) {
 	if names := r.stateObjects(t, repo); len(names) == 0 {
 		t.Errorf("the state object went, so a later update has nothing left to retire")
 	}
+	_, lg := onlyLog(t, "update")
+	if note := "retired the own roots of 0 of the project's 1 enrolled repository"; !strings.Contains(out+lg, note) {
+		t.Errorf("the summary counts the held root as retired, want %q:\n%s", note, out)
+	}
 }
 
 // TestUpdateRetiresARootWithNoLocalTree: #5124. A machine that never ran the

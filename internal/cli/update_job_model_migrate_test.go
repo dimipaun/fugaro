@@ -3,7 +3,9 @@ package cli
 //fugaro:labels update
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -578,5 +580,19 @@ func TestUpdateMappingOverridesAStalePublishedWorkflowImage(t *testing.T) {
 	got := workflowImagesForPublish(e.lc, e.r.policy.p.WorkflowImages)
 	if got[key] == "" || got[key] == "stale" {
 		t.Errorf("the publisher would write %v: want this run's entry for %s, not the node's", got, key)
+	}
+}
+
+// A policy that could not be read is named with its cause and what to do.
+func TestUnreadPolicySkipsTheMappingWithItsCause(t *testing.T) {
+	e := unreadKeyEngine(t, nil)
+	e.r.policy = policyReadOnce{done: true, err: errors.New("the database refused the read")}
+	var out bytes.Buffer
+	e.r.w = &out
+	e.migrateJobModelImages(t.Context())
+	for _, want := range []string{"the database refused the read", "fix that and run `" + selfCommand() + " update` again"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the warning does not say %q: %q", want, out.String())
+		}
 	}
 }
