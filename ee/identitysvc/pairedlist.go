@@ -73,11 +73,6 @@ const (
 	// uid. It is the whole of the tree this service keeps in the database.
 	pairedListRoot = "paired"
 
-	// accountPageOrigin is the page a person deletes their account on (join/),
-	// the one page of another origin that may call this route. It writes and never
-	// reads: ServeHTTP grants a GET nothing, which no preflight could refuse.
-	accountPageOrigin = "https://join.fugaro.dev"
-
 	// maxPairedEntries bounds one person's list. It is generous beside what a
 	// phone holds — a person's projects, not a workspace's — and it is here so
 	// that a caller cannot hand the store a document past what the sealing call
@@ -529,15 +524,10 @@ func (h *PairedListHandler) Mount(mux *http.ServeMux) {
 
 // ServeHTTP answers one call: GET reads the caller's list, PUT replaces it.
 func (h *PairedListHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Add("Vary", "Origin")
-	if r.Header.Get("Origin") == accountPageOrigin && r.Method != http.MethodGet {
-		w.Header().Set("Access-Control-Allow-Origin", accountPageOrigin)
-		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Methods", http.MethodPut)
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
+	// The account page writes and never reads: a GET is granted nothing, which no
+	// preflight could refuse.
+	if grantJoin(w, r, http.MethodPut) {
+		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodPut {
 		w.Header().Set("Allow", http.MethodGet+", "+http.MethodPut)
