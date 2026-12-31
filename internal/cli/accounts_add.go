@@ -184,6 +184,14 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	if !o.shared {
 		return runAccountsAddPersonal(cmd, name, o)
 	}
+	// --project skips the selection's checkout check, and this stores a token.
+	// An unreadable fugaro.yaml names no project: carry on.
+	if o.project != "" {
+		if co, err := resolveCheckout(cmd.Context(), ""); err == nil && co != nil && co.Project != "" && co.Project != o.project {
+			return userErr("this checkout belongs to project %s; --project says %s",
+				pluginwire.Printable(co.Project), pluginwire.Printable(o.project))
+		}
+	}
 	sel, lc, err := settingsAimedSelection(settingsWriteOptions{project: o.project})
 	if err != nil {
 		return err

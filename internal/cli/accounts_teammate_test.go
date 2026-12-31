@@ -7,6 +7,7 @@ package cli
 // hold is where the person's token goes, and that nothing goes anywhere else.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -503,5 +504,51 @@ func TestAccountsAddSharedTakesTheProject(t *testing.T) {
 		if !strings.Contains(out, w) {
 			t.Errorf("the answer lacks %q:\n%s", w, out)
 		}
+	}
+}
+
+func TestAccountsAddSharedRefusesAnotherProjectsCheckout(t *testing.T) {
+	for _, project := range []string{"beta", "aurora"} {
+		t.Run("checkout of "+project, func(t *testing.T) {
+			rig := newAddRigWith(t, accountsAddLocal)
+			aurora := writeProject(t, "aurora", "proj-1234")
+			if err := os.WriteFile(aurora, []byte(readFileString(t, rig.cfg)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			beta := writeProject(t, "beta", "beta-proj")
+			t.Setenv("FUGARO_CONFIG", "")
+			t.Chdir(gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: "+project+"\n"))
+			ownerAtTheTerminal(t)
+			before := []string{readFileString(t, aurora), readFileString(t, beta)}
+			calls := len(rig.db.Credentials())
+
+			stdin := strings.NewReader(addToken() + "\n")
+			cmd := NewRootCmd()
+			var out bytes.Buffer
+			cmd.SetIn(stdin)
+			cmd.SetOut(&out)
+			cmd.SetErr(&out)
+			cmd.SetArgs([]string{"accounts", "add", "two", "--shared", "--project", "aurora"})
+			err := cmd.Execute()
+
+			if project == "aurora" {
+				if err != nil || readFileString(t, aurora) == before[0] {
+					t.Fatalf("the checkout's own project was not written: %v\n%s", err, out.String())
+				}
+				return
+			}
+			if err == nil || ExitCode(err) != ExitUserError || err.Error() != "this checkout belongs to project beta; --project says aurora" {
+				t.Fatalf("err = %v, want the checkout's refusal\n%s", err, out.String())
+			}
+			if readFileString(t, aurora) != before[0] || readFileString(t, beta) != before[1] {
+				t.Error("a project config was written")
+			}
+			if n := len(rig.db.Credentials()) - calls; n != 0 {
+				t.Errorf("%d database requests", n)
+			}
+			if stdin.Len() != int(stdin.Size()) {
+				t.Error("the token was read")
+			}
+		})
 	}
 }
