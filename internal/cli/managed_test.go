@@ -898,7 +898,7 @@ var propertyAgentSites = map[string]string{
 	"init_stages.go fillCredentialsAudience": "TestUpdateInAnAgentSessionPinsNoCredentialsImage (under a marker) and TestUpdateSetsCredentialsServiceOnEveryInstallation (with none)",
 	// The layer stage refuses a marker itself for the same reason: it is
 	// SelfConfirming, so the loop would call it.
-	"init_layer_stage.go apply": "TestUpdateLayerStageAppliesNothingInAnAgentSession",
+	"init_layer_stage.go Apply": "TestUpdateLayerStageAppliesNothingInAnAgentSession",
 	// Under a marker the stage plans no rename of the published names (D5495).
 	"init_layer_stage.go findOldNames": "TestSeedPlansNoRenameInAnAgentSession (under a marker the seed plans no publish of the new names; with none it does)",
 	// The switch's record is the same shape: readCredentialsBundle opens the
