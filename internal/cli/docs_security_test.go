@@ -597,8 +597,8 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"the mount drop took the two Claude mounts in 0.26.0 (B2.7, D2072) and the provider keys in 0.31.0 (KS13)",
 		"its job now declares no model credential at all",
 		// The one job that is not reached, named rather than left to be
-		// assumed, because a shared project job keeps its accessors and its
-		// token mount until B5.7's flip (G17).
+		// assumed: a per-account job not retired yet may keep its accessors and
+		// its token mount.
 		"a per-repository job of a repository the published routing table serves holds no model credential at all",
 		"so from 0.31.0 there is no mounted copy of any model credential for the runner's `/proc` to hand the agent",
 		// B5.4. The shared class is a caller the service serves now (B5.1's
@@ -611,7 +611,7 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"**A shared project job is given the address too, on the same switch, and the class is served for the repositories the project admits (B5.1, B5.2, D2078)**",
 		"the run identity, and not that list, the job shape or an IAM grant, is the boundary between the repositories one job serves",
 		"**A shared coding run is served by the service for the repositories the project admits, and no shared job loses a mount here**",
-		"a job-shape job mounts no secret, and a per-account job `fugaro update` has not retired yet keeps the GitHub App key, its provider keys and its Claude account's token",
+		"a job-shape job mounts no secret, and a per-account job `fugaro update` has not retired yet may keep the GitHub App key, its provider keys and its Claude account's token",
 		// What admits the class is the published policy's mapping, not a
 		// table of the deployment (#5894, RS1).
 		"**What admits the class is the published policy**",
@@ -1426,12 +1426,23 @@ func TestSecurityDocsSeparateJobShapeJobsFromUnretiredOnes(t *testing.T) {
 				"A job-shape job's account holds no bucket grant",
 				"widens it to every repository in the runs bucket",
 				"is ACCEPTED",
+				"a job-shape run's storage token also writes there",
 			}},
 			{"**A project job holds its Claude account's OAuth token", []string{
 				unretired + ": a job-shape job mounts no token",
 			}},
-			{"**This carrier is a stopgap.**", []string{"**A job-shape job already mounts no token;", unretired}},
-			{"**The IAM boundary is the deployed job's account", []string{"never the job shape", unretired}},
+			{"**This carrier is a stopgap.**", []string{
+				"**A job-shape job already mounts no token;",
+				unretired + " may still mount one, if it was last deployed before 0.27.0",
+				"The service does not serve such a job",
+			}},
+			{"**The IAM boundary is the deployed job's account", []string{
+				"never the job shape", unretired, "holds no secret grant and no bucket grant",
+			}},
+			{"**A run may also be given files", []string{"on the run's storage token", unretired}},
+			{"the second item is empty for every workflow of that repository", []string{
+				"**a job-shape job mounts no secret at all**", unretired + " may still mount model credentials",
+			}},
 		} {
 			i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, c.on) })
 			if i < 0 {
