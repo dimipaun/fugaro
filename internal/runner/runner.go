@@ -405,9 +405,14 @@ type run struct {
 	// secretFiles is the directory the run's own file secrets were written in
 	// (secretfile.go's secretFileRoot), empty for a run that declares none.
 	secretFiles string
-	// secMu guards secrets: the budget session registers a refreshed ID
-	// token from its own goroutine.
+	// secMu guards secrets and secretNames: the budget session registers a
+	// refreshed ID token from its own goroutine.
 	secMu sync.RWMutex
+	// secretNames is the variable a secret's value came in under, by value.
+	secretNames map[string]string
+	// publicForms is, for each form of a secret already looked up, whether it
+	// is public (scanwork.go). Touched as checkpointState is.
+	publicForms map[string]bool
 	// spend and policy are the run's effective budget, merged once at
 	// bootstrap (resolvePolicy) from the ceiling, the default branch and
 	// the run's own fugaro.yaml. Nothing recomputes them, so an edit of
@@ -1922,7 +1927,7 @@ func (r *run) addMountedSecrets() {
 		case len(v) < minSecretLen:
 			r.d.Log.Warn("a mounted secret is too short to redact", "env", name)
 		default:
-			r.addSecret(v)
+			r.addNamedSecret(name, v)
 		}
 	}
 }
@@ -4911,7 +4916,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 			if v == "" {
 				return fmt.Errorf("secret %s is not set in the runner environment", s.Env)
 			}
-			r.addSecret(v)
+			r.addNamedSecret(s.Env, v)
 		}
 	}
 	// Claude Code's Bash tool defaults to a 2-minute timeout (10 minutes at

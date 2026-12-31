@@ -865,3 +865,134 @@ func TestFollowUpDoesNotCheckpoint(t *testing.T) {
 	rec, err := h.run(t, long, review("ship", 0))
 	mustReady(t, rec, err)
 }
+
+// mount registers value as one of the job's secrets, under env.
+func (h *harness) mount(env, value string) {
+	h.deps.Env = append(h.deps.Env, env+"="+value, runner.SecretEnvsVar+"="+env)
+}
+
+// TestCheckpointIgnoresAPublicValue (#7548): a value Fugaro writes on every
+// commit, or that the repository already holds, cannot be leaked by a push.
+func TestCheckpointIgnoresAPublicValue(t *testing.T) {
+	for _, c := range []struct{ name, value, author string }{
+		{name: "the run's own identity", value: "fugaro"},
+		{name: "the launcher's name", value: "person-1", author: "  author: launcher\n"},
+		{name: "a word in a base file", value: "repository"},
+		{name: "a word in a base path", value: "gitignore"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := strings.Replace(prCfg(t, 2, ""), "  base_branch: main\n", "  base_branch: main\n"+c.author, 1)
+			g := newCkptRig(t, cfg)
+			if c.author != "" {
+				spec, err := g.store.ReadTask(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				spec.Author = authorSpec().Author
+				g.setSpec(t, spec)
+			}
+			g.mount("REGISTRY_USERNAME", c.value)
+			long := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+				shell(t, req, "echo 'login: "+c.value+"' > login.txt && git add -A && git commit -qm login")
+				g.settle()
+				if remoteTip(t, g.harness) != headOf(t, req) {
+					t.Error("the commit is not on the remote mid-stage")
+				}
+				return implement("feature")(t, ctx, req)
+			}
+			if _, err := g.run(t, long, review("ship", 0)); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(g.logs.String(), "no more checkpoint pushes") {
+				t.Fatalf("the checkpoints were stopped:\n%s", g.logs)
+			}
+		})
+	}
+}
+
+// TestCheckpointStopsOnANewSecret: what is public excuses only itself. A
+// secret the repository does not hold still stops the checkpoints, and the
+// warning names its variable.
+func TestCheckpointStopsOnANewSecret(t *testing.T) {
+	const password = "hunter2-new-password"
+	for name, env := range map[string][]string{
+		"beside a public one":             {"REGISTRY_USERNAME=fugaro", "REGISTRY_PASSWORD=" + password, runner.SecretEnvsVar + "=REGISTRY_USERNAME,REGISTRY_PASSWORD"},
+		"in one value with a public line": {"REGISTRY_PASSWORD=fugaro\n" + password, runner.SecretEnvsVar + "=REGISTRY_PASSWORD"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newCkptRig(t, prCfg(t, 2, ""))
+			g.deps.Env = append(g.deps.Env, env...)
+			leak := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+				clean := commitWIP(t, req, "wip")
+				g.settle()
+				shell(t, req, "echo "+password+" > leak.txt && git add -A && git commit -qm leak")
+				g.settle()
+				if tip := remoteTip(t, g.harness); tip != clean {
+					t.Errorf("the remote is at %q, want the clean commit %s", tip, clean)
+				}
+				return implement("feature")(t, ctx, req)
+			}
+			if _, err := g.run(t, leak, review("ship", 0)); err != nil {
+				t.Fatal(err)
+			}
+			if logs := g.logs.String(); !strings.Contains(logs, "the new commits hold the value of REGISTRY_PASSWORD") || strings.Contains(logs, password) {
+				t.Fatalf("logs:\n%s", logs)
+			}
+		})
+	}
+}
+
+// TestCheckpointStopsWhenTheLookupFails: what cannot be read is not public.
+func TestCheckpointStopsWhenTheLookupFails(t *testing.T) {
+	runner.FailPublicLookup(t)
+	g := newCkptRig(t, prCfg(t, 2, ""))
+	g.mount("REGISTRY_USERNAME", "repository")
+	long := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		shell(t, req, "echo repository > word.txt && git add -A && git commit -qm word")
+		g.settle()
+		if remoteHasBranch(t, g.harness) {
+			t.Error("a commit was pushed though the lookup failed")
+		}
+		return implement("feature")(t, ctx, req)
+	}
+	if _, err := g.run(t, long, review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(g.logs.String(), "no more checkpoint pushes") {
+		t.Fatalf("logs:\n%s", g.logs)
+	}
+}
+
+// TestStageEndDuringTheLookupStillPushes: a lookup the stage's end cut off
+// says nothing about the commits, so the boundary checks and pushes them.
+func TestStageEndDuringTheLookupStillPushes(t *testing.T) {
+	entered := make(chan struct{})
+	runner.HoldPublicLookup(t, func() { close(entered) })
+	g := newCkptRig(t, prCfg(t, 2, ""))
+	g.mount("REGISTRY_USERNAME", "repository")
+	var head string
+	long := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		shell(t, req, "echo repository > word.txt && git add -A && git commit -qm word")
+		head = headOf(t, req)
+		g.tick()
+		g.clock.advance(runner.CheckpointQuiet)
+		go g.tick()
+		select {
+		case <-entered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the checkpoint never looked the value up")
+		}
+		return agent.Result{}, nil
+	}
+	pushed := func(t *testing.T) {
+		if tip := remoteTip(t, g.harness); tip != head {
+			t.Errorf("after the stage the remote is at %q, want %s", tip, head)
+		}
+	}
+	if _, err := g.run(t, long, probe(pushed, review("ship", 0))); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(g.logs.String(), "no more checkpoint pushes") {
+		t.Fatalf("the checkpoints were stopped:\n%s", g.logs)
+	}
+}

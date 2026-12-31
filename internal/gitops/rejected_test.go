@@ -1329,3 +1329,72 @@ func TestWorkflowFilesSeesWhatTheAgentHides(t *testing.T) {
 		})
 	}
 }
+
+func TestFormsIn(t *testing.T) {
+	repo := branchWith(t, commitSpec{msg: "base", files: map[string]string{
+		"a.txt":              "uses maven here\nuser\npass\n",
+		"conf/onlypath.yaml": "x\n",
+		"dir name/né.txt":    "x\n",
+		"b.bin":              "bin\x00inbinary\n",
+	}})
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"later.txt": "laterword\n"})
+	if _, err := repo.CommitAll(ctx, "later"); err != nil {
+		t.Fatal(err)
+	}
+	forms := []string{"maven", "mave", "onlypath", "dir name/né", "inbinary", "user\npass", "laterword", "absent"}
+	got, err := repo.FormsIn(ctx, base, forms)
+	if want := []string{"maven", "mave", "onlypath", "dir name/né", "inbinary"}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("held = %q, %v; want %q", got, err, want)
+	}
+	if got, err := repo.FormsIn(ctx, base, []string{"absent"}); err != nil || len(got) != 0 {
+		t.Fatalf("an absent form: %q, %v; want none", got, err)
+	}
+}
+
+func TestFormsInRefusesARef(t *testing.T) {
+	repo := branchWith(t)
+	if got, err := repo.FormsIn(ctx, "origin/main", []string{"maven"}); err == nil {
+		t.Fatalf("a ref the agent can move was read: %q", got)
+	}
+}
+
+// The checkout's settings and replacement refs are the agent's: neither may
+// make a new value look like one the commit holds, or hide one it does.
+func TestFormsInObeysNoPlantedSetting(t *testing.T) {
+	repo := branchWith(t,
+		commitSpec{msg: "base", files: map[string]string{"a.txt": "uses maven here\n"}},
+		commitSpec{msg: "new", files: map[string]string{"a.txt": "uses newsecret here\n"}},
+	)
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD~1")
+	for _, kv := range [][2]string{
+		{"grep.column", "true"}, {"grep.lineNumber", "true"}, {"grep.fullName", "true"},
+		{"color.ui", "always"}, {"color.grep", "always"}, {"color.grep.match", "red bold"},
+	} {
+		testutil.Git(t, repo.Dir, "config", kv[0], kv[1])
+	}
+	testutil.Git(t, repo.Dir, "replace", base, "HEAD")
+	got, err := repo.FormsIn(ctx, base, []string{"maven", "newsecret"})
+	if want := []string{"maven"}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("held = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestFormsInErrorHoldsNoForm(t *testing.T) {
+	repo := branchWith(t)
+	_, err := repo.FormsIn(ctx, strings.Repeat("ab", 20), []string{"S3CRET-VALUE"})
+	if err == nil || hasSecret(err.Error()) {
+		t.Fatalf("err = %v; want one without the form", err)
+	}
+}
+
+// git quotes a fixed pattern as \Q...\E, so a value holding \E would break the
+// search for every other one, and git's error would quote it.
+func TestFormsInSkipsAFormGitCannotQuote(t *testing.T) {
+	repo := branchWith(t, commitSpec{msg: "base", files: map[string]string{"a.txt": "uses maven here\n"}})
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	got, err := repo.FormsIn(ctx, base, []string{`q1\E(zz`, "maven"})
+	if want := []string{"maven"}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("held = %q, %v; want %q", got, err, want)
+	}
+}
