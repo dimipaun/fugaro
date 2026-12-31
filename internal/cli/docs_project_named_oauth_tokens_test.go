@@ -296,9 +296,8 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		// TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue for the same
 		// claims tied to the code that makes them true).
 		"**0.8.x does not read any of it.**",
-		"**A GitHub run on a shared job reaches its provider, and it is still not a per-repository job.**",
-		"`FUGARO_GITHUB_APP_ID`",
-		"`projectJobGitHubAppID`",
+		"**A GitHub run on a shared job reaches its provider.** The job carries no App ID and mounts no App\n  key",
+		"`projectJobEnv`",
 		"`cloneShipped`",
 		"#which-runs-work-on-a-shared-job-today",
 	} {
@@ -599,17 +598,9 @@ func TestDocsProjectClaudeAccountsGcpSetupRollout(t *testing.T) {
 // what the code does — checked here rather than trusted, because §11 is where
 // an operator decides whether a repository can move onto a shared job at all.
 //
-// The claim this test was written for: the guide said a project job's
-// environment "carries no GitHub App ID", so a GitHub run on a shared job
-// "stops at the provider". That was true when projectJobEnv was the whole of a
-// project job's environment, and it stopped being true when the owner's ruling
-// of 2026-10-17 (plan task 3.5 step 4) added the App's ID to every github
-// project job — projectJobGitHubAppID resolves it from the installation's local
-// config and ProjectJobs sets providers.EnvGitHubAppID, which is exactly the
-// variable internal/gitprov/providers' github arm refuses to build without.
-// docs/repo-settings.md and docs/git-providers.md carried the same stale
-// sentence, and a reader sent to either for the detail would have been told the
-// opposite of the guide.
+// A job-shape job carries no App ID and no App key, and a GitHub run still
+// reaches its provider: the credentials service resolves the App and signs. The
+// guide used to say the job carried both.
 //
 // What is *still* true is the other half, and it is pinned too: a shared job
 // carries no FUGARO_CHECKOUT, so the run clones in full and installs no mise
@@ -618,8 +609,8 @@ func TestDocsProjectClaudeAccountsGcpSetupRollout(t *testing.T) {
 // shared job end to end (the plan's own, task 3.7), so the guide must not claim
 // one has.
 //
-// Mutation (verified, run and restored): put "carries no GitHub App ID" back
-// into the guide's §11 — this fails naming it. Flipping cloneShipped to false
+// Mutation (verified, run and restored): name projectJobGitHubAppID again in
+// the guide's §11 — this fails naming it. Flipping cloneShipped to false
 // fails it too, which is the other half: the pages say a clone workflow reaches
 // a shared job in this release, and the constant is what makes that true.
 func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
@@ -629,7 +620,8 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 	// The stale sentence, in the three shapes it was written in, and the
 	// "skipped" doctor line the check never prints.
 	for _, tc := range []struct{ path, doc, banned string }{
-		{projectClaudeAccountsDoc, guide, "carries no GitHub App ID"},
+		{projectClaudeAccountsDoc, guide, "projectJobGitHubAppID"},
+		{projectClaudeAccountsDoc, guide, "never reaches a shared job"},
 		{projectClaudeAccountsDoc, guide, "stops at the provider"},
 		{projectClaudeAccountsDoc, guide, "reports `skipped`"},
 		{"docs/repo-settings.md", layer, "GitHub repositories stop at the provider"},
@@ -637,7 +629,7 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 		{"docs/git-providers.md", providers, "It is not in the tree yet"},
 	} {
 		if strings.Contains(tc.doc, tc.banned) {
-			t.Errorf("%s still says %q: a job of a github profile carries the App's ID in its environment (internal/infra/projectjobs.go's projectJobGitHubAppID sets providers.EnvGitHubAppID on every one of them), and doctor prints no line at all when the installation serves no account job", tc.path, tc.banned)
+			t.Errorf("%s still says %q: a job-shape job carries no App ID, the credentials service serves GitHub and Bitbucket runs on it, and doctor prints no line at all when the installation serves no account job", tc.path, tc.banned)
 		}
 	}
 	// Each page states the true half, and names the symbol an operator can read
@@ -648,15 +640,14 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 		want []string
 	}{
 		{projectClaudeAccountsDoc, guide, []string{
-			"**A GitHub run on a shared job reaches its provider, and it is still not a per-repository job.**",
-			"`FUGARO_GITHUB_APP_ID`",
-			"`projectJobGitHubAppID`",
+			"**A GitHub run on a shared job reaches its provider.** The job carries no App ID and mounts no App\n  key",
+			"`projectJobEnv`",
 			"was not in the released\n  0.8.x, where a clone launch is refused",
 			"no live check has proved one end to end on a shared",
 			"the check that would (the plan's own, `docs/project-centric/implementation-plan.md` Task 3.7)\n  has not been run",
 			// The other half: what the job does not carry.
 			"no `FUGARO_CHECKOUT` (which no run reads any more",
-			"only the job shape's project-wide ones",
+			"mounted secret: every credential a run uses comes from the credentials service",
 		}},
 		{"docs/repo-settings.md", layer, []string{
 			"**The provider gate is open.** A job-shape job carries no `FUGARO_GITHUB_APP_ID` and mounts no App key",
