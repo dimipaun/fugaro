@@ -979,11 +979,16 @@ func (l *orchestratorLauncher) briefForAttempt(ctx context.Context, spec orchest
 	if taskErr != nil {
 		return "", &orchestrator.ItemRefused{Err: userErr("%v", taskErr)}
 	}
-	if spec.External != "" {
+	// Building either brief can requeue or block the item by itself, so a launch
+	// that may still be going is asked about first, launch record or not.
+	if spec.External != "" || spec.BriefSHA256 != "" {
 		if starting, err := startedOrStarting(ctx, l.env, s); err != nil {
 			return "", err
 		} else if starting {
-			return "", fmt.Errorf("run %s is still being started: the next cycle looks again", runID)
+			return "", &orchestrator.LaunchHeld{By: "an earlier launch of it", Err: fmt.Errorf("run %s is still being started: the next cycle looks again", runID), CycleGoesOn: true}
+		}
+		if err := heldByClaimedLaunch(ctx, l.env, s, runID); err != nil {
+			return "", err
 		}
 	}
 	brief, err := l.briefFor(ctx, spec)

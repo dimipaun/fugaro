@@ -17,8 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // longBrief is the size of the one #7546 was filed over.
@@ -293,6 +295,63 @@ func TestARelaunchOfAStartedRunLeavesTheItem(t *testing.T) {
 	}
 	if got := f.item(t, item.ID); got.Phase != orchestrator.PhaseRunning || got.Approved == nil || len(f.run.Executions()) != 1 {
 		t.Errorf("the item is %s, approved %v, with %d runs", got.Phase, got.Approved, len(f.run.Executions()))
+	}
+}
+
+// A launch cut before its record was written may be going: whatever became of the
+// issue or the stored brief since, the item and its attempt stay.
+func TestARelaunchOverACutLaunchLeavesTheItem(t *testing.T) {
+	ctx := context.Background()
+	for name, issue := range map[string]bool{"an edited issue": true, "a missing brief": false} {
+		for claim, age := range map[string]time.Duration{"stale": 2 * claimTTL, "fresh": 0} {
+			t.Run(name+"/"+claim+" claim", func(t *testing.T) {
+				f := newIssueFixture(t)
+				d := f.running(t)
+				var w orchestrator.WorkItem
+				if issue {
+					f.service.put(7, issueTitle, issueBody)
+					w = issueItem(t, 7, issueBody)
+					f.putState(t, orchestrator.State{
+						SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
+						Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{w},
+					})
+				} else {
+					w = longBriefItem(t, f)
+				}
+				if _, err := d.tick.Step(ctx); err != nil {
+					t.Fatal(err)
+				}
+				runID := f.item(t, w.ID).RunID
+				s := f.runStore(t, runID)
+				if err := s.DeleteFile(ctx, "launch.json"); err != nil {
+					t.Fatal(err)
+				}
+				data, _ := json.Marshal(runstore.Claim{Holder: "dead/1/1", At: time.Now().Add(-age)})
+				if err := s.PutFile(ctx, "launching", data, "application/json"); err != nil {
+					t.Fatal(err)
+				}
+				if claim == "fresh" { // the platform has no execution to name yet
+					for _, x := range f.run.Executions() {
+						f.run.SetState(x, backend.StateFailed)
+					}
+				}
+				if issue {
+					f.service.put(7, issueTitle, issueBody+"\nedited")
+				} else if err := os.Remove(filepath.Join(strings.TrimPrefix(f.bucket, "file://"), "briefs", w.BriefSHA256)); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := d.tick.Launcher.Launch(ctx, orchestrator.SpecOf(w), runID); !errors.As(err, new(*orchestrator.LaunchHeld)) {
+					t.Errorf("a launch over one that may be going answered %v, want it held", err)
+				}
+				got := f.item(t, w.ID)
+				if got.Phase != orchestrator.PhaseRunning || got.Approved == nil || got.RunID != runID || f.intent(t, orchestrator.IntentID(w.ID, 1)).Outcome != "" {
+					t.Errorf("the item is %s of run %s, approved %v", got.Phase, got.RunID, got.Approved)
+				}
+				if n := len(f.run.Executions()); n != 1 {
+					t.Errorf("%d runs, want the first launch's own", n)
+				}
+			})
+		}
 	}
 }
 
