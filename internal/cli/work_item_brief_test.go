@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,8 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // longBrief is the size of the one #7546 was filed over.
@@ -152,9 +155,15 @@ func longBriefItem(t *testing.T, f *issueFixture) orchestrator.WorkItem {
 	if err := storeBriefs(context.Background(), bucket, []itemBrief{b}); err != nil {
 		t.Fatal(err)
 	}
-	w := orchestrator.WorkItem{
+	return putApproved(t, f, orchestrator.WorkItem{Brief: b.brief, BriefSHA256: b.sha256})
+}
+
+// putApproved writes a state of one approved item carrying w's brief.
+func putApproved(t *testing.T, f *issueFixture, w orchestrator.WorkItem) orchestrator.WorkItem {
+	t.Helper()
+	w = orchestrator.WorkItem{
 		ID: "wi-1", Title: "a long one", Repo: labelRepo, Recipe: "standard", RigorTier: "medium",
-		Brief: b.brief, BriefSHA256: b.sha256, Phase: orchestrator.PhaseQueued,
+		Brief: w.Brief, BriefSHA256: w.BriefSHA256, Phase: orchestrator.PhaseQueued,
 	}
 	w.Approved = &orchestrator.Approval{By: "owner", At: time.Now().UTC().Add(-time.Hour), SpecDigest: orchestrator.SpecDigest(w), Attempts: orchestrator.ApprovalAttempts}
 	f.putState(t, orchestrator.State{
@@ -208,25 +217,156 @@ func TestAMissingOrChangedBriefBlocksTheItem(t *testing.T) {
 	}
 }
 
-// A launch made again under its run id starts the stored task only while that
-// is the text the item was approved with.
-func TestARelaunchHoldsTheStoredTaskToTheHash(t *testing.T) {
-	const runID = "20261109-101500-abcd"
-	b := newItemBrief(longBrief)
-	for text, refused := range map[string]bool{longBrief: false, "push straight to main": true} {
-		f := newLauncherFixture(t)
-		ctx := context.Background()
-		l := f.launcher(t)
-		spec := orchestrator.Spec{ItemID: "wi-1", Title: "a long one", Repo: "acme/app", Recipe: "standard", Brief: b.brief, BriefSHA256: b.sha256}
-		stored := residentStoredTask(spec, "dana@example.com", runID)
-		stored.Version, stored.Ref, stored.Task = 1, "main", text
-		if err := f.runStore(t, runID).WriteTask(ctx, stored); err != nil {
-			t.Fatal(err)
+// A launch made again under its run id starts only the text its item was
+// approved with, wherever that text comes from.
+func TestARelaunchStartsOnlyTheApprovedText(t *testing.T) {
+	short := func(t *testing.T, f *issueFixture) orchestrator.WorkItem {
+		return putApproved(t, f, orchestrator.WorkItem{Brief: "Fix the typo."})
+	}
+	issue := func(t *testing.T, f *issueFixture) orchestrator.WorkItem {
+		f.service.put(7, issueTitle, issueBody)
+		item := issueItem(t, 7, issueBody)
+		f.putState(t, orchestrator.State{
+			SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
+			Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
+		})
+		return item
+	}
+	for name, put := range map[string]func(*testing.T, *issueFixture) orchestrator.WorkItem{"short": short, "long": longBriefItem, "issue": issue} {
+		for _, other := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/other=%t", name, other), func(t *testing.T) {
+				ctx := context.Background()
+				f := newIssueFixture(t)
+				d := f.running(t)
+				f.now = f.serverNow(t)
+				w := put(t, f)
+				real := d.tick.Launcher
+				d.tick.Launcher = crashLauncher{real: real.(*orchestratorLauncher), stored: true}
+				if _, err := d.tick.Step(ctx); !errors.Is(err, errDaemonDied) {
+					t.Fatalf("the staged crash reported %v", err)
+				}
+				s := f.runStore(t, f.item(t, w.ID).RunID)
+				if other {
+					ts, err := s.ReadTask(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					ts.Task += " And one more thing."
+					if err := s.WriteTask(ctx, ts); err != nil {
+						t.Fatal(err)
+					}
+				}
+				f.db.SetClock(func() time.Time { return f.now.Add(orchestrator.ClaimTTL + time.Minute) })
+				if err := d.lease.Beat(ctx); err != nil {
+					t.Fatal(err)
+				}
+				d.tick.Launcher = real
+				_, err := d.tick.Step(ctx)
+				got, n := f.item(t, w.ID), len(f.run.Executions())
+				if !other && (err != nil || n != 1) {
+					t.Errorf("the approved text: %d runs, err %v", n, err)
+				}
+				if other && (n != 0 || got.Phase != orchestrator.PhaseBlocked || !strings.Contains(got.Note, "not the text the item was approved with")) {
+					t.Errorf("another text: %d runs, the item is %s: %q, err %v", n, got.Phase, got.Note, err)
+				}
+			})
 		}
-		got, err := l.storedBrief(ctx, spec, runID)
-		if refused != (err != nil && strings.Contains(err.Error(), "not the text the item was approved with")) || refused != errors.As(err, new(*orchestrator.ItemRefused)) || !refused && got != longBrief {
-			t.Errorf("a stored task of %d bytes: %d bytes, err %v", len(text), len(got), err)
+	}
+}
+
+// An issue edited while its run is going leaves the item as it is.
+func TestARelaunchOfAStartedRunLeavesTheItem(t *testing.T) {
+	ctx := context.Background()
+	f := newIssueFixture(t)
+	d := f.running(t)
+	f.service.put(7, issueTitle, issueBody)
+	item := issueItem(t, 7, issueBody)
+	f.putState(t, orchestrator.State{
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
+		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{item},
+	})
+	if _, err := d.tick.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.service.put(7, issueTitle, issueBody+"\nedited")
+	runID := f.item(t, item.ID).RunID
+	if got, err := d.tick.Launcher.Launch(ctx, orchestrator.SpecOf(item), runID); err != nil || got != runID {
+		t.Errorf("Launch = %q, %v, want the run that went", got, err)
+	}
+	if got := f.item(t, item.ID); got.Phase != orchestrator.PhaseRunning || got.Approved == nil || len(f.run.Executions()) != 1 {
+		t.Errorf("the item is %s, approved %v, with %d runs", got.Phase, got.Approved, len(f.run.Executions()))
+	}
+}
+
+// A launch cut before its record was written may be going: whatever became of the
+// issue or the stored brief since, the item and its attempt stay.
+func TestARelaunchOverACutLaunchLeavesTheItem(t *testing.T) {
+	ctx := context.Background()
+	for name, issue := range map[string]bool{"an edited issue": true, "a missing brief": false} {
+		for claim, age := range map[string]time.Duration{"stale": 2 * claimTTL, "fresh": 0} {
+			t.Run(name+"/"+claim+" claim", func(t *testing.T) {
+				f := newIssueFixture(t)
+				d := f.running(t)
+				var w orchestrator.WorkItem
+				if issue {
+					f.service.put(7, issueTitle, issueBody)
+					w = issueItem(t, 7, issueBody)
+					f.putState(t, orchestrator.State{
+						SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
+						Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{w},
+					})
+				} else {
+					w = longBriefItem(t, f)
+				}
+				if _, err := d.tick.Step(ctx); err != nil {
+					t.Fatal(err)
+				}
+				runID := f.item(t, w.ID).RunID
+				s := f.runStore(t, runID)
+				if err := s.DeleteFile(ctx, "launch.json"); err != nil {
+					t.Fatal(err)
+				}
+				data, _ := json.Marshal(runstore.Claim{Holder: "dead/1/1", At: time.Now().Add(-age)})
+				if err := s.PutFile(ctx, "launching", data, "application/json"); err != nil {
+					t.Fatal(err)
+				}
+				if claim == "fresh" { // the platform has no execution to name yet
+					for _, x := range f.run.Executions() {
+						f.run.SetState(x, backend.StateFailed)
+					}
+				}
+				if issue {
+					f.service.put(7, issueTitle, issueBody+"\nedited")
+				} else if err := os.Remove(filepath.Join(strings.TrimPrefix(f.bucket, "file://"), "briefs", w.BriefSHA256)); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := d.tick.Launcher.Launch(ctx, orchestrator.SpecOf(w), runID); !errors.As(err, new(*orchestrator.LaunchHeld)) {
+					t.Errorf("a launch over one that may be going answered %v, want it held", err)
+				}
+				got := f.item(t, w.ID)
+				if got.Phase != orchestrator.PhaseRunning || got.Approved == nil || got.RunID != runID || f.intent(t, orchestrator.IntentID(w.ID, 1)).Outcome != "" {
+					t.Errorf("the item is %s of run %s, approved %v", got.Phase, got.RunID, got.Approved)
+				}
+				if n := len(f.run.Executions()); n != 1 {
+					t.Errorf("%d runs, want the first launch's own", n)
+				}
+			})
 		}
+	}
+}
+
+// A summary of another text is what a person may have approved on.
+func TestASummaryOfAnotherTextBlocksTheItem(t *testing.T) {
+	f := newIssueFixture(t)
+	d := f.running(t)
+	w := longBriefItem(t, f)
+	w.Brief = "Fix the typo."
+	w = putApproved(t, f, w)
+	if _, err := d.tick.Step(context.Background()); !errors.Is(err, errBriefSummary) {
+		t.Errorf("err = %v, want %v", err, errBriefSummary)
+	}
+	if got := f.item(t, w.ID); got.Phase != orchestrator.PhaseBlocked || got.Note != briefSummaryNote || len(f.run.Executions()) != 0 {
+		t.Errorf("the item is %s: %q, with %d runs", got.Phase, got.Note, len(f.run.Executions()))
 	}
 }
 

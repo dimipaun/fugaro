@@ -2,9 +2,11 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -213,7 +215,7 @@ func SetSuspend(t *testing.T, f func(ctx context.Context, stage, session string,
 // session. An answer carrying an action goes through ServiceAnswer, the way a
 // real one does.
 func (h *RunHandle) NoteExhausted(reset time.Time) {
-	h.r.noteExhausted(credsvc.ExhaustedUntil{ResetAt: reset}, "", time.Time{})
+	h.r.noteExhausted(credsvc.ExhaustedUntil{ResetAt: reset}, "", time.Time{}, "")
 }
 
 // NoteUnreachable is a call that could not reach the credentials service
@@ -685,4 +687,29 @@ func FailPersonCheck(t *testing.T, err error) (reads func() int) {
 // UndoneRefusal is the reason of a refused push that undid commit in path.
 func UndoneRefusal(commit, path string) string {
 	return (&run{}).undoneRefusal("undid", commit, path, false).Error()
+}
+
+// FailPublicLookup makes reading what the start commit holds fail, for the
+// rest of t.
+func FailPublicLookup(t *testing.T) {
+	prev := formsIn
+	formsIn = func(*gitops.Repo, context.Context, string, []string) ([]string, error) {
+		return nil, errors.New("lookup failed")
+	}
+	t.Cleanup(func() { formsIn = prev })
+}
+
+// HoldPublicLookup makes the first read of what the start commit holds call
+// entered and last until its context ends, for the rest of t.
+func HoldPublicLookup(t *testing.T, entered func()) {
+	prev := formsIn
+	var once sync.Once
+	formsIn = func(repo *gitops.Repo, ctx context.Context, commit string, forms []string) ([]string, error) {
+		once.Do(func() {
+			entered()
+			<-ctx.Done()
+		})
+		return prev(repo, ctx, commit, forms)
+	}
+	t.Cleanup(func() { formsIn = prev })
 }

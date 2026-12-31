@@ -261,26 +261,14 @@ func TestEditedIssueTitleReachesNothing(t *testing.T) {
 	}
 }
 
-// TestIssueItemReissueReadsNoTicket: a run whose task is already stored is
-// re-issued under its own run id, and the ticket is not read again for it.
+// TestIssueItemReissueAfterAnEdit: a ticket edited after its item's launch.
 //
-// The window is the one the crash fixtures stage: an attempt whose task.json
-// was written and whose start did not happen is picked up by the next tick
-// (D1231), and what that launch needs is the record the run will read — the
-// stored task — and not a second reading of the ticket. A read again here is not
-// only useless, it is destructive for an item that came from an issue: a body
-// edited at the forge since the launch unapproves the item, requeues it and
-// writes a "nothing was launched" fact over a run whose task the ticket's text
-// was already checked against, and the next approval then starts a second run
-// over the execution that is already going.
-//
-// Both halves are pinned here: the ticket is read exactly once in the whole
-// affair — the launch's own read — and the run the re-issue reports is the one
-// execution there is, with the item still approved and its attempt still open.
-// The two cases differ in what the crash left: the run started (nothing of the
-// launch is left undone), and the task stored with no start (the case that
-// re-issues).
-func TestIssueItemReissueReadsNoTicket(t *testing.T) {
+// Where the run started, the re-issue reads no ticket: requeueing the item would
+// write "nothing was launched" over a run that is going, and the next approval
+// would start a second one. Where only the task was stored (D1231), nothing
+// started, so the edit is met as before any launch: the item is back at queued
+// and unapproved. The stored task is not evidence of what was approved.
+func TestIssueItemReissueAfterAnEdit(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// started is true for the crash after the run was started, and false for
@@ -338,7 +326,15 @@ func TestIssueItemReissueReadsNoTicket(t *testing.T) {
 				t.Fatalf("beating the lease again after the clock moved: %v", err)
 			}
 			d.tick.Launcher = real
-			if _, err := d.tick.Step(ctx); err != nil {
+			_, err = d.tick.Step(ctx)
+			if !tc.started {
+				w := f.item(t, item.ID)
+				if n := len(f.run.Executions()); n != 0 || w.Phase != orchestrator.PhaseQueued || w.Approved != nil || w.BodySHA256 != issueHash(edited) {
+					t.Errorf("%d runs, the item is %s, approved %v, err %v", n, w.Phase, w.Approved, err)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("the cycle over a run whose ticket was edited after its launch: %v", err)
 			}
 

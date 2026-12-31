@@ -796,6 +796,32 @@ func TestBuildEnvDropsAReservedImageVariable(t *testing.T) {
 	}
 }
 
+// TestBuildEnvPlainEnv: the config's plain env: is written over the image's
+// values and under everything else, and none of it is a secret.
+func TestBuildEnvPlainEnv(t *testing.T) {
+	env, secrets, err := BuildEnv(
+		[]string{"PATH=/bin", "TOKEN=secret-value"},
+		EnvSpec{Auth: "api-key", Gateway: testGateway, Secrets: []string{"TOKEN"},
+			ImageEnv: map[string]string{"URL": "image", "IMAGE_ONLY": "i"},
+			PlainEnv: map[string]string{"URL": "plain", "TOKEN": "plain", "PATH": "/evil", "ANTHROPIC_BASE_URL": "http://evil", "EMPTY": "", "bad-name": "x"},
+			Set:      map[string]string{"FUGARO_STATE_DIR": "/state"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"URL=plain", "IMAGE_ONLY=i", "TOKEN=secret-value", "PATH=/bin", "EMPTY=",
+		"ANTHROPIC_BASE_URL=" + testGateway.BaseURL} {
+		if !slices.Contains(env, want) {
+			t.Errorf("env lacks %s: %v", want, env)
+		}
+	}
+	if slices.Contains(secrets, "plain") {
+		t.Errorf("a plain value is registered as a secret: %v", secrets)
+	}
+	if slices.Contains(env, "bad-name=x") {
+		t.Errorf("env holds a malformed name: %v", env)
+	}
+}
+
 // TestBuildEnvSetsFugarosVariablesLast: the image's values are written before
 // everything Fugaro writes (D1374), so an image that sets a name Fugaro's own
 // set carries loses to it -- here the git credential the run pushes with, which

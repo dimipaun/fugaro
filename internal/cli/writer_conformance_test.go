@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -262,6 +263,9 @@ func writerProbeFills(row settings.Row) [][]string {
 			return [][]string{{"command=conformance"}, {"command=echo {id}"}}
 		}
 		return [][]string{{block.keyField + "=conformance", "env=CONFORMANCE"}}
+	}
+	if row.Owner == "config env" {
+		return [][]string{{"CONFORMANCE=conformance"}}
 	}
 	if settingsHintListKeys[row.Key] {
 		out := [][]string{}
@@ -574,6 +578,15 @@ func writerProbeWrite(t *testing.T, row settings.Row, key string, w settings.Wri
 			argv = append(argv, "--no-apply")
 		}
 		rig := newWriterRig(t)
+		if row.Owner == "config env" {
+			// It judges its write against the published layer, and the rig
+			// publishes none.
+			lc, err := localcfg.Load(rig.localPath)
+			if err != nil {
+				return err
+			}
+			layerRigFile(t, filepath.Join(strings.TrimPrefix(lc.Bucket, "file://"), filepath.FromSlash(config.ReposKey)), readFileString(t, rig.layerPath))
+		}
 		was, err := writerStoreValue(t, rig, w.Store, key)
 		if err != nil {
 			return err

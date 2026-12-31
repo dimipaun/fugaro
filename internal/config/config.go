@@ -1082,6 +1082,12 @@ type Workflow struct {
 	// publish. omitempty: Config.SHA256 hashes the json.
 	Publications []Publication `yaml:"publications,omitempty" json:"publications,omitempty"`
 
+	// Env is the plain settings the project layer and the workflow's template
+	// give it, without the names a secret holds (dropHeldEnv). Only a resolved
+	// config carries it: decodeBytes refuses the key in a repository's file.
+	// omitempty so a config without it hashes as before.
+	Env map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
+
 	Timeouts Timeouts `yaml:"timeouts"`
 	Rebuild  Rebuild  `yaml:"rebuild"`
 	// Checkout is the retired clone/baked mode (D3440). It still loads: the
@@ -1925,7 +1931,7 @@ func decodeRepo(data []byte) (*Config, []Problem) {
 // decodeBytes is the strict decode of a fugaro.yaml already at CurrentVersion.
 func decodeBytes(data []byte) (*Config, []Problem) {
 	// Before the drops below, which re-render the file and lose its lines.
-	if ps := renamedKeyProblems(data); len(ps) > 0 {
+	if ps := misplacedKeyProblems(data); len(ps) > 0 {
 		return nil, ps
 	}
 	// The retired agent auth key is dropped before the strict decode (RA20, F12):

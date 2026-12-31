@@ -644,3 +644,10 @@ func TestImplementPromptSaysNoWorkflowFiles(t *testing.T) {
 		t.Fatalf("the system prompt does not mention workflow files: %s", got)
 	}
 }
+
+func TestBundleIsSavedWithAPublicValue(t *testing.T) {
+	h := newHarness(t, "", nil)
+	h.mount("REGISTRY_USERNAME", "fugaro")
+	runRefused(t, h, workflowCommit(), review("ship", 0))
+	readWork(t, h)
+}

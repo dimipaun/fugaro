@@ -11,7 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/runindex"
@@ -780,5 +782,80 @@ func TestTheBudgetDatabaseIsWrittenBeforeTheFirestoreDatabase(t *testing.T) {
 		t.Errorf("no line says where the Firestore database is created:\n%s", out)
 	case written > line:
 		t.Errorf("the Firestore database's line comes before the budget database's write:\n%s", out)
+	}
+}
+
+// TestAPlainUpdateGrantsANewOperatorTheFirebaseRoles is #7556: the roster and
+// the project's own grants decide, not the root's state alone.
+func TestAPlainUpdateGrantsANewOperatorTheFirebaseRoles(t *testing.T) {
+	const owner, who = "user:owner@example.com", "user:new@example.com"
+	for _, tc := range []struct {
+		name           string
+		listed, holds  bool
+		inState, apply bool
+	}{
+		{"granted, no roles yet", true, false, false, true},
+		{"granted again after a revoke left the row", true, false, true, true},
+		{"converged", true, true, true, false},
+		{"off the roster and still holding them", false, true, true, true},
+		{"revoked, only the row left", false, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := alwaysRig(t)
+			convergedFirebase(t, r)
+			mayCreate(t, r)
+			grants := []accesslib.Grant{{User: owner, Role: accesslib.RoleAdmin, Scope: accesslib.Scope{Kind: accesslib.ScopeProject}}}
+			if tc.listed {
+				grants = append(grants, accesslib.Grant{User: who, Role: accesslib.RoleOperator, Scope: accesslib.Scope{Kind: accesslib.ScopeProject}})
+			}
+			r.db.Set(accesslib.PathNode, accessNodeDoc(grants...))
+			members := []string{owner}
+			if tc.holds {
+				members = append(members, who)
+			}
+			policy := r.crm.Policy(fpID)
+			for _, role := range infra.FirebasePersonRoles {
+				policy = append(policy, gcpfake.Binding{Role: role, Members: members})
+			}
+			r.crm.SetPolicy(fpID, policy...)
+			managed := runIndexAddresses()
+			if tc.inState {
+				managed = append(managed, `module.firebase.google_project_iam_member.viewer["`+who+`"]`)
+			}
+			r.fbPlan(t, nil, nil, managed)
+			r.save(t)
+			fakeTerminal(t)
+
+			out, err := updateRun(t, r.initRig, "update")
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if got := len(tfRan(t, r.initRig, "firebase", "plan")) > 0; got != tc.apply {
+				t.Errorf("the Firebase root planned = %v, want %v\n%s", got, tc.apply, out)
+			}
+		})
+	}
+}
+
+// TestADomainOperatorIsNotMissingFirebaseRoles: the Firebase root refuses a
+// domain, so one on the roster must not call for its apply on every update.
+func TestADomainOperatorIsNotMissingFirebaseRoles(t *testing.T) {
+	r := alwaysRig(t)
+	convergedFirebase(t, r)
+	mayCreate(t, r)
+	policy := r.crm.Policy(fpID)
+	for _, role := range infra.FirebasePersonRoles {
+		policy = append(policy, gcpfake.Binding{Role: role, Members: []string{"user:owner@example.com"}})
+	}
+	r.crm.SetPolicy(fpID, policy...)
+	r.fbPlan(t, nil, nil, runIndexAddresses())
+	r.save(t)
+	fakeTerminal(t)
+	out, err := updateRun(t, r.initRig, "update", "--operator", "domain:example.com")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if plan := tfRan(t, r.initRig, "firebase", "plan"); len(plan) != 0 {
+		t.Errorf("a domain on the roster planned the Firebase root: %v", plan)
 	}
 }

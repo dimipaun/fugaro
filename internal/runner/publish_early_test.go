@@ -771,3 +771,17 @@ func TestEarlyPublishStubbornBuildLeavesTimeToSave(t *testing.T) {
 		t.Errorf("rec = %+v, err = %v", rec, err)
 	}
 }
+
+func TestEarlyPublishWithAPublicValue(t *testing.T) {
+	g := newEarlyRig(t, "true")
+	g.mount("REGISTRY_USERNAME", "fugaro")
+	rec, err := g.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		first := commitWIP(t, req, "wip")
+		ask(t, req, map[string]string{"lib-api": first})
+		if p := g.pollUntilPublished(t, first); p.Status != runstore.PublicationPublished {
+			t.Errorf("publication = %+v", p)
+		}
+		return implement("feature")(t, ctx, req)
+	}, review("ship", 0))
+	mustReady(t, rec, err)
+}

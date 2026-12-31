@@ -540,6 +540,7 @@ func LocalRunRoutes() []string {
 		SlipClaimPath,
 		MessagesPath,
 		CountTokensPath,
+		CredentialReadyPath,
 		ProviderRoutePath,
 		ProviderCountTokensPath,
 		WorkspaceKeepWarmPath,

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -578,8 +579,9 @@ unset to remove the key.
 A write into a repository's fugaro.yaml that changes a workflow's commands or
 image steps needs --executable-changes: those values run as shell in every run
 of that repository, so the change is the owner's own step exactly as it is for
-` + "`fugaro workflow add|rm`" + ` and ` + "`fugaro config publish`" + ` (spec §3.7). A dry run
-writes nothing and is answered rather than refused.
+` + "`fugaro workflow add|rm`" + ` and ` + "`fugaro config publish`" + ` (spec §3.7). A
+--layer project write that changes a template's commands, image steps or env
+needs it too. A dry run writes nothing and is answered rather than refused.
 
 A stage's Claude account is a key of its own — ` + "`stages.<stage>.claude_account`" + `, one
 per stage name this binary runs (plan, implement, review_first, review,
@@ -632,7 +634,7 @@ runs them later.`,
 	f.StringVar(&o.remove, "remove", "", "remove an item from a string-list key")
 	f.StringArrayVar(&o.addEntry, "add-entry", nil, "add one entry to a map or an object list (field=value, once per member the entry has)")
 	f.StringArrayVar(&o.removeEntry, "remove-entry", nil, "remove one entry from a map or an object list (the member's name, or the key field's value)")
-	f.BoolVar(&o.executableChanges, "executable-changes", false, "allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them)")
+	f.BoolVar(&o.executableChanges, "executable-changes", false, "allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a template's commands, image steps or env (they run, or set what runs, in the repositories that take them)")
 	f.BoolVar(&o.dryRun, "dry-run", false, "print what the edit would do and write nothing")
 	f.BoolVar(&o.jsonOut, "json", false, "print the dry run's document (with --dry-run)")
 	return cmd
@@ -692,7 +694,7 @@ the steps: ` + "`fugaro apply`" + ` runs them later.`,
 	f.StringVar(&o.layer, "layer", "", "the layer to write ("+strings.Join(settingsWriteLayers, ", ")+")")
 	f.StringVar(&o.repo, "repo", "", "the repository whose fugaro.yaml to edit (owner/name, or a path inside its checkout)")
 	f.BoolVar(&o.ask, "ask", false, "in a project whose marks say it is managed, ask the confirmation this removal would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed; refused beside --dry-run and --json")
-	f.BoolVar(&o.executableChanges, "executable-changes", false, "allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them)")
+	f.BoolVar(&o.executableChanges, "executable-changes", false, "allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a template's commands, image steps or env (they run, or set what runs, in the repositories that take them)")
 	f.BoolVar(&o.dryRun, "dry-run", false, "print what the edit would do and write nothing")
 	f.BoolVar(&o.jsonOut, "json", false, "print the dry run's document (with --dry-run)")
 	return cmd
@@ -734,9 +736,16 @@ func settingsWriteRowHinted(key string, list bool) (settings.Row, error) {
 	return settingsRowHinted(key, list, false)
 }
 
+// plainEnvKeyRE is every spelling of a plain env: map or one of its names, whose
+// one writer is fugaro config env.
+var plainEnvKeyRE = regexp.MustCompile(`^(layer\.(templates\.[^.]+\.)?|workflows\.[^.]+\.)env(\.|$)`)
+
 // settingsRowHinted is the row a write or a removal names, refused by
 // settingsRefuseRow.
 func settingsRowHinted(key string, list, remove bool) (settings.Row, error) {
+	if plainEnvKeyRE.MatchString(key) {
+		return settings.Row{}, userErr("%s: plain settings are written with fugaro config env", key)
+	}
 	row, registry, ok := settingsWriteLookup(key)
 	if !ok {
 		return settings.Row{}, userErr("%s: no setting has that name; the nearest are %s",

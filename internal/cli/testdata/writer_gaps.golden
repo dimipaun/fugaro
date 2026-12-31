@@ -387,6 +387,7 @@ workflows.web.cache	open:no-writer
 workflows.web.commands.reports	open:writer-unproven
 workflows.web.commands.rerun_failed	open:writer-unproven
 workflows.web.dockerfile	open:writer-unproven
+workflows.web.env	label:file
 workflows.web.image.apt	open:writer-unproven
 workflows.web.image.jdk	open:writer-unproven
 workflows.web.image.key_files	open:writer-unproven

@@ -90,8 +90,17 @@ func heldByCutLaunch(ctx context.Context, env *cloudEnv, runID string) error {
 	return nil
 }
 
-// refusedOverCutLaunch is heldByCutLaunch for a refusal that would close the
+// heldByClaimedLaunch is heldByCutLaunch for a caller about to close the
 // attempt. A run with no claim never reached the platform.
+func heldByClaimedLaunch(ctx context.Context, env *cloudEnv, s *runstore.Store, runID string) error {
+	if _, err := s.ReadClaim(ctx); errors.Is(err, runstore.ErrNotFound) {
+		return nil
+	}
+	return heldByCutLaunch(ctx, env, runID)
+}
+
+// refusedOverCutLaunch is heldByClaimedLaunch for a refusal that would close the
+// attempt.
 func (l *orchestratorLauncher) refusedOverCutLaunch(ctx context.Context, repo, runID string, refusal error) error {
 	if !errors.As(refusal, new(*orchestrator.ItemRefused)) && !errors.Is(refusal, orchestrator.ErrFollowUpRefused) {
 		return nil
@@ -100,8 +109,5 @@ func (l *orchestratorLauncher) refusedOverCutLaunch(ctx context.Context, repo, r
 	if err != nil {
 		return nil
 	}
-	if _, err := runstore.Open(l.env.bucket.Bucket, slug, runID).ReadClaim(ctx); errors.Is(err, runstore.ErrNotFound) {
-		return nil
-	}
-	return heldByCutLaunch(ctx, l.env, runID)
+	return heldByClaimedLaunch(ctx, l.env, runstore.Open(l.env.bucket.Bucket, slug, runID), runID)
 }
