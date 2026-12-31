@@ -162,3 +162,30 @@ func TestLeaveRefusedInAnAgentSession(t *testing.T) {
 		t.Errorf("the files changed from:\n%s\nto:\n%s", before, after)
 	}
 }
+
+// A join writes nothing in the projects directory, so a leave deletes nothing
+// there: what is left of a config removed by hand is the owner's.
+func TestLeaveKeepsSettingsFilesAndBackups(t *testing.T) {
+	joinRig(t)
+	joinAurora(t)
+	path, err := localcfg.ProjectPath(os.Getenv, "aurora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"aurora.repos.yaml", "aurora.layer.yaml", "aurora.local.yaml", "aurora.pending.json", "aurora.yaml.bak-20260101T000000Z"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("kept "+f+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := snapshotTree(t, dir)
+	if out := leaveAurora(t); out != leftAurora {
+		t.Errorf("out = %q", out)
+	}
+	if after := snapshotTree(t, dir); after != before {
+		t.Errorf("the files changed from:\n%s\nto:\n%s", before, after)
+	}
+}

@@ -31,8 +31,8 @@ func newProjectLeaveCmd() *cobra.Command {
 			if err != nil {
 				return userErr("%w", err)
 			}
-			// ForgetProject deletes the config too, so anything in its place
-			// stops here, readable or not.
+			// A config here means the project is set up, not only joined:
+			// anything in its place counts, readable or not.
 			if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 				return userErr("refusing to leave %s: it is set up here, and leave only undoes a join: %s", name, path)
 			}
@@ -46,12 +46,12 @@ func newProjectLeaveCmd() *cobra.Command {
 				fmt.Fprintf(out, "%s is not joined here\n", name)
 				return nil
 			}
-			// Before ForgetProject: the join, which names gcp for a retry,
+			// Before ForgetJoin: the join, which names gcp for a retry,
 			// goes last.
 			if err := forgetTrust(name, gcp, joined); err != nil {
 				return userErr("%w", err)
 			}
-			if err := localcfg.ForgetProject(os.Getenv, name); err != nil {
+			if err := localcfg.ForgetJoin(os.Getenv, name); err != nil {
 				return userErr("%w", err)
 			}
 			fmt.Fprintf(out, "left %s on this machine; your role and stored token stay in the project\n", name)
