@@ -6,28 +6,25 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // The tests below pin the wording this feature's security cost is stated in —
 // SECURITY.md's residual for a project job's Claude account token (plan task 3,
 // design docs/project-named-oauth-tokens/spec.md §6.1, owner ruling D8), and
 // the operator guide this feature ships with (plan task 4,
-// docs/project-claude-accounts.md). The wording is the feature's deliverable
-// here — the carrier is a static mount, so what a reader is told about it is
-// the thing a later change must keep true — and the tests hold it the way
+// docs/project-claude-accounts.md). The tests hold the wording the way
 // docs_security_test.go and docs_named_oauth_tokens_test.go hold the rest of
 // the file: the sentences, tied to the code that makes them facts rather than
 // to the text alone.
-//
-// Task 4's own red step is TestDocsProjectClaudeAccountsGcpSetupRollout below:
-// delete the rollout sentence from docs/gcp-setup.md and it fails naming it.
 
 // TestDocsProjectNamedOAuthTokensSecurityMdResidual: SECURITY.md carries all
 // five things D8 names — no launcher read, every run of an account's job holds
@@ -207,24 +204,23 @@ func TestDocsProjectNamedOAuthTokensStatusNamesTheReleasedCLI(t *testing.T) {
 // point at. Every item below is a fact of tasks 1 to 3 rather than a
 // preference, and each is named where the operator meets it:
 //
-//   - what a named account *is* (name, project-wide secret, job, one token per
-//     job, the policy list);
+//   - what a named account *is* (name, token, the policy list) and is not (a
+//     job);
 //   - how a token is minted (claude setup-token, in the operator's own
 //     terminal) and stored project-wide, and that a repository copy does not
 //     reach a shared job;
-//   - the two declarations (claude_accounts, and the job shape's
-//     claude_accounts field) and the rules publish enforces (D3's subset rule,
-//     exact allow_repos, D4's no API key beside them);
-//   - what `fugaro setup` deploys, and the version-3 rollout;
-//   - how a run selects an account, and how both refusals read;
-//   - rotation, revocation, and per-account lists;
-//   - the stopgap carrier and the security service that replaces it;
+//   - the claude_accounts declaration, and that a job shape's claude_accounts
+//     is ignored;
+//   - what `fugaro update` deploys;
+//   - that --pool selects what a run spends, and what can refuse a run;
+//   - rotation and revocation (TestDocsProjectClaudeAccountsRotation);
+//   - that the credentials service serves the token;
 //   - the doctor lines, and where this release stops.
 //
 // Mutation (verified, run and restored): delete the "A repository copy does not
 // reach a project job" sentence — this fails naming it; the same holds for the
-// runner's "independently of the launcher that started it" clause and for the
-// GitHub limit in §11, each of which is a fact an operator acts on.
+// runner's "independently of the launcher" clause and for the GitHub limit in
+// §11, each of which is a fact an operator acts on.
 func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 	doc := readDoc(t, projectClaudeAccountsDoc)
 	released := releasedFugaroVersion(t)
@@ -237,7 +233,7 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		"**per repository checkout**",
 		// What a named account is.
 		"`claude_accounts.<name>` in the project's local config",
-		"one Cloud Run job and one job service account per\n  `(job shape, provider, account)`",
+		"**A job carries no account.**",
 		"`accounts.<name>.allow_data_to`",
 		// The account's own list, and the rule the credentials service applies
 		// at call time (no-repo-credential-tie R1): the reach is the account's
@@ -246,56 +242,45 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		"an account serves every repository the project admits",
 		"**The call-time rule (R1).**",
 		"one count line per account",
-		// The launcher's half of the same claim, as the review of PR #642
-		// states what is true: the credentials read nothing, and the launcher
-		// that can start a run on the account job can have the run read it.
+		// The launcher's half: its credentials read nothing, and a run it
+		// starts can spend the token but not read it.
 		"**No launcher's own credentials read a token**",
-		"**but a launcher can have the run do the reading**",
+		"**But a launcher can have a run spend it**",
 		"it writes the task text of the runs",
+		"**a run can spend a token but not read it**",
 		// Minting and storing.
 		"claude setup-token",
 		"fugaro secrets set claude-oauth-token-<name>",
-		"fugaro secrets set claude-oauth-token --project-wide",
+		"fugaro creds set claude-oauth-token`",
 		"**A repository copy does not reach a project job.**",
 		"stored **project-wide**",
 		"fugaro secrets ls --project-wide",
 		// The declarations and the rules.
 		"job_shapes.<shape>.claude_accounts",
 		"allow_data_to",
-		"**The subset rule (D3).**",
-		// Which way the rule bites: every listed account covers every admitted
-		// repository (the intersection), not one of them (the union), and the
-		// refusal is the code's own.
-		"**intersection, not a union**",
-		"**its own exact\n  `allow_repos`**",
-		"**No Anthropic API key beside the accounts (D4).**",
-		// What init deploys, and the rollout.
-		"**Per installation** (and for a repository, out of its checkout, under `fugaro update`)",
+		"are ignored where a file still holds them",
+		// What update deploys.
+		"one Cloud Run job per\n`(job shape, catalog entry)`",
 		"fugaro project policy publish --delete",
 		// Selection.
 		"fugaro run --pool acme-team",
 		"`agent.oauth_token` in `fugaro.yaml` is retired and picks no account",
 		"fugaro accounts ls",
 		"`ACCOUNT` column",
-		// The refusals, both doors.
-		"no budget token was minted and Cloud Run was not called",
-		"The run stops before the agent starts, independently of the launcher",
-		// Rotation and revocation.
-		`version = "latest"`,
-		"gcloud secrets versions disable",
-		"Fugaro never deletes a secret or a\nversion",
-		// The stopgap and its replacement.
-		"projectAccountMount",
+		// The refusals.
+		"before any execution exists",
+		"independently of the launcher that started it",
+		"`no_candidate_credentials`",
+		// What serves the token.
 		"credentials-service/README.md",
-		"replaces this carrier",
+		"token never enters the job",
 		// The doctor lines.
-		"**Retired since job-model P5:**",
+		"`account-in-bundle`",
 		"`claude-accounts-stored`",
-		// Where this release stops: the released CLI, and what a shared job
+		// Where this release stops: what a shared job
 		// does and does not carry (see
 		// TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue for the same
 		// claims tied to the code that makes them true).
-		"**0.8.x does not read any of it.**",
 		"**A GitHub run on a shared job reaches its provider.** The job carries no App ID and mounts no App\n  key",
 		"`projectJobEnv`",
 		"`cloneShipped`",
@@ -305,22 +290,9 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 			t.Errorf("%s no longer says %q: the operator guide is plan task 4's deliverable, and this is a fact of tasks 1 to 3 rather than a preference", projectClaudeAccountsDoc, want)
 		}
 	}
-	// The page documents 0.9.0's node, so what must hold is that version 3 is
-	// still the version 0.9.0 introduced: a later bump adds a row above it and
-	// leaves this guide describing its own release, rather than a bump silently
-	// rewriting what the page means.
-	if projectpolicy.Version < 3 {
-		t.Fatalf("projectpolicy.Version = %d, below the version 3 the guide describes", projectpolicy.Version)
-	}
-	if rel, ok := projectpolicy.VersionRelease(3); !ok || rel != "0.9.0" {
-		t.Fatalf("projectpolicy.VersionRelease(3) = (%q, %v), and the guide describes version 3, which 0.9.0 introduced", rel, ok)
-	}
 	// "0.9.0, released" and "The released Fugaro is <tree's version>" are one
 	// claim only while the tree's release is 0.9.0 or later.
 	releasedAtLeast(t, released, "0.9.0")
-	if !strings.Contains(doc, "policy version 3") {
-		t.Errorf("%s does not name policy version 3, which is the node the release it documents writes", projectClaudeAccountsDoc)
-	}
 	// The secret names the guide tells an operator to store are the ones
 	// config derives, and the one account it says is reserved is.
 	// The secret every storing command names is ClaudeAccountSecret's own
@@ -337,6 +309,17 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 	}
 	if config.DefaultClaudeAccount != "default" || !strings.Contains(doc, "`default`") {
 		t.Errorf("the guide's `default` account is not config.DefaultClaudeAccount (%q)", config.DefaultClaudeAccount)
+	}
+	// The page says a job shape's claude_accounts is ignored and that no job
+	// mounts a secret.
+	if !slices.Contains(config.RetiredJobShapeKeys, "claude_accounts") {
+		t.Error("the guide says a job shape's claude_accounts is ignored, and config.RetiredJobShapeKeys no longer lists it")
+	}
+	if job := readDoc(t, "deploy/terraform/gcp/modules/profilejob/job.tf"); strings.Contains(job, "secret_key_ref") || strings.Contains(job, "value_source") {
+		t.Error("the guide says no job mounts a secret, and the job module now mounts one")
+	}
+	if doctorAccountInBundleID != "account-in-bundle" {
+		t.Errorf("the guide names the doctor check account-in-bundle, and doctor calls it %q", doctorAccountInBundleID)
 	}
 	// The doctor check the guide names is the one the check carries, read from
 	// the source that writes it rather than from the guide.
@@ -373,12 +356,11 @@ func TestDocsProjectClaudeAccountsOneCommand(t *testing.T) {
 		// its inverse — the three the page has to show for the path to be one
 		// command end to end.
 		"fugaro accounts add <name>",
-		"fugaro accounts add acme-team --claude",
+		"fugaro accounts add acme-team --shared --claude",
 		"fugaro accounts rm <name>",
 		// What the one command does, in the page's own words: the two
 		// declarations, the project-wide store, the converge.
 		"`claude_accounts.<name>` entry",
-		"`job_shapes.<shape>.claude_accounts`",
 		"stored **project-wide**",
 		"stages `fugaro update` runs",
 	} {
@@ -528,50 +510,42 @@ func TestDocsProjectClaudeAccountsNoSecretShapes(t *testing.T) {
 	}
 }
 
-// TestDocsProjectClaudeAccountsGcpSetupRollout is plan task 4's own red step.
-// The rollout of the account axis used to be a step of docs/gcp-setup.md, the
-// cloud runbook an operator followed; that page is the short setup path now
-// (this review's finding: it carries the fresh-setup path only), and the rollout
-// lives where the rest of the account axis does, in
-// docs/project-claude-accounts.md's §5, which states the order its four steps
-// run in. This pins the three things task 4 lists — the version-3 rollout, the
-// job shape field and the project-wide storage step — against the page that
-// carries them now.
-//
-// Mutation (verified, run and restored): delete the "Republish the policy, per
-// installation" step from the section — this fails naming it. The same holds
-// for the job shape field's sentence and the project-wide storage step.
-func TestDocsProjectClaudeAccountsGcpSetupRollout(t *testing.T) {
-	doc := readDoc(t, projectClaudeAccountsDoc)
-	// The section says the feature is in the released CLI: that must be true
-	// of the tree's own release, or the page describes a CLI nobody has.
-	releasedAtLeast(t, releasedFugaroVersion(t), "0.9.0")
+// TestDocsProjectClaudeAccountsRotation: §8 is the operator's rotation. Runs are
+// served from the credentials service's bundle, so the step must be a command
+// that writes it, and the page must say `fugaro secrets set` is not one. Each
+// claim is tied to the code that makes it true.
+func TestDocsProjectClaudeAccountsRotation(t *testing.T) {
+	doc := docSection(t, projectClaudeAccountsDoc, readDoc(t, projectClaudeAccountsDoc), "## 8. ")
 	for _, want := range []string{
-		"## 5. What `fugaro setup` deploys, and the version-3 rollout",
-		// The job shape field, and the jobs it deploys.
-		"claude_accounts` in the project's local config",
-		"one Cloud Run job and one job service account per `(job shape, provider, Claude account)`",
-		// The project-wide storage step.
-		"fugaro secrets set claude-oauth-token-<name>",
-		// The Version 3 rollout, in order.
-		"**0.9.0's accounts need all four of these**, in this order:",
-		"brew upgrade dimipaun/tap/fugaro && fugaro update",
-		"fugaro project policy publish --delete",
-		"fugaro image refresh",
-		// The shared jobs move last, per installation: image refresh never
-		// touches a project job (the review of PR #660).
-		"**Move the shared jobs onto it, per installation**",
-		"fugaro update --firebase-project <gcp-project-id>",
-		"re-pins `base_images` and moves each repository's own jobs, but never a",
-		"only a re-apply of the installation moves them",
-		// A 0.8.x runner refuses the 0.9.0 node, which is why the images move.
-		"0.9.0 policy read by an 0.8.x runner is refused",
-		"the fix is the image, not the policy.",
+		"claude setup-token\nfugaro accounts add <name> --shared",
+		"fugaro creds set claude-oauth-token-<name>\nfugaro accounts clear <name>",
+		"**`fugaro secrets set claude-oauth-token-<name>` does not rotate anything.**",
+		"at their next model call, new runs and running ones alike",
+		"at most 30 seconds (`BundleCacheTTL`",
+		"revoke the old token at Anthropic",
+		"disabling that secret's versions in Secret Manager revokes nothing",
+		"fugaro accounts pool rm <pool> <name> --shared",
+		"`fugaro accounts rm <name>`",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-claude-accounts.md no longer says %q: §5 is where the version-3 rollout, the job shape field and the project-wide storage step live, and the order is what an operator who skipped this would otherwise find out at a failed run", want)
+			t.Errorf("%s §8 no longer says %q", projectClaudeAccountsDoc, want)
 		}
 	}
+	if credsvc.BundleCacheTTL != 30*time.Second {
+		t.Errorf("credsvc.BundleCacheTTL = %s, and §8 says 30 seconds", credsvc.BundleCacheTTL)
+	}
+	if src := sourceOfFunc(t, "accounts_add_converge.go", "accountsAddConverge"); !strings.Contains(src, "accountsAddBundleWrite(") || !strings.Contains(src, "accountsAddClearMark(") {
+		t.Error("accounts add no longer writes the bundle and clears the mark, which is what §8 tells an operator to rotate with")
+	}
+	if src := readDoc(t, "internal/cli/update_keys_accounts.go"); !strings.Contains(src, "if _, found := p.heldEntryValue(ac.entry); found {\n\t\trow.state = copyUnchanged") {
+		t.Error("fugaro update no longer leaves an account's held bundle entry alone: §8's reason secrets set is not a rotation is now wrong")
+	}
+}
+
+// TestDocsProjectClaudeAccountsBareTokenScope ties the page to the scope the CLI
+// gives the bare claude-oauth-token.
+func TestDocsProjectClaudeAccountsBareTokenScope(t *testing.T) {
+	doc := readDoc(t, projectClaudeAccountsDoc)
 	// The bare token's scope, tied to the code that decides it (the review of
 	// PR #642): the name is not in D2's sweep, and the scope answer for a
 	// checkout is the repository-aware one, which is why a bare command with no
@@ -642,9 +616,8 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 		{projectClaudeAccountsDoc, guide, []string{
 			"**A GitHub run on a shared job reaches its provider.** The job carries no App ID and mounts no App\n  key",
 			"`projectJobEnv`",
-			"was not in the released\n  0.8.x, where a clone launch is refused",
-			"no live check has proved one end to end on a shared",
-			"the check that would (the plan's own, `docs/project-centric/implementation-plan.md` Task 3.7)\n  has not been run",
+			"`checkout: clone` is shipped",
+			"**No live check has proved a run end to end on a shared job:** the plan's own\n  (`docs/project-centric/implementation-plan.md` Task 3.7) has not been run",
 			// The other half: what the job does not carry.
 			"no `FUGARO_CHECKOUT` (which no run reads any more",
 			"mounted secret: every credential a run uses comes from the credentials service",
