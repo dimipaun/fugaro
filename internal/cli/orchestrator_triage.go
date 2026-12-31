@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"gocloud.dev/blob"
 
@@ -105,6 +106,8 @@ type orchestratorTriage struct {
 	identity orchestratorIdentity
 	open     gitprov.Opener
 	warn     io.Writer
+	// clearSince is orchestrator.Tick.ClearSince, for the ladder's reading.
+	clearSince func(repo string) time.Time
 	// opened is one provider per repository, and warned is one warning per
 	// repository about opening it. A cycle runs on one goroutine, so neither
 	// needs a lock.
@@ -125,8 +128,8 @@ func orchestratorTriageSeams(d *orchestratorDaemon) orchestrator.TriageSeams {
 	open := orchestratorTriageOpener(d)
 	return (&orchestratorTriage{
 		bucket: d.env.bucket.Bucket, db: d.db, id: d.id, env: d.env, open: open, warn: d.warn,
-		identity: orchestratorIdentityOf(d.lc),
-		opened:   map[string]gitprov.Provider{}, warned: map[string]bool{},
+		identity: orchestratorIdentityOf(d.lc), clearSince: d.clearSince,
+		opened: map[string]gitprov.Provider{}, warned: map[string]bool{},
 	}).seams()
 }
 

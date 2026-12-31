@@ -848,6 +848,35 @@ describe('the row model', () => {
   })
 })
 
+describe('a hold on new runs', () => {
+  const held = (hold: LiveDocument['total']['hold']) => {
+    const frame = theLastFrame()
+    return renderLive(factory, modelOf({ ...frame, total: { ...frame.total, hold } }), 'light')
+  }
+
+  it('draws the banner under the fleet figures, its reason as text', () => {
+    const reason = '<img src=x onerror=alert(1)>'
+    const tree = held({ by: 'dana@example.com', at: '2026-10-03T11:00:00Z', reason, until: '2026-10-03T13:00:00Z' })
+    const banner = one(tree, 'live-hold')
+    expect(drawn(banner)).toBe(
+      `NEW RUNS ON HOLD by dana@example.com 2026-10-03T11:00:00Z until 2026-10-03T13:00:00Z ${reason}`,
+    )
+    expect(one(banner, 'live-hold-reason').childNodes()).toEqual([])
+  })
+
+  it('leaves out what the hold does not carry', () => {
+    const banner = one(held({ by: null, at: null, reason: null, until: null }), 'live-hold')
+    expect(drawn(banner)).toBe('NEW RUNS ON HOLD')
+  })
+
+  it('draws none without a hold, and none for a repository hold', () => {
+    const frame = theLastFrame()
+    const hold = { by: 'dana@example.com', at: null, reason: null, until: null }
+    const repos = frame.repos.map((repo) => ({ ...repo, hold }))
+    expect(all(renderLive(factory, modelOf({ ...frame, repos }), 'light'), 'live-hold')).toEqual([])
+  })
+})
+
 // ---------------------------------------------------------------------------
 // The pipeline bar, the run's own word, and the two write buttons the redesign
 // draws (console redesign, step 2b).

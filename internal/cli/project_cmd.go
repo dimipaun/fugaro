@@ -71,7 +71,7 @@ func newProjectCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newProjectPolicyCmd(), newProjectShowCmd(), newProjectReposCmd(), newProjectSyncCmd(), newProjectCloneURLCmd(),
-		newProjectJobShapeCmd(), newRetiredProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectTrustedCmd(), newProjectVerifiersCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectIssueSyncCmd(), newProjectUseCmd(), newProjectDestroyCmd())
+		newProjectJobShapeCmd(), newRetiredProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectTrustedCmd(), newProjectVerifiersCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectIssueSyncCmd(), newProjectUseCmd(), newProjectDestroyCmd(), newProjectHoldCmd())
 	return cmd
 }
 

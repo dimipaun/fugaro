@@ -142,6 +142,9 @@ func RenderPlain(w io.Writer, project string, v View, o PlainOptions) error {
 	if p.Kill.On {
 		fmt.Fprintf(&b, "       %s\n", killText(p.Kill, warn, "PROJECT KILLED"))
 	}
+	for _, l := range v.HoldLines() {
+		fmt.Fprintf(&b, "       %s\n", l)
+	}
 	if o.Repo != "" {
 		fmt.Fprintf(&b, "(narrowed to repository %s)\n", o.Repo)
 	}
@@ -184,7 +187,7 @@ func RenderPlain(w io.Writer, project string, v View, o PlainOptions) error {
 		}
 		ftw.Flush()
 		for _, f := range finished {
-			if l := overdueLine(f, v.Now, table.ending(f.Slug, f.Run), warn); l != "" {
+			if l := overdueLine(f, v.Now, v.Holds.ForKey(f.Slug).ClearSince(v.Now), table.ending(f.Slug, f.Run), warn); l != "" {
 				b.WriteString(l + "\n")
 			}
 		}

@@ -58,6 +58,9 @@ const (
 	// LaunchResumeRefused is sent only to an ask that holds a slip: an older CLI
 	// reads a word it does not know as an unknown outcome.
 	LaunchResumeRefused = "resume_refused"
+	// LaunchHeld is an admin's hold on new runs: a wait, sent as a 503 by every
+	// route that starts one. An older CLI reads it as an outage.
+	LaunchHeld = "launch_held"
 	// LaunchUnknown is an ambiguous outcome, not a refusal: the caller keeps its
 	// claim and points at --retry.
 	LaunchUnknown = "unknown"
@@ -66,6 +69,10 @@ const (
 // LaunchRejectedForbidden is the reason of a 403 from Cloud Run, which differs
 // from the plain rejected reason because a fresh binding can take minutes.
 const LaunchRejectedForbidden = "denied; a new job's grant can take minutes"
+
+// LaunchHeldMessage is a held launch's one line on the routes that have no
+// refusal line of their own. Who set the hold and why is never in it.
+const LaunchHeldMessage = "new runs are on hold; nothing started"
 
 // launchReasons are the fixed reasons (D4618); no ticket, slip or caller text
 // ever goes into one.
@@ -79,6 +86,7 @@ var launchReasons = map[string]string{
 	LaunchRejected:    "Cloud Run refused it",
 
 	LaunchResumeRefused: "its pause or its context repositories do not allow it",
+	LaunchHeld:          "new runs are on hold",
 }
 
 // LaunchReason answers the fixed reason of a refusal type, and false for a type

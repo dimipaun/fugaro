@@ -307,6 +307,17 @@ func (k *fakeKills) Stop(_ context.Context, slug string) (bool, string, error) {
 	return false, "", nil
 }
 
+// fakeHolds is the operator's holds on new runs as the service reads them.
+type fakeHolds struct {
+	global bool
+	repos  map[string]bool
+	err    error
+}
+
+func (h *fakeHolds) Held(_ context.Context, slug string, _ time.Time) (bool, error) {
+	return h.global || h.repos[slug], h.err
+}
+
 // readCount is how many times the switches were read, which is what makes "the
 // switch is read before the bundle" a claim a test can check.
 func (k *fakeKills) readCount() int {
@@ -646,6 +657,7 @@ type svc struct {
 	src    *scriptedSource
 	policy *fakePolicy
 	kills  *fakeKills
+	holds  *fakeHolds
 	state  *fakeStore
 	nodes  *fakePatcher
 	probes *fakeProbes
@@ -690,6 +702,7 @@ func newSvcWith(t *testing.T, mutate func(*svc, *Config)) *svc {
 			sharedFound: true,
 		},
 		kills:  &fakeKills{repos: map[string]bool{}},
+		holds:  &fakeHolds{repos: map[string]bool{}},
 		state:  newFakeStore(),
 		nodes:  &fakePatcher{nodes: map[string]any{}},
 		probes: newFakeProbes(),
@@ -703,6 +716,7 @@ func newSvcWith(t *testing.T, mutate func(*svc, *Config)) *svc {
 		Policy:     s.policy,
 		State:      s.state,
 		Kills:      s.kills,
+		Holds:      s.holds,
 		GCPProject: testFirebase,
 		Client:     &http.Client{Transport: hostRewriter{base: upURL, rt: http.DefaultTransport}},
 		Log:        slog.New(slog.NewTextHandler(s.logs, nil)),

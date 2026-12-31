@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -478,6 +480,17 @@ func (g accessRowGate) visible(r runview.Row) bool {
 		return ok
 	}
 	return accesslib.EffectiveAtProject(g.in, g.caller).AtLeast(accesslib.RoleViewer)
+}
+
+// showsHold is whether this credential may read s, a repository's hold: it is
+// judged as a row of that repository is. repo, the one a listing was asked for,
+// names the repository where this machine's config does not.
+func (g accessRowGate) showsHold(s scopedHold, repo string, listed []runview.Row) bool {
+	if slices.ContainsFunc(listed, func(r runview.Row) bool { return rowSlug(r) == s.slug }) {
+		return true
+	}
+	kept, _ := g.listed([]runview.Row{{Run: s.slug, Repo: cmp.Or(s.repo, repo)}})
+	return len(kept) > 0
 }
 
 func rowSlug(r runview.Row) string {

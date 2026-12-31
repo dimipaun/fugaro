@@ -336,6 +336,7 @@ func (w *keyE2EWorld) answers(bundle string) {
 		Policy:          pjPolicy{inner: credsvc.RTDBPolicy{DB: w.db}, repos: []string{chainCanonical(t, keyE2EProv, keyE2ERepo)}},
 		State:           &creds.RTDBStore{DB: w.db},
 		Kills:           credsvc.RTDBKills{DB: w.db},
+		Holds:           credsvc.RTDBHolds{DB: w.db},
 		DB:              w.db,
 		Probes:          w.db,
 		Signs:           w.db,

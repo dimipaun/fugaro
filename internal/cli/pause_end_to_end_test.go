@@ -294,6 +294,7 @@ func (w *pauseWorld) pauseAnswers() {
 		Policy:          credsvc.RTDBPolicy{DB: w.db},
 		State:           &creds.RTDBStore{DB: w.db},
 		Kills:           credsvc.RTDBKills{DB: w.db},
+		Holds:           credsvc.RTDBHolds{DB: w.db},
 		DB:              w.db,
 		Probes:          w.db,
 		Signs:           w.db,
@@ -530,6 +531,19 @@ func (w *pauseWorld) mint(t *testing.T, spec *task.Spec) string {
 // identity is this ask.
 func (w *pauseWorld) ticket(t *testing.T, slug string, spec *task.Spec) string {
 	t.Helper()
+	ans, err := w.askTicket(t, slug, spec)
+	if err != nil {
+		t.Fatalf("asking the installation's credentials service for run %s's ticket: %v", spec.RunID, err)
+	}
+	if ans.Ticket == "" {
+		t.Fatalf("the credentials service answered run %s's ask with no ticket: a run with no ticket has no identity to claim (LM6)", spec.RunID)
+	}
+	return ans.Ticket
+}
+
+// askTicket is ticket's ask, for a test the service refuses.
+func (w *pauseWorld) askTicket(t *testing.T, slug string, spec *task.Spec) (identitywire.TicketResponse, error) {
+	t.Helper()
 	// TestMain answers the ticket ask with "not served" for every test that is
 	// not about the identity route (main_test.go); this one is, so the ask is
 	// the real one against the fixture's own service.
@@ -540,20 +554,13 @@ func (w *pauseWorld) ticket(t *testing.T, slug string, spec *task.Spec) string {
 	t.Cleanup(func() { launchAskTicket = prevAsk })
 	i := &launchIssuer{service: w.svc.address(), now: w.now,
 		identity: func(context.Context, string) (personMint, error) { return personMint{Token: w.launcherToken()}, nil }}
-	ans, err := launchAskTicket(context.Background(), i, identitywire.TicketRequest{
+	return launchAskTicket(context.Background(), i, identitywire.TicketRequest{
 		Slug: slug, Repo: chainCanonical(t, chainProviderA, chainAppRepo),
 		Run: spec.RunID, Account: chainAppAccount, Launcher: pauseOwner,
 		Branch: "fugaro/" + spec.RunID, MaxRuntimeSeconds: int(pauseTicketRuntime / time.Second),
 		Workflow: spec.Workflow, Purpose: identitywire.PurposeCode,
 		ProfileJob: pauseJobName,
 	})
-	if err != nil {
-		t.Fatalf("asking the installation's credentials service for run %s's ticket: %v", spec.RunID, err)
-	}
-	if ans.Ticket == "" {
-		t.Fatalf("the credentials service answered run %s's ask with no ticket: a run with no ticket has no identity to claim (LM6)", spec.RunID)
-	}
-	return ans.Ticket
 }
 
 // envOf is the launch's own environment: the local config the update migrated,

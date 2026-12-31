@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -19,8 +20,17 @@ func pausedRow(run string, resumeAt time.Time, resumedBy string) RunRow {
 
 func overdueFrame(t *testing.T, now time.Time, ascii bool, rows ...RunRow) string {
 	t.Helper()
-	v := View{Now: now, Day: "2026-11-24", Mode: "enforce", Conn: Connection{Kind: ConnLive},
-		Repos: []RepoBlock{{Slug: "acme-app", Name: "acme/app", Finished: rows}}}
+	return heldOverdueFrame(t, now, ascii, "null", rows...)
+}
+
+// heldOverdueFrame is overdueFrame with hold as the database's config/hold.
+func heldOverdueFrame(t *testing.T, now time.Time, ascii bool, hold string, rows ...RunRow) string {
+	t.Helper()
+	s := NewState()
+	put(t, s, SrcConfig, "/", `{"hold":`+hold+`}`, now)
+	v := Build(s, now, Config{})
+	v.Day, v.Mode, v.Conn = "2026-11-24", "enforce", Connection{Kind: ConnLive}
+	v.Repos = []RepoBlock{{Slug: "acme-app", Name: "acme/app", Finished: rows}}
 	var b strings.Builder
 	if err := RenderPlain(&b, "p", v, PlainOptions{ASCII: ascii}); err != nil {
 		t.Fatal(err)
@@ -47,7 +57,7 @@ func TestWatchNamesAnOverduePause(t *testing.T) {
 		{true, "! 4c1a is past its resume time: run `fugaro resume 4c1a`"},
 		{false, "⚠ 4c1a is past its resume time: run `fugaro resume 4c1a`"},
 	} {
-		got := overdueLines(overdueFrame(t, overdueAt.Add(time.Minute), c.ascii, row))
+		got := overdueLines(overdueFrame(t, overdueAt.Add(16*time.Minute), c.ascii, row))
 		if len(got) != 1 || got[0] != c.want {
 			t.Fatalf("ascii=%v: got %q, want %q", c.ascii, got, c.want)
 		}
@@ -59,11 +69,36 @@ func TestWatchNamesAnOverduePause(t *testing.T) {
 
 func TestWatchOverduePauseBoundary(t *testing.T) {
 	row := pausedRow("20261124-081500-4c1a", overdueAt, "")
-	if got := overdueLines(overdueFrame(t, overdueAt, true, row)); len(got) != 1 {
-		t.Fatalf("now == ResumeAt is due: %q", got)
+	grace := overdueAt.Add(15 * time.Minute)
+	if got := overdueLines(overdueFrame(t, grace.Add(time.Millisecond), true, row)); len(got) != 1 {
+		t.Fatalf("past its grace is overdue: %q", got)
 	}
-	if got := overdueLines(overdueFrame(t, overdueAt.Add(-time.Millisecond), true, row)); len(got) != 0 {
-		t.Fatalf("1ms early is not due: %q", got)
+	if got := overdueLines(overdueFrame(t, grace, true, row)); len(got) != 0 {
+		t.Fatalf("inside its grace is not overdue: %q", got)
+	}
+}
+
+func TestWatchPauseUnderAHoldIsNotOverdue(t *testing.T) {
+	row := pausedRow("20261124-081500-4c1a", overdueAt, "")
+	now := overdueAt.Add(2 * time.Hour)
+	lifted := func(ago time.Duration) string {
+		return fmt.Sprintf(`{"on":false,"at":%d}`, now.Add(-ago).UnixMilli())
+	}
+	for name, tc := range map[string]struct {
+		hold string
+		want int
+	}{
+		"held":              {`{"global":{"on":true}}`, 0},
+		"its repo held":     {`{"repos":{"acme-app":{"on":true}}}`, 0},
+		"another repo held": {`{"repos":{"acme-web":{"on":true}}}`, 1},
+		"lifted 5m ago":     {`{"global":` + lifted(5*time.Minute) + `}`, 0},
+		"its repo's, 5m":    {`{"repos":{"acme-app":` + lifted(5*time.Minute) + `}}`, 0},
+		"lifted 20m ago":    {`{"global":` + lifted(20*time.Minute) + `}`, 1},
+		"lifted before it":  {`{"global":` + lifted(3*time.Hour) + `}`, 1},
+	} {
+		if got := overdueLines(heldOverdueFrame(t, now, true, tc.hold, row)); len(got) != tc.want {
+			t.Errorf("%s: %q, want %d", name, got, tc.want)
+		}
 	}
 }
 
@@ -83,7 +118,7 @@ func TestWatchOverduePauseSaysNothingElse(t *testing.T) {
 func TestWatchOverduePauseNamesTheWidenedEnding(t *testing.T) {
 	a := pausedRow("20261124-081500-4c1a", overdueAt, "")
 	b := pausedRow("20261124-091500-4c1a", overdueAt, "")
-	got := overdueLines(overdueFrame(t, overdueAt.Add(time.Minute), true, a, b))
+	got := overdueLines(overdueFrame(t, overdueAt.Add(16*time.Minute), true, a, b))
 	if len(got) != 2 {
 		t.Fatalf("got %q", got)
 	}

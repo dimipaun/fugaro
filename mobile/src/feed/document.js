@@ -171,6 +171,9 @@ const TOTAL_FIELDS = Object.freeze([
   'kill',
   'runs',
   'run_hours',
+  // A hold on new runs: accepted without a look inside and read by nothing, so
+  // a member a newer writer adds costs no document.
+  'hold',
 ]);
 
 const REPO_FIELDS = Object.freeze([
@@ -185,6 +188,7 @@ const REPO_FIELDS = Object.freeze([
   'percent',
   'burn',
   'kill',
+  'hold',
 ]);
 
 const BURN_FIELDS = Object.freeze(['known', 'usd_per_min', 'fast']);

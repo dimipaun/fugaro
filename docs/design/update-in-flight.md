@@ -320,6 +320,11 @@ them (F36), and the run the orchestrator resumes it with reads `pause.json`, che
 checkpoint and enters the stage the paused run was in (PR5) — so the pause spans the update the
 way a running run does, on either release.
 
+**A hold on new runs.** The update never sets or lifts one (`fugaro project hold`), and a running run
+never reads one. A paused run cannot resume under a hold, and the credentials service's image stays
+where it is while one waits. The update then prints the command that lifts the hold: lift it, let the
+paused runs finish and run `fugaro update` again.
+
 ## The rename of 0.53.0: what each side meets
 
 A 0.52 and a 0.53 binary each refuse the other's key names, and each refuses the

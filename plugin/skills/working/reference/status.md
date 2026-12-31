@@ -55,7 +55,9 @@ It shows the mode (`observe` or `enforce`), the caps, today's counters (UTC), th
 
 In a project that has published a project policy (`config/policy/shared`), the ceiling every enrolled repository's runs read is that node, not the copy in a repository's job environment: `fugaro doctor --all` says whether one is published, and `fugaro project policy show` prints it. Raising it is the user's decision too, so re-running `fugaro update` is not the fix for a cap the policy carries.
 
-Mention a kill switch that is on, a cap close to its limit, or no headroom. Changing any of it belongs to the user (a budget admin), and so does a ceiling the published policy carries — one policy publish for every enrolled repository, rather than a re-converge per repository. You never run those commands; if the user asks how, show them this and let them run it in their own terminal window, not through the agent:
+Mention a hold on new runs, with who set it and until when. Set or lift one (`fugaro project hold`) only when the user asks.
+
+Mention a kill switch that is on, a cap close to its limit, or no headroom. Changing any of these belongs to the user (a budget admin), and so does a ceiling the published policy carries — one policy publish for every enrolled repository, rather than a re-converge per repository. You never run those commands; if the user asks how, show them this and let them run it in their own terminal window, not through the agent:
 
 ```bash user-runs
 fugaro budget set --repo <owner/name> --daily <usd>

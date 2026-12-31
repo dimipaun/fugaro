@@ -53,6 +53,9 @@ func (l *orchestratorLadderLauncher) LaunchLadder(ctx context.Context, req orche
 	} else if prior != nil {
 		return nil
 	}
+	if ctx, err = fresh.clearHold(ctx, w.Repo, planTask, req.RunID); err != nil {
+		return followUpBusy(err)
+	}
 	if req.Recipe == orchestrator.RecipeMergeJudge {
 		return l.judge(ctx, req, slug)
 	}

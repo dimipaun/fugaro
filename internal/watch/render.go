@@ -247,6 +247,9 @@ func Render(v View, o RenderOptions) Frame {
 	if k := v.Project.Kill; k.On {
 		top = append(top, r.line(seg{killText(k, r.g.warn, "PROJECT KILLED"), cBanner}))
 	}
+	for _, l := range v.HoldLines() {
+		top = append(top, r.line(seg{l, cWarn}))
+	}
 
 	if tier >= 2 && !o.Help {
 		top = append(top, r.colHeader(tier, table.runW))
@@ -329,11 +332,14 @@ func Render(v View, o RenderOptions) Frame {
 
 	// A terminal too short for the header, a body of three rows and the footer
 	// would have the renderer cut the top lines, exactly the connection line
-	// and the project kill banner: pin those first and drop the rest.
+	// and the kill and hold banners: pin those first and drop the rest.
 	if o.Height > 0 && o.Height < len(top)+len(foot)+3 {
 		pinned := []string{top[1]}
 		if k := v.Project.Kill; k.On {
 			pinned = append(pinned, r.line(seg{killText(k, r.g.warn, "PROJECT KILLED"), cBanner}))
+		}
+		for _, l := range v.HoldLines() {
+			pinned = append(pinned, r.line(seg{l, cWarn}))
 		}
 		pinned = append(pinned, foot...)
 		pinned = append(pinned, r.line(seg{fmt.Sprintf("terminal too short (%d rows): enlarge it for the full view", o.Height), cFaint}))

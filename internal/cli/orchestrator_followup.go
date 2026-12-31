@@ -60,6 +60,9 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	} else if started {
 		return nil
 	}
+	if ctx, err = l.clearHold(ctx, req.Spec.Repo, req.Spec.PlanTask, req.RunID); err != nil {
+		return followUpBusy(err)
+	}
 	l.chain, err = resolvePR(ctx, l.env, req.Spec.Repo, slug, req.Spec.PR, req.RunID, false, l.stderr)
 	if err != nil {
 		var ee *ExitError

@@ -646,6 +646,8 @@ type Starter struct {
 	// Upstream reads what an item's context and publications_from build on; a
 	// starter without it starts no item that carries either.
 	Upstream UpstreamRead
+	// ClearSince is Tick.ClearSince.
+	ClearSince func(repo string) time.Time
 	// unpinned is the stalled step's: a follow-up's task carries no context,
 	// so there is nothing for its intent to record.
 	unpinned bool
@@ -852,7 +854,7 @@ func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID
 		return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpRefused.Error()+": "))}, now)
 	}
 	if errors.Is(err, ErrFollowUpBusy) {
-		if it, ok := openIntentOf(s, spec.ItemID); ok && now.Sub(it.At) >= followUpBusyLimit {
+		if it, ok := openIntentOf(s, spec.ItemID); ok && now.Sub(waitedSince(d.ClearSince, it.At, spec.Repo)) >= followUpBusyLimit {
 			return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: "the follow-up could not start for 24h: " + safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpBusy.Error()+": "))}, now)
 		}
 	}

@@ -547,6 +547,8 @@ func (l *orchestratorPauseLauncher) resume(ctx context.Context, req orchestrator
 	switch {
 	case errors.As(err, &going):
 		return "", orchestrator.ErrPauseLeft
+	case isLaunchHold(err):
+		return "", pauseOnHold(err)
 	case err != nil:
 		return "", err
 	case started:
@@ -579,11 +581,18 @@ func (l *orchestratorPauseLauncher) resume(ctx context.Context, req orchestrator
 	if errors.As(err, &going) {
 		return "", orchestrator.ErrPauseLeft
 	}
+	if isLaunchHold(err) {
+		return "", pauseOnHold(err)
+	}
 	if err != nil {
 		return "", err
 	}
 	return res.RunID, nil
 }
+
+// pauseOnHold leaves the pause with no back-off (resumeTries.note), so that it
+// resumes on the first tick after the hold.
+func pauseOnHold(err error) error { return fmt.Errorf("%w: %w", orchestrator.ErrPauseLeft, err) }
 
 // resumeEnv is the environment the resumed run is launched on: the daemon's own
 // clients and config, with the one launch's own two fields — the identity the

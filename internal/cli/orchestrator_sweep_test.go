@@ -112,19 +112,23 @@ func TestRunDeadline(t *testing.T) {
 		l     *runstore.Launch
 		rec   *runstore.Record
 		pause *runstore.PauseNode
+		clear time.Time
 		want  time.Duration
 	}{
-		"its own limit":        {launch, rec(5 * time.Hour), nil, 5 * time.Hour},
-		"no record":            {launch, nil, nil, unrecordedRunLimit},
-		"no deadline recorded": {nil, &runstore.Record{StartedAt: at}, nil, unrecordedRunLimit},
-		"a forged one":         {launch, rec(1000 * time.Hour), nil, backend.MaxRunTime + backend.TaskTimeoutSlack},
-		"paused":               {launch, rec(2 * time.Hour), resume, 12 * time.Hour},
+		"its own limit":              {launch, rec(5 * time.Hour), nil, time.Time{}, 5 * time.Hour},
+		"no record":                  {launch, nil, nil, time.Time{}, unrecordedRunLimit},
+		"no deadline recorded":       {nil, &runstore.Record{StartedAt: at}, nil, time.Time{}, unrecordedRunLimit},
+		"a forged one":               {launch, rec(1000 * time.Hour), nil, time.Time{}, backend.MaxRunTime + backend.TaskTimeoutSlack},
+		"paused":                     {launch, rec(2 * time.Hour), resume, time.Time{}, 12 * time.Hour},
+		"paused, held past it":       {launch, rec(3 * time.Hour), resume, at.Add(20 * time.Hour), 23 * time.Hour},
+		"paused, a hold before it":   {launch, rec(3 * time.Hour), resume, at.Add(9 * time.Hour), 13 * time.Hour},
+		"in progress through a hold": {launch, rec(3 * time.Hour), nil, at.Add(20 * time.Hour), 3 * time.Hour},
 	} {
-		if got := runDeadline(c.l, c.rec, c.pause); !got.Equal(at.Add(c.want)) {
+		if got := runDeadline(c.l, c.rec, c.pause, c.clear); !got.Equal(at.Add(c.want)) {
 			t.Errorf("%s: %s, want %s", name, got.Sub(at), c.want)
 		}
 	}
-	if !runDeadline(nil, nil, nil).IsZero() {
+	if !runDeadline(nil, nil, nil, at).IsZero() {
 		t.Error("a run nothing shows started has a deadline")
 	}
 }

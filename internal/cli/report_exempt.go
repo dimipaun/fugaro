@@ -78,6 +78,7 @@ var reporterCommands = map[string]string{
 	// publish and the repository's own root, and prints each as a step of its
 	// run rather than one row by hand — which is what keeps its siblings,
 	// whose write is one row each, in exemptAnswers below.
+	"project hold":        "project-hold",
 	"project lease break": "project-lease-break",
 	"project repos add":   "project-repos-add",
 	"reaper":              "reaper",

@@ -1451,6 +1451,9 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 // is asked about (D558): a follow-up, a review, a retry and every attempt of
 // a batch pass false, and the hook then does not run at all.
 func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string, spec *task.Spec, reused, plan bool, warn io.Writer, skipBudget bool) (launchResult, error) {
+	if err := env.holdGateNewRun(ctx, slug, spec); err != nil {
+		return launchResult{}, err
+	}
 	// The repository's own document for this whole launch, resolved once
 	// before any of it: where the working tree cannot give a fugaro.yaml, the
 	// gates below and the job the launch runs on are judged by the document at
@@ -1756,8 +1759,10 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 			return launchResult{}, err
 		}
 	}
+	// Not ctx itself: the challenger below is a launch of its own.
+	cleared := withHoldClear(ctx, slug)
 	if o.retry == "" {
-		if err := createTask(ctx, env, s, spec, warn); err != nil {
+		if err := createTask(cleared, env, s, spec, warn); err != nil {
 			return launchResult{}, err
 		}
 		if !reused {
@@ -1772,7 +1777,7 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	}
 	chooses := runnerChooses(ctx, spec)
 	fmt.Fprintln(warn, recipeLine(spec, chooses))
-	res, err := launchRun(ctx, env, slug, spec, time.Now())
+	res, err := launchRun(cleared, env, slug, spec, time.Now())
 	if err != nil {
 		return launchResult{}, err
 	}
@@ -3150,6 +3155,9 @@ func runAttempts(cmd *cobra.Command, env *cloudEnv, o *runOptions, text string, 
 	if err != nil {
 		return err
 	}
+	if err := env.holdGateOf(ctx, plan.slug, plan.repo); err != nil {
+		return err
+	}
 	// The duplicate guard, before the backend listing and the budget read
 	// below, for the reason the plan is resolved there too: a batch of a task
 	// that is already being worked on is exactly the second run the guard
@@ -3309,6 +3317,11 @@ func runChangeSet(ctx context.Context, cmd *cobra.Command, env *cloudEnv, o *run
 		spec.ChangeSet = &task.ChangeSet{ID: set.ID, Members: slices.Clone(set.Members)}
 		if err := spec.Validate(); err != nil {
 			return userErr("%v", err)
+		}
+	}
+	for i, plan := range plans {
+		if err := env.holdGateOf(ctx, slugs[i], plan.repo); err != nil {
+			return err
 		}
 	}
 	// The whole set is judged before any of it starts: a member whose task is
@@ -4759,6 +4772,9 @@ var errDifferentTask = errors.New("already holds a different task")
 
 // createTask stores task.json once. A repeated run ID must repeat its task.
 func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *task.Spec, warn io.Writer) error {
+	if err := env.holdGateNewRun(ctx, s.Slug(), spec); err != nil {
+		return err
+	}
 	// The one place every launch stores its task: a run with no title is listed
 	// by "-" in watch, ls and the console, which the repository's hard rule
 	// forbids, so it is refused here whatever path built the spec.
@@ -5736,6 +5752,9 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		}
 		return done(l, "already-launched")
 	}
+	if err := env.holdGateOf(ctx, slug, spec.Repo); err != nil {
+		return res, err
+	}
 	if cancelled, err := s.CancelRequested(ctx); err != nil {
 		return res, remote(err)
 	} else if cancelled {
@@ -6645,6 +6664,8 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 				return credsvc.SlipGrantResponse{}, &multiplePoolsError{pools: e.Pools}
 			case e.Error == credsvc.ErrorNoPool:
 				return credsvc.SlipGrantResponse{}, &noPoolError{oneLine(e.Message)}
+			case e.Error == identitywire.LaunchHeld:
+				return credsvc.SlipGrantResponse{}, heldByService()
 			// An older service's strict decode refuses pool_required with this line.
 			case req.PoolRequired && e.Error == credsvc.ErrorRequestRefused && strings.Contains(e.Message, "this route's fields"):
 				return credsvc.SlipGrantResponse{}, fmt.Errorf("%w: it does not read pool_required", errSlipRouteAbsent)
@@ -6832,9 +6853,14 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	// without the diagnose model's source and its selector. A resume's sources
 	// are not judged. A spent context would fail the second ask for a reason
 	// that hides the first.
-	if err != nil && sctx.Err() == nil && spec.Resumes == "" && len(needed) < len(req.Sources) {
+	held := new(*orchestrator.LaunchHeld)
+	if err != nil && !errors.As(err, held) && sctx.Err() == nil && spec.Resumes == "" && len(needed) < len(req.Sources) {
 		req.Sources = needed
 		ans, err = slipGrant(sctx, serviceURL, req)
+	}
+	// Never a warning, unlike the failures below: the run must not start.
+	if errors.As(err, held) {
+		return nil, err
 	}
 	if err != nil && sctx.Err() == nil && spec.Resumes == "" && !errors.Is(err, errSlipRouteAbsent) {
 		// A change published since this launch read its config: asked once more over

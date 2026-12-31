@@ -359,6 +359,16 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted, err.Error())
 		return
 	}
+	held, err := s.launchHeld(ctx, req.Slug, req.Run, req.Resumes)
+	if err != nil {
+		s.log.Error("credsvc: the holds could not be judged for a ticket's ask", "repository", req.Slug, "error", err)
+		s.refuseTicket(ctx, w, caller, StatusUnavailable, ErrorStateUnavailable, ErrorStateUnavailable, holdUnread)
+		return
+	}
+	if held {
+		s.refuseTicket(ctx, w, caller, StatusUnavailable, identitywire.LaunchHeld, ErrorStateUnavailable, identitywire.LaunchHeldMessage)
+		return
+	}
 	if local {
 		why, err := s.localRunRefusal(ctx, sc, req.Slug, repo)
 		if err != nil {

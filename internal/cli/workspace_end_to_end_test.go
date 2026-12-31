@@ -892,6 +892,7 @@ func e2eBaseConfig(s *e2eService, side *e2eSide, db *rtdb.Client) credsvc.Config
 		Policy:          credsvc.RTDBPolicy{DB: db},
 		State:           &creds.RTDBStore{DB: db},
 		Kills:           credsvc.RTDBKills{DB: db},
+		Holds:           credsvc.RTDBHolds{DB: db},
 		DB:              db,
 		Probes:          db,
 		Signs:           db,

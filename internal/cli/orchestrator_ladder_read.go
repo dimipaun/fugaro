@@ -99,6 +99,11 @@ func (r orchestratorLadderReader) LadderFacts(ctx context.Context, item orchestr
 		slices.ContainsFunc(rows, func(x runview.Row) bool { return x.Status == runview.StatusError }) {
 		return unread, nil
 	}
+	elapsed := now.Sub(spend.started)
+	if r.clearSince != nil {
+		// Or a rung held past the ceiling would be skipped, and a person asked.
+		elapsed = min(elapsed, now.Sub(r.clearSince(repo)))
+	}
 	ladders, _, err := r.entry(ctx, orchestrator.EntryID(item.ID, "ladder-r2"))
 	if err != nil {
 		return unread, err
@@ -107,7 +112,7 @@ func (r orchestratorLadderReader) LadderFacts(ctx context.Context, item orchestr
 		Read:    true,
 		PROpen:  info.State == gitprov.PROpen,
 		HeadSHA: info.HeadSHA,
-		Elapsed: max(0, now.Sub(spend.started)),
+		Elapsed: max(0, elapsed),
 		CostUSD: spend.cost,
 	}
 	// A review going is left out of the rows, and shows only in their state.

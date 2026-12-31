@@ -366,6 +366,7 @@ func (w *chainWorld) answers() {
 		Policy:          pjPolicy{inner: credsvc.RTDBPolicy{DB: w.db}, repos: []string{chainCanonical(t, chainProviderA, chainAppRepo), chainCanonical(t, chainProviderB, chainOtherRepo)}},
 		State:           &creds.RTDBStore{DB: w.db},
 		Kills:           credsvc.RTDBKills{DB: w.db},
+		Holds:           credsvc.RTDBHolds{DB: w.db},
 		DB:              w.db,
 		Probes:          w.db,
 		Signs:           w.db,
