@@ -439,7 +439,7 @@ func TestConfigPublishManagedRefusesAnExecutableChangeTheOwnerDidNotName(t *test
 	if err == nil {
 		t.Fatal("a layer that changes what runs as shell was published in a coding agent's session")
 	}
-	if !strings.Contains(err.Error(), "shell") {
+	if !strings.Contains(err.Error(), "commands, image steps or env") {
 		t.Errorf("the refusal does not name what the change would run: %v", err)
 	}
 	if strings.Contains(err.Error(), "--executable-changes") || strings.Contains(err.Error(), "your own terminal") {
@@ -467,7 +467,7 @@ func TestConfigPublishManagedRefusesAnExecutableChangeTheSessionNamed(t *testing
 	if err == nil {
 		t.Fatalf("--executable-changes admitted a change to what runs as shell in a coding agent's session: %q", out)
 	}
-	if !strings.Contains(err.Error(), "shell") {
+	if !strings.Contains(err.Error(), "commands, image steps or env") {
 		t.Errorf("the refusal does not name what the change would run: %v", err)
 	}
 	if strings.Contains(err.Error(), "--executable-changes") || strings.Contains(err.Error(), "your own terminal") {
@@ -1835,8 +1835,8 @@ func TestManagedPublishRefusesProjectPreflightChange(t *testing.T) {
 		publishedLayer(t, r.cloudFixture, minimalAnchored)
 		path := layerFile(t, minimalAnchored+"preflight: [sh probe.sh]\n")
 		_, _, err := execute(t, append(append([]string{"config", "publish"}, flags...), path)...)
-		if err == nil || !strings.Contains(err.Error(), "runs as shell") || !strings.Contains(err.Error(), "preflight") {
-			t.Errorf("%v: err = %v, want a refusal naming preflight as shell", flags, err)
+		if err == nil || !strings.Contains(err.Error(), "commands, image steps or env") || !strings.Contains(err.Error(), "preflight") {
+			t.Errorf("%v: err = %v, want a refusal naming preflight", flags, err)
 		}
 		if got := bucketText(t, r.cloudFixture, config.ReposKey); got != minimalAnchored {
 			t.Errorf("%v: the published layer moved: %q", flags, got)

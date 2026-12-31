@@ -1305,6 +1305,7 @@ probe account carries predefined grants only).
 | 1730 | **An engine set on 0.44.0 to 0.48.0 reaches the node with its models** ([`docs/engines-one-home/`](engines-one-home/implementation-plan.md), its **Check 1730** and task **CK1**, U1; #6790): after the release carrying it, `fugaro update` on project `fugaro` ends with no policy error and names each engine it moved, `fugaro engines list` shows every moved engine that had a model or `extends`, and a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort | See "Check 1730" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: two updates and one read. **OWNER-RUN, PASSED 2026-12-27.** |
 | 1750 | **`engines use --none` clears the default, and a removed engine leaves the published policy** ([`docs/engines-default/`](engines-default/implementation-plan.md), its **Check 1750** and task **CK1**): after 0.50.0 and `fugaro update` on project `fugaro`, `fugaro engines rm` is refused while the default names the engine, `fugaro engines use --none` clears it, the next `fugaro update` names the removal, and a second one publishes no policy | See "Check 1750" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: four updates on one engine made for the check. **OWNER-RUN, PASSED 2026-12-27.** |
 | 1760 | **A run picks the cheaper model of a coder's list, and its follow-up keeps it** ([`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md), its **Check 1760**, U1): after `brew upgrade` to the release carrying it, the record's `model_choices.coder` names the cheaper model with both estimates, then `kept` | See "Check 1760" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two small paid runs, $5 each at most. **OWNER-RUN, PASSED 2026-12-27.** |
+| 1860 | **A plain `env:` value reaches a run's build command** ([plain env spec](superpowers/specs/2026-12-30-plain-env-design.md), #7549): after the release carrying it, `fugaro update` and the job image's rebuild | See "Check 1860" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small paid run. **OWNER-RUN, NOT RUN.** |
 | 1840 | **A senior review loads the skill its craft lists** ([`docs/craft-skills/`](craft-skills/implementation-plan.md), its **Check 1840**, task **O1**; U1 to U3): with `edge-review` listed on `senior-review`, the `review` stage loads it, changes no file and returns a verdict | See "Check 1840" below; **you** run it, at your own terminal, on EdgeServer, which is on **`belong`**: the one exception to "never `belong`", by plan **O1**; **no script**, and **no agent runs any step of it** | One paid run, capped by the project's per-run cap: check it with `fugaro budget show` first. **OWNER-RUN, NOT RUN.** |
 | 1831 | **A dependent item starts while its upstream runs, and says when its version is superseded** ([`docs/early-publish/`](early-publish/implementation-plan.md), its **Check 1831**, U2): on the live daemon, B starts on A's early version, shows the note after A publishes another, and the bump takes the released version | See "Check 1831" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two paid runs and a bump. **OWNER-RUN, NOT RUN.** |
 | 1830 | **A run publishes while its agent works** ([`docs/early-publish/`](early-publish/implementation-plan.md), its **Check 1830**, U1): a second run starts on the version before the first ends, the secret is in no log or transcript, and the job does not run out of memory | See "Check 1830" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two paid runs. **OWNER-RUN, NOT RUN.** |
@@ -31863,3 +31864,43 @@ rm -f ~/check1840-run.txt /tmp/chk1840-result.json
 ```
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Written from the code and the plan; nobody has rehearsed it.
+
+## Check 1860: a plain `env:` value reaches a run's build command (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [Plain env spec](superpowers/specs/2026-12-30-plain-env-design.md), #7549. **Owner-run**, after `brew upgrade` to the release carrying it, `fugaro update --project sandbox` and the rebuild of the sandbox's job image. It launches **one paid run**.
+
+1. **Set, and launch** on a throwaway branch whose build prints the value. Never merge the run's pull request.
+
+   ```sh
+   cd /Users/dimi/git.lattica/fugarosandbox2 &&
+   git switch main && git pull --ff-only && git switch -c chk1860 &&
+   perl -pi -e 's|build: \["test -f test.js"\]|build: ["test -f test.js", "echo plain=\$PLAIN_ENV_CHECK"]|' fugaro.yaml &&
+   git commit -qm "Check 1860 setup" fugaro.yaml && git push -q -u origin chk1860 &&
+   FUGARO_PROJECT=sandbox fugaro config env set PLAIN_ENV_CHECK=works &&
+   R="$(date -u +%Y%m%d-%H%M%S)-1860" && echo "$R" > ~/check1860-run.txt &&
+   fugaro run --project sandbox --ref chk1860 --run-id "$R" --title "Check 1860 plain env" "Append one line to NOTES.md and commit it. Then run fugaro verify build. Change nothing else."
+   ```
+
+   **FACT:** `set` prints the new value and publishes it, with no `--executable-changes`.
+
+2. **The value in the run**, when `fugaro runs ls --project sandbox` shows it ended.
+
+   ```sh
+   gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1860-run.txt)/transcripts/implement-*.jsonl" | grep -o 'plain=works' | head -1
+   ```
+
+   **FACT:** it prints `plain=works`. **The failure is no output.**
+
+**Passes when** steps 1 and 2 hold. **Record** the run ID.
+
+**Restore.**
+
+```sh
+cd /Users/dimi/git.lattica/fugarosandbox2
+FUGARO_PROJECT=sandbox fugaro config env rm PLAIN_ENV_CHECK
+gh pr close "$(gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1860-run.txt)/result.json" | jq -r .pr.number)" --repo dimipaun/fugarosandbox2 --delete-branch
+git switch main && git branch -D chk1860 && git push origin --delete chk1860
+rm -f ~/check1860-run.txt
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Written from the code; nobody has rehearsed it.

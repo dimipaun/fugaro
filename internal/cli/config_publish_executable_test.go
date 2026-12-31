@@ -403,3 +403,41 @@ func TestExecutableChangesProjectPreflight(t *testing.T) {
 		}
 	}
 }
+
+// A plain value decides where a password is sent and what code a tool loads, so
+// each name has its own line, and an empty value is not an absent one.
+func TestExecutableChangesPlainEnv(t *testing.T) {
+	project := func(env string) *config.ProjectRepos {
+		return parseLayerOrFatal(t, layerPreamble+"env: "+env+"\ntemplates:\n  svc: {}\n")
+	}
+	template := func(env string) *config.ProjectRepos {
+		return parseLayerOrFatal(t, layerPreamble+"templates:\n  svc: { env: "+env+" }\n")
+	}
+	for owner, layer := range map[string]func(string) *config.ProjectRepos{"project": project, "template svc": template} {
+		for _, tc := range []struct {
+			name       string
+			prev, next *config.ProjectRepos
+			want       []string
+		}{
+			{"added", layer("{}"), layer("{ A: v }"), []string{owner + `: env.A: unset -> "v"`}},
+			{"changed", layer("{ A: v, B: b }"), layer("{ A: w, B: b }"), []string{owner + `: env.A: "v" -> "w"`}},
+			{"removed", layer("{ A: v }"), layer("{}"), []string{owner + `: env.A: "v" -> unset`}},
+			{"emptied", layer("{ A: v }"), layer(`{ A: "" }`), []string{owner + `: env.A: "v" -> ""`}},
+			{"added empty", layer("{}"), layer(`{ A: "" }`), []string{owner + `: env.A: unset -> ""`}},
+			{"the same", layer("{ A: v, B: b }"), layer("{ B: b, A: v }"), nil},
+			{"first publish", nil, layer("{ B: b, A: v }"), []string{owner + `: env.A: unset -> "v"`, owner + `: env.B: unset -> "b"`}},
+		} {
+			got, err := executableChanges(tc.prev, tc.next)
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Errorf("%s, %s: executableChanges = %q, %v; want %q", owner, tc.name, got, err, tc.want)
+			}
+		}
+	}
+
+	const templates = "templates:\n  svc: {}\n  other: { env: { A: v } }\ndefault_template: "
+	got, err := executableChanges(parseLayerOrFatal(t, layerPreamble+templates+"svc\n"), parseLayerOrFatal(t, layerPreamble+templates+"other\n"))
+	want := []string{`default_template: "svc" -> "other" (repositories without workflows: now run template other's commands)`}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("default_template switched: executableChanges = %q, %v; want %q", got, err, want)
+	}
+}

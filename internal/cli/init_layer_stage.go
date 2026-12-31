@@ -1160,7 +1160,7 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	}
 	defer b.Close()
 	at := &layerAt{old: p.published, gen: p.gen, exists: p.pubExists}
-	rec := layerRecord{path: p.configPath, lc: p.lc, file: p.path, resolve: s.e.r.o.layerMerge}
+	rec := layerRecord{path: p.configPath, lc: p.lc, file: p.path, resolve: s.e.r.o.layerMerge, env: s.e.r.o.approvedEnv}
 	confirm := func() error { return s.e.r.asking(func() error { return s.confirmWrite(p.lc, env, layerPublishWhat) }) }
 	// After a write the screen keeps what a person must act on (the banner, a
 	// conflict, a failed copy) and the log the rest; a run with no log keeps

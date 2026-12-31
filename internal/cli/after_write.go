@@ -54,6 +54,9 @@ type afterWriteChange struct {
 	// Named is the pools the command line states, published even where the file
 	// already said so (D4960).
 	Named []*namedPool
+	// Env is the plain values the command line states: the publish needs no
+	// --executable-changes for exactly these.
+	Env []envApproval
 }
 
 // afterWriteFunc runs the stages a write owes before the command returns. It

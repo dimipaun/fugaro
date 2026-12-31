@@ -50,6 +50,11 @@ cmd	budget show
 cmd	cancel
 cmd	config
 cmd	config diff
+cmd	config env
+cmd	config env add
+cmd	config env ls
+cmd	config env rm
+cmd	config env set
 cmd	config example
 cmd	config history
 cmd	config init
@@ -587,6 +592,17 @@ flag	config	bool	-h	--help
 flag	config	bool	-v	--verbose
 flag	config diff	bool	-h	--help
 flag	config diff	value		--document
+flag	config env	bool	-h	--help
+flag	config env	bool	-v	--verbose
+flag	config env add	bool	-h	--help
+flag	config env add	value		--template
+flag	config env ls	bool		--json
+flag	config env ls	bool	-h	--help
+flag	config env ls	value		--template
+flag	config env rm	bool	-h	--help
+flag	config env rm	value		--template
+flag	config env set	bool	-h	--help
+flag	config env set	value		--template
 flag	config example	bool	-h	--help
 flag	config history	bool		--json
 flag	config history	bool	-h	--help

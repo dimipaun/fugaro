@@ -242,14 +242,14 @@ func newConfigPublishCmd() *cobra.Command {
 			bucket := "fugaro-runs-" + env.lc.GCPProject
 			_ = localcfg.SaveReposCache(os.Getenv, env.lc.Name, localcfg.SharedCacheEntry{GCPProject: env.lc.GCPProject, Bucket: bucket, Generation: gen, CheckedAt: time.Now(), YAML: string(l.Raw)})
 			fmt.Fprintf(rep.Log(), "published the repo settings of %s to gs://%s/%s (generation %d, sha256 %s)\n", env.lc.Name, bucket, config.ReposKey, gen, l.SHA256)
-			// A template secret is a key a Fugaro one release behind does not
-			// know: it refuses the whole layer and every launch that resolves
+			// A template secret and a plain env: are keys an older Fugaro does
+			// not know: it refuses the whole layer and every launch that resolves
 			// it until it is upgraded, the cost the policy node's own skew
 			// warning names for its members (D4030). Said once, after the
 			// write, as a claim about the layer that now is.
-			if layerDeclaresTemplateSecrets(l) {
+			if layerHoldsSecretsOrEnv(l) {
 				rep.Pause()
-				fmt.Fprintln(cmd.ErrOrStderr(), layerTemplateSecretsSkew)
+				fmt.Fprintln(cmd.ErrOrStderr(), layerSecretsOrEnvSkew)
 				rep.Resume()
 			}
 			// The layer's step ends after the fan-out so its line can say how
@@ -263,7 +263,7 @@ func newConfigPublishCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it")
+	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a template's commands or image steps, the project's preflight, or either's env (they run, or set what runs, in every repository they apply to); a coding agent's session is refused it")
 	addMergeFlags(cmd, &merge)
 	addCloudFlags(cmd, &o)
 	return cmd
@@ -336,18 +336,21 @@ func templateSecretProblems(l *config.ProjectRepos, lc *localcfg.Config) []confi
 	return ps
 }
 
-// layerTemplateSecretsSkew is the one line `fugaro config publish` prints after
-// writing a layer that declares a template secret (D4030): the key is new, so a
-// Fugaro one release behind refuses the layer whole — and every launch and
-// update that resolves it — until it is upgraded, the same cost the policy
-// node's skew warning names for its own members.
-const layerTemplateSecretsSkew = "  warning: this layer declares template secrets, which an older Fugaro refuses: upgrade the CLI before the next launch"
+// layerSecretsOrEnvSkew is the one line `fugaro config publish` prints after
+// writing a layer that holds a template secret (D4030) or a plain env:, the
+// project's or a template's: an older CLI or job image refuses the layer whole —
+// and every launch and update that resolves it — until it is upgraded, the same
+// cost the policy node's skew warning names for its own members.
+const layerSecretsOrEnvSkew = "  warning: these settings hold template secrets or env, which an older Fugaro refuses: upgrade every CLI and let the job images rebuild"
 
-// layerDeclaresTemplateSecrets reports whether any template of l declares a
-// secret: the member whose presence makes the skew line true.
-func layerDeclaresTemplateSecrets(l *config.ProjectRepos) bool {
+// layerHoldsSecretsOrEnv reports whether l holds one of the keys that make the
+// skew line true.
+func layerHoldsSecretsOrEnv(l *config.ProjectRepos) bool {
+	if len(l.Env) > 0 {
+		return true
+	}
 	for _, p := range l.Templates {
-		if len(p.Secrets) > 0 {
+		if len(p.Secrets) > 0 || len(p.Env) > 0 {
 			return true
 		}
 	}
@@ -395,6 +398,9 @@ type layerRecord struct {
 	file string
 	// resolve is --ours and --theirs.
 	resolve configmerge.Resolution
+	// env is the plain values a person typed for this publish: they need no
+	// --executable-changes, and nothing else is let through by them.
+	env []envApproval
 }
 
 // layerPublishTries is how many times a publish merges against a bucket that
@@ -404,7 +410,7 @@ const layerPublishTries = 3
 // errExecutableRefused is publishRepos's refusal of an executable change made
 // without the flag; a caller with no such flag matches it with errors.Is and
 // names the door that has one.
-var errExecutableRefused = userErr("nothing was published: the layer changes commands or image steps (shown above); review them, then run again with --executable-changes")
+var errExecutableRefused = userErr("nothing was published: the layer changes commands, image steps or env (shown above); review them, then run again with --executable-changes")
 
 // publishRepos writes l to config.ReposKey, showing on w what it replaces
 // and every executable change, and only if the object is still the one it
@@ -500,7 +506,10 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 				fmt.Fprintln(w, "  "+pluginwire.Printable(c))
 			}
 			if !executable {
-				return 0, errExecutableRefused
+				left, err := unapprovedChanges(prev, next, rec.env)
+				if err != nil || len(left) > 0 {
+					return 0, errExecutableRefused
+				}
 			}
 		}
 		if confirm != nil && try == 1 {
@@ -761,7 +770,7 @@ func cappedDiffText(a, b string) string {
 // publish`, over the document it uploads, and `fugaro settings set|unset` on the
 // layer file, over the document it edits (layerExecutableGate, G4). A person who
 // reads one of them has read the other, which is what the flag on both asks.
-const executableChangesBanner = "=== EXECUTABLE CHANGES: these run as shell in every repository they apply to ==="
+const executableChangesBanner = "=== EXECUTABLE CHANGES: these run, or set what runs, in every repository they apply to ==="
 
 // executableChanges lists, per template, each executable key
 // (config.ExecutableKeys) whose stored value differs between prev (nil:
@@ -769,7 +778,7 @@ const executableChangesBanner = "=== EXECUTABLE CHANGES: these run as shell in e
 // `template p: commands.test: "old" -> "new"`, plus one line when
 // default_template changes and either template names has an executable
 // setting (decision L7; the owner's ruling on default_template), plus one for
-// the project's own preflight. An error
+// the project's own preflight and one per name of its env:. An error
 // names a config.ExecutableKeys entry executableKeyValues does not know
 // (a landed key missing its case): the caller must refuse the publish,
 // never guess whether it is executable.
@@ -799,6 +808,29 @@ func executableChanges(prev, next *config.ProjectRepos) ([]string, error) {
 		}
 	}
 	var out []string
+	diff := func(owner string, a, b map[string]string) {
+		keys := map[string]bool{}
+		for k := range a {
+			keys[k] = true
+		}
+		for k := range b {
+			keys[k] = true
+		}
+		// An empty env value is a value, so a name that is not there says so.
+		side := func(m map[string]string, k string) string {
+			if _, ok := m[k]; !ok && strings.HasPrefix(k, "env.") {
+				return "unset"
+			}
+			return m[k]
+		}
+		for _, k := range slices.Sorted(maps.Keys(keys)) {
+			if a[k] != b[k] {
+				// Both are already display-ready (strconv.Quote or %q, done
+				// once in executableKeyValues): not quoted again.
+				out = append(out, fmt.Sprintf("%s: %s: %s -> %s", owner, k, side(a, k), side(b, k)))
+			}
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
 		a, err := values(prev, name)
 		if err != nil {
@@ -808,20 +840,7 @@ func executableChanges(prev, next *config.ProjectRepos) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		keys := map[string]bool{}
-		for k := range a {
-			keys[k] = true
-		}
-		for k := range b {
-			keys[k] = true
-		}
-		for _, k := range slices.Sorted(maps.Keys(keys)) {
-			if a[k] != b[k] {
-				// a[k], b[k] are already display-ready (strconv.Quote or
-				// %q, done once in executableKeyValues): not quoted again.
-				out = append(out, fmt.Sprintf("template %s: %s: %s -> %s", name, k, a[k], b[k]))
-			}
-		}
+		diff("template "+name, a, b)
 	}
 	if c := defaultTemplateChange(prev, next); c != "" {
 		out = append(out, c)
@@ -837,7 +856,23 @@ func executableChanges(prev, next *config.ProjectRepos) ([]string, error) {
 	if a, b := list(prev), list(next); a != b {
 		out = append(out, fmt.Sprintf("project: preflight: %s -> %s", a, b))
 	}
+	env := func(l *config.ProjectRepos) map[string]string {
+		out := map[string]string{}
+		if l != nil {
+			plainEnvValues(out, l.Env)
+		}
+		return out
+	}
+	diff("project", env(prev), env(next))
 	return out, nil
+}
+
+// plainEnvValues inserts one label per name of a plain env: map, each value
+// quoted for the banner.
+func plainEnvValues(out, env map[string]string) {
+	for name, v := range env {
+		out["env."+name] = strconv.Quote(v)
+	}
 }
 
 // executableKeyValues inserts into out the display label(s) and value(s)
@@ -898,6 +933,8 @@ func executableKeyValues(out map[string]string, p config.Template, key string) e
 			}
 		}
 		out["publications"] = string(text)
+	case "workflows.*.env":
+		plainEnvValues(out, p.Env)
 	case "workflows.*.image.apt":
 		// %q of the whole list, not of each entry, so a reorder or a step
 		// split into two (or joined into one) is a change.
