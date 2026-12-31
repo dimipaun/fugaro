@@ -496,17 +496,19 @@ func (c ManagedCover) notCoveredSplit(p *Plan, imports []ImportKey) (all, integr
 		// from after as a create is, and the one it removes, read from before
 		// (removed) — while a destroy has nothing in after to read and is
 		// judged on the resource it removes alone.
+		// What both halves answer alike is written once.
+		var created []coverFinding
 		if !destroy {
-			if fs := c.notCoveredResource(rc, declared, imports); len(fs) > 0 {
-				for _, f := range fs {
-					addFinding(rc, f)
-				}
-				continue
+			created = c.notCoveredResource(rc, declared, imports)
+			for _, f := range created {
+				addFinding(rc, f)
 			}
 		}
 		if removes {
 			for _, f := range c.notCoveredResource(c.removed(rc), declared, imports) {
-				addFinding(rc, f)
+				if !slices.Contains(created, f) {
+					addFinding(rc, f)
+				}
 			}
 		}
 	}

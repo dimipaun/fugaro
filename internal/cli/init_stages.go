@@ -214,6 +214,9 @@ type initEngine struct {
 	accessRoster    *accesslib.Node
 	accessInstalled *infra.InstallationOutputs
 	accessTold      map[string]bool
+	// recordedAdmins is the project-scope admins the grants node itself held at
+	// its last read: no flag, local list or migration's own computation.
+	recordedAdmins []string
 
 	// accessLanded is whether the flags' lists are in the node: from then on the
 	// node is the roster, so a change made elsewhere during this run stands.

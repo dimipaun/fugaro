@@ -145,6 +145,64 @@ func TestUpdateAfterEachRemovalCommand(t *testing.T) {
 	}
 }
 
+// TestUpdateGivesANewAdminTheStateBucket: an admin a person granted with `user
+// grant` gets the state bucket from the next update, with no flag. One only this
+// machine's list or the plan names does not, and an agent's session cannot record
+// one.
+func TestUpdateGivesANewAdminTheStateBucket(t *testing.T) {
+	create := grantChange("state", revokeMember, "roles/storage.objectAdmin", "create")
+	grant := []string{"grant", revokeMember, "--role", "admin", "--scope", "project"}
+	for _, managed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "at a terminal", true: "in a session"}[managed], func(t *testing.T) {
+			_, db := userPairRig(t, userPairLists{}, projectGrant(revokeAdmin, accesslib.RoleAdmin))
+			userPairAs(t, revokeAdmin)
+			if out, errOut, err := userCommand(t, grant...); err != nil {
+				t.Fatalf("%v\n%s%s", err, out, errOut)
+			}
+			u, udb := removedPersonRig(t, managed, create)
+			udb.Set(accesslib.PathNode, db.Value(accesslib.PathNode))
+			got, err, applied := removedPersonUpdate(t, u)
+			if !applied || err != nil {
+				t.Fatalf("the update stopped: %v\n%s", err, got)
+			}
+			if !strings.Contains(got+namedLog(t, got), revokeMember) {
+				t.Errorf("the update does not name whom it grants:\n%s", got)
+			}
+		})
+	}
+	for name, role := range map[string]accesslib.Role{"only the plan and the local list name them": "", "recorded as an operator": accesslib.RoleOperator} {
+		t.Run(name, func(t *testing.T) {
+			u, udb := removedPersonRig(t, true, create)
+			lists := []string{revokeAdmin, revokeMember}
+			config := strings.Replace(string(u.configNow(t)), "  operators: "+yamlList([]string{revokeAdmin}), "  operators: "+yamlList(lists), 1)
+			if !strings.Contains(config, yamlList(lists)) {
+				t.Fatalf("the local list was not changed:\n%s", config)
+			}
+			if err := os.WriteFile(u.cfg, []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if role != "" {
+				udb.Set(accesslib.PathNode, accessNodeDoc(projectGrant(revokeAdmin, accesslib.RoleAdmin), projectGrant(revokeMember, role)))
+			}
+			got, err, applied := removedPersonUpdate(t, u)
+			if applied || !strings.Contains(got+namedLog(t, got), "on bucket "+initStateBucket) {
+				t.Errorf("applied %v: %v\n%s", applied, err, got)
+			}
+		})
+	}
+	t.Run("an agent's session records nobody", func(t *testing.T) {
+		_, db := userPairRig(t, userPairLists{}, projectGrant(revokeAdmin, accesslib.RoleAdmin))
+		userPairAs(t, revokeAdmin)
+		agentSession(t)
+		if out, _, err := userCommand(t, grant...); err == nil {
+			t.Errorf("an agent's session granted the admin role:\n%s", out)
+		}
+		if got := userNodeLines(t, db); !slices.Equal(got, []string{revokeAdmin + " (admin) at project"}) {
+			t.Errorf("the refused grant wrote the node: %v", got)
+		}
+	})
+}
+
 // TestUnrecordedRefusalNamesTheRoleStillHeld: somebody the roster still names is
 // revoked, not offboarded.
 func TestUnrecordedRefusalNamesTheRoleStillHeld(t *testing.T) {

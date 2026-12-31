@@ -171,6 +171,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 	if err != nil {
 		return remote(err)
 	}
+	e.recordedAdmins = projectMembers(node, accesslib.RoleAdmin)
 	if !node.Found {
 		// The absent node is two states, and the marker tells them apart
 		// (accesslib.PathMigrated): an installation whose last grant was revoked
@@ -1305,6 +1306,7 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 	if err != nil {
 		return nil, nil, false, remote(err)
 	}
+	e.recordedAdmins = projectMembers(node, accesslib.RoleAdmin)
 	if !node.Found {
 		// Marked, the roster is nobody and is derived like any other; the lists
 		// of an earlier read would grant again what was revoked since.

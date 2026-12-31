@@ -103,6 +103,53 @@ func TestCoversReadTheStoredNameOfADeletedGrant(t *testing.T) {
 	}
 }
 
+// The old half of a replace is read exactly as it is stored: with a new half the
+// managed cover admits, each stored path is still refused.
+func TestManagedCoverReadsAReplacesOldHalfAsStored(t *testing.T) {
+	for typ, rc := range managedKeptFixture {
+		attr, prefix := storedName(typ)
+		if attr == "" {
+			continue
+		}
+		for _, acts := range [][]string{{"delete", "create"}, {"create", "delete"}} {
+			t.Run(typ+", "+acts[0]+" first", func(t *testing.T) {
+				rc.Change.Actions = acts
+				rc.Change.Before = maps.Clone(rc.Change.After)
+				c := managedTestCover()
+				c.Facts.People = []string{"serviceAccount:" + managedAccount}
+				if out := c.NotCovered(managedPlan(rc), nil); len(out) != 0 {
+					t.Fatalf("a replace with short names on both halves is refused: %q", out)
+				}
+				rc.Change.Before[attr] = prefix + str(rc.Change.Before[attr])
+				if out, _ := c.NotCoveredSplit(managedPlan(rc), nil); len(out) != 1 || !strings.Contains(out[0], prefix) {
+					t.Errorf("refusals %q, want one naming %q", out, prefix)
+				}
+			})
+		}
+	}
+}
+
+// Both halves of a replace are judged when the new one has only a warning, and
+// what the two say alike is written once.
+func TestManagedCoverJudgesTheOldHalfBesideAWarning(t *testing.T) {
+	rc := managedKeptFixture["google_storage_bucket_iam_member"]
+	rc.Change.Actions = []string{"delete", "create"}
+	rc.Change.After = maps.Clone(rc.Change.After)
+	rc.Change.Before = maps.Clone(rc.Change.After)
+	rc.Change.After["member"] = "user:unlisted@example.com"
+	rc.Change.Before["bucket"] = "fugaro-other"
+	c := managedTestCover()
+	c.Facts.People = []string{"serviceAccount:" + managedAccount}
+	refused, warned := c.NotCoveredSplit(managedPlan(rc), nil)
+	if len(refused) != 1 || !strings.Contains(refused[0], "fugaro-other") || len(warned) != 1 || !strings.Contains(warned[0], "unlisted") {
+		t.Errorf("refused %q, warned %q; want the old half refused beside the new half's warning", refused, warned)
+	}
+	rc.Change.After = maps.Clone(rc.Change.Before)
+	if out := c.NotCovered(managedPlan(rc), nil); len(out) != 1 {
+		t.Errorf("one reason on both halves gives %q, want it once", out)
+	}
+}
+
 // storedName is the attribute a grant type's read rewrites and the prefix it
 // puts before the name, "" for a type stored as it is configured.
 func storedName(typ string) (attr, prefix string) {
