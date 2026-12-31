@@ -196,12 +196,15 @@ func TestUpdateSkillsCheckExitCode(t *testing.T) {
 // so and writes nothing, anywhere.
 func TestUpdateSkillsOutsideACheckoutSaysSo(t *testing.T) {
 	withVersion(t, "0.2.0")
+	old := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = old })
 	dir := t.TempDir()
 	out, _, err := execute(t, "update-skills", "--dir", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "not in a checkout") {
+	if !strings.Contains(out, "not in a checkout") || !strings.Contains(out, "nothing was installed") || !strings.Contains(out, "fugaro update") {
 		t.Errorf("out = %q", out)
 	}
 	if es, _ := os.ReadDir(dir); len(es) != 0 {

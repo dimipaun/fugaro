@@ -10,9 +10,19 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -107,6 +117,7 @@ func TestSecretsSetTogetherStoresNothingItRefuses(t *testing.T) {
 		"too many lines":       {two, both + "one-more\n", "2 names"},
 		"no lines":             {two, "", "0 lines"},
 		"a bad second value":   {two, togetherUser + "\n " + togetherPass + "\n", "registry-password"},
+		"a huge first value":   {two, strings.Repeat("x", 3*maxSecretBytes) + "\n" + togetherPass + "\n", "registry-username: the value is over"},
 		"an empty value":       {two, "\n" + togetherPass + "\n", "registry-username"},
 		"--repo":               {append(two[:2:2], "--repo", "acme/app"), both, "--repo"},
 		"--allow-data-to":      {append(two[:2:2], "--allow-data-to", "acme/app"), both, "--allow-data-to"},
@@ -188,7 +199,141 @@ func TestSecretsSetTogetherSaysWhatAFailureLeft(t *testing.T) {
 			if doc.Project != "aurora" || doc.Secrets == nil || len(doc.Secrets) != len(*sent)-1 {
 				t.Errorf("the document is %+v, want the %d stored", doc, len(*sent)-1)
 			}
+			if len(err.Error()) > 140 || strings.Contains(err.Error(), "the intake is away") || !strings.Contains(errOut, "the intake is away") {
+				t.Errorf("the cause belongs on the step's line and not on the last one: %v\n%s", err, errOut)
+			}
 			noLeak(t, togetherUser, out, errOut)
+		})
+	}
+}
+
+// togetherIntake is a real HTTP intake behind the fixture's own address, and
+// counts the sign-ins its calls made.
+func togetherIntake(t *testing.T, h http.HandlerFunc) *int {
+	t.Helper()
+	togetherFixture(t, "")
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	signIns := new(int)
+	prev := secretsIntakeIdentity
+	t.Cleanup(func() { secretsIntakeIdentity = prev })
+	secretsIntakeIdentity = func(context.Context, string, string) (personMint, error) {
+		*signIns++
+		return personMint{Token: fakeLauncherToken}, nil
+	}
+	secretsIntakeDo = func(ctx context.Context, _ string, c secretsIntakeCall) error {
+		return secretsIntakeOver(ctx, srv.URL, c)
+	}
+	return signIns
+}
+
+func TestSecretsSetTogetherSignsInOnce(t *testing.T) {
+	signIns := togetherIntake(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(intake.SecretAnswer{ID: "x", Version: "4"})
+	})
+	if _, errOut, err := executeStdin(t, togetherUser+"\n"+togetherPass+"\n", "secrets", "set", "registry-username", "registry-password"); err != nil {
+		t.Fatalf("%v (%s)", err, errOut)
+	}
+	if *signIns != 1 {
+		t.Errorf("%d sign-ins for two stores, want one", *signIns)
+	}
+}
+
+func TestSecretsSetTogetherSaysAnUnansweredStoreMayHaveLanded(t *testing.T) {
+	for name, h := range map[string]http.HandlerFunc{
+		"no answer":       func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+		"a gateway error": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusGatewayTimeout) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			togetherIntake(t, h)
+			_, _, err := executeStdin(t, togetherUser+"\n"+togetherPass+"\n", "secrets", "set", "registry-username", "registry-password")
+			const want = "stored: none; no answer, so maybe stored: registry-username; not tried: registry-password; run the same command again"
+			if err == nil || err.Error() != want {
+				t.Errorf("err = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("stdout is closed") }
+
+func TestSecretsSetTogetherTellsTheStoresFailureOverTheDocuments(t *testing.T) {
+	togetherFixture(t, "registry-password")
+	cmd := NewRootCmd()
+	cmd.SetIn(strings.NewReader(togetherUser + "\n" + togetherPass + "\n"))
+	cmd.SetOut(brokenWriter{})
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"secrets", "set", "registry-username", "registry-password", "--json"})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "failed: registry-password") {
+		t.Errorf("err = %v, want the store's failure", err)
+	}
+}
+
+// Every flag of the command that several names do not take is refused, one
+// added later included.
+func TestSecretsSetTogetherRefusesEveryOtherFlag(t *testing.T) {
+	taken := []string{"config", "project", "gcp-project", "region", "project-wide", "json"}
+	set := func() *cobra.Command {
+		cmd := newSecretsSetCmd()
+		cmd.Flags().String("added-later", "", "")
+		return cmd
+	}
+	set().Flags().VisitAll(func(f *pflag.Flag) {
+		cmd := set()
+		if err := cmd.Flags().Set(f.Name, map[string]string{"bool": "true", "int": "1"}[f.Value.Type()]); err != nil {
+			t.Fatal(err)
+		}
+		err := refuseTogetherFlags(cmd)
+		if slices.Contains(taken, f.Name) {
+			if err != nil {
+				t.Errorf("--%s is refused: %v", f.Name, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "--"+f.Name+" ") {
+			t.Errorf("--%s with several names: %v, want a refusal naming it", f.Name, err)
+		}
+	})
+}
+
+// An intake that answers with the values it was sent is the worst case: none
+// reaches the screen, the document, the error or the log.
+func TestSecretsSetTogetherPrintsNoValue(t *testing.T) {
+	for _, mode := range [][]string{nil, {"--json"}, {"--verbose"}} {
+		t.Run("mode"+strings.Join(mode, ""), func(t *testing.T) {
+			togetherFixture(t, "")
+			state := t.TempDir()
+			t.Setenv("XDG_STATE_HOME", state)
+			secretsIntakeDo = func(_ context.Context, _ string, c secretsIntakeCall) error {
+				req := c.Body.(intake.CreateRequest)
+				if req.Name == "registry-password" {
+					return remote(errors.New("refused " + togetherUser + " " + togetherPass + " " + req.Value))
+				}
+				*c.Out.(*intake.SecretAnswer) = intake.SecretAnswer{ID: "x", Version: "4"}
+				return nil
+			}
+			out, errOut, err := executeStdin(t, togetherUser+"\n"+togetherPass+"\n",
+				append([]string{"secrets", "set", "registry-username", "registry-password"}, mode...)...)
+			if err == nil || !strings.Contains(err.Error(), "failed: registry-password") {
+				t.Fatalf("err = %v, want the store's failure", err)
+			}
+			texts := []string{out, errOut, err.Error()}
+			logs := 0
+			if err := filepath.WalkDir(state, func(p string, d fs.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return err
+				}
+				b, err := os.ReadFile(p)
+				texts, logs = append(texts, string(b)), logs+1
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if logs == 0 || !strings.Contains(strings.Join(texts[3:], ""), "refused") {
+				t.Errorf("the log does not hold the failure, so it proves nothing (%d files)", logs)
+			}
+			noLeak(t, togetherUser, texts...)
+			noLeak(t, togetherPass, texts...)
 		})
 	}
 }

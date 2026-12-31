@@ -130,6 +130,7 @@ import type { SpawnLogWriter } from '../../src/main/spawnlog'
 import { PRODUCTION_KEYRING } from '../../src/main/licence'
 import { LICENCE_KEY_CLI_FLOOR, licenceKeySupported } from '../../src/shared/version'
 import { HALT_REASON } from '../../src/shared/halt'
+import { sanitizeRefusal } from '../../src/shared/sanitize'
 import { IMAGE_TAGS_MAX, IMAGE_TAG_RE, RUNS_LIST_MAX_LIMIT, validateArguments } from '../../src/main/ipc'
 import type { OperationName, ValidatedArguments } from '../../src/main/ipc'
 import { CliSource, LOG_WINDOW_MAX_ENTRIES, MAX_LIVE_FEEDS, createInstallationStore, parseLogEntries } from '../../src/source/cli'
@@ -4290,6 +4291,20 @@ describe('binary resolution', () => {
     expect(cliSentence('')).toBeNull()
     expect(cliSentence('\n')).toBeNull()
     expect(cliSentence('panic: nil map\n')).toBe('panic: nil map')
+  })
+
+  it('joins the older-CLI refusal’s two commands, which a one-line screen would run together', () => {
+    const says = 'This project requires fugaro CLI 0.54.0 or newer, and the current version is 0.53.0'
+    const block = '\n\nTo upgrade:\n  brew upgrade dimipaun/tap/fugaro\n  fugaro update'
+    const joined = `${says}. To upgrade, run: brew upgrade dimipaun/tap/fugaro && fugaro update`
+    expect(cliSentence(`${says}${block}\n`)).toBe(joined)
+    expect(sanitizeRefusal(cliSentence(`${says}${block}\n`))).toMatchObject({ ok: true, text: joined })
+    expect(cliSentence(`${says}${block}\n\nThen run fugaro setup again.\n`)).toBe(
+      `${joined}. Then run fugaro setup again.`,
+    )
+    expect(cliSentence(`Warning: ${says}${block}\nfugaro: no such run\n`)).toBe(
+      `Warning: ${joined}\nfugaro: no such run`,
+    )
   })
 
   itHostRoute('refuses to build a source around a binary whose version cannot be read', async () => {
