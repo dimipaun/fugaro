@@ -601,10 +601,11 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 		// have changed during the run: the report's "was ready" is about it.
 		r.follow.wasReady = !pr.Draft
 	}
-	if rej := r.workflowGuard(ctx); rej != nil {
+	hctx := gitops.ShareHistoryLimit(ctx) // the push's alone: saving the work has its own
+	if rej := r.workflowGuard(hctx); rej != nil {
 		return true, r.endRefused(ctx, rej, n, records)
 	}
-	err = r.push(ctx, r.rec.HeadSHA, func() error { return r.repo.PushExisting(ctx, branch, r.rec.HeadSHA, r.follow.startSHA) })
+	err = r.push(hctx, r.rec.HeadSHA, func() error { return r.repo.PushExisting(hctx, branch, r.rec.HeadSHA, r.follow.startSHA) })
 	if errors.Is(err, errCancelNow) {
 		r.endCancelNow(ctx, records)
 		return true, nil

@@ -49,6 +49,8 @@ type OrchestratorSnapshot struct {
 	ApprovedBy map[string]string
 	// Unapproved is how many items wait for a person's approval.
 	Unapproved int
+	// ApproveCommand lists them: the reader's own flags are in it.
+	ApproveCommand string
 	// Unreadable says a node is there that this release cannot decode.
 	Unreadable bool
 }
@@ -162,7 +164,8 @@ type OrchestratorLine struct {
 	// Waiting is the held and the overdue items.
 	Waiting []OrchestratorWaiting
 	// Unapproved is how many items wait for a person's approval.
-	Unapproved int
+	Unapproved     int
+	ApproveCommand string
 	// LastError is the daemon's last error, whatever the state.
 	LastError string
 }
@@ -202,7 +205,7 @@ func orchestratorLine(project string, s *OrchestratorSnapshot, now time.Time) *O
 		return nil
 	}
 	h := s.Health
-	l := &OrchestratorLine{State: OrchHealthy, Counts: h.Counts, Unapproved: s.Unapproved, LastError: field(h.LastError)}
+	l := &OrchestratorLine{State: OrchHealthy, Counts: h.Counts, Unapproved: s.Unapproved, ApproveCommand: s.ApproveCommand, LastError: field(h.LastError)}
 	listed := map[string]bool{}
 	for _, it := range h.NeedsPerson {
 		listed[it.ID] = true
@@ -332,7 +335,7 @@ func (l *OrchestratorLine) waitingLines() []string {
 		}
 	}
 	if l.Unapproved > 0 {
-		out = append(out, fmt.Sprintf("  %-9s  %d waiting for approval: fugaro orchestrator approve", "approve", l.Unapproved))
+		out = append(out, fmt.Sprintf("  %-9s  %d waiting for approval: %s", "approve", l.Unapproved, l.ApproveCommand))
 	}
 	for _, by := range holders {
 		what := "waiting on " + by

@@ -1141,7 +1141,7 @@ func TestRunPRMaxParallel(t *testing.T) {
 	f := newCloudFixture(t) // max_parallel: 2
 	seedRoot(t, f, rootID, time.Now().Add(-time.Hour))
 	for _, id := range []string{wallRunIDAt(0, "000100", "1111"), wallRunIDAt(0, "000200", "2222")} {
-		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", id, "task"); err != nil {
+		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", id, "task "+id); err != nil {
 			t.Fatal(err)
 		}
 	}

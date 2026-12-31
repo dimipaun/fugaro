@@ -141,11 +141,11 @@ func approvedIssues(ctx context.Context, after orchestrator.State, p orchestrato
 			if !ok || w.External == "" {
 				continue
 			}
-			block, err := issueApprovalBlock(ctx, w)
+			read, err := issueForApproval(ctx, w)
 			if err != nil {
 				return "", err
 			}
-			b.WriteString(block)
+			b.WriteString(issueFenceText(w.External, read, w.BodySHA256))
 		}
 	}
 	return b.String(), nil
@@ -173,27 +173,27 @@ func approvalItemIDs(op orchestrator.Op) []string {
 	return nil
 }
 
-// issueApprovalBlock is one issue item as the approver reads it, or the refusal
+// issueForApproval is one issue item as the approver reads it, or the refusal
 // that stands in its place. Nothing is written on any of these paths: the read
 // is before the write, so a refusal here leaves the node as it was.
-func issueApprovalBlock(ctx context.Context, w orchestrator.WorkItem) (string, error) {
+func issueForApproval(ctx context.Context, w orchestrator.WorkItem) (issueReadDoc, error) {
 	repo, number, ok := parseExternalIssue(w.External)
 	if !ok {
-		return "", userErr("nothing was written: the item %s carries the external id %s, which is not the github:<owner>/<repo>#<n> id this release reads: re-sync the item from its issue, then approve it", safetext.Field(w.ID), safetext.Field(w.External))
+		return issueReadDoc{}, userErr("nothing was written: the item %s carries the external id %s, which is not the github:<owner>/<repo>#<n> id this release reads: re-sync the item from its issue, then approve it", safetext.Field(w.ID), safetext.Field(w.External))
 	}
 	read, err := readIssueForApproval(ctx, w.External, repo, number)
 	if err != nil {
-		return "", err
+		return issueReadDoc{}, err
 	}
 	sum := issueBodySHA256(read.Body)
 	switch {
 	case w.BodySHA256 == "":
-		return "", userErr("nothing was written: the item %s came from the issue %s and pins no body hash, so there is nothing the issue can be checked against: re-sync the item from the issue, then approve it", safetext.Field(w.ID), safetext.Field(w.External))
+		return issueReadDoc{}, userErr("nothing was written: the item %s came from the issue %s and pins no body hash, so there is nothing the issue can be checked against: re-sync the item from the issue, then approve it", safetext.Field(w.ID), safetext.Field(w.External))
 	case sum != w.BodySHA256:
-		return "", userErr("nothing was written: the issue %s has changed since the item %s was ingested from it (its body hashes to %s now, and the item pins %s), so approving the item would approve what the issue no longer says: re-sync the item from the issue, then approve it",
+		return issueReadDoc{}, userErr("nothing was written: the issue %s has changed since the item %s was ingested from it (its body hashes to %s now, and the item pins %s), so approving the item would approve what the issue no longer says: re-sync the item from the issue, then approve it",
 			safetext.Field(w.External), safetext.Field(w.ID), sum, safetext.Field(w.BodySHA256))
 	}
-	return issueFenceText(w.External, read, sum), nil
+	return read, nil
 }
 
 // readIssueForApproval runs the one `gh` subcommand this file spawns and reads

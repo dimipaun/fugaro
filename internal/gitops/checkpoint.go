@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -302,6 +303,33 @@ func (r *Repo) readTrueHistory(ctx context.Context, out *bytes.Buffer, args ...s
 // cannot use up a stage; tests shorten it.
 var historyFetchTimeout = 2 * time.Minute
 
+// historyLimitKey holds what is left of a push's historyFetchTimeout.
+type historyLimitKey struct{}
+
+// ShareHistoryLimit gives every call under ctx one historyFetchTimeout for all
+// their fetches of missing history, instead of one each. Once it is spent, a
+// call that lacks history fails at once.
+func ShareHistoryLimit(ctx context.Context) context.Context {
+	if ctx.Value(historyLimitKey{}) != nil {
+		return ctx
+	}
+	left := new(atomic.Int64)
+	left.Store(int64(historyFetchTimeout))
+	return context.WithValue(ctx, historyLimitKey{}, left)
+}
+
+// fetchMissing is one fetch of withHistory's, on what ctx's limit has left.
+func (r *Repo) fetchMissing(ctx context.Context, depth []string) error {
+	left := ctx.Value(historyLimitKey{}).(*atomic.Int64)
+	began := time.Now()
+	defer func() { left.Add(-int64(time.Since(began))) }()
+	fctx, cancel := context.WithTimeout(ctx, time.Duration(left.Load()))
+	defer cancel()
+	_, err := r.git(fctx, slices.Concat([]string{"fetch", "--quiet"}, depth,
+		[]string{"--refmap=", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "origin", "HEAD"})...)
+	return err
+}
+
 // missingCommit is how git, whatever its language, names a commit it lacks.
 const missingCommit = "Could not read "
 
@@ -317,11 +345,9 @@ func (r *Repo) withHistory(ctx context.Context, run func() error) error {
 	if shallow, serr := r.git(ctx, "rev-parse", "--is-shallow-repository"); serr != nil || shallow != "true" {
 		return err
 	}
-	fctx, cancel := context.WithTimeout(ctx, historyFetchTimeout)
-	defer cancel()
+	ctx = ShareHistoryLimit(ctx)
 	for _, depth := range [][]string{nil, {"--unshallow"}} {
-		args := slices.Concat([]string{"fetch", "--quiet"}, depth, []string{"--refmap=", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "origin", "HEAD"})
-		if _, ferr := r.git(fctx, args...); ferr != nil {
+		if ferr := r.fetchMissing(ctx, depth); ferr != nil {
 			return fmt.Errorf("%w; fetching the history the checkout lacks: %v", err, ferr)
 		}
 		if err = run(); err == nil || !strings.Contains(err.Error(), missingCommit) {

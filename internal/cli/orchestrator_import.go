@@ -391,6 +391,7 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		return dbErr(t.lc, err, true)
 	}
 	logPersonWrite(cmd, t.db, t.id, t.node.Path(), s, next, p)
+	warnRunningNotApproved(cmd, s, p)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
