@@ -287,12 +287,12 @@ func runConfigEnvWrite(cmd *cobra.Command, verb, template string, args []string)
 		fmt.Fprintln(cmd.OutOrStdout(), "already published: nothing to change")
 		return nil
 	}
+	changes, err := envChangesShown(base, have, want)
+	if err != nil {
+		return userErr("nothing was written: this fugaro cannot compare executable key %s: upgrade it or file a bug", err)
+	}
 	var details []string
 	if yamledit.Changed(old, next) {
-		changes, err := executableChanges(have, want)
-		if err != nil {
-			return userErr("nothing was written: this fugaro cannot compare executable key %s: upgrade it or file a bug", err)
-		}
 		if err := applySettingsEdit(cmd, lc, settingsEdit{
 			Path: target.path, Old: old, New: next, Kind: target.kind,
 			What:    envChangeLines(changes),
@@ -303,10 +303,6 @@ func runConfigEnvWrite(cmd *cobra.Command, verb, template string, args []string)
 		}
 	} else {
 		// The file holds the values already: what this publishes is still shown.
-		changes, err := executableChanges(base, want)
-		if err != nil {
-			return userErr("nothing was written: this fugaro cannot compare executable key %s: upgrade it or file a bug", err)
-		}
 		fmt.Fprintln(cmd.OutOrStdout(), envChangeLines(changes))
 	}
 	if err := runAfterWrite(ctx, cmd, afterWriteChange{Key: key, Store: settings.StoreProject, Details: strings.Join(details, ""), Env: approved}); err != nil {
@@ -316,6 +312,27 @@ func runConfigEnvWrite(cmd *cobra.Command, verb, template string, args []string)
 		fmt.Fprintln(cmd.ErrOrStderr(), layerSecretsOrEnvSkew)
 	}
 	return nil
+}
+
+// envChangesShown is what want publishes over base, then what it changes in this
+// machine's file alone: a typed value the file held already is still going live.
+func envChangesShown(base, have, want *config.ProjectRepos) ([]string, error) {
+	changes, err := executableChanges(base, want)
+	if err != nil {
+		return nil, err
+	}
+	local, err := executableChanges(have, want)
+	if err != nil {
+		return nil, err
+	}
+	// "<owner>: <key>: " is the same in both lists; only the old value differs.
+	label := func(c string) string { return strings.Join(strings.SplitN(c, ": ", 3)[:2], ": ") }
+	for _, c := range local {
+		if !slices.ContainsFunc(changes, func(d string) bool { return label(d) == label(c) }) {
+			changes = append(changes, c)
+		}
+	}
+	return changes, nil
 }
 
 func envChangeLines(changes []string) string {

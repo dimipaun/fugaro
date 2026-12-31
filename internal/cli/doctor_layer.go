@@ -498,17 +498,17 @@ func layerDrift(ctx context.Context, b *blobx.Bucket, slug string, l *config.Pro
 
 // layerCopyCheck compares the repository's copy with the published layer.
 func layerCopyCheck(ctx context.Context, b *blobx.Bucket, slug string, l *config.ProjectRepos) []doctorCheck {
-	const fix = "run fugaro config publish again, or fugaro image build in this checkout"
-	data, _, err := b.ReadMax(ctx, config.ReposCopyKey(slug), config.ReposMaxBytes)
+	const fix = "run fugaro update"
+	sum, err := reposCopySum(ctx, b, slug)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
 		return []doctorCheck{{ID: "project-layer-copy", Severity: "warning",
 			Problem: "the repository has no copy of the project layer (" + config.ReposCopyKey(slug) + "), so its daily image check and its image builds resolve without it", Fix: fix}}
 	case err != nil:
 		return nil
-	case config.LayerSum(data) != l.SHA256:
+	case sum != l.SHA256:
 		return []doctorCheck{{ID: "project-layer-copy", Severity: "warning",
-			Problem: fmt.Sprintf("the repository's copy of the project layer (sha256 %s) is not the published one (%s): its daily image check resolves against the old one", shortSHA(config.LayerSum(data)), shortSHA(l.SHA256)), Fix: fix}}
+			Problem: fmt.Sprintf("the repository's copy of the project layer (sha256 %s) is not the published one (%s): its daily image check resolves against the old one", shortSHA(sum), shortSHA(l.SHA256)), Fix: fix}}
 	}
 	return nil
 }

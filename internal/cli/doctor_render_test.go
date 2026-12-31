@@ -96,7 +96,7 @@ func doctorOwnerCase(t *testing.T) []doctorCheck {
 			Fix:     "run `fugaro update`: its policy stage rewrites the node in place at this Fugaro's version 4, keeping the members the node carries, so nothing has to be deleted and published again"},
 		{ID: "project-layer-copy", Severity: "warning",
 			Problem: "the repository's copy of the project layer (sha256 1a2b3c4d) is not the published one (5e6f7a8b): its daily image check resolves against the old one, so a workflow whose image settings the layer changed is checked against settings it no longer carries and the drift stays invisible until a run fails on an image the layer no longer describes",
-			Fix:     "run fugaro config publish again, or fugaro image build in this checkout"},
+			Fix:     "run fugaro update"},
 		{ID: "secret-scope-shadowed", Severity: "warning",
 			Problem: "app-api-key: stored in owner/repo-a's own container and project-wide at once, and the project's copy is the one a run uses, so this repository's own copy is not read",
 			Fix:     "disable the repository copy's versions (gcloud secrets versions disable) if the project's value is the one this repository should mount"},

@@ -707,12 +707,12 @@ func (o applyOptions) answered(st initflow.StageResult) bool {
 // The policy step is the other: a warned policy outcome left the local edit
 // unpublished (a caller the roles refuse, no terminal for a widening, or a node
 // that moved), so the step stays owed even where the migration was written
-// (D1575).
+// (D1575). A warned layer step left a repository's copy unwritten, and stays owed too.
 func applyStepAnswered(step string, st initflow.StageResult, o applyOptions) bool {
 	if step == initflow.Repository && st.State == initflow.Skipped {
 		return false
 	}
-	if step == initflow.Policy && st.Warned {
+	if (step == initflow.Policy || step == initflow.Layer) && st.Warned {
 		return false
 	}
 	return o.answered(st)

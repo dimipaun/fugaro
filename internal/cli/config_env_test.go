@@ -442,6 +442,29 @@ func TestConfigEnvShowsItsChangeOnce(t *testing.T) {
 	}
 }
 
+// A typed value the file already held is shown with the rest, over the value it
+// replaces for everyone, and so is one that only this machine's file changes.
+func TestConfigEnvShowsATypedValueTheFileHeld(t *testing.T) {
+	for name, tc := range map[string]struct{ held, typed, line string }{
+		"held as typed":         {"typed", "typed", `project: env.A: "orig" -> "typed"`},
+		"held as another":       {"other", "typed", `project: env.A: "orig" -> "typed"`},
+		"typed back as it was":  {"other", "orig", `project: env.A: "other" -> "orig"`},
+		"the file as published": {"orig", "typed", `project: env.A: "orig" -> "typed"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			const layer = writeOutputLayer + "env:\n  A: orig\n"
+			rig := configEnvWorld(t, layer)
+			writeFileText(t, localLayerPath(t), strings.Replace(layer, "A: orig", "A: "+tc.held, 1))
+			out := configEnvOK(t, "set", "A="+tc.typed, "B=two")
+			configEnvHas(t, "the screen", out, tc.line, `project: env.B: unset -> "two"`)
+			if strings.Count(out, "env.A: ") != 1 {
+				t.Errorf("A is not shown once:\n%s", out)
+			}
+			configEnvHas(t, "the bucket", rig.bucketText(t), "A: "+tc.typed, "B: two")
+		})
+	}
+}
+
 func TestConfigEnvShowsAHandEditItPublishes(t *testing.T) {
 	configEnvWorld(t, writeOutputLayer)
 	path := localLayerPath(t)
@@ -475,6 +498,9 @@ func TestConfigEnvNamesTheCommandThatRedoesACopy(t *testing.T) {
 	layerCopyWriteRace = old
 	if want := "layer.env is published, but a repository's copy is not written: run `fugaro config publish`"; err == nil || ErrorText(err) != want {
 		t.Fatalf("the command ends on %v, want %q\n%s", err, want, out)
+	}
+	if strings.Contains(out, "rerun") || strings.Count(out, "config env set") != 0 {
+		t.Errorf("a line above sends the person to the command that redoes nothing:\n%s", out)
 	}
 	configEnvHas(t, "the bucket", read(config.ReposKey), "URL: a")
 	if got := read(key); got != "stale" {
