@@ -154,16 +154,25 @@ func (s *Server) mobileIssueSelfCode(ctx context.Context, deps MobilePairDeps, e
 // folded to lower case. Only the two audiences gcloud mints for people are taken.
 // ErrUnverifiedJob is a caller refused; any other error is keys nobody could read.
 func mobileGoogleCaller(ctx context.Context, keys KeySource, r *http.Request, now time.Time) (string, error) {
+	email, _, err := mobileGooglePerson(ctx, keys, r, now)
+	return email, err
+}
+
+// mobileGooglePerson is mobileGoogleCaller with the token's subject beside the address.
+func mobileGooglePerson(ctx context.Context, keys KeySource, r *http.Request, now time.Time) (email, sub string, err error) {
 	tok, err := PersonBearerFromHTTP(r)
 	if err != nil {
-		return "", errors.Join(ErrUnverifiedJob, err)
+		return "", "", errors.Join(ErrUnverifiedJob, err)
 	}
 	claims, email, err := callerClaimsFrom(ctx, keys, tok)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := checkCallerAudience(claims, GcloudAudience, ADCAudience); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return email, checkCallerToken(claims, now)
+	if err := checkCallerToken(claims, now); err != nil {
+		return "", "", err
+	}
+	return email, claimString(claims, "sub"), nil
 }

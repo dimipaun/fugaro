@@ -1292,6 +1292,9 @@ func (n credentialsWorkspaceNode) WorkspaceNode(ctx context.Context) (*projectpo
 	return w, found, nil
 }
 
+// serviceTokenSource is the service's own identity; a test replaces it to read the scopes.
+var serviceTokenSource = google.DefaultTokenSource
+
 // credentialsProductionWiring is the two things the builder needs that reach
 // Google as the service itself. They are built lazily -- both are functions
 // rather than values -- because a refusal before them must not have built a
@@ -1301,7 +1304,7 @@ func credentialsProductionWiring() (func(context.Context) (oauth2.TokenSource, e
 	return func(ctx context.Context) (oauth2.TokenSource, error) {
 			// The same two scopes the history job reads the database with
 			// (budgetScopes): this service reads and writes the same nodes.
-			return google.DefaultTokenSource(ctx, budgetScopes...)
+			return serviceTokenSource(ctx, budgetScopes...)
 		}, func(ctx context.Context) (*secretmanager.Service, error) {
 			return secretmanager.NewService(ctx)
 		}

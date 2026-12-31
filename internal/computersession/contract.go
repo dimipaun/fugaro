@@ -7,9 +7,11 @@ package computersession
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/mobileauth"
 )
 
 const (
@@ -32,7 +34,33 @@ const (
 	// mobileauth.EncodeNodeKey. It is apart from the phones' record, which may
 	// name another provider.
 	MembersRoot = "config/admin/computer_members"
+	// RefreshRoot holds one refresh family per computer uid. It is apart from the
+	// phones', so neither side's route can use or end the other's.
+	RefreshRoot = "config/admin/computer_refresh"
+	// ClosedRoot holds one node per person whose computer an admin disconnected.
+	// While it is there only an admin's link signs them in, which clears it. It is
+	// apart from the phones' mark, which a phone's own code may clear.
+	ClosedRoot = "config/admin/computer_closed"
 )
+
+// MemberPath is one address's node under MembersRoot.
+func MemberPath(address string) (string, error) { return addressPath(MembersRoot, address) }
+
+// ClosedPath is one address's node under ClosedRoot. A reader asks only whether it exists.
+func ClosedPath(address string) (string, error) { return addressPath(ClosedRoot, address) }
+
+// addressPath folds the case, because the roster may spell an address another way later.
+func addressPath(root, address string) (string, error) {
+	email, err := mobileauth.NormalizeEmail(address)
+	if err != nil {
+		return "", err
+	}
+	key, err := mobileauth.EncodeNodeKey(strings.ToLower(email))
+	if err != nil {
+		return "", err
+	}
+	return root + "/" + key, nil
+}
 
 // AccessTokenLifetime bounds how long a removed person keeps working.
 const AccessTokenLifetime = 10 * time.Minute
