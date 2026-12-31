@@ -191,7 +191,7 @@ func TestBusyRetryBlocksAfter24h(t *testing.T) {
 	h.step()
 	s = h.state()
 	w := s.WorkItems[0]
-	if w.Phase != orchestrator.PhaseBlocked || w.Note != "the follow-up could not start for 24h: branch busy" || s.Intents[1].Outcome != orchestrator.OutcomeAbandoned {
+	if w.Phase != orchestrator.PhaseBlocked || w.Note != "daemon: the follow-up could not start for 24h: branch busy" || s.Intents[1].Outcome != orchestrator.OutcomeAbandoned {
 		t.Fatalf("item %+v, intent %+v", w, s.Intents[1])
 	}
 	if len(h.launcher.asked) != 1 || h.launcher.asked[0] != retryThirdRun || s.WorkItems[1].Phase != orchestrator.PhaseRunning {
@@ -288,7 +288,7 @@ func TestAStoppedRetryIsNotPlannedAgain(t *testing.T) {
 		t.Helper()
 		wantFollowed(t, h, f, 1, retryRun)
 		s := h.state()
-		if w := s.WorkItems[0]; w.Phase != orchestrator.PhaseBlocked || w.Note != reason || w.Approved != nil || s.Intents[1].Outcome != orchestrator.OutcomeAbandoned {
+		if w := s.WorkItems[0]; w.Phase != orchestrator.PhaseBlocked || w.Note != "daemon: "+reason || w.Approved != nil || s.Intents[1].Outcome != orchestrator.OutcomeAbandoned {
 			t.Fatalf("item %+v, intent %+v", w, s.Intents[1])
 		}
 	}

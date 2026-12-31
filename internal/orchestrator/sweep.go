@@ -111,6 +111,15 @@ func (s *Sweep) refuse(item, run string) int {
 	return s.Refused[i].Count
 }
 
+// cause keeps the first why it is given for run, and answers it.
+func (s *Sweep) cause(run, why string) string {
+	i := slices.IndexFunc(s.Refused, func(r RefusedReissues) bool { return r.Run == run })
+	if s.Refused[i].Cause == "" {
+		s.Refused[i].Cause = why
+	}
+	return s.Refused[i].Cause
+}
+
 func (s *Sweep) refusals(run string) int {
 	for _, r := range s.Refused {
 		if r.Run == run {
@@ -237,10 +246,11 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 	if n < maxRefusedReissues || c.now.Sub(waitedSince(c.tick.ClearSince, it.At, w.Repo)) < c.tick.Deadlines.ReadyDeadline() {
 		return false, nil
 	}
+	cause := c.tick.sweep.cause(it.RunID, brief(err.Error()))
 	if !c.neverStarts(ctx, w, it.RunID) {
 		return false, nil
 	}
-	return c.giveUp(ctx, w, &it, fmt.Sprintf("the run never started: %d re-issues were refused: %s", n, brief(err.Error())))
+	return c.giveUp(ctx, w, &it, fmt.Sprintf("the run never started: %d re-issues were refused: %s", n, cause))
 }
 
 // neverStarted reports whether no run of runID has started. One may have since

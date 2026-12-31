@@ -133,6 +133,25 @@ func TestSweepAbandonsAfterThreeReissues(t *testing.T) {
 	}
 }
 
+// A fence that fails after it stopped the run is met again as a launch refused
+// for that stop, over a restart too, and the note names what came before it.
+func TestSweepNamesTheCauseBeforeTheStop(t *testing.T) {
+	h := openSweep(t, time.Hour)
+	h.launcher.refuse = errors.New("the task no longer parses")
+	fence := errors.New("starting")
+	h.tick.Fence = func(context.Context, string, string) error { return fence }
+	for range 3 {
+		_ = h.cycle(time.Minute)
+	}
+	old := h.tick
+	h.tick = &orchestrator.Tick{Store: old.Store, Runs: old.Runs, Launcher: old.Launcher, Mint: old.Mint, Caps: old.Caps, Now: old.Now, Notifier: old.Notifier, SweepStore: old.SweepStore, Fence: old.Fence}
+	h.launcher.refuse, fence = errors.New("the run was cancelled"), nil
+	_ = h.cycle(time.Minute)
+	if w, _ := h.state().Item("wi-1"); w.Phase != orchestrator.PhaseFailed || !strings.Contains(w.Note, "no longer parses") || strings.Contains(w.Note, "cancelled") {
+		t.Errorf("the item is %s (%q)", w.Phase, w.Note)
+	}
+}
+
 func TestSweepAbandonsAfterThreeReissuesOnlyWhenNothingStarted(t *testing.T) {
 	for name, set := range map[string]func(*sweepHarness){
 		"a run recorded meanwhile": func(h *sweepHarness) { h.tick.Runs = &lateRun{after: 3} },

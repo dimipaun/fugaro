@@ -211,7 +211,7 @@ func TestAMissingOrChangedBriefBlocksTheItem(t *testing.T) {
 				t.Errorf("err = %v, want %v", err, errBriefGone)
 			}
 			got := f.item(t, w.ID)
-			if got.Phase != orchestrator.PhaseBlocked || got.Note != briefGoneNote {
+			if got.Phase != orchestrator.PhaseBlocked || got.Note != "daemon: "+briefGoneNote {
 				t.Errorf("the item is %s: %q", got.Phase, got.Note)
 			}
 			if n := len(f.run.Executions()); n != 0 {
@@ -369,7 +369,7 @@ func TestASummaryOfAnotherTextBlocksTheItem(t *testing.T) {
 	if _, err := d.tick.Step(context.Background()); !errors.Is(err, errBriefSummary) {
 		t.Errorf("err = %v, want %v", err, errBriefSummary)
 	}
-	if got := f.item(t, w.ID); got.Phase != orchestrator.PhaseBlocked || got.Note != briefSummaryNote || len(f.run.Executions()) != 0 {
+	if got := f.item(t, w.ID); got.Phase != orchestrator.PhaseBlocked || got.Note != "daemon: "+briefSummaryNote || len(f.run.Executions()) != 0 {
 		t.Errorf("the item is %s: %q, with %d runs", got.Phase, got.Note, len(f.run.Executions()))
 	}
 }

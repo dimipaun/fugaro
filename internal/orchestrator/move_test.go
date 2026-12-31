@@ -972,7 +972,7 @@ func TestTwoMovedItemsOfOneTaskRunOnce(t *testing.T) {
 				}
 				return
 			}
-			if w.Phase != orchestrator.PhaseBlocked || w.Approved != nil || !strings.HasPrefix(w.Note, waits+" is held") || len(w.Note) > 140 || strings.Contains(w.Note, "another orchestrator") {
+			if w.Phase != orchestrator.PhaseBlocked || w.Approved != nil || !strings.HasPrefix(w.Note, "daemon: "+waits+" is held") || len(w.Note) > 140 || strings.Contains(w.Note, "another orchestrator") {
 				t.Errorf("nothing says why the item waits: %+v", w)
 			}
 			s := d.planState()
@@ -1008,7 +1008,7 @@ func TestAFinishedClaimOutlivesTheItemThatFinished(t *testing.T) {
 	if d.step(); len(d.launcher.asked) != 0 {
 		t.Fatalf("the finished task ran again on an older approval: %v", d.launcher.asked)
 	}
-	if w, _ := d.planState().Item(mine.ID); w.Phase != orchestrator.PhaseBlocked || !strings.HasPrefix(w.Note, mine.ID+" is held") {
+	if w, _ := d.planState().Item(mine.ID); w.Phase != orchestrator.PhaseBlocked || !strings.HasPrefix(w.Note, "daemon: "+mine.ID+" is held") {
 		t.Errorf("nothing says why the item waits: %+v", w)
 	}
 	later := now.Add(time.Minute)
@@ -1046,6 +1046,17 @@ func TestARetryBesideAFinishedTwinStillStarts(t *testing.T) {
 // A committed attempt never started, and another run of the task ended since: the
 // attempt is closed, so that the new approval the note asks for can be given.
 func TestAnUnstartedAttemptOfAnEndedTaskIsClosed(t *testing.T) {
+	for name, edit := range map[string]func(string) string{
+		"the daemon's note":                   nil,
+		"a person's note":                     func(string) string { return "ask Ann first" },
+		"a person's words after the daemon's": func(note string) string { return note + " (asked Ann)" },
+	} {
+		t.Run(name, func(t *testing.T) { unstartedAttemptOfAnEndedTask(t, edit) })
+	}
+}
+
+// edit is what a person makes of the note the daemon left, nil for nothing.
+func unstartedAttemptOfAnEndedTask(t *testing.T, edit func(string) string) {
 	now := o6Now()
 	r := newMoveRig(t)
 	const adopted = "20261107-113000-dddd"
@@ -1069,12 +1080,21 @@ func TestAnUnstartedAttemptOfAnEndedTaskIsClosed(t *testing.T) {
 	if err := r.approve(moveTo, open.ID, later); err != nil {
 		t.Fatalf("the approval the note asks for: %v", err)
 	}
+	want := ""
+	if edit != nil {
+		s := d.planState()
+		w, _ := s.Item(open.ID)
+		want = strings.TrimPrefix(edit(w.Note), "daemon: ")
+		s = mustApply(t, s, orchestrator.Session, "session", later, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert,
+			WorkItem: &orchestrator.WorkItemOp{ID: open.ID, Note: ptr(edit(w.Note))}})
+		r.put(moveTo, orchestrator.PlanShard("demo"), s.WorkItems, s.Intents...)
+	}
 	d = r.daemon(moveTo, later, moveNewRun)
 	if d.step(); len(d.launcher.asked) != 1 {
 		t.Error("the new approval does not start the item")
 	}
-	if w, _ := d.planState().Item(open.ID); w.Note != "" {
-		t.Errorf("the item started, and its note still says %q", w.Note)
+	if w, _ := d.planState().Item(open.ID); w.Note != want {
+		t.Errorf("the item started, and its note says %q, want %q", w.Note, want)
 	}
 }
 
