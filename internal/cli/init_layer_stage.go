@@ -188,8 +188,6 @@ type layerPlan struct {
 	// staleCopies is the repositories whose copy is not the published object, as
 	// a failed fan-out leaves them, and which this run writes again.
 	staleCopies map[string]localcfg.Repo
-	// copiesNote is why a copy that may be stale is left alone, for the log.
-	copiesNote string
 	// stale: D854's refusal — the published object has moved past the
 	// generation this machine's file was written from, so publishing would
 	// replace someone else's newer layer with this older file.
@@ -318,7 +316,7 @@ func (s *layerStage) plan(ctx context.Context) (*layerPlan, error) {
 		s.p, s.err = layerPlanFor(withConfigPin(ctx, s.e.r.pin), s.e.lc, s.rigorMode())
 		if s.err == nil {
 			s.findOldNames()
-			s.err = s.findStaleCopies(ctx)
+			s.findStaleCopies(ctx)
 		}
 	}
 	return s.p, s.err
@@ -345,22 +343,20 @@ const reposCopyReadsAtOnce = 8
 
 // findStaleCopies marks the copies this run writes again: missing, not the
 // published object, or unreadable, which the write then says the cause of. A
-// publish writes every copy itself. An agent's session and a person who may not
-// publish write none, and a repository with no known provider has no key to read.
-func (s *layerStage) findStaleCopies(ctx context.Context) error {
+// publish writes every copy itself. A copy this session leaves alone is one
+// warning: it fails no update, so one that cannot be helped here stops nothing.
+func (s *layerStage) findStaleCopies(ctx context.Context) {
 	p := s.p
 	if !p.pubExists || p.publish || p.skip != "" || len(p.lc.Repos) == 0 || onOldNames(p.published) {
-		return nil
-	}
-	if agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" {
-		return nil
+		return
 	}
 	if _, ok := p.renamedPublished(); !ok {
-		return nil
+		return
 	}
 	b, err := openRecordBucket(ctx, p.url)
 	if err != nil {
-		return remote(fmt.Errorf("opening %s to read the repositories' copies: %w", p.url, err))
+		s.e.r.warn("the repositories' copies of the repo settings were not checked: " + oneLineCLI(err.Error()))
+		return
 	}
 	defer b.Close()
 	env, want := &cloudEnv{lc: p.lc, bucket: b}, config.LayerSum(p.published)
@@ -389,28 +385,39 @@ func (s *layerStage) findStaleCopies(ctx context.Context) error {
 			defer mu.Unlock()
 			switch {
 			case serr != nil:
-				unknown = append(unknown, repo)
+				unknown = append(unknown, oneLineCLI(serr.Error()))
 			case err != nil || sum != want:
 				stale[repo] = entry
 			}
 		}()
 	}
 	wg.Wait()
-	if len(unknown) > 0 {
-		slices.Sort(unknown)
-		p.copiesNote = "no copy written for " + strings.Join(unknown, ", ") + ": its git provider is not known here"
+	if n := len(unknown); n > 0 {
+		// repoSlug's own sentence has the cause and the fix.
+		line := "not copied: " + slices.Min(unknown)
+		if n > 1 {
+			line += fmt.Sprintf(" (and %d more)", n-1)
+		}
+		s.e.r.warn(line)
 	}
 	if len(stale) == 0 {
-		return nil
+		return
+	}
+	left := fmt.Sprintf("%d %s of the repo settings not up to date: ", len(stale), plural(len(stale), "repository's copy", "repositories' copies"))
+	if agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" {
+		s.e.r.warn(left + "run " + selfCommand() + " update in your own terminal")
+		return
 	}
 	// The role a publish asks, and only once there is a copy to write.
 	if err := settingsAccessGate(ctx, p.lc, "writing the repositories' copies"); err != nil {
-		p.copiesNote = fmt.Sprintf("%d %s left stale: %s", len(stale), plural(len(stale), "copy", "copies"),
-			oneLineCLI(strings.TrimPrefix(err.Error(), "nothing was written: ")))
-		return nil
+		cause := oneLineCLI(strings.TrimPrefix(err.Error(), "nothing was written: "))
+		if strings.Contains(cause, "needs admin") {
+			cause = "ask an admin to run " + selfCommand() + " update"
+		}
+		s.e.r.warn(left + cause)
+		return
 	}
 	p.staleCopies = stale
-	return nil
 }
 
 // withCopies is a stage detail with what this run does about the copies, which
@@ -423,9 +430,6 @@ func (p *layerPlan) withCopies(st initflow.Status, detail string) string {
 		} else {
 			detail += "; " + copies
 		}
-	}
-	if p.copiesNote != "" {
-		detail += "; " + p.copiesNote
 	}
 	return detail
 }
@@ -885,8 +889,9 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 }
 
 // writeStaleCopies writes the published object to the copies that are not it. A
-// copy that fails is a warning and not the stage's failure: nothing later in the
-// update reads one, and the next update finds it again.
+// copy that fails is a warning and not the stage's failure: an image build the
+// checkout stage starts reads the old settings, as it did before, and one copy
+// must not hold back the rest of the update. Every update tries it again.
 func (s *layerStage) writeStaleCopies(ctx context.Context, out initflow.Outcome) (initflow.Outcome, error) {
 	b, err := openRecordBucket(ctx, s.p.url)
 	if err != nil {
@@ -910,7 +915,7 @@ func (s *layerStage) writeStaleCopies(ctx context.Context, out initflow.Outcome)
 	}
 	if failed > 0 {
 		out.Warned = true
-		say(fmt.Sprintf("%d %s of the repo settings not written (above): run %s update again", failed, plural(failed, "repository's copy", "repositories' copies"), selfCommand()))
+		say(fmt.Sprintf("%d %s of the repo settings not written: the cause is above", failed, plural(failed, "repository's copy", "repositories' copies")))
 	}
 	return out, nil
 }

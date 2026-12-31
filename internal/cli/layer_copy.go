@@ -109,18 +109,17 @@ func writeReposCopy(ctx context.Context, b *blobx.Bucket, slug string, data []by
 	if errors.Is(werr, blobx.ErrConflict) || errors.Is(werr, blobx.ErrExists) {
 		return errNewerReposCopy
 	}
-	return operatorWriteErr(url, key, werr, layerCopyWriteLead)
+	if writeDenied(werr) {
+		return userErr("writing it needs the admin role; ask an admin to run fugaro update")
+	}
+	return werr
 }
 
-// layerCopyWriteLead and layerCopyRemoveLead are writeReposCopy's own
-// lead-ins for operatorWriteErr (internal/cli/operator_write.go):
-// writeReposCopy's only caller is fanOutLayer, always after the project
-// layer itself has already been published, so operatorWriteErr's default
-// ("nothing was published") would be false here.
-const (
-	layerCopyWriteLead  = "the layer was published, but this repository's copy was not written"
-	layerCopyRemoveLead = "the layer was published, but this repository's copy was not removed"
-)
+// layerCopyRemoveLead is writeReposCopy's own lead-in for operatorWriteErr
+// (internal/cli/operator_write.go): a copy is removed only after the project
+// layer itself has already been published, so its default ("nothing was
+// published") would be false here.
+const layerCopyRemoveLead = "the layer was published, but this repository's copy was not removed"
 
 // layerCopyRemovalRace is a test seam between writeReposCopy's
 // oversized-removal read of the object's generation and its conditional

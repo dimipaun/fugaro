@@ -498,7 +498,7 @@ func layerDrift(ctx context.Context, b *blobx.Bucket, slug string, l *config.Pro
 
 // layerCopyCheck compares the repository's copy with the published layer.
 func layerCopyCheck(ctx context.Context, b *blobx.Bucket, slug string, l *config.ProjectRepos) []doctorCheck {
-	const fix = "run fugaro config publish again, or fugaro image build in this checkout"
+	const fix = "run fugaro update"
 	sum, err := reposCopySum(ctx, b, slug)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
