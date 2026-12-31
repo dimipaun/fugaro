@@ -1029,6 +1029,9 @@ type cloudBuilder interface {
 	// lease names the build its holder submitted, and a machine waiting on the
 	// lease asks this whether that build is still running (UP2, D3465).
 	Status(ctx context.Context, id string) (string, error)
+	// Cancel stops a build an update submitted and no longer wants
+	// (settleEarlyBuilds).
+	Cancel(ctx context.Context, id string) error
 }
 
 var newCloudBuilder = func(ctx context.Context, lc *localcfg.Config) (cloudBuilder, error) {

@@ -149,6 +149,59 @@ func (e *initEngine) earlyEntries() []catalogStaleEntry {
 	return out
 }
 
+// earlyCancelLimit bounds the whole of settleEarlyBuilds: a stopped run ends.
+const earlyCancelLimit = 30 * time.Second
+
+// settleEarlyBuilds ends the builds a stopped run submitted and never
+// collected. Before the policy is published the project is still on the old
+// release, and a build that landed would put the new image live there, so each
+// is cancelled and its lease released. After it the builds are wanted: they
+// finish on their own, and the next update waits on their leases.
+func (e *initEngine) settleEarlyBuilds(ctx context.Context, res *initflow.Result) {
+	builds := slices.DeleteFunc(e.earlyBuilds, func(b *earlyBuild) bool {
+		select {
+		case <-b.done:
+			return true
+		default:
+			return b.id == ""
+		}
+	})
+	e.earlyBuilds = nil
+	if len(builds) == 0 || policyReached(res) {
+		return
+	}
+	// The run may be stopping because its own context ended.
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), earlyCancelLimit)
+	defer stop()
+	refused := 0
+	var cancelled []*earlyBuild
+	cb, err := newCloudBuilder(ctx, e.lc)
+	for _, b := range builds {
+		if err != nil || cb.Cancel(ctx, b.id) != nil {
+			refused++
+			continue
+		}
+		cancelled = append(cancelled, b)
+	}
+	if refused > 0 {
+		e.r.warn(fmt.Sprintf("%d catalog image build(s) could not be cancelled and go on; the next fugaro update waits for them", refused))
+	}
+	for _, b := range cancelled {
+		select {
+		case <-b.done:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// policyReached reports whether the run got past the policy stage.
+func policyReached(res *initflow.Result) bool {
+	return res != nil && slices.ContainsFunc(res.Stages, func(s initflow.StageResult) bool {
+		return s.Name == initflow.Policy && (s.State == initflow.Done || s.State == initflow.Changed || s.State == initflow.Skipped)
+	})
+}
+
 // catalogSubmitStage starts the catalog images' builds, so that they run beside
 // the update's other steps. It never fails: what it could not start is the
 // catalog-images stage's to build and to report.

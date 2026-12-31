@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -290,6 +291,41 @@ func TestBuilderStatus(t *testing.T) {
 	}
 	if !IsDigest("sha256:"+strings.Repeat("0", 64)) || IsDigest("sha256:x") {
 		t.Fatal("IsDigest")
+	}
+}
+
+// TestBuilderCancel: one builds cancel, for the build named and no other path.
+func TestBuilderCancel(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.Path, "refused") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"b0001","status":"CANCELLED"}`))
+	}))
+	t.Cleanup(srv.Close)
+	b, err := NewBuilder(context.Background(), Options{GCPProject: "proj-1234", Endpoints: Endpoints{CloudBuild: srv.URL + "/", NoAuth: true}}, "us-east5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Cancel(context.Background(), "b0001"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Cancel(context.Background(), "refused"); err == nil {
+		t.Error("a refused cancel is no error")
+	}
+	if err := b.Cancel(context.Background(), "../x"); err == nil {
+		t.Error("a path in the build ID was accepted")
+	}
+	want := []string{
+		"POST /v1/projects/proj-1234/locations/us-east5/builds/b0001:cancel",
+		"POST /v1/projects/proj-1234/locations/us-east5/builds/refused:cancel",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("requests %q, want %q", got, want)
 	}
 }
 

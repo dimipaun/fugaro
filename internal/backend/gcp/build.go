@@ -345,6 +345,18 @@ func (b *Builder) Status(ctx context.Context, id string) (string, error) {
 	return bd.Status, nil
 }
 
+// Cancel asks Cloud Build to stop build id. One that has already ended is the
+// API's own refusal.
+func (b *Builder) Cancel(ctx context.Context, id string) error {
+	if !buildIDRE.MatchString(id) {
+		return fmt.Errorf("%q is not a Cloud Build build ID", id)
+	}
+	if _, err := b.svc.Projects.Locations.Builds.Cancel(b.parent()+"/builds/"+id, &cloudbuild.CancelBuildRequest{}).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("cancelling Cloud Build build %s: %w", id, err)
+	}
+	return nil
+}
+
 // buildIDRE is what a Cloud Build build ID may be: it goes into a path.
 var buildIDRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 

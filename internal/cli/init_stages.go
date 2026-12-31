@@ -877,6 +877,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// its end, however it ends.
 	e.r.sharedOwed = e.r.deferShared
 	res, err := e.r.runStages(ctx, stages, opts)
+	e.settleEarlyBuilds(ctx, res)
 	// A run refused before its preview still has the early line up.
 	e.endEarly()
 	e.flushWarnRepeats()

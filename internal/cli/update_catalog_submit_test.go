@@ -3,6 +3,7 @@ package cli
 //fugaro:labels update
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -248,4 +249,108 @@ func TestPlanOnlySubmitsNothing(t *testing.T) {
 	if calls != 0 {
 		t.Errorf("--plan-only started %d builds:\n%s", calls, out)
 	}
+}
+
+// TestStopBeforeThePolicyCancelsTheBuilds: an update that fails before it
+// publishes the policy leaves the old release's image live.
+func TestStopBeforeThePolicyCancelsTheBuilds(t *testing.T) {
+	r := earlyRig(t)
+	h := holdBuilds(t)
+	b := useFakeBuilder(t)
+	b.onCancel = func(string) { h.release <- errors.New("Cloud Build b0001 is CANCELLED") }
+	r.db.DenyRules(100)
+
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err == nil {
+		t.Fatalf("the rules could not be deployed and the update ended clean:\n%s\n%s", out, errOut)
+	}
+	if h.count() != 1 || !slices.Equal(b.cancelled, []string{"b0001"}) {
+		t.Errorf("%d builds submitted and %q cancelled, want b0001 submitted and cancelled:\n%s", h.count(), b.cancelled, out)
+	}
+}
+
+// earlyBuildRig is an engine with one early build, b0001, still going.
+func earlyBuildRig(t *testing.T) (*catalogLeaseRig, *heldBuilds) {
+	t.Helper()
+	r := newCatalogLeaseRig(t)
+	r.engine.images = r.machine()
+	h := holdBuilds(t)
+	r.engine.images.submitEarly(t.Context(), catalogLeaseEntries())
+	if len(r.engine.earlyBuilds) != 1 {
+		t.Fatalf("%d early builds, want one", len(r.engine.earlyBuilds))
+	}
+	return r, h
+}
+
+func leaseStands(t *testing.T, r *catalogLeaseRig) (string, bool) {
+	t.Helper()
+	l, ok, err := imagecheck.ReadLease(t.Context(), r.store(), leaseKey(t, serverEntry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l.Lease.BuildID, ok
+}
+
+// TestStopBeforeThePolicyReleasesTheLease: the next update need not wait for a
+// build that was cancelled.
+func TestStopBeforeThePolicyReleasesTheLease(t *testing.T) {
+	r, h := earlyBuildRig(t)
+	r.builder.onCancel = func(string) { h.release <- errors.New("CANCELLED") }
+	r.engine.settleEarlyBuilds(t.Context(), policyResult(initflow.Blocked))
+	if id, ok := leaseStands(t, r); ok {
+		t.Errorf("the entry's lease still names %q after its build was cancelled", id)
+	}
+}
+
+// TestStopAfterThePolicyLeavesTheBuilds: the project is on the new release by
+// then, so the build is wanted, and its lease tells the next update so.
+func TestStopAfterThePolicyLeavesTheBuilds(t *testing.T) {
+	for _, state := range []initflow.State{initflow.Done, initflow.Changed, initflow.Skipped} {
+		r, h := earlyBuildRig(t)
+		early := r.engine.earlyBuilds[0]
+		r.engine.settleEarlyBuilds(t.Context(), policyResult(state))
+		if len(r.builder.cancelled) != 0 {
+			t.Errorf("policy %s: cancelled %q", state, r.builder.cancelled)
+		}
+		if id, ok := leaseStands(t, r); !ok || id != "b0001" {
+			t.Errorf("policy %s: the lease names %q (stands %v), want b0001", state, id, ok)
+		}
+		h.release <- nil
+		<-early.done
+	}
+}
+
+// TestInterruptBeforeThePolicyCancelsTheBuilds: Ctrl-C ends the run's context,
+// and the cancel is still sent.
+func TestInterruptBeforeThePolicyCancelsTheBuilds(t *testing.T) {
+	r, h := earlyBuildRig(t)
+	r.builder.onCancel = func(string) { h.release <- context.Canceled }
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	r.engine.settleEarlyBuilds(ctx, nil)
+	if !slices.Equal(r.builder.cancelled, []string{"b0001"}) {
+		t.Errorf("cancelled %q, want b0001", r.builder.cancelled)
+	}
+}
+
+// TestCancelRefusedWarnsOnce: a role that may submit a build may not cancel
+// one. The person is told once and the run does not wait for the builds.
+func TestCancelRefusedWarnsOnce(t *testing.T) {
+	r, h := earlyBuildRig(t)
+	early := r.engine.earlyBuilds[0]
+	r.engine.earlyBuilds = append(r.engine.earlyBuilds, &earlyBuild{se: early.se, id: "b0002", done: early.done})
+	r.builder.cancelErr = errors.New("googleapi: Error 403: " + strings.Repeat("the caller does not have permission ", 8))
+	before := len(r.engine.r.res.Warnings)
+	r.engine.settleEarlyBuilds(t.Context(), policyResult(initflow.Blocked))
+	warns := r.engine.r.res.Warnings[before:]
+	if len(warns) != 1 || len(warns[0]) > 140 || !strings.Contains(warns[0], "2 catalog image build(s)") {
+		t.Errorf("warnings %q, want one of at most 140 characters naming both builds", warns)
+	}
+	h.release <- nil
+	<-early.done
+}
+
+func policyResult(state initflow.State) *initflow.Result {
+	return &initflow.Result{Stages: []initflow.StageResult{{Name: initflow.Policy, State: state}}}
 }
