@@ -45,7 +45,7 @@ type orchestratorPatchOptions struct {
 	// build, when set, makes the patch out of the state this run reads, as
 	// answer's is, and report prints what it did in place of the ops' count.
 	build  func(orchestrator.State) (orchestrator.Patch, error)
-	report func(io.Writer, orchestrator.State)
+	report func(io.Writer, *orchestratorTarget, orchestrator.State)
 	// briefs are the long ones the document's brief_file fields named, stored
 	// just before the write.
 	briefs []itemBrief
@@ -367,7 +367,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		})
 	}
 	if o.report != nil {
-		o.report(w, next)
+		o.report(w, &orchestratorTarget{lc: lc, id: id, node: node, db: db}, next)
 		return nil
 	}
 	fmt.Fprintf(w, "wrote %d %s as a %s: orchestrator %s is at rev %d\n",

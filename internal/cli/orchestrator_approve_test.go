@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 func TestApproveCommand(t *testing.T) {
@@ -62,6 +63,10 @@ func TestApproveCommand(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("the approval does not say %q:\n%s", want, out)
 		}
+	}
+	if !strings.Contains(out, "only the start of the brief: fugaro orchestrator approve add-client --dry-run prints it all\n") ||
+		strings.Contains(out, "approve add-endpoint --dry-run") {
+		t.Errorf("the cut brief, and only it, does not say where the rest is:\n%s", out)
 	}
 	if strings.Contains(out, "six") {
 		t.Errorf("the approval prints more than the brief's start:\n%s", out)
@@ -221,5 +226,158 @@ func TestApproveLineKeepsTheProjectItWasPrintedFor(t *testing.T) {
 	}
 	if !approved(birch, birchNode) || approved(aurora, auroraNode) {
 		t.Errorf("approved in birch: %v, in aurora: %v", approved(birch, birchNode), approved(aurora, auroraNode))
+	}
+}
+
+// An approval a retry spent still covers the ladder's runs, so unapprove says
+// what stops them, and only while one may start.
+func TestUnapproveNamesWhatStopsASpentApproval(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	planPath, err := orchestrator.PathPlan(orchestratorTestID, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := orchestratorTestNow.Add(-2 * time.Hour)
+	spent := shardItem("wi-1", "Spent", "small")
+	spent.Phase, spent.RunID, spent.Attempts, spent.SpentApprovalAt = orchestrator.PhaseFailed, "20261107-100000-bbbb", 2, &at
+	never := shardItem("wi-2", "Never approved", "small")
+	seed := func(path string, held bool) {
+		s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID,
+			Role: orchestrator.RoleOrchestrator, WorkItems: []orchestrator.WorkItem{spent, never}}
+		for n, run := range []string{"20261107-090000-aaaa", "20261107-100000-bbbb"} {
+			s.Intents = append(s.Intents, orchestrator.Intent{ID: orchestrator.IntentID("wi-1", n+1), RunID: run,
+				SpecDigest: orchestrator.SpecDigest(spent), ApprovalAt: at, At: at.Add(time.Minute), Outcome: orchestrator.OutcomeFailed})
+		}
+		if held {
+			s.Facts = map[string]orchestrator.Fact{orchestrator.HoldFactKey("wi-1"): {Value: "held", By: orchestrator.Person}}
+		}
+		raw, err := orchestrator.EncodeState(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.db.Set(path, json.RawMessage(raw))
+	}
+	for _, c := range []struct {
+		name string
+		held bool
+		args []string
+		want string
+	}{
+		{"spent", false, []string{"wi-1"}, "a run may still start under it: patch it with `hold: true`"},
+		{"spent in a plan, where no hold lands", false, []string{"wi-1", "--plan", "demo"}, "patch it with `work_item_cancel`"},
+		{"held", true, []string{"wi-1"}, "has no approval to take back"},
+		{"never approved", false, []string{"wi-2"}, "has no approval to take back"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			seed(orchestratorPath(t, orchestrator.StateNode), c.held)
+			seed(planPath, c.held)
+			_, _, err := runOrchestrator(t, "", append([]string{"orchestrator", "unapprove"}, c.args...)...)
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "nothing was written") {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// "waits for" is the daemon's rule: a cancelled dependency, an upstream in
+// review and a finished item of another node or orchestrator hold nothing.
+func TestApproveWaitsForWhatTheDaemonWaitsFor(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	in := func(id string, phase orchestrator.Phase) orchestrator.WorkItem {
+		w := shardItem(id, id, "small")
+		w.Phase = phase
+		return w
+	}
+	waiting := in("waiting", orchestrator.PhaseQueued)
+	waiting.DependsOn = []string{"dropped", "open", "beta/far-done", "beta/far-open", orchestratorTestID + "/t1"}
+	waiting.PublicationsFrom = []string{"lib:npm"}
+	seedOrchestratorShard(t, f, orchestratorPath(t, orchestrator.StateNode),
+		in("dropped", orchestrator.PhaseCancelled), in("open", orchestrator.PhaseBlocked), in("lib", orchestrator.PhaseReview), waiting)
+	planPath, err := orchestrator.PathPlan(orchestratorTestID, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	planned := in("t2", orchestrator.PhaseQueued)
+	planned.DependsOn = []string{orchestratorTestID + "/dropped", "beta/far-open"}
+	seedOrchestratorShard(t, f, planPath, in("t1", orchestrator.PhaseDone), planned)
+	far, err := orchestrator.PathState("beta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := orchestrator.EncodeState(orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: "beta",
+		Role: orchestrator.RoleOrchestrator, WorkItems: []orchestrator.WorkItem{in("far-done", orchestrator.PhaseDone), in("far-open", orchestrator.PhaseQueued)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(far, json.RawMessage(raw))
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "waits for open, beta/far-open\n"},
+		{[]string{"--dry-run", "waiting"}, "waits for open, beta/far-open\n"},
+		{[]string{"waiting"}, "waits for open, beta/far-open\n"},
+		{[]string{"--plan", "demo"}, "waits for beta/far-open\n"},
+		{[]string{"t2", "--plan", "demo"}, "waits for beta/far-open\n"},
+	} {
+		out, _, err := runOrchestrator(t, "", append([]string{"orchestrator", "approve"}, c.args...)...)
+		if err != nil || !strings.Contains(out, c.want) {
+			t.Errorf("approve %v: %v, want %q in\n%s", c.args, err, c.want, out)
+		}
+	}
+}
+
+func TestApproveRefusalListsTheNodeItWasGiven(t *testing.T) {
+	newOrchestratorFixture(t)
+	asPerson(t)
+	for _, args := range [][]string{{"--plan", "demo"}, {"--backlog"}, {"--name", "night"}} {
+		_, _, err := runOrchestrator(t, "", append([]string{"orchestrator", "approve", "nope"}, args...)...)
+		if want := "`fugaro orchestrator approve " + strings.Join(args, " ") + "`"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want %s", err, want)
+		}
+	}
+}
+
+func TestApproveDryRunJSONCarriesTheIssue(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	const body = "it fails\nevery third run"
+	issueItemSeed(t, f, "issue-1", "github:acme/repo#12", issueBodySHA256(body))
+	testutil.FakeCommand(t, "gh", issueGHReply(t, "the flaky test", body))
+	out, _, err := runOrchestrator(t, "", "orchestrator", "approve", "issue-1", "--backlog", "--dry-run", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	orchestratorDocMatchesSchema(t, out)
+	var doc orchestratorApprovalsDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Items) != 1 || doc.Items[0].Issue == nil || *doc.Items[0].Issue != (issueReadDoc{Title: "the flaky test", Body: body}) {
+		t.Fatalf("the document is\n%s", out)
+	}
+}
+
+// health and watch name the queue they read in the line they print.
+func TestHealthAndWatchPrintTheApproveCommandOfTheirQueue(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	seedOrchestratorState(t, f, workItemUpsert("mine", "Mine"))
+	config := os.Getenv("FUGARO_CONFIG")
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"orchestrator", "health", "--config", config}, "waiting for approval: fugaro orchestrator approve --config "},
+		{[]string{"watch", "--once", "--plain", "--config", config}, "waiting for approval: fugaro orchestrator approve --config "},
+		{[]string{"orchestrator", "health"}, "waiting for approval: fugaro orchestrator approve\n"},
+	} {
+		out, _, err := execute(t, c.args...)
+		if err != nil || !strings.Contains(out, c.want) {
+			t.Errorf("%v: %v, want %q in\n%s", c.args, err, c.want, out)
+		}
 	}
 }

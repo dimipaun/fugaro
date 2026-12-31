@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"time"
@@ -89,16 +90,21 @@ func dependenciesDone(s State, w WorkItem) bool {
 // resolves like any other, which is what keeps one rule for both spellings: the
 // cycle that resolved it read this node's items anyway.
 func dependenciesMet(s State, other crossPhases, w WorkItem) bool {
+	_, wait := other[upstreamWait+w.ID]
+	return !wait && len(unmetDependencies(s, other, w)) == 0
+}
+
+// unmetDependencies names the dependencies that hold w by dependenciesMet's
+// rule, each once.
+func unmetDependencies(s State, other crossPhases, w WorkItem) []string {
+	var unmet []string
 	upstreams := w.Upstreams()
 	for _, id := range upstreams {
 		item, ok := s.Item(id)
 		_, early := other[earlyKey(w.ID, id)]
-		if !ok || item.Phase != PhaseReview && item.Phase != PhaseDone && !(early && item.Phase == PhaseRunning) {
-			return false
+		if (!ok || item.Phase != PhaseReview && item.Phase != PhaseDone && !(early && item.Phase == PhaseRunning)) && !slices.Contains(unmet, id) {
+			unmet = append(unmet, id)
 		}
-	}
-	if _, wait := other[upstreamWait+w.ID]; wait {
-		return false
 	}
 	for _, dep := range w.DependsOn {
 		if slices.Contains(upstreams, dep) {
@@ -106,16 +112,32 @@ func dependenciesMet(s State, other crossPhases, w WorkItem) bool {
 		}
 		if _, cross, err := depRef(dep); err == nil && cross {
 			if phase, ok := other[dep]; !ok || !phase.Done() {
-				return false
+				unmet = append(unmet, dep)
 			}
 			continue
 		}
 		item, ok := s.Item(dep)
 		if !ok || !item.Phase.Done() {
-			return false
+			unmet = append(unmet, dep)
 		}
 	}
-	return true
+	return unmet
+}
+
+// WaitsFor is unmetDependencies for a reader outside the daemon. nodes are all
+// of one orchestrator's, its state node first; the orchestrators their
+// references name are read through r, and one that cannot be read holds.
+//
+// shortcut: it reads no run records, so an upstream still running is named even
+// where an early publication would let the item start. Read them when it matters.
+func WaitsFor(ctx context.Context, r CrossReader, nodes []State) func(State, WorkItem) []string {
+	c := &cycle{tick: &Tick{Cross: r}, state: nodes[0]}
+	for _, s := range nodes {
+		c.nodes = append(c.nodes, node{state: s})
+	}
+	refs := c.crossRefs()
+	phases := c.resolveCross(refs, c.readFar(ctx, refs))
+	return func(s State, w WorkItem) []string { return unmetDependencies(s, phases, w) }
 }
 
 // approvalAttempts is the item's attempts committed under one approval, oldest
