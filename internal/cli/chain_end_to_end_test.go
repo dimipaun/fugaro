@@ -360,21 +360,20 @@ func (w *chainWorld) answers() {
 	// rather than into a value this file keeps (internal/creds's boundary scan):
 	// this test opens the run's own facts, never a slip.
 	srv, err := credsvc.NewServer(credsvc.Config{
-		Auth:            auth,
-		AuditLog:        slog.NewTextHandler(io.Discard, nil),
-		Bundles:         &credsvc.BundleLoader{Source: cmp.Or[credsvc.BundleSource](w.source, e2eBundle{chainBundleDoc(t)})},
-		Policy:          pjPolicy{inner: credsvc.RTDBPolicy{DB: w.db}, repos: []string{chainCanonical(t, chainProviderA, chainAppRepo), chainCanonical(t, chainProviderB, chainOtherRepo)}},
-		State:           &creds.RTDBStore{DB: w.db},
-		Kills:           credsvc.RTDBKills{DB: w.db},
-		Holds:           credsvc.RTDBHolds{DB: w.db},
-		DB:              w.db,
-		Probes:          w.db,
-		Signs:           w.db,
-		Slips:           &creds.RTDBStore{DB: w.db},
-		BuildPairs:      &creds.RTDBStore{DB: w.db},
-		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: w.db},
-		Client:          w.side.outside.client(),
-		GCPProject:      "proj-1234",
+		Auth:       auth,
+		AuditLog:   slog.NewTextHandler(io.Discard, nil),
+		Bundles:    &credsvc.BundleLoader{Source: cmp.Or[credsvc.BundleSource](w.source, e2eBundle{chainBundleDoc(t)})},
+		Policy:     pjPolicy{inner: credsvc.RTDBPolicy{DB: w.db}, repos: []string{chainCanonical(t, chainProviderA, chainAppRepo), chainCanonical(t, chainProviderB, chainOtherRepo)}},
+		State:      &creds.RTDBStore{DB: w.db},
+		Kills:      credsvc.RTDBKills{DB: w.db},
+		Holds:      credsvc.RTDBHolds{DB: w.db},
+		DB:         w.db,
+		Probes:     w.db,
+		Signs:      w.db,
+		Slips:      &creds.RTDBStore{DB: w.db},
+		BuildPairs: &creds.RTDBStore{DB: w.db},
+		Client:     w.side.outside.client(),
+		GCPProject: "proj-1234",
 	})
 	if err != nil {
 		t.Fatalf("the fixture's credentials service could not be built: %v", err)

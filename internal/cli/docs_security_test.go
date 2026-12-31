@@ -669,14 +669,10 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"`fugaro secrets allow` and `deny` write it, and `fugaro update` seeds it from the operator's `workflow_secrets` block, and never from a repository's own `fugaro.yaml`",
 		"A container that does not carry the intake's workflow-secret marker is refused rather than read",
 		"conditioned on the `fugaro_u_` and `fugaro_p_` prefixes",
-		// The class the fetch serves and the ones it refuses (F23): a
-		// per-repository coding job and a job-shape job's run are served; a
-		// shared project job's run, a review job, a launcher and a person are
-		// refused. A job-shape job's run is served its workflow's secrets from
-		// its own claim set, since its account carries no workflow.
-		"a per-repository coding job and a job-shape job's run alone",
-		"a shared project job's run, a review job, a launcher and a person are each refused",
-		"a shared job's run carries none at all",
+		// The callers the fetch serves (F23). A job-shape job's run is served
+		// its workflow's secrets from its own claim set, since its account
+		// carries no workflow.
+		"serves a job-shape job's run and, where `local_runs` is `all`, a person's local run; every other caller is refused",
 		"A job-shape job's run is served its claimed workflow's secrets",
 		// The record is the bound, not the layer (F19, R9): a run of X may
 		// fetch every name the record admits for X, whatever a layer's template

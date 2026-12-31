@@ -288,22 +288,21 @@ func (w *pauseWorld) pauseAnswers() {
 		t.Fatalf("the fixture's launch-scope check could not be built: %v", err)
 	}
 	srv, err := credsvc.NewServer(credsvc.Config{
-		Auth:            auth,
-		AuditLog:        slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}),
-		Bundles:         &credsvc.BundleLoader{Source: e2eBundle{chainBundleDoc(t)}},
-		Policy:          credsvc.RTDBPolicy{DB: w.db},
-		State:           &creds.RTDBStore{DB: w.db},
-		Kills:           credsvc.RTDBKills{DB: w.db},
-		Holds:           credsvc.RTDBHolds{DB: w.db},
-		DB:              w.db,
-		Probes:          w.db,
-		Signs:           w.db,
-		Slips:           &creds.RTDBStore{DB: w.db},
-		BuildPairs:      &creds.RTDBStore{DB: w.db},
-		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: w.db},
-		Client:          w.side.outside.client(),
-		GCPProject:      "proj-1234",
-		Log:             slog.New(slog.NewTextHandler(&w.svcLog, nil)),
+		Auth:       auth,
+		AuditLog:   slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}),
+		Bundles:    &credsvc.BundleLoader{Source: e2eBundle{chainBundleDoc(t)}},
+		Policy:     credsvc.RTDBPolicy{DB: w.db},
+		State:      &creds.RTDBStore{DB: w.db},
+		Kills:      credsvc.RTDBKills{DB: w.db},
+		Holds:      credsvc.RTDBHolds{DB: w.db},
+		DB:         w.db,
+		Probes:     w.db,
+		Signs:      w.db,
+		Slips:      &creds.RTDBStore{DB: w.db},
+		BuildPairs: &creds.RTDBStore{DB: w.db},
+		Client:     w.side.outside.client(),
+		GCPProject: "proj-1234",
+		Log:        slog.New(slog.NewTextHandler(&w.svcLog, nil)),
 		// The identity half (LM18, C1): the issuer a launcher of this release
 		// reaches for its run's ticket, and the run for the claim that turns it
 		// into a token. Signer is the account the fixture's IAM endpoint signs

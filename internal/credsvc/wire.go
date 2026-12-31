@@ -181,12 +181,11 @@ const (
 
 // WorkflowSecretsRequest is what such a call carries, in one of its two shapes:
 // the environment variable the job's own mount would have named (version 1, the
-// record creds/workflowsecrets/<slug> deciding which container that variable is
-// read from), or the logical secret's name (version 2, served from the project
+// repository's own fugaro.yaml deciding which secret that variable is), or the logical secret's name (version 2, served from the project
 // record's `fugaro_p_<name>` container). Both are the CALLER's text and are
-// therefore trusted for nothing — the record decides whether the calling job's
-// repository or workflow holds a secret under what it named, and a name the
-// record does not hold is refused with a typed refusal rather than being looked
+// therefore trusted for nothing — the project record decides whether the calling
+// job's repository may fetch the secret, and a name the
+// record does not admit is refused with a typed refusal rather than being looked
 // up anywhere else.
 //
 // There is no field for the repository, the workflow or the run: the first two
@@ -273,7 +272,7 @@ func (r WorkflowSecretsRequest) Validate() error {
 }
 
 // WorkflowSecretsResponse is the answer: what was asked for — the variable
-// (version 1) or the logical name (version 2) — and the value the record's
+// (version 1) or the logical name (version 2) — and the value the project's
 // container holds for it. It is ONE value and not the workflow's whole set,
 // which is what keeps every line this act writes naming exactly one container
 // (audit.go) and keeps what a caller is served to what it named — a job is
@@ -510,7 +509,7 @@ const (
 	// caller's call that is wrong, and the code is what tells it from the
 	// ordinary refusals beside it — an operator reads it and runs the fix.
 	ErrorWorkflowSecretUnmarked = "workflow_secret_unmarked"
-	// ErrorWorkflowSecretsOff is version 2 refused because the repository's own
+	// ErrorWorkflowSecretsOff is a call refused because the repository's own
 	// copies are still in force (G9, F24): `config.RepoSecretsOff` is false, so a
 	// project copy would shadow a repository's own value, and the door that keeps
 	// that from happening is not open yet in this release. The status is the
