@@ -368,12 +368,31 @@ func (r *Repo) ScanRange(ctx context.Context, since, until string, scan func(tex
 	return r.scanWork(ctx, since, until, scan, MaxScanBytes)
 }
 
+// maxFormsBytes caps what FormsIn holds of git's output; tests shorten it.
+var maxFormsBytes = 64 << 20
+
+var errFormsTooLarge = errors.New("too much of the commit matches the values looked for")
+
+// formsOutput keeps git's output up to maxFormsBytes, and stops git there.
+type formsOutput struct {
+	buf  bytes.Buffer
+	over bool
+}
+
+func (o *formsOutput) Write(p []byte) (int, error) {
+	if o.over = o.over || o.buf.Len()+len(p) > maxFormsBytes; o.over {
+		return 0, errFormsTooLarge
+	}
+	return o.buf.Write(p)
+}
+
 // FormsIn returns those of forms that commit already holds, in a file or in a
 // file's path. The forms are secrets: they reach git on stdin, never as
 // arguments, which other processes and an error would show. commit must be a
 // full SHA, as a ref is the agent's to move. A form that spans lines is never
 // returned, as git grep reads a line at a time, nor is one holding \E, which
-// ends the quoting git gives a fixed pattern.
+// ends the quoting git gives a fixed pattern. More output than maxFormsBytes is
+// an error, never a partial answer.
 func (r *Repo) FormsIn(ctx context.Context, commit string, forms []string) ([]string, error) {
 	if !IsFullSHA(commit) {
 		return nil, fmt.Errorf("refusing to search %q: not a full commit SHA", commit)
@@ -382,19 +401,26 @@ func (r *Repo) FormsIn(ctx context.Context, commit string, forms []string) ([]st
 	if len(forms) == 0 {
 		return nil, nil
 	}
-	var held, paths bytes.Buffer
+	var held formsOutput
 	env, prefix := r.trueHistory()
 	err := r.gitRun(ctx, env, prefix, strings.NewReader(strings.Join(forms, "\n")+"\n"), &held,
 		"grep", "-h", "-o", "-a", "-F", "--no-color", "--no-line-number", "--no-column", "--no-recurse-submodules", "-f", "-", commit)
+	if held.over { // first: git's own error is then only that nobody read it
+		return nil, errFormsTooLarge
+	}
 	if err != nil && exitCode(err) != 1 { // 1 is "no match"
 		return nil, err
 	}
-	if err := r.gitRun(ctx, env, prefix, nil, &paths, "ls-tree", "-r", "-z", "--full-tree", "--name-only", commit); err != nil {
+	err = r.gitRun(ctx, env, prefix, nil, &held, "ls-tree", "-r", "-z", "--full-tree", "--name-only", commit)
+	if held.over {
+		return nil, errFormsTooLarge
+	}
+	if err != nil {
 		return nil, err
 	}
 	// git prints the longest match alone, so a shorter form is looked for in it.
 	return slices.DeleteFunc(forms, func(f string) bool {
-		return !bytes.Contains(held.Bytes(), []byte(f)) && !bytes.Contains(paths.Bytes(), []byte(f))
+		return !bytes.Contains(held.buf.Bytes(), []byte(f))
 	}), nil
 }
 

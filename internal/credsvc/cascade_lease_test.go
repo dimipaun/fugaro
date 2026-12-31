@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -445,6 +446,26 @@ func TestReadyRouteAnswersWhenTheHolderEnds(t *testing.T) {
 	}
 	if n := f.up.Count(); n != sent {
 		t.Fatalf("an ask sent %d calls upstream", n-sent)
+	}
+}
+
+// A call that itself exhausts one account and then meets another run's lease
+// waits for the lease: the cause names its holder, so the run wakes early.
+func TestMixedRefusalNamesTheLeaseHolder(t *testing.T) {
+	f := newLeaseFixture(t)
+	sl := f.claimedSlip(t, 3600, testAccount)
+	f.hold(t, f.holderRun("ef56"), testAccount, 5*time.Minute)
+	f.up.Script = []anthropicfake.Reply{{Status: http.StatusTooManyRequests, Header: http.Header{"Retry-After": []string{"7200"}},
+		Body: `{"type":"error","error":{"type":"` + rateLimitEventType + `","message":"usage limit reached"}}`}}
+	eu := waited(t, f, sl, "implement")
+	if f.up.Count() != 1 || len(eu.Tried) != 1 || eu.Tried[0].Reason != ReasonExhausted {
+		t.Fatalf("%d calls went out and %v was tried, want one account exhausted by this call", f.up.Count(), eu.Tried)
+	}
+	if got := LeaseHolder(eu.Why); got != "ef56" || eu.Action != runstore.ActionWait {
+		t.Fatalf("LeaseHolder(%q) = %q with action %q, want ef56 and a wait", eu.Why, got, eu.Action)
+	}
+	if !eu.ResetAt.Equal(f.now.Add(5 * time.Minute).UTC().Truncate(time.Millisecond)) {
+		t.Fatalf("the wait ends at %s, want the lease's own end", eu.ResetAt)
 	}
 }
 
