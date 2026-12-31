@@ -56,7 +56,9 @@ func TestPublishRefusedInAgentSession(t *testing.T) {
 	}
 }
 
-func TestPublishWritesAndCopies(t *testing.T) {
+// Nothing reads a per-repository copy of the settings: a publish writes the one
+// object (#7632).
+func TestPublishWritesTheObjectAlone(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, "")
@@ -65,8 +67,8 @@ func TestPublishWritesAndCopies(t *testing.T) {
 	if err != nil || !strings.Contains(out, "published the repo settings of aurora") {
 		t.Fatalf("out %q, err %v", out, err)
 	}
-	if bucketText(t, f, config.ReposKey) != testProjectLayer || bucketText(t, f, config.ReposCopyKey(appSlug)) != testProjectLayer {
-		t.Fatal("the object or its copy is not the published text")
+	if bucketText(t, f, config.ReposKey) != testProjectLayer || bucketText(t, f, reposCopyKey(appSlug)) != "" {
+		t.Fatal("the object is not the published text, or a repository's copy was written")
 	}
 }
 
@@ -284,231 +286,6 @@ func TestPublishLayerRefusedAsLauncher(t *testing.T) {
 	}
 }
 
-// A launcher's repository copy is refused the same way.
-func TestWriteLayerCopyRefusedAsLauncher(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	fake.DenyWrites("fugaro-runs-proj-1234", "builds/")
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	err := writeReposCopy(ctx, b, appSlug, []byte(testProjectLayer))
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "admin role") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-// writeReposCopy's nil-data path has no caller in this PR (fanOutLayer
-// always passes l.Raw), but is part of its declared interface (a future
-// retiring publish, and Task 14), so it is exercised directly here.
-func TestWriteLayerCopyRemovesAnExistingCopy(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.ReposCopyKey(appSlug)
-	fake.Put("fugaro-runs-proj-1234", key, []byte(testProjectLayer))
-	if err := writeReposCopy(ctx, b, appSlug, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := b.Read(ctx, key); !errors.Is(err, blobx.ErrNotExist) {
-		t.Fatalf("the copy was not removed: %v", err)
-	}
-}
-
-// A launcher's removal of a copy is refused the same way, and nothing is
-// deleted.
-func TestWriteLayerCopyRemoveRefusedAsLauncher(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	key := config.ReposCopyKey(appSlug)
-	fake.Put("fugaro-runs-proj-1234", key, []byte(testProjectLayer))
-	fake.DenyWrites("fugaro-runs-proj-1234", "builds/")
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	err := writeReposCopy(ctx, b, appSlug, nil)
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "admin role") {
-		t.Fatalf("err = %v", err)
-	}
-	if _, _, rerr := b.Read(ctx, key); rerr != nil {
-		t.Fatalf("the copy was removed: %v", rerr)
-	}
-}
-
-// Review Focus 4: the oversized-object branch of writeReposCopy's removal
-// (the generation is not known, so it deletes through the embedded gocloud
-// Bucket, not a blobx writer) must still classify a 403 as needing the
-// admin role, not a generic error.
-func TestWriteLayerCopyRemoveOfOversizedIsRefusedAsLauncher(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	key := config.ReposCopyKey(appSlug)
-	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.ReposMaxBytes+1))
-	fake.DenyWrites("fugaro-runs-proj-1234", "builds/")
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	err := writeReposCopy(ctx, b, appSlug, nil)
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "admin role") {
-		t.Fatalf("err = %v", err)
-	}
-	if data, _, rerr := b.Read(ctx, key); rerr != nil || len(data) != config.ReposMaxBytes+1 {
-		t.Fatalf("the oversized copy was removed: data %d, err %v", len(data), rerr)
-	}
-}
-
-// Review Focus 4, ruling: an existing oversized copy cannot be read to
-// compare (ReadMax's old is nil for it), so writeReposCopy's "writes only
-// when it differs" doc must not claim equality skips the write here: it
-// always overwrites.
-func TestWriteLayerCopyAlwaysOverwritesAnOversizedExistingCopy(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.ReposCopyKey(appSlug)
-	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.ReposMaxBytes+1))
-	if err := writeReposCopy(ctx, b, appSlug, []byte(testProjectLayer)); err != nil {
-		t.Fatal(err)
-	}
-	if data, _, rerr := b.Read(ctx, key); rerr != nil || string(data) != testProjectLayer {
-		t.Fatalf("the oversized copy was not overwritten: data %q, err %v", data, rerr)
-	}
-}
-
-// Review Focus 4, ruling: the oversized-removal path used an unconditional
-// Delete with no generation check, which could delete a valid object a
-// concurrent writer just replaced it with. It must instead read the
-// generation first and delete under that precondition, leaving (and
-// reporting, not silently keeping) a concurrent replacement alone.
-func TestWriteLayerCopyRemoveOfOversizedLeavesAConcurrentReplacementAlone(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.ReposCopyKey(appSlug)
-	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.ReposMaxBytes+1))
-	race := layerCopyRemovalRace
-	t.Cleanup(func() { layerCopyRemovalRace = race })
-	replacement := []byte(testProjectLayer)
-	layerCopyRemovalRace = func(context.Context, *blobx.Bucket, string) {
-		fake.Put("fugaro-runs-proj-1234", key, replacement)
-	}
-	err := writeReposCopy(ctx, b, appSlug, nil)
-	if !errors.Is(err, blobx.ErrConflict) {
-		t.Fatalf("err = %v, want ErrConflict", err)
-	}
-	if data, _, rerr := b.Read(ctx, key); rerr != nil || string(data) != string(replacement) {
-		t.Fatalf("the concurrent replacement was deleted: data %q, err %v", data, rerr)
-	}
-}
-
-// Review Focus 4: a transient failure to read the oversized object's
-// generation (a network blip, a 5xx/429, a concurrent writer mid-replace)
-// is not "this driver has no generation concept" (GCSName == ""): it must
-// be reported, not papered over with an unconditional delete that would
-// defeat the whole precondition this function exists to provide.
-func TestWriteLayerCopyRemoveOfOversizedReportsATransientAttributesError(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.ReposCopyKey(appSlug)
-	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.ReposMaxBytes+1))
-	fake.FailObjectGets(1)
-	err := writeReposCopy(ctx, b, appSlug, nil)
-	if err == nil {
-		t.Fatal("a transient Attributes error was not reported")
-	}
-	if data, _, rerr := b.Read(ctx, key); rerr != nil || len(data) != config.ReposMaxBytes+1 {
-		t.Fatalf("the oversized copy was deleted despite its unreadable generation: data %d, err %v", len(data), rerr)
-	}
-}
-
-// Review Focus 4, ruling: the copy write used to be an unconditional Put, a
-// window where a slower publisher A can overwrite a faster publisher B's
-// newer copy with A's own, older bytes. The write must instead be
-// conditioned on what writeReposCopy itself read, so a copy B wrote between
-// that read and A's write is left alone, reported as errNewerReposCopy
-// instead of being clobbered.
-func TestWriteLayerCopyLeavesANewerConcurrentCopyAlone(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.ReposCopyKey(appSlug)
-	fake.Put("fugaro-runs-proj-1234", key, []byte(testProjectLayer))
-	race := layerCopyWriteRace
-	t.Cleanup(func() { layerCopyWriteRace = race })
-	newer := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
-	layerCopyWriteRace = func(context.Context, *blobx.Bucket, string) {
-		fake.Put("fugaro-runs-proj-1234", key, []byte(newer))
-	}
-	stale := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 3, model: claude-sonnet-5-5,", 1)
-	err := writeReposCopy(ctx, b, appSlug, []byte(stale))
-	if !errors.Is(err, errNewerReposCopy) {
-		t.Fatalf("err = %v, want errNewerReposCopy", err)
-	}
-	if data, _, rerr := b.Read(ctx, key); rerr != nil || string(data) != newer {
-		t.Fatalf("the newer concurrent copy was overwritten: data %q, err %v", data, rerr)
-	}
-}
-
-// Review Focus 4, ruling: the same race, but exercised through Create (the
-// copy did not exist when writeReposCopy read it, but a concurrent
-// publisher created it before writeReposCopy's own write).
-func TestWriteLayerCopyLeavesANewerConcurrentCopyAloneOnCreate(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.ReposCopyKey(appSlug)
-	race := layerCopyWriteRace
-	t.Cleanup(func() { layerCopyWriteRace = race })
-	newer := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
-	layerCopyWriteRace = func(context.Context, *blobx.Bucket, string) {
-		fake.Put("fugaro-runs-proj-1234", key, []byte(newer))
-	}
-	err := writeReposCopy(ctx, b, appSlug, []byte(testProjectLayer))
-	if !errors.Is(err, errNewerReposCopy) {
-		t.Fatalf("err = %v, want errNewerReposCopy", err)
-	}
-	if data, _, rerr := b.Read(ctx, key); rerr != nil || string(data) != newer {
-		t.Fatalf("the newer concurrent copy was overwritten: data %q, err %v", data, rerr)
-	}
-}
-
-// Review Focus 4: fanOutLayer reports writeReposCopy's errNewerReposCopy as
-// a stop, not as a failed write of this publish's own, and does not touch
-// the remaining repositories (same shape as
-// TestFanOutStopsWhenAnotherPublisherReplacedTheLayer, one layer down: the
-// race here is per-repository, inside writeReposCopy, not over
-// config.ReposKey itself).
-func TestFanOutStopsWhenANewerPublisherWonTheCopyRace(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	env := envOnRepos(b, map[string]localcfg.Repo{
-		"acme/app":   {Provider: "github", Workflows: []string{"web"}},
-		"acme/other": {Provider: "github", Workflows: []string{"svc"}},
-	})
-	l := parseLayerOrFatal(t, testProjectLayer)
-	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	race := layerCopyWriteRace
-	t.Cleanup(func() { layerCopyWriteRace = race })
-	newer := []byte(strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1))
-	layerCopyWriteRace = func(context.Context, *blobx.Bucket, string) {
-		fake.Put("fugaro-runs-proj-1234", config.ReposCopyKey(appSlug), newer)
-	}
-	var w bytes.Buffer
-	failed := fanOutLayer(ctx, nil, &w, env, l, gen)
-	if failed != 2 {
-		t.Fatalf("failed = %d, want 2 (acme/app's race stops the rest too): %s", failed, w.String())
-	}
-	if !strings.Contains(w.String(), "stopped") || !strings.Contains(w.String(), "another publisher's fan-out already wrote") {
-		t.Fatalf("no note that a newer publish won the copy race: %s", w.String())
-	}
-	if data, _, rerr := b.Read(ctx, config.ReposCopyKey(appSlug)); rerr != nil || string(data) != string(newer) {
-		t.Fatalf("the newer concurrent copy was overwritten: data %q, err %v", data, rerr)
-	}
-	otherSlug := mustSlug("github", "acme/other")
-	if _, _, rerr := b.Read(ctx, config.ReposCopyKey(otherSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
-		t.Fatalf("the remaining repository was still copied after the stop: %v", rerr)
-	}
-}
-
 func TestPublishDoesNotWarnAboutOldImages(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
@@ -624,193 +401,6 @@ func TestCappedDiffTextSkipsWhenTooLarge(t *testing.T) {
 	got := cappedDiffText(a, b)
 	if !strings.Contains(got, "diff is skipped") {
 		t.Fatalf("got %q", got)
-	}
-}
-
-// envOnRepos is a minimal cloudEnv over a hand-built local config with the
-// given repositories, for fanOutLayer/warnOldImages tests that need more
-// than the cloud fixture's single repository.
-func envOnRepos(b *blobx.Bucket, repos map[string]localcfg.Repo) *cloudEnv {
-	return &cloudEnv{lc: &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Repos: repos}, bucket: b}
-}
-
-// Review Focus 4: a repository copy failure (here: an invalid provider,
-// so task.Slug itself refuses it) is counted, the other repository's
-// copy still runs, and a later rerun (the provider fixed) is idempotent:
-// it completes only the one that failed.
-func TestFanOutCountsAFailedCopyAndRerunIsIdempotent(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	repos := map[string]localcfg.Repo{
-		"acme/app":   {Provider: "github", Workflows: []string{"web"}},
-		"acme/other": {Provider: "GitHub", Workflows: []string{"svc"}}, // not a provider kind (task.Slug, inside env.repoSlug, is case-sensitive)
-	}
-	env := envOnRepos(b, repos)
-	l := parseLayerOrFatal(t, testProjectLayer)
-	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w bytes.Buffer
-	if failed := fanOutLayer(ctx, nil, &w, env, l, gen); failed != 1 {
-		t.Fatalf("failed = %d, want 1\n%s", failed, w.String())
-	}
-	if !strings.Contains(w.String(), "acme/app: copied to "+config.ReposCopyKey(appSlug)) {
-		t.Fatalf("the other repository was not copied: %s", w.String())
-	}
-	if !strings.Contains(w.String(), "acme/other: skipped: provider of acme/other is not known here") {
-		t.Fatalf("the failure was not reported: %s", w.String())
-	}
-	repos["acme/other"] = localcfg.Repo{Provider: "github", Workflows: []string{"svc"}}
-	w.Reset()
-	if failed := fanOutLayer(ctx, nil, &w, env, l, gen); failed != 0 {
-		t.Fatalf("failed = %d, want 0 on rerun\n%s", failed, w.String())
-	}
-	otherSlug := mustSlug("github", "acme/other")
-	if data, _, rerr := b.Read(ctx, config.ReposCopyKey(otherSlug)); rerr != nil || string(data) != string(l.Raw) {
-		t.Fatalf("the repository's copy was not completed on rerun: data %q, err %v", data, rerr)
-	}
-}
-
-// Review Focus 4, ruling: a repository's provider resolves exactly as a
-// launch's own env.repoSlug does (the local config, else the checkout
-// whose origin is that repository), never guessed from the layer's
-// defaults.git.provider: Repo.Provider's own doc (internal/localcfg/
-// localcfg.go) says empty means "the checkout's fugaro.yaml decides",
-// not "the repo settings decides". A repository with a known provider
-// still gets its copy.
-func TestFanOutNeverGuessesAProviderFromTheLayerDefault(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	env := envOnRepos(b, map[string]localcfg.Repo{
-		"acme/app":   {Provider: "github", Workflows: []string{"web"}},
-		"acme/other": {Workflows: []string{"svc"}}, // no provider of its own
-	})
-	// defaults.git.provider is bitbucket: a different provider than
-	// acme/app's, so a wrongly-guessed slug for acme/other is easy to
-	// tell apart from a correct one.
-	l := parseLayerOrFatal(t, strings.Replace(testProjectLayer, "provider: github", "provider: bitbucket", 1))
-	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w bytes.Buffer
-	failed := fanOutLayer(ctx, nil, &w, env, l, gen)
-	if failed != 1 {
-		t.Fatalf("failed = %d, want 1: %s", failed, w.String())
-	}
-	if !strings.Contains(w.String(), "acme/app: copied to "+config.ReposCopyKey(appSlug)) {
-		t.Fatalf("the repository with a known provider was not copied: %s", w.String())
-	}
-	if !strings.Contains(w.String(), "provider of acme/other is not known here") || !strings.Contains(w.String(), "its copy was not written") {
-		t.Fatalf("no note that the provider could not be determined: %s", w.String())
-	}
-	guessedSlug := mustSlug("bitbucket", "acme/other")
-	if _, _, rerr := b.Read(ctx, config.ReposCopyKey(guessedSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
-		t.Fatalf("a copy was written under a slug guessed from the layer's default provider: %v", rerr)
-	}
-}
-
-// Review Focus 4, ruling: warnOldImages must resolve a repository's
-// provider the same way, never guessing from the layer's default; a
-// build record that only the guessed (wrong) slug would find must stay
-// unseen.
-// Review Focus 4: during a fan-out the main object IS already published,
-// so a copy's 403 must not say "nothing was published".
-func TestFanOutForbiddenMessageDoesNotClaimNothingWasPublished(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	fake.DenyWrites("fugaro-runs-proj-1234", "builds/")
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	env := envOnRepos(b, map[string]localcfg.Repo{"acme/app": {Provider: "github", Workflows: []string{"web"}}})
-	l := parseLayerOrFatal(t, testProjectLayer)
-	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var w bytes.Buffer
-	if failed := fanOutLayer(ctx, nil, &w, env, l, gen); failed != 1 {
-		t.Fatalf("failed = %d: %s", failed, w.String())
-	}
-	if strings.Contains(w.String(), "nothing was published") {
-		t.Fatalf("a copy failure falsely claimed nothing was published: %s", w.String())
-	}
-	if !strings.Contains(w.String(), "admin role") {
-		t.Fatalf("stderr lacks the admin-role text: %s", w.String())
-	}
-}
-
-// Review Focus 4: if publisher A writes v1, then publisher B publishes v2
-// before A's own (delayed) fan-out runs, A's fan-out must notice
-// config.ReposKey is no longer the generation it wrote and stop, rather
-// than put v1's bytes over B's v2 (a coarser, earlier check than
-// writeReposCopy's own per-repository one, TestWriteLayerCopyLeavesANewer
-// ConcurrentCopyAlone and TestFanOutStopsWhenANewerPublisherWonTheCopyRace
-// below).
-func TestFanOutStopsWhenAnotherPublisherReplacedTheLayer(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	env := envOnRepos(b, map[string]localcfg.Repo{
-		"acme/app":   {Provider: "github", Workflows: []string{"web"}},
-		"acme/other": {Provider: "github", Workflows: []string{"svc"}},
-	})
-	l := parseLayerOrFatal(t, testProjectLayer)
-	genA, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	v2 := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
-	l2 := parseLayerOrFatal(t, v2)
-	if _, err := b.ReplaceIfType(ctx, config.ReposKey, l2.Raw, "application/yaml", genA, l.Raw); err != nil {
-		t.Fatal(err)
-	}
-	var w bytes.Buffer
-	failed := fanOutLayer(ctx, nil, &w, env, l, genA) // A's own, now-stale generation
-	if failed == 0 {
-		t.Fatalf("A's late fan-out did not stop: %s", w.String())
-	}
-	if !strings.Contains(w.String(), "stopped") || !strings.Contains(w.String(), "another publisher changed") {
-		t.Fatalf("no note that another publisher changed the layer: %s", w.String())
-	}
-	if _, _, rerr := b.Read(ctx, config.ReposCopyKey(appSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
-		t.Fatalf("A's stale bytes were copied over B's publish: %v", rerr)
-	}
-}
-
-// Review Focus 4: a genuine generation race ("another publisher changed
-// it") and a plain read failure (a transient error, a permissions
-// problem, the object briefly over ReposMaxBytes) are not the same thing;
-// conflating them sends an operator chasing a nonexistent concurrent
-// publish instead of the real connectivity/permissions issue.
-func TestFanOutStopsWithoutClaimingARaceOnAReadError(t *testing.T) {
-	ctx := context.Background()
-	fake := gcpfake.NewGCS(t)
-	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	env := envOnRepos(b, map[string]localcfg.Repo{"acme/app": {Provider: "github", Workflows: []string{"web"}}})
-	l := parseLayerOrFatal(t, testProjectLayer)
-	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Nothing else published; the object just happens to be unreadable
-	// right now (here: oversized), not replaced by another publisher.
-	fake.Put("fugaro-runs-proj-1234", config.ReposKey, bytes.Repeat([]byte("x"), config.ReposMaxBytes+1))
-	var w bytes.Buffer
-	failed := fanOutLayer(ctx, nil, &w, env, l, gen)
-	if failed != 1 {
-		t.Fatalf("failed = %d, want 1: %s", failed, w.String())
-	}
-	if strings.Contains(w.String(), "another publisher changed") {
-		t.Fatalf("a read error was misreported as a concurrent publish: %s", w.String())
-	}
-	if !strings.Contains(w.String(), "could not confirm") {
-		t.Fatalf("stderr lacks the real-error note: %s", w.String())
-	}
-	if _, _, rerr := b.Read(ctx, config.ReposCopyKey(appSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
-		t.Fatalf("a copy was written despite the unconfirmed layer: %v", rerr)
 	}
 }
 
@@ -1068,7 +658,7 @@ func TestConfigPublishDetailsGoToTheLog(t *testing.T) {
 		t.Errorf("the screen does not say the layer is published:\n%s", out)
 	}
 	_, log := onlyLog(t, "config-publish")
-	for _, want := range []string{"gs://fugaro-runs-proj-1234/fugaro/project-repos.yaml", "sha256", "acme/app: copied to " + config.ReposCopyKey(appSlug)} {
+	for _, want := range []string{"gs://fugaro-runs-proj-1234/fugaro/project-repos.yaml", "sha256"} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %q:\n%s", want, log)
 		}
@@ -1166,34 +756,9 @@ func TestPublishLayerSplitLogsTheMergeAndTheRecord(t *testing.T) {
 	}
 }
 
-func TestConfigPublishFailedCopyStaysOnScreen(t *testing.T) {
-	ctx := context.Background()
-	b := gcpfake.NewGCS(t).Bucket(t, "fugaro-runs-proj-1234")
-	env := envOnRepos(b, map[string]localcfg.Repo{
-		"acme/app":   {Provider: "github", Workflows: []string{"web"}},
-		"acme/other": {Provider: "GitHub", Workflows: []string{"svc"}},
-	})
-	l := parseLayerOrFatal(t, testProjectLayer)
-	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var screen, log bytes.Buffer
-	if failed, skipped := fanOutLayerSplit(ctx, nil, &screen, &log, env, l, gen); failed != 1 || skipped != 1 {
-		t.Fatalf("failed = %d, skipped = %d, want 1 and 1", failed, skipped)
-	}
-	if !strings.Contains(screen.String(), "acme/other: skipped") || strings.Contains(screen.String(), "copied to") {
-		t.Errorf("screen %q: the failure stays, the success goes", screen.String())
-	}
-	if !strings.Contains(log.String(), "acme/app: copied to "+config.ReposCopyKey(appSlug)) || strings.Contains(log.String(), "skipped") {
-		t.Errorf("log %q: the copy belongs to the log alone", log.String())
-	}
-}
-
 // publishWithRepos runs `config publish` of the fixture's layer over a local
-// config whose repositories are exactly repos (one "name: provider" per entry,
-// an empty provider being a copy the fan-out cannot write), and returns what
-// the screen said.
+// config whose repositories are exactly repos (one "name: provider" per entry),
+// and returns what the screen said.
 func publishWithRepos(t *testing.T, repos map[string]string) (string, error) {
 	t.Helper()
 	f := newCloudFixture(t)
@@ -1250,23 +815,5 @@ func TestConfigPublishWithNoReposHasNoCount(t *testing.T) {
 	}
 	if !strings.Contains(out, "published the repo settings of aurora\n") || strings.Contains(out, "read it") {
 		t.Errorf("a project with no repositories says who read it:\n%s", out)
-	}
-}
-
-func TestConfigPublishCountExcludesFailedCopies(t *testing.T) {
-	out, err := publishWithRepos(t, map[string]string{"acme/a": "github", "acme/b": "github", "acme/bad": ""})
-	if err == nil || !strings.Contains(err.Error(), "1 repository copy(ies) failed") {
-		t.Fatalf("a failed copy must fail the command: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "published the repo settings of aurora, 2 repositories read it\n") {
-		t.Errorf("the count includes the failed copy:\n%s", out)
-	}
-	if !strings.Contains(out, "acme/bad") {
-		t.Errorf("the failed copy is not named on the screen:\n%s", out)
-	}
-
-	out, err = publishWithRepos(t, map[string]string{"acme/bad": ""})
-	if err == nil || !strings.Contains(out, "published the repo settings of aurora\n") || strings.Contains(out, "read it") {
-		t.Errorf("every copy failed, yet a reader is claimed (err %v):\n%s", err, out)
 	}
 }

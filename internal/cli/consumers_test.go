@@ -30,13 +30,9 @@ func TestEveryConsumerResolvesTheSameBytes(t *testing.T) {
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
 	repoYAML := minimalAnchored + "agent:\n  review_rounds: 3\n"
-	dir := layerCheckout(t, f, repoYAML)
+	layerCheckout(t, f, repoYAML)
 	env := fileEnv(t, f)
 	ctx := context.Background()
-	slug := mustSlug("github", "acme/other")
-	if err := writeReposCopy(ctx, env.bucket, slug, []byte(testProjectLayer)); err != nil {
-		t.Fatal(err)
-	}
 	sums := map[string]string{}
 
 	rf, err := resolveFugaroYAML(ctx, []byte(repoYAML), env.lc, layerOptions{})
@@ -54,16 +50,6 @@ func TestEveryConsumerResolvesTheSameBytes(t *testing.T) {
 		t.Fatal(rc.LayerErr, rc.Problems, rc.Applied)
 	}
 	sums["runner (the task's embedded text)"] = rc.Res.ConfigSHA256
-
-	data, err := readReposCopy(ctx, f.bucket, slug)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, rr, err := loadCheckoutResolved(ctx, dir, nil, layerOptions{Data: data, Where: "copy"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sums["cloud build render (the copy)"] = rr.Res.ConfigSHA256
 
 	want := sums["cli (validate, run, config show)"]
 	for who, got := range sums {
@@ -102,10 +88,6 @@ func TestEveryReaderDropsLiftedKeys(t *testing.T) {
 
 	ctx := context.Background()
 	env := fileEnv(t, f)
-	slug := mustSlug("github", "acme/other")
-	if err := writeReposCopy(ctx, env.bucket, slug, []byte(testProjectLayer)); err != nil {
-		t.Fatal(err)
-	}
 	spec := &task.Spec{Version: 1, RunID: "20261127-100000-abcd", Repo: "acme/other",
 		Ref: "main", BaseBranch: "main", Task: "x"}
 	if _, err := embedProjectLayer(ctx, env, spec, io.Discard); err != nil || spec.ProjectLayer == nil {

@@ -882,8 +882,6 @@ flag	image refresh	value		--workflow
 flag	image render	bool	-h	--help
 flag	image render	value		--cloud-outputs
 flag	image render	value		--key
-flag	image render	value		--repos-bucket
-flag	image render	value		--repos-slug
 flag	image render	value		--workflow
 flag	image rm	bool		--no-apply
 flag	image rm	bool	-h	--help

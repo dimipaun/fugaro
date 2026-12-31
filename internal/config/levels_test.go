@@ -897,8 +897,7 @@ func TestResolveLevelsReviewOnlyHasLevel2Alone(t *testing.T) {
 // layers the resolver reads for a level's on/off: the task's block is the one
 // above the merged configuration's, so a task that names a key of a level
 // turns it on over a configuration that wrote `none`, and a task that writes
-// `none` turns off a level the configuration set. It is the order
-// config.ReposCopyKey gives the layers, moved one level up.
+// `none` turns off a level the configuration set.
 func TestResolveLevelsTaskBlockBeatsTheConfigsNone(t *testing.T) {
 	in := LevelInputs{
 		Config: &Config{Agent: Agent{

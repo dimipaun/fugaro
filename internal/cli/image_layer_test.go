@@ -7,41 +7,15 @@ import (
 	"errors"
 	"net"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // release060 (a build with a project layer may start from it) is defined in
 // run_layer_test.go.
-
-// Mutation (run, restore): return an error for blobx.ErrNotExist in
-// readReposCopy, and this test fails.
-func TestImageRenderWithoutACopyBuildsWithoutIt(t *testing.T) {
-	checkoutWith(t, npmFiles())
-	testutil.Git(t, ".", "remote", "set-url", "origin", "https://github.com/acme/app.git")
-	out, errOut, err := execute(t, "image", "render", "--workflow", "app", "--repos-bucket", "file://"+t.TempDir(), "--repos-slug", "acme-app")
-	if err != nil || !strings.Contains(out, "FROM") || !strings.Contains(errOut, "no repo settings copy for acme-app: building without it") {
-		t.Fatalf("out %q, stderr %q, err %v", out, errOut, err)
-	}
-}
-
-func TestImageRenderReadsTheCopy(t *testing.T) {
-	f := newCloudFixture(t)
-	isolateCache(t)
-	publishedLayer(t, f, "")
-	layerCheckout(t, f, minimalAnchored)
-	slug := mustSlug("github", "acme/other")
-	writeBucketFile(t, f, config.ReposCopyKey(slug), testProjectLayer)
-	out, _, err := execute(t, "image", "render", "--repos-bucket", f.bucket, "--repos-slug", slug)
-	if err != nil || !strings.Contains(out, "FROM") {
-		t.Fatalf("out %q, err %v", out, err)
-	}
-}
 
 // Review fix (1), security (decision L16): fugaro setup's first builds are a
 // billable Cloud Build submission, never lenient like the repository and

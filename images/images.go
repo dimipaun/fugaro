@@ -86,6 +86,9 @@ const (
 
 // CloudBuild is images/derived/cloudbuild.yaml, which fugaro image build
 // submits (with per-workflow secrets added) and M5's nightly trigger runs.
+// No build runs its source, render, gate and record steps any more, and the
+// render step names flags the CLI no longer has: they stay because the template
+// is salted into every image record, so changing a byte rebuilds every image.
 //
 //go:embed derived/cloudbuild.yaml
 var CloudBuild []byte

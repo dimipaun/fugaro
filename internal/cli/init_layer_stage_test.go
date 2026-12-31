@@ -58,13 +58,6 @@ func (r *layerRig) put(t *testing.T, text string) {
 	layerRigFile(t, filepath.Join(r.runs, filepath.FromSlash(config.ReposKey)), text)
 }
 
-// putCopy writes the rig's one repository's copy of the published layer, as
-// every publish leaves it.
-func (r *layerRig) putCopy(t *testing.T, text string) {
-	t.Helper()
-	layerRigFile(t, filepath.Join(r.runs, filepath.FromSlash(config.ReposCopyKey(mustSlug("bitbucket", "acme/sandbox")))), text)
-}
-
 // layerRigFile writes one file of the rig's bucket, creating its directory.
 func layerRigFile(t *testing.T, path, data string) {
 	t.Helper()
@@ -430,7 +423,7 @@ func TestUpdateWritesTheMinimalLayerFileInAnAgentsSession(t *testing.T) {
 
 // TestUpdatePublishesTheProjectLayerWhenItIsUnpublished: the local file is the
 // owner's and differs from the object, so this run publishes it — the diff is
-// shown and the fan-out runs — and the file itself is left exactly as it is.
+// shown — and the file itself is left exactly as it is.
 func TestUpdatePublishesTheProjectLayerWhenItIsUnpublished(t *testing.T) {
 	r := newLayerRig(t, testProjectLayer)
 	fakeTerminal(t)
@@ -453,10 +446,6 @@ func TestUpdatePublishesTheProjectLayerWhenItIsUnpublished(t *testing.T) {
 	// run's account of the file rather than a question's evidence).
 	if !strings.Contains(all, "replacing the repo settings") || !strings.Contains(all, "+ governance: { review_ratio: 20 }") {
 		t.Errorf("the diff of what the publish replaces was not shown:\n%s", all)
-	}
-	slug := mustSlug("bitbucket", "acme/sandbox")
-	if _, err := os.Stat(filepath.Join(r.runs, filepath.FromSlash(config.ReposCopyKey(slug)))); err != nil {
-		t.Errorf("the fan-out did not write the repository's copy: %v\n%s", err, all)
 	}
 	if data, _ := os.ReadFile(path); string(data) != layerAfterUpdate(t, localEdit) {
 		t.Errorf("the publish rewrote the local layer file:\n%s", data)
@@ -541,7 +530,6 @@ func TestUpdatePublishesALayerFileAWriterJustWrote(t *testing.T) {
 func TestUpdateLayerStageIsANoOpWhenNothingChanged(t *testing.T) {
 	converged := layerAfterUpdate(t, testProjectLayer)
 	r := newLayerRig(t, converged)
-	r.putCopy(t, converged)
 	fakeTerminal(t)
 	path := localLayerPath(t)
 	recordLayer(t, converged, "0")
@@ -910,9 +898,6 @@ func newRigorStageRig(t *testing.T, published, local, generation, mode string) *
 func newLayerStageRigFor(t *testing.T, published, local, generation string, o *initOptions) *layerStageRig {
 	t.Helper()
 	r := newLayerRig(t, published)
-	if published != "" {
-		r.putCopy(t, published)
-	}
 	if local != "" {
 		recordLayer(t, local, generation)
 	}
@@ -1370,9 +1355,6 @@ func TestUpdateLayerStageSkipsThePublishForACallerTheRolesRefuse(t *testing.T) {
 		if got, _ := rigorObject(t, r); got != testProjectLayer {
 			t.Errorf("the refused caller's edit was published:\n%s", got)
 		}
-		if r.s.published {
-			t.Error("the stage says it published")
-		}
 		out := r.out.String()
 		if strings.Count(out, "warning: ") != 1 || !strings.Contains(out, "admin at project scope") || !strings.Contains(out, "fugaro config publish") {
 			t.Errorf("no single warning carrying the gate's refusal:\n%s", out)
@@ -1498,7 +1480,7 @@ func TestTheLayerStageAfterAWriteSaysWhoReadsIt(t *testing.T) {
 			t.Errorf("the screen holds %q:\n%s", hidden, screen)
 		}
 	}
-	for _, want := range []string{"copied to builds/acme-two", "published the project layer of aurora (generation", "sha256", "replacing the repo settings"} {
+	for _, want := range []string{"published the project layer of aurora (generation", "sha256", "replacing the repo settings"} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %q:\n%s", want, log)
 		}
@@ -1541,27 +1523,6 @@ func TestTheLayerStageAfterAWriteWithNoRepos(t *testing.T) {
 	}
 }
 
-func TestTheLayerStageAfterAWriteNamesFailedCopies(t *testing.T) {
-	repos := layerRepoLine + "  acme/other: {base_branch: master, workflows: [web]}\n"
-	screen, log, err := afterWriteLayerPublish(t, repos)
-	if err == nil {
-		t.Fatalf("a failed copy ended the command 0:\n%s", screen)
-	}
-	if want := "layer.defaults.agent.max_budget_usd is published, but a repository's copy is not written: set the provider named above, then run `fugaro config publish`"; ErrorText(err) != want {
-		t.Errorf("the command ends on %q, want %q", ErrorText(err), want)
-	}
-	all := screen + err.Error()
-	if !strings.Contains(all, "1 copy failed; see the log") || strings.Contains(all, "listed above") {
-		t.Errorf("the failure does not name the log:\n%s", all)
-	}
-	if !strings.Contains(screen, "acme/other: skipped") {
-		t.Errorf("the failed copy is not on the screen:\n%s", screen)
-	}
-	if strings.Contains(screen, "copied to") || !strings.Contains(log, "acme/sandbox: copied to") {
-		t.Errorf("the good copy belongs to the log alone:\nscreen:\n%s\nlog:\n%s", screen, log)
-	}
-}
-
 func TestTheLayerStageAfterAWriteShowsTheBanner(t *testing.T) {
 	r := newLayerRig(t, testProjectLayer)
 	r.managedRuns(t, initProjectName, initProject)
@@ -1592,7 +1553,7 @@ func TestTheLayerStageUnderUpdateIsUnchanged(t *testing.T) {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
 	screen := out + errOut
-	for _, want := range []string{"replacing the repo settings (sha256 ", "note: this rewrites the published project layer", "published the project layer of aurora (generation 0, sha256 ", "acme/sandbox: copied to builds/"} {
+	for _, want := range []string{"replacing the repo settings (sha256 ", "note: this rewrites the published project layer", "published the project layer of aurora (generation 0, sha256 "} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the update's screen lacks %q:\n%s", want, screen)
 		}
@@ -1672,7 +1633,7 @@ func TestTheLayerStageAfterAWriteKeepsEveryLineWhenTheLogCannotOpen(t *testing.T
 	if !strings.Contains(errOut, "note: this rewrites the published project layer") || strings.Contains(out, "note:") {
 		t.Errorf("the log-less note is not on stderr alone:\nstdout:\n%s\nstderr:\n%s", out, errOut)
 	}
-	for _, want := range []string{"replacing the repo settings", "note: this rewrites the published project layer", "copied to builds/", "published the project layer of aurora (generation"} {
+	for _, want := range []string{"replacing the repo settings", "note: this rewrites the published project layer", "published the project layer of aurora (generation"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("with no log the screen lacks %q:\n%s", want, screen)
 		}
@@ -1777,5 +1738,20 @@ func TestTheLayerStageLogsTheAccessWarningOnce(t *testing.T) {
 func TestSettingsEditIsBroadReadsADottedKeyAsOne(t *testing.T) {
 	if !settingsEditIsBroad([]byte("agent: { max_budget_usd: 30 }\n"), []byte("agent: { max_budget_usd: 30 }\n\"agent.max_budget_usd\": 50\nx: 1\n")) {
 		t.Error("two added leaves, one spelled as a dotted key, read as one change")
+	}
+}
+
+// Under a marker the seed plans no publish of the new key names (D5495).
+func TestSeedPlansNoRenameInAnAgentSession(t *testing.T) {
+	for _, marker := range []string{"", "1"} {
+		fakeTerminal(t)
+		r := newLayerStageRig(t, toOldRepos.Replace(testProjectLayer), "", "")
+		t.Setenv("CLAUDECODE", marker)
+		done := config.ReadOldNames()
+		p, err := r.s.plan(t.Context())
+		done()
+		if err != nil || !p.seed || p.renameSeed != (marker == "") {
+			t.Errorf("marker %q: plan = %+v, %v", marker, p, err)
+		}
 	}
 }
