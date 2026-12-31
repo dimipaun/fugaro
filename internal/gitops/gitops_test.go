@@ -1783,6 +1783,89 @@ func TestPushBelievesNoEvidenceInTheCheckout(t *testing.T) {
 	}
 }
 
+// TestPushKeepsWhatItsEarlierPushTookIn: a person's commit the agent took in
+// and an earlier push sent on stays, whatever the agent then resets to.
+func TestPushKeepsWhatItsEarlierPushTookIn(t *testing.T) {
+	pushes := map[string]func(repo *Repo) error{
+		"Push":            func(repo *Repo) error { return repo.Push(ctx, "fugaro/x", headOf(repo)) },
+		"PushFastForward": func(repo *Repo) error { return repo.PushFastForward(ctx, "fugaro/x", headOf(repo)) },
+	}
+	for name, push := range pushes {
+		for _, tc := range []struct {
+			to      string // what the agent resets to
+			again   bool   // a second push is made first
+			refused bool
+		}{{"ours", false, true}, {"ours", true, true}, {"theirs", false, false}, {"theirs", true, false}} {
+			t.Run(fmt.Sprintf("%s, %+v", name, tc), func(t *testing.T) {
+				repo, remote, ours := pushOne(t)
+				other := filepath.Join(t.TempDir(), "other")
+				testutil.Git(t, filepath.Dir(other), "clone", "--quiet", "--branch", "fugaro/x", remote, other)
+				testutil.Git(t, other, "commit", "--quiet", "--allow-empty", "-m", "theirs")
+				testutil.Git(t, other, "push", "--quiet", "origin", "HEAD")
+				theirs := testutil.Git(t, other, "rev-parse", "HEAD")
+				testutil.Git(t, repo.Dir, "pull", "--quiet", "--ff-only", "origin", "fugaro/x")
+				for i := range 2 {
+					localCommit(t, repo, map[string]string{"on-top.txt": fmt.Sprint(i)})
+					if i == 0 || tc.again {
+						if err := push(repo); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				sent := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x")
+				testutil.Git(t, repo.Dir, "reset", "--quiet", "--hard", map[string]string{"ours": ours, "theirs": theirs}[tc.to])
+				want := localCommit(t, repo, map[string]string{"b.txt": "b\n"})
+				if tc.refused {
+					want = sent
+				}
+				if err := repo.Push(ctx, "fugaro/x", headOf(repo)); errors.Is(err, ErrForeignTip) != tc.refused || (err != nil) != tc.refused {
+					t.Errorf("err = %v, want refused %v", err, tc.refused)
+				}
+				if got := testutil.Git(t, remote, "rev-parse", "refs/heads/fugaro/x"); got != want {
+					t.Errorf("remote branch %s, want %s", got, want)
+				}
+			})
+		}
+	}
+}
+
+// TestPushRaceIsForeignTip: someone pushes between Push's tip check and the
+// push. A refusal the host gave stays one, as its kind says whether the work
+// may be saved, and so does a failure that leaves the tip where it was.
+func TestPushRaceIsForeignTip(t *testing.T) {
+	const secrets = "echo 'error: GH013: Push cannot contain secrets' >&2\n"
+	for name, tc := range map[string]struct {
+		moves   bool
+		says    string
+		foreign bool
+	}{
+		"moved":                      {moves: true, foreign: true},
+		"not moved":                  {},
+		"moved, refused for secrets": {moves: true, says: secrets},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, remote, _ := pushOne(t)
+			if err := repo.CommitEmpty(ctx, "ours"); err != nil {
+				t.Fatal(err)
+			}
+			hook := "#!/bin/sh\n"
+			if tc.moves {
+				hook += "env -u GIT_QUARANTINE_PATH -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES git update-ref refs/heads/fugaro/x refs/heads/main\n"
+			}
+			if err := os.WriteFile(filepath.Join(remote, "hooks", "pre-receive"), []byte(hook+tc.says+"exit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			err := repo.Push(ctx, "fugaro/x", headOf(repo))
+			if err == nil || errors.Is(err, ErrForeignTip) != tc.foreign || errors.Is(err, ErrMayHaveLanded) {
+				t.Fatalf("err = %v, want foreign %v", err, tc.foreign)
+			}
+			if rej := ClassifyPush(err); (tc.says != "") != (rej != nil && rej.Kind == RejectSecretScanning) {
+				t.Fatalf("refusal = %+v", rej)
+			}
+		})
+	}
+}
+
 func TestPushRefusesATipFromElsewhere(t *testing.T) {
 	repo, remote := setup(t)
 	if err := repo.CheckoutNewBranch(ctx, "main", "fugaro/x"); err != nil {
@@ -2629,8 +2712,8 @@ func TestPushFastForwardSkipsWhenOriginIsAhead(t *testing.T) {
 	two, _ := repo.HeadSHA(ctx)
 	testutil.Git(t, repo.Dir, "push", "--quiet", "origin", "HEAD:refs/heads/fugaro/x") // the agent pushed by itself
 	setSeam(t, func() { t.Error("reached the push") })
-	if err := repo.PushFastForward(ctx, "fugaro/x", one); err != nil {
-		t.Fatalf("err = %v, want nil: origin already has %s", err, one)
+	if err := repo.PushFastForward(ctx, "fugaro/x", one); !errors.Is(err, ErrOriginAhead) {
+		t.Fatalf("err = %v, want ErrOriginAhead: origin already has %s", err, one)
 	}
 	if got := remoteBranch(t, remote); got != two {
 		t.Fatalf("remote at %s, want %s", got, two)

@@ -62,3 +62,21 @@ func TestCarriedPersonCommitsNamesTheLost(t *testing.T) {
 		t.Fatalf("after a commit dropped as asked: %q, unsure %v", fu.PersonCommits, fu.PersonCommitsUnsure)
 	}
 }
+
+// TestHeadLeftIsUnsureWhenALandedHeadIsGone: a push that landed and is no longer
+// on the branch leaves its commits unexplained, also when the branch is back
+// where the run started; one that was only cut may never have been there.
+func TestHeadLeftIsUnsureWhenALandedHeadIsGone(t *testing.T) {
+	g := newRORig(t)
+	gone := strings.Repeat("a", 40)
+	for name, rec := range map[string]*runstore.Record{
+		"landed": {PushedHead: gone},
+		"cut":    {CutHead: gone},
+	} {
+		rec.FollowUp = &runstore.FollowUp{StartSHA: g.start}
+		head, sure, err := g.r.headLeft(t.Context(), rec, g.start)
+		if err != nil || head != g.start || sure != (name == "cut") {
+			t.Errorf("%s: headLeft = %q, sure %v, %v", name, head, sure, err)
+		}
+	}
+}
