@@ -275,7 +275,7 @@ Flags:
 | `--claude` | bool | `false` | no | run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt |
 | `-h`, `--help` | bool | `false` | no | help for add |
 | `--pool` | string | "" | no | put the token in the named pool (your own, default mine; with --shared, the project's): declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
-| `--project` | string | "" | no | the Fugaro project that gets the token (default: as `fugaro run` selects it; with --shared, as other settings writes do) |
+| `--project` | string | "" | no | the Fugaro project that gets the token (default: as fugaro run selects it; with --shared, as other settings writes do) |
 | `--shared` | bool | `false` | no | declare the account in the project's config, served to every admitted run, instead of keeping the token in a pool of your own. --type, --ask and --yes need it |
 | `--type` | string | "" | no | declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, a name no credential holds is declared claude-oauth) |
 
