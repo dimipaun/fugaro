@@ -176,6 +176,7 @@ cmd	project clone-url rm
 cmd	project clone-url set
 cmd	project clone-url show
 cmd	project destroy
+cmd	project hold
 cmd	project issue-sync
 cmd	project issue-sync off
 cmd	project issue-sync on
@@ -1230,6 +1231,15 @@ flag	project clone-url set	bool	-h	--help
 flag	project clone-url show	bool	-h	--help
 flag	project destroy	bool	-h	--help
 flag	project destroy	value		--project
+flag	project hold	bool		--lift
+flag	project hold	bool	-h	--help
+flag	project hold	value		--config
+flag	project hold	value		--for
+flag	project hold	value		--gcp-project
+flag	project hold	value		--project
+flag	project hold	value		--reason
+flag	project hold	value		--region
+flag	project hold	value		--repo
 flag	project issue-sync	bool	-h	--help
 flag	project issue-sync	bool	-v	--verbose
 flag	project issue-sync off	bool	-h	--help
