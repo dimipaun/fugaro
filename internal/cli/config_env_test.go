@@ -9,7 +9,6 @@ import (
 	"errors"
 	"maps"
 	"os"
-	"path/filepath"
 	"reflect"
 	"runtime/debug"
 	"slices"
@@ -474,45 +473,21 @@ func TestConfigEnvShowsAHandEditItPublishes(t *testing.T) {
 	configEnvHas(t, "the screen", configEnvOK(t, "set", "URL=a"), "+ governance: { max_subagents: 99 }")
 }
 
-// A failed copy is not a change that is not live, and the command it names
-// writes the copy.
-func TestConfigEnvNamesTheCommandThatRedoesACopy(t *testing.T) {
-	// A file bucket: `config publish` opens its own, which layerOnGCS does not stand in for.
-	r := writeOutputWorld(t)
-	noAgentSession(t)
-	read := func(key string) string {
-		t.Helper()
-		return readFileString(t, filepath.Join(r.runs, key))
-	}
-	var key string
-	old := layerCopyWriteRace
-	t.Cleanup(func() { layerCopyWriteRace = old })
-	layerCopyWriteRace = func(ctx context.Context, b *blobx.Bucket, k string) {
-		// Another publisher's copy lands first, so this one is refused.
-		key = k
-		if err := b.Put(ctx, k, []byte("stale"), "application/yaml"); err != nil {
+// A publish this machine could not record is live, and `update` records it.
+func TestConfigEnvSaysAPublishItCouldNotRecord(t *testing.T) {
+	rig := configEnvWorld(t, writeOutputLayer)
+	cfg, prev := os.Getenv("FUGARO_CONFIG"), layerPublishRace
+	layerPublishRace = func(context.Context, *blobx.Bucket) {
+		if err := os.Chmod(cfg, 0); err != nil {
 			t.Error(err)
 		}
 	}
+	t.Cleanup(func() { layerPublishRace = prev; _ = os.Chmod(cfg, 0o600) })
 	out, err := configEnvRun(t, "set", "URL=a")
-	layerCopyWriteRace = old
-	if want := "layer.env is published, but a repository's copy is not written: run `fugaro config publish`"; err == nil || ErrorText(err) != want {
+	if want := "layer.env is published, but this machine did not record it: run `fugaro update`"; err == nil || ErrorText(err) != want {
 		t.Fatalf("the command ends on %v, want %q\n%s", err, want, out)
 	}
-	if strings.Contains(out, "rerun") || strings.Count(out, "config env set") != 0 {
-		t.Errorf("a line above sends the person to the command that redoes nothing:\n%s", out)
-	}
-	configEnvHas(t, "the bucket", read(config.ReposKey), "URL: a")
-	if got := read(key); got != "stale" {
-		t.Fatalf("the copy did not fail:\n%s", got)
-	}
-
-	if out, errOut, err := execute(t, "config", "publish"); err != nil {
-		t.Fatalf("config publish: %v\n%s%s", err, out, errOut)
-	}
-	if got := read(key); got != read(config.ReposKey) {
-		t.Errorf("the named command left the copy as:\n%s", got)
-	}
+	configEnvHas(t, "the bucket", rig.bucketText(t), "URL: a")
 }
 
 func TestConfigEnvRefusesOtherUnpublishedCommands(t *testing.T) {

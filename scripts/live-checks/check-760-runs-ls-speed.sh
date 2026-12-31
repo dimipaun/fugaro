@@ -530,7 +530,7 @@ step_installation() {
   run_call "$CALL_SECONDS" "$SCRATCH/doctor.json" "$SCRATCH/doctor.err" \
     "$FUGARO_BIN" doctor --project "$INSTALLATION" --json || true
   local rc=0 out
-  out=$(reader doctor "$SCRATCH/doctor.json") || rc=$?
+  out=$(trap exit ERR; reader doctor "$SCRATCH/doctor.json") || rc=$?
   if [ "$rc" -ne 0 ]; then
     local why="the reader could not read the document"
     [ "$rc" -eq 3 ] && why="the document is not the JSON the reader expects"
@@ -578,7 +578,7 @@ step_warmup() {
     why="the window listing was refused (exit ${rc}): $(last_line "$SCRATCH/window.err"). Nothing was warmed and no pull request was found"
   else
     rc=0
-    out=$(reader rows "$SCRATCH/window.json") || rc=$?
+    out=$(trap exit ERR; reader rows "$SCRATCH/window.json") || rc=$?
     if [ "$rc" -ne 0 ]; then
       why="the window listing could not be read as the JSON this check knows (reader exit ${rc}), so nothing was warmed and no pull request was found: $(last_line "$SCRATCH/window.err")"
     fi
@@ -709,7 +709,7 @@ step_rows() {
     return 0
   fi
   local ids count list note
-  if ! ids=$(read_pr_rows "$PR_TIMED" "${REPO_TIMED:-}" "$SCRATCH/pr-new.json" "$SCRATCH/pr-new.err"); then
+  if ! ids=$(trap exit ERR; read_pr_rows "$PR_TIMED" "${REPO_TIMED:-}" "$SCRATCH/pr-new.json" "$SCRATCH/pr-new.err"); then
     unmeasured pr-rows "the rows of the pull request this check timed (#${PR_TIMED}) could not be read: $(last_line "$SCRATCH/pr-new.err")"
     return 0
   fi
@@ -720,7 +720,7 @@ step_rows() {
   if [ -n "${PR_OLD:-}" ]; then
     local old_ids old_count old_list old_note old_repo
     old_repo=${REPO_OLD:-${REPO_TIMED:-}}
-    if old_ids=$(read_pr_rows "$PR_OLD" "$old_repo" "$SCRATCH/pr-old.json" "$SCRATCH/pr-old.err"); then
+    if old_ids=$(trap exit ERR; read_pr_rows "$PR_OLD" "$old_repo" "$SCRATCH/pr-old.json" "$SCRATCH/pr-old.err"); then
       old_count=$(row_count "$old_ids")
       old_list=$(row_ids "$old_ids")
       old_note=$(note_of "$SCRATCH/pr-old.err")

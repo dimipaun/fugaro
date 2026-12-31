@@ -28,7 +28,7 @@ func summaryCase() []doctorCheck {
 		{ID: "gcp-auth", OK: true},
 		{ID: "cli-version", Severity: "info", Problem: "the update lookup did not answer"},
 		{ID: "base-image", Severity: "warning", Problem: "no base image", Fix: "run `fugaro update`"},
-		{ID: "project-layer-copy", Severity: "warning", Problem: "the copy is not the published one", Fix: "run `fugaro config publish`"},
+		{ID: "policy-unknown-keys", Severity: "warning", Problem: "the policy holds an unknown key", Fix: "run `fugaro project policy show`"},
 		{ID: "reviews-due-old", Severity: "info", Problem: "the newest report is old", Fix: "keep the cadence with `fugaro runs digest --period day`, or see what is due with `fugaro runs digest --due`"},
 	}
 }
@@ -45,7 +45,7 @@ func TestDoctorSummaryBlock(t *testing.T) {
 		"  2 checks ok",
 		"To do",
 		"  1. run `fugaro update`",
-		"  2. run `fugaro config publish`",
+		"  2. run `fugaro project policy show`",
 		"  3. decide reviews-due-old",
 		"Log: /state/fugaro/logs/doctor-20261219T100000Z-42.log",
 	} {

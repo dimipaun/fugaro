@@ -527,7 +527,7 @@ read_registry() {
   REG_PATH="$RUN_DIR/$ID.json"
   TOKEN_FILE="$SCRATCH/token"
   write_registry_reader
-  REG_OUT=$(python3 "$SCRATCH/registry_reader.py" "$REG_PATH" "$TOKEN_FILE" 2>"$SCRATCH/reader.err") ||
+  REG_OUT=$(trap exit ERR; python3 "$SCRATCH/registry_reader.py" "$REG_PATH" "$TOKEN_FILE" 2>"$SCRATCH/reader.err") ||
     stop "the registry file at $REG_PATH could not be read as the document this release writes ($(first_line "$SCRATCH/reader.err")). Nothing is concluded about the endpoint"
 }
 
@@ -610,7 +610,7 @@ handshake() {
     stop "the handshake's credential file could not be written"
   chmod 600 "$CURL_CONF" || stop "the handshake's credential file could not be made 0600"
   local url="http://$(field addr)/state" code=""
-  if ! code=$(curl -sS --max-time "$CURL_SECONDS" -o "$SCRATCH/state.json" -D "$SCRATCH/state.headers" \
+  if ! code=$(trap exit ERR; curl -sS --max-time "$CURL_SECONDS" -o "$SCRATCH/state.json" -D "$SCRATCH/state.headers" \
     -w '%{http_code}' --config "$CURL_CONF" "$url" 2>"$SCRATCH/curl.err"); then
     fact handshake FAIL "nothing answered the handshake at $url: no endpoint is listening at the address the file names, which is what a daemon that was killed leaves behind ($(first_line "$SCRATCH/curl.err"))"
     return 0
@@ -723,7 +723,7 @@ daemon_pid_is_the_daemon() {
 read_scope() { # read_scope LABEL -> SCOPE_STATUS, SCOPE_OUT, SCOPE_ERR
   local label=$1
   SCOPE_STATUS=0
-  SCOPE_OUT=$("$FUGARO_BIN" graph --source "local:$ID" --json \
+  SCOPE_OUT=$(trap exit ERR; "$FUGARO_BIN" graph --source "local:$ID" --json \
     ${FUGARO_FLAGS[@]+"${FUGARO_FLAGS[@]}"} 2>"$SCRATCH/$label.err") || SCOPE_STATUS=$?
   SCOPE_ERR=$(first_line "$SCRATCH/$label.err")
 }

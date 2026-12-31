@@ -134,9 +134,9 @@ The user runs these in their own terminal, not through the agent. One line per m
 fugaro creds set github-app-key < <path-to-pem-file>
 # a Bitbucket access token (a file, redirected)
 fugaro creds set bitbucket-token < <path-to-token-file>
-# a one-line token, typed at a hidden prompt
-fugaro secrets set claude-oauth-token
 ```
+
+A Claude account's token: `fugaro accounts add <name> --shared` (below), never `fugaro secrets set`.
 
 **The model credential lives in a pool.** The operator's config holds the Claude accounts (`claude_accounts`) and the keys; a token joins a pool, and the routing table or the launch's `--pool` says which a run draws on. Never write `agent.oauth_token` or an account name into `fugaro.yaml`: both are retired. `fugaro accounts pool ls` and `fugaro craft ls` read what resolves; the writes are the owner's.
 

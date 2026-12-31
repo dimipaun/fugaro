@@ -129,6 +129,45 @@ func TestUpdateCreatesTheDatabaseWithNoFlag(t *testing.T) {
 	}
 }
 
+// TestUpdateRepairsAFirebaseProjectWithNoDatabase: a config that names another
+// Firebase project and no database is put right by update alone, with the flag
+// and without it (#7614).
+func TestUpdateRepairsAFirebaseProjectWithNoDatabase(t *testing.T) {
+	for _, args := range [][]string{{"update"}, {"update", "--firebase-project", fpID}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			r := alwaysRig(t)
+			mayCreate(t, r)
+			noDatabaseYet(t, r)
+			fakeTerminal(t)
+			r.appendConfig(t, "budget:\n  firebase_project: other-fp\n")
+
+			out, err := updateRun(t, r.initRig, args...)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if b := r.localConfig(t).Budget; b == nil || b.FirebaseProject != fpID || b.RTDBURL != r.db.URL {
+				t.Errorf("the local config records budget %+v, want %s and %s", b, fpID, r.db.URL)
+			}
+		})
+	}
+}
+
+// TestUpdateKeepsARecordedDatabaseOfAnotherProject: with a database URL beside
+// it, the other project is a backend in use, and the flag does not replace it.
+func TestUpdateKeepsARecordedDatabaseOfAnotherProject(t *testing.T) {
+	r := alwaysRig(t)
+	mayCreate(t, r)
+	fakeTerminal(t)
+	r.appendConfig(t, "budget:\n  firebase_project: other-fp\n  rtdb_url: https://other-fp-default-rtdb.firebaseio.com\n")
+	out, err := updateRun(t, r.initRig, "update", "--firebase-project", fpID)
+	if err == nil || !strings.Contains(err.Error(), "already uses Firebase project other-fp") {
+		t.Fatalf("err = %v, want the refusal\n%s", err, out)
+	}
+	if got := r.applies(t); slices.Contains(got, "firebase") {
+		t.Errorf("the refused run applied the Firebase root: %v", got)
+	}
+}
+
 // TestADatabaseUnknownHereIsAdopted is F23 and F24's arm: the Firebase root's
 // state names a database of the installation's own project, so the run adopts
 // it — the local config records it, and the Firebase root is read for its

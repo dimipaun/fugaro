@@ -259,7 +259,7 @@ func MobileConfigImage(config json.RawMessage) string {
 
 // MailboxKeyImports adopts the consumer's key ring and key, named by their Cloud
 // KMS paths, "" for one the cloud does not hold. A retired orchestrator leaves
-// both out of the state (OrchestratorRetireForget), and Cloud KMS deletes neither.
+// both out of the state (OrchestratorRetireForget), and neither name can be used again.
 func MailboxKeyImports(state *tf.State, ring, key string) []Import {
 	var out []Import
 	for addr, id := range map[string]string{mailboxRingAddress: ring, mailboxKeyAddress: key} {

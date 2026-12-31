@@ -258,8 +258,8 @@ type pauseFact struct {
 
 // pauseLookup answers what a run's paused node says, by the repository's slug
 // and the run id. ok is false for a node this reader could not read at all — no
-// database in reach, a read that failed, a node absent, or one this release does
-// not know (runstore.ParsePauseNode) — and every caller reads that the same way
+// database in reach, a read that failed, a node absent, or one this release
+// cannot read (runstore.ParsePauseNode) — and every caller reads that the same way
 // it reads a standing pause: the run's own record already says it ended paused,
 // and a guard that turned a pause it could not see into a finished run would
 // admit the second launch the pause is there to stop.
@@ -306,8 +306,7 @@ func pauseFactsFor(ctx context.Context, env *cloudEnv, warn func(string, ...any)
 			}
 		}
 		if fail != nil {
-			warn("warning: run %s/%s ended paused and the pause could not be read (%s); it is counted as paused until the database says otherwise\n",
-				safetext.Field(slug), task.ShortRun(oneLine(run)), safetext.OneLine(fail.Error()))
+			warn("%s\n", pauseUnreadLine(run, fail))
 			return pauseFact{}, false
 		}
 		key := pauseRowKey(slug, run)
@@ -590,16 +589,20 @@ func pauseLookupWith(ctx context.Context, db *rtdb.Client, warn func(string, ...
 	return func(slug, run string) (pauseFact, bool) { return pauseNode(ctx, db, slug, run, warn) }
 }
 
+// pauseUnreadLine is the one line for a pause that could not be read.
+func pauseUnreadLine(run string, err error) string {
+	return lineWithCause("warning: run "+task.ShortRun(oneLine(run))+" counts as paused, as its pause could not be read: ", err)
+}
+
 // pauseNode reads one paused node and holds it to the pause contract's own
-// reader (runstore.ParsePauseNode): a node this release does not know is a pause
+// reader (runstore.ParsePauseNode): a node this release cannot read is a pause
 // this reader cannot answer for, and it answers with the standing pause every
 // failure answers with.
 func pauseNode(ctx context.Context, db *rtdb.Client, slug, run string, warn func(string, ...any)) (pauseFact, bool) {
 	var raw json.RawMessage
 	found, err := db.Get(ctx, runstore.PauseNodePath(slug, run), &raw)
 	if err != nil {
-		warn("warning: run %s/%s ended paused and the pause could not be read (%s); it is counted as paused until the database says otherwise\n",
-			safetext.Field(slug), task.ShortRun(oneLine(run)), safetext.OneLine(err.Error()))
+		warn("%s\n", pauseUnreadLine(run, err))
 		return pauseFact{}, false
 	}
 	if !found {
@@ -608,14 +611,15 @@ func pauseNode(ctx context.Context, db *rtdb.Client, slug, run string, warn func
 		// resume. The line is the whole of what this reader can do about it,
 		// and the pause is counted as standing so no second run is launched on
 		// the chain meanwhile.
-		warn("warning: run %s/%s ended paused and no pause of it is recorded; nothing will resume it\n",
-			safetext.Field(slug), task.ShortRun(oneLine(run)))
+		warn("warning: run %s ended paused with no pause recorded: the orchestrator won't resume it, but it still counts as paused\n",
+			task.ShortRun(oneLine(run)))
 		return pauseFact{}, false
 	}
 	node, err := runstore.ParsePauseNode(raw)
 	if err != nil {
-		warn("warning: run %s/%s ended paused and its pause is not one this release can read (%s); nothing will resume it\n",
-			safetext.Field(slug), task.ShortRun(oneLine(run)), safetext.OneLine(err.Error()))
+		// It still counts: the service resumes from its own record, not from this
+		// node, so `fugaro resume` may yet continue the run.
+		warn("%s\n", lineWithCause("warning: the orchestrator won't resume run "+task.ShortRun(oneLine(run))+", but it still counts as paused: ", err))
 		return pauseFact{}, false
 	}
 	return pauseFact{cancelled: node.Cancelled, resumeAt: time.UnixMilli(node.ResumeAt).UTC(),

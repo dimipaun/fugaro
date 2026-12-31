@@ -18,7 +18,7 @@ The subtree's read rule covers both. Clients cannot write either.
 | `counts` | `active`, `landing`, `needs_person` |
 | `needs_person[]` | `id`, `reason`, `action` |
 | `last_error` | the last error, one line |
-| `refused_reissues[]` | `item`, `run`, `count` |
+| `refused_reissues[]` | `item`, `run`, `count`, `cause` |
 | `waiting[]` | `key`, `item`, `run`, `state`, `since`, `held_by`, `overdue`, `reason`, `ask_since` |
 
 ## `health_reset`
@@ -31,7 +31,7 @@ The subtree's read rule covers both. Clients cannot write either.
 - `counts.active` is the items `running` or `review`; `landing` stays 0 until landing ships.
 - `needs_person` is the open questions that wait on a person, under the item's id where one matches.
 - `waiting` is every item the sweep times, in every node. `since` restarts when a hold begins or ends; held work is never overdue. A launch held by an earlier, cut launch of the same run stops counting as held after 24 hours, and is overdue; `ask_since` marks a `since` that counts such a hold.
-- `refused_reissues` counts the re-issues the item itself was refused, per run. An outage, a cap, a full project and a claim count for nothing. At three, past the ready deadline, the attempt ends and the item is `failed`.
+- `refused_reissues` counts the re-issues the item itself was refused, per run. An outage, a cap, a full project and a claim count for nothing. At three, past the ready deadline, the attempt ends and the item is `failed`; `cause` is what refused it before the run was first told to stop.
 - An overdue item asks one `overdue-*` question on the state node, 20 at a time; the daemon closes it once the item moves on. An overdue `review` item is only shown.
 - An item in `upstream` waits because its upstream's runs, or the run index, cannot be looked up. After 30 minutes one question asks for all such items.
 - Answering the question about a run nothing can read marks its item `failed`.

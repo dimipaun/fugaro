@@ -366,7 +366,9 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	if mode == "enforce" && (lc.Budget == nil || lc.Budget.PerRunUSD <= 0) {
 		return userErr("--budget-mode enforce needs budget.per_run_usd in the project config (more than 0): it is the per-run cap the jobs enforce")
 	}
-	if lc.Budget != nil && lc.Budget.FirebaseProject != "" && lc.Budget.FirebaseProject != fp {
+	// A name with no database URL beside it records no backend to protect, and this
+	// stage is the only command that can put the pair right.
+	if lc.Budget != nil && lc.Budget.RTDBURL != "" && lc.Budget.FirebaseProject != "" && lc.Budget.FirebaseProject != fp {
 		return userErr("project %s already uses Firebase project %s (budget.firebase_project); one Fugaro project has one Firebase project (design D3, which may be the installation's own GCP project), so --firebase-project %s is refused", lc.Name, lc.Budget.FirebaseProject, fp)
 	}
 

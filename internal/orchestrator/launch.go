@@ -733,24 +733,29 @@ func pinsNothing(spec Spec, w WorkItem) bool {
 // ErrItemClaimed when another orchestrator holds it. An item the state does not
 // hold is a refusal rather than a claim: a start whose item cannot be read is
 // one whose reference cannot be built, and a claim under a guessed reference
-// would be a claim on somebody else's item.
+// would be a claim on somebody else's item. A twin's run holds the item with or
+// without claims: the resident pass takes none.
 func (d Starter) claim(ctx context.Context, s State, itemID string) error {
+	w, ok := s.Item(itemID)
+	if ok {
+		if err := heldByTwin(s, w); err != nil {
+			return err
+		}
+	}
 	if d.Claims == nil {
 		return nil
 	}
-	w, ok := s.Item(itemID)
 	if !ok {
 		return fmt.Errorf("%w: the state holds no item %q, so no claim of it can be taken", ErrInvalid, safetext.OneLine(itemID))
-	}
-	if err := heldByTwin(s, w); err != nil {
-		return err
 	}
 	return takeClaim(ctx, d.Claims, s.AgentID, w)
 }
 
 // twinRunning is another item of w's plan task that has a run going: a queue may
 // hold a launch's own item beside the plan's, or two after a move. They share one
-// claim, so it cannot tell them apart.
+// claim, so it cannot tell them apart. shortcut: a ladder run is no attempt in the
+// state, so neither this nor a queue's move sees one going, and an older CLI's
+// approve asks nothing here; the daemon still starts nothing beside a twin.
 func twinRunning(s State, w WorkItem) (WorkItem, bool) {
 	for _, o := range s.WorkItems {
 		if o.ID == w.ID || !samePlanTask(o.PlanTask, w.PlanTask) {
@@ -810,7 +815,7 @@ var errTaskEnded = errors.New("orchestrator: the task ended after the approval")
 // endedSince holds an item whose plan task ended after its approval.
 func endedSince(itemID string) error {
 	return &LaunchHeld{By: endHold, CycleGoesOn: true,
-		Err: heldItem(safetext.OneLine(itemID) + " is held: its task ended after this approval; approve it again to run it once more")}
+		Err: heldItem(safetext.OneLine(itemID) + " is held: its task finished or its pull request merged after this approval; approve it again to run it once more")}
 }
 
 func takeClaim(ctx context.Context, claims ClaimGuard, agentID string, w WorkItem) error {
@@ -884,6 +889,11 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		// declares the attempt moves the item first.
 		queued := PhaseQueued
 		op.Phase = &queued
+		if w.Phase == PhaseBlocked && strings.HasPrefix(w.Note, blockNoteMark) {
+			// The daemon's note says why it was blocked, which this start ends.
+			none := ""
+			op.Note = &none
+		}
 	}
 	next, err := Apply(s, Patch{BaseRev: s.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: &op}}}, Actor{Class: Daemon, Now: now})
 	if err != nil {

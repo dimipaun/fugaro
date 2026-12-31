@@ -1952,7 +1952,8 @@ type Record struct {
 	PushingHead string `json:"pushing_head,omitempty"`
 	// CutHead is the commit of a push that failed without a refusal (cut short, or
 	// a dropped connection) and that the branch did not show while the run could
-	// still look: it may have landed since. Cleared by a later push that landed.
+	// still look: it may have landed since. Cleared by a later push that landed,
+	// but not by a checkpoint that found the branch already ahead of its commit.
 	CutHead string `json:"cut_head,omitempty"`
 	// CutHeads is every commit such a push may still have put on the branch, or
 	// under someone else's commit there: distinct, oldest first, the newest

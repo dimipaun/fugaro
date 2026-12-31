@@ -14,13 +14,14 @@
 #       run it: doctor's Fixes, init and setup's closing lines, update's own
 #       report, the policy and image doors whose state a run has to be brought
 #       to. AP7 classified these, and the hard rule keeps them.
+#       So does a step a run could not take, over a failed read or a run in
+#       flight: the text gives the cause and says when to run it (#7600).
 #   (c) a text that names the command as what it is, without handing it to the
 #       reader as a step: a claim about the state ("fugaro update re-deploys
 #       this"), a sentence about what a command does, a line the reader of a
 #       diagnostic is told the meaning of.
-#   (d) a text that leaves its step to "the next update" or "a later update".
-#       The lint learned this wording in #7518, which fixed the phone-access
-#       ones; the others were recorded as they stood and are not judged.
+#   (d) a help text that says when a change lands ("until its next update").
+#       A message never does: it names the cause and what to do now (#7600).
 #
 # A phrasing the tree says and this file does not list fails the test, and a
 # line here whose text is gone fails too: the file is the audit's residue, and a
@@ -41,7 +42,6 @@ apply.go	Run fugaro update
 catalog_copy.go	run fugaro image build
 config_env.go	run fugaro update
 config_env.go	then fugaro config publish
-config_publish.go	run fugaro config publish
 config_publish.go	run fugaro update
 config_rollback.go	run fugaro update
 config_show.go	with fugaro config publish
@@ -74,7 +74,6 @@ doctor_render.go	Run fugaro update
 doctor_render.go	run fugaro update
 doctor_render.go	then fugaro update
 doctor_routing.go	run fugaro update
-doctor_titles.go	run fugaro config publish
 doctor_titles.go	run fugaro project policy publish
 doctor_titles.go	run fugaro update
 doctor_workspace.go	fugaro update deploys it
@@ -104,13 +103,11 @@ imagecheck.go	with fugaro image build
 init.go	run fugaro setup --provision-batch for the installation, then fugaro update
 init.go	run fugaro setup with it, then fugaro update
 init.go	run fugaro update
-init_compute.go	Batch grants stay; the next update takes them off
+init_compute.go	run fugaro update
 init_firebase.go	next fugaro update
 init_firebase.go	then run fugaro update
 init_images.go	then fugaro update
-init_images_catalog.go	its images, and a later update rebuilds it once
-init_images_catalog.go	uses its images; a later update rebuilds it
-init_install.go	is left for a later update
+init_images_catalog.go	run in flight uses its images; run fugaro update
 init_install.go	run deploys nothing and the plan changes %s: run fugaro update
 init_install.go	run fugaro update
 init_plugin_stage.go	then fugaro update
@@ -120,18 +117,15 @@ init_policy_publish.go	then fugaro update
 init_policy_publish.go	then publish it with fugaro project policy publish
 init_project.go	run fugaro update
 init_repo_engine.go	rerun fugaro update
-init_retire.go	%d left for a later update
 init_retire.go	Rerun at a terminal: fugaro update
 init_retire.go	Then rerun fugaro update
-init_retire.go	a later update retires it once
-init_retire.go	be read (%v); the next update retires them once
-init_retire.go	is retired here; a later update retires it once
 init_retire.go	rerun fugaro update
+init_retire.go	run fugaro update
 init_retire.go	then rerun fugaro update
-init_retire.go	update left there. The next update writes it again,
+init_retire.go	then run fugaro update
 init_review.go	run by fugaro update
 init_review.go	run fugaro update
-init_run.go	change applies at its next update
+init_run.go	run fugaro update
 init_stages.go	run fugaro update
 invite.go	run fugaro project policy publish
 invite.go	run fugaro settings set %s true, then fugaro update
@@ -140,7 +134,6 @@ issue_mine.go	run fugaro update
 launch_budget.go	run cannot use. Nothing is launched: run fugaro update
 launch_budget.go	run fugaro update
 launch_identity.go	run fugaro update
-layer_copy.go	run fugaro update
 mailbox.go	run fugaro update
 mobile_switch.go	run fugaro project policy publish
 mobile_switch.go	run fugaro update
@@ -214,43 +207,27 @@ skillwarn.go	run fugaro update
 tell.go	Run fugaro update
 update.go	later update
 update.go	next fugaro update
-update_access.go	it; a project Owners next update records it
 update_access.go	next fugaro update
+update_access.go	run depends on it; a project Owner runs fugaro update
 update_access.go	runs migration was not written, so the next fugaro update
-update_backlog.go	it stopped, and the next update folds in the
-update_budget_mode.go	be written (%s): the next update finds the mode
+update_backlog.go	run fugaro update
 update_budget_mode.go	next fugaro update
 update_check.go	run fugaro update
 update_layer_routing.go	run fugaro update
 update_marker_version.go	next fugaro update
 update_mobile_choice.go	run fugaro update
-update_profile_keys.go	generation failed (%s): the next update records it
-update_profile_keys.go	it failed (%s); a later update retries
-update_profile_keys.go	kept job_shapes.%s: %s; a later update removes it
-update_profile_keys.go	writes %s: %s; a later update retries
+update_profile_keys.go	run fugaro update
 update_rename_profiles.go	run fugaro update
-update_repo_records.go	enrolled here: %v; a later update enrols it
-update_repos_move.go	it was moved; the next update retries
-update_repos_move.go	not moved: %s; the next update retries
+update_repo_records.go	run fugaro update
+update_repos_move.go	run fugaro update
 update_repos_read.go	run fugaro update
-update_retire_bitbucket.go	fully disabled (%s); a later update retries
-update_retire_copies.go	%s: %s; a later update retries
-update_retire_copies.go	; a later update retries
-update_retire_copies.go	be deleted (%s); a later update retries
-update_retire_copies.go	be opened (%s); a later update retries
-update_retire_copies.go	be read (%s); a later update retries
-update_retire_copies.go	drop it: %s; a later update retries
-update_retire_copies.go	drop them: %s; a later update retries
-update_retire_copies.go	not retired: %s; a later update retries
-update_retire_copies.go	so it stays; a later update retries
-update_retire_copies.go	still produces it; a later update retries
-update_retire_jobs.go	%d left for a later update
-update_retire_jobs.go	is not destroyed; a later update retires it
-update_retire_jobs.go	it stays and a later update asks again
-update_retire_jobs.go	it stays and a later update retries
+update_retire_bitbucket.go	run fugaro update
+update_retire_copies.go	run fugaro update
+update_retire_jobs.go	run fugaro update
+update_retire_jobs.go	run in flight is on it, so it is not destroyed; run fugaro update
+update_retire_jobs.go	run is on it could not be read (%s); fix that and run fugaro update
 update_selfflag.go	Run fugaro update
-update_workflowsecrets.go	copies stay until the next update
-update_workflowsecrets.go	copy stay until the next update
+update_workflowsecrets.go	run fugaro update
 user.go	Run %s to keep those (a plain fugaro update
 user.go	fugaro update applies this
 user.go	next fugaro update

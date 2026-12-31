@@ -863,7 +863,7 @@ step_installation() {
 # would ride along in them.
 step_checkout() {
   [ -f fugaro.yaml ] || stop "there is no fugaro.yaml here: run Check 291 FROM the sandbox repository's own checkout (it edits that repository's fugaro.yaml, commits and pushes what it edited, and closes the pull requests the two runs open)"
-  CHECKOUT=$(git rev-parse --show-toplevel 2>/dev/null) || stop "this directory is not a git checkout, and Check 291 commits and pushes its edits"
+  CHECKOUT=$(trap exit ERR; git rev-parse --show-toplevel 2>/dev/null) || stop "this directory is not a git checkout, and Check 291 commits and pushes its edits"
   cd "$CHECKOUT" || stop "cannot enter $CHECKOUT"
   local origin found
   origin=$(git -C "$CHECKOUT" config --get remote.origin.url || true)

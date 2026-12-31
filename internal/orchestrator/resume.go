@@ -52,9 +52,7 @@ type PausedRun struct {
 	// parsed and validated here, by runstore.ParsePauseNode — the reader C3
 	// gives every side that is not the service, so that the orchestrator, the
 	// cancel route and the views hold a node to the same rules — and a node this
-	// release cannot read is refused rather than acted on (a pause spans a
-	// fugaro update, F36: a member a newer release wrote is a member this one
-	// must not guess at).
+	// release cannot read is refused rather than acted on.
 	Node []byte
 	// Status is how the paused run's own record ended. The node is the
 	// service's word about the pause; this is the run's, and the resume is

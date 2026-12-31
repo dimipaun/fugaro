@@ -463,3 +463,28 @@ func TestLadderRungFourStopsAndAsks(t *testing.T) {
 		t.Errorf("rung %s, want R4", e.Rung)
 	}
 }
+
+// Rung 3's own launches take the claim too, over the daemon's real wiring.
+func TestLadderRungThreeLaunchesOnlyAnItemItsClaimIsFree(t *testing.T) {
+	f := newLadderE2E(t)
+	claims := func(id string) *orchestrator.Claim {
+		c, err := orchestrator.NewClaim(f.d.db, id, f.d.db.ServerNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if ok, err := claims("another").Take(context.Background(), orchestrator.ClaimRef(f.d.id, f.state(t).WorkItems[0])); err != nil || !ok {
+		t.Fatalf("the fixture's claim: %v (%v)", ok, err)
+	}
+	f.d.claims = claims(f.d.id)
+	f.d.tick.Ladder = orchestratorLadderOver(f.d, f.triage)
+	rep := f.step(t)
+	asked := false
+	for _, e := range f.audit(t) {
+		asked = asked || strings.HasPrefix(e.Transition, "ladder-r3-review")
+	}
+	if !asked || rep.Skipped != 1 {
+		t.Errorf("rung 3 asked for a review: %v, and skipped %d items, want the held one", asked, rep.Skipped)
+	}
+}

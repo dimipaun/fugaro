@@ -434,7 +434,7 @@ func TestRefusedPushIsExplainedAndSaved(t *testing.T) {
 	}
 }
 
-// Anything else that fails the push keeps the plain error.
+// Anything else that fails the push keeps the plain error, and the work.
 func TestUnrecognisedPushFailureStaysAPlainError(t *testing.T) {
 	h := newHarness(t, "", nil)
 	refuseAll(t, h.remote, "no thanks")
@@ -442,8 +442,9 @@ func TestUnrecognisedPushFailureStaysAPlainError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "pushing fugaro/") {
 		t.Fatalf("err = %v", err)
 	}
-	if _, rerr := h.store.ReadFile(context.Background(), "work.bundle"); rerr == nil {
-		t.Fatal("a bundle was saved for a failure that may be transient")
+	readWork(t, h)
+	if rec, rerr := h.store.ReadRecord(context.Background()); rerr != nil || rec.Status != runstore.StatusInfraError || !strings.Contains(rec.Reason, "work.bundle") {
+		t.Fatalf("stored record = %+v, %v", rec, rerr)
 	}
 }
 
@@ -626,9 +627,7 @@ func TestBitbucketIsNeitherGuardedNorClassified(t *testing.T) {
 	if !exists(marker) {
 		t.Fatal("the push was skipped by a github-only guard")
 	}
-	if _, rerr := h.store.ReadFile(context.Background(), "work.bundle"); rerr == nil {
-		t.Fatal("a bundle was saved")
-	}
+	readWork(t, h)
 	if got := h.agent.calls[0].AppendSystemPrompt; strings.Contains(got, ".github/workflows") {
 		t.Fatalf("a bitbucket prompt mentions workflow files: %s", got)
 	}

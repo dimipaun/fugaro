@@ -972,7 +972,7 @@ func TestTwoMovedItemsOfOneTaskRunOnce(t *testing.T) {
 				}
 				return
 			}
-			if w.Phase != orchestrator.PhaseBlocked || w.Approved != nil || !strings.HasPrefix(w.Note, waits+" is held") || len(w.Note) > 140 || strings.Contains(w.Note, "another orchestrator") {
+			if w.Phase != orchestrator.PhaseBlocked || w.Approved != nil || !strings.HasPrefix(w.Note, "daemon: "+waits+" is held") || len(w.Note) > 140 || strings.Contains(w.Note, "another orchestrator") {
 				t.Errorf("nothing says why the item waits: %+v", w)
 			}
 			s := d.planState()
@@ -1008,7 +1008,7 @@ func TestAFinishedClaimOutlivesTheItemThatFinished(t *testing.T) {
 	if d.step(); len(d.launcher.asked) != 0 {
 		t.Fatalf("the finished task ran again on an older approval: %v", d.launcher.asked)
 	}
-	if w, _ := d.planState().Item(mine.ID); w.Phase != orchestrator.PhaseBlocked || !strings.HasPrefix(w.Note, mine.ID+" is held") {
+	if w, _ := d.planState().Item(mine.ID); w.Phase != orchestrator.PhaseBlocked || !strings.HasPrefix(w.Note, "daemon: "+mine.ID+" is held") {
 		t.Errorf("nothing says why the item waits: %+v", w)
 	}
 	later := now.Add(time.Minute)
@@ -1046,6 +1046,17 @@ func TestARetryBesideAFinishedTwinStillStarts(t *testing.T) {
 // A committed attempt never started, and another run of the task ended since: the
 // attempt is closed, so that the new approval the note asks for can be given.
 func TestAnUnstartedAttemptOfAnEndedTaskIsClosed(t *testing.T) {
+	for name, edit := range map[string]func(string) string{
+		"the daemon's note":                   nil,
+		"a person's note":                     func(string) string { return "ask Ann first" },
+		"a person's words after the daemon's": func(note string) string { return note + " (asked Ann)" },
+	} {
+		t.Run(name, func(t *testing.T) { unstartedAttemptOfAnEndedTask(t, edit) })
+	}
+}
+
+// edit is what a person makes of the note the daemon left, nil for nothing.
+func unstartedAttemptOfAnEndedTask(t *testing.T, edit func(string) string) {
 	now := o6Now()
 	r := newMoveRig(t)
 	const adopted = "20261107-113000-dddd"
@@ -1069,9 +1080,21 @@ func TestAnUnstartedAttemptOfAnEndedTaskIsClosed(t *testing.T) {
 	if err := r.approve(moveTo, open.ID, later); err != nil {
 		t.Fatalf("the approval the note asks for: %v", err)
 	}
+	want := ""
+	if edit != nil {
+		s := d.planState()
+		w, _ := s.Item(open.ID)
+		want = strings.TrimPrefix(edit(w.Note), "daemon: ")
+		s = mustApply(t, s, orchestrator.Session, "session", later, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert,
+			WorkItem: &orchestrator.WorkItemOp{ID: open.ID, Note: ptr(edit(w.Note))}})
+		r.put(moveTo, orchestrator.PlanShard("demo"), s.WorkItems, s.Intents...)
+	}
 	d = r.daemon(moveTo, later, moveNewRun)
 	if d.step(); len(d.launcher.asked) != 1 {
 		t.Error("the new approval does not start the item")
+	}
+	if w, _ := d.planState().Item(open.ID); w.Note != want {
+		t.Errorf("the item started, and its note says %q, want %q", w.Note, want)
 	}
 }
 
@@ -1123,6 +1146,36 @@ func TestAnAttemptThatMayBeStartingStaysOpen(t *testing.T) {
 				t.Errorf("started %v", d.launcher.asked)
 			}
 		})
+	}
+}
+
+// While the attempt stays open no approval is taken, so nothing may ask for one,
+// or promise that the run starts.
+func TestAnAttemptLeftOpenAsksForNoApproval(t *testing.T) {
+	now := o6Now()
+	w, it := o6OpenItem("wi-1", sweepRun, now.Add(-time.Hour), now.Add(-time.Hour))
+	twin := w
+	twin.ID, twin.Phase, twin.Approved, twin.RunID, twin.Attempts = "wi-2", orchestrator.PhaseDone, nil, moveNewRun, 1
+	w.PlanTask, twin.PlanTask = cg4PlanTask, cg4PlanTask
+	it.SpecDigest = orchestrator.SpecDigest(w)
+	w.Approved.SpecDigest = it.SpecDigest
+	ended := orchestrator.Intent{ID: orchestrator.IntentID(twin.ID, 1), RunID: moveNewRun, SpecDigest: orchestrator.SpecDigest(twin), ApprovalAt: it.ApprovalAt, At: now, Outcome: orchestrator.OutcomeSucceeded}
+	h := newSweep(t, newHarness(t, tickState(t, now, []orchestrator.WorkItem{w, twin}, []orchestrator.Intent{it, ended}), now), now)
+	h.tick.Fence = func(context.Context, string, string) error { return errors.New("the run is starting") }
+	h.clock.at = h.clock.at.Add(time.Minute)
+	rep, err := h.tick.Step(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.HeldErrs) != 1 || rep.HeldErrs[0].Error() != "wi-1: the run is starting" {
+		t.Errorf("said %v, want the fence's own reason", rep.HeldErrs)
+	}
+	q := h.questions()
+	if len(q) != 1 || !strings.Contains(q[0].Question, "closes by itself") || strings.Contains(q[0].Question, "starts by itself") {
+		t.Errorf("asked %+v", q)
+	}
+	if len(h.launcher.asked) != 0 {
+		t.Errorf("started %v", h.launcher.asked)
 	}
 }
 
@@ -1178,6 +1231,25 @@ func TestANewApprovalOutlivesALaunchThatDidNotStart(t *testing.T) {
 				t.Errorf("the approval was lost: %s %q", w.Phase, w.Note)
 			}
 		})
+	}
+}
+
+// The resident pass takes no claim, and starts nothing beside a twin's run either.
+func TestResidentCarryWaitsForATwinsRun(t *testing.T) {
+	now := o6Now()
+	w, it := o6OpenItem("wi-1", sweepRun, now.Add(-time.Hour), now.Add(-time.Hour))
+	twin, live := o6OpenItem("wi-2", moveLiveRun, now, now)
+	for _, same := range []bool{false, true} {
+		if same {
+			w.PlanTask, twin.PlanTask = cg4PlanTask, cg4PlanTask
+		}
+		it.SpecDigest, live.SpecDigest = orchestrator.SpecDigest(w), orchestrator.SpecDigest(twin)
+		w.Approved.SpecDigest, twin.Approved.SpecDigest = it.SpecDigest, live.SpecDigest
+		l := &o6Launcher{}
+		orchestrator.ResidentCarry(t.Context(), orchestrator.Starter{Launcher: l}, stack(t, now, []orchestrator.WorkItem{w, twin}, []orchestrator.Intent{it, live}), orchestrator.RunView{}, orchestrator.Caps{}, now)
+		if started := len(l.started) > 0; started == same {
+			t.Errorf("one task %v: started %v", same, l.started)
+		}
 	}
 }
 

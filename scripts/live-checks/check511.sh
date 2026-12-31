@@ -430,7 +430,7 @@ step_service() {
     die "the Cloud Run service ${SERVICE} could not be described in ${P}/${L} ($(last_line "$(cat "$SCRATCH/service.err" 2>/dev/null || true)")): this check measures the service D501 keeps scaling to zero and D1934's heartbeat keeps warm, and it is deployed by 'fugaro update' on every installation. Run 'gcloud run services describe $SERVICE --project $P --region $L' here yourself to read the error, or name the service with CHECK511_SERVICE"
   fi
   local out
-  out=$(reader service "$SCRATCH/service.json") || die "the service document could not be read ($(last_line "$out"))"
+  out=$(trap exit ERR; reader service "$SCRATCH/service.json") || die "the service document could not be read ($(last_line "$out"))"
   SERVICE_URL=$(field_of url "$out")
   MIN_INSTANCES=$(field_of min_instances "$out")
   REVISION=$(field_of revision "$out")
@@ -611,7 +611,7 @@ step_instance_ids() {
       "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${SERVICE}\" AND httpRequest.requestUrl:*${STAMP}*" \
       --freshness=30m --limit=200 --format=json >"$SCRATCH/logs.json" 2>"$SCRATCH/logs.err" || true
     if [ -s "$SCRATCH/logs.json" ]; then
-      out=$(reader logs "$SCRATCH/logs.json" "$STAMP") || out=""
+      out=$(trap exit ERR; reader logs "$SCRATCH/logs.json" "$STAMP") || out=""
       entries=$(field_of entries "$out")
       if [ "${entries:-0}" -ge "$((WINDOW_REQUESTS + 1))" ]; then break; fi
     fi

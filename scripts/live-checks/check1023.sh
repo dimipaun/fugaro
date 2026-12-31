@@ -152,7 +152,7 @@ guard_xtrace() {
 # per line, in the checkout.
 list_tests() {
   local pat=$1 out
-  out=$(cd "$REPO_DIR" && go test -list "$pat" "$PACKAGE" 2>/dev/null) || true
+  out=$(trap exit ERR; cd "$REPO_DIR" && go test -list "$pat" "$PACKAGE" 2>/dev/null) || true
   printf '%s\n' "$out" | sed -n 's/^\(Test[A-Za-z0-9_]*\)$/\1/p'
 }
 

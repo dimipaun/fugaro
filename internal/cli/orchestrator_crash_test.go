@@ -1026,6 +1026,22 @@ func TestFenceRefusesALaunchThatLeftItsRecord(t *testing.T) {
 	}
 }
 
+// TestFenceLeavesAStartingRunAlone: a launch, a hand retry included, that holds
+// its claim before the fence looks is refused with no marker, so it still runs.
+func TestFenceLeavesAStartingRunAlone(t *testing.T) {
+	f := newLauncherFixture(t)
+	s := f.runStore(t, "20261225-000000-abcd")
+	if ok, _, err := s.Claim(context.Background(), "a retry", time.Now()); err != nil || !ok {
+		t.Fatalf("claim: %v, %v", ok, err)
+	}
+	if fenced, err := fenceUnstarted(context.Background(), s, "20261225-000000-abcd"); err == nil || fenced {
+		t.Fatalf("a starting run was fenced: %v, %v", fenced, err)
+	}
+	if told, err := s.CancelRequested(context.Background()); err != nil || told {
+		t.Errorf("a starting run was told to stop: %v, %v", told, err)
+	}
+}
+
 // TestPatchCancelSaysWhatItStoppedWhenTheSaveFails: the marker is written before
 // the save, so a save that loses the node leaves a run stopped and an item not.
 func TestPatchCancelSaysWhatItStoppedWhenTheSaveFails(t *testing.T) {
@@ -1130,9 +1146,9 @@ func TestRunViewReadsTheRecordAgainWhenTheExecutionIsDeleted(t *testing.T) {
 	}
 }
 
-// TestPatchCancelSaysWhatItStoppedWhenTheClaimCannotBeRead: the marker is
-// written by then, so the run is stopped whatever the read says.
-func TestPatchCancelSaysWhatItStoppedWhenTheClaimCannotBeRead(t *testing.T) {
+// TestPatchCancelStopsNothingWhenTheClaimCannotBeRead: the claim is read before
+// the marker is written, so the run is left alone and nothing is said of it.
+func TestPatchCancelStopsNothingWhenTheClaimCannotBeRead(t *testing.T) {
 	f, d, cs, _ := neverStarted(t, false)
 	// Over the size a reader takes, which is a read that fails.
 	if err := d.env.bucket.WriteAll(context.Background(), f.runStore(t, cs.runID).ClaimKey(), make([]byte, runstore.MaxRecordBytes+1), nil); err != nil {
@@ -1141,7 +1157,10 @@ func TestPatchCancelSaysWhatItStoppedWhenTheClaimCannotBeRead(t *testing.T) {
 	path := patchFile(t, patchDoc(t, f.state(t).Rev, orchestrator.Op{Op: orchestrator.OpWorkItemCancel,
 		Cancel: &orchestrator.CancelOp{ID: cs.item.ID, Reason: "merged by another route"}}))
 	_, errOut, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
-	if err == nil || !strings.Contains(errOut, "1 run was told to stop but not cancelled here: send the patch again\n") {
+	if err == nil || strings.Contains(errOut, "told to stop") {
 		t.Errorf("the unreadable claim answered %v and said %q", err, errOut)
+	}
+	if told, err := f.runStore(t, cs.runID).CancelRequested(context.Background()); err != nil || told {
+		t.Errorf("the run was told to stop: %v, %v", told, err)
 	}
 }

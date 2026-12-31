@@ -456,7 +456,7 @@ step_census() {
   while IFS= read -r role; do
     [ -n "$role" ] || continue
     local perms
-    if ! perms=$(role_reaches "$role"); then
+    if ! perms=$(trap exit ERR; role_reaches "$role"); then
       unmeasured census "the role '$role' is bound in $PROJECT's policy and its permissions could not be read, so the census has a hole in it at exactly the place an unexpected grant would sit: read it with 'gcloud iam roles describe $role' and run the check again"
       stop "the role '$role' could not be described, so the census is incomplete"
     fi
@@ -532,7 +532,7 @@ signing_members() { # signing_members POLICY_JSON
   while IFS= read -r role; do
     [ -n "$role" ] || continue
     local perms
-    if ! perms=$(role_reaches "$role"); then
+    if ! perms=$(trap exit ERR; role_reaches "$role"); then
       return 1
     fi
     [ -n "$perms" ] || continue
@@ -549,7 +549,7 @@ step_signer() {
   local signer_role="projects/${PROJECT}/roles/${SIGNER_ROLE}"
   local have others
   have=$(members_of "$SCRATCH/signer.json" "$signer_role" | sort | tr '\n' ' ' | sed 's/ $//')
-  if ! others=$(signing_members "$SCRATCH/signer.json"); then
+  if ! others=$(trap exit ERR; signing_members "$SCRATCH/signer.json"); then
     unmeasured signer "a role bound on the signing ring $RING could not be described, so this check cannot say whether it can sign"
     stop "a role on the signing ring could not be read, so the signer census is incomplete"
   fi
@@ -568,7 +568,7 @@ step_handover() {
   local sealer_role="projects/${PROJECT}/roles/${HANDOVER_ROLE}"
   local have others
   have=$(members_of "$SCRATCH/handover.json" "$sealer_role" | sort | tr '\n' ' ' | sed 's/ $//')
-  if ! others=$(signing_members "$SCRATCH/handover.json"); then
+  if ! others=$(trap exit ERR; signing_members "$SCRATCH/handover.json"); then
     unmeasured handover "a role bound on the handover ring $HANDOVER_RING could not be described, so this check cannot say whether it opens a sealed reveal"
     stop "a role on the handover ring could not be read, so the handover census is incomplete"
   fi

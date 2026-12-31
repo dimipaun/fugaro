@@ -447,9 +447,13 @@ func TestRebaseCancelDuringALandingPushRecordsIt(t *testing.T) {
 		}
 	}()
 	h.agent.steps = []step{resolveTheConflict}
+	shared := runner.WatchPushLimits(t)
 	rec, err := runner.Run(ctx, h.deps)
 	if err != nil || rec.Status != runstore.StatusCancelled {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
+	}
+	if !shared() {
+		t.Error("the push ran under no shared history limit")
 	}
 	if tip := h.remoteTip(t); rec.PushedHead != tip || rec.HeadSHA != tip || !strings.Contains(rec.Reason, tip[:7]+" was pushed") {
 		t.Fatalf("tip = %s, pushed_head = %s, head_sha = %s, reason = %q", tip, rec.PushedHead, rec.HeadSHA, rec.Reason)

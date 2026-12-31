@@ -748,7 +748,7 @@ step_sandbox() {
     die "--sandbox carries no fugaro.yaml: $SANDBOX is not a Fugaro repository's checkout, and the reviews this check launches are launched on the repository the checkout belongs to"
   fi
   local url="" rc=0
-  url=$(git -C "$SANDBOX" remote get-url origin 2>"$SCRATCH/origin.err") || rc=$?
+  url=$(trap exit ERR; git -C "$SANDBOX" remote get-url origin 2>"$SCRATCH/origin.err") || rc=$?
   if [ "$rc" -ne 0 ] || [ -z "$url" ]; then
     stop "the checkout at $SANDBOX names no origin this check could read (git exited ${rc}): $(last_lines "$SCRATCH/origin.err"). The repository this check runs for is the one the checkout's own origin names"
   fi
@@ -760,7 +760,7 @@ step_sandbox() {
   url=$(printf '%s\n' "$url" | strip_credentials)
   printf '%s\n' "$url" >"$SCRATCH/origin.txt"
   local got host
-  got=$(reader origin "$url" 2>"$SCRATCH/origin.reader.err") || stop "the origin of $SANDBOX could not be read: $(last_lines "$SCRATCH/origin.reader.err")"
+  got=$(trap exit ERR; reader origin "$url" 2>"$SCRATCH/origin.reader.err") || stop "the origin of $SANDBOX could not be read: $(last_lines "$SCRATCH/origin.reader.err")"
   host=$(printf '%s\n' "$got" | sed -n 's/^host=//p')
   REPO=$(printf '%s\n' "$got" | sed -n 's/^repo=//p')
   if [ -z "$REPO" ] || [ "$REPO" = - ]; then
@@ -788,7 +788,7 @@ step_sandbox() {
     return 0
   fi
   local got2
-  if ! got2=$(reader doctor "$SCRATCH/doctor.out" 2>"$SCRATCH/doctor.reader.err"); then
+  if ! got2=$(trap exit ERR; reader doctor "$SCRATCH/doctor.out" 2>"$SCRATCH/doctor.reader.err"); then
     unmeasured sandbox "the doctor document in $SCRATCH/doctor.out could not be read: $(last_lines "$SCRATCH/doctor.reader.err")"
     SANDBOX_STOP=yes
     return 0

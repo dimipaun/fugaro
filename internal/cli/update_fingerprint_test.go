@@ -248,7 +248,7 @@ func TestDeferredChangeWritesNoFingerprint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the update that left the job in place was refused: %v\n%s", err, s)
 	}
-	if !strings.Contains(out, "left for a later update") {
+	if !strings.Contains(out, "1 kept") {
 		t.Fatalf("the run retired nothing it needed to leave; this fixture is not the deferred state:\n%s", s)
 	}
 	if after, _, ok := storedRootFingerprint(t, r.initRig); ok && (!hadBefore || after.Hash != before.Hash) {

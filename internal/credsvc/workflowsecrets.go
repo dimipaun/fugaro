@@ -9,19 +9,12 @@ package credsvc
 // A workflow's `secrets:` are stored once and mounted by the job, and S3's flip
 // (B3.8) takes the mount away for a repository the switch serves: from then on
 // the job holds no value, and the runner asks for it here, at bootstrap, before
-// the agent starts (B3.4). No value moves and no name changes (F33, D1267): this
-// route reads the very container the job's own mount read, which is the answer
-// `fugaro update` computed and wrote down as a record (B3.1,
-// creds/workflowsecrets/<slug>) — the repository's own copy when it has an
-// enabled version, the project-wide copy when the operator's allow-list admits
-// this repository to one, a choice the service cannot make for itself because
-// it cannot read an operator's local config (D2073).
+// the agent starts (B3.4).
 //
 // # The two versions
 //
-// Version 1 is that call: it names the VARIABLE, and the record above decides
-// which container that variable is read from — the repository's own copy or,
-// under D2313, the project's.
+// Version 1 names the VARIABLE, and the repository's own `fugaro.yaml` says
+// which logical secret that variable is.
 //
 // Version 2 (D3324, D3328, D3333) names the LOGICAL SECRET instead, and the
 // container is the project's own `fugaro_p_<name>` — the grammar
@@ -44,10 +37,10 @@ package credsvc
 //     grant the deployment already holds (secretmanager.secrets.list, filtered
 //     by name — no new grant, F9). A container without it is refused, not read.
 //
-// Version 2 is refused while `config.RepoSecretsOff` is false (G9, F24): with
+// Both versions are refused while `config.RepoSecretsOff` is false (G9, F24): with
 // repository-level copies in force, a project copy would shadow a repository's
 // own value, so the door that keeps that from happening has to be shut before
-// this version serves anything.
+// this route serves anything.
 //
 // # Where the names come from (D3459, R7)
 //
@@ -69,13 +62,9 @@ package credsvc
 // repository X is served every name the record admits for X, whatever a file or a
 // layer template declares (F19, R9).
 //
-// For VERSION 1 the record above is a FALLBACK, and for one state only: a code
-// host that could not be reached. A host that answered — with a file this release
-// cannot read, with a file that does not declare what the call named, or with a
-// 404 — is a refusal and never the fallback, because a record read beside a file
-// that changed would serve a name the repository's own file no longer writes. The
-// fallback goes when the record does (UO7b), and until then it is what keeps a
-// repository whose host is briefly unreachable working.
+// VERSION 1 has no other source: a code host that could not be reached, a file
+// this release cannot read, and a file that does not declare what the call named
+// are each a refusal with its own cause.
 //
 // On BOTH versions a name is served only from the project container the grammar
 // builds and only through `projectSecretReadable` (the owner's allow-list and the
@@ -86,25 +75,22 @@ package credsvc
 // The call is a profile job's, and the repository, the workflow and the
 // container are all decided by the service:
 //
-//   - the REPOSITORY is the run identity's own: version 1's record is keyed by
-//     the slug (workflowJob.Slug, creds.PathWorkflowSecrets) and version 2's
-//     allow-list is checked against workflowJob.Repo, the same repository in
-//     the spelling the published policy speaks. Neither is a field of the call.
+//   - the REPOSITORY is the run identity's own: version 1's file is read
+//     for it and the allow-list is checked against it on both versions. It is
+//     no field of the call.
 //   - the WORKFLOW is the RUN's claim (C-RS's `workflow`, RS7), read from the
 //     claim set and never from X-Fugaro-Run-Job, which is the caller's claim
 //     and decides nothing anywhere in this service. One workflow's run is never
 //     served another's secrets, which is what G19 is.
-//   - the CONTAINER is the record's entry for the variable the call names
-//     (version 1), or the project container the name builds (version 2), and
-//     nothing a caller sends can reach a container the record does not hold.
+//   - the CONTAINER is the project container the name builds, and nothing a
+//     caller sends can reach one the project record does not admit.
 //
 // Everything else is refused, and refused by DEFAULT: a review job is turned
 // away here on EITHER version (its account names no one workflow's job), and a launcher and a person
 // never arrive — neither holds a run identity, so RequestFromHTTP refuses them
 // before this file is reached (F21: the class gate is version 2's as much as
-// version 1's). An absent record, a record this release does not know the
-// version of, a workflow the record does not hold, a variable the record does
-// not hold under it, a name the project record does not admit, a container with
+// version 1's). A workflow the file does not declare, a variable the file does
+// not declare under it, a name the project record does not admit, a container with
 // no marker and a container that cannot be read are each a typed refusal with no
 // fallback of any kind. A fallback here would be the whole point of the route
 // inverted: the service would answer a value the job did not ask for, or one the
@@ -131,7 +117,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -191,25 +176,12 @@ func readWorkflowSecretsRequest(r *http.Request) (WorkflowSecretsRequest, error)
 		// The contract's own shape rule for whichever version the call declares
 		// (wire.go's Validate): a name no version could have carried, a field of
 		// the OTHER version, and a version this release does not know are each
-		// refused BEFORE the record is read. The sentence is Validate's own —
+		// refused BEFORE anything is read. The sentence is Validate's own —
 		// it names the field that was wrong and never what it held.
 		return WorkflowSecretsRequest{}, fmt.Errorf("%w: %s", ErrWorkflowSecretsBadRequest, err)
 	}
 	return req, nil
 }
-
-// secretIDRE is Secret Manager's own rule for a secret ID: at most 255 of
-// [A-Za-z0-9_-] (internal/backend/gcp/names.go states it beside the derivations
-// that build these IDs).
-//
-// It is checked here rather than trusted, because the ID this route reads is the
-// record's text and the record is a document the service reads rather than code
-// it holds: a record whose entry were not a secret ID would otherwise be
-// concatenated into a Secret Manager resource path, and a service that built a
-// resource name out of a document is one an operator's mistake — or a writer's —
-// could point at something else. A record that fails this is a record this
-// release does not serve, which is the fail-closed answer.
-var secretIDRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,255}$`)
 
 // fugaroYAMLPath is the repository's own configuration file, and the one this
 // route reads a workflow's `secrets:` out of (D3459). It is the same path the
@@ -221,7 +193,7 @@ const fugaroYAMLPath = "fugaro.yaml"
 // repoFileBudget bounds one repository-file read, the way workflowSecretsBudget
 // bounds the runner's fetch: the read is on the path of a call whose caller has
 // already waited for two identity verifications, and a code host that has not
-// answered in this long is the state the record is the fallback for.
+// answered in this long is one that could not be reached.
 const repoFileBudget = 20 * time.Second
 
 // RepoFileQuery names one file of one repository at one ref, as the service
@@ -258,18 +230,15 @@ type RepoFileQuery struct {
 	Status bbtokens.StatusStore
 }
 
-// ErrRepoFileUnreachable is the one failure of a repository-file read that a
-// caller may fall back from: the code host could not be reached at all — a
-// transport failure, a timeout, or a 5xx. Every other failure is an ANSWER (a
-// 4xx, a file that is not there, a body this release cannot read) and is a
-// refusal, never the fallback: a record read beside a file that changed would
-// serve a name the repository's own file no longer writes (D3459).
+// ErrRepoFileUnreachable is a repository-file read whose code host could not be
+// reached at all — a transport failure, a timeout, or a 5xx. Every other failure
+// is an ANSWER (a 4xx, a file that is not there, a body this release cannot
+// read): the first is worth asking again and the second is not.
 var ErrRepoFileUnreachable = errors.New("credsvc: the code host could not be reached")
 
 // errRepoFileAppID is a GitHub read whose call carries no App ID this code can
 // sign as. It is not ErrRepoFileUnreachable: the host is fine and the CALL is
-// one this route cannot perform, so it is refused as a request and never
-// answered out of the record.
+// one this route cannot perform, so it is refused as a request.
 var errRepoFileAppID = errors.New("credsvc: a GitHub repository's file is read as the App ID the call carries, and this call carries none")
 
 // RepoFileReader reads one file of one repository through the code host, with
@@ -305,7 +274,7 @@ func NewRepoFiles(bundles *BundleLoader, client *http.Client) RepoFileReader {
 }
 
 // Read reads one file of one repository, and it answers ErrRepoFileUnreachable
-// for the one failure a caller may fall back from and nothing else.
+// for a host that could not be reached and nothing else.
 //
 // The provider is dispatched on the QUERY's kind, which the verified job
 // account named, so a read can never be sent to a host the repository is not
@@ -315,9 +284,7 @@ func NewRepoFiles(bundles *BundleLoader, client *http.Client) RepoFileReader {
 func (r *repoFiles) Read(ctx context.Context, q RepoFileQuery) ([]byte, error) {
 	if r.bundles == nil || r.bundles.Source == nil {
 		// A service with no bundle cannot reach any host, and this is a
-		// deployment that is wrong rather than a host that is down: it is
-		// answered as a failure and never as the fallback, which would serve a
-		// value out of a record this release is retiring.
+		// deployment that is wrong rather than a host that is down.
 		return nil, errors.New("credsvc: this service holds no credentials bundle, so it cannot read a repository's own file")
 	}
 	b, err := r.bundles.Load(ctx)
@@ -445,11 +412,9 @@ func (t staticToken) Token(context.Context, time.Duration) (string, time.Time, e
 // The two are not the same failure and must not be read as one. A host that
 // ANSWERED — any status below 500, or a reply this release cannot read as a
 // file (a directory's listing, an empty file, one over the ceiling) — has
-// settled the question the read asked, and its answer is a refusal, never the
-// fallback: a record consulted beside a file that changed would serve a name
-// the repository's own file no longer writes (D3459). Only a host that was
-// never heard from at all — a transport failure, a timeout, a call the caller
-// gave up on, a 5xx — is the one state the record is the fallback for.
+// settled the question the read asked. Only a host that was never heard from at
+// all — a transport failure, a timeout, a call the caller gave up on, a 5xx — is
+// one the same question may be asked of again.
 func hostAnswer(err error) error {
 	if hostAnswered(err) {
 		return err
@@ -459,12 +424,11 @@ func hostAnswer(err error) error {
 
 // hostAnswered reports whether a failed read carries the host's own answer.
 //
-// It asks for the OTHER state positively, because the fallback is the state
-// that must not be reached by accident: a read is a host this code never heard
+// It asks for the OTHER state positively: a read is a host this code never heard
 // from only where the failure says so — a 5xx, or a failure that never reached
 // the host at all (net.Error, which http.Client wraps every one of them in: a
 // refused connection, a DNS failure, a timeout) — and every failure this code
-// cannot place is an answer, and so a refusal.
+// cannot place is an answer.
 //
 // The status is read as httpjson's StatusError, which is what BOTH adapters
 // report a reply outside 2xx as: GitHub's through its own client, and
@@ -484,7 +448,7 @@ func hostAnswered(err error) bool {
 }
 
 // The refusals of this route, as sentences written here. Each one names the
-// field that was wrong and never what the call sent, what the record holds or
+// field that was wrong and never what the call sent, what the file declares or
 // which container was read: a caller learns that it was refused, and an agent
 // holding the run identity learns nothing it could enumerate with — which is why
 // the variable it asked for is never echoed back either.
@@ -493,35 +457,24 @@ const (
 	// (G19). It is a verified caller refused at a route, and it is recorded once
 	// like every other one.
 	workflowSecretNotThisJob = "a workflow secret is served only to the per-repository job of the workflow it is recorded for"
-	// workflowSecretNoReader answers a service with no reader for the record at
-	// all: the route refuses rather than serving nothing, exactly as the sign
-	// route does with no mark store.
-	workflowSecretNoReader = "this service has no reader for the workflow secrets record, so it serves no workflow secret"
-	// workflowSecretNoRecord answers a repository `fugaro update` has not
-	// recorded: an installation that has not run the release that writes these,
-	// or one whose write has not reached this repository yet. It is not an empty
-	// answer (G19): a call served nothing would leave the runner without the
-	// variable it needs and with no reason it could act on.
-	workflowSecretNoRecord = "no workflow secrets record is written for the calling job's repository, so this service serves no workflow secret for it"
-	// workflowSecretUnreadable answers a record that could not be read, or one
-	// whose entry is not a container this service may read: a record half
-	// understood could name a container the repository never mounted.
-	workflowSecretUnreadable = "the workflow secrets record could not be read"
-	// workflowSecretOtherWorkflow answers a record that holds nothing for the
-	// calling job's workflow. The sentence says no more than that: which
-	// workflows the record DOES hold, and which variables, are the repository's
-	// own business, and one workflow's job is not told them (G19).
-	workflowSecretOtherWorkflow = "the calling job's workflow is not one this repository's record holds a secret for"
-	// workflowSecretNoSuchEnv answers a variable the calling job's workflow is
-	// not recorded under. It is the fail-closed half of the record's being the
-	// authority: the service serves what the record says the job mounts, and
-	// never a name the caller supplied that the record does not hold (G19).
+	// workflowSecretNoReader answers a service with no reader for a repository's
+	// own file: version 1 refuses rather than serving nothing, exactly as the
+	// sign route does with no mark store.
+	workflowSecretNoReader = "this service has no reader for a repository's own fugaro.yaml, so it serves no workflow secret by variable"
+	// workflowSecretOtherWorkflow answers a file that declares no such workflow
+	// as the calling job's. The sentence says no more than that: which workflows
+	// the file DOES declare, and which variables, are the repository's own
+	// business, and one workflow's job is not told them (G19).
+	workflowSecretOtherWorkflow = "the calling job's workflow is not one this repository's fugaro.yaml declares"
+	// workflowSecretNoSuchEnv answers a variable the calling job's workflow does
+	// not declare. It is the fail-closed half of the file's being the authority:
+	// a name the caller supplied that the file does not hold is served nothing
+	// (G19).
 	workflowSecretNoSuchEnv = "the calling job's workflow holds no secret under the variable this call names"
 	// workflowSecretUnreadableValue answers a container that could not be read,
 	// is no longer there, or holds a version with no value. There is no fallback
 	// from it: a service that answered the bundle's value, or an empty one,
-	// would be serving a credential the repository's own record does not name
-	// (D143, G19).
+	// would be serving a credential the call did not name (D143, G19).
 	workflowSecretUnreadableValue = "the workflow secret could not be read"
 	// workflowSecretUnaudited answers a service whose audit line could not be
 	// written: the act is not recorded, so it is not made — the rule the mint's
@@ -534,8 +487,7 @@ const (
 	// a credential, and a call that reached it must be refused.
 	workflowSecretAnswerFailed = "the service could not build the workflow secret's answer"
 	// workflowSecretNoProjectRecord answers a service with no reader for the
-	// project record at all: version 2 refuses rather than serving nothing,
-	// exactly as version 1 does with no reader for its own record.
+	// project record at all: the route refuses rather than serving nothing.
 	workflowSecretNoProjectRecord = "this service has no reader for the project's shared-credential record, so it serves no workflow secret by name"
 	// workflowSecretProjectUnreadable answers a project record that could not be
 	// read, or one written by a release this one does not know: a record half
@@ -557,69 +509,29 @@ const (
 	// two have two different fixes, and the unmarked one would send an operator
 	// to rewrite a container that is already right.
 	workflowSecretMarkerUnreadable = "the workflow secret's marker could not be read, so this service does not serve it"
-	// workflowSecretFlipPending answers version 2 while `config.RepoSecretsOff`
+	// workflowSecretFlipPending answers either version while `config.RepoSecretsOff`
 	// is false (G9, F24): a repository's own copies are still in force, so a
 	// project copy would shadow them. Nothing a caller can do; the sentence
 	// says so rather than sending a run looking for a secret.
-	workflowSecretFlipPending = "this installation still serves repository-level workflow secrets, so the service does not serve one by name yet"
+	workflowSecretFlipPending = "this installation still serves repository-level workflow secrets, so the service does not serve one yet"
 	// workflowSecretFileUnreadable answers a repository's own fugaro.yaml that
-	// the host answered with and this release could not read (D3459). It is a
-	// refusal and NOT the record fallback: the file is there and it is the
-	// authority, so a record read beside it would serve a name the repository's
-	// own file no longer writes.
+	// the host answered with and this release could not read (D3459).
 	workflowSecretFileUnreadable = "the repository's own fugaro.yaml could not be read, so this service serves no workflow secret for it"
+	// workflowSecretHostUnreachable answers a code host that could not be reached,
+	// which is worth asking again: nothing about the call or the file is wrong.
+	workflowSecretHostUnreachable = "the code host could not be reached to read the repository's fugaro.yaml: try again"
 	// workflowSecretNoAppID answers a GitHub repository's call that carries no
 	// App ID (UO7, D3459): the read of the repository's own file is signed as
 	// the App, and the App ID is the one thing a caller supplies to that mint
-	// (githubread.go). It is a refused REQUEST — the caller can fix it — and
-	// never the record fallback, which would answer a call this route could not
-	// perform out of a record this release is retiring.
+	// (githubread.go). It is a refused REQUEST: the caller can fix it.
 	workflowSecretNoAppID = "this project records no GitHub App ID for the repository: run fugaro update"
 )
 
-// WorkflowSecretRecords reads the record `fugaro update` writes at
-// creds/workflowsecrets/<slug> (B3.1). It is an interface so a test can serve
-// one without a database, and RTDBWorkflowSecrets is the only implementation the
-// service deploys.
-//
-// found=false is a repository no update has recorded, which is not an error: the
-// caller decides what an absent record means, and for this route that is the
-// refusal above (fail closed, G19).
-type WorkflowSecretRecords interface {
-	Read(ctx context.Context, slug string) (creds.WorkflowSecrets, bool, error)
-}
-
-// RTDBWorkflowSecrets reads the record as the service's own account, over the
-// database client the rest of the service reads its nodes with — the rules deny
-// every run identity creds/ (O1, D136), so the node's two readers are the
-// operator's CLI, which writes it, and this service.
-//
-// It reads and never writes: creds.DB is the shape creds.ReadWorkflowSecrets
-// takes, and this type holds no method that writes a record. The record is
-// `fugaro update`'s to write and nobody else's (B3.1).
-type RTDBWorkflowSecrets struct {
-	// DB is the database; *rtdb.Client is one.
-	DB creds.DB
-}
-
-// Read reads one repository's record. A nil DB answers as a failed read rather
-// than as an absent record: an installation whose database is not wired is a
-// deployment that is wrong, and the two are one refusal to a run
-// (state_unavailable) and two different incidents to an operator.
-func (r RTDBWorkflowSecrets) Read(ctx context.Context, slug string) (creds.WorkflowSecrets, bool, error) {
-	if r.DB == nil {
-		return creds.WorkflowSecrets{}, false, errors.New("credsvc: the service has no database client to read a workflow secrets record with")
-	}
-	return creds.ReadWorkflowSecrets(ctx, r.DB, slug)
-}
-
 // ProjectSecretRecords reads the project record at creds/projectsecrets (IS3,
 // D3328, D3333): the list that says which repositories may fetch a
-// project-shared workflow secret, by name. It is a reader of its own beside
-// WorkflowSecretRecords because the two records answer two questions — which
-// container one repository's variable is read from, and whether a NAME is
-// allowed to a repository at all — and an installation can hold one and not the
-// other while the migration between them is in flight.
+// project-shared workflow secret, by name. It is an interface so a test can serve
+// one without a database, and RTDBProjectSecrets is the only implementation the
+// service deploys.
 //
 // found=false is an installation no `fugaro secrets allow` has written yet,
 // which is not an error: the caller decides what an absent record means, and for
@@ -641,7 +553,7 @@ type RTDBProjectSecrets struct {
 }
 
 // Read reads the project record. A nil DB answers as a failed read rather than
-// as an absent record, for RTDBWorkflowSecrets.Read's reason: an installation
+// as an absent record: an installation
 // whose database is not wired is a deployment that is wrong, and the two are one
 // refusal to a run (state_unavailable) and two different incidents to an
 // operator.
@@ -771,12 +683,12 @@ type workflowJob struct {
 // account to the run identity's repository, the operator's stop switches have
 // been read, and the slip the call presents — if it presents one — has been
 // verified against the run. What is left is this route's own gate (the class),
-// the record, and the one container the call asks for.
+// the name, and the one container it builds.
 //
 // The order is the fail-closed order, and each step is answered before the next
 // can be reached: the class first, because a class this route does not serve is
-// refused before any record is read; then the body, before the record; then the
-// record, before any container; then the container, before any value. Nothing on
+// refused before anything is read; then the body; then the project record,
+// before any container; then the container, before any value. Nothing on
 // this path serves a value that a step above it did not authorise.
 func (s *Server) workflowSecrets(ctx context.Context, w http.ResponseWriter, r *http.Request, id Identity, ja workflowJob) {
 	if id.JobClass != ClassProfileJob {
@@ -821,23 +733,21 @@ func (s *Server) workflowSecrets(ctx context.Context, w http.ResponseWriter, r *
 // workflowSecretByEnv is version 1: the variable the call names, resolved to the
 // logical secret the repository's own fugaro.yaml declares it under (D3459) and
 // served out of the project container that name builds, fenced exactly as
-// version 2's is.
-//
-// The record is the fallback, and for two states only: while the door D2313
-// keeps is open (G9, F24), when a repository's own copies are what is in force;
-// and when the code host could not be reached. Both fall back to the record's
-// own container for the variable, unchanged, because that is what the job's
-// mount would have carried.
+// version 2's is. The file is its one source.
 func (s *Server) workflowSecretByEnv(ctx context.Context, w http.ResponseWriter, id Identity, ja workflowJob, req WorkflowSecretsRequest) {
-	if !s.workflowSecretsFromFile() {
-		s.workflowSecretFromRecord(ctx, w, id, ja, req)
+	if !config.RepoSecretsOff {
+		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorWorkflowSecretsOff, workflowSecretFlipPending)
+		return
+	}
+	if s.cfg.RepoFiles == nil {
+		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorStateUnavailable, workflowSecretNoReader)
 		return
 	}
 	secrets, declared, err := s.repoWorkflowSecrets(ctx, ja.Repo, ja.Workflow, req.AppID)
 	switch {
 	case errors.Is(err, ErrRepoFileUnreachable):
-		s.logRepoFileFallback(ja.Slug, err)
-		s.workflowSecretFromRecord(ctx, w, id, ja, req)
+		s.logRepoFileUnreachable(ja.Slug, err)
+		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorStateUnavailable, workflowSecretHostUnreachable)
 		return
 	case errors.Is(err, errRepoFileAppID):
 		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+workflowSecretNoAppID)
@@ -871,79 +781,6 @@ func (s *Server) workflowSecretByEnv(ctx context.Context, w http.ResponseWriter,
 	s.serveProjectSecret(ctx, w, id, ja, name, container, WorkflowSecretsResponse{Env: req.Env})
 }
 
-// workflowSecretFromRecord is version 1's record path: the variable the call
-// names, read out of the container the repository's own record puts it in.
-//
-// It is what this route did before a repository's file was read (UO7), kept
-// whole for the two states that still reach it — the door D2313 keeps being
-// open, and a code host that could not be reached — and it goes when the record
-// does (UO7b).
-func (s *Server) workflowSecretFromRecord(ctx context.Context, w http.ResponseWriter, id Identity, ja workflowJob, req WorkflowSecretsRequest) {
-	if s.cfg.WorkflowSecrets == nil {
-		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorStateUnavailable, workflowSecretNoReader)
-		return
-	}
-	rec, found, err := s.cfg.WorkflowSecrets.Read(ctx, ja.Slug)
-	if err != nil {
-		s.refuseCallCause(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorStateUnavailable, workflowSecretUnreadable, err)
-		return
-	}
-	if !found {
-		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorStateUnavailable, workflowSecretNoRecord)
-		return
-	}
-	rows, ok := rec.Workflows[ja.Workflow]
-	if !ok || len(rows) == 0 {
-		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorStateUnavailable, workflowSecretOtherWorkflow)
-		return
-	}
-	container := ""
-	for _, row := range rows {
-		if row.Env == req.Env {
-			container = row.ID
-			break
-		}
-	}
-	if container == "" {
-		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+workflowSecretNoSuchEnv)
-		return
-	}
-	if !secretIDRE.MatchString(container) {
-		// The refusal names the record and not the entry: what the node holds
-		// is the operator's business and not a caller's, and a resource path is
-		// never built from a document this service has not read as a container
-		// ID.
-		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorStateUnavailable, workflowSecretUnreadable)
-		return
-	}
-	source := s.perSecrets()
-	if source == nil || source.Source == nil {
-		// No Secret Manager client and no project: the same refusal an
-		// unreadable container gets, because the two are one state to a run —
-		// nothing was read — and neither is a fallback.
-		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, container, "", StatusUnavailable, ErrorStateUnavailable, workflowSecretUnreadableValue)
-		return
-	}
-	value, found, err := source.Source.Value(ctx, container)
-	if err != nil {
-		// The reader's error is the cause and never the message: it is another
-		// package's sentence and it reaches this service's own log line
-		// (refuseCallCause), where an operator reads it.
-		s.refuseCallCause(ctx, w, id, PurposeWorkflowSecret, container, "", StatusUnavailable, ErrorStateUnavailable, workflowSecretUnreadableValue, err)
-		return
-	}
-	if !found {
-		// A container, or a version of one, that is not there. There is no
-		// fallback of any kind: the record said this is where this variable's
-		// value is, and a service that answered nothing — or the bundle's entry
-		// under the same name — would be serving a credential this repository's
-		// own record does not name (D143, G19).
-		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, container, "", StatusUnavailable, ErrorStateUnavailable, workflowSecretUnreadableValue)
-		return
-	}
-	s.answerWorkflowSecret(ctx, w, id, container, WorkflowSecretsResponse{Env: req.Env, Value: value})
-}
-
 // workflowSecretByName is version 2 (D3324, D3328, D3333, R7): the call names
 // the LOGICAL secret, and the container is the project's own `fugaro_p_<name>`,
 // served only to a repository the owner's record admits and only from a container
@@ -965,7 +802,7 @@ func (s *Server) workflowSecretFromRecord(ctx context.Context, w http.ResponseWr
 // repository X is served every name the record admits for X. A name the record
 // leaves out is refused with ErrorWorkflowSecretNotAllowed — the one answer the
 // runner falls back to version 1 on (credsvc.ErrorWorkflowSecretNotAllowed),
-// which keeps a repository already served by S3 working until its name is copied.
+// since the default branch may declare the variable under another name.
 func (s *Server) workflowSecretByName(ctx context.Context, w http.ResponseWriter, id Identity, ja workflowJob, req WorkflowSecretsRequest) {
 	if !config.RepoSecretsOff {
 		// G9, F24: the door is open, so a repository's own copies are in force
@@ -1022,17 +859,6 @@ func (s *Server) serveProjectSecret(ctx context.Context, w http.ResponseWriter, 
 	s.answerWorkflowSecret(ctx, w, id, container, ans)
 }
 
-// workflowSecretsFromFile says whether VERSION 1 reads the repository's own
-// fugaro.yaml at all: the flip must have taken the mount away
-// (config.RepoSecretsOff, G9) and the deployment must hold a reader for the
-// code host. Either one absent is the record path, unchanged — a repository
-// whose own root was never re-applied with the switch on keeps every mount, and
-// a service whose reader is not wired refuses nothing it did not refuse before.
-// Version 2 reads no file and asks none of this (R7).
-func (s *Server) workflowSecretsFromFile() bool {
-	return config.RepoSecretsOff && s.cfg.RepoFiles != nil
-}
-
 // repoWorkflowSecrets reads the calling job account's own repository's
 // fugaro.yaml at its DEFAULT branch and answers the secrets its workflow
 // declares there (D3459).
@@ -1043,11 +869,10 @@ func (s *Server) workflowSecretsFromFile() bool {
 // empty string, which is the default branch and never the branch the run itself
 // pushes.
 //
-// declared=false is a file that holds no such workflow, which the caller
-// answers the way the record path answers it. The two errors are the reader's:
-// ErrRepoFileUnreachable (the fallback) and errRepoFileAppID (a refused
-// request), both wrapped and read with errors.Is; everything else is a file
-// this release cannot read and is a refusal.
+// declared=false is a file that holds no such workflow. The two errors are the
+// reader's: ErrRepoFileUnreachable (worth asking again) and errRepoFileAppID (a
+// refused request), both wrapped and read with errors.Is; everything else is a
+// file this release cannot read.
 func (s *Server) repoWorkflowSecrets(ctx context.Context, repo, workflow, appID string) ([]config.Secret, bool, error) {
 	q := RepoFileQuery{Provider: providerOf(repo), Repo: repo, AppID: appID, Path: fugaroYAMLPath, Ref: ""}
 	if q.Provider == gitprov.KindGitHub && appID == "" {
@@ -1090,18 +915,17 @@ func providerOf(canonical string) string {
 	return provider
 }
 
-// logRepoFileFallback records why the record path was taken after the
-// repository's file was asked for: the operator's line, carrying the class of
-// the failure and, when the host answered, its status — and never the failure's
-// own text, because the request that failed carried the App's JWT or the
+// logRepoFileUnreachable records why a repository's file could not be asked for:
+// the operator's line, carrying the host's status when it answered one — and
+// never the failure's own text, because the request that failed carried the App's JWT or the
 // repository's token (githubread.go's rule).
-func (s *Server) logRepoFileFallback(slug string, err error) {
+func (s *Server) logRepoFileUnreachable(slug string, err error) {
 	attrs := []any{"purpose", PurposeWorkflowSecret, "repository", slug}
 	var se *httpjson.StatusError
 	if errors.As(err, &se) {
 		attrs = append(attrs, "status", se.Status)
 	}
-	s.log.Warn("credsvc: the repository's own fugaro.yaml could not be read, so the workflow secrets record is the fallback", attrs...)
+	s.log.Warn("credsvc: the repository's own fugaro.yaml could not be read: the code host could not be reached", attrs...)
 }
 
 // refuseProjectSecret answers one refusal of the project fence, with the cause
@@ -1126,8 +950,7 @@ func (s *Server) refuseProjectSecret(ctx context.Context, w http.ResponseWriter,
 //
 // The line names the CONTAINER the value was read from (Identity.Audit fills in
 // the run, its repository, the job the run reported and the verified account).
-// It is a name of the record's own — the thing the operator's `update` mounted,
-// which is the one fact that says where a run's value came from — and it is one
+// It is the one fact that says where a run's value came from — and it is one
 // name with no tier, because a workflow secret is not a model credential of the
 // cascade and was selected at no tier (audit.go's credentialWithoutTier).
 func (s *Server) answerWorkflowSecret(ctx context.Context, w http.ResponseWriter, id Identity, container string, ans WorkflowSecretsResponse) {

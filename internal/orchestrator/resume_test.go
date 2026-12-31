@@ -307,20 +307,19 @@ func TestARefusedResumeIsNeverIdle(t *testing.T) {
 }
 
 // TestANodeThisReleaseCannotReadIsNotResumed: the service's node is read by this
-// release, and a node carrying a member this release does not know is refused
-// rather than half-read (a pause spans a fugaro update, F36) — the pass carries
-// on with the others and the report says which one it would not act on.
+// release, and a node whose known member has a bad value is refused — the pass
+// carries on with the others and the report says which one it would not act on.
 func TestANodeThisReleaseCannotReadIsNotResumed(t *testing.T) {
 	now := o6Now()
-	unknown, err := json.Marshal(map[string]any{
+	bad, err := json.Marshal(map[string]any{
 		"launcher": "launcher@example.invalid", "resume_at": dueNode(now).ResumeAt,
-		"chain": "20261107-090000-abcd", "paused_for": 60,
+		"chain": "20261107-090000-abcd", "cancelled": "yes",
 	})
 	if err != nil {
 		t.Fatalf("building the node: %v", err)
 	}
 	h, _, launcher := pauseHarness(t, now, []orchestrator.PausedRun{
-		{Slug: "acme/web", Run: "20261107-090000-aaaa", Node: unknown, Status: runstore.StatusPaused},
+		{Slug: "acme/web", Run: "20261107-090000-aaaa", Node: bad, Status: runstore.StatusPaused},
 		pauseOf(t, "acme/web", "20261107-090000-bbbb", dueNode(now), runstore.StatusPaused, ""),
 	}, "20261107-120500-beef")
 

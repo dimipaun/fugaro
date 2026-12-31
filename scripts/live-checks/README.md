@@ -40,6 +40,15 @@ CHECK_TEST_ONLY=test_the_whole_check_passes bash scripts/live-checks/check680_te
 CHECK_TEST_SHARD=0/3 bash scripts/live-checks/check680_test.sh   # every 3rd case
 ```
 
+## The ERR trap
+
+In a script with `trap on_error ERR`, a `$()` whose failure its own line handles
+opens with `trap exit ERR`: `x=$(trap exit ERR; reader job) || x=""`. macOS's
+bash 3.2 runs the script's trap in there even so, and a good run would end as an
+internal error. Leave it out where nothing handles the failure, and in an
+argument or a `[ "$(...)" ]`, which drop the status: there the trap is what
+catches it. `TestLiveChecksMarkHandledSubstitutions` holds the first half.
+
 ## A full pass, locally, in shards
 
 The suite is every script's every case, and one pass of it is long: tens of

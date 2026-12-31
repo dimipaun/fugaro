@@ -829,8 +829,8 @@ func (e *initEngine) landMark(ctx context.Context) error {
 // node beside it is, so an account that cannot write the node cannot write this
 // either. Nothing is lost by waiting — the installation's lists hold no member
 // the node could rank, so this run applies the roster it read whatever the
-// marker says — and the next update by an owner is what records it.
-const accessMarkNeedsAdmin = "member lists: not recorded (needs roles/firebasedatabase.admin): nothing in this run depends on it; a project Owner's next update records it"
+// marker says — and an update by an owner is what records it.
+const accessMarkNeedsAdmin = "member lists: not recorded (needs roles/firebasedatabase.admin): nothing in this run depends on it; a project Owner runs `fugaro update`"
 
 // accessMigratedNoGrants is the line the migration leaves for the installation
 // whose lists name nobody the node can rank: the marker is all it writes, and

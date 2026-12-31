@@ -28,7 +28,7 @@ import (
 
 // release060 is the first release whose runner reads the project layer
 // (layeredSince): the image the layer's own tests use for a job that never
-// launches — the layer copy and the build spec (image_layer_test.go, which
+// launches — the build spec (image_layer_test.go, which
 // keeps this constant here) and doctor's read (doctor_layer_test.go). A
 // fixture that *launches* names releaseIdentity instead: every launch of an
 // installation with a database mints a budget token, and the gate that judges

@@ -289,3 +289,15 @@ func TestHeldByApproverWording(t *testing.T) {
 		t.Fatalf("the feed's text changed: %s", doc)
 	}
 }
+
+// The approve command is there to copy, so a narrow screen wraps it.
+func TestWatchWrapsALongApproveCommand(t *testing.T) {
+	s := healthySnap()
+	s.Unapproved = 1
+	s.ApproveCommand = "fugaro orchestrator approve --name night --config /home/someone/a/long/way/down/fugaro.yaml --gcp-project last-word"
+	v := MergeOrchestrator(View{Now: orchNow}, "belong", s)
+	screen := Render(v, RenderOptions{Width: 80, Project: "belong"}).String()
+	if !strings.Contains(strings.Join(strings.Fields(screen), " "), s.ApproveCommand) {
+		t.Errorf("the command is cut:\n%s", screen)
+	}
+}

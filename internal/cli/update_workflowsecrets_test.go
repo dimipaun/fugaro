@@ -2,16 +2,8 @@ package cli
 
 //fugaro:labels update
 
-// The workflow-secrets record `fugaro update` used to write (B3.1 of
-// docs/secrets-brokering/implementation-plan.md, D2073), and the `fugaro_p_`
-// grammar copy it still makes (IS5, D3325).
-//
-// UO7 (D3459) moved the authority for which container a workflow secret is read
-// from to the repository's own `fugaro.yaml`, read at fetch, with the record a
-// fallback for a code host that could not be reached; this release stops writing
-// the record. What these tests hold is that `update` writes none, leaves one a
-// previous release left exactly as it is, and still copies each project copy
-// into the grammar.
+// The `fugaro_p_` grammar copy `fugaro update` makes of each workflow secret's
+// project copy (IS5, D3325).
 
 import (
 	"context"
@@ -59,81 +51,6 @@ func workflowSecretsRig(t *testing.T) (*convergeRig, string) {
 	seedAppSecret(t, r.initRig, "npm-token")
 	r.seedProjectKey(t, "deploy-token")
 	return r, mustSlug("github", "acme/app")
-}
-
-// workflowSecretsOf reads the repository's record out of the rig's database
-// through internal/creds' own reader: what the service (B3.2) reads on a
-// workflow-secrets call, and not a copy this test decoded for itself.
-func workflowSecretsOf(t *testing.T, r *convergeRig, slug string) (creds.WorkflowSecrets, bool) {
-	t.Helper()
-	db, err := newBudgetClient(context.Background(), r.db.URL, true)
-	if err != nil {
-		t.Fatalf("opening the installation's budget database: %v", err)
-	}
-	rec, found, err := creds.ReadWorkflowSecrets(context.Background(), db, slug)
-	if err != nil {
-		t.Fatalf("reading %s after the run: %v", creds.PathWorkflowSecrets(slug), err)
-	}
-	return rec, found
-}
-
-// TestUpdateWritesNoWorkflowSecretsRecord: one `fugaro update` writes no
-// `creds/workflowsecrets/<slug>` record at all. The service reads a
-// repository's own `fugaro.yaml` at fetch (UO7, D3459) and the record is the
-// fallback for a code host that could not be reached; `update` stops writing it
-// so the release after this one can delete the record and that fallback.
-//
-// A record already there is left exactly as it is and never rewritten: it is
-// what a run of the release behind reads (version 1, G4), and this step is gone
-// rather than changed.
-func TestUpdateWritesNoWorkflowSecretsRecord(t *testing.T) {
-	t.Run("none is written", func(t *testing.T) {
-		r, slug := workflowSecretsRig(t)
-		if _, found := workflowSecretsOf(t, r, slug); found {
-			t.Fatalf("the fixture carries a record at %s already: the state this test is about is an installation with none", creds.PathWorkflowSecrets(slug))
-		}
-
-		out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-
-		if _, found := workflowSecretsOf(t, r, slug); found {
-			t.Fatalf("%s is there after `fugaro update`: the step that wrote it is gone, and the service reads the repository's own fugaro.yaml (D3459)", creds.PathWorkflowSecrets(slug))
-		}
-		if strings.Contains(out, creds.PathWorkflowSecrets(slug)) {
-			t.Errorf("the run names %s, the record it no longer writes:\n%s", creds.PathWorkflowSecrets(slug), out)
-		}
-	})
-	t.Run("one already there is left as it is", func(t *testing.T) {
-		r, slug := workflowSecretsRig(t)
-		keep := []creds.WorkflowSecret{{Env: "KEEP_ME", ID: "fugaro-acme-app-keep-me-1a2b"}}
-		putWorkflowSecretsRecord(t, r, slug, creds.WorkflowSecrets{
-			Version:   creds.WorkflowSecretsVersion,
-			Workflows: map[string][]creds.WorkflowSecret{"app": keep},
-		})
-
-		convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-
-		rec, found := workflowSecretsOf(t, r, slug)
-		if !found {
-			t.Fatalf("%s is gone after `fugaro update`: the step that wrote it is gone, but a record a run of the release behind reads is left as it is", creds.PathWorkflowSecrets(slug))
-		}
-		if len(rec.Workflows) != 1 || !slices.Equal(rec.Workflows["app"], keep) {
-			t.Errorf("%s holds %v after the update; want the record it already had (%v) — update writes no record and never rewrites one", creds.PathWorkflowSecrets(slug), rec.Workflows, keep)
-		}
-	})
-}
-
-// putWorkflowSecretsRecord writes a repository's record as a previous release's
-// `fugaro update` left it, so a test can hold that this update neither rewrites
-// nor deletes it.
-func putWorkflowSecretsRecord(t *testing.T, r *convergeRig, slug string, rec creds.WorkflowSecrets) {
-	t.Helper()
-	db, err := newBudgetClient(context.Background(), r.db.URL, true)
-	if err != nil {
-		t.Fatalf("opening the installation's budget database: %v", err)
-	}
-	if err := creds.PutWorkflowSecrets(context.Background(), db, slug, rec); err != nil {
-		t.Fatalf("writing the fixture's record at %s: %v", creds.PathWorkflowSecrets(slug), err)
-	}
 }
 
 // IS5 (D3325): `fugaro update` copies each workflow secret's project copy into

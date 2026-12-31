@@ -3791,8 +3791,7 @@ changes anything.
 
 Inside a checkout whose project publishes a project layer (fugaro config
 publish), doctor also names which layer applies, flags a run that launched
-without it or on an older generation, a stale per-repository copy (the one
-Cloud Build and the daily image check read), and an image that is not the one
+without it or on an older generation, and an image that is not the one
 the checkout resolves to now: a workflow whose image was last built from
 settings it no longer resolves to, and, for a workflow whose image is the
 project's catalog's own entry, an entry no build has built or one whose

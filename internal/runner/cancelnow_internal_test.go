@@ -134,8 +134,8 @@ func TestWorkflowGuardJudgesThePushedCommit(t *testing.T) {
 	g.r.providerKind = gitprov.KindGitHub
 	clean := g.commit(t, map[string]string{"feature.txt": "feature\n"})
 	ci := g.commit(t, map[string]string{".github/workflows/ci.yml": "on: push\n"})
-	if rej := g.r.workflowGuard(t.Context(), clean); rej != nil {
-		t.Errorf("refused %s for HEAD's change: %v", clean, rej.Files)
+	if err := g.r.workflowGuard(t.Context(), clean); err != nil {
+		t.Errorf("refused %s for HEAD's change: %v", clean, err)
 	}
 	testutil.Git(t, g.dir, "reset", "--quiet", "--hard", clean)
 	if err := g.r.pushBranch(t.Context(), ci); g.r.asRefusal(err) == nil {
@@ -145,13 +145,16 @@ func TestWorkflowGuardJudgesThePushedCommit(t *testing.T) {
 
 // TestAStalledGuardLeavesThePushItsTime: the host stalls through the workflow
 // guard's fetch of history and then recovers; the push fetches what it lacks
-// and lands.
+// and lands. A pause meets the stall in its scan, and is refused for it.
 func TestAStalledGuardLeavesThePushItsTime(t *testing.T) {
 	defer func(d time.Duration) { gitops.HistoryFetchTimeout = d }(gitops.HistoryFetchTimeout)
 	gitops.HistoryFetchTimeout = 5 * time.Second
 	for name, push := range map[string]func(*run, context.Context, string) error{
 		"checkpoint":  (*run).pushCheckpoint,
 		"early draft": (*run).pushBranch,
+		"final":       finalPush,
+		"follow-up":   followUpPush,
+		"pause":       pausePush,
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newRORig(t)
@@ -187,7 +190,17 @@ func TestAStalledGuardLeavesThePushItsTime(t *testing.T) {
 			g.r.startSHA = testutil.Git(t, shallow, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
 			g.r.repo, g.r.readonly, g.r.providerKind = repo, nil, gitprov.KindGitHub
 
-			if err := push(g.r, gitops.ShareHistoryLimit(t.Context()), sha); err != nil {
+			if name == "follow-up" {
+				testutil.Git(t, shallow, "push", "--quiet", g.origin, g.r.startSHA+":refs/heads/"+roBranch)
+			}
+			err = push(g.r, gitops.ShareHistoryLimit(t.Context()), sha)
+			if name == "pause" {
+				if err == nil || !strings.Contains(g.logs.String(), "fetching the history") {
+					t.Fatalf("err = %v, want the pause refused for the stalled fetch\n%s", err, g.logs)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("the push did not land: %v", err)
 			}
 			if !strings.Contains(g.logs.String(), "checking the commits for workflow files failed") {
@@ -195,6 +208,87 @@ func TestAStalledGuardLeavesThePushItsTime(t *testing.T) {
 			}
 			if got := testutil.Git(t, g.origin, "rev-parse", "refs/heads/"+roBranch); got != sha {
 				t.Fatalf("origin is at %s, want %s", got, sha)
+			}
+		})
+	}
+}
+
+func finalPush(r *run, ctx context.Context, sha string) error {
+	return r.pushFinal(ctx, sha, func(ctx context.Context) error { return r.repo.Push(ctx, roBranch, sha) })
+}
+
+func followUpPush(r *run, ctx context.Context, sha string) error {
+	r.follow, r.rec.HeadSHA = &followState{startSHA: r.startSHA}, sha
+	_, err := r.pushFollowUp(ctx, nil)
+	return err
+}
+
+func pausePush(r *run, ctx context.Context, _ string) error {
+	if _, why := r.pauseCheckpoint(ctx); why != "" {
+		return errors.New(why)
+	}
+	return nil
+}
+
+// TestEveryPushSharesTheHistoryLimit: a slow host is waited for once a push,
+// whichever path makes it (a rebase's: TestRebaseCancelDuringALandingPushRecordsIt).
+func TestEveryPushSharesTheHistoryLimit(t *testing.T) {
+	for name, push := range map[string]func(*run, context.Context, string) error{
+		"checkpoint": func(r *run, ctx context.Context, sha string) error {
+			r.ckpt.sched = newCheckpointSchedule(r.startSHA)
+			r.d.Now = time.Now
+			r.checkpointPush(ctx, "implement", sha, true)
+			return nil
+		},
+		"early draft": (*run).pushBranch,
+		"final":       finalPush,
+		"follow-up":   followUpPush,
+		"pause":       pausePush,
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRORig(t)
+			shared := WatchPushLimits(t)
+			g.r.owned = true // else nothing is saved
+			if name == "follow-up" {
+				testutil.Git(t, g.dir, "push", "--quiet", "origin", g.start+":refs/heads/"+roBranch)
+			}
+			sha := g.commit(t, map[string]string{"feature.txt": "feature\n"})
+			if err := push(g.r, t.Context(), sha); err != nil || g.r.rec.PushedHead != sha {
+				t.Fatalf("err = %v, pushed_head = %q\n%s", err, g.r.rec.PushedHead, g.logs)
+			}
+			if !shared() {
+				t.Error("the push ran under no shared history limit")
+			}
+		})
+	}
+}
+
+// TestAnUnreadBaseIsNotBlamedOnTheRun: a merged base's workflow file is not
+// called the run's when origin does not answer for that base, and a change that
+// is the run's is pushed in no case.
+func TestAnUnreadBaseIsNotBlamedOnTheRun(t *testing.T) {
+	for name, tc := range map[string]struct{ own, unread, refused, failed bool }{
+		"the base's":         {},
+		"the base's, unread": {unread: true, failed: true},
+		"the run's":          {own: true, refused: true},
+		"the run's, unread":  {own: true, unread: true, failed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRORig(t)
+			g.r.providerKind = gitprov.KindGitHub
+			sha := g.commit(t, map[string]string{".github/workflows/ci.yml": "on: push\n"})
+			if !tc.own {
+				testutil.Git(t, g.dir, "push", "--quiet", "origin", sha+":refs/heads/main")
+			}
+			if tc.unread {
+				testutil.Git(t, g.dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone.git"))
+			}
+			err := finalPush(g.r, t.Context(), sha)
+			if (err != nil) != (tc.refused || tc.failed) || (g.r.asRefusal(err) != nil) != tc.refused {
+				t.Fatalf("err = %v", err)
+			}
+			if tc.failed && !strings.Contains(err.Error(), "a base branch could not be read") {
+				t.Fatalf("err = %v, want the unread base named", err)
 			}
 		})
 	}

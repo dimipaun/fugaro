@@ -5,12 +5,14 @@ import (
 	"strings"
 )
 
-// Why the Google login's name is not known. Each says its use in its first
+// Why the Google login's name is not known. NoLogin is an absent credentials file
+// and an unreadable one alike: Google's library does not tell them apart. Each says its use in its first
 // words: a narrow screen cuts the end.
 const (
-	LoginRetry      = "reopen to retry the Google login"
-	NoLogin         = "no Google login: some may be hidden"
+	LoginRetry      = "reopen to retry: some may be hidden"
+	NoLogin         = "no usable login: some may be hidden"
 	LoginExpired    = "login expired: some may be hidden"
+	LoginRefused    = "login refused: some may be hidden"
 	NoLoginEmail    = "no login email: some may be hidden"
 	UnverifiedEmail = "unverified email: some may be hidden"
 )

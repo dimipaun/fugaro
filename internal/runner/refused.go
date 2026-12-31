@@ -62,7 +62,7 @@ func (r *run) baseRef() string {
 // configuration's base branch is all there is to measure against, as
 // before.
 func (r *run) runCommits(ctx context.Context) (int, error) {
-	since, except := r.guardBounds(ctx)
+	since, except, _ := r.guardBounds(ctx)
 	return r.repo.CommitsAhead(ctx, since, except...)
 }
 
@@ -93,21 +93,28 @@ func (r *run) runCommits(ctx context.Context) (int, error) {
 // run made and pass any workflow change). They can only ever make the list
 // shorter, so a base the remote cannot name is left out here, and a base
 // whose commit the checkout lacks is left out by the reader itself
-// (gitops.readableBounds, one bound at a time): the bounds that do resolve
+// (gitops.ReadableBounds, one bound at a time): the bounds that do resolve
 // still leave out their own commits, so one unreadable base cannot blame the
 // run for a workflow file another base merged in — the false refusal that
 // dropping every bound together would give. For a start that has no start
 // commit (startErr: workBase falls back to the base branch) there is only
-// the one bound.
-func (r *run) guardBounds(ctx context.Context) (since string, except []string) {
+// the one bound. unread says origin did not answer for one of them, so what is
+// left may hold a base's own commits.
+func (r *run) guardBounds(ctx context.Context) (since string, except []string, unread bool) {
 	since = r.workBase()
 	if since == r.baseRef() {
-		return since, nil
+		return since, nil, false
 	}
+	ctx = shareOriginTime(ctx)
 	for _, base := range r.workBases() {
-		tip, err := r.repo.RemoteTip(ctx, base)
+		var tip string
+		err := r.originRead(ctx, func(ctx context.Context, repo *gitops.Repo) (err error) {
+			tip, err = repo.RemoteTip(ctx, base)
+			return err
+		})
 		if err != nil || !gitops.IsFullSHA(tip) {
 			if err != nil {
+				unread = true
 				r.d.Log.Warn("reading a base branch on origin failed; that base's own commits are not subtracted, so the run's work is measured against the bases that could be read", "base", base, "err", r.redact(err.Error()))
 			}
 			continue
@@ -124,11 +131,150 @@ func (r *run) guardBounds(ctx context.Context) (since string, except []string) {
 	// calls "on origin" can never take the run's own commits out of the
 	// guard.
 	if nb := r.narrowed(); nb != "" {
-		if r.onOrigin(ctx, nb) {
+		held, err := r.onOrigin(ctx, nb)
+		if held {
 			except = append(except, nb)
 		}
+		unread = unread || err != nil
 	}
-	return since, except
+	// In a partial clone this fetches a tip the checkout lacks.
+	if len(except) > 0 && r.originRead(ctx, func(ctx context.Context, repo *gitops.Repo) error {
+		except = repo.ReadableBounds(ctx, except)
+		return ctx.Err()
+	}) != nil {
+		unread = true
+	}
+	return since, except, unread
+}
+
+// originReadTime bounds the reads of origin's branches that share a limit; a
+// silent host must leave the push and the saving of the work their time.
+const originReadTime = time.Minute
+
+type originTimeKey struct{}
+
+// shareOriginTime gives every originRead under ctx one limit together: at most
+// a quarter of what ctx has left.
+func shareOriginTime(ctx context.Context) context.Context {
+	if ctx.Value(originTimeKey{}) != nil {
+		return ctx
+	}
+	left := originReadTime
+	if end, ok := ctx.Deadline(); ok {
+		left = min(left, time.Until(end)/4)
+	}
+	return context.WithValue(ctx, originTimeKey{}, &left)
+}
+
+// giveUpOnOrigin makes every later originRead under ctx fail at once.
+func giveUpOnOrigin(ctx context.Context) { *ctx.Value(originTimeKey{}).(*time.Duration) = 0 }
+
+// originRead runs read on what the limit of ctx has left. A host that does not
+// answer in time is not asked again.
+func (r *run) originRead(ctx context.Context, read func(context.Context, *gitops.Repo) error) error {
+	ctx = shareOriginTime(ctx)
+	left := ctx.Value(originTimeKey{}).(*time.Duration)
+	began := time.Now()
+	rctx, cancel := r.hurried(ctx, *left)
+	defer cancel()
+	repo := *r.repo
+	repo.WaitDelay = readWaitDelay
+	err := read(rctx, &repo)
+	*left -= time.Since(began)
+	if rctx.Err() != nil {
+		*left = 0
+	}
+	return err
+}
+
+// hurried is ctx for at most d, and for settleTimeout once the container is
+// being stopped.
+func (r *run) hurried(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	if r.runCtx == nil {
+		return ctx, cancel
+	}
+	unhook := context.AfterFunc(r.runCtx, func() {
+		if r.stopped() {
+			time.AfterFunc(settleTimeout, cancel)
+		}
+	})
+	return ctx, func() { unhook(); cancel() }
+}
+
+// stopped reports whether the container is being stopped, which leaves it about
+// 10 seconds. A plain cancel leaves the run its whole finalize reserve.
+func (r *run) stopped() bool {
+	return r.runCtx != nil && r.runCtx.Err() != nil && !errors.Is(context.Cause(r.runCtx), ErrCancelled)
+}
+
+// silentAtStop is an error when the container is being stopped and origin did
+// not answer: a push would use up the seconds that can still save the work.
+func (r *run) silentAtStop(ctx context.Context) error {
+	ctx = shareOriginTime(ctx)
+	if left := ctx.Value(originTimeKey{}).(*time.Duration); *left > 0 || !r.stopped() {
+		return nil
+	}
+	return errors.New("not pushed: the container was stopped and origin did not answer")
+}
+
+// pushTime is how much of ctx a finalize gives its push, leaving the rest to
+// save the work of one that fails.
+func pushTime(ctx context.Context) time.Duration {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return pushTimeout
+	}
+	left := time.Until(end)
+	return left - min(30*time.Second, left/4)
+}
+
+// pushFinal is finalize's push, of sha by do. ctx has shareOriginTime's limit.
+func (r *run) pushFinal(ctx context.Context, sha string, do func(context.Context) error) error {
+	hctx := gitops.ShareHistoryLimit(ctx) // the push's alone: saving the work has its own
+	if err := r.workflowGuard(hctx, sha); err != nil {
+		return err
+	}
+	if err := r.silentAtStop(ctx); err != nil {
+		return err
+	}
+	pctx, cancel := context.WithTimeout(hctx, pushTime(hctx))
+	defer cancel()
+	return r.push(pctx, sha, func() error { return do(pctx) })
+}
+
+// saveUnpushed is err, of a finalize that ended with no ending of its own, with
+// where the work it did not push is saved. The ending is on the record first: a
+// container being stopped may not live to the end of the save.
+func (r *run) saveUnpushed(ctx context.Context, err error) error {
+	if r.rec.Status != runstore.StatusRunning || r.repo == nil || r.shadow || r.artifact || r.review || r.evaluate {
+		return err
+	}
+	hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+	head, herr := r.repo.HeadSHA(hctx)
+	if herr != nil || head == r.workBase() || head == r.rec.PushedHead {
+		return err
+	}
+	r.recordEnd(runstore.StatusInfraError, runstore.OutcomeNone, endClassOf(err), err.Error())
+	r.save(ctx)
+	err = r.withSavedWork(ctx, err)
+	r.recordEnd(runstore.StatusInfraError, runstore.OutcomeNone, endClassOf(err), err.Error())
+	return err
+}
+
+// withSavedWork saves the work a push that failed with err left behind, and
+// adds where it is.
+func (r *run) withSavedWork(ctx context.Context, err error) error {
+	var kind gitops.RejectKind
+	if rej := (*gitops.PushRejected)(nil); errors.As(err, &rej) {
+		kind = rej.Kind
+	}
+	saved := r.saveWork(ctx, kind)
+	if errors.Is(err, gitops.ErrLFSUpload) {
+		saved += "; its LFS files are lost"
+	}
+	return fmt.Errorf("%w (%s)", err, saved)
 }
 
 // workBases are the branches the run's own work is read against, in the order
@@ -154,22 +300,25 @@ func (r *run) workBases() []string {
 // the run's own, read from origin now (gitops.OriginHeads), in one more
 // process whatever the branch count (gitops.HeldBy). Anything that cannot
 // be read is a "no", logged: the guard then subtracts less, which is today's
-// stricter comparison.
-func (r *run) onOrigin(ctx context.Context, commit string) bool {
-	heads, err := r.repo.OriginHeads(ctx, r.rec.Branch)
-	if err != nil {
+// stricter comparison. The error says origin's branches could not be read.
+func (r *run) onOrigin(ctx context.Context, commit string) (bool, error) {
+	var heads []string
+	if err := r.originRead(ctx, func(ctx context.Context, repo *gitops.Repo) (err error) {
+		heads, err = repo.OriginHeads(ctx, r.rec.Branch)
+		return err
+	}); err != nil {
 		r.d.Log.Warn("reading origin's branches failed; the run's own range is not subtracted from the guard", "err", r.redact(err.Error()))
-		return false
+		return false, err
 	}
 	held, err := r.repo.HeldBy(ctx, commit, heads)
 	if err != nil {
 		r.d.Log.Warn("checking origin's branches for the commit the run's own range starts after failed; it is not subtracted from the guard", "narrowed", commit, "err", r.redact(err.Error()))
-		return false
+		return false, nil
 	}
 	if !held {
 		r.d.Log.Warn("no branch on origin holds the commit the run's own range starts after; it is not subtracted from the guard", "narrowed", commit)
 	}
-	return held
+	return held, nil
 }
 
 // workflowGuard returns the refusal GitHub is certain to give, without the
@@ -182,16 +331,17 @@ func (r *run) onOrigin(ctx context.Context, commit string) bool {
 // the run works from (the one its diffs are measured against and the one
 // its configuration came from), whose own commits a merged or rebased-in
 // base brought. sha is the commit about to be pushed, never HEAD, which can
-// have moved. nil when the push may go ahead, or when git can't tell (the
-// push then decides).
-func (r *run) workflowGuard(ctx context.Context, sha string) *gitops.PushRejected {
+// have moved. nil when the push may go ahead, or when git can't read the run's
+// own commits (the push then decides). A change that may be a base's, as origin
+// did not answer for it, is a plain error: not pushed, and not called the run's.
+func (r *run) workflowGuard(ctx context.Context, sha string) error {
 	if r.providerKind != gitprov.KindGitHub {
 		return nil
 	}
 	ctx = gitops.OwnHistoryLimit(ctx) // a host that stalls here leaves the push its own
-	since, except := r.guardBounds(ctx)
+	since, except, unread := r.guardBounds(ctx)
 	files, err := r.repo.WorkflowFilesExcept(ctx, since, sha, except...)
-	return r.workflowRefusal(files, err)
+	return r.workflowRefusal(files, unread, err)
 }
 
 // workflowGuardAt is workflowGuard for the exact commit a checkpoint is
@@ -202,24 +352,25 @@ func (r *run) workflowGuard(ctx context.Context, sha string) *gitops.PushRejecte
 // workflowGuard because gitops.WorkflowFilesInExcept refuses a since that is
 // neither a full commit SHA nor a plain ref name, and workflowGuard's can be
 // a base branch of any name.
-func (r *run) workflowGuardAt(ctx context.Context, since, until string) *gitops.PushRejected {
+func (r *run) workflowGuardAt(ctx context.Context, since, until string) error {
 	if r.providerKind != gitprov.KindGitHub {
 		return nil
 	}
 	ctx = gitops.OwnHistoryLimit(ctx) // as workflowGuard's
-	if _, except := r.guardBounds(ctx); len(except) > 0 {
-		files, err := r.repo.WorkflowFilesInExcept(ctx, since, until, except...)
-		return r.workflowRefusal(files, err)
-	}
-	files, err := r.repo.WorkflowFilesIn(ctx, since, until)
-	return r.workflowRefusal(files, err)
+	_, except, unread := r.guardBounds(ctx)
+	files, err := r.repo.WorkflowFilesInExcept(ctx, since, until, except...)
+	return r.workflowRefusal(files, unread, err)
 }
 
-// workflowRefusal is the refusal files is worth, with err logged. A range
-// that cannot be read is left to the push, which is what the guard always
-// did when git could not tell (the base-branch side of the comparison is
-// only ever a fallback anyway: see gitops.workflowFiles).
-func (r *run) workflowRefusal(files []string, err error) *gitops.PushRejected {
+// workflowRefusal is the refusal files is worth. A range that cannot be read is
+// logged and left to the push, which is what the guard always did when git could
+// not tell.
+func (r *run) workflowRefusal(files []string, unread bool, err error) error {
+	unread = unread || errors.Is(err, gitops.ErrBaseUnread)
+	if len(files) > 0 && unread {
+		r.d.Log.Warn("a base branch could not be read, so nobody can tell whose workflow change this is; nothing is pushed", "files", r.redact(strings.Join(files, ", ")), "err", r.redactErr(err))
+		return errors.New("a base branch could not be read to tell whose change to " + inlineText(r.redact(files[0])) + " this is")
+	}
 	if err != nil {
 		r.d.Log.Warn("checking the commits for workflow files failed; pushing anyway", "err", r.redact(err.Error()))
 		return nil

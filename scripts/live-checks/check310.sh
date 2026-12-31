@@ -1556,7 +1556,7 @@ READER_EOF
 read_cmd() {
   local what=$1 file=$2
   shift 2
-  if ! READ=$(python3 "$READER" "$what" "$file" "$@" 2>"$SCRATCH/reader.err"); then
+  if ! READ=$(trap exit ERR; python3 "$READER" "$what" "$file" "$@" 2>"$SCRATCH/reader.err"); then
     fact aborted FAIL "this check's own reader did not run ($(first_line "$SCRATCH/reader.err")), so nothing about $file was judged"
     stop "the reader of this check did not run (its own line is above), so nothing was measured"
   fi
@@ -1667,7 +1667,7 @@ fact_platform() {
 # log is read (G7). Nothing below is judged without these.
 step_environment() {
   local vstatus=0
-  VERSION_OUT=$(bounded fugaro version 2>&1) || vstatus=$?
+  VERSION_OUT=$(trap exit ERR; bounded fugaro version 2>&1) || vstatus=$?
   if [ "$vstatus" != 0 ]; then
     fact fugaro FAIL "fugaro version did not answer (exit $vstatus): $(printf '%s' "$VERSION_OUT" | head -1 | cut -c1-200)"
     stop "the fugaro on PATH did not answer 'fugaro version', so this check cannot tell which release it is looking at"
@@ -2604,7 +2604,7 @@ main() {
   guard_xtrace
   guard_agent
 
-  LOGDIR=$(log_dir) || stop "this machine has no state directory for the CLI's logs: neither XDG_STATE_HOME nor HOME is an absolute path, so there is no log directory to read"
+  LOGDIR=$(trap exit ERR; log_dir) || stop "this machine has no state directory for the CLI's logs: neither XDG_STATE_HOME nor HOME is an absolute path, so there is no log directory to read"
   if [ -n "$SCRATCH_MODE" ]; then
     fact logdir INFO "in --scratch the CLI's state directory is the scratch one, so the logs this run reads, seeds and prunes are its own, in $LOGDIR: no log of yours is read or written. The directory rule itself is the CLI's own all the same (XDG_STATE_HOME where it is set, else ~/.local/state, then fugaro/logs)"
   else

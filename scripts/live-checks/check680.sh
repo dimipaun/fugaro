@@ -1126,7 +1126,7 @@ step_unavailable() {
     fi
   fi
   local moved keys
-  if ! moved=$(project_literals "$CONFIG" "$old" "$absent" 2>"$SCRATCH/project_literals.err"); then
+  if ! moved=$(trap exit ERR; project_literals "$CONFIG" "$old" "$absent" 2>"$SCRATCH/project_literals.err"); then
     unmeasured b-config "the literals of $CONFIG that name $old could not be rewritten ($(last_lines "$SCRATCH/project_literals.err")): this file is left untouched, and nothing else was written"
     stop "the config's own project literals could not be rewritten"
   fi

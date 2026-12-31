@@ -20,6 +20,9 @@ var errCancelNow = errors.New("not pushed: " + cancelNowPrefix)
 const (
 	settleTimeout = 3 * time.Second
 	settlePoll    = 500 * time.Millisecond
+	// readWaitDelay: a killed read's own child can hold its output open past
+	// the read's limit.
+	readWaitDelay = 100 * time.Millisecond
 )
 
 // push is the one way a run's commits leave it: refused after a cancel --now or
@@ -35,6 +38,9 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 		return err
 	}
 	r.recordCarried(kept, dropped)
+	if start := r.workBase(); gitops.IsFullSHA(start) {
+		r.repo.Start = start
+	}
 	r.rec.PushingHead = sha
 	r.save(ctx)
 	err = do()
@@ -97,9 +103,8 @@ func pushRefused(err error) bool {
 func (r *run) settlePush(ctx context.Context, sha string) (tip string, err error) {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
 	defer cancel()
-	// A killed read's own child can hold its output open past settleTimeout.
 	repo := *r.repo
-	repo.WaitDelay = 100 * time.Millisecond
+	repo.WaitDelay = readWaitDelay
 	for read := false; ; {
 		now, rerr := repo.RemoteTip(sctx, r.rec.Branch)
 		switch {

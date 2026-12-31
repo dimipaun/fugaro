@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -76,9 +77,6 @@ func TestDoctorFlagsLayerDrift(t *testing.T) {
 	if c := layerCheck(cs, "project-layer"); c == nil || c.Severity != "info" || !strings.Contains(c.Problem, "project layer aurora generation") {
 		t.Fatalf("checks %+v", cs)
 	}
-	if c := layerCheck(cs, "project-layer-copy"); c == nil || c.Severity != "warning" || !strings.Contains(c.Problem, "has no copy") {
-		t.Fatalf("no copy: %+v", cs)
-	}
 
 	writeRunRecord(t, f, slug, "20261008-090000-aaaa", nil)
 	if c := layerCheck(doctorLayerChecks(ctx, lc, dir, rf), "project-layer-drift"); c == nil || !strings.Contains(c.Problem, "ran without the project layer") {
@@ -90,10 +88,9 @@ func TestDoctorFlagsLayerDrift(t *testing.T) {
 		t.Fatalf("a run on an older layer: %+v", c)
 	}
 	writeRunRecord(t, f, slug, "20261008-092000-cccc", &runstore.ProjectLayerRecord{SHA256: config.LayerSum([]byte(testProjectLayer)), Generation: 2, Applied: true})
-	writeBucketFile(t, f, config.ReposCopyKey(slug), testProjectLayer)
 	cs = doctorLayerChecks(ctx, lc, dir, rf)
-	if layerCheck(cs, "project-layer-drift") != nil || layerCheck(cs, "project-layer-copy") != nil {
-		t.Fatalf("current run and copy still flagged: %+v", cs)
+	if layerCheck(cs, "project-layer-drift") != nil {
+		t.Fatalf("current run still flagged: %+v", cs)
 	}
 }
 
@@ -127,11 +124,11 @@ func TestDoctorLayerDriftShowsInvalidGenerationAsDash(t *testing.T) {
 // TestDoctorLayerChecksDistrustsARewrittenOrigin: a checkout whose raw
 // .git/config disagrees with what git resolves for "origin" (readOrigin's
 // own "not trusted by name" case) must not make doctor compute a slug and
-// read another repository's layer-drift, copy-staleness or image-config
+// read another repository's layer-drift or image-config
 // state from the bucket.
 //
 // Mutation (run, restore): change `if !ok || oi.Rewritten` to `if !ok`, and
-// this test fails: the project-layer-copy warning (which only a successful
+// this test fails: the project-layer-drift warning (which only a successful
 // bucket read under the spoofed slug would add) appears.
 func TestDoctorLayerChecksDistrustsARewrittenOrigin(t *testing.T) {
 	f := newCloudFixture(t)
@@ -151,8 +148,14 @@ func TestDoctorLayerChecksDistrustsARewrittenOrigin(t *testing.T) {
 		t.Fatalf("fixture did not produce a rewritten origin: %+v, ok=%v", oi, ok)
 	}
 
+	slug, err := task.Slug(rf.Cfg.Git.Provider, oi.Repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRunRecord(t, f, slug, "20261008-090000-aaaa", nil)
+
 	cs := doctorLayerChecks(ctx, lc, dir, rf)
-	if layerCheck(cs, "project-layer-copy") != nil || layerCheck(cs, "project-layer-drift") != nil {
+	if layerCheck(cs, "project-layer-drift") != nil {
 		t.Fatalf("a rewritten origin must not reach the bucket: %+v", cs)
 	}
 	if c := layerCheck(cs, "project-layer"); c == nil || c.Severity != "info" {
@@ -356,24 +359,24 @@ func TestImageConfigReasonSortsMultipleSources(t *testing.T) {
 	}
 }
 
-// TestDoctorLayerChecksFailOnlyUnderStrict: a project-layer-copy warning
-// (the repository has no copy of the published layer) must not fail
-// ordinary `fugaro doctor`, only `--strict` (doctor's own documented
+// TestDoctorLayerChecksFailOnlyUnderStrict: a project-layer-drift warning
+// (the last run had no layer) must not fail ordinary `fugaro doctor`, only `--strict` (doctor's own documented
 // contract: a warning fails only under --strict, an info line never does).
 //
-// Mutation (run, restore): change layerCopyCheck's missing-copy check from
+// Mutation (run, restore): change layerDrift's first check from
 // Severity: "warning" to Severity: "" (an ordinary check), and this test
 // fails: doctor --json (no --strict) comes back with OK: false.
 func TestDoctorLayerChecksFailOnlyUnderStrict(t *testing.T) {
 	r := newDoctorRig(t)
 	isolateCache(t)
-	// doctorLayerChecks' own bucket reads (layerDrift, layerCopyCheck,
+	// doctorLayerChecks' own bucket reads (layerDrift,
 	// imageConfigChecks) open lc.BucketURL() directly, not through
 	// layerBucketOpener (that seam only covers findLayer's read of the
 	// canonical layer object): bucket_url: must itself be a file:// bucket,
 	// the same one newCloudFixture sets up, for every read here to stay
 	// offline and hermetic.
-	runs := t.TempDir()
+	bucket := &cloudFixture{dir: t.TempDir()}
+	runs := filepath.Join(bucket.dir, "runs")
 	if err := os.MkdirAll(filepath.Join(runs, "fugaro"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -387,14 +390,15 @@ func TestDoctorLayerChecksFailOnlyUnderStrict(t *testing.T) {
 	if err := os.WriteFile(r.cfgPath, append(cfgData, []byte("bucket_url: file://"+runs+"\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	writeRunRecord(t, bucket, mustSlug("github", "acme/other"), "20261008-090000-aaaa", nil)
 	dir := gitCheckout(t, filepath.Join(r.dir, "app"), minimalAnchored)
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
 	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 
 	o := doctorJSON(t)
-	if c, ok := doctorCheckByID(o.Checks, "project-layer-copy"); !ok || c.Severity != "warning" {
-		t.Fatalf("precondition: expected an unflagged project-layer-copy warning, got %+v (checks %+v)", c, o.Checks)
+	if c, ok := doctorCheckByID(o.Checks, "project-layer-drift"); !ok || c.Severity != "warning" {
+		t.Fatalf("precondition: expected an unflagged project-layer-drift warning, got %+v (checks %+v)", c, o.Checks)
 	}
 	if !o.OK {
 		t.Fatalf("a warning must not fail doctor without --strict: %+v", o)
@@ -404,40 +408,13 @@ func TestDoctorLayerChecksFailOnlyUnderStrict(t *testing.T) {
 	}
 }
 
-// TestDoctorLayerCopyCheckSilentOnOtherReadErrors: layerCopyCheck must say
-// nothing for a read failure that isn't "no such object" — only a genuinely
-// missing copy (blobx.ErrNotExist) is reported; this rig produces a copy
-// object over config.ReposMaxBytes, so ReadMax's own error is
-// blobx.ErrTooLarge, not ErrNotExist.
-//
-// Mutation (run, restore): delete the `case err != nil: return nil` line,
-// and this test fails: the fallthrough to `config.LayerSum(data) !=
-// l.SHA256` (data is nil for an oversized read) reports a spurious
-// project-layer-copy warning instead of staying silent.
-func TestDoctorLayerCopyCheckSilentOnOtherReadErrors(t *testing.T) {
-	f := newCloudFixture(t)
-	isolateCache(t)
-	publishedLayer(t, f, testProjectLayer)
-	dir := layerCheckout(t, f, minimalAnchored)
-	slug := mustSlug("github", "acme/other")
-	writeBucketFile(t, f, config.ReposCopyKey(slug), strings.Repeat("a", config.ReposMaxBytes+1))
-	lc := fileEnv(t, f).lc
-	ctx := context.Background()
-	rf := resolvedLayerFixture(t, ctx, lc, dir)
-
-	cs := doctorLayerChecks(ctx, lc, dir, rf)
-	if c := layerCheck(cs, "project-layer-copy"); c != nil {
-		t.Fatalf("an oversized copy (not a missing one) must say nothing: %+v", c)
-	}
-}
-
 // TestDoctorHelpMentionsTheLayerChecks: doctor's own --help text names the
 // project-layer section this task adds (docs must match behaviour: every
 // documented command and flag must exist, and conversely a real, documented
 // behaviour should be named in the command's own help).
 func TestDoctorHelpMentionsTheLayerChecks(t *testing.T) {
 	cmd := newDoctorCmd()
-	for _, want := range []string{"project layer", "stale"} {
+	for _, want := range []string{"project layer", "older generation"} {
 		if !strings.Contains(cmd.Long, want) {
 			t.Fatalf("doctor --help does not mention %q:\n%s", want, cmd.Long)
 		}
@@ -569,9 +546,6 @@ func TestDoctorReportsALocalLayerFileThatIsUnpublished(t *testing.T) {
 	}
 	if c := layerCheck(cs, "project-layer-drift"); c == nil || c.Severity != "warning" || !strings.Contains(c.Problem, "ran without the project layer") {
 		t.Fatalf("project-layer-drift moved: %+v", cs)
-	}
-	if c := layerCheck(cs, "project-layer-copy"); c == nil || c.Severity != "warning" || !strings.Contains(c.Problem, "has no copy") {
-		t.Fatalf("project-layer-copy moved: %+v", cs)
 	}
 
 	// It reads no bucket, so it is reported on the paths that stop before the

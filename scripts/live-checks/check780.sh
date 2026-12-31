@@ -621,7 +621,7 @@ step_installation() {
   fi
   SANDBOX_REAL=$SANDBOX
   local origin
-  origin=$(git -C "$SANDBOX" remote get-url origin 2>/dev/null) || origin=""
+  origin=$(trap exit ERR; git -C "$SANDBOX" remote get-url origin 2>/dev/null) || origin=""
   # The origin may carry a clone token in its userinfo (CI clones do), and this
   # check prints the repository in its block: the userinfo goes before anything
   # is read or printed, so what is recorded is the repository and nothing that

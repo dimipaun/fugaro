@@ -58,7 +58,7 @@ fugaro secrets set <name>
 fugaro update
 ```
 
-`secrets allow` extends a `workflow_secrets.<name>` entry that already exists: with none, the user first writes `<name>: { allow_data_to: [<owner/name>] }` under `workflow_secrets:` in the local config. A pattern is one repository, a workspace glob (`acme/*` matches every repository it covers, now and later) or `--all-repos`, which admits every repository the project admits whatever its owner; the third line takes one away, the fourth stores the value once for the project, and the last publishes the entry to the runs. A repository-level copy of one is ignored. A **shared project job's run carries no workflow secret at all**, the fetch turning that class away whole, so the value reaches a per-repository coding job's run alone.
+`secrets allow` extends a `workflow_secrets.<name>` entry that already exists: with none, the user first writes `<name>: { allow_data_to: [<owner/name>] }` under `workflow_secrets:` in the local config. A pattern is one repository, a workspace glob (`acme/*` matches every repository it covers, now and later) or `--all-repos`, which admits every repository the project admits whatever its owner; the third line takes one away, the fourth stores the value once for the project, and the last publishes the entry to the runs. A repository-level copy of one is ignored. No job mounts one: a run fetches it from the credentials service by name, for a repository the entry admits.
 
 ## 5. Enrolling and removing
 

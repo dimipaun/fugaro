@@ -376,7 +376,7 @@ step_converged() { # step_converged KEY PROJECT WHERE
     return 0
   fi
   local out warnings checks
-  out=$(reader doctor "$SCRATCH/doctor-$key.json") || die "the doctor document could not be parsed ($(last_line "$out"))"
+  out=$(trap exit ERR; reader doctor "$SCRATCH/doctor-$key.json") || die "the doctor document could not be parsed ($(last_line "$out"))"
   warnings=$(field_of warnings "$out")
   checks=$(field_of checks "$out")
   if [ "${warnings:-0}" -eq 0 ]; then
@@ -399,7 +399,7 @@ step_update_log() { # step_update_log KEY LOG ENVVAR WHERE
     return 0
   fi
   local out inflight failures
-  out=$(reader update "$log" "$IN_FLIGHT_PHRASE" "$FAILURE_WORDS") || die "the update output could not be parsed ($(last_line "$out"))"
+  out=$(trap exit ERR; reader update "$log" "$IN_FLIGHT_PHRASE" "$FAILURE_WORDS") || die "the update output could not be parsed ($(last_line "$out"))"
   inflight=$(field_of inflight "$out")
   failures=$(lines_of failure "$out")
   if [ -n "$failures" ]; then
@@ -427,7 +427,7 @@ step_run() { # step_run KEY RUN ENVVAR AT WHERE
     return 0
   fi
   local out
-  out=$(reader runs "$SCRATCH/runs.json" "$run") || die "the run listing could not be parsed ($(last_line "$out"))"
+  out=$(trap exit ERR; reader runs "$SCRATCH/runs.json" "$run") || die "the run listing could not be parsed ($(last_line "$out"))"
   if [ "$(field_of found "$out")" != yes ]; then
     unmeasured "$key" "no run in the listing has an id ending in ${run}. List them: fugaro runs ls --json | grep run_id"
     return 0

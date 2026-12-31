@@ -439,6 +439,12 @@ func applyCompact(s *State, a Actor) error {
 	return nil
 }
 
+// blockNoteMark starts a note the daemon wrote on a blocked item, which goes when
+// the item starts. It is taken off anyone else's note, an edited copy of the
+// daemon's included, so a person's stays. shortcut: one an earlier release wrote
+// has no mark, so it stays too until the next note.
+const blockNoteMark = "daemon: "
+
 // applyUpsert changes what the op carries and leaves the rest of the item
 // alone. The declaration is what a session and a person write; the phase, the
 // run id, the spent approval, the attempt count, the intent and the ladder's
@@ -516,9 +522,6 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	if op.BriefSHA256 != nil {
 		w.BriefSHA256 = *op.BriefSHA256
 	}
-	if op.Note != nil {
-		w.Note = cleanText(*op.Note, MaxNoteRunes)
-	}
 	if op.DependsOn != nil {
 		w.DependsOn = copyOf(*op.DependsOn)
 	}
@@ -558,6 +561,17 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 			// A standing approval never outlives the item it approves: a
 			// finished item left with one is one a later tick could relaunch.
 			w.Approved = nil
+		}
+	}
+	if op.Note != nil {
+		// Set once the phase is known: a blocked item's says who wrote it.
+		note := *op.Note
+		if a.Class == Daemon && w.Phase == PhaseBlocked && note != "" {
+			note = blockNoteMark + note
+		}
+		w.Note = cleanText(note, MaxNoteRunes)
+		if a.Class != Daemon {
+			w.Note = strings.TrimPrefix(w.Note, blockNoteMark)
 		}
 	}
 	if op.RunID != nil {

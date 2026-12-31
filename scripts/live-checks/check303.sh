@@ -452,7 +452,7 @@ step_consent() {
 paused_reading() {
   local brief
   fg 60 fugaro orchestrator state --json --project "$INSTALLATION" >"$SCRATCH/state.json" 2>"$SCRATCH/state.err" || return 2
-  brief=$(json_get "$SCRATCH/state.json" 'doc.get("brief", "")') || return 2
+  brief=$(trap exit ERR; json_get "$SCRATCH/state.json" 'doc.get("brief", "")') || return 2
   [ -n "$brief" ] || return 2
   printf '%s' "$brief" >"$1"
   case "$brief" in

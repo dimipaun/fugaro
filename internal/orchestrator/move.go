@@ -213,7 +213,7 @@ func settleClash(ctx context.Context, db CAS, next *State, src, dst State, moved
 		}
 		w.Approved, w.SpentApprovalAt, w.SpentApprovalBy, w.Note = nil, nil, "", note
 		if w.Phase != PhaseRunning {
-			w.Phase = PhaseBlocked
+			w.Phase, w.Note = PhaseBlocked, blockNoteMark+note
 		}
 	}
 	return nil

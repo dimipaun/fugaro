@@ -93,7 +93,7 @@ func (r *initRun) retireSharedJobBitbucketCopies(ctx context.Context, lc *localc
 	for _, cp := range found {
 		n, err := svc.DisableEnabledVersions(ctx, cp.id)
 		if err != nil {
-			r.warn(fmt.Sprintf("%s's own %s copy was not fully disabled (%s); a later update retries", cp.name, config.BitbucketSecret, safetext.FieldErr(err)))
+			r.warn(fmt.Sprintf("%s's own %s copy was not fully disabled (%s); fix that and run `fugaro update` again", cp.name, config.BitbucketSecret, safetext.FieldErr(err)))
 			continue
 		}
 		fmt.Fprintf(r.screen(), "%s's own %s copy retired (%d %s): runs use the project's token\n",

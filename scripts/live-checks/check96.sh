@@ -258,7 +258,7 @@ cleanup() {
 # names it.
 operator_member() {
   local acct
-  acct=$(gcloud config get-value account 2>/dev/null) || acct=""
+  acct=$(trap exit ERR; gcloud config get-value account 2>/dev/null) || acct=""
   [ -n "$acct" ] || return 1
   case "$acct" in
   *.gserviceaccount.com) printf 'serviceAccount:%s' "$acct" ;;
@@ -272,10 +272,10 @@ operator_member() {
 # A binding the operator already holds is left alone, in both directions.
 grant_impersonation() {
   local sa member policy
-  member=$(operator_member) || stop "gcloud names no active account, so there is no operator to bind as token creator on the accounts this check speaks as"
+  member=$(trap exit ERR; operator_member) || stop "gcloud names no active account, so there is no operator to bind as token creator on the accounts this check speaks as"
   OPERATOR_MEMBER=$member
   for sa in "$@"; do
-    policy=$(gcloud iam service-accounts get-iam-policy "$sa" --project "$P" --format=json 2>"$SCRATCH/policy.err") ||
+    policy=$(trap exit ERR; gcloud iam service-accounts get-iam-policy "$sa" --project "$P" --format=json 2>"$SCRATCH/policy.err") ||
       stop "the policy of $sa could not be read, so the grant this check needs on it cannot be made ($(sed -n '1,2p' "$SCRATCH/policy.err" | tr '\n' ' '))"
     if printf '%s' "$policy" | python3 -c '
 import json, sys
@@ -317,7 +317,7 @@ revoke_impersonation() {
 impersonated_token() {
   local sa=$1 err=$2 n=0 tries=${CHECK96_GRANT_TRIES:-48} tok
   while :; do
-    if tok=$(gcloud auth print-identity-token --impersonate-service-account="$sa" \
+    if tok=$(trap exit ERR; gcloud auth print-identity-token --impersonate-service-account="$sa" \
       --audiences="$SVCURL" --include-email 2>"$err") && [ -n "$tok" ]; then
       printf '%s' "$tok"
       return 0
@@ -510,8 +510,9 @@ run_capture() {
 # `present`, `absent`, `yes`, `no`, `lines=3`, and the like. Its one subcommand
 # that hands out a credential is `identity`, which prints the run's ID token on
 # stdout for a shell variable and nowhere else.
-# A fallback goes inside its $(): bash 3.2, the one macOS ships, runs the ERR
-# trap for a failure in there even where `|| x=""` follows it.
+# A $() whose failure its own line handles opens with `trap exit ERR`, or holds
+# its fallback: bash 3.2, the one macOS ships, runs the ERR trap in there even
+# where `|| x=""` follows (README.md, "The ERR trap").
 reader() { python3 "$SCRATCH/reader.py" "$@"; }
 
 # field_of NAME TEXT — the value of a NAME= line the reader printed.
@@ -582,7 +583,7 @@ pf_installation() {
       "fugaro doctor --json"
     return 0
   fi
-  answer=$(reader doctor <"$SCRATCH/pf-doctor.json") || {
+  answer=$(trap exit ERR; reader doctor <"$SCRATCH/pf-doctor.json") || {
     preflight_block installation \
       "fugaro doctor --json did not print the document this check reads (is this fugaro too old to print --json?)" \
       "fugaro doctor --json"
@@ -624,7 +625,7 @@ pf_repository() {
       "fugaro budget show --all --json"
     return 0
   fi
-  answer=$(reader budget "$REPO_ARG" <"$SCRATCH/pf-budget.json" 2>"$SCRATCH/pf-budget.err") || {
+  answer=$(trap exit ERR; reader budget "$REPO_ARG" <"$SCRATCH/pf-budget.json" 2>"$SCRATCH/pf-budget.err") || {
     preflight_block repository \
       "the sandbox repository could not be named: $(sed -n '1,3p' "$SCRATCH/pf-budget.err" | sed 's/^error=//' | tr '\n' ' ')" \
       "$(pf_repository_fix)"
@@ -685,7 +686,7 @@ pf_config() {
     return 0
     ;;
   esac
-  cfgans=$(reader config "$CFG" "${REPO:-}" 2>"$SCRATCH/pf-cfg.err") || {
+  cfgans=$(trap exit ERR; reader config "$CFG" "${REPO:-}" 2>"$SCRATCH/pf-cfg.err") || {
     preflight_block config \
       "$CFG is not the document this check reads: $(sed -n '1,3p' "$SCRATCH/pf-cfg.err" | sed 's/^error=//' | tr '\n' ' ')" \
       "fugaro update"
@@ -708,7 +709,7 @@ pf_service() {
       "gcloud run services list --project $P --region $REGION --filter=metadata.labels.fugaro_role=credentials --format=json"
     return 0
   fi
-  answer=$(reader service <"$SCRATCH/pf-services.json") || {
+  answer=$(trap exit ERR; reader service <"$SCRATCH/pf-services.json") || {
     preflight_block service \
       "no single credentials service is deployed in $P/$REGION (the service carries the label fugaro_role=credentials)" \
       "fugaro update"
@@ -720,7 +721,7 @@ pf_service() {
       "gcloud run services describe $SVC --project $P --region $REGION --format=json"
     return 0
   fi
-  answer=$(reader svc <"$SCRATCH/pf-service.json") || {
+  answer=$(trap exit ERR; reader svc <"$SCRATCH/pf-service.json") || {
     preflight_block service "the credentials service's own document is not the shape this check reads" \
       "gcloud run services describe $SVC --project $P --region $REGION --format=json"
     return 0
@@ -753,7 +754,7 @@ pf_service() {
 # workflow's job by `--workflow`, and the job account and App ID the mint needs.
 pf_job() {
   local answer found wfs
-  LABEL=$(reader label "$SLUG") || {
+  LABEL=$(trap exit ERR; reader label "$SLUG") || {
     preflight_block job "the repository's own label could not be derived from its slug ${SLUG:-?}" \
       "bash scripts/live-checks/check96.sh --preflight ${REPO:-}"
     return 0
@@ -767,7 +768,7 @@ pf_job() {
     return 0
   fi
   if [ -n "${WORKFLOW_ARG:-}" ]; then
-    answer=$(reader jobs "$WORKFLOW_ARG" <"$SCRATCH/pf-jobs.json" 2>"$SCRATCH/pf-jobs.err") || {
+    answer=$(trap exit ERR; reader jobs "$WORKFLOW_ARG" <"$SCRATCH/pf-jobs.json" 2>"$SCRATCH/pf-jobs.err") || {
       # The reader prints the labels it did find before it refuses the name, so
       # the fix can name one of them.
       wfs=$(field_of workflows "$(reader jobs <"$SCRATCH/pf-jobs.json" 2>/dev/null || true)")
@@ -777,7 +778,7 @@ pf_job() {
       return 0
     }
   else
-    answer=$(reader jobs <"$SCRATCH/pf-jobs.json") || {
+    answer=$(trap exit ERR; reader jobs <"$SCRATCH/pf-jobs.json") || {
       preflight_block job "the project's job list is not the document this check reads (gcloud run jobs list --format=json)" \
         "gcloud run jobs list --project $P --region $REGION --filter=metadata.labels.fugaro_repo=$LABEL --format=json"
       return 0
@@ -800,7 +801,7 @@ pf_job() {
         "gcloud run jobs list --project $P --region $REGION --filter=metadata.labels.fugaro_profile=* --format=json"
       return 0
     fi
-    answer=$(reader projectjob <"$SCRATCH/pf-projectjobs.json") || {
+    answer=$(trap exit ERR; reader projectjob <"$SCRATCH/pf-projectjobs.json") || {
       preflight_block job \
         "$REPO ($REPO_COUNT of this installation's repositories have state) has no job of its own in $P/$REGION and this installation has no single shared project job either: a repository's jobs carry fugaro_repo=$LABEL and a shared project job carries fugaro_profile" \
         "fugaro setup --repo $REPO"
@@ -830,7 +831,7 @@ pf_job() {
       "gcloud run jobs describe $JOB --project $P --region $REGION --format=json"
     return 0
   fi
-  answer=$(reader job <"$SCRATCH/pf-job.json") || {
+  answer=$(trap exit ERR; reader job <"$SCRATCH/pf-job.json") || {
     preflight_block job "the job's own document is not the shape this check reads" \
       "gcloud run jobs describe $JOB --project $P --region $REGION --format=json"
     return 0
@@ -906,7 +907,7 @@ step_installation() {
     stop "fugaro doctor --json did not answer, so this run cannot tell which installation it is looking at. Run it yourself and fix what it reports: the check needs your own credentials and a local config for the installation"
   fi
   local answer name
-  answer=$(reader doctor <"$SCRATCH/doctor.json") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
+  answer=$(trap exit ERR; reader doctor <"$SCRATCH/doctor.json") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
   NAME=$(field_of name "$answer")
   PROJECT=$(field_of project "$answer")
   REGION=$(field_of region "$answer")
@@ -940,7 +941,7 @@ step_installation() {
   # GitHub installation token for whichever repository this names, so a pick the
   # owner did not make is a token spent on a repository that may not be the
   # sandbox. Its refusal lists the candidates, which is the one word to add.
-  answer=$(reader budget "$REPO_ARG" <"$SCRATCH/budget.json" 2>"$SCRATCH/budget.err") \
+  answer=$(trap exit ERR; reader budget "$REPO_ARG" <"$SCRATCH/budget.json" 2>"$SCRATCH/budget.err") \
     || stop "the sandbox repository could not be named: $(sed -n '1,3p' "$SCRATCH/budget.err" | tr '\n' ' ')"
   FPROJ=$(field_of project "$answer")
   REPO=$(field_of repo "$answer")
@@ -981,7 +982,7 @@ step_installation() {
   # decide whether a repository's job is handed the address. It is read, never
   # typed, and compared with the service's own URL in step_service.
   local cfgans
-  cfgans=$(reader config "$CFG" "$REPO" 2>"$SCRATCH/cfg.err") || stop "$CFG is not the document this check reads (a config fugaro wrote, with a credentials_service block and a repos list): $(sed -n '1,3p' "$SCRATCH/cfg.err" | tr '\n' ' ')"
+  cfgans=$(trap exit ERR; reader config "$CFG" "$REPO" 2>"$SCRATCH/cfg.err") || stop "$CFG is not the document this check reads (a config fugaro wrote, with a credentials_service block and a repos list): $(sed -n '1,3p' "$SCRATCH/cfg.err" | tr '\n' ' ')"
   CFG_URL=$(field_of service_url "$cfgans")
   fact installation PASS "the config in force is the $NAME installation: project $PROJECT, region $REGION, Fugaro project $FPROJ; its own file ($CFG) carries the Firebase project $FB and the signer $SIGNER (whose domain is that project) and a restricted web API key (present, never printed); the sandbox repository is $REPO (slug $SLUG), $([ "$REPO_CHOSEN" = named ] && printf 'the one you named' || printf 'DERIVED as the only repository this installation has state for'), and the second repository the pairing case needs is $OTHER_REPO (slug $OTHER_SLUG)$([ -n "$CFG_URL" ] && printf '; the config records the credentials service at %s' "$CFG_URL" || printf '; the config records NO credentials service (credentials_service.url is absent), so no job of this installation is handed an address')"
 }
@@ -997,14 +998,14 @@ step_service() {
     stop "gcloud run services list did not answer for $P/$REGION: the check needs an account that may read Cloud Run there"
   fi
   local answer
-  answer=$(reader service <"$SCRATCH/services.json") \
+  answer=$(trap exit ERR; reader service <"$SCRATCH/services.json") \
     || stop "no single credentials service is deployed in $P/$REGION (the service carries the label fugaro_role=credentials). Apply the installation first: 'fugaro update' deploys it on every installation"
   SVC=$(field_of service "$answer")
   [ -n "$SVC" ] || stop "the credentials service could not be named from the project's service list"
   if ! run_capture "$SCRATCH/service.json" gcloud run services describe "$SVC" --project "$P" --region "$REGION" --format=json; then
     stop "gcloud run services describe did not answer for $SVC"
   fi
-  answer=$(reader svc <"$SCRATCH/service.json") || stop "the credentials service's own document is not the shape this check reads"
+  answer=$(trap exit ERR; reader svc <"$SCRATCH/service.json") || stop "the credentials service's own document is not the shape this check reads"
   SVCURL=$(field_of url "$answer")
   SVC_FPROJ=$(field_of fproj "$answer")
   SVCSA=$(field_of sa "$answer")
@@ -1029,7 +1030,7 @@ step_service() {
 # the repository's own and no flag, this check is not told which one a run uses
 # and stops rather than read one of them (see the `*)` branch below).
 step_job() {
-  LABEL=$(reader label "$SLUG") || stop "the repository's own label could not be derived from its slug"
+  LABEL=$(trap exit ERR; reader label "$SLUG") || stop "the repository's own label could not be derived from its slug"
   if ! run_capture "$SCRATCH/jobs.json" gcloud run jobs list --project "$P" --region "$REGION" \
     --filter="metadata.labels.fugaro_repo=$LABEL" --format=json; then
     stop "gcloud run jobs list did not answer for $P/$REGION: the check needs an account that may read Cloud Run there"
@@ -1042,10 +1043,10 @@ step_job() {
     # rather than through the "not the document this check reads" sentence
     # below: a name the repository does not have is an answer about the name,
     # not a read this check could not make.
-    answer=$(reader jobs "$WORKFLOW_ARG" <"$SCRATCH/jobs.json" 2>"$SCRATCH/jobs.err") \
+    answer=$(trap exit ERR; reader jobs "$WORKFLOW_ARG" <"$SCRATCH/jobs.json" 2>"$SCRATCH/jobs.err") \
       || stop "--workflow $WORKFLOW_ARG does not name a workflow of $REPO: $(sed -n '1,3p' "$SCRATCH/jobs.err" | sed 's/^error=//' | tr '\n' ' ')"
   else
-    answer=$(reader jobs <"$SCRATCH/jobs.json") || stop "the project's job list is not the document this check reads (gcloud run jobs list --format=json)"
+    answer=$(trap exit ERR; reader jobs <"$SCRATCH/jobs.json") || stop "the project's job list is not the document this check reads (gcloud run jobs list --format=json)"
   fi
   found=$(field_of found "$answer")
   wfs=$(field_of workflows "$answer")
@@ -1063,7 +1064,7 @@ step_job() {
       --filter="metadata.labels.fugaro_profile:*" --format=json; then
       stop "gcloud run jobs list did not answer for $P/$REGION: the check needs an account that may read Cloud Run there"
     fi
-    answer=$(reader projectjob <"$SCRATCH/projectjobs.json") \
+    answer=$(trap exit ERR; reader projectjob <"$SCRATCH/projectjobs.json") \
       || stop "the sandbox repository $REPO ($REPO_COUNT of this installation's repositories have state) has no job of its own in $P/$REGION and this installation has no single shared project job either: a repository's jobs carry the label fugaro_repo=$LABEL and a shared project job carries fugaro_profile, and its repositories are set up ('fugaro setup --repo $REPO' in a checkout of it) and applied ('fugaro update') first"
     ;;
   1) ;;
@@ -1107,7 +1108,7 @@ step_job() {
   if ! run_capture "$SCRATCH/job.json" gcloud run jobs describe "$JOB" --project "$P" --region "$REGION" --format=json; then
     stop "gcloud run jobs describe did not answer for $JOB"
   fi
-  answer=$(reader job <"$SCRATCH/job.json") || stop "the job's own document is not the shape this check reads"
+  answer=$(trap exit ERR; reader job <"$SCRATCH/job.json") || stop "the job's own document is not the shape this check reads"
   JOBSA=$(field_of sa "$answer")
   APPID=$(field_of appid "$answer")
   [ -n "$JOBSA" ] || stop "the job $JOB names no service account, so there is no job account to impersonate"
@@ -1226,7 +1227,7 @@ step_app_key() {
     stop "the switch this claim is read against is not there: $providers. Check 96 reads internal/config/providers.go beside the script it is run from, so run it out of a checkout of the fugaro repository"
   fi
   local answer
-  answer=$(reader switch "$providers") || stop "$providers is not the file that declares ServiceHeldSecretNames"
+  answer=$(trap exit ERR; reader switch "$providers") || stop "$providers is not the file that declares ServiceHeldSecretNames"
   HELD_BY_CODE=$(field_of held "$answer")
   HELD_LINE=$(field_of line "$answer")
   HELD_NAMES=$(field_of names "$answer")
@@ -1237,7 +1238,7 @@ step_app_key() {
   # The reader's own words are carried into the stop: it names what it read for
   # the bundle when the count is not one, which is the whole fix for a listing
   # that holds two of them.
-  answer=$(reader secrets "$SLUG" "$FPROJ" <"$SCRATCH/secrets.json" 2>"$SCRATCH/secrets.err") \
+  answer=$(trap exit ERR; reader secrets "$SLUG" "$FPROJ" <"$SCRATCH/secrets.json" 2>"$SCRATCH/secrets.err") \
     || stop "the project's secret list is not the shape this check reads: $(sed -n '1,3p' "$SCRATCH/secrets.err" | tr '\n' ' '). It has to hold at most one container labelled fugaro_secret=github-app-key for the sandbox repository (fugaro_repo is its slug), and exactly one container named as this installation's bundle — fugaro-project-$FPROJ-creds-bundle-<hash>, the name internal/backend/gcp's CredsBundleSecretID derives from FUGARO_PROJECT and the one the service reads its document out of. Q6: the App key's container and the bundle are one each"
   APPKEY_SECRET=$(field_of appkey "$answer")
   BUNDLE_SECRET=$(field_of bundle "$answer")
@@ -1253,10 +1254,10 @@ step_app_key() {
     if ! run_capture "$SCRATCH/policy-app.json" gcloud secrets get-iam-policy "$APPKEY_SECRET" --project "$P" --format=json; then
       stop "the IAM policy of the App key's container ($APPKEY_SECRET) could not be read: this claim is about who holds an accessor on it"
     fi
-    appans=$(reader policy "$JOBSA" "$SVCSA" <"$SCRATCH/policy-app.json") || stop "the App key's IAM policy is not the document this check reads"
+    appans=$(trap exit ERR; reader policy "$JOBSA" "$SVCSA" <"$SCRATCH/policy-app.json") || stop "the App key's IAM policy is not the document this check reads"
     job_member_on_key=$(field_of job_member "$appans")
   fi
-  bundleans=$(reader policy "$JOBSA" "$SVCSA" <"$SCRATCH/policy-bundle.json") || stop "the bundle's IAM policy is not the document this check reads"
+  bundleans=$(trap exit ERR; reader policy "$JOBSA" "$SVCSA" <"$SCRATCH/policy-bundle.json") || stop "the bundle's IAM policy is not the document this check reads"
   local job_member_on_bundle
   job_member_on_bundle=$(field_of job_member "$bundleans")
 
@@ -1302,9 +1303,9 @@ step_app_key() {
 # to name it by, so a count that does not move is what "no line for it" means.
 step_front_end() {
   local before after status refused error
-  before=$(audit_lines "jsonPayload.purpose=\"mint\"") || stop "the service's own log could not be read (the fugaro-dev project's Cloud Logging): this row is the difference between the front end refusing the call and the service answering it"
-  status=$(no_identity_call) || stop "the unauthenticated call did not get an answer from $SVCURL: is the URL right (it is the deployed service's own), and is there a network path to it?"
-  after=$(audit_lines "jsonPayload.purpose=\"mint\"") || stop "the service's own log could not be read a second time"
+  before=$(trap exit ERR; audit_lines "jsonPayload.purpose=\"mint\"") || stop "the service's own log could not be read (the fugaro-dev project's Cloud Logging): this row is the difference between the front end refusing the call and the service answering it"
+  status=$(trap exit ERR; no_identity_call) || stop "the unauthenticated call did not get an answer from $SVCURL: is the URL right (it is the deployed service's own), and is there a network path to it?"
+  after=$(trap exit ERR; audit_lines "jsonPayload.purpose=\"mint\"") || stop "the service's own log could not be read a second time"
   # The status alone cannot tell the two 403s apart, and the line count cannot
   # either: a service deployed WITHOUT IAM lets the call reach the container,
   # which refuses it at the shared header parse -- a call with no Authorization
@@ -1371,7 +1372,7 @@ identity() { # identity VARNAME SLUG RUN — sets VARNAME in THIS shell
   # back rather than claiming the user is gone.
   uid=$(reader uid "$slug" "$run")
   UIDS_CREATED+=("$uid")
-  resp=$(printf 'url = "%s"\nheader = "Content-Type: application/json"\ndata = "{\\"token\\":\\"%s\\",\\"returnSecureToken\\":true}"\n' \
+  resp=$(trap exit ERR; printf 'url = "%s"\nheader = "Content-Type: application/json"\ndata = "{\\"token\\":\\"%s\\",\\"returnSecureToken\\":true}"\n' \
     "https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=$FIREKEY" "$jwt" |
     curl -sS --config - 2>"$SCRATCH/exchange.err") || {
     say "the exchange of the run identity did not get an answer from Identity Toolkit"
@@ -1379,7 +1380,7 @@ identity() { # identity VARNAME SLUG RUN — sets VARNAME in THIS shell
     return 1
   }
   jwt=""
-  tok=$(printf '%s' "$resp" | reader identity) || {
+  tok=$(trap exit ERR; printf '%s' "$resp" | reader identity) || {
     say "the run identity was not exchanged: the web API key has to be the $FB project's own restricted one, and the signer an account of it"
     return 1
   }
@@ -1398,7 +1399,7 @@ identity() { # identity VARNAME SLUG RUN — sets VARNAME in THIS shell
 # never written to a file.
 mint() { # mint CALLER RUNTOK — sets ANSWER and MINT_STATUS in THIS shell
   local out
-  out=$(printf 'url = "%s"\nheader = "Authorization: Bearer %s"\nheader = "X-Fugaro-Run-Identity: %s"\nheader = "X-Fugaro-Run-Job: %s"\nheader = "Content-Type: application/json"\ndata = "{\\"app_id\\":\\"%s\\"}"\n' \
+  out=$(trap exit ERR; printf 'url = "%s"\nheader = "Authorization: Bearer %s"\nheader = "X-Fugaro-Run-Identity: %s"\nheader = "X-Fugaro-Run-Job: %s"\nheader = "Content-Type: application/json"\ndata = "{\\"app_id\\":\\"%s\\"}"\n' \
     "$SVCURL$MINT" "$1" "$2" "$JOB" "$APPID" |
     curl -sS --config - -w '\n%{http_code}' 2>"$SCRATCH/mint.err") || {
     say "the mint call did not get an answer from $SVCURL$MINT"
@@ -1416,7 +1417,7 @@ mint() { # mint CALLER RUNTOK — sets ANSWER and MINT_STATUS in THIS shell
 # repository's own, and the answer has to be the service's.
 step_mint() {
   grant_impersonation "$JOBSA" "$SIGNER"
-  JOBTOK=$(impersonated_token "$JOBSA" "$SCRATCH/impersonate.err") || {
+  JOBTOK=$(trap exit ERR; impersonated_token "$JOBSA" "$SCRATCH/impersonate.err") || {
     stop "no Google ID token for the job's own account $JOBSA even with $GRANT_ROLE bound to $OPERATOR_MEMBER on it ($(sed -n '1,3p' "$SCRATCH/impersonate.err" | tr '\n' ' '))"
   }
   [ -n "$JOBTOK" ] || stop "the impersonation of $JOBSA answered no token"
@@ -1435,7 +1436,7 @@ step_mint() {
     fact mint FAIL "the mint answered $MINT_STATUS, not 200: $(field_of error "$refusal") — $(field_of message "$refusal"). Read the audit row: the service records a refusal like an issuance, which is what tells a refusal at the bundle (the operator has not run 'fugaro creds set github-app-key') from one at the identity or the pairing. The rows below still ran: the pairing refusal, the outsider's answer and the audit line are about identities and accounts, and none of them needs a token"
     return 0
   fi
-  ans=$(printf '%s' "$ANSWER" | reader mint) || stop "the mint answered 200 with no token in it: the answer is in the shell variable it was read into and is not written down, so all there is to report is that the service answered 200 without one"
+  ans=$(trap exit ERR; printf '%s' "$ANSWER" | reader mint) || stop "the mint answered 200 with no token in it: the answer is in the shell variable it was read into and is not written down, so all there is to report is that the service answered 200 without one"
   MINT_REPO=$(field_of repository "$ans")
   MINT_EXPIRES=$(field_of expires "$ans")
   MINT_IN_HOUR=$(field_of in_hour "$ans")
@@ -1478,12 +1479,12 @@ step_reach() {
     return 0
   fi
   local bodies ans contents actions
-  bodies=$(github_get "https://api.github.com/installation/repositories") || stop "GitHub did not answer the installation's repository list: the token the service answered with is not one GitHub issued, or this machine has no path to api.github.com"
-  ans=$(printf '%s' "$bodies" | reader repos) || stop "GitHub's repository list is not the document this check reads (a 401 or a 403 stands in its place, and a token GitHub refuses is a token it did not issue)"
+  bodies=$(trap exit ERR; github_get "https://api.github.com/installation/repositories") || stop "GitHub did not answer the installation's repository list: the token the service answered with is not one GitHub issued, or this machine has no path to api.github.com"
+  ans=$(trap exit ERR; printf '%s' "$bodies" | reader repos) || stop "GitHub's repository list is not the document this check reads (a 401 or a 403 stands in its place, and a token GitHub refuses is a token it did not issue)"
   REACH_REPOS=$(field_of repos "$ans")
   REACH_ONLY=$(field_of only "$ans")
-  contents=$(github_status "https://api.github.com/repos/$REPO/contents/") || contents="no-answer"
-  actions=$(github_dispatch) || actions="no-answer"
+  contents=$(trap exit ERR; github_status "https://api.github.com/repos/$REPO/contents/") || contents="no-answer"
+  actions=$(trap exit ERR; github_dispatch) || actions="no-answer"
   if [ "$REACH_REPOS" = 1 ] && [ "$REACH_ONLY" = "$REPO" ] && [ "$contents" = 200 ] && [ "$actions" = 403 ]; then
     fact reach PASS "the minted token reaches exactly one repository at GitHub — $REACH_ONLY, the account's own — reads contents ($contents), and is refused the actions dispatch the run's set does not grant ($actions, a 403 from GitHub itself: the probe asks for a workflow name that does not exist, so a 404 here would mean the permission was granted and the probe found nothing to dispatch, and a 200 would mean it started something)"
   else
@@ -1499,7 +1500,7 @@ step_audit() {
   # Logging is eventually consistent, so an immediate read is as likely to be
   # empty as full — and empty is the sentence this row reads as "the mint was
   # answered and left unrecorded".
-  ans=$(wait_for_audit "$RUN" 1) || stop "the service's own audit lines could not be read from the fugaro-dev project's Cloud Logging"
+  ans=$(trap exit ERR; wait_for_audit "$RUN" 1) || stop "the service's own audit lines could not be read from the fugaro-dev project's Cloud Logging"
   local lines statuses credential purpose tier repository ghs
   lines=$(field_of lines "$ans")
   statuses=$(field_of statuses "$ans")
@@ -1539,7 +1540,7 @@ step_pairing() {
   # Auth.Verify returned a whole identity, and it names the RUN's repository and
   # not the calling job's.
   local lines statuses credential purpose tier repository ghs
-  ans=$(wait_for_audit "$RUNX" 1) || stop "the service's audit lines for the second run could not be read"
+  ans=$(trap exit ERR; wait_for_audit "$RUNX" 1) || stop "the service's audit lines for the second run could not be read"
   lines=$(field_of lines "$ans")
   statuses=$(field_of statuses "$ans")
   credential=$(field_of credential "$ans")
@@ -1562,7 +1563,7 @@ step_pairing() {
 # the container runs — the same fact the front-end row read — while one that has
 # been granted an invoker reaches the container and is refused there.
 step_outsider() {
-  NONJOBTOK=$(impersonated_token "$SIGNER" "$SCRATCH/nonjob.err") || {
+  NONJOBTOK=$(trap exit ERR; impersonated_token "$SIGNER" "$SCRATCH/nonjob.err") || {
     stop "no Google ID token for $SIGNER, an account that is no job account of this installation, even with $GRANT_ROLE bound to $OPERATOR_MEMBER on it ($(sed -n '1,3p' "$SCRATCH/nonjob.err" | tr '\n' ' '))"
   }
   [ -n "$NONJOBTOK" ] || stop "the impersonation of $SIGNER answered no token"
@@ -1577,7 +1578,7 @@ step_outsider() {
   # The count expected here is the mint's own line and not a new one: the wait is
   # for that line to be readable at all, so the row cannot read "the log carries
   # no line for this call" off a log that has not caught up.
-  ans=$(wait_for_audit "$RUN" 1) || stop "the service's audit lines for the mint's run could not be read a second time"
+  ans=$(trap exit ERR; wait_for_audit "$RUN" 1) || stop "the service's audit lines for the mint's run could not be read a second time"
   lines=$(field_of lines "$ans")
   statuses=$(field_of statuses "$ans")
   if [ "$status" = 200 ]; then
@@ -1605,7 +1606,7 @@ step_outsider() {
 # curl config read from stdin, so it is in no argv.
 delete_user_call() { # delete_user_call TOKEN UID
   local at=$1 uid=$2 code
-  code=$(printf 'url = "%s"\nheader = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\ndata = "{\\"localId\\":\\"%s\\"}"\n' \
+  code=$(trap exit ERR; printf 'url = "%s"\nheader = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\ndata = "{\\"localId\\":\\"%s\\"}"\n' \
     "https://identitytoolkit.googleapis.com/v1/projects/$FB/accounts:delete" "$at" "$uid" |
     curl -sS --config - -o /dev/null -w '%{http_code}' 2>"$SCRATCH/delete.err") || code=""
   printf '%s' "$code"
@@ -1631,7 +1632,7 @@ delete_users() { # delete_users [TOKEN]
   done
   [ "${#left[@]}" -gt 0 ] || return 0
   if [ -z "$at" ]; then
-    at=$(gcloud auth print-access-token 2>"$SCRATCH/at.err") || at=""
+    at=$(trap exit ERR; gcloud auth print-access-token 2>"$SCRATCH/at.err") || at=""
     if [ -z "$at" ]; then
       say "no access token: ${left[*]} not deleted; see the restore line"
       return 0
@@ -1663,7 +1664,7 @@ delete_users() { # delete_users [TOKEN]
 # stdin, so it is never in argv either.
 step_survivors() {
   local at
-  at=$(gcloud auth print-access-token 2>"$SCRATCH/at.err") || stop "no access token for the project's own Identity Toolkit API: the two users this check created cannot be deleted"
+  at=$(trap exit ERR; gcloud auth print-access-token 2>"$SCRATCH/at.err") || stop "no access token for the project's own Identity Toolkit API: the two users this check created cannot be deleted"
   [ -n "$at" ] || stop "gcloud answered no access token"
   delete_users "$at"
   # A second access token for the read-back, read the same way and checked the
@@ -1672,7 +1673,7 @@ step_survivors() {
   # empty bearer, and Identity Toolkit answers that 401 with a JSON error
   # document that carries no `users` at all -- which the read-back would count
   # as zero survivors. That is a PASS for a user list nobody read.
-  at=$(gcloud auth print-access-token 2>"$SCRATCH/at2.err") || stop "no second access token for the project's own Identity Toolkit API, so the user list this run created in cannot be read back"
+  at=$(trap exit ERR; gcloud auth print-access-token 2>"$SCRATCH/at2.err") || stop "no second access token for the project's own Identity Toolkit API, so the user list this run created in cannot be read back"
   [ -n "$at" ] || stop "gcloud answered no second access token"
   local page token="" read_back left=0 pageleft code
   # EVERY page of it, and the read's own status with it: the list is paged
@@ -1682,7 +1683,7 @@ step_survivors() {
   while :; do
     local url="https://identitytoolkit.googleapis.com/v1/projects/$FB/accounts:batchGet?maxResults=1000"
     if [ -n "$token" ]; then url="$url&pageToken=$token"; fi
-    page=$(printf 'url = "%s"\nheader = "Authorization: Bearer %s"\n' "$url" "$at" | curl -sS --config - -w '\n%{http_code}') \
+    page=$(trap exit ERR; printf 'url = "%s"\nheader = "Authorization: Bearer %s"\n' "$url" "$at" | curl -sS --config - -w '\n%{http_code}') \
       || stop "the project's user list could not be read back, so this run cannot say whether what it created is gone"
     code=${page##*$'\n'}
     page=${page%$'\n'*}
@@ -1693,7 +1694,7 @@ step_survivors() {
     # closed (an empty count is not zero, so the row FAILs), and the FAIL's own
     # sentence would name no number at all, which is why the read stops the run
     # instead: a list that cannot be read is a fact this check cannot tell.
-    read_back=$(printf '%s' "$page" | reader uids "${UIDS_CREATED[@]+"${UIDS_CREATED[@]}"}") \
+    read_back=$(trap exit ERR; printf '%s' "$page" | reader uids "${UIDS_CREATED[@]+"${UIDS_CREATED[@]}"}") \
       || stop "the project's user list is not the document this check reads, so whether what this run created is gone cannot be read back"
     pageleft=$(field_of left "$read_back")
     [ -n "$pageleft" ] || stop "the project's user list was read back and carries no count: this row's assertion is that count, and it cannot be taken from a document that does not carry one"
@@ -1703,7 +1704,7 @@ step_survivors() {
     # check could not parse would otherwise read as the last one -- a run whose
     # users are on page two would be scored against page one and pass.
     local nextans
-    nextans=$(printf '%s' "$page" | reader nextpage) || stop "the project's user list is not the document this check reads, so whether it has another page cannot be read"
+    nextans=$(trap exit ERR; printf '%s' "$page" | reader nextpage) || stop "the project's user list is not the document this check reads, so whether it has another page cannot be read"
     token=$(field_of next "$nextans")
     [ -n "$token" ] || break
   done
@@ -1735,7 +1736,7 @@ audit_lines() {
   # value whose status is checked, and a count that is not there fails the read
   # rather than reading as zero.
   local ans lines
-  ans=$(reader count <"$SCRATCH/audit-count.json") || return 1
+  ans=$(trap exit ERR; reader count <"$SCRATCH/audit-count.json") || return 1
   lines=$(field_of lines "$ans")
   [ -n "$lines" ] || return 1
   printf '%s' "$lines"
@@ -1768,7 +1769,7 @@ wait_for_audit() { # wait_for_audit RUN WANT
   local run=$1 want=$2 ans lines tries=0
   local every=${CHECK96_LOG_POLL:-5} limit=${CHECK96_LOG_TRIES:-18}
   while :; do
-    ans=$(audit_for "$run") || return 1
+    ans=$(trap exit ERR; audit_for "$run") || return 1
     lines=$(field_of lines "$ans")
     case "$lines" in
     '' | *[!0-9]*) return 1 ;;

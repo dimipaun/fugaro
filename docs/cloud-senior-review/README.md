@@ -177,8 +177,8 @@ the coordinator's merge path blocked (spec §2, §5; reconciliation E7).
   `/v1/messages`** that **O1** routes the reviewer's model calls through — whose decision number
   (**D1063**) and whose split of C3.9 into **C3.9a–C3.9g** live in the credentials-service routing
   design **#1514**.
-- [docs/project-claude-accounts.md](../project-claude-accounts.md): where the account, its secret,
-  its job and its `allow_data_to` are described today.
+- [docs/project-claude-accounts.md](../project-claude-accounts.md): where the account, its token
+  and its `allow_data_to` are described today.
 - [docs/mixed-credentials/spec.md](../mixed-credentials/spec.md) §6: the four mitigations, of
   which **mitigation 4 — a separate job execution for the reviewer — is the only one that closes the
   `/proc` and metadata-server gap**, and is what this design builds.

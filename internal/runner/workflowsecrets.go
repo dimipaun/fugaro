@@ -7,12 +7,12 @@ package runner
 // takes that mount away for a repository the credentials service serves: from
 // then on the job holds no value for them, and the runner asks the service for
 // one here, at bootstrap, before the agent starts. What the fetch reads is what
-// the mount read -- the same container, named by the service's own record
+// the mount read -- the same value, from the project's own container
 // (internal/credsvc's workflow-secrets route) -- so no value moves (F33,
 // D1267). What the call NAMES is the difference this file carries: version 2
 // asks by the secret's logical name (config.Secret.Name), which is the unit
 // the project record's allow-list is written in (D3333), and version 1 asks by
-// the variable, which is the unit the flip's own record is written in.
+// the variable, which the repository's own fugaro.yaml maps to such a name.
 //
 // Five rules shape everything below.
 //
@@ -38,11 +38,9 @@ package runner
 //     value -- is the run agent.BuildEnv refuses a moment later anyway, with a
 //     sentence that would name the mount instead of the fetch.
 //   - One refusal is not final. Version 2's "this name is not in the project
-//     record" (credsvc.ErrorWorkflowSecretNotAllowed) is also what a record
-//     that does not hold the name YET answers, so that one answer is followed
-//     by the same question in version 1 -- the record S3 wrote, variable by
-//     variable -- and a repository already served by S3 keeps working until
-//     its name is copied (D3325, D3328). It is the ONLY answer with a
+//     record" (credsvc.ErrorWorkflowSecretNotAllowed) is followed by the same
+//     question in version 1, because the repository's default branch may
+//     declare the variable under another name, one the record admits. It is the ONLY answer with a
 //     fallback: every other refusal is the service's decision and asking again
 //     under another vocabulary cannot answer differently (contract.md).
 //
@@ -197,11 +195,8 @@ func (r *run) workflowSecretValue(ctx context.Context, svc *gateway.Service, url
 		case "":
 			return a.value, nil
 		case credsvc.ErrorWorkflowSecretNotAllowed:
-			// The record's answer for a name no repository is allowed is the
-			// same one it gives a name it does not hold yet, and the second is
-			// the state every repository S3 already serves is in until update
-			// copies its names (D3325, D3328): the question is asked again in
-			// the vocabulary that record is written in.
+			// The default branch may declare the variable under another name:
+			// the question is asked again by variable.
 		default:
 			return "", refusedWorkflowSecret(s.Env, a.status, a.code)
 		}

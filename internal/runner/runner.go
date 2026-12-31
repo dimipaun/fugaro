@@ -1553,11 +1553,12 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		return r.finalize(finCtx)
 	}()
 	if finErr != nil {
+		finErr = r.saveUnpushed(ctx, fmt.Errorf("finalize: %w", finErr))
 		// The full CI runs this one counted are counted by no other: its misses
 		// are in its history or nowhere.
 		r.recordTestHistory(ctx)
 		saveSession()
-		return nil, fmt.Errorf("finalize: %w", finErr)
+		return nil, finErr
 	}
 	r.recordTestHistory(ctx)
 	r.recordBumped()
@@ -2617,9 +2618,9 @@ func (r *run) logUnstampedCommits(ctx context.Context) {
 // than one line — one per value — so the lines that do not begin with a commit
 // SHA belong to the commit before them.
 func (r *run) unstampedCommits(ctx context.Context) (total, unstamped int, err error) {
-	since, except := r.guardBounds(ctx)
+	since, except, _ := r.guardBounds(ctx)
 	// --ignore-missing is what the other readers of the same bounds get from
-	// gitops.readableBounds: a base branch's tip that this checkout never
+	// gitops.ReadableBounds: a base branch's tip that this checkout never
 	// fetched is a bound git ignores rather than a git that refuses the whole
 	// range, so a base the remote moved on to cannot cost the run its count.
 	args := []string{"log", "--ignore-missing",
@@ -8204,12 +8205,18 @@ func (r *run) finalize(ctx context.Context) error {
 		// commits" and mask the gate's own infra_error behind it.
 		return nil
 	}
+	ctx = shareOriginTime(ctx)
 	if r.shadow {
 		// A challenger arm's finalize is its own (shadow.go,
 		// shadowFinalize): the same record it would otherwise carry, and
 		// nothing that reaches the developer — no push, no pull request, no
 		// comment.
 		return r.shadowFinalize(ctx)
+	}
+	// A stopped container has seconds, and this run pushes nothing.
+	cancelNow := r.cancelNow(ctx)
+	if cancelNow {
+		giveUpOnOrigin(ctx)
 	}
 	// A report run's last word before anything is pushed: the files it commits
 	// -- the digest step's generated reports (digest.go, T3.2's call, which
@@ -8479,19 +8486,21 @@ func (r *run) finalize(ctx context.Context) error {
 		held, ready, reason = true, false, draftOnRequestReason
 		r.rec.DraftOnRequest = true
 	}
+	if cancelNow {
+		r.endCancelNow(ctx, records)
+		return nil
+	}
+	if err := r.silentAtStop(ctx); err != nil {
+		return err
+	}
 	// Finalize's push must not outlive its token either; a short reserve
 	// still asks for at least what bootstrap's fetch does.
-	if err := r.refreshGitAuth(ctx, authValidity(max(r.wf.Timeouts.FinalizeReserve.Duration, bootstrapAuthMinValid))); err != nil {
-		r.warnAuthRefresh(err)
-	}
-	hctx := gitops.ShareHistoryLimit(ctx) // the push's alone: saving the work has its own
+	r.refreshForPush(ctx)
 	if r.follow != nil {
 		if done, err := r.pushFollowUp(ctx, records); done || err != nil {
 			return err
 		}
-	} else if rej := r.workflowGuard(hctx, sha); rej != nil {
-		return r.endRefused(ctx, rej, r.prNumber(), records)
-	} else if err := r.push(hctx, sha, func() error { return r.repo.Push(hctx, r.rec.Branch, sha) }); err != nil {
+	} else if err := r.pushFinal(ctx, sha, func(ctx context.Context) error { return r.repo.Push(ctx, r.rec.Branch, sha) }); err != nil {
 		if errors.Is(err, errCancelNow) {
 			r.endCancelNow(ctx, records)
 			return nil
@@ -8500,6 +8509,7 @@ func (r *run) finalize(ctx context.Context) error {
 			return r.endRefused(ctx, rejected, r.prNumber(), records)
 		}
 		if errors.Is(err, gitops.ErrForeignTip) {
+			r.d.Log.Warn("the final push was refused over a commit on the branch", "err", r.redact(err.Error()))
 			return r.endRefused(ctx, &gitops.PushRejected{Kind: gitops.RejectForeignTip}, r.prNumber(), records)
 		}
 		return fmt.Errorf("pushing %s: %w", r.rec.Branch, err)

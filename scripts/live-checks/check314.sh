@@ -335,7 +335,7 @@ judge_credential() {
   write_adc_reader
   CRED_PATH=$(adc_path)
   local answer read type quota refresh
-  answer=$(python3 "$SCRATCH/adc_reader.py" "$CRED_PATH") ||
+  answer=$(trap exit ERR; python3 "$SCRATCH/adc_reader.py" "$CRED_PATH") ||
     stop "the application-default credential file at $CRED_PATH cannot be read by python3, and this check does not guess at what it holds"
   read=$(printf '%s\n' "$answer" | sed -n 's/^read=//p' | head -1)
   type=$(printf '%s\n' "$answer" | sed -n 's/^type=//p' | head -1)
@@ -384,7 +384,7 @@ judge_project() {
   DOCTOR_STATUS=0
   "$FUGARO_BIN" "${args[@]}" >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" || DOCTOR_STATUS=$?
   local answer
-  answer=$(python3 "$SCRATCH/doctor_reader.py" <"$SCRATCH/doctor.json" 2>/dev/null) || answer=""
+  answer=$(trap exit ERR; python3 "$SCRATCH/doctor_reader.py" <"$SCRATCH/doctor.json" 2>/dev/null) || answer=""
   PROJECT_NAME=$(printf '%s\n' "$answer" | sed -n 's/^name=//p' | head -1)
   PROJECT_GCP=$(printf '%s\n' "$answer" | sed -n 's/^gcp=//p' | head -1)
   if [ -z "$PROJECT_NAME" ]; then
@@ -458,7 +458,7 @@ judge_account() {
     ACCOUNT_SOURCE="--account"
   else
     local status=0 out
-    out=$("$GCLOUD_BIN" config get-value account 2>"$SCRATCH/account.err") || status=$?
+    out=$(trap exit ERR; "$GCLOUD_BIN" config get-value account 2>"$SCRATCH/account.err") || status=$?
     ACCOUNT=$(printf '%s\n' "$out" | head -1 | tr -d '[:space:]')
     ACCOUNT_SOURCE="gcloud config get-value account"
     if [ "$status" -ne 0 ] || [ -z "$ACCOUNT" ] || [ "$ACCOUNT" = "(unset)" ]; then
@@ -527,7 +527,7 @@ judge_policy() {
     fact policy FAIL "gcloud projects get-iam-policy $DB_PROJECT did not answer (exit $status): $(first_line "$SCRATCH/policy.err"). Reading a project's own policy needs resourcemanager.projects.getIamPolicy, which the basic Viewer role carries -- so the person who can read this database can read it"
     stop "gcloud projects get-iam-policy $DB_PROJECT did not answer (exit $status): $(first_line "$SCRATCH/policy.err")"
   fi
-  answer=$(python3 "$SCRATCH/policy_reader.py" "$MEMBER" <"$SCRATCH/policy.json") || answer=""
+  answer=$(trap exit ERR; python3 "$SCRATCH/policy_reader.py" "$MEMBER" <"$SCRATCH/policy.json") || answer=""
   read=$(printf '%s\n' "$answer" | sed -n 's/^read=//p' | head -1)
   if [ "$read" != yes ]; then
     fact policy FAIL "what gcloud printed for $DB_PROJECT is not a project's IAM policy ($(printf '%s\n' "$answer" | sed -n 's/^error=//p' | head -1)): this check reads the bindings out of that document and will not guess"
@@ -631,7 +631,7 @@ judge_listing() {
     esac
     return 0
   fi
-  LISTING_ANSWER=$(python3 "$SCRATCH/listing_reader.py" <"$SCRATCH/listing.json") || LISTING_ANSWER=""
+  LISTING_ANSWER=$(trap exit ERR; python3 "$SCRATCH/listing_reader.py" <"$SCRATCH/listing.json") || LISTING_ANSWER=""
   local read
   read=$(printf '%s\n' "$LISTING_ANSWER" | sed -n 's/^read=//p' | head -1)
   if [ "$read" != yes ]; then

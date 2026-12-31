@@ -81,8 +81,7 @@ type ProjectSecretRule struct {
 }
 
 // pathProjectSecrets is the node the record lives at: one document for the
-// installation, not one per repository (the per-repository record is
-// pathWorkflowSecrets, and version 1 reads that one until the follow-up).
+// installation, not one per repository.
 const pathProjectSecrets = "creds/projectsecrets"
 
 // ProjectSecretsVersion is the version this release writes and reads.

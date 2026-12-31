@@ -1,29 +1,24 @@
-# Project Claude accounts: one OAuth token per (job shape, account)
+# Project Claude accounts: named OAuth tokens for the whole project
 
 Status: **0.9.0, released.** The released Fugaro is 0.54.0, and 0.9.0 is the first release any of this page works on:
-the `claude_accounts` field inside a job shape, the `accounts` block in the published policy and the
-jobs they name all ship in 0.9.0 (policy version 3,
-[`internal/projectpolicy/version.go`](../internal/projectpolicy/version.go)), and a 0.8.x binary
-reads none of it. The page is kept out
-of the docs hub on the site until the hub lists it, and every command below is a 0.9.0 or later
-`fugaro` binary. The design it documents is
-[project-named-oauth-tokens/spec.md](project-named-oauth-tokens/spec.md).
+an earlier binary reads none of it. `fugaro update` is the whole upgrade. The page is kept out
+of the docs hub on the site until the hub lists it. The original design is
+[project-named-oauth-tokens/spec.md](project-named-oauth-tokens/spec.md); where it describes a job
+per account, this page wins.
 
-**Retired since job-model P5:** a job shape is cpu and memory. `job_shapes.<shape>.claude_accounts` is
-ignored and `fugaro update` removes it; the account rules below that name a job shape are history.
+**A job carries no account.** The credentials service holds every account's token and attaches one to
+each model call. A job shape is cpu and memory, so `job_shapes.<shape>.claude_accounts` is ignored
+and `fugaro update` removes it.
 
-Every command on this page is labelled with **where it runs**, because the two are different
-machines with different files:
+Every command on this page is labelled with **where it runs**:
 
 - **per installation** — on the machine that holds the project config
-  (`~/.config/fugaro/projects/<project>.yaml`, this page's `fugaro project policy …`,
-  `fugaro secrets set … --project-wide`). An owner's machine, usually; a teammate's machine holds
-  the same file but not the rights.
-- **per repository checkout** — inside a checkout of the repository, in your own terminal
-  (`fugaro update`, `fugaro run`, `fugaro image refresh`).
+  (`~/.config/fugaro/projects/<project>.yaml`), usually an owner's. A teammate's machine holds the
+  same file but not the rights.
+- **per repository checkout** — inside a checkout of the repository, in your own terminal.
 
-Neither is the agent's: `fugaro secrets set` reads a value only from stdin or a hidden prompt, and
-never from an argument, a flag or the environment.
+A token's value is never an agent's: it is read only from stdin or a hidden prompt, never from an
+argument, a flag or the environment.
 
 **§12 to §17 are the vocabulary built on top of this page.** An account is one type of a
 **credential** (§12), credentials group into ordered **pools** (§13), and the five **crafts** of a
@@ -31,52 +26,29 @@ run — coder, first-line review, senior review, security review and the escalat
 judge — choose the model they run (§14). What serves a craft's calls is the project's **routing
 table** (§17): each model matches one entry, and the entry's ordered chain of sources — the
 launcher's pool, a named pool, the project's Anthropic key, a provider key or Vertex — is where the
-call goes. §1 to §11 describe the account itself, and every rule in them still holds, and §16 is the
-one command that moves those keys off one account and onto another.
+call goes.
 
 ## 1. What a named account is
 
-The Claude OAuth credential was one secret per repository: `claude-oauth-token`, mounted into the
-job as `CLAUDE_CODE_OAUTH_TOKEN`
-([named-oauth-tokens/spec.md](named-oauth-tokens/spec.md) §1). Named accounts
-([named-oauth-tokens/spec.md](named-oauth-tokens/spec.md)) made *which* token a repository
-uses a choice, through `agent.oauth_token` and `fugaro run --token`; both are retired, and the
-routing table picks a run's credential (§17).
-[project-named-oauth-tokens/spec.md](project-named-oauth-tokens/spec.md) carries that choice to
-the project job, where the credential is a fact of the **job** and not of the run.
-
 A named account is:
 
-- **a name**, `claude_accounts.<name>` in the project's local config (§2 writes it), which decides
-  carries no list of repositories: it serves every repository the project admits. The reserved name `default` is the
-  unsuffixed `claude-oauth-token` every repository already used, and it is defined by the
-  `project_secrets` entry alone.
-- **a secret**, `claude-oauth-token-<name>`, **stored project-wide** — one copy for the whole
-  Fugaro project, in the project's own Secret Manager. That is the copy a shared job can mount;
-  a repository's own copy does not reach it (§2).
-- **a job**: `fugaro setup` deploys one Cloud Run job and one job service account per
-  `(job shape, provider, account)`. The job shape's no-account job — the job every job shape keeps — holds
-  the `default` account's token exactly when the job shape lists `default`; every named account gets a
-  job of its own.
-- **one token per job, mounted by the platform**: the account's token is a static `secret_env`
-  entry of the job's container, so it is there from the start of every run of that job and no run
-  can decline it. **No launcher's own credentials read a token** — the value is not in the job's
-  plain environment, and reading it needs `secretAccessor`, which only the job and build accounts
-  hold — **but a launcher can have the run do the reading**: it writes the task text of the runs
-  it starts, and a run on an account job holds the token, so a launcher that may start one can
-  have it print the token. That is why a launcher is trusted (design D2), and what bounds the
-  reach is the `allow_repos` list below, not the launcher's own credentials. The account is the
-  blast radius of a hostile run ([SECURITY.md](../SECURITY.md), design §6.1 and its threat-model
-  row for a launcher: "that reach is the per-repository job's today, unchanged").
+- **a name**, `claude_accounts.<name>` in the project's local config (§2 writes it). The reserved name
+  `default` is the unsuffixed `claude-oauth-token`, declared by its `project_secrets` entry alone.
+- **a token**, `claude-oauth-token-<name>`, stored twice: as an entry of the credentials service's
+  bundle, which is the copy runs are served from (§10), and **project-wide** in the project's Secret
+  Manager, which `fugaro update` copies into the bundle only where the bundle has no entry.
+- **no job**: jobs are per (job shape, catalog entry) (§5), and adding or removing an account changes
+  none of them.
 - **no list**: an account serves every repository the project admits, and the project's
-  `allow_repos` is the only gate. The published policy's `accounts.<name>.allow_data_to` is derived
-  at publish from the project's own list, never hand-written. The credentials service, the launcher
-  and the runner each decide a call for a repository by the project's `allow_repos`, at call time
-  and from no per-repository record (§4). Only the owner's own terminal declares or stores an
-  account: an agent's session on a managed project is refused, with the line to run.
+  `allow_repos` is the only gate, asked at each call (§3).
 
-Which credential a run holds is therefore decided **before** it starts, by which job it is launched
-onto. A repository that must run as another account belongs on a job shape that serves it.
+**No launcher's own credentials read a token**, and a run holds none either: the service attaches it
+to the call. **But a launcher can have a run spend it** — it writes the task text of the runs it
+starts — so what bounds an account's reach is `allow_repos` and the project's budget, not the
+launcher's own credentials ([SECURITY.md](../SECURITY.md)).
+
+Only the owner's own terminal declares or stores an account: an agent's session on a managed project
+is refused, with the line to run.
 
 ## 2. Add an account: one command
 
@@ -90,38 +62,25 @@ Without `--shared`, `fugaro accounts add <name>` stores a token of your own in y
 by default), served to the runs you launch and to nobody else; it writes no config and converges
 nothing, and in a checkout whose `fugaro.yaml` has `gcp_project:` it needs no local config. The rest of this page is the project's account, which is `--shared`.
 
-That one command is the whole of it, and it is the path this page is about. It writes both
-declarations of §3 — the account's `claude_accounts.<name>` entry and the name in one
-job shape's `claude_accounts` — and does the rest in the same run: the token is stored **project-wide**
-as a new version of `claude-oauth-token-<name>`, and the installation is converged on the account —
-the policy node published, the account's job deployed, this checkout's repository root moved —
-through the stages `fugaro update` runs, behind one confirmation. Its last line says what is left: a
-`fugaro run`, or `fugaro update` where the installation's plan would remove something. No `accounts`
-command applies such a plan; the policy is published all the same.
-
-The rules §4 states are applied to the config this would write, before anything is written.
+That one command is the whole of it. It writes the account's `claude_accounts.<name>` entry, its
+credential (§12) and its pool (§13); the token is stored **project-wide** and in the credentials
+service's bundle; the account's `broken` or `exhausted` mark is cleared; and the installation is
+converged through the stages `fugaro update` runs. Its last lines say what is left: nothing,
+`fugaro creds set` where the bundle could not be written, and `fugaro update` where the
+installation's plan would remove something. The update does not stand in for `creds set`.
 
 **The token is read from stdin or at one hidden prompt, and neither is an argument, a flag or an
-environment variable:** the same read `fugaro secrets set` performs — the echo-free prompt on a
-terminal, and stdin when there is none, so a script pipes the value rather than passing it — held in
-memory, cleared after the store, and never written to a file, a log, a message, an argument or an
-environment variable.
+environment variable.** A managed project takes only the prompt, at the owner's own terminal. The
+value is held in memory, cleared after the store, and never written to a file, a log or a message.
 
-`--claude` (`fugaro accounts add acme-team --claude`) runs Anthropic's own login first, on that same
-terminal — two acts: the login, resolved on your `PATH` and run directly with your own stdin, stdout
-and stderr, which answers you and not Fugaro (what it prints and asks is its own, and none of it is
-read), and then the one paste at the hidden prompt above, which is the only token ever stored — so a
-login you cancelled or that failed costs one paste rather than the command. `--claude` needs a
-terminal, and its refusal for one that is not names the same command without the flag; it also stops
-before running anything when `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` is exported, because
-either one decides which account a login lands on, and a login that lands on the wrong account is a
-token you did not mean to store. After the login, one line says it printed the token: clear your
-terminal's scrollback.
+`--claude` (`fugaro accounts add acme-team --shared --claude`) runs Anthropic's own login first, on that same
+terminal, and Fugaro reads none of what it prints; you then paste the token at the hidden prompt
+above. It needs a terminal, and it stops before running anything when `CLAUDE_CODE_OAUTH_TOKEN` or
+`ANTHROPIC_API_KEY` is exported, because either one decides which account a login lands on. After the
+login, one line says it printed the token: clear your terminal's scrollback.
 
-Without `--claude` it is the same command for an owner who already has a token or would rather mint
-it elsewhere, and it is not a lesser path. `claude setup-token` is Anthropic's own command and the
-only way to mint a token: Fugaro never mints one, never prints one and never takes one as an
-argument. Run it as the person or team whose subscription the token belongs to — one token per
+`claude setup-token` is Anthropic's own command and the only way to mint a token: Fugaro never mints
+one. Run it as the person or team whose subscription the token belongs to — one token per
 account, signing in to the account that name is for. What Claude Code does when a machine already
 holds a token for another account (whether it logs out first, takes a flag, or wants a separate
 profile) is not verified by Fugaro, no live check having been run
@@ -130,30 +89,19 @@ your own install is the authority, and nothing here depends on the answer, becau
 whatever value you paste.
 
 **Every command on this page carries placeholders, never a value:** `<name>` is the account's name
-and `<token>` is the value you paste. `fugaro secrets set` reads a value only from stdin or a hidden
-prompt, never from an argument, a flag or the environment.
+and `<token>` is the value you paste.
 
 **What the command does not do:**
 
-- **The `default` account's token**, which the unsuffixed name carries and `accounts add` will not
-  define — `default` is a legal reference for a job shape and an illegal definition — so it is stored
-  by hand, project-wide, and `project_secrets` is what says which repositories it is for:
-
-  ```bash
-  fugaro secrets set claude-oauth-token --project-wide
-  ```
-
-  The default account serves every repository the project admits, like every other account.
-- **A named account's token, stored by hand.** `fugaro secrets set claude-oauth-token-<name>` is
-  what `accounts add` runs for you, and on its own — as §8's rotation does — it is accepted only
-  for an account `claude_accounts` declares.
-- **A repository copy.** `fugaro secrets set claude-oauth-token-<name> --repo acme/webapp` (per
-  installation, naming the repository; or per repository checkout without a value, which uses this
-  checkout's origin) stores the repository's own copy, which no longer wins over the project's: where
-  the project holds one, that is the copy a run of that repository uses. **A repository copy does not reach a project job.** An account
-  job mounts the project-wide copy by its static `secret_env` entry, so the repository copy is not
-  what its runs hold — `fugaro doctor` says exactly this when a token is missing (§9).
-- **Reading the names back** — per installation, names only, never a value:
+- **The `default` account's token**, which `accounts add` will not define. Store it where the service
+  reads it with `fugaro creds set claude-oauth-token`. Once the project has a routing table (§17) no
+  run is served it: no source and no pool can name `default`.
+- **Storing a token with `fugaro secrets set claude-oauth-token-<name>`** writes the project-wide copy
+  alone. It is not a rotation (§8): an entry the bundle already holds is never replaced from it.
+- **A repository copy** (`fugaro secrets set claude-oauth-token-<name> --repo acme/webapp`).
+  **A repository copy does not reach a project job.** No run is served from it.
+- **Reading the names back** — per installation, names only, never a value: `fugaro creds ls` lists
+  what the service holds, and the project-wide copies are
 
   ```bash
   fugaro secrets ls --project-wide
@@ -175,14 +123,8 @@ prompt, never from an argument, a flag or the environment.
 
 ## 3. What the command writes
 
-Both blocks live in the operator's local config — `~/.config/fugaro/projects/<project>.yaml`, per
-installation, operator-only, never published to the runs bucket.
-
-`fugaro accounts add` writes two keys in them: the account's own entry and the name in one
-job shape's `claude_accounts`. The rest is written by hand — the job shape's own `allow_repos`, which
-the command requires to be there but never writes — and §4's rules hold either way.
-
-**The account**, next to `providers` and `project_secrets`:
+The account lives in the operator's local config — `~/.config/fugaro/projects/<project>.yaml`, per
+installation, never published to the runs bucket — next to `providers` and `project_secrets`:
 
 ```yaml
 # per installation: the project's local config
@@ -193,198 +135,70 @@ project_secrets:
   claude-oauth-token: {}   # declares the default account
 ```
 
-An account has no `allow_data_to`: it serves every repository the project's `allow_repos` admits,
-and the published `accounts.<name>.allow_data_to` is derived from that list (§3, §4). `fugaro update`
-removes a leftover `allow_data_to` from the local config, and a copy a previous release wrote is
-read and ignored. `default` is reserved and may not appear as a key of `claude_accounts`; its token
-is the unsuffixed `claude-oauth-token`.
+The `credentials` and `pools` entries written beside it are §12's and §13's.
 
-**The job shape**, which is where the project says which accounts a shared job serves:
-
-```yaml
-# per installation: the project's local config
-job_shapes:
-  standard:
-    provider: github
-    claude_accounts:
-      - default
-      - acme-team
-    allow_repos:
-      - github/acme/webapp
-      - github/acme/tools
-```
-
-`job_shapes.<shape>.claude_accounts` is a new field inside a job shape entry, and it is the whole of how a
-job shape states accounts: `fugaro setup` deploys one job per entry (plus the job shape's no-account
-job), and a Claude OAuth token in a job shape's `secrets:` is still refused — that field is not how a
-job shape mounts a token. The job shape's `allow_repos` is the repositories that job shape admits, and
-**every account it lists has to cover every one of them** (§4): every account serves every
-repository the project admits, so the example above is valid.
-
-**No repository or job shape names an account's repositories.** The published `accounts.<name>.allow_data_to`
-is derived from the project's `allow_repos`: a job shape's or a repository's list never widens or
-narrows it (§4), and there is no `repos.<owner/name>.claude_accounts` key — a
-per-repository job is served by the same call-time rule as a shared one, so a repository that keeps
-its own job needs no entry to be admitted to an account.
+**An account names no repositories.** It serves every repository the project's `allow_repos` admits,
+and the published `accounts.<name>.allow_data_to` is derived from that list at publish, never
+hand-written. `fugaro update` removes a leftover `allow_data_to` from the local config. No job shape
+and no repository entry names an account.
 
 **The call-time rule (R1).** The credentials service decides a call from two published facts —
 the project's `allow_repos` and the account's derived list — and reads no per-repository record: for a
 call about a repository, **an account is a candidate when
 the project's `allow_repos` admits the repository**, and it serves every repository the project admits
-except one the derived list leaves out (a bare `*`, a wildcard provider or owner, or a concrete name nobody enrolled). That closes the `fugaro project repos rm` gap —
-a repository dropped there stops at once with no account edit. Pools and cascades filter their
-members by that predicate, and a call no account may serve halts `no_candidate_credentials`,
-naming the repository and the project's `allow_repos` that does not admit it.
+except one the derived list leaves out (a bare `*`, a wildcard provider or owner, or a concrete name nobody enrolled).
+A repository dropped with `fugaro project repos rm` stops at once, with no account edit. Pools filter
+their members by the same rule, and a call no account may serve halts `no_candidate_credentials`.
 
-**What a publish prints is one count line per account.** The diff names an account and the *number*
-of repositories its token may be used by — `+ account acme-team: 2 repositories` — never the
-repositories themselves; neither publish nor update pairs a repository with an account.
+**What a publish prints is one count line per account**: `+ account acme-team: 2 repositories`, never
+the repositories themselves.
 
-## 4. The rules `publish` and `fugaro setup` enforce
+## 4. The names an account may not take
 
-The `accounts` block and the job shape field are not written by hand
-into the policy: both are
-derived and checked by `fugaro project policy publish` (per installation) and by `fugaro setup`
-(per installation, and `fugaro update` for a repository), which validate the job shapes
-they are about to deploy against the same block. The rules, and what a refusal says:
+`fugaro accounts add`, `fugaro validate` and `fugaro project policy publish` refuse these where the
+name is written (`ValidateClaudeAccounts`,
+[`internal/config/claude_accounts.go`](../internal/config/claude_accounts.go)). **Fix:** pick another
+name.
 
-- **Every listed account is a defined account.** An account named by a job shape but missing from
-  `claude_accounts` (or, for `default`, from `project_secrets`) names a token whose repositories
-  are undecidable, and a job whose account nothing describes. The refusal names the job shape and the
-  block to edit.
-- **The subset rule (D3).** A job shape that lists accounts must write **its own exact
-  `allow_repos`**, with no wildcard, and **every account it lists must cover every repository on
-  that list**. A job shape's list may only narrow what its accounts cover — the account is the
-  credential, and a repository the account does not cover is one whose run the token must never
-  reach. An absent list means "the project's", which no account is required to cover, so it cannot
-  be decided and is refused.
-- **No Anthropic API key beside the accounts (D4).** A job shape that lists `claude_accounts` may not
-  also mount `anthropic-api-key` (in either spelling): an account job holds its account's token, and
-  a key beside it is a credential no run of that job can use — and which credential the job
-  serves would stop being answerable from the job shape.
-- **An account may not be named `bitbucket-token`.** It is the one name a credential of the platform
-  goes by that an account may not take. `bitbucket-token` is the upstream git token's
-  (`ReservedSecrets`: the credential the proxy forwards with; git operations go through the service, and a job's mount of it stays until release 2); an
-  account's key in the credentials bundle resolves back to the bare account name; and that bare name
-  is what the policy's blocks and every audit line speak a credential by — so an account taking it
-  would leave one name meaning two credentials. The bundle refuses that account's key outright
-  (`internal/credsvc/bundle.go`, `schemas/creds-bundle.schema.json`), and `fugaro accounts add`,
-  `fugaro validate` and `fugaro project policy publish` refuse the account name itself, so the clash
-  is met where the account is written rather than at `fugaro creds set` or at the service. **Fix:**
-  rename the account in `claude_accounts` and store its token under the new name. Every *other* name a
-  credential of the platform goes by stays an account name — `github-app-key` and
-  `anthropic-api-key` among them, since the bundle finds the App key by its kind rather than in the
-  index of names, and refuses the paid key only where one document carries both it and an account of
-  its own name.
-- **An account may not be named so that its name ends in `-review`.** The suffix is the review-only
-  job variant's (`internal/config`'s `ReviewVariantSuffix`): `fugaro update` deploys, beside every
-  `(job shape, provider, account)` job, a variant of that job whose account segment carries the suffix
-  — the container a project's own senior review runs on, which mounts no credential at all. Since
-  0.19.0 that container has a reader: the independent cloud senior review of a pull request runs on
-  an account's variant, and it refuses until the installation's credentials service is enabled and
-  admits the review job's caller (E7), which no `fugaro update` supplies. A
-  coding account named `acme-personal-review` therefore derives the job name and the service account
-  of `acme-personal`'s variant, and the variant would run as an account whose coding job mounts the
-  GitHub App key — the one thing it exists not to be. The name is refused where it is written:
-  `fugaro accounts add` and `fugaro validate` refuse the key of `claude_accounts`, and `fugaro
-  project policy publish` refuses a job shape that lists it or an `accounts` entry of that name.
-  **Fix:** rename the account (and store its token under the new name). Only the suffix is refused —
-  a name that merely mentions review is an ordinary account name.
+- **`default`** is the unsuffixed `claude-oauth-token`.
+- **`bitbucket-token`** is the Bitbucket token's own name in the bundle, so an account taking it would
+  leave one name meaning two credentials.
+- **A name that ends in `-review`**: the suffix is reserved (`ReviewVariantSuffix`). A name that merely
+  mentions review is an ordinary account name.
 
-The subset rule is an **intersection, not a union**: a job shape is not "some account of mine carries
-this repository" — the repositories it admits are the ones **every** account it lists carries. So a
-job shape whose list names a repository that even one of its accounts does not carry is refused at
-publish, with a refusal naming both lists and the
-repository in one and not the other: the repair is the job shape's `allow_repos`, and the operator
-meets that decision where they make it rather than at a run. The project's `allow_repos` is the
-bound either way: nothing a job shape or a repository names widens the published
-`accounts.<name>.allow_data_to` beyond it (§3).
+A job shape states no account, no secret and no repository list: its `claude_accounts`, `secrets` and
+`allow_repos` are ignored where a file still holds them (`RetiredJobShapeKeys`,
+[`internal/config/config.go`](../internal/config/config.go)), and `fugaro update` removes them.
 
-## 5. What `fugaro setup` deploys, and the version-3 rollout
+## 5. What `fugaro update` deploys
 
-**Per installation** (and for a repository, out of its checkout, under `fugaro update`), `fugaro setup` deploys
-one Cloud Run job and one job service account per `(job shape, provider, Claude account)`. The account
-is the last segment of the job's name (`gcp.ProjectJobName`), and the job's service account holds
-`secretAccessor` on its own account's secret and on no other account's — that is the whole of who
-can read a value. A job shape that lists no accounts deploys exactly what it deployed before.
+**Per installation**, `fugaro setup` and `fugaro update` deploy one Cloud Run job per
+`(job shape, catalog entry)`. Every one runs as the same service account, which holds no secret
+grant, and mounts no secret. `fugaro update` retires a job per account that an earlier release
+deployed; until then that job still holds the token it was deployed with
+([SECURITY.md](../SECURITY.md)).
 
-**The rest of this section is history:** a 0.8.x installation moving onto 0.9.0, or one that has just
-done so, was the case this rollout was written for, and an installation already past it has nothing
-here to re-run. The published policy carries the account axis in a node the previous release cannot
-read, so **0.9.0's accounts need all four of these**, in this order:
-
-1. **Upgrade the CLI, per installation machine:**
-
-   ```bash
-   brew upgrade dimipaun/tap/fugaro && fugaro update
-   ```
-
-2. **Republish the policy, per installation.** A publish refuses to overwrite a node written in
-   another version (that is what the version field is for), so the older node goes first:
-
-   ```bash
-   fugaro project policy publish --delete
-   fugaro project policy publish
-   ```
-
-   `--delete` puts the project back on the ceiling its jobs' environments carry, so make it a
-   step of its own and not a repair. A re-run of `fugaro update --firebase-project` is deliberately **not**
-   the remedy: it deploys the rules template and marker and never writes `config/policy/shared`.
-
-   **Read the list out first: the publish that follows rebuilds it.** With no node to replace,
-   there is no list to keep, and the publish seeds `allow_repos` from this machine's config — its
-   `repos:` map and the shared config (`seedAllowRepos`) — so a repository you had removed with
-   `fugaro project repos rm` comes back when the config still names it, and one you had added by
-   hand with `fugaro project repos add` is dropped. The node's `clone_urls` block and any
-   `routing` block a person wrote are dropped with it: a publish carries those only from a node it
-   replaces. `clone_urls` is the half you can put back, because it now has a writer outside the
-   console — `fugaro project clone-url set` writes the block in your own config file, and the
-   publish that follows takes it from there — while a hand-written `routing` block is yours to
-   write again. So run this **per installation** before the delete
-   and keep what it prints:
-
-   ```bash
-   fugaro project policy show
-   ```
-
-   then, after the publish, read the diff it prints and repair the list with `fugaro project repos
-   add <owner/name>` and `fugaro project repos rm <owner/name>`. Runs of a shared job halt in
-   between — a run on a project job whose published policy defines no such job stops before the
-   agent starts, which is the fail-safe direction and why this is a step of the upgrade rather
-   than a repair to reach for.
-
-3. **Refresh each checkout's runner image, per repository checkout:**
-
-   ```bash
-   fugaro image refresh
-   ```
-
-   A job runs the installation's base image, which can lag the CLI that published the policy. An
-   0.9.0 policy read by an 0.8.x runner is refused (`the project policy is version 3; this Fugaro
-   understands version 2`), and the fix is the image, not the policy.
-
-4. **Move the shared jobs onto it, per installation**, in your own terminal, on a machine where
-   step 3 ran:
-
-   ```bash
-   fugaro update --firebase-project <gcp-project-id>
-   ```
-
-   `fugaro image refresh` re-pins `base_images` and moves each repository's own jobs, but never a
-   project job: those are the installation's, and only a re-apply of the installation moves them
-   onto the base image this machine's `base_images` now pins. Until it runs, a shared job keeps
-   its 0.8.x runner, which refuses the version-3 node, and neither the launch check nor `fugaro
-   doctor` says so: both read the pin, not the deployed job.
-
-Read it back per installation:
+Read back what is published, per installation:
 
 ```bash
 fugaro project policy show
 ```
 
-It prints the job shapes and, for each account the config names, the repositories its token may be
-used by — every repository the project admits (§3). An account that reaches no enrolled repository is not published: it is one no call could select, and a block
-entry for it would publish a list on a node every run of the project can read.
+It prints the job shapes and, for each account, the repositories its token may be used by (§3). An
+account that reaches no enrolled repository is not published.
+
+**Deleting the policy loses what only the node holds.** No upgrade needs it. After
+`fugaro project policy publish --delete`:
+
+- **Read the list out first: the publish that follows rebuilds it.** It seeds `allow_repos` from this
+  machine's config (`seedAllowRepos`), so a repository you had removed with `fugaro project repos rm`
+  comes back when the config still names it, and one you had added by hand with
+  `fugaro project repos add` is dropped. After the publish, repair the list with
+  `fugaro project repos add <owner/name>` and `fugaro project repos rm <owner/name>`.
+- The node's `clone_urls` block and any `routing` block a person wrote are dropped with it.
+  `fugaro project clone-url set` writes the first in your own config, which the publish reads.
+- Runs of a shared job halt in between: a run whose project has published no policy stops before the
+  agent starts.
 
 ## 6. Launch a run as a named account
 
@@ -401,21 +215,19 @@ chain's `launcher-pool` source resolves to (`fugaro accounts add --shared` write
 account). A follow-up (`--pr N`) of a run that recorded an account launches on the table with one note.
 `agent.oauth_token` in `fugaro.yaml` is retired and picks no account (§16).
 
-To see what a repository may choose, **per repository checkout** (offline, names only, no Secret
-Manager call and no value):
+To see the project's accounts, **per repository checkout** (names only, no Secret Manager call and no
+value):
 
 ```bash
 fugaro accounts ls
 ```
 
-It prints `default` first, then every `claude_accounts` name, sorted — that is the list `default_claude_account` may name. A name the `credentials` block declares a
+It prints `default` first, then every `claude_accounts` name, sorted, with each one's state where the
+project's database answers. A name the `credentials` block declares a
 key credential is not in that list: it is no Claude account's token.
 
 After the names it prints the `credentials` block, one line per entry, as
-`NAME (TYPE, served by HALF)` — the half that carries a credential of that type to a call, which is
-`the credentials service` for `claude-oauth` and `anthropic` and `a run's own gateway` for
-`openrouter`. Those entries are what a pool's members may list and a craft's access may name, so
-which of a project's two halves serves a credential is readable offline, without opening the file.
+`NAME (TYPE, served by HALF)`: `the credentials service` for every type that has a value (§12).
 
 `fugaro runs ls` grows an `ACCOUNT` column
 once one of the runs it lists has an account, and `fugaro diagnose` prints an `Account:` line when
@@ -423,166 +235,116 @@ that account is not `default`.
 
 ## 7. How a refusal reads, and what to do
 
-There are two doors, and one is not a duplicate of the other: the launcher refuses where the job is
-chosen, **before the claim and before the budget token**, and the runner re-decides the same rules
-from the policy it read itself, **before any stage, lease or budget spend**, independently of the
-launcher that started it.
+No door asks which account a job holds: a job holds none. What can stop a run is:
 
-**The launcher (per repository checkout).** Both refusals end with the same clause — *"Nothing was
-launched: no claim was taken, no budget token was minted and Cloud Run was not called"* — and each
-names the fix:
+- **At the launch, before any execution exists:** the project's `allow_repos` does not admit the
+  repository, or its job is not deployed. **Fix:** `fugaro project repos add <owner/name>`, or
+  `fugaro update`.
+- **In the run, before it takes a budget lease:** the runner asks `allow_repos` again from the policy
+  it read itself, independently of the launcher that started it.
+- **At a model call:** the credentials service has nothing to serve it with
+  (`no_candidate_credentials`). The chain's pools are empty, the bundle lacks their tokens, or the
+  repository is not admitted. **Fix:** `fugaro doctor` names a token the bundle lacks (§9),
+  `fugaro accounts pool ls` an empty pool and `fugaro routing ls` a model with no route.
 
-- *The job shape does not serve the account this run's credential selects.* The message says which
-  account the run's own credential is, that a project job's account is fixed where the job is
-  deployed (one job per (job shape, provider, account), mounted as `CLAUDE_CODE_OAUTH_TOKEN`), and
-  what the job shape's `claude_accounts` does list. **Fix:** add the account to
-  `job_shapes.<shape>.claude_accounts` in the project's local config, store its token and publish again
-  (per installation) — or run this repository on a job shape that serves the account it selects.
-- *The account's list does not cover this repository.* The message names the shared job, the account
-  whose token it holds, `accounts.<name>.allow_data_to` and the repository that is not on it, and says
-  the block is derived at publish from the project's local config. **Fix:** the project's owner's —
-  admit the repository in the project's `allow_repos` and publish the policy again (per
-  installation).
+An account whose token was refused (`broken`) or whose limit is spent (`exhausted`) is skipped;
+`fugaro accounts ls` shows it. A `broken` one stays skipped until its token is replaced and its mark
+cleared (§8).
 
-**The runner (inside the job).** Four rules, each a way for the job and the run to disagree:
+## 8. Rotation, revocation and reach
 
-- *The job holds no Claude token* (the no-account job of a job shape that does not list `default`)
-  while the run's own configuration selects an account: the run would start with no credential at
-  all. The run stops rather than authenticating as something its own configuration did not choose.
-- *The job holds another account's token*: the run would hold a credential its own configuration
-  does not use. The fix is the launcher's.
-- *The policy describes no list for the account*: fails closed rather than using an unbounded token
-  (unreachable through a decoded policy, kept as a halt).
-- *This repository is not on `accounts.<name>.allow_data_to`*: the run stops before the agent starts,
-  with the sentence above and `"The run stops before the agent starts, independently of the launcher
-  that started it"`.
-
-Every one of these is a job-side fact, so a run that hits one has already been placed, claimed and
-paid for on the launch side. That is why the launcher checks first and why the runner checks again:
-the launcher's answer travels in the run's environment and its own `task.json`, which is a bucket
-object the launcher writes and other things can too.
-
-## 8. Rotation, revocation and per-account lists
-
-**Rotation is a new secret version and nothing else.** Store the new value under the same name (per
-installation, in your own terminal):
+**Rotate with the command that added the account.** Per installation, in your own terminal:
 
 ```bash
 claude setup-token
-fugaro secrets set claude-oauth-token-<name> --project-wide
+fugaro accounts add <name> --shared
 ```
 
-The job mounts `version = "latest"` of the secret
-([`deploy/terraform/gcp/modules/project/job.tf`](../deploy/terraform/gcp/modules/project/job.tf)),
-so the next execution of the account's job reads the new version: **no redeploy, no policy publish
-and no image refresh**. Runs that have already started keep the value they started with.
+Paste the new token at the prompt. It replaces the bundle entry and the project-wide copy, clears a
+`broken` or `exhausted` mark and leaves the account's pools as they are. If it
+prints `fugaro creds set …`, run that: the bundle still holds the old token.
 
-**Revocation is disabling the version, not deleting anything.** Fugaro never deletes a secret or a
-version. To take a token out of service reversibly, disable its versions (per installation):
+**When runs pick it up:** at their next model call, new runs and running ones alike. The service reads
+the bundle at `latest` and keeps it for at most 30 seconds (`BundleCacheTTL`,
+[`internal/credsvc/bundle.go`](../internal/credsvc/bundle.go)); a call already in flight finishes on
+the old token.
+
+**A minute later, check the mark** with `fugaro accounts ls`: a call that used the old token during
+that window can mark the account `broken` again. If it says `broken`, run
+`fugaro accounts clear <name>`. Then revoke the old token at Anthropic: nothing here does that.
+
+**To replace the served token alone**, write the bundle entry (`claude-oauth-token` for the `default`
+account):
 
 ```bash
-gcloud secrets versions list claude-oauth-token-<name>
-gcloud secrets versions disable <version> --secret=claude-oauth-token-<name>
+fugaro creds set claude-oauth-token-<name>
 ```
 
-Runs of that job then start without a usable credential. `gcloud secrets versions enable` puts it
-back.
+It clears no mark, so make the same check a minute later. `fugaro accounts clear <name>` is only for
+an account `accounts ls` shows as `broken` or `exhausted`; with no mark it is an error.
 
-**Changing which account a stage runs on** is a setting, not an edit of the local config by hand.
-The local config keys one account per stage — `stages.<stage>.claude_account`, one key for each
-stage name a run spends a model call on (`plan`, `implement`, `review_first`, `review`,
-`adversarial`, `triage`, `fix`) — and `fugaro settings` reads it with the layer that decided it (per
-installation):
+**`fugaro secrets set claude-oauth-token-<name>` does not rotate anything.** It stores a new
+project-wide version, which no run reads, and `fugaro update` never replaces an entry the bundle
+already holds (`readAccount`,
+[`internal/cli/update_keys_accounts.go`](../internal/cli/update_keys_accounts.go)). For the same
+reason, disabling that secret's versions in Secret Manager revokes nothing.
 
-```bash
-fugaro settings get stages.review.claude_account
-fugaro settings set stages.review.claude_account acme-team
-fugaro settings unset stages.review.claude_account
-```
+**To take a token out of service**, per installation:
 
-The value is a name the project's `claude_accounts` declares, or `default` for the unsuffixed
-account. A name nothing declares is refused with the declared names; every declared account serves
-every repository the project admits, so no other check applies.
-`unset` is the way back — the stage then runs on `default_claude_account`, the account every stage
-uses when nothing more specific does (§3). This is the command that repoints a stage when the
-account it runs on has run out.
+- reversibly, take it out of each pool that lists it: `fugaro accounts pool rm <pool> <name> --shared`,
+  and `fugaro accounts pool add <pool> <name> --shared` puts it back,
+  last in the order;
+- for good, `fugaro accounts rm <name>` (§2), then revoke the token at Anthropic. It refuses while a
+  live run is served by the account;
+- a leaked token: revoke it at Anthropic first. That is the only step that stops it outside Fugaro.
 
-**Changing which repositories an account may reach** is an edit to the project's `allow_repos` in
-its local config (per installation), followed by a publish:
+**No setting repoints a stage to another account.** `stages.<stage>.claude_account` (`plan`,
+`implement`, `review_first`, `review`, `adversarial`, `triage`, `fix`) is retired: a launch skips it
+with one note, and `fugaro update` removes it. Change the pool (§13) or the routing table (§17).
 
-```bash
-fugaro project policy publish
-```
-
-The list is derived from that field at publish — never hand-edited on the node — and both gates
-read the published list. The job shape's own `allow_repos` must still be covered by every account it
-lists (§4), so widening an account alone changes nothing about what a job shape admits; narrowing one
-below the job shape's list is refused.
+**Which repositories the accounts may reach** is the project's `allow_repos`, changed with
+`fugaro project repos add <owner/name>` and `fugaro project repos rm <owner/name>`.
 
 ## 9. What `fugaro doctor` reports
 
-Per repository checkout, `fugaro doctor` carries these checks for this feature:
+- **`account-in-bundle`** — the credentials bundle holds each account's token, which is what a run is
+  served from. Its fix is the exact line to run. Where the bundle could not be read, it says so.
+- **`claude-accounts-stored`** — every named account has a stored copy in Secret Manager. It says
+  nothing about the bundle.
 
-- **`claude-accounts-stored`** — every named account this repository may choose has a stored token,
-  in either scope (the project's copy where it has one, the repository's own otherwise). It is
-  silent when this repository may choose no named account, and a warning — never silence — when
-  the listings could not be made.
+## 10. How a token reaches a call
 
-The job and launcher reach lines cover account jobs like any other Cloud Run job: an account job is
-a job, and who may launch it is the launcher's own reach.
+The credentials service ([credentials-service](credentials-service/README.md)) holds every token in
+one Secret Manager secret, the bundle, which its own service account alone is granted. A run's gateway
+sends each model call to the service under the run's own identity; the service checks the repository
+against `allow_repos`, walks the routing table (§17), attaches a token and forwards the call. The
+token never enters the job.
 
-## 10. The interim carrier, and what changes later
-
-The token reaches the job as a **static `secret_env` entry** built by one function,
-`projectAccountMount` in [`internal/infra/projectjobs.go`](../internal/infra/projectjobs.go), and
-Terraform mounts it as a `secret_key_ref` with `version = "latest"`. This is a stopgap and it is the
-design's D1/D2: it needs no new service, it puts the token in the job's container rather than in the
-run, and it gives each account job's service account `secretAccessor` on its own account's secret
-and on no other's.
-
-The planned **security service** ([credentials-service](credentials-service/README.md), design §4.6)
-replaces this carrier: the service holds the tokens and hands one to a run that the policy admits,
-and the launcher stops being able to place a credential in a job's definition at all. Until then,
-what the seam costs is stated where the operator meets it: **every run of an account's job holds
-that account's token**, whatever the run does and whoever launched it — the account is the blast
-radius (§1), and `accounts.<name>.allow_data_to` plus the two gates are what bound it.
+What that leaves: **a run can spend a token but not read it**, for as long as the run lives. A hostile
+run's reach is the chains its models match, within the project's budget.
 
 ## 11. Limits of this release
 
-- **0.8.x does not read any of it.** The job shape field, the `accounts` block and the jobs ship in
-  0.9.0; an older binary meeting a version-3 policy refuses it and says which release reads it
-  (§5).
 - **A GitHub run on a shared job reaches its provider.** The job carries no App ID and mounts no App
   key (`projectJobEnv`, [`internal/infra/jobsurvivors.go`](../internal/infra/jobsurvivors.go)): the
-  credentials service resolves the App, signs, and answers the run's installation token.
-  `checkout: clone` is **shipped in 0.9.0** (`cloneShipped`,
-  [`internal/cli/recipes_skew.go`](../internal/cli/recipes_skew.go)) and was not in the released
-  0.8.x, where a clone launch is refused. What a shared job still does not carry is the table in
+  credentials service resolves the App, signs, and answers the run's installation token. A Bitbucket
+  repository's runs go through the service's Bitbucket proxy, and `checkout: clone` is shipped
+  (`cloneShipped`, [`internal/cli/recipes_skew.go`](../internal/cli/recipes_skew.go)). It has no
+  mounted secret: every credential a run uses comes from the credentials service. What else it does
+  not carry is the table in
   [repo-settings.md §"Which runs work on a shared job today"](repo-settings.md#which-runs-work-on-a-shared-job-today):
-  no `FUGARO_CHECKOUT` (which no run reads any more: whether a run clones is the absence of a usable
-  baked checkout, D3440), no local compute-price override, the default budget grace, and no
-  mounted secret: every credential a run uses comes from the credentials service. The model
-  variables are no longer among them: the routes, the price overrides and the allow-list a run on a shared job goes by are
-  the published policy's (`fugaro project policy publish` writes them, and `internal/runner`'s
-  `resolvePolicy` reads them and cuts the routes to the repository the run is for), so a run whose
-  coder a provider serves resolves it on a shared job — the node, not the
-  launching machine's config, is what says where a repository's code goes and what its calls are
-  charged at, because a launcher can write neither the route nor the price without sending the
-  job shape's provider key and the repository's code to a host of its own choosing or pricing its way
-  around the owner's cap. **The account
-  gates are not what admits such a run, and no live check has proved one end to end on a shared
-  job:** the check that would (the plan's own, `docs/project-centric/implementation-plan.md` Task 3.7)
-  has not been run. A Bitbucket repository's runs reach a shared job too, through the
-  service's Bitbucket proxy.
+  no `FUGARO_CHECKOUT` (which no run reads any more), no local compute-price override and the default
+  budget grace.
+  A run's routes, prices and allow-list are the published policy's, never the launching machine's.
+  **No live check has proved a run end to end on a shared job:** the plan's own
+  (`docs/project-centric/implementation-plan.md` Task 3.7) has not been run.
 - **No per-account budget dimension.** The budget schema is keyed by model, repository, project and
   person, never by credential: a run on a named account adds to the notional (subscription,
   unbilled) counters, and the account's own limits are Anthropic's, not Fugaro's
   ([named-oauth-tokens/spec.md](named-oauth-tokens/spec.md) §9).
 - **Unverified without a live check:** whether one account's token serves several concurrent runs
-  comfortably (a sizing question, design §7 U3), and whether the account jobs' IAM members plan as
-  pure creates — Task 2's golden plans answer the second; no cloud call was made for either.
-- **Minting a second token on a machine that already holds one** is Claude Code's behaviour, not
-  Fugaro's, and is unverified here (§2, U2).
+  comfortably (a sizing question, design §7 U3), and how Claude Code mints a second token on a machine
+  that already holds one (§2, U2).
 
 ## 12. Credentials: the account names, typed
 
@@ -593,7 +355,7 @@ same local config, in a `credentials:` block. The types Fugaro reads are:
 | --- | --- | --- | --- |
 | `claude-oauth` | a Claude subscription's OAuth token, which is what every account of this page is | the credentials service | `fugaro accounts add <name> --type claude-oauth` |
 | `anthropic` | an Anthropic API key | the credentials service | `fugaro accounts add <name> --type anthropic` |
-| `openrouter` | an OpenRouter key; the credential's name **is** the provider entry's name ([multi-model.md](multi-model.md) §2) | the run's own gateway | `fugaro accounts add <name> --type openrouter` |
+| `openrouter` | an OpenRouter key; the credential's name **is** the provider entry's name ([multi-model.md](multi-model.md) §2) | the credentials service | `fugaro accounts add <name> --type openrouter` |
 | `vertex` | nothing — it is built in, and it is never defined | the run's own gateway | no command: it exists in every installation |
 
 `fugaro accounts add <name> --type claude-oauth` writes the entry beside the account block it has
@@ -611,32 +373,26 @@ where a type is changed.
 A credential carries a **name and a type and no grant of its own**. A credential a pool lists serves every repository the project admits, as its account
 entry does, and the pool narrows nothing.
 
-**Three of the four types are declarable by this command, and each of the three is one whose value
-it stores.** `--type claude-oauth` stores the account's own token as above; `--type openrouter` and
-`--type anthropic` read a **key exactly as the token is read** — from stdin, or at the hidden prompt
-on your terminal, and never from an argument, a flag or the environment — and store it project-wide
-under the credential's own derived name, `credential-<name>-key`, rather than the account's. A key
-credential is added to **no** job shape's list and rides no job of its own: what serves its key is the
-half its type names ([multi-model.md](multi-model.md) §"Crafts, credentials and pools"), which is
-also what the command's last line says. **What serves the key is not the `add` alone.** The
-credentials service reads the bundle and nothing else, so an `anthropic` key is served once
-`fugaro creds set credential-<name>-key` — a bundle writer, refused in a coding agent's
-session — has written the value there, and the run's own gateway mounts the key in the job of the
-provider of the same name, so an `openrouter` key is served once a `providers.<name>` entry exists.
+**Three of the four types are declarable by this command.** `--type claude-oauth` stores the account's
+own token as above; `--type openrouter` and `--type anthropic` read a **key exactly as the token is
+read** (§2). No job mounts any of them: the credentials service serves each from its bundle. An
+`openrouter` key needs its `providers.<name>` entry first, and the command stores it in the bundle
+once for the project, as `provider-key--<name>`. An `anthropic` key is stored project-wide as
+`credential-<name>-key` and is served once `fugaro creds set credential-<name>-key` — a bundle
+writer, refused in a coding agent's session — has written the value there too.
 `vertex` stays **built in** and is refused as such, and `openai` and `codex-oauth` keep refusing as
 **not yet**: Claude Code speaks the Anthropic Messages API and the gateway never rewrites a request
 body, so a type whose provider does not answer that API needs a design of its own. Nothing stops the
 owner defining any of the four by hand in this prefix's `credentials:` block, and the project's own
-key path is unchanged: `fugaro secrets set` stores a key the project holds (§5).
+key path is unchanged: `fugaro secrets set` stores a key the project holds.
 
-**The older keys keep their meaning, and a write converges them.** Every write of this local config
+**A write converges the older keys.** Every write of this local config
 converges the craft vocabulary first
 ([`internal/cli/init_install.go`](../internal/cli/init_install.go)'s `writeLocalConfig`): each `claude_accounts`
 entry gains a `credentials` entry of the type every one of them is, and the crafts below (§14) gain
-the accesses its stage keys named. It **adds and removes nothing** — `claude_accounts`,
-`default_claude_account` and `stages.<stage>.claude_account` (§8) are read exactly as before — so an
-installation that never writes a `credentials:` block itself is served by the same names it always
-was. `fugaro update` is the command that runs it, and no second command is one.
+the accesses its stage keys named, so an installation that never writes a `credentials:` block itself
+keeps the same names. `fugaro update` runs it, then removes the retired `stages.<stage>.claude_account`
+keys (§8). `claude_accounts` and `default_claude_account` stay.
 
 ## 13. Pools: an ordered list of credentials
 
@@ -699,8 +455,8 @@ config that already could not be published may still be edited, so it can be rep
 time.
 
 **A pool's members are all served by one half of a run, and a pool may not name members of both.**
-An `openrouter` or `vertex` member is served by the run's own gateway; a `claude-oauth` or
-`anthropic` member is served by the credentials service, which **selects by tier within a run — a
+An `openrouter` or `vertex` member is walked by the run's own gateway; a `claude-oauth` or
+`anthropic` member is walked by the credentials service, which **selects by tier within a run — a
 subscription before an API key** (D154). Neither half can walk an order that spans them — the
 service serves by tier, with the listed order only breaking a tie, and a gateway holds one upstream
 per stage — so a pool that names a member of each is **refused where it is declared**: `fugaro
@@ -716,8 +472,8 @@ project's `subscription_spread` switch is **retired** (D3177): a pool is walked 
 declares — `ordered`, `round-robin` or `failover` (§17) — and a pool written before rules existed
 keeps the `strategy` it named, `failover` where it named none. So a pool that served nothing while
 the switch was off walks its tokens from the release that retires it, and `fugaro update` says so,
-one line per pool, before it writes anything. That is the switch §1's terms question was about, and
-what replaces it is the rule written where the pool is.
+one line per pool, before it writes anything. What
+replaces the switch is the rule written where the pool is.
 
 ## 14. Crafts: which model, and whose credential
 
@@ -788,13 +544,14 @@ reads exactly that way. To move keys from one account to another, use `fugaro ac
 
 ## 16. Moving every key from one account to another: one command
 
-Retiring an account is one command rather than an edit per key, and the keys it moves are the whole of
-what names an account as a choice, in **your local project config**:
+`fugaro accounts switch` moves the keys of **your local project config** that name an account:
 
 - `default_claude_account`;
-- each `stages.<stage>.claude_account`;
-- each `crafts.<craft>.access` (§14);
-- each `job_shapes.<shape>.claude_accounts` entry (§3).
+- each `stages.<stage>.claude_account`, which is retired (§8).
+
+**Neither key picks a run's credential.** To move what runs spend, change the pool's members (§13) or
+the routing table (§17); a craft's access is not moved either, and the command names the crafts it
+left.
 
 ```bash
 # per installation, in your own terminal
@@ -802,33 +559,18 @@ fugaro accounts switch <from> <to>
 fugaro accounts switch <from> <to> --dry-run
 ```
 
-`switch` prints one line per key it rewrites — the key as the file spells it and the move it takes, as
-in `default_claude_account: belong -> bmb` — and writes them in one edit. Then it converges, in the
-same command and after the write: the policy node,
-the job set and this checkout's repository root, through the stages `fugaro update` runs, so its last
-line is what is left: nothing, or `fugaro update` (§5). It asks nothing, and a coding agent's session is
-refused before it reads anything, as every command that decides which credential this project's stages spend
-is. `--dry-run` prints the keys and the diff and writes nothing.
+`switch` prints one line per key it rewrites, as in `default_claude_account: old-team -> acme-team`,
+writes them in one edit, and converges through the stages `fugaro update` runs. It asks nothing, and
+its last line is what is left: nothing, or `fugaro update`. `--dry-run` prints the keys and the diff
+and writes nothing.
 
-**The two blocks that are not the choice are left alone.** `claude_accounts` keeps both names and
-`credentials` keeps both credentials — the account moved off stays declared, with its token and its
-job — so a switch is reversible by running it the other way, and nothing this command does deletes a
-secret, a job or an execution.
-
-**`<to>` must already be declared here**, as an account of `claude_accounts` — never `default`, which is the unsuffixed secret rather than a declaration. Nothing about
-a repository is checked: the project's `allow_repos` is the whole of an account's reach (§1, §3), and the
-keys a switch moves name the credential a stage spends, never a repository, so a switch reads no
-repository and no list has to cover one before the write.
-
-**`<from>` may be a declared account, `default`, or a craft's own credential.** It may not be a
-**pool** or one of a pool's **members** (§13): a pool's members are chosen inside a run, at the stage
-boundary, so pointing a craft that names a pool at one account would change what this project spends
-without changing the pool's own answer. The refusal names the command that settles it.
-
-**A switch changes new launches only.** A run already in flight keeps the account its launch resolved:
-its job mounts that account's token and the runner read the account choice once, at bootstrap, so
-nothing here rewrites a record, a ledger or a counter
-([design/update-in-flight.md](design/update-in-flight.md)).
+- **Nothing is deleted.** `claude_accounts` and `credentials` keep both names, with their tokens, so
+  a switch is reversible by running it the other way.
+- **`<to>` must already be declared here**, in `claude_accounts` — never `default`.
+- **`<from>` may be a declared account or `default`**, never a **pool** or one of a pool's
+  **members** (§13). The refusal names the command that settles it.
+- **A switch changes new launches only.** Nothing here rewrites a running run's record, ledger or
+  counters ([design/update-in-flight.md](design/update-in-flight.md)).
 
 ## 17. The routing table: which source serves a model
 
@@ -843,7 +585,7 @@ The table is one list of entries. Each entry matches a model or a pattern and na
 | --- | --- |
 | `launcher-pool` | the pool the run's launcher designated for their own runs |
 | `pool:NAME` | a pool this project declares (§13) |
-| `anthropic` | the project's Anthropic key (§5) |
+| `anthropic` | the project's Anthropic key |
 | `provider:NAME` | a provider key this project declares, by name ([multi-model.md](multi-model.md)) |
 | `vertex` | the built-in Vertex (§12) |
 
@@ -861,7 +603,7 @@ model_routing:
 ```
 
 A call goes out on the **first usable source** of its entry's chain: a source this repository is not
-admitted to (§4), or a pool whose members are all spent, is **skipped** and the next one serves —
+admitted to (§3), or a pool whose members are all spent, is **skipped** and the next one serves —
 which the run records and the console marks as a fallback. **The most specific match wins**: an exact
 ID over a pattern, and the longer pattern over the shorter, so `claude-*` and one exact model sit
 beside each other. A model **no entry matches is refused**: a run that would call it cannot start, and
@@ -910,4 +652,4 @@ predates the table still resolves.
 - [models-commands/spec.md](models-commands/spec.md) — `fugaro models` and the model keys a run
   reads today.
 - [gcp-setup.md](gcp-setup.md) — the page that creates the GCP project a shared job runs in.
-- [SECURITY.md](../SECURITY.md) — what a project job holds, stated as this feature's cost.
+- [SECURITY.md](../SECURITY.md) — what a job holds, and what the credentials service serves it.

@@ -2625,8 +2625,10 @@ func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 		}
 		// A run holding a removed account (a project key is none) has no repository limit left where a stage names another (admitStageAccount).
 		stages := policyAccountValues(new)
-		// The unnamed default never has an entry, so it names no other account.
-		maps.DeleteFunc(stages, func(_, account string) bool { return account == config.DefaultClaudeAccount })
+		// A project default of "default" moves no stage to another account; a stage's own key naming it does.
+		if new.DefaultClaudeAccount == config.DefaultClaudeAccount {
+			delete(stages, "default_claude_account")
+		}
 		for name := range old.Accounts {
 			if _, kept := new.Accounts[name]; kept || name == config.DefaultClaudeAccount || config.AxisNonAccountValue(name) {
 				continue
@@ -2743,6 +2745,7 @@ func chainCost(p *projectpolicy.Policy, chain []routing.Source) func(routing.Sou
 			return costRange{costPaid, costPaid}
 		}
 		// A launcher may designate any published pool with a principal, one with a key included.
+		// shortcut: a key in any of them counts, whoever may use it, so "loosens" can be said too often, never too rarely.
 		if slices.ContainsFunc(p.ModelRouting.Pools, func(q config.Pool) bool {
 			return q.Principal != nil && len(q.Members) > 0 && poolCost(p, q.Name).worst == costPaid
 		}) {

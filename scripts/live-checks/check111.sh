@@ -942,7 +942,7 @@ count_lines() { # count_lines FILE ERE
 # pass: a read that failed says nothing about the API's state.
 api_enabled_count() { # api_enabled_count PROJECT
   local out rc
-  out=$(gcloud services list --enabled --project="$1" \
+  out=$(trap exit ERR; gcloud services list --enabled --project="$1" \
     --filter='config.name:cloudbilling.googleapis.com' \
     --format='value(config.name)' 2>"$SCRATCH/api.err") || rc=$?
   if [ "${rc:-0}" -ne 0 ]; then
@@ -1156,7 +1156,7 @@ assert_mode() {
 # --gcp-project P (the id the wizard offers, fugaro-fugaro, is another project).
 disable_api() { # disable_api PROJECT WHY
   local out rc
-  out=$(gcloud services disable cloudbilling.googleapis.com --project="$1" --force 2>&1) || rc=$?
+  out=$(trap exit ERR; gcloud services disable cloudbilling.googleapis.com --project="$1" --force 2>&1) || rc=$?
   if [ "${rc:-0}" -ne 0 ]; then
     say "$out"
     stop "this check could not disable cloudbilling.googleapis.com on $1 ($2), so the mode was not run — its premise is that API being OFF there. The Restore still runs, and it enables nothing it did not disable"
@@ -1179,7 +1179,7 @@ quota_set() { # quota_set PROJECT — points your ADC's quota project; status on
 # maim, because the maimed wrapper sits first on the child's PATH and a lookup
 # from inside it could find itself.
 write_maimed() {
-  REAL_GCLOUD=$(command -v gcloud) || die "Check 111 cannot find the real gcloud to pass the maimed wrapper's other calls to"
+  REAL_GCLOUD=$(trap exit ERR; command -v gcloud) || die "Check 111 cannot find the real gcloud to pass the maimed wrapper's other calls to"
   mkdir -p "$SCRATCH/bin"
   cat >"$SCRATCH/bin/gcloud" <<WRAPPER_EOF
 #!/usr/bin/env bash
@@ -1226,7 +1226,7 @@ step_identity() {
 # the run's own guided line, which the stage prints only when all four hold.
 step_precondition() {
   local desc pid state label bill
-  desc=$(gcloud projects describe "$P" --format='value(projectId,lifecycleState,labels.fugaro_created)' 2>"$SCRATCH/api.err") || {
+  desc=$(trap exit ERR; gcloud projects describe "$P" --format='value(projectId,lifecycleState,labels.fugaro_created)' 2>"$SCRATCH/api.err") || {
     say "$(first_line "$SCRATCH/api.err" 'ERROR')"
     stop "P=$P could not be described by gcloud, so this check cannot tell whether it is the project \`fugaro setup\` created. Nothing was run"
   }
@@ -1237,7 +1237,7 @@ step_precondition() {
   [ "$pid" = "$P" ] || stop "gcloud projects describe $P answered about '$pid', so this check cannot tell what it just read. Nothing was run"
   [ "$state" = ACTIVE ] || stop "P=$P is $state, not ACTIVE: the project stage prints its guided line only for a project that is there and ACTIVE, which every mode's criterion 1 reads. Nothing was run"
   [ "$label" = true ] || stop "P=$P does not carry the label fugaro_created=true (it reads '${label:-none}'), so it was not created by \`fugaro setup\` and a run refuses it ('Fugaro only starts fresh'). Nothing was run"
-  bill=$(gcloud billing projects describe "$P" --format='value(billingEnabled)' 2>"$SCRATCH/api.err") || {
+  bill=$(trap exit ERR; gcloud billing projects describe "$P" --format='value(billingEnabled)' 2>"$SCRATCH/api.err") || {
     say "$(first_line "$SCRATCH/api.err" 'ERROR')"
     stop "P=$P's billing link could not be read with 'gcloud billing projects describe', and every mode needs P to have NO link. Nothing was run"
   }

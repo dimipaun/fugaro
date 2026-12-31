@@ -469,7 +469,7 @@ curl_head() { # curl_head URL — "code effective-url" for a HEAD, following red
 step_origin() {
   local out code scheme ip verify effective err first
   err="$SCRATCH/origin.err"
-  out=$(curl -sS -L -o /dev/null \
+  out=$(trap exit ERR; curl -sS -L -o /dev/null \
     -w '%{scheme} %{http_code} %{remote_ip} %{ssl_verify_result} %{url_effective}' "$C" 2>"$err") || true
   set -- $out
   # curl 8.x prints %{scheme} in uppercase (HTTPS) and older ones in lowercase.

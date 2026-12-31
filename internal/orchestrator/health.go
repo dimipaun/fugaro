@@ -88,6 +88,9 @@ type RefusedReissues struct {
 	Item  string `json:"item"`
 	Run   string `json:"run,omitempty"`
 	Count int    `json:"count"`
+	// Cause is what refused it before the run was first told to stop: a launch
+	// after that is refused for the stop itself.
+	Cause string `json:"cause,omitempty"`
 }
 
 // WaitingItem is one item that waits, and since when it has been held or not.

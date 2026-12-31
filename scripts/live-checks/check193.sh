@@ -681,7 +681,7 @@ step_run() { # step_run REPO LABEL
   task=$SCRATCH/task-$label.md
   rid=$(run_id "$label")
   task_write "$task" "$label" "$rid"
-  if ! row=$(launch_into "$repo" "$label" "$rid" "$task"); then
+  if ! row=$(trap exit ERR; launch_into "$repo" "$label" "$rid" "$task"); then
     info "run-$label" "$(launch_err)"
     info "served-$label" "$(launch_err)"
     info "account-$label" "$(launch_err)"
@@ -714,7 +714,7 @@ step_run() { # step_run REPO LABEL
   judged=""
   # Another credential is right for another model and wrong for a Claude one.
   if [ -n "$served" ] && grep -v '|A$' <<<"$served" | grep -v '^anthropic-api-key|B$' >/dev/null; then
-    if ! judged=$(tier_judge "$rid" "$lines"); then
+    if ! judged=$(trap exit ERR; tier_judge "$rid" "$lines"); then
       info "served-$label" "$(audit_unread "$lines")"
       info "account-$label" "$(audit_unread "$lines")"
       return 0

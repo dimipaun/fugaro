@@ -98,10 +98,11 @@ func TestSecurityMdStatesTheProjectScopeDefault(t *testing.T) {
 		"**The reach is every enrolled repository.**",
 		"every repository the local config knows",
 		"every repository that policy admits",
-		"Inside a shared job there is no IAM boundary between repositories, and the job shape is not one either.",
+		"**Inside a job there is no IAM boundary between repositories.** A job-shape job serves several repositories and mounts no secret",
+		"A job `fugaro update` has not retired yet may still hold every secret it was deployed with, readable by every run of it.",
 		"**The data-policy gate is the project's `allow_repos`.**",
 		"`workflows.<n>.secrets` **can** be shared this way, through the operator's own `workflow_secrets.<name>` entry",
-		"A **shared project job** never mounts one at all",
+		"No job-shape job mounts a secret: its run fetches a workflow secret from the credentials service by name, and only for a repository the project's record admits.",
 		// IS11, D2313: a workflow's own `secrets:` entry is a project secret
 		// like any other name now, and a repository-level copy of one is
 		// refused. The section said the opposite — a name with no project-wide

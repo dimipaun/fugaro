@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -947,6 +948,41 @@ func TestMailboxFrontAgentCostlyBiometricGoStartsNothing(t *testing.T) {
 	// spends no turn.
 	if len(*calls) != 1 {
 		t.Fatalf("the session ran %d times, want the one shaping turn", len(*calls))
+	}
+}
+
+// A go said during a hold on new runs is not used up: said again once the hold is
+// lifted, it starts the run the conversation shaped.
+func TestMailboxFrontAgentGoOutlivesAHold(t *testing.T) {
+	f := newMailboxFixture(t, "")
+	launched := f.launches(t, "20261201-120000-1a2b")
+	frontAgentRepoIs(t, "acme/app")
+	frontAgentCredentialOf(t, "not-a-real-credential", nil)
+	calls := frontAgentTurns(t, "# Task: docs refactor\nMove the guide.")
+	setHold(f.db, budget.PathHoldGlobal, time.Time{})
+	now := mailboxNowMs()
+	f.frontAgentSpoke(t, "msg-1", frontAgentTurnText, now)
+	f.frontAgentSpoke(t, "msg-2", "Fugaro, confirm", now+1)
+
+	ctx := context.Background()
+	c := f.consumer(t, "boot-front-agent-held")
+	pass, err := c.pass(ctx, c.pairings[0])
+	if err != nil {
+		t.Fatalf("pass: %v", err)
+	}
+	if len(*launched) != 0 || pass.verdict.actionRefused != 1 {
+		t.Fatalf("under a hold: launched %+v, refused %v", *launched, pass.refused)
+	}
+	if said := frontAgentReply(t, f, "msg-2"); said != mailboxFrontAgentHeldReply || len(said) > 140 {
+		t.Errorf("the go was answered %q", said)
+	}
+	f.db.Set(budget.PathHoldGlobal, nil)
+	f.frontAgentSpoke(t, "msg-3", "Fugaro, confirm", now+2)
+	if _, err := c.pass(ctx, c.pairings[0]); err != nil {
+		t.Fatalf("pass: %v", err)
+	}
+	if len(*launched) != 1 || (*launched)[0].Title != "docs refactor" || len(*calls) != 1 {
+		t.Errorf("after the hold: launched %+v in %d model turns, want the one run", *launched, len(*calls))
 	}
 }
 

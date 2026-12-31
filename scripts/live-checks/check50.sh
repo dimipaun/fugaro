@@ -776,7 +776,7 @@ step_installation() {
   *belong*) stop "the checkout at $SANDBOX belongs to ${GCP_PROJECT}: this check is never run there" ;;
   esac
   local origin
-  origin=$(git -C "$SANDBOX" remote get-url origin 2>/dev/null) || origin=""
+  origin=$(trap exit ERR; git -C "$SANDBOX" remote get-url origin 2>/dev/null) || origin=""
   # The origin may carry a clone token in its userinfo (CI clones do), and this
   # check prints the repository in its block: the userinfo goes before anything
   # is read or printed.
@@ -794,7 +794,7 @@ step_installation() {
   # proves the file is back is the same empty diff a discard leaves. The
   # checkout is read before anything is written instead.
   local dirty
-  dirty=$(git -C "$SANDBOX" status --porcelain -- fugaro.yaml 2>/dev/null) || dirty=""
+  dirty=$(trap exit ERR; git -C "$SANDBOX" status --porcelain -- fugaro.yaml 2>/dev/null) || dirty=""
   if [ -n "$dirty" ]; then
     stop "${SANDBOX}/fugaro.yaml has uncommitted changes in this checkout (git status --porcelain -- fugaro.yaml reads '${dirty}'): this check writes that file — a routing-key probe — and puts it back from HEAD, which would discard the change and then report the file restored, because the empty diff that proves it is back is the same empty diff the discard leaves. Commit or stash it, or run this check from a clean checkout of the sandbox repository"
   fi

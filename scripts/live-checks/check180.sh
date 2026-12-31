@@ -461,7 +461,7 @@ request() {
   local out=$1 method=$2 path=$3
   shift 3
   local code=000
-  code=$(curl -sS -o "$out" -w '%{http_code}' --max-time "$CURL_SECONDS" \
+  code=$(trap exit ERR; curl -sS -o "$out" -w '%{http_code}' --max-time "$CURL_SECONDS" \
     --request "$method" "$@" "$API_ROOT$path" 2>>"$SCRATCH/curl.log") || code=000
   printf '%s' "$code"
 }

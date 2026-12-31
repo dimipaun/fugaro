@@ -35,8 +35,7 @@ func writeDenied(err error) bool {
 //
 // lead opens the message; only its first value is used, and it defaults to
 // "nothing was published" when none is given. A caller for which that isn't
-// true (something was already written or attempted, as with a fan-out's
-// later copies after an earlier one landed) passes what is true instead.
+// true (something was already written or attempted) passes what is true instead.
 func operatorWriteErr(url, key string, err error, lead ...string) error {
 	if !writeDenied(err) {
 		return err

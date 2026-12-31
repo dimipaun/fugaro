@@ -102,7 +102,7 @@ func TestPreviousReleaseConvergesOnARecreatedRegistry(t *testing.T) {
 	if want := "rebuilt 1 catalog image(s) FROM this release's base image: server"; !strings.Contains(all, want) {
 		t.Errorf("the run does not say it rebuilt the entry:\n%s\nwant %q in it", all, want)
 	}
-	for _, unwanted := range []string{"not covered", "left for you", "a later update rebuilds it"} {
+	for _, unwanted := range []string{"not covered", "left for you", "the shared image registry is not rebuilt"} {
 		if strings.Contains(all, unwanted) {
 			t.Errorf("the run says %q, so the rebuild is a step a second `fugaro update` would have to take:\n%s", unwanted, all)
 		}
@@ -136,8 +136,8 @@ func TestRegistryRecreationDeferredInFlight(t *testing.T) {
 	// detail is read where it is written whole: the run's log.
 	all := out + errOut + newestLog(t, "update")
 	for _, want := range []string{
-		"the shared image registry is not rebuilt: a run in flight uses its images, and a later update rebuilds it once that run has finished",
-		"the shared image registry is not rebuilt while a run in flight uses its images; a later update rebuilds it",
+		"the shared image registry is not rebuilt: a run in flight uses its images; run `fugaro update` after it ends",
+		"the shared image registry is not rebuilt while a run in flight uses its images",
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("the run does not say %q, so the deferral is silent:\n%s", want, all)

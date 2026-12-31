@@ -4,25 +4,20 @@ package e2e
 // one repository's job secret, from the owner's allow to the value an agent
 // reads, with every leg the shipped code rather than a stand-in for it.
 //
-// Three runs of the sandbox's own repository, all hermetic:
+// Two runs of the sandbox's own repository, all hermetic:
 //
 //   - TestProjectSecretFetchedEndToEnd: the installation's own converge copies
-//     the name into the `fugaro_p_` grammar and records it (IS5), `fugaro update
-//     --repo` writes the version-1 record, and the run's fetch reads the
-//     grammar's copy -- the value lands in the file the declaration asked for
+//     the name into the `fugaro_p_` grammar and records it (IS5), and the run's
+//     fetch reads the grammar's copy -- the value lands in the file the declaration asked for
 //     and the agent stage sees the path.
 //   - TestUnlistedRepositoryRefusedEndToEnd: the record admits another
-//     repository, so version 2 refuses, version 1 has no record to read, and the
+//     repository, so version 2 refuses, version 1 refuses the same name, and the
 //     run stops before any agent call.
-//   - TestUncopiedNameFallsBackToV1EndToEnd: the local block admits this
-//     repository but the name was never copied -- no `fugaro_p_` container --
-//     so version 2 refuses and the version-1 record, which points at the
-//     project copy, answers.
 //
 // What is real here and what is a stand-in, so a reader can tell them apart:
 // the CLI legs are the shipped binary against the gcpfakes, the route is the
-// shipped credsvc.NewServer over the shipped record readers (RTDBWorkflowSecrets
-// and RTDBProjectSecrets), the runner leg is the shipped runner.Run against a
+// shipped credsvc.NewServer over the shipped record reader
+// (RTDBProjectSecrets), the runner leg is the shipped runner.Run against a
 // scripted agent, and the caller's identity is answered whole by a verifier
 // whose shape is IS2's (the fakes sign nothing a real verifier would verify).
 //
@@ -154,9 +149,8 @@ var psSlug = func() string {
 	return s
 }()
 
-// psCopyID is the project-wide container `fugaro update` recorded for the name
-// under D2313: the copy a version-1 fetch reads, and the source IS5's migration
-// copies into the grammar.
+// psCopyID is the project-wide container the name is stored in under D2313: the
+// source IS5's migration copies into the grammar.
 func psCopyID() string { return gcp.ProjectSecretID(initRepoProjectName, psSecretName) }
 
 // psGrammarID is the name's grammar container, which is what version 2 reads
@@ -341,17 +335,17 @@ func (r *psRig) serve(t *testing.T) {
 		// The containers: the value of one, and the marker the intake writes on
 		// a `fugaro_p_` one. The bundle document is empty -- this installation
 		// holds no model credential these runs read.
-		Bundles:         &credsvc.BundleLoader{Source: psSource{sm: r.sm}},
-		Policy:          psPolicy{},
-		State:           &creds.RTDBStore{DB: client},
-		Kills:           psKills{},
-		DB:              client,
-		Probes:          client,
-		Slips:           &creds.RTDBStore{DB: client},
-		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: client},
-		ProjectSecrets:  credsvc.RTDBProjectSecrets{DB: client},
-		AuditLog:        slog.NewJSONHandler(io.Discard, nil),
-		Log:             slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Bundles:        &credsvc.BundleLoader{Source: psSource{sm: r.sm}},
+		Policy:         psPolicy{},
+		State:          &creds.RTDBStore{DB: client},
+		Kills:          psKills{},
+		DB:             client,
+		Probes:         client,
+		Slips:          &creds.RTDBStore{DB: client},
+		RepoFiles:      psRepoFiles{},
+		ProjectSecrets: credsvc.RTDBProjectSecrets{DB: client},
+		AuditLog:       slog.NewJSONHandler(io.Discard, nil),
+		Log:            slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
 		t.Fatalf("the workflow-secrets route would not start: %v", err)
@@ -984,22 +978,12 @@ func (r *psRig) projectRule(t *testing.T) (creds.ProjectSecretRule, bool) {
 	return rule, ok
 }
 
-// v1Record is the record the converge wrote: the variable, and the container it
-// is read from.
-func (r *psRig) v1Record(t *testing.T) map[string]string {
-	t.Helper()
-	rec, found, err := creds.ReadWorkflowSecrets(context.Background(), r.client, psSlug)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !found {
-		return nil
-	}
-	out := map[string]string{}
-	for _, row := range rec.Workflows[psWorkflow] {
-		out[row.Env] = row.ID
-	}
-	return out
+// psRepoFiles is the code host: the sandbox's own fugaro.yaml at its default
+// branch, which version 1 reads.
+type psRepoFiles struct{}
+
+func (psRepoFiles) Read(context.Context, credsvc.RepoFileQuery) ([]byte, error) {
+	return []byte("workflows:\n  " + psWorkflow + ":\n    secrets: [{ name: " + psSecretName + ", env: " + psSecretEnv + " }]\n"), nil
 }
 
 // psAgent is the run's agent: a script that answers the sandbox workflow's two
@@ -1265,9 +1249,6 @@ func TestProjectSecretFetchedEndToEnd(t *testing.T) {
 		t.Fatalf("the record's entry for %s is %+v, want this repository and nothing else", psSecretName, rule)
 	}
 	r.converge(t)
-	if got := r.v1Record(t); len(got) != 0 {
-		t.Fatalf("the version-1 record is %v, want none: update no longer writes it (UO7b)", got)
-	}
 	r.newerGrammar(t, psGrammarValue)
 
 	leg := r.newRun(t)
@@ -1298,18 +1279,14 @@ func TestProjectSecretFetchedEndToEnd(t *testing.T) {
 
 // TestUnlistedRepositoryRefusedEndToEnd: the record admits another repository,
 // so the name is not one this run may fetch. Version 2 refuses
-// (workflow_secret_not_allowed), the run asks again in version 1's vocabulary
-// (the fallback the record itself is written in), and version 1 has no record
-// for this repository at all -- so the run stops before any agent call, and the
+// (workflow_secret_not_allowed), the run asks again by variable, and version 1
+// refuses the name the repository's own file declares -- so the run stops before any agent call, and the
 // refusal names the variable.
 func TestUnlistedRepositoryRefusedEndToEnd(t *testing.T) {
 	r := newPSRig(t, "acme/other")
 	r.allow(t, "acme/other")
 	if rule, ok := r.projectRule(t); !ok || len(rule.Repos) != 1 || rule.Repos[0] != "acme/other" {
 		t.Fatalf("the record's entry for %s is %+v, want the other repository alone", psSecretName, rule)
-	}
-	if got := r.v1Record(t); got != nil {
-		t.Fatalf("the version-1 record is %v, want none: no converge ran", got)
 	}
 
 	leg := r.newRun(t)
@@ -1336,51 +1313,7 @@ func TestUnlistedRepositoryRefusedEndToEnd(t *testing.T) {
 	if calls[1].version != credsvc.WorkflowSecretsVersion1 || calls[1].name != "" || calls[1].env != psSecretEnv {
 		t.Errorf("the second call was %+v, want the version-1 fallback by variable", calls[1])
 	}
-}
-
-// TestUncopiedNameFallsBackToV1EndToEnd: the local block admits this repository
-// -- so the converge recorded the name's container -- and no `fugaro_p_`
-// container exists: this rig runs no migration (the fetch test's leg), so it is
-// in the state every installation is in until one copies the name (D3325).
-// Version 2 refuses, and version 1 answers out of the record and the project
-// copy it names.
-func TestUncopiedNameFallsBackToV1EndToEnd(t *testing.T) {
-	r := newPSRig(t, psRepoName)
-	if _, ok := r.projectRule(t); ok {
-		t.Fatalf("the record holds an entry for %s: the owner never allowed it", psSecretName)
-	}
-	if v := r.sm.Latest(psGrammarID()); v != nil {
-		t.Fatalf("the grammar container is there (%q), want the uncopied state", v)
-	}
-	r.converge(t)
-	if got := r.v1Record(t); len(got) != 0 {
-		t.Fatalf("the version-1 record is %v, want none: update no longer writes it (UO7b)", got)
-	}
-	// The record an installation updated before UO7b still holds: the fallback
-	// reads it until the release that deletes it.
-	seed := creds.WorkflowSecrets{Version: creds.WorkflowSecretsVersion, Workflows: map[string][]creds.WorkflowSecret{
-		psWorkflow: {{Env: psSecretEnv, ID: psCopyID()}},
-	}}
-	if err := creds.PutWorkflowSecrets(context.Background(), r.client, psSlug, seed); err != nil {
-		t.Fatal(err)
-	}
-
-	leg := r.newRun(t)
-	rec, err := leg.run(t)
-	if err != nil || rec.Status != runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeReady {
-		t.Fatalf("rec = %+v, err = %v", rec, err)
-	}
-	if leg.agent.value != psCopyValue {
-		t.Errorf("the file holds %q, want the project copy's value", leg.agent.value)
-	}
-	calls := r.callsOf()
-	if len(calls) != 2 {
-		t.Fatalf("the service was called %d times, want two: %+v", len(calls), calls)
-	}
-	if calls[0].code != credsvc.ErrorWorkflowSecretNotAllowed {
-		t.Errorf("version 2 answered %d %s, want %s", calls[0].status, calls[0].code, credsvc.ErrorWorkflowSecretNotAllowed)
-	}
-	if calls[1].version != credsvc.WorkflowSecretsVersion1 || calls[1].status != http.StatusOK {
-		t.Errorf("the fallback answered %+v, want the version-1 record's value", calls[1])
+	if calls[1].code != credsvc.ErrorWorkflowSecretNotAllowed {
+		t.Errorf("version 1 answered %d %s, want %s", calls[1].status, calls[1].code, credsvc.ErrorWorkflowSecretNotAllowed)
 	}
 }

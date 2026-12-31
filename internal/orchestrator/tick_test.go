@@ -704,6 +704,37 @@ func TestTickTriagesOnlyRunsPastTheThreshold(t *testing.T) {
 	}
 }
 
+// A run is judged once, so a paused one is not while a hold keeps it from
+// resuming, nor right after.
+func TestTickTriagesAPausedRunAfterItsHold(t *testing.T) {
+	now := o6Now()
+	const runID = "20261106-090000-aaaa"
+	w, it := o6OpenItem("wi-old", runID, now.Add(-30*time.Hour), now.Add(-20*time.Hour))
+	for name, tc := range map[string]struct {
+		clear  time.Time
+		paused bool
+		want   int
+	}{
+		"on hold":            {now, true, 0},
+		"just lifted":        {now.Add(-time.Minute), true, 0},
+		"never on hold":      {time.Time{}, true, 1},
+		"running on through": {now, false, 1},
+	} {
+		h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
+		r := orchestrator.RunReport{RunID: runID, Started: true}
+		if tc.paused {
+			r.Pause = &runstore.PauseNode{ResumeAt: now.Add(-time.Hour).UnixMilli()}
+		}
+		h.reader.reports = []orchestrator.RunReport{r}
+		h.tick.ClearSince = func(string) time.Time { return tc.clear }
+		stub := &triageStub{}
+		h.tick.Triage = orchestrator.TriageSeams{Read: stub, Act: stub, Log: stub}
+		if h.step(); len(stub.logged) != tc.want {
+			t.Errorf("%s: %d lines, want %d", name, len(stub.logged), tc.want)
+		}
+	}
+}
+
 // TestTickTriagesNothingWithoutSeams: a tick with no seams at all is the
 // daemon this release was before O14b — it reads no triage, writes none and
 // acts on nothing, however long the runs behind its items have been going.

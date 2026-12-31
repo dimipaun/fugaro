@@ -622,7 +622,7 @@ step_gateway() {
   # and the run still resolves the default branch's file — it spends with no
   # provider pin, or repeats the refusal with one, so the row refuses to launch.
   local base dstatus=0
-  base=$(git -C "$SANDBOX" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || base=
+  base=$(trap exit ERR; git -C "$SANDBOX" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || base=
   if [ -z "$base" ] && git -C "$SANDBOX" rev-parse --verify --quiet refs/remotes/origin/main >/dev/null 2>&1; then
     base=origin/main
   fi

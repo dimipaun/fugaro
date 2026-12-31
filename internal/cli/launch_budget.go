@@ -803,6 +803,10 @@ type ownPools struct {
 
 // ownPools reads them the way the service picks one (credsvc's LauncherPool). A
 // designation, or anything it cannot read, leaves the answer to the service.
+//
+// shortcut: a designated pool that is empty or gone, and pools that cannot be
+// read, are thus refused after the intent and use a max_running slot; resolve
+// the designation here if that ever matters.
 func (e *cloudEnv) ownPools(ctx context.Context) ownPools {
 	ctx, cancel := context.WithTimeout(ctx, ownPoolsTimeout)
 	defer cancel()
@@ -872,6 +876,9 @@ func launcherPrincipals(ctx context.Context, serviceURL string) []routing.Princi
 
 // heldPoolGate is the refusal the launch's slip would meet over a pool, nil where
 // that is not certain: runSlipEnv asks the service, and its word stands.
+//
+// shortcut: a run with another source starts without a slip when the service
+// refuses it for a cause it reads before the pools; with two pools it is held here.
 func (e *cloudEnv) heldPoolGate(ctx context.Context, spec *task.Spec, own func() ownPools) error {
 	// A review may run on a job that asks for no slip.
 	if configuredCredentialsServiceURL(e.lc) == "" || spec.Mode == recipe.ModeReview {

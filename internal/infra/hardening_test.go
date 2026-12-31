@@ -510,7 +510,7 @@ func launcherGrant(bucket, member, role, title, expr string, desc any) map[strin
 func launcherReplaceFrom(bucket, m, beforeTitle, beforeExpr string, actions ...string) tf.ResourceChange {
 	return tf.ResourceChange{Address: grantAddr("runs_launcher", m), Type: "google_storage_bucket_iam_member", Change: tf.Change{
 		Actions: actions,
-		Before:  launcherGrant(bucket, m, "roles/storage.objectUser", beforeTitle, beforeExpr, ""),
+		Before:  launcherGrant("b/"+bucket, m, "roles/storage.objectUser", beforeTitle, beforeExpr, ""),
 		After:   launcherGrant(bucket, m, "roles/storage.objectUser", gcp.LauncherBucketConditionTitle, gcp.LauncherBucketCondition(bucket), nil),
 	}}
 }
@@ -556,6 +556,10 @@ func TestLauncherGrantUpgrade(t *testing.T) {
 		{"an update", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.Actions = []string{"update"} })}, nil},
 		{"an operator's grant", []tf.ResourceChange{launcherReplace(bucket, o, "delete", "create")}, nil},
 		{"a member on no list", []tf.ResourceChange{launcherReplace(bucket, "user:gone@example.com", "delete", "create")}, nil},
+		{"a before whose bucket has no b/", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.Before["bucket"] = bucket })}, []string{grantAddr("runs_launcher", a)}},
+		{"the before bucket is another", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.Before["bucket"] = "b/fugaro-runs-other-1234" })}, nil},
+		{"b/ twice in the before bucket", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.Before["bucket"] = "b/b/" + bucket })}, nil},
+		{"b/ in the after bucket", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.After["bucket"] = "b/" + bucket })}, nil},
 		{"another bucket", []tf.ResourceChange{launcherReplace("fugaro-runs-other-1234", a, "delete", "create")}, nil},
 		{"the bucket changes", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.After["bucket"] = "fugaro-runs-other-1234" })}, nil},
 		{"the member changes", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.After["member"] = b })}, nil},

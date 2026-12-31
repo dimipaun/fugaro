@@ -443,7 +443,7 @@ func TestUpdateKeepsBothWhenAnOlderCLIPublishedAfterTheMove(t *testing.T) {
 	}
 }
 
-// A write to the old key between the copy and the delete leaves the move owed.
+// A write to the old key between the copy and the delete leaves both, named as a difference.
 func TestUpdateConcurrentWriteToTheOldKeyLeavesTheMoveOwed(t *testing.T) {
 	newLayerRig(t, "")
 	fakeTerminal(t)
@@ -459,8 +459,101 @@ func TestUpdateConcurrentWriteToTheOldKeyLeavesTheMoveOwed(t *testing.T) {
 	if got, gerr := rig.text(t, legacyReposKey); gerr != nil || got != changed {
 		t.Errorf("the old object was deleted over a concurrent write (%v):\n%s", gerr, got)
 	}
-	if !strings.Contains(out+errOut, "changed while it was moved") {
+	if !strings.Contains(out+errOut, "project-repos.yaml differs from project-layer.yaml") {
 		t.Errorf("the owed move is not named:\n%s%s", out, errOut)
+	}
+}
+
+// A bucket that changes on every try ends the move with one line, not a loop
+// (#7634).
+func TestUpdateGivesUpAMoveTheBucketKeepsOvertaking(t *testing.T) {
+	newLayerRig(t, "")
+	fakeTerminal(t)
+	rig, _ := legacyOnGCS(t)
+	tries, prev := 0, reposMoveBeforeDelete
+	reposMoveBeforeDelete = func() error {
+		if tries++; tries > reposMoveTries {
+			return errors.New("the move has no cap")
+		}
+		rig.putLegacy(t, testProjectLayer)
+		return nil
+	}
+	t.Cleanup(func() { reposMoveBeforeDelete = prev })
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	if tries != reposMoveTries || !strings.Contains(out+errOut, "warning: "+errReposMoved.Error()+"\n") {
+		t.Errorf("%d tries, want %d and the reason:\n%s%s", tries, reposMoveTries, out, errOut)
+	}
+	if got, gerr := rig.text(t, legacyReposKey); gerr != nil || got != testProjectLayer {
+		t.Errorf("the old object was deleted (%v):\n%s", gerr, got)
+	}
+}
+
+// A publish to the new key between its read and the copy: other settings keep
+// both objects, the same ones finish the move.
+func TestUpdateConcurrentPublishToTheNewKeyIsCompared(t *testing.T) {
+	for _, c := range []struct {
+		name, published string
+		keepsOld        bool
+	}{
+		{"other settings", layerWithRigor("critical"), true},
+		{"the same settings", testProjectLayer, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			newLayerRig(t, "")
+			fakeTerminal(t)
+			rig, _ := legacyOnGCS(t)
+			prev := reposMoveBeforeCopy
+			reposMoveBeforeCopy = func() {
+				if _, err := rig.b.Create(context.Background(), config.ReposKey, []byte(c.published), "application/yaml"); err != nil {
+					t.Error(err)
+				}
+			}
+			t.Cleanup(func() { reposMoveBeforeCopy = prev })
+			out, errOut, err := executeStdin(t, "", "update")
+			if err != nil {
+				t.Fatalf("update: %v\n%s%s", err, out, errOut)
+			}
+			if got, _ := rig.text(t, config.ReposKey); got != c.published {
+				t.Errorf("the concurrent publish was replaced:\n%s", got)
+			}
+			if _, gerr := rig.text(t, legacyReposKey); (gerr == nil) != c.keepsOld {
+				t.Errorf("the old object is kept: %v, want %v", gerr == nil, c.keepsOld)
+			}
+			if named := strings.Contains(out+errOut, "project-repos.yaml differs from project-layer.yaml"); named != c.keepsOld {
+				t.Errorf("the difference is named: %v, want %v:\n%s%s", named, c.keepsOld, out, errOut)
+			}
+		})
+	}
+}
+
+// Another update that finishes the whole move first is not a failure of this one.
+func TestUpdateMoveFinishedByAnotherUpdateIsNoFailure(t *testing.T) {
+	newLayerRig(t, "")
+	fakeTerminal(t)
+	rig, _ := legacyOnGCS(t)
+	prev := reposMoveBeforeCopy
+	reposMoveBeforeCopy = func() {
+		ctx := context.Background()
+		if _, err := rig.b.Create(ctx, config.ReposKey, []byte(testProjectLayer), "application/yaml"); err != nil {
+			t.Error(err)
+		}
+		if err := rig.b.Delete(ctx, legacyReposKey); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { reposMoveBeforeCopy = prev })
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	if strings.Contains(out+errOut, "was not moved") {
+		t.Errorf("a finished move is told as a failure:\n%s%s", out, errOut)
+	}
+	if got, _ := rig.text(t, config.ReposKey); got != testProjectLayer {
+		t.Errorf("the moved settings changed:\n%s", got)
 	}
 }
 

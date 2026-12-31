@@ -32,8 +32,6 @@ import (
 // published layer changed in between):
 //   - the layer that applies (info);
 //   - whether the repository's last run used it;
-//   - whether the repository's copy, which the daily check and Cloud Build
-//     read, is current;
 //   - whether each workflow's image was built from the image settings it
 //     resolves to now, and whether a workflow the project's image catalog
 //     gives its image to runs an entry that has been built — judged against
@@ -74,7 +72,7 @@ func doctorLayerChecks(ctx context.Context, lc *localcfg.Config, root string, rf
 	// the same guard every other consumer of it in this package applies
 	// (checkoutOriginAt, repoKnown): otherwise a spoofed .git/config could
 	// make doctor compute another repository's slug and show its
-	// layer-drift, copy-staleness and image-config state here.
+	// layer-drift and image-config state here.
 	oi, ok := readOrigin(ctx, root)
 	if !ok || oi.Rewritten {
 		return append(out, localFileChecks(lc, rf)...)
@@ -91,7 +89,6 @@ func doctorLayerChecks(ctx context.Context, lc *localcfg.Config, root string, rf
 	defer env.Close() // closes b, and env.records if recordBucket opened one
 	out = append(out, localFileChecks(lc, rf)...)
 	out = append(out, layerDrift(ctx, b, slug, l)...)
-	out = append(out, layerCopyCheck(ctx, b, slug, l)...)
 	if rb, err := env.recordBucket(ctx); err == nil {
 		// The catalog the deploy-time job spec is computed against and the
 		// launcher judges the deployed job's image by: this checkout's config
@@ -492,23 +489,6 @@ func layerDrift(ctx context.Context, b *blobx.Bucket, slug string, l *config.Pro
 		return []doctorCheck{{ID: "project-layer-drift", Severity: "info",
 			Problem: fmt.Sprintf("the last run %s used project layer generation %s (sha256 %s); the published one is sha256 %s", id, gen, pluginwire.Printable(shortSHA(pl.SHA256)), shortSHA(l.SHA256)),
 			Fix:     "nothing, if the change was meant: the next run uses the published layer"}}
-	}
-	return nil
-}
-
-// layerCopyCheck compares the repository's copy with the published layer.
-func layerCopyCheck(ctx context.Context, b *blobx.Bucket, slug string, l *config.ProjectRepos) []doctorCheck {
-	const fix = "run fugaro update"
-	sum, err := reposCopySum(ctx, b, slug)
-	switch {
-	case errors.Is(err, blobx.ErrNotExist):
-		return []doctorCheck{{ID: "project-layer-copy", Severity: "warning",
-			Problem: "the repository has no copy of the project layer (" + config.ReposCopyKey(slug) + "), so its daily image check and its image builds resolve without it", Fix: fix}}
-	case err != nil:
-		return nil
-	case sum != l.SHA256:
-		return []doctorCheck{{ID: "project-layer-copy", Severity: "warning",
-			Problem: fmt.Sprintf("the repository's copy of the project layer (sha256 %s) is not the published one (%s): its daily image check resolves against the old one", shortSHA(sum), shortSHA(l.SHA256)), Fix: fix}}
 	}
 	return nil
 }

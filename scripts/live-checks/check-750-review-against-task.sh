@@ -797,7 +797,7 @@ step_installation() {
     stop "fugaro doctor --json did not answer (exit ${status}), so this run cannot tell which installation it is looking at. Run it yourself and fix what it reports: the check needs your own credentials and a local config for the installation"
   fi
   local answer name
-  answer=$(reader doctor "$SCRATCH/doctor.out") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
+  answer=$(trap exit ERR; reader doctor "$SCRATCH/doctor.out") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
   name=$(field_of name "$answer")
   PROJECT=$(field_of project "$answer")
   REGION=$(field_of region "$answer")
@@ -879,7 +879,7 @@ step_pr_opened() {
     stop "the rows of pull request ${PR} could not be read: $(reader err "$SCRATCH/prrows.err" | sed -n 's/^line=//p' | head -n 1)"
   fi
   local answer count
-  answer=$(reader rows "$SCRATCH/prrows.out" "$PR") || stop "the answer to fugaro runs ls --pr --json is not the document this check reads (is this fugaro too old to print --json?)"
+  answer=$(trap exit ERR; reader rows "$SCRATCH/prrows.out" "$PR") || stop "the answer to fugaro runs ls --pr --json is not the document this check reads (is this fugaro too old to print --json?)"
   count=$(field_of count "$answer")
   CANDIDATES=$count
   case "$count" in
@@ -1098,7 +1098,7 @@ step_unmet() {
     return 0
   fi
   local answer verdict issues unmet severity
-  answer=$(reader artifact "$SCRATCH/unmet.show.out") || stop "the artifact of ${REVIEW_REF} is not the document this check reads"
+  answer=$(trap exit ERR; reader artifact "$SCRATCH/unmet.show.out") || stop "the artifact of ${REVIEW_REF} is not the document this check reads"
   verdict=$(field_of verdict "$answer")
   issues=$(field_of issues "$answer")
   unmet=$(field_of unmet "$answer")

@@ -868,10 +868,9 @@ func TestDocsProjectWorkflowSecretsReachIsSaidWhereAPersonMeetsIt(t *testing.T) 
 			"A repository's own copy of a workflow secret is ignored, as every other repository-level secret is (D2313)",
 			// And the clauses that stopped being true, corrected in place: a
 			// workflow's own `secrets:` is a project secret now (IS4, IS11),
-			// and the shared class's run carries none at all (D3335).
+			// and every run fetches one by name.
 			"`workflows.<n>.secrets` **can** be shared this way, through the operator's own `workflow_secrets.<name>` entry",
-			"A **shared project job** never mounts one at all",
-			"a **shared project job's run carries no workflow secret** at all, because the fetch refuses that caller class whole (D3335)",
+			"No job-shape job mounts a secret: its run fetches a workflow secret from the credentials service by name, and only for a repository the project's record admits.",
 			"A workflow's own `secrets:` entry is a project secret too",
 		}, []string{
 			// The sentences the feature made false. A security page is where

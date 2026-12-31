@@ -662,7 +662,7 @@ rtdb_get() { # rtdb_get PATH OUTFILE [IMPERSONATE]
     printf '000'
     return 0
   fi
-  code=$(curl -sS -o "$2" -w '%{http_code}' --max-time 20 \
+  code=$(trap exit ERR; curl -sS -o "$2" -w '%{http_code}' --max-time 20 \
     -H "Authorization: Bearer ${tok}" -H 'Accept: application/json' \
     "${RTDB%/}/${1}.json" 2>/dev/null) || code=000
   printf '%s' "${code:-000}"
@@ -1371,7 +1371,7 @@ step_attack_replay() {
   fi
   say "reading the run's job ${RUN_JOB} as the second launcher ${SECOND}"
   local ticket
-  if ! ticket=$(ticket_as_second "$RUN_JOB" replay); then
+  if ! ticket=$(trap exit ERR; ticket_as_second "$RUN_JOB" replay); then
     fact attack-replay FAIL "the second launcher ${SECOND} could not read the run's ticket out of its job ${RUN_JOB}: gcloud batch jobs describe --impersonate-service-account=${SECOND} --format=json either answered nothing — the impersonation is not allowed from your account (roles/iam.serviceAccountTokenCreator on ${SECOND}), or the job is not there — or the document it answered carries no ${TICKET_ENV} the second launcher could take. The reading this attack is about is the second launcher's OWN read of the ticket: replaying the launcher's reading of it would claim the second launcher could see it without measuring that, so this row is NOT measured"
     return 0
   fi
@@ -1473,7 +1473,7 @@ step_attack_rename() {
   local waited=0 tick="$QUEUE_POLL" state="" ticket=""
   [ "$tick" -gt 0 ] || tick=1
   while :; do
-    if ticket=$(ticket_as_second "$RENAME_JOB" queued); then
+    if ticket=$(trap exit ERR; ticket_as_second "$RENAME_JOB" queued); then
       state=$(job_fact "$SCRATCH/queued-job-facts" state)
       RENAME_UID=$(job_fact "$SCRATCH/queued-job-facts" uid)
       break

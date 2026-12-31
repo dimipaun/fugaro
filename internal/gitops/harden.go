@@ -34,6 +34,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 
 	"github.com/dimipaun/fugaro/internal/procgroup"
 	"github.com/dimipaun/fugaro/internal/toolpath"
@@ -68,6 +69,35 @@ func (r *Repo) CheckConfig(ctx context.Context) error {
 // Command returns git with args in r, under env. Every git the runner runs on a
 // checkout is built here.
 func (r *Repo) Command(ctx context.Context, env []string, args ...string) (*exec.Cmd, error) {
+	cmd, err := r.command(ctx, env, args...)
+	if err == nil && subcommand(args) == "fetch" {
+		// Killed outright, a fetch leaves .git/shallow.lock, which fails every
+		// later one. WaitDelay kills one that does not stop.
+		cmd.WaitDelay = gitWaitDelay
+		cmd.Cancel = func() error {
+			if cmd.Process.Signal(syscall.SIGTERM) != nil {
+				return cmd.Process.Kill() // Windows has no SIGTERM
+			}
+			return nil
+		}
+	}
+	return cmd, err
+}
+
+// subcommand is the git command args name, after git's own options.
+func subcommand(args []string) string {
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "-c" || args[i] == "-C":
+			i++
+		case !strings.HasPrefix(args[i], "-"):
+			return args[i]
+		}
+	}
+	return ""
+}
+
+func (r *Repo) command(ctx context.Context, env []string, args ...string) (*exec.Cmd, error) {
 	if !hardened.Load() {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir, cmd.Env = r.Dir, env

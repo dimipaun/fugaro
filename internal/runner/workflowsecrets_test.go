@@ -32,7 +32,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -230,10 +229,10 @@ const (
 )
 
 // newSecretsRoute is the shipped workflow-secrets route (B3.2, IS1) over one
-// service's two tables: the record `fugaro update` writes (version 1: the
-// variable, read out of the container the record names) and the project record
-// `fugaro secrets allow` writes (version 2: the logical name, read out of the
-// grammar's own container, and only for a repository the record admits).
+// service's two tables: the repository's own file (version 1: the variable,
+// under the name the file declares it by) and the project record `fugaro secrets
+// allow` writes (the logical name, read out of the grammar's own container, and
+// only for a repository the record admits).
 //
 // Everything a deployment wires is wired here, and every reader the route does
 // not need for these two answers is a production-shaped store over the fake
@@ -249,18 +248,18 @@ func newSecretsRoute(t *testing.T, svc *secretsService) http.Handler {
 		t.Fatalf("the fake database's client: %v", err)
 	}
 	srv, err := credsvc.NewServer(credsvc.Config{
-		Auth:            secretsRouteVerifier{},
-		Bundles:         &credsvc.BundleLoader{Source: secretsRouteSource{svc: svc}},
-		Policy:          secretsRoutePolicy{},
-		State:           &creds.RTDBStore{DB: client},
-		Kills:           secretsRouteKills{},
-		DB:              client,
-		Probes:          client,
-		Slips:           &creds.RTDBStore{DB: client},
-		WorkflowSecrets: secretsRouteRecords{svc: svc},
-		ProjectSecrets:  secretsRouteProjectRecord{svc: svc},
-		AuditLog:        slog.NewJSONHandler(io.Discard, nil),
-		Log:             slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Auth:           secretsRouteVerifier{},
+		Bundles:        &credsvc.BundleLoader{Source: secretsRouteSource{svc: svc}},
+		Policy:         secretsRoutePolicy{},
+		State:          &creds.RTDBStore{DB: client},
+		Kills:          secretsRouteKills{},
+		DB:             client,
+		Probes:         client,
+		Slips:          &creds.RTDBStore{DB: client},
+		RepoFiles:      secretsRouteFiles{svc: svc},
+		ProjectSecrets: secretsRouteProjectRecord{svc: svc},
+		AuditLog:       slog.NewJSONHandler(io.Discard, nil),
+		Log:            slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
 		t.Fatalf("the workflow-secrets route would not start: %v", err)
@@ -330,35 +329,28 @@ type secretsRouteKills struct{}
 
 func (secretsRouteKills) Stop(context.Context, string) (bool, string, error) { return false, "", nil }
 
-// secretsRouteRecords is version 1's record for the fixture's repository: one
-// workflow, its declared variables, and the container each is read from. The
-// container of a variable is the variable itself, which is a secret ID the
-// grammar admits -- the point here is which variable is served which value, not
-// which ID an installation happens to derive.
-type secretsRouteRecords struct{ svc *secretsService }
+// secretsRouteFiles is the repository's own fugaro.yaml at its default branch,
+// which version 1 reads: each variable of envs, declared under a name of its own
+// that the run's checkout does not use.
+type secretsRouteFiles struct{ svc *secretsService }
 
-func (r secretsRouteRecords) Read(_ context.Context, slug string) (creds.WorkflowSecrets, bool, error) {
+func (r secretsRouteFiles) Read(context.Context, credsvc.RepoFileQuery) ([]byte, error) {
 	r.svc.mu.Lock()
 	defer r.svc.mu.Unlock()
-	if slug != repoSlug {
-		return creds.WorkflowSecrets{}, false, nil
-	}
-	var rows []creds.WorkflowSecret
+	doc := "workflows:\n  app:\n    secrets:\n"
 	for env := range r.svc.envs {
-		rows = append(rows, creds.WorkflowSecret{Env: env, ID: env})
+		doc += "      - { name: " + envSecretName(env) + ", env: " + env + " }\n"
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Env < rows[j].Env })
-	if len(rows) == 0 {
-		return creds.WorkflowSecrets{}, false, nil
-	}
-	return creds.WorkflowSecrets{
-		Version:   creds.WorkflowSecretsVersion,
-		Workflows: map[string][]creds.WorkflowSecret{"app": rows},
-	}, true, nil
+	return []byte(doc), nil
 }
 
-// secretsRouteProjectRecord is version 2's record: every name the service was
-// seeded with, admitted to the fixture's repository and to no other. A name the
+// envSecretName is the logical name secretsRouteFiles declares a variable under.
+func envSecretName(env string) string {
+	return "by-variable-" + strings.ToLower(strings.ReplaceAll(env, "_", "-"))
+}
+
+// secretsRouteProjectRecord is the project record: every name the service was
+// seeded with and every name its file declares, admitted to the fixture's repository and to no other. A name the
 // tables do not hold is absent, which is the refusal the runner falls back to
 // version 1 on -- and a record with no name at all is present and admits
 // nobody rather than being absent, because an installation whose owner has
@@ -371,6 +363,9 @@ func (r secretsRouteProjectRecord) Read(context.Context) (creds.ProjectSecrets, 
 	rules := map[string]creds.ProjectSecretRule{}
 	for name := range r.svc.names {
 		rules[name] = creds.ProjectSecretRule{Repos: []string{secretsProjectOwner}}
+	}
+	for env := range r.svc.envs {
+		rules[envSecretName(env)] = creds.ProjectSecretRule{Repos: []string{secretsProjectOwner}}
 	}
 	return creds.ProjectSecrets{Version: creds.ProjectSecretsVersion, Secrets: rules}, true, nil
 }
@@ -387,11 +382,13 @@ func (secretsRouteSource) Latest(context.Context) ([]byte, error) { return []byt
 func (s secretsRouteSource) Value(_ context.Context, secretID string) (string, bool, error) {
 	s.svc.mu.Lock()
 	defer s.svc.mu.Unlock()
-	if name, isProject := strings.CutPrefix(secretID, "fugaro_p_"); isProject {
-		value, found := s.svc.names[name]
-		return value, found, nil
+	name := strings.TrimPrefix(secretID, "fugaro_p_")
+	for env, value := range s.svc.envs {
+		if envSecretName(env) == name {
+			return value, true, nil
+		}
 	}
-	value, found := s.svc.envs[secretID]
+	value, found := s.svc.names[name]
 	return value, found, nil
 }
 
@@ -1035,8 +1032,8 @@ func TestFetchWorkflowSecretsSendsName(t *testing.T) {
 
 // TestNoV2WhileRepoSecretsOn: version 2 rests on D2313, so while the door that
 // ruling keeps is open -- config.RepoSecretsOff false, which is a repository
-// reading its own copy again -- the fetch asks the way it always has and
-// version 2 is never sent (G9, F24). Reversing D2313 is meant to be a visible
+// reading its own copy again -- the fetch asks by variable alone and version 2
+// is never sent (G9, F24). The service refuses that call too, so the run halts. Reversing D2313 is meant to be a visible
 // change, and this is the wire half of the visibility.
 //
 // Hand mutation this fails on: sending version 2 whatever the door says (the
@@ -1047,16 +1044,8 @@ func TestNoV2WhileRepoSecretsOn(t *testing.T) {
 	svc := &secretsService{envs: map[string]string{secretEnvVar: fetchedSecretValue}}
 	b := secretsRun(t, "  first_line_review: off\n", nil, svc)
 
-	var seen string
-	rec, err := b.run(t,
-		func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
-			seen = envValue(req.Env, secretEnvVar)
-			return implement("feature")(t, ctx, req)
-		},
-		review("ship", 0))
-	mustReady(t, rec, err)
-	if seen != fetchedSecretValue {
-		t.Errorf("the agent's environment carries %s=%q, want the value the service answered", secretEnvVar, seen)
+	if _, err := b.run(t); err == nil || !strings.Contains(err.Error(), credsvc.ErrorWorkflowSecretsOff) {
+		t.Fatalf("err = %v, want the service's %s", err, credsvc.ErrorWorkflowSecretsOff)
 	}
 	calls := svc.callsOf()
 	if len(calls) != 1 {
@@ -1071,18 +1060,15 @@ func TestNoV2WhileRepoSecretsOn(t *testing.T) {
 }
 
 // TestFallsBackToV1WhenNotInRecord: version 2's "this name is not in the project
-// record" (credsvc.ErrorWorkflowSecretNotAllowed) is the same answer a record
-// that does not hold the name YET gives, and every repository S3 already serves
-// is in exactly that state until update copies its names (D3325, D3328): the
-// runner asks version 1 for the same variable, which is the record that
-// repository is on today, and the run starts with the value.
+// record" (credsvc.ErrorWorkflowSecretNotAllowed) is followed by version 1's
+// question for the same variable: the repository's default branch may declare it
+// under another name, one the record admits, and the run starts with that value.
 //
 // It is the ONE refusal with a fallback (contract.md): every other one is the
 // service's decision, and TestServiceDownHaltsTheRunBeforeTheAgent pins that
 // those stop the run on the first answer.
 func TestFallsBackToV1WhenNotInRecord(t *testing.T) {
-	// The name is not in the record and the variable is: the state of every
-	// repository whose names update has not copied yet.
+	// The run's own name is not in the record; the file's name for the variable is.
 	svc := &secretsService{envs: map[string]string{secretEnvVar: fetchedSecretValue}}
 	b := secretsRun(t, "  first_line_review: off\n", nil, svc)
 

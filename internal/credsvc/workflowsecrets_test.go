@@ -11,12 +11,12 @@ package credsvc
 // does not (workflowOf, F16, RS6), and never a header — and never to a review,
 // shared, launcher or person caller.
 //
-// The three reads the route makes are stood in for and nowhere else: the record
-// (fakeWorkflowRecords), the containers (the fixture's dynReader, which is what
+// The reads the route makes are stood in for and nowhere else: the repository's
+// file (fakeRepoFiles), the project record (fakeProjectRecords), the containers (the fixture's dynReader, which is what
 // the deployment's Secret Manager client is behind) and the job accounts (the
 // fixture's own rows, one per (repository, workflow)). Nothing in this file is
 // a credential: the two values are built at run time by fakeCred (Convention
-// 2), and every container name is a NAME the record holds.
+// 2), and every container name is a NAME.
 
 import (
 	"context"
@@ -42,23 +42,26 @@ import (
 
 // The two workflows of the fixture's own repository, and the two variables
 // their jobs declare. Two workflows of ONE repository is what makes G19's "and
-// that workflow" a test rather than a claim: the record holds both, one job is
+// that workflow" a test rather than a claim: the file declares both, one job is
 // the fixture's own and the other is its sibling's, and each is served its own.
 const (
 	testWorkflow      = "implement"
 	testOtherWorkflow = "review-fix"
 )
 
-// The variables the two workflows declare, and the containers their values live
-// in. A container is a Secret Manager secret ID — a NAME, never a value — which
-// is why these are spelled out here and no fixture holds anything
+// The variables the two workflows declare, the logical names they declare them
+// under, and the containers those names build. A container is a Secret Manager
+// secret ID — a NAME, never a value — which is why these are spelled out here and no fixture holds anything
 // secret-shaped.
 const (
 	testWorkflowEnv            = "DEPLOY_TOKEN"
 	testOtherWorkflowEnv       = "REVIEW_TOKEN"
-	testWorkflowContainer      = "aurora-implement-deploy"
-	testOtherWorkflowContainer = "aurora-review-fix-token"
-	testOtherRepoContainer     = "borealis-implement-deploy"
+	testWorkflowName           = "implement-deploy"
+	testOtherWorkflowName      = "review-fix-token"
+	testOtherRepoName          = "borealis-deploy"
+	testWorkflowContainer      = "fugaro_p_" + testWorkflowName
+	testOtherWorkflowContainer = "fugaro_p_" + testOtherWorkflowName
+	testOtherRepoContainer     = "fugaro_p_" + testOtherRepoName
 )
 
 // The project-shared side of the fixture (IS1): the logical name a version-2
@@ -74,26 +77,6 @@ const (
 	// branch from a read of any other ref.
 	testOtherName = "other-token"
 )
-
-// fakeWorkflowRecords is the record reader the fixture serves: a map of slug to
-// record, so a test can leave a repository unrecorded or make the read fail
-// with no database at all.
-type fakeWorkflowRecords struct {
-	recs map[string]creds.WorkflowSecrets
-	err  error
-	// reads is every slug this reader was asked for, in order, which is what
-	// makes "a refused caller reads no record" a fact and not an inference.
-	reads []string
-}
-
-func (f *fakeWorkflowRecords) Read(_ context.Context, slug string) (creds.WorkflowSecrets, bool, error) {
-	f.reads = append(f.reads, slug)
-	if f.err != nil {
-		return creds.WorkflowSecrets{}, false, f.err
-	}
-	rec, ok := f.recs[slug]
-	return rec, ok, nil
-}
 
 // fakeProjectRecords is the project record (IS3's codec) the fixture serves: one
 // document for the installation, and a read counter rather than a list of names,
@@ -127,24 +110,11 @@ func projectRecord(repos ...string) creds.ProjectSecrets {
 	}
 }
 
-// workflowRecord is the record `fugaro update` writes for one repository (B3.1,
-// creds.PutWorkflowSecrets): both workflows, each with its one secret, and no
-// value anywhere (G18).
-func workflowRecord() creds.WorkflowSecrets {
-	return creds.WorkflowSecrets{
-		Version: creds.WorkflowSecretsVersion,
-		Workflows: map[string][]creds.WorkflowSecret{
-			testWorkflow:      {{Env: testWorkflowEnv, ID: testWorkflowContainer}},
-			testOtherWorkflow: {{Env: testOtherWorkflowEnv, ID: testOtherWorkflowContainer}},
-		},
-	}
-}
-
 // fakeRepoFiles is the code host, stood in for (UO7, D3459): what a repository's
 // own fugaro.yaml holds at its default branch, and what a read at any OTHER ref
 // answers with. It is a fake of the SEAM and not of GitHub: what this file's
 // tests hold is which repository, which file and which ref the service asks for,
-// and that a file which cannot be read is a refusal rather than the record.
+// and that a file which cannot be read is a refusal.
 type fakeRepoFiles struct {
 	// yaml is the default branch's fugaro.yaml, by the canonical repository name
 	// the read names. A repository not in the map is one whose file is not
@@ -154,9 +124,7 @@ type fakeRepoFiles struct {
 	// test that let the service name the run's own branch would be served this
 	// file instead of the repository's.
 	refYAML []byte
-	// unreachable makes every read answer the code host not answering, which is
-	// the one answer the record is a fallback for (D3459) — and the state every
-	// test that is not about the file read is in.
+	// unreachable makes every read answer the code host not answering.
 	unreachable bool
 	// err is any other failure a read answers with: a file that is not there, a
 	// host that refused the credential.
@@ -185,26 +153,36 @@ func (f *fakeRepoFiles) Read(_ context.Context, q RepoFileQuery) ([]byte, error)
 	return data, nil
 }
 
+// repos is the repository of every read, in order.
+func (f *fakeRepoFiles) repos() []string {
+	var out []string
+	for _, q := range f.reads {
+		out = append(out, q.Repo)
+	}
+	return out
+}
+
 // repoYAML is a repository's own fugaro.yaml as these tests write it: one
 // workflow and the secrets it declares, in the spelling config.RepoOf reads. The
 // file carries the logical NAME and the variable a job mounts it under, and
 // never a value (G18).
 func repoYAML(workflow, env, name string) []byte {
-	return []byte("workflows:\n  " + workflow + ":\n    secrets:\n      - name: " + name + "\n        env: " + env + "\n")
+	return []byte("workflows:\n" + workflowYAML(workflow, env, name))
 }
 
-// workflowReads is the three things this route reads, stood in for: the record,
-// the container reader and the two values. It is separate from workflowFixture
+func workflowYAML(workflow, env, name string) string {
+	return "  " + workflow + ":\n    secrets:\n      - name: " + name + "\n        env: " + env + "\n"
+}
+
+// workflowReads is what this route reads, stood in for: the repository's file,
+// the project record, the container reader and the values. It is separate from workflowFixture
 // because two of the class tests wire it into a fixture of ANOTHER class — a
 // shared caller's and a review caller's, whose auth and pairing are their own —
 // and the route's own reads are the same object there.
 type workflowReads struct {
-	records *fakeWorkflowRecords
-	dyn     *dynReader
+	dyn *dynReader
 	// files is the code host the repository's own fugaro.yaml is read through
-	// (UO7, D3459), unreachable until a test says otherwise: the record below is
-	// then the fallback every test that is not about the file read is served
-	// from, exactly as it was before this route read a file at all.
+	// (UO7, D3459).
 	files *fakeRepoFiles
 	// projects is the project record a version-2 call is admitted by (IS1), and
 	// sharedValue is what the project's own container holds. The two are on this
@@ -220,21 +198,20 @@ type workflowReads struct {
 	otherValue string
 }
 
-// newWorkflowReads is the record, the containers and the values for one test:
-// the fixture's repository and a second one are both recorded, and the second
-// repository's `implement` workflow names a container of its own — so "another
-// repository's job is served its own record" is a distinguishable answer.
+// newWorkflowReads is the files, the record, the containers and the values for
+// one test: the fixture's repository and a second one each hold a file, and the
+// second repository's `implement` workflow declares a name of its own — so
+// "another repository's job is served its own secret" is a distinguishable answer.
 //
 // The project side is seeded the way `fugaro secrets shared set` and `secrets
-// allow` leave an installation: one name, its value in the grammar's own
-// container, that container MARKED (F18, G2), and the fixture's repository
-// admitted to the name.
+// allow` leave an installation: each name's value in the grammar's own
+// container, that container MARKED (F18, G2), and each repository admitted to
+// its own names.
 func newWorkflowReads(t *testing.T) *workflowReads {
 	t.Helper()
 	r := &workflowReads{
-		records:     &fakeWorkflowRecords{},
 		dyn:         &dynReader{values: map[string]string{}, marked: map[string]bool{}},
-		files:       &fakeRepoFiles{unreachable: true},
+		files:       &fakeRepoFiles{},
 		projects:    &fakeProjectRecords{rec: projectRecord(testRepoPath), found: true},
 		value:       fakeCred(t, "workflow-secret"),
 		otherValue:  fakeCred(t, "other-workflow-secret"),
@@ -244,12 +221,15 @@ func newWorkflowReads(t *testing.T) *workflowReads {
 	r.dyn.values[testOtherWorkflowContainer] = r.otherValue
 	r.dyn.values[testOtherRepoContainer] = r.otherValue
 	r.dyn.values[testSharedContainer] = r.sharedValue
-	r.dyn.marked[testSharedContainer] = true
-	other := workflowRecord()
-	other.Workflows[testWorkflow] = []creds.WorkflowSecret{{Env: testWorkflowEnv, ID: testOtherRepoContainer}}
-	r.records.recs = map[string]creds.WorkflowSecrets{
-		testSlug(t, testRepoPath):      workflowRecord(),
-		testSlug(t, testOtherRepoPath): other,
+	for container := range r.dyn.values {
+		r.dyn.marked[container] = true
+	}
+	r.projects.rec.Secrets[testWorkflowName] = creds.ProjectSecretRule{Repos: []string{testRepoPath}}
+	r.projects.rec.Secrets[testOtherWorkflowName] = creds.ProjectSecretRule{Repos: []string{testRepoPath}}
+	r.projects.rec.Secrets[testOtherRepoName] = creds.ProjectSecretRule{Repos: []string{testOtherRepoPath}}
+	r.files.yaml = map[string][]byte{
+		testRepo:      append(repoYAML(testWorkflow, testWorkflowEnv, testWorkflowName), workflowYAML(testOtherWorkflow, testOtherWorkflowEnv, testOtherWorkflowName)...),
+		testOtherRepo: repoYAML(testWorkflow, testWorkflowEnv, testOtherRepoName),
 	}
 	return r
 }
@@ -258,7 +238,6 @@ func newWorkflowReads(t *testing.T) *workflowReads {
 // build: the shared and review fixtures' own auth and pairing are theirs, and
 // what they are missing is exactly this.
 func (r *workflowReads) wire(_ *svc, cfg *Config) {
-	cfg.WorkflowSecrets = r.records
 	cfg.ProjectSecrets = r.projects
 	cfg.RepoFiles = r.files
 	cfg.Bundles = &BundleLoader{Source: r.dyn}
@@ -325,8 +304,7 @@ func workflowBodyV2(name string) string { return `{"name":"` + name + `","versio
 // carries (UO7, D3459). The App ID is the one thing a caller supplies to a GitHub
 // App mint and it is not a secret (githubread.go), and it is what the service
 // signs the read of the repository's own fugaro.yaml as: without it a GitHub
-// repository's file cannot be read at all, which is a refused request and never
-// the record.
+// repository's file cannot be read at all, which is a refused request.
 func workflowBodyApp(env, appID string) string {
 	return `{"env":"` + env + `","app_id":"` + appID + `"}`
 }
@@ -494,12 +472,12 @@ func auditCount(t *testing.T, buf *logBuf) int {
 // refusals are made on a fixture of another class — a shared caller's and a
 // review caller's, whose auth and pairing are their own.
 //
-// The records the call read are given rather than assumed, because they are the
-// one thing that differs between the refusals: a caller refused before the
-// pairing reads none, one refused by the route's own gate reads none either, and
-// one refused for the variable it named has read the record by then — which is
-// how far the fail-closed order lets it get. Omitted, no record was read.
-func assertRefused(t *testing.T, who string, resp *http.Response, body []byte, s *svc, reads *workflowReads, wantLines int, wantType string, wantRecords ...string) {
+// The repositories whose file the call read are given rather than assumed,
+// because they are the one thing that differs between the refusals: a caller
+// refused before the pairing or by the route's own gate reads none, and one
+// refused for the variable it named has read its own file by then — which is how
+// far the fail-closed order lets it get. Omitted, no file was read.
+func assertRefused(t *testing.T, who string, resp *http.Response, body []byte, s *svc, reads *workflowReads, wantLines int, wantType string, wantFiles ...string) {
 	t.Helper()
 	if resp.StatusCode == http.StatusOK {
 		t.Fatalf("%s was served a workflow secret: %s", who, body)
@@ -507,8 +485,8 @@ func assertRefused(t *testing.T, who string, resp *http.Response, body []byte, s
 	if e := refusal(t, resp.StatusCode, body); e.Error != wantType {
 		t.Errorf("%s was refused %q, want %q", who, e.Error, wantType)
 	}
-	if !slices.Equal(reads.records.reads, wantRecords) {
-		t.Errorf("%s read the records %v, want %v", who, reads.records.reads, wantRecords)
+	if got := reads.files.repos(); !slices.Equal(got, wantFiles) {
+		t.Errorf("%s read the files of %v, want %v", who, got, wantFiles)
 	}
 	if len(reads.dyn.reads) != 0 {
 		t.Errorf("%s caused a container to be read (%v); a refused caller is served no value", who, reads.dyn.reads)
@@ -572,16 +550,16 @@ func assertRefusedV2(t *testing.T, who string, resp *http.Response, body []byte,
 // The tests
 // ---------------------------------------------------------------------------
 
-// TestWorkflowSecretsServesTheRecordedSecretsOfTheCallersRepository is B3.2's
+// TestWorkflowSecretsServesTheDeclaredSecretOfTheCallersRepository is B3.2's
 // red step: before it the route did not exist, so a job asking for one of its
 // own repository's workflow secrets was answered the 404 of a path this service
 // does not serve.
 //
 // What the answer must be is the whole of the route in one call: the value the
-// RECORD named for the calling job's own workflow — read out of that container
+// FILE names for the calling job's own workflow — read out of that container
 // and no other — written no-store, and recorded as exactly one line naming the
 // container and no value (G18).
-func TestWorkflowSecretsServesTheRecordedSecretsOfTheCallersRepository(t *testing.T) {
+func TestWorkflowSecretsServesTheDeclaredSecretOfTheCallersRepository(t *testing.T) {
 	f := newWorkflowSvc(t)
 	resp, body := f.fetch(t, testWorkflowEnv)
 	if resp.StatusCode != http.StatusOK {
@@ -597,13 +575,13 @@ func TestWorkflowSecretsServesTheRecordedSecretsOfTheCallersRepository(t *testin
 	if ans.Env != testWorkflowEnv || ans.Value != f.value {
 		t.Errorf("the answer is %+v, want the variable the call named and the value its own workflow's container holds", ans)
 	}
-	// The record's entry decided the read: the container the caller's workflow
+	// The file's entry decided the read: the container the caller's workflow
 	// names, once, and not the sibling workflow's.
 	if want := []string{testWorkflowContainer}; !slices.Equal(f.dyn.reads, want) {
 		t.Errorf("the service read %v, want exactly %v", f.dyn.reads, want)
 	}
-	if want := []string{testSlug(t, testRepoPath)}; !slices.Equal(f.records.reads, want) {
-		t.Errorf("the service read the records %v, want exactly %v: the caller's own binding", f.records.reads, want)
+	if want := []string{testRepo}; !slices.Equal(f.files.repos(), want) {
+		t.Errorf("the service read the files of %v, want exactly %v: the caller's own binding", f.files.repos(), want)
 	}
 	line := f.onlyAuditLine(t)
 	if got := auditField(line, "purpose"); got != PurposeWorkflowSecret {
@@ -648,8 +626,8 @@ func TestWorkflowSecretsRefusesAnotherRepositorysWorkflow(t *testing.T) {
 	if want := []string{testOtherRepoContainer}; !slices.Equal(f.dyn.reads, want) {
 		t.Errorf("the service read %v, want exactly %v: the caller's OWN repository's container", f.dyn.reads, want)
 	}
-	if want := []string{otherSlug}; !slices.Equal(f.records.reads, want) {
-		t.Errorf("the service read the records %v, want exactly %v", f.records.reads, want)
+	if want := []string{testOtherRepo}; !slices.Equal(f.files.repos(), want) {
+		t.Errorf("the service read the files of %v, want exactly %v", f.files.repos(), want)
 	}
 }
 
@@ -658,14 +636,14 @@ func TestWorkflowSecretsRefusesAnotherRepositorysWorkflow(t *testing.T) {
 // sibling's.
 //
 // The run claims `implement` and asks for a variable the OTHER workflow
-// declares. The record holds that variable, under the other workflow's name, and
+// declares. The file holds that variable, under the other workflow's name, and
 // the answer is still a refusal: the workflow a call is served for is the
-// run's claim and the record is read under that name alone, with no fallback to
+// run's claim and the file is read under that name alone, with no fallback to
 // the repository's union of secrets.
 func TestWorkflowSecretsRefusesAnotherWorkflowOfTheSameRepository(t *testing.T) {
 	f := newWorkflowSvc(t)
 	resp, body := f.fetch(t, testOtherWorkflowEnv)
-	assertRefused(t, "a run asking for the other workflow's variable", resp, body, f.svc, f.workflowReads, 1, ErrorRequestRefused, testSlug(t, testRepoPath))
+	assertRefused(t, "a run asking for the other workflow's variable", resp, body, f.svc, f.workflowReads, 1, ErrorRequestRefused, testRepo)
 	if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, workflowSecretNoSuchEnv) {
 		t.Errorf("the refusal is %q, want the route's own no-such-variable sentence", e.Message)
 	}
@@ -678,7 +656,7 @@ func TestWorkflowSecretsRefusesAnotherWorkflowOfTheSameRepository(t *testing.T) 
 // The fixture's own job is the `implement` job of the fixture's repository and
 // the run claims `review-fix`, and the two workflows differ in the variable, the
 // container and the value — so which of the two answered is one comparison and
-// not a story about a record's shape. The account-keyed route answers both
+// not a story about a file's shape. The account-keyed route answers both
 // halves the other way round.
 func TestWorkflowSecretsFromClaims(t *testing.T) {
 	f := newWorkflowSvc(t)
@@ -698,12 +676,12 @@ func TestWorkflowSecretsFromClaims(t *testing.T) {
 	}
 	// The repository is still the run's own binding and not a claim's: the
 	// workflow moved the answer and nothing else did.
-	if want := []string{testSlug(t, testRepoPath)}; !slices.Equal(f.records.reads, want) {
-		t.Errorf("the service read the records %v, want exactly %v: the run's own repository", f.records.reads, want)
+	if want := []string{testRepo}; !slices.Equal(f.files.repos(), want) {
+		t.Errorf("the service read the files of %v, want exactly %v: the run's own repository", f.files.repos(), want)
 	}
 	assertNoValue(t, f.svc, f.workflowReads, nil)
 
-	// The row's workflow is NOT what answered: the record holds no variable of
+	// The row's workflow is NOT what answered: the file declares no variable of
 	// that name under the claimed workflow, so the call is refused rather than
 	// served the account's.
 	resp, body = f.fetch(t, testWorkflowEnv)
@@ -714,8 +692,8 @@ func TestWorkflowSecretsFromClaims(t *testing.T) {
 	if e.Error != ErrorRequestRefused || !strings.Contains(e.Message, workflowSecretNoSuchEnv) {
 		t.Errorf("the refusal is %+v, want the route's own no-such-variable sentence: the claim decided the workflow and not the account", e)
 	}
-	if want := []string{testSlug(t, testRepoPath), testSlug(t, testRepoPath)}; !slices.Equal(f.records.reads, want) {
-		t.Errorf("the service read the records %v, want %v: the run's own repository on both calls", f.records.reads, want)
+	if want := []string{testRepo, testRepo}; !slices.Equal(f.files.repos(), want) {
+		t.Errorf("the service read the files of %v, want %v: the run's own repository on both calls", f.files.repos(), want)
 	}
 	if want := []string{testOtherWorkflowContainer}; !slices.Equal(f.dyn.reads, want) {
 		t.Errorf("the service read %v, want only %v: the refusal above every container", f.dyn.reads, want)
@@ -740,7 +718,7 @@ func TestWorkflowSecretsIgnoresTheRunJobHeader(t *testing.T) {
 		t.Fatalf("the fixture's own claimed job name %q is not one this service would accept", claimed)
 	}
 	resp, body := fetchWorkflowSecrets(t, f.svc, testOtherWorkflowEnv, f.runToken(), f.jobToken(), claimed)
-	assertRefused(t, "a job claiming the sibling workflow's name", resp, body, f.svc, f.workflowReads, 1, ErrorRequestRefused, testSlug(t, testRepoPath))
+	assertRefused(t, "a job claiming the sibling workflow's name", resp, body, f.svc, f.workflowReads, 1, ErrorRequestRefused, testRepo)
 
 	resp, body = fetchWorkflowSecrets(t, f.svc, testWorkflowEnv, f.runToken(), f.jobToken(), claimed)
 	if resp.StatusCode != http.StatusOK {
@@ -798,18 +776,13 @@ func TestWorkflowSecretsRefusesAnEndedRun(t *testing.T) {
 
 // TestWorkflowSecretsFailedReadFailsClosed: every step of the route that cannot
 // answer is a typed refusal with no fallback, and there is no path from any of
-// them to a value the record did not name.
+// them to a value the file did not name.
 //
 // Each case is one way the route's own reads come up empty, and each is asserted
-// whole: the typed refusal, the record and the container read no further than
-// the step before, exactly one audit line, and no value anywhere. A service that
+// whole: the typed refusal, exactly one audit line, and no value anywhere. A service that
 // answered the bundle's value, an empty value or nothing at all would be serving
-// a credential this repository's own record does not name (D143, G19).
+// a credential the call did not name (D143, G19).
 func TestWorkflowSecretsFailedReadFailsClosed(t *testing.T) {
-	noWorkflow := creds.WorkflowSecrets{
-		Version:   creds.WorkflowSecretsVersion,
-		Workflows: map[string][]creds.WorkflowSecret{testOtherWorkflow: {{Env: testOtherWorkflowEnv, ID: testOtherWorkflowContainer}}},
-	}
 	cases := []struct {
 		name       string
 		extra      []func(*svc, *Config)
@@ -818,50 +791,45 @@ func TestWorkflowSecretsFailedReadFailsClosed(t *testing.T) {
 		wantStatus int
 		wantType   string
 		// wantCredential is what the audit line may name: the container only
-		// once the record has named it, which is why the last three cases carry
+		// once the name has built it, which is why the container cases carry
 		// it and every case above them does not.
 		wantCredential string
+		// wantMessage is the refusal's own cause.
+		wantMessage string
 	}{
 		{
-			name:       "no record reader at all",
-			extra:      []func(*svc, *Config){func(_ *svc, cfg *Config) { cfg.WorkflowSecrets = nil }},
-			env:        testWorkflowEnv,
-			wantStatus: StatusUnavailable,
-			wantType:   ErrorStateUnavailable,
+			name:        "no file reader at all",
+			extra:       []func(*svc, *Config){func(_ *svc, cfg *Config) { cfg.RepoFiles = nil }},
+			env:         testWorkflowEnv,
+			wantStatus:  StatusUnavailable,
+			wantType:    ErrorStateUnavailable,
+			wantMessage: workflowSecretNoReader,
 		},
 		{
-			name:       "no record for the repository",
-			after:      func(f *workflowFixture) { delete(f.records.recs, testSlug(t, testRepoPath)) },
-			env:        testWorkflowEnv,
-			wantStatus: StatusUnavailable,
-			wantType:   ErrorStateUnavailable,
+			name:        "the code host could not be reached",
+			after:       func(f *workflowFixture) { f.files.unreachable = true },
+			env:         testWorkflowEnv,
+			wantStatus:  StatusUnavailable,
+			wantType:    ErrorStateUnavailable,
+			wantMessage: workflowSecretHostUnreachable,
 		},
 		{
-			name:       "the record could not be read",
-			after:      func(f *workflowFixture) { f.records.err = errors.New("the record could not be read") },
-			env:        testWorkflowEnv,
-			wantStatus: StatusUnavailable,
-			wantType:   ErrorStateUnavailable,
+			name:        "the repository holds no file",
+			after:       func(f *workflowFixture) { delete(f.files.yaml, testRepo) },
+			env:         testWorkflowEnv,
+			wantStatus:  StatusUnavailable,
+			wantType:    ErrorStateUnavailable,
+			wantMessage: workflowSecretFileUnreadable,
 		},
 		{
-			name: "the record holds nothing for the calling job's workflow",
+			name: "the file declares no such workflow",
 			after: func(f *workflowFixture) {
-				f.records.recs[testSlug(t, testRepoPath)] = noWorkflow
+				f.files.yaml[testRepo] = repoYAML(testOtherWorkflow, testOtherWorkflowEnv, testOtherWorkflowName)
 			},
-			env:        testWorkflowEnv,
-			wantStatus: StatusUnavailable,
-			wantType:   ErrorStateUnavailable,
-		},
-		{
-			name: "the record's container is not a Secret Manager secret ID",
-			after: func(f *workflowFixture) {
-				rec := workflowRecord()
-				rec.Workflows[testWorkflow] = []creds.WorkflowSecret{{Env: testWorkflowEnv, ID: "aurora/../elsewhere"}}
-				f.records.recs[testSlug(t, testRepoPath)] = rec
-			},
-			env:        testWorkflowEnv,
-			wantStatus: StatusUnavailable,
-			wantType:   ErrorStateUnavailable,
+			env:         testWorkflowEnv,
+			wantStatus:  StatusUnavailable,
+			wantType:    ErrorStateUnavailable,
+			wantMessage: workflowSecretOtherWorkflow,
 		},
 		{
 			name:           "the service has no per-secret reader",
@@ -888,10 +856,11 @@ func TestWorkflowSecretsFailedReadFailsClosed(t *testing.T) {
 			wantCredential: testWorkflowContainer,
 		},
 		{
-			name:       "the call names a variable the record does not hold",
-			env:        "NOT_A_RECORDED_VARIABLE",
-			wantStatus: StatusRequestRefused,
-			wantType:   ErrorRequestRefused,
+			name:        "the call names a variable the file does not declare",
+			env:         "NOT_A_DECLARED_VARIABLE",
+			wantStatus:  StatusRequestRefused,
+			wantType:    ErrorRequestRefused,
+			wantMessage: workflowSecretNoSuchEnv,
 		},
 	}
 	for _, tc := range cases {
@@ -904,12 +873,11 @@ func TestWorkflowSecretsFailedReadFailsClosed(t *testing.T) {
 			if resp.StatusCode != tc.wantStatus {
 				t.Fatalf("the refusal is HTTP %d, want %d: %s", resp.StatusCode, tc.wantStatus, body)
 			}
-			if e := refusal(t, resp.StatusCode, body); e.Error != tc.wantType {
-				t.Errorf("the refusal is %q, want %q", e.Error, tc.wantType)
+			if e := refusal(t, resp.StatusCode, body); e.Error != tc.wantType || !strings.Contains(e.Message, tc.wantMessage) {
+				t.Errorf("the refusal is %+v, want %q with the message %q", e, tc.wantType, tc.wantMessage)
 			}
-			// One line, and it names the container only where the record had
-			// already named it — never a value, and never a container the
-			// record did not answer with.
+			// One line, and it names the container only where the name had
+			// already built it, and never a value.
 			line := f.onlyAuditLine(t)
 			if got := auditField(line, "purpose"); got != PurposeWorkflowSecret {
 				t.Errorf("the line's purpose = %q, want %q", got, PurposeWorkflowSecret)
@@ -977,22 +945,19 @@ func TestWorkflowSecretsOneAuditLinePerRefusal(t *testing.T) {
 		{"a body that is not JSON at all", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
 			return f.call(t, `not a body`)
 		}},
-		{"a variable the record does not hold", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
-			return f.fetch(t, "NOT_A_RECORDED_VARIABLE")
+		{"a variable the file does not declare", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
+			return f.fetch(t, "NOT_A_DECLARED_VARIABLE")
 		}},
-		{"a workflow the record holds nothing for", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
-			f.records.recs[testSlug(t, testRepoPath)] = creds.WorkflowSecrets{
-				Version:   creds.WorkflowSecretsVersion,
-				Workflows: map[string][]creds.WorkflowSecret{},
-			}
+		{"a workflow the file does not declare", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
+			f.files.yaml[testRepo] = repoYAML(testOtherWorkflow, testOtherWorkflowEnv, testOtherWorkflowName)
 			return f.fetch(t, testWorkflowEnv)
 		}},
-		{"a repository the record does not name", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
-			delete(f.records.recs, testSlug(t, testRepoPath))
+		{"a repository that holds no file", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
+			delete(f.files.yaml, testRepo)
 			return f.fetch(t, testWorkflowEnv)
 		}},
-		{"a record that could not be read", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
-			f.records.err = errors.New("the record could not be read")
+		{"a code host that could not be reached", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
+			f.files.unreachable = true
 			return f.fetch(t, testWorkflowEnv)
 		}},
 		{"a container that could not be read", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
@@ -1030,9 +995,8 @@ func TestWorkflowSecretsOneAuditLinePerRefusal(t *testing.T) {
 // `name` and `version` are fields this contract carries now, so a body that
 // names a secret, or that declares version 2, DECODES where it used to be
 // refused as an unknown field — and the route would then answer it as a
-// version-1 call, looking the variable up in a record that never held one. Both
-// are bodies version 1 never wrote, and the shape rule refuses them before any
-// record is read: exactly the answer the route gave when the fields did not
+// version-1 call. Both are bodies version 1 never wrote, and the shape rule
+// refuses them before any file is read: exactly the answer the route gave when the fields did not
 // exist yet.
 func TestWorkflowSecretsRefusesABodyOfAnotherVersion(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
@@ -1042,36 +1006,10 @@ func TestWorkflowSecretsRefusesABodyOfAnotherVersion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newWorkflowSvc(t)
 			resp, body := f.call(t, tc.body)
-			// No record read and no container touched: assertRefused holds both,
+			// No file read and no container touched: assertRefused holds both,
 			// which is what makes this the shape rule and not a lookup.
 			assertRefused(t, "a body of another version", resp, body, f.svc, f.workflowReads, 1, ErrorRequestRefused)
 		})
-	}
-}
-
-// TestWorkflowSecretsNoReaderRefusesEvenForARecordedRepository: a service with
-// no record reader is a deployment whose database client is not wired, and the
-// route refuses rather than serving nothing — the fail-closed answer and not an
-// empty one (G19).
-//
-// The real reader's nil-database branch is pinned here too: RTDBWorkflowSecrets
-// with no database answers as a FAILED read and not as an absent record, so an
-// operator sees one incident where a run sees one refusal.
-func TestWorkflowSecretsNoReaderRefusesEvenForARecordedRepository(t *testing.T) {
-	f := newWorkflowSvc(t, func(_ *svc, cfg *Config) { cfg.WorkflowSecrets = nil })
-	resp, body := f.fetch(t, testWorkflowEnv)
-	if resp.StatusCode != StatusUnavailable {
-		t.Fatalf("a service with no reader answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
-	}
-	if e := refusal(t, resp.StatusCode, body); e.Error != ErrorStateUnavailable {
-		t.Errorf("the refusal is %q, want %q", e.Error, ErrorStateUnavailable)
-	}
-	if len(f.dyn.reads) != 0 {
-		t.Errorf("a service with no record read %v; there is no container it could have named", f.dyn.reads)
-	}
-
-	if _, found, err := (RTDBWorkflowSecrets{}).Read(context.Background(), testSlug(t, testRepoPath)); err == nil || found {
-		t.Errorf("RTDBWorkflowSecrets with no database answered found=%t err=%v, want a failed read", found, err)
 	}
 }
 
@@ -1205,7 +1143,6 @@ func TestWorkflowSecretsV2RefusesAnUnlistedRepository(t *testing.T) {
 // names the admitted name and is served it, and the file is never read.
 func TestV2ServesAnAdmittedNameTheFileDoesNotDeclare(t *testing.T) {
 	f := newWorkflowSvc(t)
-	f.files.unreachable = false
 	f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testWorkflowEnv, testOtherName)}
 	resp, body := f.fetchV2(t, testSharedName)
 	ans := served(t, "a version-2 call naming an admitted secret the file does not declare", resp, body)
@@ -1239,7 +1176,6 @@ func TestV2RefusesANameTheRuleLeavesOut(t *testing.T) {
 // and the file is not.
 func TestV2NeverReadsTheRepositoryFile(t *testing.T) {
 	f := newWorkflowSvc(t)
-	f.files.unreachable = false
 	f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testWorkflowEnv, testSharedName)}
 	resp, body := f.fetchV2(t, testSharedName)
 	served(t, "a version-2 call with a reachable repository file", resp, body)
@@ -1448,19 +1384,11 @@ func TestWorkflowSecretsAuditNamesOneContainer(t *testing.T) {
 // The repository's own fugaro.yaml (UO7, D3459)
 // ---------------------------------------------------------------------------
 
-// TestWorkflowSecretsFromDefaultBranch is UO7's red step: before it the route
-// read only the record `fugaro update` wrote, so the names a call was served were
-// that record's — and D3459 makes the repository's own fugaro.yaml at its default
-// branch the authority, with the record a fallback for a code host that cannot be
-// reached and nothing else.
-//
-// The fixture's record and the file name DIFFERENT containers for the same
-// variable, so an answer is never ambiguous about which of the two it came from:
-// the record names the repository's own copy and the file names the project's
-// shared one, and what a call must be served is the file's.
+// TestWorkflowSecretsFromDefaultBranch: D3459 makes the repository's own
+// fugaro.yaml at its default branch the authority for the name a variable is
+// served under.
 func TestWorkflowSecretsFromDefaultBranch(t *testing.T) {
 	f := newWorkflowSvc(t)
-	f.files.unreachable = false
 	f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testWorkflowEnv, testSharedName)}
 
 	resp, body := f.fetchApp(t, testWorkflowEnv, testAppID)
@@ -1469,10 +1397,7 @@ func TestWorkflowSecretsFromDefaultBranch(t *testing.T) {
 		t.Errorf("the answer echoed %q, want the variable the call named", ans.Env)
 	}
 	if ans.Value != f.sharedValue {
-		t.Errorf("the call was served the record's value; the repository's own file is the authority (D3459)")
-	}
-	if len(f.records.reads) != 0 {
-		t.Errorf("the record was read (%v); a call whose file can be read is not served from the record", f.records.reads)
+		t.Errorf("the call was not served the value of the name the repository's own file declares (D3459)")
 	}
 	if len(f.files.reads) != 1 {
 		t.Fatalf("the code host was read %d times, want one", len(f.files.reads))
@@ -1501,7 +1426,6 @@ func TestWorkflowSecretsFromDefaultBranch(t *testing.T) {
 // reads no file and is served; one by the variable is refused.
 func TestWorkflowSecretsOverAFileOnTheOtherReleasesNames(t *testing.T) {
 	f := newWorkflowSvc(t)
-	f.files.unreachable = false
 	f.files.yaml = map[string][]byte{testRepo: append(repoYAML(testWorkflow, testWorkflowEnv, testSharedName), "    profile: svc\n"...)}
 
 	if resp, body := f.fetchV2(t, testSharedName); resp.StatusCode != http.StatusOK {
@@ -1525,7 +1449,6 @@ func TestWorkflowSecretsOverAFileOnTheOtherReleasesNames(t *testing.T) {
 // which is what makes this a test of the ref rather than of a comment.
 func TestWorkflowSecretsIgnoreRunBranch(t *testing.T) {
 	f := newWorkflowSvc(t)
-	f.files.unreachable = false
 	f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testWorkflowEnv, testSharedName)}
 	f.files.refYAML = repoYAML(testWorkflow, testWorkflowEnv, testOtherName)
 
@@ -1553,7 +1476,6 @@ func TestWorkflowSecretsIgnoreRunBranch(t *testing.T) {
 // repository's run identity, and the file it must be read for is that one.
 func TestWorkflowSecretsRepoFromRunToken(t *testing.T) {
 	f := newWorkflowSvc(t)
-	f.files.unreachable = false
 	f.files.yaml = map[string][]byte{
 		testRepo:      repoYAML(testWorkflow, testWorkflowEnv, testSharedName),
 		testOtherRepo: repoYAML(testWorkflow, testWorkflowEnv, testSharedName),
@@ -1575,9 +1497,6 @@ func TestWorkflowSecretsRepoFromRunToken(t *testing.T) {
 	if got := f.files.reads[0].Repo; got != testOtherRepo {
 		t.Errorf("the read named the repository %q, want the run token's own %q", got, testOtherRepo)
 	}
-	if len(f.records.reads) != 0 {
-		t.Errorf("the record was read (%v); the repository's own file is the authority", f.records.reads)
-	}
 }
 
 // TestWorkflowSecretsBoundedByAllowList is D3459's third clause for VERSION 1: a
@@ -1592,80 +1511,34 @@ func TestWorkflowSecretsRepoFromRunToken(t *testing.T) {
 func TestWorkflowSecretsBoundedByAllowList(t *testing.T) {
 	t.Run("a name the record admits another repository to", func(t *testing.T) {
 		f := newWorkflowSvc(t)
-		f.files.unreachable = false
 		f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testWorkflowEnv, testSharedName)}
 		f.projects.rec = projectRecord(testOtherRepoPath)
 		resp, body := f.fetchApp(t, testWorkflowEnv, testAppID)
 		assertRefused(t, "a file that declares a name the record does not admit this repository to",
-			resp, body, f.svc, f.workflowReads, 1, ErrorWorkflowSecretNotAllowed)
-		if len(f.files.reads) != 1 {
-			t.Errorf("the code host was read %d times, want one", len(f.files.reads))
-		}
+			resp, body, f.svc, f.workflowReads, 1, ErrorWorkflowSecretNotAllowed, testRepo)
 	})
 	t.Run("a container that carries no marker", func(t *testing.T) {
 		f := newWorkflowSvc(t)
-		f.files.unreachable = false
 		f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testWorkflowEnv, testSharedName)}
 		f.dyn.marked[testSharedContainer] = false
 		resp, body := f.fetchApp(t, testWorkflowEnv, testAppID)
 		assertRefused(t, "a file that declares a name whose container carries no marker",
-			resp, body, f.svc, f.workflowReads, 1, ErrorWorkflowSecretUnmarked)
+			resp, body, f.svc, f.workflowReads, 1, ErrorWorkflowSecretUnmarked, testRepo)
 	})
 }
 
-// TestRecordFallbackOnlyWhenUnreachable is D3459's fourth clause, in both
-// directions: the record is read when the code host cannot be reached, and it is
-// NOT read when the host answered — a file this release cannot read and a file
-// that does not declare the variable are both refusals, because a record read
-// beside a file that changed would serve a name the repository's own file no
-// longer writes.
-func TestRecordFallbackOnlyWhenUnreachable(t *testing.T) {
-	t.Run("the host does not answer", func(t *testing.T) {
-		f := newWorkflowSvc(t)
-		resp, body := f.fetch(t, testWorkflowEnv)
-		ans := served(t, "a job whose code host cannot be reached", resp, body)
-		if ans.Value != f.value {
-			t.Errorf("the call was served %q, want the record's own value: the record is the fallback", ans.Value)
-		}
-		if len(f.files.reads) != 1 {
-			t.Errorf("the code host was read %d times, want one: the fallback is reached from a read that failed", len(f.files.reads))
-		}
-		if !slices.Equal(f.records.reads, []string{f.slug}) {
-			t.Errorf("the records read were %v, want the calling repository's own", f.records.reads)
-		}
-	})
-	t.Run("the host answers with a file this release cannot read", func(t *testing.T) {
-		f := newWorkflowSvc(t)
-		f.files.unreachable = false
-		f.files.yaml = map[string][]byte{testRepo: []byte("workflows:\n  " + testWorkflow + ":\n    secrets: [")}
-		resp, body := f.fetchApp(t, testWorkflowEnv, testAppID)
-		assertRefused(t, "a job whose repository's own file cannot be read",
-			resp, body, f.svc, f.workflowReads, 1, ErrorStateUnavailable)
-		if len(f.records.reads) != 0 {
-			t.Errorf("the record was read (%v) after a file that could not be read: a parse error is never the fallback (D3459)", f.records.reads)
-		}
-	})
-	t.Run("the host answers with a file that does not declare the variable", func(t *testing.T) {
-		f := newWorkflowSvc(t)
-		f.files.unreachable = false
-		f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testOtherWorkflowEnv, testSharedName)}
-		resp, body := f.fetchApp(t, testWorkflowEnv, testAppID)
-		assertRefused(t, "a job whose repository's own file declares no such variable",
-			resp, body, f.svc, f.workflowReads, 1, ErrorRequestRefused)
-		if len(f.records.reads) != 0 {
-			t.Errorf("the record was read (%v) beside a file that answered: the record is the fallback for an unreachable host alone", f.records.reads)
-		}
-	})
+// TestWorkflowSecretsRefusedWhileRepoSecretsOn is version 1's half of
+// TestWorkflowSecretsV2RefusedWhileRepoSecretsOn: no file is read for it.
+func TestWorkflowSecretsRefusedWhileRepoSecretsOn(t *testing.T) {
+	f := newWorkflowSvc(t)
+	openTheDoor(t)
+	resp, body := f.fetch(t, testWorkflowEnv)
+	assertRefused(t, "version 1 while repository secrets are in force", resp, body, f.svc, f.workflowReads, 1, ErrorWorkflowSecretsOff)
 }
 
-// The classification TestRecordFallbackOnlyWhenUnreachable holds at the SEAM is
-// only as good as the errors the adapters hand it, and the seam's fake can make
-// any error it likes. These two tests drive the REAL reader — repoFiles over an
-// HTTP host — so that the answer of a real Bitbucket adapter is what the
-// fallback is decided on. Before them the Bitbucket arm reported a 404, a
-// directory listing, an empty file and an oversized one as plain errors, which
-// hostAnswer read as a host that was never heard from: the record was then
-// served a value the repository's own file no longer writes (D3459).
+// The tests below drive the REAL reader — repoFiles over an HTTP host — so that
+// what tells a host that answered from one that could not be reached is a real
+// adapter's error and not a fake's.
 
 // bitbucketRepo is the canonical name these tests read a file for, and
 // bitbucketBundleDoc is a bundle holding the one credential that read uses.
@@ -1675,9 +1548,9 @@ const bitbucketRepo = "bitbucket/acme/web"
 // task.Slug takes, and the slug these tests' run identity carries.
 const bitbucketRepoPath = "acme/web"
 
-// fallbackLine is the one line the fallback writes (logRepoFileFallback), which
-// is how a test tells a fallback from a refusal without reading the value.
-const fallbackLine = "the workflow secrets record is the fallback"
+// unreachableLine is the one line an unreachable host writes for the operator
+// (logRepoFileUnreachable).
+const unreachableLine = "could not be read: the code host could not be reached"
 
 func bitbucketBundleDoc(t *testing.T) []byte {
 	t.Helper()
@@ -1741,24 +1614,16 @@ func bitbucketRepoFiles(t *testing.T, srv *httptest.Server) func(*svc, *Config) 
 			client:  srv.Client(),
 			baseURL: srv.URL + "/2.0",
 		}
-		// The record is read for the repository the route serves, which is this
-		// one now, so the fixture's record moves with the slug (T8, R1).
-		recs, ok := cfg.WorkflowSecrets.(*fakeWorkflowRecords)
-		if !ok {
-			t.Fatalf("the fixture's workflow records are %T, want the fake this file seeds", cfg.WorkflowSecrets)
-		}
-		recs.recs[bitbucketSlug(t, bitbucketRepoPath)] = workflowRecord()
 	}
 }
 
 // TestRepoFilesReadClassifiesAHostAnswer drives the real reader against a real
-// Bitbucket answer and holds the ONE rule the fallback turns on: a host that
-// ANSWERED is a refusal whatever it said, and only a host this code never heard
+// Bitbucket answer and holds the ONE rule the refusal's cause turns on: only a host this code never heard
 // from — a 5xx, or a call that never reached one — is ErrRepoFileUnreachable.
 //
 // Hand mutation this fails on: dropping the StatusError branch of hostAnswered,
-// which turns a 404 into the fallback, and dropping the net.Error branch, which
-// turns a refused connection into a refusal.
+// which reads a 404 as a host that is down, and dropping the net.Error branch,
+// which reads a refused connection as an answer.
 func TestRepoFilesReadClassifiesAHostAnswer(t *testing.T) {
 	cases := []struct {
 		name string
@@ -1768,7 +1633,7 @@ func TestRepoFilesReadClassifiesAHostAnswer(t *testing.T) {
 		body   string
 		// wantOK is a file this release reads: no error at all.
 		wantOK bool
-		// unreachable is the one state the record is the fallback for.
+		// unreachable is a host that was never heard from.
 		unreachable bool
 	}{
 		{name: "the file is there", status: http.StatusOK, ctype: "text/plain", body: "workflows: {}\n", wantOK: true},
@@ -1801,14 +1666,14 @@ func TestRepoFilesReadClassifiesAHostAnswer(t *testing.T) {
 				}
 			case tc.unreachable:
 				if !errors.Is(err, ErrRepoFileUnreachable) {
-					t.Errorf("a host that answered %d was not read as unreachable (%v), so the record is not the fallback it is the one state for", tc.status, err)
+					t.Errorf("a host that answered %d was not read as unreachable (%v)", tc.status, err)
 				}
 			default:
 				if err == nil {
-					t.Fatalf("a host that answered %d with %q was read as a file: the record would be shadowed by a reply that is not one", tc.status, tc.body)
+					t.Fatalf("a host that answered %d with %q was read as a file", tc.status, tc.body)
 				}
 				if errors.Is(err, ErrRepoFileUnreachable) {
-					t.Errorf("a host that answered %d was read as a host that could not be reached (%v), so the record would serve a value the repository's own file no longer writes (D3459)", tc.status, err)
+					t.Errorf("a host that answered %d was read as a host that could not be reached (%v)", tc.status, err)
 				}
 			}
 			if h.src != 1 {
@@ -1829,77 +1694,48 @@ func TestRepoFilesReadClassifiesAHostAnswer(t *testing.T) {
 			Provider: gitprov.KindBitbucket, Repo: bitbucketRepo, Path: fugaroYAMLPath,
 		})
 		if !errors.Is(err, ErrRepoFileUnreachable) {
-			t.Errorf("a call that never reached a host was not read as unreachable (%v), so a repository whose host is down would be refused rather than served from the record", err)
+			t.Errorf("a call that never reached a host was not read as unreachable (%v)", err)
 		}
 	})
 }
 
-// TestWorkflowSecretsFallBackOnlyForAFileReadNeverHeardFrom is the same rule at
-// the ROUTE: the record is read for a host that was never heard from and for
-// nothing else, and the operator's fallback line is written in that state
-// alone. It is the test TestRecordFallbackOnlyWhenUnreachable cannot be — that
-// one hands the route a fake's own ErrRepoFileUnreachable, so it says nothing
-// about which real answers reach it.
-func TestWorkflowSecretsFallBackOnlyForAFileReadNeverHeardFrom(t *testing.T) {
-	t.Run("the host answered 404", func(t *testing.T) {
-		srv := httptest.NewServer(&fileHost{status: http.StatusNotFound, ctype: "application/json", body: `{"type":"error"}`})
-		defer srv.Close()
-		f := newWorkflowSvc(t, bitbucketRepoFiles(t, srv))
-		resp, body := f.fetch(t, testWorkflowEnv)
-		assertRefused(t, "a job whose repository's own file is not there", resp, body, f.svc, f.workflowReads, 1, ErrorStateUnavailable)
-		if len(f.records.reads) != 0 {
-			t.Errorf("the record was read (%v) after the host answered 404: an answered host is a refusal, never the fallback (D3459)", f.records.reads)
-		}
-		if strings.Contains(f.logs.String(), fallbackLine) {
-			t.Errorf("the fallback was logged for a host that answered:\n%s", f.logs.String())
-		}
-	})
-	t.Run("the host answered with a body this release cannot read", func(t *testing.T) {
-		srv := httptest.NewServer(&fileHost{status: http.StatusOK, ctype: "text/plain", body: "workflows:\n  " + testWorkflow + ":\n    secrets: ["})
-		defer srv.Close()
-		f := newWorkflowSvc(t, bitbucketRepoFiles(t, srv))
-		resp, body := f.fetch(t, testWorkflowEnv)
-		assertRefused(t, "a job whose repository's own file cannot be read", resp, body, f.svc, f.workflowReads, 1, ErrorStateUnavailable)
-		if len(f.records.reads) != 0 {
-			t.Errorf("the record was read (%v) after the host answered with a file this release cannot read: a parse error is never the fallback (D3459)", f.records.reads)
-		}
-		if strings.Contains(f.logs.String(), fallbackLine) {
-			t.Errorf("the fallback was logged for a file that was read:\n%s", f.logs.String())
-		}
-	})
-	t.Run("the host answered 5xx", func(t *testing.T) {
-		srv := httptest.NewServer(&fileHost{status: http.StatusInternalServerError, ctype: "text/html", body: "upstream"})
-		defer srv.Close()
-		f := newWorkflowSvc(t, bitbucketRepoFiles(t, srv))
-		resp, body := f.fetch(t, testWorkflowEnv)
-		ans := served(t, "a job whose code host answered 5xx", resp, body)
-		if ans.Value != f.value {
-			t.Errorf("the call was served %q, want the record's own value: a 5xx is the fallback", ans.Value)
-		}
-		if !slices.Equal(f.records.reads, []string{f.slug}) {
-			t.Errorf("the records read were %v, want the calling repository's own", f.records.reads)
-		}
-		if !strings.Contains(f.logs.String(), fallbackLine) {
-			t.Errorf("the fallback line is missing from a 5xx's log:\n%s", f.logs.String())
-		}
-	})
-	t.Run("the host was never reached", func(t *testing.T) {
-		srv := httptest.NewServer(http.NotFoundHandler())
-		extra := bitbucketRepoFiles(t, srv)
-		srv.Close()
-		f := newWorkflowSvc(t, extra)
-		resp, body := f.fetch(t, testWorkflowEnv)
-		ans := served(t, "a job whose code host cannot be reached", resp, body)
-		if ans.Value != f.value {
-			t.Errorf("the call was served %q, want the record's own value: the record is the fallback", ans.Value)
-		}
-		if !slices.Equal(f.records.reads, []string{f.slug}) {
-			t.Errorf("the records read were %v, want the calling repository's own", f.records.reads)
-		}
-		if !strings.Contains(f.logs.String(), fallbackLine) {
-			t.Errorf("the fallback line is missing from an unreachable host's log:\n%s", f.logs.String())
-		}
-	})
+// TestWorkflowSecretsRefusalNamesWhyTheFileWasNotRead is the same rule at the
+// ROUTE: every read that fails is a refusal the caller can tell the cause of, and
+// the operator's line is written for a host that could not be reached alone.
+func TestWorkflowSecretsRefusalNamesWhyTheFileWasNotRead(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		host        *fileHost // nil: the host was never reached
+		wantMessage string
+		wantLine    bool
+	}{
+		{"the host answered 404", &fileHost{status: http.StatusNotFound, ctype: "application/json", body: `{"type":"error"}`}, workflowSecretFileUnreadable, false},
+		{"the host answered with a body this release cannot read", &fileHost{status: http.StatusOK, ctype: "text/plain", body: "workflows:\n  " + testWorkflow + ":\n    secrets: ["}, workflowSecretFileUnreadable, false},
+		{"the host answered 5xx", &fileHost{status: http.StatusInternalServerError, ctype: "text/html", body: "upstream"}, workflowSecretHostUnreachable, true},
+		{"the host was never reached", nil, workflowSecretHostUnreachable, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var h http.Handler = http.NotFoundHandler()
+			if tc.host != nil {
+				h = tc.host
+			}
+			srv := httptest.NewServer(h)
+			defer srv.Close()
+			extra := bitbucketRepoFiles(t, srv)
+			if tc.host == nil {
+				srv.Close()
+			}
+			f := newWorkflowSvc(t, extra)
+			resp, body := f.fetch(t, testWorkflowEnv)
+			assertRefused(t, tc.name, resp, body, f.svc, f.workflowReads, 1, ErrorStateUnavailable)
+			if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, tc.wantMessage) {
+				t.Errorf("the refusal is %q, want %q", e.Message, tc.wantMessage)
+			}
+			if got := strings.Contains(f.logs.String(), unreachableLine); got != tc.wantLine {
+				t.Errorf("the operator's line is there: %t, want %t:\n%s", got, tc.wantLine, f.logs.String())
+			}
+		})
+	}
 }
 
 // TestWorkflowSecretsRechecksThePublishedAdmission pins R3 on the

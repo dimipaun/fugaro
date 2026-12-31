@@ -328,9 +328,9 @@ strip_credentials() {
 # a check that couples two repositories can be pointed at a second one by
 # mistake, and this one sends a run.
 guard_checkout() {
-  ROOT=$(git rev-parse --show-toplevel 2>/dev/null) \
+  ROOT=$(trap exit ERR; git rev-parse --show-toplevel 2>/dev/null) \
     || stop "Check 480 stopped: this is not a git checkout, and the repository it reads is that checkout's own origin. Run it from the sandbox repository the plan describes"
-  ORIGIN=$(git -C "$ROOT" remote get-url origin 2>/dev/null) \
+  ORIGIN=$(trap exit ERR; git -C "$ROOT" remote get-url origin 2>/dev/null) \
     || stop "Check 480 stopped: this checkout has no origin remote, so which repository the plan describes is unknown"
   # The credential goes before anything is matched or recorded, so what is
   # printed is the repository and nothing that opens it.
@@ -458,7 +458,7 @@ read_dependent() {
   BEFORE_HEAD=$(printf '%s' "$row" | jq -r '.pushed_head // empty')
   [ -n "$BRANCH" ] || stop "Check 480 stopped: PR $PR's run records no branch, so there is nothing to read back afterwards"
   [ -n "$BEFORE_HEAD" ] || stop "Check 480 stopped: no run on PR $PR has pushed (its row carries no pushed_head), so the follow-up has no branch state to continue"
-  if live=$(printf '%s' "$row" | jq -r '.status'); then
+  if live=$(trap exit ERR; printf '%s' "$row" | jq -r '.status'); then
     case "$live" in
     launching | pending | running) stop "Check 480 stopped: a run on PR $PR is still $live, and a follow-up is refused while one is in flight. Wait for it (fugaro runs ls --pr $PR --repo $REPO), then run this check again" ;;
     esac
@@ -485,12 +485,12 @@ read_dependent() {
 # across the two would answer about a branch state that was never the premise.
 read_amendment() {
   local branch_head
-  AMENDED_HEAD=$(fetch_ref "$BASE") \
+  AMENDED_HEAD=$(trap exit ERR; fetch_ref "$BASE") \
     || stop "Check 480 stopped: branch '$BASE' could not be fetched from origin ($(tr '\n' ' ' <"$SCRATCH/fetch.err"))"
   if ! git -C "$ROOT" show "$AMENDED_HEAD:$CONTRACT_FILE" >"$SCRATCH/contract.base" 2>/dev/null; then
     stop "Check 480 stopped: the contract file $CONTRACT_FILE is not on $BASE ($AMENDED_HEAD), so there is no amended contract for the follow-up to conform to. Amend it on $BASE and push, then run this check again"
   fi
-  branch_head=$(fetch_ref "$BRANCH") \
+  branch_head=$(trap exit ERR; fetch_ref "$BRANCH") \
     || stop "Check 480 stopped: branch '$BRANCH' could not be fetched from origin ($(tr '\n' ' ' <"$SCRATCH/fetch.err"))"
   if [ "$branch_head" != "$BEFORE_HEAD" ]; then
     stop "Check 480 stopped: $BRANCH is at $branch_head on origin and the run the plan names pushed $BEFORE_HEAD — the branch has moved since that run, so what the follow-up would continue is not the branch this check measured. Re-run the check"
@@ -619,7 +619,7 @@ path_matches() {
 # holds and not what the run says it did.
 measure_branch() {
   local head
-  head=$(fetch_ref "$BRANCH") \
+  head=$(trap exit ERR; fetch_ref "$BRANCH") \
     || stop "Check 480 stopped: branch '$BRANCH' could not be fetched from origin after the follow-up ($(tr '\n' ' ' <"$SCRATCH/fetch.err"))"
   if [ "$head" != "$AFTER_HEAD" ]; then
     stop "Check 480 stopped: the remote's $BRANCH is at $head and the follow-up's row recorded $AFTER_HEAD — someone pushed after the run, so what the branch holds is not what the run left"

@@ -320,9 +320,9 @@ guard_tree() {
 # refuse a checkout that belongs to another one, so the sandbox checkout is the
 # only place a run of this check means what it says.
 guard_checkout() {
-  CHECKOUT=$(git rev-parse --show-toplevel 2>/dev/null) \
+  CHECKOUT=$(trap exit ERR; git rev-parse --show-toplevel 2>/dev/null) \
     || stop "Check 57b stopped: this is not a git checkout (git rev-parse --show-toplevel failed). Run it from the sandbox checkout: cd <sandbox checkout> && bash <fugaro checkout>/scripts/live-checks/check57b.sh"
-  ORIGIN=$(git -C "$CHECKOUT" remote get-url origin 2>/dev/null) \
+  ORIGIN=$(trap exit ERR; git -C "$CHECKOUT" remote get-url origin 2>/dev/null) \
     || stop "Check 57b stopped: this checkout has no origin remote, so which repository this run is about is unknown"
   ORIGIN=$(printf '%s' "$ORIGIN" | sed -E 's#//[^@/]*@#//#')
   case "$ORIGIN" in
@@ -788,7 +788,7 @@ strand_one() {
   # run without a job, and a name picked first would leave the restore row
   # naming a job that was never created.
   local label state fields quota zones offered
-  fields=$(region_fields) || true
+  fields=$(trap exit ERR; region_fields) || true
   quota=$(sed -n 's/^quota|//p' <<<"$fields")
   zones=$(sed -n 's/^zones|//p' <<<"$fields")
   if [ -z "$quota" ]; then

@@ -2,10 +2,12 @@ package gcp
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/api/option"
@@ -36,9 +38,55 @@ type RetryTransport struct {
 	Base http.RoundTripper // nil is http.DefaultTransport
 	// NoWait repeats at once, for fakes.
 	NoWait bool
+	// Timeout bounds a read, its repeats and its body, which a server that accepts
+	// and never answers would hold for ever. 0 is none; a write never has one.
+	Timeout time.Duration
 }
 
+// readTimeout is what RetryReads gives each read.
+const readTimeout = time.Minute
+
 func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// Some of Google's APIs read a policy with a POST.
+	if t.Timeout == 0 || req.Method != http.MethodGet && !strings.HasSuffix(req.URL.Path, ":getIamPolicy") {
+		return t.repeat(req)
+	}
+	silent := fmt.Errorf("%s did not answer in %s", req.URL.Host, t.Timeout)
+	ctx, cancel := context.WithTimeoutCause(req.Context(), t.Timeout, silent)
+	resp, err := t.repeat(req.WithContext(ctx))
+	if err != nil {
+		if context.Cause(ctx) == silent {
+			err = silent
+		}
+		cancel()
+		return nil, err
+	}
+	resp.Body = &timedBody{ReadCloser: resp.Body, ctx: ctx, cancel: cancel, silent: silent}
+	return resp, nil
+}
+
+// timedBody keeps a read's deadline until its body is closed.
+type timedBody struct {
+	io.ReadCloser
+	ctx    context.Context
+	cancel context.CancelFunc
+	silent error
+}
+
+func (b *timedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && err != io.EOF && context.Cause(b.ctx) == b.silent {
+		err = b.silent
+	}
+	return n, err
+}
+
+func (b *timedBody) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
+}
+
+func (t *RetryTransport) repeat(req *http.Request) (*http.Response, error) {
 	base := t.Base
 	if base == nil {
 		base = http.DefaultTransport
@@ -86,6 +134,6 @@ func RetryReads(ctx context.Context, noWait bool, opts ...option.ClientOption) (
 		return nil, err
 	}
 	c := *hc
-	c.Transport = &RetryTransport{Base: hc.Transport, NoWait: noWait}
+	c.Transport = &RetryTransport{Base: hc.Transport, NoWait: noWait, Timeout: readTimeout}
 	return []option.ClientOption{option.WithHTTPClient(&c), option.WithLogger(discardLogger)}, nil
 }

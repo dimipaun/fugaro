@@ -599,30 +599,6 @@ func TestResolveRefusesALayerOfAnotherProject(t *testing.T) {
 	}
 }
 
-// o.Data (Cloud Build, the check job: a layer already read and checked)
-// never touches the bucket, succeeds on a valid layer and fails, naming
-// Where, on an invalid one.
-func TestFindLayerFromData(t *testing.T) {
-	opens := 0
-	open := layerBucketOpener
-	t.Cleanup(func() { layerBucketOpener = open })
-	layerBucketOpener = func(ctx context.Context, url string) (*blobx.Bucket, error) { opens++; return open(ctx, url) }
-
-	got, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), nil, layerOptions{Data: []byte(testProjectLayer), Where: "the pinned copy"}, layerNow)
-	if err != nil || got.Layer == nil || got.Where != "the pinned copy" || opens != 0 {
-		t.Fatalf("got %+v, %v, %d opens", got, err, opens)
-	}
-
-	_, err = findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), nil,
-		layerOptions{Data: []byte(layerWithDefaults("  followup: { trusted: ['1'] }\n")), Where: "the pinned copy"}, layerNow)
-	if err == nil || !strings.Contains(err.Error(), "the pinned copy is invalid") {
-		t.Fatalf("err = %v", err)
-	}
-	if opens != 0 {
-		t.Fatalf("%d opens", opens)
-	}
-}
-
 // o.File (--project-layer FILE) never touches the bucket, succeeds on a
 // valid file, fails naming the path on an invalid one, and surfaces
 // readReposFile's own errors (here, a missing file) as a user error.

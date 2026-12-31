@@ -57,7 +57,7 @@ func TestCatalogDockerfileIsCopiedUnderBuildsCatalog(t *testing.T) {
 }
 
 // TestCatalogCopySkipsAnUnchangedDockerfile: the copy is written with
-// layer_copy.go's read-compare-write-if-changed rule, so republishing a
+// the read-compare-write-if-changed rule, so republishing a
 // definition that did not change leaves the object (and its generation)
 // alone, and one that did change is written.
 func TestCatalogCopySkipsAnUnchangedDockerfile(t *testing.T) {

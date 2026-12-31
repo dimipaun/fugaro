@@ -23,7 +23,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -176,6 +175,9 @@ type Repo struct {
 	StripEnv []string
 	// WaitDelay replaces gitWaitDelay when it is set.
 	WaitDelay time.Duration
+	// Start is the commit the run started from, which origin and its LFS store
+	// hold (pushLFS). "" is unknown.
+	Start string
 	// sent is every commit a push of this Repo moved a run branch to, or may
 	// have, noted before the push, whose answer can be lost. Its value is the
 	// newest commit it holds that something else had put on the branch, or "".
@@ -450,16 +452,6 @@ func (r *Repo) gitRun(ctx context.Context, env, prefix []string, in io.Reader, o
 		return err
 	}
 	cmd.WaitDelay = cmp.Or(r.WaitDelay, gitWaitDelay)
-	if args[0] == "fetch" {
-		// Killed outright, a fetch leaves .git/shallow.lock, which fails every
-		// later one. WaitDelay kills one that does not stop.
-		cmd.Cancel = func() error {
-			if cmd.Process.Signal(syscall.SIGTERM) != nil {
-				return cmd.Process.Kill() // Windows has no SIGTERM
-			}
-			return nil
-		}
-	}
 	cmd.Stdin = in
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = out, &stderr
@@ -1415,11 +1407,11 @@ func (r *Repo) countAhead(ctx context.Context, base, until string) (int, error) 
 // Each is a commit or a plain ref name, never a moving ref such as HEAD:
 // the agent controls the checkout while a stage runs (checkpoint.go's C6a).
 // An except the checkout cannot resolve (a base commit the agent never
-// fetched) is left out on its own (readableBounds), and the others still
+// fetched) is left out on its own (ReadableBounds), and the others still
 // subtract theirs, which counts more rather than failing. Replace refs are
 // the agent's too, so they are not honoured.
 func (r *Repo) CommitsAhead(ctx context.Context, since string, except ...string) (int, error) {
-	except = r.readableBounds(ctx, except)
+	except = r.ReadableBounds(ctx, except)
 	revs := []string{"--no-replace-objects", "rev-list", "--count", "--end-of-options", since + "..HEAD"}
 	for _, e := range except {
 		revs = append(revs, "^"+e)
@@ -2035,14 +2027,25 @@ func (r *Repo) pushCommit(ctx context.Context, ref, sha, tip string) error {
 // checkout's own lfs.url, else origin's store, so a committed .lfsconfig
 // cannot redirect it; locks/verify is skipped, since nothing here locks.
 // A tree whose .gitattributes name no lfs filter runs nothing.
+//
+// The agent can push without uploading, so neither a tip this Repo did not send
+// nor refs/remotes/origin says what the store holds: the range then starts at
+// Start, and git-lfs is given a remote that has no such refs.
 func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
 	if uses, err := r.usesLFS(ctx, sha); err != nil {
 		return fmt.Errorf("%w: %w", ErrLFSUpload, err)
 	} else if !uses {
 		return nil
 	}
-	if tip == "" {
-		tip = strings.Repeat("0", len(sha))
+	remote, uploaded := "origin", tip
+	if _, ours := r.sent[tip]; r.Start != "" {
+		remote = lfsRemote
+		if !ours {
+			uploaded = r.Start
+		}
+	}
+	if uploaded == "" {
+		uploaded = strings.Repeat("0", len(sha))
 	}
 	endpoint, err := r.lfsPushEndpoint(ctx)
 	if err != nil {
@@ -2054,8 +2057,15 @@ func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
 	if endpoint != "" {
 		prefix = append(prefix, "-c", "lfs.pushurl="+endpoint)
 	}
+	if remote == lfsRemote {
+		url, err := r.OriginURL(ctx)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrLFSUpload, err)
+		}
+		prefix = append(prefix, "-c", "remote."+lfsRemote+".url="+url)
+	}
 	if err := r.withHistory(ctx, func() error {
-		return r.gitRun(ctx, env, prefix, strings.NewReader(ref+" "+sha+" "+ref+" "+tip+"\n"), io.Discard, "lfs", "pre-push", "origin")
+		return r.gitRun(ctx, env, prefix, strings.NewReader(ref+" "+sha+" "+ref+" "+uploaded+"\n"), io.Discard, "lfs", "pre-push", remote)
 	}); err != nil {
 		msg := strings.TrimSpace(err.Error())
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
@@ -2065,6 +2075,9 @@ func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
 	}
 	return nil
 }
+
+// lfsRemote is the name pushLFS gives origin.
+const lfsRemote = "fugaro-lfs"
 
 // lfsPushEndpoint is the checkout's own lfs.url, else the store git-lfs
 // derives from origin's URL: the repository itself for a local one, and

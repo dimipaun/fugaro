@@ -194,7 +194,7 @@ func TestUpdateInAgentSessionWritesNoUnit(t *testing.T) {
 	if got := stateOf(res, initflow.Unit); got != initflow.Skipped {
 		t.Fatalf("the step is %s in an agent's session, want skipped:\n%+v", got, res.Stages)
 	}
-	if d := res.Stages[0].Detail; !strings.Contains(d, "nobody at it") || !strings.Contains(d, "update at your own terminal installs it") {
+	if d := res.Stages[0].Detail; !strings.Contains(d, "nobody at it") || !strings.Contains(d, "update at your own terminal to install it") {
 		t.Errorf("the skip is not the line a run nobody is at leaves on this door: %q", d)
 	}
 	if askedSomething(out) {

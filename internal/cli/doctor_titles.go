@@ -84,7 +84,6 @@ var doctorShorts = map[string]doctorShort{
 	"review-signing-missing":         {"the account runs use has no review-signing key, so fugaro review cannot sign.", "run `fugaro update`"},
 	"review-signing-orphan":          {"a removed account's review-signing keys are still in the credentials bundle.", ""},
 	"claude-accounts-stored":         {"a named Claude account of this repository has no stored token.", ""},
-	"project-layer-copy":             {"the repository's own copy of the project layer is not the published one.", "run `fugaro config publish`"},
 	"project-secret-extra-accessors": {"a project-wide secret still grants a job a repository no longer holds.", "run `fugaro update`"},
 	"secret-scope":                   {"which copy Fugaro resolves for each secret this checkout's jobs mount.", "run `fugaro secrets ls --json`"},
 	"secret-scope-shadowed":          {"the project's copy is the one a run uses, so a repository copy stored beside it is not read.", ""},

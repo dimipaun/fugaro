@@ -32,8 +32,8 @@ func doctorScreenCase() []doctorCheck {
 			Fix:     "fugaro image refresh (in your own terminal: it rebuilds the job images, which takes cloud calls)"},
 		{ID: "orchestrator-breaker", Severity: "warning",
 			Problem: "q-1234 holds the daemon (2h)", Fix: breakerFix("q-1234")},
-		{ID: "project-layer-copy", Severity: "warning",
-			Problem: "the repository's copy of the project layer is not the published one", Fix: "run `fugaro config publish` in this checkout"},
+		{ID: "project-layer-drift", Severity: "warning",
+			Problem: "the last run did not apply the project layer", Fix: "run `fugaro config publish` in this checkout"},
 		{ID: "reviews-due-old", Severity: "info",
 			Problem: "the newest report under docs/fugaro-reviews is 2026-10-23 (day), 4 days old",
 			Fix:     "keep the cadence with `fugaro runs digest --period day`, or see what is due with `fugaro runs digest --due`"},
@@ -181,7 +181,7 @@ func TestDoctorScreenBreakerComesFirst(t *testing.T) {
 		checks := []doctorCheck{
 			{ID: "fugaro-yaml", Problem: "this checkout's fugaro.yaml is not valid."},
 			{ID: "orchestrator-breaker", Severity: severity, Problem: "q-1234 holds the daemon (2h)", Fix: breakerFix("q-1234")},
-			{ID: "project-layer-copy", Severity: "warning", Problem: "the repository's copy of the project layer is not the published one"},
+			{ID: "project-layer-drift", Severity: "warning", Problem: "the last run did not apply the project layer"},
 		}
 		got := doctorDefaultOutput(t, checks)
 		first := groupLines(t, strings.Split(got, "\n"), "Needs you")

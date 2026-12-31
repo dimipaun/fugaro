@@ -96,7 +96,7 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 			continue
 		}
 		if err := r.enrolSharedRepo(ctx, lc, spec, cfg, path, old); err != nil {
-			r.warnRepo(repo, fmt.Sprintf("note: %s was not enrolled here: %v; a later update enrols it", oneLineCLI(repo), oneLineCLI(err.Error())))
+			r.warnRepo(repo, fmt.Sprintf("note: %s was not enrolled here: %v; fix that and run `fugaro update` again", oneLineCLI(repo), oneLineCLI(err.Error())))
 			continue
 		}
 		if b, err := localcfg.ReadConfigFile(path); err == nil {

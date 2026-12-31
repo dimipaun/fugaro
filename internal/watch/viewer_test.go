@@ -13,7 +13,7 @@ func TestScopeText(t *testing.T) {
 		{Scope{Mine: true, Keys: true, Others: 3}, "mine · e: everyone · 3 running by others"},
 		{Scope{Mine: true, Keys: true}, "mine · e: everyone"},
 		{Scope{Mine: true, Others: 3}, "mine · 3 running by others"},
-		{Scope{Mine: true, Keys: true, Others: 3, LoginUnread: LoginRetry}, "mine · e: everyone · 3 running by others · reopen to retry the Google login"},
+		{Scope{Mine: true, Keys: true, Others: 3, LoginUnread: LoginRetry}, "mine · e: everyone · 3 running by others · reopen to retry: some may be hidden"},
 		{Scope{Everyone: true, Keys: true, LoginUnread: LoginRetry}, "everyone · e: mine"},
 		{Scope{Everyone: true, Keys: true}, "everyone · e: mine"},
 		{Scope{Everyone: true, Keys: true, Loading: true}, "everyone · loading"},
@@ -31,7 +31,7 @@ func TestScopeText(t *testing.T) {
 // survive the cut (#7592).
 func TestLoginNoteOnANarrowScreen(t *testing.T) {
 	for note, short := range map[string]string{
-		LoginRetry: "reopen to retry", NoLogin: "no Google login", LoginExpired: "login expired",
+		LoginRetry: "reopen to retry", NoLogin: "no usable login", LoginExpired: "login expired", LoginRefused: "login refused",
 		NoLoginEmail: "no login email", UnverifiedEmail: "unverified email",
 	} {
 		for width, want := range map[int]string{60: short, 80: note} {

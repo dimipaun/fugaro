@@ -55,13 +55,13 @@ func (*orchestratorUnitStage) Left() initflow.Left {
 // unitStepNoPerson is the line a run with nobody at it leaves in the plan: the
 // step ends there, and the command that writes the unit by hand is named so a
 // reader who wants the daemon started — or a unit already installed re-rendered —
-// knows where to type. The update door names the person's own next update
+// knows where to type. The update door names the update at the person's own terminal
 // instead, because on that door it is the command that installs a missing unit
 // (D2700's own words: the owner's next terminal `update` installs it).
 func unitStepNoPerson(door unitDoor) string {
 	by := selfCommand() + " orchestrator install writes one by hand"
 	if door == unitDoorUpdate {
-		by = "your next " + selfCommand() + " update at your own terminal installs it"
+		by = "run " + selfCommand() + " update at your own terminal to install it"
 	}
 	return "the login unit is written by a run you are watching at your own terminal: this one has nobody at it, so nothing is written (" + by + ")"
 }
