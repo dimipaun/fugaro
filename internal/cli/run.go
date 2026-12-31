@@ -3336,7 +3336,7 @@ func runChangeSet(ctx context.Context, cmd *cobra.Command, env *cloudEnv, o *run
 	for i := range plans {
 		o.repo = plans[i].repo
 		if err := refuseDuplicate(ctx, env, o, slugs[i], specs[i], warn); err != nil {
-			return err
+			return fmt.Errorf("change-set member %s: %w", plans[i].repo, err)
 		}
 		noteRigorRequest(ctx, o, plans[i].repo, warn)
 	}
