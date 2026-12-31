@@ -46,6 +46,10 @@ type reposMoveStage struct {
 // the delete.
 var reposMoveBeforeDelete = func() error { return nil }
 
+// reposMoveBeforeCopy is a seam for the test that publishes between the read of
+// the new object and the copy.
+var reposMoveBeforeCopy = func() {}
+
 // moveReposObject is a seam for the test that fails the move.
 var moveReposObject = (*reposMoveStage).moveObject
 
@@ -220,19 +224,22 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 		if err != nil {
 			return err
 		}
+		reposMoveBeforeCopy()
 		newGen, err := b.Create(ctx, config.ReposKey, old, "application/yaml")
-		if err != nil && !errors.Is(err, blobx.ErrExists) {
+		if errors.Is(err, blobx.ErrExists) {
+			// Published since the read above: compare before anything is deleted.
+			return s.moveObject(ctx, p)
+		}
+		if err != nil {
 			return remote(fmt.Errorf("writing %s: %w", config.ReposKey, err))
 		}
-		if err == nil {
-			if record && lc.LayerGeneration != "" && newGen != 0 {
-				if err := layerGenerationRecord(r.w, policyConfigPath(lc), lc, newGen); err != nil {
-					return err
-				}
+		if record && lc.LayerGeneration != "" && newGen != 0 {
+			if err := layerGenerationRecord(r.w, policyConfigPath(lc), lc, newGen); err != nil {
+				return err
 			}
-			if failed, _ := fanOutLayerSplit(ctx, nil, r.w, r.w, &cloudEnv{lc: lc, bucket: b}, &config.ProjectRepos{Raw: old}, newGen); failed > 0 {
-				return remote(fmt.Errorf("%d repository copy(ies) of the repo settings were not written", failed))
-			}
+		}
+		if failed, _ := fanOutLayerSplit(ctx, nil, r.w, r.w, &cloudEnv{lc: lc, bucket: b}, &config.ProjectRepos{Raw: old}, newGen); failed > 0 {
+			return remote(fmt.Errorf("%d repository copy(ies) of the repo settings were not written", failed))
 		}
 	}
 	env := &cloudEnv{lc: lc, bucket: b}
