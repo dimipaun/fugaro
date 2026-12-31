@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/watch"
 )
 
 // watchLoginWait is how long watch waits for the Google login's email. A var so
@@ -26,9 +27,9 @@ func localNames(ctx context.Context, lc *localcfg.Config) []string {
 }
 
 // watchNames are localNames and the Google login's, the other name a person
-// approves work under. unread says a login that may have a name gave none in
-// time, so the person's work under it is not known to be theirs.
-func watchNames(ctx context.Context, lc *localcfg.Config) (names []string, unread bool) {
+// approves work under. unread says why a login that may have a name gave none,
+// so the person's work under it is not known to be theirs.
+func watchNames(ctx context.Context, lc *localcfg.Config) (names []string, unread string) {
 	names = localNames(ctx, lc)
 	ctx, cancel := context.WithTimeout(ctx, watchLoginWait)
 	defer cancel()
@@ -48,9 +49,15 @@ func watchNames(ctx context.Context, lc *localcfg.Config) (names []string, unrea
 		if a.me != "" && !slices.Contains(names, a.me) {
 			names = append(names, a.me)
 		}
-		// A service account, or no login at all, has no name to miss.
-		return names, a.err != nil && !errors.Is(a.err, errServiceAccount) && !lc.Endpoints.NoAuth
+		var never loginError
+		switch {
+		case a.err == nil, errors.Is(a.err, errServiceAccount), lc.Endpoints.NoAuth:
+			return names, "" // a service account, or no login at all, has no name to miss
+		case errors.As(a.err, &never):
+			return names, never.note
+		}
+		return names, watch.LoginRetry
 	case <-ctx.Done():
-		return names, true
+		return names, watch.LoginRetry
 	}
 }

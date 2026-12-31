@@ -261,6 +261,8 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 		{"an account removed beside the unnamed default", staged(node(both, both), "default", ""), staged(node(one, one), "default", ""), false},
 		{"a project key removed beside another default", staged(keyed(node(both, both), config.AnthropicKeyAccount, config.ProviderKeyAccount, "team-b"), "team-b", ""), staged(keyed(node(one, one), "team-a"), "team-b", ""), false},
 		{"the default account removed beside another default", staged(keyed(node(both, both), "team-a", config.DefaultClaudeAccount), "team-b", ""), staged(keyed(node(one, one), "team-a"), "team-b", ""), false},
+		{"an account removed beside a stage on the default", staged(node(both, both), "team-b", config.DefaultClaudeAccount), staged(node(one, one), "team-b", config.DefaultClaudeAccount), false},
+		{"an account removed beside a stage on the default and another", staged(node(both, both), config.DefaultClaudeAccount, "team-b"), staged(node(one, one), config.DefaultClaudeAccount, "team-b"), true},
 		{"an account removed that a stage still names", staged(node(both, both), "", "team-a"), staged(node(one, one), "", "team-a"), false},
 		{"one of two entries with one match removed", twin, node(both, both), true},
 		{"a chain reordered", node(both, both), reordered, true},
@@ -290,7 +292,7 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 
 // TestLooseningWhyOfANewOrder: a new order loosens only where it can put a paid
 // key, or somebody else's subscription, ahead of what stood before it. The gate
-// waits on the same members either way (#7431).
+// waits on the same members either way (#7431, #7592).
 func TestLooseningWhyOfANewOrder(t *testing.T) {
 	launcher := routing.Source{Kind: routing.KindLauncherPool}
 	paid := routing.Source{Kind: routing.KindAnthropic}
@@ -298,7 +300,8 @@ func TestLooseningWhyOfANewOrder(t *testing.T) {
 	pool := func(name string) routing.Source { return routing.Source{Kind: routing.KindPool, Pool: name} }
 	down := routing.Source{Kind: routing.KindPool, Pool: "subs", Model: "claude-haiku-4-5"}
 	node := func(members []string, chain ...routing.Source) *projectpolicy.Policy {
-		pools := []config.Pool{{Name: "subs", Members: []string{"a"}}, {Name: "spare", Members: []string{"b"}}, {Name: "keyed", Members: []string{"b", "key"}}, {Name: "walked", Members: members}}
+		pools := []config.Pool{{Name: "subs", LegacyOpen: true, Members: []string{"a"}}, {Name: "spare", LegacyOpen: true, Members: []string{"b"}}, {Name: "keyed", LegacyOpen: true, Members: []string{"b", "key"}}, {Name: "walked", Members: members},
+			{Name: "sams", Owner: "sam@example.com", Members: []string{"a"}}, {Name: "alexs", Owner: "alex@example.com", Members: []string{"b"}}}
 		return &projectpolicy.Policy{
 			CraftCredentials: []config.Credential{{Name: "a", Type: config.CredentialTypeClaudeOAuth}, {Name: "b", Type: config.CredentialTypeClaudeOAuth}, {Name: "key", Type: config.CredentialTypeAnthropic}},
 			CraftPools:       pools,
@@ -307,6 +310,24 @@ func TestLooseningWhyOfANewOrder(t *testing.T) {
 	}
 	chain := func(s ...routing.Source) *projectpolicy.Policy { return node(nil, s...) }
 	members := func(m ...string) *projectpolicy.Policy { return node(m, launcher) }
+	// principal writes who a pool belongs to, which only model_routing carries.
+	principal := func(p *projectpolicy.Policy, name, kind string) *projectpolicy.Policy {
+		p.ModelRouting.Pools = slices.Clone(p.ModelRouting.Pools)
+		i := slices.IndexFunc(p.ModelRouting.Pools, func(q config.Pool) bool { return q.Name == name })
+		p.ModelRouting.Pools[i].Principal = &config.PoolPrincipal{Kind: kind, ID: "1234567890"}
+		return p
+	}
+	// keyIn writes the members of spare in model_routing alone: the two lists disagree.
+	keyIn := func(p *projectpolicy.Policy, m ...string) *projectpolicy.Policy {
+		p.ModelRouting.Pools = slices.Clone(p.ModelRouting.Pools)
+		p.ModelRouting.Pools[1].Members = m
+		return p
+	}
+	craftKey := func(p *projectpolicy.Policy) *projectpolicy.Policy {
+		p = keyIn(p, "b")
+		p.CraftPools[1].Members = []string{"b", "key"}
+		return p
+	}
 	for _, tc := range []struct {
 		name     string
 		old, new *projectpolicy.Policy
@@ -320,6 +341,19 @@ func TestLooseningWhyOfANewOrder(t *testing.T) {
 		{"a pool nobody declares moved up", chain(pool("subs"), pool("gone")), chain(pool("gone"), pool("subs")), true},
 		{"two paid keys swapped", chain(paid, vertex), chain(vertex, paid), true},
 		{"a shared pool ahead of the launcher's", chain(launcher, pool("subs")), chain(pool("subs"), launcher), true},
+		{"the launcher's pool ahead of a shared one", chain(pool("subs"), launcher), chain(launcher, pool("subs")), false},
+		{"the launcher's pool ahead of a person's", chain(pool("sams"), launcher), chain(launcher, pool("sams")), false},
+		{"the launcher's pool to first where theirs may hold a key", principal(chain(pool("subs"), launcher), "keyed", config.PrincipalProject), principal(chain(launcher, pool("subs")), "keyed", config.PrincipalProject), true},
+		{"a shared pool ahead of the launcher's where theirs may hold a key", principal(chain(launcher, pool("subs")), "keyed", config.PrincipalProject), principal(chain(pool("subs"), launcher), "keyed", config.PrincipalProject), true},
+		{"a person's pool ahead of the project's", chain(pool("subs"), pool("sams")), chain(pool("sams"), pool("subs")), true},
+		{"a person's pool open to all ahead of the project's", principal(chain(pool("subs"), pool("spare")), "spare", config.PrincipalPerson), principal(chain(pool("spare"), pool("subs")), "spare", config.PrincipalPerson), true},
+		{"a person's pool ahead of a project's with a key", chain(pool("keyed"), pool("sams")), chain(pool("sams"), pool("keyed")), true},
+		{"a person's pool ahead of the launcher's", chain(launcher, pool("sams")), chain(pool("sams"), launcher), true},
+		{"a person's pool ahead of another's", chain(pool("sams"), pool("alexs")), chain(pool("alexs"), pool("sams")), true},
+		{"a person's pool ahead of the paid key", chain(paid, pool("sams")), chain(pool("sams"), paid), false},
+		{"the project's pool ahead of a person's", chain(pool("sams"), pool("subs")), chain(pool("subs"), pool("sams")), false},
+		{"a pool craft_pools alone lists a key in moved up", craftKey(chain(pool("subs"), pool("spare"))), craftKey(chain(pool("spare"), pool("subs"))), true},
+		{"a pool model_routing alone lists a key in moved up", keyIn(chain(pool("subs"), pool("spare")), "b", "key"), keyIn(chain(pool("spare"), pool("subs")), "b", "key"), false},
 		{"a downgrade moved down", chain(down, pool("spare")), chain(pool("spare"), down), true},
 		{"a source added beside a new order", chain(paid, launcher), chain(launcher, pool("subs"), paid), true},
 		{"subscriptions of a pool reordered", members("a", "b"), members("b", "a"), false},
