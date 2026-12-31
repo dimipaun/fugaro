@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -694,6 +695,21 @@ func FailPublicLookup(t *testing.T) {
 	prev := formsIn
 	formsIn = func(*gitops.Repo, context.Context, string, []string) ([]string, error) {
 		return nil, errors.New("lookup failed")
+	}
+	t.Cleanup(func() { formsIn = prev })
+}
+
+// HoldPublicLookup makes the first read of what the start commit holds call
+// entered and last until its context ends, for the rest of t.
+func HoldPublicLookup(t *testing.T, entered func()) {
+	prev := formsIn
+	var once sync.Once
+	formsIn = func(repo *gitops.Repo, ctx context.Context, commit string, forms []string) ([]string, error) {
+		once.Do(func() {
+			entered()
+			<-ctx.Done()
+		})
+		return prev(repo, ctx, commit, forms)
 	}
 	t.Cleanup(func() { formsIn = prev })
 }

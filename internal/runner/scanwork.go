@@ -27,6 +27,9 @@ func (r *run) scanForSecrets(ctx context.Context, since, until string) (scan git
 		return scan, name, err
 	}
 	private := r.privateForms(ctx, forms)
+	if ctx.Err() != nil { // cut off by the stage's end: no verdict on the commits
+		return scan, "", ctx.Err()
+	}
 	if len(private) == len(forms) {
 		return scan, name, nil
 	}

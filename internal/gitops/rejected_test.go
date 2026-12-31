@@ -1387,3 +1387,14 @@ func TestFormsInErrorHoldsNoForm(t *testing.T) {
 		t.Fatalf("err = %v; want one without the form", err)
 	}
 }
+
+// git quotes a fixed pattern as \Q...\E, so a value holding \E would break the
+// search for every other one, and git's error would quote it.
+func TestFormsInSkipsAFormGitCannotQuote(t *testing.T) {
+	repo := branchWith(t, commitSpec{msg: "base", files: map[string]string{"a.txt": "uses maven here\n"}})
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	got, err := repo.FormsIn(ctx, base, []string{`q1\E(zz`, "maven"})
+	if want := []string{"maven"}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("held = %q, %v; want %q", got, err, want)
+	}
+}

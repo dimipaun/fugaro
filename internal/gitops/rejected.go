@@ -372,12 +372,13 @@ func (r *Repo) ScanRange(ctx context.Context, since, until string, scan func(tex
 // file's path. The forms are secrets: they reach git on stdin, never as
 // arguments, which other processes and an error would show. commit must be a
 // full SHA, as a ref is the agent's to move. A form that spans lines is never
-// returned: git grep reads a line at a time.
+// returned, as git grep reads a line at a time, nor is one holding \E, which
+// ends the quoting git gives a fixed pattern.
 func (r *Repo) FormsIn(ctx context.Context, commit string, forms []string) ([]string, error) {
 	if !IsFullSHA(commit) {
 		return nil, fmt.Errorf("refusing to search %q: not a full commit SHA", commit)
 	}
-	forms = slices.DeleteFunc(slices.Clone(forms), func(f string) bool { return f == "" || strings.ContainsAny(f, "\n\x00") })
+	forms = slices.DeleteFunc(slices.Clone(forms), func(f string) bool { return f == "" || strings.ContainsAny(f, "\n\x00") || strings.Contains(f, `\E`) })
 	if len(forms) == 0 {
 		return nil, nil
 	}

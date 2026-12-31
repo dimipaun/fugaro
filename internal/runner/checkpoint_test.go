@@ -962,3 +962,37 @@ func TestCheckpointStopsWhenTheLookupFails(t *testing.T) {
 		t.Fatalf("logs:\n%s", g.logs)
 	}
 }
+
+// TestStageEndDuringTheLookupStillPushes: a lookup the stage's end cut off
+// says nothing about the commits, so the boundary checks and pushes them.
+func TestStageEndDuringTheLookupStillPushes(t *testing.T) {
+	entered := make(chan struct{})
+	runner.HoldPublicLookup(t, func() { close(entered) })
+	g := newCkptRig(t, prCfg(t, 2, ""))
+	g.mount("REGISTRY_USERNAME", "repository")
+	var head string
+	long := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		shell(t, req, "echo repository > word.txt && git add -A && git commit -qm word")
+		head = headOf(t, req)
+		g.tick()
+		g.clock.advance(runner.CheckpointQuiet)
+		go g.tick()
+		select {
+		case <-entered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the checkpoint never looked the value up")
+		}
+		return agent.Result{}, nil
+	}
+	pushed := func(t *testing.T) {
+		if tip := remoteTip(t, g.harness); tip != head {
+			t.Errorf("after the stage the remote is at %q, want %s", tip, head)
+		}
+	}
+	if _, err := g.run(t, long, probe(pushed, review("ship", 0))); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(g.logs.String(), "no more checkpoint pushes") {
+		t.Fatalf("the checkpoints were stopped:\n%s", g.logs)
+	}
+}
