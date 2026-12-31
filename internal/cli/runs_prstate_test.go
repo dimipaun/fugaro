@@ -667,36 +667,9 @@ func TestPauseFiguresUnderAHold(t *testing.T) {
 				defer f.budget.DB.DenyRead("")
 			}
 			fig := pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, now)
-			if len(fig.overdue) != tc.overdue || fig.paused != 1 || fig.unstarted != 0 {
-				t.Errorf("overdue %d, paused %d, unstarted %d; want %d, 1, 0", len(fig.overdue), fig.paused, fig.unstarted, tc.overdue)
+			if len(fig.overdue) != tc.overdue || fig.paused != 1 {
+				t.Errorf("overdue %d, paused %d; want %d, 1", len(fig.overdue), fig.paused, tc.overdue)
 			}
 		})
-	}
-}
-
-// The gate must not wait for a pause only this release can resume, or a hold
-// set for the upgrade would block it.
-func TestPauseFiguresUnderAHoldKeepTheGateOpen(t *testing.T) {
-	f := newCloudFixture(t)
-	run := wallRunIDAt(0, "170000", "0c0c")
-	pausedRun(t, f, run, "", 0, time.Now().UTC().Truncate(time.Second))
-	pausedNode(t, f, run, run, time.Now().Add(-2*time.Hour), false)
-	b := openPauseBucket(t, f)
-	s := runstore.Open(b.Bucket, appSlug, run)
-	ts, err := s.ReadTask(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ts.ContextRepos = []string{"acme/lib"}
-	if err := s.WriteTask(context.Background(), ts); err != nil {
-		t.Fatal(err)
-	}
-	f.budget.DB.Set(budget.PathHoldGlobal, map[string]any{"on": true})
-	db, err := rtdb.New(f.budget.DB.URL, rtdb.Auth{IDToken: func() string { return "" }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fig := pauseFigures(context.Background(), b, db, nil, time.Now()); fig.paused != 1 || fig.unstarted != 1 || len(fig.overdue) != 0 {
-		t.Errorf("paused %d, unstarted %d, overdue %d; want 1, 1, 0", fig.paused, fig.unstarted, len(fig.overdue))
 	}
 }

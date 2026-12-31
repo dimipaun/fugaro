@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -20,7 +19,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/rtdb"
-	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -136,9 +134,7 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 	// The registry read is the door's slow one on an installation with many
 	// runs, and it is the reason this door has a step of its own before the
 	// loop: the step names the wait while it happens (the owner's feedback of
-	// 2026-11-15 — with fourteen runs running, the command sat there). It is
-	// the run's own one read of it (readRunsInFlight), so the credentials
-	// service's phase-2 gate reads the same document rather than a second one.
+	// 2026-11-15 — with fourteen runs running, the command sat there).
 	var step *report.Step
 	e.endEarly()
 	if r.rep != nil {
@@ -240,26 +236,9 @@ func runsPhrase(n int) string {
 }
 
 // readRunsInFlight is this run's ONE read of the runs in flight — the
-// registry's document and the project's pauses — memoized on the engine for
-// the two steps that ask (initEngine's inFlight fields).
-//
-// The two askers are the update door's own note (announceRunsInFlight) and the
-// credentials-service stage's phase-2 gate (credentialsClaimHeld, T9 of
-// docs/credentials-identity-repo), and one read is what makes the count a
-// person reads in the note and the count the gate refuses on the same fact:
-// two reads of a live registry would be two numbers about two moments, and the
-// registry read is the expensive one on an installation with many runs.
-//
-// The error is the registry read's, and it is returned rather than swallowed
-// because the gate may not read a count it could not make as "no runs are
-// running". The paused walk's own error is kept beside the count
-// (inFlightPausedErr) rather than folded into this one, because the two askers
-// read a failed read differently: the door's note is silence on a count it
-// could not make — it is information, and the writes it is about are guarded
-// where they are made, so a bucket it could not open costs the note the paused
-// figures and not the note — while the gate REFUSES, because a paused chain
-// the walk could not see is a run from before the claim-signing deploy that
-// the count is short of by an unknown number.
+// registry's document and the project's pauses — memoized on the engine,
+// because the registry read is the expensive one on an installation with many
+// runs. The error is the registry read's.
 func (e *initEngine) readRunsInFlight(ctx context.Context) (*rtdb.Client, error) {
 	if e.inFlightRead {
 		return e.inFlightDB, e.inFlightErr
@@ -273,7 +252,7 @@ func (e *initEngine) readRunsInFlight(ctx context.Context) (*rtdb.Client, error)
 	e.inFlightDB = db
 	e.inFlightAgents, e.inFlightErr = inFlightRegistry(ctx, db, e.lc)
 	if e.inFlightErr == nil {
-		e.inFlightPauses, e.inFlightPausedErr = e.pausedRuns(ctx, db)
+		e.inFlightPauses = e.pausedRuns(ctx, db)
 	}
 	return e.inFlightDB, e.inFlightErr
 }
@@ -286,117 +265,19 @@ func (e *initEngine) readRunsInFlight(ctx context.Context) (*rtdb.Client, error)
 // still stands on, and which stand past their grace with nothing resuming them —
 // are the walk's and are documented there.
 //
-// The error is the bucket's: a paused chain is read out of the runs bucket, so
-// one this door could not open is a count short by an unknown number of them.
-// It is returned for the phase-2 gate, which refuses on it
-// (credentialsClaimHeld) and never reads it as "none are paused" — while the
-// door's own note is silence on a count it could not make and prints what it
-// has (announceRunsInFlight). An installation with no runs bucket configured
-// is the empty answer and not that error: it stores no run of its own, so it
-// has no pause either.
-func (e *initEngine) pausedRuns(ctx context.Context, db *rtdb.Client) (pauseCounts, error) {
+// No figures where the runs bucket is not configured or could not be opened:
+// the note is information, and prints what it has.
+func (e *initEngine) pausedRuns(ctx context.Context, db *rtdb.Client) pauseCounts {
 	url := recordReadURL(e.lc)
 	if url == "" {
-		return pauseCounts{}, nil
+		return pauseCounts{}
 	}
 	b, err := openRecordBucket(ctx, url)
 	if err != nil {
-		return pauseCounts{}, err
+		return pauseCounts{}
 	}
 	defer b.Close()
-	return pauseFigures(ctx, b, db, nil, time.Now()), nil
-}
-
-// launchedRun is one run the runs bucket holds a launch record for, with the
-// time the launcher wrote there: the instant the run's execution was created,
-// which is when its repository claim is fixed (run.go's launchTicketFor) — and
-// not the instant the run's own bootstrap wrote its registry entry
-// (budget.Session.Start), which is later and may be after the phase-1 deploy
-// the phase-2 gate dates against.
-type launchedRun struct {
-	slug, runID string
-	at          time.Time
-}
-
-// runsLaunchedInFlight is this run's read of those (launchedRuns), memoized on
-// the engine the way the registry's is: the phase-2 gate asks it at each of the
-// two places the service would otherwise reach the installation, and one read
-// is what makes those two answers the same fact.
-func (e *initEngine) runsLaunchedInFlight(ctx context.Context) ([]launchedRun, error) {
-	if e.launchedRead {
-		return e.launchedRuns, e.launchedErr
-	}
-	e.launchedRead = true
-	e.launchedRuns, e.launchedErr = launchedRuns(ctx, e.lc)
-	return e.launchedRuns, e.launchedErr
-}
-
-// launchGrace is how long a launched run may go with no heartbeat in the
-// registry and still be a run between its launch and its bootstrap.
-const launchGrace = 30 * time.Minute
-
-// launchedRuns is every run the runs bucket still holds a launch record for
-// inside the window a run can be in flight for, with the launch record's own
-// time: the half of the runs in flight the registry is short of. A run's
-// registry entry is written by the run's OWN bootstrap, so a run the launcher
-// created a moment ago and whose job is still queued is one no entry names,
-// and one whose entry appeared after the phase-1 deploy may still have been
-// launched before it — which is the run whose claim predates that deploy and
-// which the phase-2 service could not resolve a repository for.
-//
-// The walk is batchRunsInFlight's (init_compute.go) with this gate's own
-// filter: every backend, because a claim is minted at launch on all of them,
-// and the time read off the launch record rather than a backend's name. What
-// the two share is the rule for what is not a doubt: an installation with no
-// runs bucket configured stores no run of its own (an answer, not a failure),
-// and a run whose launch record is absent is not a run this read can name. A
-// run whose record says it ENDED is the one thing left out (runstore's
-// Status.Terminal), where no record yet is the queued job and a record that
-// could not be read is a run whose state nobody can name: both are in flight,
-// and both are counted.
-func launchedRuns(ctx context.Context, lc *localcfg.Config) ([]launchedRun, error) {
-	url := recordReadURL(lc)
-	if url == "" {
-		return nil, nil
-	}
-	b, err := openRecordBucket(ctx, url)
-	if err != nil {
-		return nil, err
-	}
-	defer b.Close()
-	slugs, err := runstore.ListSlugs(ctx, b.Bucket)
-	if err != nil {
-		return nil, err
-	}
-	since := time.Now().UTC().Add(-runInFlightWindow)
-	var out []launchedRun
-	for _, slug := range slugs {
-		ids, err := runstore.ListRunIDs(ctx, b.Bucket, slug, since)
-		if err != nil {
-			return nil, err
-		}
-		for _, runID := range ids {
-			launch, err := runstore.Open(b.Bucket, slug, runID).ReadLaunch(ctx)
-			if errors.Is(err, runstore.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			rec, err := runstore.Open(b.Bucket, slug, runID).ReadRecord(ctx)
-			if err == nil && rec.Status.Terminal() {
-				continue
-			}
-			// Past the grace a run is in flight only through a fresh registry
-			// entry (inFlightRegistry): a record stuck at running or never
-			// written is a run that died, which `runs ls` does not list either.
-			if (err == nil || errors.Is(err, runstore.ErrNotFound)) && !launch.LaunchedAt.IsZero() && time.Since(launch.LaunchedAt) > launchGrace {
-				continue
-			}
-			out = append(out, launchedRun{slug: slug, runID: runID, at: launch.LaunchedAt})
-		}
-	}
-	return out, nil
+	return pauseFigures(ctx, b, db, nil, time.Now())
 }
 
 // inFlightStep is one step of this update that can reach a run in flight: the

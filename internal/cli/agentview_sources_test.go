@@ -173,7 +173,6 @@ var loaderReadAllow = map[string]string{
 	"init_install.go:keepNewerGeneration":                 "compares the generation of bytes it is about to write; steers nothing",
 	"init_install.go:writeLocalConfig":                    "engine write that carries only the stage's own members onto the file's bytes (R28)",
 	"init_compute.go:recordBatchBlock":                    "engine reload that keeps the pulled view (R28)",
-	"init_credentials.go:recordRepoClaimDeploy":           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"init_images.go:record":                               "engine reload that keeps the pulled view (R28)",
 	"init_layer_stage.go:Verify":                          "reads back the generation record it wrote",
 	"init_new_machine.go:budgetDatabaseFromState":         "validates bytes it is about to write, or just wrote; steers nothing",

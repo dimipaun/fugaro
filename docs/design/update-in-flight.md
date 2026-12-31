@@ -321,9 +321,12 @@ checkpoint and enters the stage the paused run was in (PR5) — so the pause spa
 way a running run does, on either release.
 
 **A hold on new runs.** The update never sets or lifts one (`fugaro project hold`), and a running run
-never reads one. A paused run cannot resume under a hold, and the credentials service's image stays
-where it is while one waits. The update then prints the command that lifts the hold: lift it, let the
-paused runs finish and run `fugaro update` again.
+never reads one. A paused run cannot resume under a hold; it resumes after the lift.
+
+**The credentials service's image moves whatever is in flight or paused.** The service resolves a
+repository from the name signed into a run's identity. Every service since 0.36.0 signs it, an
+identity lives 169 h 5 min at most, and a resume is a new run with a new identity. A project still on
+a service before 0.36.0 loses the runs it has in flight.
 
 ## The rename of 0.53.0: what each side meets
 

@@ -74,9 +74,8 @@ func ValidateRepoClaim(slug, name string) error {
 // The claim is the whole answer since T8 (R1): the installation's slug table
 // is gone, so a repository covered only by an allow_repos glob — one the table
 // never held — is served exactly as one it did, and an identity that carries no
-// name names no repository this service can act on. That identity is a run
-// minted before the phase-2 release, which R1's in-flight check is what keeps
-// from existing.
+// name names no repository this service can act on. Only a release before
+// 0.36.0 minted one, and no identity lives longer than 169 h 5 min.
 //
 // table is the only table left, and fence says what it is: a workspace
 // member's, which holds only the repositories the workspace owner declared for

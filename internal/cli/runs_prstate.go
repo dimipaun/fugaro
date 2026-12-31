@@ -644,27 +644,16 @@ type overduePause struct {
 	cancel string
 	// updateFirst, retried, cancelNow, newer and unread are pauseHold's.
 	updateFirst, retried, cancelNow, newer, unread bool
-	// holds is whether the phase-2 gate waits for this pause.
-	holds bool
 }
 
 // pauseCounts is what pauseFigures answers.
 type pauseCounts struct {
 	paused, standing int
-	// unstarted is how many of paused have a resume that never started, or one
-	// that a release up to 0.49.0 can never start (pauseHold.updateFirst). Such a
-	// pause can stand for good, so the phase-2 gate does not wait for it
-	// (credentialsClaimGate).
-	unstarted int
-	overdue   []overduePause
-	// heldScope is the scope ("project" or "repo") of a hold that keeps a due
-	// pause the phase-2 gate waits for from resuming, "" for none; heldSlug is
-	// the repository of a "repo" one.
-	heldScope, heldSlug string
+	overdue          []overduePause
 	// unread is one read that left a pause out of the figures, nil for none.
 	unread error
 	// holderUnread is one failed read of the run a pause was granted to, nil for
-	// none. That pause stays in the figures, so the phase-2 gate still waits.
+	// none. That pause stays in the figures.
 	holderUnread error
 }
 
@@ -692,9 +681,6 @@ func pauseUnreadProblem(fig pauseCounts) string {
 type pauseHold struct {
 	// resumed is a resumer that started.
 	resumed bool
-	// stranded is a resumer that never did and that nothing is launching now,
-	// since a launch takes its claim before it asks for the grant.
-	stranded bool
 	// cancel is the run `fugaro cancel` ends the pause by, "" where `fugaro
 	// resume` is the command that works.
 	cancel string
@@ -769,7 +755,7 @@ func pauseHolder(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, slug, ru
 		return h, taskErr
 	case spec.Resumes != run:
 		// Another run's ID on the pause: whatever that run did, it resumed nothing.
-		return pauseHold{stranded: true, cancel: run}, nil
+		return pauseHold{cancel: run}, nil
 	}
 	// The claim before the launch: a launch that ends between the two reads has its
 	// record by the second.
@@ -783,7 +769,6 @@ func pauseHolder(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, slug, ru
 	if claim != nil && now.Sub(claim.At) < runstore.ClaimTTL {
 		return h, nil
 	}
-	h.stranded = true
 	started, orchestrators, err := credsvc.ResumerRecords(ctx, db, slug, resumer)
 	switch {
 	case err != nil:
@@ -973,24 +958,10 @@ func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn fu
 			}
 			fig.paused++
 			overdue := now.Sub(laterOf(at, clock.clearSince(j.slug, now))) > pauseOverdue
-			// By its own time: a hold set for an upgrade must not make that upgrade
-			// wait for a pause only the upgrade can resume.
-			holds := unstarted == "" && !hold.stranded && !(now.Sub(at) > pauseOverdue && hold.updateFirst)
-			if !holds {
-				fig.unstarted++
-			} else if h, scope := clock.holds.For(j.slug).InForce(now); h != nil {
-				slug := ""
-				if scope == "repo" {
-					slug = j.slug
-				}
-				if fig.heldScope == "" || slug < fig.heldSlug {
-					fig.heldScope, fig.heldSlug = scope, slug
-				}
-			}
 			if overdue {
 				fig.overdue = append(fig.overdue, overduePause{slug: j.slug, run: j.run, at: at,
 					cancel: hold.cancel, updateFirst: hold.updateFirst, retried: hold.retried, cancelNow: hold.cancelNow,
-					newer: hold.newer, unread: hold.unread, holds: holds})
+					newer: hold.newer, unread: hold.unread})
 			}
 		}()
 	}
@@ -1097,17 +1068,6 @@ func (p overduePause) runNow() string {
 // and no release's.
 func (p overduePause) giveUp() string {
 	return "; to give up, `fugaro cancel " + safetext.Field(p.run) + "`"
-}
-
-// pauseHoldingLine names the oldest overdue pause the phase-2 gate waits for,
-// which may not be the oldest of all, "" for none.
-func pauseHoldingLine(overdue []overduePause) string {
-	for _, p := range overdue {
-		if p.holds {
-			return "the overdue paused run " + task.ShortRun(p.run) + " holds it back: " + p.runNow()
-		}
-	}
-	return ""
 }
 
 // pauseStamp is how a pause's resume instant is written wherever a person reads
