@@ -51,6 +51,8 @@ Subcommands:
 - `fugaro invite` -- Invite a person to the project from their phone
 - `fugaro issue` -- Read the issues saved on this machine, the ones you reported, and file one on GitHub
 - `fugaro licence` -- Install, read and renew the installation's licence key (Subscription Edition)
+- `fugaro login` -- Sign this computer in to a project with your Google account
+- `fugaro logout` -- End this computer's sign-in to a project
 - `fugaro logs` -- Print a run's logs from Cloud Logging
 - `fugaro mailbox` -- Consume this installation's mailbox: read the phone's messages and answer them
 - `fugaro managed` -- Act on a managed project (a project created by fugaro with the coding agent's refusal removed)
@@ -5846,6 +5848,62 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for status |
 | `--json` | bool | `false` | no | print machine-readable output |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro login`
+
+Sign this computer in to a project with your Google account
+
+Sign this computer in to a project, in your browser. It needs no gcloud and no
+Google Cloud access of your own.
+
+The first time, pass the link an admin sent you (`fugaro invite` prints it), in
+quotes. With no link it signs in to the project your config names, and proves who
+you are with your gcloud login if you have one.
+
+The session is kept in the operating system's keychain and never in a file. It
+ends after 30 days without use, or with `fugaro logout`.
+
+An agent session is refused: a person runs it at their own terminal.
+
+Usage: `fugaro login [LINK]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for login |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro logout`
+
+End this computer's sign-in to a project
+
+End the session `fugaro login` started: remove it from the operating system's
+keychain and end it at the project's service. The project's config stays. A gcloud
+login is not touched.
+
+Usage: `fugaro logout`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for logout |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 

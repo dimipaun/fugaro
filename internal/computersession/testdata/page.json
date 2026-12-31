@@ -1,0 +1,33 @@
+{
+  "request": {
+    "endpoint": "https://fugaro-mobile-synthetic.a.run.app",
+    "challenge": "synthetic-challenge",
+    "port": 51234,
+    "state": "synthetic_state"
+  },
+  "url": "https://join.fugaro.dev/computer/#eyJlbmRwb2ludCI6Imh0dHBzOi8vZnVnYXJvLW1vYmlsZS1zeW50aGV0aWMuYS5ydW4uYXBwIiwiY2hhbGxlbmdlIjoic3ludGhldGljLWNoYWxsZW5nZSIsInBvcnQiOjUxMjM0LCJzdGF0ZSI6InN5bnRoZXRpY19zdGF0ZSJ9",
+  "callback": "http://127.0.0.1:51234/done",
+  "answers": [
+    {
+      "state": "synthetic_state",
+      "assertion": "a.b.c"
+    },
+    {
+      "state": "synthetic_state",
+      "error": "cancelled"
+    },
+    {
+      "state": "synthetic_state",
+      "error": "refused"
+    },
+    {
+      "state": "synthetic_state",
+      "error": "unavailable"
+    }
+  ],
+  "endpoints": [
+    "https://fugaro-mobile-synthetic.a.run.app",
+    "https://service.example:8443",
+    "https://service.example/Path/to_it"
+  ]
+}

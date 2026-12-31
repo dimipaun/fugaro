@@ -142,6 +142,8 @@ var fenceExemptions = map[string]fenceExemption{
 	"fugaro budget kill":      {why: "stopping spend must always work, in every form and --workspace included (D3270)"},
 	"fugaro init":             {why: "the retired tombstone only says where init went and applies nothing"},
 	"fugaro orchestrator run": {why: "the daemon reads the stamp itself at every tick and holds for an update rather than refusing (R7)"},
+	"fugaro login":            {why: "it comes before the credential the stamp is read with"},
+	"fugaro logout":           {why: "ending a sign-in must always work"},
 	// The in-cloud entry points: each is a process the installation itself
 	// starts, on a machine whose image the installation pins, and each is
 	// hidden because no person is meant to type it. R6 keeps them keyed by
