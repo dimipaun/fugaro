@@ -379,6 +379,7 @@ settles.
   the same review that design asks for; and a catalog image needs no new key at all, because the
   image **is** the configuration file the operator already writes. If the owner later wants a value
   without a rebuild, that design is the place to rule it, not this one.
+  #7549 later added it, in the repo settings only ([Plain settings](../repo-settings.md#plain-settings)).
 - **Option 1 extended to per-repository images.** *Declined by the owner (O1).* The trust argument
   in the issue is real but it stops at the wrong place: SECURITY.md trusts the repository **as an
   agent-driver**, not as the author of the job's environment, and a repository-authored Dockerfile

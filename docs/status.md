@@ -77,6 +77,7 @@ As of 2026-12-30 (US Eastern), after release 0.52.0: read from `main` at `9fc4bc
 | orchestrator-graph-estimates | 39/39 | the owner's confirmation of the decisions amended after review (O4) |
 | outer-loop-escalation | not counted | owner Checks 540 and 541, after `fugaro update` on 0.52.0; 542 passed 2026-12-27 |
 | periodic-reviews | 16/17 | owner-run R5 (Checks 136, 341, 342 and 343 passed) |
+| plain-env | 4/4 | owner-run Check 1860, after 0.54.0 and `fugaro update`; docs/superpowers/specs/2026-12-30-plain-env-design.md |
 | pool-management | 12/12 | owner-run Check 1740, after `fugaro update` on 0.50.0; D5120–D5136 answered; docs/pool-management |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | pr-title-pattern | 4/4 | owner-run Check 1580, after 0.47.0 and `fugaro update`; docs/pr-title-pattern |

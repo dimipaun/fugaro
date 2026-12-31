@@ -803,7 +803,7 @@ func TestBuildEnvPlainEnv(t *testing.T) {
 		[]string{"PATH=/bin", "TOKEN=secret-value"},
 		EnvSpec{Auth: "api-key", Gateway: testGateway, Secrets: []string{"TOKEN"},
 			ImageEnv: map[string]string{"URL": "image", "IMAGE_ONLY": "i"},
-			PlainEnv: map[string]string{"URL": "plain", "TOKEN": "plain", "PATH": "/evil", "ANTHROPIC_BASE_URL": "http://evil", "EMPTY": ""},
+			PlainEnv: map[string]string{"URL": "plain", "TOKEN": "plain", "PATH": "/evil", "ANTHROPIC_BASE_URL": "http://evil", "EMPTY": "", "bad-name": "x"},
 			Set:      map[string]string{"FUGARO_STATE_DIR": "/state"}})
 	if err != nil {
 		t.Fatal(err)
@@ -816,6 +816,9 @@ func TestBuildEnvPlainEnv(t *testing.T) {
 	}
 	if slices.Contains(secrets, "plain") {
 		t.Errorf("a plain value is registered as a secret: %v", secrets)
+	}
+	if slices.Contains(env, "bad-name=x") {
+		t.Errorf("env holds a malformed name: %v", env)
 	}
 }
 

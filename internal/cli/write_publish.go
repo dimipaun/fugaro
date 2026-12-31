@@ -111,7 +111,7 @@ func publishAfterWriteStages(ctx context.Context, cmd *cobra.Command, change aft
 	// update` — the gate's D2097 exemption for one command's own hand
 	// (accounts_alias.go) is that command's and is not extended to every
 	// command by this one.
-	o := &initOptions{door: managedApplySubcommand(cmd), yes: true, nonInteractive: true, asJSON: true, afterWrite: true, afterWriteKey: change.Key, wroteOver: change.Before, wrote: change.After, named: change.Named}
+	o := &initOptions{door: managedApplySubcommand(cmd), yes: true, nonInteractive: true, asJSON: true, afterWrite: true, afterWriteKey: change.Key, wroteOver: change.Before, wrote: change.After, named: change.Named, approvedEnv: change.Env}
 	// The run reads nothing and asks nothing, from here on: the hook runs after
 	// the command's write, where every question is answered already, and a
 	// confirmation that waited on this command's input would be a command that
@@ -359,6 +359,11 @@ func afterWriteGate(ctx context.Context, lc *localcfg.Config, subcommand string,
 // sentence is true because the arm that reaches it recorded the steps first
 // (afterWriteOwed), and `fugaro apply` reads exactly that record.
 func afterWriteNotLive(change afterWriteChange) error {
+	if len(change.Env) > 0 {
+		// `apply` carries no approval, so it would refuse these.
+		return userErr("%s is saved and is not live yet: run this again, or `%s config publish --executable-changes`",
+			safetext.Field(change.Key), selfCommand())
+	}
 	return userErr("%s is saved and is not live yet: run `%s apply` to finish the steps it can answer",
 		safetext.Field(change.Key), selfCommand())
 }

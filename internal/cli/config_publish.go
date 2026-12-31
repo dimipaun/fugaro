@@ -263,7 +263,7 @@ func newConfigPublishCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it")
+	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a template's commands or image steps, the project's preflight, or either's env (they run, or set what runs, in every repository they apply to); a coding agent's session is refused it")
 	addMergeFlags(cmd, &merge)
 	addCloudFlags(cmd, &o)
 	return cmd
@@ -398,6 +398,9 @@ type layerRecord struct {
 	file string
 	// resolve is --ours and --theirs.
 	resolve configmerge.Resolution
+	// env is the plain values a person typed for this publish: they need no
+	// --executable-changes, and nothing else is let through by them.
+	env []envApproval
 }
 
 // layerPublishTries is how many times a publish merges against a bucket that
@@ -503,7 +506,10 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 				fmt.Fprintln(w, "  "+pluginwire.Printable(c))
 			}
 			if !executable {
-				return 0, errExecutableRefused
+				left, err := unapprovedChanges(prev, next, rec.env)
+				if err != nil || len(left) > 0 {
+					return 0, errExecutableRefused
+				}
 			}
 		}
 		if confirm != nil && try == 1 {
@@ -764,7 +770,7 @@ func cappedDiffText(a, b string) string {
 // publish`, over the document it uploads, and `fugaro settings set|unset` on the
 // layer file, over the document it edits (layerExecutableGate, G4). A person who
 // reads one of them has read the other, which is what the flag on both asks.
-const executableChangesBanner = "=== EXECUTABLE CHANGES: these run as shell in every repository they apply to ==="
+const executableChangesBanner = "=== EXECUTABLE CHANGES: these run, or set what runs, in every repository they apply to ==="
 
 // executableChanges lists, per template, each executable key
 // (config.ExecutableKeys) whose stored value differs between prev (nil:
