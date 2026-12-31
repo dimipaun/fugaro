@@ -557,8 +557,7 @@ radius (§1), and `accounts.<name>.allow_data_to` plus the two gates are what bo
   credentials service resolves the App, signs, and answers the run's installation token.
   `checkout: clone` is **shipped in 0.9.0** (`cloneShipped`,
   [`internal/cli/recipes_skew.go`](../internal/cli/recipes_skew.go)) and was not in the released
-  0.8.x, where a clone launch is refused — so on the released CLI no clone run reaches a shared job
-  at all. What a shared job still does not carry is the table in
+  0.8.x, where a clone launch is refused. What a shared job still does not carry is the table in
   [repo-settings.md §"Which runs work on a shared job today"](repo-settings.md#which-runs-work-on-a-shared-job-today):
   no `FUGARO_CHECKOUT` (which no run reads any more: whether a run clones is the absence of a usable
   baked checkout, D3440), no local compute-price override, the default budget grace, and no
@@ -566,7 +565,7 @@ radius (§1), and `accounts.<name>.allow_data_to` plus the two gates are what bo
   variables are no longer among them: the routes, the price overrides and the allow-list a run on a shared job goes by are
   the published policy's (`fugaro project policy publish` writes them, and `internal/runner`'s
   `resolvePolicy` reads them and cuts the routes to the repository the run is for), so a run whose
-  coder a provider serves resolves it on a shared job as it does on its own — the node, not the
+  coder a provider serves resolves it on a shared job — the node, not the
   launching machine's config, is what says where a repository's code goes and what its calls are
   charged at, because a launcher can write neither the route nor the price without sending the
   job shape's provider key and the repository's code to a host of its own choosing or pricing its way

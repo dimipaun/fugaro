@@ -195,11 +195,12 @@ func TestDocsProjectLayerSaysRoutingIsApplied(t *testing.T) {
 		"this release reads and keeps it; phase 1b writes it",
 		"**`providers` and `routing` of a published policy**",
 		"nothing applies them yet",
+		"never applied: a run routes by the copy",
 		"per-repository job",
 		"**per-repository** job",
 	} {
 		if strings.Contains(doc, notWant) {
-			t.Errorf("docs/repo-settings.md still says %q, which this release made false: a published routing switch is applied by every run of the project", notWant)
+			t.Errorf("docs/repo-settings.md still says %q, which this release made false: every run is on a shared job and applies the published routing and providers", notWant)
 		}
 	}
 }
