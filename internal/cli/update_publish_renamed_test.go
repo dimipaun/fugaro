@@ -568,6 +568,9 @@ func TestPullSettlesAClashOnTheOldNames(t *testing.T) {
 				if p.object(t, infra.ProjectConfigObject) != project || p.object(t, config.ReposKey) != repos {
 					t.Error("the pull published")
 				}
+				if now := readWhole(t, p.cfg); strings.Contains(now, "build:") {
+					t.Errorf("the pull left an empty build block:\n%s", now)
+				}
 				if !strings.Contains(out, "dropped build.service_account") {
 					t.Errorf("the pull does not name the key it dropped:\n%s", out)
 				}

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,13 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"cloud.google.com/go/kms/apiv1"
 	"cloud.google.com/go/kms/apiv1/kmspb"
-	"google.golang.org/api/option"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/status"
 
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -752,15 +745,12 @@ func TestAdoptMailboxKeyChecksIt(t *testing.T) {
 			wrong: onKey + " has algorithm EC_SIGN_P256_SHA256" + off},
 		"protection level": {key: func(k *cloudMailboxKey) { k.version.ProtectionLevel = kmspb.ProtectionLevel_EXTERNAL },
 			wrong: onKey + " has protection level EXTERNAL" + off},
-		"imported":    {key: func(k *cloudMailboxKey) { k.version.ImportJob = "job" }, wrong: onKey + " was imported" + off},
-		"import only": {key: func(k *cloudMailboxKey) { k.about.ImportOnly, k.version = true, nil }, wrong: onKey + " was imported" + off},
-		"no version": {key: func(k *cloudMailboxKey) { k.version = nil },
-			wrong: onKey + " has no version 1: create it in Cloud KMS as EC_SIGN_ED25519, then update"},
-		"a deleted version 1": {key: func(k *cloudMailboxKey) { k.version, k.lostVersion = nil, true },
-			wrong: onKey + " lost its version 1" + off},
+		"imported":              {key: func(k *cloudMailboxKey) { k.version.ImportJob = "job" }, wrong: onKey + " was imported" + off},
+		"import only":           {key: func(k *cloudMailboxKey) { k.about.ImportOnly, k.version = true, nil }, wrong: onKey + " was imported" + off},
+		"a deleted version 1":   {key: func(k *cloudMailboxKey) { k.version = nil }, wrong: onKey + " lost its version 1" + off},
 		"a destroyed version 1": {key: state(kmspb.CryptoKeyVersion_DESTROYED), wrong: onKey + " has a destroyed version 1" + off},
 		"a version 1 being destroyed": {key: state(kmspb.CryptoKeyVersion_DESTROY_SCHEDULED),
-			wrong: onKey + "'s version 1 is scheduled for destruction: restore and enable it in Cloud KMS, then update"},
+			wrong: onKey + "'s version 1 is being destroyed: restore and enable it in Cloud KMS, then update"},
 		"a disabled version 1": {key: state(kmspb.CryptoKeyVersion_DISABLED),
 			wrong: onKey + "'s version 1 is disabled: enable it in Cloud KMS, then update"},
 		"an enabled version 1": {key: state(kmspb.CryptoKeyVersion_ENABLED)},
@@ -844,46 +834,6 @@ func TestAdoptMailboxKeyChecksIt(t *testing.T) {
 				t.Errorf("warnings %q, want %q", got, tc.warns)
 			}
 		})
-	}
-}
-
-type keyVersionsServer struct {
-	kmspb.UnimplementedKeyManagementServiceServer
-	versions []*kmspb.CryptoKeyVersion
-	err      error
-}
-
-func (s *keyVersionsServer) ListCryptoKeyVersions(context.Context, *kmspb.ListCryptoKeyVersionsRequest) (*kmspb.ListCryptoKeyVersionsResponse, error) {
-	return &kmspb.ListCryptoKeyVersionsResponse{CryptoKeyVersions: s.versions}, s.err
-}
-
-// A key with no version 1 can be given one only while it never had any.
-func TestHasKeyVersions(t *testing.T) {
-	fake := &keyVersionsServer{}
-	srv := grpc.NewServer()
-	kmspb.RegisterKeyManagementServiceServer(srv, fake)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _ = srv.Serve(l) }()
-	t.Cleanup(srv.Stop)
-	client, err := kms.NewKeyManagementClient(t.Context(), option.WithEndpoint(l.Addr().String()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-	if has, err := hasKeyVersions(t.Context(), client, "key"); has || err != nil {
-		t.Errorf("a key with none = %v, %v", has, err)
-	}
-	fake.versions = []*kmspb.CryptoKeyVersion{{Name: "key/cryptoKeyVersions/2"}}
-	if has, err := hasKeyVersions(t.Context(), client, "key"); !has || err != nil {
-		t.Errorf("a key with version 2 alone = %v, %v", has, err)
-	}
-	fake.err = status.Error(codes.PermissionDenied, "denied")
-	if _, err := hasKeyVersions(t.Context(), client, "key"); err == nil {
-		t.Error("a refused list reads as an answer")
 	}
 }
 

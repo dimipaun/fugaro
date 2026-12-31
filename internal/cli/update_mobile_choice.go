@@ -13,7 +13,6 @@ import (
 	"cloud.google.com/go/kms/apiv1"
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"github.com/googleapis/gax-go/v2/apierror"
-	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -284,9 +283,6 @@ type cloudMailboxKey struct {
 	about     *kmspb.CryptoKey
 	// version is the one the consumer signs with, nil where the key has none.
 	version *kmspb.CryptoKeyVersion
-	// lostVersion is a key with no version 1 and a later one: version 1 was
-	// deleted, and Cloud KMS never gives its number again.
-	lostVersion bool
 	// grants are the ring's own and the key's: a ring's reach its keys.
 	grants []mailboxGrant
 }
@@ -345,21 +341,10 @@ var mailboxKeyInCloud = func(ctx context.Context, lc *localcfg.Config) (cloudMai
 	k.version, err = client.GetCryptoKeyVersion(ctx, &kmspb.GetCryptoKeyVersionRequest{Name: mailbox.ConsumerCryptoKeyVersionPath(lc.GCPProject, lc.Region)})
 	if absent(err) {
 		k.version = nil
-		k.lostVersion, err = hasKeyVersions(ctx, client, path)
-	}
-	if err != nil {
+	} else if err != nil {
 		return cloudMailboxKey{}, err
 	}
 	return k, nil
-}
-
-// hasKeyVersions is whether the key holds a version of any number.
-func hasKeyVersions(ctx context.Context, client *kms.KeyManagementClient, key string) (bool, error) {
-	_, err := client.ListCryptoKeyVersions(ctx, &kmspb.ListCryptoKeyVersionsRequest{Parent: key, PageSize: 1}).Next()
-	if errors.Is(err, iterator.Done) {
-		return false, nil
-	}
-	return err == nil, err
 }
 
 // mailboxKeyTimeout bounds that whole read: the library retries the two policy
@@ -421,14 +406,14 @@ func (r *initRun) mailboxKeyUnusable(k cloudMailboxKey) string {
 	case k.about.GetImportOnly() || v.GetImportJob() != "":
 		// Whoever imported the private half may still hold it.
 		has = "was imported"
-	case k.lostVersion:
-		has = "lost its version 1"
 	case v == nil:
-		return name + " has no version 1: create it in Cloud KMS as EC_SIGN_ED25519, then update"
+		// Terraform makes the key with it, so it was deleted, and Cloud KMS
+		// never gives its number again.
+		has = "lost its version 1"
 	case v.GetState() == kmspb.CryptoKeyVersion_DESTROYED:
 		has = "has a destroyed version 1"
 	case v.GetState() == kmspb.CryptoKeyVersion_DESTROY_SCHEDULED:
-		return name + "'s version 1 is scheduled for destruction: restore and enable it in Cloud KMS, then update"
+		return name + "'s version 1 is being destroyed: restore and enable it in Cloud KMS, then update"
 	case v.GetState() == kmspb.CryptoKeyVersion_DISABLED:
 		return name + "'s version 1 is disabled: enable it in Cloud KMS, then update"
 	case v.GetAlgorithm() != kmspb.CryptoKeyVersion_EC_SIGN_ED25519:

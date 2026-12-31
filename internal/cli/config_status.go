@@ -659,7 +659,11 @@ func withoutBuildAccount(ours []byte) (next []byte, cut bool, err error) {
 	if build == nil || build.Kind != yaml.MappingNode || pairAt(build, "service_account") < 0 {
 		return ours, false, nil
 	}
-	next, err = cutKey(ours, []string{"build", "service_account"})
+	key := []string{"build", "service_account"}
+	if len(build.Content) == 2 {
+		key = key[:1] // its only key: no empty block stays
+	}
+	next, err = cutKey(ours, key)
 	return next, err == nil, err
 }
 

@@ -704,6 +704,14 @@ func (s *enginesMoveStage) mergeRefusal(ctx context.Context, next *localcfg.Conf
 	}
 	probe.Engines, probe.Engine = next.Engines, next.Engine
 	res, err := dry()
+	if err == nil && res.Refused != nil {
+		// Whole: the command that repairs it ends the line.
+		why = strings.TrimPrefix(res.Refused.Error(), "nothing was published: ")
+		if i := strings.LastIndex(why, "; "); i > 0 {
+			why, fix = why[:i], why[i:]
+		}
+		return why, fix, "", nil
+	}
 	switch {
 	case err != nil:
 		why, refused := strings.CutPrefix(oneLineCLI(err.Error()), "nothing was published: ")

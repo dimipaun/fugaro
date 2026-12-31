@@ -304,14 +304,14 @@ func checkRecordedAddress(ctx context.Context, lc *localcfg.Config, doc []byte, 
 }
 
 // rollbackFix names the rollback that takes a foreign address out of the published
-// project config of generation gen: to the one this machine recorded, while the
-// bucket still holds it.
+// project config of generation gen: to the one this machine recorded, where gen
+// directly follows it. A rollback replaces the whole document, so past any other
+// publish in between it would undo that one too.
 func rollbackFix(ctx context.Context, b *blobx.Bucket, recorded string, gen int64) func() string {
 	return func() string {
-		if last, err := strconv.ParseInt(recorded, 10, 64); err == nil && last != gen {
-			if _, err := cfgReadGeneration(ctx, b, infra.ProjectConfigObject, last); err == nil {
-				return "run fugaro config rollback " + recorded
-			}
+		if vs, err := b.ListVersions(ctx, infra.ProjectConfigObject); err == nil && len(vs) > 1 &&
+			vs[0].Generation == gen && strconv.FormatInt(vs[1].Generation, 10) == recorded {
+			return "run fugaro config rollback " + recorded
 		}
 		return "find the last good one in fugaro config history, then run fugaro config rollback <generation>"
 	}
