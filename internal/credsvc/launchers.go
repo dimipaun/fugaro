@@ -123,7 +123,11 @@ func NewLaunchers(cfg LauncherConfig) (*Launchers, error) {
 // Authenticator.VerifyLauncher does: the same calls, in the same order, over
 // this construction's own key set, list and audience.
 func (l *Launchers) VerifyLauncher(ctx context.Context, tok string) (LauncherCaller, error) {
-	return verifyLauncherCaller(ctx, l.keys, l.accounts, l.audience, l.now(), tok)
+	listed := func(_ context.Context, folded string) (string, bool, error) {
+		account, ok := l.accounts[folded]
+		return account, ok, nil
+	}
+	return verifyLauncherCaller(ctx, l.keys, listed, l.audience, l.now(), tok)
 }
 
 // VerifyServiceAccountLauncher admits a caller of the roster's service-account
@@ -203,12 +207,15 @@ func foldLauncherServiceAccounts(emails []string) (map[string]string, error) {
 // they hold and not in what they check. It answers the account and the account
 // id the token names, or the zero value with an error — never a partially
 // verified caller.
-func verifyLauncherCaller(ctx context.Context, keys KeySource, accounts map[string]string, audience string, now time.Time, tok string) (LauncherCaller, error) {
+func verifyLauncherCaller(ctx context.Context, keys KeySource, launcher func(ctx context.Context, folded string) (string, bool, error), audience string, now time.Time, tok string) (LauncherCaller, error) {
 	claims, folded, err := callerClaimsFrom(ctx, keys, tok)
 	if err != nil {
 		return LauncherCaller{}, err
 	}
-	account, ok := accounts[folded]
+	account, ok, err := launcher(ctx, folded)
+	if err != nil {
+		return LauncherCaller{}, err
+	}
 	if !ok {
 		// The reason names the class and never the address: it is the caller's
 		// own claim set, and the package doc's no-echo rule is that no refusal

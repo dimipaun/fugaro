@@ -150,5 +150,5 @@ func (c *IdentityCallers) TicketCaller(ctx context.Context, tok string) (Identit
 	// No address is named here, and that is the package's no-echo rule: what a
 	// caller presented is its own claim set, and the fix — the roster it is not
 	// on, and the update that moves one — is the installation's.
-	return IdentityCaller{}, fmt.Errorf("%w: a ticket is asked for by a person on this installation's roster, a service account on it, or the resident orchestrator; a roster change reaches this service at the next fugaro update", ErrCallerNotAdmitted)
+	return IdentityCaller{}, fmt.Errorf("%w: a ticket is asked for by a person on this installation's roster, a service account on it, or the resident orchestrator; a person needs the operator role on this project, and a service account's change reaches this service at the next fugaro update", ErrCallerNotAdmitted)
 }
