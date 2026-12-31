@@ -724,15 +724,8 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 	if err != nil {
 		return err
 	}
-	if l.ciReads == nil {
-		l.newCycle()
-	}
-	if l.checkEnv == nil {
-		fresh, err := l.forLaunch(ctx)
-		if err != nil {
-			return err
-		}
-		l.checkEnv = fresh.env
+	if err := l.readCheckEnv(ctx); err != nil {
+		return err
 	}
 	if slug, err := l.checkEnv.repoSlug(spec.Repo, checkoutOf(ctx, spec.Repo)); err == nil {
 		if err := l.checkEnv.holdGateOf(ctx, slug, spec.Repo); err != nil {
@@ -791,6 +784,22 @@ const ciCycleBudget = 20 * time.Second
 func (l *orchestratorLauncher) newCycle() {
 	left := ciCycleBudget
 	l.ciReads, l.ciLeft, l.checkEnv, l.configErr, l.ownPools = map[string]ciRead{}, &left, nil, nil, nil
+}
+
+// readCheckEnv reads the config of this cycle's checks, once.
+func (l *orchestratorLauncher) readCheckEnv(ctx context.Context) error {
+	if l.ciReads == nil {
+		l.newCycle()
+	}
+	if l.checkEnv != nil {
+		return nil
+	}
+	fresh, err := l.forLaunch(ctx)
+	if err != nil {
+		return err
+	}
+	l.checkEnv = fresh.env
+	return nil
 }
 
 // shareCI hands o this cycle's reads and what is left of their budget.

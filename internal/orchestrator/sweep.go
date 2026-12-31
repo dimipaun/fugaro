@@ -237,7 +237,7 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 	if n < maxRefusedReissues || c.now.Sub(waitedSince(c.tick.ClearSince, it.At, w.Repo)) < c.tick.Deadlines.ReadyDeadline() {
 		return false, nil
 	}
-	if !c.neverStarted(ctx, w.ID, it.RunID) {
+	if !c.neverStarts(ctx, w, it.RunID) {
 		return false, nil
 	}
 	return c.giveUp(ctx, w, &it, fmt.Sprintf("the run never started: %d re-issues were refused: %s", n, brief(err.Error())))
@@ -252,6 +252,27 @@ func (c *cycle) neverStarted(ctx context.Context, itemID, runID string) bool {
 	}
 	return !c.mayBeGoing(ctx, itemID, runID)
 }
+
+// neverStarts is neverStarted for an attempt about to be closed: the run is also
+// kept from starting later (Tick.Fence). It notes what stands in the way.
+func (c *cycle) neverStarts(ctx context.Context, w WorkItem, runID string) bool {
+	if !c.neverStarted(ctx, w.ID, runID) {
+		return false
+	}
+	if c.tick.Fence == nil {
+		return true
+	}
+	err := c.tick.Fence(ctx, w.Repo, runID)
+	if err != nil {
+		c.note(w.ID, notClosed{err})
+	}
+	return err == nil
+}
+
+// notClosed is why an attempt that is to be closed, and not started, is still open.
+type notClosed struct{ error }
+
+func (e notClosed) Unwrap() error { return e.error }
 
 // mayBeGoing reports whether a run with no launch record has an execution, or
 // the platform cannot say: closing its attempt would leave it running unseen.
@@ -472,6 +493,8 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 			x.ask = fmt.Sprintf("Run %s of %s never started: %s. Fix it, and the run starts by itself.", it.RunID, id, x.Reason)
 			if SpecDigest(w) != it.SpecDigest {
 				x.ask = fmt.Sprintf("%s was edited after its run %s began, and that run is not closed: %s. It closes by itself once that clears.", id, it.RunID, x.Reason)
+			} else if errors.As(why, new(notClosed)) {
+				x.ask = fmt.Sprintf("Run %s of %s is to be closed, and it may be starting: %s. It closes by itself once that clears.", it.RunID, id, x.Reason)
 			} else if x.asks {
 				x.ask = fmt.Sprintf("Run %s of %s is on hold for a day: %s. Once that clears, the run starts by itself.", it.RunID, id, x.Reason)
 			}

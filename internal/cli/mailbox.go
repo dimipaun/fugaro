@@ -3265,6 +3265,9 @@ const (
 	// brief: a gate, a claim or a budget that said no. Nothing started, and
 	// the code and the note in the pass document are what it refused.
 	mailboxFrontAgentLaunchRefusedReply = "nothing was started: the launch refused this brief, and the pass document names why"
+	// mailboxFrontAgentHeldReply is a go said while new runs are on hold. It
+	// spends nothing.
+	mailboxFrontAgentHeldReply = "nothing was started: new runs are on hold; confirm again once the hold is lifted"
 	// mailboxFrontAgentReplayedReply is the same go arriving twice. One go
 	// authorises one launch (D128's amendment, D2786), and the second is
 	// answered rather than run.
@@ -3565,6 +3568,14 @@ func (c *mailboxConsumer) frontAgentTurn(ctx context.Context, pairing mailboxPai
 	}
 	switch {
 	case answer.OK && answer.Outcome == mailbox.FrontAgentOutcomeGo:
+		if held := c.frontAgentHeld(ctx, answer); held != nil {
+			// The conversation stays where the go found it, so that it can be
+			// said again once the hold ends.
+			session.withdraw()
+			pass.refuse(entry.ID, mailboxCodeActionFailed, true)
+			pass.notes = append(pass.notes, "the front agent's go started no run: "+oneLine(held.Error()))
+			return c.reply(ctx, pairing, message, pass, mailboxFrontAgentHeldReply)
+		}
 		if err := c.frontAgentGo(ctx, pairing, message, entry, pass, answer); err != nil {
 			return err
 		}
@@ -3582,6 +3593,23 @@ func (c *mailboxConsumer) frontAgentTurn(ctx context.Context, pairing mailboxPai
 		pass.refuse(entry.ID, mailbox.Code(answer.Refusal.Code), false)
 		return c.reply(ctx, pairing, message, pass, mailboxFrontAgentRefusedReply)
 	}
+}
+
+// frontAgentHeld is the hold on new runs that would refuse the go's launch, nil
+// for none. Anything else that is wrong is the launch's to meet and say.
+func (c *mailboxConsumer) frontAgentHeld(ctx context.Context, answer mailbox.FrontAgentAnswer) error {
+	if answer.Action == nil {
+		return nil
+	}
+	env, repo := &cloudEnv{lc: c.lc}, answer.Action.Target.Repo
+	slug, err := env.repoSlug(repo, checkoutOf(withoutCheckout(ctx), repo))
+	if err != nil {
+		return nil
+	}
+	if err = env.holdGateOf(ctx, slug, repo); isLaunchHold(err) {
+		return err
+	}
+	return nil
 }
 
 // mailboxFrontAgentReadsAsGo reads the conversation's own cue that an utterance

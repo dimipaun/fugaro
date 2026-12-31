@@ -140,7 +140,10 @@ func TestSweepAbandonsAfterThreeReissuesOnlyWhenNothingStarted(t *testing.T) {
 			h.tick.Executions = executions{going: true}
 		},
 		"executions unreadable": func(h *sweepHarness) { h.tick.Executions = executions{err: errors.New("no list")} },
-		"before the deadline":   func(h *sweepHarness) { h.clock.at = h.clock.at.Add(-50 * time.Minute) },
+		"the fence says it may start": func(h *sweepHarness) {
+			h.tick.Fence = func(context.Context, string, string) error { return errors.New("starting") }
+		},
+		"before the deadline": func(h *sweepHarness) { h.clock.at = h.clock.at.Add(-50 * time.Minute) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := openSweep(t, time.Hour)

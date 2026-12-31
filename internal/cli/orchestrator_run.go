@@ -1041,9 +1041,15 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		ClearSince: d.clearSince,
 		Executions: launchedExecutions{env: d.env},
 		Fence: func(ctx context.Context, repo, runID string) error {
-			slug, err := d.env.repoSlug(repo, checkoutOf(withoutCheckout(ctx), repo))
+			slug, err := d.repoSlug(ctx, repo)
 			if err != nil {
-				return err
+				// A repository no config lists any more: the run is where its task
+				// was stored, and one with no task cannot start.
+				if slug, _, err = runstore.Locate(ctx, d.env.bucket.Bucket, runID); errors.Is(err, runstore.ErrNotFound) {
+					return nil
+				} else if err != nil {
+					return remote(err)
+				}
 			}
 			_, err = fenceUnstarted(ctx, runstore.Open(d.env.bucket.Bucket, slug, runID), runID)
 			return err
@@ -1329,17 +1335,28 @@ func (d *orchestratorDaemon) orchestratorBlockOf(published *projectpolicy.Policy
 }
 
 // clearSince is orchestrator.Tick.ClearSince over this cycle's read of the holds.
-// It places repo by the config this cycle's launches read, once one has.
 func (d *orchestratorDaemon) clearSince(repo string) time.Time {
-	env := d.env
-	if d.launcher != nil && d.launcher.checkEnv != nil {
-		env = d.launcher.checkEnv
-	}
-	slug, err := env.repoSlug(repo, checkoutOf(withoutCheckout(context.Background()), repo))
+	slug, err := d.repoSlug(context.Background(), repo)
 	if err != nil {
 		slug = ""
 	}
 	return d.holds.clearSince(slug, budgetNow())
+}
+
+// repoSlug places repo by the config this cycle's launches read, and reads it for
+// a repository the daemon started without.
+func (d *orchestratorDaemon) repoSlug(ctx context.Context, repo string) (string, error) {
+	env := d.env
+	if d.launcher != nil {
+		if _, known := env.localRepo(repo); !known {
+			// A config that cannot be used holds every launch and says so.
+			_ = d.launcher.readCheckEnv(ctx)
+		}
+		if d.launcher.checkEnv != nil {
+			env = d.launcher.checkEnv
+		}
+	}
+	return env.repoSlug(repo, checkoutOf(withoutCheckout(ctx), repo))
 }
 
 // caps are the daemon's guardrails: the project's orchestrator block with the
