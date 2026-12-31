@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -2126,11 +2125,9 @@ func TestSecretsSetAnthropicKeyWithAnthropicNamedProvider(t *testing.T) {
 }
 
 // TestSecretsSetRefusesAWorkflowSecretWithoutAnEntry: `secrets set NAME
-// --project-wide` for a name no block holds keeps the sentence it has had
-// since before this block existed (D1265): a workflow secret is project-wide
-// only through an entry of workflow_secrets, and that entry is the whole gate
-// (D1262), so a name with none falls to the refusal that names what does have
-// a project-wide meaning.
+// --project-wide` for a name no block holds is refused naming the entry to
+// write: a workflow secret is project-wide only through an entry of
+// workflow_secrets, and that entry is the whole gate (D1262).
 func TestSecretsSetRefusesAWorkflowSecretWithoutAnEntry(t *testing.T) {
 	sm := secretsFixture(t)
 	appCheckout(t)
@@ -2142,9 +2139,7 @@ func TestSecretsSetRefusesAWorkflowSecretWithoutAnEntry(t *testing.T) {
 	cmd.SetErr(&errOut)
 	cmd.SetArgs([]string{"secrets", "set", "npm-token", "--project-wide"})
 	err := cmd.Execute()
-	want := "npm-token has no project-wide meaning: only a reserved secret (" +
-		strings.Join(slices.Sorted(maps.Keys(config.ReservedSecrets)), ", ") +
-		"), a model provider's key, or a named Claude account's token is stored project-wide"
+	want := "npm-token is not stored: add workflow_secrets.npm-token.allow_data_to to your local config, or a providers entry if it is a model provider's key"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want the sentence %q", err, want)
 	}
