@@ -262,7 +262,7 @@ resource "google_project_iam_member" "orchestrator_state_read" {
 }
 
 # The orchestrator holds no run.jobs.run row: it launches through the credentials
-# service, which holds the job runner role on each profile job (modules/profilejob).
+# service, which holds the job runner role on each job-shape job (modules/profilejob).
 #
 # The launcher's write: runs/, tokens/, issues/ and briefs/ of the runs bucket, under
 # the launchers' own condition — the SAME title and expression every launcher

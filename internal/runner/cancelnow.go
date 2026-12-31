@@ -38,7 +38,12 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	r.rec.PushingHead = sha
 	r.save(ctx)
 	err = do()
-	landed, cut := err == nil, err != nil && (ctx.Err() != nil || !pushRefused(err))
+	ahead := errors.Is(err, gitops.ErrOriginAhead)
+	if ahead {
+		err = nil
+	}
+	// A failed LFS upload sent no ref, so nothing of it can land.
+	landed, cut := err == nil, err != nil && !errors.Is(err, gitops.ErrLFSUpload) && (ctx.Err() != nil || !pushRefused(err))
 	if cut {
 		tip, serr := r.settlePush(ctx, sha)
 		if serr != nil {
@@ -54,7 +59,10 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 	r.rec.PushingHead = ""
 	switch {
 	case landed:
-		r.rec.PushedHead, r.rec.CutHead, r.rec.CutHeads = sha, "", nil
+		r.rec.PushedHead = sha
+		if !ahead { // else what is over sha may be a cut push that landed late
+			r.rec.CutHead, r.rec.CutHeads = "", nil
+		}
 	case cut:
 		r.rec.CutHead = sha
 		r.rec.NoteCut(sha)
@@ -62,10 +70,10 @@ func (r *run) push(ctx context.Context, sha string, do func() error) error {
 		r.rec.NoteCut(sha)
 	}
 	r.save(ctx)
+	if landed && err != nil {
+		r.d.Log.Warn("a push failed but landed", "sha", shortSHA(sha), "err", r.redact(err.Error()))
+	}
 	if landed && ctx.Err() == nil {
-		if err != nil {
-			r.d.Log.Warn("a push failed but landed; carrying on", "sha", shortSHA(sha), "err", r.redact(err.Error()))
-		}
 		return nil
 	}
 	return err

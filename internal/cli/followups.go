@@ -278,7 +278,10 @@ func runFollowUps(cmd *cobra.Command, o cloudOptions, ref string, launch bool, m
 	// document that said otherwise would send its reader to the run list for
 	// tasks that are not there.
 	out.Launched = launch && len(out.Tasks) > 0
-	if launch {
+	if out.Launched {
+		if err := env.holdGateOf(ctx, slug, repo); err != nil {
+			return err
+		}
 		for i, g := range pending {
 			spec, err := followUpsTaskSpec(ctx, env, repo, runID, parent, g, mode, info)
 			if err != nil {

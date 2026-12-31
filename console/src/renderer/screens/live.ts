@@ -63,7 +63,7 @@ import { isMarkerText, sanitizeText } from '../../shared/sanitize'
 import { displayRuns, shortRun } from '../../shared/shortid'
 import type { RunRef } from '../../shared/shortid'
 import { PAUSED_STATUS } from '../../shared/schema'
-import type { BurnView, FinishedView, KillView, LiveDocument, RunsListRow, RunView, TotalsView } from '../../shared/schema'
+import type { BurnView, FinishedView, HoldView, KillView, LiveDocument, RunsListRow, RunView, TotalsView } from '../../shared/schema'
 import { putReading, putText } from '../app'
 import type { ElementLike } from '../app'
 import { clip } from '../clip'
@@ -1978,6 +1978,24 @@ function bar(parent: ScreenElement, factory: ScreenFactory, reading: Reading, ..
   return element
 }
 
+/** holdBanner is "NEW RUNS ON HOLD by <who> <at> until <until> <reason>", less
+ * whatever the hold does not carry. */
+function holdBanner(factory: ScreenFactory, hold: HoldView): ScreenElement {
+  const element = make(factory, 'div', 'live-hold')
+  literal(cell(element, factory, 'span', 'live-hold-word'), 'NEW RUNS ON HOLD')
+  if (hold.by !== null) {
+    literal(cell(element, factory, 'span'), 'by')
+    textCell(element, factory, 'span', hold.by, 'person', 'hold.by', 'live-hold-by')
+  }
+  if (hold.at !== null) textCell(element, factory, 'span', hold.at, 'label', 'hold.at', 'live-hold-at')
+  if (hold.until !== null) {
+    literal(cell(element, factory, 'span'), 'until')
+    textCell(element, factory, 'span', hold.until, 'label', 'hold.until', 'live-hold-until')
+  }
+  if (hold.reason !== null) textCell(element, factory, 'span', hold.reason, 'sentence', 'hold.reason', 'live-hold-reason')
+  return element
+}
+
 /** killBanner is "KILLED by <who> <at> <reason>" (design section 6.2). */
 function killBanner(factory: ScreenFactory, kill: KillView): ScreenElement {
   const element = make(factory, 'div', 'live-kill')
@@ -3099,6 +3117,7 @@ function total(factory: LiveFactory, model: LiveModel): ScreenElement {
 
   if (model.fleet.headroom.value === 0) wide.append(fleetFullBanner(factory))
   if (model.total.kill !== null) wide.append(killBanner(factory, model.total.kill))
+  if (model.total.hold !== null) wide.append(holdBanner(factory, model.total.hold))
 
   element.append(fleetStats(factory, model))
   return element

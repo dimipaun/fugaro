@@ -606,6 +606,7 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 	var lastFacts watch.Facts
 	var lastPauses watch.Pauses
 	var lastOrch string
+	var lastHolds []string
 	var lastLoading bool
 	dirty := false
 	for {
@@ -677,6 +678,10 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 		}
 		if !last.IsZero() && v.Conn.Kind != lastConn {
 			dirty = true
+		}
+		// A hold ends by the clock, with no event to say so.
+		if lines := v.HoldLines(); !slices.Equal(lines, lastHolds) {
+			dirty, lastHolds = true, lines
 		}
 		refused := v.Conn.Kind == watch.ConnRefused
 		ready := seen == [4]bool{true, true, true, true} || time.Since(started) >= watchFirstFrame

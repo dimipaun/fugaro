@@ -217,7 +217,7 @@ func (r *run) pushBranch(ctx context.Context, sha string) error {
 		}
 	}
 	ctx = gitops.ShareHistoryLimit(ctx)
-	if rej := r.workflowGuard(ctx); rej != nil {
+	if rej := r.workflowGuard(ctx, sha); rej != nil {
 		return rej // no network call for a push GitHub is sure to refuse
 	}
 	pctx, cancel := context.WithTimeout(ctx, pushTimeout)

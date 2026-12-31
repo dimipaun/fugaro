@@ -127,7 +127,7 @@ golden=$repo/internal/infra/tf/testdata/golden
 # golden here plans neither.
 # The job model's own job (J2b, module.profile_job) is planned in every
 # installation golden whose fixture carries the root's `profile_jobs`: one job
-# per (profile, catalog entry), on the one account every profile job runs as —
+# per (profile, catalog entry), on the one account every job-shape job runs as —
 # installation, installation-accounts, installation-managed,
 # installation-coordinator, installation-eu and installation-viewers, and
 # installation-adopt, derived from installation. It holds nothing (no mount, no

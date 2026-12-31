@@ -21,8 +21,9 @@ const unrecordedRunLimit = 3 * time.Hour
 // runDeadline is when a run's own time limit ends, and zero for a run nothing
 // shows started. The run's container writes the record, so a deadline past the
 // longest run allowed is cut to that. A paused run gets its limit again from
-// the time it resumes.
-func runDeadline(l *runstore.Launch, rec *runstore.Record, pause *runstore.PauseNode) time.Time {
+// the time it resumes, or from clearSince where a hold kept it from resuming;
+// a run in progress meets no hold.
+func runDeadline(l *runstore.Launch, rec *runstore.Record, pause *runstore.PauseNode, clearSince time.Time) time.Time {
 	var start time.Time
 	switch {
 	case l != nil:
@@ -38,7 +39,7 @@ func runDeadline(l *runstore.Launch, rec *runstore.Record, pause *runstore.Pause
 		limit = min(rec.Deadline.Sub(start), backend.MaxRunTime+backend.TaskTimeoutSlack)
 	}
 	if pause != nil {
-		start = time.UnixMilli(pause.ResumeAt)
+		start = laterOf(time.UnixMilli(pause.ResumeAt), clearSince)
 	}
 	return start.Add(limit)
 }

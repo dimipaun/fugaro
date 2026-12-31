@@ -308,12 +308,13 @@ func (c *cycle) stalledFollowUp(ctx context.Context, w WorkItem, read StalledRea
 		return nil
 	}
 	starter := Starter{
-		Launcher: stalledLaunch{seam: c.tick.Stalled.Launch, item: w, pr: read.PRNumber},
-		Commit:   c.commit,
-		Mint:     c.tick.Mint,
-		Claims:   c.tick.Claims,
-		Upstream: c.tick.Upstream,
-		unpinned: true,
+		Launcher:   stalledLaunch{seam: c.tick.Stalled.Launch, item: w, pr: read.PRNumber},
+		Commit:     c.commit,
+		Mint:       c.tick.Mint,
+		Claims:     c.tick.Claims,
+		Upstream:   c.tick.Upstream,
+		ClearSince: c.tick.ClearSince,
+		unpinned:   true,
 	}
 	next, err := starter.Start(ctx, c.state, a, c.now)
 	if errors.Is(err, ErrItemClaimed) {

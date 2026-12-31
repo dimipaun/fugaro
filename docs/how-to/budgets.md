@@ -27,6 +27,10 @@ The amount, the currency and the account are recorded nowhere, so **pass the sam
 
 Day to day: `fugaro budget show`, `fugaro budget preview --recipe <name> --runs N`, `fugaro watch`, `fugaro budget kill --all` (the emergency stop) and `fugaro budget resume --all`.
 
+**Before an upgrade or other maintenance**, stop new runs and let the ones in progress finish: `fugaro project hold --reason "upgrading" --for 2h`, then `fugaro project hold --lift`. Add `--repo owner/name` for one repository. Queued work waits and starts after the hold.
+
+A paused run cannot resume during a hold, and `fugaro update` leaves the credentials service's image where it is while one waits. If update says so, lift the hold, let the paused runs finish and run `fugaro update` again.
+
 **There is no off.** Every job carries the backend and every run opens a session, so to stop refusing calls set the mode back to `observe`; the database, its data and the caps stay.
 
 Detail, and what the guard does and does not protect against: [repo-settings.md](../repo-settings.md) §5, [m9-budget-and-dashboard/spec.md](../m9-budget-and-dashboard/spec.md).

@@ -391,6 +391,8 @@ type showGlobal struct {
 	LeasedUSD   float64   `json:"leased_usd"`
 	HeadroomUSD *float64  `json:"headroom_usd"`
 	Kill        *showKill `json:"kill"`
+	// Hold is absent, never null, when new runs are not on hold.
+	Hold *budget.HoldJSON `json:"hold,omitempty"`
 }
 
 type showDefaults struct {
@@ -434,6 +436,8 @@ type showRepo struct {
 	HeadroomUSD     *float64       `json:"headroom_usd"`
 	Kill            *showKill      `json:"kill"`
 	Running         []showRun      `json:"running"`
+	// Hold is the repository's own; the project's is in showGlobal.
+	Hold *budget.HoldJSON `json:"hold,omitempty"`
 }
 
 // dailyCapSource names the scope whose daily cap binds a repository: its own
@@ -514,6 +518,7 @@ type dbConfig struct {
 		Global *budget.Kill           `json:"global"`
 		Repos  map[string]budget.Kill `json:"repos"`
 	} `json:"kill"`
+	Hold json.RawMessage `json:"hold"`
 }
 
 func btoi(b bool) int {
@@ -604,6 +609,7 @@ func runBudgetShow(cmd *cobra.Command, o *budgetShowOptions) error {
 	if sn, ok := db.ServerNow(); ok {
 		now = sn
 	}
+	holds := budget.DecodeHolds(cfg.Hold)
 	day := budget.Day(now)
 	var global budget.Counters
 	if _, err := db.Get(ctx, budget.PathSpendGlobal(day), &global); err != nil {
@@ -630,7 +636,7 @@ func runBudgetShow(cmd *cobra.Command, o *budgetShowOptions) error {
 	case o.repo != "":
 		keys[budget.Key(wantSlug)] = true
 	case o.all:
-		for _, m := range []map[string]struct{}{keySet(cfg.Caps.Repos), keySet(cfg.Kill.Repos), keySet(repoSpend), keySet(agents)} {
+		for _, m := range []map[string]struct{}{keySet(cfg.Caps.Repos), keySet(cfg.Kill.Repos), keySet(holds.Repos), keySet(repoSpend), keySet(agents)} {
 			for k := range m {
 				keys[k] = true
 			}
@@ -669,6 +675,7 @@ func runBudgetShow(cmd *cobra.Command, o *budgetShowOptions) error {
 	doc.Global.LeasedUSD = watch.LeasedUSD(global.Counted, global.Spent)
 	doc.Global.HeadroomUSD = headroom(roomUnder(caps.GlobalDaily, global.Counted))
 	doc.Global.Kill = killView(cfg.Kill.Global)
+	doc.Global.Hold = holds.Global.JSON(now)
 	if cfg.Caps.Defaults != nil {
 		doc.Defaults = showDefaults{RepoDailyCapUSD: usdPtr(cfg.Caps.Defaults.RepoDailyMicros), RepoPerRunCapUSD: usdPtr(cfg.Caps.Defaults.RepoPerRunMicros)}
 	}
@@ -724,6 +731,7 @@ func runBudgetShow(cmd *cobra.Command, o *budgetShowOptions) error {
 		if kv, ok := cfg.Kill.Repos[k]; ok {
 			rs.Kill = killView(&kv)
 		}
+		rs.Hold = holds.ForKey(k).Repo.JSON(now)
 		for _, run := range slices.Sorted(maps.Keys(agents[k])) {
 			e := agents[k][run]
 			if rs.Repo == "" {
@@ -747,16 +755,16 @@ func runBudgetShow(cmd *cobra.Command, o *budgetShowOptions) error {
 		doc.Repos = append(doc.Repos, rs)
 		listed++
 	}
-	// The feed carries the rows and the project's kill switch and nothing else:
+	// The feed carries the rows and the project's kill switch and hold, nothing else:
 	// the warnings below are readings of the whole listing (a repository the
 	// document does not name, counters that do not add up), and RS1's end line
 	// has no room for them, so a consumer that needs them reads the document.
 	if o.stream {
-		return streamBudgetRows(cmd.OutOrStdout(), doc.Repos, doc.Global.Kill)
+		return streamBudgetRows(cmd.OutOrStdout(), doc.Repos, doc.Global.Kill, doc.Global.Hold)
 	}
 	if !o.all && o.repo == "" {
 		all := map[string]bool{}
-		for _, m := range []map[string]struct{}{keySet(cfg.Caps.Repos), keySet(cfg.Kill.Repos), keySet(repoSpend), keySet(agents)} {
+		for _, m := range []map[string]struct{}{keySet(cfg.Caps.Repos), keySet(cfg.Kill.Repos), keySet(holds.Repos), keySet(repoSpend), keySet(agents)} {
 			for k := range m {
 				all[k] = true
 			}
@@ -913,6 +921,27 @@ func killText(k *showKill) string {
 	return s
 }
 
+// printShowHold prints the whole reason, which every other surface cuts.
+func printShowHold(w io.Writer, h *budget.HoldJSON) {
+	if h == nil {
+		return
+	}
+	s := "ON HOLD"
+	if h.At != "" {
+		s += " since " + h.At
+	}
+	if h.By != "" {
+		s += " by " + h.By
+	}
+	if h.Until != "" {
+		s += " until " + h.Until
+	}
+	if h.Reason != "" {
+		s += ": " + h.Reason
+	}
+	fmt.Fprintf(w, "  new runs: %s\n", s)
+}
+
 // repoScope names a shown repository in a warning line: its name, or its slug
 // when the config names none, the way printShow's own heading does.
 func repoScope(r showRepo) string {
@@ -959,6 +988,7 @@ func printShow(w io.Writer, d *budgetShowDoc, showCompute bool) {
 	fmt.Fprintf(w, "  daily cap %s, per-run cap %s\n", usdText(g.DailyCapUSD), usdText(g.PerRunCapUSD))
 	fmt.Fprintf(w, "  today: counted %s, spent %s, notional %s (subscription, not billed)\n", usdVal(g.CountedUSD), usdVal(g.SpentUSD), usdVal(g.NotionalUSD))
 	fmt.Fprintf(w, "  headroom: %s\n  kill switch: %s\n", usdText(g.HeadroomUSD), killText(g.Kill))
+	printShowHold(w, g.Hold)
 	fmt.Fprintf(w, "defaults for repositories without a cap of their own: daily %s, per-run %s\n", usdText(d.Defaults.RepoDailyCapUSD), usdText(d.Defaults.RepoPerRunCapUSD))
 	// The running blocks are one screen's listing of runs, so their endings are
 	// resolved over every entry the screen prints and not block by block: two
@@ -990,6 +1020,7 @@ func printShow(w io.Writer, d *budgetShowDoc, showCompute bool) {
 			fmt.Fprintf(w, "  compute: %s\n", computeText(r.ComputeUSD))
 		}
 		fmt.Fprintf(w, "  headroom: %s\n  kill switch: %s\n", usdText(r.HeadroomUSD), killText(r.Kill))
+		printShowHold(w, r.Hold)
 		if len(r.Running) == 0 {
 			fmt.Fprintln(w, "  running: none")
 			continue

@@ -372,6 +372,8 @@ type Config struct {
 	State creds.CascadeState
 	// Kills reads the operator's two stop switches.
 	Kills KillReader
+	// Holds reads the holds on new runs. Nil refuses every launch as an outage.
+	Holds HoldReader
 	// DB is the one database write the service makes outside the cascade: the
 	// removal of an ended run's placement (the N4 cleanup). It is separate from
 	// State because it is not a selection's business — creds.CascadeState has no

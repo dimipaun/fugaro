@@ -178,8 +178,14 @@ func (r *Repo) WorkflowFiles(ctx context.Context, since string) ([]string, error
 // commits (see readableBounds). Only when nothing is left to subtract does
 // the list fall back to the since side alone, which reports more rather than
 // nothing.
-func (r *Repo) WorkflowFilesExcept(ctx context.Context, since string, except ...string) ([]string, error) {
-	return r.workflowFiles(ctx, since, "HEAD", except)
+//
+// until is the commit about to be pushed, as a full commit SHA: HEAD can have
+// moved since it was read.
+func (r *Repo) WorkflowFilesExcept(ctx context.Context, since, until string, except ...string) ([]string, error) {
+	if !IsFullSHA(until) {
+		return nil, fmt.Errorf("refusing to read the commits up to %q: not a full commit SHA", until)
+	}
+	return r.workflowFiles(ctx, since, until, except)
 }
 
 // WorkflowFilesIn is WorkflowFiles for the commits since..until, until
@@ -348,7 +354,8 @@ var scanOverlap = 64 << 10
 // scanChunk is how much of git's output is read, and scanned, at a time.
 var scanChunk = 1 << 20
 
-// ScanWork streams every commit's message and patch in since..HEAD (each
+// ScanWork streams every commit of since..HEAD, whole, with its patch and the
+// names of the files it changes (each
 // commit, not the net diff: a value committed and then removed is still in
 // a bundle) through scan, which reports whether the text holds something
 // that must not be copied. Nothing external runs for the diff: not
@@ -432,43 +439,70 @@ var scanLog = []string{"log", "--root", "--diff-merges=separate", "--encoding=no
 func (r *Repo) scanWork(ctx context.Context, since, until string, scan func(text string) bool, maxBytes int64) (WorkScan, error) {
 	var res WorkScan
 	rng := []string{"--end-of-options", "^" + since, until}
-	var nums bytes.Buffer
-	// A binary change shows as "-<TAB>-" in numstat.
-	err := r.readTrueHistory(ctx, &nums, slices.Concat(scanLog, []string{"--numstat", "--format="}, rng)...)
+	var nums, commits bytes.Buffer
+	// -z leaves a name as it is: a patch quotes an unusual one.
+	err := r.readTrueHistory(ctx, &nums, slices.Concat(scanLog, []string{"--numstat", "-z", "--format="}, rng)...)
 	if err != nil {
 		return res, err
 	}
-	for _, l := range strings.Split(nums.String(), "\n") {
-		if strings.HasPrefix(l, "-\t-\t") {
+	for _, l := range strings.Split(nums.String(), "\x00") {
+		if strings.HasPrefix(l, "-\t-\t") { // a binary change
 			res.Unscannable = true
 			break
 		}
 	}
+	if scan(nums.String()) {
+		res.Hit = true
+		return res, nil
+	}
+	if err := r.readTrueHistory(ctx, &commits, slices.Concat([]string{"rev-list"}, rng)...); err != nil {
+		return res, err
+	}
+	// The commits as they are stored, since a log leaves out some headers and
+	// what follows a NUL, then their patches.
+	left := maxBytes
+	for _, read := range []struct {
+		in   io.Reader
+		args []string
+	}{
+		{&commits, []string{"cat-file", "--batch=%(objecttype)"}},
+		{nil, slices.Concat(scanLog, []string{"-p", "--text", "--format="}, rng)},
+	} {
+		if err := r.scanOutput(ctx, read.in, scan, &left, &res, read.args...); err != nil || res.Hit || res.TooLarge {
+			return res, err
+		}
+	}
+	return res, nil
+}
+
+// scanOutput streams what one git prints through scan, and stops it at a hit
+// or once left is spent.
+func (r *Repo) scanOutput(ctx context.Context, in io.Reader, scan func(text string) bool, left *int64, res *WorkScan, args ...string) error {
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	env, prefix := r.trueHistory()
-	cmd, err := r.Command(sctx, env, slices.Concat(prefix, scanLog, []string{"-p", "--text", "--format=%an <%ae> %cn <%ce>%n%B"}, rng)...)
+	cmd, err := r.Command(sctx, env, slices.Concat(prefix, args)...)
 	if err != nil {
-		return res, err
+		return err
 	}
 	cmd.WaitDelay = gitWaitDelay
+	cmd.Stdin = in
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return res, err
+		return err
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
-		return res, err
+		return err
 	}
-	var total int64
 	tail := ""
 	buf := make([]byte, scanChunk)
 	for {
 		// Whole chunks, so where one ends doesn't depend on the pipe.
 		n, rerr := io.ReadFull(out, buf)
 		if n > 0 {
-			total += int64(n)
+			*left -= int64(n)
 			window := tail + string(buf[:n])
 			if scan(window) {
 				res.Hit = true
@@ -476,7 +510,7 @@ func (r *Repo) scanWork(ctx context.Context, since, until string, scan func(text
 				break
 			}
 			tail = window[max(0, len(window)-scanOverlap):]
-			if total > maxBytes {
+			if *left < 0 {
 				res.TooLarge = true
 				cancel()
 				break
@@ -487,11 +521,8 @@ func (r *Repo) scanWork(ctx context.Context, since, until string, scan func(text
 		}
 	}
 	werr := cmd.Wait()
-	if res.Hit || res.TooLarge {
-		return res, nil
+	if werr != nil && !res.Hit && !res.TooLarge {
+		return fmt.Errorf("git %s: %w: %s", args[0], werr, strings.TrimSpace(stderr.String()))
 	}
-	if werr != nil {
-		return res, fmt.Errorf("git log -p: %w: %s", werr, strings.TrimSpace(stderr.String()))
-	}
-	return res, nil
+	return nil
 }

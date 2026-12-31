@@ -29,7 +29,7 @@ const personReadToken = "ghs_fixture_person_read"
 
 // fileReadDocument is the fugaro.yaml testdata/fileread/at_ref.json answers
 // with, base64-wrapped there the way GitHub wraps one.
-const fileReadDocument = "workflows:\n  default:\n    checkout: clone\n    job_profile: standard\n"
+const fileReadDocument = "workflows:\n  default:\n    checkout: clone\n    job_shape: standard\n"
 
 // fakePersonReadTokens is a gitprov.TokenSource a test hands FileAt: it mints
 // the token the fixture asserts the request carried, and it counts the asks,

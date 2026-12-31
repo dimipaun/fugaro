@@ -164,3 +164,14 @@ func (d Starter) bumpSpec(ctx context.Context, s State, w WorkItem, pr int) (Spe
 	spec.Context = entries
 	return spec, nil
 }
+
+// waitedSince is where a wait on repo's launches starts counting: start, or the
+// end of a later hold, so that time on hold counts towards no limit.
+func waitedSince(clearSince func(string) time.Time, start time.Time, repo string) time.Time {
+	if clearSince != nil {
+		if at := clearSince(repo); at.After(start) {
+			return at
+		}
+	}
+	return start
+}

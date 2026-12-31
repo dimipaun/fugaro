@@ -306,6 +306,10 @@ span.degraded-since-at,
 span.live-since-at,
 span.live-kill-at,
 span.spend-kill-at,
+span.live-hold-at,
+span.live-hold-until,
+span.spend-hold-at,
+span.spend-hold-until,
 span.projects-kill-at,
 span.run-log-stage,
 span.run-finding-file,
@@ -441,6 +445,27 @@ span.projects-kill-word {
   color: var(--halted);
   font-weight: var(--weight-semibold);
   text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* A hold stops new runs only, so it is `--warn` and not the kill's `--halted`. */
+div.live-hold,
+div.spend-hold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2xs) var(--space-sm);
+  margin-top: var(--space-2xs);
+  padding: var(--space-2xs) var(--space-xs);
+  background: var(--surface-alt);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius-sm);
+}
+
+span.live-hold-word,
+span.spend-hold-word {
+  color: var(--warn);
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.08em;
 }
 
@@ -2031,7 +2056,9 @@ p.graph-empty {
   }
 
   div.live-kill,
+  div.live-hold,
   div.spend-kill,
+  div.spend-hold,
   div.projects-kill,
   div.run-halt,
   div.live-stale,
@@ -2045,7 +2072,9 @@ p.graph-empty {
   span.spend-degraded,
   span.projects-kill-word,
   span.live-kill-word,
+  span.live-hold-word,
   span.spend-kill-word,
+  span.spend-hold-word,
   span.run-halt-word,
   span.run-failed-word,
   span.run-flaky-word,
@@ -2261,7 +2290,9 @@ p.graph-empty {
   li.run-tolerated-finding,
   li.run-log-line,
   div.live-kill,
+  div.live-hold,
   div.spend-kill,
+  div.spend-hold,
   div.projects-kill,
   div.run-halt,
   /* The redesign moved the queued and stuck rules off the row and onto its

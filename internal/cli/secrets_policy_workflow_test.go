@@ -137,7 +137,8 @@ func TestSecretsAllowFillsAnEmptyFlowEntry(t *testing.T) {
 	path := secretsPolicyWorkflowFixture(t)
 	noTerminal(t)
 	before := readFileString(t, path)
-	empty := strings.Replace(before, `deploy-token: { allow_data_to: ["acme/app"] }`, "deploy-token: { allow_data_to: [] }", 1)
+	empty := strings.Replace(before, `  deploy-token: { allow_data_to: ["acme/app"] }`,
+		"  # above\n  deploy-token: { allow_data_to: [] } # beside\n  other-token: { allow_data_to: [acme/app] }", 1)
 	if empty == before {
 		t.Fatal("the fixture no longer writes the entry this test empties")
 	}
@@ -151,5 +152,9 @@ func TestSecretsAllowFillsAnEmptyFlowEntry(t *testing.T) {
 	}
 	if got := secretsPolicyWorkflowEntry(t, path, "deploy-token").AllowDataTo; !slices.Equal(got, []string{"acme/web", "acme/app"}) {
 		t.Errorf("workflow_secrets.deploy-token.allow_data_to = %v, want the two the run named", got)
+	}
+	const want = "workflow_secrets:\n  # above\n  deploy-token: # beside\n    allow_data_to:\n      - acme/web\n      - acme/app\n  other-token: { allow_data_to: [acme/app] }\n"
+	if after := readFileString(t, path); !strings.Contains(after, want) {
+		t.Errorf("the write moved more than the entry's value:\n%s\nwant the block\n%s", after, want)
 	}
 }

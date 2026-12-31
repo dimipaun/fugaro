@@ -29,7 +29,7 @@
 #     anywhere else. No secret's value is read into this check's output;
 #   * **no repository-controlled process reaches the job's token or the ticket**
 #     (RS5, on RS0's spike) — a probe execution of the installation's own
-#     profile job measures the mechanism the runner fences repository code
+#     job-shape job measures the mechanism the runner fences repository code
 #     with: `unshare -Urnpf --mount-proc`, whose fresh network namespace cuts
 #     the metadata server (the job's token) and whose PID namespace with its
 #     own /proc hides the runner's process and the environment the run's
@@ -52,7 +52,7 @@
 # and its region out of the checkout's own `fugaro doctor --json`; the Fugaro
 # project and the two repositories out of `fugaro project show --json`;
 # the credentials service, its URL and the runs bucket out of Cloud Run; the
-# profile jobs out of their own `fugaro_profile` label; the job this
+# job-shape jobs out of their own `fugaro_profile` label; the job this
 # repository's runs are placed on out of the installation's own run history and
 # cross-checked against those deployed jobs; the signer, the Firebase project
 # and the restricted web API key out of the config in force; the workflow out
@@ -69,7 +69,7 @@
 #   * ONE installation token per repository the git route answers for. The same
 #     call a run's bootstrap makes; it expires within the hour, nothing uses
 #     it, and it is never printed;
-#   * ONE execution of the profile job (**billable**). The probe replaces the
+#   * ONE execution of the job-shape job (**billable**). The probe replaces the
 #     container's arguments, so no Fugaro run starts, no model call is made and
 #     no secret is read by it; and
 #   * at most ONE ticket record — the control's, for a run id this check invents
@@ -80,7 +80,7 @@
 # the last step and in the exit trap.
 #
 # Usage:      bash scripts/check-981.sh
-#             bash scripts/check-981.sh --project <name> --repo <checkout> --job <profile job>
+#             bash scripts/check-981.sh --project <name> --repo <checkout> --job <job-shape job>
 #             bash scripts/check-981.sh --no-probe
 #             bash scripts/check-981.sh --dry-run
 #             bash scripts/check-981.sh --help
@@ -93,7 +93,7 @@
 #                 logs (roles/run.viewer, roles/logging.viewer);
 #               * `roles/iam.serviceAccountTokenCreator` on the installation's
 #                 token signer (`fugaro-token-signer@<fp>`) and on the
-#                 profile-job account (the one account every profile job's runs
+#                 profile-job account (the one account every job-shape job's runs
 #                 claim from, identitywire.ProfileJobAccountID), which is what
 #                 lets this check sign a claim set and speak as a run;
 #               * a launch scope on the sandbox repository (R4), which is what
@@ -108,7 +108,7 @@
 #             mints run identities and git tokens on a real installation and
 #             starts an execution on it.
 # Costs:      wall clock (two Firebase exchanges, six route calls, one
-#             execution of the profile job with the reads of its log, two git
+#             execution of the job-shape job with the reads of its log, two git
 #             tokens that expire within the hour) and no model call.
 # Runs:       by YOU. No agent runs any step of it.
 # Output:     progress on stderr, ONE block on stdout headed CHECK 981 RESULT.
@@ -253,7 +253,7 @@ Usage:
 It mints two run identities (one of the sandbox repository, one of another
 repository the installation has state for), presents each to the credentials
 service's own routes exactly as a run does, starts ONE probe execution of the
-installation's profile job, and reads every answer:
+installation's job-shape job, and reads every answer:
 
   PASS (exit 0)        every criterion passed
   FAIL (exit 1)        a criterion was measured and failed
@@ -267,7 +267,7 @@ It asks you nothing and never waits on input: every flag has a default.
                      installation is refused by name.
   --repo <checkout>  the checkout whose fugaro.yaml names the workflow (default:
                      the working directory)
-  --job <name>       the profile job the run identities claim and the probe runs
+  --job <name>       the job-shape job the run identities claim and the probe runs
                      on (default: the job the installation's own most recent
                      job-model run of this repository was placed on)
   --no-probe         start no probe execution: the isolation row reads UNVERIFIED
@@ -305,7 +305,7 @@ while [ $# -gt 0 ]; do
     shift 2
     ;;
   --job)
-    [ $# -ge 2 ] || stop "--job needs the name of a profile job"
+    [ $# -ge 2 ] || stop "--job needs the name of a job-shape job"
     JOB=$2
     shift 2
     ;;
@@ -336,13 +336,13 @@ Check 981 plan — nothing is called: no gcloud, no curl, no fugaro.
   checkout: ${REPO}
   project:  ${NAME:-<the installation fugaro doctor --json answers in this checkout>}
   job:      ${JOB:-<the job the newest job-model run of this repository was placed on>}
-  probe:    $(if [ "$NO_PROBE" = yes ]; then printf 'no probe execution'; else printf 'ONE probe execution of the profile job (no model call, no run)'; fi)
+  probe:    $(if [ "$NO_PROBE" = yes ]; then printf 'no probe execution'; else printf 'ONE probe execution of the job-shape job (no model call, no run)'; fi)
 
 What it would do, in order:
 
   premise    fugaro doctor --json; fugaro project show --json; the config in force; the checkout's
              fugaro.yaml; gcloud run services list and describe (the credentials service, its URL and
-             the runs bucket its container names); gcloud run jobs list and describe (the profile jobs
+             the runs bucket its container names); gcloud run jobs list and describe (the job-shape jobs
              by their own fugaro_profile label, the account one runs as and its GitHub App ID); fugaro
              runs ls --json (the job this repository's runs are placed on). Everything is READ.
   caller     binds roles/iam.serviceAccountTokenCreator for you on the profile-job account (to speak as a
@@ -360,7 +360,7 @@ What it would do, in order:
   secrets    POST <service>/v1/workflow-secrets              as a run of the sandbox repository, with a
              name no record of this workflow holds and with a body that names a repository
              -> both must be refused, and no value is printed.
-  isolation  ONE execution of the profile job: curl -X POST .../jobs/<JOB>:run with
+  isolation  ONE execution of the job-shape job: curl -X POST .../jobs/<JOB>:run with
              overrides.containerOverrides[0].args = [/bin/bash, -c, <probe>] and env carrying a
              sentinel in FUGARO_IDENTITY_TICKET, then the probe's own lines read back out of Cloud
              Logging by the execution's name. The probe reads the sentinel and the metadata server
@@ -372,7 +372,7 @@ What it would do, in order:
   restore    the two Firebase Auth users the exchanges created are deleted, the two IAM bindings this
              check added are removed, and the scratch directory is deleted.
 
-Costs: wall clock only — two Firebase exchanges, six route calls, one execution of the profile job and
+Costs: wall clock only — two Firebase exchanges, six route calls, one execution of the job-shape job and
 the reads of its log, two git tokens that expire within the hour, and no model call.
 PLAN
   exit 0
@@ -735,7 +735,7 @@ elif what == "runs":
     kv("repo", canonical)
     kv("job", job)
 elif what == "jobs":
-    # The installation's profile jobs, by their own label (gcp.LabelProfile): the
+    # The installation's job-shape jobs, by their own label (gcp.LabelProfile): the
     # family the job model deploys. The count is printed as its own key so the
     # caller can tell "none deployed" from "several".
     doc = load()
@@ -858,7 +858,7 @@ elif what == "refusal":
     kv("error", (doc or {}).get("error") or "")
     kv("message", (doc or {}).get("message") or "")
 elif what == "mintbody":
-    # No App ID is what a profile job's run sends: the service resolves its own
+    # No App ID is what a job-shape job's run sends: the service resolves its own
     # per-repository ID for the identity's repository (FUGARO_GITHUB_APP_IDS).
     body = {"app_id": sys.argv[2]} if sys.argv[2] else {}
     if len(sys.argv) > 3 and sys.argv[3]:
@@ -1004,7 +1004,7 @@ operator_member() {
 }
 
 # grant_token_creator SA...: this check has to sign a claim set as the
-# installation's signer and speak as the one account every profile job's runs
+# installation's signer and speak as the one account every job-shape job's runs
 # claim from, and an installation's own grants give an operator neither. Each
 # binding is recorded BEFORE the call (an interrupt between the call and the
 # record would leave a binding nobody removes), a binding you already hold is
@@ -1160,7 +1160,7 @@ step_premise() {
     stop "the service's container names FUGARO_PROJECT=${SVC_FPROJ} while the installation's own state names the Fugaro project ${FPROJ}: the run identity's fp claim and the service it is presented to would be two different projects, and every call could only be refused"
 
   # The job this repository's runs are placed on, out of the installation's own
-  # run history — and the profile jobs the project really deploys, which is what
+  # run history — and the job-shape jobs the project really deploys, which is what
   # that name is held to.
   if ! run_capture "$SCRATCH/runs.json" in_repo fugaro runs ls --json --project "$NAME" --limit 200; then
     stop "'fugaro runs ls --json --project ${NAME}' did not answer, so the job this repository's runs are placed on could not be read"
@@ -1183,23 +1183,23 @@ step_premise() {
   JOBS_COUNT=$(field "$SCRATCH/jobs.txt" count)
   JOBS_LIST=$(sed -n 's/^job=\([^ ]*\).*/\1/p' "$SCRATCH/jobs.txt" | tr '\n' ' ')
   [ -n "$JOBS_LIST" ] ||
-    stop "no profile job is deployed in ${GCLOUD_PROJECT}/${REGION} (a profile job carries the label fugaro_profile), and this check measures what a run of one is served: run 'fugaro update' with the job model in force"
+    stop "no job-shape job is deployed in ${GCLOUD_PROJECT}/${REGION} (a job-shape job carries the label fugaro_profile), and this check measures what a run of one is served: run 'fugaro update' with the job model in force"
   [ -n "$JOB" ] ||
-    stop "no job of the job model's family could be read from the run history for ${REPO_NAME} (${RUNS_SEEN} run(s) of it are listed, and ${JOBS_COUNT} profile job(s) are deployed: ${JOBS_LIST}). Name the mapped job with --job"
+    stop "no job of the job model's family could be read from the run history for ${REPO_NAME} (${RUNS_SEEN} run(s) of it are listed, and ${JOBS_COUNT} job-shape job(s) are deployed: ${JOBS_LIST}). Name the mapped job with --job"
   grep -q " $JOB " <<<" $JOBS_LIST " ||
-    stop "the job ${JOB}$([ "$DERIVED" = yes ] && printf ' (read from the run history of %s)' "${REPO_NAME}") is not one of the ${JOBS_COUNT} profile job(s) deployed in ${GCLOUD_PROJECT}/${REGION}: ${JOBS_LIST}. A run's claim set names the job it runs on, and the service holds that name to the policy's mapping — name the mapped one with --job"
+    stop "the job ${JOB}$([ "$DERIVED" = yes ] && printf ' (read from the run history of %s)' "${REPO_NAME}") is not one of the ${JOBS_COUNT} job-shape job(s) deployed in ${GCLOUD_PROJECT}/${REGION}: ${JOBS_LIST}. A run's claim set names the job it runs on, and the service holds that name to the policy's mapping — name the mapped one with --job"
   if ! run_capture "$SCRATCH/job.json" gcloud run jobs describe "$JOB" \
     --project "$GCLOUD_PROJECT" --region "$REGION" --format=json; then
-    stop "gcloud run jobs describe did not answer for the profile job $JOB"
+    stop "gcloud run jobs describe did not answer for the job-shape job $JOB"
   fi
   reader job "$SCRATCH/job.json" >"$SCRATCH/job.txt" 2>/dev/null ||
-    stop "the profile job's own document is not the shape this check reads"
+    stop "the job-shape job's own document is not the shape this check reads"
   JOB_SA=$(field "$SCRATCH/job.txt" sa)
   APPID=$(field "$SCRATCH/job.txt" appid)
   JOB_PROFILE=$(field "$SCRATCH/job.txt" profile)
   PROFILE_JOB_ACCOUNT="fugaro-profile-job@${GCLOUD_PROJECT}.iam.gserviceaccount.com"
   [ "$JOB_SA" = "$PROFILE_JOB_ACCOUNT" ] ||
-    stop "the profile job ${JOB} runs as ${JOB_SA:-no account}, and the run-scope contract's one account for every profile job is ${PROFILE_JOB_ACCOUNT} (identitywire.ProfileJobAccount): this check speaks as that account, and speaking as another would be refused by a job the run is not on. Run 'fugaro update' with the job model in force"
+    stop "the job-shape job ${JOB} runs as ${JOB_SA:-no account}, and the run-scope contract's one account for every job-shape job is ${PROFILE_JOB_ACCOUNT} (identitywire.ProfileJobAccount): this check speaks as that account, and speaking as another would be refused by a job the run is not on. Run 'fugaro update' with the job model in force"
 
   # The installation's own config: the Firebase project, the signer and the
   # restricted web API key, read and never printed.
@@ -1213,7 +1213,7 @@ step_premise() {
   [ -n "$FIREKEY" ] || stop "${CFG} carries no firebase_api_key, so this check cannot exchange a run identity: run 'fugaro update --firebase-project <id>'"
   [ -n "$FB" ] || stop "${CFG} carries no firebase_project, so this check cannot delete the Auth users its exchanges create: run 'fugaro update --firebase-project <id>'"
 
-  fact premise PASS "the checkout ${REPO} belongs to the installation ${NAME} (GCP project ${GCLOUD_PROJECT}, region ${REGION}, Fugaro project ${FPROJ}); its fugaro.yaml is valid and declares the workflow ${WORKFLOW_NAME}; the credentials service is ${SVC}, serving at its own URL$([ -n "$BUCKET" ] && printf ' and reading the runs bucket %s' "$BUCKET" || printf ', and its container names NO runs bucket, so the half of the storage claim that spends the token is not measurable'); the ${JOBS_COUNT} profile job(s) deployed are ${JOBS_LIST}, and the one this check names is ${JOB}$([ "$DERIVED" = yes ] && printf ', read from the run history of %s' "${REPO_NAME}")$([ -n "$JOB_PROFILE" ] && printf ' (profile %s)' "$JOB_PROFILE"), running as ${JOB_SA}$([ -n "$APPID" ] && printf ', carrying the GitHub App ID a mint is signed as' || printf ', carrying no GitHub App ID of its own, so the git route resolves the repository'"'"'s from its own list'); the two repositories are ${REPO_NAME} (slug ${SLUG}) and ${OTHER_REPO} (slug ${OTHER_SLUG}) of the ${repos} its allow-list names; the config in force carries the Firebase project ${FB}, a signer there and the restricted web API key (read, never printed)"
+  fact premise PASS "the checkout ${REPO} belongs to the installation ${NAME} (GCP project ${GCLOUD_PROJECT}, region ${REGION}, Fugaro project ${FPROJ}); its fugaro.yaml is valid and declares the workflow ${WORKFLOW_NAME}; the credentials service is ${SVC}, serving at its own URL$([ -n "$BUCKET" ] && printf ' and reading the runs bucket %s' "$BUCKET" || printf ', and its container names NO runs bucket, so the half of the storage claim that spends the token is not measurable'); the ${JOBS_COUNT} job-shape job(s) deployed are ${JOBS_LIST}, and the one this check names is ${JOB}$([ "$DERIVED" = yes ] && printf ', read from the run history of %s' "${REPO_NAME}")$([ -n "$JOB_PROFILE" ] && printf ' (profile %s)' "$JOB_PROFILE"), running as ${JOB_SA}$([ -n "$APPID" ] && printf ', carrying the GitHub App ID a mint is signed as' || printf ', carrying no GitHub App ID of its own, so the git route resolves the repository'"'"'s from its own list'); the two repositories are ${REPO_NAME} (slug ${SLUG}) and ${OTHER_REPO} (slug ${OTHER_SLUG}) of the ${repos} its allow-list names; the config in force carries the Firebase project ${FB}, a signer there and the restricted web API key (read, never printed)"
 }
 
 # iam_retry ERRFILE CMD...: runs CMD, its stderr in ERRFILE, again every 10 s
@@ -1233,7 +1233,7 @@ iam_retry() { # iam_retry <errfile> <cmd...>
 }
 
 # step_caller reads the two caller identities every call below is made with. The
-# run-scope routes admit the ONE account every profile job's runs claim from, so
+# run-scope routes admit the ONE account every job-shape job's runs claim from, so
 # this step binds token creator for you on it and on the signer and the exit trap
 # removes what it added.
 CALLER_TOK=""
@@ -1248,7 +1248,7 @@ step_caller() {
     --audiences="$SVCURL" --include-email) && [ -n "$CALLER_TOK" ]; then
     :
   else
-    fact caller FAIL "no Google ID token for ${PROFILE_JOB_ACCOUNT} could be minted even with token creator bound on it, so no run-scope route (the storage token, the git token, the workflow secrets) was called: $(last_line "$SCRATCH/impersonate.err"). That account is the one every profile job's runs claim from (identitywire.ProfileJobAccount), and this check speaks as it because a run does"
+    fact caller FAIL "no Google ID token for ${PROFILE_JOB_ACCOUNT} could be minted even with token creator bound on it, so no run-scope route (the storage token, the git token, the workflow secrets) was called: $(last_line "$SCRATCH/impersonate.err"). That account is the one every job-shape job's runs claim from (identitywire.ProfileJobAccount), and this check speaks as it because a run does"
     return 0
   fi
   # A user account cannot mint for an audience, so it mints the plain token, as
@@ -1283,7 +1283,7 @@ step_storage() {
   local status=$STATUS ans prefixes missing="" other="" p want tok
   status=$STATUS
   if [ "$status" != 200 ]; then
-    fact storage FAIL "the storage route answered ${status}, not 200, to a run identity of ${REPO_NAME} (slug ${SLUG}) naming the profile job ${JOB}: $(refusal_detail). A run of this installation cannot open its own repository's prefixes, which is the access the job model moves off the job and onto the run's identity — and so nothing below had a token to spend"
+    fact storage FAIL "the storage route answered ${status}, not 200, to a run identity of ${REPO_NAME} (slug ${SLUG}) naming the job-shape job ${JOB}: $(refusal_detail). A run of this installation cannot open its own repository's prefixes, which is the access the job model moves off the job and onto the run's identity — and so nothing below had a token to spend"
     return 0
   fi
   ans=$(printf '%s' "$ANSWER" | reader storage --token 2>/dev/null) || {
@@ -1516,7 +1516,7 @@ step_secrets() {
 
 # step_isolation is the fourth claim: no repository-controlled process reaches
 # the job's token or the run's ticket. It measures the mechanism the runner
-# fences repository code with (RS5, on RS0's spike), in the profile job's own
+# fences repository code with (RS5, on RS0's spike), in the job-shape job's own
 # container, with a sentinel standing where the run's ticket would be.
 step_isolation() {
   if [ "$NO_PROBE" = yes ]; then
@@ -1529,7 +1529,7 @@ step_isolation() {
   fi
   local probe="$SCRATCH/probe.sh"
   cat >"$probe" <<'PROBE'
-# A probe, launched with an argument override on the profile job's container. It
+# A probe, launched with an argument override on the job-shape job's container. It
 # stands a SENTINEL where a run's ticket would be — a fixed literal, never a
 # credential — and reads it, and the metadata server the job's own token comes
 # from, from two places: a process of this container with no isolation, which is
@@ -1669,10 +1669,10 @@ PY
   fi
   case "$environ:$metadata" in
   unreachable:blocked)
-    fact isolation PASS "the probe ran on the profile job ${JOB} (execution ${exec_short}). Its sentinel — a fixed literal standing where a run's ticket would be (identitywire.TicketEnv), never a credential — WAS readable from a process of that container with no isolation, which is the door repository-controlled code would take, and from the same process inside the namespace the runner fences it with (unshare -Urnpf --mount-proc, RS5 on RS0's spike) it was NOT: the environment the ticket lives in is out of reach there, and the namespace's own /proc showed ${pids:-?} process(es) against the container's many. The metadata server the job's own identity token comes from answered the unisolated process and NOT the isolated one, which is the token's door shut. No run was launched and a probe holds no ticket, so this measures the mechanism and not a live ticket's value. It measures the fence of the agent, verify and setup processes: the one mise install of a bootstrapped job keeps the network, so repository code in it can reach the metadata server, the loopback git forward and the gateway — the owner-accepted RS5 exception of 2026-12-07, whose remedy of record is a fenced egress proxy"
+    fact isolation PASS "the probe ran on the job-shape job ${JOB} (execution ${exec_short}). Its sentinel — a fixed literal standing where a run's ticket would be (identitywire.TicketEnv), never a credential — WAS readable from a process of that container with no isolation, which is the door repository-controlled code would take, and from the same process inside the namespace the runner fences it with (unshare -Urnpf --mount-proc, RS5 on RS0's spike) it was NOT: the environment the ticket lives in is out of reach there, and the namespace's own /proc showed ${pids:-?} process(es) against the container's many. The metadata server the job's own identity token comes from answered the unisolated process and NOT the isolated one, which is the token's door shut. No run was launched and a probe holds no ticket, so this measures the mechanism and not a live ticket's value. It measures the fence of the agent, verify and setup processes: the one mise install of a bootstrapped job keeps the network, so repository code in it can reach the metadata server, the loopback git forward and the gateway — the owner-accepted RS5 exception of 2026-12-07, whose remedy of record is a fenced egress proxy"
     ;;
   *)
-    fact isolation FAIL "the probe ran on the profile job ${JOB} (execution ${exec_short}), read the sentinel from an unisolated process (the read works, and the metadata server answered that same process — so there was a reach to lose), and inside the namespace repository code is fenced with, the readings are environ=${environ:-<none>} and metadata=${metadata:-<none>}: the runner's environment was still readable there, or the job's token's metadata server still answered. That is the door RS5 exists to shut. The probe is in ${SCRATCH} (CHECK981_KEEP_SCRATCH=1 keeps it)"
+    fact isolation FAIL "the probe ran on the job-shape job ${JOB} (execution ${exec_short}), read the sentinel from an unisolated process (the read works, and the metadata server answered that same process — so there was a reach to lose), and inside the namespace repository code is fenced with, the readings are environ=${environ:-<none>} and metadata=${metadata:-<none>}: the runner's environment was still readable there, or the job's token's metadata server still answered. That is the door RS5 exists to shut. The probe is in ${SCRATCH} (CHECK981_KEEP_SCRATCH=1 keeps it)"
     ;;
   esac
 }
@@ -1721,7 +1721,7 @@ step_ticket() {
   CALLER_TOK=$saved
   if [ "$ctl_status" != 200 ]; then
     local why
-    why="the ticket route refused the CONTROL — the same ask naming ${JOB}, the job this repository's own runs are placed on, with the account every profile job's runs claim from — with ${ctl_status} ${ctl_code}: ${ctl_detail}"
+    why="the ticket route refused the CONTROL — the same ask naming ${JOB}, the job this repository's own runs are placed on, with the account every job-shape job's runs claim from — with ${ctl_status} ${ctl_code}: ${ctl_detail}"
     case "$ctl_code" in
     no_launch_scope | caller_not_admitted | not_served)
       fact ticket UNVERIFIED "${why}. Your identity holds no launch scope on ${REPO_NAME} (R4), or the ask's slug is not one this installation serves, so the route never reached the job's mapping and the second ask was not judged either (it answered ${bad_status}). This claim is about the mapping and not about the roster"

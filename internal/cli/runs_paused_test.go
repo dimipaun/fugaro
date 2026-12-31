@@ -18,10 +18,15 @@ package cli
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -245,6 +250,45 @@ func TestRunsLsMarksThePauseNothingHasResumed(t *testing.T) {
 	}
 }
 
+func TestRunsLsPauseUnderAHoldIsNotOverdue(t *testing.T) {
+	reads := &holdReads{}
+	reads.use(t)
+	f := newCloudFixture(t)
+	stuck := wallRunIDAt(0, "164000", "5a5a")
+	at := lsNow().UTC().Truncate(time.Second)
+	pausedRun(t, f, stuck, "", 0, at)
+	overdue := func(name string, want bool) {
+		t.Helper()
+		out, _, err := execute(t, "runs", "ls", "--since", "0")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if line := rowLine(t, out, stuck); strings.Contains(line, "overdue") != want {
+			t.Errorf("%s: overdue should be %v:\n%s", name, want, line)
+		}
+	}
+
+	pausedNode(t, f, stuck, stuck, at.Add(time.Hour), false)
+	overdue("not due", false)
+	pausedNode(t, f, stuck, stuck, at.Add(-2*time.Hour), false)
+	reads.n.Store(0)
+	overdue("no hold", true)
+	if n := reads.n.Load(); n != 1 {
+		t.Errorf("one listing read the holds %d times, want once", n)
+	}
+	setHold(f.ledgerDB, budget.PathHoldGlobal, time.Time{})
+	overdue("held", false)
+	f.ledgerDB.Set(budget.PathHoldGlobal, map[string]any{"on": false, "at": lsNow().Add(-5 * time.Minute).UnixMilli()})
+	overdue("lifted 5m ago", false)
+	f.ledgerDB.Set(budget.PathHoldGlobal, map[string]any{"on": false, "at": lsNow().Add(-20 * time.Minute).UnixMilli()})
+	overdue("lifted 20m ago", true)
+	setHold(f.ledgerDB, budget.PathHoldRepo(appSlug), time.Time{})
+	overdue("its repository held", false)
+	f.ledgerDB.Set(budget.PathHold, nil)
+	reads.fail = true
+	overdue("holds unread", false)
+}
+
 // TestRunsLsHasNoResumeColumnWithoutAPausedRun: the column is the page's, and a
 // listing whose window holds no paused run is the listing it always was — no
 // widened row, and no cell left `-` down the side of it.
@@ -289,4 +333,120 @@ func findRow(rows []runview.Row, id string) (runview.Row, bool) {
 		}
 	}
 	return runview.Row{}, false
+}
+
+func TestRunsLsShowsAHold(t *testing.T) {
+	reads := &holdReads{}
+	reads.use(t)
+	f := newCloudFixture(t)
+	run := wallRunIDAt(0, "164000", "5a5a")
+	seedRun(t, f, run, "", "someone@example.com", false)
+	ls := func(args ...string) string {
+		t.Helper()
+		out, _, err := execute(t, append([]string{"runs", "ls", "--since", "0"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	type doc struct {
+		Holds    []map[string]string `json:"holds"`
+		Warnings []string            `json:"warnings"`
+	}
+	lsJSON := func() (d doc) {
+		t.Helper()
+		out := ls("--json")
+		if err := json.Unmarshal([]byte(out), &d); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, `"holds"`) != (len(d.Holds) > 0) {
+			t.Errorf("no hold, and the document has the key:\n%s", out)
+		}
+		return d
+	}
+	if out := ls(); strings.Contains(out, "on hold") || len(lsJSON().Holds) != 0 {
+		t.Fatalf("no hold, and one is shown:\n%s", out)
+	}
+
+	setHold(f.ledgerDB, budget.PathHoldRepo("gh-acme-other"), time.Time{})
+	if out := ls(); strings.Contains(out, "on hold") || len(lsJSON().Holds) != 0 {
+		t.Errorf("the hold of a repository this listing does not list is shown:\n%s", out)
+	}
+	// --all asks the run index with no repository at all, which means every one.
+	if out, _, err := execute(t, "runs", "ls", "--all"); err != nil || !strings.Contains(out, "new runs of gh-acme-other are on hold: ") {
+		t.Errorf("--all does not show every repository's hold: %v\n%s", err, out)
+	}
+	setHold(f.ledgerDB, budget.PathHoldGlobal, lsNow().Add(time.Hour))
+	setHold(f.ledgerDB, budget.PathHoldRepo(appSlug), time.Time{})
+	out := ls()
+	project, repo := strings.Index(out, holdSays), strings.Index(out, `new runs of acme/app are on hold: "Upgrading" (dana, `)
+	if project < 0 || repo < project || strings.Index(out, "RUN ") < repo {
+		t.Errorf("want the project's hold, the repository's, then the table:\n%s", out)
+	}
+	d := lsJSON()
+	if len(d.Holds) != 2 || d.Holds[0]["scope"] != "project" || d.Holds[0]["slug"] != "" || d.Holds[0]["until"] == "" ||
+		d.Holds[1]["scope"] != "repo" || d.Holds[1]["slug"] != appSlug || d.Holds[1]["until"] != "" {
+		t.Fatalf("holds = %v", d.Holds)
+	}
+	for _, h := range d.Holds {
+		if h["by"] != "dana@example.com" || h["reason"] != "Upgrading" || !strings.HasSuffix(h["at"], "Z") {
+			t.Errorf("hold = %v", h)
+		}
+	}
+	if out := ls("--group-by", "failure_class"); !strings.Contains(out, holdSays) {
+		t.Errorf("a grouped listing shows no hold:\n%s", out)
+	}
+
+	reads.fail = true
+	if out := ls(); strings.Contains(out, "hold") || !strings.Contains(out, task.ShortRun(run)) {
+		t.Errorf("a failed read belongs in no table, and loses no row:\n%s", out)
+	}
+	d = lsJSON()
+	if len(d.Holds) != 0 || len(d.Warnings) != 1 || !strings.HasPrefix(d.Warnings[0], "note: whether new runs are on hold could not be read: ") || utf8.RuneCountInString(d.Warnings[0]) > 140 {
+		t.Errorf("holds %v, warnings %q", d.Holds, d.Warnings)
+	}
+}
+
+// A repository's hold names who set it and why, so a listing shows it only to
+// who may read that repository.
+func TestRunsLsShowsNoHoldOfAHiddenRepository(t *testing.T) {
+	f := newCloudFixture(t)
+	idx := &indexFake{summary: runindex.Summary{Version: runindex.Version, Complete: true, States: map[string]int64{}}}
+	lsIndex(t, idx)
+	lsIndexRun(t, f, idx, 24*time.Hour, runstore.StatusSucceeded, "a1a1")
+	lsIndexRunIn(t, f, idx, otherSlug, "acme/other", 24*time.Hour, runstore.StatusSucceeded, "b2b2")
+	for path, by := range map[string]string{budget.PathHoldGlobal: "pat", budget.PathHoldRepo(appSlug): "ann", budget.PathHoldRepo(otherSlug): "oli"} {
+		f.ledgerDB.Set(path, map[string]any{"on": true, "by": by + "@example.com", "reason": "reason of " + by})
+	}
+	accessRunAs(t, accessViewer)
+	// This machine's config does not list acme/other, so its rows name it.
+	for repo, want := range map[string][]string{accessRepoA: {"pat", "ann"}, accessRepoB: {"pat", "oli"}} {
+		f.budget.DB.Set(accesslib.PathNode, accessNodeDoc(userStored(t, accessViewer, accesslib.RoleViewer, repo)))
+		for _, args := range [][]string{{"--all"}, {"--all", "--json"}, {"--all", "--since", "72h"}} {
+			out, errOut, err := execute(t, append([]string{"runs", "ls"}, args...)...)
+			if err != nil {
+				t.Fatalf("runs ls %v: %v", args, err)
+			}
+			for _, by := range []string{"pat", "ann", "oli"} {
+				if shown := strings.Contains(out+errOut, "reason of "+by); shown != slices.Contains(want, by) {
+					t.Errorf("a viewer of %s, runs ls %v: the hold of %s shown = %v:\n%s", repo, args, by, shown, out)
+				}
+			}
+		}
+	}
+}
+
+func TestRunsLsDegradedHasNoHolds(t *testing.T) {
+	f := newCloudFixture(t)
+	setHold(f.ledgerDB, budget.PathHoldGlobal, time.Time{})
+	f.noBudget(t)
+	for _, args := range [][]string{{"watch", "--once", "--json"}, {"runs", "ls", "--json"}} {
+		out, _, err := execute(t, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "hold") {
+			t.Errorf("%v names a hold with no database to hold one:\n%s", args, out)
+		}
+	}
 }

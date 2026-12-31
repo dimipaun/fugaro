@@ -190,6 +190,7 @@ permission refusal, which `watchStream` emits once and then returns `dbErr`
 | `max_parallel` | `*int` | count | no | **null = unknown** — the concurrent-run cap a launch is checked against (`checkMaxParallel`, `internal/cli/run.go`): the selected config's `max_parallel` as the config layer resolved it, which no budget node holds, so `internal/cli/watch.go` (`maxParallelOf`) sets it rather than `BuildJSON`. The resolution is why a config file that names none still reads a number: `localcfg` gives it Fugaro's default **20**, and 20 is then what the launcher compares against, so the document reports the resolved cap rather than guessing one. Null is the shape for a writer with no config to read — never `0`, which a cap bar would draw as a limit of none. **The Live screen's concurrent-runs cap bar reads it** ([the review-levels plan's V1.2](../../docs/review-levels-ab-jobmax/implementation-plan.md)): the console's decoder declares the key — `'max_parallel'` in `TOTAL_KEYS` (`console/src/shared/schema.ts`), pinned against this struct by `console/test/unit/schema.test.ts` — so a document carrying it decodes, and the scrub tool replaces it with an invented cap where `shared/digest` accepts it. What that bar draws for an unknown value is `n/a`, never a full bar |
 | `burn` | `JSONBurn` | — | no | see below |
 | `kill` | `*JSONKill` | — | no | **null = not killed** |
+| `hold` | `*budget.HoldJSON` | — | **yes** | the hold on the project's new runs: `by`, `at`, `reason` and `until`, strings, each absent when unknown; `at` and `until` are RFC 3339 UTC. **Absent = not on hold**, never null |
 | `runs` | int | count | no | measured |
 | `run_hours` | float64 | hours | no | measured |
 
@@ -251,6 +252,7 @@ is the one every CLI before it wrote.
 | `daily_cap_usd` / `percent` | `*float64` | USD / 0–100 | no | **null = unavailable** |
 | `burn` | `JSONBurn` | — | no | as above |
 | `kill` | `*JSONKill` | — | no | **null = not killed** |
+| `hold` | `*budget.HoldJSON` | — | **yes** | the repository's own hold, as on `JSONTotal` |
 
 **Naming, because two lease-flavoured money figures now meet here.** The
 CLI's ledger says `Reserved` (`budget.RunLedger`), and §3 already carries
@@ -446,7 +448,8 @@ spaces (`enc.SetIndent("", "  ")`, `internal/cli/budget.go`).
 `leased_usd` carries, computed the same way, `runBudgetShow` through
 `watch.LeasedUSD`; it is *leased, not yet spent*, and `0` when nothing is
 leased), `headroom_usd` `*float64` (**null = unavailable**),
-`kill` `*showKill` (null = not killed). All caps are **null = unavailable** and
+`kill` `*showKill` (null = not killed), `hold` (`omitempty`, the shape of §2's
+`hold`; **absent = not on hold**). All caps are **null = unavailable** and
 never `0`.
 
 **`spent_usd` is the billed figure, on `global` and on every row alike**: the
@@ -469,7 +472,7 @@ or `none`; `perRunCapSource`), `counted_usd`, `spent_usd`,
 `notional_usd`, `compute_usd` (below), `leased_usd` float64 (no `omitempty`, as
 on `showGlobal` and floored the same way: the repository's own outstanding
 lease), `headroom_usd` `*float64`, `kill` `*showKill`,
-`running` `[]showRun`. **`per_run_cap_source` is the "binding scope named"
+`running` `[]showRun`, `hold` (`omitempty`, as on `showGlobal`). **`per_run_cap_source` is the "binding scope named"
 the design's §6.2 Spend screen draws** — it is already in the document and
 needs no CLI change (§4.3's "not a gap" note).
 
@@ -545,7 +548,8 @@ feed that failed after at least one row had gone out. A `row` is **one element
 of this document's `repos` array, unchanged**, in the document's own order (by
 slug) — or the project's own kill switch as a row whose `slug` is the literal
 `kill`, which no repository's slug can be, and that is how a reader tells the
-two apart. **The feed carries nothing else of this document**: not `global`,
+two apart. That row also carries `global`'s `hold` (`omitempty`; **absent = not
+on hold**). **The feed carries nothing else of this document**: not the rest of `global`,
 `defaults`, `running`, `warnings`, `mode` or the day counters, so a consumer
 that needs one of those reads the whole document. A feed with no `end` line is
 an interrupted read, and the count is what tells an empty window from a
@@ -710,6 +714,7 @@ states, and withholds it in the reduced mode with the rest of the Spend view.
 | `groups` | `[]object` | **yes** | **only under `runs ls --group-by failure_class`** (`internal/cli/runs_group.go`): the window's failures grouped, one object per class of the closed vocabulary of `docs/failure-classes/design.md` §3 that some run of the window ended in, beside the `runs` array rather than instead of it. Each group carries `class` (one of the nineteen names), `runs` (how many of the window's runs ended in it), `share` (that count's share **of the window's runs**, never of the spend — D1465) and `spend_usd` (what those runs cost). The order is the vocabulary's own (`failure.Classes()`), so two readers of one window read the same block. **`omitempty` is what keeps the phone's degraded feed alive**: the degraded watch document embeds this shape and the app refuses a key it does not know, so a block printed by a listing that never grouped would break the degraded screen (`internal/cli/watch.go`) |
 | `index_complete` | bool | **yes** | the run index's own answer about whether a walk has ever reached the end of history (D3215): **`false` until one has**, which is what makes a listing that reads the index honest about a short list — a reader that showed the rows of an unfinished index as the whole history would be showing a number the index does not support. **Present only on a listing whose rows came from the index** and absent on every listing the window answered (a flag the index does not serve, and an installation with no index to read at all), because a listing that read no index has nothing to say about one; the document then reads exactly as it did before the field existed. `omitempty` is what keeps that safe: the degraded watch document embeds this shape and the app refuses a key it does not know, so a field a listing did not read must not reach the document it writes — the `groups` rule above |
 | `folded_through` | time.Time | **yes** | RFC 3339: **the moment the index is folded through** — how fresh the listing's rows are, since the index answers from what it has folded and a run minted after that moment is not in it yet. Carried with `index_complete` under the rule above: present exactly when the rows came from the index, absent otherwise, and **absent even there when the index has folded nothing** (it has no moment to name) |
+| `holds` | `[]object` | **yes** | the holds in force on new runs of the listed repositories, the project's first: `scope` (`project` or `repo`), `slug` (a `repo` one's) and the members of §2's `hold`. **Absent = none, or not read** (`warnings` says which); the degraded watch document never has it |
 | `warnings` | `[]string` | no | the lines a human listing prints before its table |
 
 `runview.Row` (`internal/runview/runview.go`) is the run shape behind

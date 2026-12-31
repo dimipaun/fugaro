@@ -341,6 +341,9 @@ type orchestratorDaemon struct {
 	desktop *orchestrator.DesktopSink
 	// deadlines are the project's, as the last policy read left them.
 	deadlines *projectpolicy.OrchestratorDeadlines
+	// holds is this cycle's read of them, for the clocks alone: a launch reads its
+	// own, as a hold may be set in the middle of a cycle.
+	holds holdClock
 	// issueSyncRead is the project's issue_sync as the last policy read left it,
 	// and issueSyncBuilt the one the tick's issue seams were built from.
 	issueSyncRead, issueSyncBuilt *projectpolicy.IssueSync
@@ -1011,8 +1014,9 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// The nodes beside the state node: the standing backlog's and one per
 		// imported plan (D2735), which refreshNodes has built before this tick
 		// was and rebuilds after it.
-		Nodes:          d.nodes,
-		Runs:           &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn, breakers: d.breakers},
+		Nodes: d.nodes,
+		Runs: &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn, breakers: d.breakers,
+			clearSince: func(slug string) time.Time { return d.holds.clearSince(slug, budgetNow()) }},
 		Upstream:       upstream.upstreamRecord,
 		IndexedThrough: upstream.indexedThrough,
 		Launcher:       d.launcher,
@@ -1034,6 +1038,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// The clocks and counts are written with the cycle's health write.
 		SweepStore: orchestrator.NewDaemonHealth(d.db, d.id, d.lease, d.db.ServerNow),
 		Deadlines:  d.deadlines,
+		ClearSince: d.clearSince,
 		Executions: launchedExecutions{env: d.env},
 		// A tick has six things to say — a run it folded ended, it committed
 		// a question (O7), it merged under a ceiling that tells somebody
@@ -1315,6 +1320,20 @@ func (d *orchestratorDaemon) orchestratorBlockOf(published *projectpolicy.Policy
 	return blk.WithDefaults(int64(d.lc.MaxParallel))
 }
 
+// clearSince is orchestrator.Tick.ClearSince over this cycle's read of the holds.
+// It places repo by the config this cycle's launches read, once one has.
+func (d *orchestratorDaemon) clearSince(repo string) time.Time {
+	env := d.env
+	if d.launcher != nil && d.launcher.checkEnv != nil {
+		env = d.launcher.checkEnv
+	}
+	slug, err := env.repoSlug(repo, checkoutOf(withoutCheckout(context.Background()), repo))
+	if err != nil {
+		slug = ""
+	}
+	return d.holds.clearSince(slug, budgetNow())
+}
+
 // caps are the daemon's guardrails: the project's orchestrator block with the
 // values Fugaro ships filled in, and the two switches that stop every start at
 // once — the budget's global kill switch and the project's own orchestrator
@@ -1327,6 +1346,8 @@ func (d *orchestratorDaemon) orchestratorBlockOf(published *projectpolicy.Policy
 // reading, and what the caller does with that is the caller's (refreshCaps
 // keeps the caps it had and turns the switch on).
 func (d *orchestratorDaemon) caps(ctx context.Context) (orchestrator.Caps, error) {
+	// Before a read that may fail, or the clocks would run on the last cycle's.
+	d.holds.holds, d.holds.err = budget.ReadAllHolds(ctx, d.db)
 	published, _, err := projectPolicyRead(ctx, d.lc)
 	if err != nil {
 		return orchestrator.Caps{}, err
@@ -1787,7 +1808,11 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 		fmt.Fprintf(d.warn, "orchestrator %s: an item was not started: %s\n", safetext.Field(d.id), safetext.OneLine(rep.PinErr.Error()))
 	}
 	for _, err := range rep.HeldErrs {
-		fmt.Fprintf(d.warn, "orchestrator %s: launches wait: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+		line := fmt.Sprintf("orchestrator %s: launches wait: %s", safetext.Field(d.id), safetext.OneLine(err.Error()))
+		if isLaunchHold(err) {
+			line = safetext.Clip(line, maxHoldLine)
+		}
+		fmt.Fprintln(d.warn, line)
 	}
 	if n := len(rep.OldQueue); n > 0 {
 		ids := strings.Join(rep.OldQueue[:min(n, 3)], ", ")
@@ -2042,6 +2067,9 @@ type orchestratorRunView struct {
 	warn io.Writer
 	// breakers is fed by the execution reads, whose failures are only warned.
 	breakers *orchestrator.Breakers
+	// clearSince is holdClock.clearSince of one repository's slug, nil for a
+	// reader that times no pause.
+	clearSince func(slug string) time.Time
 }
 
 func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orchestrator.RunReport, error) {
@@ -2099,7 +2127,11 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 				rep.ExecutionErr = errors.New("it paused, and nothing readable says when it resumes")
 			}
 		}
-		rep.Deadline = runDeadline(launch, rec, rep.Pause)
+		var clear time.Time
+		if v.clearSince != nil {
+			clear = v.clearSince(slug)
+		}
+		rep.Deadline = runDeadline(launch, rec, rep.Pause, clear)
 		if rec != nil && rec.PR != nil && rec.PR.Number > 0 {
 			// The pull request the run left, which is the record's own answer
 			// (F25) and the whole of what tells a fold of a succeeded run that

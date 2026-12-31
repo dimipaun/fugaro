@@ -11,10 +11,12 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/watch"
 )
@@ -521,5 +523,44 @@ func TestWatchOnceJSONOrchestrator(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s in %s", want, out)
 		}
+	}
+}
+
+// A hold with an end leaves the document at that end, though nothing in the
+// database changes then.
+func TestWatchStreamDropsAHoldThatEnds(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	noon := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	f.db.Set(budget.PathHoldGlobal, map[string]any{"on": true, "until": noon.Add(time.Second).UnixMilli()})
+	db, err := newBudgetClient(t.Context(), f.db.URL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var seconds atomic.Int64
+	sup := watch.Start(ctx, db, watch.Options{Tick: 10 * time.Millisecond,
+		Now: func() time.Time { return noon.Add(time.Duration(seconds.Load()) * time.Second) }})
+	out := &lockedBuf{}
+	done := make(chan error, 1)
+	go func() {
+		done <- watchStream(ctx, &WatchDeps{Out: out, Err: io.Discard, LC: &localcfg.Config{}, DB: db, Sup: sup}, &watchOptions{json: true})
+	}()
+	held := func() bool {
+		docs := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		return strings.Contains(docs[len(docs)-1], `"hold"`)
+	}
+	// Only a watch that never says it meets the deadline.
+	for deadline := time.Now().Add(time.Minute); seconds.Load() == 0 || held(); time.Sleep(10 * time.Millisecond) {
+		if held() {
+			seconds.Store(2)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("second %d and the last document is wrong about the hold:\n%s", seconds.Load(), out)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

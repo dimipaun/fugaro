@@ -180,7 +180,7 @@ func (o *secretsOptions) addFlags(cmd *cobra.Command) {
 // NormalizeRepoArgs is argv with a bare --repo (no "=value" and no token
 // after it) rewritten to --repo=, whose empty value the commands that take it
 // read as "the repository this checkout belongs to": resolveSecretRepo for
-// secrets set/ls, and namedRepo for budget set/kill/resume.
+// secrets set/ls, and namedRepo for budget set/kill/resume and project hold.
 //
 // --repo takes an optional value, which pflag has no way to declare: the flag
 // itself is an ordinary string flag (no NoOptDefVal of its own), so cobra
@@ -238,6 +238,7 @@ var optionalRepoVerbs = map[string]map[string]bool{
 	"secrets": {"set": true, "ls": true},
 	"secret":  {"set": true, "ls": true}, // secrets' alias
 	"budget":  {"set": true, "kill": true, "resume": true},
+	"project": {"hold": true},
 }
 
 // secretsBoolFlags are the secrets commands' boolean flags, written as the
@@ -1062,11 +1063,21 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		// disables the secrets a repository declares in its own fugaro.yaml and
 		// not the credentials Fugaro's own scope machinery decides. What is
 		// left is the repository-level secret this ruling is about.
+		list := "list the repository in your local config's workflow_secrets, then "
+		if projectScopeName(env.lc, name, r.repo) {
+			list = ""
+		}
+		fix := fmt.Sprintf("to store it for the project, %srun '%s secrets set %s --project-wide'", list, selfCommand(), quoteWord(name))
+		if o.asJSON {
+			enc := json.NewEncoder(cmd.OutOrStdout())
+			enc.SetIndent("", "  ")
+			enc.SetEscapeHTML(false)
+			return enc.Encode(map[string]any{"stored": false, "reason": config.RepoSecretsDisabledNotice, "fix": fix})
+		}
 		if err := repoSecretsDisabled(cmd.OutOrStdout()); err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "to store it for the project, list the repository in your local config's workflow_secrets, then run '%s secrets set %s --project-wide'\n",
-			selfCommand(), quoteWord(name))
+		fmt.Fprintln(cmd.OutOrStdout(), fix)
 		return nil
 	}
 	// Both notes below are about the precedence between a project copy and a
@@ -1840,6 +1851,10 @@ func projectWideRefusal(lc *localcfg.Config, name string) error {
 		// command's to write. Read in the same order as projectWideAccepted,
 		// which refuses it for the same reason.
 		return providerConventionRefusal(p, name)
+	}
+	if config.RepoLevelSecret(name) {
+		return userErr("%s is not stored: add workflow_secrets.%s.allow_data_to to your local config, or a providers entry if it is a model provider's key",
+			pluginwire.Printable(name), pluginwire.Printable(name))
 	}
 	return userErr("%s has no project-wide meaning: only a reserved secret (%s), a model provider's key, or a named Claude account's token is stored project-wide",
 		pluginwire.Printable(name), strings.Join(slices.Sorted(maps.Keys(config.ReservedSecrets)), ", "))

@@ -123,6 +123,8 @@ type BeyondSeams struct {
 	// Now is the database server's clock: every stamp a move writes comes from
 	// it, and a hook that cannot read it writes nothing (D1230).
 	Now ServerNow
+	// ClearSince is Tick.ClearSince.
+	ClearSince func(repo string) time.Time
 	// Mint mints the id a rung 3 run is recorded under.
 	Mint MintFunc
 	// ReadyDrafts is `escalation.ready_drafts` (D2041, D2046): off, a stalled
@@ -886,7 +888,9 @@ const mergeRetryWindow = 6 * time.Hour
 // line is rewritten every cycle with the reading that cycle made and a log keeps
 // the latest write under an id: its stamp is the last cycle's, and a bound read
 // off it would never be reached. The line written here is written once, so the
-// stamp it carries is when the waiting began and does not move.
+// stamp it carries is when the waiting began and does not move. A hold on new
+// runs may come after it and keep the judge from starting, so the window counts
+// from the end of one that did.
 func (s BeyondSeams) boundRetry(ctx context.Context, item WorkItem, head string, out MergeOutcome, now time.Time) (MergeOutcome, error) {
 	id := EntryID(item.ID, mergeRetryTransition(head))
 	began, ok, err := s.Log.LoggedAt(ctx, id)
@@ -899,7 +903,7 @@ func (s BeyondSeams) boundRetry(ctx context.Context, item WorkItem, head string,
 			Transition: mergeRetryTransition(head),
 			Text:       "escalation: " + mergeRetryPhase + ": " + mergeLine(out),
 		})
-	case now.Sub(began) > mergeRetryWindow:
+	case now.Sub(waitedSince(s.ClearSince, began, item.Repo)) > mergeRetryWindow:
 		out.Retry = false
 	}
 	return out, nil

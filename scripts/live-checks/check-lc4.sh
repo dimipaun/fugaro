@@ -17,9 +17,9 @@
 #     CLAUDE_CODE_OAUTH_TOKEN, and the secret it mounts is the account's own
 #     derived secret (its `fugaro_secret` label is `claude-oauth-token-<name>`,
 #     internal/config's ClaudeAccountSecret);
-#   - the profile's own mounts are on the same job (the GitHub App key, as
+#   - the provider's own mounts are on the same job (the GitHub App key, as
 #     FUGARO_GITHUB_APP_PRIVATE_KEY, out of the secret labelled
-#     `github-app-key`) — "beside the profile's own mounts" is half of LC4's
+#     `github-app-key`) — "beside the provider's own mounts" is half of LC4's
 #     sentence, and a job that had lost them would still pass the two rows above;
 #   - no OTHER account's token secret is mounted on that job;
 #   - the job's own service account holds roles/secretmanager.secretAccessor on
@@ -320,7 +320,7 @@ field_of() {
 
 # account_label_of NAME — the value of the job's `fugaro_account` label, written
 # by deploy/terraform/gcp/modules/project/job.tf: a label cannot be empty, so the
-# profile's no-account job wears `none`.
+# job shape's no-account job wears `none`.
 account_label_of() {
   case "$1" in "" | default) printf 'none' ;; *) printf '%s' "$1" ;; esac
 }
@@ -534,17 +534,17 @@ step_profile_mounts() {
   ids=$(mount_lines FUGARO_GITHUB_APP_PRIVATE_KEY)
   if [ -z "$ids" ]; then
     CRITERIA_FAILED=yes
-    fact profile-mounts FAIL "the job $JOB mounts no secret as FUGARO_GITHUB_APP_PRIVATE_KEY: the account's job carries its own copy of the profile's mounts (infra.ProjectJobs copies secretEnv per account), and LC4 asks for the account's token BESIDE them. Its secret-backed entries are: $(printf '%s\n' "$JOB_MOUNTS" | sed -n 's/^mount=//p' | tr '\n' ' ')"
+    fact profile-mounts FAIL "the job $JOB mounts no secret as FUGARO_GITHUB_APP_PRIVATE_KEY: the account's job carries its own copy of the provider's mounts (infra.ProjectJobs copies secretEnv per account), and LC4 asks for the account's token BESIDE them. Its secret-backed entries are: $(printf '%s\n' "$JOB_MOUNTS" | sed -n 's/^mount=//p' | tr '\n' ' ')"
     return 0
   fi
   if ! secret_label "$ids"; then
     stop "the secret $ids mounted as FUGARO_GITHUB_APP_PRIVATE_KEY could not be described in $P ($(gcloud_said "$SECRET_SAID"))"
   fi
   if [ "$SECRET_LABEL" = "github-app-key" ]; then
-    fact profile-mounts PASS "the profile's own mount is on the same job: FUGARO_GITHUB_APP_PRIVATE_KEY comes from the secret $ids, labelled fugaro_secret=github-app-key (config.GitHubAppKeySecret)"
+    fact profile-mounts PASS "the provider's own mount is on the same job: FUGARO_GITHUB_APP_PRIVATE_KEY comes from the secret $ids, labelled fugaro_secret=github-app-key (config.GitHubAppKeySecret)"
   else
     CRITERIA_FAILED=yes
-    fact profile-mounts FAIL "the job $JOB mounts FUGARO_GITHUB_APP_PRIVATE_KEY from the secret $ids, whose fugaro_secret label is ${SECRET_LABEL:-<none>} and not github-app-key: the variable the profile's own mount is under is carrying another secret"
+    fact profile-mounts FAIL "the job $JOB mounts FUGARO_GITHUB_APP_PRIVATE_KEY from the secret $ids, whose fugaro_secret label is ${SECRET_LABEL:-<none>} and not github-app-key: the variable the provider's own mount is under is carrying another secret"
   fi
   # Every other secret-backed entry, by its label: no other account's token may
   # ride on this job (the account axis exists so that one account's job can read

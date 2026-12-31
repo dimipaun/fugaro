@@ -208,6 +208,7 @@ var managedFencedCommands = map[string]string{
 	"invite cancel":               "nothing was cancelled: the invitation is dropped from the project's own database",
 	"pair":                        "nothing was paired: the pairing record is written into the project's own database",
 	"pair revoke":                 "nothing was revoked: the pairing record is dropped from the project's own database",
+	"project hold":                "nothing was changed: a hold is written into the project's own budget database",
 	"project issue-sync off":      "nothing was published: the policy node is the project's own",
 	"project issue-sync on":       "nothing was published: the policy node is the project's own",
 	"project lease break":         "nothing was removed: the update lease is an object of the project's state bucket",

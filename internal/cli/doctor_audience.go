@@ -25,7 +25,7 @@ var doctorAudiences = map[string]string{
 		routing-bundle-source batch-run-account-actas github-app* budget-mode budget-stops policy-rules-skew
 		policy-older-than-binary policy-mode-off policy-published policy-vs-jobs allow-list-*
 		orchestrator-breaker pause-* project-secret-stored project-secret-optional secret-scope*
-		dynamic-secret-name
+		dynamic-secret-name hold
 		bundle-bitbucket-token
 		batch-block batch-apis batch-opt-in batch-link-grant batch-budget-seal
 		batch-job-definition batch-image-family batch-network batch-subnetwork batch-job-image

@@ -703,6 +703,60 @@ func TestSecretsAllowRefusesTheFlowBlockThatCannotHoldTheEntry(t *testing.T) {
 	}
 }
 
+// The rewrite out of flow style keeps the comments and the Bitbucket switch.
+func TestSecretsAllowKeepsAFlowEntrysCommentsAndProxy(t *testing.T) {
+	const above, beside = "# the project's block\nproject_secrets:\n  # who may push\n  bitbucket-token:", " # beside\n"
+	for name, tc := range map[string]struct{ shape, want string }{
+		"a flow entry": {
+			above + " { allow_data_to: [acme/app], proxy: false }" + beside,
+			above + beside + "    allow_data_to:\n      - acme/app\n      - acme/web\n    proxy: false\n",
+		},
+		"a flow list": {
+			above + "\n    proxy: false\n    allow_data_to: [acme/app]" + beside,
+			above + "\n    proxy: false\n    allow_data_to:" + beside + "      - acme/app\n      - acme/web\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			secretsRmFugaro(t)
+			secretsFixture(t)
+			projectSecretFixture(t, tc.shape)
+			path := os.Getenv("FUGARO_CONFIG")
+			noTerminal(t)
+
+			if out, _, err := execute(t, "secrets", "allow", "bitbucket-token", "acme/web"); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if after := readFileString(t, path); !strings.Contains(after, tc.want) {
+				t.Errorf("got\n%s\nwant the block\n%s", after, tc.want)
+			}
+		})
+	}
+}
+
+// These cannot be cleared in place, and are still written.
+func TestSecretsAllowRewritesAFlowListItCannotClear(t *testing.T) {
+	for name, shape := range map[string]string{
+		"across lines": "project_secrets:\n  bitbucket-token:\n    allow_data_to: [acme/app,\n      acme/api]\n    proxy: false\n",
+		"explicit key": "project_secrets:\n  ? bitbucket-token\n  : { allow_data_to: [acme/app, acme/api], proxy: false }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			secretsRmFugaro(t)
+			secretsFixture(t)
+			projectSecretFixture(t, shape)
+			path := os.Getenv("FUGARO_CONFIG")
+			noTerminal(t)
+
+			if out, _, err := execute(t, "secrets", "allow", "bitbucket-token", "acme/web"); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			entry := secretsPolicyEntry(t, path, "bitbucket-token")
+			if !slices.Equal(entry.AllowDataTo, []string{"acme/app", "acme/api", "acme/web"}) || entry.Proxy == nil || *entry.Proxy {
+				t.Errorf("entry = %+v", entry)
+			}
+		})
+	}
+}
+
 // An empty flow block holds no member to splice around, so the entry is
 // written under it as a block, as under a block written with no value
 // (yamledit's descend).

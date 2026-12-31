@@ -134,6 +134,20 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 			s.launchNotServed(ctx, w, who)
 			return
 		}
+		// The path of a repository's hold is built from the slug.
+		if req.Slug != "" && !token.ValidSegment(req.Slug) {
+			refuse(StatusRequestRefused, identitywire.LaunchBadAsk)
+			return
+		}
+		held, err := s.launchHeld(ctx, req.Slug, "", "")
+		if err != nil {
+			unavailable(holdUnread, err)
+			return
+		}
+		if held {
+			refuse(StatusUnavailable, identitywire.LaunchHeld)
+			return
+		}
 		s.launchProbeAnswer(ctx, w, who)
 		return
 	}
@@ -442,8 +456,9 @@ func slipIsThisLaunchs(sl creds.Slip, caller grantCaller, req identitywire.Launc
 
 // refuseLaunch answers one refusal with the type's fixed reason and records it.
 //
-// A typed refusal is never a 403: the CLI re-POSTs a 403 with a second identity,
-// and a refusal is final. The door's own caller refusals keep their 403.
+// A hold's is a 503, because it is a wait. No typed refusal is a 403: the CLI
+// re-POSTs a 403 with a second identity, and a refusal is final. The
+// door's own caller refusals keep their 403.
 func (s *Server) refuseLaunch(ctx context.Context, w http.ResponseWriter, caller string, status int, typ string) {
 	reason, _ := identitywire.LaunchReason(typ)
 	s.refuseLaunchReason(ctx, w, caller, status, typ, reason)
@@ -454,6 +469,9 @@ func (s *Server) refuseLaunchReason(ctx context.Context, w http.ResponseWriter, 
 	audit := ErrorRequestRefused
 	if typ == identitywire.LaunchNotAdmitted || typ == identitywire.LaunchNoScope {
 		audit = ReasonNotAdmitted
+	}
+	if typ == identitywire.LaunchHeld {
+		audit = ErrorStateUnavailable
 	}
 	s.writeLaunchLine(ctx, caller, audit, typ+": "+reason)
 	s.refuse(w, status, typ, msg)

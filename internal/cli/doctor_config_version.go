@@ -184,13 +184,13 @@ func configVersionWarning(ctx context.Context, lc *localcfg.Config, data []byte,
 // fails the update (CLAUDE.md's HARD RULE): nothing here is written and nothing
 // is stopped, so a repository nobody could read and a version no window covers
 // are both silence rather than a reason to stop an upgrade.
-func (e *initEngine) noticeConfigVersions(ctx context.Context, views []repoView) {
+func (e *initEngine) noticeConfigVersions(ctx context.Context, views []repoView) []initflow.RepoLine {
 	lines := configVersionNoticeLines(views, noticeStamp(ctx, e.lc, false))
-	if len(lines) == 0 {
-		return
+	if len(lines) > 0 {
+		e.reportRepos(repoYAMLVersionStep, lines)
+		e.oweRepoLines(lines)
 	}
-	e.reportRepos(repoYAMLVersionStep, lines)
-	e.oweRepoLines(lines)
+	return lines
 }
 
 // doctorConfigVersionChecks is doctor's half: one warning naming every

@@ -707,6 +707,9 @@ func (i *launchIssuer) ask(ctx context.Context, req identitywire.TicketRequest) 
 	}
 	if resp.StatusCode != http.StatusOK {
 		refused := launchTicketRefusal(req, resp.StatusCode, data)
+		if errors.As(refused, new(*orchestrator.LaunchHeld)) {
+			return out, refused
+		}
 		if resp.StatusCode >= http.StatusInternalServerError && !errors.Is(refused, errLaunchTicketAbsent) {
 			refused = orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(resp.StatusCode, resp.Header, data), refused)
 		}
@@ -759,6 +762,8 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		return fmt.Errorf("%w: the resume could not be judged just now; run `fugaro resume %s` again", errLaunchTicketRefused, task.ShortRun(oneLine(req.Resumes)))
 	}
 	switch e.Error {
+	case identitywire.LaunchHeld:
+		return heldByService()
 	case identitywire.RefusalNotServed:
 		// The service's own answer for a revision whose identity half is not
 		// configured (I1): R7's second bridge answer, and the sentence below is

@@ -130,6 +130,10 @@ type Tick struct {
 	// the direction a daemon that was given no run store, no provider and no
 	// log fails in.
 	Ladder LadderSeams
+	// ClearSince is the instant since which launches of repo have not been on
+	// hold: now while they are, zero when they never were. Nil is never. Time on
+	// hold counts towards no limit.
+	ClearSince func(repo string) time.Time
 	// ladderBusy is since when each item's ladder launch has answered busy.
 	ladderBusy map[string]time.Time
 	// ladderGoing is the items a run with no intent was going on when the ladder
@@ -382,7 +386,8 @@ type Report struct {
 	// be pinned (ErrContextPin). It never fails the cycle.
 	PinErr error
 	// BusyErr is every follow-up that cannot start yet and is asked again later,
-	// a retry whose pull request could not be read among them.
+	// a retry whose pull request could not be read among them. One a hold
+	// on new runs stops is in HeldErrs instead.
 	BusyErr error
 	// HeldErrs is why launches were held while the cycle went on (LaunchHeld), one
 	// per distinct refusal.
@@ -699,10 +704,18 @@ func (c *cycle) holdLaunch(err error) bool {
 	if !errors.As(err, &held) || !held.CycleGoesOn {
 		return false
 	}
-	if !slices.ContainsFunc(c.rep.HeldErrs, func(e error) bool { return e.Error() == err.Error() }) {
-		c.rep.HeldErrs = append(c.rep.HeldErrs, err)
+	// held and not err, whose wrapping would make one cause read as several.
+	if !slices.ContainsFunc(c.rep.HeldErrs, func(e error) bool { return e.Error() == held.Error() }) {
+		c.rep.HeldErrs = append(c.rep.HeldErrs, held)
 	}
 	return true
+}
+
+// newRunsHeld is holdLaunch for a hold on new runs alone. Any other wait of a
+// follow-up or a ladder launch is the item's own, and is said with its ID.
+func (c *cycle) newRunsHeld(err error) bool {
+	var held *LaunchHeld
+	return errors.As(err, &held) && held.NewRuns && c.holdLaunch(err)
 }
 
 // skipClaimed counts an item skipped over its claim (ErrItemClaimed).
@@ -2088,7 +2101,7 @@ func (c *cycle) overflow() {
 // allowance on skips and never plan the work that is its own. Each pass either
 // carries everything it planned or leaves at least one more item out, so it ends.
 func (c *cycle) carry(ctx context.Context, view RunView) error {
-	starter := Starter{Launcher: c.tick.Launcher, FollowUp: c.tick.FollowUp, Commit: c.commit, Mint: c.tick.Mint, Claims: c.tick.Claims, Upstream: c.tick.Upstream}
+	starter := Starter{Launcher: c.tick.Launcher, FollowUp: c.tick.FollowUp, Commit: c.commit, Mint: c.tick.Mint, Claims: c.tick.Claims, Upstream: c.tick.Upstream, ClearSince: c.tick.ClearSince}
 	if c.held == nil {
 		c.held = map[string]bool{}
 	}
@@ -2222,7 +2235,9 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			if errors.Is(err, ErrFollowUpBusy) {
 				c.state = next
 				c.note(a.ItemID, err)
-				c.rep.BusyErr = errors.Join(c.rep.BusyErr, err)
+				if !c.newRunsHeld(err) {
+					c.rep.BusyErr = errors.Join(c.rep.BusyErr, err)
+				}
 				// The slot goes to other work: the node is planned again
 				// without this one.
 				asked[a.ItemID] = true

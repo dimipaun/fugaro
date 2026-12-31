@@ -322,7 +322,7 @@ func TestWorkflowFilesExceptLeavesOutTheBasesOwnChanges(t *testing.T) {
 		t.Fatalf("WorkflowFiles = %v, want %v", mine, want)
 	}
 	// Less what the base branch changed itself, only the run's is left.
-	got, err := repo.WorkflowFilesExcept(ctx, start, "origin/main")
+	got, err := repo.WorkflowFilesExcept(ctx, start, head, "origin/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestWorkflowFilesExceptLeavesOutTheBasesOwnChanges(t *testing.T) {
 	// A base branch that cannot be read falls back to the run's own base
 	// alone — what the guard did before it knew about the base branch's own
 	// commits — so the list is longer rather than empty.
-	files, err := repo.WorkflowFilesExcept(ctx, start, "origin/nope")
+	files, err := repo.WorkflowFilesExcept(ctx, start, head, "origin/nope")
 	if err != nil {
 		t.Fatalf("WorkflowFilesExcept with an unknown base ref: %v", err)
 	}
@@ -385,7 +385,7 @@ func TestWorkflowFilesExceptDropsOnlyTheUnreadableBound(t *testing.T) {
 	}
 
 	// One bound, read on its own: the person's file is left out.
-	got, err := repo.WorkflowFilesExcept(ctx, start, mainTip)
+	got, err := repo.WorkflowFilesExcept(ctx, start, head, mainTip)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestWorkflowFilesExceptDropsOnlyTheUnreadableBound(t *testing.T) {
 		name string
 		call func() ([]string, error)
 	}{
-		{"WorkflowFilesExcept", func() ([]string, error) { return repo.WorkflowFilesExcept(ctx, start, mainTip, missing) }},
+		{"WorkflowFilesExcept", func() ([]string, error) { return repo.WorkflowFilesExcept(ctx, start, head, mainTip, missing) }},
 		{"WorkflowFilesInExcept", func() ([]string, error) { return repo.WorkflowFilesInExcept(ctx, start, head, mainTip, missing) }},
 	} {
 		files, err := c.call()
@@ -414,7 +414,7 @@ func TestWorkflowFilesExceptDropsOnlyTheUnreadableBound(t *testing.T) {
 	// With no bound at all — the unreadable one is all there is — the list is
 	// longer rather than empty: the strict direction, and the one the guard
 	// has always failed in.
-	files, err := repo.WorkflowFilesExcept(ctx, start, missing)
+	files, err := repo.WorkflowFilesExcept(ctx, start, head, missing)
 	if err != nil {
 		t.Fatalf("WorkflowFilesExcept with only an unreadable bound: %v", err)
 	}
@@ -606,7 +606,7 @@ func TestScanWorkAttributesCannotHideText(t *testing.T) {
 // the chunks overlap.
 func TestScanWorkMatchesAcrossChunks(t *testing.T) {
 	repo := branchWith(t, commitSpec{msg: "m", files: map[string]string{"k.txt": "token=S3CRET-VALUE\n"}})
-	full := testutil.Git(t, repo.Dir, "log", "-m", "-p", "--format=%an <%ae> %cn <%ce>%n%B", "--no-show-signature", "^origin/main", "HEAD")
+	full := testutil.Git(t, repo.Dir, "log", "-m", "-p", "--format=", "--no-show-signature", "^origin/main", "HEAD")
 	at := strings.Index(full, "S3CRET-VALUE")
 	if at < 0 {
 		t.Fatal("the value is not in git's output")
@@ -629,6 +629,52 @@ func TestScanWorkReadsAuthorHeaders(t *testing.T) {
 	if res, err := repo.ScanWork(ctx, "origin/main", hasSecret); err != nil || !res.Hit {
 		t.Fatalf("ScanWork = %+v, %v; want a hit in the author", res, err)
 	}
+}
+
+// What git log and a patch leave out or spell another way is read as it is.
+func TestScanRangeReadsTheWholeCommit(t *testing.T) {
+	const secret = `S3"CRET\VALUE`
+	header := func(line string) func(t *testing.T, repo *Repo) {
+		return func(t *testing.T, repo *Repo) {
+			raw := testutil.Git(t, repo.Dir, "cat-file", "commit", "HEAD")
+			head, msg, _ := strings.Cut(raw, "\n\n")
+			replaceHead(t, repo, head+"\n"+line+"\n\n"+msg+"\n")
+		}
+	}
+	for name, plant := range map[string]func(t *testing.T, repo *Repo){
+		"an unknown header": header("note " + secret),
+		"a signature":       header("gpgsig -----BEGIN PGP SIGNATURE-----\n " + secret + "\n -----END PGP SIGNATURE-----"),
+		"after a NUL": func(t *testing.T, repo *Repo) {
+			replaceHead(t, repo, testutil.Git(t, repo.Dir, "cat-file", "commit", "HEAD")+"\n\x00"+secret+"\n")
+		},
+		"a file name": func(t *testing.T, repo *Repo) {
+			localCommit(t, repo, map[string]string{secret: "x\n"})
+		},
+		"an empty file's name": func(t *testing.T, repo *Repo) {
+			localCommit(t, repo, map[string]string{secret: ""})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := branchWith(t, commitSpec{msg: "m", files: map[string]string{"a.txt": "a\n"}})
+			plant(t, repo)
+			has := func(s string) bool { return strings.Contains(s, secret) }
+			if res, err := repo.ScanRange(ctx, "origin/main", headOf(repo), has); err != nil || !res.Hit {
+				t.Errorf("ScanRange = %+v, %v; want a hit", res, err)
+			}
+		})
+	}
+}
+
+// replaceHead moves the branch to the commit raw spells.
+func replaceHead(t *testing.T, repo *Repo, raw string) {
+	t.Helper()
+	cmd := exec.Command("git", "-C", repo.Dir, "hash-object", "-t", "commit", "-w", "--literally", "--stdin")
+	cmd.Stdin = strings.NewReader(raw)
+	id, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, repo.Dir, "reset", "--quiet", "--hard", strings.TrimSpace(string(id)))
 }
 
 func TestScanWorkTooLargeIsNotBinary(t *testing.T) {
@@ -1013,11 +1059,36 @@ func TestShallowBundleFetchesWhatItLacks(t *testing.T) {
 	}
 }
 
+// A person reads why the work was not bundled from the error's start.
+func TestFailedBundleStartsWithItsCause(t *testing.T) {
+	repo := branchWith(t)
+	if _, err := repo.Bundle(ctx, headOf(repo)); err == nil || !strings.Contains(err.Error(), "exit status 128: fatal: ") {
+		t.Fatalf("err = %v, want it to start with git's cause", err)
+	}
+}
+
+// A check that cannot be made refuses the push as a foreign tip does, so the
+// caller saves the work.
+func TestPushWithAnUncheckedTipIsForeign(t *testing.T) {
+	repo, origin, tip := shallowJob(t)
+	theirs := testutil.Git(t, repo.Dir, "commit-tree", "HEAD^{tree}", "-m", "theirs")
+	testutil.Git(t, repo.Dir, "push", "--quiet", "origin", theirs+":refs/heads/fugaro/x")
+	once := filepath.Join(t.TempDir(), "once") // the tip is read, and the history is not
+	sshOrigin(t, repo, "mkdir '"+once+"' 2>/dev/null || exit 1\nexec git upload-pack '"+origin+"'")
+	err := repo.Push(ctx, "fugaro/x", tip)
+	if !errors.Is(err, ErrForeignTip) || !strings.Contains(err.Error(), "fetching the history") {
+		t.Fatalf("err = %v, want ErrForeignTip and why the tip was not checked", err)
+	}
+	if got := testutil.Git(t, origin, "rev-parse", "refs/heads/fugaro/x"); got != theirs {
+		t.Fatalf("their commit was replaced by %s", got)
+	}
+}
+
 // What keeps the history from being fetched is in the error, and a host that
 // never answers holds the call only so long.
 func TestShallowFetchFailureIsReported(t *testing.T) {
-	defer func(d time.Duration) { historyFetchTimeout = d }(historyFetchTimeout)
-	historyFetchTimeout = 2 * time.Second
+	defer func(d time.Duration) { HistoryFetchTimeout = d }(HistoryFetchTimeout)
+	HistoryFetchTimeout = 2 * time.Second
 	for name, c := range map[string]struct{ ssh, want string }{
 		"a failure":     {"echo the cause >&2; exit 1", "the cause"},
 		"a silent host": {"exec sleep 60", "fetching the history"},
@@ -1058,8 +1129,8 @@ func sshOrigin(t *testing.T, repo *Repo, script string) (calls func() int) {
 
 // A push reads the history many times: a silent host is waited for once.
 func TestHistoryLimitIsSharedByAPush(t *testing.T) {
-	defer func(d time.Duration) { historyFetchTimeout = d }(historyFetchTimeout)
-	historyFetchTimeout = time.Second
+	defer func(d time.Duration) { HistoryFetchTimeout = d }(HistoryFetchTimeout)
+	HistoryFetchTimeout = time.Second
 	repo, _, tip := shallowJob(t)
 	calls := sshOrigin(t, repo, "exec sleep 60")
 	unrelated := testutil.Git(t, repo.Dir, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
@@ -1079,8 +1150,8 @@ func TestHistoryLimitIsSharedByAPush(t *testing.T) {
 
 // A fetch stopped at its limit takes its lock with it, so a later one works.
 func TestStoppedHistoryFetchLeavesNoLock(t *testing.T) {
-	defer func(d time.Duration) { historyFetchTimeout = d }(historyFetchTimeout)
-	historyFetchTimeout = 3 * time.Second
+	defer func(d time.Duration) { HistoryFetchTimeout = d }(HistoryFetchTimeout)
+	HistoryFetchTimeout = 3 * time.Second
 	repo, origin, tip := shallowJob(t)
 	dir := t.TempDir()
 	stall, stalled := filepath.Join(dir, "pack"), filepath.Join(dir, "stalled")
@@ -1380,7 +1451,7 @@ func TestWorkflowFilesSeesWhatTheAgentHides(t *testing.T) {
 			for name, list := range map[string]func() ([]string, error){
 				"WorkflowFiles":         func() ([]string, error) { return repo.WorkflowFiles(ctx, base) },
 				"WorkflowFilesIn":       func() ([]string, error) { return repo.WorkflowFilesIn(ctx, base, head) },
-				"WorkflowFilesExcept":   func() ([]string, error) { return repo.WorkflowFilesExcept(ctx, base, base) },
+				"WorkflowFilesExcept":   func() ([]string, error) { return repo.WorkflowFilesExcept(ctx, base, head, base) },
 				"WorkflowFilesInExcept": func() ([]string, error) { return repo.WorkflowFilesInExcept(ctx, base, head, base) },
 			} {
 				got, err := list()

@@ -158,7 +158,7 @@ import {
   unavailable,
 } from '../../shared/availability'
 import type { Reading } from '../../shared/availability'
-import type { KillView } from '../../shared/schema'
+import type { HoldView, KillView } from '../../shared/schema'
 import { sanitizeRefusal } from '../../shared/sanitize'
 import type { TextClass } from '../../shared/sanitize'
 import type { BudgetStreamFeed, NewOpsDocument, NewOpsReply, SpendStreamFeed } from '../../shared/new-ops'
@@ -568,6 +568,7 @@ export interface SpendGlobalCaps {
   readonly notional: Reading
   readonly headroom: Reading
   readonly kill: KillView | null
+  readonly hold: HoldView | null
 }
 
 /** SpendDefaultCaps is `budget show`'s `defaults` block: the repository-wide
@@ -613,6 +614,7 @@ export interface SpendCapRow {
   readonly perRunCap: Reading
   readonly perRunScope: SpendScope
   readonly kill: KillView | null
+  readonly hold: HoldView | null
 }
 
 /** SpendCaps is the caps panel: global, defaults, the per-repository overrides
@@ -1028,6 +1030,17 @@ function killOf(raw: unknown): KillView | null {
     by: textAt(kill['by']) ?? '',
     at: textAt(kill['at']) ?? '',
     reason: textAt(kill['reason']) ?? '',
+  }
+}
+
+function holdOf(raw: unknown): HoldView | null {
+  const hold = objectAt(raw)
+  if (hold === null) return null
+  return {
+    by: textAt(hold['by']),
+    at: textAt(hold['at']),
+    reason: textAt(hold['reason']),
+    until: textAt(hold['until']),
   }
 }
 
@@ -1715,6 +1728,7 @@ export function capsOf(raw: JSONDoc | null): SpendCaps {
             notional: usdReading(global, 'notional_usd', 'notional'),
             headroom: readNumber(global['headroom_usd'], 'global.headroom_usd'),
             kill: killOf(global['kill']),
+            hold: holdOf(global['hold']),
           },
     defaults:
       defaults === null
@@ -1749,6 +1763,7 @@ function capRowOf(raw: unknown): SpendCapRow | null {
     perRunCap: readNumber(repo['per_run_cap_usd'], 'repos[].per_run_cap_usd'),
     perRunScope: scopeOf(textAt(repo['per_run_cap_source']) ?? ''),
     kill: killOf(repo['kill']),
+    hold: holdOf(repo['hold']),
   }
 }
 
@@ -2427,7 +2442,7 @@ export function capsFromFeed(rows: readonly NewOpsDocument[]): SpendCaps {
     mode: null,
     modeCarried: false,
     reserve: why,
-    // The project's own block: the feed carries its kill switch and none of its
+    // The project's own block: the feed carries its kill switch and hold, and none of its
     // figures, so the block is drawn (its switch is a fact this read has) with
     // every cap in it unavailable.
     global: feed.killed
@@ -2439,6 +2454,7 @@ export function capsFromFeed(rows: readonly NewOpsDocument[]): SpendCaps {
           notional: why,
           headroom: why,
           kill: killOf(feed.kill),
+          hold: holdOf(feed.hold),
         }
       : null,
     defaults: null,
@@ -2733,6 +2749,24 @@ function numberCell(
  * (Live's connection `data-state` is the same rule, learned the same way.) */
 function drawnKey(element: ScreenElement): string {
   return element.textContent ?? ''
+}
+
+/** holdBanner is the Live screen's hold banner on this screen: the same words,
+ * with what the hold does not carry left out. */
+function holdBanner(factory: ScreenFactory, hold: HoldView): ScreenElement {
+  const element = make(factory, 'div', 'spend-hold')
+  literal(cell(element, factory, 'span', 'spend-hold-word'), 'NEW RUNS ON HOLD')
+  if (hold.by !== null) {
+    literal(cell(element, factory, 'span'), 'by')
+    textCell(element, factory, 'span', hold.by, 'person', 'hold.by', 'spend-hold-by')
+  }
+  if (hold.at !== null) textCell(element, factory, 'span', hold.at, 'label', 'hold.at', 'spend-hold-at')
+  if (hold.until !== null) {
+    literal(cell(element, factory, 'span'), 'until')
+    textCell(element, factory, 'span', hold.until, 'label', 'hold.until', 'spend-hold-until')
+  }
+  if (hold.reason !== null) textCell(element, factory, 'span', hold.reason, 'sentence', 'hold.reason', 'spend-hold-reason')
+  return element
 }
 
 /** killBanner is "KILLED by <who> <at> <reason>", the same shape the Live
@@ -3470,6 +3504,7 @@ export function fillSpendCaps(
     capFigure(global, factory, CAPS_NOTIONAL_WORD, caps.global.notional, 'spend-cap-notional')
     capFigure(global, factory, CAPS_HEADROOM_WORD, caps.global.headroom, 'spend-cap-headroom')
     if (caps.global.kill !== null) global.append(killBanner(factory, caps.global.kill))
+    if (caps.global.hold !== null) global.append(holdBanner(factory, caps.global.hold))
     element.append(global)
   }
   const repos = cell(element, factory, 'ol', 'spend-cap-repos')

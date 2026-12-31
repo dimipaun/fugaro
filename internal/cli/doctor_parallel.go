@@ -179,6 +179,7 @@ func doctorStages(cmd *cobra.Command, in doctorStageInputs) []doctorStage {
 			out = append(out, doctorBudgetStopsChecks(ctx, sel, lc)...)
 			return append(out, doctorPauseChecks(ctx, lc)...)
 		}),
+		checks(holdCheckID, "Installation", func(ctx context.Context) []doctorCheck { return doctorHoldChecks(ctx, lc) }),
 		checks("repo-notices", "This repository", func(ctx context.Context) []doctorCheck {
 			// One read of every enrolled repository answers both.
 			views, _ := enrolledRepos(theUpdateLeavesTheRemoval(ctx), enrolledIn{LC: lc, ExtraPaths: repoNoticeExtra, PublishedLayer: true})

@@ -42,6 +42,7 @@ func newProjectE2EServer(t *testing.T, auth *credsvc.Authenticator, db *rtdb.Cli
 		Selector: credsvc.NewBitbucketTokenStore(&creds.RTDBStore{DB: db}, client),
 		State:    &creds.RTDBStore{DB: db},
 		Kills:    credsvc.RTDBKills{DB: db},
+		Holds:    credsvc.RTDBHolds{DB: db},
 		DB:       db, Probes: db, Client: client,
 		Slips:    &creds.RTDBStore{DB: db},
 		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),

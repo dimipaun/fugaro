@@ -115,6 +115,9 @@ func readRouteAnswer(status int, body []byte) (identitywire.LaunchResponse, int,
 // routeRefusalErr is the one fixed line for a refusal type (or, for the 403
 // of Cloud Run, its fixed reason).
 func routeRefusalErr(typOrReason string) error {
+	if typOrReason == identitywire.LaunchHeld {
+		return heldByService()
+	}
 	reason := typOrReason
 	if r, ok := identitywire.LaunchReason(typOrReason); ok {
 		reason = r

@@ -123,6 +123,42 @@ func TestUndone(t *testing.T) {
 		return out
 	}
 	mine := testFile("Mine", "  mine(t)")
+	// sections are two of a TOML file, each with keys.
+	sections := func(inA, inB string) tree {
+		return tree{"f.toml": "[a]\nx = 1\n" + inA + "\n[b]\ny = 2\n" + inB}
+	}
+	// tables and items are alike but for their names.
+	tables := func(names ...string) tree {
+		return tree{"f.toml": "[[tool]]\nname = " + strings.Join(names, "\non = true\n\n[[tool]]\nname = ") + "\non = true\n"}
+	}
+	items := func(names ...string) tree {
+		return f([]string{"list = [{", "  name: " + strings.Join(names, ",\n  on: true,\n}, {\n  name: ") + ",", "  on: true,", "}]"})
+	}
+	// servers are two of a .conf, each with an indented section, whose first and
+	// last lines edge says; settings an indented .ini.
+	servers := func(edge, inA, inB string) string {
+		return "server a {\n  first " + edge + "\n  [x]\n  last " + edge + "\n" + inA + "}\nserver b {\n  begin\n  [x]\n  end\n" + inB + "}\n"
+	}
+	settings := func(inA, inB string) string {
+		return "[a]\n  x = 1\n" + inA + "  y = 2\n[b]\n  z = 3\n" + inB + "  w = 4\n"
+	}
+	nested := func(first, last string) tree {
+		return tree{"f.toml": "[a]\n" + first + "x = [\n  [1,2],\n  [3,4]\n]\n" + last + "\n[b]\ny = 2\n"}
+	}
+	// branches is an if and its else, twices a function with two loops alike,
+	// and bounded two Rust functions.
+	branches := func(inIf, inElse string) tree {
+		return f(slices.Concat([]string{"func a() {", "  if x {", "    one()", inIf, "  } else {", "    two()", inElse, "  }", "}"}))
+	}
+	twices := func(in1, in2 string) tree {
+		return f([]string{"func a() {", "  one()", "  for range n {", in1, "    two()", "  }", "  three()", "  for range n {", in2, "    four()", "  }", "}"})
+	}
+	bounded := func(inA, inB string) tree {
+		return f([]string{"fn a<T>(t: T)", "where", "  T: A,", "{", inA, "  one()", "}", "", "fn b<T>(t: T)", "where", "  T: B,", "{", inB, "  two()", "}"})
+	}
+	// pair is a file of the person's and another with what more says.
+	pair := func(theirs, other []string) tree { return tree{"f": fileOf(theirs), "g": fileOf(other)} }
+	check := []string{"  check()", "  verify()"}
 	line := func(l string) tree { return f(e(map[int]string{10: l})) }
 	onOneLine := []commit{p(line("a")), r(line("b")), p(line("c"))}
 	onNewLine := []commit{p(f(with(base, 10, "a"))), r(f(with(base, 10, "b"))), p(f(with(base, 10, "c")))}
@@ -205,6 +241,27 @@ func TestUndone(t *testing.T) {
 		{"a guard moved to a new function", f(calls(nil, nil)), []commit{p(f(calls(nil, guard("u"))))},
 			f(slices.Concat(calls(nil, []string{"  check()"}), []string{"func check() {"}, guard("u"), []string{"}", ""})), false},
 
+		{"a key moved to another section", sections("", ""), []commit{p(sections("", "safe = true\n"))}, sections("safe = true\n", ""), true},
+		{"a key moved within its section", sections("", ""), []commit{p(sections("", "safe = true\n"))}, tree{"f.toml": "[a]\nx = 1\n\n[b]\nsafe = true\ny = 2\n"}, false},
+		{"a key moved past a nested array in its section", nested("", "z = 1\n"), []commit{p(nested("", "z = 1\nsafe = true\n"))}, nested("safe = true\n", "z = 1\n"), false},
+		{"a key moved to the section after a nested array", nested("", ""), []commit{p(nested("", "safe = true\n"))},
+			tree{"f.toml": nested("", "")["f.toml"] + "safe = true\n"}, true},
+		{"a section moved", sections("", ""), []commit{p(sections("", "\n[c]\nsafe = true\n"))}, sections("\n[c]\nsafe = true\n", ""), false},
+		{"a table moved among others with its header", tables("one", "two"), []commit{p(tables("one", "two", "mine"))}, tables("one", "mine", "two"), false},
+		{"an item moved among others in brackets", items("one", "two"), []commit{p(items("one", "two", "mine"))}, items("one", "mine", "two"), false},
+		{"an item moved before the others in brackets", items("one", "two"), []commit{p(items("one", "two", "mine"))}, items("mine", "one", "two"), false},
+		{"a table moved before the others", tables("one", "two"), []commit{p(tables("one", "two", "mine"))}, tables("mine", "one", "two"), false},
+		{"a line moved from an if to its else", branches("", ""), []commit{p(branches("    guard()", ""))}, branches("", "    guard()"), true},
+		{"a line moved from an else to its if", branches("", ""), []commit{p(branches("", "    guard()"))}, branches("    guard()", ""), true},
+		{"a line moved within an else", branches("", ""), []commit{p(branches("", "    guard()"))},
+			f([]string{"func a() {", "  if x {", "    one()", "", "  } else {", "    guard()", "    two()", "", "  }", "}"}), false},
+		{"a line moved to another loop with the same header", twices("", ""), []commit{p(twices("    guard()", ""))}, twices("", "    guard()"), true},
+		{"a line moved within such a loop", twices("", ""), []commit{p(twices("    guard()", ""))},
+			f([]string{"func a() {", "  one()", "  for range n {", "", "    two()", "    guard()", "  }", "  three()", "  for range n {", "", "    four()", "  }", "}"}), false},
+		{"a line moved into a new loop with that header", twices("", ""), []commit{p(twices("    guard()", ""))},
+			f(append(strings.Split(strings.TrimSuffix(twices("", "")["f"], "\n"), "\n"), "func z() {", "  for range n {", "    guard()", "  }", "}")), false},
+		{"a line moved to another Rust function", bounded("", ""), []commit{p(bounded("  guard()", ""))}, bounded("", "  guard()"), true},
+
 		// A path the person deleted, in use again.
 		{"a shim where the person deleted", tree{"f": fileOf(base), "old": fileOf(src)}, []commit{p(f(base))}, tree{"f": fileOf(base), "old": "func a() { b.A() }\n"}, false},
 		{"a shim where the person renamed", tree{"old": fileOf(src)}, []commit{p(tree{"new": fileOf(src)})}, tree{"new": fileOf(src), "old": "func a() { b.A() }\n"}, false},
@@ -218,6 +275,10 @@ func TestUndone(t *testing.T) {
 		{"an edited file deleted, another written", f(base), []commit{p(f(two))}, tree{"g": fileOf(src)}, true},
 		{"an edited file renamed", f(base), []commit{p(f(two))}, tree{"g": fileOf(two)}, false},
 		{"an edited file renamed, the line improved", f(base), []commit{p(f(two))}, tree{"g": fileOf(lineEdit(two, map[int]string{10: "ten!"}))}, false},
+		{"an edited file renamed, a line moved to another server", tree{"f.conf": servers("1", "", "")}, []commit{p(tree{"f.conf": servers("1", "", "  safe on\n")})},
+			tree{"g.conf": servers("2", "  safe on\n", "")}, true},
+		{"an edited file renamed, a key moved to another section", tree{"f.ini": settings("", "")}, []commit{p(tree{"f.ini": settings("", "  safe = true\n")})},
+			tree{"g.ini": settings("  safe = true\n", "")}, true},
 		{"an edited file renamed, one hunk undone", f(base), []commit{p(f(two))}, tree{"g": fileOf(lineEdit(two, map[int]string{10: "10"}))}, true},
 		{"an edited file split in two", f(src), []commit{p(f(mid))}, tree{"g": fileOf(slices.Concat(goFunc("a", "  x()"), goFunc("c", "  z()"))),
 			"h": fileOf(slices.Concat(goFunc("b", "  y()"), goFunc("mine", "  one()", "  two()", "  three()")))}, false},
@@ -230,6 +291,18 @@ func TestUndone(t *testing.T) {
 		{"a small file deleted, another with its boilerplate written", small(nil), []commit{p(small(tree{"mine": mine}))}, small(tree{"other": testFile("Other", "  other(t)")}), true},
 		{"a small file renamed, its test renamed too", small(nil), []commit{p(small(tree{"mine": mine}))}, small(tree{"other": testFile("Other", "  mine(t)")}), false},
 		{"a small file renamed, a line added", small(nil), []commit{p(small(tree{"mine": mine}))}, small(tree{"other": testFile("Mine", "  mine(t)", "  more(t)")}), false},
+		{"a small file renamed, under half of its own lines kept", small(nil), []commit{p(small(tree{"mine": testFile("Mine", "  one(t)", "  two(t)")}))},
+			small(tree{"other": testFile("Other", "  one(t)", "  2(t)")}), true},
+		{"a small file renamed, half of its own lines kept", small(nil), []commit{p(small(tree{"mine": testFile("Mine", "  one(t)", "  two(t)", "  three(t)")}))},
+			small(tree{"other": testFile("Other", "  one(t)", "  two(t)", "  3(t)")}), false},
+		{"an edited file deleted, another changed that had its lines", pair(src, slices.Concat(base, check)), []commit{p(pair(with(src, 1, check...), slices.Concat(base, check)))},
+			tree{"g": fileOf(slices.Concat(e(map[int]string{1: "x"}), check))}, true},
+		{"a new file deleted, another changed that had its lines", tree{"g": fileOf(base)}, []commit{p(tree{"g": fileOf(base), "f": "10\n11\n"})}, tree{"g": fileOf(e(map[int]string{1: "x"}))}, true},
+		{"an edited file deleted, another gained its lines once more", pair(src, slices.Concat(base, check)), []commit{p(pair(with(src, 1, check...), slices.Concat(base, check)))},
+			tree{"g": fileOf(slices.Concat(base, check, []string{"more"}, check))}, false},
+		{"an edited file joined to another that had one of its changes", pair(src, slices.Concat(check, base)),
+			[]commit{p(pair(slices.Concat(check, src, goFunc("mine", "  one()")), slices.Concat(check, base)))},
+			tree{"g": fileOf(slices.Concat(check, base, src, goFunc("mine", "  one()")))}, false},
 		{"a changed binary file deleted", tree{"f": bin("a"), "g": "g\n"}, []commit{p(tree{"f": bin("b"), "g": "g\n"})}, tree{"g": "g\n"}, true},
 		{"a changed binary file renamed", tree{"f": bin("a")}, []commit{p(tree{"f": bin("b")})}, tree{"g": bin("b")}, false},
 		{"a file deleted whose change was gone at the start", tree{"f": fileOf(base), "g": "g\n"},
@@ -258,6 +331,17 @@ func TestUndone(t *testing.T) {
 		{"a line dropped and the same added elsewhere (limit)", f(base), []commit{p(f(with(base, 10, "new")))}, f(with(base, 30, "new")), false},
 		{"a change in a file a run renamed, undone (limit)", f(base), []commit{p(f(two)), r(tree{"g": fileOf(two)})}, tree{"g": fileOf(base)}, false},
 		{"a line a run rewrote with its neighbours, undone (limit)", f(base), []commit{p(f(two)), r(f(lineEdit(two, map[int]string{9: "r", 10: "r", 11: "r"})))}, f(lineEdit(two, map[int]string{10: "10"})), false},
+
+		{"a small file replaced, its boilerplate in no other (limit)", f(base), []commit{p(added(mine))}, tree{"f": fileOf(base), "other": testFile("Other", "  other(t)")}, false},
+		{"a line moved under another heading (limit)", tree{"f.md": "# a\nx\n# b\ny\n"}, []commit{p(tree{"f.md": "# a\nx\n# b\ny\nmine\n"})}, tree{"f.md": "# a\nx\nmine\n# b\ny\n"}, false},
+		{"a guard moved to a function whose header changed too (limit)", f(calls(nil, nil)), []commit{p(f(calls(nil, guard("u"))))},
+			f(lineEdit(calls(guard("u"), nil), map[int]string{1: "func a(n int) {"})), false},
+		{"a line moved into a block comment (limit)", f([]string{"/*", "old", "*/", "one()", "two()"}), []commit{p(f([]string{"/*", "old", "*/", "one()", "guard()", "two()"}))},
+			f([]string{"/*", "old", "guard()", "*/", "one()", "two()"}), false},
+		{"two files with one change joined, it in a helper (limit)", pair(with(src, 1, "  x()"), with(noB, 1, "  x()")), []commit{p(pair(with(src, 1, check...), with(noB, 1, check...)))},
+			tree{"g": fileOf(slices.Concat(goFunc("a", "  h()"), goFunc("b", "  h()"), goFunc("h", check...)))}, true},
+		{"a file deleted, another that had its lines renamed (limit)", pair(src, slices.Concat(base, check)), []commit{p(pair(with(src, 1, check...), slices.Concat(base, check)))},
+			tree{"h": fileOf(slices.Concat(base, check))}, false},
 
 		// Identical hunks.
 		{"one of two identical hunks undone", f(stanzas("1", "1", "3")), []commit{p(f(stanzas("2", "2", "3")))}, f(stanzas("2", "1", "3")), true},
@@ -321,6 +405,29 @@ func TestUndone(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a file of the result whose size git cannot read", func(t *testing.T) {
+		repo, _ := setup(t)
+		testutil.Git(t, repo.Dir, "config", "gc.auto", "0")
+		commitTree(t, repo.Dir, f(base))
+		start := commitTree(t, repo.Dir, added("one\ntwo\nthree\n"))
+		head := commitTree(t, repo.Dir, tree{"f": fileOf(base), "newer": "one\ntwo\n3\n"})
+		if got, err := repo.Undone(ctx, []string{start}, start, head); err != nil || len(got) > 0 {
+			t.Fatalf("undone = %+v, err = %v; want a rename", got, err)
+		}
+		// A submodule has no size, and its commit is not here.
+		testutil.Git(t, repo.Dir, "update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("a", 40)+",sub")
+		testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "submodule")
+		if got, err := repo.Undone(ctx, []string{start}, start, testutil.Git(t, repo.Dir, "rev-parse", "HEAD")); err != nil || len(got) > 0 {
+			t.Fatalf("undone beside a submodule = %+v, err = %v; want a rename", got, err)
+		}
+		id := testutil.Git(t, repo.Dir, "rev-parse", head+":f")
+		if err := os.Remove(filepath.Join(repo.Dir, ".git", "objects", id[:2], id[2:])); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := repo.Undone(ctx, []string{start}, start, head); err == nil {
+			t.Fatalf("undone = %+v and no error", got)
+		}
+	})
 	t.Run("the working tree as the start", func(t *testing.T) {
 		repo, _ := setup(t)
 		commitTree(t, repo.Dir, f(base))
@@ -365,6 +472,9 @@ func TestUndoneSince(t *testing.T) {
 	plain := tree{"f": fileOf(base)}
 	with := func(content string) tree { return tree{"f": fileOf(base), "new": content} }
 	two := e(map[int]string{10: "ten", 30: "thirty"})
+	toml := func(inA, inB string) tree {
+		return tree{"f.toml": "[a]\nx = 1\n" + inA + "\n[b]\ny = 2\n" + inB}
+	}
 	for _, tc := range []struct {
 		name                       string
 		before, start, asked, head tree
@@ -379,6 +489,8 @@ func TestUndoneSince(t *testing.T) {
 		{"a function edited, then put back", plain, fn("  one()", "  two()"), fn("  one()", "  2()"), fn("  one()", "  two()"), false},
 		{"an undo half done, then finished", plain, fn("  one()", "  two()"), fn("  one()"), plain, true},
 		{"a neighbour edited, then the hunk undone", plain, two, e(map[int]string{10: "ten", 11: "x", 30: "thirty"}), e(map[int]string{11: "x", 30: "thirty"}), true},
+		{"a key moved to another section, then deleted", toml("", ""), toml("", "safe = true\n"), toml("safe = true\n", ""), toml("", ""), true},
+		{"a key moved to another section, then an edit elsewhere", toml("", ""), toml("", "safe = true\n"), toml("safe = true\n", ""), toml("safe = true\nz = 3\n", ""), false},
 		{"a new file deleted", plain, with("one\n"), plain, plain, false},
 		{"a new file edited, then deleted", plain, with("one\n"), with("two\n"), plain, true},
 		{"a deleted file restored, then edited", with("one\n"), plain, with("one\n"), with("two\n"), false},

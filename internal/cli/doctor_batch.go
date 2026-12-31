@@ -227,7 +227,7 @@ func batchRootProblem(lc *localcfg.Config, id, problem, fix string) doctorCheck 
 // fails doctor, so naming the boundary costs that gate nothing.
 func doctorBatchArtifactBoundary() doctorCheck {
 	return doctorCheck{ID: "batch-artifact-boundary", Severity: "info",
-		Problem: "an artifact-producing run is never launched on cloud-batch (docs/artifact-runs/spec.md §8.5 and D11): a Batch run's account is not per-repository, so the same run's inputs, artifacts and record would be readable and overwritable by every run on the job shape. fugaro validate refuses `artifacts:` with `backend: cloud-batch`, and a launch naming an artifact recipe is refused by the launch's own gate",
+		Problem: "an artifact-producing run is never launched on cloud-batch (docs/artifact-runs/spec.md §8.5 and D11): a Batch run's account is not per-repository, so the same run's inputs, artifacts and record would be readable and overwritable by every run on that account. fugaro validate refuses `artifacts:` with `backend: cloud-batch`, and a launch naming an artifact recipe is refused by the launch's own gate",
 		Fix:     "keep artifact-producing recipes on backend: cloud-run. This is the boundary a later plan removes, with the per-run prefix condition or the per-run account it is waiting for (plan 2026-10-19-compute-backend.md, Global Constraint 13)"}
 }
 

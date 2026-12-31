@@ -45,6 +45,9 @@ const (
 	// writes one. Absent means no update wrote any.
 	PathCapsSet    = "config/capsSet"
 	PathKillGlobal = "config/kill/global"
+	// PathHold is the hold on new runs, the project's and each repository's.
+	PathHold       = "config/hold"
+	PathHoldGlobal = "config/hold/global"
 	PathMark       = "fugaro/mark"
 	PathProject    = "fugaro/project"
 )
@@ -62,6 +65,7 @@ func seg(what, v string) string {
 
 func PathCapsRepo(slug string) string { return "config/caps/repos/" + seg("slug", slug) }
 func PathKillRepo(slug string) string { return "config/kill/repos/" + seg("slug", slug) }
+func PathHoldRepo(slug string) string { return "config/hold/repos/" + seg("slug", slug) }
 
 // PathRun is a run's lifetime ledger.
 func PathRun(slug, run string) string { return "runs/" + seg("slug", slug) + "/" + seg("run id", run) }

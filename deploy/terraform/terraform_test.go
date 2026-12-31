@@ -5011,7 +5011,7 @@ func TestLauncherConditionPreconditionMatchesGo(t *testing.T) {
 // account the installation root creates, holding nothing at all and protected
 // from deletion.
 //
-// Holding no secret is the whole of what a profile job is (F18): a run claims
+// Holding no secret is the whole of what a job-shape job is (F18): a run claims
 // its identity before it reads anything, so there is no secret mount, no forge
 // credential and no environment beyond the installation's own, and no account
 // of the module's own. The one grant it carries is the right to start it,
@@ -5041,7 +5041,7 @@ func TestTheProfileJobHoldsOnlyTheLaunchGrant(t *testing.T) {
 		all = append(all, allResourceBlocks(t, f, b)...)
 	}
 	if len(all) != 2 || all[0].typ != "google_cloud_run_v2_job" || all[1].typ != "google_cloud_run_v2_job_iam_member" {
-		t.Fatalf("the module declares %d resources (%v), want the job and its one launch grant: the account every profile job runs as is the installation root's (J2a)", len(all), blockNames(all))
+		t.Fatalf("the module declares %d resources (%v), want the job and its one launch grant: the account every job-shape job runs as is the installation root's (J2a)", len(all), blockNames(all))
 	}
 	grant := all[1]
 	for attr, val := range map[string]string{
@@ -5104,7 +5104,7 @@ func TestTheProfileJobHoldsOnlyTheLaunchGrant(t *testing.T) {
 	// installation's own and nothing else (items 2 and 5).
 	for _, forbidden := range []string{"secret_key_ref", "secret_env", "value_source", "var.secrets"} {
 		if strings.Contains(job.body, forbidden) {
-			t.Errorf("%s: the job carries %q, and a profile job holds nothing: a run claims its identity before it reads anything (F18)", path, forbidden)
+			t.Errorf("%s: the job carries %q, and a job-shape job holds nothing: a run claims its identity before it reads anything (F18)", path, forbidden)
 		}
 	}
 	if got := nestedBlocks(job.body, "env"); len(got) != 0 {

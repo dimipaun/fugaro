@@ -319,8 +319,8 @@ func ProfileJobsListing(ctx context.Context, c *Clients, gcpProject, region stri
 }
 
 // liveJobs is the listing both families share, family naming it in the words
-// a warning uses ("shared" or "profile") and keep being the one thing that
-// tells them apart.
+// a warning uses ("shared" or "job-shape") and keep the one thing that tells
+// them apart.
 func liveJobs(ctx context.Context, c *Clients, gcpProject, region, family string, keep func(map[string]string) bool) (jobs []LiveProjectJob, answered bool, warning string) {
 	jobs, _, err := listJobs(ctx, c, gcpProject, region, keep)
 	switch {
