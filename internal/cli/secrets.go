@@ -381,7 +381,8 @@ Manager, creating the secret if it doesn't exist.
 NAME is one of ` + strings.Join(slices.Sorted(maps.Keys(config.ReservedSecrets)), ", ") + `,
 the secret of a model provider in the local config's providers block or a secret some workflow
 declares under secrets: in the repository's fugaro.yaml (run it from a
-checkout of the repository for those).
+checkout of the repository for those; a name your local config's
+workflow_secrets lists needs no checkout).
 
 The value is read only from stdin: pipe or redirect it in
 (fugaro secrets set npm-token < token-file), or, when stdin is a
