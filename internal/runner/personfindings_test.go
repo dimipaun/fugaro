@@ -310,6 +310,42 @@ func TestPersonFindingsOfSeveralRounds(t *testing.T) {
 	}
 }
 
+// A finding set aside is the run's own once the run edits its file and a later
+// round repeats it: the merge ladder files work for every source but person.
+func TestAPersonFindingOnAFileTheRunThenEdits(t *testing.T) {
+	edits := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		shell(t, req, "echo run >> a.txt && git commit -qam 'Fix in a.txt'")
+		verifyTest(t, ctx, req)
+		return agent.Result{}, nil
+	}
+	set := scopeFinding("a.txt", "beyond", nil)
+	for _, tc := range []struct {
+		name   string
+		second []map[string]any
+		want   runstore.TriageSource
+	}{
+		{"repeated", []map[string]any{set}, runstore.TriageSourceTable},
+		{"repeated with no scope", []map[string]any{scopeFinding("a.txt", "", nil)}, runstore.TriageSourceTable},
+		{"not repeated", nil, runstore.TriageSourcePerson},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := followUpHarness(t, "", nil)
+			h.personCommits(t, "a.txt")
+			h.followUp(t, followID, runID, "Go on.")
+			rec, err := h.run(t, implement("one"), reviewScored("changes", set, blockingFinding()), edits, reviewScored("ship", tc.second...))
+			if err != nil || rec.Outcome != runstore.OutcomeReady {
+				t.Fatalf("rec = %+v, err = %v; want ready", rec, err)
+			}
+			if d := deferredOf(rec)[findingKeyOf("a.txt", scopeSummary)]; d.Source != tc.want {
+				t.Errorf("deferred = %+v, want the finding under source %s", rec.Deferred, tc.want)
+			}
+			if got := h.openFindings(t); !maps.Equal(got, map[string]string{"a.txt": "high"}) {
+				t.Errorf("findings.json = %v, want the finding", got)
+			}
+		})
+	}
+}
+
 func TestAPersonFindingInHotfix(t *testing.T) {
 	h := followUpHarness(t, strings.Replace(followUpYAML(t, ""), "agent:\n", "rigor:\n  default: hotfix\nagent:\n", 1), nil)
 	h.personCommits(t, "a.txt")
