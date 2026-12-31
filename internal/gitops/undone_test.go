@@ -246,6 +246,19 @@ func TestUndone(t *testing.T) {
 		{"a key moved past a nested array in its section", nested("", "z = 1\n"), []commit{p(nested("", "z = 1\nsafe = true\n"))}, nested("safe = true\n", "z = 1\n"), false},
 		{"a key moved to the section after a nested array", nested("", ""), []commit{p(nested("", "safe = true\n"))},
 			tree{"f.toml": nested("", "")["f.toml"] + "safe = true\n"}, true},
+		{"a key moved to a section after an array closed behind its last item", sections("list = [\n  \"p\",\n  \"q\"]\n", ""), []commit{p(sections("list = [\n  \"p\",\n  \"q\"]\nsafe = true\n", ""))},
+			sections("list = [\n  \"p\",\n  \"q\"]\n", "safe = true\n"), true},
+		{"a key moved to a section after an array with an indented end", sections("list = [\n  \"q\",\n  ]\n", ""), []commit{p(sections("list = [\n  \"q\",\n  ]\nsafe = true\n", ""))},
+			sections("list = [\n  \"q\",\n  ]\n", "safe = true\n"), true},
+		{"a key moved to a section after a comment that ends in a bracket", sections("# see [\n", ""), []commit{p(sections("# see [\nsafe = true\n", ""))}, sections("# see [\n", "safe = true\n"), true},
+		{"a key moved to a section after a quoted value with a bracket", sections("open = \"a[\"\n", ""), []commit{p(sections("open = \"a[\"\nsafe = true\n", ""))}, sections("open = \"a[\"\n", "safe = true\n"), true},
+		{"a key moved to a section after a bare value that ends in a bracket", sections("open = a[\n", ""), []commit{p(sections("open = a[\nsafe = true\n", ""))}, sections("open = a[\n", "safe = true\n"), true},
+		{"a key moved past an array closed behind its last item, in its section", sections("list = [\n  \"p\",\n  \"q\"]\n", ""), []commit{p(sections("list = [\n  \"p\",\n  \"q\"]\nsafe = true\n", ""))},
+			sections("safe = true\nlist = [\n  \"p\",\n  \"q\"]\n", ""), false},
+		{"a key moved past rows with no indent, in its section", sections("m = [\n[1, 2], # [\n['a', \"]\"],\n[\"b\"]\n]\n", ""), []commit{p(sections("m = [\n[1, 2], # [\n['a', \"]\"],\n[\"b\"]\n]\nsafe = true\n", ""))},
+			sections("safe = true\nm = [\n[1, 2], # [\n['a', \"]\"],\n[\"b\"]\n]\n", ""), false},
+		{"a line moved to the second of two like headers", f([]string{"func f1() {", "func f1() {", "  x()"}), []commit{p(f([]string{"func f1() {", "  mine()", "func f1() {", "  x()"}))},
+			f([]string{"func f1() {", "func f1() {", "  x()", "  mine()"}), true},
 		{"a section moved", sections("", ""), []commit{p(sections("", "\n[c]\nsafe = true\n"))}, sections("\n[c]\nsafe = true\n", ""), false},
 		{"a table moved among others with its header", tables("one", "two"), []commit{p(tables("one", "two", "mine"))}, tables("one", "mine", "two"), false},
 		{"an item moved among others in brackets", items("one", "two"), []commit{p(items("one", "two", "mine"))}, items("one", "mine", "two"), false},
@@ -475,6 +488,12 @@ func TestUndoneSince(t *testing.T) {
 	toml := func(inA, inB string) tree {
 		return tree{"f.toml": "[a]\nx = 1\n" + inA + "\n[b]\ny = 2\n" + inB}
 	}
+	rows := func(top, end, q string) tree {
+		return tree{"f.toml": "[p]\n" + top + "m = [\n  [true]\n]\n" + end + "\n[q]\nw = 3\n" + q}
+	}
+	list := func(a, b, z string) tree {
+		return tree{"f.toml": "[a]\nlist = [\n  \"q\"]\n" + a + "\n[b]\ny = [\n  2\n]\n" + b + "\n[z]\nw = 3\n" + z}
+	}
 	for _, tc := range []struct {
 		name                       string
 		before, start, asked, head tree
@@ -491,6 +510,8 @@ func TestUndoneSince(t *testing.T) {
 		{"a neighbour edited, then the hunk undone", plain, two, e(map[int]string{10: "ten", 11: "x", 30: "thirty"}), e(map[int]string{11: "x", 30: "thirty"}), true},
 		{"a key moved to another section, then deleted", toml("", ""), toml("", "safe = true\n"), toml("safe = true\n", ""), toml("", ""), true},
 		{"a key moved to another section, then an edit elsewhere", toml("", ""), toml("", "safe = true\n"), toml("safe = true\n", ""), toml("safe = true\nz = 3\n", ""), false},
+		{"a key moved past a row of one word, then to another section", rows("", "", ""), rows("", "safe = true\n", ""), rows("safe = true\n", "", ""), rows("", "", "safe = true\n"), true},
+		{"a key moved to a section after an array closed behind its last item, then to a third", list("", "", ""), list("safe = true\n", "", ""), list("", "safe = true\n", ""), list("", "", "safe = true\n"), true},
 		{"a new file deleted", plain, with("one\n"), plain, plain, false},
 		{"a new file edited, then deleted", plain, with("one\n"), with("two\n"), plain, true},
 		{"a deleted file restored, then edited", with("one\n"), plain, with("one\n"), with("two\n"), false},

@@ -713,3 +713,11 @@ func HoldPublicLookup(t *testing.T, entered func()) {
 	}
 	t.Cleanup(func() { formsIn = prev })
 }
+
+// StopPersonReads makes every read of whose change a finding is about run out
+// of time.
+func StopPersonReads(t testing.TB) {
+	was := personFilesTimeout
+	personFilesTimeout = 1
+	t.Cleanup(func() { personFilesTimeout = was })
+}

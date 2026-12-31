@@ -1692,12 +1692,16 @@ func toFile(rec *runstore.Record, open []Finding) []Finding {
 	if rec == nil {
 		return open
 	}
-	_, person := rec.Deferred.Split()
+	others, person := rec.Deferred.Split()
 	if person == nil {
 		return open
 	}
+	in := func(d *runstore.DeferredFindings, f Finding) bool {
+		return d != nil && slices.ContainsFunc(d.Findings, func(d runstore.DeferredFinding) bool { return d.Key == f.Key })
+	}
+	dropped := person.Total > len(person.Findings) // so one the record does not name may be a person's
 	return slices.DeleteFunc(slices.Clone(open), func(f Finding) bool {
-		return slices.ContainsFunc(person.Findings, func(d runstore.DeferredFinding) bool { return d.Key == f.Key })
+		return in(person, f) || dropped && !in(others, f)
 	})
 }
 
