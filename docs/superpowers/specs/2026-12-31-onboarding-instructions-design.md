@@ -1,6 +1,6 @@
 # Instructions for a new operator, and `fugaro project join` (#7644)
 
-Issue: #7644. Status: draft, waiting for the owner's approval.
+Issue: #7644. Status: approved by the owner, 2026-12-31.
 
 ## Why
 
@@ -36,7 +36,7 @@ What join saves:
 4. Record the GCP project as one the person named (`TrustTokenProject`), as `--gcp-project` does today.
 5. Settle the default, only where none is saved: the project that was already the only one here, else the joined one if there was none.
 
-Joining again changes nothing. A name already joined, or set up here, with another GCP project is refused. No access says: ask an admin to run `fugaro update`.
+Joining again changes nothing. A name already joined, or set up here, with another GCP project is refused, naming the file to remove if the old one is stale. No access says: ask an admin to run `fugaro update`.
 
 The person types the GCP ID, so it is trusted as much as `--gcp-project` is now. The check of the credentials service's address before a token is sent stays as it is.
 
@@ -59,7 +59,7 @@ Outside a checkout, "no project config" says to run `fugaro project join <gcp-pr
 
 ## `accounts add --project NAME`
 
-The usual project flags, so the token goes to the project the instructions name, whatever the default is. It works with and without `--shared`.
+The token goes to the project the instructions name, whatever the default is. It works with and without `--shared`.
 
 ## The instructions
 
@@ -88,7 +88,7 @@ Fugaro setup
 ```
 
 - Step 7 appears only where the project's routing names the launcher's own pool. If the routing cannot be read, it appears, with a note to the admin on stderr.
-- Only the steps go to stdout. Everything for the admin goes to stderr, so a pipe carries the message alone.
+- Only the message goes to stdout. The first line above and every note for the admin go to stderr, so a pipe carries the message alone.
 - An admin needs a local config, as `user grant` does. An agent's session may run it: it only reads.
 
 **Whether the person is ready.** The command reads their role, then the runs bucket's IAM policy:
@@ -101,7 +101,7 @@ Fugaro setup
 | Viewer, or a role on some repositories only | refuses: this role gives no cloud access, so the steps would fail |
 | A runs bucket with a name of its own | refuses: teammates cannot find its published config |
 
-**The viewer row differs from the issue**, which gives a viewer every step but the token. `fugaro update` derives cloud access from project-scoped operator and admin roles alone. The Terraform modules take a `viewers` list, and nothing in the CLI fills it. Giving viewers access is a change to who can read a project, so it is an issue of its own; this row goes when that lands.
+**The viewer row differs from the issue**, which gives a viewer every step but the token. `fugaro update` derives cloud access from project-scoped operator and admin roles alone. The Terraform modules take a `viewers` list, and nothing in the CLI fills it. Giving viewers access is a change to who can read a project, so it is an issue of its own (#7654); this row goes when that lands.
 
 `gcloud` gets no minimum version: neither the code nor the docs hold one.
 
