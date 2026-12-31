@@ -2205,7 +2205,7 @@ func TestEnginesMoveWaitsWhenTheMergeProbeCannotRunOverANewerFile(t *testing.T) 
 	sharedBucketOpener = func(ctx context.Context, url string) (*blobx.Bucket, error) {
 		if fails < 2 && strings.Contains(string(debug.Stack()), "(*enginesMoveStage).mergeRefusal") {
 			fails++
-			return nil, errors.New("the bucket did not open")
+			return nil, errors.New("the bucket did not open" + strings.Repeat(" again", 30))
 		}
 		return open(ctx, url)
 	}
@@ -2214,6 +2214,10 @@ func TestEnginesMoveWaitsWhenTheMergeProbeCannotRunOverANewerFile(t *testing.T) 
 	file := string(readFile(t, localLayerPath(t)))
 	all := r.update(t)
 	wantLines(t, all, "is a newer version (99)", "the engines wait in the repos file: the bucket did not open")
+	// A cause over the cap that has no fix says no empty line for one.
+	if regexp.MustCompile(`(?m)^Warning:\s*$`).MatchString(all) {
+		t.Errorf("the update prints an empty warning:\n%s", all)
+	}
 	if now := string(readFile(t, localLayerPath(t))); fails == 0 || now != file || r.local(t).Engines["deep"].Crafts["coder"].Model != "" {
 		t.Fatalf("the engines moved over a file this machine cannot read (probe failures: %d):\n%s", fails, all)
 	}

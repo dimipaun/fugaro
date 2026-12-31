@@ -464,7 +464,7 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		if why != "" {
 			head := "the engines wait in the repos file: " + why
 			line := enginesLine(head, fix)
-			if why == enginesMergeInvalid || len([]rune(head+fix)) > enginesLineMax {
+			if why == enginesMergeInvalid || fix != "" && len([]rune(head+fix)) > enginesLineMax {
 				// The cap would cut the cause to keep the fix: the fix has its own line.
 				line = enginesLine(head)
 				defer r.warn(enginesLine(strings.TrimLeft(fix, ";: ")))
