@@ -29,7 +29,7 @@ var doctorAudiences = map[string]string{
 		bundle-bitbucket-token
 		batch-block batch-apis batch-opt-in batch-link-grant batch-budget-seal
 		batch-job-definition batch-image-family batch-network batch-subnetwork batch-job-image
-		batch-launcher-iam batch-run-accounts batch-run-account-roles
+		batch-launcher-iam firebase-people batch-run-accounts batch-run-account-roles
 		workspace-service workspace-node workspace-pool workspace-route workspace-firebase
 		routing-table`,
 	doctorAudienceAdmin: `terraform iam-policy runs-bucket-iam* token-signers* secret-readers-unexpected

@@ -613,6 +613,11 @@ type AgentEntry struct {
 	RequestedBy string `json:"requestedBy"`
 }
 
+// AccountHeldPrefix starts the Action of a run that waits for a Claude account
+// another run holds; the holder's short id follows. It rides the action because
+// a child of its own would be refused by the rules deployed before it.
+const AccountHeldPrefix = "waiting for a Claude account in use by run "
+
 // Outcome is /outcomes/<day>/<slug>/<run>, written once.
 type Outcome struct {
 	Status string `json:"status"`

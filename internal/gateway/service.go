@@ -432,7 +432,11 @@ type ServiceAnswer struct {
 // wait for.
 type Exhausted struct {
 	ResetAt time.Time
-	Tried   []Tried
+	// Model is the refused call's model, for the runner to ask again with.
+	// Empty for a call the project's own service does not select for: a token
+	// count, a provider's route, a workspace's service.
+	Model string
+	Tried []Tried
 	// Action is the action the service decided for this run (C3, R19): one of
 	// ActionWait, ActionPause and ActionHalt, and empty from a service of a
 	// release behind, which the runner waits out as it always has (D3184).
@@ -1290,7 +1294,7 @@ func oneLineASCII(s string) bool {
 // nothing. The caller holds it beside the call's own charge, and it is returned
 // rather than kept on the Server because a Server serves many calls at once: a
 // member of one call stored on the server is a member the next call reads.
-func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needTier, servedRoute bool) (status int, done bool, tier string, probed []string, chain ChainAnswer) {
+func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needTier, servedRoute bool, model string) (status int, done bool, tier string, probed []string, chain ChainAnswer) {
 	// What this answer cleared, because an answer of the service's own is not
 	// always the service being back: a workspace's service that REFUSES a call
 	// as unable to read its roster answered and is still not serving this run,
@@ -1453,6 +1457,9 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 		// (C1.17), and until it does the call is answered retryably and
 		// without a retry-after of its own, so the client backs off by its
 		// own schedule.
+		if !s.wsModel && !servedRoute {
+			ex.Model = model
+		}
 		s.answer(ServiceAnswer{Exhausted: &ex})
 		writeError(w, http.StatusServiceUnavailable, "api_error",
 			"fugaro: the credentials service has no credential available before "+ex.ResetAt.UTC().Format(time.RFC3339))
