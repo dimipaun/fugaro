@@ -177,8 +177,9 @@ type Repo struct {
 	// WaitDelay replaces gitWaitDelay when it is set.
 	WaitDelay time.Duration
 	// sent is every commit a push of this Repo moved a run branch to, or may
-	// have: it is noted before the push, whose answer can be lost.
-	sent []string
+	// have, noted before the push, whose answer can be lost. Its value is the
+	// newest commit it holds that something else had put on the branch, or "".
+	sent map[string]string
 	// fence and confined are set by confine alone.
 	fence    []string
 	confined bool
@@ -1961,8 +1962,8 @@ func (r *Repo) RemoteTip(ctx context.Context, branch string) (string, error) {
 // branch on origin: HEAD can have moved since. The agent may have amended or
 // rebased what an earlier push sent, so the push is forced,
 // but under a lease: the remote branch is overwritten only if it is absent
-// or its tip is a commit that belongs to this run (see tipBelongsToRun). A
-// tip pushed from anywhere else is left alone and Push fails. Only
+// or sha has every commit that something else put there (see theirsAt).
+// Otherwise the branch is left alone and Push fails with ErrForeignTip. Only
 // fugaro/ branches are ever pushed, so the base branch cannot be touched,
 // and the suffix is validated as a real branch name so the refspec can't be
 // used to reach some other ref.
@@ -1978,22 +1979,44 @@ func (r *Repo) Push(ctx context.Context, branch, sha string) error {
 	if err != nil {
 		return fmt.Errorf("reading %s on origin: %w", branch, err)
 	}
-	if tip != "" {
-		ours, err := r.tipBelongsToRun(ctx, tip, sha)
+	theirs := r.theirsAt(tip)
+	if theirs != "" {
+		held, err := r.isAncestor(ctx, theirs, sha)
 		if err != nil {
-			return fmt.Errorf("checking whether %s's tip on origin belongs to this run: %w", branch, err)
+			return fmt.Errorf("%s on origin has %s: %w, and checking whether the push keeps it failed: %w", branch, theirs, ErrForeignTip, err)
 		}
-		if !ours {
-			return fmt.Errorf("%s on origin is at %s, a commit this run did not push: %w, so it is not overwritten", branch, tip, ErrForeignTip)
+		if !held {
+			return fmt.Errorf("%s on origin has %s, a commit this run did not push: %w, so it is not overwritten", branch, theirs, ErrForeignTip)
 		}
 	}
 	if err := r.pushLFS(ctx, ref, sha, tip); err != nil {
 		return err
 	}
 	if tip != sha { // else somebody else put it there
-		r.sent = append(r.sent, sha)
+		r.noteSent(sha, theirs)
 	}
-	return classified(r.pushCommit(ctx, ref, sha, tip))
+	if err = classified(r.pushCommit(ctx, ref, sha, tip)); err == nil {
+		return nil
+	}
+	// A refusal stays one: its kind says whether the work may be saved.
+	if rej := (*PushRejected)(nil); errors.As(err, &rej) {
+		return err
+	}
+	now, rerr := r.remoteTip(ctx, ref)
+	if _, ours := r.sent[now]; rerr == nil && now != "" && now != tip && !ours {
+		return movedDuringPush(branch, now, err)
+	}
+	return err
+}
+
+// movedDuringPush is err, of a push that failed while something else moved
+// branch to now.
+func movedDuringPush(branch, now string, err error) error {
+	// Both git's refusals name the ref so: the lost lease's and the host's.
+	if m := err.Error(); !strings.Contains(m, "[rejected]") && !strings.Contains(m, "[remote rejected]") {
+		err = fmt.Errorf("%w: %v", ErrMayHaveLanded, err)
+	}
+	return fmt.Errorf("%s on origin moved to %s during the push: %w, so it is not overwritten (%w)", branch, now, ErrForeignTip, err)
 }
 
 // pushCommit pushes sha to ref, leased on tip. git sends the commits it walks,
@@ -2013,15 +2036,17 @@ func (r *Repo) pushCommit(ctx context.Context, ref, sha, tip string) error {
 // cannot redirect it; locks/verify is skipped, since nothing here locks.
 // A tree whose .gitattributes name no lfs filter runs nothing.
 func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
-	if uses, err := r.usesLFS(ctx, sha); err != nil || !uses {
-		return err
+	if uses, err := r.usesLFS(ctx, sha); err != nil {
+		return fmt.Errorf("%w: %w", ErrLFSUpload, err)
+	} else if !uses {
+		return nil
 	}
 	if tip == "" {
 		tip = strings.Repeat("0", len(sha))
 	}
 	endpoint, err := r.lfsPushEndpoint(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrLFSUpload, err)
 	}
 	// The endpoint goes in the prefix, which an error never prints.
 	env, prefix := r.trueHistory()
@@ -2118,11 +2143,7 @@ func (r *Repo) PushExisting(ctx context.Context, branch, sha, expected string) e
 		case rerr == nil && now == "":
 			return fmt.Errorf("%s was deleted from origin during the push; not recreating it: %w", branch, ErrBranchGone)
 		case rerr == nil && now != tip:
-			// Both git's refusals name the ref so: the lost lease's and the host's.
-			if m := err.Error(); !strings.Contains(m, "[rejected]") && !strings.Contains(m, "[remote rejected]") {
-				err = fmt.Errorf("%w: %v", ErrMayHaveLanded, err)
-			}
-			return fmt.Errorf("%s on origin moved to %s during the push: %w, so it is not overwritten (%w)", branch, now, ErrForeignTip, err)
+			return movedDuringPush(branch, now, err)
 		}
 		return classified(err)
 	}
@@ -2155,15 +2176,25 @@ func (r *Repo) remoteTip(ctx context.Context, ref string) (string, error) {
 	return "", nil
 }
 
-// tipBelongsToRun reports whether a push of sha may replace tip: the runner
-// sent tip there itself, or sha has it in its true history. The rest of the
-// checkout, HEAD and its reflog included, is the agent's to write, and proves
-// nothing.
-func (r *Repo) tipBelongsToRun(ctx context.Context, tip, sha string) (bool, error) {
-	if slices.Contains(r.sent, tip) {
-		return true, nil
+// theirsAt is the commit a push that replaces tip must keep: tip itself unless
+// the runner sent it, else the newest one in it that something else had put on
+// the branch. "" is none. The rest of the checkout, HEAD and its reflog
+// included, is the agent's to write, and proves nothing.
+func (r *Repo) theirsAt(tip string) string {
+	if theirs, ok := r.sent[tip]; ok {
+		return theirs
 	}
-	return r.isAncestor(ctx, tip, sha)
+	return tip
+}
+
+// noteSent notes a push of sha, which holds theirs (theirsAt), about to be made.
+func (r *Repo) noteSent(sha, theirs string) {
+	if r.sent == nil {
+		r.sent = map[string]string{}
+	}
+	if r.sent[sha] == "" { // what an earlier push of sha found stands: sha still holds it
+		r.sent[sha] = theirs
+	}
 }
 
 // BakedGitOrigin is the origin a checkout the image baked records, read from

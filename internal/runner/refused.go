@@ -181,14 +181,16 @@ func (r *run) onOrigin(ctx context.Context, commit string) bool {
 // which is a base branch only when the run started from it, and the bases
 // the run works from (the one its diffs are measured against and the one
 // its configuration came from), whose own commits a merged or rebased-in
-// base brought. nil when the push may go ahead, or when git can't tell (the
+// base brought. sha is the commit about to be pushed, never HEAD, which can
+// have moved. nil when the push may go ahead, or when git can't tell (the
 // push then decides).
-func (r *run) workflowGuard(ctx context.Context) *gitops.PushRejected {
+func (r *run) workflowGuard(ctx context.Context, sha string) *gitops.PushRejected {
 	if r.providerKind != gitprov.KindGitHub {
 		return nil
 	}
+	ctx = gitops.OwnHistoryLimit(ctx) // a host that stalls here leaves the push its own
 	since, except := r.guardBounds(ctx)
-	files, err := r.repo.WorkflowFilesExcept(ctx, since, except...)
+	files, err := r.repo.WorkflowFilesExcept(ctx, since, sha, except...)
 	return r.workflowRefusal(files, err)
 }
 
@@ -197,15 +199,14 @@ func (r *run) workflowGuard(ctx context.Context) *gitops.PushRejected {
 // since being checkpointSince and until the sha just read): the same
 // GitHub-only guard over the same two bounds, so a checkpoint is refused
 // exactly when the push it makes would be. It is kept apart from
-// workflowGuard because gitops.WorkflowFilesInExcept (unlike the plain
-// WorkflowFilesExcept finalize and pushBranch still use) requires until to
-// be a full commit SHA, never "HEAD": a checkpoint always has one on hand
-// (the tip it polled), so it passes it directly instead of letting git
-// resolve a moving ref.
+// workflowGuard because gitops.WorkflowFilesInExcept refuses a since that is
+// neither a full commit SHA nor a plain ref name, and workflowGuard's can be
+// a base branch of any name.
 func (r *run) workflowGuardAt(ctx context.Context, since, until string) *gitops.PushRejected {
 	if r.providerKind != gitprov.KindGitHub {
 		return nil
 	}
+	ctx = gitops.OwnHistoryLimit(ctx) // as workflowGuard's
 	if _, except := r.guardBounds(ctx); len(except) > 0 {
 		files, err := r.repo.WorkflowFilesInExcept(ctx, since, until, except...)
 		return r.workflowRefusal(files, err)
@@ -251,7 +252,7 @@ func (r *run) refusalText(rej *gitops.PushRejected) string {
 	const prefix = "GitHub refused the push: "
 	switch rej.Kind {
 	case gitops.RejectForeignTip:
-		return "the run branch has a commit Fugaro did not push, so it was not overwritten"
+		return "the run branch has a commit pushed outside Fugaro, so it was not overwritten"
 	case gitops.RejectWorkflows:
 		what := "this run changed workflow files"
 		if len(rej.Files) > 0 {

@@ -602,7 +602,7 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 		r.follow.wasReady = !pr.Draft
 	}
 	hctx := gitops.ShareHistoryLimit(ctx) // the push's alone: saving the work has its own
-	if rej := r.workflowGuard(hctx); rej != nil {
+	if rej := r.workflowGuard(hctx, r.rec.HeadSHA); rej != nil {
 		return true, r.endRefused(ctx, rej, n, records)
 	}
 	err = r.push(hctx, r.rec.HeadSHA, func() error { return r.repo.PushExisting(hctx, branch, r.rec.HeadSHA, r.follow.startSHA) })
