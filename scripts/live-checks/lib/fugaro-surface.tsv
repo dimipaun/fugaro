@@ -301,6 +301,7 @@ cmd	user add
 cmd	user grant
 cmd	user ls
 cmd	user offboard
+cmd	user onboarding-instructions
 cmd	user revoke
 cmd	user rm
 cmd	validate
@@ -2011,6 +2012,11 @@ flag	user offboard	value		--config
 flag	user offboard	value		--gcp-project
 flag	user offboard	value		--project
 flag	user offboard	value		--region
+flag	user onboarding-instructions	bool	-h	--help
+flag	user onboarding-instructions	value		--config
+flag	user onboarding-instructions	value		--gcp-project
+flag	user onboarding-instructions	value		--project
+flag	user onboarding-instructions	value		--region
 flag	user revoke	bool	-h	--help
 flag	user revoke	value		--config
 flag	user revoke	value		--gcp-project
