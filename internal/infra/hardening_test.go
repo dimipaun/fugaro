@@ -563,6 +563,8 @@ func TestLauncherGrantUpgrade(t *testing.T) {
 		{"another bucket", []tf.ResourceChange{launcherReplace("fugaro-runs-other-1234", a, "delete", "create")}, nil},
 		{"the bucket changes", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.After["bucket"] = "fugaro-runs-other-1234" })}, nil},
 		{"the member changes", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.After["member"] = b })}, nil},
+		{"the before member in another case", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.Before["member"] = "user:A@Example.com" })}, []string{grantAddr("runs_launcher", a)}},
+		{"the after member in another case", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.After["member"] = "user:A@Example.com" })}, nil},
 		{"the before member is another", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.Before["member"] = b })}, nil},
 		{"the role changes", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.After["role"] = "roles/storage.objectAdmin" })}, nil},
 		{"the before role is another", []tf.ResourceChange{with(ok, func(c *tf.Change) { c.Before["role"] = "roles/storage.objectAdmin" })}, nil},

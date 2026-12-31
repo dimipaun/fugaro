@@ -91,7 +91,7 @@ func TestUpdateRemovesOnlyARecordedPersonsGrants(t *testing.T) {
 		"a bucket named after them":      {plan: []planChange{memberDelete(revokeMember), bucket}, record: record(revokeMember), says: "irreplaceable"},
 		"a group":                        {plan: []planChange{memberDelete("group:eng@example.com")}, record: record(revokeMember), says: "irreplaceable"},
 		"an unreadable record":           {plan: []planChange{memberDelete(revokeMember)}, record: record(revokeMember), deny: true, says: "removal record is unreadable"},
-		"unreadable and not needed":      {plan: []planChange{grantChange("state", revokeAdmin, "roles/storage.objectAdmin", "create")}, deny: true, applied: true},
+		"unreadable and not needed":      {plan: []planChange{grantChange("runs", revokeAdmin, "roles/storage.objectAdmin", "create")}, deny: true, applied: true},
 	} {
 		for _, managed := range []bool{false, true} {
 			t.Run(name+map[bool]string{false: ", at a terminal", true: ", in a session"}[managed], func(t *testing.T) {

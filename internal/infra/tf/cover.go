@@ -723,7 +723,8 @@ type Cover struct {
 	Buckets          []string
 	Billing          []string
 	// StateBucket is the installation's Terraform state bucket, on which only
-	// StateMembers' own grant is covered (stateBucketGrant). Empty covers none.
+	// StateMembers' own grant, or a delete of one, is covered (stateBucketGrant).
+	// Empty covers none.
 	StateBucket  string
 	StateMembers []string
 	// Ghcr is the remote (pull-through) repository's ID in this run's
@@ -1905,12 +1906,22 @@ func (c Cover) mcpauthStoreGrant(rc ResourceChange) string {
 }
 
 // stateBucketGrant is whether rc is iam.tf's `state` grant: unconditioned
-// objectAdmin on the state bucket, to a member the review listed for it.
+// objectAdmin on the state bucket, to a member the review listed for it, or a
+// plain delete of that grant at its own address. Whether the member's removal is
+// recorded is the guard's question (removalRefusal).
 func (c Cover) stateBucketGrant(rc ResourceChange) bool {
-	a := rc.Change.After
+	a, m := rc.Change.After, str(rc.Change.After["member"])
 	conds, why := grantConditions(rc.Change, "a bucket grant")
-	return rc.Type == "google_storage_bucket_iam_member" && c.StateBucket != "" && str(a["bucket"]) == c.StateBucket &&
-		str(a["role"]) == "roles/storage.objectAdmin" && slices.Contains(c.StateMembers, str(a["member"])) && why == "" && len(conds) == 0
+	if rc.Type != "google_storage_bucket_iam_member" || c.StateBucket == "" || str(a["bucket"]) != c.StateBucket ||
+		str(a["role"]) != "roles/storage.objectAdmin" || why != "" || len(conds) != 0 {
+		return false
+	}
+	if slices.Contains(c.StateMembers, m) {
+		return true
+	}
+	key, ok := strings.CutPrefix(rc.Address, "module.installation.google_storage_bucket_iam_member.state[")
+	// The state holds IAM's letter case, the key the configuration's.
+	return ok && m != "" && slices.Equal(rc.Change.Actions, []string{"delete"}) && strings.EqualFold(key, strconv.Quote(m)+"]")
 }
 
 // credentialsRunsBucketGrant says why a BUCKET grant to the credentials
@@ -2667,7 +2678,7 @@ func (c Cover) notCoveredSplit(p *Plan, imports []ImportKey) (all, integrity, co
 			// removal's own warning.
 			addContent(rc, "actions "+strings.Join(acts, ", "))
 			if slices.Equal(acts, []string{"delete"}) {
-				rc = removed(rc)
+				rc = c.removed(rc)
 			}
 		}
 		if allOf(acts, "no-op", "read") && rc.Change.Importing == nil {

@@ -702,6 +702,11 @@ func launcherGrantOfAnEarlierRelease(side map[string]any, bucket, member, role s
 		side = maps.Clone(side)
 		side["bucket"] = bucket
 	}
+	// It stores the member in IAM's letter case, which can differ from the configuration's.
+	if m, _ := side["member"].(string); m != member && strings.EqualFold(m, member) {
+		side = maps.Clone(side)
+		side["member"] = member
+	}
 	for _, form := range []struct{ title, expr string }{
 		{gcp.IssuesLauncherBucketConditionTitle, gcp.IssuesLauncherBucketCondition(bucket)},
 		{gcp.LegacyLauncherBucketConditionTitle, gcp.LegacyLauncherBucketCondition(bucket)},

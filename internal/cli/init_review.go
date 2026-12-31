@@ -657,9 +657,11 @@ func (e *initEngine) cover() tf.Cover {
 		c.Billing = []string{b}
 	}
 	// The module grants the operators the state bucket too. Only a first run
-	// announces it here; an update still shows it as a step of its own.
+	// announces it here; an update still shows it as a step of its own, and
+	// covers only the delete of one.
+	c.StateBucket = e.spec.StateBucket
 	if e.firstRun() {
-		c.StateBucket, c.StateMembers = e.spec.StateBucket, e.announced(e.spec.Operators)
+		c.StateMembers = e.announced(e.spec.Operators)
 	}
 	// The licence renewal job's container: the one grant the cover reads a
 	// target for (tf.Cover.LicenceRenewalSecret, licenceSecretGrant). It is read

@@ -11,11 +11,15 @@ import (
 
 func grantChange(name, member, role string, actions ...string) planChange {
 	addr := `module.installation.google_storage_bucket_iam_member.` + name + `["` + member + `"]`
+	bucket := "fugaro-runs-proj-1234"
+	if name == "state" {
+		bucket = initStateBucket
+	}
 	ch := map[string]any{"actions": actions, "before": map[string]any{}, "after": nil}
 	if actions[0] == "delete" {
-		ch["before"] = map[string]any{"role": role, "member": member, "bucket": "fugaro-runs-proj-1234"}
+		ch["before"] = map[string]any{"role": role, "member": member, "bucket": "b/" + bucket}
 	} else {
-		ch["after"] = map[string]any{"role": role, "member": member, "bucket": "fugaro-runs-proj-1234", "condition": []any{}}
+		ch["after"] = map[string]any{"role": role, "member": member, "bucket": bucket, "condition": []any{}}
 	}
 	return planChange{"address": addr, "type": "google_storage_bucket_iam_member", "change": ch}
 }
