@@ -3,7 +3,9 @@ package cli
 //fugaro:labels budget,project
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -62,7 +64,7 @@ func TestProjectHoldWritesTheNode(t *testing.T) {
 		nodeNumber(n["at"]) != nodeNumber(holdAt.UnixMilli()) || nodeNumber(n["until"]) != nodeNumber(holdAt.Add(2*time.Hour).UnixMilli()) {
 		t.Errorf("node = %v", n)
 	}
-	says(t, out, "project aurora", "new runs are on hold (by someone, until 16:05); runs in progress finish. Lift: fugaro project hold --lift\n")
+	says(t, out, "project aurora", "new runs are on hold (by someone, until 16:05); runs in progress finish\n", "lift it: fugaro project hold --lift\n")
 
 	out = holdOK(t)
 	if n := holdNodeAt(f, budget.PathHoldGlobal); n["on"] != true || n["until"] != nil || n["reason"] != nil {
@@ -91,7 +93,7 @@ func TestProjectHoldRepo(t *testing.T) {
 			if v := f.db.Value(budget.PathHoldGlobal); v != nil {
 				t.Errorf("project node = %v", v)
 			}
-			says(t, out, "repository acme/app", "Lift: fugaro project hold --lift --repo acme/app\n")
+			says(t, out, "repository acme/app", "lift it: fugaro project hold --lift --repo acme/app\n")
 		})
 	}
 }
@@ -145,6 +147,64 @@ func TestProjectHoldLiftRepoSaysTheProjectStillHolds(t *testing.T) {
 	holdOK(t)
 	holdOK(t, "--repo", "acme/app")
 	says(t, holdOK(t, "--lift", "--repo", "acme/app"), "new runs can start", still)
+}
+
+func TestProjectHoldLiftFailsWhenTheRereadFails(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		holdFixture(t)
+		if held {
+			holdOK(t)
+		}
+		// Only the re-read asks for the hold whole.
+		budgetTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodGet && r.URL.Path == "/"+budget.PathHold+".json" {
+				return nil, errors.New("connection reset")
+			}
+			return http.DefaultTransport.RoundTrip(r)
+		})
+		t.Cleanup(func() { budgetTransport = nil })
+		out, _, err := execute(t, "project", "hold", "--lift")
+		if err == nil || ExitCode(err) != ExitRemoteError {
+			t.Fatalf("held %v: err = %v, out = %q", held, err, out)
+		}
+		if strings.Contains(out, "new runs can start") != held || strings.Contains(out, "is not on hold") {
+			t.Errorf("held %v: out = %q, err = %v", held, out, err)
+		}
+	}
+}
+
+func TestProjectHoldLiftRepoWithNoHoldOfItsOwn(t *testing.T) {
+	holdFixture(t)
+	holdOK(t)
+	says(t, holdOK(t, "--lift", "--repo", "acme/app"), "is not on hold; nothing changed", "the project is still on hold: fugaro project hold --lift\n")
+}
+
+func TestProjectHoldLiftRepoUnderAValueAboveTheNodes(t *testing.T) {
+	f := holdFixture(t)
+	f.db.Set(budget.PathHold, "stop")
+	out, _, err := execute(t, "project", "hold", "--lift", "--repo", "acme/app")
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("err = %v, out = %q", err, out)
+	}
+	says(t, ErrorText(err), "config/hold", "Firebase console")
+	if strings.Contains(out, "is not on hold") {
+		t.Errorf("out = %q", out)
+	}
+}
+
+func TestProjectHoldLinesAreShort(t *testing.T) {
+	const repo = "lattica-ai/EdgeServer"
+	f := holdFixture(t)
+	f.addRepo(t, repo)
+	f.rewriteConfig(t, "user: someone@", "user: "+strings.Repeat("n", 30)+"@")
+	out := holdOK(t, "--repo", repo, "--for", "48h") + holdOK(t, "--for", "48h") +
+		holdOK(t, "--lift", "--repo", repo) + holdOK(t, "--lift", "--repo", repo)
+	says(t, out, "until Jan 1 14:05", "lift it: fugaro project hold --lift --repo "+repo+"\n")
+	for _, line := range strings.Split(out, "\n") {
+		if n := utf8.RuneCountInString(line); n > 140 {
+			t.Errorf("%d characters: %s", n, line)
+		}
+	}
 }
 
 func TestProjectHoldRefusesBadFlags(t *testing.T) {

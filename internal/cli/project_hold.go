@@ -135,23 +135,24 @@ func runProjectHold(cmd *cobra.Command, o *projectHoldOptions) error {
 		if err != nil {
 			return holdWriteErr(lc, err)
 		}
-		if repo == "" {
-			// A value written by hand above the hold's nodes reads as a hold that
-			// no lift reaches; it has no time, as every real hold does.
-			h, err := budget.ReadGlobalHold(ctx, db)
-			if err == nil && h.Global != nil && h.Global.InForce(now) && h.Global.At == 0 {
-				return userErr("still on hold: the database value at config/hold cannot be read; delete it in the Firebase console")
-			}
+		if lifted {
+			rep.Step(what).Done(fmt.Sprintf("new runs can start (hold lifted by %s)", budget.Hold{By: me}.Setter()))
+		}
+		h, err := budget.ReadGlobalHold(ctx, db)
+		if err != nil {
+			return dbErr(lc, err, false)
+		}
+		held := h.Global != nil && h.Global.InForce(now)
+		// A value written by hand above the hold's nodes reads as a hold that no
+		// lift reaches; it has no time, as every real hold does.
+		if held && h.Global.At == 0 {
+			return userErr("still on hold: the database value at config/hold cannot be read; delete it in the Firebase console")
 		}
 		if !lifted {
 			rep.Step(what).Skipped("is not on hold; nothing changed")
-			return nil
 		}
-		rep.Step(what).Done(fmt.Sprintf("new runs can start (hold lifted by %s)", budget.Hold{By: me}.Setter()))
-		if repo != "" {
-			if h, err := budget.ReadGlobalHold(ctx, db); err == nil && h.Global != nil && h.Global.InForce(now) {
-				fmt.Fprintf(sayThrough(rep, cmd.OutOrStdout()), "the project is still on hold: %s\n", holdLiftCommand(""))
-			}
+		if held && repo != "" {
+			fmt.Fprintf(sayThrough(rep, cmd.OutOrStdout()), "the project is still on hold: %s\n", holdLiftCommand(""))
 		}
 		return nil
 	}
@@ -164,6 +165,7 @@ func runProjectHold(cmd *cobra.Command, o *projectHoldOptions) error {
 	if _, err := budget.SetHold(ctx, db, path, h); err != nil {
 		return holdWriteErr(lc, err)
 	}
-	rep.Step(what).Done(fmt.Sprintf("new runs are on hold (by %s, %s); runs in progress finish. Lift: %s", h.Setter(), end, holdLiftCommand(repo)))
+	rep.Step(what).Done(fmt.Sprintf("new runs are on hold (by %s, %s); runs in progress finish", h.Setter(), end))
+	fmt.Fprintf(sayThrough(rep, cmd.OutOrStdout()), "lift it: %s\n", holdLiftCommand(repo))
 	return nil
 }
