@@ -458,7 +458,7 @@ func (r *run) recordTriage(ctx context.Context, ordinal int, round int, level po
 		Entries: entries,
 	})
 	r.rec.Triage = runstore.NewTriage(r.triageRounds)
-	r.noteDeferred(v, out)
+	r.noteDeferred(ctx, v, out)
 	r.rec.Deferred = runstore.NewDeferred(r.deferred)
 	r.save(ctx)
 }
@@ -475,11 +475,15 @@ func (r *run) recordTriage(ctx context.Context, ordinal int, round int, level po
 // no judge weighed takes its findings back the same way, which is
 // forgetRoundDeferred's half of the same rule.
 //
+// One on a person's commit keeps the source that says no work is filed for it,
+// whoever deferred it (unfiledReasons).
+//
 // The text comes from the finding and from the placement, redacted like every
 // other model-written string the record keeps (agent.Redact): a reviewer's
 // summary and a judge's reason both reach a follow-up task's prompt and the
 // pull request's body.
-func (r *run) noteDeferred(v Verdict, out triage.Outcome) {
+func (r *run) noteDeferred(ctx context.Context, v Verdict, out triage.Outcome) {
+	unfiled := r.unfiledReasons(ctx)
 	for _, p := range out.Blocking {
 		r.forgetDeferred(p.Key)
 	}
@@ -488,6 +492,10 @@ func (r *run) noteDeferred(v Verdict, out triage.Outcome) {
 			continue
 		}
 		f := v.Findings[p.Index]
+		if why := unfiled(f); why != "" {
+			r.rememberDeferred(r.unfiledEntry(f, why))
+			continue
+		}
 		r.rememberDeferred(runstore.DeferredFinding{
 			Key:     p.Key,
 			Summary: r.redact(f.Summary),

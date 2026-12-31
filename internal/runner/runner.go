@@ -8401,6 +8401,7 @@ func (r *run) finalize(ctx context.Context) error {
 	// The cap's leftovers are filed beside them and before the body is built:
 	// they are what the pull request's body and the report name as the
 	// follow-ups the run left (T-TR8, T-TR9).
+	r.recordUnfiled(ctx) // first, as the cap leaves an entry that is there alone
 	r.recordCapDeferrals()
 	// The open findings the run ended with, written beside the record for the
 	// readers that judge a long run by them (findings.go, BF1). The three

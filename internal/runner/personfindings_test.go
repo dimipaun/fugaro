@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -346,6 +347,111 @@ func TestAPersonFindingOnAFileTheRunThenEdits(t *testing.T) {
 	}
 }
 
+// No work is filed for a finding on a person's commit, whatever kept it in its
+// round, unless the run changed the file itself (docs/persons-commits, R7).
+func TestNoWorkIsFiledForAPersonsCommit(t *testing.T) {
+	startup := followTriaged(t, "rigor:\n  default: startup\n")
+	runs := func(cmd string) func(*testing.T, *fuHarness, agent.Request) {
+		return func(t *testing.T, _ *fuHarness, req agent.Request) { shell(t, req, cmd) }
+	}
+	causes := []struct {
+		name string
+		does func(t *testing.T, h *fuHarness, req agent.Request)
+		file string
+		own  bool // the run's
+		// moved says the last push finds the branch moved, so the run fails and
+		// leaves the pull request alone. Its record can be filed from all the same.
+		moved bool
+	}{
+		{"a merge of a base that has the file too", runs("git fetch -q origin main && git merge -q --no-edit origin/main"), "a.txt", false, false},
+		{"a rebase", runs("git fetch -q origin main && git rebase -q origin/main"), "b.txt", false, false},
+		{"git out of time", func(t *testing.T, _ *fuHarness, _ agent.Request) { runner.StopPersonReads(t) }, "a.txt", false, false},
+		{"a person's late commit pulled in", func(t *testing.T, h *fuHarness, req agent.Request) {
+			h.personDoes(t, func(dir string) {
+				testutil.WriteFiles(t, dir, map[string]string{"a.txt": "a.txt\nlate\n"})
+				testutil.Git(t, dir, "commit", "--quiet", "-am", "Person edits a.txt")
+			})
+			shell(t, req, "git pull -q --no-rebase --no-edit origin fugaro/"+runID)
+		}, "a.txt", false, true},
+		{"the run's own edit", runs("echo run >> a.txt && git commit -qam 'Edit a.txt'"), "a.txt", true, false},
+	}
+	for _, cause := range causes {
+		for _, round := range []struct {
+			name, cfg string
+			repeated  bool
+			judge     []step // of the last round
+			filed     runstore.TriageSource
+			outcome   runstore.Outcome
+		}{
+			{"repeated, a judge defers it", startup, true, []step{triageStep("defer")}, runstore.TriageSourceAgent, runstore.OutcomeReady},
+			{"a first time, a judge defers it", startup, false, []step{triageStep("defer")}, runstore.TriageSourceAgent, runstore.OutcomeReady},
+			{"repeated, the stop accepts it", startup, true, []step{triageStep("block")}, runstore.TriageSourceCap, runstore.OutcomeReady},
+			{"repeated, no judge and it blocks", "", true, nil, "", runstore.OutcomeDraft},
+		} {
+			t.Run(cause.name+"/"+round.name, func(t *testing.T) {
+				first := []step{commitOnly("feature"), review("ship", 0)}
+				if round.cfg != "" {
+					first = append(first, triageStep("block"))
+				}
+				h := followUpHarness(t, round.cfg, nil, first...)
+				h.personCommits(t, cause.file)
+				main := filepath.Join(t.TempDir(), "main")
+				testutil.Git(t, filepath.Dir(main), "clone", "--quiet", "--branch", "main", h.remote, main)
+				addFile(t, main, "a.txt")
+				testutil.Git(t, main, "push", "--quiet", "origin", "main")
+
+				h.followUp(t, followID, runID, "Go on.")
+				found := scopeFinding(cause.file, "beyond", nil)
+				last := append([]step{reviewScored("changes", found)}, round.judge...)
+				then := func(s step) step {
+					return func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+						cause.does(t, h, req)
+						return s(t, ctx, req)
+					}
+				}
+				steps := []step{then(implement("one"))}
+				if round.repeated {
+					steps = []step{implement("one"), reviewScored("changes", found, blockingFinding())}
+					if round.cfg != "" {
+						steps = append(steps, triageStep("block"))
+					}
+					steps = append(steps, then(fixStep))
+				}
+				rec, err := h.run(t, append(steps, last...)...)
+				outcome := round.outcome
+				if cause.moved {
+					outcome = runstore.OutcomeNone
+				}
+				if rec == nil || rec.Outcome != outcome {
+					t.Fatalf("rec = %+v, err = %v; want %s", rec, err, outcome)
+				}
+				want := runstore.TriageSourcePerson
+				if cause.own {
+					want = round.filed
+				}
+				if d := deferredOf(rec)[findingKeyOf(cause.file, scopeSummary)]; d.Source != want {
+					t.Fatalf("deferred = %+v, want the finding under source %q", rec.Deferred, want)
+				}
+				if got := h.openFindings(t); got[cause.file] != "high" {
+					t.Errorf("findings.json = %v, want the finding", got)
+				}
+				if cause.own {
+					return
+				}
+				texts := map[string]string{"report": h.report(t)}
+				if !cause.moved {
+					texts["pull request"] = h.state(t).PRs[0].Body
+				}
+				for where, text := range texts {
+					if _, own, _ := strings.Cut(text, "On a person's commits (not filed as follow-ups)"); !strings.Contains(own, scopeSummary) {
+						t.Errorf("the %s does not list the finding apart:\n%s", where, text)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestAPersonFindingInHotfix(t *testing.T) {
 	h := followUpHarness(t, strings.Replace(followUpYAML(t, ""), "agent:\n", "rigor:\n  default: hotfix\nagent:\n", 1), nil)
 	h.personCommits(t, "a.txt")
@@ -391,4 +497,35 @@ func TestAPersonFindingWhenTheModeRises(t *testing.T) {
 			t.Errorf("findings.json = %v, want the finding", got)
 		}
 	})
+}
+
+// A round that ships repairs nothing, so a finding it scores worse than the one
+// set aside has only that entry to be read from.
+func TestAPersonFindingScoredWorseStaysListed(t *testing.T) {
+	l3 := strings.Replace(followUpYAML(t, ""), "  review_rounds: 2\n", "  review_rounds: 2\n  adversarial_rounds: 1\n  levels: { l3: { model: "+opus+" } }\n", 1)
+	for name, worse := range map[string]map[string]any{
+		"security": {"class": "security"},
+		"impact 5": {"impact": 5},
+		"unscored": {"likelihood": 0, "impact": 0, "fix_cost": 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := followUpHarness(t, l3, nil, commitOnly("feature"), review("ship", 0), review("ship", 0))
+			h.personCommits(t, "b.txt")
+			h.followUp(t, followID, runID, "Go on.")
+			rec, err := h.run(t, implement("one"), reviewScored("changes", scopeFinding("b.txt", "beyond", nil), blockingFinding()), fixStep,
+				reviewScored("ship", scopeFinding("b.txt", "beyond", worse)), review("ship", 0), review("ship", 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := deferredOf(rec)[findingKeyOf("b.txt", scopeSummary)]; !ok {
+				t.Error("the record has no entry for it")
+			}
+			if !strings.Contains(h.state(t).PRs[0].Body, scopeSummary) || !strings.Contains(h.report(t), scopeSummary) {
+				t.Error("the pull request or the report does not list it")
+			}
+			if len(h.openFindings(t)) == 0 {
+				t.Error("findings.json does not hold it")
+			}
+		})
+	}
 }

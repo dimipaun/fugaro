@@ -1239,6 +1239,29 @@ func TestR3FilesNothingForAPersonsCommit(t *testing.T) {
 	}
 }
 
+// Past the record's cap only a finding it names under another source is known not
+// to be on a person's commit.
+func TestR3FilesWhatTheRecordNamesWhereItDroppedAPersonsFinding(t *testing.T) {
+	m := landable(t, o6Now())
+	read := mergePass(headA)
+	var set []runstore.DeferredFinding
+	for i := range runstore.MaxDeferred {
+		set = append(set, runstore.DeferredFinding{Key: fmt.Sprintf("%016x", i), Summary: "s", Reason: "r", Source: runstore.TriageSourceTable})
+	}
+	read.Record.Deferred = runstore.NewDeferred(append(set, runstore.DeferredFinding{Key: mergeFinding, Summary: "s", Reason: "r", Source: runstore.TriageSourcePerson}))
+	read.Findings.List = []orchestrator.Finding{
+		{Severity: orchestrator.SeverityLow, Path: "docs/status.md", Key: mergeFinding},
+		{Severity: orchestrator.SeverityLow, Path: "docs/status.md", Key: set[7].Key},
+	}
+	m.reader.reads["wi-1"] = read
+	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+	s := m.state()
+	_, own := s.Item("wi-1-fu-" + mergeFinding)
+	if _, other := s.Item("wi-1-fu-" + set[7].Key); len(m.host.merged) != 1 || own || !other {
+		t.Fatalf("merged %v, items %+v; want only the finding the record names filed", m.host.merged, s.WorkItems)
+	}
+}
+
 // TestR3TheReviewAtTheHeadIsRead is D2043 at the clause it is about: the
 // review-only run a rebased head wears is not a yes the gate passes on. Its own
 // findings are the severities the no-critical-finding clause is decided on, so a
