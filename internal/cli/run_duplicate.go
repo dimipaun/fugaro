@@ -37,8 +37,9 @@ package cli
 // than none, and the failure it would block on is this machine's rather than
 // the task's. --allow-duplicate launches anyway, for the second attempt that
 // is deliberate (the redundant attempts the parallelism skill plans). And a
-// launch that names no plan task is not checked at all: with no task to
-// duplicate there is nothing to find.
+// launch that names no plan task is matched by its text alone, against the runs
+// still going (textDuplicate, #7531): with no task id, a run that ended says
+// nothing about whether launching the same text again is a mistake.
 
 import (
 	"context"
@@ -223,7 +224,7 @@ func (d duplicateOf) refusal(planTask, repo string) string {
 	return fmt.Sprintf("%s, so this launch would be its second run: nothing was launched. %s.", d.what(planTask, repo), ways)
 }
 
-// planTaskDuplicate is the guard itself, called by every launch shape that
+// refuseDuplicate is the guard itself, called by every launch shape that
 // starts a new task (a plain launch and a best-of-N batch): it refuses
 // o.planTask while the task is already being worked on, unless
 // --allow-duplicate says the second attempt is deliberate, and it launches as
@@ -233,17 +234,18 @@ func (d duplicateOf) refusal(planTask, repo string) string {
 // prints takes the slug. runID is the run this launch is about (spec.RunID),
 // left out of the read so that a repeated --run-id reports its own launch
 // instead of being refused as its own duplicate; it is "" for a batch, whose
-// attempts are minted after this call.
+// attempts are minted after this call. ref and text are what a launch with no
+// plan task is matched by.
 //
 // A --pr follow-up, a --retry and a --continues launch never reach it: they
 // are the ways out of the refusal, and each continues a run that already
 // exists rather than starting a second one.
-func planTaskDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug, repo, runID string, warn io.Writer) error {
-	if o.planTask == "" {
-		return nil
-	}
+func refuseDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug, repo, ref, text, runID string, warn io.Writer) error {
 	if warn == nil {
 		warn = io.Discard
+	}
+	if o.planTask == "" {
+		return textDuplicate(ctx, env, o, slug, ref, text, runID, warn)
 	}
 	d, found := findPlanTaskDuplicate(ctx, env, o, slug, runID, warn)
 	if !found {
@@ -254,6 +256,44 @@ func planTaskDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug, 
 		return nil
 	}
 	return userErr("%s", d.refusal(oneLine(o.planTask), repo))
+}
+
+// textDuplicate refuses a launch with no plan task while a run still going has
+// the same repository, ref and task text. The ref is part of the match because
+// the same brief on another branch is a backport. The window is a run's longest
+// life, not findPlanTaskDuplicate's 90 days: a run that ended never matches.
+func textDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug, ref, text, runID string, warn io.Writer) error {
+	now := time.Now()
+	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-runInFlightWindow), warn: warn, noCache: true}, now)
+	if err != nil {
+		fmt.Fprintf(warn, "fugaro: warning: could not check whether this task is already running, so launching anyway: %s\n", oneLine(strings.TrimSpace(err.Error())))
+		return nil
+	}
+	pauses := pauseFactsFor(ctx, env, func(format string, a ...any) { fmt.Fprintf(warn, format, a...) })
+	var newest *runview.Row
+	for i, r := range rows {
+		if r.RunID == runID || newest != nil && !r.Created.After(newest.Created) {
+			continue
+		}
+		if _, paused := pauseInFlight(r, resumers, pauses); !paused && !liveStatus(r.Status) {
+			continue
+		}
+		// A task that cannot be read is no evidence of a duplicate.
+		spec, err := runstore.Open(env.bucket.Bucket, slug, r.RunID).ReadTask(ctx)
+		if err != nil || spec.Ref != ref || spec.Task != text {
+			continue
+		}
+		newest = &rows[i]
+	}
+	if newest == nil {
+		return nil
+	}
+	what := fmt.Sprintf("run %s, started %s ago, is already doing this task", task.ShortRun(oneLine(newest.Run)), humanAge(max(0, now.Sub(newest.Created))))
+	if o.allowDuplicate {
+		fmt.Fprintf(warn, "note: --allow-duplicate: %s; launching it again\n", what)
+		return nil
+	}
+	return userErr("%s; to launch it again: --allow-duplicate", what)
 }
 
 // findPlanTaskDuplicate reads the plan task's own runs and answers what holds

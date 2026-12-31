@@ -671,7 +671,7 @@
 "the local config's commit_email %s is neither the address you launch as (%s) nor a forge noreply address, so a run must not author its commits with it: one launcher must not attribute commits to somebody else. Set user: to that address to launch as it, or leave commit_email out"
 "the commit author this launch would record has a %s; fix the local config's commit_name or commit_email, or this machine's git config user.name, which is what the name falls back to"
 "warning: this run reads the read-only context repositories %s with a read-only token the installation's credentials service mints for them, and that mint is scoped to what the installation's GitHub App covers: install the App on each of them, or the run has no read-only token for that one and ends at bootstrap\n"
-"--allow-duplicate is for a deliberate second run of a plan task, and this launch continues one that exists (--pr, --continues): it takes no --allow-duplicate"
+"--allow-duplicate is for a deliberate second run of a task, and this launch continues one that exists (--pr, --continues): it takes no --allow-duplicate"
 "the slug this launch stores its run under (%s) is not the slug of %s under any git provider kind (%s): the run this launch would start refuses it for that reason, so the launch is refused before any execution exists"
 "the repository this launch is for cannot be named in the project's allow-list: %v; the run refuses it too, so the launch is refused before any execution exists"
 "--attach %s is a symbolic link, and --attach uploads the file itself: the link would be stored under its own name and read from somewhere this launch never named, so point --attach at the file"
