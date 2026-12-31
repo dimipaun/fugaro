@@ -511,6 +511,25 @@ var jsonCases = map[string]jsonCase{
 			return []string{"orchestrator", "answer", "pick-a-repo", "the web one"}
 		},
 	},
+	"orchestrator approve": {
+		run: func(t *testing.T) []string {
+			f := newOrchestratorFixture(t)
+			asPerson(t)
+			seedOrchestratorState(t, f, workItemUpsert("add-endpoint", "Add the endpoint"))
+			return []string{"orchestrator", "approve", "add-endpoint"}
+		},
+	},
+	"orchestrator unapprove": {
+		run: func(t *testing.T) []string {
+			f := newOrchestratorFixture(t)
+			asPerson(t)
+			seedOrchestratorState(t, f, workItemUpsert("add-endpoint", "Add the endpoint"))
+			if _, _, err := runOrchestrator(t, "", "orchestrator", "approve", "add-endpoint"); err != nil {
+				t.Fatal(err)
+			}
+			return []string{"orchestrator", "unapprove", "add-endpoint"}
+		},
+	},
 	"orchestrator patch": {
 		run: func(t *testing.T) []string {
 			f := newOrchestratorFixture(t)

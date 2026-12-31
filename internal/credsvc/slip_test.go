@@ -1249,6 +1249,7 @@ func TestServedRoutesAreExactly(t *testing.T) {
 		{http.MethodPost, identitywire.JobPath},
 		{http.MethodPost, identitywire.LaunchPath},
 		{http.MethodPost, runstore.PausePath},
+		{http.MethodPost, CredentialReadyPath},
 		{http.MethodPost, PauseCancelPath},
 		{http.MethodPost, PauseRequestPath},
 		{http.MethodPost, PauseResumePath},
@@ -1305,7 +1306,7 @@ func TestServedRoutesAreExactly(t *testing.T) {
 			if e.Error != "not_found" {
 				t.Errorf("the refusal is %q, want not_found", e.Error)
 			}
-			for _, p := range []string{MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, SignPath, VerifyPath, GitHubReadPath, LabelPath, LadderCommentPath, SlipPath, SlipClaimPath, PoolDesignatePath, WorkflowSecretsPath, BuildTokenPath, identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath, identitywire.ProbePath, identitywire.JobPath, identitywire.LaunchPath, runstore.PausePath} {
+			for _, p := range []string{MessagesPath, CountTokensPath, CredentialReadyPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, SignPath, VerifyPath, GitHubReadPath, LabelPath, LadderCommentPath, SlipPath, SlipClaimPath, PoolDesignatePath, WorkflowSecretsPath, BuildTokenPath, identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath, identitywire.ProbePath, identitywire.JobPath, identitywire.LaunchPath, runstore.PausePath} {
 				if !strings.Contains(e.Message, p) {
 					t.Errorf("the 404's sentence does not name the route %q: %s", p, e.Message)
 				}
@@ -1380,6 +1381,7 @@ func TestServedRoutesCensus(t *testing.T) {
 		{http.MethodPost, PersonProjectsPath},
 		{http.MethodPost, identitywire.LaunchPath},
 		{http.MethodPost, runstore.PausePath},
+		{http.MethodPost, CredentialReadyPath},
 		{http.MethodPost, PauseCancelPath},
 		{http.MethodPost, PauseRequestPath},
 		{http.MethodPost, PauseResumePath},

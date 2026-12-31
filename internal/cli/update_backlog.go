@@ -297,7 +297,7 @@ func (e *initEngine) foldBacklog(ctx context.Context) {
 		if n == 0 {
 			return
 		}
-		fmt.Fprintf(r.w, "backlog: would fold %d open item(s) from every repository's %s into the standing backlog, queued and unapproved: each runs once a person approves it (fugaro orchestrator patch)\n", n, backlog.Dir)
+		fmt.Fprintf(r.w, "backlog: would fold %d open item(s) from every repository's %s into the standing backlog, queued and unapproved: each runs once a person approves it (fugaro orchestrator approve)\n", n, backlog.Dir)
 		return
 	}
 	// One patch carries at most orchestrator.MaxOps ops, so a few hundred open
@@ -343,7 +343,7 @@ func (e *initEngine) foldBacklog(ctx context.Context) {
 	// raised. The line carries the count (D2716) and the one fact a reader needs
 	// — these items are not work that is running, they are work waiting on a
 	// person (D2717).
-	fmt.Fprintf(r.w, "backlog: folded %d open item(s) from every repository's %s into the standing backlog, queued and unapproved: each runs once a person approves it (fugaro orchestrator patch)\n", folded, backlog.Dir)
+	fmt.Fprintf(r.w, "backlog: folded %d open item(s) from every repository's %s into the standing backlog, queued and unapproved: each runs once a person approves it (fugaro orchestrator approve)\n", folded, backlog.Dir)
 }
 
 // backlogOpenItems is the folder's items the fold is about: a closed or dropped

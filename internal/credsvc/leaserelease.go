@@ -3,6 +3,7 @@ package credsvc
 import (
 	"context"
 	"errors"
+	"regexp"
 	"sync"
 	"time"
 
@@ -87,6 +88,17 @@ func leaseHeldCause(until *creds.ExhaustedUntil, reset time.Time) string {
 		}
 	}
 	return until.Earliest + ": held by run " + shortRun(holder.Run) + " until " + reset.UTC().Format(time.RFC3339)
+}
+
+var leaseHeldRE = regexp.MustCompile(`^\S+: held by run (\w+) until `)
+
+// LeaseHolder is the short id of the run an answer's cause says holds the
+// credential (leaseHeldCause), "" for every other cause.
+func LeaseHolder(why string) string {
+	if m := leaseHeldRE.FindStringSubmatch(why); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 // leaseWaitBook records the stages that already took their one lease-only wait

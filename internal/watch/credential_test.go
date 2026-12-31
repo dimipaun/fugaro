@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/budget"
 )
 
 // --json carries the credential a run is spending on, and the instant a run
@@ -202,4 +204,19 @@ func rowStartingWith(f, prefix string) string {
 		}
 	}
 	return ""
+}
+
+func TestWatchNamesTheRunHoldingTheAccount(t *testing.T) {
+	s := newState(t)
+	entry := strings.Replace(agent("acme/app", "waiting", fmt.Sprintf(`,"waiting_until":%d`, ms(t0.Add(15*time.Minute)))),
+		"{", `{"action":"`+budget.AccountHeldPrefix+`a1b2",`, 1)
+	put(t, s, SrcAgents, "/", `{"acme%2Fapp":{"r1":`+entry+`}}`, t0)
+	r := Build(s, t0, Config{}).Repos[0].Runs[0]
+	const want = "waiting for a Claude account in use by run a1b2, expected resume "
+	if got := flags(r, "!"); !strings.Contains(got, want) {
+		t.Errorf("flags = %q, want %q in it", got, want)
+	}
+	if got := rowFlags(r, "!", 3); got != "waiting" {
+		t.Errorf("the row's flag is %q, want it short", got)
+	}
 }

@@ -1004,6 +1004,11 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 			s.refuseSelection(ctx, w, sel, id, err, tried, cl.stageName, cl.why)
 			return
 		}
+		if cl.path == CredentialReadyPath {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte("{}"))
+			return
+		}
 		if sent[c.Name] {
 			// Select handed back a credential this call has already sent to,
 			// which means its mark does not hold it (a usage limit whose reset

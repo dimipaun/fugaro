@@ -137,7 +137,7 @@ const (
 	MaxGoalRunes      = 600
 	MaxTitleRunes     = 200
 	MaxBriefRunes     = 2000
-	BriefSummaryRunes = 300
+	BriefSummaryRunes = 300 // a launch holds a summary to it: another value blocks the items approved under this one
 	MaxNoteRunes      = 600
 	MaxFactKeyRunes   = 64
 	MaxFactValueRunes = 300
@@ -205,6 +205,14 @@ func (p Phase) terminal() bool {
 func (p Phase) active() bool {
 	return p == PhaseQueued || p == PhaseRunning || p == PhaseReview
 }
+
+// Startable reports whether an approval of an item in p is what may start a run.
+func (p Phase) Startable() bool {
+	return p == PhaseQueued || p == PhaseFailed || p == PhaseBlocked
+}
+
+// NeedsApproval reports whether nothing runs for w until a person approves it.
+func (w WorkItem) NeedsApproval() bool { return w.Approved == nil && w.Phase.Startable() }
 
 // CanMoveTo reports whether an item may move from p to next, by the spec's
 // table: queued -> running -> review -> done, any active phase -> failed,

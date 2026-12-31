@@ -34,6 +34,9 @@ import (
 // reading it again changes nothing.
 var errBriefGone = errors.New("the stored brief is missing or is not the approved text")
 
+// errBriefSummary is an item whose summary was written for another text.
+var errBriefSummary = errors.New("the item's summary is not the start of its stored brief")
+
 // itemBrief is what an item carries for one text. long is the text to store,
 // "" where the item holds it whole.
 type itemBrief struct {

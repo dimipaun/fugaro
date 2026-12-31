@@ -1293,3 +1293,23 @@ func withTier(w orchestrator.WorkItem, tier string) orchestrator.WorkItem {
 	w.RigorTier = tier
 	return w
 }
+
+// Taking an approval back is a person's or a session's: the decision agent
+// proposes and stops nothing.
+func TestOnlyAPersonOrTheDaemonTakesAnApprovalBack(t *testing.T) {
+	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	s, err := applyAs(t, orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: "aurora", Role: orchestrator.RoleOrchestrator}, orchestrator.Session, "session", now, upsertOp("wi-1", func(op *orchestrator.WorkItemOp) {
+		op.Title, op.Repo, op.Recipe, op.RigorTier, op.Brief = ptr("t"), ptr("acme/repo"), ptr("code"), ptr("small"), ptr("b")
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := true
+	op := upsertOp("wi-1", func(op *orchestrator.WorkItemOp) { op.ClearApproval = &off })
+	if _, err := applyAs(t, s, orchestrator.DecisionAgent, "", now, op); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
+		t.Fatalf("the decision agent: err = %v", err)
+	}
+	if _, err := applyAs(t, s, orchestrator.Session, "session", now, op); err != nil {
+		t.Fatalf("a session: %v", err)
+	}
+}

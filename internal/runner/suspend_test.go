@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
@@ -132,6 +133,7 @@ type pauseService struct {
 	status   int
 	body     string
 	observe  func()
+	ready    http.HandlerFunc
 }
 
 func (s *pauseService) serve(w http.ResponseWriter, r *http.Request) {
@@ -218,6 +220,10 @@ func pauseRunCfg(t *testing.T, svc *pauseService, cfg string) *bk {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == runstore.PausePath {
 			svc.serve(w, r)
+			return
+		}
+		if r.URL.Path == credsvc.CredentialReadyPath && svc.ready != nil {
+			svc.ready(w, r)
 			return
 		}
 		relayTo(svc.upstream, w, r)
@@ -1145,4 +1151,17 @@ func TestSuspendRefusesACommitHoldingASecret(t *testing.T) {
 	// with its own guards — where the pause's push is the one the scan exists
 	// for. What is asserted here is that the pause did not take: no ask, no
 	// record, and a halt that names the scan.
+}
+
+func TestSuspendWithAPublicValue(t *testing.T) {
+	b := pauseRun(t, &pauseService{})
+	b.mount("REGISTRY_USERNAME", "fugaro")
+	handle := watchRun(t)
+	runner.SetCredsWait(t, noWait(t))
+	reset := time.Now().Add(3 * time.Minute)
+	var st []int
+	rec, err := b.run(t, suspendingStage(handle, reset, reset.Add(30*time.Minute), calling(&st, implement("feature"), call{sonnet, 4000})))
+	if err != nil || rec.Status != runstore.StatusPaused {
+		t.Fatalf("rec = %+v, err = %v; want a suspended run", rec, err)
+	}
 }

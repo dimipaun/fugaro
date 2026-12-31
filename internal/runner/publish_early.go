@@ -115,7 +115,7 @@ func (r *run) fetchEarlySecrets(ctx context.Context) {
 				r.d.Log.Warn("fetching a publication secret failed; an early publish that needs it fails", "secret", s.Env, "err", r.redact(err.Error()))
 			}
 			if len(value) >= minSecretLen { // buildPublication refuses a shorter one
-				r.addSecret(value)
+				r.addNamedSecret(s.Env, value)
 			}
 			secrets[s] = earlySecret{value, err}
 		}

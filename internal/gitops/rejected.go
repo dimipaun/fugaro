@@ -368,6 +368,36 @@ func (r *Repo) ScanRange(ctx context.Context, since, until string, scan func(tex
 	return r.scanWork(ctx, since, until, scan, MaxScanBytes)
 }
 
+// FormsIn returns those of forms that commit already holds, in a file or in a
+// file's path. The forms are secrets: they reach git on stdin, never as
+// arguments, which other processes and an error would show. commit must be a
+// full SHA, as a ref is the agent's to move. A form that spans lines is never
+// returned, as git grep reads a line at a time, nor is one holding \E, which
+// ends the quoting git gives a fixed pattern.
+func (r *Repo) FormsIn(ctx context.Context, commit string, forms []string) ([]string, error) {
+	if !IsFullSHA(commit) {
+		return nil, fmt.Errorf("refusing to search %q: not a full commit SHA", commit)
+	}
+	forms = slices.DeleteFunc(slices.Clone(forms), func(f string) bool { return f == "" || strings.ContainsAny(f, "\n\x00") || strings.Contains(f, `\E`) })
+	if len(forms) == 0 {
+		return nil, nil
+	}
+	var held, paths bytes.Buffer
+	env, prefix := r.trueHistory()
+	err := r.gitRun(ctx, env, prefix, strings.NewReader(strings.Join(forms, "\n")+"\n"), &held,
+		"grep", "-h", "-o", "-a", "-F", "--no-color", "--no-line-number", "--no-column", "--no-recurse-submodules", "-f", "-", commit)
+	if err != nil && exitCode(err) != 1 { // 1 is "no match"
+		return nil, err
+	}
+	if err := r.gitRun(ctx, env, prefix, nil, &paths, "ls-tree", "-r", "-z", "--full-tree", "--name-only", commit); err != nil {
+		return nil, err
+	}
+	// git prints the longest match alone, so a shorter form is looked for in it.
+	return slices.DeleteFunc(forms, func(f string) bool {
+		return !bytes.Contains(held.Bytes(), []byte(f)) && !bytes.Contains(paths.Bytes(), []byte(f))
+	}), nil
+}
+
 // scanLog is the log both of scanWork's reads run. Each flag outranks a setting
 // or an attribute the agent can write that would leave text out of the read.
 var scanLog = []string{"log", "--root", "--diff-merges=separate", "--encoding=none", "--no-color", "--ignore-submodules=none",
