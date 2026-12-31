@@ -1358,7 +1358,7 @@ read_build() { # read_build REPO PROVIDER KEY
 # the run.
 build_read() { # build_read REPO PROVIDER KEY
   local ans
-  if ! ans=$(read_build "$1" "$2" "$3"); then
+  if ! ans=$(trap exit ERR; read_build "$1" "$2" "$3"); then
     stop "the region's own builds could not be read (the reader failed on ${1}): $(last_lines "$SCRATCH/builds-$3.err")"
   fi
   printf '%s\n' "$ans"
@@ -1381,7 +1381,7 @@ read_job() {
 # job_read REPO KEY — read_job, with a reader that failed stopping the run.
 job_read() {
   local ans
-  if ! ans=$(read_job "$1" "$2"); then
+  if ! ans=$(trap exit ERR; read_job "$1" "$2"); then
     stop "the installation's Cloud Run jobs could not be read (the reader failed on ${1}): $(last_lines "$SCRATCH/job-$2.err")"
   fi
   printf '%s\n' "$ans"
@@ -1470,7 +1470,7 @@ step_service() {
     unmeasured service "$SERVICE_ERR"
     return 0
   fi
-  ans=$(reader svc "$SERVICE_DOC" 2>"$SCRATCH/service-read.err") \
+  ans=$(trap exit ERR; reader svc "$SERVICE_DOC" 2>"$SCRATCH/service-read.err") \
     || { unmeasured service "the credentials service's own document cannot be read: $(last_lines "$SCRATCH/service-read.err")"; return 0; }
   if [ "$(field_of found "$ans")" != yes ]; then
     fact service FAIL "the credentials service ${SVC} is not deployed in ${P} (Cloud Run has no service of that name in ${L}): every caller's address is empty, so no build, job or run of a switched repository has a service to fetch a credential from. Deploy it with 'fugaro update' at the installation's own checkout"
@@ -1616,7 +1616,7 @@ step_served() {
   if [ -n "$src" ] && [ "$src" != "-" ] && [ "$src" != "$repo" ]; then
     src_note=", the entry's source repository ${src}"
   fi
-  if ! ans=$(audit_read "$slug"); then
+  if ! ans=$(trap exit ERR; audit_read "$slug"); then
     unmeasured "$key" "the service's own lines for ${repo} could not be read (the log read failed): yours needs roles/logging.viewer on ${P}. Read them by hand with 'gcloud logging read \"resource.labels.service_name=${SVC} jsonPayload.repository=${slug}\" --project=${P}'"
     return 0
   fi
@@ -1738,7 +1738,7 @@ step_check() { # step_check LABEL REPO PROVIDER
   # The newest execution: the daily check ran with the credential it now fetches
   # from the service's address rather than mounting.
   local ex
-  if ex=$(gcloud run jobs executions list --project="${P:?}" --region="${L:?}" --job="$name" --limit=1 --format=json 2>"$SCRATCH/exec-$label.err"); then
+  if ex=$(trap exit ERR; gcloud run jobs executions list --project="${P:?}" --region="${L:?}" --job="$name" --limit=1 --format=json 2>"$SCRATCH/exec-$label.err"); then
     ex=$(printf '%s' "$ex" | reader exec /dev/stdin)
     local est
     est=$(field_of state "$ex")

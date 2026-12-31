@@ -502,7 +502,7 @@ read_policy() {
   if ! fugaro project policy show --json --project "${NAME:?}" >"$POLICY_FILE" 2>"$SCRATCH/policy.err"; then
     stop "the project's published policy node cannot be read: 'fugaro project policy show --json --project ${NAME}' failed with $(last_lines "$SCRATCH/policy.err"). Run it yourself and read its answer before going on"
   fi
-  if ! POLICY_ANS=$(reader policy "$POLICY_FILE" 2>"$SCRATCH/policy-read.err"); then
+  if ! POLICY_ANS=$(trap exit ERR; reader policy "$POLICY_FILE" 2>"$SCRATCH/policy-read.err"); then
     stop "the project's published policy node could not be read (the reader failed): $(last_lines "$SCRATCH/policy-read.err")"
   fi
   if [ "$(field_of read "$POLICY_ANS")" != yes ]; then
@@ -518,7 +518,7 @@ read_survey() {
   if ! fugaro image survey --json --project "${NAME:?}" >"$SURVEY_FILE" 2>"$SCRATCH/survey.err"; then
     stop "the image survey cannot be read: 'fugaro image survey --json --project ${NAME}' failed with $(last_lines "$SCRATCH/survey.err"). Run it yourself and read its answer before going on"
   fi
-  if ! SURVEY_ANS=$(reader survey "$SURVEY_FILE" 2>"$SCRATCH/survey-read.err"); then
+  if ! SURVEY_ANS=$(trap exit ERR; reader survey "$SURVEY_FILE" 2>"$SCRATCH/survey-read.err"); then
     stop "the image survey's document could not be read (the reader failed): $(last_lines "$SCRATCH/survey-read.err")"
   fi
   if [ "$(field_of read "$SURVEY_ANS")" != yes ]; then
@@ -622,7 +622,7 @@ step_job() { # step_job PROVIDER
     unmeasured "job-$provider" "the installation's Cloud Run jobs could not be read, so the image the job of ${repo} runs could not be measured: $(last_lines "$SCRATCH/jobs.err")"
     return 0
   fi
-  ans=$(printf '%s' "$JOBS_ANS" | reader jobs /dev/stdin "$repo" "$provider" 2>"$SCRATCH/jobs-$provider.err") \
+  ans=$(trap exit ERR; printf '%s' "$JOBS_ANS" | reader jobs /dev/stdin "$repo" "$provider" 2>"$SCRATCH/jobs-$provider.err") \
     || { unmeasured "job-$provider" "the Cloud Run job list could not be read (the reader failed): $(last_lines "$SCRATCH/jobs-$provider.err")"; return 0; }
   found=$(field_of found "$ans")
   count=$(field_of count "$ans")

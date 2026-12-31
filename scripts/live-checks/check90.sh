@@ -547,7 +547,7 @@ guard_settings() {
   fi
   local found=()
   for f in ${files[@]+"${files[@]}"}; do
-    if ! setkeys=$(settings_keys "$f"); then
+    if ! setkeys=$(trap exit ERR; settings_keys "$f"); then
       found+=("$f (not settings JSON this check can read)")
       continue
     fi
@@ -1651,7 +1651,7 @@ main() {
   # scratch directory and handed to the proxy by NAME — `ps` shows a process's
   # argv to every user on the machine for as long as it lives, and the delayed
   # phase's proxy lives for minutes. The file goes with the scratch directory.
-  PLACEHOLDER=$(random_placeholder) || stop "cannot generate this run's placeholder"
+  PLACEHOLDER=$(trap exit ERR; random_placeholder) || stop "cannot generate this run's placeholder"
   [ -n "$PLACEHOLDER" ] || stop "cannot generate this run's placeholder"
 
   scratch_up

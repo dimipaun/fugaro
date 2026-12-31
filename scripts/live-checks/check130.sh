@@ -263,9 +263,9 @@ guard_xtrace() {
 # memory, and from nowhere else — there is no argument and no variable that
 # could name a repository other than the one you are standing in.
 guard_checkout() {
-  ROOT=$(git rev-parse --show-toplevel 2>/dev/null) \
+  ROOT=$(trap exit ERR; git rev-parse --show-toplevel 2>/dev/null) \
     || stop "Check 130 stopped: this is not a git checkout (git rev-parse --show-toplevel failed), and the repository to read is that checkout's own origin. Run it from the Fugaro checkout: cd <checkout> && bash scripts/live-checks/check130.sh"
-  ORIGIN=$(git -C "$ROOT" remote get-url origin 2>/dev/null) \
+  ORIGIN=$(trap exit ERR; git -C "$ROOT" remote get-url origin 2>/dev/null) \
     || stop "Check 130 stopped: this checkout has no origin remote, so which repository the detectors are read about is unknown. Run it from a checkout whose origin is the repository to read"
   # A checkout made by a token-based clone or by CI carries the credential in
   # the origin's userinfo (https://x-access-token:<token>@github.com/owner/repo.git),
@@ -396,7 +396,7 @@ step_detector_machine_readable() {
 
   curl -sS -f "$url" >"$SCRATCH/meta.json" 2>"$err" \
     || stop "Check 130 stopped: api.github.com did not answer for ${REPO} — no network, or the repository is not public (curl's own line above says which)"
-  BRANCH=$(python3 -c '
+  BRANCH=$(trap exit ERR; python3 -c '
 import json, sys
 try:
     d = json.load(open(sys.argv[1]))
@@ -410,7 +410,7 @@ print(d.get("default_branch", "") if isinstance(d, dict) else "")
   # Whether GitHub classifies a licence file at all. A 404 here is the finding
   # step 2 records and is NOT a reason to stop; 403 and 429 are the anonymous
   # rate limit, which is, and so is anything else.
-  CODE=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Accept: application/vnd.github+json' "$url/license" 2>"$err") \
+  CODE=$(trap exit ERR; curl -sS -o /dev/null -w '%{http_code}' -H 'Accept: application/vnd.github+json' "$url/license" 2>"$err") \
     || stop "Check 130 stopped: api.github.com did not answer for ${REPO}'s licence — no network, or the repository is not public (curl's own line above says which)"
   case "$CODE" in
   200) : ;;

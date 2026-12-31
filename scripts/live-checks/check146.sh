@@ -253,7 +253,7 @@ step_installation() {
     stop "fugaro doctor --json did not answer, so this run cannot tell which installation it is looking at. Run it yourself and fix what it reports: the check needs your own credentials and a local config for the installation"
   fi
   local answer name project region
-  answer=$(reader doctor <"$SCRATCH/doctor.json") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
+  answer=$(trap exit ERR; reader doctor <"$SCRATCH/doctor.json") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
   name=$(field_of name "$answer")
   project=$(field_of project "$answer")
   region=$(field_of region "$answer")
@@ -281,7 +281,7 @@ step_job() {
     stop "gcloud run jobs list did not answer for $PROJECT/$REGION: the check needs an account that may read Cloud Run there"
   fi
   local answer
-  answer=$(reader joblist <"$SCRATCH/jobs.json") || stop "no coordinator job is deployed in $PROJECT/$REGION (the job carries the label fugaro_role=coordinator). Turn the coordinator on first: fugaro update --firebase-project <id> --coordinator"
+  answer=$(trap exit ERR; reader joblist <"$SCRATCH/jobs.json") || stop "no coordinator job is deployed in $PROJECT/$REGION (the job carries the label fugaro_role=coordinator). Turn the coordinator on first: fugaro update --firebase-project <id> --coordinator"
   JOB=$(field_of job "$answer")
   [ -n "$JOB" ] || stop "the coordinator job could not be named from the project's job list"
   fact job PASS "the installation's coordinator job is $JOB"
@@ -296,7 +296,7 @@ step_job_env() {
     stop "gcloud run jobs describe did not answer for $JOB"
   fi
   local answer
-  answer=$(reader job <"$SCRATCH/job.json") || stop "the coordinator job's environment is not the document this check reads: FUGARO_COORDINATOR_REPOS has to be the JSON list of repositories the job reconciles"
+  answer=$(trap exit ERR; reader job <"$SCRATCH/job.json") || stop "the coordinator job's environment is not the document this check reads: FUGARO_COORDINATOR_REPOS has to be the JSON list of repositories the job reconciles"
   BITBUCKET_REPOS=()
   GITHUB_REPOS=()
   # The repository lines are the reader's only two-field ones, so they are cut
@@ -397,7 +397,7 @@ step_log() {
   fi
   local answer
   LOCAL_LOG_LINES=0
-  answer=$(reader log "${BITBUCKET_REPOS[0]}" <"$SCRATCH/log.json") || stop "the execution's log is not the document this check reads"
+  answer=$(trap exit ERR; reader log "${BITBUCKET_REPOS[0]}" <"$SCRATCH/log.json") || stop "the execution's log is not the document this check reads"
   LOCAL_LOG_LINES=$(field_of lines "$answer")
   local bitbucket unsupported summary
   bitbucket=$(field_of bitbucket "$answer")
@@ -421,7 +421,7 @@ step_after() {
   local slug
   slug=$(slug_of "${BITBUCKET_REPOS[0]}")
   local answer stored stale records
-  answer=$(step_view "${BITBUCKET_REPOS[0]}" "$SCRATCH/after-$slug.json") \
+  answer=$(trap exit ERR; step_view "${BITBUCKET_REPOS[0]}" "$SCRATCH/after-$slug.json") \
     || stop "the stored view of ${BITBUCKET_REPOS[0]} could not be read after the sweep"
   stored=$(field_of stored "$answer")
   stale=$(field_of stale "$answer")
@@ -440,7 +440,7 @@ step_after() {
   local repo changed=""
   for repo in ${GITHUB_REPOS[@]+"${GITHUB_REPOS[@]}"}; do
     slug=$(slug_of "$repo")
-    answer=$(step_view "$repo" "$SCRATCH/after-$slug.json") \
+    answer=$(trap exit ERR; step_view "$repo" "$SCRATCH/after-$slug.json") \
       || stop "the stored view of $repo could not be read after the sweep"
     if [ "$(reader same "$SCRATCH/before-$slug.json" "$SCRATCH/after-$slug.json")" != same ]; then
       changed="$repo"

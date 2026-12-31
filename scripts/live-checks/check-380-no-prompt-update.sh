@@ -399,7 +399,7 @@ judge_project() {
   local status=0
   "$FUGARO_BIN" "${args[@]}" >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" || status=$?
   local answer
-  answer=$(python3 "$SCRATCH/read.py" doctor "$SCRATCH/doctor.json" 2>/dev/null) || answer=""
+  answer=$(trap exit ERR; python3 "$SCRATCH/read.py" doctor "$SCRATCH/doctor.json" 2>/dev/null) || answer=""
   PROJECT_NAME=$(printf '%s\n' "$answer" | sed -n 's/^name=//p' | head -1)
   PROJECT_GCP=$(printf '%s\n' "$answer" | sed -n 's/^gcp=//p' | head -1)
   if [ -z "$PROJECT_NAME" ]; then

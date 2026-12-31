@@ -172,7 +172,7 @@ fetch_failures() {
     stop "no --failed-dir and no gh on PATH: name the directory of test-failed-* artifacts, or install gh"
   fi
   local rows
-  if ! rows=$(gh run list --workflow ci.yml --branch "$BRANCH" --limit "$LIMIT" \
+  if ! rows=$(trap exit ERR; gh run list --workflow ci.yml --branch "$BRANCH" --limit "$LIMIT" \
     --json databaseId,headSha,conclusion,event,displayTitle \
     -q '.[]|"\(.databaseId)\t\(.headSha)\t\(.conclusion)\t\(.event)\t\(.displayTitle)"' 2>"$SCRATCH/gh.err"); then
     stop "gh run list could not read the runs of $BRANCH: $(head -n 1 "$SCRATCH/gh.err")"

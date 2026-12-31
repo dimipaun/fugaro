@@ -364,7 +364,7 @@ finish_read() { # finish_read KEY LABEL KIND
     return 0
   fi
   local answer why problem what
-  if ! answer=$(reader "$kind" "$SCRATCH/$key.out" 2>"$SCRATCH/$key.readerr"); then
+  if ! answer=$(trap exit ERR; reader "$kind" "$SCRATCH/$key.out" 2>"$SCRATCH/$key.readerr"); then
     why=$(head -n 1 "$SCRATCH/$key.readerr" 2>/dev/null || true)
     record_reading "$key" "$READ_DISPLAY" "not parsed (${why:-no reason given})"
     fact "$key" FAIL "$label answered, and what it printed is not a document this check can read: ${why:-the reader gave no reason}. The output is never echoed here — it may be a refusal of the command rather than a document, and the reader says which by the line it could not read"
@@ -480,7 +480,7 @@ guard_checkouts() {
 # row would be a FAIL for a reason that says nothing about the page.
 guard_fugaro() {
   local v status=0
-  v=$("$FUGARO_BIN" version 2>"$SCRATCH/version.err" | head -n 1) || status=$?
+  v=$(trap exit ERR; "$FUGARO_BIN" version 2>"$SCRATCH/version.err" | head -n 1) || status=$?
   if [ "$status" -ne 0 ] || [ -z "$v" ]; then
     stop "fugaro version did not answer (exit $status), so this run cannot tell which build it would be profiling: $(head -n 2 "$SCRATCH/version.err" 2>/dev/null | tr '\n' ' ')"
   fi

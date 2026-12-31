@@ -985,14 +985,14 @@ shared_of() { # shared_of PREFIX — the reader's reading of the jobs named by P
 # cannot be served at all.
 step_policy() {
   local rc=0 got n
-  got=$(fugaro project policy show --project fugaro --json 2>"$SCRATCH/policy.err") || rc=$?
+  got=$(trap exit ERR; fugaro project policy show --project fugaro --json 2>"$SCRATCH/policy.err") || rc=$?
   printf '%s\n' "$got" >"$SCRATCH/policy.json"
   if [ "$rc" -ne 0 ]; then
     unmeasured policy "the published policy could not be read: 'fugaro project policy show --project fugaro --json' exited ${rc} and printed: $(last_lines "$SCRATCH/policy.err"). Every row below is about a state read off that document — the profile that admits the repository, and the budget mode the gateway needs — so nothing is launched on a policy nobody read. Read it yourself ('fugaro project policy show --project fugaro --json') and run this check again"
     POLICY_STOP=yes
     return 0
   fi
-  if ! got=$(reader policy "$SCRATCH/policy.json" "$REPO" 2>"$SCRATCH/policy.reader.err"); then
+  if ! got=$(trap exit ERR; reader policy "$SCRATCH/policy.json" "$REPO" 2>"$SCRATCH/policy.reader.err"); then
     fact policy FAIL "the published policy could not be used: $(last_lines "$SCRATCH/policy.reader.err")"
     POLICY_STOP=yes
     return 0
@@ -1087,7 +1087,7 @@ step_run() { # step_run REPO LABEL
   task=$SCRATCH/task-$label.md
   rid=$(run_id "$label")
   task_write "$task" "$label" "$rid"
-  if ! row=$(launch_into "$repo" "$label" "$rid" "$task"); then
+  if ! row=$(trap exit ERR; launch_into "$repo" "$label" "$rid" "$task"); then
     unmeasured "run-$label" "$(launch_err)"
     unmeasured "audited-$label" "$(launch_err)"
     unmeasured "served-$label" "$(launch_err)"

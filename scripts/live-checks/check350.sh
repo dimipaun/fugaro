@@ -315,7 +315,7 @@ restore_run() {
     # --no-verify: a pre-push hook of the sandbox repository is not this check's
     # business, and a hook that refused the delete would leave the reference on
     # the origin with this run's own file in it.
-    if ! out=$(git -C "$REPO" push --no-verify origin --delete "$BRANCH" 2>&1); then
+    if ! out=$(trap exit ERR; git -C "$REPO" push --no-verify origin --delete "$BRANCH" 2>&1); then
       bad="$bad the branch $BRANCH on the origin (git push --delete did not answer: $(printf '%s' "$out" | head -1))"
     fi
   fi
@@ -331,7 +331,7 @@ restore_run() {
   if git -C "$REPO" rev-parse --verify --quiet "refs/heads/$BRANCH" >/dev/null 2>&1; then
     bad="$bad the local branch $BRANCH (it still resolves in your checkout: git branch -D $BRANCH)"
   fi
-  if out=$(git -C "$REPO" ls-remote --heads origin "$BRANCH" 2>&1); then
+  if out=$(trap exit ERR; git -C "$REPO" ls-remote --heads origin "$BRANCH" 2>&1); then
     if [ -n "$out" ]; then
       bad="$bad the branch $BRANCH on the origin (the origin still lists it: git push origin --delete $BRANCH)"
     fi
@@ -764,7 +764,7 @@ first_line() {
 compute_window() {
   SINCE_USED=${SINCE:-30d}
   local bounds
-  if ! bounds=$(python3 - "$SINCE_USED" <<'PY'
+  if ! bounds=$(trap exit ERR; python3 - "$SINCE_USED" <<'PY'
 import datetime
 import re
 import sys
@@ -791,7 +791,7 @@ PY
 # an RFC3339 stamp finished in.
 week_of() { # week_of STAMP
   local bounds
-  bounds=$(python3 -c 'import datetime, sys
+  bounds=$(trap exit ERR; python3 -c 'import datetime, sys
 d = datetime.date.fromisoformat(sys.argv[1][:10])
 m = d - datetime.timedelta(days=d.weekday())
 print(m.isoformat(), (m + datetime.timedelta(days=6)).isoformat())' "$1") || stop "the finish stamp '$1' could not be read as a date"
@@ -821,7 +821,7 @@ object_line() { # object_line FILE
 step_branch() {
   say "cutting the reference $BRANCH at $REPO's HEAD (fugaro.yaml plus an unknown key, without touching your work tree)"
   local head blob tree commit idx="$SCRATCH/index"
-  if ! head=$(git -C "$REPO" rev-parse HEAD 2>"$SCRATCH/git.err"); then
+  if ! head=$(trap exit ERR; git -C "$REPO" rev-parse HEAD 2>"$SCRATCH/git.err"); then
     fact branch FAIL "the checkout's HEAD could not be read ($(first_line "$SCRATCH/git.err")): the reference the run is cut from is a commit of this checkout, so nothing could be launched"
     return 0
   fi
@@ -830,7 +830,7 @@ step_branch() {
     return 0
   fi
   printf '\n# Check 350: an unknown key, which the repository config decoder refuses.\nchk350_invalid_key: true\n' >>"$SCRATCH/fugaro.yaml"
-  if ! blob=$(git -C "$REPO" hash-object -w "$SCRATCH/fugaro.yaml" 2>"$SCRATCH/git.err"); then
+  if ! blob=$(trap exit ERR; git -C "$REPO" hash-object -w "$SCRATCH/fugaro.yaml" 2>"$SCRATCH/git.err"); then
     fact branch FAIL "the replacement fugaro.yaml could not be written into $REPO's object store ($(first_line "$SCRATCH/git.err")): nothing was pushed and no run was launched"
     return 0
   fi
@@ -843,13 +843,13 @@ step_branch() {
     fact branch FAIL "the replacement fugaro.yaml could not be put into the reference's tree ($(first_line "$SCRATCH/git.err")): nothing was pushed and no run was launched"
     return 0
   fi
-  if ! tree=$(cd "$REPO" && env GIT_INDEX_FILE="$idx" git write-tree 2>"$SCRATCH/git.err"); then
+  if ! tree=$(trap exit ERR; cd "$REPO" && env GIT_INDEX_FILE="$idx" git write-tree 2>"$SCRATCH/git.err"); then
     fact branch FAIL "the reference's tree could not be written ($(first_line "$SCRATCH/git.err")): nothing was pushed and no run was launched"
     return 0
   fi
   # An explicit identity: the commit is this check's, and a machine with no
   # user.email configured would otherwise refuse to make it at all.
-  if ! commit=$(cd "$REPO" && env GIT_INDEX_FILE="$idx" git \
+  if ! commit=$(trap exit ERR; cd "$REPO" && env GIT_INDEX_FILE="$idx" git \
     -c user.name="Check 350 (throwaway reference)" -c user.email="check350@example.invalid" \
     commit-tree "$tree" -p "$head" -m "Check 350: a fugaro.yaml with an unknown key (throwaway reference; safe to delete)" 2>"$SCRATCH/git.err"); then
     fact branch FAIL "the reference's commit could not be made ($(first_line "$SCRATCH/git.err")): nothing was pushed and no run was launched"

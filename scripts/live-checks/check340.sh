@@ -378,7 +378,7 @@ restore_run() {
       # refused read tells this run nothing about the objects, and reading it as
       # "gone" would print a PASS on the teardown of a bucket that may still
       # hold them.
-      if out=$(gcloud storage ls --recursive --project="$P" "gs://$B/$prefix" 2>&1); then
+      if out=$(trap exit ERR; gcloud storage ls --recursive --project="$P" "gs://$B/$prefix" 2>&1); then
         bad="$bad $prefix"
       elif ! grep -qiE 'matched no objects|not found|404' <<<"$out"; then
         unknown="$unknown $prefix (the listing could not be read back: $(gcloud_said "$out"))"
@@ -387,7 +387,7 @@ restore_run() {
     # The year object is read back as the ONE object it is: a listing of
     # `reports/$YEAR/` would answer the owner's own reports too, so "does it name
     # this run's object" is the only question that may be asked of it.
-    if out=$(gcloud storage ls --project="$P" "gs://$B/$YEAR_OBJ" 2>&1); then
+    if out=$(trap exit ERR; gcloud storage ls --project="$P" "gs://$B/$YEAR_OBJ" 2>&1); then
       bad="$bad $YEAR_OBJ"
     elif ! grep -qiE 'matched no objects|not found|404' <<<"$out"; then
       unknown="$unknown $YEAR_OBJ (its read-back could not be read: $(gcloud_said "$out"))"
@@ -415,7 +415,7 @@ restore_run() {
     # would make a refused or unreadable policy indistinguishable from one that
     # does not name the account, and the PASS row below asserts the account is
     # not in it.
-    if out=$(gcloud storage buckets get-iam-policy "gs://$B" --project="$P" 2>&1); then
+    if out=$(trap exit ERR; gcloud storage buckets get-iam-policy "gs://$B" --project="$P" 2>&1); then
       if grep -q "$SA_EMAIL" <<<"$out"; then
         bad="$bad the run's own bucket bindings"
       fi
@@ -501,7 +501,7 @@ bucket_missing() {
 # refused" and the run would end with a verdict about a bucket that is not there.
 guard_bucket_reachable() {
   local out why
-  if ! out=$(gcloud storage ls --project="$P" "gs://$B/" 2>&1); then
+  if ! out=$(trap exit ERR; gcloud storage ls --project="$P" "gs://$B/" 2>&1); then
     if bucket_missing "$out"; then
       # A bucket that is not there is its own stop, with its own answer: the
       # check grants IAM on the bucket it is given and creates none, so this is
@@ -550,7 +550,7 @@ account_presence() {
   local out status=0 err="$SCRATCH/account-list-error"
   ACCOUNT_STATE=""
   ACCOUNT_SAID=""
-  out=$(gcloud iam service-accounts list --project="$P" \
+  out=$(trap exit ERR; gcloud iam service-accounts list --project="$P" \
     --filter="email=$SA_EMAIL" --format="value(email)" 2>"$err") || status=$?
   ACCOUNT_SAID=$(cat "$err" 2>/dev/null || true)
   if [ "$status" -ne 0 ]; then
@@ -651,13 +651,13 @@ grant_bindings() {
   # and the Restore still runs from the exit trap. Each call's own output is
   # captured rather than streamed, so the `aborted` row carries gcloud's whole
   # message and not a pointer to a line the paste-back of the block leaves behind.
-  if ! out=$(gcloud storage buckets add-iam-policy-binding "gs://$B" --project="$P" \
+  if ! out=$(trap exit ERR; gcloud storage buckets add-iam-policy-binding "gs://$B" --project="$P" \
     --member="serviceAccount:$SA_EMAIL" --role=roles/storage.objectViewer \
     --condition-from-file="$COND_RUNS" 2>&1); then
     stop "the bucket refused the roles/storage.objectViewer binding on the runs/ prefix (gcloud said: $(gcloud_said "$out")), so nothing below it was measured: the account has no grant to read with, and a refusal recorded under it would say nothing about the listing attribute"
   fi
   printf '%s\n' "$out" >&2
-  if ! out=$(gcloud storage buckets add-iam-policy-binding "gs://$B" --project="$P" \
+  if ! out=$(trap exit ERR; gcloud storage buckets add-iam-policy-binding "gs://$B" --project="$P" \
     --member="serviceAccount:$SA_EMAIL" --role=roles/storage.objectUser \
     --condition-from-file="$COND_REPORTS" 2>&1); then
     stop "the bucket refused the roles/storage.objectUser binding on the reports/ prefix (gcloud said: $(gcloud_said "$out")), so nothing below it was measured: the account has no grant to read with, and a refusal recorded under it would say nothing about the listing attribute"
@@ -674,7 +674,7 @@ grant_bindings() {
 remove_bindings() {
   local role out
   for role in roles/storage.objectViewer roles/storage.objectUser; do
-    if ! out=$(gcloud storage buckets remove-iam-policy-binding "gs://$B" --project="$P" \
+    if ! out=$(trap exit ERR; gcloud storage buckets remove-iam-policy-binding "gs://$B" --project="$P" \
       --member="serviceAccount:$SA_EMAIL" --role="$role" --all 2>&1); then
       stop "the bucket refused to remove the $role binding this run granted (gcloud said: $(gcloud_said "$out")), so a conditioned grant of this check's is still on the bucket. The Restore below tries again and reads the bucket policy back"
     fi
@@ -717,7 +717,7 @@ poll_list() {
   LAST_ERROR=""
   deadline=$((SECONDS + PROPAGATION_SECONDS))
   while :; do
-    if out=$(list_as_sa "$url"); then
+    if out=$(trap exit ERR; list_as_sa "$url"); then
       LIST_OUT=$out
       return 0
     fi
@@ -856,7 +856,7 @@ reports_binding_state() {
   local out status=0 err="$SCRATCH/policy-read-error"
   REPORTS_BINDING=""
   REPORTS_BINDING_SAID=""
-  out=$(gcloud storage buckets get-iam-policy "gs://$B" --project="$P" 2>"$err") || status=$?
+  out=$(trap exit ERR; gcloud storage buckets get-iam-policy "gs://$B" --project="$P" 2>"$err") || status=$?
   REPORTS_BINDING_SAID=$(cat "$err" 2>/dev/null || true)
   if [ "$status" -ne 0 ]; then
     REPORTS_BINDING=unknown
@@ -999,7 +999,7 @@ must_read() {
 must_refuse() {
   local key=$1 what=$2 perms=$3 probe=$4 out named perm matched=""
   shift 4
-  if out=$("$@" 2>&1); then
+  if out=$(trap exit ERR; "$@" 2>&1); then
     CRITERIA_FAILED=yes
     fact "$key" FAIL "$what was ALLOWED to the account, which is wider than R12's two prefixes: a grant that opens it is not the grant the reports job is written against (what came back: $(gcloud_said "$out"))"
     return 1
@@ -1127,7 +1127,7 @@ reports_bare_api() {
     printf '"\n' >>"$cfg"
   )
   rm -f "$tokens"
-  if ! code=$(curl --silent --show-error --config "$cfg" --output "$body" --write-out '%{http_code}' 2>&1); then
+  if ! code=$(trap exit ERR; curl --silent --show-error --config "$cfg" --output "$body" --write-out '%{http_code}' 2>&1); then
     code="the call itself failed: $(gcloud_said "$code")"
   fi
   rm -f "$cfg"
@@ -1158,10 +1158,10 @@ diagnose_reports_bare() {
   # in an assignment ends the shell under `set -e`, and a refusal here is this
   # row's own reading rather than an error.
   status=0
-  out=$(list_as_sa "gs://$B/reports/") || status=$?
+  out=$(trap exit ERR; list_as_sa "gs://$B/reports/") || status=$?
   REPORTS_BARE_PLAIN=$(bare_probe "$status" "$out")
   status=0
-  out=$(list_as_sa "gs://$B/reports/*") || status=$?
+  out=$(trap exit ERR; list_as_sa "gs://$B/reports/*") || status=$?
   REPORTS_BARE_WILDCARD=$(bare_probe "$status" "$out")
   REPORTS_BARE_API=$(reports_bare_api)
   fact reports-bare-diagnostic INFO "DIAGNOSTIC ONLY: no criterion of this check is read from this row, it changes no PASS, no FAIL and no exit code. R12's design has the reports job list runs/<slug>/, reports/<slug>/, reports/<slug>/<YYYY>/ and reports/<YYYY>/ and NEVER this bare prefix, so the job does not need it (that set is the design's, not a reading of a built job: R11 does not exist in this tree yet). It is asked because the third live run (2026-11-13) was refused it — the denial named storage.objects.list — while the bucket policy read back with the owner's own identity showed the reports binding present, and that refusal is still unexplained: gcloud resolving the prefix as an object before listing it, a different request shape, and IAM propagation are all open. Asked three ways: (1) a plain ls gs://$B/reports/ — $REPORTS_BARE_PLAIN; (2) a wildcard ls gs://$B/reports/* — $REPORTS_BARE_WILDCARD; (3) a delimiter-style objects.list (prefix=reports/&delimiter=/) through the JSON API with this account's own access token — $REPORTS_BARE_API. Paste this row back: it is what the next revision of this check reads"

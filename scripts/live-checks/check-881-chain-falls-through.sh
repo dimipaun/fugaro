@@ -621,11 +621,11 @@ step_checkout() {
   # where `fugaro run` reads it too. Without it the cap row below could read
   # another repository's cap and call it this one's.
   local url rc=0
-  url=$(git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || rc=$?
+  url=$(trap exit ERR; git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || rc=$?
   [ "$rc" = 0 ] && [ -n "$url" ] ||
     stop "$CHECKOUT has no 'origin' remote, so this check cannot name the repository whose caps the run it launches is charged to (fugaro run resolves it from the same remote). Run it in the checkout of the repository this check is about"
   local rc2=0
-  REPO_NAME=$(repo_of "$url") || rc2=$?
+  REPO_NAME=$(trap exit ERR; repo_of "$url") || rc2=$?
   [ "$rc2" = 0 ] && [ -n "$REPO_NAME" ] ||
     stop "the origin remote of $CHECKOUT ($url) does not name a repository this check can read as owner/name"
   fact checkout PASS "$CHECKOUT is a git work tree carrying the fugaro.yaml the run goes out on, and its origin remote names ${REPO_NAME}: the run below is charged to that repository and the cap row reads ITS per-run cap"
@@ -636,7 +636,7 @@ step_installation() {
   local rc=0
   (cd "$CHECKOUT" && "$FUGARO_BIN" doctor --json) >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" || rc=$?
   local facts rc2=0
-  facts=$(doctor_facts "$SCRATCH/doctor.json") || rc2=$?
+  facts=$(trap exit ERR; doctor_facts "$SCRATCH/doctor.json") || rc2=$?
   if { [ "$rc" != 0 ] && [ "$rc" != 1 ]; } || [ "$rc2" = 1 ]; then
     stop "fugaro doctor --json failed in $CHECKOUT (exit $rc): $(head -c 300 "$SCRATCH/doctor.err" | oneline) — every read below is scoped to the project and region it names, and a checkout whose installation cannot be read is not one this check can measure"
   fi
@@ -683,7 +683,7 @@ step_table() {
     stop "fugaro routing ls --json failed in $CHECKOUT (exit $rc): $(head -c 300 "$SCRATCH/table.err" | oneline) — release 1's table is what this check reads the chain out of. Is the installed fugaro the release `fugaro update` brought?"
   fi
   local rows rc2=0
-  rows=$(trap - ERR; table_winner "$SCRATCH/table.json" "$MODEL") || rc2=$?
+  rows=$(trap exit ERR; trap - ERR; table_winner "$SCRATCH/table.json" "$MODEL") || rc2=$?
   case "$rc2" in
   0) ;;
   3)
@@ -741,7 +741,7 @@ step_budget() {
   # here is ITS cap: without it a multi-repository installation's first capped row
   # would be reported as this repository's and the R17 gate would pass falsely.
   local cap rc2=0
-  cap=$(python3 - "$SCRATCH/budget.json" <<'PY'
+  cap=$(trap exit ERR; python3 - "$SCRATCH/budget.json" <<'PY'
 import json, sys
 try:
     doc = json.load(open(sys.argv[1]))
@@ -795,7 +795,7 @@ step_first_source() {
     stop "fugaro accounts pool ls --json failed in $CHECKOUT (exit $rc): $(head -c 300 "$SCRATCH/pools.err" | oneline) — whether the chain's first source can serve is read off this document"
   fi
   local report rc2=0
-  report=$(pool_report "$SCRATCH/pools.json" "$pool") || rc2=$?
+  report=$(trap exit ERR; pool_report "$SCRATCH/pools.json" "$pool") || rc2=$?
   [ "$rc2" = 0 ] || stop "fugaro accounts pool ls --json printed something this check cannot read as the pools: $SCRATCH/pools.json (C2's shape: a list of pools, each with a name and its members)"
   if [ "$report" = "absent" ]; then
     fact first-source PASS "no pool of that name is designated in this project (the check looked for '${pool}'), so the launcher's pool is none and the chain skips it (D3180): the first source cannot serve, which is what this check needs"
@@ -905,7 +905,7 @@ PY
 
 step_served_by_the_paid_source() {
   local rc=0 stages
-  stages=$(record_stages "$SCRATCH/record.json") || rc=$?
+  stages=$(trap exit ERR; record_stages "$SCRATCH/record.json") || rc=$?
   if [ "$rc" != 0 ]; then
     unmeasured served-by-the-paid-source "the run's record is not a JSON document this check can read as a run record: $SCRATCH/record.json"
     stop "the record could not be read as a record"
@@ -941,7 +941,7 @@ step_served_by_the_paid_source() {
 
 step_flagged() {
   local rc=0 stages
-  stages=$(record_stages "$SCRATCH/record.json") || rc=$?
+  stages=$(trap exit ERR; record_stages "$SCRATCH/record.json") || rc=$?
   if [ "$rc" != 0 ]; then
     unmeasured flagged "the run's record is not a JSON document this check can read as a run record: $SCRATCH/record.json"
     stop "the record could not be read as a record"

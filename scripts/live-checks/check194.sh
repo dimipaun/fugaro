@@ -1020,7 +1020,7 @@ audit_fetched() {
 # land above the block, outside it.
 record_read() { # record_read SLUG OUT
   local slug=$1 out=$2 code
-  code=$(curl -sS -o "$out" -w '%{http_code}' --max-time 30 \
+  code=$(trap exit ERR; curl -sS -o "$out" -w '%{http_code}' --max-time 30 \
     -H "Authorization: Bearer ${AT}" \
     "${RTDB%/}/creds/workflowsecrets/${slug}.json" 2>"$SCRATCH/rtdb.err") || code=000
   case "$code" in
@@ -1165,7 +1165,7 @@ step_record() {
   fi
   key=$SLUG
   REC_KEY=$key
-  if ! reason=$(record_read "$key" "$SCRATCH/wfs-$key.json"); then
+  if ! reason=$(trap exit ERR; record_read "$key" "$SCRATCH/wfs-$key.json"); then
     unmeasured record "${reason:-the record could not be read}"
     RECORD_STOP=yes
     return 0
@@ -1333,7 +1333,7 @@ step_other() {
     return 0
   fi
   key=$OTHER_SLUG
-  if ! reason=$(record_read "$key" "$SCRATCH/wfs-$key.json"); then
+  if ! reason=$(trap exit ERR; record_read "$key" "$SCRATCH/wfs-$key.json"); then
     unmeasured other "the second repository's record could not be read: ${reason:-no reason given}"
     return 0
   fi
@@ -1387,7 +1387,7 @@ step_run() {
   RUN_ROW=""
   RUN_ERR=""
   task_write "$task" "$rid"
-  if ! RUN_ROW=$(launch_into "$task" "$rid"); then
+  if ! RUN_ROW=$(trap exit ERR; launch_into "$task" "$rid"); then
     RUN_ROW=""
     RUN_ERR=$(launch_err)
     return 1
@@ -1469,7 +1469,7 @@ main() {
 
   guard_project
   guard_config
-  if ! AT=$(gcloud auth print-access-token 2>"$SCRATCH/at.err"); then
+  if ! AT=$(trap exit ERR; gcloud auth print-access-token 2>"$SCRATCH/at.err"); then
     stop "gcloud auth print-access-token failed, so the installation's Realtime Database could not be read: $(last_lines "$SCRATCH/at.err"). Sign in with 'gcloud auth login' and run this check again"
   fi
   run_194

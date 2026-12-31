@@ -278,7 +278,7 @@ whole_count() {
   local pkgs=$1 cached n
   cached=$(printf '%s\n' "$WHOLE_CACHE" | sed -n "s|^$pkgs=||p" | head -n 1)
   if [ -n "$cached" ]; then printf '%s' "$cached"; return; fi
-  n=$( (cd "$REPO_DIR" && go test -list '.*' $pkgs) 2>/dev/null | grep -c '^Test' ) || n=
+  n=$(trap exit ERR; (cd "$REPO_DIR" && go test -list '.*' $pkgs) 2>/dev/null | grep -c '^Test' ) || n=
   case "$n" in '' | *[!0-9]*) n=unknown ;; esac
   WHOLE_CACHE="${WHOLE_CACHE}${pkgs}=${n}"$'\n'
   printf '%s' "$n"

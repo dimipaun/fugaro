@@ -442,7 +442,7 @@ step_service() {
     die "the Cloud Run service ${SERVICE} could not be described in the workspace's own project ${WP}/${L} ($(last_line "$(cat "$SCRATCH/service.err" 2>/dev/null || true)")): this check is about what a REAL deployment admits, and there is none to read. The service is the workspace's, deployed by its own root (deploy/terraform/gcp/roots/workspace/main.tf) — not one in the member's ${P}. Run 'gcloud run services describe $SERVICE --project $WP --region $L' here yourself to read the error, name the workspace's project with CHECK771_WORKSPACE_PROJECT, or name the service with CHECK771_SERVICE"
   fi
   local out
-  out=$(reader service "$SCRATCH/service.json") || die "the service document could not be read ($(last_line "$out"))"
+  out=$(trap exit ERR; reader service "$SCRATCH/service.json") || die "the service document could not be read ($(last_line "$out"))"
   SERVICE_URL=$(field_of url "$out")
   REVISION=$(field_of revision "$out")
   SERVICE_ACCOUNT=$(field_of service_account "$out")
@@ -458,7 +458,7 @@ step_role() {
     return 0
   fi
   local out permissions
-  out=$(reader role "$SCRATCH/role.json") || die "the role could not be parsed ($(last_line "$out"))"
+  out=$(trap exit ERR; reader role "$SCRATCH/role.json") || die "the role could not be parsed ($(last_line "$out"))"
   permissions=$(lines_of permission "$out" | tr '\n' ' ')
   if [ "${permissions% }" = "firebasedatabase.instances.get" ]; then
     fact role PASS "${ROLE} in ${P} carries exactly firebasedatabase.instances.get and nothing else ($(field_of stage "$out")): a read of a member's database through this role cannot write, cannot list and cannot reach another project's database, which is the 'alone' half of U3. Whether it is ENOUGH is the reads row below"
@@ -480,7 +480,7 @@ step_binding() {
     return 0
   fi
   local out bindings
-  out=$(reader policy "$SCRATCH/policy.json" "$ROLE") || die "the IAM policy could not be parsed ($(last_line "$out"))"
+  out=$(trap exit ERR; reader policy "$SCRATCH/policy.json" "$ROLE") || die "the IAM policy could not be parsed ($(last_line "$out"))"
   bindings=$(lines_of binding "$out")
   if [ -z "$bindings" ]; then
     fact binding FAIL "no member of ${P} is bound to ${ROLE}: the workspace's service reads a member's database with this role and no other grant, so with the binding gone every read it makes is refused — which is U3 answered 'not enough' for a reason that is a missing binding rather than a narrow role. Bind the service account (deploy/terraform/gcp/modules/firebase/workspace_access.tf does it when the member applies its installation)"
@@ -501,7 +501,7 @@ step_reads() {
     unmeasured reads "the service's log could not be read ($(last_line "$(cat "$SCRATCH/logs.err" 2>/dev/null || true)")): it is the workspace's own service's log, in ${WP}, and reading it needs roles/logging.viewer there. Read it yourself: gcloud logging read 'resource.labels.service_name=\"${SERVICE}\"' --project $WP --freshness=${WINDOW_MINUTES}m --format=json | head -50"
     return 0
   fi
-  LOG_OUT=$(reader log "$SCRATCH/logs.json" "$ADMITTED_LINE_MARK" "$REFUSED_LINE_MARK") || die "the log entries could not be parsed ($(last_line "$LOG_OUT"))"
+  LOG_OUT=$(trap exit ERR; reader log "$SCRATCH/logs.json" "$ADMITTED_LINE_MARK" "$REFUSED_LINE_MARK") || die "the log entries could not be parsed ($(last_line "$LOG_OUT"))"
   local admitted refusals
   admitted=$(lines_of line "$LOG_OUT" | grep -F "$ADMITTED_LINE_MARK" || true)
   refusals=$(lines_of line "$LOG_OUT" | grep -F "$REFUSED_LINE_MARK" || true)
@@ -631,14 +631,14 @@ exclude_moments() {
 refusals_in_grace() {
   local lines=$1 moment=$2 seconds=$3
   local epoch
-  epoch=$(moment_epoch "$moment") || return 0
+  epoch=$(trap exit ERR; moment_epoch "$moment") || return 0
   printf '%s\n' "$lines" | grace_filter "$epoch" "$seconds"
 }
 
 statuses_in_grace() {
   local lines=$1 moment=$2 seconds=$3 want=$4
   local epoch
-  epoch=$(moment_epoch "$moment") || return 0
+  epoch=$(trap exit ERR; moment_epoch "$moment") || return 0
   # The status is the line's SECOND field: the first is the moment, so that a
   # line's own text may carry spaces (the marks this check reads do).
   printf '%s\n' "$lines" | grace_filter "$epoch" "$seconds" | awk -v want="$want" '$2 ~ want' || true

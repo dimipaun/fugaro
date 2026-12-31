@@ -532,15 +532,15 @@ read_flags() {
 # it stands in.
 judge_checkout() {
   local top rc=0 url
-  top=$(git rev-parse --show-toplevel 2>/dev/null) || rc=$?
+  top=$(trap exit ERR; git rev-parse --show-toplevel 2>/dev/null) || rc=$?
   if [ "$rc" != 0 ] || [ -z "$top" ]; then
     stop "this directory is not a git work tree: the redeploy the changes owe is the checkout's own repository (D1574), so run this check in a checkout of a repository the project onboards"
   fi
-  url=$(git -C "$top" remote get-url origin 2>/dev/null) || rc=$?
+  url=$(trap exit ERR; git -C "$top" remote get-url origin 2>/dev/null) || rc=$?
   if [ "$rc" != 0 ] || [ -z "$url" ]; then
     stop "$top has no 'origin' remote, so this check cannot name the repository whose redeploy is owed"
   fi
-  REPO_NAME=$(repo_of "$url") || stop "the origin remote of $top ($url) does not name a repository this check can read as owner/name"
+  REPO_NAME=$(trap exit ERR; repo_of "$url") || stop "the origin remote of $top ($url) does not name a repository this check can read as owner/name"
   CHECKOUT=$top
   fact checkout PASS "$CHECKOUT is a git work tree and its origin remote names ${REPO_NAME}: the 'repository' step of the entry's change is that repository's, and it is the one stage here that is per repository (D1574)"
 }

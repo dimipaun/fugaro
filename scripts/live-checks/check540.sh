@@ -683,7 +683,7 @@ step_walk() {
       # ci_unknown, judge_spent). What says it has STOPPED is the question it
       # raised for you, and that is read only while such a line stands.
       local asked=""
-      if ! asked=$(ladder_question); then
+      if ! asked=$(trap exit ERR; ladder_question); then
         say "the ladder's question could not be read after cycle ${cycle} (fugaro orchestrator state --json did not answer): the walk goes on, and its bound ends it"
         asked=""
       fi

@@ -284,7 +284,7 @@ guard_project() {
 # the exit trap removes. Non-zero when no token can be minted here.
 mint_token() {
   local tok
-  tok=$(gcloud auth print-access-token --quiet) || return 1
+  tok=$(trap exit ERR; gcloud auth print-access-token --quiet) || return 1
   [ -n "$tok" ] || return 1
   (umask 077 && printf 'header = "Authorization: Bearer %s"\n' "$tok" >"$AUTH_CONF") || return 1
   chmod 600 "$AUTH_CONF" || return 1
@@ -308,7 +308,7 @@ read_config() {
   # could-not-tell rather than a verdict about the providers. `x-goog-user-project`
   # is the header internal/infra's own client sets, so the call is charged to the
   # project this check is about.
-  if ! code=$(curl -sS --max-time "$CURL_SECONDS" -o "$SCRATCH/config.json" -w '%{http_code}' \
+  if ! code=$(trap exit ERR; curl -sS --max-time "$CURL_SECONDS" -o "$SCRATCH/config.json" -w '%{http_code}' \
     -H "x-goog-user-project: $P" --config "$AUTH_CONF" "$CONFIG_URL" 2>"$SCRATCH/curl.err"); then
     fact config FAIL "the read did not answer: curl failed before any HTTP response (no network, a proxy, DNS). Check 361 read nothing, so nothing is concluded about $P's providers ($(first_line "$SCRATCH/curl.err"))"
     stop "the read of $P's Identity Platform configuration did not answer (curl's own line is above and in the block). Nothing was concluded: check the network and run again"
@@ -402,7 +402,7 @@ READER_EOF
 
 READ_OUT=""
 read_and_judge() {
-  if ! READ_OUT=$(python3 "$SCRATCH/reader.py" "$SCRATCH/config.json" 2>"$SCRATCH/reader.err"); then
+  if ! READ_OUT=$(trap exit ERR; python3 "$SCRATCH/reader.py" "$SCRATCH/config.json" 2>"$SCRATCH/reader.err"); then
     READER_ERROR=$(first_line "$SCRATCH/reader.err")
     fact providers FAIL "the configuration of $P could not be parsed as an Identity Platform document, so no provider was judged: this is a could-not-tell and not a reading about the pin ($READER_ERROR)"
     stop "the Identity Platform document of $P could not be parsed (the line above). Its shape may have changed; nothing is concluded about the providers"
