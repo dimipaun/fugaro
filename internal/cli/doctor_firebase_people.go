@@ -61,7 +61,7 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 		granted := slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins, admins)
 		if public, err := mobileServicePublic(ctx, lc); err == nil && public {
 			missing = slices.DeleteFunc(missing, func(m string) bool {
-				return !slices.ContainsFunc(granted, func(g string) bool { return canonicalMember(g) == canonicalMember(m) })
+				return !slices.ContainsFunc(granted, func(g string) bool { return strings.EqualFold(g, m) })
 			})
 		}
 	}

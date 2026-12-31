@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
@@ -2641,4 +2642,105 @@ func TestAnUnreadableRunHoldsTheFlagsPerRole(t *testing.T) {
 			t.Errorf("the run did not apply:\n%s", all)
 		}
 	})
+}
+
+const signInOld, signInAdmin, signInNew = "user:Old@Example.com", "user:root@example.com", "user:new@example.com"
+
+// signInRig is an installation that grants one operator and one admin, spelled as it
+// spells them, and whose roster names a new operator too.
+func signInRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
+	t.Helper()
+	noAgentSession(t)
+	fakeTerminal(t)
+	r, db := accessRig(t, []string{signInOld, signInAdmin}, []string{signInAdmin}, []string{signInOld, signInAdmin}, []string{signInAdmin})
+	db.Set(accesslib.PathNode, accessNodeDoc(projectGrant("user:Old@example.com", accesslib.RoleOperator),
+		projectGrant(signInAdmin, accesslib.RoleAdmin), projectGrant(signInNew, accesslib.RoleOperator)))
+	return r, db
+}
+
+// signInUpdate is one update, and the launchers and admins its plan grants.
+func signInUpdate(t *testing.T, r *initRig) (launchers, admins []string, out string) {
+	t.Helper()
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatal(accessOut(out, errOut, err))
+	}
+	v := r.tfvars(t)
+	return members(v["launchers"]), members(v["operators"]), out + errOut
+}
+
+func openSignIn(r *initRig) {
+	r.run.SetServicePolicy(tf.MobileServiceName, gcpfake.Binding{Role: "roles/run.invoker", Members: []string{"allUsers"}})
+}
+
+// Where people sign in through the public service, a new operator is granted nothing,
+// is named once, and is not said to lose a role. A second update plans the same.
+func TestUpdateGrantsNothingToANewOperator(t *testing.T) {
+	r, _ := signInRig(t)
+	openSignIn(r)
+	for range 2 {
+		launchers, admins, out := signInUpdate(t, r)
+		if !slices.Equal(launchers, []string{signInOld, signInAdmin}) || !slices.Equal(admins, []string{signInAdmin}) {
+			t.Errorf("the plan grants %v and %v", launchers, admins)
+		}
+		if !strings.Contains(out, "no cloud access for "+signInNew) || strings.Contains(out, "lose that role") {
+			t.Errorf("the run says the wrong thing:\n%s", out)
+		}
+	}
+}
+
+// People the installation already grants keep it, and a role change or a removal still
+// takes effect.
+func TestUpdateKeepsPersonalGrantsOfPeopleWhoHaveThem(t *testing.T) {
+	old := func(role accesslib.Role) accesslib.Grant { return projectGrant("user:Old@example.com", role) }
+	root := projectGrant(signInAdmin, accesslib.RoleAdmin)
+	for name, tc := range map[string]struct {
+		roster            []accesslib.Grant
+		launchers, admins []string
+	}{
+		"unchanged":           {[]accesslib.Grant{old(accesslib.RoleOperator), root}, []string{signInOld, signInAdmin}, []string{signInAdmin}},
+		"removed":             {[]accesslib.Grant{root}, []string{signInAdmin}, []string{signInAdmin}},
+		"now an admin":        {[]accesslib.Grant{old(accesslib.RoleAdmin), root}, []string{signInOld, signInAdmin}, []string{signInOld, signInAdmin}},
+		"a new admin":         {[]accesslib.Grant{old(accesslib.RoleOperator), root, projectGrant(signInNew, accesslib.RoleAdmin)}, []string{signInOld, signInNew, signInAdmin}, []string{signInNew, signInAdmin}},
+		"an admin, now lower": {[]accesslib.Grant{old(accesslib.RoleAdmin), projectGrant(signInAdmin, accesslib.RoleOperator)}, []string{signInOld, signInAdmin}, []string{signInOld}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, db := signInRig(t)
+			openSignIn(r)
+			db.Set(accesslib.PathNode, accessNodeDoc(tc.roster...))
+			launchers, admins, out := signInUpdate(t, r)
+			slices.Sort(launchers)
+			slices.Sort(admins)
+			slices.Sort(tc.launchers)
+			slices.Sort(tc.admins)
+			if !slices.Equal(launchers, tc.launchers) || !slices.Equal(admins, tc.admins) {
+				t.Errorf("the plan grants %v and %v, want %v and %v:\n%s", launchers, admins, tc.launchers, tc.admins, out)
+			}
+		})
+	}
+}
+
+// Where a policy took the public binding away nobody can sign in, so a new operator is
+// granted access as before. An answer that cannot be read is said for what it is.
+func TestUpdatePolicyRefusalKeepsPersonalGrants(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  func(*initRig)
+		says bool
+	}{
+		"refused":      {func(r *initRig) { r.run.SetServicePolicy(tf.MobileServiceName) }, false},
+		"not deployed": {func(*initRig) {}, false},
+		"unreadable":   {func(r *initRig) { r.run.FailPolicyOf = map[string]int{tf.MobileServiceName: 403} }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := signInRig(t)
+			tc.set(r)
+			launchers, _, out := signInUpdate(t, r)
+			if !slices.Contains(launchers, signInNew) || !slices.Contains(launchers, signInOld) {
+				t.Errorf("the plan grants %v, want everybody:\n%s", launchers, out)
+			}
+			if got := strings.Contains(out, accessSignInUnread); got != tc.says {
+				t.Errorf("the run says the wrong thing:\n%s", out)
+			}
+		})
+	}
 }

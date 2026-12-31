@@ -155,12 +155,11 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 					_ = setMobileServing(ctx, db, false)
 				}
 			}
-			cause := mobileCause(err)
-			if publicRefused(cause) {
+			if publicRefused(err) {
 				r.warn("your organisation's policy refuses the public sign-in service: people keep using gcloud, and no phone can join")
 				return
 			}
-			r.warn(oneLineCLI("mobile service not deployed: " + cause))
+			r.warn(oneLineCLI("mobile service not deployed: " + mobileCause(err)))
 			return
 		}
 	}
@@ -240,9 +239,10 @@ func (e *initEngine) grantMobileSigner(ctx context.Context, outs infra.Installat
 }
 
 // publicRefused reports Google's refusal of an allUsers binding by a policy of the
-// organisation (constraints/iam.allowedPolicyMemberDomains and its successors).
-func publicRefused(cause string) bool {
-	c := strings.ToLower(cause)
+// organisation (constraints/iam.allowedPolicyMemberDomains and its successors), which
+// terraform may wrap over several lines.
+func publicRefused(err error) bool {
+	c := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(err.Error(), "│", " ")), " "))
 	return strings.Contains(c, "permitted customer") || strings.Contains(c, "organization policy") || strings.Contains(c, "org policy")
 }
 

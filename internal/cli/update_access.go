@@ -1191,7 +1191,7 @@ func (e *initEngine) newToInstallation(member string) bool {
 		return false
 	}
 	return !slices.ContainsFunc(slices.Concat(e.accessInstalled.Launchers, e.accessInstalled.Operators), func(m string) bool {
-		return canonicalMember(m) == canonicalMember(member)
+		return strings.EqualFold(m, member)
 	})
 }
 

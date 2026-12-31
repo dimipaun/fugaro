@@ -42,8 +42,9 @@
 #
 # TWO SWITCHES. var.credentials_service null means there is no service to run and
 # nothing here is created. var.enable_mobile_service (D2782 as amended by F31,
-# O8) is the second, off by default: `fugaro update` sets it from the project's
-# phone-access switch. The process refuses to start without its deployment node in the
+# O8) is the second: `fugaro update` sets it once it can carry the service, on every
+# installation. The phone-access switch is not it: the service reads that one from
+# the database on every call. The process refuses to start without its deployment node in the
 # database, so `fugaro update` publishes that node before the apply that creates
 # the service (internal/cli/update_mobile.go, UP1).
 #
@@ -54,9 +55,7 @@
 # left, which stay as they are, and var.mobile_service_config is what the
 # running service was last given, so an image move reaches it in its own apply.
 #
-# OFF TAKES THE ACCESS TOO: the service, its public binding, the account's
-# database role and, in the Firebase root, its signJwt go. The account stays, with
-# no grant and nothing running as it.
+# NOTHING TURNS IT OFF: with phones off it still signs people's computers in.
 #
 # ITS GRANTS, and the whole of them. The runtime account (below) holds
 # roles/iam.serviceAccountTokenCreator on the two shared accounts signed-in

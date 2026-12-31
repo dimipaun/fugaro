@@ -189,16 +189,24 @@ func inviteServed(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, s m
 }
 
 // inviteAdmits refuses while the link would admit neither a phone nor a computer, and
-// reports whether phones are on.
-func inviteAdmits(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) (phones bool, err error) {
+// says which it admits.
+func inviteAdmits(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) (admits string, err error) {
 	s, err := readMobileSwitch(ctx, db)
 	if err != nil {
-		return false, dbErr(lc, err, false)
+		return "", dbErr(lc, err, false)
 	}
-	if !s.on() && !s.signIn {
-		return false, errMobileNotRunning(lc)
+	switch {
+	case s.on() && s.signIn:
+		admits = "one computer and one phone"
+	case s.on():
+		// A service no update has published for computers yet.
+		admits = "one phone"
+	case s.signIn:
+		admits = "one computer (phone access is off)"
+	default:
+		return "", errMobileNotRunning(lc)
 	}
-	return s.on(), inviteServed(ctx, lc, db, s)
+	return admits, inviteServed(ctx, lc, db, s)
 }
 
 func errMobileNotRunning(lc *localcfg.Config) error {
@@ -206,7 +214,7 @@ func errMobileNotRunning(lc *localcfg.Config) error {
 }
 
 func errMobileOff(lc *localcfg.Config) error {
-	return userErr("phone access is off for %s: run `fugaro settings set %s true`, then `fugaro update`", safetext.Field(lc.Name), mobileEnabledKey)
+	return userErr("phone access is off for %s: run `fugaro settings set %s true`", safetext.Field(lc.Name), mobileEnabledKey)
 }
 
 // inviteCaller is who is running this and the roster they are judged against.
@@ -270,7 +278,7 @@ func runInvite(cmd *cobra.Command, o *inviteOptions, typed string) error {
 
 	// Everything the link needs comes before the first write, so a project that
 	// cannot be paired with adds nobody.
-	phones, err := inviteAdmits(ctx, lc, db)
+	admits, err := inviteAdmits(ctx, lc, db)
 	if err != nil {
 		return err
 	}
@@ -357,10 +365,6 @@ func runInvite(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	fmt.Fprintf(out, "invited %s as %s, until %s\n", email, role, expires.Format(time.RFC3339))
 	if replaced {
 		fmt.Fprintln(out, inviteReplacedText)
-	}
-	admits := "one computer and one phone"
-	if !phones {
-		admits = "one computer (phone access is off)"
 	}
 	_, err = fmt.Fprintf(out, "send them this link, shown only now; it signs in %s as %s:\n%s\n", admits, email, link)
 	return err

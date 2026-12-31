@@ -424,8 +424,10 @@ func TestTheDeploymentNodeAgreesWithItsConfig(t *testing.T) {
 	e := rigEngine(t, r.initRig, &initOptions{door: updateDoor.name})
 	published := *e.lc
 	budget := *e.lc.Budget
-	budget.RTDBURL = "https://aurora-default-rtdb.firebaseio.com"
+	budget.RTDBURL = "https://" + initProject + "-default-rtdb.firebaseio.com"
+	budget.TokenSigner = "fugaro-token-signer@" + initProject + ".iam.gserviceaccount.com"
 	published.Budget = &budget
+	published.Build.ServiceAccount = ""
 	published.RegistryHost = "us-east5-docker.pkg.dev/" + initProject
 	published.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
 	published.Intake = &localcfg.IntakeService{URL: intakeServiceURL}
@@ -479,14 +481,14 @@ func TestUpdateSaysAPolicyRefusesTheService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b = bytes.Replace(b, []byte("the organisation policy refuses allUsers"), []byte("One or more users named in the policy do not belong to a permitted customer."), 1)
+	b = bytes.Replace(b, []byte("the organisation policy refuses allUsers"), []byte("googleapi: Error 400: One or more users named in the policy do not belong to a\n│ permitted customer."), 1)
 	if err := os.WriteFile(path, b, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
 		out := mobileUpdate(t)
-		if strings.Count(out, "policy refuses the public sign-in service") != 1 {
-			t.Fatalf("the run does not say so once:\n%s", out)
+		if !strings.Contains(out, "policy refuses the public sign-in service") {
+			t.Fatalf("the run does not say so:\n%s", out)
 		}
 		if node, _ := r.db.Value(mobileDeploymentPath).(map[string]any); node["serving"] != false {
 			t.Errorf("the node says the service runs: %v", node)

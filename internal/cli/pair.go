@@ -96,7 +96,7 @@ func newPairCmd() *cobra.Command {
 		Long: "Show a one-time code for your own phone: scan it in the mobile app, signed\n" +
 			"in with the same address. Any member of the project can, with no database\n" +
 			"access. An admin turns phone access on first, with\n" +
-			"`fugaro settings set mobile.enabled true` and then `fugaro update`.\n" +
+			"`fugaro settings set mobile.enabled true`.\n" +
 			"\n" +
 			"--email naming your own address pairs at the terminal instead, for a mobile\n" +
 			"app older than this release: the operator shows a QR code, the phone scans\n" +
