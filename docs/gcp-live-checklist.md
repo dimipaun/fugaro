@@ -30819,7 +30819,7 @@ The `backlog list` line prints nothing. Then `fugaro project issue-sync off --pr
 
 ```bash
 cd ~
-brew upgrade fugaro
+brew upgrade dimipaun/tap/fugaro
 fugaro update --project sandbox
 fugaro update --project fugaro
 fugaro version
@@ -30939,7 +30939,7 @@ git revert --no-edit "$(git log -1 --format=%H --grep='^check 1620: a test comma
 
 ```bash
 cd ~
-brew upgrade fugaro
+brew upgrade dimipaun/tap/fugaro
 fugaro update --project sandbox
 fugaro update --project fugaro
 fugaro version

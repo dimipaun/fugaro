@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	crm "google.golang.org/api/cloudresourcemanager/v1"
@@ -15,14 +16,19 @@ import (
 // doctorFirebasePeople is the firebase-people check: every operator and admin of
 // the project's roster holds the Firebase project's roles, without which they
 // cannot read the roles, the spend or the runs. The roster is the grants node:
-// this machine's own lists may be behind it. A group or a service account is in
-// no grant, so it is not checked.
+// this machine's own lists may be behind it. A group is in no grant, so the
+// groups are those lists' own, and a finding about one says so.
 func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Service) []doctorCheck {
-	if c == nil || lc.Budget == nil || lc.Budget.FirebaseProject == "" || lc.Budget.RTDBURL == "" {
+	if c == nil || lc.Budget == nil || lc.Budget.FirebaseProject == "" {
 		return nil
 	}
 	const id = "firebase-people"
 	fp := lc.Budget.FirebaseProject
+	if lc.Budget.RTDBURL == "" {
+		return []doctorCheck{{ID: id, Severity: "info", unread: true,
+			Problem: "cannot tell who may read the budget database: budget.rtdb_url is not set in the project's config",
+			Fix:     "a project owner runs fugaro update --firebase-project " + firebaseProjectIDWord(fp)}}
+	}
 	people, found, err := doctorRoster(ctx, lc)
 	if err != nil {
 		return []doctorCheck{{ID: id, Severity: "info", unread: true,
@@ -34,7 +40,10 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 			Problem: "cannot tell who may read the budget database: the project has no roster yet",
 			Fix:     "a project owner runs fugaro update"}}
 	}
-	if len(people) == 0 {
+	groups := slices.DeleteFunc(slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins), func(m string) bool {
+		return !strings.HasPrefix(m, "group:")
+	})
+	if len(people)+len(groups) == 0 {
 		return nil
 	}
 	p, err := c.Projects.GetIamPolicy(fp, &crm.GetIamPolicyRequest{Options: &crm.GetPolicyOptions{RequestedPolicyVersion: 3}}).Context(ctx).Do()
@@ -43,13 +52,21 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 			Problem: "cannot tell who may read the budget database of project " + pluginwire.Printable(fp) + ": " + oneLineCLI(err.Error()),
 			Fix:     "a project owner runs fugaro doctor"}}
 	}
-	missing := infra.FirebasePeopleMissing(p, lc.GCPProject, fp, people)
-	if len(missing) == 0 {
+	var checks []doctorCheck
+	if missing := infra.FirebasePeopleMissing(p, lc.GCPProject, fp, people); len(missing) > 0 {
+		checks = append(checks, doctorCheck{ID: id, Severity: "warning",
+			Problem: pluginwire.Printable(strings.Join(missing, ", ")) + " cannot read project " + pluginwire.Printable(fp) + "'s database: a Firebase role is missing",
+			Fix:     "a project owner runs fugaro update"})
+	}
+	if missing := infra.FirebasePeopleMissing(p, lc.GCPProject, fp, groups); len(missing) > 0 {
+		checks = append(checks, doctorCheck{ID: id, Severity: "info", unread: true,
+			Problem: pluginwire.Printable(strings.Join(missing, ", ")) + " lacks a Firebase role in project " + pluginwire.Printable(fp) + "; this machine's list naming it may be out of date",
+			Fix:     "a project owner runs fugaro update"})
+	}
+	if checks == nil {
 		return []doctorCheck{{ID: id, OK: true}}
 	}
-	return []doctorCheck{{ID: id, Severity: "warning",
-		Problem: pluginwire.Printable(strings.Join(missing, ", ")) + " cannot read project " + pluginwire.Printable(fp) + "'s database: a Firebase role is missing",
-		Fix:     "a project owner runs fugaro update"}}
+	return checks
 }
 
 // doctorRoster is the operators and admins the grants node holds at project

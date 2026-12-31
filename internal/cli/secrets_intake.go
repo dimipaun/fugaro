@@ -61,6 +61,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/redact"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
@@ -298,9 +299,10 @@ func secretsIntakeRefusal(getenv func(string) string, did string) error {
 }
 
 // secretsIntakeStore is the one value-write of this family: the intake's create
-// route, the caller's own ID token and an answer read strictly. The three callers
-// — `secrets user set`, `accounts pool contribute` and a token added to a pool of
-// one's own (PL9) — differ in the request they build and in nothing else.
+// route, the caller's own ID token and an answer read strictly. The callers differ
+// in the request they build and in nothing else. The intake never answers with a
+// value; one that repeated it whole, plain or in a form redact.Exact knows, does
+// not get it printed. A value it cut short or encoded another way is not caught.
 func secretsIntakeStore(ctx context.Context, serviceURL string, req intake.CreateRequest, what string) (intake.SecretAnswer, error) {
 	var answer intake.SecretAnswer
 	err := secretsIntakeDo(ctx, serviceURL, secretsIntakeCall{
@@ -309,8 +311,30 @@ func secretsIntakeStore(ctx context.Context, serviceURL string, req intake.Creat
 		Body: req,
 		Out:  &answer,
 	})
+	value, _ := base64.StdEncoding.DecodeString(req.Value)
+	clean := redact.ExactFunc([]string{string(value), oneLine(string(value)), req.Value})
+	// The container's own name is kept whole: a login's value is often a word of it.
+	if n, perr := secretname.Parse(answer.ID); perr != nil || n.Name != req.Name {
+		answer.ID = clean(answer.ID)
+	}
+	answer.Version = clean(answer.Version)
+	if err != nil {
+		if msg := clean(err.Error()); msg != err.Error() {
+			err = &intakeRedacted{msg, err}
+		}
+	}
 	return answer, err
 }
+
+// intakeRedacted is a failure whose text repeated the value it was about: msg is
+// what is printed, and err keeps its kind and exit code.
+type intakeRedacted struct {
+	msg string
+	err error
+}
+
+func (e *intakeRedacted) Error() string { return e.msg }
+func (e *intakeRedacted) Unwrap() error { return e.err }
 
 // secretsIntakeSet stores one value through the intake. The order is the whole
 // of its safety: the refusals, then the address (from local config, before a
@@ -479,8 +503,8 @@ var secretsIntakeIdentity = func(ctx context.Context, serviceURL, what string) (
 	return personIdentity(ctx, serviceURL, what)
 }
 
-// intakeUnconfirmed is a call that may have been sent and whose answer never came
-// or could not be read: the intake may have done the work all the same.
+// intakeUnconfirmed is a call the intake may have done all the same: its answer
+// never came, could not be read, or says the work could not be accounted for.
 type intakeUnconfirmed struct{ error }
 
 type intakeSignInKey struct{}
@@ -501,10 +525,21 @@ func intakeSignIn(ctx context.Context, serviceURL, what string) (personMint, err
 		}
 	}
 	m, err := secretsIntakeIdentity(ctx, serviceURL, what)
-	if err == nil && held != nil {
-		*held = m
+	if err != nil || held == nil {
+		return m, err
 	}
-	return m, err
+	*held = m
+	if next := m.Gcloud; next != nil {
+		// Asked for only once the service refused m, so later calls present this one.
+		m.Gcloud = func(ctx context.Context) (string, error) {
+			tok, err := next(ctx)
+			if err == nil {
+				*held = personMint{Token: tok}
+			}
+			return tok, err
+		}
+	}
+	return m, nil
 }
 
 // secretsIntakeOver makes one call: the route the intake declares, the caller's
@@ -612,7 +647,8 @@ func intakeRefusal(serviceURL, path string, status int, body []byte) error {
 			msg += "; the intake of a workspace's project admits the people on the workspace's roster, so a person refused here is either not on that roster yet or was added since the workspace's owner last ran `fugaro update`"
 		}
 		if e.Error == intake.ErrorStateUnavailable {
-			return remote(errors.New(msg))
+			// Also what an intake answers when its audit line fails after the write.
+			return remote(&intakeUnconfirmed{errors.New(msg)})
 		}
 		return userErr("%s", msg)
 	}
