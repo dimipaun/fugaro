@@ -34,6 +34,10 @@ type computerWorld struct {
 
 func (w *computerWorld) Computer(_ context.Context, uid string) (computersession.Computer, bool, error) {
 	c, ok := w.computers[uid]
+	if !ok {
+		// A usable record, so that only found=false can refuse a phone or a run.
+		c = w.computers[testComputerUID]
+	}
 	return c, ok, w.nodeErr
 }
 
