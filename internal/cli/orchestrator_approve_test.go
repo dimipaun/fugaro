@@ -538,4 +538,9 @@ func TestPatchPlanApprovalNamesTheRunningItemItSkips(t *testing.T) {
 	if t1.Approved != nil || t2.Approved == nil {
 		t.Errorf("t1 carries %+v, t2 %+v", t1.Approved, t2.Approved)
 	}
+	out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "--json", "-f", patchFile(t, patchDoc(t, s.Rev, planApprove(t, s, "demo", "t1", "t2", "t1-again"))))
+	if err != nil || !strings.Contains(strings.Join(strings.Fields(out), ""), `"skipped_running":["t1","t1-again"]`) {
+		t.Fatalf("err %v, --json %s", err, out)
+	}
+	orchestratorDocMatchesSchema(t, out)
 }

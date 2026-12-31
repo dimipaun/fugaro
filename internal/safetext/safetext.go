@@ -16,7 +16,7 @@ import (
 // invalid UTF-8 byte and newline becomes "?".
 func OneLine(s string) string { return Text(s, false) }
 
-// MultiLine is like OneLine but keeps newlines.
+// MultiLine is like OneLine but keeps newlines, and joined emoji whole.
 func MultiLine(s string) string { return Text(s, true) }
 
 // Text implements OneLine and MultiLine.
@@ -109,6 +109,9 @@ func text(s string, keepNewlines, keepTab, repl, sequences bool) string {
 		case (r == '\t' && keepTab) || (r == '\n' && keepNewlines):
 			b.WriteRune(r)
 			i += size
+		case keepNewlines && joinsEmoji(s, i, size):
+			b.WriteString(s[i : i+size])
+			i += size
 		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || spoofing(r):
 			mark(&b)
 			i += size
@@ -118,6 +121,30 @@ func text(s string, keepNewlines, keepTab, repl, sequences bool) string {
 		}
 	}
 	return b.String()
+}
+
+// joinsEmoji reports whether the character at s[i:i+size] is part of an emoji: the
+// variation selector right after one, or the joiner between two. Anywhere else,
+// and in a row, the two can hide text (spoofing).
+func joinsEmoji(s string, i, size int) bool {
+	const joiner, selector = "\u200d", "\ufe0f"
+	before, c, after := s[:i], s[i:i+size], s[i+size:]
+	if c == joiner {
+		next, _ := utf8.DecodeRuneInString(after)
+		if !emoji(next) {
+			return false
+		}
+		before = strings.TrimSuffix(before, selector)
+	} else if c != selector {
+		return false
+	}
+	prev, _ := utf8.DecodeLastRuneInString(before)
+	return emoji(prev)
+}
+
+// emoji reports whether r is in one of the blocks joined emoji are made of.
+func emoji(r rune) bool {
+	return r == 0x2194 || r == 0x2195 || r >= 0x2600 && r <= 0x27bf || r == 0x2b1b || r >= 0x1f300 && r <= 0x1faff
 }
 
 // spoofing reports whether r is a bidi control or a zero-width character.

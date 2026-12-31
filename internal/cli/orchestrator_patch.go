@@ -108,6 +108,8 @@ type orchestratorPatchDoc struct {
 	Rev     int64  `json:"rev"`
 	Actor   string `json:"actor"`
 	Ops     int    `json:"ops"`
+	// SkippedRunning is the items a plan approval left out because a run is going.
+	SkippedRunning []string `json:"skipped_running,omitempty"`
 }
 
 // approvalOps counts the ops of p that approve something: a work item, or a
@@ -364,12 +366,12 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		return dbErr(lc, err, true)
 	}
 	logPersonWrite(cmd, db, id, node.Path(), s, next, p)
-	warnRunningNotApproved(cmd, s, p)
+	skipped := warnRunningNotApproved(cmd, s, p)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
 			Version: orchestratorOutputVersion, Kind: "patch", ID: id,
-			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops),
+			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops), SkippedRunning: skipped,
 		})
 	}
 	if o.report != nil {
@@ -393,9 +395,10 @@ func (o *orchestratorPatchOptions) stateCommand() string {
 	}
 }
 
-// warnRunningNotApproved names the running items a plan approval skipped.
-func warnRunningNotApproved(cmd *cobra.Command, s orchestrator.State, p orchestrator.Patch) {
-	var ids []string
+// warnRunningNotApproved names the running items a plan approval skipped, and
+// returns their ids.
+func warnRunningNotApproved(cmd *cobra.Command, s orchestrator.State, p orchestrator.Patch) (skipped []string) {
+	var names []string
 	for _, op := range p.Ops {
 		if op.PlanApprove == nil {
 			continue
@@ -406,16 +409,17 @@ func warnRunningNotApproved(cmd *cobra.Command, s orchestrator.State, p orchestr
 			if !ok || !errors.As(orchestrator.Approvable(s, w), &running) {
 				continue
 			}
-			id := it.ID
+			name := it.ID
 			if running.Twin != "" {
-				id += " (as " + running.Twin + ")"
+				name += " (as " + running.Twin + ")"
 			}
-			ids = append(ids, id)
+			skipped, names = append(skipped, it.ID), append(names, name)
 		}
 	}
-	if len(ids) > 0 {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: already running, so not approved: %s\n", safetext.OneLine(strings.Join(ids, ", ")))
+	if len(names) > 0 {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: already running, so not approved: %s\n", safetext.OneLine(strings.Join(names, ", ")))
 	}
+	return skipped
 }
 
 // onlyStops refuses any op but a cancel or an archive: the commands that own a

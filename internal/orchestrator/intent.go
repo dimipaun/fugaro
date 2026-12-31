@@ -133,7 +133,8 @@ func unmetDependencies(s State, other crossPhases, w WorkItem) []string {
 // references name are read through r, and one that cannot be read holds.
 //
 // shortcut: it reads no run records, so an upstream still running is named even
-// where an early publication would let the item start. Read them when it matters.
+// where an early publication would let the item start, and one in review or done
+// is not, even where its run left nothing to build on yet. Read them when it matters.
 func WaitsFor(ctx context.Context, r CrossReader, nodes []State) func(State, WorkItem) []string {
 	c := &cycle{tick: &Tick{Cross: r}, state: nodes[0]}
 	for _, s := range nodes {
