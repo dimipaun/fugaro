@@ -143,12 +143,24 @@ func (s *Server) startLaunch(ctx context.Context, w http.ResponseWriter, ask lau
 		s.refuseLaunchUnavailable(ctx, w, who)
 		return
 	}
+	marks := s.cfg.Identity.Store.(LaunchMarks)
 	if held {
-		s.refuseLaunch(ctx, w, who, StatusUnavailable, identitywire.LaunchHeld)
+		// A launch accepted before the hold is a run in progress, and the CLI
+		// drops its claim on any refusal but `launched`.
+		m, _, found, err := marks.GetLaunchMark(ctx, ask.Request.Slug, ask.Request.Run)
+		switch {
+		case err != nil:
+			s.log.Error("credsvc: the launch mark of a held launch could not be read", "error", err)
+			s.refuseLaunchUnavailable(ctx, w, who)
+		case found && launchMarkExit(&m, who, s.now()) == exitLaunched:
+			s.refuseLaunch(ctx, w, who, StatusRequestRefused, identitywire.LaunchLaunched)
+		default:
+			s.refuseLaunch(ctx, w, who, StatusUnavailable, identitywire.LaunchHeld)
+		}
 		return
 	}
 
-	l := &launchRun{s: s, ask: ask, marks: s.cfg.Identity.Store.(LaunchMarks)}
+	l := &launchRun{s: s, ask: ask, marks: marks}
 	switch owned, err := l.claim(ctx); {
 	case err != nil:
 		s.log.Error("credsvc: the launch mark could not be claimed", "error", err)

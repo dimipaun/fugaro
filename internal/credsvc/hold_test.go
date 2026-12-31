@@ -114,6 +114,56 @@ func TestHoldRefusesTheStart(t *testing.T) {
 	r.launched(t, r.launcherToken(), r.ask())
 }
 
+// A launch accepted before the hold is a run in progress, so its repeat is told
+// so, and never that nothing started.
+func TestHoldOfALaunchedRunSaysLaunched(t *testing.T) {
+	r := newLaunchRig(t)
+	r.served(t)
+	r.launched(t, r.launcherToken(), r.ask())
+	before, _ := r.mark(t)
+	r.holds.global = true
+	r.answered(t, r.launcherToken(), r.ask(), StatusRequestRefused, identitywire.LaunchLaunched)
+	if after, _ := r.mark(t); after != before || len(r.be.launches()) != 1 {
+		t.Errorf("the mark went from %+v to %+v over %d starts, want it unchanged and 1", before, after, len(r.be.launches()))
+	}
+
+	t.Run("this caller's ambiguous mark", func(t *testing.T) {
+		r := newLaunchRig(t)
+		r.served(t)
+		mark := launchMark{Caller: testLauncherAccount, State: launchAmbiguous, At: r.now, Nonce: "dead"}
+		if err := marksOf(t, r.store).CreateLaunchMark(context.Background(), r.slug, r.run, mark); err != nil {
+			t.Fatal(err)
+		}
+		before, _ := r.mark(t)
+		r.holds.global = true
+		r.answered(t, r.launcherToken(), r.ask(), StatusUnavailable, identitywire.LaunchHeld)
+		if after, _ := r.mark(t); after != before || len(r.be.launches()) != 0 {
+			t.Errorf("the mark went from %+v to %+v over %d starts, want it unchanged and none", before, after, len(r.be.launches()))
+		}
+	})
+	t.Run("no mark", func(t *testing.T) {
+		r := newLaunchRig(t)
+		r.served(t)
+		r.holds.global = true
+		r.answered(t, r.launcherToken(), r.ask(), StatusUnavailable, identitywire.LaunchHeld)
+		r.nothingStarted(t)
+	})
+	t.Run("a mark that cannot be read", func(t *testing.T) {
+		r := newLaunchRig(t)
+		r.served(t)
+		path, err := launchMarkPath(r.slug, r.run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.db.Set(path, "stray")
+		r.holds.global = true
+		r.answered(t, r.launcherToken(), r.ask(), StatusUnavailable, ErrorStateUnavailable)
+		if len(r.be.launches()) != 0 {
+			t.Error("a held launch started a job")
+		}
+	})
+}
+
 // A service wired with no hold reader refuses as an outage.
 func TestHoldUnwiredRefuses(t *testing.T) {
 	r := newLaunchRig(t, func(_ *svc, cfg *Config) { cfg.Holds = nil })

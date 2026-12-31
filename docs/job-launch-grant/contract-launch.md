@@ -41,6 +41,6 @@ the same words. So is a resume whose run another caller began.
 - Until SV1 mounts the route it answers 404, as does a release behind. From SV1 until SV2 it answers `not_served`
   (503). All three mean `this installation can't take launches yet: run fugaro update`.
 - A typed refusal answers 400, `launch_held` (new runs are on hold), `unknown` and a stopped or faulted service 503, and a
-  success 200 with the execution. A retried `launched` run meets `launched` (400), never a second execution; the ticket is never answered. The launched
+  success 200 with the execution. A retried `launched` run meets `launched` (400), under a hold too, never a second execution; the ticket is never answered. The launched
   audit line names the slug, the short run and the job in its reason.
 - A probe is answered by the same served check as the launch: `not_served` while the start is not served (no issuer, backend, address or mark store, or the switch off), `admitted` only once it is. A typed refusal is never a 403 (the CLI re-POSTs a 403 with a second identity) and never a 404 or 405.
