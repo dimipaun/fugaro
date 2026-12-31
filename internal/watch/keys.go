@@ -67,10 +67,17 @@ type Flow struct {
 	input    string
 	inflight bool
 	notice   string
+	// running and others are the project's running runs and how many of them
+	// other people launched, for the kill prompt.
+	running, others int
 }
 
 // NewFlow is a Flow for the named project.
 func NewFlow(project string) *Flow { return &Flow{project: project} }
+
+// SetCounts tells the kill prompt how many runs it would stop, and how many of
+// them are other people's.
+func (f *Flow) SetCounts(running, others int) { f.running, f.others = running, others }
 
 // Active is true while a prompt is showing, so the model sends keystrokes
 // here instead of treating them as commands (K is kill, not movement).
@@ -119,7 +126,7 @@ func (f *Flow) Prompt() string {
 	case askWord:
 		switch f.kind {
 		case KillAll:
-			return fmt.Sprintf("kill the WHOLE PROJECT: halts every run of %s and refuses new ones. Type %s to confirm (Esc cancels): %s", CleanLine(f.project, 80), CleanLine(f.project, 80), f.input)
+			return fmt.Sprintf("kill the WHOLE PROJECT: halts every run of %s and refuses new ones%s. Type %s to confirm (Esc cancels): %s", CleanLine(f.project, 80), f.counts(), CleanLine(f.project, 80), f.input)
 		case ResumeAll:
 			return fmt.Sprintf("resume the WHOLE PROJECT %s. Type %s to confirm (Esc cancels): %s", CleanLine(f.project, 80), CleanLine(f.project, 80), f.input)
 		}
@@ -127,6 +134,16 @@ func (f *Flow) Prompt() string {
 		return fmt.Sprintf("reason (Enter = %q, Esc cancels): %s", DefaultReason, f.input)
 	}
 	return ""
+}
+
+func (f *Flow) counts() string {
+	switch {
+	case f.running == 0:
+		return ""
+	case f.others == 0:
+		return fmt.Sprintf(" (%d running)", f.running)
+	}
+	return fmt.Sprintf(" (%d running, %d by others)", f.running, f.others)
 }
 
 // Type adds typed or pasted text to the open prompt. Control characters,

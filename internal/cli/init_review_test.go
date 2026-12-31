@@ -962,6 +962,22 @@ type fakeBuilder struct {
 	// statuses is what Status answers per build ID; a build it does not name
 	// is WORKING, the state a lease names while its build runs.
 	statuses map[string]string
+	// cancelled is the builds Cancel was asked for, cancelErr what it answers
+	// and onCancel what a cancel does to the build beside it.
+	cancelled []string
+	cancelErr error
+	onCancel  func(id string)
+}
+
+func (f *fakeBuilder) Cancel(ctx context.Context, id string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	f.cancelled = append(f.cancelled, id)
+	if f.onCancel != nil {
+		f.onCancel(id)
+	}
+	return f.cancelErr
 }
 
 // failBuild records that the build id ended in a failure, for the test that

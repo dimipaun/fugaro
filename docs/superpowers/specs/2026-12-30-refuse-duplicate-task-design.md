@@ -30,7 +30,7 @@ run a1b2, started 1 minute ago, is already doing this task; to launch it again: 
 
 ## How
 
-In `internal/cli/run_duplicate.go`, `planTaskDuplicate` returns early when there is no plan task; the new check goes there, so its four callers are covered. They also pass the task text and ref. It reads the repository's runs through `loadRowsResumers` with `noCache`, over `runInFlightWindow` (about a day) rather than 90 days, then reads the stored task of the runs still going and compares.
+In `internal/cli/run_duplicate.go`, `refuseDuplicate` (was `planTaskDuplicate`) returned early when there is no plan task; the new check goes there, so its four callers are covered. They also pass the task text and ref. It reads the repository's runs through `loadRowsResumers` with `noCache`, over `runInFlightWindow` (about a day) rather than 90 days, then reads the stored task of the runs still going and compares.
 
 Known limit: two launches in the same few seconds can both pass, as with `--plan-task`.
 

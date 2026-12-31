@@ -20,7 +20,7 @@ var groups = map[string]string{
 	Compute: GroupInfrastructure, WorkspaceProject: GroupInfrastructure,
 	"Writing the installation's locations": GroupInfrastructure,
 
-	Images: GroupImages, CatalogImages: GroupImages, ImageMapRetire: GroupImages,
+	Images: GroupImages, CatalogSubmit: GroupImages, CatalogImages: GroupImages, ImageMapRetire: GroupImages,
 	EffortPublish: GroupCredentials,
 
 	Secrets: GroupCredentials, CredentialsService: GroupCredentials, CredentialsCopy: GroupCredentials,

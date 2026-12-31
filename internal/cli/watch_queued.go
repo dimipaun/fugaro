@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/runcache"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -158,6 +159,8 @@ func launchedAt(in runview.Input, created time.Time) time.Time {
 // mint time has aged past the queued margin is still found.
 type scanWindow struct {
 	QueuedSince, QueuedMinted, FinishedSince time.Time
+	// Mine is the names whose runs the scan is for; empty reads everyone's.
+	Mine []string
 }
 
 // scanResult is what scanRun found about one run: at most one of Queued
@@ -167,6 +170,9 @@ type scanResult struct {
 	IsQueued   bool
 	Finished   watch.FinishedRun
 	IsFinished bool
+	// Theirs says somebody outside the window's Mine launched the run, so
+	// nothing past its task was read.
+	Theirs bool
 	// Facts is what the run's own records say about it: the Cloud Run job its
 	// launch.json names, who started the run and the plan task it recorded —
 	// reported for every run the scan read one for, a live run's included,
@@ -190,9 +196,12 @@ type scanResult struct {
 // outside the window either way). A corrupt object is an error, so the
 // scan notes the run as unreadable.
 func scanRun(ctx context.Context, env *cloudEnv, slug, id string, w scanWindow, now time.Time) (scanResult, error) {
-	ro, err := readRun(ctx, env, slug, id)
+	ro, err := readRunVia(ctx, env, runcache.Reader{}, slug, id, 0, false, func(t *task.Spec) bool { return !watch.IsMine(w.Mine, t.RequestedBy) })
 	if err != nil {
 		return scanResult{}, err
+	}
+	if ro.skipped {
+		return scanResult{Theirs: true, Facts: watch.RunFacts{RequestedBy: ro.in.Task.RequestedBy}}, nil
 	}
 	in := ro.in
 	if in.Problem != "" {
@@ -204,6 +213,9 @@ func scanRun(ctx context.Context, env *cloudEnv, slug, id string, w scanWindow, 
 	// it is stamped onto are the view's, not this function's
 	// (watch.MergeFacts).
 	facts := watch.RunFacts{}
+	if in.Task != nil {
+		facts.RequestedBy = in.Task.RequestedBy
+	}
 	if in.Launch != nil {
 		facts.Job, facts.LaunchedBy = in.Launch.Job, in.Launch.LaunchedBy
 		facts.PlanTask = in.Launch.PlanTask
@@ -274,7 +286,7 @@ func finishedResult(in runview.Input, finishedSince, now time.Time) scanResult {
 		Run: in.RunID, Slug: in.Slug, Title: runTitle(in.Task), Workflow: row.Workflow,
 		Recipe: row.Recipe, ContextRepos: contextRepos,
 		Status: row.Status, Outcome: row.Outcome, PRNumber: row.PR, PRURL: row.PRURL,
-		LaunchedBy: row.LaunchedBy,
+		LaunchedBy: row.LaunchedBy, RequestedBy: row.RequestedBy,
 		FinishedAt: finishedAt,
 	}}
 }
@@ -387,6 +399,13 @@ type queuedScanner struct {
 	// grows past what one scan's window could hold.
 	cacheMu       sync.Mutex
 	finishedCache map[string]cachedFinishedRun
+	// theirs is the runs of each repository's last listing that somebody
+	// outside mine launched, by slug and run ID, with who did: a task never changes its
+	// launcher, so a scan for mine does not read them again. cacheMu guards it.
+	theirs map[string]map[string]string
+	// mine is the names the next scan is for; empty reads everyone's. Only the
+	// scanning goroutine touches it.
+	mine []string
 
 	env *cloudEnv
 	// index places the job names the runs' launch.json records, when the
@@ -540,6 +559,30 @@ func (s *queuedScanner) pruneFinishedCache(finishedSince time.Time) {
 	}
 }
 
+// keepTheirs drops the remembered runs of slug that are no longer listed, and
+// returns a copy of the rest.
+func (s *queuedScanner) keepTheirs(slug string, ids []string) map[string]string {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	kept := map[string]string{}
+	for _, id := range ids {
+		if by := s.theirs[slug][id]; by != "" {
+			kept[id] = by
+		}
+	}
+	if s.theirs == nil {
+		s.theirs = map[string]map[string]string{}
+	}
+	s.theirs[slug] = maps.Clone(kept)
+	return kept
+}
+
+func (s *queuedScanner) addTheirs(slug, id, by string) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	s.theirs[slug][id] = by
+}
+
 // repoScan is one repository's part of a scan.
 type repoScan struct {
 	queued     []watch.QueuedRun
@@ -573,7 +616,12 @@ func (s *queuedScanner) scanRepo(ctx context.Context, env *cloudEnv, slug string
 	}
 	results := make([]result, len(ids))
 	var toRead []int
+	theirs := s.keepTheirs(slug, ids)
 	for i, id := range ids {
+		if by := theirs[id]; len(w.Mine) > 0 && by != "" {
+			results[i] = result{scanResult{Theirs: true, Facts: watch.RunFacts{RequestedBy: by}}, nil, true}
+			continue
+		}
 		if c, ok := s.cachedFinished(slug + "/" + id); ok {
 			results[i] = result{scanResult{IsFinished: true, Finished: c.row, Facts: c.facts}, nil, true}
 			continue
@@ -590,6 +638,9 @@ func (s *queuedScanner) scanRepo(ctx context.Context, env *cloudEnv, slug string
 				res, err := s.readRun(rctx, env, slug, ids[i], w, now)
 				if rctx.Err() != nil {
 					continue // cut off: the result is not trusted
+				}
+				if res.Theirs {
+					s.addTheirs(slug, ids[i], res.Facts.RequestedBy)
 				}
 				if res.IsFinished {
 					s.cacheFinished(slug+"/"+ids[i], cachedFinishedRun{row: res.Finished, facts: res.Facts})
@@ -611,7 +662,7 @@ feed:
 
 	r := repoScan{total: len(ids)}
 	for i, res := range results {
-		if res.done && res.err == nil && (res.res.Facts.Job != "" || res.res.Facts.LaunchedBy != "" || res.res.Facts.PlanTask != "" || res.res.Facts.Resumes != "") {
+		if res.done && res.err == nil && (res.res.Facts.Job != "" || res.res.Facts.LaunchedBy != "" || res.res.Facts.RequestedBy != "" || res.res.Facts.PlanTask != "" || res.res.Facts.Resumes != "") {
 			if r.facts == nil {
 				r.facts = watch.Facts{}
 			}
@@ -659,6 +710,7 @@ func (s *queuedScanner) scan(ctx context.Context) (queued []watch.QueuedRun, fin
 	w := scanWindow{
 		QueuedSince:   now.Add(-queuedLookback),
 		FinishedSince: now.Add(-finishedLookback),
+		Mine:          s.mine,
 	}
 	w.QueuedMinted = w.QueuedSince.Add(-queuedMintMargin)
 	// The one listing per repository covers both queued and finished
@@ -746,7 +798,7 @@ feed:
 // and the plan task are carried as they were read; watch.MergeFacts sanitises
 // them for display like every other bucket-derived string.
 func (s *queuedScanner) factsOf(f watch.RunFacts) watch.RunFacts {
-	return watch.RunFacts{JobRef: s.index.ref(f.Job), LaunchedBy: f.LaunchedBy, PlanTask: f.PlanTask, Resumes: f.Resumes}
+	return watch.RunFacts{JobRef: s.index.ref(f.Job), LaunchedBy: f.LaunchedBy, RequestedBy: f.RequestedBy, PlanTask: f.PlanTask, Resumes: f.Resumes}
 }
 
 // Facts is the job and launcher of each run the last scan read, by the run's
@@ -761,8 +813,9 @@ func (s *queuedScanner) Facts() watch.Facts { return s.facts }
 
 // fetchQueuedOnce is watch --once's read of the queued and finished rows:
 // one scan in the background, waited for at most queuedOnceWait; past that
-// it returns no rows and a note, and the scan is abandoned.
-func fetchQueuedOnce(ctx context.Context, lc *localcfg.Config, repo string, index *projectJobIndex) ([]watch.QueuedRun, []watch.FinishedRun, watch.Facts, string) {
+// it returns no rows and a note, and the scan is abandoned. mine is the names
+// it is for; nil reads everyone's runs.
+func fetchQueuedOnce(ctx context.Context, lc *localcfg.Config, repo string, mine []string, index *projectJobIndex) ([]watch.QueuedRun, []watch.FinishedRun, watch.Facts, string) {
 	type result struct {
 		queued   []watch.QueuedRun
 		finished []watch.FinishedRun
@@ -772,7 +825,7 @@ func fetchQueuedOnce(ctx context.Context, lc *localcfg.Config, repo string, inde
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	sc := newQueuedScanner(lc, repo)
-	sc.index = index
+	sc.index, sc.mine = index, mine
 	done := make(chan result, 1)
 	go func() {
 		defer sc.Close()
@@ -811,22 +864,29 @@ type queuedSource struct {
 	facts    watch.Facts
 	note     string
 	failures int // scans failed in a row
+	// names is whose runs the scans are for until everyone is asked for; full
+	// says the last good scan read everyone's.
+	names          []string
+	everyone, full bool
+	// wake starts the next scan before its poll is due.
+	wake chan struct{}
 }
 
 // startQueuedSource starts scanning at once, then every queuedNextPoll()
 // until ctx ends. The caller's Wait, after ctx is cancelled, returns
 // promptly: every step of a scan stops when ctx ends, and an open in
-// flight is left to finish on its own goroutine.
-func startQueuedSource(ctx context.Context, lc *localcfg.Config, repo string, index *projectJobIndex) *queuedSource {
+// flight is left to finish on its own goroutine. mine is the names the scans
+// are for; nil reads everyone's runs, and everyone starts as SetEveryone(true).
+func startQueuedSource(ctx context.Context, lc *localcfg.Config, repo string, mine []string, everyone bool, index *projectJobIndex) *queuedSource {
 	sc := newQueuedScanner(lc, repo)
-	sc.index = index
-	return runQueuedSource(ctx, sc)
+	sc.index, sc.mine = index, mine
+	return runQueuedSource(ctx, sc, everyone)
 }
 
 // runQueuedSource polls sc on its own goroutine until ctx ends, then closes
 // it.
-func runQueuedSource(ctx context.Context, sc *queuedScanner) *queuedSource {
-	qs := &queuedSource{sc: sc}
+func runQueuedSource(ctx context.Context, sc *queuedScanner, everyone bool) *queuedSource {
+	qs := &queuedSource{sc: sc, names: sc.mine, everyone: everyone, wake: make(chan struct{}, 1)}
 	qs.wg.Add(1)
 	go func() {
 		defer qs.wg.Done()
@@ -839,6 +899,8 @@ func runQueuedSource(ctx context.Context, sc *queuedScanner) *queuedSource {
 				t.Stop()
 				return
 			case <-t.C:
+			case <-qs.wake:
+				t.Stop()
 			}
 		}
 	}()
@@ -849,7 +911,37 @@ func runQueuedSource(ctx context.Context, sc *queuedScanner) *queuedSource {
 // be done, or this never returns).
 func (qs *queuedSource) Wait() { qs.wg.Wait() }
 
+// SetEveryone chooses whose runs the scans read: everyone's, or those of the
+// names the source started with. The first scan for everyone starts at once.
+func (qs *queuedSource) SetEveryone(on bool) {
+	qs.mu.Lock()
+	defer qs.mu.Unlock()
+	qs.everyone = on
+	if on && !qs.full {
+		select {
+		case qs.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Loading says everyone's runs were asked for and no scan has read them yet.
+func (qs *queuedSource) Loading() bool {
+	qs.mu.Lock()
+	defer qs.mu.Unlock()
+	return qs.everyone && !qs.full
+}
+
 func (qs *queuedSource) refresh(ctx context.Context) {
+	qs.mu.Lock()
+	full := qs.everyone || len(qs.names) == 0
+	qs.mu.Unlock()
+	if qs.sc != nil {
+		qs.sc.mine = qs.names
+		if full {
+			qs.sc.mine = nil
+		}
+	}
 	scan := qs.scan
 	if scan == nil {
 		scan = qs.sc.scan
@@ -865,6 +957,7 @@ func (qs *queuedSource) refresh(ctx context.Context) {
 	qs.mu.Lock()
 	defer qs.mu.Unlock()
 	if err == nil {
+		qs.full = full
 		qs.rows, qs.finished, qs.facts, qs.note, qs.failures = rows, finished, facts, note, 0
 		return
 	}

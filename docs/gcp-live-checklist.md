@@ -29612,28 +29612,9 @@ echo "Check 1210 ready"
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1211: `fugaro watch` drops a declined Bitbucket pull request (the Bitbucket project you name, never `belong`; run by you; NOT RUN)
+## Check 1211: `fugaro watch` drops a declined Bitbucket pull request (WITHDRAWN)
 
-**Check 1211** is [`docs/fixes-after-0-41-0/`](fixes-after-0-41-0/implementation-plan.md) tasks **T5** and **T6**. It is **owner-run**, after the release and `fugaro update`, and **NOT RUN**.
-
-```bash
-# === Check 1211: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
-set -u
-[ -z "${CLAUDECODE:-}" ] || { echo "Check 1211 stopped: you run this, not a coding agent" >&2; exit 1; }
-command -v fugaro >/dev/null || { echo "Check 1211 stopped: no fugaro on PATH" >&2; exit 1; }
-fugaro config show 2>&1 | grep -qi belong && { echo "Check 1211 stopped: never belong" >&2; exit 1; }
-echo "Check 1211 ready"
-```
-
-**Setup.** A Bitbucket project with a pull request a run left ready.
-
-1. Decline that pull request in Bitbucket, then run `fugaro watch`. **FACT:** within a minute the pull request leaves "Ready for your review". **The failure is the declined pull request still listed after a minute.**
-
-**Passes when:** step 1 passes. **Fails when:** it fails.
-
-**Restore.** Nothing was written.
-
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**Check 1211** was [`docs/fixes-after-0-41-0/`](fixes-after-0-41-0/implementation-plan.md) tasks **T5** and **T6**. It was **NOT RUN** and is **withdrawn**: `watch` lists no ready pull requests since #7547, so there is nothing to drop.
 
 ## Check 1212: the final verify reuses the agent's verify (a repository you name, never `belong`; run by you; NOT RUN)
 

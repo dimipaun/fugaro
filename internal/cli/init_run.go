@@ -64,6 +64,9 @@ type initRun struct {
 	// verifierDerived is set where this run wrote verifier_accounts into the
 	// config itself (#5928).
 	verifierDerived bool
+	// copiesOwed is set where this run published the repo settings and not
+	// every repository's copy of them.
+	copiesOwed bool
 	// projects is this run's one Bitbucket project lookup (bbProjects).
 	projects *bbProjects
 

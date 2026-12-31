@@ -22,7 +22,7 @@ func overdueFrame(t *testing.T, now time.Time, ascii bool, rows ...RunRow) strin
 	v := View{Now: now, Day: "2026-11-24", Mode: "enforce", Conn: Connection{Kind: ConnLive},
 		Repos: []RepoBlock{{Slug: "acme-app", Name: "acme/app", Finished: rows}}}
 	var b strings.Builder
-	if err := RenderPlain(&b, "p", v, nil, PlainOptions{ASCII: ascii}); err != nil {
+	if err := RenderPlain(&b, "p", v, PlainOptions{ASCII: ascii}); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()
