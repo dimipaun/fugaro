@@ -1385,7 +1385,11 @@ func (d *doc) clearFlow(op string, path []string, match func(*yaml.Node) bool) (
 	if err != nil {
 		return nil, err
 	}
-	return splice(d.src, colon+1, end, nil), nil
+	var gap []byte
+	if end < len(d.src) && d.src[end] == '#' {
+		gap = []byte(" ") // `key:#` would read as a longer key
+	}
+	return splice(d.src, colon+1, end, gap), nil
 }
 
 // keyColon returns the offset of the `:` that ends the key of an entry, which is

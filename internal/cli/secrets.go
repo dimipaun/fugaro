@@ -1852,7 +1852,7 @@ func projectWideRefusal(lc *localcfg.Config, name string) error {
 		return providerConventionRefusal(p, name)
 	}
 	if config.RepoLevelSecret(name) {
-		return userErr("%s is not stored: your local config has no entry for it; list the repositories a workflow secret serves in workflow_secrets.%s.allow_data_to",
+		return userErr("%s is not stored: add workflow_secrets.%s.allow_data_to to your local config, or a providers entry if it is a model provider's key",
 			pluginwire.Printable(name), pluginwire.Printable(name))
 	}
 	return userErr("%s has no project-wide meaning: only a reserved secret (%s), a model provider's key, or a named Claude account's token is stored project-wide",

@@ -2463,6 +2463,7 @@ func TestClearFlowKeepsEverythingButTheValue(t *testing.T) {
 		{"a mapping", "# above\na: { b: [x, \"#y\"] } # after\n\nc: 1\n", []string{"a"}, "# above\na: # after\n\nc: 1\n"},
 		{"a nested sequence", "a:\n  # above\n  b: [x]  # after\n  c: 1\n", []string{"a", "b"}, "a:\n  # above\n  b:  # after\n  c: 1\n"},
 		{"an empty sequence", "a: [] # after\n", []string{"a"}, "a: # after\n"},
+		{"a comment against the bracket", "a: []# after\n", []string{"a"}, "a: # after\n"},
 		{"a block sequence", "a:\n  - x\n", []string{"a"}, "a:\n  - x\n"},
 		{"an absent key", "a: 1\n", []string{"b"}, "a: 1\n"},
 	} {

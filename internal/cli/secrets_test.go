@@ -2139,7 +2139,7 @@ func TestSecretsSetRefusesAWorkflowSecretWithoutAnEntry(t *testing.T) {
 	cmd.SetErr(&errOut)
 	cmd.SetArgs([]string{"secrets", "set", "npm-token", "--project-wide"})
 	err := cmd.Execute()
-	want := "npm-token is not stored: your local config has no entry for it; list the repositories a workflow secret serves in workflow_secrets.npm-token.allow_data_to"
+	want := "npm-token is not stored: add workflow_secrets.npm-token.allow_data_to to your local config, or a providers entry if it is a model provider's key"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want the sentence %q", err, want)
 	}

@@ -733,20 +733,27 @@ func TestSecretsAllowKeepsAFlowEntrysCommentsAndProxy(t *testing.T) {
 	}
 }
 
-// A list written across lines cannot be cleared in place, and is still written.
-func TestSecretsAllowRewritesAFlowListAcrossLines(t *testing.T) {
-	secretsRmFugaro(t)
-	secretsFixture(t)
-	projectSecretFixture(t, "project_secrets:\n  bitbucket-token:\n    allow_data_to: [acme/app,\n      acme/api]\n    proxy: false\n")
-	path := os.Getenv("FUGARO_CONFIG")
-	noTerminal(t)
+// These cannot be cleared in place, and are still written.
+func TestSecretsAllowRewritesAFlowListItCannotClear(t *testing.T) {
+	for name, shape := range map[string]string{
+		"across lines": "project_secrets:\n  bitbucket-token:\n    allow_data_to: [acme/app,\n      acme/api]\n    proxy: false\n",
+		"explicit key": "project_secrets:\n  ? bitbucket-token\n  : { allow_data_to: [acme/app, acme/api], proxy: false }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			secretsRmFugaro(t)
+			secretsFixture(t)
+			projectSecretFixture(t, shape)
+			path := os.Getenv("FUGARO_CONFIG")
+			noTerminal(t)
 
-	if out, _, err := execute(t, "secrets", "allow", "bitbucket-token", "acme/web"); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	entry := secretsPolicyEntry(t, path, "bitbucket-token")
-	if !slices.Equal(entry.AllowDataTo, []string{"acme/app", "acme/api", "acme/web"}) || entry.Proxy == nil || *entry.Proxy {
-		t.Errorf("entry = %+v", entry)
+			if out, _, err := execute(t, "secrets", "allow", "bitbucket-token", "acme/web"); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			entry := secretsPolicyEntry(t, path, "bitbucket-token")
+			if !slices.Equal(entry.AllowDataTo, []string{"acme/app", "acme/api", "acme/web"}) || entry.Proxy == nil || *entry.Proxy {
+				t.Errorf("entry = %+v", entry)
+			}
+		})
 	}
 }
 
