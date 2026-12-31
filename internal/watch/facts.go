@@ -49,7 +49,8 @@ type JobRef struct {
 // every run it lists — live ones included. All of them are stamped onto the
 // rows a frame draws by MergeFacts. None is in the RTDB registry entry a live
 // row is built from: nothing writes a job there, and a launcher-writable field
-// would not be trustworthy if something did. Resumes comes from the same scan
+// would not be trustworthy if something did (its requestedBy is only a stand-in
+// until the task is read). Resumes comes from the same scan
 // and the run's task rather than its launch.json, and PausesOf is what reads
 // it.
 type RunFacts struct {
@@ -69,6 +70,9 @@ type RunFacts struct {
 	// sanitises it with Field (runview.Join): one launch.json must read the
 	// same in both documents, cap included.
 	LaunchedBy string
+	// RequestedBy is who the run's task says asked for it. It outranks the
+	// registry entry, which names the account that started the job.
+	RequestedBy string
 	// PlanTask is the plan task the run's launch.json recorded (task.Spec's
 	// PlanTask, at fugaro run --plan-task): the display-only join hint the
 	// console matches a run to a node of a plan's graph by (console
@@ -137,6 +141,9 @@ func MergeFacts(v View, facts Facts) View {
 				}
 				rows[j].Job = clean(f.Job)
 				rows[j].LaunchedBy = safetext.Field(f.LaunchedBy)
+				if f.RequestedBy != "" {
+					rows[j].Requester = clean(f.RequestedBy)
+				}
 				rows[j].Engine = clean(f.Engine)
 				rows[j].PlanTask = ""
 				if task.PlanTaskProblem(f.PlanTask) == "" {

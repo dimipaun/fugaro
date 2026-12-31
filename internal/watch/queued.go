@@ -75,7 +75,7 @@ func queuedRow(q QueuedRun, now time.Time) RunRow {
 		// detail prints it, where an empty string would be a blank line rather
 		// than the "-" the rest of the row shows.
 		Mode: "-", From: "-", Source: "-",
-		Recipe: clean(q.Recipe), Workflow: clean(q.Workflow), RequestedBy: clean(q.RequestedBy),
+		Recipe: clean(q.Recipe), Workflow: clean(q.Workflow), RequestedBy: clean(q.RequestedBy), Requester: clean(q.RequestedBy),
 		LaunchedBy: safetext.Field(q.LaunchedBy),
 		Age:        age, HasAge: true,
 		// Queued is set whatever the verdict: this row came from the runs

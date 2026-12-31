@@ -50,7 +50,7 @@ func TestWatchReadsYesterdayForTheDriftLine(t *testing.T) {
 	}
 
 	// The plain frame draws the same line, off the same two days.
-	out, _, err = execute(t, "watch", "--once", "--no-pr-state")
+	out, _, err = execute(t, "watch", "--once")
 	if err != nil {
 		t.Fatal(err)
 	}
