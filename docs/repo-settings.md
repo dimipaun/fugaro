@@ -414,8 +414,8 @@ fugaro config env rm REGISTRY_USERNAME --template maven-library
 
 - **Order, later wins.** The image's `ENV`, the project's `env:`, the template's `env:`, a declared secret. An empty value sets the variable to empty.
 - **Clash with a secret.** A template that has one name in both `env:` and its own `secrets:` (or a publication's) is refused. Between levels the secret wins, and the plain value is dropped from that workflow.
-- **Names and values.** A name follows a secret's rules: upper-case and not reserved. A value is text; a URL with a login in it is refused. Values are readable by anyone who can read the repo settings, so a password goes in `secrets:`.
-- **Where to set it.** Not in a repository's `fugaro.yaml`, which is refused. A hand edit needs `--executable-changes` (§8), because a value can decide where a password is sent; `fugaro config env` needs no flag, and an agent's session may only run its `ls`.
+- **Names and values.** A name follows a secret's rules: upper-case and not reserved. A value is text. A login does not belong in a URL here; one that is recognised is refused. Values are readable by anyone who can read the repo settings, so a password goes in `secrets:`.
+- **Where to set it.** Not in a repository's `fugaro.yaml`, which is refused. A hand edit needs `--executable-changes` (§8), because a value can decide where a password is sent; `fugaro config env` needs no flag. Its `add`, `set` and `rm` need a managed project, and an agent's session may only run `ls`.
 - **Before adding one.** Upgrade every CLI, run `fugaro update` and let every job image rebuild: an older CLI or image refuses the key.
 
 ### Merge rules
