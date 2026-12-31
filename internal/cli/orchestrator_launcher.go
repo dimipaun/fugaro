@@ -844,6 +844,10 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 			err = held
 		}
 	}()
+	ctx, err = l.clearHold(ctx, spec.Repo, spec.PlanTask, runID)
+	if err != nil {
+		return "", repoLaunchRefusal(spec, tagLaunchError(err))
+	}
 	// The brief is built before anything else of the launch, and for an item
 	// that came from a GitHub issue that means the ticket is read back and
 	// checked against the body the item was approved with (briefFor, B9,
@@ -946,6 +950,19 @@ func tagLaunchError(err error) error {
 		return orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.ErrServiceUnreachable, err)
 	}
 	return err
+}
+
+// clearHold is the launch's context once no hold refuses it. It comes before any
+// read through the credentials service, whose outage would hide the hold.
+func (l *orchestratorLauncher) clearHold(ctx context.Context, repo, planTask, runID string) (context.Context, error) {
+	slug, err := l.env.repoSlug(repo, checkoutOf(ctx, repo))
+	if err != nil {
+		return ctx, err
+	}
+	if err := l.env.holdGateNewRun(ctx, slug, &task.Spec{RunID: runID, PlanTask: planTask, Repo: repo}); err != nil {
+		return ctx, err
+	}
+	return withHoldClear(ctx, slug), nil
 }
 
 // errRunLaunched is a run that already went: there is nothing to start.

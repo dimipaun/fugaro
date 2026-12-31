@@ -51,8 +51,17 @@ func resumeTask(ts *task.Spec, rec *runstore.Record, pausedID, runID string) tas
 // has its launch: nothing is left to do. A launch still in flight is a
 // *launchGoing.
 func prepareResume(ctx context.Context, env *cloudEnv, slug, paused string, ts *task.Spec, rec *runstore.Record, resumeAt, now time.Time, warn io.Writer) (next task.Spec, started bool, err error) {
-	if err := env.holdGate(ctx, slug); err != nil {
-		return next, false, err
+	if held := env.holdGate(ctx, slug); held != nil {
+		// A resume that already started is still named, and nothing is indexed for
+		// one that has not.
+		e, err := runstore.ReadResumeIndex(ctx, env.bucket.Bucket, slug, paused)
+		if err != nil || e == nil {
+			return next, false, held
+		}
+		if going, err := resumerGoing(ctx, runstore.Open(env.bucket.Bucket, slug, e.Resumer), paused); err != nil || !going {
+			return next, false, held
+		}
+		return resumeTask(ts, rec, paused, e.Resumer), true, nil
 	}
 	run, err := pauseResumer(ctx, env, slug, paused, resumeAt, now)
 	if err != nil {
@@ -60,11 +69,8 @@ func prepareResume(ctx context.Context, env *cloudEnv, slug, paused string, ts *
 	}
 	next = resumeTask(ts, rec, paused, run)
 	s := runstore.Open(env.bucket.Bucket, slug, run)
-	// A task this release cannot use may be a newer one's, and its run going.
-	if have, err := s.ReadTask(ctx); taskUnusable(err) || err == nil && have.RunID == run && have.Resumes == paused {
-		if going, err := readResumerStarted(ctx, s); err != nil || going {
-			return next, going, err
-		}
+	if going, err := resumerGoing(ctx, s, paused); err != nil || going {
+		return next, going, err
 	}
 	// Read before anything is asked for: a second ask would only wait for this
 	// launch, or on the ticket route take its ticket away.
@@ -90,6 +96,16 @@ func prepareResume(ctx context.Context, env *cloudEnv, slug, paused string, ts *
 	// createTask keeps a stored task, and its list may be the job's own writing.
 	next.KnownFailures = fresh
 	return next, false, restampKnownFailures(ctx, env, s, &next, warn)
+}
+
+// resumerGoing reports whether the run of s resumes paused and has started.
+func resumerGoing(ctx context.Context, s *runstore.Store, paused string) (bool, error) {
+	// A task this release cannot use may be a newer one's, and its run going.
+	have, err := s.ReadTask(ctx)
+	if !taskUnusable(err) && (err != nil || have.RunID != s.RunID() || have.Resumes != paused) {
+		return false, nil
+	}
+	return readResumerStarted(ctx, s)
 }
 
 // resumeTaskErr is err, or the way out where the task it is about is one only a

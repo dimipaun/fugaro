@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
 
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -36,6 +38,10 @@ const troubleshootTierEvidence = "evidence"
 // caller reaches the offline path with it, which prints the evidence and exits
 // non-zero (D1608).
 func troubleshootDeclineCloud(reason error) string {
+	// A hold's own line is already as long as a message may be.
+	if held := new(*orchestrator.LaunchHeld); errors.As(reason, held) && (*held).By == launchHoldBy {
+		return oneLine(reason.Error())
+	}
 	return "the cloud diagnosis is not available: " + oneLine(reason.Error()) + ". The evidence follows."
 }
 

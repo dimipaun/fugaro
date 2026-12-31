@@ -96,6 +96,9 @@ func TestHoldLineIsClipped(t *testing.T) {
 	env := fileEnv(t, f.cloudFixture)
 	err := env.holdGateOf(context.Background(), appSlug, "acme/"+strings.Repeat("a", 90))
 	wantHeld(t, err, "new runs of acme/aaa")
+	if line := troubleshootDeclineCloud(err); line != err.Error() {
+		t.Errorf("troubleshoot prints %q, want the hold's own line: a frame passes 140 characters", line)
+	}
 
 	f.db.Set(budget.PathHoldRepo(appSlug), map[string]any{"on": true})
 	if err := env.holdGateOf(context.Background(), appSlug, ""); err == nil || err.Error() != "new runs of this repository are on hold" {
@@ -241,6 +244,46 @@ func TestHoldRefusesTheOrchestrator(t *testing.T) {
 		wantHeld(t, err, holdSays)
 		wantNothing(t, f.cloudFixture, before)
 	})
+	t.Run("before anything is asked", func(t *testing.T) {
+		f, l, req := followUpFixture(t)
+		setHold(f.db, budget.PathHoldGlobal, time.Time{})
+		before, reads := bucketFiles(t, f.cloudFixture), 0
+		prev := readRepoConfigAtRef
+		readRepoConfigAtRef = func(context.Context, *cloudEnv, string, string) ([]byte, error) {
+			reads++
+			return nil, remote(errors.New("503"))
+		}
+		t.Cleanup(func() { readRepoConfigAtRef = prev })
+		issue, unread, item := spec, req, req.Item
+		issue.External = "github:acme/app#12"
+		unread.Spec.PR = 8 // a chain that cannot be resolved
+		item.Repo, item.RunID = "acme/app", rootID
+		ladder := &orchestratorLadderLauncher{base: l.base}
+		for name, launch := range map[string]func() error{
+			"launch":               func() error { _, err := l.base.Launch(ctx, spec, runID); return err },
+			"launch of an issue":   func() error { _, err := l.base.Launch(ctx, issue, runID); return err },
+			"follow-up":            func() error { return l.LaunchFollowUp(ctx, req) },
+			"unreadable follow-up": func() error { return l.LaunchFollowUp(ctx, unread) },
+			"ladder review": func() error {
+				return ladder.LaunchLadder(ctx, orchestrator.LadderRequest{Item: item, RunID: fuID, Recipe: reviewOnlyRecipe})
+			},
+			"ladder rebase": func() error {
+				return ladder.LaunchLadder(ctx, orchestrator.LadderRequest{Item: item, RunID: fuID, Recipe: orchestrator.RecipeRebase})
+			},
+			"ladder judge": func() error {
+				return ladder.LaunchLadder(ctx, orchestrator.LadderRequest{Item: item, RunID: fuID, Recipe: orchestrator.RecipeMergeJudge})
+			},
+		} {
+			err := launch()
+			if !errors.As(err, new(*orchestrator.LaunchHeld)) || !strings.Contains(err.Error(), holdSays) || errors.Is(err, orchestrator.ErrFollowUpRefused) || orchestrator.ErrKind(err).Dependency != "" {
+				t.Errorf("%s: %v, want the hold", name, err)
+			}
+		}
+		if reads != 0 {
+			t.Errorf("held launches read the repository's file %d times", reads)
+		}
+		wantNothing(t, f.cloudFixture, before)
+	})
 	t.Run("a launched run is still reported", func(t *testing.T) {
 		f := newLauncherFixture(t)
 		l := f.launcher(t)
@@ -309,6 +352,46 @@ func TestHoldRefusesAResume(t *testing.T) {
 	}
 }
 
+func TestHoldNamesAResumeThatStarted(t *testing.T) {
+	const paused, resumer = "20261206-000100-abcd", "20261206-000200-8677"
+	t.Run("started", func(t *testing.T) {
+		r := newResumeRig(t)
+		pausedRunDue(t, r.f, paused, time.Now().UTC().Add(-time.Minute))
+		if _, errOut, err := execute(t, "resume", paused); err != nil {
+			t.Fatalf("%v\n%s", err, errOut)
+		}
+		want, _, err := execute(t, "resume", paused)
+		if err != nil || !strings.Contains(want, "was already resumed as") {
+			t.Fatalf("%q, %v", want, err)
+		}
+		setHold(r.f.ledgerDB, budget.PathHoldGlobal, time.Time{})
+		files, calls := bucketFiles(t, r.f), r.calls
+		if got, _, err := execute(t, "resume", paused); err != nil || got != want {
+			t.Errorf("under a hold: %q, %v, want %q", got, err, want)
+		}
+		if after := bucketFiles(t, r.f); !slices.Equal(files, after) || r.calls != calls || len(r.f.run.Executions()) != 1 {
+			t.Errorf("a repeated resume did something: %v, want %v", after, files)
+		}
+	})
+	t.Run("indexed, never launched", func(t *testing.T) {
+		r := newResumeRig(t)
+		pausedRunDue(t, r.f, paused, time.Now().UTC().Add(-time.Minute))
+		b, err := blob.OpenBucket(context.Background(), r.f.bucket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer b.Close()
+		if err := runstore.PutResumeIndex(context.Background(), b, runstore.ResumeIndexEntry{Slug: appSlug, PausedRun: paused, Resumer: resumer, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		setHold(r.f.ledgerDB, budget.PathHoldGlobal, time.Time{})
+		files := bucketFiles(t, r.f)
+		_, _, err = execute(t, "resume", paused)
+		wantHeld(t, err, holdSays)
+		wantNothing(t, r.f, files)
+	})
+}
+
 // holdReads counts the reads of the holds, and fails them where fail is set.
 type holdReads struct {
 	n    atomic.Int32
@@ -337,7 +420,7 @@ func TestHoldUnreadableIsAnOutage(t *testing.T) {
 	(&holdReads{fail: true}).use(t)
 	before := bucketFiles(t, f.cloudFixture)
 	_, _, err := runBudget(t)
-	if ExitCode(err) != ExitRemoteError || !strings.Contains(err.Error(), "whether new runs are on hold could not be read") || utf8.RuneCountInString(err.Error()) > 140 {
+	if ExitCode(err) != ExitRemoteError || !strings.HasPrefix(err.Error(), "whether new runs are on hold could not be read: ") || utf8.RuneCountInString(err.Error()) > 140 {
 		t.Fatalf("exit %d, err = %v", ExitCode(err), err)
 	}
 	if k := orchestrator.ErrKind(err); k.Dependency != orchestrator.DepDatabase || k.Kind != orchestrator.FailureInfrastructure {

@@ -57,7 +57,7 @@ func (e *cloudEnv) holdGateOf(ctx context.Context, slug, repo string) error {
 	}
 	holds, err := budget.ReadHolds(ctx, db, slug)
 	if err != nil {
-		line := safetext.Clip("nothing started: whether new runs are on hold could not be read: "+oneLine(err.Error()), maxHoldLine)
+		line := safetext.Clip("whether new runs are on hold could not be read: "+oneLine(err.Error()), maxHoldLine)
 		return orchestrator.TagDep(orchestrator.DepDatabase, remote(redactedError{err, line}))
 	}
 	now := budgetNow()
