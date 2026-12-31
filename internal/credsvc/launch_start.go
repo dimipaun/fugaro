@@ -145,18 +145,7 @@ func (s *Server) startLaunch(ctx context.Context, w http.ResponseWriter, ask lau
 	}
 	marks := s.cfg.Identity.Store.(LaunchMarks)
 	if held {
-		// A launch accepted before the hold is a run in progress, and the CLI
-		// drops its claim on any refusal but `launched`.
-		m, _, found, err := marks.GetLaunchMark(ctx, ask.Request.Slug, ask.Request.Run)
-		switch {
-		case err != nil:
-			s.log.Error("credsvc: the launch mark of a held launch could not be read", "error", err)
-			s.refuseLaunchUnavailable(ctx, w, who)
-		case found && launchMarkExit(&m, who, s.now()) == exitLaunched:
-			s.refuseLaunch(ctx, w, who, StatusRequestRefused, identitywire.LaunchLaunched)
-		default:
-			s.refuseLaunch(ctx, w, who, StatusUnavailable, identitywire.LaunchHeld)
-		}
+		s.refuseHeldStart(ctx, w, ask, marks)
 		return
 	}
 
@@ -171,6 +160,33 @@ func (s *Server) startLaunch(ctx context.Context, w http.ResponseWriter, ask lau
 		return
 	}
 	l.run(ctx, w)
+}
+
+// refuseHeldStart answers a start that a hold stops, and writes nothing. A launch
+// accepted before the hold is a run in progress, and the CLI drops its claim on
+// `launch_held`, so only a run with no mark is told that nothing started. A mark
+// this caller could take over is a launch whose answer was lost: its run may be
+// going, which only a claimed or registered record settles.
+func (s *Server) refuseHeldStart(ctx context.Context, w http.ResponseWriter, ask launchedAsk, marks LaunchMarks) {
+	slug, run, who := ask.Request.Slug, ask.Request.Run, ask.Caller.Account
+	m, _, marked, err := marks.GetLaunchMark(ctx, slug, run)
+	launched := marked && launchMarkExit(&m, who, s.now()) == exitLaunched
+	if err == nil && marked && !launched {
+		var rec identitywire.Record
+		rec, _, err = s.cfg.Identity.Store.Get(ctx, slug, run)
+		launched = rec.Claimed.Account != "" || rec.JobID != ""
+	}
+	switch {
+	case err != nil:
+		s.log.Error("credsvc: a held launch's mark or record could not be read", "error", err)
+		s.refuseLaunchUnavailable(ctx, w, who)
+	case launched:
+		s.refuseLaunch(ctx, w, who, StatusRequestRefused, identitywire.LaunchLaunched)
+	case marked:
+		s.refuseLaunchUnknown(ctx, w, who)
+	default:
+		s.refuseLaunch(ctx, w, who, StatusUnavailable, identitywire.LaunchHeld)
+	}
 }
 
 // claim creates the mark, or takes over a relaunchable one of this caller
@@ -358,8 +374,7 @@ func (l *launchRun) launchFailed(ctx context.Context, w http.ResponseWriter, err
 	s.log.Error("credsvc: the platform did not start a launch", "error", strings.ReplaceAll(err.Error(), ticket, "[redacted]"))
 	if !errors.Is(err, backend.ErrRejected) {
 		l.settle(ctx, launchAmbiguous)
-		s.writeLaunchLine(ctx, who, ErrorStateUnavailable, "the launch's outcome is unknown")
-		s.refuse(w, StatusUnavailable, identitywire.LaunchUnknown, "the credentials service could not tell whether the launch started; run fugaro run --retry")
+		s.refuseLaunchUnknown(ctx, w, who)
 		return
 	}
 	l.settle(ctx, "")
@@ -372,6 +387,13 @@ func (l *launchRun) launchFailed(ctx context.Context, w http.ResponseWriter, err
 	default:
 		s.refuseLaunch(ctx, w, who, StatusRequestRefused, identitywire.LaunchRejected)
 	}
+}
+
+// refuseLaunchUnknown answers a launch that may have started: the caller keeps
+// its claim.
+func (s *Server) refuseLaunchUnknown(ctx context.Context, w http.ResponseWriter, who string) {
+	s.writeLaunchLine(ctx, who, ErrorStateUnavailable, "the launch's outcome is unknown")
+	s.refuse(w, StatusUnavailable, identitywire.LaunchUnknown, "the credentials service could not tell whether the launch started; run fugaro run --retry")
 }
 
 // launchRecord mints the run's ticket in process, from the one read of the

@@ -3,12 +3,14 @@ package credsvc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -127,20 +129,6 @@ func TestHoldOfALaunchedRunSaysLaunched(t *testing.T) {
 		t.Errorf("the mark went from %+v to %+v over %d starts, want it unchanged and 1", before, after, len(r.be.launches()))
 	}
 
-	t.Run("this caller's ambiguous mark", func(t *testing.T) {
-		r := newLaunchRig(t)
-		r.served(t)
-		mark := launchMark{Caller: testLauncherAccount, State: launchAmbiguous, At: r.now, Nonce: "dead"}
-		if err := marksOf(t, r.store).CreateLaunchMark(context.Background(), r.slug, r.run, mark); err != nil {
-			t.Fatal(err)
-		}
-		before, _ := r.mark(t)
-		r.holds.global = true
-		r.answered(t, r.launcherToken(), r.ask(), StatusUnavailable, identitywire.LaunchHeld)
-		if after, _ := r.mark(t); after != before || len(r.be.launches()) != 0 {
-			t.Errorf("the mark went from %+v to %+v over %d starts, want it unchanged and none", before, after, len(r.be.launches()))
-		}
-	})
 	t.Run("no mark", func(t *testing.T) {
 		r := newLaunchRig(t)
 		r.served(t)
@@ -162,6 +150,56 @@ func TestHoldOfALaunchedRunSaysLaunched(t *testing.T) {
 			t.Error("a held launch started a job")
 		}
 	})
+}
+
+// A mark this caller could take over is a launch whose answer was lost: its run
+// may be going, so a held start of it never says that nothing started.
+func TestHoldOfAnUnansweredLaunch(t *testing.T) {
+	ambiguous := func(r *launchRig) launchMark {
+		return launchMark{Caller: testLauncherAccount, State: launchAmbiguous, At: r.now, Nonce: "dead"}
+	}
+	pastLease := func(r *launchRig) launchMark {
+		return launchMark{Caller: testLauncherAccount, State: launchStarting, At: r.now.Add(-launchMarkLease - time.Second), Nonce: "dead"}
+	}
+	claimed := func(rec *identitywire.Record) { rec.Claimed.Account = testJobSA }
+	for _, tc := range []struct {
+		name   string
+		mark   func(*launchRig) launchMark
+		record any
+		status int
+		code   string
+	}{
+		{"ambiguous, claimed", ambiguous, claimed, StatusRequestRefused, identitywire.LaunchLaunched},
+		{"past its lease, claimed", pastLease, claimed, StatusRequestRefused, identitywire.LaunchLaunched},
+		{"ambiguous, registered", ambiguous, func(rec *identitywire.Record) { rec.JobID = testJobID }, StatusRequestRefused, identitywire.LaunchLaunched},
+		{"ambiguous, unclaimed", ambiguous, func(*identitywire.Record) {}, StatusUnavailable, identitywire.LaunchUnknown},
+		{"ambiguous, no record", ambiguous, nil, StatusUnavailable, identitywire.LaunchUnknown},
+		{"ambiguous, unreadable record", ambiguous, "stray", StatusUnavailable, ErrorStateUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newLaunchRig(t)
+			r.served(t)
+			if err := marksOf(t, r.store).CreateLaunchMark(context.Background(), r.slug, r.run, tc.mark(r)); err != nil {
+				t.Fatal(err)
+			}
+			switch rec := tc.record.(type) {
+			case func(*identitywire.Record):
+				full := identitywire.Record{Caller: testLauncherAccount, Class: identitywire.ClassPerson, At: r.now,
+					Claims: token.Claims{Slug: r.slug, Run: r.run, Repo: testRepo}}
+				rec(&full)
+				r.db.Set(identitywire.PathRecord(r.slug, r.run), full)
+			case string:
+				r.db.Set(identitywire.PathRecord(r.slug, r.run), rec)
+			}
+			before, _ := r.mark(t)
+			node := fmt.Sprint(r.db.Value(identitywire.PathRecord(r.slug, r.run)))
+			r.holds.global = true
+			r.answered(t, r.launcherToken(), r.ask(), tc.status, tc.code)
+			if after, _ := r.mark(t); after != before || len(r.be.launches()) != 0 || fmt.Sprint(r.db.Value(identitywire.PathRecord(r.slug, r.run))) != node {
+				t.Errorf("the mark went from %+v to %+v over %d starts, or the record changed", before, after, len(r.be.launches()))
+			}
+		})
+	}
 }
 
 // A service wired with no hold reader refuses as an outage.
