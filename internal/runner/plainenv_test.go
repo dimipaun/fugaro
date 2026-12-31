@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,6 +39,9 @@ func TestPlainEnvReachesTheRun(t *testing.T) {
 		"build: sh build.sh", `build: 'echo "$REGISTRY_URL $REGISTRY_USERNAME" > `+built+`'`, 1) +
 		"preflight:\n  - 'echo \"$REGISTRY_URL\" > " + flown + "'\n"
 	h := newHarness(t, layeredRepo, layerSpec(layer))
+	// Run takes Deps by value: spare capacity makes the runner's appends to its
+	// own environment land in an array this test can read.
+	h.deps.Env = slices.Grow(h.deps.Env, 32)
 	var agentSaw string
 	rec, err := h.run(t,
 		func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
@@ -60,7 +64,7 @@ func TestPlainEnvReachesTheRun(t *testing.T) {
 	if got := fileText(t, flown); got != plainURL {
 		t.Errorf("preflight saw %q", got)
 	}
-	if got := envValue(h.deps.Env, "REGISTRY_URL"); got != "" {
+	if got := envValue(h.deps.Env[:cap(h.deps.Env)], "REGISTRY_URL"); got != "" {
 		t.Errorf("the runner's own environment holds %q", got)
 	}
 }
