@@ -87,9 +87,9 @@ const (
 
 // Builds do not wait: the step's call is one round trip to the installation's
 // own service plus one to the metadata server, and a build that has not been
-// answered in this long is a build whose clone is not starting. Nothing is
-// retried — a refusal is the service's decision and asking again answers the
-// same thing (the contract's rule 9).
+// answered in this long is a build whose clone is not starting. A refusal is not
+// retried: it is the service's decision and asking again answers the same thing
+// (the contract's rule 9). The one wait is mintRetrying's.
 const (
 	buildTokenCallTimeout = 60 * time.Second
 	// maxBuildTokenAnswerBytes bounds the answer this step reads. The answer is
@@ -97,6 +97,39 @@ const (
 	// is not this contract's.
 	maxBuildTokenAnswerBytes = 8 << 10
 )
+
+// buildTokenRetryFor and buildTokenRetryEvery bound mintRetrying. `fugaro
+// update` submits a build before it publishes the policy, and the service it
+// deploys next is what can read that policy; the wait covers the apply between
+// them. They are variables so a test does not wait it out.
+var buildTokenRetryFor, buildTokenRetryEvery = 10 * time.Minute, 10 * time.Second
+
+// errServiceReplaced marks a failed call the replacement of the credentials
+// service explains: it could not be reached, or it predates the policy.
+type errServiceReplaced struct{ error }
+
+// mintRetrying is Mint, asked again while the service is being replaced. The
+// request is the same one each time, so the wait widens nothing, and any other
+// refusal — the kill switch among them — ends it at once.
+func mintRetrying(ctx context.Context, c buildtoken.Client, req buildtoken.Request, w io.Writer) (buildtoken.Response, error) {
+	deadline := time.Now().Add(buildTokenRetryFor)
+	for said := false; ; {
+		resp, err := c.Mint(ctx, req)
+		var replaced errServiceReplaced
+		if err == nil || !errors.As(err, &replaced) || !time.Now().Add(buildTokenRetryEvery).Before(deadline) {
+			return resp, err
+		}
+		if !said {
+			said = true
+			fmt.Fprintf(w, "fugaro: waiting up to %s for the credentials service: an update may be replacing it\n", buildTokenRetryFor)
+		}
+		select {
+		case <-ctx.Done():
+			return resp, err
+		case <-time.After(buildTokenRetryEvery):
+		}
+	}
+}
 
 // buildTokenClient is the shipped client: the service's address, held to the
 // shape an identity token may be sent to, and the client the call is made with.
@@ -205,7 +238,7 @@ func (c buildTokenClient) Mint(ctx context.Context, req buildtoken.Request) (bui
 		// The body sent carries no credential — it names an entry, a build and
 		// repositories — and the answer does not exist yet, so nothing of one
 		// can be in this reason.
-		return buildtoken.Response{}, fmt.Errorf("the credentials service could not be reached at %s", c.url)
+		return buildtoken.Response{}, errServiceReplaced{fmt.Errorf("the credentials service could not be reached at %s", c.url)}
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBuildTokenAnswerBytes+1))
@@ -215,9 +248,9 @@ func (c buildTokenClient) Mint(ctx context.Context, req buildtoken.Request) (bui
 	if len(data) > maxBuildTokenAnswerBytes {
 		return buildtoken.Response{}, errors.New("the credentials service's answer is larger than this call's")
 	}
-	// The refusal is the service's decision and asking it again would answer
-	// the same thing, so the build stops here rather than retrying or falling
-	// back to a credential of its own (rule 9). Its sentence is passed on: it
+	// The refusal is the service's decision, so the build never falls back to a
+	// credential of its own (rule 9); only a policy the service cannot read yet
+	// is worth asking about again (mintRetrying). Its sentence is passed on: it
 	// names the repository or the field that was refused, which is what the
 	// operator reading this build's log needs, and it is held to one printable
 	// line by the reader that reads it.
@@ -245,6 +278,9 @@ func buildTokenRefusal(serviceURL string, status int, body []byte) error {
 		msg := fmt.Sprintf("the installation's credentials service refused the entry's credential (%s, %d)", oneLine(e.Error), status)
 		if e.Message != "" {
 			msg += ": " + oneLine(e.Message)
+		}
+		if e.Message == credsvc.BuildPolicyUnread {
+			return errServiceReplaced{errors.New(msg)}
 		}
 		return errors.New(msg)
 	}

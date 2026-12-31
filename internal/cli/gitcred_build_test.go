@@ -11,6 +11,7 @@ package cli
 // these are the ones a mutation can remove without a happy path noticing.
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -432,5 +433,126 @@ func buildCallRequest(provider string) buildtoken.Request {
 	return buildtoken.Request{
 		Entry: "tools", BuildID: buildE2EBuildID, Provider: provider,
 		Repositories: []string{"acme/app", "acme/lib"}, TTLSeconds: 900,
+	}
+}
+
+// buildCallService is a credentials service answering each request with the next
+// of answers, the last one repeating. An answer of status 0 drops the
+// connection, which is a service the step cannot reach.
+type buildCallAnswer struct {
+	status int
+	body   string
+}
+
+func policyUnreadAnswer() buildCallAnswer {
+	return buildCallAnswer{http.StatusServiceUnavailable, `{"error":"` + credsvc.ErrorStateUnavailable + `","message":"` + credsvc.BuildPolicyUnread + `"}`}
+}
+
+func tokenAnswer() buildCallAnswer {
+	return buildCallAnswer{http.StatusOK, `{"token":{"token":"answer-token-not-a-real-credential","user":"x-access-token","host":"github.com","expires_at":"2099-01-01T00:00:00Z"}}`}
+}
+
+func buildCallService(t *testing.T, answers ...buildCallAnswer) (buildtoken.Client, func() int) {
+	t.Helper()
+	var mu sync.Mutex
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		a := answers[min(calls, len(answers)-1)]
+		calls++
+		mu.Unlock()
+		if a.status == 0 {
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(a.status)
+		_, _ = io.WriteString(w, a.body)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv(envCredentialsServiceURL, srv.URL)
+	t.Setenv(gitCredAppIDEnv, catalogBuildAppID)
+	buildCallMetadata(t)
+	prevFor, prevEvery := buildTokenRetryFor, buildTokenRetryEvery
+	buildTokenRetryFor, buildTokenRetryEvery = 5*time.Second, time.Millisecond
+	t.Cleanup(func() { buildTokenRetryFor, buildTokenRetryEvery = prevFor, prevEvery })
+	client, err := newBuildTokenClient(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client, func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls
+	}
+}
+
+// TestBuildCredentialWaitsOutThePolicy: a build submitted before the update
+// publishes the policy can ask while the deployed service still predates it.
+// The step waits for the service's replacement, and says so once.
+func TestBuildCredentialWaitsOutThePolicy(t *testing.T) {
+	client, calls := buildCallService(t, policyUnreadAnswer(), policyUnreadAnswer(), tokenAnswer())
+	var out bytes.Buffer
+	resp, err := mintRetrying(t.Context(), client, buildCallRequest(gitprov.KindGitHub), &out)
+	if err != nil || resp.Token == nil {
+		t.Fatalf("the step answered %+v, %v, want the token the service gave once it could read the policy", resp, err)
+	}
+	if calls() != 3 {
+		t.Errorf("the service was asked %d times, want 3", calls())
+	}
+	if got := strings.Count(out.String(), "\n"); got != 1 {
+		t.Errorf("the wait printed %d lines, want one:\n%s", got, out.String())
+	}
+}
+
+// TestBuildCredentialWaitsOutAnUnreachableService: the replacement can drop a
+// connection too.
+func TestBuildCredentialWaitsOutAnUnreachableService(t *testing.T) {
+	client, _ := buildCallService(t, buildCallAnswer{}, buildCallAnswer{}, tokenAnswer())
+	resp, err := mintRetrying(t.Context(), client, buildCallRequest(gitprov.KindGitHub), io.Discard)
+	if err != nil || resp.Token == nil {
+		t.Fatalf("the step answered %+v, %v, want the token", resp, err)
+	}
+}
+
+// TestBuildCredentialGivesUp: the wait is bounded, and what it ends on is the
+// service's own reason.
+func TestBuildCredentialGivesUp(t *testing.T) {
+	client, calls := buildCallService(t, policyUnreadAnswer())
+	buildTokenRetryFor = 30 * time.Millisecond
+	_, err := mintRetrying(t.Context(), client, buildCallRequest(gitprov.KindGitHub), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), credsvc.BuildPolicyUnread) {
+		t.Errorf("the step ended with %v, want the service's reason", err)
+	}
+	if calls() < 2 {
+		t.Errorf("the service was asked %d times, want the wait to have asked again", calls())
+	}
+}
+
+// TestBuildCredentialNeverRetriesARefusal: the kill switch shares the policy
+// refusal's status and type, and waiting on it would be asking again for ten
+// minutes against a person's stop.
+func TestBuildCredentialNeverRetriesARefusal(t *testing.T) {
+	for name, a := range map[string]buildCallAnswer{
+		"kill switch": {http.StatusServiceUnavailable, `{"error":"` + credsvc.ErrorStateUnavailable + `","message":"the credentials service is stopped by the global kill switch"}`},
+		"bare 403":    {http.StatusForbidden, ""},
+		"bare 503":    {http.StatusServiceUnavailable, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, calls := buildCallService(t, a)
+			if _, err := mintRetrying(t.Context(), client, buildCallRequest(gitprov.KindGitHub), io.Discard); err == nil {
+				t.Error("the refusal was read as a credential")
+			}
+			if calls() != 1 {
+				t.Errorf("the service was asked %d times, want once", calls())
+			}
+		})
+	}
+}
+
+// TestBuildPolicyUnreadIsPinned: services already deployed send this sentence,
+// and the build step tells the wait from a refusal by it.
+func TestBuildPolicyUnreadIsPinned(t *testing.T) {
+	if want := "the project's policy could not be read, so the entry's repositories could not be read"; credsvc.BuildPolicyUnread != want {
+		t.Errorf("BuildPolicyUnread = %q, want %q", credsvc.BuildPolicyUnread, want)
 	}
 }

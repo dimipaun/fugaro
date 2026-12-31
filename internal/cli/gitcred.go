@@ -133,10 +133,10 @@ func runGitCredentialForEntry(cmd *cobra.Command, o gitCredentialOptions) error 
 	if err != nil {
 		return remote(err)
 	}
-	resp, err := client.Mint(cmd.Context(), buildtoken.Request{
+	resp, err := mintRetrying(cmd.Context(), client, buildtoken.Request{
 		Entry: o.entry, BuildID: o.buildID, Provider: o.provider,
 		Repositories: repos, TTLSeconds: o.ttlSeconds,
-	})
+	}, cmd.ErrOrStderr())
 	if err != nil {
 		// The service's refusal is passed on as it is, and it names the
 		// repository it refused rather than anything this step would widen to:

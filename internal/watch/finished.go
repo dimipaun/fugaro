@@ -41,7 +41,9 @@ type FinishedRun struct {
 	// LaunchedBy is who started the run, as its launch.json recorded it (""
 	// when there is no launch.json, or the one there recorded no launcher).
 	LaunchedBy string
-	FinishedAt time.Time
+	// RequestedBy is who asked for the run, as its task.json says.
+	RequestedBy string
+	FinishedAt  time.Time
 }
 
 // cleanURL is url made safe to show: only an https:// URL of at most 200
@@ -84,8 +86,8 @@ func finishedRow(f FinishedRun, now time.Time) RunRow {
 		Run: clean(f.Run), Slug: budget.Key(f.Slug), Title: dash(clean(f.Title)), Stage: clean(f.Status),
 		Round: "-", Verify: "-", Models: "-", Source: "-", Workflow: clean(f.Workflow),
 		Recipe:     clean(f.Recipe),
-		LaunchedBy: safetext.Field(f.LaunchedBy),
-		Age:        max(now.Sub(f.FinishedAt), 0), HasAge: true,
+		LaunchedBy: safetext.Field(f.LaunchedBy), Requester: clean(f.RequestedBy),
+		Age: max(now.Sub(f.FinishedAt), 0), HasAge: true,
 		Finished: true, Failed: isFailure(f.Status), Outcome: clean(f.Outcome),
 		PRURL: cleanURL(f.PRURL), PRNumber: f.PRNumber, StartedAt: f.FinishedAt.UnixMilli(),
 		Paused: f.Status == string(runstore.StatusPaused),

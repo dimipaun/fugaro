@@ -23,9 +23,9 @@ func (f *budgetFixture) writeFinishedResult(t *testing.T, slug, run, status, out
 }
 
 // --json carries a "finished" run and, when it is ready, the same row again
-// under "ready" (design generic-tool §10.1 and §10.3); --plain shows both
-// the finished table and the "Ready for your review" section.
-func TestWatchJSONAndPlainShowFinishedAndReady(t *testing.T) {
+// under "ready" (design generic-tool §10.1 and §10.3); the text frame shows
+// its finished row, with the pull request's link, and no ready list (#7547).
+func TestWatchReadyIsJSONOnly(t *testing.T) {
 	f := newBudgetFixture(t, "")
 	seedWatch(f, "mine")
 	// Two minutes, not ten: the default window a finished run stays listed for
@@ -65,16 +65,12 @@ func TestWatchJSONAndPlainShowFinishedAndReady(t *testing.T) {
 		t.Fatalf("ready = %+v", doc.Ready)
 	}
 
-	// --no-pr-state: this test is about the ready list's own rule, and the
-	// default would ask the developer's own gh about acme/app (a real
-	// command over a real network); the PR-state filter is tested on its own
-	// in watch_prstate_test.go.
-	plain, _, err := execute(t, "watch", "--once", "--plain", "--no-pr-state")
+	plain, _, err := execute(t, "watch", "--once", "--plain")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(plain, task.ShortRun(run)) || !strings.Contains(plain, "Ready for your review") || !strings.Contains(plain, "https://github.com/acme/app/pull/42") {
-		t.Fatalf("plain output missing the finished run or the review section:\n%s", plain)
+	if strings.Contains(plain, "Ready for") || !strings.Contains(plain, task.ShortRun(run)) || !strings.Contains(plain, "https://github.com/acme/app/pull/42") {
+		t.Fatalf("the ready list is drawn, or the finished row lost its link:\n%s", plain)
 	}
 }
 
@@ -145,33 +141,6 @@ func TestWatchDefaultWindowIsThreeMinutes(t *testing.T) {
 	}
 	if strings.Contains(plain, task.ShortRun(stale)) {
 		t.Fatalf("a run finished four minutes ago must have left the list:\n%s", plain)
-	}
-}
-
-// A ready PR stays in --plain's "Ready for your review" section even once
-// its own row has aged out of the default --keep (three minutes): the recency filter
-// bounds how much finished-run history the frame shows, not which PRs still
-// need a look (design generic-tool §10.1). This is the --plain counterpart
-// of TestReadyForReviewSurvivesTheFilter (the interactive screen).
-func TestWatchPlainReadySurvivesKeepFilter(t *testing.T) {
-	f := newBudgetFixture(t, "")
-	seedWatch(f, "mine")
-	run := runID(10*time.Hour, "f2ad")
-	f.writeTask(t, appSlug, run, "")
-	f.writeFinishedResult(t, appSlug, run, "succeeded", "ready", 7, "https://github.com/acme/app/pull/7", 10*time.Hour)
-
-	// --no-pr-state: without it the default would ask the developer's own gh
-	// about acme/app — a real command over a real network — and this test is
-	// about --keep, not about the PR-state filter (watch_prstate_test.go).
-	plain, _, err := execute(t, "watch", "--once", "--plain", "--no-pr-state")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(plain, "FINISHED") && strings.Contains(plain[:strings.Index(plain, "Ready for your review")], task.ShortRun(run)) {
-		t.Fatalf("the 10h-old row should have aged out of the regular finished table:\n%s", plain)
-	}
-	if !strings.Contains(plain, "Ready for your review (1)") || !strings.Contains(plain, "https://github.com/acme/app/pull/7") {
-		t.Fatalf("the ready PR must still be listed even though --keep (3m) hid its row:\n%s", plain)
 	}
 }
 

@@ -8,11 +8,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
-// RenderPlain shows a repository's finished runs (status, PR, age) and, at
-// the end, the "Ready for your review" section (design generic-tool §10.1
-// and §10.3): the same information the interactive screen shows, in the
-// non-interactive text frame.
-func TestRenderPlainShowsFinishedAndReady(t *testing.T) {
+// RenderPlain shows a repository's finished runs (status, PR, age), a ready one
+// with its pull request's link, and lists it nowhere else (#7547).
+func TestRenderPlainShowsFinished(t *testing.T) {
 	v := View{Repos: []RepoBlock{{Slug: "a", Name: "acme/app"}}}
 	v = MergeFinished(v, Config{}, []FinishedRun{
 		{Run: "r-ready", Slug: "a", Title: "Fix the bug", Status: "succeeded", Outcome: "ready",
@@ -20,47 +18,18 @@ func TestRenderPlainShowsFinishedAndReady(t *testing.T) {
 		{Run: "r-failed", Slug: "a", Title: "Half-done", Status: "failed", FinishedAt: t0.Add(-2 * time.Hour)},
 	}, t0)
 	var b strings.Builder
-	if err := RenderPlain(&b, "aurora", v, ReadyRowsOf(v), PlainOptions{}); err != nil {
+	if err := RenderPlain(&b, "aurora", v, PlainOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	got := b.String()
 	short := func(id string) string { return task.ShortRun(id) } // the frame's own form of a run id
-	for _, want := range []string{short("r-ready"), "READY FOR REVIEW", short("r-failed"), "FAILED", "Ready for your review (1)", "https://github.com/acme/app/pull/7", "Fix the bug"} {
+	for _, want := range []string{short("r-ready"), "READY FOR REVIEW", short("r-failed"), "FAILED", "https://github.com/acme/app/pull/7"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q:\n%s", want, got)
 		}
 	}
-	// Only the ready run appears in the review section, not the failure.
-	section := got[strings.Index(got, "Ready for your review"):]
-	if strings.Contains(section, short("r-failed")) {
-		t.Fatalf("the failure must not be in the review section:\n%s", section)
-	}
-}
-
-// A ready PR stays in "Ready for your review" even once the recency filter
-// (or an empty v with no repositories left at all) has dropped its own
-// finished row from the table above: ready is resolved by the caller before
-// filtering (design generic-tool §10.1), and RenderPlain only draws the
-// resolved list it is given, never recomputing it from v.
-func TestRenderPlainReadySurvivesAFilteredView(t *testing.T) {
-	v := View{Repos: []RepoBlock{{Slug: "a", Name: "acme/app"}}}
-	v = MergeFinished(v, Config{}, []FinishedRun{
-		{Run: "r-ready", Slug: "a", Title: "Fix the bug", Status: "succeeded", Outcome: "ready",
-			PRURL: "https://github.com/acme/app/pull/7", PRNumber: 7, FinishedAt: t0.Add(-30 * time.Hour)},
-	}, t0)
-	ready := ReadyRowsOf(v) // resolved before the filter would hide the row
-	filtered, _ := Filter{Keep: 6 * time.Hour, KeepCount: 15, FailedKeep: 24 * time.Hour}.Apply(v, nil)
-	filtered = DropEmptyFinishedBlocks(filtered)
-	if len(filtered.Repos) != 0 {
-		t.Fatalf("the fixture should filter down to no repositories at all: %+v", filtered.Repos)
-	}
-	var b strings.Builder
-	if err := RenderPlain(&b, "aurora", filtered, ready, PlainOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	got := b.String()
-	if !strings.Contains(got, "Ready for your review (1)") || !strings.Contains(got, "https://github.com/acme/app/pull/7") {
-		t.Fatalf("a 30h-old ready PR must still be listed:\n%s", got)
+	if strings.Count(got, "https://github.com/acme/app/pull/7") != 1 {
+		t.Fatalf("the ready pull request is listed twice:\n%s", got)
 	}
 }
 
@@ -198,7 +167,7 @@ func TestRenderPlainWarnsAtEightyPercent(t *testing.T) {
 	}
 	plain := func(pct float64, ascii bool) string {
 		var b strings.Builder
-		if err := RenderPlain(&b, "aurora", view(pct), nil, PlainOptions{ASCII: ascii}); err != nil {
+		if err := RenderPlain(&b, "aurora", view(pct), PlainOptions{ASCII: ascii}); err != nil {
 			t.Fatal(err)
 		}
 		return b.String()

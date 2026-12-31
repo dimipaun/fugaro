@@ -14,9 +14,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // TestDocsDesignDocPinsTheHostOfThePRStateLookup is the review finding on the
@@ -28,31 +29,27 @@ import (
 // guarantees. A reader implementing from the spec would drop the host and
 // reintroduce exactly the confusion the fix removed.
 //
-// The check is the real argv rather than a literal: watch is run against a fake
-// gh over a github.com row, the repository gh was asked for is read out of it,
+// The check is the real argv rather than a literal: plan status is run against a
+// fake gh over a github.com pull request, the repository gh was asked for is read out of it,
 // and the doc has to name that same host in the same argument. So the doc and
 // the code cannot drift apart in either direction, and the host is not written
 // twice here for one of them to rot.
 func TestDocsDesignDocPinsTheHostOfThePRStateLookup(t *testing.T) {
-	// This test is about the argv gh was given, not about how fast a loaded
-	// machine can fork and exec it: it owns the lookup's budget (and the
-	// --once wait, which must outlast it) so a slow exec is never read as a
-	// lookup that answered nothing.
-	longPRStateBudget(t)
-	f := newBudgetFixture(t, "")
-	seedWatch(f, "mine")
-	run := runID(10*time.Minute, "ff01")
-	f.writeTask(t, appSlug, run, "")
-	f.writeFinishedResult(t, appSlug, run, "succeeded", "ready", 42, "https://github.com/acme/app/pull/42", 10*time.Minute)
-	calls := fakeWatchGH(t, "echo OPEN\n")
-
-	plain, _, err := execute(t, "watch", "--once", "--plain")
+	doc := readDoc(t, "docs/generic-tool/spec.md") // before the rig changes directory
+	f := planStatusRig(t, statusGraphOne)
+	seedPlanRun(t, f, runDay()+"-090000-aaaa", "plan/R", &runstore.Record{Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady,
+		PR: &runstore.PRRef{Number: 42, URL: "https://github.com/acme/app/pull/42"}})
+	calls := testutil.FakeCommand(t, "gh", "echo OPEN\n")
+	if out, _, err := execute(t, "plan", "status", "--json"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	logged, err := os.ReadFile(calls)
 	if err != nil {
 		t.Fatal(err)
 	}
-	argv := ghWatchCalls(t, calls)
+	argv := strings.Split(strings.TrimSpace(string(logged)), "\n")
 	if len(argv) != 1 {
-		t.Fatalf("calls = %v, want one lookup of the ready row\nframe:\n%s", argv, plain)
+		t.Fatalf("calls = %v, want one lookup of the ready row", argv)
 	}
 	repo := repoArgument(t, argv[0])
 	// The property the doc has to carry: the repository gh is asked for is
@@ -63,7 +60,6 @@ func TestDocsDesignDocPinsTheHostOfThePRStateLookup(t *testing.T) {
 		t.Fatalf("gh was asked for %q: the repository must carry its host (github.com/acme/app), not resolve against GH_HOST", repo)
 	}
 
-	doc := readDoc(t, "docs/generic-tool/spec.md")
 	line := docLine(doc, "gh pr view")
 	if line == "" {
 		t.Fatalf("the design doc no longer documents the gh call:\n%s", docLineish(doc))

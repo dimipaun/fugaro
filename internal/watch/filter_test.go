@@ -1,7 +1,9 @@
 package watch
 
 import (
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -328,5 +330,66 @@ func TestDropEmptyFinishedBlocksKeepsABlockWithSurvivingFinished(t *testing.T) {
 	got := DropEmptyFinishedBlocks(v)
 	if len(got.Repos) != 1 || len(got.Repos[0].Finished) != 1 {
 		t.Fatalf("got %+v, want the block kept for its surviving finished row", got.Repos)
+	}
+}
+
+// TestFilterMine: a person's rows are those launched under any of their names,
+// whatever the case, and a row nobody is named on is kept. A live row names its
+// launcher in the registry entry (Requester) before any launch.json is read.
+func TestFilterMine(t *testing.T) {
+	v := View{Repos: []RepoBlock{{Slug: "a", Runs: []RunRow{
+		{Run: "cfg", Requester: "Sam@Example.com"},
+		{Run: "login", LaunchedBy: "sam@corp.example"},
+		{Run: "nobody"},
+		{Run: "alex", Requester: "alex@example.com"},
+		{Run: "sam-elsewhere", LaunchedBy: "sam@other.example"},
+	}, Finished: []RunRow{
+		{Run: "fin-alex", LaunchedBy: "alex@example.com", Finished: true},
+		{Run: "fin-sam", Requester: "sam@example.com", Finished: true},
+	}}}}
+	f := RunFilter{Mine: []string{"sam@example.com", "sam@corp.example"}}
+	if f.Empty() {
+		t.Fatal("a filter with Mine reads as empty")
+	}
+	var got []string
+	for _, b := range FilterRuns(v, f).Repos {
+		for _, r := range append(append([]RunRow{}, b.Runs...), b.Finished...) {
+			got = append(got, r.Run)
+		}
+	}
+	if want := []string{"cfg", "login", "nobody", "fin-sam"}; !slices.Equal(got, want) {
+		t.Fatalf("kept %v, want %v", got, want)
+	}
+}
+
+func TestRunningCount(t *testing.T) {
+	alex, sam := "alex@example.com", "sam@example.com"
+	v := View{Repos: []RepoBlock{
+		{Slug: "a", Runs: []RunRow{{Requester: sam}, {Requester: alex}, {Requester: alex}, {Requester: alex, Queued: true}}},
+		{Slug: "b", Runs: []RunRow{{Requester: sam}, {Requester: alex}}, Finished: []RunRow{{LaunchedBy: alex, Finished: true}}},
+	}}
+	if running, others := RunningCount(v, []string{sam}); running != 5 || others != 3 {
+		t.Fatalf("RunningCount = %d, %d, want 5, 3", running, others)
+	}
+	if running, others := RunningCount(v, nil); running != 5 || others != 0 {
+		t.Fatalf("RunningCount with nobody known = %d, %d, want 5, 0", running, others)
+	}
+}
+
+// TestLiveRequesterStaysOutOfJSON: the screen reads a live run's launcher from
+// its registry entry, and the feed's documents do not change for it.
+func TestLiveRequesterStaysOutOfJSON(t *testing.T) {
+	s := NewState()
+	put(t, s, SrcAgents, "/", `{"r":{"a":{"repo":"r","requestedBy":"x@example.com","startedAt":1,"updatedAt":1}}}`, t0)
+	v := Build(s, t0, Config{})
+	if runs := v.Runs(); len(runs) != 1 || runs[0].Requester != "x@example.com" {
+		t.Fatalf("runs = %+v", runs)
+	}
+	doc, err := json.Marshal(BuildJSON("p", v))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(doc), "x@example.com") {
+		t.Fatalf("the requester reached the feed: %s", doc)
 	}
 }
