@@ -344,6 +344,8 @@ var doctorActionableInfoIDs = map[string]bool{
 	// held for good, whose one fix is `fugaro resume` — a launch, not a repair,
 	// so no part of the installation is wrong and this is never a failure.
 	"pause-overdue": true,
+	// A hold on new runs, which whoever set it lifts by a command.
+	holdCheckID: true,
 	// A pause that could not be read may be one of those.
 	"pause-unread": true,
 	// An unanswered breaker question holding the orchestrator, under an hour

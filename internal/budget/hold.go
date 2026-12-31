@@ -63,6 +63,28 @@ func (h Hold) Text(now time.Time) string {
 	return strings.Join(out, " ")
 }
 
+// HoldJSON is a hold as every JSON document spells it, times in RFC 3339 UTC.
+type HoldJSON struct {
+	By     string `json:"by,omitempty"`
+	At     string `json:"at,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	Until  string `json:"until,omitempty"`
+}
+
+// JSON is h for a document written at now, nil when it is not in force.
+func (h *Hold) JSON(now time.Time) *HoldJSON {
+	if h == nil || !h.InForce(now) {
+		return nil
+	}
+	stamp := func(ms int64) string {
+		if ms == 0 {
+			return ""
+		}
+		return time.UnixMilli(ms).UTC().Format(time.RFC3339)
+	}
+	return &HoldJSON{By: safetext.Strip(h.By), At: stamp(h.At), Reason: safetext.Strip(h.Reason), Until: stamp(h.Until)}
+}
+
 // Holds are the two holds a launch honours; nil is an absent node.
 type Holds struct{ Global, Repo *Hold }
 
@@ -123,9 +145,12 @@ type AllHolds struct {
 }
 
 // For is the pair a launch of slug honours.
-func (a AllHolds) For(slug string) Holds {
+func (a AllHolds) For(slug string) Holds { return a.ForKey(seg("slug", slug)) }
+
+// ForKey is For for a caller that has the database's key of the slug.
+func (a AllHolds) ForKey(key string) Holds {
 	h := Holds{Global: a.Global}
-	if r, ok := a.Repos[seg("slug", slug)]; ok {
+	if r, ok := a.Repos[key]; ok {
 		h.Repo = &r
 	}
 	return h
@@ -154,13 +179,22 @@ func ReadAllHolds(ctx context.Context, db KillGetter) (AllHolds, error) {
 	if err != nil || !found {
 		return AllHolds{}, err
 	}
+	return DecodeHolds(raw), nil
+}
+
+// DecodeHolds is the holds of a config/hold node already read, none for no
+// bytes.
+func DecodeHolds(raw json.RawMessage) AllHolds {
+	if len(raw) == 0 {
+		return AllHolds{}
+	}
 	var node struct {
 		Global *holdNode           `json:"global"`
 		Repos  map[string]holdNode `json:"repos"`
 	}
 	if json.Unmarshal(raw, &node) != nil {
 		h := unreadableHold()
-		return AllHolds{Global: &h}, nil
+		return AllHolds{Global: &h}
 	}
 	a := AllHolds{Repos: map[string]Hold{}}
 	if node.Global != nil {
@@ -169,7 +203,7 @@ func ReadAllHolds(ctx context.Context, db KillGetter) (AllHolds, error) {
 	for k, n := range node.Repos {
 		a.Repos[k] = n.Hold
 	}
-	return a, nil
+	return a
 }
 
 // SetHold writes h at path (PathHoldGlobal or PathHoldRepo), replacing what is

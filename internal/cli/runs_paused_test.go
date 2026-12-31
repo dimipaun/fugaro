@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -266,10 +267,8 @@ func TestRunsLsPauseUnderAHoldIsNotOverdue(t *testing.T) {
 
 	pausedNode(t, f, stuck, stuck, at.Add(time.Hour), false)
 	overdue("not due", false)
-	if n := reads.n.Load(); n != 0 {
-		t.Errorf("a listing with no late pause read the holds %d times", n)
-	}
 	pausedNode(t, f, stuck, stuck, at.Add(-2*time.Hour), false)
+	reads.n.Store(0)
 	overdue("no hold", true)
 	if n := reads.n.Load(); n != 1 {
 		t.Errorf("one listing read the holds %d times, want once", n)
@@ -331,4 +330,91 @@ func findRow(rows []runview.Row, id string) (runview.Row, bool) {
 		}
 	}
 	return runview.Row{}, false
+}
+
+func TestRunsLsShowsAHold(t *testing.T) {
+	reads := &holdReads{}
+	reads.use(t)
+	f := newCloudFixture(t)
+	run := wallRunIDAt(0, "164000", "5a5a")
+	seedRun(t, f, run, "", "someone@example.com", false)
+	ls := func(args ...string) string {
+		t.Helper()
+		out, _, err := execute(t, append([]string{"runs", "ls", "--since", "0"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	type doc struct {
+		Holds    []map[string]string `json:"holds"`
+		Warnings []string            `json:"warnings"`
+	}
+	lsJSON := func() (d doc) {
+		t.Helper()
+		out := ls("--json")
+		if err := json.Unmarshal([]byte(out), &d); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, `"holds"`) != (len(d.Holds) > 0) {
+			t.Errorf("no hold, and the document has the key:\n%s", out)
+		}
+		return d
+	}
+	if out := ls(); strings.Contains(out, "on hold") || len(lsJSON().Holds) != 0 {
+		t.Fatalf("no hold, and one is shown:\n%s", out)
+	}
+
+	setHold(f.ledgerDB, budget.PathHoldRepo("gh-acme-other"), time.Time{})
+	if out := ls(); strings.Contains(out, "on hold") || len(lsJSON().Holds) != 0 {
+		t.Errorf("the hold of a repository this listing does not list is shown:\n%s", out)
+	}
+	// --all asks the run index with no repository at all, which means every one.
+	if out, _, err := execute(t, "runs", "ls", "--all"); err != nil || !strings.Contains(out, "new runs of gh-acme-other are on hold: ") {
+		t.Errorf("--all does not show every repository's hold: %v\n%s", err, out)
+	}
+	setHold(f.ledgerDB, budget.PathHoldGlobal, lsNow().Add(time.Hour))
+	setHold(f.ledgerDB, budget.PathHoldRepo(appSlug), time.Time{})
+	out := ls()
+	project, repo := strings.Index(out, holdSays), strings.Index(out, `new runs of acme/app are on hold: "Upgrading" (dana, `)
+	if project < 0 || repo < project || strings.Index(out, "RUN ") < repo {
+		t.Errorf("want the project's hold, the repository's, then the table:\n%s", out)
+	}
+	d := lsJSON()
+	if len(d.Holds) != 2 || d.Holds[0]["scope"] != "project" || d.Holds[0]["slug"] != "" || d.Holds[0]["until"] == "" ||
+		d.Holds[1]["scope"] != "repo" || d.Holds[1]["slug"] != appSlug || d.Holds[1]["until"] != "" {
+		t.Fatalf("holds = %v", d.Holds)
+	}
+	for _, h := range d.Holds {
+		if h["by"] != "dana@example.com" || h["reason"] != "Upgrading" || !strings.HasSuffix(h["at"], "Z") {
+			t.Errorf("hold = %v", h)
+		}
+	}
+	if out := ls("--group-by", "failure_class"); !strings.Contains(out, holdSays) {
+		t.Errorf("a grouped listing shows no hold:\n%s", out)
+	}
+
+	reads.fail = true
+	if out := ls(); strings.Contains(out, "hold") || !strings.Contains(out, task.ShortRun(run)) {
+		t.Errorf("a failed read belongs in no table, and loses no row:\n%s", out)
+	}
+	d = lsJSON()
+	if len(d.Holds) != 0 || len(d.Warnings) != 1 || !strings.HasPrefix(d.Warnings[0], "note: whether new runs are on hold could not be read: ") || utf8.RuneCountInString(d.Warnings[0]) > 140 {
+		t.Errorf("holds %v, warnings %q", d.Holds, d.Warnings)
+	}
+}
+
+func TestRunsLsDegradedHasNoHolds(t *testing.T) {
+	f := newCloudFixture(t)
+	setHold(f.ledgerDB, budget.PathHoldGlobal, time.Time{})
+	f.noBudget(t)
+	for _, args := range [][]string{{"watch", "--once", "--json"}, {"runs", "ls", "--json"}} {
+		out, _, err := execute(t, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "hold") {
+			t.Errorf("%v names a hold with no database to hold one:\n%s", args, out)
+		}
+	}
 }

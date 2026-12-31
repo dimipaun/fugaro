@@ -523,3 +523,38 @@ func TestWatchOnceJSONOrchestrator(t *testing.T) {
 		}
 	}
 }
+
+// A hold with an end leaves the document at that end, though nothing in the
+// database changes then.
+func TestWatchStreamDropsAHoldThatEnds(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	seedWatch(f, "streamed")
+	f.db.Set(budget.PathHoldGlobal, map[string]any{"on": true, "until": time.Now().Add(3 * time.Second).UnixMilli()})
+	cmd := NewRootCmd()
+	out := &lockedBuf{}
+	cmd.SetOut(out)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"watch", "--json"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- cmd.ExecuteContext(ctx) }()
+	held := func() (first, last bool) {
+		docs := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		return strings.Contains(docs[0], `"hold"`), strings.Contains(docs[len(docs)-1], `"hold"`)
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if first, last := held(); first && !last {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if first, last := held(); !first || last {
+		t.Fatalf("held first %v, last %v; want a document with the hold and then one without:\n%s", first, last, out)
+	}
+}

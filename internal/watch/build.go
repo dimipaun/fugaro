@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -378,6 +379,8 @@ type View struct {
 	Conn    Connection
 	Project ProjectLine
 	Repos   []RepoBlock
+	// Holds is what stops new runs; whether one stands is asked at Now.
+	Holds budget.AllHolds
 	// Drift is the models whose reported cost has left the price table's band
 	// (R6), one entry per model however many repositories serve it, ordered
 	// by model name so a frame that repaints does not move. It is empty when
@@ -501,7 +504,11 @@ func Build(s *State, now time.Time, cfg Config) View {
 		Kill: s.kill(budget.PathKillGlobal[len("config/"):], now),
 	}
 
-	// Repositories: anything with an agent, a counter or a switch.
+	if raw, ok := s.Config.Get(budget.PathHold[len("config/"):]); ok {
+		v.Holds = budget.DecodeHolds(raw)
+	}
+
+	// Repositories: anything with an agent, a counter, a switch or a hold.
 	slugs := map[string]bool{}
 	for _, k := range s.Agents.Keys("/") {
 		slugs[k] = true
@@ -511,6 +518,11 @@ func Build(s *State, now time.Time, cfg Config) View {
 	}
 	for _, k := range s.Config.Keys("kill/repos") {
 		if s.kill("kill/repos/"+k, now).On { // an unreadable switch counts as on
+			slugs[k] = true
+		}
+	}
+	for k, h := range v.Holds.Repos {
+		if h.InForce(now) {
 			slugs[k] = true
 		}
 	}
@@ -564,6 +576,36 @@ func Build(s *State, now time.Time, cfg Config) View {
 	sort.SliceStable(v.Repos, func(i, j int) bool { return lessRepoBlock(v.Repos[i], v.Repos[j]) })
 	v.Drift = driftLines(s)
 	return v
+}
+
+// repoHold is the hold of the block's own repository, nil when none is in force.
+func (v View) repoHold(b RepoBlock) *budget.Hold {
+	if h := v.Holds.ForKey(b.Slug).Repo; h != nil && h.InForce(v.Now) {
+		return h
+	}
+	return nil
+}
+
+// HoldLines are the lines that say new runs are on hold, none when they are not.
+func (v View) HoldLines() []string {
+	var out []string
+	if h := v.Holds.Global; h != nil && h.InForce(v.Now) {
+		out = append(out, strings.TrimSpace("NEW RUNS ON HOLD "+h.Text(v.Now)))
+	}
+	var held []string
+	for _, b := range v.Repos {
+		if v.repoHold(b) != nil {
+			held = append(held, b.Name)
+		}
+	}
+	switch len(held) {
+	case 0:
+	case 1:
+		out = append(out, "1 repository on hold: "+held[0])
+	default:
+		out = append(out, fmt.Sprintf("%d repositories on hold", len(held)))
+	}
+	return out
 }
 
 // Runs is every live run of v as one ordered list with no repository

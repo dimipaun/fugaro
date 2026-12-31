@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -120,4 +121,51 @@ func TestDoctorLaunchProbeLinesAreShort(t *testing.T) {
 			t.Errorf("fix is %d characters: %q", n, c.Fix)
 		}
 	}
+}
+
+func TestDoctorProbeHeldIsNotAWarning(t *testing.T) {
+	c, _ := askLaunchRoute(t, http.StatusServiceUnavailable, wireErr(identitywire.LaunchHeld), nil)
+	if c.ID != "launch-route" || c.OK || c.Severity != "info" || c.Problem != "new runs are on hold" || c.blocksRuns == "" ||
+		strings.Contains(c.Fix, "update") || checksFail([]doctorCheck{c}, true) {
+		t.Errorf("held = %+v", c)
+	}
+}
+
+func TestDoctorHold(t *testing.T) {
+	_, db := doctorPolicyRig(t, doctorPolicy(nil), "repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n")
+	holds := func() (out []doctorCheck) {
+		t.Helper()
+		for _, c := range doctorJSON(t).Checks {
+			if c.ID == "hold" {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	if got := holds(); len(got) != 0 {
+		t.Fatalf("no hold, and doctor says %+v", got)
+	}
+	setHold(db, budget.PathHoldGlobal, time.Time{})
+	setHold(db, budget.PathHoldRepo(appSlug), time.Time{})
+	setHold(db, budget.PathHoldRepo("gh-acme-unlisted"), time.Time{})
+	got := holds()
+	if len(got) != 3 {
+		t.Fatalf("holds = %+v, want three", got)
+	}
+	for i, want := range []struct{ problem, fix string }{
+		{holdSays, "run `fugaro project hold --lift`"},
+		{`new runs of acme/app are on hold: "Upgrading" (dana, `, "run `fugaro project hold --lift --repo acme/app`"},
+		{`new runs of gh-acme-unlisted are on hold: `, "run `fugaro project hold --lift --repo`"},
+	} {
+		if c := got[i]; c.OK || c.Severity != "info" || !strings.HasPrefix(c.Problem, want.problem) || c.Fix != want.fix || len(c.Problem) > 140 {
+			t.Errorf("hold %d = %+v, want %+v", i, c, want)
+		}
+	}
+	if checksFail(got, true) {
+		t.Error("a hold fails doctor")
+	}
+	db.Set(budget.PathHoldRepo(appSlug), nil)
+	db.Set(budget.PathHoldRepo("gh-acme-unlisted"), nil)
+	out, _, _ := execute(t, "doctor", "--dir", t.TempDir())
+	says(t, out, holdSays, "fugaro project hold --lift")
 }

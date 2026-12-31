@@ -2324,6 +2324,25 @@ func doctorBudgetStopsChecks(ctx context.Context, sel localcfg.Selection, lc *lo
 		Fix:     "run `fugaro update` in your own terminal: it prints this list before it changes anything, rewrites what it can, and each line names the file, the node or the model that answers it"}}
 }
 
+// holdCheckID is doctor's line for each hold on new runs. A person set it, so it
+// is info; its fix is what they run when they are done.
+const holdCheckID = "hold"
+
+// doctorHoldChecks is silent where the holds cannot be read, as doctorPauseChecks is.
+func doctorHoldChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
+	all, err := launchHolds(ctx, lc)
+	if err != nil {
+		return nil
+	}
+	var checks []doctorCheck
+	now := budgetNow()
+	for _, h := range holdsInForce(lc, all, now) {
+		checks = append(checks, doctorCheck{ID: holdCheckID, Severity: "info",
+			Problem: h.line(now), Fix: "run `" + holdLiftFor(lc, h.slug) + "`"})
+	}
+	return checks
+}
+
 // pauseOverdueCheckID is doctor's line about a pause nothing came back to: a
 // chain suspended past its resume instant with no run resuming it, which is the
 // state fifteen paused runs sat in on 2026-12-06 with no orchestrator running

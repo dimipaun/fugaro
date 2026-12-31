@@ -28,6 +28,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -261,6 +262,9 @@ type lsDoc struct {
 	// phone refuses a key it does not know, so a block printed by a listing
 	// that never grouped would break the app's degraded screen (F14, D1458).
 	Groups []lsGroup `json:"groups,omitempty"`
+	// Holds are the holds on new runs of the listed repositories; omitempty for
+	// Groups' reason.
+	Holds []lsHold `json:"holds,omitempty"`
 	// Report is --report's block; omitempty for Groups' reason.
 	Report *lsReport `json:"report,omitempty"`
 	// IndexComplete and FoldedThrough are the run index's own two facts about
@@ -279,6 +283,44 @@ type lsDoc struct {
 	FoldedThrough *time.Time `json:"folded_through,omitempty"`
 	// Warnings are the lines a human listing prints before its table.
 	Warnings []string `json:"warnings"`
+}
+
+// lsHold is one hold, with whether it is the "project"'s or a "repo"'s.
+type lsHold struct {
+	Scope string `json:"scope"`
+	Slug  string `json:"slug,omitempty"`
+	budget.HoldJSON
+}
+
+// lsHolds is one read of the holds for one listing: its pauses' clock, and the
+// holds in force on the repositories it lists.
+type lsHolds struct {
+	holdClock
+	shown []scopedHold
+}
+
+// readLsHolds takes the slugs as the run index does: none is every repository.
+func readLsHolds(ctx context.Context, lc *localcfg.Config, slugs []string, now time.Time) (h lsHolds) {
+	h.holds, h.err = launchHolds(ctx, lc)
+	for _, s := range holdsInForce(lc, h.holds, now) {
+		if s.scope == "project" || len(slugs) == 0 || slices.Contains(slugs, s.slug) {
+			h.shown = append(h.shown, s)
+		}
+	}
+	return h
+}
+
+func (h lsHolds) print(w io.Writer, now time.Time) {
+	for _, s := range h.shown {
+		fmt.Fprintln(w, s.line(now))
+	}
+}
+
+func (h lsHolds) doc(now time.Time) (out []lsHold) {
+	for _, s := range h.shown {
+		out = append(out, lsHold{s.scope, safetext.Strip(s.slug), *s.hold.JSON(now)})
+	}
+	return out
 }
 
 // newRunsCmd is "fugaro runs": ls lists the runs, and stats aggregates them
@@ -592,14 +634,21 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 				warns = append(append([]string{}, warnings...), "note: whether a breaker is holding the orchestrator could not be read: "+cause)
 			}
 		}
+		var holds lsHolds
+		if !o.stream {
+			holds = readLsHolds(ctx, env.lc, f.slugs, now)
+		}
+		if holds.err != nil && o.asJSON {
+			warns = append(slices.Clip(warns), safetext.Clip("note: whether new runs are on hold could not be read: "+oneLine(holds.err.Error()), maxHoldLine))
+		}
 		if o.report {
-			err = printReportDoc(out, env.lc.Name, read, warns, o.batch, o.since, o.asJSON)
+			err = printReportDoc(out, env.lc.Name, read, warns, holds, now, o.batch, o.since, o.asJSON)
 		} else if o.stream {
 			err = streamRows(out, read.page, read.index)
 		} else if o.groupBy != "" {
-			err = printGroupsWithTotals(out, env.lc.Name, read.page, read.tot, warns, lsHoldClock(ctx, env.lc, read.page, o.asJSON), now, o.asJSON)
+			err = printGroupsWithTotals(out, env.lc.Name, read.page, read.tot, warns, holds, now, o.asJSON)
 		} else {
-			err = printRowsWithTotals(out, env.lc.Name, read.page, read.tot, read.index, warns, lsHoldClock(ctx, env.lc, read.page, o.asJSON), now, o.asJSON)
+			err = printRowsWithTotals(out, env.lc.Name, read.page, read.tot, read.index, warns, holds, now, o.asJSON)
 		}
 		if err != nil {
 			return err
@@ -2125,7 +2174,7 @@ func allSettled(rows []runview.Row) bool {
 // totals are the rows' own; a caller printing a page of a wider listing hands
 // that listing's totals to printRowsWithTotals instead.
 func printRows(w io.Writer, project string, rows []runview.Row, warnings []string, now time.Time, asJSON bool) error {
-	return printRowsWithTotals(w, project, rows, runview.Sum(rows), nil, warnings, holdClock{}, now, asJSON)
+	return printRowsWithTotals(w, project, rows, runview.Sum(rows), nil, warnings, lsHolds{}, now, asJSON)
 }
 
 // printRowsWithTotals is printRows with the totals given rather than summed
@@ -2133,7 +2182,7 @@ func printRows(w io.Writer, project string, rows []runview.Row, warnings []strin
 // (D818), so the number beside a page is never the page's own. index is what
 // the listing read about the run index, and is nil for a listing the window
 // answered (lsIndexState).
-func printRowsWithTotals(w io.Writer, project string, rows []runview.Row, tot runview.Totals, index *lsIndexState, warnings []string, holds holdClock, now time.Time, asJSON bool) error {
+func printRowsWithTotals(w io.Writer, project string, rows []runview.Row, tot runview.Totals, index *lsIndexState, warnings []string, holds lsHolds, now time.Time, asJSON bool) error {
 	return printDoc(w, project, rows, tot, nil, index, warnings, holds, now, asJSON)
 }
 
@@ -2143,7 +2192,7 @@ func printRowsWithTotals(w io.Writer, project string, rows []runview.Row, tot ru
 // the only caller that hands groups to printDoc, and the only thing --group-by
 // changes about a listing. Its read is the window's, so it has no index state
 // to print: a grouped listing is one the index does not answer (indexListing).
-func printGroupsWithTotals(w io.Writer, project string, rows []runview.Row, tot runview.Totals, warnings []string, holds holdClock, now time.Time, asJSON bool) error {
+func printGroupsWithTotals(w io.Writer, project string, rows []runview.Row, tot runview.Totals, warnings []string, holds lsHolds, now time.Time, asJSON bool) error {
 	return printDoc(w, project, rows, tot, groupRows(rows), nil, warnings, holds, now, asJSON)
 }
 
@@ -2152,9 +2201,9 @@ func printGroupsWithTotals(w io.Writer, project string, rows []runview.Row, tot 
 // them, and index -- nil unless the rows came from the run index -- as the two
 // fields saying what the index said of itself, and one line above the table
 // while it is still building (D3215).
-func printDoc(w io.Writer, project string, rows []runview.Row, tot runview.Totals, groups []lsGroup, index *lsIndexState, warnings []string, holds holdClock, now time.Time, asJSON bool) error {
+func printDoc(w io.Writer, project string, rows []runview.Row, tot runview.Totals, groups []lsGroup, index *lsIndexState, warnings []string, holds lsHolds, now time.Time, asJSON bool) error {
 	if asJSON {
-		doc := lsDoc{Project: project, Runs: rows, Totals: tot, Groups: groups, Warnings: warnings}
+		doc := lsDoc{Project: project, Runs: rows, Totals: tot, Groups: groups, Holds: holds.doc(now), Warnings: warnings}
 		if index != nil {
 			complete := index.complete
 			doc.IndexComplete, doc.FoldedThrough = &complete, index.foldedThrough
@@ -2169,6 +2218,7 @@ func printDoc(w io.Writer, project string, rows []runview.Row, tot runview.Total
 	if index != nil && !index.complete {
 		fmt.Fprintln(w, lsIndexBuildingLine(index))
 	}
+	holds.print(w, now)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	showRecipe := slices.ContainsFunc(rows, func(r runview.Row) bool { return r.Recipe != "" && r.Recipe != recipe.DefaultName })
 	showLayer := slices.ContainsFunc(rows, func(r runview.Row) bool { return r.ProjectLayer != nil })
@@ -2513,15 +2563,6 @@ func pauseCell(r runview.Row, clearSince time.Time) string {
 func pauseOverdueUnresumed(r runview.Row, clearSince time.Time) bool {
 	return r.Status == string(runstore.StatusPaused) && r.ResumeAt != nil &&
 		r.ResumedBy == "" && lsNow().Sub(laterOf(*r.ResumeAt, clearSince)) > pauseOverdue
-}
-
-// lsHoldClock is the holds a table of rows needs, read only where a pause in it
-// would be called overdue.
-func lsHoldClock(ctx context.Context, lc *localcfg.Config, rows []runview.Row, asJSON bool) (h holdClock) {
-	if !asJSON && slices.ContainsFunc(rows, func(r runview.Row) bool { return pauseOverdueUnresumed(r, time.Time{}) }) {
-		h.holds, h.err = launchHolds(ctx, lc)
-	}
-	return h
 }
 
 // count of paths the record holds, and "N/M" when the record was truncated at

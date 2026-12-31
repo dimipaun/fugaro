@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,7 +31,7 @@ func launchOnHold(err error) error {
 // isLaunchHold reports whether a hold on new runs is what refused err.
 func isLaunchHold(err error) bool {
 	var held *orchestrator.LaunchHeld
-	return errors.As(err, &held) && held.By == launchHoldBy
+	return errors.As(err, &held) && held.NewRuns
 }
 
 // launchHolds is every hold of lc's project, none where it has no database.
@@ -62,6 +64,54 @@ func (h holdClock) clearSince(slug string, now time.Time) time.Time {
 		return budget.Holds{Global: h.holds.Global}.ClearSince(now)
 	}
 	return h.holds.For(slug).ClearSince(now)
+}
+
+// scopedHold is one hold in force. slug and repo are a repository hold's; repo is
+// "" where this machine's config does not list it.
+type scopedHold struct {
+	scope, slug, repo string
+	hold              budget.Hold
+}
+
+// holdsInForce is every hold of a in force at now, the project's first.
+func holdsInForce(lc *localcfg.Config, a budget.AllHolds, now time.Time) []scopedHold {
+	var out []scopedHold
+	if a.Global != nil && a.Global.InForce(now) {
+		out = append(out, scopedHold{scope: "project", hold: *a.Global})
+	}
+	for _, k := range slices.Sorted(maps.Keys(a.Repos)) {
+		if h := a.Repos[k]; h.InForce(now) {
+			slug, err := budget.Unkey(k)
+			if err != nil {
+				slug = k
+			}
+			repo, _ := diagnoseRepoName(lc, slug)
+			out = append(out, scopedHold{"repo", slug, repo, h})
+		}
+	}
+	return out
+}
+
+// line says the hold in one line a person reads.
+func (h scopedHold) line(now time.Time) string {
+	what := "new runs"
+	if h.scope == "repo" {
+		what += " of " + cmp.Or(safetext.Strip(h.repo), safetext.Strip(h.slug), "this repository")
+	}
+	return safetext.Clip(strings.TrimSuffix(what+" are on hold: "+h.hold.Text(now), ": "), maxHoldLine)
+}
+
+// holdLiftFor is the command that lifts the hold of slug's repository, or the
+// project's when slug is "". One this machine's config does not list is lifted
+// from its own checkout.
+func holdLiftFor(lc *localcfg.Config, slug string) string {
+	if slug == "" {
+		return holdLiftCommand("")
+	}
+	if repo, ok := diagnoseRepoName(lc, slug); ok {
+		return holdLiftCommand(repo)
+	}
+	return holdLiftCommand("") + " --repo"
 }
 
 // heldByService is the same refusal when only the service saw the hold.
@@ -105,12 +155,7 @@ func (e *cloudEnv) holdGateOf(ctx context.Context, slug, repo string) error {
 	if h == nil {
 		return nil
 	}
-	what := "new runs"
-	if scope == "repo" {
-		what += " of " + cmp.Or(safetext.Strip(repo), "this repository")
-	}
-	line := strings.TrimSuffix(what+" are on hold: "+h.Text(now), ": ")
-	return launchOnHold(errors.New(safetext.Clip(line, maxHoldLine)))
+	return launchOnHold(errors.New(scopedHold{scope: scope, repo: repo, hold: *h}.line(now)))
 }
 
 // holdGateNewRun is holdGateOf for a caller whose run may have launched already:

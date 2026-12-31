@@ -67,6 +67,7 @@ var doctorShorts = map[string]doctorShort{
 	// stays at the fact the states share.
 	"policy-rules-skew": {"the deployed budget rules are older than the generation this Fugaro deploys.", ""},
 	"policy-vs-jobs":    {"the jobs run an image older than this Fugaro, so they do not read a published policy.", ""},
+	holdCheckID:         {"new runs are on hold.", ""},
 	"installation":      {"no Fugaro installation is configured.", "run `fugaro setup`"},
 	"fugaro-yaml":       {"this checkout's fugaro.yaml is not valid.", "run `fugaro validate`"},
 	"gcp-project-line":  {"this checkout's fugaro.yaml has no gcp_project: line, so a run cannot tell its project.", ""},
@@ -347,6 +348,7 @@ var doctorProjectUpdateIDs = []string{"policy-rules-skew"}
 // census and for `--json`.
 var doctorOwnTitleIDs = map[string]bool{
 	"credentials-service-deployed": true,
+	holdCheckID:                    true,
 	"pause-overdue":                true,
 	"pause-unread":                 true,
 	"repo-bound-jobs":              true,
@@ -361,6 +363,7 @@ var doctorOwnCommandIDs = []string{
 	"orchestrator-unit",
 	"orchestrator-daemon",
 	"orchestrator-breaker",
+	holdCheckID,
 	"pause-overdue",
 	"reviews-due",
 	"run-index-incomplete",

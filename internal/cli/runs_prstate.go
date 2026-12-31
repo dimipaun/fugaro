@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/watch"
 )
 
 // The five words for the state of a pull request: the four the owner defined
@@ -621,14 +622,11 @@ func pauseNode(ctx context.Context, db *rtdb.Client, slug, run string, warn func
 		why: node.Why, reason: node.Reason}, true
 }
 
-// pauseOverdue is how long past its resume instant a pause may stand before this
-// CLI calls it overdue: the grace a tick of the resident orchestrator may take,
-// with room for the clock difference between the launcher that minted the
-// resumed run's id and the service that computed the instant. Past it, a pause
+// pauseOverdue is watch's own grace, so no two surfaces disagree. Past it, a pause
 // nothing resumed is the defect `fugaro resume` exists for (contract-pause
 // "Resuming", D3186 revisited), and it is what `doctor`, `update` and
 // `runs ls` name.
-const pauseOverdue = 15 * time.Minute
+const pauseOverdue = watch.PauseOverdue
 
 // overduePause is one pause standing past its time with nothing resuming it: the
 // repository, the run that suspended itself, and the instant its resume was due
@@ -655,6 +653,10 @@ type pauseCounts struct {
 	// (credentialsClaimGate).
 	unstarted int
 	overdue   []overduePause
+	// heldScope is the scope ("project" or "repo") of a hold that keeps a due
+	// pause the phase-2 gate waits for from resuming, "" for none; heldSlug is
+	// the repository of a "repo" one.
+	heldScope, heldSlug string
 	// unread is one read that left a pause out of the figures, nil for none.
 	unread error
 	// holderUnread is one failed read of the run a pause was granted to, nil for
@@ -972,6 +974,14 @@ func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn fu
 			holds := unstarted == "" && !hold.stranded && !(now.Sub(at) > pauseOverdue && hold.updateFirst)
 			if !holds {
 				fig.unstarted++
+			} else if h, scope := clock.holds.For(j.slug).InForce(now); h != nil {
+				slug := ""
+				if scope == "repo" {
+					slug = j.slug
+				}
+				if fig.heldScope == "" || slug < fig.heldSlug {
+					fig.heldScope, fig.heldSlug = scope, slug
+				}
 			}
 			if overdue {
 				fig.overdue = append(fig.overdue, overduePause{slug: j.slug, run: j.run, at: at,

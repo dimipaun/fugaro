@@ -129,10 +129,25 @@ func MergePaused(v View, p Pauses) View {
 	return v
 }
 
-// overdueLine names a paused row whose resume is due and that nothing resumed,
-// with the command that resumes it; "" for any other row. watch only reads.
-func overdueLine(f RunRow, now time.Time, ending, warn string) string {
-	if !f.Paused || f.ResumedBy != "" || f.ResumeAt <= 0 || now.IsZero() || now.UnixMilli() < f.ResumeAt {
+// PauseOverdue is how long past its resume instant a pause may stand before any
+// surface calls it overdue: the grace a tick of the resident orchestrator may
+// take, with room for the clock difference between the launcher that minted the
+// resumed run's id and the service that computed the instant.
+const PauseOverdue = 15 * time.Minute
+
+// overdueLine names a paused row that is overdue and that nothing resumed, with
+// the command that resumes it; "" for any other row. clearSince is when the last
+// hold on it ended, now while one stands: a hold refuses that command. watch
+// only reads.
+func overdueLine(f RunRow, now, clearSince time.Time, ending, warn string) string {
+	if !f.Paused || f.ResumedBy != "" || f.ResumeAt <= 0 || now.IsZero() {
+		return ""
+	}
+	due := time.UnixMilli(f.ResumeAt)
+	if clearSince.After(due) {
+		due = clearSince
+	}
+	if now.Sub(due) <= PauseOverdue {
 		return ""
 	}
 	return fmt.Sprintf("%s %s is past its resume time: run `fugaro resume %s`", warn, ending, ending)

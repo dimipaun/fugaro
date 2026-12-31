@@ -619,6 +619,7 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 	var lastFacts watch.Facts
 	var lastPauses watch.Pauses
 	var lastOrch string
+	var lastHolds []string
 	var lastPR uint64
 	dirty := false
 	for {
@@ -685,6 +686,10 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 		}
 		if !last.IsZero() && v.Conn.Kind != lastConn {
 			dirty = true
+		}
+		// A hold ends by the clock, with no event to say so.
+		if lines := v.HoldLines(); !slices.Equal(lines, lastHolds) {
+			dirty, lastHolds = true, lines
 		}
 		// A PR-state answer lands off this loop; a frame again is what shows
 		// the ready list without the PR it was about.

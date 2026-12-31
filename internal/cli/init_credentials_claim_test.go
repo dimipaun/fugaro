@@ -1120,3 +1120,58 @@ func TestCarriedBlockPlanChangeFailsClosed(t *testing.T) {
 		t.Errorf("an unrelated change is named: %s", got)
 	}
 }
+
+// TestUpdateServiceHeldNamesTheHold: a pause that is due and that a hold keeps
+// from resuming is one the "update once they end" line alone would leave a
+// person waiting for.
+func TestUpdateServiceHeldNamesTheHold(t *testing.T) {
+	const says = "paused runs cannot resume while new runs are on hold: "
+	pausedSlug, err := task.Slug("github", "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := map[string]any{"on": true}
+	for name, tc := range map[string]struct {
+		due  time.Time
+		path string
+		lift string
+	}{
+		"held and due":                   {pausedRunAt, budget.PathHoldGlobal, "fugaro project hold --lift\n"},
+		"its repository held and due":    {pausedRunAt, budget.PathHoldRepo(pausedSlug), "fugaro project hold --lift --repo acme/app\n"},
+		"another repository held":        {pausedRunAt, budget.PathHoldRepo("gh-acme-other"), ""},
+		"held, nothing due":              {time.Now().Add(time.Hour), budget.PathHoldGlobal, ""},
+		"not held":                       {pausedRunAt, "", ""},
+		"held and due, the gate is open": {pausedRunAt, budget.PathHoldGlobal, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := credentialsRigAt(t, "1.2.4")
+			r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
+			credentialsOutputs(t, r)
+			seedCredentialsService(t, r, oldCredentialsRef("1.2.3"))
+			seedRepoClaimDeploy(t, r)
+			rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Repos["acme/app"] = localcfg.Repo{Provider: "github"} })
+			fakeRunsBucket(t)
+			startPausedRunWith(t, r.db, false, runstore.StatusPaused, tc.due)
+			open := strings.HasSuffix(name, "is open")
+			if open {
+				plantResumer(t, resumedRunID, pausedRunID, false)
+			}
+			if tc.path != "" {
+				r.db.Set(tc.path, on)
+			}
+			out, errOut, err := executeStdin(t, "", "update")
+			s := out + errOut
+			if err != nil {
+				t.Fatalf("update: %v\n%s", err, s)
+			}
+			if strings.Contains(s, "image is not moved: 1 run in flight") == open {
+				t.Fatalf("the gate's answer changed:\n%s", s)
+			}
+			// The log follows the summary, and repeats what the screen said.
+			screen, _, _ := strings.Cut(out, "SUMMARY")
+			if tc.lift == "" && strings.Contains(s, says) || tc.lift != "" && strings.Count(screen, says+tc.lift) != 1 {
+				t.Errorf("want %q on the screen once:\n%s", tc.lift, s)
+			}
+		})
+	}
+}

@@ -107,12 +107,12 @@ func ReadyForReview(v View) []RunRow {
 // DropEmptyFinishedBlocks removes a block that MergeFinished (or
 // MergeQueued) created solely to show finished or queued rows once the
 // filter has hidden the last one: Build itself never shows a block with no
-// runs, no spend and no kill switch, so a block left with nothing after
+// runs, no spend, no kill switch and no hold, so a block left with nothing after
 // filtering should not linger either.
 func DropEmptyFinishedBlocks(v View) View {
 	var keep []RepoBlock
 	for _, b := range v.Repos {
-		if len(b.Runs) > 0 || len(b.Finished) > 0 || b.Counted != 0 || b.Spent != 0 || b.Notional != 0 || b.Kill.On {
+		if len(b.Runs) > 0 || len(b.Finished) > 0 || b.Counted != 0 || b.Spent != 0 || b.Notional != 0 || b.Kill.On || v.repoHold(b) != nil {
 			keep = append(keep, b)
 		}
 	}

@@ -1844,7 +1844,7 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 					if err := e.writeCredentialsBlock(image); err != nil {
 						return err
 					}
-					e.sayServiceHeld(why)
+					e.sayServiceHeld(why, byRuns)
 					return nil
 				}
 				skipGate = deployed
@@ -2230,11 +2230,14 @@ func (e *initEngine) credentialsClaimGate(ctx context.Context) (why string, byRu
 }
 
 // sayServiceHeld says the gate left the service's image where it is, and names
-// the pause a person can end the wait by.
-func (e *initEngine) sayServiceHeld(why string) {
+// the pause a person can end the wait by, or the hold that keeps one waiting.
+func (e *initEngine) sayServiceHeld(why string, byRuns bool) {
 	fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
 	if line := pauseHoldingLine(e.inFlightPauses.overdue); line != "" {
 		fmt.Fprintln(e.r.w, line)
+	}
+	if p := e.inFlightPauses; byRuns && p.heldScope != "" {
+		fmt.Fprintln(e.r.w, "paused runs cannot resume while new runs are on hold: "+holdLiftFor(e.lc, p.heldSlug))
 	}
 }
 
@@ -2487,8 +2490,8 @@ func (e *initEngine) moveCredentialsImage(ctx context.Context) error {
 	// task is not about and leave that revision stale for as long as the hop
 	// is.
 	if credentialsImageStale(ver, recImage) {
-		if why := e.credentialsClaimHeld(ctx); why != "" {
-			e.sayServiceHeld(why)
+		if why, byRuns := e.credentialsClaimGate(ctx); why != "" {
+			e.sayServiceHeld(why, byRuns)
 			return nil
 		}
 	}

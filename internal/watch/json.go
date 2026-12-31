@@ -53,6 +53,8 @@ type JSONTotal struct {
 	Kill        *JSONKill `json:"kill"`
 	Runs        int       `json:"runs"`
 	RunHours    float64   `json:"run_hours"`
+	// Hold is absent, never null, when new runs are not on hold.
+	Hold *budget.HoldJSON `json:"hold,omitempty"`
 }
 
 type JSONRepo struct {
@@ -66,6 +68,8 @@ type JSONRepo struct {
 	Percent     *float64  `json:"percent"`
 	Burn        JSONBurn  `json:"burn"`
 	Kill        *JSONKill `json:"kill"`
+	// Hold is the repository's own; the project's is in JSONTotal.
+	Hold *budget.HoldJSON `json:"hold,omitempty"`
 }
 
 type JSONRun struct {
@@ -456,12 +460,13 @@ func BuildJSON(project string, v View) JSONDoc {
 	p := v.Project
 	d.Total = JSONTotal{CountedUSD: p.Counted.USD(), SpentUSD: p.Spent.USD(), NotionalUSD: p.Notional.USD(),
 		LeasedUSD: LeasedUSD(p.Counted, p.Spent),
-		Burn:      jsonBurn(p.Burn), Kill: jsonKill(p.Kill), Runs: p.Runs, RunHours: p.RunHours}
+		Burn:      jsonBurn(p.Burn), Kill: jsonKill(p.Kill), Runs: p.Runs, RunHours: p.RunHours,
+		Hold: v.Holds.Global.JSON(v.Now)}
 	d.Total.DailyCapUSD, d.Total.Percent = usdPtr(p.Bar)
 	for _, r := range v.Repos {
 		jr := JSONRepo{Slug: safetext.Strip(r.Slug), Repo: r.Name, CountedUSD: r.Counted.USD(), SpentUSD: r.Spent.USD(),
 			NotionalUSD: r.Notional.USD(), LeasedUSD: LeasedUSD(r.Counted, r.Spent),
-			Burn: jsonBurn(r.Burn), Kill: jsonKill(r.Kill)}
+			Burn: jsonBurn(r.Burn), Kill: jsonKill(r.Kill), Hold: v.repoHold(r).JSON(v.Now)}
 		jr.DailyCapUSD, jr.Percent = usdPtr(r.Bar)
 		d.Repos = append(d.Repos, jr)
 		for _, f := range r.Finished {
