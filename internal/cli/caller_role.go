@@ -24,6 +24,12 @@ type callerRoleAnswer struct {
 	Converges bool
 }
 
+// runsAQueue is whether the caller's role is known to be one that queues work,
+// which only their own daemon starts.
+func (a callerRoleAnswer) runsAQueue() bool {
+	return accesslib.Role(a.Role).AtLeast(accesslib.RoleOperator)
+}
+
 var callerRoleTimeout = 10 * time.Second
 
 // callerRole never fails: whatever cannot be read is unknown, and unknown

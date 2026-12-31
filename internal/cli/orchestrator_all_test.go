@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -145,7 +146,7 @@ func TestOrchestratorAllWaitsWhenNothingOptsIn(t *testing.T) {
 	if got := r.ranNames(); len(got) != 0 {
 		t.Errorf("the daemon served %v, want no loop for a machine where nothing opts in", got)
 	}
-	if !strings.Contains(r.out.String(), "no project on this machine opts in") {
+	if !strings.Contains(r.out.String(), "no project on this machine to serve (join one, or add orchestrator_daemon: true to a project config); waiting") {
 		t.Errorf("the daemon did not say it is waiting for an opt-in:\n%s", r.out.String())
 	}
 }
@@ -340,5 +341,184 @@ func TestOrchestratorAllClosesWhatALoopOpened(t *testing.T) {
 	want := []string{"clean", "failing", "panicking", "standby"}
 	if got := r.closedNames(); !slices.Equal(got, want) {
 		t.Errorf("the loops that released what they opened were %v, want every one of %v", got, want)
+	}
+}
+
+// joinedShared joins aurora and answers its published config with fetch.
+func joinedShared(t *testing.T, fetch func() (*localcfg.Config, error)) {
+	t.Helper()
+	if err := localcfg.SaveJoined(os.Getenv, "aurora", "proj-1234"); err != nil {
+		t.Fatal(err)
+	}
+	old := sharedFetch
+	t.Cleanup(func() { sharedFetch = old })
+	sharedFetch = func(_ context.Context, _ func(string) string, _ time.Time, name, gcp string) (*localcfg.Config, string, error) {
+		if name != "aurora" || gcp != "proj-1234" {
+			t.Errorf("fetched %s in %s", name, gcp)
+		}
+		lc, err := fetch()
+		return lc, "", err
+	}
+}
+
+func publishedAurora() (*localcfg.Config, error) {
+	return &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: "us-east5"}, nil
+}
+
+func untilStopped(ctx context.Context, _ *localcfg.Config) error {
+	<-ctx.Done()
+	return nil
+}
+
+// cycles runs n cycles of the supervisor, with between called before each one
+// but the first, once the loops of the cycle before have started or failed.
+func (r *supervisorRig) cycles(t *testing.T, n int, between func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() { cancel(); r.s.wg.Wait() })
+	for i := range n {
+		if i > 0 {
+			between()
+		}
+		if err := r.s.cycle(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (r *supervisorRig) waitRan(t *testing.T, name string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !slices.Contains(r.ranNames(), name); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("no loop started for %s:\n%s", name, r.warn.String())
+		}
+	}
+}
+
+// driving is whether name's loop is going and nothing has told it to stop.
+func (r *supervisorRig) driving(name string) bool {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	return r.s.running[name] && r.s.stops[name] != nil
+}
+
+func TestSupervisorServesAJoinedProject(t *testing.T) {
+	r := newSupervisorRig(t)
+	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
+	joinedShared(t, publishedAurora)
+	r.acts["aurora"] = func(_ context.Context, lc *localcfg.Config) error {
+		if !lc.Published() || lc.Path() != "" {
+			t.Errorf("published = %v, path %q", lc.Published(), lc.Path())
+		}
+		// The merge step re-reads a file this config does not have.
+		merge := orchestratorLadderMerge{orchestratorLadderReader{&orchestratorTriage{env: &cloudEnv{lc: lc}}}}
+		if on, err := merge.enabled(); on || err == nil || !strings.Contains(err.Error(), "without a file") {
+			t.Errorf("the merge step: %v, %v, want a skip with its cause", on, err)
+		}
+		if _, err := merge.rulesOf(context.Background(), "acme/app"); err == nil || !strings.Contains(err.Error(), "without a file") {
+			t.Errorf("the merge rules: %v, want a skip with its cause", err)
+		}
+		return nil
+	}
+	r.run(t)
+	if got := r.ranNames(); !slices.Equal(got, []string{"alpha", "aurora"}) {
+		t.Errorf("the daemon served %v, want both\n%s", got, r.warn.String())
+	}
+	if w := r.warn.String() + r.out.String(); w != "" {
+		t.Errorf("the daemon said:\n%s", w)
+	}
+}
+
+func TestSupervisorStopsAProjectThatWasLeft(t *testing.T) {
+	r := newSupervisorRig(t)
+	joinedShared(t, publishedAurora)
+	r.acts["aurora"] = untilStopped
+	r.cycles(t, 2, func() {
+		r.waitRan(t, "aurora")
+		if err := localcfg.ForgetJoin(os.Getenv, "aurora"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r.s.wg.Wait()
+	if got := r.closedNames(); !slices.Equal(got, []string{"aurora"}) {
+		t.Errorf("closed %v, want the loop of the project that was left", got)
+	}
+}
+
+func TestSupervisorKeepsAJoinedLoopThroughAFailedRead(t *testing.T) {
+	for name, breakIt := range map[string]func(t *testing.T){
+		"the published config": func(*testing.T) {},
+		"the list of joins": func(t *testing.T) {
+			path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", localcfg.CheckoutsDir, "joined-projects", "broken")
+			if err := os.WriteFile(path, []byte("Not An ID\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newSupervisorRig(t)
+			reads := make(chan struct{}, 1)
+			joinedShared(t, func() (*localcfg.Config, error) {
+				select {
+				case reads <- struct{}{}:
+					return publishedAurora()
+				default:
+					return nil, errors.New("no network")
+				}
+			})
+			r.acts["aurora"] = untilStopped
+			r.cycles(t, 3, func() { r.waitRan(t, "aurora"); breakIt(t) })
+			if !r.driving("aurora") {
+				t.Errorf("the loop was stopped:\n%s", r.warn.String())
+			}
+		})
+	}
+}
+
+// A project that cannot be read is one line, and is tried again.
+func TestSupervisorTriesAFailedReadAgain(t *testing.T) {
+	r := newSupervisorRig(t)
+	joinedShared(t, func() (*localcfg.Config, error) { return nil, errors.New("no network") })
+	r.cycles(t, 3, func() { r.s.wg.Wait() })
+	r.s.wg.Wait()
+	if n := strings.Count(r.warn.String(), "no network"); n != 1 {
+		t.Errorf("the failed read was said %d times, want once:\n%s", n, r.warn.String())
+	}
+	joinedShared(t, publishedAurora)
+	r.cycles(t, 1, nil)
+	r.waitRan(t, "aurora")
+}
+
+func TestSupervisorRefusesAForeignAddress(t *testing.T) {
+	r := newSupervisorRig(t)
+	writeProjectConfig(t, "alpha", "orchestrator_daemon: true\n")
+	run := gcpfake.NewRun(t)
+	run.Project, run.Region = "proj-1234", "us-east5"
+	joinedShared(t, func() (*localcfg.Config, error) {
+		lc, _ := publishedAurora()
+		lc.Endpoints = localcfg.Endpoints{Run: run.URL + "/", NoAuth: true}
+		lc.CredentialsService = &localcfg.CredentialsService{URL: "https://elsewhere.example.com"}
+		return lc, nil
+	})
+	r.cycles(t, 3, func() { r.s.wg.Wait() })
+	r.s.wg.Wait()
+	if got := r.ranNames(); !slices.Equal(got, []string{"alpha"}) {
+		t.Errorf("the daemon served %v, want alpha alone", got)
+	}
+	if w := r.warn.String(); strings.Count(w, "\n") != 1 || !strings.Contains(w, "project aurora") || !strings.Contains(w, "elsewhere.example.com") {
+		t.Errorf("want one warning naming the project and the address:\n%s", w)
+	}
+}
+
+func TestSupervisorLocalConfigWins(t *testing.T) {
+	r := newSupervisorRig(t)
+	joinedShared(t, func() (*localcfg.Config, error) {
+		t.Error("the published config was read")
+		return publishedAurora()
+	})
+	writeProjectConfig(t, "aurora", "")
+	r.run(t)
+	if got := r.ranNames(); len(got) != 0 {
+		t.Errorf("the daemon served %v, whose local config does not opt in", got)
 	}
 }

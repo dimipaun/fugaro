@@ -3474,7 +3474,7 @@ func newInstallationStage(e *initEngine) *engineStage {
 					// installation state has no installation: only `fugaro setup`
 					// creates one, and a file a checkout carries must not steer a
 					// whole first installation into the project it names (#6929).
-					return userErr("only the checkout's fugaro.yaml named this project, and it has no installation: run fugaro setup")
+					return userErr("only a checkout's fugaro.yaml or a join named this project, and it has no installation: run fugaro setup")
 				case ok:
 					if resume, err := e.resumesFirstApply(ctx); err != nil {
 						return err

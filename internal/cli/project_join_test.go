@@ -4,18 +4,25 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator/service"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // joinRig is a machine that knows no project, outside any checkout, with
@@ -31,7 +38,81 @@ func joinRig(t *testing.T) *cloudFixture {
 	budgetTransport = carryToFake{base: base, rt: http.DefaultTransport}
 	t.Cleanup(func() { budgetTransport = nil })
 	t.Chdir(t.TempDir())
+	// Join sets the machine up: never the developer's.
+	noClaudeOnPath(t)
+	fakeUnitService(t)
 	return f
+}
+
+// joinMachine is a joinRig at a terminal of a machine a release is installed
+// on, whose person holds role in aurora.
+type joinMachine struct {
+	*cloudFixture
+	claude *testutil.ClaudePluginFake
+	unit   *unitFake
+	db     *gcpfake.RTDB
+	gcs    *gcpfake.GCS
+}
+
+func joinRigAs(t *testing.T, role accesslib.Role) *joinMachine {
+	t.Helper()
+	f := joinRig(t)
+	m := &joinMachine{cloudFixture: f, unit: fakeUnitService(t), db: f.budget.DB, gcs: gcpfake.NewGCS(t)}
+	m.claude = testutil.NewClaudePluginFake(t, "[]", "[]")
+	releaseUpdate(t)
+	m.claude.On(t, "plugins", userInstall(Version), argsInstall...)
+	useFakeClaude(t, m.claude)
+	typed(t)
+	userPairAs(t, nonAdmin)
+	m.db.Set(accesslib.PathNode, accessNodeDoc(userStored(t, nonAdmin, role, "project")))
+	fetch := sharedFetch
+	t.Cleanup(func() { sharedFetch = fetch })
+	sharedFetch = func(ctx context.Context, getenv func(string) string, now time.Time, name, gcp string) (*localcfg.Config, string, error) {
+		c, note, err := fetch(ctx, getenv, now, name, gcp)
+		if err == nil {
+			c.Endpoints.Storage = m.gcs.URL + "/storage/v1/"
+		}
+		return c, note, err
+	}
+	// Terraform would be found first, and leave its mark.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "terraform"), []byte("#!/bin/sh\ntouch '"+bin+"/ran'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	runs, node := snapshotTree(t, strings.TrimPrefix(m.bucket, "file://")), m.db.Value("/")
+	t.Cleanup(func() {
+		if _, err := os.Stat(filepath.Join(bin, "ran")); err == nil {
+			t.Error("terraform ran")
+		}
+		if after := snapshotTree(t, strings.TrimPrefix(m.bucket, "file://")); after != runs {
+			t.Errorf("the runs bucket was written:\n%s", after)
+		}
+		if after := m.db.Value("/"); !reflect.DeepEqual(after, node) {
+			t.Errorf("the database was written:\n%v", after)
+		}
+		for _, rq := range m.gcs.Requests() {
+			if rq.Method != http.MethodGet {
+				t.Errorf("Cloud Storage was written: %s %s", rq.Method, rq.Path)
+			}
+		}
+		if names, err := localcfg.Projects(os.Getenv); err != nil || slices.Contains(names, "aurora") {
+			t.Errorf("a local config was written: %v, %v", names, err)
+		}
+	})
+	return m
+}
+
+// wantUnit checks the login unit's file, "" for none, and how often it was loaded.
+func (m *joinMachine) wantUnit(t *testing.T, text string, reloads int) {
+	t.Helper()
+	data, err := os.ReadFile(currentUnit(t).Path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if string(data) != text || len(m.unit.reloads) != reloads {
+		t.Errorf("%d loads, want %d, of the unit:\n%s", len(m.unit.reloads), reloads, data)
+	}
 }
 
 func joinAurora(t *testing.T) string {
@@ -97,8 +178,12 @@ func TestJoinThenWatchFromAnyDirectory(t *testing.T) {
 func TestJoinASecondProjectKeepsTheFirst(t *testing.T) {
 	joinRig(t)
 	writeProject(t, "beta", "beta-proj")
-	if out := joinAurora(t); !strings.HasSuffix(out, "default project: beta\n") {
+	const agents = "agent sessions outside a checkout now need --project\n"
+	if out := joinAurora(t); !strings.HasSuffix(out, "default project: beta\n"+agents) {
 		t.Errorf("out = %q", out)
+	}
+	if out := joinAurora(t); strings.Contains(out, agents) {
+		t.Errorf("a repeat join says it again: %q", out)
 	}
 	wantDefault(t, "beta")
 	// A first project is trusted with no record, so the second one shows it.
@@ -116,7 +201,7 @@ func TestJoinAThirdProjectGuessesNoDefault(t *testing.T) {
 	joinRig(t)
 	writeProject(t, "beta", "beta-proj")
 	writeProject(t, "gamma", "gamma-proj")
-	if out := joinAurora(t); out != "joined aurora (GCP proj-1234)\n" {
+	if out := joinAurora(t); out != "joined aurora (GCP proj-1234)\nagent sessions outside a checkout now need --project\n" {
 		t.Errorf("out = %q", out)
 	}
 	wantDefault(t, "")
@@ -216,6 +301,143 @@ func TestJoinedReadRefusedIsNotTheLegacyCopy(t *testing.T) {
 	if _, _, err := execute(t, "runs", "ls"); err == nil || !strings.Contains(err.Error(), "no access to gs://fugaro-runs-proj-1234") {
 		t.Errorf("err = %v, want the access refusal", err)
 	}
+}
+
+func TestJoinSetsTheMachineUp(t *testing.T) {
+	for _, role := range []accesslib.Role{accesslib.RoleOperator, accesslib.RoleAdmin} {
+		t.Run(string(role), func(t *testing.T) {
+			m := joinRigAs(t, role)
+			if out := joinAurora(t); !strings.HasPrefix(out, "joined aurora (GCP proj-1234)\n") {
+				t.Errorf("out = %q", out)
+			}
+			m.wantUnit(t, currentUnit(t).Text, 1)
+			changes := m.claude.Changes(t)
+			if len(changes) == 0 {
+				t.Error("the plugin was not installed")
+			}
+			// Joining again finds nothing to do.
+			m.claude.Write(t, "plugins.json", userInstall(Version))
+			m.claude.Write(t, "marketplaces.json", ourMarketAt("v"+Version))
+			joinAurora(t)
+			m.wantUnit(t, currentUnit(t).Text, 1)
+			if after := m.claude.Changes(t); len(after) != len(changes) {
+				t.Errorf("the plugin was changed again: %q", after[len(changes):])
+			}
+		})
+	}
+}
+
+func TestJoinAsAViewerInstallsNoUnit(t *testing.T) {
+	m := joinRigAs(t, accesslib.RoleViewer)
+	joinAurora(t)
+	m.wantUnit(t, "", 0)
+	if len(m.claude.Changes(t)) == 0 {
+		t.Error("the plugin was not installed")
+	}
+}
+
+func TestJoinWithAnUnreadRoleLeavesTheUnitToUpdate(t *testing.T) {
+	m := joinRigAs(t, accesslib.RoleOperator)
+	m.db.DenyRead(accesslib.PathNode)
+	_, errOut, err := execute(t, "project", "join", "proj-1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.wantUnit(t, "", 0)
+	if len(m.claude.Changes(t)) == 0 {
+		t.Error("the plugin was not installed")
+	}
+	if !strings.Contains(errOut, "`fugaro update`") {
+		t.Errorf("nothing says how to get the unit:\n%s", errOut)
+	}
+}
+
+func TestJoinStandsWhenTheSetupFails(t *testing.T) {
+	setupFails := func(t *testing.T) error {
+		t.Helper()
+		out, _, err := execute(t, "project", "join", "proj-1234")
+		if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "`fugaro update`") || strings.Contains(err.Error(), "\n") {
+			t.Fatalf("err = %v, want one line, exit 1, naming fugaro update", err)
+		}
+		if !strings.HasPrefix(out, "joined aurora") {
+			t.Errorf("out = %q", out)
+		}
+		if joined, err := localcfg.Joined(os.Getenv); err != nil || joined["aurora"] != "proj-1234" {
+			t.Errorf("joined = %v, %v", joined, err)
+		}
+		return err
+	}
+	updates := func(t *testing.T) {
+		t.Helper()
+		if out, errOut, err := execute(t, "update"); err != nil {
+			t.Fatalf("update: %v\n%s%s", err, out, errOut)
+		}
+	}
+	t.Run("the plugin", func(t *testing.T) {
+		m := joinRigAs(t, accesslib.RoleOperator)
+		claudeLookPath = func(string) (string, error) { return "/nonexistent/claude", nil }
+		setupFails(t)
+		m.wantUnit(t, currentUnit(t).Text, 1)
+		useFakeClaude(t, m.claude)
+		updates(t)
+		if len(m.claude.Changes(t)) == 0 {
+			t.Error("the update did not install the plugin")
+		}
+	})
+	t.Run("loading the unit", func(t *testing.T) {
+		m := joinRigAs(t, accesslib.RoleOperator)
+		m.unit.reloadErr = errors.New("no bus")
+		m.unit.status = func() (service.Status, error) { return service.Status{Loaded: m.unit.reloadErr == nil}, nil }
+		if err := setupFails(t); !strings.Contains(err.Error(), "no bus") {
+			t.Errorf("err = %v, want the cause", err)
+		}
+		if len(m.claude.Changes(t)) == 0 {
+			t.Error("the plugin was not installed")
+		}
+		m.unit.status = func() (service.Status, error) { return service.Status{Loaded: len(m.unit.reloads) > 1}, nil }
+		m.unit.reloadErr = nil
+		updates(t)
+		m.wantUnit(t, currentUnit(t).Text, 2)
+		updates(t)
+		m.wantUnit(t, currentUnit(t).Text, 2)
+	})
+	// A bare update would be the default project's.
+	t.Run("beside another project", func(t *testing.T) {
+		joinRigAs(t, accesslib.RoleOperator)
+		writeProject(t, "beta", "beta-proj")
+		claudeLookPath = func(string) (string, error) { return "/nonexistent/claude", nil }
+		_, _, err := execute(t, "project", "join", "proj-1234")
+		if err == nil || !strings.Contains(err.Error(), "`fugaro update --project aurora`") {
+			t.Errorf("err = %v, want the update of the joined project", err)
+		}
+	})
+}
+
+func TestJoinASecondProjectLeavesTheSetupAlone(t *testing.T) {
+	m := joinRigAs(t, accesslib.RoleOperator)
+	beta := writeProject(t, "beta", "beta-proj")
+	was := convergeRead(t, beta)
+	path := unitFileAt(t, currentUnit(t).Text, time.Unix(1_700_000_000, 0))
+	joinAurora(t)
+	m.wantUnit(t, currentUnit(t).Text, 0)
+	if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(time.Unix(1_700_000_000, 0)) {
+		t.Errorf("the unit was written again: %v", err)
+	}
+	if now := convergeRead(t, beta); now != was {
+		t.Errorf("the other project's config was written:\n%s", now)
+	}
+}
+
+func TestJoinWhereNoUnitIsSupported(t *testing.T) {
+	m := joinRigAs(t, accesslib.RoleOperator)
+	old := orchestratorGOOS
+	orchestratorGOOS = "windows"
+	t.Cleanup(func() { orchestratorGOOS = old })
+	joinAurora(t)
+	if out, errOut, err := execute(t, "update"); err != nil {
+		t.Errorf("update: %v\n%s%s", err, out, errOut)
+	}
+	m.wantUnit(t, "", 0)
 }
 
 func TestDoctorOnAJoinedMachine(t *testing.T) {

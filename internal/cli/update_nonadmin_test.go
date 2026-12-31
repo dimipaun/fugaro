@@ -3,6 +3,7 @@ package cli
 //fugaro:labels update,access
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,7 +15,9 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 const nonAdmin = "user:me@example.com"
@@ -51,6 +54,20 @@ func publishedOnly(t *testing.T, r *initRig) {
 	}
 	t.Cleanup(func() { sharedFetch = old })
 	t.Chdir(repoCheckout(t, githubOrigin, checkoutYAML("github", "oauth", initProjectName, "")+"gcp_project: "+initProject+"\n"))
+}
+
+// joinedOnly leaves the machine with no local config and the project joined,
+// outside any checkout.
+func joinedOnly(t *testing.T, r *initRig) {
+	t.Helper()
+	publishedOnly(t, r)
+	t.Chdir(t.TempDir())
+	if err := localcfg.SaveJoined(os.Getenv, initProjectName, initProject); err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.TrustTokenProject(os.Getenv, initProject); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func nothingWritten(t *testing.T, r *initRig, db *gcpfake.RTDB, before any, seeded int) {
@@ -277,4 +294,245 @@ func TestUpdateNonAdminUnchanged(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUpdateOnAJoinedMachineInstallsTheUnit(t *testing.T) {
+	r, db := nonAdminRig(t)
+	joinedOnly(t, r)
+	typed(t)
+	f := fakeUnitService(t)
+	claude := testutil.NewClaudePluginFake(t, "[]", "[]")
+	claude.On(t, "plugins", userInstall(Version), argsInstall...)
+	useFakeClaude(t, claude)
+	before, seeded := db.Value("/"), len(r.gcs.Requests())
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	if !saysMachineOnly(out) {
+		t.Errorf("no line naming the account and role:\n%s", out)
+	}
+	if data := convergeRead(t, currentUnit(t).Path); data != currentUnit(t).Text || len(f.reloads) != 1 {
+		t.Errorf("%d loads of the unit:\n%s", len(f.reloads), data)
+	}
+	changes := len(claude.Changes(t))
+	if changes == 0 {
+		t.Error("the plugin was not installed")
+	}
+	claude.Write(t, "plugins.json", userInstall(Version))
+	claude.Write(t, "marketplaces.json", ourMarketAt("v"+Version))
+	home := snapshotTree(t, os.Getenv("HOME"))
+	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("second update: %v\n%s%s", err, out, errOut)
+	}
+	if after := snapshotTree(t, os.Getenv("HOME")); after != home || len(f.reloads) != 1 || len(claude.Changes(t)) != changes {
+		t.Errorf("the second run wrote: %d loads, %q\n%s\nto\n%s", len(f.reloads), claude.Changes(t)[changes:], home, after)
+	}
+	nothingWritten(t, r, db, before, seeded)
+	if names, err := localcfg.Projects(os.Getenv); err != nil || len(names) != 0 {
+		t.Errorf("a local config was written: %v, %v", names, err)
+	}
+}
+
+// noUnitAfterUpdate runs an update that must install no unit.
+func noUnitAfterUpdate(t *testing.T) string {
+	t.Helper()
+	f := fakeUnitService(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	if _, err := os.Stat(currentUnit(t).Path); err == nil || len(f.reloads) != 0 {
+		t.Errorf("a unit was installed:\n%s%s", out, errOut)
+	}
+	return out + errOut
+}
+
+func TestUpdateInACheckoutAloneInstallsNoUnit(t *testing.T) {
+	r, _ := nonAdminRig(t)
+	publishedOnly(t, r)
+	typed(t)
+	noUnitAfterUpdate(t)
+}
+
+func TestUpdateForAJoinedViewerInstallsNoUnit(t *testing.T) {
+	r, db := nonAdminRig(t)
+	db.Set(accesslib.PathNode, accessNodeDoc(userStored(t, nonAdmin, accesslib.RoleViewer, "project")))
+	joinedOnly(t, r)
+	typed(t)
+	noUnitAfterUpdate(t)
+}
+
+func TestUpdateOnAJoinedMachineInAnAgentSession(t *testing.T) {
+	r, _ := nonAdminRig(t)
+	joinedOnly(t, r)
+	typed(t)
+	agentSession(t)
+	if said := noUnitAfterUpdate(t); !strings.Contains(said, "unit: ") || !strings.Contains(said, "at your own terminal") {
+		t.Errorf("the step's own line is missing:\n%s", said)
+	}
+}
+
+func joinedAdminRig(t *testing.T) *initRig {
+	t.Helper()
+	r, db := nonAdminRig(t)
+	db.Set(accesslib.PathNode, accessNodeDoc(userStored(t, nonAdmin, accesslib.RoleAdmin, "project")))
+	r.gcs.SetHeldPermissions(initStateBucket, "storage.objects.create")
+	r.installationState(t)
+	joinedOnly(t, r)
+	stubGoogleToken(t, nil)
+	old := ownedInstallationName
+	t.Cleanup(func() { ownedInstallationName = old })
+	ownedInstallationName = func(context.Context, *localcfg.Config) (string, error) { return initProjectName, nil }
+	return r
+}
+
+func TestUpdateForAJoinedAdminAsksForNothing(t *testing.T) {
+	for name, setup := range map[string]func(*testing.T){
+		"alone": func(*testing.T) {},
+		// What was joined is updated, never the one project set up here.
+		"the default beside a project set up here": func(t *testing.T) {
+			writeProject(t, "beta", "beta-proj")
+			if err := localcfg.WriteDefaultProject(os.Getenv, initProjectName); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := joinedAdminRig(t)
+			setup(t)
+			typed(t)
+			lc, path, out, err := gathered(t, initOptions{door: updateDoor.name})
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			want, _ := localcfg.ProjectPath(os.Getenv, initProjectName)
+			if lc.Name != initProjectName || lc.GCPProject != initProject || path != want {
+				t.Fatalf("%s in %s, at %s", lc.Name, lc.GCPProject, path)
+			}
+
+			// The config a first run starts names no fakes, so the rig's own
+			// engine writes it.
+			e := newMachineEngine(t, r, &initOptions{door: updateDoor.name, yes: true})
+			e.path = path
+			res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}, e.options())
+			if err != nil || res.Failed != nil {
+				t.Fatalf("%v, %+v", err, res.Failed)
+			}
+			// The file wins over the join, so it keeps the daemon serving it.
+			if lc, err := localcfg.Load(path); err != nil || !lc.OrchestratorDaemon {
+				t.Errorf("the written config does not opt in: %v", err)
+			}
+			if n := len(r.ran(t, "apply")); n != 0 {
+				t.Errorf("terraform applied: %q", r.calls(t))
+			}
+		})
+	}
+}
+
+// gathered is the config a run with o would converge, with no answer to give.
+func gathered(t *testing.T, o initOptions) (lc *localcfg.Config, path, out string, err error) {
+	t.Helper()
+	var b strings.Builder
+	run := &initRun{o: &o, w: &b, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+	if err = run.gatherInputs(t.Context()); err == nil {
+		lc, path, _, err = loadInitConfig(t.Context(), run.o)
+	}
+	return lc, path, b.String(), err
+}
+
+func TestUpdateForAJoinedAdminKeepsTheProof(t *testing.T) {
+	joinedAdminRig(t)
+	ownedInstallationName = func(context.Context, *localcfg.Config) (string, error) { return "", errors.New("not yours") }
+	_, _, err := executeStdin(t, "", "update")
+	if err == nil || !strings.Contains(err.Error(), "not yours") {
+		t.Errorf("err = %v, want the refused proof", err)
+	}
+	if names, _ := localcfg.Projects(os.Getenv); len(names) != 0 {
+		t.Errorf("a local config was written: %v", names)
+	}
+}
+
+// With aurora joined and the saved default, and beta the one project set up here.
+func TestUpdateFollowsTheSelectedProject(t *testing.T) {
+	const refusal = "the default project aurora is joined here, not set up: pass --project beta"
+	rig := func(t *testing.T, joined bool) string {
+		t.Helper()
+		joinedAdminRig(t)
+		typed(t)
+		beta := writeProject(t, "beta", "beta-proj")
+		if !joined {
+			if err := localcfg.ForgetJoin(os.Getenv, initProjectName); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := localcfg.WriteDefaultProject(os.Getenv, initProjectName); err != nil {
+			t.Fatal(err)
+		}
+		return beta
+	}
+	update := func(o initOptions) initOptions { o.door = updateDoor.name; return o }
+	for name, tc := range map[string]struct {
+		o          initOptions
+		notJoined  bool
+		agent      bool
+		noDefault  bool
+		want, fail string
+	}{
+		"the default":                 {o: update(initOptions{}), want: initProjectName},
+		"a budget":                    {o: update(initOptions{budget: 50}), fail: refusal},
+		"a rollback":                  {o: update(initOptions{forget: true}), fail: refusal},
+		"--project":                   {o: update(initOptions{cloud: cloudOptions{project: "beta"}}), want: "beta"},
+		"--project with a budget":     {o: update(initOptions{budget: 50, cloud: cloudOptions{project: "beta"}}), want: "beta"},
+		"--name":                      {o: update(initOptions{name: "beta"}), want: "beta"},
+		"the other's --gcp-project":   {o: update(initOptions{budget: 50, cloud: cloudOptions{gcpProject: "beta-proj"}}), want: "beta"},
+		"an agent's session":          {o: update(initOptions{}), agent: true, fail: "several project configs (aurora, beta)"},
+		"an agent's budget":           {o: update(initOptions{budget: 50}), agent: true, fail: "several project configs (aurora, beta)"},
+		"an agent's --project":        {o: update(initOptions{cloud: cloudOptions{project: "beta"}}), agent: true, want: "beta"},
+		"nothing selects":             {o: update(initOptions{}), noDefault: true, fail: "several project configs (aurora, beta)"},
+		"setup":                       {o: initOptions{door: setupDoor.name}, want: "beta"},
+		"no joined project":           {o: update(initOptions{}), notJoined: true, want: "beta"},
+		"an agent, no joined project": {o: update(initOptions{}), notJoined: true, agent: true, want: "beta"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			beta := rig(t, !tc.notJoined)
+			if tc.agent {
+				agentSession(t)
+			}
+			if tc.noDefault {
+				path, err := localcfg.DefaultProjectPath(os.Getenv)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			was := convergeRead(t, beta)
+			lc, _, out, err := gathered(t, tc.o)
+			switch {
+			case tc.fail != "":
+				if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), tc.fail) {
+					t.Errorf("err = %v, want %q", err, tc.fail)
+				}
+			case err != nil:
+				t.Errorf("%v\n%s", err, out)
+			case lc.Name != tc.want:
+				t.Errorf("it acts on %s, want %s", lc.Name, tc.want)
+			}
+			if now := convergeRead(t, beta); now != was {
+				t.Errorf("beta's config was written:\n%s", now)
+			}
+		})
+	}
+	t.Run("the command", func(t *testing.T) {
+		beta := rig(t, true)
+		was := convergeRead(t, beta)
+		out, errOut, err := executeStdin(t, "", "update", "--budget", "50")
+		if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), refusal) {
+			t.Errorf("err = %v, want the refusal\n%s%s", err, out, errOut)
+		}
+		if now := convergeRead(t, beta); now != was {
+			t.Errorf("beta's config was written:\n%s", now)
+		}
+	})
 }

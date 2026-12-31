@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,7 +18,7 @@ import (
 )
 
 // fugaro orchestrator run --all: one process serves every project this machine
-// opts in.
+// opts in or joined.
 //
 // It is what the login unit runs, and it exists because a machine with several
 // project configs used to crash-loop the daemon: the single-project command
@@ -24,8 +26,10 @@ import (
 // one made it exit 1 at once — which the unit's KeepAlive restarted forever,
 // with nothing logged. Here the selection is not asked for at all: the daemon
 // lists the machine's project configs each cycle, and runs one loop for every
-// project whose config says `orchestrator_daemon: true`. Adding or removing a
-// project is a config edit, never a unit.
+// project whose config says `orchestrator_daemon: true`, and for every joined
+// project without a local config: the daemon starts only what its own person
+// approved, so a join needs no switch. Adding or removing a project is a config
+// edit, a join or a leave, never a unit.
 //
 // Nothing about the lease changes: each loop drives its own id
 // (`<project>` or `<project>~<name>`), takes its own lease and keeps its own
@@ -73,7 +77,7 @@ type orchestratorSupervisor struct {
 	// and not once per interval: the fifty-thousand-line restart loop this
 	// command replaces was a log nobody could read.
 	said map[string]bool
-	// saidWaiting is whether the "no project opts in" line has been printed for
+	// saidWaiting is whether the "no project to serve" line has been printed for
 	// the current streak.
 	saidWaiting bool
 	// moved is closed by the first loop that reports the binary moved on.
@@ -179,8 +183,8 @@ func (s *orchestratorSupervisor) run(ctx context.Context) error {
 	}
 }
 
-// cycle lists the machine's project configs and makes sure every project that
-// opts in has a loop going. A config that cannot be read is a line and not the
+// cycle lists the machine's projects and makes sure every one that opts in, or
+// is joined, has a loop going. A config that cannot be read is a line and not the
 // cycle's failure: the projects that do load are served regardless, which is
 // the whole of what "one project's fault does not stop the others" means.
 func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
@@ -189,7 +193,21 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		s.warnf("orchestrator", "the project configs could not be listed: %s", safetext.OneLine(err.Error()))
 		return nil
 	}
+	joined, joinedErr := localcfg.Joined(s.getenv)
+	if joinedErr != nil {
+		s.warnf("orchestrator", "the joined projects could not be listed: %s", safetext.OneLine(joinedErr.Error()))
+	}
 	serving := map[string]bool{}
+	serve := func(name string, config func(context.Context) (*localcfg.Config, error)) {
+		serving[name] = true
+		loopCtx, stop := context.WithCancel(ctx)
+		if !s.begin(name, stop) {
+			stop()
+			return
+		}
+		s.wg.Add(1)
+		go s.drive(loopCtx, name, config)
+	}
 	for _, name := range names {
 		lc, _, err := localcfg.LoadProject(s.getenv, name)
 		if err != nil {
@@ -199,24 +217,63 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		if !lc.OrchestratorDaemon {
 			continue
 		}
-		serving[name] = true
-		loopCtx, stop := context.WithCancel(ctx)
-		if !s.begin(name, stop) {
-			stop()
-			continue
+		serve(name, func(context.Context) (*localcfg.Config, error) { return lc, nil })
+	}
+	for name, gcp := range joined {
+		if slices.Contains(names, name) {
+			continue // the local config wins, and says whether to serve it
 		}
-		s.wg.Add(1)
-		go s.drive(loopCtx, lc)
+		// Read in the loop's own goroutine, and only to start one: a slow or
+		// failed read holds back no other project and stops no running loop.
+		serve(name, func(ctx context.Context) (*localcfg.Config, error) { return s.joinedConfig(ctx, name, gcp) })
+	}
+	if joinedErr != nil {
+		s.keepUnlisted(names, serving)
 	}
 	s.stopDropped(serving)
 	s.noteWaiting(len(serving))
 	return nil
 }
 
+// joinedConfig is the published config of a joined project, whose credentials
+// service is checked before the loop sends it anything, as openDaemonBudget does.
+func (s *orchestratorSupervisor) joinedConfig(ctx context.Context, name, gcp string) (*localcfg.Config, error) {
+	if err := refuseHTTP2Debug(s.getenv); err != nil {
+		return nil, err
+	}
+	// The cache may hold a config that was refused and is fixed by now.
+	lc, note, err := sharedFetch(withoutFreshCache(ctx), s.getenv, time.Now(), name, gcp)
+	if err != nil {
+		return nil, err
+	}
+	if note != "" {
+		s.warnf("project "+name, "%s", safetext.OneLine(note))
+	}
+	lc.MarkPublished()
+	var unread strings.Builder
+	err = newSharedAddress(lc, func() io.Writer { return &unread }).check(ctx)
+	if unread.Len() != 0 {
+		s.warnf("project "+name, "%s", safetext.OneLine(strings.TrimSpace(unread.String())))
+	}
+	return lc, err
+}
+
+// keepUnlisted counts every running loop with no local config as served, for a
+// cycle that could not list the joined projects: which were left is not known.
+func (s *orchestratorSupervisor) keepUnlisted(local []string, serving map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for name := range s.running {
+		if !slices.Contains(local, name) {
+			serving[name] = true
+		}
+	}
+}
+
 // stopDropped ends the loops of the projects this cycle is not serving: the
-// key is the switch, so removing it stops that project's loop and releases its
-// lease at the next cycle rather than leaving it driving until the process is
-// restarted. A config that stopped loading takes its loop out the same way,
+// key, or the join, is the switch, so removing it stops that project's loop and
+// releases its lease at the next cycle rather than leaving it driving until the
+// process is restarted. A config that stopped loading takes its loop out the same way,
 // with the warning this cycle already printed naming the cause.
 func (s *orchestratorSupervisor) stopDropped(serving map[string]bool) {
 	s.mu.Lock()
@@ -241,19 +298,23 @@ func (s *orchestratorSupervisor) stopDropped(serving map[string]bool) {
 // started a second daemon by hand.
 const standbyLine = "another daemon holds this project's lease: standing by, and the next cycle tries again"
 
-// drive runs one project's loop and contains whatever it does: a returned
-// error, a panic, or the binary moving on. It never returns an error to the
-// caller — the supervisor has no exit of its own for a project's fault, and the
+// drive runs one project's loop, on the config config reads, and contains
+// whatever it does: a returned error, a panic, or the binary moving on. It never
+// returns an error to the caller — the supervisor has no exit of its own for a project's fault, and the
 // unit must never see one to restart.
-func (s *orchestratorSupervisor) drive(ctx context.Context, lc *localcfg.Config) {
+func (s *orchestratorSupervisor) drive(ctx context.Context, name string, config func(context.Context) (*localcfg.Config, error)) {
 	defer s.wg.Done()
-	defer s.end(lc.Name)
+	defer s.end(name)
 	defer func() {
 		if r := recover(); r != nil {
-			s.warnf("project "+lc.Name, "the orchestrator stopped on an internal fault and is starting again: %v", r)
+			s.warnf("project "+name, "the orchestrator stopped on an internal fault and is starting again: %v", r)
 		}
 	}()
-	loop, err := s.start(ctx, lc)
+	var loop projectLoop
+	lc, err := config(ctx)
+	if err == nil {
+		loop, err = s.start(ctx, lc)
+	}
 	if err == nil {
 		// Released on every way out of this function, the panic included:
 		// whichever reason below is the one, it is a loop that ended, and the
@@ -274,11 +335,11 @@ func (s *orchestratorSupervisor) drive(ctx context.Context, lc *localcfg.Config)
 		// own sentence, which carries the last beat and would be a new line every
 		// cycle. Nothing is wrong and nothing needs doing: the next cycle tries
 		// the lease again.
-		s.warnf("project "+lc.Name, "%s", standbyLine)
+		s.warnf("project "+name, "%s", standbyLine)
 	case ctx.Err() != nil:
 		// The process is stopping: the loop's own line already said why.
 	default:
-		s.warnf("project "+lc.Name, "%s", safetext.OneLine(err.Error()))
+		s.warnf("project "+name, "%s", safetext.OneLine(err.Error()))
 	}
 }
 
@@ -304,9 +365,9 @@ func (s *orchestratorSupervisor) end(name string) {
 	delete(s.stops, name)
 }
 
-// noteWaiting says, once per streak, that no project on this machine opts in:
-// the daemon then waits rather than exiting, because a project can opt in later
-// and a unit that exited would be restarted with nothing to drive.
+// noteWaiting says, once per streak, that this machine has no project to serve:
+// the daemon then waits rather than exiting, because one can be joined or opt in
+// later and a unit that exited would be restarted with nothing to drive.
 func (s *orchestratorSupervisor) noteWaiting(opted int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -318,7 +379,7 @@ func (s *orchestratorSupervisor) noteWaiting(opted int) {
 		return
 	}
 	s.saidWaiting = true
-	fmt.Fprintf(s.out, "%s orchestrator: no project on this machine opts in (add `orchestrator_daemon: true` to a project config); waiting\n", time.Now().UTC().Format(time.RFC3339))
+	fmt.Fprintf(s.out, "%s orchestrator: no project on this machine to serve (join one, or add orchestrator_daemon: true to a project config); waiting\n", time.Now().UTC().Format(time.RFC3339))
 }
 
 // warnf prints a warning once per project and message, and swallows the
