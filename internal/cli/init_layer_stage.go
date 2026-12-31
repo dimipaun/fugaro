@@ -9,10 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -96,14 +94,6 @@ type layerStage struct {
 	planned bool
 	p       *layerPlan
 	err     error
-
-	// published is set when this run's write of the project layer object
-	// landed, which is the fact the lift stage's migration records wait for:
-	// a record claims that a repository's lifted values are published, and
-	// what publishes them is this object and nothing else. A run that
-	// re-seeded the file, recorded a generation, or never reached the write
-	// leaves it false, and so does a publish the operator did not confirm.
-	published bool
 }
 
 func newLayerStage(e *initEngine) *layerStage { return &layerStage{e: e} }
@@ -185,9 +175,6 @@ type layerPlan struct {
 	// renameSeed: the published object is on the old names, so the seed is
 	// followed by the publish of its rename: one update is the whole upgrade.
 	renameSeed bool
-	// staleCopies is the repositories whose copy is not the published object, as
-	// a failed fan-out leaves them, and which this run writes again.
-	staleCopies map[string]localcfg.Repo
 	// stale: D854's refusal — the published object has moved past the
 	// generation this machine's file was written from, so publishing would
 	// replace someone else's newer layer with this older file.
@@ -316,7 +303,6 @@ func (s *layerStage) plan(ctx context.Context) (*layerPlan, error) {
 		s.p, s.err = layerPlanFor(withConfigPin(ctx, s.e.r.pin), s.e.lc, s.rigorMode())
 		if s.err == nil {
 			s.findOldNames()
-			s.findStaleCopies(ctx)
 		}
 	}
 	return s.p, s.err
@@ -336,102 +322,6 @@ func (s *layerStage) findOldNames() {
 		_, ok := p.renamedPublished()
 		p.renameSeed = p.seed && ok
 	}
-}
-
-// reposCopyReadsAtOnce is how many copies one update reads at a time.
-const reposCopyReadsAtOnce = 8
-
-// findStaleCopies marks the copies this run writes again: missing, not the
-// published object, or unreadable, which the write then says the cause of. A
-// publish writes every copy itself. A copy this session leaves alone is one
-// warning: it fails no update, so one that cannot be helped here stops nothing.
-func (s *layerStage) findStaleCopies(ctx context.Context) {
-	p := s.p
-	if !p.pubExists || p.publish || p.skip != "" || len(p.lc.Repos) == 0 || onOldNames(p.published) {
-		return
-	}
-	if _, ok := p.renamedPublished(); !ok {
-		return
-	}
-	b, err := openRecordBucket(ctx, p.url)
-	if err != nil {
-		s.e.r.warn("the repositories' copies of the repo settings were not checked: " + oneLineCLI(err.Error()))
-		return
-	}
-	defer b.Close()
-	env, want := &cloudEnv{lc: p.lc, bucket: b}, config.LayerSum(p.published)
-	var (
-		mu      sync.Mutex
-		wg      sync.WaitGroup
-		unknown []string
-		stale   = map[string]localcfg.Repo{}
-		slots   = make(chan struct{}, reposCopyReadsAtOnce)
-	)
-	for repo, entry := range p.lc.Repos {
-		slots <- struct{}{}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer func() { <-slots }()
-			slug, serr := env.repoSlug(repo, checkoutOf(ctx, repo))
-			var sum string
-			var err error
-			if serr == nil {
-				rctx, cancel := context.WithTimeout(ctx, layerBucketTimeout)
-				defer cancel()
-				sum, err = reposCopySum(rctx, b, slug)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			switch {
-			case serr != nil:
-				unknown = append(unknown, oneLineCLI(serr.Error()))
-			case err != nil || sum != want:
-				stale[repo] = entry
-			}
-		}()
-	}
-	wg.Wait()
-	if n := len(unknown); n > 0 {
-		// repoSlug's own sentence has the cause and the fix.
-		line := "not copied: " + slices.Min(unknown)
-		if n > 1 {
-			line += fmt.Sprintf(" (and %d more)", n-1)
-		}
-		s.e.r.warn(line)
-	}
-	if len(stale) == 0 {
-		return
-	}
-	left := fmt.Sprintf("%d %s of the repo settings not up to date: ", len(stale), plural(len(stale), "repository's copy", "repositories' copies"))
-	if agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" {
-		s.e.r.warn(left + "run " + selfCommand() + " update in your own terminal")
-		return
-	}
-	// The role a publish asks, and only once there is a copy to write.
-	if err := settingsAccessGate(ctx, p.lc, "writing the repositories' copies"); err != nil {
-		cause := oneLineCLI(strings.TrimPrefix(err.Error(), "nothing was written: "))
-		if strings.Contains(cause, "needs admin") {
-			cause = "ask an admin to run " + selfCommand() + " update"
-		}
-		s.e.r.warn(left + cause)
-		return
-	}
-	p.staleCopies = stale
-}
-
-// withCopies is a stage detail with what this run does about the copies, which
-// is the whole of it where the stage has no other work.
-func (p *layerPlan) withCopies(st initflow.Status, detail string) string {
-	if n := len(p.staleCopies); n > 0 {
-		copies := fmt.Sprintf("%d %s missing or out of date: this run writes the repo settings there again", n, plural(n, "repository's copy is", "repositories' copies are"))
-		if st.State == initflow.Done {
-			detail = copies
-		} else {
-			detail += "; " + copies
-		}
-	}
-	return detail
 }
 
 // onOldNames is whether repo settings as published still have an old key name.
@@ -787,12 +677,7 @@ func (s *layerStage) Check(ctx context.Context) (initflow.Status, error) {
 	if err != nil {
 		return initflow.Status{}, err
 	}
-	st := s.check(p)
-	st.Detail = p.withCopies(st, st.Detail)
-	if len(p.staleCopies) > 0 {
-		st.State = initflow.Todo
-	}
-	return st, nil
+	return s.check(p), nil
 }
 
 func (s *layerStage) check(p *layerPlan) initflow.Status {
@@ -839,7 +724,7 @@ func (s *layerStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan,
 	if p.stale != nil && (env.Interactive || env.Yes) {
 		p.printReseedState(s.e.r.w)
 	}
-	return initflow.Plan{Detail: p.withCopies(s.check(p), p.planDetail())}, nil
+	return initflow.Plan{Detail: p.planDetail()}, nil
 }
 
 // planDetail is what the stage says it is about to do, in the wording that fits
@@ -881,46 +766,6 @@ func (p *layerPlan) planDetail() string {
 // nothing published — and it is the file `fugaro models use` sends the session
 // to `fugaro update` to find. A move of the level efforts is neither.
 func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
-	out, err := s.apply(ctx, env)
-	if err != nil || s.p == nil || len(s.p.staleCopies) == 0 || s.published {
-		return out, err
-	}
-	return s.writeStaleCopies(ctx, out)
-}
-
-// writeStaleCopies writes the published object to the copies that are not it. A
-// copy that fails is a warning and not the stage's failure: no image build this
-// update starts reads a copy (gcp.CatalogBuildRequest leaves the render step
-// out), and one copy must not hold back the rest. Every update tries it again.
-func (s *layerStage) writeStaleCopies(ctx context.Context, out initflow.Outcome) (initflow.Outcome, error) {
-	b, err := openRecordBucket(ctx, s.p.url)
-	if err != nil {
-		return out, remote(fmt.Errorf("opening %s to write the repositories' copies: %w", s.p.url, err))
-	}
-	defer b.Close()
-	say := func(line string) {
-		out.Detail = strings.TrimPrefix(out.Detail+"; "+line, "; ")
-		out.Summary = strings.TrimPrefix(out.Summary+"; "+line, "; ")
-	}
-	if _, gen, err := b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes); err == nil && gen != s.p.gen {
-		say("left the copies to the publish that landed since")
-		return out, nil
-	}
-	lc := *s.p.lc
-	lc.Repos = s.p.staleCopies
-	failed, _ := fanOutLayerSplit(ctx, nil, s.e.r.w, nil, &cloudEnv{lc: &lc, bucket: b}, &config.ProjectRepos{Raw: s.p.published}, s.p.gen)
-	if wrote := len(lc.Repos) - failed; wrote > 0 {
-		out.Changed = true
-		say(fmt.Sprintf("wrote %d %s of the repo settings again", wrote, plural(wrote, "repository's copy", "repositories' copies")))
-	}
-	if failed > 0 {
-		out.Warned = true
-		say(fmt.Sprintf("%d %s of the repo settings not written: the cause is above", failed, plural(failed, "repository's copy", "repositories' copies")))
-	}
-	return out, nil
-}
-
-func (s *layerStage) apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
 	marker := agentMarker(os.Getenv, s.e.r.stdinTerminal())
 	p, err := s.plan(ctx)
 	if err != nil {
@@ -1264,15 +1109,15 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	rec := layerRecord{path: p.configPath, lc: p.lc, file: p.path, resolve: s.e.r.o.layerMerge, env: s.e.r.o.approvedEnv}
 	confirm := func() error { return s.e.r.asking(func() error { return s.confirmWrite(p.lc, env, layerPublishWhat) }) }
 	// After a write the screen keeps what a person must act on (the banner, a
-	// conflict, a failed copy) and the log the rest; a run with no log keeps
+	// conflict) and the log the rest; a run with no log keeps
 	// every line on the screen. The publish sends the whole local layer file,
 	// so its diff stays on the screen when it is a first publish or more than
 	// what was just written: that diff is the only place an unpublished hand
 	// edit shows.
-	screen, log, fanLog := w, w, io.Writer(nil)
+	screen, log := w, w
 	logOnly := s.e.r.o.afterWrite && s.e.r.repLog != nil
 	if logOnly {
-		screen, log, fanLog = s.e.r.w, s.e.r.repLog, s.e.r.repLog
+		screen, log = s.e.r.w, s.e.r.repLog
 	}
 	pubLog := log
 	if logOnly && !layerDiffersOnlyAt(p.published, p.l.Raw, s.e.r.o.afterWriteKey) && !layerDiffersOnlyInEnv(p.published, p.l.Raw, s.e.r.o.approvedEnv) {
@@ -1280,60 +1125,29 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	}
 	gen, err := publishLayerSplit(ctx, screen, pubLog, b, p.l, false, at, rec, confirm)
 	if errors.Is(err, errExecutableRefused) {
-		if s.publishRename(ctx, b, p, screen, log, fanLog, confirm) {
+		if s.publishRename(ctx, b, p, screen, log, confirm) {
 			return initflow.Outcome{}, userErr("your changes are not published: review the executable changes above, then run %s config publish --executable-changes", selfCommand())
 		}
 		return initflow.Outcome{}, userErr("nothing was published: review the executable changes above, then run %s config publish --executable-changes", selfCommand())
 	}
 	if err != nil {
 		if s.e.r.o.afterWrite && errors.Is(err, errLayerWritten) {
-			// Published, and no copy was tried.
-			return initflow.Outcome{}, s.copiesLeft(err, 1, 0)
+			// A rerun of the command that called, the loop's own fix, has nothing
+			// left to write; an update records what is published.
+			s.e.r.layerUnrecorded = true
+			return initflow.Outcome{}, &initflow.StageError{Err: err, Fix: "run " + selfCommand() + " update"}
 		}
 		return initflow.Outcome{}, err
 	}
 	// A merge wrote the layer back into the file: what Verify reads back is it.
 	p.local = p.l.Raw
 	s.e.r.pin.layerForward(gen, p.l.Raw)
-	// The object write has landed: what is left is the fan-out, and a record
-	// claims the document every repository of the project resolves against.
-	s.published = true
 	fmt.Fprintf(log, "published the project layer of %s (generation %d, sha256 %s) from %s\n", p.lc.Name, gen, p.l.SHA256, p.path)
-	// The fan-out needs the project's repositories and the bucket this run
-	// already holds: opening a backend it never calls would make the layer
-	// depend on the compute platform being reachable, which the run's own
-	// stages answer for.
-	//
-	// The reporter is nil: this stage's own step is the stage, and its fan-out's
-	// lines are the stage's own output — one line per repository through the
-	// run's writer, exactly as they were before the step-printing tasks reached
-	// the door (fanOutLayer, config_publish.go).
-	failed, skipped := fanOutLayerSplit(ctx, nil, screen, fanLog, &cloudEnv{lc: p.lc, bucket: b}, p.l, gen)
 	if logOnly {
-		out, err := layerPublishedAfterWrite(p, gen, failed)
-		return out, s.copiesLeft(err, failed, skipped)
-	}
-	if failed > 0 {
-		return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer (generation %d)", gen)},
-			s.copiesLeft(remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above)", failed)), failed, skipped)
+		return layerPublishedAfterWrite(p, gen), nil
 	}
 	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer from %s (generation %d)", p.path, gen),
 		Summary: fmt.Sprintf("published the project layer (generation %d)", gen)}, nil
-}
-
-// copiesLeft is err, nil or the publish's own about the copies it left, with the
-// way out: the command that called has nothing left to write, so a rerun of it,
-// the loop's own fix, would write no copy.
-func (s *layerStage) copiesLeft(err error, failed, skipped int) error {
-	if err == nil {
-		return nil
-	}
-	again := selfCommand() + " update"
-	if s.e.r.o.afterWrite {
-		again = "`" + selfCommand() + " config publish`"
-		s.e.r.copiesOwed = copiesFix(failed, skipped, again)
-	}
-	return &initflow.StageError{Err: err, Fix: copiesFix(failed, skipped, again)}
 }
 
 // publishRename publishes the published layer with only its key names changed,
@@ -1341,7 +1155,7 @@ func (s *layerStage) copiesLeft(err error, failed, skipped int) error {
 // refuses old names in the bucket, and so would send the person back here. The
 // executable gate judges it as any publish, and nothing of this machine's goes
 // with it: no merge, and no generation recorded for a file it did not come from.
-func (s *layerStage) publishRename(ctx context.Context, b *blobx.Bucket, p *layerPlan, screen, log, fanLog io.Writer, confirm func() error) bool {
+func (s *layerStage) publishRename(ctx context.Context, b *blobx.Bucket, p *layerPlan, screen, log io.Writer, confirm func() error) bool {
 	if !config.ReadsOldNames() || !p.pubExists || !onOldNames(p.published) {
 		return false
 	}
@@ -1358,7 +1172,6 @@ func (s *layerStage) publishRename(ctx context.Context, b *blobx.Bucket, p *laye
 	}
 	s.e.r.pin.layerForward(gen, l.Raw)
 	fmt.Fprintln(screen, "published the new key names in the repo settings, and nothing else")
-	fanOutLayerSplit(ctx, nil, screen, fanLog, &cloudEnv{lc: p.lc, bucket: b}, l, gen)
 	return true
 }
 
@@ -1429,18 +1242,13 @@ func layerDiffersOnlyInEnv(published, next []byte, approved []envApproval) bool 
 }
 
 // layerPublishedAfterWrite is the stage's answer to a write that published:
-// who reads the layer and, for a failed copy, how many.
-func layerPublishedAfterWrite(p *layerPlan, gen int64, failed int) (initflow.Outcome, error) {
+// who reads the layer.
+func layerPublishedAfterWrite(p *layerPlan, gen int64) initflow.Outcome {
 	summary := "published"
-	if clause := readersClause(len(p.lc.Repos) - failed); clause != "" {
+	if clause := readersClause(len(p.lc.Repos)); clause != "" {
 		summary += clause + " at their next run"
 	}
-	out := initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer from %s (generation %d)", p.path, gen), Summary: summary}
-	if failed == 0 {
-		return out, nil
-	}
-	return out, remote(fmt.Errorf("the project layer is published, but %d %s failed; see the log",
-		failed, plural(failed, "copy", "copies")))
+	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer from %s (generation %d)", p.path, gen), Summary: summary}
 }
 
 // printReseedState is D854's three-way state: the file this machine has, the

@@ -64,9 +64,9 @@ type initRun struct {
 	// verifierDerived is set where this run wrote verifier_accounts into the
 	// config itself (#5928).
 	verifierDerived bool
-	// copiesOwed is what writes the copies, set where this run published the
-	// repo settings and not every repository's copy of them.
-	copiesOwed string
+	// layerUnrecorded is set where this run published the repo settings and
+	// failed to record that on this machine.
+	layerUnrecorded bool
 	// projects is this run's one Bitbucket project lookup (bbProjects).
 	projects *bbProjects
 

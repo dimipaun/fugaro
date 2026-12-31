@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -93,10 +92,6 @@ const (
 	layerRoutingFileWarn   = "%s still writes %s: %s"
 	layerRoutingObjectLine = "rewrote %s without %s: no release reads it any more"
 	layerRoutingFileLine   = "rewrote %s without %s; backup: %s"
-	// And the copies of the object this step wrote: a repository's copy keeps
-	// the retired key without one, and doctor reports every one of them. The
-	// per-repository lines above it name which.
-	layerRoutingCopyWarn = "the project layer was rewritten, but %d repository copy(ies) did not land: doctor reports them until a build writes one"
 	// And the session that may neither publish the object nor be asked about it.
 	// It names the keys the layer still writes, so it is said only where the
 	// read found some (rewriteTheLayer), and the command is interpolated, as it
@@ -364,32 +359,14 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	if err != nil {
 		fmt.Fprint(r.w, held.String())
 		r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.ReposKey, safetext.FieldErr(err)))
-		// The record is the one failure that comes after the bytes landed
-		// (errLayerWritten): the object IS the stripped document, so the
-		// repositories' copies are written on this path too — a copy still
-		// writing the key is what doctor reports.
+		// The one failure that comes after the bytes landed.
 		if errors.Is(err, errLayerWritten) {
 			r.pin.layerForward(gen, l.Raw)
-			e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
 		}
 		return
 	}
 	r.pin.layerForward(gen, l.Raw)
 	fmt.Fprintf(r.w, layerRoutingObjectLine+"\n", config.ReposKey, names)
-	e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
-}
-
-// fanOutTheLayerCopies writes each repository's copy of the layer this run
-// rewrote, the way every other publisher of the object does (the layer stage,
-// the explicit door): without it the copies keep the retired key and doctor's
-// project-layer-copy check reports every repository until a build rewrites
-// one. A copy that did not land is a warning over fanOutLayer's own
-// per-repository lines, never the update's failure: the keys are out of the
-// object, which is what this step is for (the HARD RULE).
-func (e *initEngine) fanOutTheLayerCopies(ctx context.Context, b *blobx.Bucket, lc *localcfg.Config, l *config.ProjectRepos, gen int64) {
-	if failed := fanOutLayer(ctx, nil, e.r.w, &cloudEnv{lc: lc, bucket: b}, l, gen); failed > 0 {
-		e.r.warn(fmt.Sprintf(layerRoutingCopyWarn, failed))
-	}
 }
 
 // stripTheLocalLayerFile takes the same keys out of this machine's local layer

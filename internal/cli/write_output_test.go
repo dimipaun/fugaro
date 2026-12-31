@@ -239,7 +239,6 @@ var writeOutputUpdateLayerLines = []string{
 	"  + governance: { review_ratio: 20 }",
 	"note: this rewrites the published project layer from your local layer file: every repository of the project resolves against it, and so does every run of them",
 	"published the project layer of aurora (generation 0, sha256 8b34e583bef6cf56784dfbfd684cb69fe35f8caf92cf941245a8b2b9703587fd) from %s",
-	"  acme/sandbox: copied to builds/acme-sandbox-100024cb41873d4e/project-repos.yaml",
 }
 
 func TestWriteOutputLeavesUpdateAlone(t *testing.T) {

@@ -464,6 +464,33 @@ func TestUpdateConcurrentWriteToTheOldKeyLeavesTheMoveOwed(t *testing.T) {
 	}
 }
 
+// A bucket that changes on every try ends the move with one line, not a loop
+// (#7634).
+func TestUpdateGivesUpAMoveTheBucketKeepsOvertaking(t *testing.T) {
+	newLayerRig(t, "")
+	fakeTerminal(t)
+	rig, _ := legacyOnGCS(t)
+	tries, prev := 0, reposMoveBeforeDelete
+	reposMoveBeforeDelete = func() error {
+		if tries++; tries > reposMoveTries {
+			return errors.New("the move has no cap")
+		}
+		rig.putLegacy(t, testProjectLayer)
+		return nil
+	}
+	t.Cleanup(func() { reposMoveBeforeDelete = prev })
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	if tries != reposMoveTries || !strings.Contains(out+errOut, "warning: "+errReposMoved.Error()+"\n") {
+		t.Errorf("%d tries, want %d and the reason:\n%s%s", tries, reposMoveTries, out, errOut)
+	}
+	if got, gerr := rig.text(t, legacyReposKey); gerr != nil || got != testProjectLayer {
+		t.Errorf("the old object was deleted (%v):\n%s", gerr, got)
+	}
+}
+
 // A publish to the new key between its read and the copy: other settings keep
 // both objects, the same ones finish the move.
 func TestUpdateConcurrentPublishToTheNewKeyIsCompared(t *testing.T) {

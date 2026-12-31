@@ -899,10 +899,8 @@ var propertyAgentSites = map[string]string{
 	// The layer stage refuses a marker itself for the same reason: it is
 	// SelfConfirming, so the loop would call it.
 	"init_layer_stage.go apply": "TestUpdateLayerStageAppliesNothingInAnAgentSession",
-	// Under a marker the stage plans no rename of the published names (D5495),
-	// and writes no repository's copy.
-	"init_layer_stage.go findOldNames":    "TestSeedPlansNoRenameInAnAgentSession (under a marker the seed plans no publish of the new names; with none it does)",
-	"init_layer_stage.go findStaleCopies": "TestLayerStageLeavesACopyItMayNotWrite (under a marker the copies stay as they are)",
+	// Under a marker the stage plans no rename of the published names (D5495).
+	"init_layer_stage.go findOldNames": "TestSeedPlansNoRenameInAnAgentSession (under a marker the seed plans no publish of the new names; with none it does)",
 	// The switch's record is the same shape: readCredentialsBundle opens the
 	// credentials service's bundle with the identity of whoever runs the
 	// update, so a coding agent's session reads nothing there and says so,

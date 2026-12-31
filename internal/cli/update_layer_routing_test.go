@@ -239,17 +239,18 @@ func TestUpdateStripsTheRetiredLayerKeyBeforeTheImagesRebuild(t *testing.T) {
 // a hand publish; the line stays short.
 func TestARetiredLayerKeyNamesUpdateNotAPublish(t *testing.T) {
 	useSelf(t)
+	file := layerFile(t, layerWithRoles("auth: oauth"))
 	_, err := findLayer(t.Context(), func(string) string { return "" }, []byte(minimalAnchored), nil,
-		layerOptions{Data: []byte(layerWithRoles("auth: oauth")), Where: "gs://b/fugaro/project-repos.yaml"}, time.Now())
+		layerOptions{File: file}, time.Now())
 	if err == nil {
 		t.Fatal("a layer writing defaults.agent.auth resolved")
 	}
 	msg := err.Error()
-	want := "gs://b/fugaro/project-repos.yaml still writes defaults.agent.auth, which this release retired: run fugaro update to migrate it"
+	want := file + " still writes defaults.agent.auth, which this release retired: run fugaro update to migrate it"
 	if msg != want {
 		t.Errorf("got %q\nwant %q", msg, want)
 	}
-	if len(msg) > 140 || strings.Contains(msg, "config publish") {
+	if len(msg)-len(file) > 100 || strings.Contains(msg, "config publish") {
 		t.Errorf("the refusal is long or names a hand publish: %q", msg)
 	}
 }

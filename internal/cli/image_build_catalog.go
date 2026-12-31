@@ -382,8 +382,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: %s\n", what)
 	m := openBuildManaged(ctx, env, conds)
 	// The copies are written only after each entry's lease is taken, below:
-	// like the layer copy the per-workflow path writes, a build no cap has room
-	// for must leave no trace in the bucket.
+	// a build no cap has room for must leave no trace in the bucket.
 	rb, err := env.recordBucket(ctx)
 	if err != nil {
 		return remote(err)

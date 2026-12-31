@@ -43,16 +43,10 @@ const (
 )
 
 // buildsPrefix is where everything a build reads out of the runs bucket
-// lives, one directory per writer: the per-repository copies
-// (ReposCopyKey) and the catalog's Dockerfiles (CatalogDockerfileKey). The
-// build and check accounts hold their grants conditioned on it, so a key
-// outside it is one they cannot read.
+// lives, among it the catalog's Dockerfiles (CatalogDockerfileKey). The build
+// and check accounts hold their grants conditioned on it, so a key outside it
+// is one they cannot read.
 const buildsPrefix = "builds/"
-
-// ReposCopyKey is the per-repository copy of the project layer, under the
-// build account's own prefix, which the daily image check and Cloud Build
-// read (decision L4).
-func ReposCopyKey(slug string) string { return buildsPrefix + slug + "/project-repos.yaml" }
 
 // ReposAnchor is what a project layer must name: the project and GCP
 // project of the repository (or local config) it is read for. An empty

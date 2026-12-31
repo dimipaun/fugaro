@@ -166,8 +166,7 @@ func printConfigShow(w io.Writer, doc configShowDoc, checked time.Time, asJSON b
 	if l := doc.ProjectLayer; l != nil {
 		parts := []string{pluginwire.Printable(l.Where)}
 		// Generation 0 and a zero checked time both mean "not from a
-		// numbered bucket read" (--project-layer FILE, or a pinned
-		// o.Data): printing them regardless would say "generation 0" for
+		// numbered bucket read" (--project-layer FILE): printing them regardless would say "generation 0" for
 		// a file that has none, and compute an age against time.Time's
 		// zero value — "2562047h47m16.854775807s ago" — for a time that
 		// was never read.

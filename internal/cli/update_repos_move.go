@@ -22,7 +22,7 @@ import (
 )
 
 // The names the repo settings had before this release: the local file's
-// suffix, the bucket object and the per-repository copies.
+// suffix, the bucket object and the per-repository copies nothing reads now.
 const (
 	legacyReposFileSuffix = ".layer.yaml"
 	legacyReposKey        = "fugaro/project-layer.yaml"
@@ -165,8 +165,8 @@ func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Ou
 		if err := moveReposObject(s, ctx, p); err != nil {
 			s.pending = true
 			s.forgetLayer()
-			if de, ok := err.(reposDifferErr); ok {
-				fmt.Fprintf(r.w, "warning: %s\n", de.Error())
+			if _, differs := err.(reposDifferErr); differs || errors.Is(err, errReposMoved) {
+				fmt.Fprintf(r.w, "warning: %s\n", err)
 				return initflow.Outcome{Changed: changed, Warned: true, Detail: "left the published object"}, nil
 			}
 			fmt.Fprintf(r.w, "warning: %s was not moved: %s; fix that and run `fugaro update` again\n", legacyReposKey, oneLineCLI(err.Error()))
@@ -191,11 +191,29 @@ func (e reposDifferErr) Error() string {
 	return fmt.Sprintf("project-repos.yaml differs from project-layer.yaml (generation %d); compare, keep one", e.gen)
 }
 
+// reposMoveTries is how many times one update tries a move another writer keeps
+// overtaking.
+const reposMoveTries = 5
+
+// errReposMoved is one try's report that the bucket changed under it, and past
+// the last try the whole line a person reads.
+var errReposMoved = errors.New("the repo settings were not moved: the bucket kept changing; run `fugaro update` again")
+
 // moveObject merges this machine's file with the old object when the bucket
-// moved past the generation the file was written from, copies the object and
-// the per-repository copies to their new keys, and only then deletes the old
-// ones. A failure leaves the old objects for the next update.
+// moved past the generation the file was written from, copies the object to its
+// new key, and only then deletes the old one and the old per-repository copies,
+// which nothing reads. A failure leaves the old object for the next update.
 func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error {
+	var err error
+	for range reposMoveTries {
+		if err = s.moveObjectOnce(ctx, p); !errors.Is(err, errReposMoved) {
+			break
+		}
+	}
+	return err
+}
+
+func (s *reposMoveStage) moveObjectOnce(ctx context.Context, p *reposMovePlan) error {
 	r := s.e.r
 	lc := r.lc
 	b, err := openRecordBucket(ctx, p.url)
@@ -234,7 +252,7 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 		newGen, err := b.Create(ctx, config.ReposKey, old, "application/yaml")
 		if errors.Is(err, blobx.ErrExists) {
 			// Published since the read above: compare before anything is deleted.
-			return s.moveObject(ctx, p)
+			return errReposMoved
 		}
 		if err != nil {
 			return remote(fmt.Errorf("writing %s: %w", config.ReposKey, err))
@@ -243,9 +261,6 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 			if err := layerGenerationRecord(r.w, policyConfigPath(lc), lc, newGen); err != nil {
 				return err
 			}
-		}
-		if failed, _ := fanOutLayerSplit(ctx, nil, r.w, r.w, &cloudEnv{lc: lc, bucket: b}, &config.ProjectRepos{Raw: old}, newGen); failed > 0 {
-			return remote(fmt.Errorf("%d repository copy(ies) of the repo settings were not written", failed))
 		}
 	}
 	env := &cloudEnv{lc: lc, bucket: b}
@@ -265,7 +280,7 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 	case derr == nil, gcerrors.Code(derr) == gcerrors.NotFound && !errors.Is(derr, blobx.ErrForbidden):
 	case errors.Is(derr, blobx.ErrConflict):
 		// Read again: the same bytes are deleted, others are named as a difference.
-		return s.moveObject(ctx, p)
+		return errReposMoved
 	default:
 		return remote(fmt.Errorf("removing %s: %w", legacyReposKey, derr))
 	}

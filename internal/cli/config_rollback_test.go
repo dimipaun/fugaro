@@ -5,7 +5,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,7 +15,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // rollbackRig has the project document at two generations: the first as the
@@ -183,29 +181,6 @@ func layerRollbackRig(t *testing.T) (a *cfgMachine, first string, firstDoc strin
 		t.Fatal(err)
 	}
 	return a, itoa64(vs[0].Generation), firstDoc
-}
-
-func TestRollbackRefreshesTheRepositoryCopies(t *testing.T) {
-	a, first, firstDoc := layerRollbackRig(t)
-	f, err := os.OpenFile(a.cfg, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteString("repos:\n  owner/repo-a: { provider: github }\n"); err != nil {
-		t.Fatal(err)
-	}
-	f.Close()
-	slug, err := task.Slug("github", "owner/repo-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out, err := a.run("config", "rollback", first, "--document", "layer", "--executable-changes"); err != nil {
-		t.Fatalf("rollback: %v\n%s", err, out)
-	}
-	got, _, err := a.r.bucket().Read(context.Background(), config.ReposCopyKey(slug))
-	if err != nil || string(got) != firstDoc {
-		t.Errorf("the repository copy = %q, %v; want the restored layer", got, err)
-	}
 }
 
 func TestRollbackOfTheLayerRefusesABucketThatMovedMeanwhile(t *testing.T) {
