@@ -339,8 +339,8 @@ func TestCredentialsMobileSignerIsInTheFirebaseProject(t *testing.T) {
 
 // The runtime account's project-level reach: the unchanged custom role
 // fugaroCredentialsDatabase, on the Firebase project the database lives in
-// (O1). That is the whole of it — no second project role, on no other project,
-// and no other kind of grant that is not the signJwt above.
+// (O1). No second project role, on no other project, and no other kind of grant
+// that is not the signJwt above or the token creator on the two person accounts.
 func TestCredentialsMobileAccountHoldsTheDatabaseRoleOnly(t *testing.T) {
 	p := credentialsMobilePlanOf(t)
 	var grants []string
@@ -354,16 +354,21 @@ func TestCredentialsMobileAccountHoldsTheDatabaseRoleOnly(t *testing.T) {
 	}
 	slices.Sort(grants)
 	const dbAddr = "module.installation.google_project_iam_member.mobile_database[0]"
-	// The installation plan's WHOLE reach for this account, and it is one row:
+	// The installation plan's WHOLE reach for this account on the project:
 	// the database binding below. The signJwt on the device-only signer is in
 	// the Firebase root's plan (TestCredentialsMobileSignerIsInTheFirebaseProject
 	// above), because that root is where the signer is created and `fugaro
 	// update` applies this one first — a row here would name an account the
 	// Firebase stage had not created yet. testdata/golden/firebase-mobile.plan.json
 	// is the other half, and the two plans' one shared string is the member.
-	want := []string{dbAddr}
+	//
+	// Beside it, the token creator on the two accounts signed-in people act as,
+	// each a grant on that account and none on the project (person_accounts.tf).
+	want := []string{dbAddr,
+		"module.installation.google_service_account_iam_member.person_operator_token_creator[0]",
+		"module.installation.google_service_account_iam_member.person_viewer_token_creator[0]"}
 	if !slices.Equal(grants, want) {
-		t.Fatalf("the installation plan grants the mobile account %v, want exactly %v: its reach is the database role O1 announced and, in the Firebase root's own plan, the signJwt on the device-only signer — and a further grant here, a project role, a bucket, a secret or an invoker on either service, is reach nobody priced for the one endpoint anyone on the internet may call", grants, want)
+		t.Fatalf("the installation plan grants the mobile account %v, want exactly %v: its reach is the database role O1 announced, the token creator on the two shared accounts of signed-in people and, in the Firebase root's own plan, the signJwt on the device-only signer — and a further grant here, a project role, a bucket, a secret or an invoker on either service, is reach nobody priced for the one endpoint anyone on the internet may call", grants, want)
 	}
 	db, ok := p.rows[dbAddr]
 	if !ok {

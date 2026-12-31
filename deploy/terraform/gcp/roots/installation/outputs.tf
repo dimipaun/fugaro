@@ -89,6 +89,14 @@ output "mobile_service_account" {
   value = module.installation.mobile_service_account
 }
 
+output "person_operator_account" {
+  value = module.installation.person_operator_account
+}
+
+output "person_viewer_account" {
+  value = module.installation.person_viewer_account
+}
+
 output "mobile_service_config" {
   value = module.installation.mobile_service_config
 }

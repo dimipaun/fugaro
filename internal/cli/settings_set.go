@@ -1256,8 +1256,22 @@ func settingsReadSelection(o settingsWriteOptions) (localcfg.Selection, *localcf
 // to the machine's only project config as these commands always did.
 func selectSettingsProject(ctx context.Context, in localcfg.SelectInput) (localcfg.Selection, *localcfg.Config, error) {
 	sel, lc, err := localcfg.Select(in)
+	if err == nil {
+		noteLinkedProject(lc)
+		if lc == nil || in.Config != "" || in.Project != "" {
+			return sel, lc, nil
+		}
+		if linked, lerr := localcfg.LinkWritten(os.Getenv, lc.GCPProject); lerr == nil && !linked {
+			return sel, lc, nil
+		}
+		// An unreadable fugaro.yaml names no project.
+		if co, cerr := resolveCheckout(ctx, ""); cerr == nil && co != nil && co.Project == lc.Name {
+			err = localcfg.CheckLinkedCheckout(os.Getenv, co, lc, "")
+		}
+		return sel, lc, err
+	}
 	var se *localcfg.SelectError
-	if err == nil || !errors.As(err, &se) || len(se.Projects) < 2 {
+	if !errors.As(err, &se) || len(se.Projects) < 2 {
 		return sel, lc, err
 	}
 	co, cerr := resolveCheckout(ctx, "")
@@ -1266,7 +1280,9 @@ func selectSettingsProject(ctx context.Context, in localcfg.SelectInput) (localc
 	}
 	in.Checkout = co
 	in.Origin = func() (string, string) { return checkoutOriginAt("") }
-	return localcfg.Select(in)
+	sel, lc, err = localcfg.Select(in)
+	noteLinkedProject(lc)
+	return sel, lc, err
 }
 
 // settingsLayerDefaultsBlocks are the layer file's `defaults:` blocks, by the

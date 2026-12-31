@@ -11,8 +11,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/filelock"
 )
 
-// lockWait bounds the wait: a suspended process keeps its lock.
-var lockWait = 30 * time.Second
+// lockWait bounds the wait: a suspended process keeps its lock. It is longer than
+// the three calls a slow refresh makes under it.
+var lockWait = 3*callTimeout + 10*time.Second
 
 // lockProject takes the lock a project's session is changed under, waiting for
 // whichever process holds it. Two refreshes with one token would end the session.

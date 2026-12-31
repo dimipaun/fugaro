@@ -110,7 +110,8 @@ var updateOnSession = func(cmd *cobra.Command, lc *localcfg.Config) *callerRoleA
 	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), googleLoginTimeout)
 	defer cancel()
-	if !googleLoginRefused(googleToken(ctx)) && gcloudRole(cmd.Context(), lc).Role != "" {
+	// Before gcloudRole, which sends gcloud's token to the project's database.
+	if checkLinkedProject(lc) == nil && !googleLoginRefused(googleToken(ctx)) && gcloudRole(cmd.Context(), lc).Role != "" {
 		return nil
 	}
 	email, _ := s.Person()
@@ -178,6 +179,32 @@ func personEmailOf(service, token string) string {
 func signingIn(ctx context.Context) bool {
 	cmd := managedCommandFrom(ctx)
 	return cmd != nil && cmd.CommandPath() == "fugaro login"
+}
+
+// sessionFor is the session whose own token a person's call to service carries,
+// nil where gcloud's does.
+func sessionFor(ctx context.Context, service string) googlecred.Provider {
+	if signingIn(ctx) {
+		return nil
+	}
+	return googlecred.For(service)
+}
+
+// checkTokenTrust is checkTokenProjects for a person's call to service. A session
+// was given by that very project, so its own token needs no trust there.
+func checkTokenTrust(ctx context.Context, service string) error {
+	if sessionFor(ctx, service) != nil {
+		return nil
+	}
+	return checkTokenProjects()
+}
+
+// checkLoginTrust is checkLinkedProject, which is about gcloud's login alone.
+func checkLoginTrust(ctx context.Context, lc *localcfg.Config) error {
+	if sessionFor(ctx, lc.GCPProject) != nil {
+		return nil
+	}
+	return checkLinkedProject(lc)
 }
 
 // sessionMint is the person's token of a session. The front door's is fetched

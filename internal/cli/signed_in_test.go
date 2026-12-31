@@ -406,10 +406,12 @@ func TestSeamUpdateLogin(t *testing.T) {
 		gcloud  callerRoleAnswer
 		role    accesslib.Role
 		flag    string
+		linked  bool
 		session bool
 	}{
 		"a lapsed gcloud login":          {login: lapsed, role: accesslib.RoleOperator, session: true},
 		"a login with no access":         {gcloud: unread, role: accesslib.RoleOperator, session: true},
+		"a project only a link names":    {gcloud: owner, role: accesslib.RoleOperator, linked: true, session: true},
 		"an owner with no admin grant":   {gcloud: owner, role: accesslib.RoleOperator},
 		"an admin's lapsed login":        {login: lapsed, role: accesslib.RoleAdmin},
 		"a flag the machine cannot take": {login: lapsed, role: accesslib.RoleOperator, flag: "repo"},
@@ -421,7 +423,17 @@ func TestSeamUpdateLogin(t *testing.T) {
 			seamGcloudLogin(t)
 			stubGoogleToken(t, c.login)
 			old := gcloudRole
-			gcloudRole = func(context.Context, *localcfg.Config) callerRoleAnswer { return c.gcloud }
+			gcloudRole = func(context.Context, *localcfg.Config) callerRoleAnswer {
+				if c.linked {
+					t.Error("gcloud's token went to a project only a link names")
+				}
+				return c.gcloud
+			}
+			if c.linked {
+				if err := localcfg.NoteLinkWritten(os.Getenv, seamProject); err != nil {
+					t.Fatal(err)
+				}
+			}
 			t.Cleanup(func() { gcloudRole = old })
 			cmd := newUpdateCmd()
 			cmd.SetContext(t.Context())

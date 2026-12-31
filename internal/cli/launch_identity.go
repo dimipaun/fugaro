@@ -659,7 +659,7 @@ func (i *launchIssuer) askRetry(ctx context.Context, req identitywire.TicketRequ
 func (i *launchIssuer) ask(ctx context.Context, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
 	var out identitywire.TicketResponse
 	// Final, unlike a mint that failed: a retry cannot answer it.
-	if err := checkTokenProjects(); err != nil {
+	if err := checkTokenTrust(ctx, i.service); err != nil {
 		return out, err
 	}
 	actx, cancel := context.WithTimeout(ctx, slipGrantTimeout)

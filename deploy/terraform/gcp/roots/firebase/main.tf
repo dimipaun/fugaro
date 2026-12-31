@@ -65,6 +65,9 @@ module "firebase" {
   mobile_account     = var.mobile_account
   mobile_signer_held = var.mobile_signer_held
 
+  person_operator_account = var.person_operator_account
+  person_viewer_account   = var.person_viewer_account
+
   # The workspace service account this member's own workspace_pin names, when
   # it names one: the Firebase module grants it a read-only role on this
   # project's database (docs/workspaces/spec.md §5, W7). Internal to the pin:

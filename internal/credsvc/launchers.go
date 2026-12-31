@@ -308,8 +308,17 @@ func VerifyServiceAccountToken(ctx context.Context, keys KeySource, tok, account
 	if err := checkCallerAudience(claims, audience); err != nil {
 		return err
 	}
-	return checkCallerToken(claims, now)
+	if verified, _ := claims["email_verified"].(bool); !verified {
+		return fmt.Errorf("%w: the ID token's email is not verified", ErrUnverifiedJob)
+	}
+	if err := checkCallerToken(claims, now); err != nil {
+		return fmt.Errorf("%w: %w", ErrTokenTime, err)
+	}
+	return nil
 }
+
+// ErrTokenTime is an ID token that has expired or is not valid yet by this clock.
+var ErrTokenTime = errors.New("the ID token is not valid now")
 
 // callerClaimsFrom is the caller's ID token's check: the signature, the
 // issuer, and the fold of the address claim, over a key set this function is
