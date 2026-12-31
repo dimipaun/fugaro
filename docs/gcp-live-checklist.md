@@ -31895,9 +31895,9 @@ rm -f ~/check1840-run.txt /tmp/chk1840-result.json
    git switch main && git pull --ff-only && git switch -c chk1860 &&
    perl -pi -e 's|build: \["test -f test.js"\]|build: ["test -f test.js", "echo plain=\$PLAIN_ENV_CHECK"]|' fugaro.yaml &&
    git commit -qm "Check 1860 setup" fugaro.yaml && git push -q -u origin chk1860 &&
-   fugaro config env set PLAIN_ENV_CHECK=works &&
+   FUGARO_PROJECT=sandbox fugaro config env set PLAIN_ENV_CHECK=works &&
    R="$(date -u +%Y%m%d-%H%M%S)-1860" && echo "$R" > ~/check1860-run.txt &&
-   fugaro run --project sandbox --ref chk1860 --run-id "$R" --title "Check 1860 plain env" "Append one line to NOTES.md and commit it. Change nothing else."
+   fugaro run --project sandbox --ref chk1860 --run-id "$R" --title "Check 1860 plain env" "Append one line to NOTES.md and commit it. Then run fugaro verify build. Change nothing else."
    ```
 
    **FACT:** `set` prints the new value and publishes it, with no `--executable-changes`.
@@ -31905,10 +31905,10 @@ rm -f ~/check1840-run.txt /tmp/chk1840-result.json
 2. **The value in the run**, when `fugaro runs ls --project sandbox` shows it ended.
 
    ```sh
-   fugaro logs "$(cat ~/check1860-run.txt)" --project sandbox | grep 'plain=works'
+   gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1860-run.txt)/transcripts/implement-*.jsonl" | grep -o 'plain=works' | head -1
    ```
 
-   **FACT:** a line holds `plain=works`. **The failure is no line.**
+   **FACT:** it prints `plain=works`. **The failure is no output.**
 
 **Passes when** steps 1 and 2 hold. **Record** the run ID.
 
@@ -31916,7 +31916,7 @@ rm -f ~/check1840-run.txt /tmp/chk1840-result.json
 
 ```sh
 cd /Users/dimi/git.lattica/fugarosandbox2
-fugaro config env rm PLAIN_ENV_CHECK
+FUGARO_PROJECT=sandbox fugaro config env rm PLAIN_ENV_CHECK
 gh pr close "$(gcloud storage cat "gs://fugaro-runs-fugaro-sandbox/runs/dimipaun-fugarosandbox2-0504f1e40bb4c91e/$(cat ~/check1860-run.txt)/result.json" | jq -r .pr.number)" --repo dimipaun/fugarosandbox2 --delete-branch
 git switch main && git branch -D chk1860 && git push origin --delete chk1860
 rm -f ~/check1860-run.txt

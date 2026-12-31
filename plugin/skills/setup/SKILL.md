@@ -66,10 +66,10 @@ Check `fugaro version` and `fugaro backends ls`: it marks the project's own — 
 ## 2. Investigate the repository
 
 Read, don't run. Take the facts from the files, with lines: `reference/discovery.md` has the per-language evidence, monorepos and unsupported languages. Collect:
-- languages and toolchain versions, build tool, and the test commands as CI runs them, and the checks CI runs only for some paths (build and test shards, `reference/discovery.md`)
+- languages and toolchain versions, build tool, and the test commands as CI runs them, and the checks CI runs only for some paths (build and test shards)
 - the git provider and default branch (`git remote get-url origin`; `git symbolic-ref refs/remotes/origin/HEAD` can fail when the clone never set it: then take the branch CI treats as main, or ask)
 - the services the tests need (databases, caches, emulators, browsers)
-- the secrets the build or tests read, by name
+- the secrets and plain values the build or tests read, by name
 - the language versions the repository pins (for `mise.toml`)
 - how risky the repository is (what a missed bug costs), for `review_rounds`
 - for a GitHub repository, whether the user has a Fugaro GitHub App (step 5, topic 1)
