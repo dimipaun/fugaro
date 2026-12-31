@@ -115,7 +115,7 @@ Fugaro setup
    fugaro watch
 ```
 
-- Step 6 appears only where the project's routing names the launcher's own pool. If the routing cannot be read, it appears, with a note to the admin on stderr.
+- Step 7 appears only where the project's routing names the launcher's own pool. If the routing cannot be read, it appears, with a note to the admin on stderr.
 - Only the message goes to stdout. The first line above and every note for the admin go to stderr, so a pipe carries the message alone.
 - The admin running the command needs a local config, as `user grant` does. An agent's session may run it: it only reads.
 
