@@ -500,6 +500,13 @@ func TestAWaitForTheLockEndsWithItsContext(t *testing.T) {
 	if _, err := lockProject(ctx, testProject); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("a held lock: %v", err)
 	}
+	old := lockWait
+	t.Cleanup(func() { lockWait = old })
+	lockWait = 20 * time.Millisecond
+	if _, err := lockProject(t.Context(), testProject); err == nil || !strings.Contains(err.Error(), "another fugaro command") {
+		t.Errorf("a lock nobody gives back: %v", err)
+	}
+	lockWait = old
 	release()
 	again, err := lockProject(t.Context(), testProject)
 	if err != nil {

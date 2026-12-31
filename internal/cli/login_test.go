@@ -3,6 +3,8 @@ package cli
 //fugaro:labels login
 
 import (
+	"context"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -18,6 +20,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/computersession"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
@@ -29,9 +32,15 @@ const loginEndpointURL = "https://fugaro-mobile-abcde-uc.a.run.app"
 // loginWorld is a computer at a person's terminal, with a fake keychain and
 // browser and the project's sign-in service.
 type loginWorld struct {
-	t       *testing.T
-	store   *keychain.Fake
-	config  string
+	t      *testing.T
+	store  *keychain.Fake
+	config string
+	google *e2eKey
+	// claims changes the front-door token's claims; frontDoor replaces the map.
+	claims    func(map[string]any)
+	frontDoor map[string]string
+	// service is the address the front-door token is lent under.
+	service string
 	refuse  computersession.Code
 	logins  []computersession.LoginRequest
 	proofs  []string
@@ -53,8 +62,13 @@ func newLoginWorld(t *testing.T) *loginWorld {
 	t.Chdir(dir)
 	w := &loginWorld{
 		t: t, store: &keychain.Fake{}, answer: url.Values{"assertion": {"signed.by.page"}}, state: func(s string) string { return s },
-		config: validShared() + "user: someone@else.example\ncredentials_service:\n    url: " + pairInviteCredentialsURL + "\n",
+		service: pairInviteCredentialsURL,
+		config:  validShared() + "user: someone@else.example\ncredentials_service:\n    url: " + pairInviteCredentialsURL + "\n",
 	}
+	w.google = newE2EKey(t, "google-1")
+	oldKeys := loginGoogleKeys
+	t.Cleanup(func() { loginGoogleKeys = oldKeys })
+	loginGoogleKeys = w.google
 	oldStore, oldTransport, oldOpen, oldWait := personsession.Keychain, personsession.Transport, loginOpenBrowser, loginWait
 	t.Cleanup(func() {
 		personsession.Keychain, personsession.Transport, loginOpenBrowser, loginWait = oldStore, oldTransport, oldOpen, oldWait
@@ -117,10 +131,22 @@ func (w *loginWorld) RoundTrip(r *http.Request) (*http.Response, error) {
 		if w.refuse != "" {
 			return answer(403, computersession.Error{Code: w.refuse, Message: "no"})
 		}
+		claims := map[string]any{
+			"iss": "https://accounts.google.com", "aud": pairInviteCredentialsURL, "email_verified": true,
+			"email": computersession.OperatorAccountID + "@fugaro-belong.iam.gserviceaccount.com",
+			"iat":   time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
+		}
+		if w.claims != nil {
+			w.claims(claims)
+		}
+		frontDoor := map[string]string{w.service: w.google.sign(w.t, claims)}
+		if w.frontDoor != nil {
+			frontDoor = w.frontDoor
+		}
 		return answer(200, computersession.LoginResponse{
 			Tokens: computersession.Tokens{
 				RefreshToken: "refresh-1", Role: "operator", Email: "ana@example.com", Sub: "100200300",
-				AccessToken: "access-1", ExpiresAt: time.Now().Add(computersession.AccessTokenLifetime), CustomToken: "custom",
+				AccessToken: "access-1", ExpiresAt: time.Now().Add(computersession.AccessTokenLifetime), CustomToken: "custom", FrontDoor: frontDoor,
 			},
 			ProjectID: "belong", GCPProject: "fugaro-belong", Region: "us-east5", APIKey: "web-key", Config: w.config,
 		})
@@ -273,6 +299,85 @@ func TestLoginNeverReplacesAConfig(t *testing.T) {
 	if w.logouts != 2 {
 		t.Errorf("%d of the 2 unused sessions were ended", w.logouts)
 	}
+}
+
+// A checkout names the project, this computer has no config of it, and a link's
+// service claims to be it.
+func TestLoginRefusesALinkThatOnlyClaimsAProject(t *testing.T) {
+	const credentials = "url: " + pairInviteCredentialsURL
+	claim := func(k string, v any) func(*loginWorld) {
+		return func(w *loginWorld) { w.claims = func(c map[string]any) { c[k] = v } }
+	}
+	for name, c := range map[string]struct {
+		attack func(*loginWorld)
+		want   string
+	}{
+		"another project's account": {claim("email", computersession.OperatorAccountID+"@evil-project.iam.gserviceaccount.com"), "did not prove"},
+		"the viewer's account":      {claim("email", computersession.ViewerAccountID+"@fugaro-belong.iam.gserviceaccount.com"), "did not prove"},
+		"another audience":          {claim("aud", "https://fugaro-credentials-evil-uc.a.run.app"), "did not prove"},
+		"another issuer":            {claim("iss", "https://securetoken.google.com/fugaro-belong"), "did not prove"},
+		"an unverified email":       {claim("email_verified", false), "did not prove"},
+		"an old token":              {claim("exp", time.Now().Add(-time.Minute).Unix()), "did not prove"},
+		"no token":                  {func(w *loginWorld) { w.frontDoor = map[string]string{} }, "did not prove"},
+		"a token under another name": {func(w *loginWorld) {
+			w.frontDoor = map[string]string{"https://fugaro-credentials-evil-uc.a.run.app": "x.y.z"}
+		}, "did not prove"},
+		"another key's signature":       {func(w *loginWorld) { loginGoogleKeys = newE2EKey(w.t, "google-1") }, "did not prove"},
+		"a key Google does not publish": {func(w *loginWorld) { loginGoogleKeys = newE2EKey(w.t, "google-2") }, "did not prove"},
+		"keys that cannot be read":      {func(*loginWorld) { loginGoogleKeys = noGoogleKeys{} }, "could not be read"},
+		// Everything else is proven here, so only the address refuses.
+		"another credentials service": {func(w *loginWorld) {
+			const evil = "https://fugaro-credentials-evil-uc.a.run.app"
+			w.config = strings.Replace(w.config, credentials, "url: "+evil, 1)
+			w.claims = func(c map[string]any) { c["aud"] = evil }
+			w.service = evil
+		}, "does not name this sign-in address"},
+		"no address to derive": {func(w *loginWorld) {
+			const custom = "https://credentials.belong.example"
+			w.config = strings.Replace(w.config, credentials, "url: "+custom, 1)
+			w.claims = func(c map[string]any) { c["aud"] = custom }
+			w.service = custom
+		}, "does not name this sign-in address"},
+		"no credentials service": {func(w *loginWorld) {
+			w.config = strings.Replace(w.config, "credentials_service:\n    "+credentials+"\n", "", 1)
+		}, "does not name this sign-in address"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newLoginWorld(t)
+			gcloud := (&personGcloudStub{configOut: personGcloudLoggedIn, tokenOut: "google.id.token\n"}).use(t)
+			if err := os.WriteFile("fugaro.yaml", []byte("version: 1\nproject: belong\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			half := localcfg.LocalHalfPath(w.configPath())
+			if err := os.MkdirAll(filepath.Dir(half), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(half, []byte("user: ana@example.com\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c.attack(w)
+			_, _, err := execute(t, "login", loginLink(t, loginEndpointURL))
+			if err == nil || !strings.Contains(err.Error(), c.want) || len(err.Error()) > 140 {
+				t.Errorf("%v", err)
+			}
+			files, err := os.ReadDir(filepath.Dir(half))
+			if err != nil || len(files) != 1 || files[0].Name() != filepath.Base(half) {
+				t.Errorf("the config directory holds %v, %v", files, err)
+			}
+			if len(w.store.Keys) != 0 || w.logouts != 1 {
+				t.Errorf("%d items kept, %d sessions ended", len(w.store.Keys), w.logouts)
+			}
+			if len(w.proofs) != 1 || w.proofs[0] != "" || len(gcloud.args) != 0 {
+				t.Errorf("gcloud was asked %v and %q was sent", gcloud.args, w.proofs)
+			}
+		})
+	}
+}
+
+type noGoogleKeys struct{}
+
+func (noGoogleKeys) Key(context.Context, string) (*rsa.PublicKey, error) {
+	return nil, credsvc.ErrUnavailable
 }
 
 func TestLoginRefusesAWrongState(t *testing.T) {

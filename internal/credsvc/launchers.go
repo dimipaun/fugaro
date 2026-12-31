@@ -295,6 +295,22 @@ func verifyServiceAccountCaller(ctx context.Context, keys KeySource, accounts ma
 	return LauncherCaller{Account: account, Sub: sub}, nil
 }
 
+// VerifyServiceAccountToken checks that tok is Google's own ID token of one service
+// account for one audience. keys is Google's ID-token set (GoogleOAuthCertsURL).
+func VerifyServiceAccountToken(ctx context.Context, keys KeySource, tok, account, audience string, now time.Time) error {
+	claims, email, err := callerClaimsFrom(ctx, keys, tok)
+	if err != nil {
+		return err
+	}
+	if email != account {
+		return fmt.Errorf("%w: the ID token names another account", ErrUnverifiedJob)
+	}
+	if err := checkCallerAudience(claims, audience); err != nil {
+		return err
+	}
+	return checkCallerToken(claims, now)
+}
+
 // callerClaimsFrom is the caller's ID token's check: the signature, the
 // issuer, and the fold of the address claim, over a key set this function is
 // handed rather than one it holds. It is callerClaims' body, and it is here
