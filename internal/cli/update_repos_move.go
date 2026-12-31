@@ -204,6 +204,12 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 	}
 	defer b.Close()
 	old, oldGen, err := b.ReadMaxStrict(ctx, legacyReposKey, config.ReposMaxBytes)
+	if errors.Is(err, blobx.ErrNotExist) {
+		// Another update finished the move since this one planned it.
+		if _, _, nerr := b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes); nerr == nil {
+			return nil
+		}
+	}
 	if err != nil {
 		return remote(fmt.Errorf("reading %s: %w", legacyReposKey, err))
 	}
