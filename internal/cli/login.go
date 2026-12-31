@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/browserlogin"
 	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
@@ -41,6 +42,8 @@ const (
 var (
 	loginOpenBrowser = browserlogin.Open
 	loginWait        = 5 * time.Minute
+
+	loginGoogleKeys credsvc.KeySource = credsvc.NewGoogleKeys(credsvc.WithKeysEndpoint(credsvc.GoogleOAuthCertsURL))
 )
 
 func newLoginCmd() *cobra.Command {
@@ -124,7 +127,7 @@ func runLogin(cmd *cobra.Command, o cloudOptions, link string) error {
 	if err == nil {
 		// The config goes first: with it on disk, a failure after it is retried by
 		// a plain `fugaro login`, though the link is used.
-		if err = loginConfig(target, answer); err == nil {
+		if err = loginConfig(ctx, target, answer); err == nil {
 			err = login.Store(ctx, answer)
 		}
 	}
@@ -305,7 +308,7 @@ func loginLabel() string {
 // loginConfig writes the project's config, or checks the one this computer has.
 // The answer is only what the service says, so it never replaces a config and
 // never claims a project another service or another name already has here.
-func loginConfig(t loginTarget, a computersession.LoginResponse) error {
+func loginConfig(ctx context.Context, t loginTarget, a computersession.LoginResponse) error {
 	if !config.ProjectNameRE.MatchString(a.ProjectID) || !config.GCPProjectRE.MatchString(a.GCPProject) {
 		return remote(errors.New("the sign-in service names no usable project: ask an admin to run fugaro update"))
 	}
@@ -350,8 +353,8 @@ func loginConfig(t loginTarget, a computersession.LoginResponse) error {
 	if err != nil {
 		return remote(fmt.Errorf("the project's config cannot be used: %w", err))
 	}
-	if own, err := pairMobileEndpoint(c); err == nil && !sameHost(own, t.endpoint) {
-		return userErr("the project's config names another sign-in address than this link: ask an admin for a new link")
+	if err := loginProvesConfig(ctx, t.endpoint, c, a); err != nil {
+		return err
 	}
 	path, err := localcfg.ProjectPath(os.Getenv, name)
 	if err != nil {
@@ -363,6 +366,32 @@ func loginConfig(t loginTarget, a computersession.LoginResponse) error {
 	}
 	if err := localcfg.WriteConfigFile(path, data); err != nil {
 		return userErr("writing the project's config: %w", err)
+	}
+	return nil
+}
+
+// loginProvesConfig checks that the config came from the project it names. Only
+// that project's service can lend its shared account's Google-signed token for its
+// credentials service, and the sign-in address is that service's sibling.
+func loginProvesConfig(ctx context.Context, endpoint string, c *localcfg.Config, a computersession.LoginResponse) error {
+	own, err := pairMobileEndpoint(c)
+	if err == nil {
+		own, err = loginEndpoint(own)
+	}
+	if err != nil || own != endpoint {
+		return userErr("the project's config does not name this sign-in address: ask an admin for a new link")
+	}
+	service := configuredCredentialsServiceURL(c)
+	account, ok := computersession.AccountFor(a.Role, c.GCPProject)
+	if !ok {
+		return userErr("the sign-in service gave no role this release knows: ask an admin")
+	}
+	err = credsvc.VerifyServiceAccountToken(ctx, loginGoogleKeys, a.FrontDoor[service], account, service, time.Now())
+	if errors.Is(err, credsvc.ErrUnavailable) {
+		return remote(errors.New("Google's public keys could not be read, so the project is unproven: run fugaro login again"))
+	}
+	if err != nil {
+		return userErr("the sign-in service did not prove it is GCP project %s's: ask an admin before you try again", c.GCPProject)
 	}
 	return nil
 }

@@ -2,12 +2,17 @@ package personsession
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/filelock"
 )
+
+// lockWait bounds the wait: a suspended process keeps its lock.
+var lockWait = 30 * time.Second
 
 // lockProject takes the lock a project's session is changed under, waiting for
 // whichever process holds it. Two refreshes with one token would end the session.
@@ -32,6 +37,9 @@ func lockProject(ctx context.Context, gcpProject string) (release func(), err er
 	free := func() { _ = filelock.Unlock(f); _ = f.Close() }
 	got := make(chan error, 1)
 	go func() { got <- filelock.Lock(f) }()
+	ended := errors.New("another fugaro command is holding this computer's sign-in: end it, then try again")
+	timer := time.NewTimer(lockWait)
+	defer timer.Stop()
 	select {
 	case err := <-got:
 		if err != nil {
@@ -39,15 +47,17 @@ func lockProject(ctx context.Context, gcpProject string) (release func(), err er
 			return nil, fmt.Errorf("the session's lock: %w", err)
 		}
 		return free, nil
+	case <-timer.C:
 	case <-ctx.Done():
-		// The wait cannot be interrupted, so the lock is given back when it comes.
-		go func() {
-			if <-got == nil {
-				free()
-			} else {
-				_ = f.Close()
-			}
-		}()
-		return nil, ctx.Err()
+		ended = ctx.Err()
 	}
+	// The wait cannot be interrupted, so the lock is given back when it comes.
+	go func() {
+		if <-got == nil {
+			free()
+		} else {
+			_ = f.Close()
+		}
+	}()
+	return nil, ended
 }
