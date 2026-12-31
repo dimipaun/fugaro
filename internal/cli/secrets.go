@@ -1177,7 +1177,8 @@ func secretsStoreStep(run *stepRun, name string, store func(st *report.Step) (id
 	if err != nil {
 		// One line, whatever the server said: the step's own line is one line,
 		// and a message with newlines in it would break the account in two.
-		// No service answers with a value; one that did would not get it printed.
+		// The step's line and the log lose a value the run holds, whole or in a
+		// form redact.Exact knows; the error returned is the store's to clean.
 		st.Failed(errors.New(redact.Exact(oneLine(err.Error()), run.redaction())), nil)
 		return "", err
 	}

@@ -18,9 +18,11 @@ run a1b2, started 1 minute ago, is already doing this task; to launch it again: 
 - **The workflow and recipe** must match too: otherwise it is different work (owner, 2026-12-30, #7586).
 - **An A/B shadow run** never refuses, with or without `--plan-task`: it opens no pull request.
 - **A finished run never refuses**, even one that left a pull request.
+- **`--attach` files** are not compared: the same text over other files is refused, and needs `--allow-duplicate`.
 - **`--allow-duplicate`** launches anyway, with a one-line note naming the run.
 - **Checked:** a plain launch, `--attempts`, `--change-set` and `--fan-out`, once and before any run starts. The attempts of one batch never refuse each other.
 - **Not checked:** `--pr`, `--continues`, `--retry`, reviews, the orchestrator's own launches, and a repeated `--run-id`, which still reports its own launch.
+- **A set names its member:** a refused `--change-set` or `--fan-out` names the repository and the run.
 - **Unreadable run records:** one warning, and the launch goes ahead.
 
 `--plan-task` launches otherwise keep their check unchanged.
@@ -32,7 +34,9 @@ run a1b2, started 1 minute ago, is already doing this task; to launch it again: 
 
 ## How
 
-In `internal/cli/run_duplicate.go`, `refuseDuplicate` (was `planTaskDuplicate`) returned early when there is no plan task; the new check goes there, so its four callers are covered. They also pass the task text and ref. It reads the repository's runs through `loadRowsResumers` with `noCache`, over `runInFlightWindow` (about a day) rather than 90 days, then reads the stored task of the runs still going and compares.
+In `internal/cli/run_duplicate.go`, `refuseDuplicate` (was `planTaskDuplicate`) returned early when there is no plan task; the new check goes there, so its four callers are covered. They also pass the task text and ref. It reads the repository's runs through `loadRowsResumers` with `noCache`, over `runInFlightWindow` (about a day) rather than 90 days, then reads the stored task of the runs still going and compares. An older run a pause still holds is found from the repository's pause records, not from its history.
+
+Known limit: a pause of such an older run, overdue by more than that window, is missed; `fugaro doctor` names it.
 
 Known limit: two launches in the same few seconds can both pass, as with `--plan-task`.
 

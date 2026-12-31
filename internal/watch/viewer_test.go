@@ -13,8 +13,8 @@ func TestScopeText(t *testing.T) {
 		{Scope{Mine: true, Keys: true, Others: 3}, "mine · e: everyone · 3 running by others"},
 		{Scope{Mine: true, Keys: true}, "mine · e: everyone"},
 		{Scope{Mine: true, Others: 3}, "mine · 3 running by others"},
-		{Scope{Mine: true, Keys: true, Others: 3, LoginUnread: true}, "mine · e: everyone · Google login not read, some may be hidden: reopen to retry · 3 running by others"},
-		{Scope{Everyone: true, Keys: true, LoginUnread: true}, "everyone · e: mine"},
+		{Scope{Mine: true, Keys: true, Others: 3, LoginUnread: LoginRetry}, "mine · e: everyone · 3 running by others · reopen to retry the Google login"},
+		{Scope{Everyone: true, Keys: true, LoginUnread: LoginRetry}, "everyone · e: mine"},
 		{Scope{Everyone: true, Keys: true}, "everyone · e: mine"},
 		{Scope{Everyone: true, Keys: true, Loading: true}, "everyone · loading"},
 		{Scope{Everyone: true}, "everyone"},
@@ -23,6 +23,22 @@ func TestScopeText(t *testing.T) {
 	} {
 		if got := ScopeText(c.s, " · "); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.s, got, c.want)
+		}
+	}
+}
+
+// TestLoginNoteOnANarrowScreen: the count and what to do about the login both
+// survive the cut (#7592).
+func TestLoginNoteOnANarrowScreen(t *testing.T) {
+	for note, short := range map[string]string{
+		LoginRetry: "reopen to retry", NoLogin: "no Google login", LoginExpired: "login expired",
+		NoLoginEmail: "no login email", UnverifiedEmail: "unverified email",
+	} {
+		for width, want := range map[int]string{60: short, 80: note} {
+			f := Render(View{}, RenderOptions{Width: width, Scope: Scope{Mine: true, Keys: true, Others: 3, LoginUnread: note}})
+			if s := strings.Join(f.Lines, "\n"); !strings.Contains(s, "3 running by others · "+want) {
+				t.Errorf("%d columns: %q is cut:\n%s", width, want, s)
+			}
 		}
 	}
 }

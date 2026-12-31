@@ -2574,7 +2574,8 @@ func (m *policyMigration) accountChoiceOnly(loosening []policyCeiling) bool {
 
 // looseningWhy is the line a publish that loosens the node prints at a
 // terminal: which member loosens, from what to what. A member the publish only
-// takes entries from still waits for the terminal, and is named as a change.
+// takes entries from, or reorders with nothing dearer moved ahead, still waits
+// for the terminal, and is named as a change.
 //
 // The first publish has no member to compare and no value to name on either
 // side, so it says what it widens instead: the node written now is the one
@@ -2606,8 +2607,10 @@ func (m *policyMigration) looseningWhy(loosening []policyCeiling) string {
 }
 
 // onlyTakesAway is whether new differs from old in member only by entries it no
-// longer holds: accounts, pool members or routing sources. Any other
-// difference, a dropped restriction included, is not.
+// longer holds (accounts, pool members or routing sources) or by an order that
+// moves none of them ahead of one it may not pass (heldIn). Any other
+// difference, a dropped restriction included, is not. It chooses words only: no
+// gate reads it.
 func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 	if name, ok := strings.CutPrefix(member, "craft_pools "); ok {
 		i := slices.IndexFunc(new.CraftPools, func(p config.Pool) bool { return p.Name == name })
@@ -2622,9 +2625,8 @@ func onlyTakesAway(old, new *projectpolicy.Policy, member string) bool {
 		}
 		// A run holding a removed account (a project key is none) has no repository limit left where a stage names another (admitStageAccount).
 		stages := policyAccountValues(new)
-		if new.DefaultClaudeAccount == config.DefaultClaudeAccount {
-			delete(stages, "default_claude_account")
-		}
+		// The unnamed default never has an entry, so it names no other account.
+		maps.DeleteFunc(stages, func(_, account string) bool { return account == config.DefaultClaudeAccount })
 		for name := range old.Accounts {
 			if _, kept := new.Accounts[name]; kept || name == config.DefaultClaudeAccount || config.AxisNonAccountValue(name) {
 				continue
@@ -2666,7 +2668,7 @@ func sortedMatches(t routing.Table) []string {
 // poolsOnlyShrink is whether every pool of now is one of was with, at most,
 // fewer members, and no paid one moved ahead.
 func poolsOnlyShrink(was, now []config.Pool, creds []config.Credential) bool {
-	cost := func(member string) sourceCost { return memberCost(creds, member) }
+	cost := func(member string) costRange { return memberCost(creds, member) }
 	return !slices.ContainsFunc(now, func(p config.Pool) bool {
 		i := slices.IndexFunc(was, func(o config.Pool) bool { return o.Name == p.Name })
 		if i < 0 || !heldIn(was[i].Members, p.Members, cost) {
@@ -2678,48 +2680,86 @@ func poolsOnlyShrink(was, now []config.Pool, creds []config.Credential) bool {
 	})
 }
 
-// sourceCost is who pays for a source or a pool member.
+// sourceCost is who pays for a source or a pool member, the dearest first.
 type sourceCost int
 
 const (
 	costPaid     sourceCost = iota // a paid key, and whatever cannot be told
-	costShared                     // shared pools of Claude subscriptions
+	costPerson                     // the subscriptions of one named person
+	costShared                     // the project's shared subscriptions
 	costLauncher                   // the launcher's own pool
 )
 
-func memberCost(creds []config.Credential, member string) sourceCost {
+// costRange is the dearest and the cheapest a source can turn out to be: a pool
+// may hold a key beside subscriptions, and a launcher picks their own pool.
+type costRange struct{ worst, best sourceCost }
+
+func memberCost(creds []config.Credential, member string) costRange {
 	if c, ok := config.CredentialNamed(creds, member); ok && c.Type == config.CredentialTypeClaudeOAuth {
-		return costShared
+		return costRange{costShared, costShared}
 	}
-	return costPaid
+	return costRange{costPaid, costPaid}
+}
+
+// poolCost is the cost of the pool of that name. The credentials service takes
+// the members from craft_pools; who the pool belongs to is in model_routing.
+func poolCost(p *projectpolicy.Policy, name string) costRange {
+	named := func(q config.Pool) bool { return q.Name == name }
+	i := slices.IndexFunc(p.CraftPools, named)
+	if i < 0 {
+		return costRange{costPaid, costPaid}
+	}
+	pool := p.CraftPools[i]
+	projects := pool.LegacyOpen
+	if j := slices.IndexFunc(p.ModelRouting.Pools, named); j >= 0 && p.ModelRouting.Pools[j].Principal != nil {
+		projects = p.ModelRouting.Pools[j].Principal.Kind == config.PrincipalProject
+	}
+	subscription := costPerson
+	if projects {
+		subscription = costShared
+	}
+	out := costRange{subscription, costPaid}
+	for _, m := range pool.Members {
+		if memberCost(p.CraftCredentials, m).worst == costPaid {
+			out.worst = costPaid
+		} else {
+			out.best = subscription
+		}
+	}
+	return costRange{min(out.worst, out.best), out.best}
 }
 
 // chainCost is the cost of each source of chain in p. A written downgrade makes
 // every order matter, because the order also decides which model serves.
-func chainCost(p *projectpolicy.Policy, chain []routing.Source) func(routing.Source) sourceCost {
+func chainCost(p *projectpolicy.Policy, chain []routing.Source) func(routing.Source) costRange {
 	downgrades := slices.ContainsFunc(chain, func(s routing.Source) bool { return s.Model != "" })
-	pools := p.RoutingPools()
-	return func(s routing.Source) sourceCost {
+	return func(s routing.Source) costRange {
 		switch {
 		case downgrades:
-			return costPaid
-		case s.Kind == routing.KindLauncherPool:
-			return costLauncher
-		case s.Kind != routing.KindPool:
-			return costPaid
+			return costRange{costPaid, costPaid}
+		case s.Kind == routing.KindPool:
+			return poolCost(p, s.Pool)
+		case s.Kind != routing.KindLauncherPool:
+			return costRange{costPaid, costPaid}
 		}
-		i := slices.IndexFunc(pools, func(pool config.Pool) bool { return pool.Name == s.Pool })
-		if i < 0 || len(pools[i].Members) == 0 || slices.ContainsFunc(pools[i].Members, func(m string) bool { return memberCost(p.CraftCredentials, m) == costPaid }) {
-			return costPaid
+		// A launcher may designate any published pool with a principal, one with a key included.
+		if slices.ContainsFunc(p.ModelRouting.Pools, func(q config.Pool) bool {
+			return q.Principal != nil && len(q.Members) > 0 && poolCost(p, q.Name).worst == costPaid
+		}) {
+			return costRange{costPaid, costLauncher}
 		}
-		return costShared
+		return costRange{costLauncher, costLauncher}
 	}
 }
 
 // heldIn is whether was holds every item of now, and none moved ahead of one it
-// may not pass: the first usable serves, so a new order can put the paid one
-// first. An unpaid item may pass a paid one or one of its own cost.
-func heldIn[T any](was, now []T, cost func(T) sourceCost) bool {
+// may not pass: the first usable serves, so a new order can put a dearer one
+// first. An item may pass only what costs others as much or more, and neither a
+// paid key nor a person's pool may pass its own kind: it is another's.
+//
+// shortcut: two pools of one person count as two people's; compare the
+// principals if "loosens" is said there too often.
+func heldIn[T any](was, now []T, cost func(T) costRange) bool {
 	at := func(n T) int {
 		return slices.IndexFunc(was, func(w T) bool { return jsonText(w) == jsonText(n) })
 	}
@@ -2728,7 +2768,8 @@ func heldIn[T any](was, now []T, cost func(T) sourceCost) bool {
 			return false
 		}
 		for _, passed := range now[i+1:] {
-			if at(passed) < at(n) && (cost(n) == costPaid || cost(passed) != costPaid && cost(passed) != cost(n)) {
+			mover, stood := cost(n).worst, cost(passed).best
+			if at(passed) < at(n) && (mover < stood || mover == stood && mover <= costPerson) {
 				return false
 			}
 		}

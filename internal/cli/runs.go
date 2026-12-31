@@ -160,6 +160,10 @@ type lsFilter struct {
 	// the pull request, one no fresh index names or one it could not place, for
 	// the launch that must know no newer run exists; nil for every other reader.
 	prPartial *bool
+	// noPauses leaves the pause nodes unread, so no row says its pull request's
+	// state or its resume instant: textDuplicate reads neither, and would print
+	// a line about a pause of unrelated work.
+	noPauses bool
 }
 
 // lsRef names one run a listing means to read.
@@ -1067,9 +1071,11 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 	// lookup reads it once (pauseFactsFor). The resumer map beside them is what
 	// takes a resumed pause out of the pull request's state and is returned to
 	// the launch guards that ask the same question (pauseStands).
-	pauses := pauseFactsFor(ctx, env, warnf)
-	markPRStates(rows, reviewing, resumers, pauses)
-	markPauses(rows, resumers, pauses)
+	if !f.noPauses {
+		pauses := pauseFactsFor(ctx, env, warnf)
+		markPRStates(rows, reviewing, resumers, pauses)
+		markPauses(rows, resumers, pauses)
+	}
 	// A review run --pr kept for the fold alone is not a row it prints: the
 	// state every row of the pull request carries is read from it, and the
 	// review itself is not one of the pull request's own runs. rows is runs

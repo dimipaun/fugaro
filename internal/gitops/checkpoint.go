@@ -20,6 +20,10 @@ import (
 // else pushed. A checkpoint never forces, so it leaves the branch as it is.
 var ErrNotFastForward = errors.New("the branch on origin is not an ancestor of the commit to push")
 
+// ErrOriginAhead means the run branch on origin already holds the commit to
+// push, with others over it: nothing was pushed.
+var ErrOriginAhead = errors.New("the branch on origin is past the commit to push")
+
 // ErrGitBusy means the checkout is not settled on the branch: HEAD is
 // elsewhere (detached, another branch) or a merge, rebase, cherry-pick,
 // revert or bisect is in progress. A checkpoint waits for its next tick.
@@ -52,8 +56,9 @@ func (r *Repo) CheckpointTip(ctx context.Context, branch string) (string, error)
 }
 
 // PushFastForward pushes sha to branch on origin only as a fast-forward: it
-// never forces. It returns nil, pushing nothing, when origin's branch is
-// already at sha or ahead of it (the agent pushed by itself). When origin's
+// never forces. It pushes nothing when origin's branch is already at sha, and
+// returns nil, or is ahead of it, and returns ErrOriginAhead (the agent pushed
+// by itself, or an earlier push landed late). When origin's
 // tip is not an ancestor of sha (or is a commit the checkout never had),
 // or moves to one between the check and the push, it refuses with
 // ErrNotFastForward. Like Push, it only pushes fugaro/<run-id> branches.
@@ -124,7 +129,7 @@ func (r *Repo) PushFastForward(ctx context.Context, branch, sha string) error {
 				return fmt.Errorf("checking %s on origin at %s: %w", branch, tip, err)
 			}
 			if behind {
-				return nil // origin is already past sha: nothing to add
+				return ErrOriginAhead
 			}
 			return fmt.Errorf("%s on origin is at %s: %w", branch, tip, ErrNotFastForward)
 		}
@@ -139,7 +144,7 @@ func (r *Repo) PushFastForward(ctx context.Context, branch, sha string) error {
 	// remote itself refuses a non-fast-forward. trueHistory: git sends the
 	// commits it walks, so they must be the ones ScanRange read.
 	env, prefix := r.trueHistory()
-	r.sent = append(r.sent, sha)
+	r.noteSent(sha, r.theirsAt(tip))
 	err = r.withHistory(ctx, func() error {
 		return r.gitRun(ctx, env, prefix, nil, nil, "-c", "protocol.ext.allow=never", "push", "--quiet", "--", url, sha+":"+ref)
 	})
@@ -284,9 +289,10 @@ func (r *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 // say otherwise. An empty GIT_SHALLOW_FILE is no boundary at all: a walk that
 // needs what a shallow checkout lacks fails until withHistory fetches it.
 func (r *Repo) trueHistory() (env, prefix []string) {
-	return append(r.processEnv(), "GIT_GRAFT_FILE="+os.DevNull, "GIT_SHALLOW_FILE="),
+	// Any graft file, the empty one too, gets git's hint, which would start every
+	// error. git bundle reads no advice setting; git before 2.45 knows no GIT_ADVICE.
+	return append(r.processEnv(), "GIT_GRAFT_FILE="+os.DevNull, "GIT_SHALLOW_FILE=", "GIT_ADVICE=0"),
 		append(slices.Clone(noHooks), "-c", "core.commitGraph=false", "-c", "pack.useBitmaps=false",
-			// Any graft file, the empty one too, gets git's hint, which would start every error.
 			"-c", "advice.graftFileDeprecated=false", "--no-replace-objects")
 }
 
@@ -299,22 +305,28 @@ func (r *Repo) readTrueHistory(ctx context.Context, out *bytes.Buffer, args ...s
 	})
 }
 
-// historyFetchTimeout bounds withHistory's fetches, so that a silent host
+// HistoryFetchTimeout bounds withHistory's fetches, so that a silent host
 // cannot use up a stage; tests shorten it.
-var historyFetchTimeout = 2 * time.Minute
+var HistoryFetchTimeout = 2 * time.Minute
 
-// historyLimitKey holds what is left of a push's historyFetchTimeout.
+// historyLimitKey holds what is left of a push's HistoryFetchTimeout.
 type historyLimitKey struct{}
 
-// ShareHistoryLimit gives every call under ctx one historyFetchTimeout for all
+// ShareHistoryLimit gives every call under ctx one HistoryFetchTimeout for all
 // their fetches of missing history, instead of one each. Once it is spent, a
 // call that lacks history fails at once.
 func ShareHistoryLimit(ctx context.Context) context.Context {
 	if ctx.Value(historyLimitKey{}) != nil {
 		return ctx
 	}
+	return OwnHistoryLimit(ctx)
+}
+
+// OwnHistoryLimit is ShareHistoryLimit for calls that must not spend a limit
+// ctx already has.
+func OwnHistoryLimit(ctx context.Context) context.Context {
 	left := new(atomic.Int64)
-	left.Store(int64(historyFetchTimeout))
+	left.Store(int64(HistoryFetchTimeout))
 	return context.WithValue(ctx, historyLimitKey{}, left)
 }
 
