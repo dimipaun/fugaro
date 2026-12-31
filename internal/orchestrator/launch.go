@@ -889,8 +889,8 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		// declares the attempt moves the item first.
 		queued := PhaseQueued
 		op.Phase = &queued
-		if w.Phase == PhaseBlocked {
-			// The note says why it was blocked, which this start ends.
+		if w.Phase == PhaseBlocked && strings.HasPrefix(w.Note, blockNoteMark) {
+			// The daemon's note says why it was blocked, which this start ends.
 			none := ""
 			op.Note = &none
 		}

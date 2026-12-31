@@ -16,7 +16,7 @@ import (
 // invalid UTF-8 byte and newline becomes "?".
 func OneLine(s string) string { return Text(s, false) }
 
-// MultiLine is like OneLine but keeps newlines, and joined emoji whole.
+// MultiLine is like OneLine but keeps newlines, and emoji whole (joinsEmoji).
 func MultiLine(s string) string { return Text(s, true) }
 
 // Text implements OneLine and MultiLine.
@@ -64,7 +64,7 @@ func Clip(s string, n int) string {
 // skipCSI would consume as parameters and a final byte, answering text that is
 // not JSON at all. What this does replace is everything else Text marks: C1
 // controls, bidi controls, zero-width characters and the rest of spoofing's
-// set. None of them is structural in a JSON document — every structural byte is
+// set, but for what holds an emoji together (joinsEmoji). None of them is structural in a JSON document — every structural byte is
 // ASCII — so replacing one leaves the document whole, which is the only promise
 // a pass over a document can make.
 func JSONText(s string) string { return text(s, true, true, true, false) }
@@ -123,9 +123,11 @@ func text(s string, keepNewlines, keepTab, repl, sequences bool) string {
 	return b.String()
 }
 
-// joinsEmoji reports whether the character at s[i:i+size] is part of an emoji: the
-// variation selector right after one, or the joiner between two. Anywhere else,
-// and in a row, the two can hide text (spoofing).
+// joinsEmoji reports whether the character at s[i:i+size] is part of an emoji: one
+// emoji selector (U+FE0F) right after a symbol or inside a keycap, or the joiner
+// between two emoji. Anywhere else, and in a row, the two can hide text
+// (spoofing). What still becomes "?": the selector after punctuation (‼ ⁉ 〰),
+// every other selector, and the tags of a regional flag.
 func joinsEmoji(s string, i, size int) bool {
 	const joiner, selector = "\u200d", "\ufe0f"
 	before, c, after := s[:i], s[i:i+size], s[i+size:]
@@ -139,7 +141,16 @@ func joinsEmoji(s string, i, size int) bool {
 		return false
 	}
 	prev, _ := utf8.DecodeLastRuneInString(before)
+	if c == selector {
+		return symbol(prev) || strings.HasPrefix(after, "\u20e3") && strings.ContainsRune("0123456789#*", prev)
+	}
 	return emoji(prev)
+}
+
+// symbol reports whether r may have an emoji form. ℹ is a letter to Unicode, and
+// some arrows are mathematics.
+func symbol(r rune) bool {
+	return emoji(r) || unicode.Is(unicode.So, r) || r == 0x2139 || r >= 0x2190 && r <= 0x21ff || r >= 0x2900 && r <= 0x297f
 }
 
 // emoji reports whether r is in one of the blocks joined emoji are made of.
