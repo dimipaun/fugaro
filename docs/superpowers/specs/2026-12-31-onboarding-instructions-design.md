@@ -1,6 +1,6 @@
 # Instructions for a new operator, and `fugaro project join` (#7644)
 
-Issue: #7644. Status: approved by the owner, 2026-12-31; widened the same day (daemon, console, leave, join sets the machine up), and that part waits for approval.
+Issue: #7644. Status: approved by the owner, 2026-12-31.
 
 ## Why
 
