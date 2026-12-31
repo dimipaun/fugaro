@@ -526,12 +526,19 @@ func mergeProjectKeys(base, ours, theirs []byte, resolve configmerge.Resolution,
 			fate = "replaced"
 		}
 		for _, c := range r.Conflicts {
+			side := resolve.All
+			if s, ok := resolve.Keys[c.Key()]; ok {
+				side = s
+			}
 			switch {
 			case out == nil:
 			case firstShared[c.Key()]:
 				fmt.Fprintln(out, cappedLine(pluginwire.Printable(fmt.Sprintf("kept the published %s; this machine's %s was %s", c.ShownKey(), c.Ours, fate))))
-			case resolve.All == configmerge.SideTheirs:
+			case side == configmerge.SideTheirs:
 				fmt.Fprintf(out, "kept the published %s\n", cappedLine(pluginwire.Printable(c.ShownKey())))
+			case pull:
+				// The next publish replaces the published value with it.
+				fmt.Fprintf(out, "kept this machine's %s, not the published one\n", cappedLine(pluginwire.Printable(c.ShownKey())))
 			}
 		}
 		return merged, nil
