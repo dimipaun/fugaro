@@ -528,6 +528,7 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 	if sel.From == "--config" && lc != nil {
 		_ = localcfg.TrustTokenProject(os.Getenv, lc.GCPProject)
 	}
+	registerSession(lc)
 	return sel, lc, nil
 }
 

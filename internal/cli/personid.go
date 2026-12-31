@@ -39,6 +39,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcloudexec"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 // personIdentityArgs is the argv the mint is run with: the account is the
@@ -187,6 +188,9 @@ func personIdentity(ctx context.Context, url, what string) (personMint, error) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, reviewIdentityTimeout)
 	defer cancel()
+	if s := googlecred.For(url); s != nil && !signingIn(ctx) {
+		return sessionMint(cctx, s, url, what)
+	}
 	if doc := personADCDocument(); len(doc) != 0 {
 		if tok, ok := personADCExchange(cctx, doc); ok {
 			return personMint{Token: tok, Gcloud: func(ctx context.Context) (string, error) {

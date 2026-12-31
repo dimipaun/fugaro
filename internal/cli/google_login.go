@@ -69,7 +69,16 @@ func googleLoginFix() string {
 // refused, before it does anything. Only a definite refusal stops it: a token
 // endpoint that is down or slow says nothing about the login. The gcloud login
 // is never asked, because nothing ADC can serve needs it.
+//
+// It is for setup and update, which act as the person's own Google account;
+// checkSignIn is every other command's.
 func checkGoogleLogin(ctx context.Context, lc *localcfg.Config) error {
+	return googleLoginCheck(ctx, lc, noGoogleLogin)
+}
+
+func noGoogleLogin() string { return "not signed in to Google: " + googleLoginFix() }
+
+func googleLoginCheck(ctx context.Context, lc *localcfg.Config, refusal func() string) error {
 	if lc == nil || lc.Endpoints.NoAuth || googleLoginOK.Load() {
 		return nil
 	}
@@ -86,5 +95,5 @@ func checkGoogleLogin(ctx context.Context, lc *localcfg.Config) error {
 	if !googleLoginRefused(err) {
 		return nil
 	}
-	return userErr("not signed in to Google: %s", googleLoginFix())
+	return userErr("%s", refusal())
 }

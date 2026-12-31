@@ -227,7 +227,7 @@ func accessRunJudge(ctx context.Context, env *cloudEnv, what string) (in accessl
 	if in, placed, err = accessInput(ctx, env); err != nil || !placed {
 		return accesslib.Input{}, "", placed, err
 	}
-	caller, err = accessCallerLookup(ctx)
+	caller, err = callerOf(ctx, env.lc, accessCallerLookup)
 	switch {
 	case errors.Is(err, accesslib.ErrServiceAccount):
 		return accesslib.Input{}, "", false, nil

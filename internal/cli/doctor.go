@@ -31,6 +31,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -731,6 +732,7 @@ func doctorSharedImageDigests(ctx context.Context, lc *localcfg.Config) []doctor
 		return nil
 	}
 	reg := doctorRegistry()
+	reg.Project = lc.GCPProject
 	var out []doctorCheck
 	var unread []string
 	for _, key := range slices.Sorted(maps.Keys(lock.Images)) {
@@ -1161,6 +1163,8 @@ func doctorAPIOptsQuota(lc *localcfg.Config, endpoint string, withQuota bool) []
 	}
 	if lc.Endpoints.NoAuth {
 		opts = append(opts, option.WithoutAuthentication())
+	} else if session := googlecred.ClientOptions(lc.GCPProject); session != nil {
+		opts = append(opts, session...)
 	} else if withQuota && lc.GCPProject != "" {
 		opts = append(opts, option.WithQuotaProject(lc.GCPProject))
 	}

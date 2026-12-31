@@ -81,7 +81,7 @@ func relayOptions(ctx context.Context, lc *localcfg.Config) (localrelay.Options,
 	if err != nil {
 		return none, err
 	}
-	person := personTokenEmail(token)
+	person := personEmailOf(raw, token)
 	if person == "" {
 		return none, userErr("your Google ID token names no account: run gcloud auth application-default login")
 	}

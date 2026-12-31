@@ -411,7 +411,7 @@ func scopeNames() string {
 // userPairWrite reads the node, judges the change against that read, and writes
 // conditionally on its ETag, re-judging from a fresh read on a mismatch (F23).
 func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *rtdb.Client, member string, role accesslib.Role, scope accesslib.Scope, grant bool) error {
-	caller, err := userCallerLookup(ctx)
+	caller, err := callerOf(ctx, lc, userCallerLookup)
 	if err != nil {
 		return userErr("this command decides what you may change from the credential it is using, and it could not read who that credential belongs to: %v. The caller is the credential and never the local config's `user:` key or git config user.email (finding F21): sign in with gcloud auth application-default login and run this again", err)
 	}

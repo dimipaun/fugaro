@@ -117,6 +117,10 @@ func orchestratorID(ctx context.Context, lc *localcfg.Config) (string, error) {
 // in none must all name one queue. For the same reason git is asked outside any
 // repository: an includeIf on one would answer there and nowhere else.
 func queuePerson(ctx context.Context, lc *localcfg.Config) (string, error) {
+	if s := sessionOf(lc); s != nil {
+		email, _ := s.Person()
+		return email, nil
+	}
 	if lc.User != "" {
 		return lc.User, nil
 	}

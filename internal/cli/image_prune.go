@@ -232,6 +232,7 @@ func runImagePrune(cmd *cobra.Command, o cloudOptions, dryRun, asJSON, verify bo
 		return writeImagePruneJSON(out, doc)
 	}
 	reg := pruneRegistry()
+	reg.Project = env.lc.GCPProject
 	removed := 0
 	for _, r := range rows {
 		// §9's order: the registry image first, the record of it second. A

@@ -587,6 +587,7 @@ func newCoreRoot() *cobra.Command {
 			// the config it was handed and nothing about the command running
 			// (managed_require.go).
 			ctx = withManagedCommand(ctx, cmd)
+			noteConvergeRun(cmd)
 			cmd.SetContext(withCheckoutParseCache(ctx))
 			warnStaleSkills(cmd)
 			disabled := updateCheckDisabled(cmd)

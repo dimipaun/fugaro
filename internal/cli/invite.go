@@ -193,7 +193,7 @@ func errMobileOff(lc *localcfg.Config) error {
 // A caller neither the roster nor this machine's budget admins place is let
 // through, as `user grant` does: their database write is the answer.
 func inviteCaller(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) (caller string, grants []accesslib.Grant, err error) {
-	caller, err = userCallerLookup(ctx)
+	caller, err = callerOf(ctx, lc, userCallerLookup)
 	if err != nil {
 		return "", nil, userErr("nothing was written: the credential does not say who you are: %v. Run gcloud auth application-default login", err)
 	}

@@ -1241,6 +1241,7 @@ func settingsReadSelection(o settingsWriteOptions) (localcfg.Selection, *localcf
 	if err != nil {
 		return sel, nil, userErr("%w", err)
 	}
+	registerSession(lc)
 	if lc == nil || lc.Name == "" {
 		return sel, lc, userErr("no project is selected: set $FUGARO_PROJECT or $FUGARO_CONFIG, or run fugaro setup")
 	}
