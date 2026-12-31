@@ -90,12 +90,10 @@ var (
 	// what the other would not take.
 	ErrInvalidPause = errors.New("pause.json names no usable pause")
 	// ErrInvalidPauseNode means a paused node is not one this contract
-	// describes: a member it must have is missing or out of range, or it
-	// carries a member this release does not know. The node is display data to
-	// every launcher and an input only to the service and the orchestrator
-	// (R26), and neither of those acts on half a node: the orchestrator
-	// resumes nothing it could not read, and the service refuses rather than
-	// overwrite what it cannot place.
+	// describes: a member it must have is missing, or one this release knows has
+	// a bad value. The node is display data to every launcher and an input only
+	// to the service and the orchestrator (R26), and neither acts on a node it
+	// could not read.
 	ErrInvalidPauseNode = errors.New("the paused node names no usable pause")
 )
 
@@ -337,12 +335,14 @@ func (n PauseNode) Bytes() ([]byte, error) {
 
 // ParsePauseNode reads one paused node. It is the reader every side that is not
 // the service uses, so that the orchestrator, the cancel route and the views
-// hold a node to the same rules: a member this release does not know is refused
-// rather than ignored, because the node is an input to the orchestrator and
-// half of a node is not a pause it may resume.
+// hold a node to the same rules. A member this release does not know is ignored:
+// the service that writes the node is deployed apart from its readers and may be
+// newer. That grants nothing, because the service judges a resume on its own
+// record (creds.Pause) and not on this node. A node that decodes but fails
+// Validate is returned beside the error.
 func ParsePauseNode(raw []byte) (*PauseNode, error) {
 	var n PauseNode
-	if err := decodePauseObject(raw, &n); err != nil {
+	if err := json.Unmarshal(raw, &n); err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidPauseNode, err)
 	}
 	if err := n.Validate(); err != nil {
@@ -352,12 +352,9 @@ func ParsePauseNode(raw []byte) (*PauseNode, error) {
 }
 
 // decodePauseObject decodes exactly one JSON object into out, refusing a member
-// this release does not know and anything after the value. Both of the pause's
-// stored shapes are read this way: a record and a node are written by one
-// release and read by another (a pause spans a fugaro update, F36), and a
-// member this reader cannot place is refused rather than dropped, so a set of
-// shapes never drifts into "the members I happened to know" (R18, R25's own
-// rule for the policy).
+// this release does not know and anything after the value. It reads pause.json
+// alone, which a run's own job writes and the run that resumes it acts on: a
+// member that run cannot place is refused rather than dropped (R18).
 func decodePauseObject(raw []byte, out any) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()

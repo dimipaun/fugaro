@@ -258,8 +258,8 @@ type pauseFact struct {
 
 // pauseLookup answers what a run's paused node says, by the repository's slug
 // and the run id. ok is false for a node this reader could not read at all — no
-// database in reach, a read that failed, a node absent, or one this release does
-// not know (runstore.ParsePauseNode) — and every caller reads that the same way
+// database in reach, a read that failed, a node absent, or one this release
+// cannot read (runstore.ParsePauseNode) — and every caller reads that the same way
 // it reads a standing pause: the run's own record already says it ended paused,
 // and a guard that turned a pause it could not see into a finished run would
 // admit the second launch the pause is there to stop.
@@ -591,7 +591,7 @@ func pauseLookupWith(ctx context.Context, db *rtdb.Client, warn func(string, ...
 }
 
 // pauseNode reads one paused node and holds it to the pause contract's own
-// reader (runstore.ParsePauseNode): a node this release does not know is a pause
+// reader (runstore.ParsePauseNode): a node this release cannot read is a pause
 // this reader cannot answer for, and it answers with the standing pause every
 // failure answers with.
 func pauseNode(ctx context.Context, db *rtdb.Client, slug, run string, warn func(string, ...any)) (pauseFact, bool) {
