@@ -775,3 +775,37 @@ func TestSignNeedsItsOwnConfiguration(t *testing.T) {
 		t.Fatal("a verifier was built with no key set")
 	}
 }
+
+// TestAssertionAnswersABrowserOnlyForTheJoinPage: a page of any other origin is
+// told nothing it could use, and the computer page still needs a token.
+func TestAssertionAnswersABrowserOnlyForTheJoinPage(t *testing.T) {
+	handler := NewHandler(newFixture(t).signer, quietLogs())
+	call := func(method, origin string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, RouteAssertion, strings.NewReader(`{"audience":"https://project.example","challenge":"one"}`))
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	pre := call(http.MethodOptions, joinOrigin)
+	if pre.Code != http.StatusNoContent || pre.Header().Get("Access-Control-Allow-Origin") != joinOrigin {
+		t.Fatalf("the computer page's preflight = %d %v", pre.Code, pre.Header())
+	}
+	if got := pre.Header().Get("Access-Control-Allow-Methods"); got != http.MethodPost {
+		t.Errorf("the computer page may use %q, want POST alone", got)
+	}
+	if got := pre.Header().Get("Access-Control-Allow-Headers"); got != "Authorization, Content-Type" {
+		t.Errorf("the computer page may send %q", got)
+	}
+	if rec := call(http.MethodPost, joinOrigin); rec.Code != http.StatusUnauthorized || rec.Header().Get("Access-Control-Allow-Origin") != joinOrigin {
+		t.Errorf("the computer page with no token = %d %v, want a readable refusal", rec.Code, rec.Header())
+	}
+	for _, origin := range []string{"", "https://fugaro.dev", "https://join.fugaro.dev.example", "http://join.fugaro.dev", "null"} {
+		for _, method := range []string{http.MethodOptions, http.MethodPost} {
+			rec := call(method, origin)
+			if rec.Code < 400 || rec.Header().Get("Access-Control-Allow-Origin") != "" || rec.Header().Get("Vary") != "Origin" {
+				t.Errorf("%s from %q = %d %v, want no cross-origin grant", method, origin, rec.Code, rec.Header())
+			}
+		}
+	}
+}
