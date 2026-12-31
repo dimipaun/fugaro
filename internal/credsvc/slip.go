@@ -456,6 +456,18 @@ func (s *Server) slipGrant(ctx context.Context, w http.ResponseWriter, r *http.R
 			"the credentials service is stopped by the "+which+" kill switch")
 		return
 	}
+	// The resume is not named, so that a second ask for a pause already marked
+	// waits too; the pause keeps its mark.
+	held, err := s.launchHeld(ctx, req.Slug, "", "")
+	if err != nil {
+		s.log.Error("credsvc: the holds could not be read for a slip grant", "error", err)
+		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, holdUnread)
+		return
+	}
+	if held {
+		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, identitywire.LaunchHeld, identitywire.LaunchHeldMessage)
+		return
+	}
 	if req.Resumes != "" {
 		// The one grant the daemon's class may ask for (D3185, D3189): a run
 		// that continues a pause, granted from this service's own record of the
@@ -1342,11 +1354,13 @@ func clampRuntime(seconds int64) time.Duration {
 // refusals ServeHTTP answers cannot name the act two ways.
 func (s *Server) auditGrant(ctx context.Context, caller, status string) error {
 	purpose, credential := routeAct(SlipPath)
+	status, reason := holdAudit(status)
 	return s.audit.Write(ctx, AuditEvent{
 		Caller:     caller,
 		Credential: credential,
 		Purpose:    purpose,
 		Status:     status,
+		Reason:     reason,
 	})
 }
 

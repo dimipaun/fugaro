@@ -137,6 +137,16 @@ func (s *Server) startLaunch(ctx context.Context, w http.ResponseWriter, ask lau
 		s.refuse(w, StatusUnavailable, ErrorStateUnavailable, "the credentials service is stopped by the "+which+" kill switch; nothing started")
 		return
 	}
+	held, err := s.launchHeld(ctx, ask.Request.Slug, ask.Request.Run, ask.Spec.Resumes)
+	if err != nil {
+		s.log.Error("credsvc: the holds could not be judged for a launch", "error", err)
+		s.refuseLaunchUnavailable(ctx, w, who)
+		return
+	}
+	if held {
+		s.refuseLaunch(ctx, w, who, StatusUnavailable, identitywire.LaunchHeld)
+		return
+	}
 
 	l := &launchRun{s: s, ask: ask, marks: s.cfg.Identity.Store.(LaunchMarks)}
 	switch owned, err := l.claim(ctx); {
