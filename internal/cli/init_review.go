@@ -658,8 +658,8 @@ func (e *initEngine) cover() tf.Cover {
 	}
 	// The module grants the operators the state bucket too. Only a first run
 	// announces it here; an update still shows it as a step of its own, and
-	// covers only the delete of one.
-	c.StateBucket = e.spec.StateBucket
+	// makes it only for an admin the grants node holds.
+	c.StateBucket, c.RecordedAdmins = e.spec.StateBucket, e.recordedAdmins
 	if e.firstRun() {
 		c.StateMembers = e.announced(e.spec.Operators)
 	}

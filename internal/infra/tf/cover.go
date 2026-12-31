@@ -727,6 +727,10 @@ type Cover struct {
 	// Empty covers none.
 	StateBucket  string
 	StateMembers []string
+	// RecordedAdmins are the project's admins as the grants node holds them: an
+	// update may create their grant on StateBucket, and it stays a content
+	// finding (stateBucketStep), so it is named and never silently covered.
+	RecordedAdmins []string
 	// Ghcr is the remote (pull-through) repository's ID in this run's
 	// registry ("fugaro-ghcr") and Owner the GitHub owner a base pin through
 	// it is trusted for: the owner half of the local config's recorded
@@ -1906,9 +1910,10 @@ func (c Cover) mcpauthStoreGrant(rc ResourceChange) string {
 }
 
 // stateBucketGrant is whether rc is iam.tf's `state` grant: unconditioned
-// objectAdmin on the state bucket, to a member the review listed for it, or a
-// plain delete of that grant at its own address. Whether the member's removal is
-// recorded is the guard's question (removalRefusal).
+// objectAdmin on the state bucket, to a member the review listed for it, or, at
+// that grant's own address, a plain create for a recorded admin or a plain
+// delete. Whether the member's removal is recorded is the guard's question
+// (removalRefusal).
 func (c Cover) stateBucketGrant(rc ResourceChange) bool {
 	a, m := rc.Change.After, str(rc.Change.After["member"])
 	conds, why := grantConditions(rc.Change, "a bucket grant")
@@ -1921,7 +1926,22 @@ func (c Cover) stateBucketGrant(rc ResourceChange) bool {
 	}
 	key, ok := strings.CutPrefix(rc.Address, "module.installation.google_storage_bucket_iam_member.state[")
 	// The state holds IAM's letter case, the key the configuration's.
-	return ok && m != "" && slices.Equal(rc.Change.Actions, []string{"delete"}) && strings.EqualFold(key, strconv.Quote(m)+"]")
+	if !ok || m == "" || !strings.EqualFold(key, strconv.Quote(m)+"]") {
+		return false
+	}
+	return slices.Equal(rc.Change.Actions, []string{"delete"}) ||
+		slices.Equal(rc.Change.Actions, []string{"create"}) &&
+			slices.ContainsFunc(c.RecordedAdmins, func(a string) bool { return strings.EqualFold(a, m) })
+}
+
+// stateBucketStep is the finding a grant on the state bucket keeps when the
+// review did not list its member for it, "" for any other change.
+func (c Cover) stateBucketStep(rc ResourceChange) string {
+	m := str(rc.Change.After["member"])
+	if c.StateBucket == "" || str(rc.Change.After["bucket"]) != c.StateBucket || slices.Contains(c.StateMembers, m) {
+		return ""
+	}
+	return "a grant on the state bucket to " + m + ", which the review did not announce"
 }
 
 // credentialsRunsBucketGrant says why a BUCKET grant to the credentials
@@ -3174,6 +3194,9 @@ func (c Cover) grant(rc ResourceChange, creates, createdSAIDs, heldSAIDs map[str
 	}
 	if why == "" {
 		why = c.deployerGrant(t, rc.Change, dep.accounts[modulePrefix(rc)])
+	}
+	if why == "" && t == "google_storage_bucket_iam_member" {
+		why = c.stateBucketStep(rc)
 	}
 	return why
 }

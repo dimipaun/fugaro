@@ -403,7 +403,7 @@ func TestARemovalRuleOneAdmitsIsJudgedOnItsResource(t *testing.T) {
 	replaced := func() ResourceChange {
 		rc := job
 		rc.Change.Actions = []string{"delete", "create"}
-		rc.Change.Before = map[string]any{"name": ManagedPrefix + "job"}
+		rc.Change.Before = maps.Clone(job.Change.After)
 		rc.Change.After = maps.Clone(job.Change.After)
 		rc.Change.After["project"] = "somebody-elses-project"
 		return rc

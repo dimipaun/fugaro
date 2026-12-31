@@ -152,7 +152,7 @@ func TestSetupAnswersCurrencyIsNeverReplaced(t *testing.T) {
 }
 
 // Only a first run's review covers the operators' grant on the state bucket: an
-// update's names the bucket, for a delete, and nobody to grant it to.
+// update's names the bucket and only the admins the grants node holds.
 func TestCoverNamesTheStateMembersOnAFirstRunOnly(t *testing.T) {
 	r := newInitRig(t)
 	e := freshEngine(t, r, &initOptions{})
@@ -162,8 +162,12 @@ func TestCoverNamesTheStateMembersOnAFirstRunOnly(t *testing.T) {
 		t.Errorf("a first run covers %q for %v", c.StateBucket, c.StateMembers)
 	}
 	e.old = []byte("name: aurora\n")
-	if c := e.cover(); c.StateBucket != initStateBucket || len(c.StateMembers) != 0 {
-		t.Errorf("an update covers %q for %v", c.StateBucket, c.StateMembers)
+	if c := e.cover(); c.StateBucket != initStateBucket || len(c.StateMembers)+len(c.RecordedAdmins) != 0 {
+		t.Errorf("an update covers %q for %v and %v, whom only its flags and lists name", c.StateBucket, c.StateMembers, c.RecordedAdmins)
+	}
+	e.recordedAdmins = []string{"user:held@example.com"}
+	if c := e.cover(); len(c.StateMembers) != 0 || !slices.Equal(c.RecordedAdmins, e.recordedAdmins) {
+		t.Errorf("an update covers %v and %v, want the node's admins alone", c.StateMembers, c.RecordedAdmins)
 	}
 }
 

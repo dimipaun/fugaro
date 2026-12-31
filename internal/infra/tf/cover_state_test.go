@@ -2,7 +2,8 @@ package tf
 
 import "testing"
 
-// Only the operators' own grant on the named state bucket is covered.
+// A first run covers the listed operators' own grant on the named state bucket
+// in full, and no other grant there.
 func TestCoverStateBucketGrant(t *testing.T) {
 	const state, person, launcher = "fugaro-tfstate-proj-1", "user:op@example.com", "user:launcher@example.com"
 	g := func(bucket, member, role string, more ...any) ResourceChange {
@@ -39,8 +40,8 @@ func TestCoverStateBucketGrant(t *testing.T) {
 	}
 }
 
-// An update's cover names the state bucket and no members: it covers the delete
-// of the module's own grant, as the state stores it, and no other change there.
+// With no admin recorded, an update's cover admits the delete of the module's own
+// grant on the state bucket, as the state stores it, and no other change there.
 func TestCoverStateBucketGrantDelete(t *testing.T) {
 	const state, person, addr = "fugaro-tfstate-proj-1", "user:op@example.com", "module.installation.google_storage_bucket_iam_member."
 	c := Cover{Projects: []string{"proj-1"}, Listed: []string{person}, Buckets: []string{"fugaro-runs-proj-1"}, StateBucket: state}
@@ -73,5 +74,61 @@ func TestCoverStateBucketGrantDelete(t *testing.T) {
 				t.Errorf("refusals %q, want none = %v", out, tc.ok)
 			}
 		})
+	}
+}
+
+// An update may create the module's own state grant for an admin the grants node
+// holds, and it stays a finding that is named: listed or not, it is never
+// covered in silence.
+func TestCoverStateBucketGrantForARecordedAdmin(t *testing.T) {
+	const state, admin, addr = "fugaro-tfstate-proj-1", "user:new@example.com", "module.installation.google_storage_bucket_iam_member."
+	base := Cover{Projects: []string{"proj-1"}, Buckets: []string{"fugaro-runs-proj-1"}, StateBucket: state, RecordedAdmins: []string{admin}}
+	for _, listed := range []bool{false, true} {
+		for _, tc := range []struct {
+			name string
+			edit func(c *Cover, rc *ResourceChange)
+			ok   bool
+		}{
+			{"the grant", func(*Cover, *ResourceChange) {}, true},
+			{"the config's letter case", func(_ *Cover, rc *ResourceChange) {
+				rc.Address, rc.Change.After["member"] = addr+`state["user:New@example.com"]`, "user:New@example.com"
+			}, true},
+			{"nobody recorded", func(c *Cover, _ *ResourceChange) { c.RecordedAdmins = nil }, false},
+			{"another admin recorded", func(c *Cover, _ *ResourceChange) { c.RecordedAdmins = []string{"user:else@example.com"} }, false},
+			{"another bucket", func(_ *Cover, rc *ResourceChange) { rc.Change.After["bucket"] = "fugaro-tfstate-proj-2" }, false},
+			{"b/ before the bucket", func(_ *Cover, rc *ResourceChange) { rc.Change.After["bucket"] = "b/" + state }, false},
+			{"another role", func(_ *Cover, rc *ResourceChange) { rc.Change.After["role"] = "roles/storage.admin" }, false},
+			{"a role not known", func(_ *Cover, rc *ResourceChange) {
+				delete(rc.Change.After, "role")
+				rc.Change.AfterUnknown = map[string]any{"role": true}
+			}, false},
+			{"a condition", func(_ *Cover, rc *ResourceChange) {
+				rc.Change.After["condition"] = []any{map[string]any{"title": "t", "expression": "true"}}
+			}, false},
+			{"another address", func(_ *Cover, rc *ResourceChange) { rc.Address = addr + `runs["` + admin + `"]` }, false},
+			{"another person's address", func(_ *Cover, rc *ResourceChange) { rc.Address = addr + `state["user:else@example.com"]` }, false},
+			{"another module", func(_ *Cover, rc *ResourceChange) {
+				rc.Address = `module.other.google_storage_bucket_iam_member.state["` + admin + `"]`
+			}, false},
+			{"an update", func(_ *Cover, rc *ResourceChange) { rc.Change.Actions = []string{"update"} }, false},
+			{"a replace", func(_ *Cover, rc *ResourceChange) { rc.Change.Actions = []string{"delete", "create"} }, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				c := base
+				if listed {
+					c.Listed = []string{admin}
+				}
+				rc := ResourceChange{Address: addr + `state["` + admin + `"]`, Type: "google_storage_bucket_iam_member", Change: Change{Actions: []string{"create"},
+					After: map[string]any{"bucket": state, "member": admin, "role": "roles/storage.objectAdmin"}}}
+				tc.edit(&c, &rc)
+				refused, named := c.NotCoveredSplit(&Plan{ResourceChanges: []ResourceChange{rc}}, nil)
+				if (len(refused) == 0) != tc.ok {
+					t.Errorf("listed %v: refusals %q, want none = %v", listed, refused, tc.ok)
+				}
+				if tc.ok && len(named) != 1 {
+					t.Errorf("listed %v: findings %q, want the grant named once", listed, named)
+				}
+			})
+		}
 	}
 }
