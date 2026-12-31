@@ -837,6 +837,13 @@ func TestRunRefusesADuplicateText(t *testing.T) {
 		refused(t, f, dupTextArgs("--title", "Another title")...)
 		refused(t, f, dupTextArgs("--attempts", "2")...)
 	})
+	t.Run("an A/B champion", func(t *testing.T) {
+		f := duplicateRig(t)
+		dupTextRun(t, f, appSlug, "acme/app", dupLive, func(s *task.Spec) {
+			s.AB = &task.AB{PairID: "ab-20261111-abcd1234", Arm: task.ABArmChampion}
+		})
+		refused(t, f, dupTextArgs()...)
+	})
 	t.Run("the same recipe", func(t *testing.T) {
 		f := duplicateRig(t)
 		dupTextRun(t, f, appSlug, "acme/app", dupLive, func(s *task.Spec) { s.Recipe = &task.Recipe{Name: "solo", Source: "repo"} })
