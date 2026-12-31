@@ -244,6 +244,7 @@ layer.defaults.rigor.areas.src.members.conformance.repo	open:writer-unproven
 layer.defaults.rigor.areas.src.name	open:writer-unproven
 layer.defaults.rigor.default	open:writer-unproven
 layer.defaults.rigor.repos	open:writer-unproven
+layer.env	label:file
 layer.gcp_project	label:file
 layer.preflight	label:file
 layer.project	label:file
@@ -259,6 +260,7 @@ layer.templates.web.cache.conformance.warm	open:writer-unproven
 layer.templates.web.commands.reports	open:writer-unproven
 layer.templates.web.commands.rerun_failed.command	open:writer-unproven
 layer.templates.web.commands.rerun_failed.each	open:writer-unproven
+layer.templates.web.env	label:file
 layer.templates.web.image.apt	open:writer-unproven
 layer.templates.web.image.jdk	open:writer-unproven
 layer.templates.web.image.key_files	open:writer-unproven
@@ -387,6 +389,7 @@ workflows.web.cache	open:no-writer
 workflows.web.commands.reports	open:writer-unproven
 workflows.web.commands.rerun_failed	open:writer-unproven
 workflows.web.dockerfile	open:writer-unproven
+workflows.web.env	label:file
 workflows.web.image.apt	open:writer-unproven
 workflows.web.image.jdk	open:writer-unproven
 workflows.web.image.key_files	open:writer-unproven

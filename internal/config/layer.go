@@ -125,6 +125,11 @@ type ProjectRepos struct {
 	// add (Config.Preflight).
 	Preflight []string `yaml:"preflight"`
 
+	// Env is the project's plain settings, by variable name: every workflow of
+	// every repository gets them (Workflow.Env). A top-level key on purpose:
+	// under defaults: a repository's own value would replace it.
+	Env map[string]string `yaml:"env"`
+
 	// HadModelGrades: the text wrote defaults.model_grades, which the parse
 	// dropped; callers name it so the file gets updated.
 	HadModelGrades bool `yaml:"-"`
@@ -677,10 +682,13 @@ type Template struct {
 	// runner fetches a usable bake or clones, so ParseProjectRepos drops it
 	// from the tree Resolve merges and it decides nothing downstream.
 	Checkout string `yaml:"checkout,omitempty"`
+	// Env is this template's plain settings, over the project's name by name.
+	Env map[string]string `yaml:"env"`
 }
 
 // HasExecutable reports whether the template sets a key that runs as shell
-// (ExecutableKeys). Image.SkipBuildScripts is deliberately not one of
+// (ExecutableKeys), or a plain env: value, which decides what a command loads
+// and where it sends a password. Image.SkipBuildScripts is deliberately not one of
 // these: true is the safe setting (it skips third-party install/build
 // scripts), so a template whose only setting is skip_build_scripts: true
 // must not count as executable on its own; only a change to the value
@@ -691,7 +699,7 @@ func (p Template) HasExecutable() bool {
 	if slices.ContainsFunc(p.Cache, func(c CacheEntry) bool { return c.Warm != "" }) {
 		return true
 	}
-	return len(p.Publications) > 0 || p.Commands.Build != "" || p.Commands.Test != "" || p.Commands.Lint != "" || p.Commands.Fix != "" ||
+	return len(p.Env) > 0 || len(p.Publications) > 0 || p.Commands.Build != "" || p.Commands.Test != "" || p.Commands.Lint != "" || p.Commands.Fix != "" ||
 		p.Commands.Render != "" || p.Commands.Probe != "" ||
 		p.Commands.RerunFailed != nil || len(p.Image.Apt) > 0 || len(p.Image.Setup) > 0 || len(p.Image.Tools) > 0
 }
@@ -702,7 +710,7 @@ func LayerSum(data []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-var layerTopKeys = []string{"version", "project", "gcp_project", "defaults", "templates", "default_template", "claude_models", "governance", "ab", "jobs", "security", "preflight"}
+var layerTopKeys = []string{"version", "project", "gcp_project", "defaults", "templates", "default_template", "claude_models", "governance", "ab", "jobs", "security", "preflight", "env"}
 
 // CodeUnknownKey is the Code of a layer key this release does not read: a
 // mistake, or a newer release's.
@@ -861,6 +869,12 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 			if v.ShortTag() == "!!null" {
 				ps = append(ps, Problem{Path: fmt.Sprintf("preflight[%d]", i), Message: "must be a non-empty command"})
 			}
+		}
+	}
+	ps = append(ps, plainEnvShapeProblems("env", mappingValue(doc.Content[0], "env"))...)
+	if prs := mappingValue(doc.Content[0], "templates"); prs != nil && prs.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(prs.Content); i += 2 {
+			ps = append(ps, plainEnvShapeProblems("templates."+showKey(prs.Content[i].Value)+".env", mappingValue(prs.Content[i+1], "env"))...)
 		}
 	}
 	if len(ps) > 0 {
@@ -1329,6 +1343,7 @@ func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 			add(fmt.Sprintf("preflight[%d]", i), "must be a non-empty command")
 		}
 	}
+	ps = append(ps, PlainEnvProblems("env", l.Env)...)
 	if l.Security != nil {
 		// The project's rows, by the rules the repository's own are judged by:
 		// one function, two blocks (D1502, D1506). always_level_3 is a bool and
@@ -1446,6 +1461,8 @@ func validateTemplate(p string, pr Template) []Problem {
 	}
 	ps = append(ps, validateWorkflowSecrets(p, pr.Secrets)...)
 	ps = append(ps, validatePublications(p, pr.Publications)...)
+	ps = append(ps, PlainEnvProblems(p+".env", pr.Env)...)
+	ps = append(ps, templateEnvClashes(p, pr)...)
 	ps = append(ps, validateInputs(p+".inputs", pr.Inputs)...)
 	r := pr.Rebuild
 	if r.Check == "" {

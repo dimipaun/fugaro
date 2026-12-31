@@ -526,8 +526,11 @@ const (
 // T1 of docs/craft-skills/ adds eight rows and none of the named half: a
 // craft's `skills` in both files, four keys each, carried by the `agent.` and
 // `layer.defaults.` prefixes.
+//
+// The plain env: work (#7549) adds three rows and none of the named half: the
+// project layer's `env`, a template's, and `workflows.*.env`.
 const (
-	cfmRegistryRows   = 634
+	cfmRegistryRows   = 637
 	cfmAllowlistNamed = 152
 )
 

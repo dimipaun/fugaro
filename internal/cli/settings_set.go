@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -734,9 +735,16 @@ func settingsWriteRowHinted(key string, list bool) (settings.Row, error) {
 	return settingsRowHinted(key, list, false)
 }
 
+// plainEnvKeyRE is every spelling of a plain env: map or one of its names, whose
+// one writer is fugaro config env.
+var plainEnvKeyRE = regexp.MustCompile(`^(layer\.(templates\.[^.]+\.)?|workflows\.[^.]+\.)env(\.|$)`)
+
 // settingsRowHinted is the row a write or a removal names, refused by
 // settingsRefuseRow.
 func settingsRowHinted(key string, list, remove bool) (settings.Row, error) {
+	if plainEnvKeyRE.MatchString(key) {
+		return settings.Row{}, userErr("%s: plain settings are written with fugaro config env", key)
+	}
 	row, registry, ok := settingsWriteLookup(key)
 	if !ok {
 		return settings.Row{}, userErr("%s: no setting has that name; the nearest are %s",

@@ -286,3 +286,26 @@ func TestSettingsGenericAllowlistAdmitsTheScalarRows(t *testing.T) {
 		t.Errorf("the write left `needs` out of the checkout's fugaro.yaml:\n%s", got)
 	}
 }
+
+// A plain setting is written by its own command, which publishes the one name it
+// changes: every spelling of it here is refused and names that command.
+func TestSettingsRefusesPlainEnv(t *testing.T) {
+	const value = "plain-value"
+	newCloudFixture(t)
+	noAgentSession(t)
+	for _, args := range [][]string{
+		{"set", "layer.env", value},
+		{"set", "layer.env.URL", value},
+		{"set", "layer.env", "--add-entry", "URL=" + value},
+		{"set", "layer.templates.svc.env.URL", value},
+		{"set", "layer.templates.svc.env", "--add-entry", "URL=" + value},
+		{"set", "workflows.web.env.URL", value, "--layer", "repo"},
+		{"unset", "layer.env.URL"},
+		{"unset", "layer.templates.svc.env"},
+	} {
+		_, _, err := execute(t, append([]string{"settings"}, args...)...)
+		if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro config env") || strings.Contains(err.Error(), value) || len(err.Error()) > 140 {
+			t.Errorf("settings %v: err = %v", args, err)
+		}
+	}
+}

@@ -276,6 +276,7 @@ var Scopes = []ScopeRow{
 	{Key: "workflows.*.cache", In: InTemplate | InRepo, Why: whyKept},
 	{Key: "workflows.*.secrets", In: InTemplate | InRepo, Why: whySecrets},
 	{Key: "workflows.*.publications", In: InTemplate | InRepo},
+	{Key: "workflows.*.env", In: InTemplate, Why: "set it for the project or a template with fugaro config env"},
 	{Key: "workflows.*.resources.cpu", In: InTemplate | InRepo},
 	{Key: "workflows.*.resources.memory", In: InTemplate | InRepo},
 	{Key: "workflows.*.timeouts.total", In: InTemplate | InRepo | InOverride},
@@ -380,6 +381,9 @@ var Scopes = []ScopeRow{
 // commands.preflight is a repository's key alone; it is listed because this list
 // gates a repository's own write too.
 //
+// workflows.*.env is a plain setting and not shell, but it decides where a
+// command sends a password and what code a tool loads.
+//
 // commands.test covers a sharded test twice: its value is the shards' run
 // joined (so a change to a shard's run moves it), and each shard's own
 // rerun_failed is reported under its own label beside it (ShardRerunExecutableKey),
@@ -392,6 +396,7 @@ var ExecutableKeys = []string{
 	"workflows.*.image.skip_build_scripts",
 	"workflows.*.cache.warm",
 	"workflows.*.publications",
+	"workflows.*.env",
 }
 
 // ShardRerunExecutableKey is the --executable-changes label of a sharded
