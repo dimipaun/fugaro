@@ -166,9 +166,8 @@ func TestDocsMultiModelSaysThePolicyGovernsPrices(t *testing.T) {
 // *opposite* of what this release does: an operator reading them would publish
 // a switch believing their ordinary Claude calls still went to Anthropic.
 //
-// `providers` stays in that state (a run routes by its job's own copy), so the
-// two keys are separate rows now rather than one, which is also what makes the
-// difference visible.
+// `providers` is applied too: every run is on a shared job, which carries no
+// route table of its own.
 //
 // Mutation (verified, run and restored): restore any of the four sentences —
 // "`providers` and `routing` are decoded, validated and accepted by a run, but
@@ -184,7 +183,6 @@ func TestDocsProjectLayerSaysRoutingIsApplied(t *testing.T) {
 		"**halts the run** rather than falling back to the direct path",
 		"`fugaro project policy publish` writes the block from the operator's own config",
 		"`budget.*`, `model_prices`, `allow_repos` and `routing` take effect in this release",
-		"A run on a **per-repository** job still routes by the providers its own job carries (`FUGARO_MODEL_PROVIDERS`)",
 		"**applied on a shared job**: there a run holds no route table of its own, so it routes by the node's block cut to the repository the run is for",
 	} {
 		if !strings.Contains(doc, want) {
@@ -197,9 +195,12 @@ func TestDocsProjectLayerSaysRoutingIsApplied(t *testing.T) {
 		"this release reads and keeps it; phase 1b writes it",
 		"**`providers` and `routing` of a published policy**",
 		"nothing applies them yet",
+		"never applied: a run routes by the copy",
+		"per-repository job",
+		"**per-repository** job",
 	} {
 		if strings.Contains(doc, notWant) {
-			t.Errorf("docs/repo-settings.md still says %q, which this release made false: a published routing switch is applied by every run of the project", notWant)
+			t.Errorf("docs/repo-settings.md still says %q, which this release made false: every run is on a shared job and applies the published routing and providers", notWant)
 		}
 	}
 }

@@ -1418,6 +1418,8 @@ func TestSecurityDocsSeparateJobShapeJobsFromUnretiredOnes(t *testing.T) {
 			{"**Deployed for every installation, and reached only", []string{
 				"every mint, context, storage, secret and verdict call is held to the same mapping",
 				"A model call and a Bitbucket proxy call are not",
+				"gave up the Anthropic key and the Claude token from 0.27.0 and the provider keys from 0.32.0",
+				"every such job gave up the App key from 0.39.0",
 			}},
 			{"**The drop is installation-wide and per repository", []string{"a job-shape job has nothing to drop", unretired}},
 			{"**the service is wired as of", []string{"a job-shape job mounts no secret", unretired}},
@@ -1427,6 +1429,7 @@ func TestSecurityDocsSeparateJobShapeJobsFromUnretiredOnes(t *testing.T) {
 				"widens it to every repository in the runs bucket",
 				"is ACCEPTED",
 				"a job-shape run's storage token also writes there",
+				"Nothing writes that object now: no launcher mints a token",
 			}},
 			{"**A project job holds its Claude account's OAuth token", []string{
 				unretired + ": a job-shape job mounts no token",
