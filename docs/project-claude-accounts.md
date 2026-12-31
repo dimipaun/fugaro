@@ -65,9 +65,9 @@ nothing, and in a checkout whose `fugaro.yaml` has `gcp_project:` it needs no lo
 That one command is the whole of it. It writes the account's `claude_accounts.<name>` entry, its
 credential (§12) and its pool (§13); the token is stored **project-wide** and in the credentials
 service's bundle; the account's `broken` or `exhausted` mark is cleared; and the installation is
-converged through the stages `fugaro update` runs. Its last line says what is left: nothing,
-`fugaro creds set` where the bundle could not be written, or `fugaro update` where the
-installation's plan would remove something.
+converged through the stages `fugaro update` runs. Its last lines say what is left: nothing,
+`fugaro creds set` where the bundle could not be written, and `fugaro update` where the
+installation's plan would remove something. The update does not stand in for `creds set`.
 
 **The token is read from stdin or at one hidden prompt, and neither is an argument, a flag or an
 environment variable.** A managed project takes only the prompt, at the owner's own terminal. The
@@ -261,21 +261,27 @@ fugaro accounts add <name> --shared
 ```
 
 Paste the new token at the prompt. It replaces the bundle entry and the project-wide copy, clears a
-`broken` or `exhausted` mark and leaves the account's pools as they are. Read its last line: when it
-says `fugaro creds set` is left to run, the bundle still holds the old token.
+`broken` or `exhausted` mark and leaves the account's pools as they are. If it
+prints `fugaro creds set …`, run that: the bundle still holds the old token.
 
 **When runs pick it up:** at their next model call, new runs and running ones alike. The service reads
 the bundle at `latest` and keeps it for at most 30 seconds (`BundleCacheTTL`,
 [`internal/credsvc/bundle.go`](../internal/credsvc/bundle.go)); a call already in flight finishes on
-the old token. So wait a minute, then revoke the old token at Anthropic: nothing here does that.
+the old token.
 
-**To replace the served token alone**, or the `default` account's, write the bundle entry and clear
-the mark yourself:
+**A minute later, check the mark** with `fugaro accounts ls`: a call that used the old token during
+that window can mark the account `broken` again. If it says `broken`, run
+`fugaro accounts clear <name>`. Then revoke the old token at Anthropic: nothing here does that.
+
+**To replace the served token alone**, write the bundle entry (`claude-oauth-token` for the `default`
+account):
 
 ```bash
 fugaro creds set claude-oauth-token-<name>
-fugaro accounts clear <name>
 ```
+
+It clears no mark, so make the same check a minute later. `fugaro accounts clear <name>` is only for
+an account `accounts ls` shows as `broken` or `exhausted`; with no mark it is an error.
 
 **`fugaro secrets set claude-oauth-token-<name>` does not rotate anything.** It stores a new
 project-wide version, which no run reads, and `fugaro update` never replaces an entry the bundle
@@ -294,7 +300,7 @@ reason, disabling that secret's versions in Secret Manager revokes nothing.
 
 **No setting repoints a stage to another account.** `stages.<stage>.claude_account` (`plan`,
 `implement`, `review_first`, `review`, `adversarial`, `triage`, `fix`) is retired: a launch skips it
-with one note. Change the pool (§13) or the routing table (§17).
+with one note, and `fugaro update` removes it. Change the pool (§13) or the routing table (§17).
 
 **Which repositories the accounts may reach** is the project's `allow_repos`, changed with
 `fugaro project repos add <owner/name>` and `fugaro project repos rm <owner/name>`.
@@ -380,14 +386,13 @@ body, so a type whose provider does not answer that API needs a design of its ow
 owner defining any of the four by hand in this prefix's `credentials:` block, and the project's own
 key path is unchanged: `fugaro secrets set` stores a key the project holds.
 
-**The older keys keep their meaning, and a write converges them.** Every write of this local config
+**A write converges the older keys.** Every write of this local config
 converges the craft vocabulary first
 ([`internal/cli/init_install.go`](../internal/cli/init_install.go)'s `writeLocalConfig`): each `claude_accounts`
 entry gains a `credentials` entry of the type every one of them is, and the crafts below (§14) gain
-the accesses its stage keys named. It **adds and removes nothing** — `claude_accounts`,
-`default_claude_account` and `stages.<stage>.claude_account` (§8) are read exactly as before — so an
-installation that never writes a `credentials:` block itself is served by the same names it always
-was. `fugaro update` is the command that runs it, and no second command is one.
+the accesses its stage keys named, so an installation that never writes a `credentials:` block itself
+keeps the same names. `fugaro update` runs it, then removes the retired `stages.<stage>.claude_account`
+keys (§8). `claude_accounts` and `default_claude_account` stay.
 
 ## 13. Pools: an ordered list of credentials
 

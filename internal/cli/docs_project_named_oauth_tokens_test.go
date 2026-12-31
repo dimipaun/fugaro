@@ -518,7 +518,10 @@ func TestDocsProjectClaudeAccountsRotation(t *testing.T) {
 	doc := docSection(t, projectClaudeAccountsDoc, readDoc(t, projectClaudeAccountsDoc), "## 8. ")
 	for _, want := range []string{
 		"claude setup-token\nfugaro accounts add <name> --shared",
-		"fugaro creds set claude-oauth-token-<name>\nfugaro accounts clear <name>",
+		"fugaro creds set claude-oauth-token-<name>\n```",
+		"prints `fugaro creds set …`, run that: the bundle still holds the old token",
+		"**A minute later, check the mark** with `fugaro accounts ls`",
+		"with no mark it is an error",
 		"**`fugaro secrets set claude-oauth-token-<name>` does not rotate anything.**",
 		"at their next model call, new runs and running ones alike",
 		"at most 30 seconds (`BundleCacheTTL`",
