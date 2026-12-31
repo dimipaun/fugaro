@@ -105,6 +105,7 @@ Two parts: `gate` (the daemon, ships in the CLI) and `push-check` (the runner, s
 - Renaming a person's file and changing most of what only it had is refused (#7492).
 - The check has the push's own time limit. On a very long list of commits it can run out, and the push is refused.
 - A fix that restores the old code of a person's change is refused, even when it is a good fix. The prompts say so (T3).
+- A version a person bumped, and the base bumped further, is refused where a rebase keeps the base's (#7492): the check cannot tell a newer value from a lost edit.
 - Older CLIs drop a deferral whose source they do not know, so they skip `person` ones too.
 
 ## UNVERIFIED

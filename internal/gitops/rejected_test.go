@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -1176,6 +1177,52 @@ func TestStoppedHistoryFetchLeavesNoLock(t *testing.T) {
 	testutil.Git(t, repo.Dir, "remote", "set-url", "origin", "file://"+origin)
 	if _, err := repo.ScanRange(ctx, unrelated, tip, hasSecret); err != nil {
 		t.Fatalf("the next fetch failed: %v", err)
+	}
+}
+
+// Every fetch the runner starts is stopped with SIGTERM, whatever options come
+// before its name; nothing else is.
+func TestEveryFetchIsStoppedGently(t *testing.T) {
+	repo := &Repo{Dir: t.TempDir()}
+	for args, want := range map[string]bool{
+		"fetch origin":    true,
+		"status fetch":    false,
+		"-c a=fetch push": false,
+		"--no-replace-objects -c filter.lfs.smudge= fetch origin": true,
+	} {
+		cctx, cancel := context.WithCancel(ctx)
+		cmd, err := repo.Command(cctx, nil, strings.Fields(args)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Only a fetch gets a WaitDelay here, with its own Cancel.
+		if got := cmd.WaitDelay != 0; got != want {
+			t.Errorf("git %s: stopped gently = %v, want %v", args, got, want)
+		}
+		cancel()
+	}
+}
+
+// A base whose history cannot be read may own the change: the files come with
+// an error, and none at all without one.
+func TestWorkflowFilesOfAnUnreadBase(t *testing.T) {
+	repo := branchWith(t)
+	start := headOf(repo)
+	testutil.Git(t, repo.Dir, "checkout", "--quiet", "-b", "base")
+	lost := localCommit(t, repo, map[string]string{"lost.txt": "x"})
+	base := localCommit(t, repo, map[string]string{"base.txt": "x"})
+	testutil.Git(t, repo.Dir, "checkout", "--quiet", "-b", "own", start)
+	clean := localCommit(t, repo, map[string]string{"own.txt": "x"})
+	ci := localCommit(t, repo, map[string]string{".github/workflows/ci.yml": "on: push\n"})
+	object := filepath.Join(repo.Dir, ".git", "objects", lost[:2], lost[2:])
+	if err := errors.Join(os.Remove(object), os.WriteFile(object, []byte("garbage"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := repo.WorkflowFilesExcept(ctx, start, clean, base); err != nil || len(files) != 0 {
+		t.Errorf("a clean range = %q, %v", files, err)
+	}
+	if files, err := repo.WorkflowFilesExcept(ctx, start, ci, base); !errors.Is(err, ErrBaseUnread) || !reflect.DeepEqual(files, []string{".github/workflows/ci.yml"}) {
+		t.Errorf("a changed range = %q, %v, want the file and ErrBaseUnread", files, err)
 	}
 }
 

@@ -185,7 +185,7 @@ func (r *run) rebaseStep(ctx context.Context) {
 			_ = r.endRefused(ctx, rej, r.spec.PR, []verify.Record{rec})
 			return
 		}
-		r.endRebase(ctx, runstore.StatusInfraError, failure.InfraError, fmt.Errorf("pushing %s: %w", branch, err).Error(), []verify.Record{rec})
+		r.endRebase(ctx, runstore.StatusInfraError, failure.InfraError, r.withSavedWork(ctx, fmt.Errorf("pushing %s: %w", branch, err)).Error(), []verify.Record{rec})
 		return
 	}
 	// The head the run pushed, on the record: rung 1 of the ladder is

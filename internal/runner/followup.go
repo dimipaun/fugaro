@@ -586,7 +586,9 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 	n, branch := r.spec.PR, r.rec.Branch
 	var pr gitprov.PRInfo
 	if n > 0 {
-		pr, err = r.readPRRetrying(ctx)
+		rctx, cancel := r.hurried(ctx, pushTime(ctx))
+		pr, err = r.readPRRetrying(rctx)
+		cancel()
 		if err != nil {
 			// Never push to a pull request whose state is unknown.
 			err = fmt.Errorf("reading PR #%d before the push: %w", n, err)
@@ -601,11 +603,9 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 		// have changed during the run: the report's "was ready" is about it.
 		r.follow.wasReady = !pr.Draft
 	}
-	hctx := gitops.ShareHistoryLimit(ctx) // the push's alone: saving the work has its own
-	if rej := r.workflowGuard(hctx, r.rec.HeadSHA); rej != nil {
-		return true, r.endRefused(ctx, rej, n, records)
-	}
-	err = r.push(hctx, r.rec.HeadSHA, func() error { return r.repo.PushExisting(hctx, branch, r.rec.HeadSHA, r.follow.startSHA) })
+	err = r.pushFinal(ctx, r.rec.HeadSHA, func(ctx context.Context) error {
+		return r.repo.PushExisting(ctx, branch, r.rec.HeadSHA, r.follow.startSHA)
+	})
 	if errors.Is(err, errCancelNow) {
 		r.endCancelNow(ctx, records)
 		return true, nil

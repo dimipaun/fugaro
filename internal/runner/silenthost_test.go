@@ -18,13 +18,19 @@ import (
 
 // TestSilentHostHoldsTheRunForItsReserve: a host that stops answering before
 // finalize, or as its push starts, holds the run for about its finalize reserve,
-// cancel --now included, and the record claims no push it cannot know of.
+// and a stopped container for seconds. The work is saved, and the record claims
+// no push it cannot know of.
 func TestSilentHostHoldsTheRunForItsReserve(t *testing.T) {
-	const reserve = 5 * time.Second
-	for name, tc := range map[string]struct{ atPush, cancelNow bool }{
-		"before finalize":    {},
-		"as the push starts": {atPush: true},
-		"cancel --now":       {cancelNow: true},
+	for name, tc := range map[string]struct {
+		atPush, stopped, cancelNow bool
+		reserve                    time.Duration
+		status                     runstore.Status
+	}{
+		"before finalize":    {reserve: 5 * time.Second, status: runstore.StatusInfraError},
+		"as the push starts": {atPush: true, reserve: 5 * time.Second, status: runstore.StatusInfraError},
+		// A reserve no stopped container has: only the stop itself ends these in time.
+		"stopped":      {stopped: true, reserve: time.Minute, status: runstore.StatusInfraError},
+		"cancel --now": {stopped: true, cancelNow: true, reserve: time.Minute, status: runstore.StatusCancelled},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l, err := net.Listen("tcp", "127.0.0.1:0") // accepts, and never answers
@@ -32,7 +38,7 @@ func TestSilentHostHoldsTheRunForItsReserve(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = l.Close() })
-			cfg := strings.Replace(prCfg(t, 1, ", early_draft: false, checkpoints: false"), "finalize_reserve: 30s", "finalize_reserve: "+reserve.String(), 1)
+			cfg := strings.Replace(prCfg(t, 1, ", early_draft: false, checkpoints: false"), "finalize_reserve: 30s", "finalize_reserve: "+tc.reserve.String(), 1)
 			h := newHarness(t, cfg, nil)
 			var silent time.Time
 			fallSilent := func() {
@@ -58,6 +64,8 @@ func TestSilentHostHoldsTheRunForItsReserve(t *testing.T) {
 					if err := h.store.RequestCancelNow(context.Background()); err != nil {
 						t.Fatal(err)
 					}
+				}
+				if tc.stopped {
 					stop()
 					return blockUntilDone(t, sctx, req)
 				}
@@ -70,11 +78,20 @@ func TestSilentHostHoldsTheRunForItsReserve(t *testing.T) {
 			if silent.IsZero() || remoteHasBranch(t, h) || rec.PushedHead != "" || rec.Outcome != runstore.OutcomeNone {
 				t.Fatalf("err = %v, record = %+v", err, rec)
 			}
-			if tc.atPush != (rec.PushingHead != "") || tc.atPush != slices.Contains(rec.CutHeads, rec.HeadSHA) {
+			// Only a stopped container does not try the push.
+			if tried := !tc.stopped; tried != (rec.PushingHead != "") || tried != slices.Contains(rec.CutHeads, rec.HeadSHA) {
 				t.Errorf("pushing_head = %q, cut_heads = %q", rec.PushingHead, rec.CutHeads)
 			}
+			if rec.Status != tc.status || !strings.Contains(rec.Reason, "work.bundle") {
+				t.Errorf("status %s, reason %q, want %s and where the work is", rec.Status, rec.Reason, tc.status)
+			}
+			readWork(t, h)
+			held := tc.reserve
+			if tc.stopped {
+				held = 0
+			}
 			// The settle's own reads and the kill of a git that hangs come on top.
-			if took := time.Since(silent); took > reserve+20*time.Second {
+			if took := time.Since(silent); took > held+20*time.Second {
 				t.Errorf("the run ended %s after the host fell silent", took)
 			}
 		})

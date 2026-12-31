@@ -234,11 +234,11 @@ func TestGuardSubtractsTheNarrowedCommitOnlyWhileOriginHoldsIt(t *testing.T) {
 		startSHA: testutil.Git(t, repo.Dir, "rev-parse", "origin/main"),
 	}
 	r.narrowBase = tip
-	if _, except := r.guardBounds(ctx); !slices.Contains(except, tip) {
+	if _, except, _ := r.guardBounds(ctx); !slices.Contains(except, tip) {
 		t.Fatalf("guardBounds = %v, want the integration tip %s that origin holds", except, tip)
 	}
 	r.narrowBase = own
-	if _, except := r.guardBounds(ctx); slices.Contains(except, own) {
+	if _, except, _ := r.guardBounds(ctx); slices.Contains(except, own) {
 		t.Fatalf("guardBounds = %v subtracts %s, a commit no branch on origin holds", except, own)
 	}
 }
@@ -278,14 +278,15 @@ func TestNarrowingAndTheGuardCostTheSameWhateverTheBranchCount(t *testing.T) {
 	if n := testutil.GitSubcommands(lines); len(lines) != 11 || n["cat-file"] != 1 || n["ls-remote"] != 1 || n["merge-base"] != 1 || n["diff"] != 2 {
 		t.Fatalf("narrowing over 220 branches ran %d git processes (%v), want 11:\n%s", len(lines), n, strings.Join(lines, "\n"))
 	}
-	if !r.onOrigin(ctx, tip) {
+	if held, _ := r.onOrigin(ctx, tip); !held {
 		t.Fatalf("onOrigin(%s) = false, want the integration branch to hold it", tip)
 	}
 	lines = testutil.GitCalls(t, calls)
 	if n := testutil.GitSubcommands(lines); len(lines) != 3 || n["ls-remote"] != 1 || n["cat-file"] != 1 || n["rev-list"] != 1 {
 		t.Fatalf("the guard's check over 220 branches ran %d git processes (%v), want ls-remote, cat-file and rev-list", len(lines), n)
 	}
-	if own := testutil.Git(t, repo.Dir, "rev-parse", "HEAD"); r.onOrigin(ctx, own) {
+	own := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	if held, _ := r.onOrigin(ctx, own); held {
 		t.Fatalf("onOrigin(%s) = true for the run's own commit", own)
 	}
 }

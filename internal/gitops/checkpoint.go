@@ -116,7 +116,10 @@ func (r *Repo) PushFastForward(ctx context.Context, branch, sha string) error {
 		return fmt.Errorf("reading %s on origin: %w", branch, hideURL(err, url))
 	}
 	if tip == sha {
-		return nil
+		if _, ours := r.sent[tip]; ours {
+			return nil
+		}
+		return hideURL(r.pushLFS(ctx, ref, sha, tip), url) // the agent's own push, perhaps without it
 	}
 	if tip != "" {
 		forward, err := r.isAncestor(ctx, tip, sha)
@@ -307,6 +310,9 @@ func (r *Repo) readTrueHistory(ctx context.Context, out *bytes.Buffer, args ...s
 
 // HistoryFetchTimeout bounds withHistory's fetches, so that a silent host
 // cannot use up a stage; tests shorten it.
+// shortcut: a stopped fetch keeps nothing, so where the whole history takes
+// longer than this no checkpoint starts and only finalize's push can land; fetch
+// it once, in the background, when a repository meets this.
 var HistoryFetchTimeout = 2 * time.Minute
 
 // historyLimitKey holds what is left of a push's HistoryFetchTimeout.
