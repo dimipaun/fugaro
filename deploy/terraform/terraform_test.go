@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/secretname"
@@ -474,7 +475,7 @@ func TestSharedRegistryRepoIDMatchesTheModule(t *testing.T) {
 				continue
 			}
 			if blk.name == "google_artifact_registry_repository_iam_member.shared_launchers" {
-				if !hasAttr(blk.body, "role", `"roles/artifactregistry.reader"`) || !hasAttr(blk.body, "for_each", "toset(var.launchers)") {
+				if !hasAttr(blk.body, "role", `"roles/artifactregistry.reader"`) || !hasAttr(blk.body, "for_each", "local.launcher_grantees") {
 					t.Errorf("%s: %s must grant the launchers the reader and nothing else", p, blk.name)
 				}
 				continue
@@ -1204,7 +1205,7 @@ func TestLogSinkRoutesBothPlatforms(t *testing.T) {
 	for _, want := range []string{
 		"filter                 = local.fugaro_logs",
 		"filter  = \"${local.fugaro_logs} AND NOT",
-		"for_each = var.log_isolation ? toset(concat(var.launchers, var.operators, var.viewers)) : toset([])",
+		"for_each = var.log_isolation ? setunion(local.launcher_grantees, toset(var.operators), local.viewer_grantees) : toset([])",
 		"role     = \"roles/logging.viewAccessor\"",
 	} {
 		if !strings.Contains(src, want) {
@@ -1998,7 +1999,7 @@ var (
 	// internal/infra's TestTheComputeModulesCredentialsAccount pins, value and
 	// count together, since a name-based entry is only as narrow as the local
 	// it names.
-	allowedMemberExprs = regexp.MustCompile(`^(var\.launch_member|each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(build|history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
+	allowedMemberExprs = regexp.MustCompile(`^(var\.launch_member|each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(build|history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile|person_operator)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
 
 	// workspaceRolePath and workspaceRoleType name the ONE custom role in this
 	// tree no module creates: the workspace root's own (W3 of the workspaces
@@ -2426,8 +2427,9 @@ func TestAllUsersIsRefusedOnEveryOtherResource(t *testing.T) {
 // the deployer's impersonation grant is allowed at all, and an exemption
 // cannot tell an operator impersonating the deployer from the same role on a
 // job account, which is a credential that runs as that account. A literal
-// token-creator grant is therefore allowed in exactly two places, and they are
-// the two impersonations this installation deliberately has (CSR14): the
+// token-creator grant is therefore allowed in exactly the places listed below:
+// the public service's rows on the two accounts signed-in people act as, and
+// the impersonations this installation deliberately has (CSR14): the
 // deployer's own block — the deployer account, written as a literal path, for
 // var.operators — and the verifier account's, iam.tf, the same shape on the
 // installation's own verifier account, which is the one caller the credentials
@@ -2450,6 +2452,8 @@ func TestServiceAccountTokenCreatorIsTheDeployersImpersonationGrant(t *testing.T
 		block   string
 		account string
 		forEach string
+		// count and member are the public service's rows, whose member is one account.
+		count, member string
 	}{
 		{
 			file:    "gcp/modules/installation/deployer.tf",
@@ -2468,6 +2472,20 @@ func TestServiceAccountTokenCreatorIsTheDeployersImpersonationGrant(t *testing.T
 			block:   "google_service_account_iam_member.fugaro_orchestrator_token_creator",
 			account: `"projects/${var.project}/serviceAccounts/fugaro-orch@${var.project}.iam.gserviceaccount.com"`,
 			forEach: "local.orchestrator_on ? toset(var.operators) : toset([])",
+		},
+		{
+			file:    "gcp/modules/installation/person_accounts.tf",
+			block:   "google_service_account_iam_member.person_operator_token_creator",
+			account: `"projects/${var.project}/serviceAccounts/` + computersession.OperatorAccountID + `@${var.project}.iam.gserviceaccount.com"`,
+			count:   `local.mobile_on["account"] ? 1 : 0`,
+			member:  "google_service_account.mobile[0].member",
+		},
+		{
+			file:    "gcp/modules/installation/person_accounts.tf",
+			block:   "google_service_account_iam_member.person_viewer_token_creator",
+			account: `"projects/${var.project}/serviceAccounts/` + computersession.ViewerAccountID + `@${var.project}.iam.gserviceaccount.com"`,
+			count:   `local.mobile_on["account"] ? 1 : 0`,
+			member:  "google_service_account.mobile[0].member",
 		},
 	}
 	want := make([]string, 0, len(sites))
@@ -2495,7 +2513,7 @@ func TestServiceAccountTokenCreatorIsTheDeployersImpersonationGrant(t *testing.T
 		}
 	})
 	if !slices.Equal(found, want) {
-		t.Errorf("the literal %s appears in %v; want exactly %v — the deployer's impersonation (D75), the verifier account's (CSR14) and the resident orchestrator's, and nothing else in the tree", role, found, want)
+		t.Errorf("the literal %s appears in %v; want exactly %v — the deployer's impersonation (D75), the verifier account's (CSR14), the resident orchestrator's and the public service's two, and nothing else in the tree", role, found, want)
 	}
 
 	for _, s := range sites {
@@ -2511,6 +2529,12 @@ func TestServiceAccountTokenCreatorIsTheDeployersImpersonationGrant(t *testing.T
 				blocks++
 				if !hasAttr(blk.body, "service_account_id", s.account) {
 					t.Errorf("%s: %s does not name its account as the literal %s: a grant whose account is computed is a grant nobody can check, and this is an account an operator is impersonating", path, blk.name, s.account)
+				}
+				if s.member != "" {
+					if !hasAttr(blk.body, "count", s.count) || !hasAttr(blk.body, "member", s.member) {
+						t.Errorf("%s: %s is not the public service's own row (count = %s, member = %s)", path, blk.name, s.count, s.member)
+					}
+					continue
 				}
 				if !hasAttr(blk.body, "for_each", s.forEach) {
 					t.Errorf("%s: %s is not for %s, the people the owner names at setup", path, blk.name, s.forEach)
@@ -7598,8 +7622,8 @@ func sortedStrings(in []string) []string {
 // the intake writes containers, reads names and metadata and the one document
 // `fugaro update` publishes, and it holds no way to read a version's payload.
 //
-// The account's whole reach is pinned, not just the absence: three grants and
-// no fourth, because "no accessor" alone would be satisfied by an account with
+// The account's whole reach is pinned, not just the absence: four grants and
+// no fifth, because "no accessor" alone would be satisfied by an account with
 // no grants at all, or by one that reached Secret Manager some other way — the
 // straightest of which is a predefined role, which is why `roles/secretmanager.*`
 // is refused outright rather than checked permission by permission. The one
@@ -7652,13 +7676,14 @@ func TestIntakeAccountHasNoAccessor(t *testing.T) {
 		// the lister is the exception because it CANNOT be: list is refused
 		// under the name condition (F30, Check 510), so it is a role of its
 		// own holding nothing but secrets.list.
-		if g.expression == "" && id != "fugaroSecretLister" {
+		// The invoker is on one service, which asks who the caller is itself.
+		if g.expression == "" && id != "fugaroSecretLister" && g.name != "google_cloud_run_v2_service_iam_member.credentials_intake" {
 			t.Errorf("%s: %s grants %s to the intake's account with no IAM condition: every one of its grants is fenced by name, and %s is the only one that cannot be (F30)", g.path, g.name, g.role, listerRole)
 		}
 	}
-	want := sortedStrings([]string{writerRole, listerRole, "roles/storage.objectViewer"})
+	want := sortedStrings([]string{writerRole, listerRole, "roles/storage.objectViewer", "roles/run.invoker"})
 	if got := sortedStrings(held); !slices.Equal(got, want) {
-		t.Errorf("the intake's account holds %v, want exactly %v: the conditioned writer, the unconditioned lister and the read of the derived admin list — a fourth grant is a decision (D1931, F30)", got, want)
+		t.Errorf("the intake's account holds %v, want exactly %v: the conditioned writer, the unconditioned lister, the read of the derived admin list and the credentials service's invoker — a fifth grant is a decision (D1931, F30)", got, want)
 	}
 
 	// The intake's own service mounts no secret and reads no bundle: a volume

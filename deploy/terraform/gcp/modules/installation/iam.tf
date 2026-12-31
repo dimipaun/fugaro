@@ -63,13 +63,13 @@ resource "google_project_iam_custom_role" "tag_mover" {
 # and the role ID is the Go constant the tfvars file always carries
 # (infra.RoleLauncher).
 resource "google_project_iam_member" "launcher" {
-  for_each = toset(var.launchers)
+  for_each = local.launcher_grantees
 
   project = var.project
   role    = "projects/${var.project}/roles/fugaroLauncher"
   member  = each.value
 
-  depends_on = [google_project_iam_custom_role.launcher]
+  depends_on = [google_project_iam_custom_role.launcher, google_service_account.person_operator]
 }
 
 # Operators submit image builds while onboarding. A literal role, for the
@@ -171,7 +171,7 @@ resource "google_project_iam_member" "operator_cloud_asset_reader" {
 # class stays the operators': a launcher is served as a launcher, and that mint
 # is not theirs.
 resource "google_cloud_run_v2_service_iam_member" "credentials_invoker" {
-  for_each = local.credentials_service_on ? local.launcher_invoker_members : toset([])
+  for_each = local.credentials_service_on ? setunion(local.launcher_invoker_members, local.person_operator_members) : toset([])
 
   project  = var.project
   location = var.region
@@ -179,7 +179,7 @@ resource "google_cloud_run_v2_service_iam_member" "credentials_invoker" {
   role     = "roles/run.invoker"
   member   = each.value
 
-  depends_on = [google_cloud_run_v2_service.credentials]
+  depends_on = [google_cloud_run_v2_service.credentials, google_service_account.person_operator]
 }
 
 # ... and the roster's own SERVICE ACCOUNTS (D3123, LM12), which are neither
@@ -274,6 +274,20 @@ resource "google_cloud_run_v2_service_iam_member" "credentials_verifier" {
   depends_on = [google_cloud_run_v2_service.credentials]
 }
 
+# ... and the intake, which holds no database access and so asks this service who
+# the person behind a signed-in computer's call is.
+resource "google_cloud_run_v2_service_iam_member" "credentials_intake" {
+  count = local.credentials_service_on && local.intake_on ? 1 : 0
+
+  project  = var.project
+  location = var.region
+  name     = var.credentials_service.service
+  role     = "roles/run.invoker"
+  member   = google_service_account.intake[0].member
+
+  depends_on = [google_cloud_run_v2_service.credentials]
+}
+
 # The verifier account's own half of the impersonation the verify route is
 # called through (CSR14): the operators, and nobody else, may mint an ID token
 # for it — the `gcloud auth print-identity-token --impersonate-service-account=…`
@@ -327,8 +341,8 @@ locals {
   # binding, which is the churn run IAM members are used to avoid. The project
   # role above is not deduplicated this way — fugaroViewer is a role of its own,
   # granted to the list whole.
-  viewers_only   = setsubtract(toset(var.viewers), setunion(toset(var.launchers), toset(var.operators)))
-  bucket_readers = setunion(local.launchers_only, local.viewers_only)
+  viewers_only   = setsubtract(local.viewer_grantees, setunion(toset(var.launchers), toset(var.operators)))
+  bucket_readers = setunion(local.launchers_only, local.viewers_only, local.person_operator_members)
 
   # The roster's service accounts as the MEMBERS a Cloud Run grant takes
   # (D3123, LM12): the bare addresses the update hands over in
@@ -353,6 +367,8 @@ resource "google_storage_bucket_iam_member" "runs_reader" {
   bucket = google_storage_bucket.runs.name
   role   = "roles/storage.objectViewer"
   member = each.value
+
+  depends_on = [google_service_account.person_operator, google_service_account.person_viewer]
 }
 
 # Launchers write runs/, tokens/, issues/ and briefs/ only. objectUser, not
@@ -410,10 +426,8 @@ resource "google_storage_bucket_iam_member" "runs_launcher" {
 # write anywhere. A plan that gave the viewer any of those is refused by
 # internal/infra/tf (grantRules, RolePermissions).
 #
-# The role exists only while the list is non-empty, like the deployer's seven
-# conditioned roles: an installation with no viewer applies exactly the plan it
-# applied before this role existed (roles.md §8 R1), and a custom role with no
-# binding grants nobody anything anyway.
+# The role exists only while somebody is granted it: a listed viewer, or the
+# signed-in viewers' shared account.
 #
 # The name is `fugaro_viewer` and not `viewer` on purpose: the secret-readers
 # guard (deploy/terraform/secret_readers_test.go) ties a grant to a custom role
@@ -422,7 +436,7 @@ resource "google_storage_bucket_iam_member" "runs_launcher" {
 # grant in the tree — the Firebase module's database viewer among them, which
 # reads no secret at all.
 resource "google_project_iam_custom_role" "fugaro_viewer" {
-  count = length(var.viewers) > 0 ? 1 : 0
+  count = length(local.viewer_grantees) > 0 ? 1 : 0
 
   project = var.project
   role_id = "fugaroViewer"
@@ -448,13 +462,13 @@ resource "google_project_iam_custom_role" "fugaro_viewer" {
 # eight roles, and a project grant whose role is computed cannot be told from
 # a deployer one at plan time.
 resource "google_project_iam_member" "viewer" {
-  for_each = toset(var.viewers)
+  for_each = local.viewer_grantees
 
   project = var.project
   role    = "projects/${var.project}/roles/fugaroViewer"
   member  = each.value
 
-  depends_on = [google_project_iam_custom_role.fugaro_viewer]
+  depends_on = [google_project_iam_custom_role.fugaro_viewer, google_service_account.person_viewer]
 }
 
 # The state bucket isn't managed here (fugaro setup creates it before any

@@ -277,6 +277,10 @@ type InstallationOutputs struct {
 	// MobileServiceAccount is the public mobile service's account, "" while the
 	// service is off: the Firebase root's mobile_account.
 	MobileServiceAccount string `json:"mobile_service_account"`
+	// PersonOperatorAccount and PersonViewerAccount are the shared accounts
+	// signed-in people act as, "" until the installation root has created them.
+	PersonOperatorAccount string `json:"person_operator_account"`
+	PersonViewerAccount   string `json:"person_viewer_account"`
 	// MobileServiceConfig is what that service was last given, null for never:
 	// one machine writes it and every machine's update reads it.
 	MobileServiceConfig json.RawMessage `json:"mobile_service_config"`
