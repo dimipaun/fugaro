@@ -3751,7 +3751,7 @@ func (e *initEngine) firebaseSkip(ctx context.Context) string {
 			return known
 		}
 		issuer := e.r.issuerAccount(ctx, e.c, e.t, e.wd, e.lc, e.spec)
-		wait, why := e.r.firebaseRootWait(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(e.r.o.firebaseProject(), e.lc.GCPProject), e.lc, issuer)
+		wait, why := e.r.firebaseRootWait(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(e.r.o.firebaseProject(), e.lc.GCPProject), e.lc, e.spec, issuer)
 		if !wait {
 			return known + why
 		}

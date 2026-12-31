@@ -682,7 +682,7 @@ func rowFlags(run RunRow, warn string, tier int) string {
 	// (design §10.2, the same reason LOST drops its parenthetical). Tier 3
 	// shortens it for the same reason the narrower tiers do, which is the
 	// column and not the tier.
-	repl := []string{"waiting for a credential, expected resume " + stampText(run.WaitingUntil), "waiting"}
+	repl := []string{waitingText(run), "waiting"}
 	if tier < 3 {
 		repl = append(repl, "LOST (sweeper pending)", "LOST", "OVER deadline", "OVER", "near deadline", "near")
 	}
@@ -932,7 +932,7 @@ func (r *rend) detail(run RunRow) []string {
 	// room for the instant nor, at any tier, the sentence at all
 	// (rowFlags).
 	if run.Waiting {
-		rows = append(rows, [2]string{"waiting", "expected resume " + stampText(run.WaitingUntil)})
+		rows = append(rows, [2]string{"waiting", strings.TrimPrefix(waitingText(run), "waiting for a credential, ")})
 	}
 	out := make([]string, 0, len(rows))
 	for _, kv := range rows {

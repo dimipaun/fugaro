@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/gitops"
 )
 
@@ -382,18 +381,17 @@ func (r *run) checkpointAhead(ctx context.Context, sha string) bool {
 }
 
 // checkpointClean scans the commits a checkpoint would add (checkpointSince
-// to sha) for a value the run redacts. A hit stops checkpoints for the run:
+// to sha) for a value the run redacts that is not public already. A hit stops checkpoints for the run:
 // every later push would carry that commit. A binary or very large range is
 // pushed, as finalize would push it.
 func (r *run) checkpointClean(ctx context.Context, sha string) bool {
-	redact := agent.RedactFunc(r.secretList())
-	scan, err := r.repo.ScanRange(ctx, r.checkpointSince(), sha, func(text string) bool { return redact(text) != text })
+	scan, name, err := r.scanForSecrets(ctx, r.checkpointSince(), sha)
 	switch {
 	case err != nil:
 		r.warnCheckpoint("scan", "checking a checkpoint's commits for secrets failed; not pushing it", "err", r.redact(err.Error()))
 		return false
 	case scan.Hit:
-		r.stopCheckpoints("the new commits hold a value the run redacts (a secret)")
+		r.stopCheckpoints("the new commits hold " + heldValue(name, "a value the run redacts (a secret)"))
 		return false
 	}
 	return true

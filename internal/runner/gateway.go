@@ -1149,7 +1149,7 @@ func (r *run) serviceAnswer(a gateway.ServiceAnswer) {
 		// pause contract's own, mapped here to the record's the way the halt's
 		// reason is (gatewayHalt).
 		r.noteExhausted(credsvc.ExhaustedUntil{ResetAt: a.Exhausted.ResetAt, Tried: tried, Why: a.Exhausted.Why},
-			runstore.PauseAction(a.Exhausted.Action), a.Exhausted.ResumeAt)
+			runstore.PauseAction(a.Exhausted.Action), a.Exhausted.ResumeAt, a.Exhausted.Model)
 	}
 	if a.Unreachable != nil {
 		// The gateway's own answer and not the service's (D2983): no service

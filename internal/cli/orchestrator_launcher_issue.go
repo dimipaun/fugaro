@@ -254,26 +254,36 @@ func (l *orchestratorLauncher) briefFor(ctx context.Context, spec orchestrator.S
 }
 
 // wholeBrief is the item's own brief: the stored text where the item carries a
-// hash. A text that is gone or is not the approved one launches nothing and
-// blocks the item; a read that failed is the next cycle's to make again.
+// hash. A text that is gone, is not the approved one or is not the one the
+// item's summary starts launches nothing and blocks the item; a read that
+// failed is the next cycle's to make again.
 func (l *orchestratorLauncher) wholeBrief(ctx context.Context, spec orchestrator.Spec) (string, error) {
 	if spec.BriefSHA256 == "" {
 		return spec.Brief, nil
 	}
+	note := briefGoneNote
 	brief, err := readBrief(ctx, l.env.bucket, spec.BriefSHA256)
-	if !errors.Is(err, errBriefGone) {
+	if err == nil && newItemBrief(brief).brief != spec.Brief {
+		// The console and the app show the summary alone, so a person may have
+		// approved on it.
+		note, err = briefSummaryNote, errBriefSummary
+	}
+	if !errors.Is(err, errBriefGone) && !errors.Is(err, errBriefSummary) {
 		return brief, remote(err)
 	}
 	if l.chain != nil {
 		return "", followUpRefused(err)
 	}
-	if berr := l.blockUnreadableTicket(ctx, spec, briefGoneNote); berr != nil {
+	if berr := l.blockUnreadableTicket(ctx, spec, note); berr != nil {
 		return "", fmt.Errorf("%w: %w, and blocking the item over it did not land", berr, err)
 	}
 	return "", fmt.Errorf("%w: nothing was launched and the item is blocked", err)
 }
 
-const briefGoneNote = "Its stored brief is missing or is not the approved text. Write the brief again, then approve the item."
+const (
+	briefGoneNote    = "Its stored brief is missing or is not the approved text. Write the brief again, then approve the item."
+	briefSummaryNote = "Its summary is not the start of its stored brief. Write the brief again, then approve the item."
+)
 
 // requeueBodyChanged puts an item whose issue was edited back where it was
 // before the approval: queued, unapproved, with the hash of the text the issue
