@@ -92,6 +92,8 @@ Then hand the merge over. Say the class, the leftovers it still carries and what
 
 So the leftovers a land writes down itself are the ones in neither list — a reviewer's comment on the pull request, a decision this conversation settled. Never copy a pull request comment into a task's text: whose words a follow-up's agent acts on is the trusted-authors list's to decide, and a comment passed through a task would skip it.
 
+**The findings on a person's commits are filed nowhere.** The status section lists them under **On a person's commits (not filed as follow-ups)**: tell the person about them, and write no task for one.
+
 ## 4. Name the next step
 
 End with what happens next, in the shape the class calls for:

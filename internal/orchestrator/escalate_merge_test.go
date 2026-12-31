@@ -1239,6 +1239,23 @@ func TestR3FilesNothingForAPersonsCommit(t *testing.T) {
 	}
 }
 
+// Past the record's cap nothing says which open finding is on a person's commit.
+func TestR3FilesNothingWhereTheRecordDroppedAPersonsFinding(t *testing.T) {
+	m := landable(t, o6Now())
+	read := mergePass(headA)
+	var set []runstore.DeferredFinding
+	for i := range runstore.MaxDeferred {
+		set = append(set, runstore.DeferredFinding{Key: fmt.Sprintf("%016x", i), Summary: "s", Reason: "r", Source: runstore.TriageSourceTable})
+	}
+	read.Record.Deferred = runstore.NewDeferred(append(set, runstore.DeferredFinding{Key: mergeFinding, Summary: "s", Reason: "r", Source: runstore.TriageSourcePerson}))
+	read.Findings.List = []orchestrator.Finding{{Severity: orchestrator.SeverityLow, Path: "docs/status.md", Key: mergeFinding}}
+	m.reader.reads["wi-1"] = read
+	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+	if len(m.host.merged) != 1 || len(m.state().WorkItems) != 1 {
+		t.Fatalf("merged %v, items %+v; want a landing that files nothing", m.host.merged, m.state().WorkItems)
+	}
+}
+
 // TestR3TheReviewAtTheHeadIsRead is D2043 at the clause it is about: the
 // review-only run a rebased head wears is not a yes the gate passes on. Its own
 // findings are the severities the no-critical-finding clause is decided on, so a

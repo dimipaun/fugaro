@@ -1696,6 +1696,9 @@ func toFile(rec *runstore.Record, open []Finding) []Finding {
 	if person == nil {
 		return open
 	}
+	if person.Total > len(person.Findings) {
+		return nil // the record dropped some, and any of open may be one
+	}
 	return slices.DeleteFunc(slices.Clone(open), func(f Finding) bool {
 		return slices.ContainsFunc(person.Findings, func(d runstore.DeferredFinding) bool { return d.Key == f.Key })
 	})

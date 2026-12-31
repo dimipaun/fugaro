@@ -6,8 +6,10 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -16,6 +18,12 @@ import (
 // personFindingReason is what the record and the pull request say beside such
 // a finding.
 const personFindingReason = "a person's commit made this change, so it is not judged against the task"
+
+// What they say beside one that stayed in its round, as no work is filed for it.
+const (
+	personUnfiledReason = "a person's commit made this change, so no work is filed for it"
+	unreadUnfiledReason = "git could not say whether a person's commit made this change, so no work is filed for it"
+)
 
 // runFindingReason is what they say once such a finding is the run's again.
 const runFindingReason = "the run changed this file too, so this is its own work"
@@ -41,11 +49,11 @@ func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Ver
 		return v, 0
 	}
 	var rest []Finding
-	back := false
+	back, unfiled := false, r.unfiledReasons(ctx)
 	for _, f := range v.Findings {
 		if !aboutScopeAlone(f) || !files[f.File] {
 			rest = append(rest, f)
-			if !files[f.File] && r.isPersonFinding(f) && r.changedByRun(ctx, f.File) {
+			if !files[f.File] && r.isPersonFinding(f) && unfiled(f) == "" {
 				back = true
 				r.rememberDeferred(runstore.DeferredFinding{
 					Key: findingKey(f), Summary: r.redact(f.Summary), Reason: runFindingReason, Source: runstore.TriageSourceTable,
@@ -54,9 +62,7 @@ func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Ver
 			continue
 		}
 		r.follow.personFindings = append(r.follow.personFindings, f)
-		r.rememberDeferred(runstore.DeferredFinding{
-			Key: findingKey(f), Summary: r.redact(f.Summary), Reason: personFindingReason, Source: runstore.TriageSourcePerson,
-		})
+		r.rememberDeferred(r.unfiledEntry(f, personFindingReason))
 	}
 	taken := len(v.Findings) - len(rest)
 	if taken > 0 || back {
@@ -75,33 +81,95 @@ func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Ver
 	return v, taken
 }
 
-// changedByRun reports whether this run changed the file in a commit or left an
-// edit in it. A merge of the base, or a rewrite of the branch, is no change of
-// its own: no work is filed for a finding on a person's commit in any doubt.
-func (r *run) changedByRun(ctx context.Context, file string) bool {
-	ctx, cancel := context.WithTimeout(ctx, personFilesTimeout)
-	defer cancel()
-	changed, err := func() (bool, error) {
-		head, err := r.repo.HeadSHA(ctx)
+// unfiledReasons returns why no work may be filed for a finding, "" where it may.
+// The rule covers what deferPersonFindings sets aside, and a finding it once did:
+// one on a file a person's commits changed and no run did. It goes by the branch
+// the run started on and the run's own commits since, so it holds where a merge
+// of the base, a rewrite or a failed read kept the finding in its round. What git
+// cannot say is a person's.
+func (r *run) unfiledReasons(ctx context.Context) func(Finding) string {
+	read := sync.OnceValues(func() (func(string) bool, error) {
+		ctx, cancel := context.WithTimeout(ctx, personFilesTimeout)
+		defer cancel()
+		persons, others, err := r.branchFiles(ctx, r.follow.startSHA, nil)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		dirty, err := r.repo.WorktreePaths(ctx, head)
-		if err != nil || slices.Contains(dirty, file) {
-			return err == nil, err
+		mine, late, err := r.changedSinceStart(ctx)
+		return func(p string) bool { return !mine[p] && !others[p] && (persons[p] || late[p]) }, err
+	})
+	return func(f Finding) string {
+		fu := r.follow
+		if fu == nil || fu.personCommitsUnsure || fu.baseSHA == "" || r.commitReports || !aboutScopeAlone(f) &&
+			!slices.ContainsFunc(fu.personFindings, func(p Finding) bool { return findingKey(p) == findingKey(f) }) {
+			return ""
 		}
-		if on, err := r.repo.IsAncestor(ctx, r.follow.startSHA, head); err != nil || !on {
-			return false, err
+		onPersons, err := read()
+		switch {
+		case err != nil:
+			r.d.Log.Warn("reading whose change a finding is about failed; no work is filed for it", "err", r.redact(err.Error()))
+			return unreadUnfiledReason
+		case onPersons(f.File):
+			return personUnfiledReason
 		}
-		// What descends from the start: a merged base's commits do not.
-		out, err := sessionGit(ctx, r.repo, "--literal-pathspecs", "rev-list", "--ancestry-path", "--no-merges", "-n1",
-			"--end-of-options", r.follow.startSHA+".."+head, "--", file)
-		return strings.TrimSpace(out) != "", err
-	}()
-	if err != nil {
-		r.d.Log.Warn("reading whether the run changed a file failed; its finding stays a person's", "err", r.redact(err.Error()))
+		return ""
 	}
-	return err == nil && changed
+}
+
+// unfiledEntry is the ledger's entry for a finding no work is filed for.
+func (r *run) unfiledEntry(f Finding, reason string) runstore.DeferredFinding {
+	return runstore.DeferredFinding{Key: findingKey(f), Summary: r.redact(f.Summary), Reason: reason, Source: runstore.TriageSourcePerson}
+}
+
+// recordUnfiled files the open findings on a person's commit as such: whoever
+// reads the run's findings files work for each one the record does not name so.
+func (r *run) recordUnfiled(ctx context.Context) {
+	unfiled := r.unfiledReasons(ctx)
+	for _, f := range r.lastSenior.Findings {
+		if why := unfiled(f); why != "" {
+			r.rememberDeferred(r.unfiledEntry(f, why))
+			r.rec.Deferred = runstore.NewDeferred(r.deferred)
+		}
+	}
+}
+
+// changedSinceStart is the files this run changed since it started, edits it left
+// included, and those that commits without its trailer did: a person's, pulled in
+// late. A merged base's commits do not descend from the start and are in neither,
+// and after a rewrite nothing tells whose a commit is.
+func (r *run) changedSinceStart(ctx context.Context) (mine, late map[string]bool, err error) {
+	mine, late = map[string]bool{}, map[string]bool{}
+	head, err := r.repo.HeadSHA(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	dirty, err := r.repo.WorktreePaths(ctx, head)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, p := range dirty {
+		mine[p] = true
+	}
+	if on, err := r.repo.IsAncestor(ctx, r.follow.startSHA, head); err != nil || !on {
+		return mine, late, err
+	}
+	out, err := sessionGit(ctx, r.repo, "log", "--no-show-signature", "--ancestry-path", "--no-merges",
+		"--format=%x00%H %P%n%(trailers:key="+gitops.TrailerRun+",valueonly)", "--end-of-options", r.follow.startSHA+".."+head)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, c := range strings.Split(out, "\x00")[1:] {
+		lines := strings.Split(c, "\n") // the commit and its parent, then its run
+		commit, parent, _ := strings.Cut(lines[0], " ")
+		set := late
+		if slices.Contains(lines[1:], r.rec.RunID) {
+			set = mine
+		}
+		if err := r.addChanged(ctx, parent, commit, set); err != nil {
+			return nil, nil, err
+		}
+	}
+	return mine, late, nil
 }
 
 // isPersonFinding reports whether an earlier round filed f as a person's.
@@ -166,11 +234,25 @@ func (r *run) personFiles(ctx context.Context) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := sessionGit(ctx, r.repo, "rev-list", "--topo-order", "--reverse", "--parents", "--end-of-options", head, "^"+r.follow.baseSHA)
+	dirty, err := r.repo.WorktreePaths(ctx, head)
 	if err != nil {
 		return nil, err
 	}
-	persons, others := map[string]bool{}, map[string]bool{}
+	persons, others, err := r.branchFiles(ctx, head, dirty)
+	for p := range others {
+		delete(persons, p)
+	}
+	return persons, err
+}
+
+// branchFiles is the files the branch at head changes in a person's commits, and
+// those it changes elsewhere, dirty among them. A file can be in both.
+func (r *run) branchFiles(ctx context.Context, head string, dirty []string) (persons, others map[string]bool, err error) {
+	out, err := sessionGit(ctx, r.repo, "rev-list", "--topo-order", "--reverse", "--parents", "--end-of-options", head, "^"+r.follow.baseSHA)
+	if err != nil {
+		return nil, nil, err
+	}
+	persons, others = map[string]bool{}, map[string]bool{}
 	var theirs [][2]string // each person's commit, after its parent
 	for line := range strings.Lines(out) {
 		c := strings.Fields(line) // the commit, then its parents
@@ -186,12 +268,8 @@ func (r *run) personFiles(ctx context.Context) (map[string]bool, error) {
 			err = r.addChanged(ctx, c[1], c[0], others)
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-	}
-	dirty, err := r.repo.WorktreePaths(ctx, head)
-	if err != nil {
-		return nil, err
 	}
 	for _, p := range dirty {
 		others[p] = true
@@ -201,14 +279,11 @@ func (r *run) personFiles(ctx context.Context) (map[string]bool, error) {
 	for _, c := range theirs {
 		for _, to := range []string{c[1], head} {
 			if err := r.addMoved(ctx, c[0], to, persons, others); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
-	for p := range others {
-		delete(persons, p)
-	}
-	return persons, nil
+	return persons, others, nil
 }
 
 func (r *run) addChanged(ctx context.Context, from, to string, set map[string]bool) error {

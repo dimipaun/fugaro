@@ -90,7 +90,15 @@ func TestAPersonFindingRepeated(t *testing.T) {
 		}, "deadline exceeded", 0, runstore.TriageSourcePerson},
 		{"the run committed an edit", func(t *testing.T, g *roRig) {
 			g.commit(t, map[string]string{"own.txt": own + "run\n"})
+			testutil.Git(t, g.dir, "commit", "--quiet", "--amend", "-m", "Edit\n\nFugaro-Run: this-run")
 		}, "", 0, runstore.TriageSourceTable},
+		{"a person's late commit was pulled in", func(t *testing.T, g *roRig) {
+			g.commit(t, map[string]string{"own.txt": own + "late\n"})
+		}, "", 0, runstore.TriageSourcePerson},
+		{"a commit of another run was pulled in", func(t *testing.T, g *roRig) {
+			g.commit(t, map[string]string{"own.txt": own + "late\n"})
+			testutil.Git(t, g.dir, "commit", "--quiet", "--amend", "-m", "Edit\n\nFugaro-Run: another-run")
+		}, "", 0, runstore.TriageSourcePerson},
 		{"the run left an edit", func(t *testing.T, g *roRig) {
 			testutil.WriteFiles(t, g.dir, map[string]string{"own.txt": own + "run\n"})
 		}, "", 0, runstore.TriageSourceTable},
@@ -111,6 +119,7 @@ func TestAPersonFindingRepeated(t *testing.T) {
 			g.commit(t, map[string]string{"run.txt": "a\nb\nc\n"})
 			person := g.commit(t, map[string]string{"own.txt": own + "person\n", "new.txt": "new\n"})
 			g.r.follow = &followState{startSHA: person, baseSHA: base, personCommits: []string{person}}
+			g.r.rec.RunID = "this-run"
 			f := Finding{File: "own.txt", Summary: "not asked for", Scope: string(rigor.ScopeBeyond), Likelihood: 4, Impact: 4, FixCost: 2, Class: "maintainability"}
 			v := Verdict{Verdict: "ship", Findings: []Finding{f}}
 			if _, taken := g.r.deferPersonFindings(t.Context(), policy.LevelL2, v); taken != 1 {

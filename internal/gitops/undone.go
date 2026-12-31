@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -654,11 +655,11 @@ type text struct {
 	binary bool
 	lines  []string
 	at     map[string][]int
-	unders map[[2]bool][]int // what under gave
+	unders map[reading][]int // what under gave
 }
 
 func newText(data []byte) *text {
-	t := &text{binary: bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0, at: map[string][]int{}, unders: map[[2]bool][]int{}}
+	t := &text{binary: bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0, at: map[string][]int{}, unders: map[reading][]int{}}
 	if t.binary || len(data) == 0 {
 		return t
 	}
@@ -739,19 +740,22 @@ func (all *contents) movedIn(t, o *text, lines []string, exact, sections bool) b
 	if len(once) == 0 {
 		return false
 	}
-	var was []int // the line of t that each of o is, or -1
-	readings := []bool{false}
+	var was [][2]int
+	readings := []reading{{}}
 	if exact {
-		was, readings = all.aligned(o, t), []bool{false, true}
+		was, readings = all.origins(o, t), []reading{{sections: sections}, {sections: sections, branches: true}}
 	}
-	for _, branches := range readings {
-		from, to := t.under(exact && sections, branches), o.under(exact && sections, branches)
+	if exact && sections { // no one reading of where an array ends is right for every file
+		readings = append(readings, reading{true, false, true}, reading{true, true, true})
+	}
+	for _, how := range readings {
+		from, to := t.under(how), o.under(how)
 		for _, l := range once {
 			above, own := map[int]bool{}, map[string]bool{} // own moved along with it
 			for i := from[t.at[l][0]]; i >= 0; i = from[i] {
 				above[i], own[t.lines[i]] = true, slices.Contains(b.lines, t.lines[i])
 			}
-			if i := from[t.at[l][0]]; branches && i >= 0 && own[t.lines[i]] {
+			if i := from[t.at[l][0]]; how.branches && i >= 0 && own[t.lines[i]] {
 				continue // an item of a list, after its own "}, {"
 			}
 			if !slices.ContainsFunc(o.at[l], func(i int) bool {
@@ -760,7 +764,7 @@ func (all *contents) movedIn(t, o *text, lines []string, exact, sections bool) b
 					if len(like) == 1 && !above[like[0]] {
 						return false
 					}
-					if exact && was[i] >= 0 && !above[was[i]] && !own[o.lines[i]] {
+					if exact && !own[o.lines[i]] && slices.ContainsFunc(was[i][:], func(at int) bool { return at >= 0 && !above[at] }) {
 						return false
 					}
 				}
@@ -773,14 +777,19 @@ func (all *contents) movedIn(t, o *text, lines []string, exact, sections bool) b
 	return true
 }
 
+// reading is how under reads a file.
+type reading struct {
+	sections bool // a line with nothing above it is under the [section] it is in
+	branches bool // an else is a line that others are under
+	bare     bool // a [name] with no quotes is a section inside an array too
+}
+
 // under gives each line the nearest one before it that is indented less, or -1.
 // Where that one opens with a bracket, as a brace alone or an else does, it is
-// the one before it at the same depth; with branches, an else is itself one.
-// With sections, a line with none is under the [section] it is in; the rows of
-// an array that a line ending in "[" opens are none.
-func (t *text) under(sections, branches bool) []int {
-	k := [2]bool{sections, branches}
-	if u, ok := t.unders[k]; ok {
+// the one before it at the same depth, or that else itself. The rows of an array
+// that a line ending in "[" opens are no sections, up to a "]" no deeper than it.
+func (t *text) under(how reading) []int {
+	if u, ok := t.unders[how]; ok {
 		return u
 	}
 	depth := func(i int) int { return len(t.lines[i]) - len(strings.TrimLeft(t.lines[i], " \t")) }
@@ -796,11 +805,11 @@ func (t *text) under(sections, branches bool) []int {
 		if array >= 0 && end[0] == ']' && d <= array {
 			array = -1
 		}
-		if sections && array < 0 && end[0] == '[' && strings.Contains(end, "]") && !strings.HasSuffix(end, ",") {
-			section, open = i, nil
+		if how.sections && (array < 0 && end[0] == '[' && strings.Contains(end, "]") && !strings.HasSuffix(end, ",") || how.bare && bareSection.MatchString(end)) {
+			section, open, array = i, nil, -1
 			continue
 		}
-		if sections && array < 0 && strings.HasSuffix(end, "[") {
+		if how.sections && array < 0 && strings.HasSuffix(end, "[") {
 			array = d
 		}
 		for len(open) > 0 && depth(open[len(open)-1]) > d {
@@ -809,7 +818,7 @@ func (t *text) under(sections, branches bool) []int {
 		level := len(open) > 0 && depth(open[len(open)-1]) == d
 		if level && strings.ContainsRune("{}()[]", rune(l[d])) {
 			under[i] = under[open[len(open)-1]]
-			if branches && strings.ContainsRune("})]", rune(l[d])) && strings.ContainsRune("{([", rune(end[len(end)-1])) {
+			if how.branches && strings.ContainsRune("})]", rune(l[d])) && strings.ContainsRune("{([", rune(end[len(end)-1])) {
 				open[len(open)-1] = i
 			}
 			continue
@@ -822,9 +831,13 @@ func (t *text) under(sections, branches bool) []int {
 		}
 		open = append(open, i)
 	}
-	t.unders[k] = under
+	t.unders[how] = under
 	return under
 }
+
+// bareSection is a [section] that cannot be an array's row, as a quoted name, a
+// number or a list can.
+var bareSection = regexp.MustCompile(`^\[+[\pL_][^],]*\]([^,]|$)`)
 
 // block is lines to find in a file, held to its top or its end or both where
 // no context tells the place.
@@ -989,6 +1002,26 @@ func (all *contents) aligned(a, b *text) []int {
 		all.lineUps[k] = align(a, b)
 	}
 	return all.lineUps[k]
+}
+
+// origins gives each line of o the one of t it is, or -1, aligned from either
+// side: where lines repeat the two can differ, and either can tell of a move.
+func (all *contents) origins(o, t *text) [][2]int {
+	k := [2]*text{o, t}
+	if was, ok := all.lineFrom[k]; ok {
+		return was
+	}
+	was := make([][2]int, len(o.lines))
+	for i, at := range all.aligned(o, t) {
+		was[i] = [2]int{at, -1}
+	}
+	for i, at := range all.aligned(t, o) {
+		if at >= 0 {
+			was[at][1] = i
+		}
+	}
+	all.lineFrom[k] = was
+	return was
 }
 
 // align gives each line of a its place in b, or -1: the lines that are once in
@@ -1190,11 +1223,12 @@ func pairLines(pairs [][2]string) string {
 
 // contents is what the check knows of the files it judges.
 type contents struct {
-	changes []fileChange
-	hunks   map[[2]string][]hunk // by the two files' ids
-	texts   map[string]*text     // by id
-	lineUps map[[2]*text][]int
-	added   map[string]map[string]int
+	changes  []fileChange
+	hunks    map[[2]string][]hunk // by the two files' ids
+	texts    map[string]*text     // by id
+	lineUps  map[[2]*text][]int
+	lineFrom map[[2]*text][][2]int // what origins gave
+	added    map[string]map[string]int
 }
 
 // theirs counts the lines the listed commits added to path.
@@ -1220,7 +1254,7 @@ func (all *contents) theirs(path string) map[string]int {
 // contents reads the hunks of the changes, and the text of every file they and
 // at name.
 func (r *Repo) contents(ctx context.Context, changes []fileChange, at []treeEntry) (*contents, error) {
-	all := &contents{changes, map[[2]string][]hunk{}, map[string]*text{"": newText(nil)}, map[[2]*text][]int{}, map[string]map[string]int{}}
+	all := &contents{changes, map[[2]string][]hunk{}, map[string]*text{"": newText(nil)}, map[[2]*text][]int{}, map[[2]*text][][2]int{}, map[string]map[string]int{}}
 	if len(changes) == 0 {
 		return all, nil
 	}
