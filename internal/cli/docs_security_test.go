@@ -628,16 +628,13 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"**The service reads the workflow's own `secrets:` too",
 		"the reach does not change",
 		"the same value in the same variable the job's environment carries",
-		"`creds/workflowsecrets/<slug>`",
-		"variable names and container IDs, never a value",
-		// The runner's fetch, and what it is bound to: the verified job
-		// account decides the repository, never a header the run writes (G19).
+		// The runner's fetch, and what it is bound to: the verified run
+		// identity decides the repository, never a header the run writes (G19).
 		// Version 2 names the logical secret and not a container (IS11's
 		// reading of IS1 and IS6): the service builds the container from the
 		// name, so the workflow stops being a fact the call carries.
-		"the service's own route, which binds the repository to the **verified** job account",
-		// A mounted value wins, so the flip is a no-op until B3.8 lands it.
-		"**A mounted value always wins:**",
+		"the service's own route, which takes the repository from the **verified** run identity, never from a header the run writes,",
+		"**A value already in the job's environment always wins:** it is never fetched.",
 		// And the run-start dependency S3 adds, with D501's cold start and
 		// D1934's heartbeat — the two facts a reader of the plan's T3 owes.
 		"halts the run at bootstrap, before any agent call, rather than carrying on without the value (D143)",
@@ -663,7 +660,7 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		// one a reader acts on: the mount that is gone, the container the
 		// value now lives in, what admits a fetch, the marker that keeps the
 		// two `fugaro_p_` classes apart, and the class the fetch refuses.
-		"**No job mounts one any more: the value is the project's own container (IS6, D3324), and a name `fugaro update` has not copied yet keeps its mount until the update that copies it.**",
+		"**No job mounts one any more: the value is the project's own container (IS6, D3324), and a name with no value there yet is not served.**",
 		"`fugaro_p_<name>`",
 		"serves it only to a repository the project's own record admits",
 		"`fugaro secrets allow` and `deny` write it, and `fugaro update` seeds it from the operator's `workflow_secrets` block, and never from a repository's own `fugaro.yaml`",
@@ -681,7 +678,7 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"The record's rule is the bound",
 		"a run of repository X may fetch every name the project record admits for X",
 		"the layer only chooses which of them the runner exports",
-		"Version 1 of the call",
+		"Version 1 of the call names the variable; the repository's `fugaro.yaml` on its default branch gives the secret's name, and the same record must admit it.",
 		// A catalog build runs as the project's build identity, holds no
 		// secret and fetches its credential from the service's build route.
 		// Pinned, because the older text had a repository's build account
@@ -884,14 +881,6 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		"**the service admits the class from the published policy**",
 		"a run of an unmapped job is refused at the service's door (D143)",
 		"a repository whose root has not been re-applied with the switch on is byte for byte what it was",
-		// S3's limit (B3.5) as IS6 leaves it: the flip has landed, so the
-		// read has left the job for a name `fugaro update` has copied — and
-		// only for those. A name the update skipped keeps its mount, and a
-		// root not re-applied with the switch on keeps every one. Stated here
-		// rather than only beside the fetch, because a reader who takes "the
-		// runner fetches them" as the whole story would conclude a switched
-		// job no longer holds one.
-		"the read leaves the job only for a name `fugaro update` has copied",
 		"**a catalog build holds no copy of the credential.**",
 		"a rotation reaches no build",
 		// KS4's own limit (D3003, R11): the service checks the route for

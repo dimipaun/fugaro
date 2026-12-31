@@ -802,7 +802,7 @@ func (s *Server) workflowSecretByEnv(ctx context.Context, w http.ResponseWriter,
 // repository X is served every name the record admits for X. A name the record
 // leaves out is refused with ErrorWorkflowSecretNotAllowed — the one answer the
 // runner falls back to version 1 on (credsvc.ErrorWorkflowSecretNotAllowed),
-// which keeps a repository already served by S3 working until its name is copied.
+// since the default branch may declare the variable under another name.
 func (s *Server) workflowSecretByName(ctx context.Context, w http.ResponseWriter, id Identity, ja workflowJob, req WorkflowSecretsRequest) {
 	if !config.RepoSecretsOff {
 		// G9, F24: the door is open, so a repository's own copies are in force
