@@ -21,7 +21,7 @@ import (
 const mobileEnabledKey = "mobile.enabled"
 
 // mobileUpdatePending is what a reader is told while the service does not match it.
-const mobileUpdatePending = "the next `fugaro update` applies it"
+const mobileUpdatePending = "run `fugaro update` to apply it"
 
 // errMobileSwitchValue is a node nobody can judge by, which setting it repairs.
 var errMobileSwitchValue = errors.New(mobilesession.EnabledPath + " is not true or false")
@@ -128,14 +128,14 @@ func runSetMobileEnabled(cmd *cobra.Command, o settingsWriteOptions, values []st
 		case on && s.serving:
 			fmt.Fprintf(out, "phone access is %s%s for %s: its paired phones connect\n", already, word, name)
 		case on:
-			fmt.Fprintf(out, "phone access is %s%s for %s: the next `fugaro update` starts its public mobile service\n", already, word, name)
+			fmt.Fprintf(out, "phone access is %s%s for %s: run `fugaro update` to start its public mobile service\n", already, word, name)
 		case s.older:
-			fmt.Fprintf(out, "phone access is %s%s for %s once the next `fugaro update` removes the mobile service: an older release's ignores this switch\n", already, word, name)
+			fmt.Fprintf(out, "the switch is %s%s, but phones of %s connect until you run `fugaro update`: an older release's service ignores it\n", already, word, name)
 			fmt.Fprintln(out, "nothing of the paired phones is deleted")
 		default:
 			fmt.Fprintf(out, "phone access is %s%s for %s: no new phone can join, and paired phones stop within about an hour\n", already, word, name)
 			if s.serving {
-				fmt.Fprintln(out, "nothing of theirs is deleted; the next `fugaro update` removes the public mobile service")
+				fmt.Fprintln(out, "nothing of theirs is deleted; run `fugaro update` to remove the public mobile service")
 			}
 		}
 		if on {

@@ -172,7 +172,7 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 				r.warn(oneLineCLI("mobile service not deployed: " + wrong.why))
 				return
 			}
-			r.warn(oneLineCLI("the mobile service was not deployed, and the next update tries again: " + mobileCause(err)))
+			r.warn(oneLineCLI("mobile service not deployed: " + mobileCause(err)))
 			return
 		}
 	}
@@ -181,7 +181,7 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		err = setMobileServing(ctx, db, true)
 	}
 	if err != nil {
-		r.warn(oneLineCLI("the mobile service runs, but that was not recorded until the next update: " + err.Error()))
+		r.warn(oneLineCLI("the mobile service runs, but that was not recorded: " + err.Error()))
 	}
 	if err := e.grantMobileSigner(ctx, outs); err != nil {
 		r.warn(oneLineCLI("the mobile service cannot sign for phones yet: " + mobileCause(err)))
@@ -257,7 +257,7 @@ func (e *initEngine) revokeMobileSigner(ctx context.Context) {
 		changed, err = e.moveMobileSigner(ctx, outs, false)
 	}
 	if err != nil {
-		r.warn(oneLineCLI("the mobile service is off, but its account can still sign for phones until the next update: " + mobileCause(err)))
+		r.warn(oneLineCLI("the mobile service is off, but its account can still sign for phones: " + mobileCause(err)))
 	} else if changed {
 		fmt.Fprintln(r.w, "removed the mobile service's signer grant")
 	}

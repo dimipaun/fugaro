@@ -117,7 +117,7 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 		return nil
 	}
 	if d.name == docProject {
-		if err := checkRecordedAddress(ctx, s.lc, old, s.anchor, s.warnLine); err != nil {
+		if err := checkRecordedAddress(ctx, s.lc, old, s.anchor, s.warnLine, nil); err != nil {
 			return fmt.Errorf("nothing was published: %w", err)
 		}
 	}

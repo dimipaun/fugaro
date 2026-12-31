@@ -181,24 +181,25 @@ func (e *initEngine) settleEarlyBuilds(ctx context.Context, res *initflow.Result
 	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), earlyCancelLimit)
 	defer stop()
 	refused := 0
+	var cause error
 	var cancelled []*earlyBuild
 	cb, err := newCloudBuilder(ctx, e.lc)
 	for _, b := range builds {
 		if err != nil {
-			refused++
+			refused, cause = refused+1, err
 			continue
 		}
-		if cb.Cancel(ctx, b.id) != nil {
+		if cerr := cb.Cancel(ctx, b.id); cerr != nil {
 			// A build that has ended refuses the cancel too.
 			if status, err := cb.Status(ctx, b.id); err != nil || !gcp.TerminalStatus(status) {
-				refused++
+				refused, cause = refused+1, cerr
 			}
 			continue
 		}
 		cancelled = append(cancelled, b)
 	}
 	if refused > 0 {
-		e.r.warn(fmt.Sprintf("%d catalog image build(s) could not be cancelled and go on; the next fugaro update waits for them", refused))
+		e.r.warn(cappedLine(oneLineCLI(fmt.Sprintf("%d catalog image build(s) could not be cancelled and go on: %v", refused, cause))))
 	}
 	for _, b := range cancelled {
 		select {

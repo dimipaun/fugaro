@@ -82,7 +82,7 @@ var updateNextStepAllow = flag.Bool("update-next-step-allow", false, "rewrite te
 // build|image refresh)"`). The commands are matched as they are spelled.
 const nextStepFollowedAlt = `fugaro (?:update|config publish|project policy publish|image build|image refresh)`
 
-// nextStepShapes are the three ways a message hands one of them over.
+// nextStepShapes are the ways a message hands one of them over.
 //
 // The directive shape is a word that makes the command the reader's next move
 // ("next: fugaro update", "then run `fugaro update`", "re-run `fugaro config
@@ -96,7 +96,10 @@ const nextStepFollowedAlt = `fugaro (?:update|config publish|project policy publ
 // config publish"), which is an instruction spelled as the instrument of the
 // act rather than as a verb of its own.
 //
-// All three are narrower than "mentions the command", which is the whole of F11's
+// The deferral shape is a step left to "the next update" or "a later update",
+// which says neither the command nor the cause (#7518).
+//
+// All of them are narrower than "mentions the command", which is the whole of F11's
 // grep and would flag every description of what a stage does ("the stages
 // `fugaro update` runs"): the audit's question is whether a user-facing message
 // sends the reader to run one of these by hand.
@@ -107,6 +110,8 @@ var nextStepShapes = []*regexp.Regexp{
 	// it: the instrument is the command itself, and a wider window would catch
 	// every text that merely mentions two things in one sentence.
 	regexp.MustCompile(`(?i)\bwith\s+` + nextStepFollowedAlt),
+	// The update named by its turn and not by its command.
+	regexp.MustCompile(`(?i)(?:\S+ ){0,4}\b(?:next|later) update\b(?: \S+){0,3}`),
 }
 
 // nextStepSite is one message that phrases one of them: the file it is in and
@@ -248,6 +253,10 @@ func TestThePatternCatchesTheShapesTheAuditNames(t *testing.T) {
 		{"`fugaro update` re-deploys this", true, "the claim with a prefixed verb"},
 		{"it always does). Start a rebuild with fugaro image build.", true, "the hand-off the audit spells as \"with ... fugaro image build\": an instrument rather than a directive verb"},
 		{"Publish it again yourself, from a copy, with fugaro config publish", true, "the same shape at the end of a longer sentence"},
+		{"it was not written; the next update tries again: timeout", true, "a step deferred without naming the command"},
+		{"its copy could not be read, so it stays; a later update retries", true, "the same deferral in its other wording"},
+		{"the records stay until the next update: timeout", true, "the same deferral at the end of a clause"},
+		{"another update is running", false, "an update that is no later turn"},
 		{"the stages `fugaro update` runs are the stage list", false, "a description of what the command does"},
 		{"the image map is published by `fugaro update`", false, "the command as the agent of a passive sentence about the state"},
 		{"fugaro update is the whole upgrade", false, "the CLAUDE.md rule, quoted in a help text"},
@@ -308,6 +317,9 @@ const nextStepAllowHeader = `# Every user-facing text of internal/cli that still
 #       reader as a step: a claim about the state ("fugaro update re-deploys
 #       this"), a sentence about what a command does, a line the reader of a
 #       diagnostic is told the meaning of.
+#   (d) a text that leaves its step to "the next update" or "a later update".
+#       The lint learned this wording in #7518, which fixed the phone-access
+#       ones; the others were recorded as they stood and are not judged.
 #
 # A phrasing the tree says and this file does not list fails the test, and a
 # line here whose text is gone fails too: the file is the audit's residue, and a
