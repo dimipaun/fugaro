@@ -3195,6 +3195,9 @@ func (c Cover) grant(rc ResourceChange, creates, createdSAIDs, heldSAIDs map[str
 	if why == "" && t == "google_service_account_iam_member" && c.isMobileMember(str(rc.Change.After["member"])) {
 		why = c.mobileMinterGrant(rc.Change)
 	}
+	if why == "" && t == "google_cloud_run_v2_service_iam_member" {
+		why = c.namedInvokerGrant(rc.Change)
+	}
 	if why == "" && t == "google_service_account_iam_member" && c.isPersonMember(str(rc.Change.After["member"]), PersonOperatorAccountID) {
 		why = c.personActAsGrant(rc.Change)
 	}
@@ -3601,6 +3604,9 @@ func (c Cover) checkGrant(typ string, ch Change, hasSA, createsRole, createsDepl
 		if kind == toOrchestrator {
 			return "a computed role to the resident orchestrator's account: section 4.3's table is the whole of what it may hold, every row of it is written as a literal in orchestrator.tf, and a role nobody can name is one no reader of this plan can hold to that table"
 		}
+		if kind == toPersonOperator {
+			return "a computed role to the signed-in operators' account: the modules write every role it holds as a literal"
+		}
 		if createsDeployerRole && typ == "google_project_iam_member" {
 			// The plan is creating one of the deployer's roles, so a computed
 			// PROJECT role here could be one of the seven conditioned ones —
@@ -3921,6 +3927,27 @@ func (c Cover) deployerTokenCreator(ch Change) string {
 		want = DeployerAccount(dp) + ", the verifier account " + VerifierAccountID + "@" + dp + ".iam.gserviceaccount.com or the resident orchestrator's account " + OrchestratorAccountID + "@" + dp + ".iam.gserviceaccount.com"
 	}
 	return fmt.Sprintf("grants %s on %s, which is not %s: the operators' impersonation is on those three accounts alone", DeployerTokenCreatorRole, id, want)
+}
+
+// namedInvokerGrant says why an invoker grant to the intake's account or to the
+// signed-in operators' is on a service it does not call. The names are
+// internal/infra's CredentialsServiceName and IntakeServiceName, which no
+// installation chooses.
+func (c Cover) namedInvokerGrant(ch Change) string {
+	m := str(ch.After["member"])
+	var services []string
+	switch {
+	case c.isIntakeMember(m):
+		services = []string{"fugaro-credentials"}
+	case c.isPersonMember(m, PersonOperatorAccountID):
+		services = []string{"fugaro-credentials", "fugaro-intake"}
+	default:
+		return ""
+	}
+	if name := str(ch.After["name"]); unknown(ch, "name") || !slices.Contains(services, name) {
+		return fmt.Sprintf("grants %s the invoker of %q: it may call %s alone", m, name, strings.Join(services, " and "))
+	}
+	return ""
 }
 
 // personActAsGrant says why the signed-in operators' actAs is not the compute

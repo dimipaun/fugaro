@@ -108,3 +108,36 @@ func TestPersonAccountImpersonation(t *testing.T) {
 		t.Error("the public service may mint for every account of the project")
 	}
 }
+
+// Each of the two calls the services it needs and no other of the installation.
+func TestInvokerIsOnTheServicesTheAccountCalls(t *testing.T) {
+	intake := "serviceAccount:" + IntakeAccountID + "@proj-1.iam.gserviceaccount.com"
+	operator := "serviceAccount:" + PersonAccount(PersonOperatorAccountID, "proj-1")
+	for _, c := range []struct {
+		member, service string
+		covered         bool
+	}{
+		{intake, "fugaro-credentials", true},
+		{intake, "fugaro-intake", false},
+		{intake, "fugaro-orchestrator", false},
+		{operator, "fugaro-credentials", true},
+		{operator, "fugaro-intake", true},
+		{operator, "fugaro-orchestrator", false},
+		{operator, "", false},
+	} {
+		after := map[string]any{"member": c.member, "role": "roles/run.invoker", "name": c.service}
+		got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{rc("google_cloud_run_v2_service_iam_member", after, map[string]any{}, "create")}}, nil)
+		if (len(got) == 0) != c.covered {
+			t.Errorf("%s on %q: NotCovered = %q, covered want %v", c.member, c.service, got, c.covered)
+		}
+	}
+}
+
+// A computed role in a plan that also creates a custom role could be that role.
+func TestPersonOperatorIsRefusedAComputedRole(t *testing.T) {
+	role := customRole("fugaroJobRunner", "proj-1", []any{"run.jobs.run", "run.jobs.runWithOverrides"})
+	ch := rc("google_project_iam_member", map[string]any{"member": "serviceAccount:" + PersonAccount(PersonOperatorAccountID, "proj-1")}, map[string]any{"role": true}, "create")
+	if got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{role, ch}}, nil); len(got) == 0 {
+		t.Error("a computed role to the signed-in operators' account is covered")
+	}
+}

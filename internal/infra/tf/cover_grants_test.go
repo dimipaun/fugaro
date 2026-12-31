@@ -53,6 +53,8 @@ func grantRoleString(key string) string {
 // function checks them.
 func withCondFor(after map[string]any, typ, role string, person bool) {
 	switch {
+	case typ == "google_cloud_run_v2_service_iam_member":
+		after["name"] = "fugaro-credentials" // the one service every caller here may invoke
 	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectUser" && person:
 		after["condition"] = []any{map[string]any{"title": gcp.LauncherBucketConditionTitle, "expression": gcp.LauncherBucketCondition("fugaro-runs-proj-1"), "description": nil}}
 	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectUser":
