@@ -413,9 +413,9 @@ enrolled repository, while an entry that
 names repositories -- project_secrets' or workflow_secrets' -- reaches
 exactly those. A workflow's own secret is stored once
 for the project only through such an entry: with no workflow_secrets entry,
-or in a checkout of a repository the entry does not list, nothing is stored,
-and an entry present with an empty allow_data_to is refused, since it would
-mount nowhere. Write the entry in the local config yourself;
+or one with an empty allow_data_to (it would mount nowhere), nothing is
+stored; in a checkout of a repository the entry does not list, only
+--project-wide stores it. Write the entry in the local config yourself;
 fugaro secrets allow NAME OWNER/NAME then adds repositories to it.
 
 bitbucket-token is not stored by this command: fugaro creds set
@@ -440,9 +440,9 @@ project copy with nothing else to do.
 
 With --repo (owner/name, or with no value for this checkout's origin) the
 value is stored as the repository's own copy instead, except a workflow's own
-secret: a repository's copy of one is disabled, so nothing is stored. Where the project also
-holds a copy, that is the one a run uses: a repository's own copy no longer
-wins over it.
+secret: a repository's copy of one is disabled, so nothing is stored.
+Where the project also holds a copy, that is the one a run uses: a
+repository's own copy no longer wins over it.
 
 The policy flags write the entry that decides who may mount the value,
 instead of reading one:
