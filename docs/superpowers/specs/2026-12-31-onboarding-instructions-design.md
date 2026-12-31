@@ -1,6 +1,6 @@
 # Instructions for a new operator, and `fugaro project join` (#7644)
 
-Issue: #7644. Status: approved by the owner, 2026-12-31.
+Issue: #7644. Status: approved by the owner, 2026-12-31; widened the same day (daemon, console, leave), and that part waits for approval.
 
 ## Why
 
@@ -11,8 +11,9 @@ An admin who grants a role writes the setup steps by hand, and gets them wrong. 
 - `fugaro user onboarding-instructions MEMBER` prints steps ready to paste. It writes nothing.
 - Whoever follows them can run `fugaro watch` from any directory: no flag, no checkout, no `fugaro setup`.
 - `user grant` and `user add` point to that command and carry no steps of their own.
+- A joined project works like any other: `fugaro update` sets the machine up for it, its queued work runs, the console lists it, and `fugaro project leave` undoes the join.
 
-Not goals: sending the message, cloud access for viewers or repository-scoped roles (below), joined projects in the console or the orchestrator daemon, a command that leaves a project.
+Not goals: sending the message, cloud access for viewers or repository-scoped roles (below).
 
 Must not happen: a token stored in another project than the instructions name; a machine with a working project that stops working because it joined a second one.
 
@@ -46,16 +47,40 @@ A joined project counts wherever a local config does today: `--project`, `FUGARO
 
 - A checkout naming a joined project with no `gcp_project:` line uses the joined ID. One that names another ID is refused.
 - A command that needs a local config refuses a joined project by name. It never picks another project instead.
-- `fugaro setup` creating a project ignores joined ones.
+- `fugaro setup` creating a project ignores joined ones. `fugaro update` does not (below).
 - An agent's session uses a joined project when it is the only one, and still never reads the saved default.
 
 | Reader of the project list | Joined projects |
 | --- | --- |
 | Selection, `project use`, doctor's default-project and no-installation checks, the `--project` a printed command carries | counted |
 | `project destroy` and `--forget` cleanup | the joined file goes too |
-| `config list`, `workspace`, the orchestrator daemon | not counted: they read local config files |
+| The orchestrator daemon, `config list` | counted, each in its own way (below) |
+| `workspace` | not counted: it reads what only a local config holds |
 
 Outside a checkout, "no project config" says to run `fugaro project join <gcp-project>`, or `fugaro setup` for a new project.
+
+## `fugaro project leave NAME`
+
+It removes the join, the saved default when it names this project, the project's caches and its entry among the projects this machine sends a login to. The daemon stops serving it at its next cycle. The person's role and stored token stay in the cloud, and the command says so.
+
+It refuses a project set up here with a local config, and an agent's session. Leaving a project that is not joined says so and succeeds.
+
+## `fugaro update` on a machine that joined
+
+It stays the one command that sets a machine up, for everyone (D5301).
+
+- **An operator:** it updates this machine only, as today, and now also installs the orchestrator's login unit when there is none. Each person has their own queue (#7364) and only their own daemon starts it, so without the unit queued work never runs. This amends D5306. It holds for a joined project only: one known just from a checkout is not in the daemon's list.
+- **An admin:** it takes the project's name and GCP ID from the join, where it asks for them today, and writes the local config from the installation.
+
+As for an admin today, an update at a terminal puts back a unit that `fugaro orchestrator uninstall` removed.
+
+## The orchestrator daemon
+
+It serves every joined project with no setting: it starts only what its own person approved, so there is nothing to opt into. It reads the published config and checks the credentials service's address before sending anything, as the single-project daemon does. A failed read of the config never stops a loop that is running.
+
+## The console
+
+`config list --json` gains a row for each joined project, with a new field `joined: true`. The command stays offline: region, base branch and enrolled repositories come from the cached published config, and are empty where there is none. The console needs no new command. A launch keeps its present rules, so it is refused where no base branch is recorded.
 
 ## `accounts add --project NAME`
 
@@ -70,17 +95,17 @@ Fugaro setup
 
 1. Install the Fugaro CLI:
    brew install dimipaun/tap/fugaro
-2. Install the Fugaro plugin for Claude Code:
-   fugaro update-skills
-3. Load it in Claude Code sessions that are already open:
-   /reload-plugins
-4. Check that you have the gcloud CLI:
+2. Check that you have the gcloud CLI:
    gcloud version
    If it isn't installed: https://cloud.google.com/sdk/docs/install
-5. Sign in to Google as new@example.com:
+3. Sign in to Google as new@example.com:
    gcloud auth application-default login
-6. Join the project:
+4. Join the project:
    fugaro project join acme-fugaro
+5. Set up this machine (the Claude Code plugin and your orchestrator):
+   fugaro update
+6. Load the plugin in Claude Code sessions that are already open:
+   /reload-plugins
 7. Store your Claude token:
    fugaro accounts add my-claude-token --claude --project acme
 8. Check that it works:
@@ -89,7 +114,8 @@ Fugaro setup
 
 - Step 7 appears only where the project's routing names the launcher's own pool. If the routing cannot be read, it appears, with a note to the admin on stderr.
 - Only the message goes to stdout. The first line above and every note for the admin go to stderr, so a pipe carries the message alone.
-- An admin needs a local config, as `user grant` does. An agent's session may run it: it only reads.
+- For a new admin, step 2 also checks `terraform version` (1.9 or newer, before 2.0), which their `fugaro update` needs.
+- The admin running the command needs a local config, as `user grant` does. An agent's session may run it: it only reads.
 
 **Whether the person is ready.** The command reads their role, then the runs bucket's IAM policy:
 
@@ -125,10 +151,14 @@ Printed for a project-scoped operator or admin. Any other grant keeps today's li
 - A command that needs a local config refuses a joined default, though another project is set up here.
 - A checkout naming a joined project with another GCP ID is refused.
 - Each row of the readiness table; routing with and without the launcher's own pool.
-- `project join` in an agent's session writes nothing.
+- `project join` and `project leave` in an agent's session write nothing.
+- Join, then leave: the config home and caches are as before the join.
+- A joined operator's `fugaro update` installs the unit; a second run changes nothing; an operator who is only in a checkout gets none.
+- The daemon serves a joined project, stops when it is left, and keeps running through a failed config read.
+- `config list --json` lists a joined project with and without a cached config, and opens no bucket.
 
 ## Left to the builder
 
-Exact wording, the state file's name, and the docs that change: `docs/how-to/teammates.md`, the CLI reference, the `working` skill and the release notes. Also what `fugaro update` does on a machine that has only joined: it should update the machine alone, as it does in a checkout for a non-admin.
+Exact wording, the state file's name, and the docs that change: `docs/how-to/teammates.md`, the CLI reference, the `working` skill and the release notes.
 
-Two pull requests: join, selection and `accounts add --project`; then the instructions and the two commands that point to them.
+Three pull requests: join, selection and `accounts add --project`; then leave, update, the daemon and the console's list; then the instructions, so they go out once every step in them works.
