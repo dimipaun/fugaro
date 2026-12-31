@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -544,9 +545,12 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// the proof the run got past the vocabulary and the file.
 	// The three engine writers edit this machine's project config, so each is
 	// driven to its own write over a config that carries a catalog.
-	"fugaro engines set": {args: []string{"lean", "--craft", "coder=vendor/model-a"}, reaches: "set the engine", seed: closedStdinEnginesSeed},
-	"fugaro engines use": {args: []string{"fast"}, reaches: "the default in", seed: closedStdinEnginesSeed},
-	"fugaro engines rm":  {args: []string{"fast"}, reaches: "remove the engine", seed: closedStdinEnginesSeed},
+	"fugaro engines set":    {args: []string{"lean", "--craft", "coder=vendor/model-a"}, reaches: "set the engine", seed: closedStdinEnginesSeed},
+	"fugaro engines use":    {args: []string{"fast"}, reaches: "the default in", seed: closedStdinEnginesSeed},
+	"fugaro engines rm":     {args: []string{"fast"}, reaches: "remove the engine", seed: closedStdinEnginesSeed},
+	"fugaro config env add": {args: []string{"NEW=one"}, reaches: `project: env.NEW: unset -> "one"`, seed: closedStdinEnvSeed},
+	"fugaro config env set": {args: []string{"A=two"}, reaches: `project: env.A: "one" -> "two"`, seed: closedStdinEnvSeed},
+	"fugaro config env rm":  {args: []string{"A"}, reaches: `project: env.A: "one" -> unset`, seed: closedStdinEnvSeed},
 	"fugaro rigor set": {
 		args:    []string{"critical"},
 		reaches: "set defaults.rigor.default to critical in",
@@ -661,6 +665,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro config pull":       "refuses with no selected project config",
 	"fugaro config history":    "refuses with no selected project config",
 	"fugaro config status":     "refuses with no selected project config",
+	"fugaro config env ls":     "refuses with no selected project config",
 	"fugaro config list":       "prints that this machine holds no installation",
 	"fugaro config publish":    "refuses with no fugaro.yaml to publish",
 	"fugaro config show":       "refuses outside a git checkout, which is what the world is",
@@ -1114,6 +1119,15 @@ func closedStdinCraftSeed(t *testing.T, f *budgetFixture) {
 func closedStdinRigorLayerSeed(t *testing.T, _ *budgetFixture) {
 	t.Helper()
 	settingsManagedLayerFile(t, minimalAnchored+"defaults:\n  rigor:\n    default: pro\n")
+}
+
+// closedStdinEnvSeed gives `config env` a layer file, published as it stands:
+// it judges its write against what is published.
+func closedStdinEnvSeed(t *testing.T, f *budgetFixture) {
+	t.Helper()
+	const layer = minimalAnchored + "env:\n  A: one\n"
+	settingsManagedLayerFile(t, layer)
+	layerRigFile(t, filepath.Join(f.dir, "runs", filepath.FromSlash(config.ReposKey)), layer)
 }
 
 // closedStdinEnginesSeed gives the engine writers a config with one engine and

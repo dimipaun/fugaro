@@ -57,6 +57,9 @@ type initOptions struct {
 	// wroteOver is the local config the calling command replaced (#5928).
 	wroteOver, wrote []byte
 	named            []*namedPool
+	// approvedEnv is the plain values the calling command's person typed: the
+	// only executable changes this run may publish.
+	approvedEnv []envApproval
 	// strictCreate and created are fugaro restore's, and nothing else sets
 	// them: no flag reaches either (restore.go builds the child with
 	// newInitCmdWith). strictCreate makes the creation FAIL on a project

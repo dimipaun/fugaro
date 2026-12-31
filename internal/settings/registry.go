@@ -998,7 +998,7 @@ var layerRows = []Row{
 	layerRow("templates.*.publications.*.secrets.*.name", "none", "config", docLayer),
 	layerRow("templates.*.publications.*.secrets.*.env", "none", "config", docLayer),
 	layerRow("templates.*.publications.*.secrets.*.file", "false", "config", docLayer),
-	layerRow("templates.*.env", "none", "config", docLayer),
+	layerRow("templates.*.env", "none", "config env", docLayer),
 	layerRow("templates.*.cache.*.key", "none", "settings set", docLayer),
 	layerRow("templates.*.cache.*.paths", "none", "settings set", docLayer),
 	layerRow("templates.*.cache.*.rollover", "month", "settings set", docLayer),
@@ -1085,7 +1085,7 @@ var layerRows = []Row{
 	// Owner `config`: the layer file is the key's one editor and `fugaro
 	// config publish` carries it.
 	unionRow(layerRow("preflight", "no project checks", "config", docLayer)),
-	layerRow("env", "none", "config", docLayer),
+	layerRow("env", "none", "config env", docLayer),
 }
 
 // LocalPrefix marks a local row whose bare name a fugaro.yaml key already

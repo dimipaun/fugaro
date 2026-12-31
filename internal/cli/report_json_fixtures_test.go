@@ -184,6 +184,14 @@ var jsonCases = map[string]jsonCase{
 			return []string{"config", "repos"}
 		},
 	},
+	"config env ls": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			settingsManagedLayerFile(t, testProjectLayer+"env: { REGISTRY_URL: https://registry.example.com }\n")
+			return []string{"config", "env", "ls"}
+		},
+	},
 	"config list": {
 		reads: true,
 		run: func(t *testing.T) []string {

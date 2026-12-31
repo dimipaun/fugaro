@@ -211,7 +211,7 @@ func configPublishConverge(ctx context.Context, env *cloudEnv, data []byte, loca
 		// Whatever --executable-changes says: in a coding agent's session that
 		// flag is the session's own command line, and a change to what runs as
 		// shell is the owner's to make in their own terminal (D1015(e)).
-		rules = append(rules, "the layer changes what runs as shell in the repositories it applies to ("+
+		rules = append(rules, "the layer changes commands, image steps or env in the repositories it applies to ("+
 			safetext.FieldListLine(changes)+"), which is a change the project's owner publishes from their own terminal")
 	}
 	rules = append(rules, layerWideningRules(prev, l)...)
@@ -244,7 +244,7 @@ func layerAdmittedRules(local bool, marker string) []string {
 		"every key of the document is one the settings registry knows, or the released `mode:` of a rigor area rule",
 		"the document names no reserved key",
 		"the document is one this program can publish",
-		"no key that runs as shell changes, whatever the command line says",
+		"no command, image step or env value changes, whatever the command line says",
 		"the document widens no model claim, no A/B route and no cap",
 		"the document lowers no rigor floor and removes no rigor rule",
 	}

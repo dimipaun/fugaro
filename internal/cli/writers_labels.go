@@ -154,7 +154,7 @@ const (
 	reasonWorkflowImages = "`fugaro update` writes it as it maps each workflow with an image definition onto a catalog entry (IM7): no settings command writes an entry"
 )
 
-const reasonPlainEnv = "the project layer file's plain settings, one per variable name: `fugaro config env` writes them and no generic path does"
+const reasonPlainEnv = "a repository's file may not hold it: `fugaro config env` writes it in the project layer"
 
 const reasonPublications = "a template's publications in the project layer file: a person writes them and `fugaro config publish` carries them; no command writes one"
 
@@ -266,8 +266,6 @@ var settingsLabelRows = []settingsLabelRow{
 	{"layer.templates.*.publications.*.publish_at", labelFile, reasonPublications},
 	{"layer.templates.*.publications.*.released", labelFile, reasonPublications},
 	{"layer.templates.*.publications.*.version", labelFile, reasonPublications},
-	{"layer.templates.*.env", labelFile, reasonPlainEnv},
-	{"layer.env", labelFile, reasonPlainEnv},
 	{"workflows.*.env", labelFile, reasonPlainEnv},
 	{"layer.gcp_project", labelFile, "the project layer file's GCP project: the layer is published from a file a person writes, and no command sets it"},
 	{"layer.preflight", labelFile, "the project layer file's preflight list: a person writes it and `fugaro config publish` carries it"},

@@ -2278,6 +2278,7 @@ Flags:
 Subcommands:
 
 - `fugaro config diff` -- Print the key-level changes of the working copy against the generation it was published from
+- `fugaro config env` -- List, add, set and remove the plain env values of the repo settings
 - `fugaro config example` -- Print an annotated fugaro.yaml template
 - `fugaro config history` -- List the published generations of the repo settings and project config, newest first
 - `fugaro config init` -- Write the minimal fugaro.yaml of a repository whose project publishes a repo settings
@@ -2301,6 +2302,123 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `--document` | string | "" | no | only this document: layer or project |
 | `-h`, `--help` | bool | `false` | no | help for diff |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config env`
+
+List, add, set and remove the plain env values of the repo settings
+
+env: in the repo settings gives jobs plain values, such as a registry URL,
+for the whole project or for one template. Anyone who reads the settings
+reads them, so a password goes in secrets: instead.
+
+Usage: `fugaro config env`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for env |
+
+Subcommands:
+
+- `fugaro config env add` -- Add plain env values and publish them
+- `fugaro config env ls` -- List the plain env values of the repo settings
+- `fugaro config env rm` -- Remove plain env values and publish the removal
+- `fugaro config env set` -- Set plain env values and publish them
+
+## `fugaro config env add`
+
+Add plain env values and publish them
+
+Add one or more values and publish them. A name that is already there is
+refused: use set.
+Several names are one change.
+
+The command prints each old and new value, writes this machine's repo
+settings file and publishes it. Typing it is the approval, for these values
+only; a coding agent's session is refused it.
+
+Usage: `fugaro config env add NAME=VALUE...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for add |
+| `--template` | string | "" | no | write this template's env, not the project's |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config env ls`
+
+List the plain env values of the repo settings
+
+List the project's values and every template's, from this machine's repo
+settings file.
+
+Usage: `fugaro config env ls`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--json` | bool | `false` | no | print the versioned document |
+| `--template` | string | "" | no | list this template's values only |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config env rm`
+
+Remove plain env values and publish the removal
+
+Remove one or more values and publish the removal.
+Several names are one change.
+
+The command prints each old and new value, writes this machine's repo
+settings file and publishes it. Typing it is the approval, for these values
+only; a coding agent's session is refused it.
+
+Usage: `fugaro config env rm NAME...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+| `--template` | string | "" | no | write this template's env, not the project's |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config env set`
+
+Set plain env values and publish them
+
+Set one or more values, there already or not, and publish them.
+Several names are one change.
+
+The command prints each old and new value, writes this machine's repo
+settings file and publishes it. Typing it is the approval, for these values
+only; a coding agent's session is refused it.
+
+Usage: `fugaro config env set NAME=VALUE...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for set |
+| `--template` | string | "" | no | write this template's env, not the project's |
 
 Subcommands:
 
@@ -2424,7 +2542,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it |
+| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, the project's preflight, or either's env (they run, or set what runs, in every repository they apply to); a coding agent's session is refused it |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for publish |
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
@@ -2488,7 +2606,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--document` | string | "" | no | layer or project (default: project) |
-| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to) |
+| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, the project's preflight, or either's env (they run, or set what runs, in every repository they apply to) |
 | `-h`, `--help` | bool | `false` | no | help for rollback |
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 
@@ -11877,8 +11995,9 @@ unset to remove the key.
 A write into a repository's fugaro.yaml that changes a workflow's commands or
 image steps needs --executable-changes: those values run as shell in every run
 of that repository, so the change is the owner's own step exactly as it is for
-`fugaro workflow add|rm` and `fugaro config publish` (spec §3.7). A dry run
-writes nothing and is answered rather than refused.
+`fugaro workflow add|rm` and `fugaro config publish` (spec §3.7). A
+--layer project write that changes a template's commands, image steps or env
+needs it too. A dry run writes nothing and is answered rather than refused.
 
 A stage's Claude account is a key of its own — `stages.<stage>.claude_account`, one
 per stage name this binary runs (plan, implement, review_first, review,
@@ -11927,7 +12046,7 @@ Flags:
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this write would otherwise get (the y/N) instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back — a widening is the owner's own step and is asked nothing with or without it (D1552). Refused where nobody can answer them (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
-| `--executable-changes` | bool | `false` | no | allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them) |
+| `--executable-changes` | bool | `false` | no | allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a template's commands, image steps or env (they run, or set what runs, in the repositories that take them) |
 | `-h`, `--help` | bool | `false` | no | help for set |
 | `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |
@@ -11985,7 +12104,7 @@ Flags:
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this removal would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed; refused beside --dry-run and --json |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
-| `--executable-changes` | bool | `false` | no | allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them) |
+| `--executable-changes` | bool | `false` | no | allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a template's commands, image steps or env (they run, or set what runs, in the repositories that take them) |
 | `-h`, `--help` | bool | `false` | no | help for unset |
 | `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |

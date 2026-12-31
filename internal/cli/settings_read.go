@@ -490,6 +490,7 @@ var settingsOwnerCommands = map[string]string{
 	"update":            "fugaro update, which writes the installation's own generations",
 	"budget":            "fugaro setup, which writes the installation's own budget backend",
 	"config":            "fugaro config publish, which carries the layer file the key is stated in",
+	"config env":        "fugaro config env",
 	"config init":       "fugaro config init, which writes the repository's own file",
 	"hand edit":         "fugaro validate, which checks a hand edit of fugaro.yaml",
 	// The keys the routing table replaced (MG4 of
