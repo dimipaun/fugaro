@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -696,6 +697,11 @@ func LauncherGrantUpgrade(p *tf.Plan, bucket string, launchers, operators []stri
 // whichever of them it was last applied at, so a replace from any is the
 // upgrade.
 func launcherGrantOfAnEarlierRelease(side map[string]any, bucket, member, role string) bool {
+	// The provider stores a refreshed grant's bucket as b/<name>; the configuration, so the after side, says <name>.
+	if side["bucket"] == "b/"+bucket {
+		side = maps.Clone(side)
+		side["bucket"] = bucket
+	}
 	for _, form := range []struct{ title, expr string }{
 		{gcp.IssuesLauncherBucketConditionTitle, gcp.IssuesLauncherBucketCondition(bucket)},
 		{gcp.LegacyLauncherBucketConditionTitle, gcp.LegacyLauncherBucketCondition(bucket)},

@@ -110,15 +110,15 @@ func TestInitHardeningRefusesAMixedPlan(t *testing.T) {
 // grant, from one earlier form of the launchers' condition to the current one,
 // in the shape `terraform show -json` gives it.
 func launcherReplaceChange(bucket, member, beforeTitle, beforeExpr string) planChange {
-	side := func(title, expr string) map[string]any {
-		return map[string]any{"role": "roles/storage.objectUser", "member": member, "bucket": bucket,
+	side := func(bucketAttr, title, expr string) map[string]any {
+		return map[string]any{"role": "roles/storage.objectUser", "member": member, "bucket": bucketAttr,
 			"condition": []any{map[string]any{"title": title, "expression": expr, "description": ""}}}
 	}
 	return planChange{"address": `module.installation.google_storage_bucket_iam_member.runs_launcher["` + member + `"]`,
 		"type": "google_storage_bucket_iam_member",
 		"change": map[string]any{"actions": []string{"delete", "create"},
-			"before": side(beforeTitle, beforeExpr),
-			"after":  side(gcp.LauncherBucketConditionTitle, gcp.LauncherBucketCondition(bucket))}}
+			"before": side("b/"+bucket, beforeTitle, beforeExpr),
+			"after":  side(bucket, gcp.LauncherBucketConditionTitle, gcp.LauncherBucketCondition(bucket))}}
 }
 
 // Upgrading an installation one release behind this one: each non-operator
