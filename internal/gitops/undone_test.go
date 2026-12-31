@@ -134,6 +134,17 @@ func TestUndone(t *testing.T) {
 	items := func(names ...string) tree {
 		return f([]string{"list = [{", "  name: " + strings.Join(names, ",\n  on: true,\n}, {\n  name: ") + ",", "  on: true,", "}]"})
 	}
+	// servers are two of a .conf, each with an indented section, whose first and
+	// last lines edge says; settings an indented .ini.
+	servers := func(edge, inA, inB string) string {
+		return "server a {\n  first " + edge + "\n  [x]\n  last " + edge + "\n" + inA + "}\nserver b {\n  begin\n  [x]\n  end\n" + inB + "}\n"
+	}
+	settings := func(inA, inB string) string {
+		return "[a]\n  x = 1\n" + inA + "  y = 2\n[b]\n  z = 3\n" + inB + "  w = 4\n"
+	}
+	nested := func(first, last string) tree {
+		return tree{"f.toml": "[a]\n" + first + "x = [\n  [1,2],\n  [3,4]\n]\n" + last + "\n[b]\ny = 2\n"}
+	}
 	// branches is an if and its else, twices a function with two loops alike,
 	// and bounded two Rust functions.
 	branches := func(inIf, inElse string) tree {
@@ -232,6 +243,9 @@ func TestUndone(t *testing.T) {
 
 		{"a key moved to another section", sections("", ""), []commit{p(sections("", "safe = true\n"))}, sections("safe = true\n", ""), true},
 		{"a key moved within its section", sections("", ""), []commit{p(sections("", "safe = true\n"))}, tree{"f.toml": "[a]\nx = 1\n\n[b]\nsafe = true\ny = 2\n"}, false},
+		{"a key moved past a nested array in its section", nested("", "z = 1\n"), []commit{p(nested("", "z = 1\nsafe = true\n"))}, nested("safe = true\n", "z = 1\n"), false},
+		{"a key moved to the section after a nested array", nested("", ""), []commit{p(nested("", "safe = true\n"))},
+			tree{"f.toml": nested("", "")["f.toml"] + "safe = true\n"}, true},
 		{"a section moved", sections("", ""), []commit{p(sections("", "\n[c]\nsafe = true\n"))}, sections("\n[c]\nsafe = true\n", ""), false},
 		{"a table moved among others with its header", tables("one", "two"), []commit{p(tables("one", "two", "mine"))}, tables("one", "mine", "two"), false},
 		{"an item moved among others in brackets", items("one", "two"), []commit{p(items("one", "two", "mine"))}, items("one", "mine", "two"), false},
@@ -261,6 +275,10 @@ func TestUndone(t *testing.T) {
 		{"an edited file deleted, another written", f(base), []commit{p(f(two))}, tree{"g": fileOf(src)}, true},
 		{"an edited file renamed", f(base), []commit{p(f(two))}, tree{"g": fileOf(two)}, false},
 		{"an edited file renamed, the line improved", f(base), []commit{p(f(two))}, tree{"g": fileOf(lineEdit(two, map[int]string{10: "ten!"}))}, false},
+		{"an edited file renamed, a line moved to another server", tree{"f.conf": servers("1", "", "")}, []commit{p(tree{"f.conf": servers("1", "", "  safe on\n")})},
+			tree{"g.conf": servers("2", "  safe on\n", "")}, true},
+		{"an edited file renamed, a key moved to another section", tree{"f.ini": settings("", "")}, []commit{p(tree{"f.ini": settings("", "  safe = true\n")})},
+			tree{"g.ini": settings("  safe = true\n", "")}, true},
 		{"an edited file renamed, one hunk undone", f(base), []commit{p(f(two))}, tree{"g": fileOf(lineEdit(two, map[int]string{10: "10"}))}, true},
 		{"an edited file split in two", f(src), []commit{p(f(mid))}, tree{"g": fileOf(slices.Concat(goFunc("a", "  x()"), goFunc("c", "  z()"))),
 			"h": fileOf(slices.Concat(goFunc("b", "  y()"), goFunc("mine", "  one()", "  two()", "  three()")))}, false},
@@ -320,6 +338,8 @@ func TestUndone(t *testing.T) {
 			f(lineEdit(calls(guard("u"), nil), map[int]string{1: "func a(n int) {"})), false},
 		{"a line moved into a block comment (limit)", f([]string{"/*", "old", "*/", "one()", "two()"}), []commit{p(f([]string{"/*", "old", "*/", "one()", "guard()", "two()"}))},
 			f([]string{"/*", "old", "guard()", "*/", "one()", "two()"}), false},
+		{"two files with one change joined, it in a helper (limit)", pair(with(src, 1, "  x()"), with(noB, 1, "  x()")), []commit{p(pair(with(src, 1, check...), with(noB, 1, check...)))},
+			tree{"g": fileOf(slices.Concat(goFunc("a", "  h()"), goFunc("b", "  h()"), goFunc("h", check...)))}, true},
 		{"a file deleted, another that had its lines renamed (limit)", pair(src, slices.Concat(base, check)), []commit{p(pair(with(src, 1, check...), slices.Concat(base, check)))},
 			tree{"h": fileOf(slices.Concat(base, check))}, false},
 

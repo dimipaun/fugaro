@@ -220,8 +220,8 @@ func (c fileChange) undone(was, asked, is treeEntry, all *contents) bool {
 		return was.id == c.to.id && asked.id != c.from.id && is.id == c.from.id && c.from.id != c.to.id
 	}
 	for _, h := range all.hunks[[2]string{c.from.id, c.to.id}] {
-		// Judged both ways, or a move the exact rule finds undone in asked would
-		// excuse deleting the lines after it.
+		// Judged both ways, since neither rule holds the other. One that asked is
+		// undone by only excuses what is undone by that one.
 		if s, ok := all.spot(c, h, before); ok && slices.ContainsFunc([]bool{false, true}, func(exact bool) bool {
 			return s.undone(after, exact) && !s.undone(all.texts[asked.id], exact)
 		}) {
@@ -279,7 +279,7 @@ func (c fileChange) lost(was, asked treeEntry, all *contents) (parts []lostPart)
 			if len(trimmed(known)) < 2 { // too few to know them by
 				known = s.placed[0].new.lines
 			}
-			part(known, func(t *text) bool { return !s.undone(t, true) || t.tells(known) })
+			part(known, func(t *text) bool { return !s.undone(t, false) && !s.undone(t, true) || t.tells(known) })
 		}
 	}
 	return parts
@@ -654,10 +654,11 @@ type text struct {
 	binary bool
 	lines  []string
 	at     map[string][]int
+	unders map[[2]bool][]int // what under gave
 }
 
 func newText(data []byte) *text {
-	t := &text{binary: bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0, at: map[string][]int{}}
+	t := &text{binary: bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0, at: map[string][]int{}, unders: map[[2]bool][]int{}}
 	if t.binary || len(data) == 0 {
 		return t
 	}
@@ -728,7 +729,7 @@ func (t *text) times(lines []string) int {
 // else, and none such may be under a line of t it was not under: a guard moved
 // to another function guards nothing. Of lines that are alike only exact tells
 // which one it is under, and which branch; sections says o has such as [this].
-func (t *text) movedIn(o *text, lines []string, exact, sections bool) bool {
+func (all *contents) movedIn(t, o *text, lines []string, exact, sections bool) bool {
 	b := block{lines: trimmed(lines)}
 	if len(b.lines) == 0 || b.count(t, len(t.lines)) != b.count(o, len(o.lines)) &&
 		slices.ContainsFunc(b.lines, func(l string) bool { return !blank(l) && len(t.at[l]) != len(o.at[l]) }) {
@@ -738,15 +739,10 @@ func (t *text) movedIn(o *text, lines []string, exact, sections bool) bool {
 	if len(once) == 0 {
 		return false
 	}
-	was := map[int]int{} // the line of t that one of o is
+	var was []int // the line of t that each of o is, or -1
 	readings := []bool{false}
 	if exact {
-		readings = []bool{false, true}
-		for i, at := range align(t, o) {
-			if at >= 0 {
-				was[at] = i
-			}
-		}
+		was, readings = all.aligned(o, t), []bool{false, true}
 	}
 	for _, branches := range readings {
 		from, to := t.under(exact && sections, branches), o.under(exact && sections, branches)
@@ -764,7 +760,7 @@ func (t *text) movedIn(o *text, lines []string, exact, sections bool) bool {
 					if len(like) == 1 && !above[like[0]] {
 						return false
 					}
-					if at, ok := was[i]; ok && !above[at] && !own[o.lines[i]] {
+					if exact && was[i] >= 0 && !above[was[i]] && !own[o.lines[i]] {
 						return false
 					}
 				}
@@ -780,11 +776,16 @@ func (t *text) movedIn(o *text, lines []string, exact, sections bool) bool {
 // under gives each line the nearest one before it that is indented less, or -1.
 // Where that one opens with a bracket, as a brace alone or an else does, it is
 // the one before it at the same depth; with branches, an else is itself one.
-// With sections, a line with none is under the [section] it is in.
+// With sections, a line with none is under the [section] it is in; the rows of
+// an array that a line ending in "[" opens are none.
 func (t *text) under(sections, branches bool) []int {
+	k := [2]bool{sections, branches}
+	if u, ok := t.unders[k]; ok {
+		return u
+	}
 	depth := func(i int) int { return len(t.lines[i]) - len(strings.TrimLeft(t.lines[i], " \t")) }
 	under := make([]int, len(t.lines))
-	section := -1
+	section, array := -1, -1 // the array's depth
 	var open []int
 	for i, l := range t.lines {
 		under[i] = -1
@@ -792,9 +793,15 @@ func (t *text) under(sections, branches bool) []int {
 			continue
 		}
 		d, end := depth(i), strings.TrimSpace(l)
-		if sections && end[0] == '[' && strings.Contains(end, "]") && !strings.HasSuffix(end, ",") {
+		if array >= 0 && end[0] == ']' && d <= array {
+			array = -1
+		}
+		if sections && array < 0 && end[0] == '[' && strings.Contains(end, "]") && !strings.HasSuffix(end, ",") {
 			section, open = i, nil
 			continue
+		}
+		if sections && array < 0 && strings.HasSuffix(end, "[") {
+			array = d
 		}
 		for len(open) > 0 && depth(open[len(open)-1]) > d {
 			open = open[:len(open)-1]
@@ -815,6 +822,7 @@ func (t *text) under(sections, branches bool) []int {
 		}
 		open = append(open, i)
 	}
+	t.unders[k] = under
 	return under
 }
 
@@ -885,6 +893,7 @@ const wide = 200
 
 // spot is where a hunk is in place in a file.
 type spot struct {
+	all    *contents
 	at     *text
 	placed []placed
 	lines  []string // what the file has of the hunk's new lines
@@ -896,7 +905,7 @@ type spot struct {
 // undone reports whether t has the hunk undone, and not moved; for exact see
 // movedIn.
 func (s spot) undone(t *text, exact bool) bool {
-	return slices.ContainsFunc(s.placed, func(p placed) bool { return p.undone(t) }) && !(s.added && s.at.movedIn(t, s.lines, exact, s.sections))
+	return slices.ContainsFunc(s.placed, func(p placed) bool { return p.undone(t) }) && !(s.added && s.all.movedIn(s.at, t, s.lines, exact, s.sections))
 }
 
 // sectioned are the kinds of file whose keys mean what their [section] says.
@@ -907,7 +916,7 @@ var sectioned = []string{".toml", ".ini", ".cfg", ".conf", ".editorconfig"}
 // be undone and the other not.
 func (all *contents) spot(c fileChange, h hunk, at *text) (spot, bool) {
 	from, to := all.texts[c.from.id], all.texts[c.to.id]
-	s := spot{at: at, sections: slices.Contains(sectioned, filepath.Ext(c.path)), added: !slices.ContainsFunc(from.lines[h.oldAt:h.oldAt+h.oldN], func(l string) bool { return !blank(l) })}
+	s := spot{all: all, at: at, sections: slices.Contains(sectioned, filepath.Ext(c.path)), added: !slices.ContainsFunc(from.lines[h.oldAt:h.oldAt+h.oldN], func(l string) bool { return !blank(l) })}
 	p, ok := h.place(from, to, at, false, math.MaxInt)
 	if !ok {
 		if h, ok = all.edited(c, h, at, s.added); !ok {

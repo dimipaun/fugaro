@@ -18,7 +18,7 @@ import (
 const personFindingReason = "a person's commit made this change, so it is not judged against the task"
 
 // runFindingReason is what they say once such a finding is the run's again.
-const runFindingReason = "the run may have changed this file since, so this is its own work"
+const runFindingReason = "the run changed this file too, so this is its own work"
 
 // personFilesTimeout bounds personFiles, a variable for tests: git compares
 // every moved file with every other, so the time grows with their square.
@@ -27,8 +27,8 @@ var personFilesTimeout = time.Minute
 // deferPersonFindings takes out of one review round the findings that call a
 // person's commit out of the task's scope (docs/persons-commits, R7), files
 // them as deferrals, and returns the round without them and how many there
-// were. Every doubt leaves a finding in the round, and makes one an earlier round
-// filed that way the run's own.
+// were. Every doubt leaves a finding in the round. One an earlier round filed that
+// way is the run's own once the run itself changed its file.
 func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Verdict) (Verdict, int) {
 	f := r.follow
 	if f == nil || f.personCommitsUnsure || len(f.personCommits) == 0 || f.baseSHA == "" || r.commitReports ||
@@ -38,13 +38,14 @@ func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Ver
 	files, err := r.personFiles(ctx)
 	if err != nil {
 		r.d.Log.Warn("reading the files only a person changed failed; the round keeps every finding", "err", r.redact(err.Error()))
+		return v, 0
 	}
 	var rest []Finding
 	back := false
 	for _, f := range v.Findings {
 		if !aboutScopeAlone(f) || !files[f.File] {
 			rest = append(rest, f)
-			if !files[f.File] && r.isPersonFinding(f) {
+			if !files[f.File] && r.isPersonFinding(f) && r.changedByRun(ctx, f.File) {
 				back = true
 				r.rememberDeferred(runstore.DeferredFinding{
 					Key: findingKey(f), Summary: r.redact(f.Summary), Reason: runFindingReason, Source: runstore.TriageSourceTable,
@@ -72,6 +73,35 @@ func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Ver
 		kept.Findings, kept.Person = rest, taken
 	}
 	return v, taken
+}
+
+// changedByRun reports whether this run changed the file in a commit or left an
+// edit in it. A merge of the base, or a rewrite of the branch, is no change of
+// its own: no work is filed for a finding on a person's commit in any doubt.
+func (r *run) changedByRun(ctx context.Context, file string) bool {
+	ctx, cancel := context.WithTimeout(ctx, personFilesTimeout)
+	defer cancel()
+	changed, err := func() (bool, error) {
+		head, err := r.repo.HeadSHA(ctx)
+		if err != nil {
+			return false, err
+		}
+		dirty, err := r.repo.WorktreePaths(ctx, head)
+		if err != nil || slices.Contains(dirty, file) {
+			return err == nil, err
+		}
+		if on, err := r.repo.IsAncestor(ctx, r.follow.startSHA, head); err != nil || !on {
+			return false, err
+		}
+		// What descends from the start: a merged base's commits do not.
+		out, err := sessionGit(ctx, r.repo, "--literal-pathspecs", "rev-list", "--ancestry-path", "--no-merges", "-n1",
+			"--end-of-options", r.follow.startSHA+".."+head, "--", file)
+		return strings.TrimSpace(out) != "", err
+	}()
+	if err != nil {
+		r.d.Log.Warn("reading whether the run changed a file failed; its finding stays a person's", "err", r.redact(err.Error()))
+	}
+	return err == nil && changed
 }
 
 // isPersonFinding reports whether an earlier round filed f as a person's.
