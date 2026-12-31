@@ -49,11 +49,32 @@ func stampDoorProject(ctx context.Context, o *initOptions, d stampDoor) *localcf
 	// The origin that may select a project config is the arm's checkout's, not
 	// the working directory's (loadRepoConfig's own line).
 	cloud.originDir = d.dir
+	if d.creating && o.doorName() == updateDoor.name {
+		if lc, joined := joinedStampProject(ctx, o, cloud, co); joined {
+			return lc
+		}
+	}
 	_, lc, err := selectNamed(cloud, co, d.creating, d.name)
 	if err != nil {
 		return nil
 	}
 	return lc
+}
+
+// joinedStampProject is the published config of the joined project `fugaro
+// update` acts on, which the creating selection ignores. joined with no config
+// is one that cannot be read: another project's stamp never answers for it.
+func joinedStampProject(ctx context.Context, o *initOptions, cloud cloudOptions, co *localcfg.Checkout) (lc *localcfg.Config, joined bool) {
+	name, gcp, _, err := (&initRun{o: o}).joinedProject(co)
+	if err != nil || name == "" || o.cloud.gcpProject != "" && o.cloud.gcpProject != gcp || o.name != "" && o.name != name {
+		return nil, false
+	}
+	cloud.sharedOK, cloud.project = true, name
+	_, lc, err = selectWith(ctx, cloud, co, false, "")
+	if err != nil {
+		return nil, true
+	}
+	return lc, true
 }
 
 // update_stamp_guard.go is `fugaro update`'s own fence: the door refuses a

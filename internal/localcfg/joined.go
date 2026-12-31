@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,15 +28,44 @@ func joinedPath(getenv func(string) string) (string, error) {
 
 // Joined is the GCP project ID of each project this machine joined, by name.
 func Joined(getenv func(string) string) (map[string]string, error) {
-	dir, err := joinedPath(getenv)
+	joined, bad, err := ReadJoined(getenv)
 	if err != nil {
 		return nil, err
 	}
+	if len(bad) > 0 {
+		return nil, bad[slices.Sorted(maps.Keys(bad))[0]]
+	}
+	return joined, nil
+}
+
+// BadJoinError is one project's join that cannot be read.
+type BadJoinError struct{ err error }
+
+func (e *BadJoinError) Error() string { return e.err.Error() }
+func (e *BadJoinError) Unwrap() error { return e.err }
+
+// joinedAs is the GCP project ID name was joined as, "" for none. Another
+// project's unreadable join is not name's.
+func joinedAs(getenv func(string) string, name string) (string, error) {
+	joined, bad, err := ReadJoined(getenv)
+	if err != nil {
+		return "", err
+	}
+	return joined[name], bad[name]
+}
+
+// ReadJoined is Joined for a listing: a join that cannot be read is in bad by
+// name and hides no other.
+func ReadJoined(getenv func(string) string) (joined map[string]string, bad map[string]error, err error) {
+	dir, err := joinedPath(getenv)
+	if err != nil {
+		return nil, nil, err
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+		return nil, nil, err
 	}
-	joined := map[string]string{}
+	joined, bad = map[string]string{}, map[string]error{}
 	for _, e := range entries {
 		if !config.ProjectNameRE.MatchString(e.Name()) {
 			continue
@@ -46,15 +76,17 @@ func Joined(getenv func(string) string) (map[string]string, error) {
 			continue // left since the listing
 		}
 		if err != nil {
-			return nil, err
+			bad[e.Name()] = &BadJoinError{err}
+			continue
 		}
 		gcp := strings.TrimSpace(string(b))
 		if !config.GCPProjectRE.MatchString(gcp) {
-			return nil, fmt.Errorf("%s does not hold a GCP project ID: remove it and join again", p)
+			bad[e.Name()] = &BadJoinError{fmt.Errorf("%s does not hold a GCP project ID: remove it and join again", p)}
+			continue
 		}
 		joined[e.Name()] = gcp
 	}
-	return joined, nil
+	return joined, bad, nil
 }
 
 // SaveJoined records that this machine joined project name, whose GCP project
@@ -93,19 +125,18 @@ func SaveJoined(getenv func(string) string, name, gcp string) error {
 }
 
 // KnownProjects are the projects this machine has a config for or joined,
-// sorted.
+// sorted, with one whose join cannot be read: selecting that one says so.
 func KnownProjects(getenv func(string) string) ([]string, error) {
 	names, err := Projects(getenv)
 	if err != nil {
 		return nil, err
 	}
-	joined, err := Joined(getenv)
+	joined, bad, err := ReadJoined(getenv)
 	if err != nil {
 		return nil, err
 	}
-	for name := range joined {
-		names = append(names, name)
-	}
+	names = slices.AppendSeq(names, maps.Keys(joined))
+	names = slices.AppendSeq(names, maps.Keys(bad))
 	slices.Sort(names)
 	return slices.Compact(names), nil
 }

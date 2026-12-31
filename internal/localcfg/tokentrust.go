@@ -80,3 +80,18 @@ func TokenProjectTrusted(getenv func(string) string, gcp string) (bool, error) {
 	}
 	return true, TrustTokenProject(getenv, gcp)
 }
+
+// ForgetTokenProject drops the record of gcp; with none there is nothing to do.
+func ForgetTokenProject(getenv func(string) string, gcp string) error {
+	if !config.GCPProjectRE.MatchString(gcp) {
+		return fmt.Errorf("%q is not a GCP project ID", gcp)
+	}
+	dir, err := tokenTrustPath(getenv)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(dir, gcp)); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}

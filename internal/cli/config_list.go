@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,7 +27,7 @@ import (
 // and it closes that design's gap 5 ("nothing enumerates installations",
 // docs/desktop-console/spec.md §4.3), which the console's installation
 // picker and its first run are built on (console v2 plan V2.1.1; design
-// F1/F2, D13, D31 and §3.4 rule 7). Two local sources, and no third:
+// F1/F2, D13, D31 and §3.4 rule 7). Local sources only:
 //
 //   - the project configs (localcfg.Projects, ProjectPath, LoadProject: the
 //     same loader and the same validation every other command uses, never a
@@ -34,7 +35,9 @@ import (
 //     known of the shared copy;
 //   - the remembered checkouts (localcfg.LoadCheckouts: a machine-local
 //     state file beside them, never a key in a project config), for the
-//     repositories of each project and where they are checked out.
+//     repositories of each project and where they are checked out;
+//   - for a project this machine only joined (localcfg.ReadJoined), the join
+//     and the cached copy of its published config.
 //
 // It is read-only and offline in the strict sense: it opens no bucket, calls
 // no API, takes no project selection and needs no credentials, so it works
@@ -73,8 +76,11 @@ type configListInstallation struct {
 	// could not be read (the warning says why).
 	GCPProject string `json:"gcp_project"`
 	// Region is the installation's region, "" when its config could not be
-	// read.
+	// read, or a joined project's is not cached.
 	Region string `json:"region"`
+	// Joined says this machine joined the project and has no config of its
+	// own for it: the fields below are read off the cached published config.
+	Joined bool `json:"joined,omitempty"`
 	// SharedMerged says this machine holds the installation's published
 	// shared config: a cache entry naming this installation's GCP project
 	// exists under $XDG_CACHE_HOME/fugaro/shared-config/<name>.json. That
@@ -239,6 +245,8 @@ func newConfigListCmd() *cobra.Command {
 			"with \"valid\": false and a reason, and is never silently dropped. The\n" +
 			"paths are local state: they are never published to the runs bucket, to\n" +
 			"the shared config or to any log.\n\n" +
+			"A project this machine only joined is listed too (\"joined\": true), with\n" +
+			"what its cached published config says.\n\n" +
 			"This is a local read: it opens no bucket and needs no project selected, so it\n" +
 			"works outside a checkout and with no config at all (an empty list).",
 		Args: cobra.NoArgs,
@@ -269,6 +277,20 @@ func buildConfigList(ctx context.Context, getenv func(string) string, now time.T
 		doc.Warnings = append(doc.Warnings, fmt.Sprintf("listing the project configs failed: %v", err))
 		return doc
 	}
+	joined, badJoins, err := localcfg.ReadJoined(getenv)
+	if err != nil {
+		doc.Warnings = append(doc.Warnings, fmt.Sprintf("listing the joined projects failed: %v", err))
+	}
+	// A local config of the same name wins.
+	for _, name := range names {
+		delete(joined, name)
+		delete(badJoins, name)
+	}
+	local := len(names)
+	names = slices.AppendSeq(names, maps.Keys(joined))
+	names = slices.AppendSeq(names, maps.Keys(badJoins))
+	localNames := slices.Clone(names[:local])
+	slices.Sort(names)
 	// A state file that cannot be read is not "no checkouts": the projects
 	// are still listed (they are facts of the directory), the warning says
 	// why the checkouts are missing, and nothing is written over it.
@@ -290,6 +312,23 @@ func buildConfigList(ctx context.Context, getenv func(string) string, now time.T
 	}
 	for _, name := range names {
 		inst := configListInstallation{Name: name, Checkouts: []configListCheckout{}}
+		if !slices.Contains(localNames, name) {
+			inst.Joined = true
+			var lc *localcfg.Config
+			if err := badJoins[name]; err != nil {
+				doc.Warnings = append(doc.Warnings, err.Error())
+			} else {
+				inst.GCPProject = joined[name]
+				var e localcfg.SharedCacheEntry
+				if lc, e = cachedJoinedConfig(getenv, name, inst.GCPProject); lc != nil {
+					inst.Region, inst.BaseBranch = lc.Region, lc.BaseBranch
+					doc.sharedCopy(&inst, e, now)
+				}
+			}
+			inst.Checkouts = configListCheckouts(ctx, known, name, lc)
+			doc.Installations = append(doc.Installations, inst)
+			continue
+		}
 		lc, path, err := localcfg.LoadProject(getenv, name)
 		if err != nil {
 			doc.Warnings = append(doc.Warnings, fmt.Sprintf("%s could not be read: %v", path, err))
@@ -306,22 +345,43 @@ func buildConfigList(ctx context.Context, getenv func(string) string, now time.T
 		inst.GCPProject, inst.Region = lc.GCPProject, lc.Region
 		inst.BaseBranch = lc.BaseBranch
 		if e, ok := localcfg.LoadSharedCache(getenv, name); ok && e.GCPProject == lc.GCPProject {
-			inst.SharedMerged = true
-			checked := e.CheckedAt
-			inst.SharedCheckedAt = &checked
-			if !e.Fresh(now) {
-				// Not a field of its own: the copy is still the one this
-				// machine has, and how old it is follows from CheckedAt and
-				// the constants the reader uses (SharedFreshFor,
-				// SharedOfflineFor). The human listing says it in words.
-				doc.Warnings = append(doc.Warnings, fmt.Sprintf("%s's shared config was last checked %s ago, over the %s the reader refreshes it within",
-					name, now.Sub(e.CheckedAt).Round(time.Second), localcfg.SharedFreshFor))
-			}
+			doc.sharedCopy(&inst, e, now)
 		}
 		inst.Checkouts = configListCheckouts(ctx, known, name, lc)
 		doc.Installations = append(doc.Installations, inst)
 	}
 	return doc
+}
+
+// sharedCopy records the cached published config inst was read with.
+func (doc *configListDoc) sharedCopy(inst *configListInstallation, e localcfg.SharedCacheEntry, now time.Time) {
+	inst.SharedMerged = true
+	checked := e.CheckedAt
+	inst.SharedCheckedAt = &checked
+	if !e.Fresh(now) {
+		// Not a field of its own: the copy is still the one this
+		// machine has, and how old it is follows from CheckedAt and
+		// the constants the reader uses (SharedFreshFor,
+		// SharedOfflineFor). The human listing says it in words.
+		doc.Warnings = append(doc.Warnings, fmt.Sprintf("%s's shared config was last checked %s ago, over the %s the reader refreshes it within",
+			inst.Name, now.Sub(e.CheckedAt).Round(time.Second), localcfg.SharedFreshFor))
+	}
+}
+
+// cachedJoinedConfig is a joined project's published config as last fetched,
+// nil when there is no copy of this GCP project's that still parses. It never
+// reads the bucket, and never drops the cache: this command writes nothing.
+func cachedJoinedConfig(getenv func(string) string, name, gcp string) (*localcfg.Config, localcfg.SharedCacheEntry) {
+	bucket := "fugaro-runs-" + gcp
+	e, ok := localcfg.LoadSharedCache(getenv, name)
+	if !ok || e.GCPProject != gcp || e.Bucket != bucket {
+		return nil, e
+	}
+	c, err := parseFetched([]byte(e.YAML), SharedAnchor{Name: name, GCPProject: gcp, Bucket: bucket}, e.Project)
+	if err != nil {
+		return nil, e
+	}
+	return c, e
 }
 
 // configListCheckouts is one project's remembered checkouts, re-validated on

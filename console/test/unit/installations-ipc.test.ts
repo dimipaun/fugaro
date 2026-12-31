@@ -995,6 +995,36 @@ describe('the picker’s checkout', () => {
     return { directory: stub.directory, checkout }
   }
 
+  itHostRoute('opens a joined project by its name, never with another project’s config', async () => {
+    const userData = freshDirectory()
+    const checkout = freshDirectory()
+    const stub = installStub(join(freshDirectory(), 'bin'), {
+      commands: {
+        version: { stdout: `${CLOCKED}\n` },
+        'models ls': { stdout: '{"ok":true,"checks":[]}\n' },
+        'config list': {
+          stdout: `${JSON.stringify({ installations: [{ name: 'acme', gcp_project: 'p', region: '', joined: true, base_branch: '', checkouts: [{ repository: 'github/o/r', path: checkout, enrolled: true, valid: true }] }], warnings: [] })}\n`,
+        },
+      },
+    })
+    // Another project's record, with a config path of its own.
+    writeFileSync(
+      join(userData, INSTALLATIONS_FILE_NAME),
+      serializeInstallationFile({
+        version: 1,
+        active: '0123456789abcdef',
+        installations: [{ id: '0123456789abcdef', project: 'sandbox', configPath: '/nonexistent/sandbox.yaml' }],
+      }),
+      { mode: 0o600 },
+    )
+    const { ipcMain } = pickerOver({ userData, prefixes: [stub.directory] })
+    await answer(ipcMain, 'list')
+    expect(await answer(ipcMain, 'checkout', { project: 'acme', checkout })).toMatchObject({ ok: true })
+    const spawned = stub.reports().map((report) => report.argv)
+    expect(spawned.find((argv) => argv[0] === 'models')).toEqual(expect.arrayContaining(['--project', 'acme']))
+    expect(spawned.flat()).not.toContain('--config')
+  })
+
   itHostRoute('refuses a checkout the CLI listed under a temporary root, as the screen never offers it', async () => {
     // The renderer is not trusted to keep to the drawn list: the write is held to
     // the same list the rail offers, so a temporary or tool-owned directory the

@@ -3,6 +3,7 @@ package localcfg
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,9 +16,9 @@ import (
 var backupSuffixRE = regexp.MustCompile(`\.bak-\d{8}T\d{6}Z(-\d+)?$`)
 
 // ForgetProject removes what this machine keeps for project name: its files in
-// ProjectsDir and Fugaro's backups of them, its entries in the state documents
-// and its caches. The join and the project config go last, and only when all
-// else went, so a failure leaves what a retry needs.
+// ProjectsDir and Fugaro's backups of them, and what ForgetJoin removes. The
+// join and the project config go last, and only when all else went, so a
+// failure leaves what a retry needs.
 func ForgetProject(getenv func(string) string, name string) error {
 	path, err := ProjectPath(getenv, name)
 	if err != nil {
@@ -39,7 +40,35 @@ func ForgetProject(getenv func(string) string, name string) error {
 			errs = append(errs, os.Remove(filepath.Join(dir, e.Name())))
 		}
 	}
-	errs = append(errs, forgetState(getenv, name))
+	errs = append(errs, forgetCached(getenv, name))
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	if err := removeJoin(getenv, name); err != nil {
+		return err
+	}
+	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// ForgetJoin removes what this machine keeps for project name outside
+// ProjectsDir: its entries in the state documents, its caches and its join.
+// The join goes last, and only when all else went.
+func ForgetJoin(getenv func(string) string, name string) error {
+	if err := forgetCached(getenv, name); err != nil {
+		return err
+	}
+	return removeJoin(getenv, name)
+}
+
+// forgetCached drops project name's state entries and caches.
+func forgetCached(getenv func(string) string, name string) error {
+	if !config.ProjectNameRE.MatchString(name) {
+		return fmt.Errorf("%q is not a project name (%s)", name, nameRule)
+	}
+	errs := []error{forgetState(getenv, name)}
 	cache, err := UserDir(getenv, runtime.GOOS, DirCache)
 	if err != nil {
 		errs = append(errs, err)
@@ -49,19 +78,19 @@ func ForgetProject(getenv func(string) string, name string) error {
 				errs = append(errs, err)
 			}
 		}
-		errs = append(errs, os.RemoveAll(filepath.Join(cache, "fugaro", "recipes", name)))
+		for _, kind := range []string{"recipes", "runs"} {
+			errs = append(errs, os.RemoveAll(filepath.Join(cache, "fugaro", kind, name)))
+		}
 	}
-	if err := errors.Join(errs...); err != nil {
-		return err
-	}
+	return errors.Join(errs...)
+}
+
+func removeJoin(getenv func(string) string, name string) error {
 	joined, err := joinedPath(getenv)
 	if err != nil {
 		return err
 	}
 	if err := os.Remove(filepath.Join(joined, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

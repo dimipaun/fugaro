@@ -2514,6 +2514,9 @@ with "valid": false and a reason, and is never silently dropped. The
 paths are local state: they are never published to the runs bucket, to
 the shared config or to any log.
 
+A project this machine only joined is listed too ("joined": true), with
+what its cached published config says.
+
 This is a local read: it opens no bucket and needs no project selected, so it
 works outside a checkout and with no config at all (an empty list).
 
@@ -7243,10 +7246,10 @@ One process drives one orchestrator: your own unless --name
 names one of its named ones, whose id is `<project>~<name>`.
 
 --all drives the same id for every project of this machine that opts in
-(orchestrator_daemon in the project config), one loop each: it is what the
-login unit runs, so adding or removing a project is a config edit and never
-a unit, and one project's bad config or panic is a line rather than this
-process's exit.
+(orchestrator_daemon in the project config) or is joined (fugaro project
+join), one loop each: it is what the login unit runs, so adding or removing
+a project is never a unit, and one project's bad config or panic is a line
+rather than this process's exit.
 
 Usage: `fugaro orchestrator run`
 
@@ -7254,7 +7257,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--all` | bool | `false` | no | serve every project of this machine that opts in (its project config's orchestrator_daemon), one loop each, instead of the one project the flags select: this is what the login unit runs |
+| `--all` | bool | `false` | no | serve every project of this machine that opts in (its project config's orchestrator_daemon) or is joined, one loop each, instead of the one project the flags select: this is what the login unit runs |
 | `--binary` | string | "" | no | the stable path of the fugaro binary the login unit names: the daemon exits cleanly when the version there differs from this process |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--decide` | bool | `false` | no | wake the decision agent on the judgement cases code cannot decide (a run out of retries, an attempt that never started, a result no phase reads): each judgement is a model call on your own Claude login |
@@ -7382,8 +7385,8 @@ unit takes away code that runs at every login rather than adding it, and
 `fugaro orchestrator install` writes it back, asking nothing too.
 
 One unit per name, so --name removes the named one's unit and no --name
-your own; a unit of another name is left running. The daemon a
-unit starts serves every project this machine opts in, so removing one
+your own; a unit of another name is left running. The daemon a unit starts
+serves every project this machine opts in or joined, so removing one
 stops that daemon for all of them.
 
 Nothing else is touched: the project's orchestrator state, its lease and
@@ -7801,6 +7804,7 @@ Subcommands:
 - `fugaro project job-shape` -- The project's job shapes: the shapes its jobs are deployed as
 - `fugaro project join` -- Work in a project from any directory, with no local config
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
+- `fugaro project leave` -- Undo a join on this machine
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
 - `fugaro project repos` -- The project's repositories: what is enrolled, and what each one is missing
@@ -8367,6 +8371,8 @@ Work in a project from any directory, with no local config
 Save the project installed in GCP_PROJECT on this machine, so commands like
 fugaro run and fugaro watch work in it from any directory, with no local config
 and no checkout. It needs access to the project, and changes nothing in it.
+It then sets this machine up as fugaro update does: the Claude Code plugin and,
+for an operator or an admin, the login unit of your orchestrator.
 
 It becomes the default project if it is the only one here. If another one was
 the only one, that one becomes the default. Joining again repairs what is missing.
@@ -8425,6 +8431,27 @@ Flags:
 | `-h`, `--help` | bool | `false` | no | help for break |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project leave`
+
+Undo a join on this machine
+
+Forget project NAME, joined with fugaro project join: the join, the default
+project if it is this one, its caches and its entry among the projects this
+machine sends your Google login to. Your role and stored token stay in the
+project. A project with a local config here is refused.
+
+Usage: `fugaro project leave NAME`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for leave |
 
 Subcommands:
 
@@ -12925,7 +12952,8 @@ that finished long ago and has aged out of that archive is filed again by a much
 later update, queued and unapproved like the first.
 
 It is also how a second machine, yours or a teammate's, gets its local config:
-on a machine with no config for the installation, fugaro update --gcp-project
+for a project joined there it needs no flag. Otherwise, on a machine with no
+config for the installation, fugaro update --gcp-project
 <id> --region <region> takes the project's name from the installation (at a
 terminal; a run that cannot ask also passes --name <its name>), writes
 the local config from the installation's outputs (its launchers, operators and
@@ -12935,9 +12963,11 @@ is the ordinary re-converge.
 
 For a caller who is not an admin and cannot write the Terraform state bucket,
 update changes this machine only: the plugin, and the orchestrator daemon's login
-unit if one is installed (none is added). It prints one line saying the project
-was not updated and makes no cloud write. Rewriting a unit that served one
-project also writes orchestrator_daemon: true into that project's local config.
+unit. The unit is added only for an operator who joined the project (fugaro
+project join); otherwise an installed one is re-rendered. It prints one line
+saying the project was not updated and makes no cloud write. Rewriting a unit
+that served one project also writes orchestrator_daemon: true into that
+project's local config.
 This applies with no flags beyond --project, --config, --json and --verbose, and
 needs no local config. If the role cannot be read, update runs as usual.
 

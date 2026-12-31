@@ -492,6 +492,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro pair revoke":           {args: []string{"--uid", "uid-1"}},
 	"fugaro project issue-sync on": {args: []string{"acme/app"}},
 	"fugaro project join":          {args: []string{"nope"}},
+	"fugaro project leave":         {args: []string{"nope"}},
 	"fugaro project job-shape add": {args: []string{"standard", "--cpu", "2", "--memory", "4Gi"}},
 	"fugaro project job-shape rm":  {args: []string{"standard"}},
 	// The world's config defines no profiles, so this fixture stops at the
