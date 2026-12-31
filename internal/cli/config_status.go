@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -499,9 +500,9 @@ func newConfigPullCmd() *cobra.Command {
 			}
 			// `update` sends a clash here, before it has published the new names.
 			if agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())) == "" {
-				defer config.ReadOldNames()()
-				// The root's own fence passes a config it cannot load.
-				if err := fenceCommand(cmd); err != nil {
+				done, err := fenceOldNames(cmd)
+				defer done()
+				if err != nil {
 					return err
 				}
 			}
@@ -536,7 +537,7 @@ func newConfigPullCmd() *cobra.Command {
 					if s.pulled, err = parseSharedDoc(withoutUnknownKeys(p.merged), s.anchor, true); err != nil {
 						return userErr("nothing was pulled: the merged %s is invalid", d.name)
 					}
-					if err := checkRecordedAddress(ctx, s.lc, p.merged, s.anchor, s.warnLine); err != nil {
+					if err := checkRecordedAddress(ctx, s.lc, p.merged, s.anchor, s.warnLine, rollbackFix(ctx, s.b, d.baseGen, d.gen)); err != nil {
 						return fmt.Errorf("nothing was pulled: %w", err)
 					}
 				}
@@ -630,6 +631,8 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	mine := ours
 	if d.name == docLayer {
 		mine, _, _ = retiredKeysRemoved(ours, config.InProject)
+	} else if mine, _, err = withoutBuildAccount(ours); err != nil {
+		return nil, userErr("nothing was pulled: %v", err)
 	}
 	if baseGen, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docProject && known && perr == nil {
 		theirs = guardMovedKeys(ctx, s.b, baseGen, base, ours, theirs, s.warnLine)
@@ -648,6 +651,18 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	return &pullPlan{d: d, ours: ours, merged: merged}, nil
 }
 
+// withoutBuildAccount cuts the deprecated build.service_account, which `update`
+// clears and no document may hold: kept, it would make every merge invalid, and the
+// clash that sent the person to the pull stops the update before it clears the key.
+func withoutBuildAccount(ours []byte) (next []byte, cut bool, err error) {
+	build := projectKeyNodes(ours)["build"]
+	if build == nil || build.Kind != yaml.MappingNode || pairAt(build, "service_account") < 0 {
+		return ours, false, nil
+	}
+	next, err = cutKey(ours, []string{"build", "service_account"})
+	return next, err == nil, err
+}
+
 // pullConflictError is a document changed here and in the bucket.
 type pullConflictError struct {
 	doc  string
@@ -660,7 +675,13 @@ func (e *pullConflictError) Error() string {
 
 func (s *cfgSession) applyPull(p *pullPlan, w io.Writer) error {
 	if p.d.name == docProject {
-		return recordProjectConfig(s.lc, p.ours, p.merged, p.d.gen, w)
+		if err := recordProjectConfig(s.lc, p.ours, p.merged, p.d.gen, w); err != nil {
+			return err
+		}
+		if _, cut, _ := withoutBuildAccount(p.ours); cut {
+			fmt.Fprintln(w, "dropped build.service_account: it is deprecated and does nothing")
+		}
+		return nil
 	}
 	file, err := localcfg.ReposFile(os.Getenv, s.lc.Name)
 	if err != nil {

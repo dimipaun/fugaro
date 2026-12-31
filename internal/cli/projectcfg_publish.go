@@ -79,7 +79,8 @@ type projectPublishResult struct {
 	Skipped bool
 	// Moved is set when AtGeneration was given and the bucket was past it.
 	Moved bool
-	// Pending is a dry run's answer: a write is due.
+	// Pending is a dry run's answer: a write is due. With an error, that write
+	// would be refused with it.
 	Pending bool
 	// Conflict is the conflict a dry run met: the write it is due would be
 	// refused.
@@ -283,12 +284,13 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		}
 		same = len(changes) == 0
 	}
+	if err := checkRecordedAddress(ctx, lc, merged, a, warn, rollbackFix(ctx, b, lc.ProjectConfigGeneration, gen)); err != nil {
+		res.Pending = o.DryRun
+		return res, gen, false, fmt.Errorf("nothing was published: %w", err)
+	}
 	if o.DryRun {
 		res.Pending = !same
 		return res, gen, false, nil
-	}
-	if err := checkRecordedAddress(ctx, lc, merged, a, warn); err != nil {
-		return res, gen, false, fmt.Errorf("nothing was published: %w", err)
 	}
 	if same {
 		res.Generation = gen

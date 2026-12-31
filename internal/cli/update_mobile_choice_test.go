@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,7 +19,13 @@ import (
 	"testing"
 	"time"
 
+	"cloud.google.com/go/kms/apiv1"
 	"cloud.google.com/go/kms/apiv1/kmspb"
+	"google.golang.org/api/option"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -713,6 +720,9 @@ func TestAdoptMailboxKeyChecksIt(t *testing.T) {
 			k.grants = append(k.grants, mailboxGrant{on: on, role: role, member: member})
 		}
 	}
+	state := func(s kmspb.CryptoKeyVersion_CryptoKeyVersionState) func(*cloudMailboxKey) {
+		return func(k *cloudMailboxKey) { k.version.State = s }
+	}
 	record := func(key byte) any {
 		return map[string]any{"v": mailbox.ConsumerKeyNodeVersion, "public_key": mailbox.EncodeConsumerPublicKey(bytes.Repeat([]byte{key}, mailbox.ConsumerPublicKeySize))}
 	}
@@ -746,6 +756,14 @@ func TestAdoptMailboxKeyChecksIt(t *testing.T) {
 		"import only": {key: func(k *cloudMailboxKey) { k.about.ImportOnly, k.version = true, nil }, wrong: onKey + " was imported" + off},
 		"no version": {key: func(k *cloudMailboxKey) { k.version = nil },
 			wrong: onKey + " has no version 1: create it in Cloud KMS as EC_SIGN_ED25519, then update"},
+		"a deleted version 1": {key: func(k *cloudMailboxKey) { k.version, k.lostVersion = nil, true },
+			wrong: onKey + " lost its version 1" + off},
+		"a destroyed version 1": {key: state(kmspb.CryptoKeyVersion_DESTROYED), wrong: onKey + " has a destroyed version 1" + off},
+		"a version 1 being destroyed": {key: state(kmspb.CryptoKeyVersion_DESTROY_SCHEDULED),
+			wrong: onKey + "'s version 1 is scheduled for destruction: restore and enable it in Cloud KMS, then update"},
+		"a disabled version 1": {key: state(kmspb.CryptoKeyVersion_DISABLED),
+			wrong: onKey + "'s version 1 is disabled: enable it in Cloud KMS, then update"},
+		"an enabled version 1": {key: state(kmspb.CryptoKeyVersion_ENABLED)},
 		"an unexpected signer": {key: grant(onKey, signer, gone), wrong: "unexpected " + gone + " (fugaroMailboxSigner) on KMS " + onKey + removal},
 		"another project's orchestrator": {key: grant(onKey, signer, "serviceAccount:fugaro-orch@other.iam.gserviceaccount.com"),
 			wrong: "unexpected serviceAccount:fugaro-orch@other.iam.gserviceaccount.com (fugaroMailboxSigner) on KMS " + onKey + removal},
@@ -829,6 +847,46 @@ func TestAdoptMailboxKeyChecksIt(t *testing.T) {
 	}
 }
 
+type keyVersionsServer struct {
+	kmspb.UnimplementedKeyManagementServiceServer
+	versions []*kmspb.CryptoKeyVersion
+	err      error
+}
+
+func (s *keyVersionsServer) ListCryptoKeyVersions(context.Context, *kmspb.ListCryptoKeyVersionsRequest) (*kmspb.ListCryptoKeyVersionsResponse, error) {
+	return &kmspb.ListCryptoKeyVersionsResponse{CryptoKeyVersions: s.versions}, s.err
+}
+
+// A key with no version 1 can be given one only while it never had any.
+func TestHasKeyVersions(t *testing.T) {
+	fake := &keyVersionsServer{}
+	srv := grpc.NewServer()
+	kmspb.RegisterKeyManagementServiceServer(srv, fake)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(srv.Stop)
+	client, err := kms.NewKeyManagementClient(t.Context(), option.WithEndpoint(l.Addr().String()), option.WithoutAuthentication(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if has, err := hasKeyVersions(t.Context(), client, "key"); has || err != nil {
+		t.Errorf("a key with none = %v, %v", has, err)
+	}
+	fake.versions = []*kmspb.CryptoKeyVersion{{Name: "key/cryptoKeyVersions/2"}}
+	if has, err := hasKeyVersions(t.Context(), client, "key"); !has || err != nil {
+		t.Errorf("a key with version 2 alone = %v, %v", has, err)
+	}
+	fake.err = status.Error(codes.PermissionDenied, "denied")
+	if _, err := hasKeyVersions(t.Context(), client, "key"); err == nil {
+		t.Error("a refused list reads as an answer")
+	}
+}
+
 // A key that is refused costs the service alone, and turning phones off, as the
 // line says, ends it.
 func TestUpdateGoesOnPastAWrongMailboxKey(t *testing.T) {
@@ -841,7 +899,7 @@ func TestUpdateGoesOnPastAWrongMailboxKey(t *testing.T) {
 	setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
 
 	out := mobileUpdate(t)
-	if !strings.Contains(out, "mobile service not deployed: key fugaro-mailbox-consumer has purpose ENCRYPT_DECRYPT: ") || strings.Contains(out, "tries again") {
+	if !strings.Contains(out, "mobile service not deployed: key fugaro-mailbox-consumer has purpose ENCRYPT_DECRYPT: ") {
 		t.Errorf("the update does not name the fault:\n%s", out)
 	}
 	if !strings.Contains(out, "credentials service updated") {
@@ -870,7 +928,7 @@ func TestUpdateGoesOnPastAMailboxKeyThatNeverAnswers(t *testing.T) {
 	setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
 
 	out := mobileUpdate(t)
-	if !strings.Contains(out, "reading the phones' signing key: ") || strings.Contains(out, "had no deadline") {
+	if !strings.Contains(out, "reading the phones' signing key: Cloud KMS did not answer in 20ms") || strings.Contains(out, "had no deadline") {
 		t.Errorf("the update does not say that the read ran out of time:\n%s", out)
 	}
 	if !strings.Contains(out, "credentials service updated") {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -42,6 +43,7 @@ func TestAForeignAddressIsNotRecorded(t *testing.T) {
 	for name, own := range map[string]string{"another service": fenceOwnAddress, "no service": ""} {
 		t.Run(name, func(t *testing.T) {
 			r := recordRig(t, own)
+			good := r.lc().ProjectConfigGeneration
 			r.put(projNaming(fenceForgedAddress))
 			_, foreign := r.object()
 			before, versions := r.projectBytes(), r.versions()
@@ -54,14 +56,36 @@ func TestAForeignAddressIsNotRecorded(t *testing.T) {
 					t.Errorf("%s wrote the file or the bucket", what)
 				}
 			}
+			fix := func(what string, err error) {
+				t.Helper()
+				if err != nil && !strings.HasSuffix(err.Error(), "; run fugaro config rollback "+good) {
+					t.Errorf("%s = %v, want it to name the rollback to %s", what, err, good)
+				}
+			}
 			_, _, err := execute(t, "config", "pull")
 			unchanged("a pull", err)
+			fix("a pull", err)
 			_, err = r.publish(projectPublishOptions{})
 			unchanged("a publish that merges it", err)
+			fix("a publish", err)
+			res, err := r.publish(projectPublishOptions{DryRun: true})
+			unchanged("a dry run of that publish", err)
+			fix("a dry run", err)
+			if !res.Pending {
+				t.Error("the dry run says no write is due")
+			}
 			r.put(projProjectKeys)
 			versions = r.versions()
 			_, _, err = execute(t, "config", "rollback", itoa64(foreign), "--document", "project")
 			unchanged("a rollback to it", err)
+
+			r.put(projNaming(fenceForgedAddress))
+			if _, _, err := execute(t, "config", "rollback", good); err != nil {
+				t.Fatalf("the rollback the refusal names = %v", err)
+			}
+			if _, err := r.publish(projectPublishOptions{}); err != nil {
+				t.Errorf("a publish after that rollback = %v", err)
+			}
 		})
 	}
 }
@@ -104,7 +128,31 @@ func TestAnUnreadableServiceIsANoteOnAPull(t *testing.T) {
 	if !strings.Contains(errOut, "was not checked") || strings.Contains(out, "was not checked") {
 		t.Errorf("stderr = %q, stdout = %q, want the note on stderr", errOut, out)
 	}
+	if strings.Contains(errOut, "note:") {
+		t.Errorf("stderr = %q, want no prefix of the note's own", errOut)
+	}
 	if !strings.Contains(string(r.projectBytes()), fenceOwnAddress) {
 		t.Error("the pull recorded nothing")
+	}
+}
+
+// TestUpdatePredictsTheRefusedAddress: the policy stage's check names the refusal
+// its publish would meet, and the repair.
+func TestUpdatePredictsTheRefusedAddress(t *testing.T) {
+	r := recordRig(t, fenceOwnAddress)
+	r.put(projNaming(fenceOwnAddress))
+	if _, _, err := execute(t, "config", "pull"); err != nil {
+		t.Fatal(err)
+	}
+	good := r.lc().ProjectConfigGeneration
+	r.put(projNaming(fenceForgedAddress))
+	lc := r.lc()
+	if lc.Budget == nil {
+		lc.Budget = &localcfg.Budget{RTDBURL: "https://aurora.firebaseio.com"}
+	}
+	s := &policyMigrateStage{e: &initEngine{lc: lc, r: &initRun{o: &initOptions{}}}, planned: true, published: true}
+	st, err := s.Check(t.Context())
+	if err != nil || st.State != initflow.Todo || !strings.HasSuffix(st.Detail, "; run fugaro config rollback "+good) {
+		t.Errorf("the check = %+v, %v, want the rollback to %s", st, err, good)
 	}
 }

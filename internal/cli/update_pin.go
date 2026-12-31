@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"google.golang.org/api/option"
 	"google.golang.org/api/storage/v1"
@@ -93,7 +94,11 @@ func (r *initRun) pinConfig(ctx context.Context) error {
 	agent := agentMarker(os.Getenv, r.stdinTerminal()) != ""
 	for _, d := range s.docs("") {
 		if agent && d.name == docLayer {
-			continue // the agent's bucket_url is its own: its stages read the layer as before
+			// The agent's bucket_url is its own: its stages read the layer as before.
+			if data, err := agentReposRead(ctx, lc); err == nil {
+				fillFromPublished(lc, data, 0)
+			}
+			continue
 		}
 		if d.name == docProject && r.agentPub != nil {
 			d.theirs, d.exists, d.gen = r.agentData, true, r.agentGen
@@ -129,6 +134,18 @@ func (r *initRun) pinConfig(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// fillFromPublished gives lc's entries the git provider the published repo
+// settings state, where nothing on this machine states one. The settings are kept
+// as any read of them keeps them, so a stage that loads the config again fills it
+// the same way.
+func fillFromPublished(lc *localcfg.Config, data []byte, gen int64) {
+	if len(data) == 0 || localcfg.LayerProvider(os.Getenv, lc.Name, lc.GCPProject) != "" {
+		return
+	}
+	_ = localcfg.SaveReposCache(os.Getenv, lc.Name, localcfg.SharedCacheEntry{GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, Generation: gen, CheckedAt: time.Now(), YAML: string(data)})
+	fillFromLayer(lc)
 }
 
 func pinGen(p *configPin, doc string) int64 {
@@ -172,6 +189,10 @@ func (r *initRun) pinDoc(ctx context.Context, s *cfgSession, d *cfgDoc, pin *con
 	} else if err := s.check(d, d.theirs); err != nil {
 		r.warn("not pinned: " + cappedLine(err.Error()))
 		return nil
+	}
+	if d.name == docLayer {
+		// Before the project config is compared: its entries leave out what this says.
+		fillFromPublished(r.lc, d.theirs, d.gen)
 	}
 	if r.agentPub == nil {
 		if _, err := s.planRead(ctx, d, configmerge.Resolution{}, io.Discard); err != nil {

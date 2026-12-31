@@ -13,6 +13,7 @@ import (
 	"cloud.google.com/go/kms/apiv1"
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"github.com/googleapis/gax-go/v2/apierror"
+	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -166,7 +167,7 @@ func (r *initRun) landMobileChoice(ctx context.Context, lc *localcfg.Config) {
 		err = db.PutIfMatch(ctx, mobilesession.EnabledPath, c.etag, *c.wanted)
 	}
 	if err != nil {
-		r.warn(fmt.Sprintf("the project's phone-access switch was not written; the next update tries again: %s", safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("the project's phone-access switch was not written: %s", safetext.FieldErr(err)))
 		return
 	}
 	c.publish = false
@@ -236,7 +237,7 @@ func (e *initEngine) finishMobileChoice(ctx context.Context) {
 		return setMobileServing(ctx, db, false)
 	}()
 	if err != nil {
-		e.r.warn(oneLineCLI("the records of an older phone-access choice stay until the next update: " + err.Error()))
+		e.r.warn(oneLineCLI("the records of an older phone-access choice were not deleted: " + err.Error()))
 	}
 }
 
@@ -283,6 +284,9 @@ type cloudMailboxKey struct {
 	about     *kmspb.CryptoKey
 	// version is the one the consumer signs with, nil where the key has none.
 	version *kmspb.CryptoKeyVersion
+	// lostVersion is a key with no version 1 and a later one: version 1 was
+	// deleted, and Cloud KMS never gives its number again.
+	lostVersion bool
 	// grants are the ring's own and the key's: a ring's reach its keys.
 	grants []mailboxGrant
 }
@@ -341,10 +345,21 @@ var mailboxKeyInCloud = func(ctx context.Context, lc *localcfg.Config) (cloudMai
 	k.version, err = client.GetCryptoKeyVersion(ctx, &kmspb.GetCryptoKeyVersionRequest{Name: mailbox.ConsumerCryptoKeyVersionPath(lc.GCPProject, lc.Region)})
 	if absent(err) {
 		k.version = nil
-	} else if err != nil {
+		k.lostVersion, err = hasKeyVersions(ctx, client, path)
+	}
+	if err != nil {
 		return cloudMailboxKey{}, err
 	}
 	return k, nil
+}
+
+// hasKeyVersions is whether the key holds a version of any number.
+func hasKeyVersions(ctx context.Context, client *kms.KeyManagementClient, key string) (bool, error) {
+	_, err := client.ListCryptoKeyVersions(ctx, &kmspb.ListCryptoKeyVersionsRequest{Parent: key, PageSize: 1}).Next()
+	if errors.Is(err, iterator.Done) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // mailboxKeyTimeout bounds that whole read: the library retries the two policy
@@ -369,6 +384,9 @@ func (r *initRun) adoptMailboxKey(ctx context.Context, st *tf.State, wd *infra.W
 	defer cancel()
 	k, err := mailboxKeyInCloud(kctx, lc)
 	if err != nil {
+		if errors.Is(kctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			err = fmt.Errorf("Cloud KMS did not answer in %s", mailboxKeyTimeout)
+		}
 		// Never adopted unread: the state then holds the key, and no later update
 		// looks at it again. Only the service's own step waits.
 		return remote(fmt.Errorf("reading the phones' signing key: %w", err))
@@ -389,12 +407,13 @@ func (r *initRun) adoptMailboxKey(ctx context.Context, st *tf.State, wd *infra.W
 }
 
 // mailboxKeyUnusable is why the key can never be the consumer's, "" where it can.
-// None of this can be changed on a key, nor its name used again, so the way out is
-// to run without phones.
+// What cannot be changed on a key, whose name is not used again either, leaves one
+// way out: to run without phones.
 func (r *initRun) mailboxKeyUnusable(k cloudMailboxKey) string {
 	if k.key == "" {
 		return ""
 	}
+	const name = "key " + mailbox.ConsumerCryptoKeyName
 	has := ""
 	switch v := k.version; {
 	case k.about.GetPurpose() != kmspb.CryptoKey_ASYMMETRIC_SIGN:
@@ -402,8 +421,16 @@ func (r *initRun) mailboxKeyUnusable(k cloudMailboxKey) string {
 	case k.about.GetImportOnly() || v.GetImportJob() != "":
 		// Whoever imported the private half may still hold it.
 		has = "was imported"
+	case k.lostVersion:
+		has = "lost its version 1"
 	case v == nil:
-		return "key " + mailbox.ConsumerCryptoKeyName + " has no version 1: create it in Cloud KMS as EC_SIGN_ED25519, then update"
+		return name + " has no version 1: create it in Cloud KMS as EC_SIGN_ED25519, then update"
+	case v.GetState() == kmspb.CryptoKeyVersion_DESTROYED:
+		has = "has a destroyed version 1"
+	case v.GetState() == kmspb.CryptoKeyVersion_DESTROY_SCHEDULED:
+		return name + "'s version 1 is scheduled for destruction: restore and enable it in Cloud KMS, then update"
+	case v.GetState() == kmspb.CryptoKeyVersion_DISABLED:
+		return name + "'s version 1 is disabled: enable it in Cloud KMS, then update"
 	case v.GetAlgorithm() != kmspb.CryptoKeyVersion_EC_SIGN_ED25519:
 		has = "has algorithm " + v.GetAlgorithm().String()
 	case v.GetProtectionLevel() != kmspb.ProtectionLevel_SOFTWARE:
@@ -411,7 +438,7 @@ func (r *initRun) mailboxKeyUnusable(k cloudMailboxKey) string {
 	default:
 		return ""
 	}
-	return fmt.Sprintf("key %s %s: %s settings set %s false%s", mailbox.ConsumerCryptoKeyName, has, selfCommand(), mobileEnabledKey, r.projectWords())
+	return fmt.Sprintf("%s %s: %s settings set %s false%s", name, has, selfCommand(), mobileEnabledKey, r.projectWords())
 }
 
 // checkMailboxGrants refuses a key that anyone but Fugaro's own signers may use. A
