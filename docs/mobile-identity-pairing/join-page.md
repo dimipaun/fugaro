@@ -1,6 +1,6 @@
-# The invitation page and the account page, `join.fugaro.dev`
+# The pages of `join.fugaro.dev`
 
-**Status: live since 2026-12-29.** Every step below is the owner's. The page is [`join/`](../../join/): one HTML file with no script, on its own Firebase Hosting site in `fugaro-prod`, apart from the website's. The same site serves [the page that deletes an account](#the-account-page).
+**Status: live since 2026-12-29.** Every step below is the owner's. The page is [`join/`](../../join/): one HTML file with no script, on its own Firebase Hosting site in `fugaro-prod`, apart from the website's. The same site serves [the page that deletes an account](#the-account-page) and [the page that signs a computer in](#the-computer-page), which is **not deployed yet**.
 
 A browser never sends the part of a link after the `#`, so Hosting's request logs cannot hold an invitation. With no script, nothing on the page can read it either. The page's button only opens the app: the invitation reaches the app when the person opens the link again.
 
@@ -50,6 +50,7 @@ curl -sSi https://join.fugaro.dev/
 curl -sSi https://join.fugaro.dev/.well-known/apple-app-site-association
 curl -sSi https://join.fugaro.dev/.well-known/assetlinks.json
 curl -sSi https://join.fugaro.dev/delete-account/
+curl -sSi https://join.fugaro.dev/computer/
 ```
 
 - Each answers `200` with no redirect, and carries the `Content-Security-Policy` in `join/firebase.json`.
@@ -74,6 +75,32 @@ curl -sSi https://join.fugaro.dev/delete-account/
 - Delete the account. In the Firebase console it is gone from **Authentication**, and `paired/<its uid>` is gone from the Realtime Database.
 
 **Known limit.** Another phone of the same account can save its list again for up to an hour, until its ID token ends. The list is sealed, and nobody can read it afterwards.
+
+## The computer page
+
+`fugaro login` opens `https://join.fugaro.dev/computer/#…`. The page names the project's service and sends nothing until the person presses **Sign in with Google**. It then goes to Google, trades Google's answer for a session of `fugaro-identity`, asks the identity service for an assertion, and hands that to the CLI at `http://127.0.0.1:<port>/done`. It builds that address itself, and takes only the port from the link.
+
+Between the two halves it keeps the link's values and a session id in `sessionStorage`, and clears them when Google answers. Google's answer is a single-use code, which is useless without the client's secret; the page takes it out of the address bar first. Hosting's request logs may hold that code. No token is ever in an address, except the assertion on the loopback one.
+
+Its `Content-Security-Policy` lets its script reach Google's sign-in API and the identity service's `/assertion`. `upgrade-insecure-requests` stays: it changes no navigation to another host, so the loopback address still opens.
+
+When a sign-in fails after the click, the CLI gets `error` in place of `assertion`: `cancelled`, `refused` or `unavailable`.
+
+**Before the first deploy of it**, in this order, in project `fugaro-identity`:
+
+1. In the Google Cloud console, **Google Auth Platform → Clients**, open the **Web** client whose id is `google_client_id` in `identity.tfvars`. Under **Authorized redirect URIs**, add exactly `https://join.fugaro.dev/computer/`, with the last slash. Keep the `firebaseapp.com` one. Google says a change can take from five minutes to a few hours.
+2. Under **Google Auth Platform → Branding**, check that `fugaro.dev` is among the **Authorized domains**. Under **Audience**, check that the user type is **External** and the status **In production**: in **Testing**, only listed test users can sign in.
+3. In the Firebase console, **Authentication → Settings → Authorized domains**, add `join.fugaro.dev`. Google's reference for `createAuthUri` says only that `continueUri` must be a valid URL with no fragment and no `state`; it does not say whether this list is checked, so add it.
+4. In **Authentication → Sign-in method**, check that **Google** is enabled.
+5. Under **APIs & Services → Credentials**, the web API key must allow the Identity Toolkit API and carry no website restriction: the page sends no referrer, so one would refuse it.
+6. Build and push the identity service's image and apply its Terraform with the new `image` ([key-ceremony.md](key-ceremony.md)). Expect `0 to add, 1 to change, 0 to destroy`. If the plan also changes `authorized_domains`, stop: it would undo step 3. The service as it is refuses the page.
+7. Export the two values and [deploy](#deploy).
+
+**Check it:**
+
+- `https://join.fugaro.dev/computer/` with nothing after it says to run `fugaro login` again, and shows no button.
+- `curl -sSi` on it shows one `Content-Security-Policy`, the one that names `/assertion`.
+- `fugaro login`, once a release has it, ends in the terminal with `Signed in to …`. If Google shows `redirect_uri_mismatch`, step 1 is wrong. If the page answers `refused` before Google opens, look at steps 3 to 5.
 
 ## Still to do
 
