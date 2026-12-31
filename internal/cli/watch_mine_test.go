@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/watch"
 )
 
 // TestWatchNames: a person's names are the ones their daemon approves under,
@@ -28,13 +29,13 @@ func TestWatchNames(t *testing.T) {
 	lc := &localcfg.Config{User: "sam@example.com"}
 
 	authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { return "sam@corp.example", nil }
-	if got, unread := watchNames(t.Context(), lc); unread || !slices.Equal(got, []string{"sam@example.com", "sam@corp.example"}) {
-		t.Fatalf("names = %v, unread %v", got, unread)
+	if got, unread := watchNames(t.Context(), lc); unread != "" || !slices.Equal(got, []string{"sam@example.com", "sam@corp.example"}) {
+		t.Fatalf("names = %v, unread %q", got, unread)
 	}
-	for err, want := range map[error]bool{errors.New("offline"): true, errServiceAccount: false} {
+	for err, want := range map[error]string{errors.New("offline"): watch.LoginRetry, errServiceAccount: "", loginError{errors.New("none"), watch.NoLogin}: watch.NoLogin} {
 		authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { return "", err }
 		if _, unread := watchNames(t.Context(), lc); unread != want {
-			t.Errorf("%v: unread = %v, want %v", err, unread, want)
+			t.Errorf("%v: unread = %q, want %q", err, unread, want)
 		}
 	}
 
@@ -42,10 +43,10 @@ func TestWatchNames(t *testing.T) {
 	defer close(release)
 	authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { <-release; return "late@example.com", nil }
 	watchLoginWait = 10 * time.Millisecond
-	if got, unread := watchNames(t.Context(), lc); !unread || !slices.Equal(got, []string{"sam@example.com"}) {
-		t.Fatalf("names = %v, unread %v, want the local one alone and the login unread", got, unread)
+	if got, unread := watchNames(t.Context(), lc); unread != watch.LoginRetry || !slices.Equal(got, []string{"sam@example.com"}) {
+		t.Fatalf("names = %v, unread %q, want the local one alone and the login unread", got, unread)
 	}
-	if v := (&watchOptions{}).viewer(t.Context(), lc); !v.LoginUnread {
+	if v := (&watchOptions{}).viewer(t.Context(), lc); v.LoginUnread != watch.LoginRetry {
 		t.Error("the viewer does not say the login was not read")
 	}
 }

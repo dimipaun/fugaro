@@ -852,11 +852,14 @@ func TestRunRefusesADuplicateText(t *testing.T) {
 	t.Run("a paused run", func(t *testing.T) {
 		f := duplicateRig(t)
 		dupTextRun(t, f, appSlug, "acme/app", dupLive, nil)
-		rec := prRecord(dupLive, "", 7, 1)
-		rec.Status, rec.Stage, rec.Outcome = runstore.StatusPaused, "implement", runstore.OutcomeNone
-		writeRecord(t, f, dupLive, rec)
+		dupPaused(t, f, dupLive)
 		pausedNode(t, f, dupLive, dupLive, time.Now().Add(time.Hour), false)
 		refused(t, f, dupTextArgs()...)
+	})
+	t.Run("a standing pause of a run minted before the window", func(t *testing.T) {
+		f := duplicateRig(t)
+		old := dupOldPause(t, f, time.Now().Add(time.Hour), false)
+		dupRefused(t, f, "run "+task.ShortRun(appSlug+"/"+old)+", started ", dupTextArgs()...)
 	})
 	t.Run("one stored task unreadable", func(t *testing.T) {
 		f := duplicateRig(t)
@@ -869,6 +872,98 @@ func TestRunRefusesADuplicateText(t *testing.T) {
 		}
 		refused(t, f, dupTextArgs()...)
 	})
+}
+
+// dupPaused ends a run dupTextRun stored in a pause.
+func dupPaused(t *testing.T, f *cloudFixture, id string) {
+	t.Helper()
+	rec := prRecord(id, "", 7, 1)
+	rec.Status, rec.Stage, rec.Outcome = runstore.StatusPaused, "implement", runstore.OutcomeNone
+	writeRecord(t, f, id, rec)
+}
+
+// dupOldPause stores a paused run of dupText minted before the guard's window.
+func dupOldPause(t *testing.T, f *cloudFixture, resumeAt time.Time, cancelled bool) string {
+	t.Helper()
+	id := wallRunID(t, runInFlightWindow+2*time.Hour, "d4d4")
+	dupTextRun(t, f, appSlug, "acme/app", id, nil)
+	dupPaused(t, f, id)
+	pausedNode(t, f, id, id, resumeAt, cancelled)
+	return id
+}
+
+// TestRunDuplicateTextOldPauseIsOver: a pause of a run older than the window
+// holds nothing once it was cancelled or resumed.
+func TestRunDuplicateTextOldPauseIsOver(t *testing.T) {
+	launches := func(t *testing.T) {
+		t.Helper()
+		if _, errOut, err := execute(t, dupTextArgs()...); err != nil || strings.Contains(errOut, "warning: could not") {
+			t.Fatalf("launch: %v (%s)", err, errOut)
+		}
+	}
+	t.Run("cancelled", func(t *testing.T) {
+		f := duplicateRig(t)
+		dupOldPause(t, f, time.Now().Add(time.Hour), true)
+		launches(t)
+	})
+	t.Run("resumed", func(t *testing.T) {
+		f := duplicateRig(t)
+		old := dupOldPause(t, f, time.Now().Add(-2*time.Hour), false)
+		by := wallRunID(t, time.Hour, "d5d5")
+		seedHaltedResumer(t, f, by, "", old, old, 7, time.Now().Add(-time.Hour))
+		launches(t)
+	})
+}
+
+// TestRunDuplicateTextWarnsOnlyAboutItsOwnTask: a paused run of other work with
+// no pause recorded is not this launch's trouble.
+func TestRunDuplicateTextWarnsOnlyAboutItsOwnTask(t *testing.T) {
+	f := duplicateRig(t)
+	dupTextRun(t, f, appSlug, "acme/app", dupLive, func(s *task.Spec) { s.Task = "# Task: Something else" })
+	dupPaused(t, f, dupLive)
+	_, errOut, err := execute(t, dupTextArgs()...)
+	if err != nil || strings.Contains(errOut, "ended paused") {
+		t.Fatalf("launch: %v, stderr = %q, want no line about the other run's pause", err, errOut)
+	}
+}
+
+func TestRunDuplicateTextWarnsOnceAboutUnreadableTasks(t *testing.T) {
+	f := duplicateRig(t)
+	b, _ := blob.OpenBucket(context.Background(), f.bucket)
+	defer b.Close()
+	for _, id := range []string{dupLive, dupOther} {
+		dupTextRun(t, f, appSlug, "acme/app", id, nil)
+		if err := b.WriteAll(context.Background(), "runs/"+appSlug+"/"+id+"/task.json", []byte("{"), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, errOut, err := execute(t, dupTextArgs()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(errOut, "could not compare this task with every run still going: run "); n != 1 {
+		t.Fatalf("%d warnings, want 1: %q", n, errOut)
+	}
+}
+
+// TestRunDuplicateTextOldPausesUnread: a pauses read that fails warns once and
+// the launch goes ahead.
+func TestRunDuplicateTextOldPausesUnread(t *testing.T) {
+	f := duplicateRig(t)
+	ctx := context.Background()
+	b, err := blob.OpenBucket(ctx, f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	f.budget.DB.Set(runstore.PauseNodeRoot+"/"+appSlug, json.RawMessage(`"not a map"`))
+	var warn strings.Builder
+	if err := refuseDuplicate(ctx, envOn(t, f, blobx.Wrap(b)), &runOptions{}, appSlug, &task.Spec{RunID: dupNext, Repo: "acme/app", Ref: "main", Task: dupText}, &warn); err != nil {
+		t.Fatalf("a read the guard cannot make must not refuse: %v", err)
+	}
+	if strings.Count(warn.String(), "could not check older paused runs for this task") != 1 {
+		t.Fatalf("warning = %q, want one line", warn.String())
+	}
 }
 
 func TestRunLaunchesATextThatIsNoDuplicate(t *testing.T) {
@@ -974,7 +1069,10 @@ func TestRunSetsRefuseADuplicateText(t *testing.T) {
 			setMaxParallel(t, 5)
 			second := changeSetRepos[1]
 			dupTextRun(t, f.cloudFixture, mustSlug("github", second), second, dupLive, nil)
-			dupRefused(t, f.cloudFixture, "is already doing this task", "run", shape, "--repo", changeSetRepos[0], "--repo", second, dupText)
+			msg := dupRefused(t, f.cloudFixture, "is already doing this task", "run", shape, "--repo", changeSetRepos[0], "--repo", second, dupText)
+			if !strings.Contains(msg, second) || len(msg) > 140 {
+				t.Fatalf("refusal = %q, want %s named in one short line", msg, second)
+			}
 		})
 	}
 }

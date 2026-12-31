@@ -25,6 +25,7 @@ import (
 	"github.com/spf13/pflag"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/secretname"
@@ -243,15 +244,145 @@ func TestSecretsSetTogetherSaysAnUnansweredStoreMayHaveLanded(t *testing.T) {
 	for name, h := range map[string]http.HandlerFunc{
 		"no answer":       func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
 		"a gateway error": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusGatewayTimeout) },
+		// The intake answers this when its audit line fails after the version was added.
+		"an unrecorded store": func(w http.ResponseWriter, _ *http.Request) {
+			credsvc.WriteWireError(w, credsvc.StatusUnavailable, credsvc.WireError{Error: intake.ErrorStateUnavailable})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			togetherIntake(t, h)
 			_, _, err := executeStdin(t, togetherUser+"\n"+togetherPass+"\n", "secrets", "set", "registry-username", "registry-password")
-			const want = "stored: none; no answer, so maybe stored: registry-username; not tried: registry-password; run the same command again"
+			const want = "stored: none; maybe stored: registry-username; not tried: registry-password; run the same command again"
 			if err == nil || err.Error() != want {
 				t.Errorf("err = %v, want %q", err, want)
 			}
 		})
+	}
+}
+
+func TestSecretsSetTogetherSaysAFailedConnectionStoredNothing(t *testing.T) {
+	togetherIntake(t, nil)
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	secretsIntakeDo = func(ctx context.Context, _ string, c secretsIntakeCall) error {
+		return secretsIntakeOver(ctx, gone.URL, c)
+	}
+	_, _, err := executeStdin(t, togetherUser+"\n"+togetherPass+"\n", "secrets", "set", "registry-username", "registry-password")
+	const want = "stored: none; failed: registry-username; not tried: registry-password; run the same command again"
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}
+
+func TestSecretsSetTogetherSignsInAgainNearExpiry(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	old := personMintNow
+	personMintNow = func() time.Time { return now }
+	t.Cleanup(func() { personMintNow = old })
+	var presented []string
+	togetherIntake(t, func(w http.ResponseWriter, r *http.Request) {
+		presented = append(presented, r.Header.Get(credsvc.HeaderPersonIdentity))
+		now = now.Add(time.Hour)
+		_ = json.NewEncoder(w).Encode(intake.SecretAnswer{ID: "x", Version: "4"})
+	})
+	secretsIntakeIdentity = func(context.Context, string, string) (personMint, error) {
+		return personMint{Token: personJWTFixture(t, now.Add(time.Hour))}, nil
+	}
+	if _, errOut, err := executeStdin(t, togetherUser+"\n"+togetherPass+"\n", "secrets", "set", "registry-username", "registry-password"); err != nil {
+		t.Fatalf("%v (%s)", err, errOut)
+	}
+	if len(presented) != 2 || presented[0] == presented[1] {
+		t.Errorf("the second store presented an expired sign-in (%d calls)", len(presented))
+	}
+}
+
+// A sign-in the service refuses is presented once: the next store presents the
+// one that worked, and where neither does nothing more is tried.
+func TestSecretsSetTogetherPresentsARefusedSignInOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		accepted string
+		calls    []string
+		want     string
+	}{
+		"the second works": {gcloudTokenFixture, []string{adcTokenFixture, gcloudTokenFixture, gcloudTokenFixture}, ""},
+		"neither works":    {"", []string{adcTokenFixture, gcloudTokenFixture}, "stored: none; failed: registry-username; not tried: registry-password; run the same command again"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls []string
+			togetherIntake(t, func(w http.ResponseWriter, r *http.Request) {
+				tok := r.Header.Get(credsvc.HeaderPersonIdentity)
+				calls = append(calls, tok)
+				if tok != tc.accepted {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(intake.SecretAnswer{ID: "x", Version: "4"})
+			})
+			secretsIntakeIdentity = func(context.Context, string, string) (personMint, error) {
+				return personMint{Token: adcTokenFixture, Gcloud: func(context.Context) (string, error) { return gcloudTokenFixture, nil }}, nil
+			}
+			_, _, err := executeStdin(t, togetherUser+"\n"+togetherPass+"\n", "secrets", "set", "registry-username", "registry-password")
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tc.want {
+				t.Errorf("err = %q, want %q", got, tc.want)
+			}
+			if !slices.Equal(calls, tc.calls) {
+				t.Errorf("the intake was presented %q, want %q", calls, tc.calls)
+			}
+		})
+	}
+}
+
+// Every command that stores through the intake: a value the answer repeats is
+// printed by none of its lines, its document or its error.
+func TestIntakeStoreNeverPrintsAnEchoedValue(t *testing.T) {
+	encoded := base64.StdEncoding.EncodeToString([]byte(togetherUser))
+	for name, h := range map[string]http.HandlerFunc{
+		"refused": func(w http.ResponseWriter, _ *http.Request) {
+			credsvc.WriteWireError(w, http.StatusBadRequest, credsvc.WireError{Error: intake.ErrorRequestRefused, Message: "refused " + togetherUser + " " + encoded})
+		},
+		"unavailable": func(w http.ResponseWriter, _ *http.Request) {
+			credsvc.WriteWireError(w, credsvc.StatusUnavailable, credsvc.WireError{Error: intake.ErrorStateUnavailable, Message: "lost " + togetherUser})
+		},
+		"stored": func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(intake.SecretAnswer{ID: "in-" + togetherUser, Version: encoded})
+		},
+	} {
+		for _, args := range [][]string{{"secrets", "set", "registry-username"}, {"secrets", "user", "set", "registry-username"}} {
+			for _, mode := range [][]string{nil, {"--json"}} {
+				t.Run(name+" "+strings.Join(append(args[1:len(args):len(args)], mode...), " "), func(t *testing.T) {
+					togetherIntake(t, h)
+					out, errOut, err := executeStdin(t, togetherUser+"\n", append(args[:len(args):len(args)], mode...)...)
+					if (err == nil) != (name == "stored") {
+						t.Fatalf("err = %v", err)
+					}
+					texts := []string{out, errOut}
+					if err != nil {
+						texts = append(texts, err.Error())
+					}
+					if !strings.Contains(strings.Join(texts, ""), "[REDACTED]") {
+						t.Errorf("the echo reached no text, so this proves nothing: %q", texts)
+					}
+					noLeak(t, togetherUser, texts...)
+				})
+			}
+		}
+	}
+}
+
+// A login's value is often a word of its own container's name, which must be
+// printed whole.
+func TestIntakeStoreKeepsTheContainersName(t *testing.T) {
+	const id = secretname.ProjectPrefix + "registry-username"
+	togetherIntake(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(intake.SecretAnswer{ID: id, Version: "4"})
+	})
+	out, errOut, err := executeStdin(t, "registry\n", "secrets", "set", "registry-username", "--json")
+	if err != nil || !strings.Contains(out, `"secret": "`+id+`"`) {
+		t.Errorf("the document lost the container's name: %v %q (%s)", err, out, errOut)
 	}
 }
 

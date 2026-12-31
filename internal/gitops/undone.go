@@ -220,7 +220,11 @@ func (c fileChange) undone(was, asked, is treeEntry, all *contents) bool {
 		return was.id == c.to.id && asked.id != c.from.id && is.id == c.from.id && c.from.id != c.to.id
 	}
 	for _, h := range all.hunks[[2]string{c.from.id, c.to.id}] {
-		if s, ok := all.spot(c, h, before); ok && s.undone(after) && !s.undone(all.texts[asked.id]) {
+		// Judged both ways, since neither rule holds the other. One that asked is
+		// undone by only excuses what is undone by that one.
+		if s, ok := all.spot(c, h, before); ok && slices.ContainsFunc([]bool{false, true}, func(exact bool) bool {
+			return s.undone(after, exact) && !s.undone(all.texts[asked.id], exact)
+		}) {
 			return true
 		}
 	}
@@ -238,10 +242,10 @@ type lostPart struct {
 	change fileChange
 	id     string
 	file   *text
-	key    string // a line without which no file but a renamed one has it
-	// livesIn reports whether another file of the result has it. renamed says
-	// that file is what this one was renamed to.
-	livesIn func(t *text, renamed bool) bool
+	lines  []string // what another file of the result has where the part lives on in it
+	key    string   // a line without which no file but a renamed one has it
+	// kept reports whether the file this one was renamed to has it.
+	kept func(t *text) bool
 }
 
 // lost lists the parts of the change that were in place in was, a file that is
@@ -252,39 +256,38 @@ func (c fileChange) lost(was, asked treeEntry, all *contents) (parts []lostPart)
 		return nil
 	}
 	before := all.texts[was.id]
-	part := func(lines []string, livesIn func(*text, bool) bool) {
+	part := func(lines []string, kept func(*text) bool) {
 		key := ""
 		for _, l := range lines {
 			if !blank(l) && (key == "" || len(before.at[l]) < len(before.at[key])) {
 				key = l
 			}
 		}
-		parts = append(parts, lostPart{c, was.id, before, key, livesIn})
+		parts = append(parts, lostPart{c, was.id, before, lines, key, kept})
 	}
 	lines := c.lines(all) && was.file() && !before.binary
 	if c.from == none || c.from.mode != c.to.mode && was.mode == c.to.mode || !lines && was.id == c.to.id {
-		part(before.lines, func(t *text, renamed bool) bool { return renamed || t.tells(before.lines) })
+		part(before.lines, func(*text) bool { return true })
 		return parts
 	}
 	if !lines {
 		return nil
 	}
 	for _, h := range all.hunks[[2]string{c.from.id, c.to.id}] {
-		if s, ok := all.spot(c, h, before); ok && !s.undone(all.texts[asked.id]) {
+		if s, ok := all.spot(c, h, before); ok && !s.undone(all.texts[asked.id], false) {
 			known := s.lines
-			if len(trimmed(known)) == 0 {
+			if len(trimmed(known)) < 2 { // too few to know them by
 				known = s.placed[0].new.lines
 			}
-			part(known, func(t *text, renamed bool) bool {
-				return renamed && !s.undone(t) || t.tells(s.lines) || t.tells(s.placed[0].new.lines)
-			})
+			part(known, func(t *text) bool { return !s.undone(t, false) && !s.undone(t, true) || t.tells(known) })
 		}
 	}
 	return parts
 }
 
 // homeless are the parts that live on in no file the run added or changed: a
-// file renamed, split or joined to another keeps them. head is the result's
+// file renamed, split or joined to another keeps them. A changed file keeps them
+// only where it gained a part of theirs since the start. head is the result's
 // tree. The files are read one at a time, since a merge of the base can bring
 // thousands.
 func (r *Repo) homeless(ctx context.Context, parts []lostPart, differs map[string][3]treeEntry, head string) ([]lostPart, error) {
@@ -293,12 +296,16 @@ func (r *Repo) homeless(ctx context.Context, parts []lostPart, differs map[strin
 	}
 	isNew := map[string]bool{}
 	var ids, added []string
+	was := map[string][]string{} // what the changed files that are now a blob were
 	for _, d := range differs {
 		if d[2] == (treeEntry{}) || d[2].id == d[0].id {
 			continue
 		}
-		was, seen := isNew[d[2].id]
-		isNew[d[2].id] = was || d[0] == treeEntry{}
+		if d[0].file() {
+			was[d[2].id] = append(was[d[2].id], d[0].id)
+		}
+		new, seen := isNew[d[2].id]
+		isNew[d[2].id] = new || d[0] == treeEntry{}
 		if !seen && d[2].file() {
 			ids = append(ids, d[2].id)
 		}
@@ -320,11 +327,44 @@ func (r *Repo) homeless(ctx context.Context, parts []lostPart, differs map[strin
 			byKey[p.key] = append(byKey[p.key], i)
 		}
 	}
-	if err := r.blobs(ctx, ids, func(_ string, data []byte) {
+	type joined struct { // a gone file, and the changed one that has a part of it
+		file *text
+		into string
+	}
+	has := map[joined]map[int]int{} // how often it has each of the parts
+	before := map[string][]joined{} // by what the changed one was
+	if err := r.blobs(ctx, ids, func(id string, data []byte) {
 		t := newText(data)
 		for l := range t.at {
 			for _, i := range byKey[l] {
-				found[i] = found[i] || parts[i].livesIn(t, false)
+				switch j := (joined{parts[i].file, id}); {
+				case !t.tells(parts[i].lines):
+				case isNew[id] || len(was[id]) == 0:
+					found[i] = true
+				default:
+					if has[j] == nil {
+						has[j] = map[int]int{}
+						for _, old := range was[id] {
+							before[old] = append(before[old], j)
+						}
+					}
+					has[j][i] = t.times(parts[i].lines)
+				}
+			}
+		}
+	}); err != nil {
+		return nil, err
+	}
+	if err := r.blobs(ctx, slices.Collect(maps.Keys(before)), func(id string, data []byte) {
+		old := newText(data)
+		for _, j := range before[id] {
+			for i, n := range has[j] {
+				if n > old.times(parts[i].lines) {
+					for i := range has[j] {
+						found[i] = true
+					}
+					break
+				}
 			}
 		}
 	}); err != nil {
@@ -341,7 +381,7 @@ func (r *Repo) homeless(ctx context.Context, parts []lostPart, differs map[strin
 	renamed := make([]bool, len(left))
 	err := r.renames(ctx, slices.Collect(maps.Keys(byFile)), added, head, func(file, to *text) {
 		for _, i := range byFile[file] {
-			renamed[i] = renamed[i] || left[i].livesIn(to, true)
+			renamed[i] = renamed[i] || left[i].kept(to)
 		}
 	})
 	var none []lostPart
@@ -397,8 +437,14 @@ func (r *Repo) renames(ctx context.Context, gone []*text, added []string, head s
 		if len(f) != 4 {
 			return fmt.Errorf("git ls-tree answered %q", meta)
 		}
+		if f[3] == "-" { // a submodule
+			continue
+		}
 		size, err := strconv.Atoi(f[3])
-		if e := (treeEntry{f[0], f[2]}); err == nil && size <= maxCommon && e.file() && !seen[e.id] {
+		if err != nil {
+			return fmt.Errorf("git ls-tree answered %q", meta)
+		}
+		if e := (treeEntry{f[0], f[2]}); size <= maxCommon && e.file() && !seen[e.id] {
 			seen[e.id] = true
 			ids = append(ids, e.id)
 		}
@@ -608,10 +654,11 @@ type text struct {
 	binary bool
 	lines  []string
 	at     map[string][]int
+	unders map[[2]bool][]int // what under gave
 }
 
 func newText(data []byte) *text {
-	t := &text{binary: bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0, at: map[string][]int{}}
+	t := &text{binary: bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0, at: map[string][]int{}, unders: map[[2]bool][]int{}}
 	if t.binary || len(data) == 0 {
 		return t
 	}
@@ -671,74 +718,111 @@ func (t *text) tells(lines []string) bool {
 	return len(lines) > 1 && block{lines: lines}.in(t)
 }
 
+// times is how often t has the lines, the blank ones around them aside.
+func (t *text) times(lines []string) int {
+	return block{lines: trimmed(lines)}.count(t, len(t.lines))
+}
+
 // movedIn reports whether these lines of t moved to another place in o, where
 // they do the same: every one is as often in o, together or sorted apart. A line
 // that is elsewhere in t too may be that one, so one of them must be nowhere
 // else, and none such may be under a line of t it was not under: a guard moved
-// to another function guards nothing.
-func (t *text) movedIn(o *text, lines []string) bool {
+// to another function guards nothing. Of lines that are alike only exact tells
+// which one it is under, and which branch; sections says o has such as [this].
+func (all *contents) movedIn(t, o *text, lines []string, exact, sections bool) bool {
 	b := block{lines: trimmed(lines)}
 	if len(b.lines) == 0 || b.count(t, len(t.lines)) != b.count(o, len(o.lines)) &&
 		slices.ContainsFunc(b.lines, func(l string) bool { return !blank(l) && len(t.at[l]) != len(o.at[l]) }) {
 		return false
 	}
-	var from, to []int // the line each is under
-	known := false
-	for _, l := range b.lines {
-		if blank(l) || len(t.at[l]) != 1 {
-			continue
-		}
-		if from == nil {
-			from, to = t.under(), o.under()
-		}
-		known = true
-		was := map[string]bool{}
-		for i := from[t.at[l][0]]; i >= 0; i = from[i] {
-			was[t.lines[i]] = true
-		}
-		if !slices.ContainsFunc(o.at[l], func(i int) bool {
-			for i = to[i]; i >= 0; i = to[i] {
-				if h := o.lines[i]; len(t.at[h]) == 1 && !was[h] {
-					return false
-				}
+	once := slices.DeleteFunc(slices.Clone(b.lines), func(l string) bool { return blank(l) || len(t.at[l]) != 1 })
+	if len(once) == 0 {
+		return false
+	}
+	var was []int // the line of t that each of o is, or -1
+	readings := []bool{false}
+	if exact {
+		was, readings = all.aligned(o, t), []bool{false, true}
+	}
+	for _, branches := range readings {
+		from, to := t.under(exact && sections, branches), o.under(exact && sections, branches)
+		for _, l := range once {
+			above, own := map[int]bool{}, map[string]bool{} // own moved along with it
+			for i := from[t.at[l][0]]; i >= 0; i = from[i] {
+				above[i], own[t.lines[i]] = true, slices.Contains(b.lines, t.lines[i])
 			}
-			return true
-		}) {
-			return false
+			if i := from[t.at[l][0]]; branches && i >= 0 && own[t.lines[i]] {
+				continue // an item of a list, after its own "}, {"
+			}
+			if !slices.ContainsFunc(o.at[l], func(i int) bool {
+				for i = to[i]; i >= 0; i = to[i] {
+					like := t.at[o.lines[i]]
+					if len(like) == 1 && !above[like[0]] {
+						return false
+					}
+					if exact && was[i] >= 0 && !above[was[i]] && !own[o.lines[i]] {
+						return false
+					}
+				}
+				return true
+			}) {
+				return false
+			}
 		}
 	}
-	return known
+	return true
 }
 
 // under gives each line the nearest one before it that is indented less, or -1.
 // Where that one opens with a bracket, as a brace alone or an else does, it is
-// the one before it at the same depth.
-func (t *text) under() []int {
+// the one before it at the same depth; with branches, an else is itself one.
+// With sections, a line with none is under the [section] it is in; the rows of
+// an array that a line ending in "[" opens are none.
+func (t *text) under(sections, branches bool) []int {
+	k := [2]bool{sections, branches}
+	if u, ok := t.unders[k]; ok {
+		return u
+	}
 	depth := func(i int) int { return len(t.lines[i]) - len(strings.TrimLeft(t.lines[i], " \t")) }
 	under := make([]int, len(t.lines))
+	section, array := -1, -1 // the array's depth
 	var open []int
 	for i, l := range t.lines {
 		under[i] = -1
 		if blank(l) {
 			continue
 		}
-		d := depth(i)
+		d, end := depth(i), strings.TrimSpace(l)
+		if array >= 0 && end[0] == ']' && d <= array {
+			array = -1
+		}
+		if sections && array < 0 && end[0] == '[' && strings.Contains(end, "]") && !strings.HasSuffix(end, ",") {
+			section, open = i, nil
+			continue
+		}
+		if sections && array < 0 && strings.HasSuffix(end, "[") {
+			array = d
+		}
 		for len(open) > 0 && depth(open[len(open)-1]) > d {
 			open = open[:len(open)-1]
 		}
 		level := len(open) > 0 && depth(open[len(open)-1]) == d
 		if level && strings.ContainsRune("{}()[]", rune(l[d])) {
 			under[i] = under[open[len(open)-1]]
+			if branches && strings.ContainsRune("})]", rune(l[d])) && strings.ContainsRune("{([", rune(end[len(end)-1])) {
+				open[len(open)-1] = i
+			}
 			continue
 		}
 		if level {
 			open = open[:len(open)-1]
 		}
-		if len(open) > 0 {
+		if under[i] = section; len(open) > 0 {
 			under[i] = open[len(open)-1]
 		}
 		open = append(open, i)
 	}
+	t.unders[k] = under
 	return under
 }
 
@@ -809,22 +893,30 @@ const wide = 200
 
 // spot is where a hunk is in place in a file.
 type spot struct {
+	all    *contents
 	at     *text
 	placed []placed
 	lines  []string // what the file has of the hunk's new lines
 	added  bool     // the hunk took nothing away
+	// sections says the file's lines belong to the [section] before them.
+	sections bool
 }
 
-func (s spot) undone(t *text) bool {
-	return slices.ContainsFunc(s.placed, func(p placed) bool { return p.undone(t) }) && !(s.added && s.at.movedIn(t, s.lines))
+// undone reports whether t has the hunk undone, and not moved; for exact see
+// movedIn.
+func (s spot) undone(t *text, exact bool) bool {
+	return slices.ContainsFunc(s.placed, func(p placed) bool { return p.undone(t) }) && !(s.added && s.all.movedIn(s.at, t, s.lines, exact, s.sections))
 }
+
+// sectioned are the kinds of file whose keys mean what their [section] says.
+var sectioned = []string{".toml", ".ini", ".cfg", ".conf", ".editorconfig"}
 
 // spot finds the hunk of c in at, or what an edit since has left in its place.
 // Of hunks that are alike each is told apart too, by a wider context: one can
 // be undone and the other not.
 func (all *contents) spot(c fileChange, h hunk, at *text) (spot, bool) {
 	from, to := all.texts[c.from.id], all.texts[c.to.id]
-	s := spot{at: at, added: !slices.ContainsFunc(from.lines[h.oldAt:h.oldAt+h.oldN], func(l string) bool { return !blank(l) })}
+	s := spot{all: all, at: at, sections: slices.Contains(sectioned, filepath.Ext(c.path)), added: !slices.ContainsFunc(from.lines[h.oldAt:h.oldAt+h.oldN], func(l string) bool { return !blank(l) })}
 	p, ok := h.place(from, to, at, false, math.MaxInt)
 	if !ok {
 		if h, ok = all.edited(c, h, at, s.added); !ok {

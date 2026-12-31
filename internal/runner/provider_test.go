@@ -109,7 +109,7 @@ func TestAgentsOwnPush(t *testing.T) {
 			if err == nil || rec.Status != runstore.StatusInfraError || rec.Outcome != runstore.OutcomeNone || remote != tip {
 				t.Fatalf("err = %v, remote branch %s, want the agent's own push %s; record = %+v", err, remote, tip, rec)
 			}
-			if !strings.HasPrefix(rec.Reason, "the run branch has a commit Fugaro did not push, so it was not overwritten (the work is saved at ") {
+			if !strings.HasPrefix(rec.Reason, "the run branch has a commit pushed outside Fugaro, so it was not overwritten (the work is saved at ") {
 				t.Errorf("reason = %q", rec.Reason)
 			}
 			bundle := filepath.Join(t.TempDir(), "work.bundle")

@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/watch"
 )
 
 // The first run of a new project config grants the operator and admin roles to
@@ -29,6 +30,15 @@ import (
 // errServiceAccount says the credentials are a service account's, which is
 // not a person to grant the roles to by default.
 var errServiceAccount = errors.New("the credentials are a service account's")
+
+// loginError is a login that gives no email however often it is asked; note is
+// watch's words for it.
+type loginError struct {
+	error
+	note string
+}
+
+func (e loginError) Unwrap() error { return e.error }
 
 // userinfoURL is Google's OpenID Connect userinfo endpoint.
 const userinfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
@@ -46,7 +56,7 @@ var authenticatedUser = func(ctx context.Context, lc *localcfg.Config) (string, 
 	}
 	ts, err := google.DefaultTokenSource(ctx, "https://www.googleapis.com/auth/userinfo.email")
 	if err != nil {
-		return "", fmt.Errorf("no Google credentials: %w", err)
+		return "", loginError{fmt.Errorf("no Google credentials: %w", err), watch.NoLogin}
 	}
 	hc := &http.Client{Timeout: 20 * time.Second, Transport: &oauth2.Transport{Source: oauth2.ReuseTokenSource(nil, ts)}}
 	return userEmail(ctx, hc, userinfoURL)
@@ -61,14 +71,22 @@ func userEmail(ctx context.Context, hc *http.Client, url string) (string, error)
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("asking who you are: %w", err)
+		err = fmt.Errorf("asking who you are: %w", err)
+		if refused := (*oauth2.RetrieveError)(nil); errors.As(err, &refused) && refused.ErrorCode == "invalid_grant" {
+			return "", loginError{err, watch.LoginExpired}
+		}
+		return "", err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
 		return "", err
 	}
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return "", loginError{fmt.Errorf("asking who you are: %s", resp.Status), watch.NoLoginEmail}
+	default:
 		return "", fmt.Errorf("asking who you are: %s", resp.Status)
 	}
 	var u struct {
@@ -76,16 +94,16 @@ func userEmail(ctx context.Context, hc *http.Client, url string) (string, error)
 		Verified bool   `json:"email_verified"`
 	}
 	if json.Unmarshal(body, &u) != nil || u.Email == "" {
-		return "", errors.New("the credentials have no email (they were not made with the userinfo.email scope)")
+		return "", loginError{errors.New("the credentials have no email (they were not made with the userinfo.email scope)"), watch.NoLoginEmail}
 	}
 	email := strings.ToLower(strings.TrimSpace(u.Email))
 	switch {
 	case !u.Verified:
-		return "", fmt.Errorf("the email %s is not verified", pluginwire.Printable(email))
+		return "", loginError{fmt.Errorf("the email %s is not verified", pluginwire.Printable(email)), watch.UnverifiedEmail}
 	case strings.HasSuffix(email, ".gserviceaccount.com"):
 		return "", errServiceAccount
 	case strings.ContainsAny(email, " \t\r\n,;:\"'"):
-		return "", errors.New("the credentials' email is not an email address")
+		return "", loginError{errors.New("the credentials' email is not an email address"), watch.NoLoginEmail}
 	}
 	return email, nil
 }

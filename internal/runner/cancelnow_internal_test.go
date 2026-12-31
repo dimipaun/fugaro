@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -72,6 +73,9 @@ func TestCutOffPushIsSettledFromTheRemote(t *testing.T) {
 				}
 				return ""
 			}
+			if logged := strings.Contains(g.logs.String(), "a push failed but landed"); logged != tc.pushed {
+				t.Errorf("the landed push's error is in the log: %v, want %v\n%s", logged, tc.pushed, g.logs)
+			}
 			if rec := g.r.rec; rec.PushedHead != want(tc.pushed) || rec.PushingHead != want(tc.pushing) || rec.CutHead != want(tc.cut) ||
 				slices.Contains(rec.CutHeads, sha) != (tc.cut || tc.pushing) {
 				t.Fatalf("pushed_head = %q, pushing_head = %q, cut_head = %q, cut_heads = %q", rec.PushedHead, rec.PushingHead, rec.CutHead, rec.CutHeads)
@@ -103,6 +107,128 @@ func TestALaterPushClearsTheCutOne(t *testing.T) {
 	}
 	if err := g.r.push(t.Context(), sha, func() error { return nil }); err != nil || len(g.r.rec.CutPushes()) != 0 {
 		t.Fatalf("err = %v, cut pushes %q", err, g.r.rec.CutPushes())
+	}
+}
+
+// TestAnAheadBranchKeepsTheCutPush: a checkpoint of an older commit, on a
+// branch a cut push reached late, leaves that push named.
+func TestAnAheadBranchKeepsTheCutPush(t *testing.T) {
+	g := newRORig(t)
+	older := g.commit(t, map[string]string{"feature.txt": "feature\n"})
+	late := g.commit(t, map[string]string{"late.txt": "late\n"})
+	g.r.rec.CutHead = late
+	g.r.rec.NoteCut(late)
+	testutil.Git(t, g.dir, "push", "--quiet", "origin", late+":refs/heads/"+roBranch)
+	if err := g.r.pushCheckpoint(t.Context(), older); err != nil || g.r.rec.PushedHead != older || !slices.Contains(g.r.rec.CutHeads, late) || g.r.rec.CutHead != late {
+		t.Fatalf("err = %v, pushed_head = %q, cut pushes %q", err, g.r.rec.PushedHead, g.r.rec.CutPushes())
+	}
+	if err := g.r.pushCheckpoint(t.Context(), late); err != nil || g.r.rec.PushedHead != late || len(g.r.rec.CutPushes()) != 0 {
+		t.Fatalf("at the branch's tip: err = %v, pushed_head = %q, cut pushes %q", err, g.r.rec.PushedHead, g.r.rec.CutPushes())
+	}
+}
+
+// TestWorkflowGuardJudgesThePushedCommit: HEAD moved off a commit hides none of
+// its workflow changes, and one HEAD gained is not blamed on it.
+func TestWorkflowGuardJudgesThePushedCommit(t *testing.T) {
+	g := newRORig(t)
+	g.r.providerKind = gitprov.KindGitHub
+	clean := g.commit(t, map[string]string{"feature.txt": "feature\n"})
+	ci := g.commit(t, map[string]string{".github/workflows/ci.yml": "on: push\n"})
+	if rej := g.r.workflowGuard(t.Context(), clean); rej != nil {
+		t.Errorf("refused %s for HEAD's change: %v", clean, rej.Files)
+	}
+	testutil.Git(t, g.dir, "reset", "--quiet", "--hard", clean)
+	if err := g.r.pushBranch(t.Context(), ci); g.r.asRefusal(err) == nil {
+		t.Errorf("err = %v, want the workflow change refused", err)
+	}
+}
+
+// TestAStalledGuardLeavesThePushItsTime: the host stalls through the workflow
+// guard's fetch of history and then recovers; the push fetches what it lacks
+// and lands.
+func TestAStalledGuardLeavesThePushItsTime(t *testing.T) {
+	defer func(d time.Duration) { gitops.HistoryFetchTimeout = d }(gitops.HistoryFetchTimeout)
+	gitops.HistoryFetchTimeout = 5 * time.Second
+	for name, push := range map[string]func(*run, context.Context, string) error{
+		"checkpoint":  (*run).pushCheckpoint,
+		"early draft": (*run).pushBranch,
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRORig(t)
+			advance := func(f string) {
+				g.commit(t, map[string]string{f: f})
+				testutil.Git(t, g.dir, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+			}
+			advance("1.txt")
+			shallow := filepath.Join(t.TempDir(), "work")
+			testutil.Git(t, g.dir, "clone", "--quiet", "--depth", "1", "file://"+g.origin, shallow)
+			advance("2.txt") // origin names no commit the checkout has
+			g.dir = shallow
+			testutil.Git(t, shallow, "checkout", "--quiet", "-b", roBranch)
+			sha := g.commit(t, map[string]string{"own.txt": "own"})
+
+			dir := t.TempDir()
+			ssh, pack, stalled := filepath.Join(dir, "ssh"), filepath.Join(dir, "pack"), filepath.Join(dir, "stalled")
+			for file, script := range map[string]string{
+				pack: "if mkdir '" + stalled + "' 2>/dev/null; then exec sleep 60; fi\nexec \"$@\"\n",
+				ssh: "case \"$*\" in *receive-pack*) exec git receive-pack '" + g.origin + "';; esac\n" +
+					"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=uploadpack.packObjectsHook GIT_CONFIG_VALUE_0='" + pack + "' exec git upload-pack '" + g.origin + "'\n",
+			} {
+				if err := os.WriteFile(file, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			testutil.Git(t, shallow, "remote", "set-url", "origin", "ssh://git.example.com/r.git")
+			repo, err := gitops.Open(shallow, []string{"GIT_SSH=" + ssh, "GIT_SSH_VARIANT=simple"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A start the shallow history does not reach makes the guard fetch.
+			g.r.startSHA = testutil.Git(t, shallow, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+			g.r.repo, g.r.readonly, g.r.providerKind = repo, nil, gitprov.KindGitHub
+
+			if err := push(g.r, gitops.ShareHistoryLimit(t.Context()), sha); err != nil {
+				t.Fatalf("the push did not land: %v", err)
+			}
+			if !strings.Contains(g.logs.String(), "checking the commits for workflow files failed") {
+				t.Fatalf("the guard's fetch did not stall: the test proves nothing\n%s", g.logs)
+			}
+			if got := testutil.Git(t, g.origin, "rev-parse", "refs/heads/"+roBranch); got != sha {
+				t.Fatalf("origin is at %s, want %s", got, sha)
+			}
+		})
+	}
+}
+
+// TestFailedLFSUploadNeverLanded: also once the stage has ended, when the
+// branch is at the commit by the agent's own push.
+func TestFailedLFSUploadNeverLanded(t *testing.T) {
+	if _, err := exec.LookPath("git-lfs"); err != nil {
+		t.Skip("git-lfs is not installed")
+	}
+	for name, push := range map[string]func(*run, context.Context, string) error{
+		"Push":            func(r *run, ctx context.Context, sha string) error { return r.repo.Push(ctx, roBranch, sha) },
+		"PushFastForward": func(r *run, ctx context.Context, sha string) error { return r.repo.PushFastForward(ctx, roBranch, sha) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRORig(t)
+			testutil.Git(t, g.dir, "lfs", "install", "--local", "--skip-repo")
+			sha := g.commit(t, map[string]string{".gitattributes": "*.bin filter=lfs -text\n", "graph.bin": "graph\n"})
+			if err := os.RemoveAll(filepath.Join(g.dir, ".git", "lfs", "objects")); err != nil {
+				t.Fatal(err)
+			}
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			err := g.r.push(ctx, sha, func() error {
+				err := push(g.r, ctx, sha)
+				testutil.Git(t, g.dir, "push", "--quiet", "--no-verify", "origin", "HEAD:refs/heads/"+roBranch)
+				stop()
+				return err
+			})
+			if rec := g.r.rec; !errors.Is(err, gitops.ErrLFSUpload) || rec.PushedHead != "" || rec.PushingHead != "" || len(rec.CutPushes()) != 0 {
+				t.Fatalf("err = %v, pushed_head = %q, pushing_head = %q, cut pushes %q", err, rec.PushedHead, rec.PushingHead, rec.CutPushes())
+			}
+		})
 	}
 }
 
