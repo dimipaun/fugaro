@@ -462,11 +462,12 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 			r.warn(enginesLine("the project config's merge was not tried, so the engines moved without it: " + untried))
 		}
 		if why != "" {
-			line := enginesLine("the engines wait in the repos file: "+why, fix)
-			if why == enginesMergeInvalid {
-				// The problem is longer than the line has room left: it has its own.
-				line = enginesLine("the engines wait in the repos file: " + why)
-				defer r.warn(enginesLine(fix))
+			head := "the engines wait in the repos file: " + why
+			line := enginesLine(head, fix)
+			if why == enginesMergeInvalid || fix != "" && len([]rune(head+fix)) > enginesLineMax {
+				// The cap would cut the cause to keep the fix: the fix has its own line.
+				line = enginesLine(head)
+				defer r.warn(enginesLine(strings.TrimLeft(fix, ";: ")))
 			}
 			r.warn(line)
 			return initflow.Outcome{Warned: true, Detail: line}, nil

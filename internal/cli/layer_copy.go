@@ -39,12 +39,15 @@ func reposCopySum(ctx context.Context, b *blobx.Bucket, slug string) (string, er
 // nothing here to condition it on.
 func writeReposCopy(ctx context.Context, b *blobx.Bucket, slug string, data []byte) error {
 	key := config.ReposCopyKey(slug)
-	old, gen, err := b.ReadMax(ctx, key, config.ReposMaxBytes)
+	old, gen, err := b.ReadMaxStrict(ctx, key, config.ReposMaxBytes)
 	exists := err == nil || errors.Is(err, blobx.ErrTooLarge)
+	// A 403 is also how GCS answers for a missing object to an account that may
+	// not list: the create below tells the two apart.
+	denied := errors.Is(err, blobx.ErrForbidden)
 	switch {
 	case err == nil && data != nil && bytes.Equal(old, data):
 		return nil
-	case exists, errors.Is(err, blobx.ErrNotExist):
+	case exists, errors.Is(err, blobx.ErrNotExist), denied && data != nil:
 	default:
 		return err
 	}
@@ -102,9 +105,12 @@ func writeReposCopy(ctx context.Context, b *blobx.Bucket, slug string, data []by
 		// classify a 403 as blobx.ErrForbidden, docs/bucket-iam/spec.md
 		// §2.3).
 		werr = b.Put(ctx, key, data, "application/yaml")
-	default: // errors.Is(err, blobx.ErrNotExist)
+	default: // errors.Is(err, blobx.ErrNotExist), or denied
 		layerCopyWriteRace(ctx, b, key)
 		_, werr = b.Create(ctx, key, data, "application/yaml")
+		if denied && errors.Is(werr, blobx.ErrExists) {
+			return userErr("reading the old copy was denied; ask an admin to run fugaro update")
+		}
 	}
 	if errors.Is(werr, blobx.ErrConflict) || errors.Is(werr, blobx.ErrExists) {
 		return errNewerReposCopy
