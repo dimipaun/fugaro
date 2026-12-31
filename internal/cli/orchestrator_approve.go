@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/shellword"
 )
 
 // What an approval prints of a brief: --dry-run prints the whole of it.
@@ -168,7 +169,7 @@ func (o *orchestratorPatchOptions) namedItems(s orchestrator.State, ids []string
 	for _, id := range ids {
 		w, ok := s.Item(id)
 		if !ok {
-			return nil, userErr("no item %s here, so nothing was written: `%s` lists the waiting ones", safetext.Field(id), approveCommand(o.name, "", ""))
+			return nil, userErr("no item %s here, so nothing was written: `%s` lists the waiting ones", safetext.Field(id), o.approveCommand(o.name, "", ""))
 		}
 		if w.Phase.Done() {
 			return nil, userErr("%s is %s, so nothing was written", safetext.Field(id), w.Phase)
@@ -180,7 +181,9 @@ func (o *orchestratorPatchOptions) namedItems(s orchestrator.State, ids []string
 
 // approveCommand is the line that approves id in one node of an orchestrator,
 // or lists what waits when id is empty. node is a ShardName, "" for the state's.
-func approveCommand(name, node, id string) string {
+// It repeats the flags that selected the project: a backlog id is a date and a
+// number, so without them the line could approve another project's item.
+func (o cloudOptions) approveCommand(name, node, id string) string {
 	c := "fugaro orchestrator approve"
 	if id != "" {
 		c += " " + safetext.Field(id)
@@ -194,6 +197,11 @@ func approveCommand(name, node, id string) string {
 	}
 	if name != "" {
 		c += " --name " + name
+	}
+	for _, f := range [][2]string{{"--project", o.project}, {"--config", o.config}, {"--gcp-project", o.gcpProject}} {
+		if f[1] != "" {
+			c += " " + f[0] + " " + shellword.Quote(safetext.OneLine(f[1]))
+		}
 	}
 	return c
 }
@@ -222,9 +230,9 @@ func printApprovalItem(out io.Writer, s orchestrator.State, w orchestrator.WorkI
 	fmt.Fprintln(out)
 }
 
-func approvalItem(s orchestrator.State, w orchestrator.WorkItem, name, node string) orchestratorApprovalItem {
+func (o cloudOptions) approvalItem(s orchestrator.State, w orchestrator.WorkItem, name, node string) orchestratorApprovalItem {
 	it := orchestratorApprovalItem{ID: w.ID, Node: node, Title: w.Title, Repo: w.Repo, Phase: string(w.Phase),
-		Digest: string(orchestrator.SpecDigest(w)), WaitsFor: unfinishedNeeds(s, w), Command: approveCommand(name, node, w.ID)}
+		Digest: string(orchestrator.SpecDigest(w)), WaitsFor: unfinishedNeeds(s, w), Command: o.approveCommand(name, node, w.ID)}
 	if w.Approved != nil {
 		it.ApprovedBy = w.Approved.By
 	}
@@ -266,12 +274,12 @@ func listApprovals(cmd *cobra.Command, o *orchestratorPatchOptions) error {
 			if !w.NeedsApproval() && !theirs {
 				continue
 			}
-			doc.Items = append(doc.Items, approvalItem(n.State, w, o.name, n.Name))
+			doc.Items = append(doc.Items, o.approvalItem(n.State, w, o.name, n.Name))
 			printApprovalItem(&text, n.State, w)
 			if theirs {
 				fmt.Fprintf(&text, "  approved by %s, whose daemon does not work this queue\n", safetext.Field(w.Approved.By))
 			}
-			fmt.Fprintf(&text, "  %s\n", approveCommand(o.name, n.Name, w.ID))
+			fmt.Fprintf(&text, "  %s\n", o.approveCommand(o.name, n.Name, w.ID))
 		}
 	}
 	out := cmd.OutOrStdout()
@@ -312,7 +320,7 @@ func previewApproval(cmd *cobra.Command, o *orchestratorPatchOptions, ids []stri
 		if err != nil {
 			return err
 		}
-		it := approvalItem(s, w, o.name, orchestrator.ShardName(shard))
+		it := o.approvalItem(s, w, o.name, orchestrator.ShardName(shard))
 		it.Brief = brief
 		doc.Items = append(doc.Items, it)
 		printApprovalItem(&text, s, w)
@@ -371,17 +379,17 @@ func isOneOf(names []string, by string) bool {
 
 // approvalHints is a line per item of s that waits for an approval, with the
 // command that gives it.
-func approvalHints(s orchestrator.State, name, node string) string {
+func (o cloudOptions) approvalHints(s orchestrator.State, name, node string) string {
 	var b strings.Builder
 	n := 0
 	for _, w := range s.WorkItems {
 		if w.NeedsApproval() {
 			n++
-			fmt.Fprintf(&b, "%s waits for approval: %s\n", safetext.Field(w.ID), approveCommand(name, node, w.ID))
+			fmt.Fprintf(&b, "%s waits for approval: %s\n", safetext.Field(w.ID), o.approveCommand(name, node, w.ID))
 		}
 	}
 	if n > maxApprovalHints {
-		return fmt.Sprintf("%d items wait for approval: %s\n", n, approveCommand(name, node, ""))
+		return fmt.Sprintf("%d items wait for approval: %s\n", n, o.approveCommand(name, node, ""))
 	}
 	return b.String()
 }

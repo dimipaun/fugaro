@@ -294,7 +294,7 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	}
 	if unapproved > 0 {
 		fmt.Fprintf(w, "%d of the plan's %d %s unapproved: %s lists them\n",
-			unapproved, len(ids), plural(len(ids), "task", "tasks"), approveCommand(o.name, name, ""))
+			unapproved, len(ids), plural(len(ids), "task", "tasks"), o.approveCommand(o.name, name, ""))
 	}
 	return nil
 }
@@ -402,7 +402,7 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		len(p.Ops), plural(len(p.Ops), "op", "ops"), safetext.Field(t.id), next.Rev)
 	if n := importedUnapproved(next, p); n > 0 {
 		fmt.Fprintf(w, "%d work %s arrived unapproved: %s lists them\n",
-			n, plural(n, "item", "items"), approveCommand(o.name, "", ""))
+			n, plural(n, "item", "items"), o.approveCommand(o.name, "", ""))
 	}
 	return nil
 }

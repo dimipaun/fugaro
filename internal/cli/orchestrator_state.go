@@ -296,7 +296,7 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 	fmt.Fprint(w, text)
 	// --brief stays the summary alone, the form the daemon caches.
 	if !o.brief {
-		fmt.Fprint(w, approvalHints(s, o.name, orchestrator.ShardName(shard)))
+		fmt.Fprint(w, o.approvalHints(s, o.name, orchestrator.ShardName(shard)))
 		for _, item := range s.WorkItems {
 			if by := orchestratorBlockedBy(s, item); len(by) > 0 {
 				fmt.Fprintf(w, "%s is blocked by %s, which needs a person\n", safetext.Field(item.ID), safetext.Field(strings.Join(by, ", ")))

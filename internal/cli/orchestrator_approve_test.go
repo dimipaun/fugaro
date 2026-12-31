@@ -4,9 +4,14 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 )
 
@@ -148,5 +153,73 @@ func TestUnapproveRefusesAStartedItem(t *testing.T) {
 	}
 	if w, _ := storedOrchestratorState(t, f).Item("wi-1"); w.Approved == nil {
 		t.Error("a running item lost its approval")
+	}
+}
+
+// A printed line approves in the project it was printed for: two projects may
+// hold the same backlog id, and here the environment selects the other one.
+func TestApproveLineKeepsTheProjectItWasPrintedFor(t *testing.T) {
+	asPerson(t)
+	aurora := newOrchestratorFixture(t)
+	path := os.Getenv("FUGARO_CONFIG")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	birch := &budgetFixture{db: gcpfake.NewRTDB(t), dir: t.TempDir()}
+	birch.db.SetClock(func() time.Time { return orchestratorTestNow })
+	birch.writeMarker(t, "birch", "proj-5678")
+	birch.db.Set("fugaro/project", "birch")
+	birch.db.Set(budget.PathMark, installMark("birch", "proj-5678"))
+	config := strings.NewReplacer("name: aurora", "name: birch", "proj-1234", "proj-5678",
+		aurora.db.URL, birch.db.URL, aurora.dir, birch.dir).Replace(string(raw))
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "birch.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FUGARO_CONFIG", "")
+	t.Setenv("FUGARO_PROJECT", "aurora")
+
+	const id = "20261230-01"
+	seed := func(f *budgetFixture, project string) string {
+		node, err := orchestrator.PathBacklog(project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := orchestrator.EncodeState(orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: project,
+			Role: orchestrator.RoleOrchestrator, WorkItems: []orchestrator.WorkItem{shardItem(id, project, "small")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.db.Set(node, json.RawMessage(s))
+		return node
+	}
+	auroraNode, birchNode := seed(aurora, "aurora"), seed(birch, "birch")
+
+	out, _, err := runOrchestrator(t, "", "orchestrator", "approve", "--json", "--project", "birch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc orchestratorApprovalsDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || len(doc.Items) != 1 {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	out, _, err = runOrchestrator(t, "", strings.Fields(doc.Items[0].Command)[1:]...)
+	if err != nil || !strings.Contains(out, "approved "+id+": birch\n") {
+		t.Fatalf("%s: %v\n%s", doc.Items[0].Command, err, out)
+	}
+	approved := func(f *budgetFixture, node string) bool {
+		raw, err := json.Marshal(f.db.Value(node))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := orchestrator.DecodeState(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, _ := s.Item(id)
+		return w.Approved != nil
+	}
+	if !approved(birch, birchNode) || approved(aurora, auroraNode) {
+		t.Errorf("approved in birch: %v, in aurora: %v", approved(birch, birchNode), approved(aurora, auroraNode))
 	}
 }

@@ -211,7 +211,7 @@ func runBacklogAdd(cmd *cobra.Command, o *backlogAddOptions) error {
 	// daemon may launch, and a reader who took the write for a launch would wait
 	// for a run that never starts (D2717). The reporter's closing line stays the
 	// last of the run (D1354), so this one is printed above it.
-	fmt.Fprintf(cmd.OutOrStdout(), "%s is queued and unapproved: approve it with %s\n", safetext.Field(id), approveCommand("", orchestrator.BacklogNode, id))
+	fmt.Fprintf(cmd.OutOrStdout(), "%s is queued and unapproved: approve it with %s\n", safetext.Field(id), o.approveCommand("", orchestrator.BacklogNode, id))
 	rep.Summary()
 	return nil
 }
