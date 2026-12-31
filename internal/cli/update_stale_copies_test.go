@@ -113,6 +113,38 @@ func TestUpdateWarnsOfACopyItCannotWrite(t *testing.T) {
 	}
 }
 
+// A copy that answers 403 on read says so and stops no copy after it, and a
+// missing one that answers 403 is still created (#7617).
+func TestUpdateGoesOnPastACopyItCannotRead(t *testing.T) {
+	p := new052Rig(t)
+	updateOnce(t)
+	keys := []string{config.ReposCopyKey(p.slugs(t)[0]), config.ReposCopyKey(p.slugs(t)[1])}
+	p.put(t, keys[0], "stale")
+	if err := p.b.Delete(t.Context(), keys[1]); err != nil {
+		t.Fatal(err)
+	}
+	p.gcs.FailObjectGetsAfter(runsOf052, keys[0], 0)
+	p.gcs.AnswerMissingAs403(runsOf052, keys[1])
+	writes := p.gcs.ObjectWrites(runsOf052, keys[0])
+	out, errOut, err := executeStdin(t, "", "update")
+	all := out + errOut
+	if err != nil {
+		t.Fatalf("one copy stopped the update: %v\n%s", err, all)
+	}
+	if want := "acme/app: not copied: reading the old copy was denied; ask an admin to run fugaro update"; !strings.Contains(all, want) {
+		t.Errorf("the update does not say %q:\n%s", want, all)
+	}
+	if strings.Contains(all, "another publisher") {
+		t.Errorf("the update blames another publisher:\n%s", all)
+	}
+	if p.gcs.ObjectWrites(runsOf052, keys[0]) != writes {
+		t.Error("a copy that was not read was replaced")
+	}
+	if got := copyText(t, p.b, keys[1]); got != copyText(t, p.b, config.ReposKey) {
+		t.Errorf("the missing copy was not created:\n%s", got)
+	}
+}
+
 // staleCopyStage is the layer stage over a project whose one copy is stale and
 // whose local file is the published one.
 func staleCopyStage(t *testing.T) (r *layerStageRig, read func() string) {

@@ -530,3 +530,32 @@ func renameETag(t *testing.T, db *gcpfake.RTDB) string {
 	}
 	return etag
 }
+
+// A published service address that is not this installation's stops the rename
+// before the policy node, the file or the project config is written (#7601).
+func TestPoolRenameRefusesAForeignServiceAddress(t *testing.T) {
+	r, db := renameFull(t)
+	r.run.AddServiceURI(infra.CredentialsServiceName, fenceOwnAddress)
+	if out, err := renamePool(t); err != nil {
+		t.Fatalf("the first rename, which publishes the project config: %v\n%s", err, out)
+	}
+	b := r.gcs.Bucket(t, initRunsBucket)
+	doc, _, err := b.Read(t.Context(), infra.ProjectConfigObject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Put(t.Context(), infra.ProjectConfigObject, append(doc, "credentials_service:\n    url: "+fenceForgedAddress+"\n"...), "application/yaml"); err != nil {
+		t.Fatal(err)
+	}
+	writes := r.gcs.ObjectWrites(initRunsBucket, infra.ProjectConfigObject)
+	file, node := readFileString(t, r.cfg), renamePublished(t, db)
+
+	out, err := renamePool(t, "new", "third")
+
+	if err == nil || !strings.HasPrefix(err.Error(), "nothing was written: ") || !strings.Contains(err.Error(), "999999999999") {
+		t.Errorf("the rename = %v, want the address refused with nothing written\n%s", err, out)
+	}
+	if readFileString(t, r.cfg) != file || renamePublished(t, db) != node || r.gcs.ObjectWrites(initRunsBucket, infra.ProjectConfigObject) != writes {
+		t.Error("the refused rename wrote the file, the node or the project config")
+	}
+}

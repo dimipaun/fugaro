@@ -889,9 +889,9 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 }
 
 // writeStaleCopies writes the published object to the copies that are not it. A
-// copy that fails is a warning and not the stage's failure: an image build the
-// checkout stage starts reads the old settings, as it did before, and one copy
-// must not hold back the rest of the update. Every update tries it again.
+// copy that fails is a warning and not the stage's failure: no image build this
+// update starts reads a copy (gcp.CatalogBuildRequest leaves the render step
+// out), and one copy must not hold back the rest. Every update tries it again.
 func (s *layerStage) writeStaleCopies(ctx context.Context, out initflow.Outcome) (initflow.Outcome, error) {
 	b, err := openRecordBucket(ctx, s.p.url)
 	if err != nil {
