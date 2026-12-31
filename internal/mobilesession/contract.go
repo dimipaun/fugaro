@@ -474,6 +474,9 @@ type Invite struct {
 	// UsedBy is the random id of the pairing attempt that used the invitation,
 	// absent while nobody has. The attempt's id is the uid of the device it writes.
 	UsedBy string `json:"used_by,omitempty"`
+	// ComputerUsedBy is UsedBy for `fugaro login`: one invitation admits one phone
+	// and one computer.
+	ComputerUsedBy string `json:"computer_used_by,omitempty"`
 	// IssuedBy is the admin who issued it, for `fugaro invite ls`. The service
 	// reads neither this nor Added.
 	IssuedBy string `json:"issued_by,omitempty"`
