@@ -10360,7 +10360,8 @@ it would start a second run of the task this refusal just stopped.
 --allow-duplicate launches anyway, for a second attempt that is deliberate,
 such as the redundant attempts of one hard task.
 A launch with no --plan-task is refused the same way while a run still going has
-the same repository, ref and task text; a run that ended never refuses it.
+the same repository, ref, workflow, recipe and task text; a run that ended never
+refuses it.
 The check reads the run records and never the code host, so a pull request a
 run left is still refused once it has been merged; a read that cannot be made
 is skipped with one warning, and the launch goes ahead: it never blocks on its
@@ -10393,7 +10394,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--allow-duplicate` | bool | `false` | no | launch even though the task is already being worked on: with --plan-task, a run of it in flight or a pull request a run of it left behind; without, a run still going with the same repository, ref and task text. For a second attempt that is deliberate (the redundant attempts of a hard task); it records nothing |
+| `--allow-duplicate` | bool | `false` | no | launch even though the task is already being worked on: with --plan-task, a run of it in flight or a pull request a run of it left behind; without, a run still going with the same repository, ref, workflow, recipe and task text. For a second attempt that is deliberate (the redundant attempts of a hard task); it records nothing |
 | `--attach` | stringArray | `[]` | no | attach a file to the run: repeatable, uploaded to the run's own inputs/ and downloaded by a mode: artifact run into the checkout's inputs/ (needs a mode: artifact recipe; refused on a run ID that already has a task) |
 | `--attempts` | int | `0` | no | launch N (2 to 4) independent runs of the same task, workflow, ref and recipe as a best-of-N batch (bestof-<first run id> unless --batch is given); refused with --pr, --run-id, --retry or a review-mode recipe |
 | `--batch` | string | "" | no | batch label, to group runs in fugaro runs ls |
