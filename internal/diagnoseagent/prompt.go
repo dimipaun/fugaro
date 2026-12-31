@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/dimipaun/fugaro/internal/updatecheck"
 )
 
 // Evidence is what a diagnosis is about: the run whose command failed, the
@@ -318,7 +320,7 @@ func answerInstructions(e Evidence) string {
 	fmt.Fprintf(&b, "- %s: Fugaro is wrong — a contradiction in its own code, an error it should have handled, or a step that failed for a reason inside it. "+
 		"Give a short explanation and an issue report the person can post: the summary, the steps that led to the failure, the shortest log extract that shows it, and the version.\n", OutcomeBug)
 	fmt.Fprintf(&b, "- %s: a later release already fixed this, which the \"changes since your version\" file or the source's own release notes show. "+
-		"Name the version and the upgrade: `brew upgrade fugaro`, then `fugaro update`.\n", OutcomeFixedInNewerRelease)
+		"Name the version and the upgrade: `"+updatecheck.BrewCommand+"`, then `fugaro update`.\n", OutcomeFixedInNewerRelease)
 	fmt.Fprintf(&b, "- %s: you cannot attribute it — the evidence leaves it open whether this is the person's setup or Fugaro, so say which side you could not rule out and what you could not check. "+
 		"You cannot see the cloud's state, fetch a tag, or read anything this prompt did not give you. "+
 		"An unclear finding is kept and may be filed, so give it the same report a bug answer carries.\n", OutcomeUnclear)

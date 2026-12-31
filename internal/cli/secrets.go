@@ -27,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/redact"
 	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/secretname"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -1160,7 +1161,8 @@ func secretsStoreStep(run *stepRun, name string, store func(st *report.Step) (id
 	if err != nil {
 		// One line, whatever the server said: the step's own line is one line,
 		// and a message with newlines in it would break the account in two.
-		st.Failed(errors.New(oneLine(err.Error())), nil)
+		// No service answers with a value; one that did would not get it printed.
+		st.Failed(errors.New(redact.Exact(oneLine(err.Error()), run.redaction())), nil)
 		return "", err
 	}
 	st.Done("version " + version + " in " + id)

@@ -2975,7 +2975,7 @@ func doctorRulesSkew(ctx context.Context, db *rtdb.Client, lc *localcfg.Config) 
 		// unreadable would look for the wrong thing.
 		return []doctorCheck{{ID: "policy-rules-skew", Severity: "warning", ownFix: true,
 			Problem: rulesMarkerNewerText(marker, gen),
-			Fix: fmt.Sprintf("upgrade Fugaro (`brew upgrade fugaro`), then `fugaro update` with the newer binary. The deployed rules are a generation this binary does not know, and `fugaro update --firebase-project %s` refuses this state rather than redeploying generation %d over them, so the newer binary is the one that deploys here.",
+			Fix: fmt.Sprintf("upgrade Fugaro (`"+updatecheck.BrewCommand+"`), then `fugaro update` with the newer binary. The deployed rules are a generation this binary does not know, and `fugaro update --firebase-project %s` refuses this state rather than redeploying generation %d over them, so the newer binary is the one that deploys here.",
 				firebaseProjectIDWord(lc.GCPProject), projectpolicy.RulesVersion)}}
 	case rulesSkewPrePolicy:
 		// Present and below the generation that carries the policy nodes is a

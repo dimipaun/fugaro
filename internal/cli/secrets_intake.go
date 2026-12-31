@@ -479,6 +479,34 @@ var secretsIntakeIdentity = func(ctx context.Context, serviceURL, what string) (
 	return personIdentity(ctx, serviceURL, what)
 }
 
+// intakeUnconfirmed is a call that may have been sent and whose answer never came
+// or could not be read: the intake may have done the work all the same.
+type intakeUnconfirmed struct{ error }
+
+type intakeSignInKey struct{}
+
+// withOneIntakeSignIn makes the calls under the context present one sign-in, so
+// two stores that belong together are not a sign-in apart.
+func withOneIntakeSignIn(ctx context.Context) context.Context {
+	return context.WithValue(ctx, intakeSignInKey{}, new(personMint))
+}
+
+// intakeSignIn is the caller's identity for one call: the context's own sign-in
+// while it is fresh, else a new one.
+func intakeSignIn(ctx context.Context, serviceURL, what string) (personMint, error) {
+	held, _ := ctx.Value(intakeSignInKey{}).(*personMint)
+	if held != nil && held.Token != "" {
+		if exp := personTokenExpiry(held.Token); exp.IsZero() || personMintNow().Before(exp.Add(-personMintRefreshSkew)) {
+			return *held, nil
+		}
+	}
+	m, err := secretsIntakeIdentity(ctx, serviceURL, what)
+	if err == nil && held != nil {
+		*held = m
+	}
+	return m, err
+}
+
 // secretsIntakeOver makes one call: the route the intake declares, the caller's
 // own ID token as the bearer, a body the service reads strictly and an answer
 // this client reads strictly (Convention 6 — a field neither release knows is
@@ -504,7 +532,7 @@ func secretsIntakeOver(ctx context.Context, serviceURL string, c secretsIntakeCa
 		// Manager's 64 KiB is refused before this, by the read that took it.
 		return userErr("this call's request is larger than the intake reads in one body: a value is Secret Manager's 64 KiB at most, and a name is at most 255 bytes")
 	}
-	identity, err := secretsIntakeIdentity(ctx, serviceURL, c.What)
+	identity, err := intakeSignIn(ctx, serviceURL, c.What)
 	if err != nil {
 		return err
 	}
@@ -520,15 +548,19 @@ func secretsIntakeOver(ctx context.Context, serviceURL string, c secretsIntakeCa
 		return secretsIntakeClient().Do(req)
 	})
 	if err != nil {
-		return remote(fmt.Errorf("the installation's intake could not be reached at %s: %v", safetext.Field(serviceURL), err))
+		away := fmt.Errorf("the installation's intake could not be reached at %s: %v", safetext.Field(serviceURL), err)
+		if dial := (*net.OpError)(nil); errors.As(err, &dial) && dial.Op == "dial" {
+			return remote(away)
+		}
+		return remote(&intakeUnconfirmed{away})
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxIntakeAnswerBytes+1))
 	if err != nil {
-		return remote(errors.New("the intake's answer could not be read"))
+		return remote(&intakeUnconfirmed{errors.New("the intake's answer could not be read")})
 	}
 	if len(data) > maxIntakeAnswerBytes {
-		return remote(errors.New("the intake's answer is larger than this call's"))
+		return remote(&intakeUnconfirmed{errors.New("the intake's answer is larger than this call's")})
 	}
 	if resp.StatusCode != http.StatusOK {
 		return intakeRefusal(serviceURL, c.Path, resp.StatusCode, data)
@@ -536,13 +568,13 @@ func secretsIntakeOver(ctx context.Context, serviceURL string, c secretsIntakeCa
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(c.Out); err != nil {
-		return remote(errors.New("the intake's answer is not the document this call reads"))
+		return remote(&intakeUnconfirmed{errors.New("the intake's answer is not the document this call reads")})
 	}
 	// One document and nothing after it: the intake's own reader refuses a body
 	// that carries more than one JSON value, and an answer carrying two would
 	// be one this call read the half of.
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return remote(errors.New("the intake's answer carries more than one document"))
+		return remote(&intakeUnconfirmed{errors.New("the intake's answer carries more than one document")})
 	}
 	return nil
 }
@@ -588,7 +620,12 @@ func intakeRefusal(serviceURL, path string, status int, body []byte) error {
 	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusForbidden:
 		return userErr("the installation's intake does not answer %s at %s (%d): the routes are served by the installation's own intake service, deployed by `fugaro update`, which is the whole upgrade — run it and try again", path, safetext.Field(serviceURL), status)
 	}
-	return remote(fmt.Errorf("the installation's intake refused this call (%d) and its answer is not one this release reads", status))
+	err := fmt.Errorf("the installation's intake refused this call (%d) and its answer is not one this release reads", status)
+	if status >= http.StatusInternalServerError {
+		// A front end's own 502 or 504 says nothing of what the intake did.
+		err = &intakeUnconfirmed{err}
+	}
+	return remote(err)
 }
 
 // secretsIntakeClient is the client a call is made with: it never follows a

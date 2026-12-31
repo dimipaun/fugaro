@@ -84,7 +84,7 @@ func doctorOwnerCase(t *testing.T) []doctorCheck {
 	return []doctorCheck{
 		{ID: "cli-version", Severity: "warning",
 			Problem: "fugaro 0.14.1 is available; this is 0.14.0",
-			Fix:     "brew upgrade fugaro"},
+			Fix:     "brew upgrade dimipaun/tap/fugaro"},
 		{ID: "base-image", Severity: "warning",
 			Problem: "the installation has no Fugaro base image recorded, so every derived image build starts from whatever the repository's Dockerfile names: `fugaro image refresh` records the release's base and rebuilds the job images from it, and until it runs the base the jobs were built on is whatever the last build happened to resolve",
 			Fix:     "fugaro image refresh (in your own terminal: it rebuilds the job images, which takes cloud calls)"},
@@ -404,7 +404,7 @@ func TestDoctorDefaultIsOneScreen(t *testing.T) {
 	}
 	// And the one finding the update does not repair on its own is still the
 	// reader's, with both of the commands its fix is.
-	if !strings.Contains(got, "run `brew upgrade fugaro`, then `fugaro update`") {
+	if !strings.Contains(got, "run `brew upgrade dimipaun/tap/fugaro`, then `fugaro update`") {
 		t.Errorf("the upgrade the update needs first is not on the screen:\n%s", got)
 	}
 	// The order inside the groups is errors, then warnings, then the choices,
@@ -908,7 +908,7 @@ func TestDoctorUpdateItemsAreOneCommand(t *testing.T) {
 	// --explain carries them. The class is the ID's and stays what it was.
 	for id, fix := range map[string]string{
 		"the hand-edited marker":    "re-run `fugaro update --firebase-project proj-1234` with fugaro >= 0.8.0 in your own terminal.",
-		"the marker above this one": "upgrade Fugaro (`brew upgrade fugaro`), then `fugaro update` with the newer binary.",
+		"the marker above this one": "upgrade Fugaro (`brew upgrade dimipaun/tap/fugaro`), then `fugaro update` with the newer binary.",
 	} {
 		c := doctorCheck{ID: "policy-rules-skew", Severity: "warning", ownFix: true,
 			Problem: "the deployed rules are not this Fugaro's to deploy over",
@@ -972,7 +972,7 @@ func TestDoctorUpdateItemsAreOneCommand(t *testing.T) {
 	newer := doctorCheck{ID: "policy-newer-than-binary", Severity: "warning",
 		Problem: "the project policy is version 2, and this Fugaro understands version 1",
 		Fix:     "upgrade Fugaro to 0.8.5, the release that introduced version 2, then run the update that follows it"}
-	if line := doctorItemLine(t, newer); !strings.Contains(line, "run `brew upgrade fugaro`") {
+	if line := doctorItemLine(t, newer); !strings.Contains(line, "run `brew upgrade dimipaun/tap/fugaro`") {
 		t.Errorf("policy-newer-than-binary's line does not name the upgrade: %q", line)
 	}
 	if all := doctorAllOutput(t, []doctorCheck{newer}); !strings.Contains(all, "0.8.5") {
