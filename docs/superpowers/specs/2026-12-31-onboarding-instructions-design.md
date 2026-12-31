@@ -100,15 +100,18 @@ Fugaro setup
 2. Check that you have the gcloud CLI:
    gcloud version
    If it isn't installed: https://cloud.google.com/sdk/docs/install
-3. Sign in to Google as new@example.com:
+3. Check that you have Claude Code:
+   claude --version
+   If it isn't installed: https://code.claude.com/docs/en/setup
+4. Sign in to Google as new@example.com:
    gcloud auth application-default login
-4. Join the project. This also installs the Claude Code plugin and your orchestrator:
+5. Join the project. This also installs the Claude Code plugin and your orchestrator:
    fugaro project join acme-fugaro
-5. Load the plugin in Claude Code sessions that are already open:
+6. Load the plugin in Claude Code sessions that are already open:
    /reload-plugins
-6. Store your Claude token:
+7. Store your Claude token:
    fugaro accounts add my-claude-token --claude --project acme
-7. Check that it works:
+8. Check that it works:
    fugaro watch
 ```
 
