@@ -12,6 +12,8 @@ It reads the project's name and published config, saves the name and the GCP pro
 
 The first project here becomes the default. If you already had one project, that one stays the default: pass `--project <name>`, or run `fugaro project use <name>`. A coding agent's session cannot join.
 
+`fugaro project leave <name>` undoes the join on this machine: the join, the default if it names that project, its caches, and its entry among the projects your Google login goes to. Your role and stored token stay in the project. It refuses a project with a local config here, and a coding agent's session.
+
 ## The shared file (**per installation**)
 
 An operator publishes the project's config to the runs bucket: `fugaro setup` and `fugaro update` each do it after they write the local config, and `fugaro update --publish-config` does it and stops.

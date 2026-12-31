@@ -416,6 +416,7 @@ var managedExemptCommands = map[string]string{
 	"project routing show":       "it only reads: the route this project's Claude calls take",
 	"project routing unset":      "it writes this machine's project config, and nothing in the project",
 	"project join":               "it writes this machine's own state, and nothing in the project",
+	"project leave":              "it writes this machine's own state, and nothing in the project",
 	"project use":                "it writes this machine's default project, and nothing in the project",
 	"project show":               "it only reads: the effective project, its caps, policy and allow-list",
 	"recipes ls":                 "it only reads: a listing of the recipes and which one wins for each name",

@@ -7801,6 +7801,7 @@ Subcommands:
 - `fugaro project job-shape` -- The project's job shapes: the shapes its jobs are deployed as
 - `fugaro project join` -- Work in a project from any directory, with no local config
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
+- `fugaro project leave` -- Undo a join on this machine
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
 - `fugaro project repos` -- The project's repositories: what is enrolled, and what each one is missing
@@ -8425,6 +8426,27 @@ Flags:
 | `-h`, `--help` | bool | `false` | no | help for break |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project leave`
+
+Undo a join on this machine
+
+Forget project NAME, joined with fugaro project join: the join, the default
+project if it is this one, its caches and its entry among the projects this
+machine sends your Google login to. Your role and stored token stay in the
+project. A project with a local config here is refused.
+
+Usage: `fugaro project leave NAME`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for leave |
 
 Subcommands:
 

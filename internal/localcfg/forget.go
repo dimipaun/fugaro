@@ -49,7 +49,9 @@ func ForgetProject(getenv func(string) string, name string) error {
 				errs = append(errs, err)
 			}
 		}
-		errs = append(errs, os.RemoveAll(filepath.Join(cache, "fugaro", "recipes", name)))
+		for _, kind := range []string{"recipes", "runs"} {
+			errs = append(errs, os.RemoveAll(filepath.Join(cache, "fugaro", kind, name)))
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return err
