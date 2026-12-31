@@ -4,6 +4,7 @@ package cli
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -127,5 +128,28 @@ func TestSecretsSetAllowDataToOnAWorkflowSecretRefusesAnAgentSession(t *testing.
 	}
 	if after := readFileString(t, path); after != before {
 		t.Fatalf("the session wrote the config:\n%s", after)
+	}
+}
+
+// TestSecretsAllowFillsAnEmptyFlowEntry: the entry a person writes by hand
+// before the first `secrets allow` lists nobody, in flow style (#7579).
+func TestSecretsAllowFillsAnEmptyFlowEntry(t *testing.T) {
+	path := secretsPolicyWorkflowFixture(t)
+	noTerminal(t)
+	before := readFileString(t, path)
+	empty := strings.Replace(before, `deploy-token: { allow_data_to: ["acme/app"] }`, "deploy-token: { allow_data_to: [] }", 1)
+	if empty == before {
+		t.Fatal("the fixture no longer writes the entry this test empties")
+	}
+	if err := os.WriteFile(path, []byte(empty), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out, errOut, err := execute(t, "secrets", "allow", "deploy-token", "acme/web", "acme/app")
+	if err != nil {
+		t.Fatalf("%v\nstdout %s\nstderr %s", err, out, errOut)
+	}
+	if got := secretsPolicyWorkflowEntry(t, path, "deploy-token").AllowDataTo; !slices.Equal(got, []string{"acme/web", "acme/app"}) {
+		t.Errorf("workflow_secrets.deploy-token.allow_data_to = %v, want the two the run named", got)
 	}
 }

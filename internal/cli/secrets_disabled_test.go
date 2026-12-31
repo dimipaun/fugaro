@@ -140,6 +140,11 @@ func TestRepoScopeSecretsCommandsAnswerTheNotice(t *testing.T) {
 		if !strings.Contains(out, config.RepoSecretsDisabledNotice) {
 			t.Errorf("stdout = %q, want %q", out, config.RepoSecretsDisabledNotice)
 		}
+		for _, want := range []string{"workflow_secrets", "secrets set npm-token --project-wide"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("stdout = %q, want the way out to name %q", out, want)
+			}
+		}
 		if strings.Contains(out+errOut, tokenValue) {
 			t.Fatal("the notice printed the value, which the command never read")
 		}

@@ -1337,6 +1337,10 @@ func (d *doc) expandEmpty(op string, path []string, kind yaml.Kind) ([]byte, err
 	if v.Kind != kind || v.Style&yaml.FlowStyle == 0 || len(v.Content) != 0 {
 		return d.src, nil
 	}
+	// Inside `{...}` there is no line below the key to open a block on.
+	if err := d.expectMapping(op, chain[len(chain)-1].parent, pathString(path)); err != nil {
+		return nil, err
+	}
 	colon, err := d.keyColon(op, e, pathString(path))
 	if err != nil {
 		return nil, err

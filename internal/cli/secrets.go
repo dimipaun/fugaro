@@ -1062,7 +1062,12 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		// disables the secrets a repository declares in its own fugaro.yaml and
 		// not the credentials Fugaro's own scope machinery decides. What is
 		// left is the repository-level secret this ruling is about.
-		return repoSecretsDisabled(cmd.OutOrStdout())
+		if err := repoSecretsDisabled(cmd.OutOrStdout()); err != nil {
+			return err
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "to store it for the project, list the repository in your local config's workflow_secrets, then run '%s secrets set %s --project-wide'\n",
+			selfCommand(), quoteWord(name))
+		return nil
 	}
 	// Both notes below are about the precedence between a project copy and a
 	// repository's own copy of ONE name, and a provider key has neither since
@@ -1806,10 +1811,12 @@ func projectWideRefusal(lc *localcfg.Config, name string) error {
 	}
 	// Read in the same position as projectWideAccepted's, so the two answer
 	// for the same block: a name this one lists and refuses can only be the
-	// present-and-empty entry, and projectSecretRefusal's sentence names that
-	// block's field rather than the other's.
+	// present-and-empty entry.
 	if _, listed := lc.WorkflowSecrets[name]; listed {
-		return projectSecretRefusal(name, "workflow_secrets."+pluginwire.Printable(name))
+		// Not projectSecretRefusal's sentence: its --repo way out stores nothing
+		// for a workflow's own secret (D2313).
+		return userErr("%s is not stored: workflow_secrets.%s lists no repository; add one with '%s secrets allow %s <owner/name>'",
+			pluginwire.Printable(name), pluginwire.Printable(name), selfCommand(), quoteWord(name))
 	}
 	// Read in the same position as projectWideAccepted's branch, so the two
 	// answer for the same names: a name in the key credential namespace that
@@ -2050,7 +2057,7 @@ func storeWorkflowSecret(ctx context.Context, serviceURL, name string, value []b
 // mount it.
 func noteWorkflowSecretStored(cmd *cobra.Command, env *cloudEnv, name, id string) {
 	fmt.Fprintf(cmd.ErrOrStderr(),
-		"note: %s is a workflow's own secret, stored once for the project as %s through the installation's secrets intake, where %s. Inside a shared job there is no IAM boundary between repositories: the job shape is the boundary. A workflow's own secret (workflows.<n>.secrets) is shared this way only through its workflow_secrets entry, and that entry's allow_data_to is what decides which repositories mount the copy: with no entry, or with an entry that lists nothing, the name stays a repository copy instead.\n",
+		"note: %s is a workflow's own secret, stored once for the project as %s through the installation's secrets intake, where %s. Inside a shared job there is no IAM boundary between repositories: the job shape is the boundary. A workflow's own secret (workflows.<n>.secrets) is shared this way only through its workflow_secrets entry, and that entry's allow_data_to is what decides which repositories mount the copy.\n",
 		pluginwire.Printable(name), pluginwire.Printable(id), projectReach(env.lc, name, nil))
 }
 
