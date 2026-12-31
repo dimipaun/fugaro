@@ -2562,19 +2562,24 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 		// release left to its running service is written before they deploy.
 		mc := &r.mobileChoice
 		mc.running = infra.MobileServicePublic(st)
-		if mc.running && mc.settled && mc.unread == nil && mc.wanted == nil {
+		if mc.running && mc.settled && mc.unread == nil && mc.wanted == nil && !mc.signIn {
 			on := true
 			mc.wanted, mc.publish = &on, true
-			if doc, err = infra.SetMobileServiceSwitch(doc, mc.wanted); err != nil {
-				return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
+		}
+		held := st.Addresses()
+		if mc.running {
+			// A binding somebody took away would be made again here, where a policy that
+			// refuses it fails the whole update and not the service's own step.
+			if public, err := mobileServicePublic(ctx, lc); err == nil && !public {
+				held = infra.WithoutMobilePublic(held)
 			}
 		}
 		stays, err := infra.OrchestratorRecorded(doc)
 		if err != nil {
 			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 		}
-		if doc, r.mobileDrops, err = infra.SettleMobileService(doc, infra.MobileFacts{State: st.Addresses(), Tainted: st.Tainted(),
-			Running: infra.RunningMobileConfig(st), Prior: prior, OrchestratorStays: stays && !retiring, Undecided: r.mobileChoice.unread != nil}); err != nil {
+		if doc, r.mobileDrops, err = infra.SettleMobileService(doc, infra.MobileFacts{State: held, Tainted: st.Tainted(),
+			Running: infra.RunningMobileConfig(st), Prior: prior, OrchestratorStays: stays && !retiring}); err != nil {
 			return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
 		}
 	}

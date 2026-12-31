@@ -214,6 +214,10 @@ type initEngine struct {
 	accessRoster    *accesslib.Node
 	accessInstalled *infra.InstallationOutputs
 	accessTold      map[string]bool
+	// signIn is this run's one answer of signInServes, nil before it is asked, and
+	// signInTold that the new operators were named.
+	signIn     *bool
+	signInTold bool
 	// recordedAdmins is the project-scope admins the grants node itself held at
 	// its last read: no flag, local list or migration's own computation.
 	recordedAdmins []string
@@ -1171,13 +1175,10 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	e.tailStep("Checking the orchestrator state's size", func() { e.reportOrchestratorSize(ctx) })
 	// And D2795's three, once the credentials service this run deployed exists
 	// and has its address (update_mobile.go): none of them fails the upgrade.
-	if e.mobileWanted() || e.mobileUnread() {
+	if e.mobileWanted() {
 		e.tailStep(mobileServiceStep, func() { e.deployMobileService(ctx) })
-		if r.mobileChoice.unread == nil {
-			e.tailStep(consumerKeyStep, func() { e.publishConsumerKey(ctx) })
-		}
+		e.tailStep(consumerKeyStep, func() { e.publishConsumerKey(ctx) })
 	}
-	e.revokeMobileSigner(ctx)
 	e.finishMobileChoice(ctx)
 	e.tailStep(macSweepStep, func() { e.retireOrphanedMACKeys(ctx) })
 	// And D3325's: every workflow secret's project copy moves into the

@@ -208,10 +208,13 @@ type pairInviteDocument struct {
 // like the pairing document's — this act has no warning to give, and a console
 // is written against one shape rather than against an absent field.
 type pairListDocument struct {
-	Project  string          `json:"project"`
-	At       string          `json:"at"`
-	Devices  []pairDeviceRow `json:"devices"`
-	Warnings []string        `json:"warnings"`
+	Project string          `json:"project"`
+	At      string          `json:"at"`
+	Devices []pairDeviceRow `json:"devices"`
+	// Computers are the ones signed in with `fugaro login`, apart from the phones a
+	// reader of devices expects.
+	Computers []pairDeviceRow `json:"computers"`
+	Warnings  []string        `json:"warnings"`
 }
 
 // pairDeviceRow is one device node as `pair ls` prints it, and it is §4.2's
@@ -246,11 +249,12 @@ func pairEmptyList(list []string) []string {
 // the Auth user appears in no field: it is not deleted, and a document that
 // named it under `wrote` would claim a deletion this command cannot make.
 type pairRevokeDocument struct {
-	Project      string     `json:"project"`
-	At           string     `json:"at"`
-	Device       pairDevice `json:"device"`
-	KeychainItem string     `json:"keychain_item"`
-	Wrote        []string   `json:"wrote"`
+	Project string     `json:"project"`
+	At      string     `json:"at"`
+	Device  pairDevice `json:"device"`
+	// KeychainItem is absent for a computer, which has none.
+	KeychainItem string   `json:"keychain_item,omitempty"`
+	Wrote        []string `json:"wrote"`
 	// retired is the retirement sweep's own half (J5c): the MAC keys of the
 	// pairings no device node names any more that this act took away with the
 	// one it revoked. It is a list of paths like wrote's and never a key, and it

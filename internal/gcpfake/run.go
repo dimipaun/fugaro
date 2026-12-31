@@ -120,6 +120,9 @@ type Run struct {
 	// serviceImages are the images the serving revisions of a service run, by
 	// short name (SetServiceImages).
 	serviceImages map[string][]string
+	// servicePolicies is what services:getIamPolicy answers, by short name
+	// (SetServicePolicy); a service with none is a 404.
+	servicePolicies map[string][]Binding
 }
 
 // projectJobTriple is the (profile, provider, account) a shared project
@@ -237,7 +240,7 @@ type runExec struct {
 // NewRun starts a Cloud Run fake that lives until the test ends.
 func NewRun(t *testing.T) *Run {
 	t.Helper()
-	f := &Run{jobs: map[string]*runJob{}, execs: map[execKey]*runExec{}, pending: map[string]*runOp{}, policies: map[string][]Binding{}, policyEtags: map[string]int{}, policySets: map[string][]Binding{}, serviceURIs: map[string]string{}, serviceImages: map[string][]string{}}
+	f := &Run{jobs: map[string]*runJob{}, execs: map[execKey]*runExec{}, pending: map[string]*runOp{}, policies: map[string][]Binding{}, policyEtags: map[string]int{}, policySets: map[string][]Binding{}, serviceURIs: map[string]string{}, serviceImages: map[string][]string{}, servicePolicies: map[string][]Binding{}}
 	f.Server = newServer(t, f.handle)
 	return f
 }
@@ -251,6 +254,14 @@ func (f *Run) AddServiceURI(name, uri string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.serviceURIs[name] = uri
+}
+
+// SetServicePolicy is the policy services:getIamPolicy answers for a service.
+// FailPolicyOf fails it by the same name.
+func (f *Run) SetServicePolicy(name string, bindings ...Binding) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.servicePolicies[name] = bindings
 }
 
 // SetServiceImages makes the service exist and serve one revision per image: a
@@ -830,6 +841,16 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		f.deleteJob(w, p)
 	case r.Method == http.MethodPost && strings.HasSuffix(p, ":setIamPolicy"):
 		f.setJobIamPolicy(w, strings.TrimSuffix(p, ":setIamPolicy"), body)
+	case r.Method == http.MethodGet && strings.Contains(p, "/services/") && strings.HasSuffix(p, ":getIamPolicy"):
+		name := strings.TrimSuffix(p[strings.LastIndex(p, "/services/")+len("/services/"):], ":getIamPolicy")
+		bindings, ok := f.servicePolicies[name]
+		if code := f.FailPolicyOf[name]; code != 0 {
+			writeError(w, code, http.StatusText(code), "injected failure")
+		} else if !ok {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "service not found")
+		} else {
+			servePolicyEtag(w, r.URL.Query(), bindings, "BwX1")
+		}
 	case r.Method == http.MethodGet && strings.HasSuffix(p, ":getIamPolicy"):
 		f.getJobIamPolicy(w, r, strings.TrimSuffix(p, ":getIamPolicy"))
 	case r.Method == http.MethodGet && isJobPath(p):

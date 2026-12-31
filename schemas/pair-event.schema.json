@@ -219,13 +219,14 @@
         "project": { "type": "string" },
         "at": { "type": "string", "format": "date-time" },
         "devices": { "type": "array", "items": { "$ref": "#/$defs/deviceRow" } },
+        "computers": { "type": "array", "items": { "$ref": "#/$defs/deviceRow" }, "description": "The computers signed in with `fugaro login`, in the same shape." },
         "warnings": { "type": "array", "items": { "type": "string" } }
       }
     },
     "revokeDocument": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["project", "at", "device", "keychain_item", "wrote", "retired", "refused", "warnings"],
+      "required": ["project", "at", "device", "wrote", "retired", "refused", "warnings"],
       "properties": {
         "project": { "type": "string" },
         "at": { "type": "string", "format": "date-time" },

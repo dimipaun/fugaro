@@ -906,7 +906,7 @@ func TestUnreadOutputsCarryThisMachinesGroups(t *testing.T) {
 	out := &syncBuf{}
 	e.r.w = out
 	e.readInstalled(t.Context())
-	e.deriveAccess(accesslib.Node{})
+	e.deriveAccess(t.Context(), accesslib.Node{})
 	if got := e.accessLists(t.Context())[1].source; got != "from the local config" {
 		t.Errorf("with no roster the admins come %q", got)
 	}

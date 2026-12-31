@@ -234,7 +234,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		}
 	}
 	e.readInstalled(ctx)
-	e.deriveAccess(node)
+	e.deriveAccess(ctx, node)
 	e.heldAccess()
 	return nil
 }
@@ -1140,10 +1140,14 @@ func grantKeys(grants []accesslib.Grant) []string {
 // follow the installation, so a member written into the file by hand — the one
 // door RS3 leaves writing those keys, `fugaro user add`, which RS5 moves onto
 // the node — would otherwise lose the role in this run's plan with nothing said.
-func (e *initEngine) deriveAccess(node accesslib.Node) {
+//
+// An operator the installation holds no grant for gets none where `fugaro login`
+// serves them (signInServes).
+func (e *initEngine) deriveAccess(ctx context.Context, node accesslib.Node) {
 	ranOperators, ranAdmins := e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin)
 	operators, admins := e.carriedMembers()
 	spellings := installedSpellings(ranOperators, ranAdmins)
+	var signIn []string
 	for _, g := range node.Grants {
 		if g.Scope.Kind != accesslib.ScopeProject || !g.Role.Valid() {
 			continue
@@ -1163,15 +1167,47 @@ func (e *initEngine) deriveAccess(node accesslib.Node) {
 		case g.Role == accesslib.RoleAdmin:
 			admins = append(admins, user)
 			operators = append(operators, user)
+		case g.Role == accesslib.RoleOperator && e.newToInstallation(user) && e.signInServes(ctx):
+			signIn = append(signIn, user)
 		case g.Role == accesslib.RoleOperator:
 			operators = append(operators, user)
 		}
 	}
 	e.spec.Launchers = sortedMembers(operators)
 	e.spec.Operators = sortedMembers(admins)
-	e.warnLeftOut(e.spec.Launchers, e.spec.Operators)
+	e.warnLeftOut(slices.Concat(e.spec.Launchers, signIn), e.spec.Operators)
+	if len(signIn) > 0 && !e.signInTold {
+		e.signInTold = true
+		e.r.note(fmt.Sprintf(accessSignsIn, safetext.FieldListLine(sortedMembers(signIn))))
+	}
 	e.lc.Terraform.Operators = slices.Clone(e.spec.Launchers)
 	e.lc.Terraform.Admins = slices.Clone(e.spec.Operators)
+}
+
+// newToInstallation reports a person the installation's own outputs hold no grant
+// for. Outputs that could not be read tell nobody apart, so nobody is new.
+func (e *initEngine) newToInstallation(member string) bool {
+	if e.accessInstalled == nil || e.accessInstalled.Launchers == nil {
+		return false
+	}
+	return !slices.ContainsFunc(slices.Concat(e.accessInstalled.Launchers, e.accessInstalled.Operators), func(m string) bool {
+		return canonicalMember(m) == canonicalMember(member)
+	})
+}
+
+// signInServes reports whether people can sign in through the public service, so
+// that a new one needs no cloud access. It is asked once a run, or a service this run
+// deploys would take back a grant its earlier apply made. No answer is no yes: the
+// grant is made, and the reason said.
+func (e *initEngine) signInServes(ctx context.Context) bool {
+	if e.signIn == nil {
+		public, err := mobileServicePublic(ctx, e.lc)
+		if err != nil {
+			e.r.warn(oneLineCLI(accessSignInUnread + err.Error()))
+		}
+		e.signIn = &public
+	}
+	return *e.signIn
 }
 
 // carriedMembers is the `group:`, `domain:` and `serviceAccount:` members of the
@@ -1333,7 +1369,7 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 			return nil, nil, false, err
 		}
 	}
-	e.deriveAccess(node)
+	e.deriveAccess(ctx, node)
 	if e.r.accessHeldRead || e.r.accessHeldUnreadable {
 		// The announcement is taken again with the lists (announceHeld): a member
 		// this read finds raised in the node is the same grant nobody here made,
@@ -1350,6 +1386,13 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 // the other door on those keys — fugaro user add and rm — writes this machine's
 // file alone, and a change written there is exactly what this sentence is about.
 const accessDropped = "the roster lacks %s as %s, so they lose that role; if they should keep it, name the whole list (--operator/--admin)"
+
+// accessSignsIn is an operator who gets no cloud access of their own.
+const accessSignsIn = "no cloud access for %s: they use fugaro login, and fugaro invite sends the link"
+
+// accessSignInUnread is a run that gave a new operator cloud access for want of an
+// answer.
+const accessSignInUnread = "new operators get cloud access: who may call the sign-in service could not be read: "
 
 // accessListsRecorded is the one line that says a named list was written, which
 // the installation stage's "unchanged" does not.
