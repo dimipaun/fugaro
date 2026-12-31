@@ -9,6 +9,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime/debug"
 	"slices"
@@ -406,6 +407,85 @@ func TestConfigEnvRetriesAFailedPublish(t *testing.T) {
 			check("the file", readFileString(t, localLayerPath(t)))
 			check("the bucket", rig.bucketText(t))
 		})
+	}
+}
+
+// The change is on the screen once, whatever its level, and again on a repeat
+// that has only the publish left.
+func TestConfigEnvShowsItsChangeOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		line string
+	}{
+		"project":  {[]string{"set", "URL=a"}, `project: env.URL: unset -> "a"`},
+		"template": {[]string{"set", "URL=a", "--template", "svc"}, `template svc: env.URL: unset -> "a"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := configEnvWorld(t, writeOutputLayer)
+			once := func(what string) {
+				t.Helper()
+				out := configEnvOK(t, tc.args...)
+				if strings.Count(out, "URL") != 1 || !strings.Contains(out, tc.line) {
+					t.Errorf("%s does not show %q once:\n%s", what, tc.line, out)
+				}
+				for _, bad := range []string{executableChangesBanner, "sha256", "recorded the"} {
+					if strings.Contains(out, bad) {
+						t.Errorf("%s prints %q:\n%s", what, bad, out)
+					}
+				}
+			}
+			once("the write")
+			// The state a failed publish leaves: the file ahead of the bucket.
+			recordLayer(t, readFileString(t, localLayerPath(t)), strconv.FormatInt(rig.moveBucket(t, writeOutputLayer), 10))
+			once("the repeat")
+		})
+	}
+}
+
+func TestConfigEnvShowsAHandEditItPublishes(t *testing.T) {
+	configEnvWorld(t, writeOutputLayer)
+	path := localLayerPath(t)
+	if err := os.WriteFile(path, []byte(readFileString(t, path)+"governance: { max_subagents: 99 }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	configEnvHas(t, "the screen", configEnvOK(t, "set", "URL=a"), "+ governance: { max_subagents: 99 }")
+}
+
+// A failed copy is not a change that is not live, and the command it names
+// writes the copy.
+func TestConfigEnvNamesTheCommandThatRedoesACopy(t *testing.T) {
+	// A file bucket: `config publish` opens its own, which layerOnGCS does not stand in for.
+	r := writeOutputWorld(t)
+	noAgentSession(t)
+	read := func(key string) string {
+		t.Helper()
+		return readFileString(t, filepath.Join(r.runs, key))
+	}
+	var key string
+	old := layerCopyWriteRace
+	t.Cleanup(func() { layerCopyWriteRace = old })
+	layerCopyWriteRace = func(ctx context.Context, b *blobx.Bucket, k string) {
+		// Another publisher's copy lands first, so this one is refused.
+		key = k
+		if err := b.Put(ctx, k, []byte("stale"), "application/yaml"); err != nil {
+			t.Error(err)
+		}
+	}
+	out, err := configEnvRun(t, "set", "URL=a")
+	layerCopyWriteRace = old
+	if want := "layer.env is published, but a repository's copy is not written: run `fugaro config publish`"; err == nil || ErrorText(err) != want {
+		t.Fatalf("the command ends on %v, want %q\n%s", err, want, out)
+	}
+	configEnvHas(t, "the bucket", read(config.ReposKey), "URL: a")
+	if got := read(key); got != "stale" {
+		t.Fatalf("the copy did not fail:\n%s", got)
+	}
+
+	if out, errOut, err := execute(t, "config", "publish"); err != nil {
+		t.Fatalf("config publish: %v\n%s%s", err, out, errOut)
+	}
+	if got := read(key); got != read(config.ReposKey) {
+		t.Errorf("the named command left the copy as:\n%s", got)
 	}
 }
 
