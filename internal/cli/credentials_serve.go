@@ -861,21 +861,10 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// NewServer refuses a service that cannot write one, because a service
 		// that cannot grant a run its credentials has no purpose at all.
 		Slips: &creds.RTDBStore{DB: db},
-		// The workflow-secrets record (B3.1, B3.2): a record an earlier
-		// `fugaro update` wrote for each repository's jobs, read over the same
-		// client and therefore the same service identity. The route serves a
-		// call from the repository's own `fugaro.yaml` (UO7, D3459) and falls
-		// back to this record while the door D2313 keeps is open or when the
-		// code host cannot be reached, so a deployment that wired nothing here
-		// would refuse every fallback call rather than answer an empty value —
-		// which is why the reader is wired with the route's own field and not
-		// left to the database the other routes write through.
-		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: db},
 		// The project record (IS3, D3328, D3333): which repositories may fetch
-		// a project-shared workflow secret by name. It is the fence a
-		// version-2 call and a build's read of a `fugaro_p_` container are
-		// admitted by, read over the same client and the same service identity
-		// as the record above.
+		// a project-shared workflow secret by name. It is the fence every
+		// workflow-secrets call is admitted by, read over the same client and
+		// therefore the same service identity.
 		ProjectSecrets: credsvc.RTDBProjectSecrets{DB: db},
 		// The code host a repository's own fugaro.yaml is read through (UO7,
 		// D3459): the workflow-secrets route and a repository build's secret

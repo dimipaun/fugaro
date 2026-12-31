@@ -434,19 +434,6 @@ type Config struct {
 	// review job signs nothing and is a service this build starts.
 	// *rtdb.Client is one.
 	Signs SignMarks
-	// WorkflowSecrets reads the record `fugaro update` writes for a
-	// repository's jobs (B3.1, B3.2): the workflow-secrets route serves a call
-	// out of it and out of nothing else, so a service with no reader serves no
-	// workflow secret at all (the route refuses rather than answering an empty
-	// value) and *RTDBWorkflowSecrets is the implementation a deployment wires
-	// (internal/cli/credentials_serve.go).
-	//
-	// It may be nil, and nil is the state of an installation whose database
-	// client is not wired for this node: the route refuses, which is why this
-	// is not required at construction the way Slips is — an installation that
-	// predates this release has no record to read and is a service this build
-	// still starts.
-	WorkflowSecrets WorkflowSecretRecords
 	// ProjectSecrets reads the project record that says which repositories may
 	// fetch a project-shared workflow secret by name (IS3, D3328, D3333): a
 	// version-2 workflow-secrets call and a build's read of a `fugaro_p_`
@@ -460,11 +447,8 @@ type Config struct {
 	// through the code host, which is where a workflow's `secrets:` are
 	// declared (UO7, D3459): the workflow-secrets route and a repository
 	// build's secret read both resolve the names they serve out of it, with the
-	// credentials the bundle already holds. It may be nil, and nil is the state
-	// of a deployment that reads no file: the routes then serve from the record
-	// exactly as they did before this reader existed, which is why this is not
-	// required at construction — a repository whose own root was never
-	// re-applied with the switch on keeps its record and its mounts (G9).
+	// credentials the bundle already holds. It may be nil, and nil is a
+	// service that answers no call by variable: the route refuses.
 	// *repoFiles, built by NewRepoFiles, is the implementation a deployment
 	// wires (internal/cli/credentials_serve.go).
 	RepoFiles RepoFileReader
@@ -1542,10 +1526,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// credential and was chosen at no tier, and the one gate its own class
 		// needs — that the caller IS a per-repository job of a workflow — is the
 		// route's own (workflowsecrets.go), because it is a fact about the
-		// ACCOUNT the pairing has just resolved. What it reads is the record
-		// `fugaro update` wrote for the caller's repository and the one
-		// container that record names, and nothing a caller sends can reach
-		// either beyond the variable's name.
+		// ACCOUNT the pairing has just resolved. What it reads is the project
+		// record and the one container a name it admits builds, and nothing a
+		// caller sends can reach either beyond that name or its variable.
 		s.workflowSecrets(ctx, w, r, id, s.jobRow(id, canonical))
 		return
 	}

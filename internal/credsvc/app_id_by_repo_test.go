@@ -52,7 +52,6 @@ func TestMintWithNoAppIDUsesTheProjectsRecord(t *testing.T) {
 func TestWorkflowSecretsWithNoAppIDUseTheProjectsRecord(t *testing.T) {
 	setup := func(t *testing.T, extra ...func(*svc, *Config)) *workflowFixture {
 		f := newWorkflowSvc(t, extra...)
-		f.files.unreachable = false
 		f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testWorkflowEnv, testSharedName)}
 		return f
 	}
