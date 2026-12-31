@@ -622,6 +622,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro workspace user grant":        {args: []string{"someone@example.com", "acme", "viewer"}},
 	"fugaro workspace user revoke":       {args: []string{"someone@example.com", "acme", "viewer"}},
 	"fugaro workspace user rm":           {args: []string{"someone@example.com", "--workspace", "ws"}},
+
+	"fugaro user onboarding-instructions": {args: []string{"someone@example.com"}},
 }
 
 // closedStdinNoFixture is the other half of the classification, and the reason

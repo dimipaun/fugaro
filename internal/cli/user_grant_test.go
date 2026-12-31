@@ -122,6 +122,41 @@ func userPairWait(t *testing.T, stamped <-chan struct{}, release func(), done <-
 	}
 }
 
+// TestGrantPointsToTheInstructions: a grant that gives cloud access names the
+// two next commands, and no other grant names the instructions.
+func TestGrantPointsToTheInstructions(t *testing.T) {
+	const me, added = "user:root@example.com", "user:new@example.com"
+	grant := func(t *testing.T, role, scope string, more ...string) string {
+		t.Helper()
+		stubSelfCommand(t)
+		userPairRig(t, userPairLists{}, userStored(t, me, accesslib.RoleAdmin, "project"))
+		userPairAs(t, me)
+		out, errOut, err := userCommand(t, append([]string{"grant", added, "--role", role, "--scope", scope}, more...)...)
+		if err != nil {
+			t.Fatalf("%v\n%s%s", err, out, errOut)
+		}
+		return out
+	}
+	for role, phrase := range map[string]string{"operator": "an operator", "admin": "an admin"} {
+		for _, words := range []string{"", " --project " + initProjectName} {
+			t.Run(role+words, func(t *testing.T) {
+				want := "new@example.com is now " + phrase + " of " + initProjectName + ".\nNext:\n  fugaro update" + words +
+					"\n  fugaro user onboarding-instructions new@example.com" + words + "\n"
+				if out := grant(t, role, "project", strings.Fields(words)...); out != want {
+					t.Errorf("got:\n%swant:\n%s", out, want)
+				}
+			})
+		}
+	}
+	for role, scope := range map[string]string{"viewer": "project", "operator": "github/acme/*", "admin": "all-repos"} {
+		t.Run(role+" at "+scope, func(t *testing.T) {
+			if out := grant(t, role, scope); strings.Contains(out, "onboarding-instructions") {
+				t.Errorf("these steps would fail for them:\n%s", out)
+			}
+		})
+	}
+}
+
 // TestGrantMustBeSubsetOfGrantorScope is RS5's red step at the command level: a
 // grant is a subset of the grantor's own scope at that role or higher (F17.1),
 // so a repository admin holding github/acme/api cannot grant github/acme/*
@@ -428,8 +463,8 @@ func TestSelfDemotionObeysLastAdminRule(t *testing.T) {
 		if err != nil {
 			t.Fatalf("a demotion beside another project admin was refused: %v\n%s", err, all)
 		}
-		if !strings.Contains(all, `now holds operator at "project"`) {
-			t.Errorf("the demotion does not print the stored canonical scope:\n%s", all)
+		if !strings.Contains(all, "is now an operator of "+initProjectName+".") {
+			t.Errorf("the demotion does not say what was stored:\n%s", all)
 		}
 		want := []string{me + " (operator) at project", second + " (admin) at project"}
 		if got := userNodeLines(t, db); !slices.Equal(got, want) {

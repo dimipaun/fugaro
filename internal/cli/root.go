@@ -489,6 +489,8 @@ var managedExemptCommands = map[string]string{
 	"workspace show":             "it only reads: one workspace from this machine's own files",
 	"workspace unshare":          "it writes the workspace owner's own project config, and nothing in the project",
 	"workspace user ls":          "it only reads: the workspace's members and the grants they hold",
+
+	"user onboarding-instructions": "it only reads: the setup steps for a new operator, and whether their role works yet",
 }
 
 // annotateManaged applies the classification to the tree as cobra annotations:

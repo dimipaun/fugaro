@@ -404,6 +404,8 @@ var exemptAnswers = map[string]string{
 	"routing add":                "writes one new entry of the routing table, and prints the entry it wrote",
 	"routing set":                "writes one entry of this machine's project config's routing table, and prints the entry it wrote",
 	"routing rm":                 "removes one entry from this machine's project config's routing table, and prints what it dropped",
+
+	"user onboarding-instructions": "prints the setup steps to paste to a new operator, which is the whole answer",
 }
 
 // noLogCommands never open an invocation log: each prints a secret, runs in a

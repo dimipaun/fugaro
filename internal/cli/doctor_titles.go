@@ -70,7 +70,7 @@ var doctorShorts = map[string]doctorShort{
 	"policy-rules-skew": {"the deployed budget rules are older than the generation this Fugaro deploys.", ""},
 	"policy-vs-jobs":    {"the jobs run an image older than this Fugaro, so they do not read a published policy.", ""},
 	holdCheckID:         {"new runs are on hold.", ""},
-	"installation":      {"no Fugaro installation is configured.", "run `fugaro project join <gcp-project>`, or `fugaro setup` for a new project"},
+	"installation":      {"no Fugaro installation is configured; join one with `fugaro project join`.", "run `fugaro setup`"},
 	"fugaro-yaml":       {"this checkout's fugaro.yaml is not valid.", "run `fugaro validate`"},
 	"gcp-project-line":  {"this checkout's fugaro.yaml has no gcp_project: line, so a run cannot tell its project.", ""},
 	// The node is newer than this binary: the release that understands it is not

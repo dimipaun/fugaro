@@ -228,7 +228,7 @@ One task: a unit that serves nothing, or a daemon nothing installs, is no use al
 - `func routingNamesLauncherPool(ctx context.Context, lc *localcfg.Config) (named, known bool)`: `ownPublishedPolicy`'s routing, else `lc.ModelRouting`; `known` is false where neither holds a table or the read failed.
 
 - [ ] **Step 1: Write the failing tests**, on `userPairRig`:
-  - `TestOnboardingTextIsTheSpecs`: `OnboardingText("new@example.com", "acme", "acme-fugaro", true)` equals the spec's block from `Fugaro setup` on, byte for byte. With `false`, step 6 is `fugaro watch` and no `accounts add` appears.
+  - `TestOnboardingTextIsTheSpecs`: `OnboardingText("new@example.com", "acme", "acme-fugaro", true)` equals the spec's block from `Fugaro setup` on, byte for byte. With `false`, step 7 is `fugaro watch` and no `accounts add` appears.
   - `TestOnboardingReadiness`: one row per line of the spec's readiness table, asserting exit, stdout and stderr. Every refusal has an empty stdout. Policies come from `SetBucketPolicy` and `RefuseBucketPolicy`.
   - `TestOnboardingTokenStep`: a chain with the launcher's pool prints it; without one it does not; unreadable routing prints it, with a note on stderr.
   - `TestOnboardingStdoutIsTheMessageAlone`: stdout is exactly `OnboardingText(...)`; `Send these instructions to` and the update note are on stderr.
@@ -236,7 +236,7 @@ One task: a unit that serves nothing, or a daemon nothing installs, is no use al
   - `TestOnboardingTextNamesOnlyRealCommandsAndFlags` in `plugin/`: every `fugaro` command passes `checkCommand`; it finds `project join`, `accounts add` and `watch`, so a parser that finds nothing fails.
 - [ ] **Step 2: Run** `go test ./internal/cli/ -run TestOnboarding -count=1` and `go test ./plugin/ -run TestOnboarding -count=1`. Expected: FAIL to compile.
 - [ ] **Step 3: Implement.** `addCloudFlags`, `selectProject`, `userLocalConfig`, `userPairMember`. The role comes from `accesslib.Read`; with no Firebase budget, from `terraform.operators` and `terraform.admins`. A project-scoped operator or admin passes. A runs bucket whose name is not `fugaro-runs-<gcp>` is refused before any read. The install line is `userInstallLine`. Messages, stderr:
-  - no role: `new@example.com has no role in acme: run fugaro user grant new@example.com --role operator --scope project`
+  - no role: `new@example.com has no role in acme: run fugaro user grant user:new@example.com --role operator --scope project`
   - not ready: `new@example.com has no access yet: run fugaro update before you send this`
   - unreadable: `could not check whether new@example.com has access yet: run fugaro update first if you just granted the role`
   - viewer or repository scope: `new@example.com's role gives no cloud access yet, so these steps would fail: only a project-wide operator or admin has it`

@@ -13158,6 +13158,7 @@ Subcommands:
 - `fugaro user grant` -- Give a person a role at a scope
 - `fugaro user ls` -- List the installation's grants, and the role held in a repository
 - `fugaro user offboard` -- Take a member off the installation: their roster grants, and the secrets they stored
+- `fugaro user onboarding-instructions` -- Print the setup steps to send to a new operator or admin
 - `fugaro user revoke` -- Take a role and scope pair away from a person
 - `fugaro user rm` -- Remove a person from the installation's operators or admins
 
@@ -13181,9 +13182,8 @@ that differs and the command that settles it (fugaro update).
 With a Firebase budget, updates read the roster instead of these lists: use
 fugaro user grant and fugaro user revoke there.
 
-Where these lists decide, it prints an invite naming the project, the install line and the fact that the
-repository's fugaro.yaml names the project, to paste wherever the person will
-read it: no email is sent.
+Where these lists decide, it names the next steps: fugaro update, then fugaro
+user onboarding-instructions, which prints what to send the person.
 
 Run it in your own terminal, with your own credentials. A coding agent's
 session is refused.
@@ -13365,6 +13365,38 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for offboard |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro user onboarding-instructions`
+
+Print the setup steps to send to a new operator or admin
+
+Print the steps a new operator or admin follows on their own machine, ready to
+paste into a message: the installs, the Google sign-in, fugaro project join and,
+where runs use each person's own pool, their Claude token. MEMBER is an address,
+with or without user: in front.
+
+Only the message goes to stdout; notes for you go to stderr. It refuses a person
+whose role gives no cloud access, because the steps would fail for them, and says
+when fugaro update has to run first.
+
+It only reads and sends nothing, so an agent's session may run it. It needs this
+machine's own project config, as fugaro user grant does.
+
+Usage: `fugaro user onboarding-instructions MEMBER`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for onboarding-instructions |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 

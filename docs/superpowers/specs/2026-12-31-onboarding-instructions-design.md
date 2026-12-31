@@ -97,22 +97,26 @@ Fugaro setup
 
 1. Install the Fugaro CLI:
    brew install dimipaun/tap/fugaro
+   If Homebrew isn't installed: https://brew.sh
 2. Check that you have the gcloud CLI:
    gcloud version
    If it isn't installed: https://cloud.google.com/sdk/docs/install
-3. Sign in to Google as new@example.com:
+3. Check that you have Claude Code:
+   claude --version
+   If it isn't installed: https://code.claude.com/docs/en/setup
+4. Sign in to Google as new@example.com:
    gcloud auth application-default login
-4. Join the project. This also installs the Claude Code plugin and your orchestrator:
+5. Join the project. This also installs the Claude Code plugin and your orchestrator:
    fugaro project join acme-fugaro
-5. Load the plugin in Claude Code sessions that are already open:
+6. Load the plugin in Claude Code sessions that are already open:
    /reload-plugins
-6. Store your Claude token:
+7. Store your Claude token:
    fugaro accounts add my-claude-token --claude --project acme
-7. Check that it works:
-   fugaro watch
+8. Check that it works:
+   fugaro watch --project acme
 ```
 
-- Step 6 appears only where the project's routing names the launcher's own pool. If the routing cannot be read, it appears, with a note to the admin on stderr.
+- Step 7 appears only where the project's routing names the launcher's own pool. If the routing cannot be read, it appears, with a note to the admin on stderr.
 - Only the message goes to stdout. The first line above and every note for the admin go to stderr, so a pipe carries the message alone.
 - The admin running the command needs a local config, as `user grant` does. An agent's session may run it: it only reads.
 
