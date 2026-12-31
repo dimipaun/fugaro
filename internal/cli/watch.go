@@ -326,7 +326,7 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	// the job and without the triple.
 	index := newProjectJobIndex(ctx, db)
 	if o.once {
-		rows, finished, facts, note := fetchQueuedOnce(ctx, lc, o.repo, index)
+		rows, finished, facts, note := fetchQueuedOnce(ctx, lc, o.repo, nil, index)
 		d.Queued = func() ([]watch.QueuedRun, []watch.FinishedRun, string) { return rows, finished, note }
 		d.Facts = func() watch.Facts { return facts }
 		// One snapshot: the paused subtree is read here and joined to the
@@ -349,7 +349,7 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 		return watchOnce(ctx, d, o)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	qsrc := startQueuedSource(ctx, lc, o.repo, index)
+	qsrc := startQueuedSource(ctx, lc, o.repo, nil, false, index)
 	defer qsrc.Wait() // never return while its goroutine might still be running
 	defer cancel()    // runs before Wait (LIFO): cancellation always precedes the wait
 	d.Queued, d.Facts = qsrc.Get, qsrc.Facts

@@ -297,7 +297,7 @@ func TestQueuedSourceQuitWhileOpenBlocked(t *testing.T) {
 				return nil, errors.New("too late")
 			}
 			ctx, cancel := context.WithCancel(context.Background())
-			qs := runQueuedSource(ctx, sc)
+			qs := runQueuedSource(ctx, sc, false)
 			<-started
 			cancel()
 			done := make(chan struct{})
@@ -706,5 +706,147 @@ func TestFinishedTitleClipsAt80Runes(t *testing.T) {
 	got := runTitle(&task.Spec{Task: long})
 	if got != long[:80] {
 		t.Fatalf("title = %q (%d runes), want the first 80", got, len([]rune(got)))
+	}
+}
+
+// putTaskBy writes slug/run's task.json as by launched it.
+func putTaskBy(t *testing.T, put func(key string, data []byte), slug, run, by string) {
+	t.Helper()
+	put("runs/"+slug+"/"+run+"/task.json", []byte(`{"version":1,"run_id":"`+run+`","repo":"acme/app","ref":"main","task":"do it","overrides":{},"requested_by":"`+by+`"}`))
+}
+
+// mineScanner is a scanner over one repository of an in-memory bucket, for
+// sam@example.com, counting the runs it reads.
+func mineScanner(t *testing.T) (sc *queuedScanner, put func(string, []byte), reads *atomic.Int32) {
+	t.Helper()
+	b := memblob.OpenBucket(nil)
+	t.Cleanup(func() { b.Close() })
+	put = func(key string, data []byte) {
+		if err := b.WriteAll(context.Background(), key, data, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads = new(atomic.Int32)
+	sc = openedScanner(b)
+	sc.mine = []string{"sam@example.com"}
+	sc.slugs = func(context.Context, *cloudEnv) ([]string, error) { return []string{"acme-a"}, nil }
+	sc.readRun = func(ctx context.Context, env *cloudEnv, slug, id string, w scanWindow, now time.Time) (scanResult, error) {
+		reads.Add(1)
+		return scanRun(ctx, env, slug, id, w, now)
+	}
+	return sc, put, reads
+}
+
+func mintedAgo(d time.Duration, suffix string) string {
+	return time.Now().UTC().Add(-d).Format("20060102-150405") + "-" + suffix
+}
+
+// TestScanStopsAtAnotherPersonsTask: nothing after another person's task.json
+// is read — their corrupt launch.json would be a note — and a later scan does
+// not read the run at all. The person's own run is read each time.
+func TestScanStopsAtAnotherPersonsTask(t *testing.T) {
+	sc, put, reads := mineScanner(t)
+	alex, sam := mintedAgo(time.Minute, "aaaa"), mintedAgo(time.Minute, "bbbb")
+	putTaskBy(t, put, "acme-a", alex, "alex@example.com")
+	put("runs/acme-a/"+alex+"/launch.json", []byte("{not json"))
+	putQueued(t, put, "acme-a", sam, time.Now().Add(-time.Minute))
+	putTaskBy(t, put, "acme-a", sam, "Sam@example.com")
+
+	for scan, want := range []int32{2, 3} {
+		queued, finished, note, err := sc.scan(t.Context())
+		if err != nil || note != "" {
+			t.Fatalf("scan %d: %v, note %q", scan, err, note)
+		}
+		if got := queuedRunIDs(queued); !slices.Equal(got, []string{"acme-a/" + sam}) || len(finished) != 0 {
+			t.Fatalf("scan %d: queued %v, finished %v", scan, got, finished)
+		}
+		if got := reads.Load(); got != want {
+			t.Fatalf("scan %d: %d reads in all, want %d", scan, got, want)
+		}
+	}
+}
+
+// TestScanReadsATaskThatNamesNobody: a run nobody is named on, by its task or
+// for want of a readable one, reads the same for a person as for everyone.
+func TestScanReadsATaskThatNamesNobody(t *testing.T) {
+	sc, put, _ := mineScanner(t)
+	anon, corrupt, absent := mintedAgo(time.Minute, "aaaa"), mintedAgo(time.Minute, "bbbb"), mintedAgo(time.Minute, "cccc")
+	putQueued(t, put, "acme-a", anon, time.Now().Add(-time.Minute))
+	putQueued(t, put, "acme-a", corrupt, time.Now().Add(-time.Minute))
+	put("runs/acme-a/"+corrupt+"/task.json", []byte("{not json"))
+	launch := `{"version":1,"run_id":"` + absent + `","backend":"cloud-run","job":"j","execution":"e","launched_at":"` + time.Now().UTC().Format(time.RFC3339) + `"}`
+	put("runs/acme-a/"+absent+"/launch.json", []byte(launch))
+
+	mine, _, mineNote, err := sc.scan(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.mine = nil
+	all, _, allNote, err := sc.scan(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) == 0 || !slices.Equal(queuedRunIDs(mine), queuedRunIDs(all)) || mineNote != allNote {
+		t.Fatalf("mine %v (%q), everyone %v (%q)", queuedRunIDs(mine), mineNote, queuedRunIDs(all), allNote)
+	}
+}
+
+func TestScanEveryoneReadsWhatWasSkipped(t *testing.T) {
+	sc, put, _ := mineScanner(t)
+	alex := mintedAgo(time.Hour, "aaaa")
+	putFinished(t, put, "acme-a", alex, "succeeded", time.Now().Add(-45*time.Minute))
+	putTaskBy(t, put, "acme-a", alex, "alex@example.com")
+	if _, finished, _, err := sc.scan(t.Context()); err != nil || len(finished) != 0 {
+		t.Fatalf("a mine scan returned %v (%v)", finished, err)
+	}
+	sc.mine = nil
+	_, finished, _, err := sc.scan(t.Context())
+	if err != nil || len(finished) != 1 || finished[0].Run != alex || finished[0].RequestedBy != "alex@example.com" {
+		t.Fatalf("an everyone scan returned %+v (%v)", finished, err)
+	}
+}
+
+// TestSetEveryoneLoadsUntilAFullScan: a scan that began as the person's own
+// does not count as everyone's, however late it lands, and the one that does
+// starts at once rather than at the next poll.
+func TestSetEveryoneLoadsUntilAFullScan(t *testing.T) {
+	old := queuedNextPoll
+	queuedNextPoll = func() time.Duration { return time.Hour }
+	t.Cleanup(func() { queuedNextPoll = old })
+
+	sc, put, _ := mineScanner(t)
+	alex := mintedAgo(time.Minute, "aaaa")
+	putQueued(t, put, "acme-a", alex, time.Now().Add(-time.Minute))
+	putTaskBy(t, put, "acme-a", alex, "alex@example.com")
+	started, release := make(chan struct{}, 2), make(chan struct{})
+	slugs := sc.slugs
+	sc.slugs = func(ctx context.Context, env *cloudEnv) ([]string, error) {
+		started <- struct{}{}
+		<-release
+		return slugs(ctx, env)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	qs := runQueuedSource(ctx, sc, false)
+	defer qs.Wait()
+	defer cancel()
+
+	<-started
+	if qs.Loading() {
+		t.Fatal("loading before everyone was asked for")
+	}
+	qs.SetEveryone(true)
+	release <- struct{}{} // the person's own scan lands
+	<-started             // the full one has begun
+	if !qs.Loading() {
+		t.Fatal("the person's own scan was taken for everyone's")
+	}
+	release <- struct{}{}
+	for deadline := time.Now().Add(10 * time.Second); qs.Loading(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("still loading after a full scan")
+		}
+	}
+	if rows, _, _ := qs.Get(); len(rows) != 1 {
+		t.Fatalf("rows = %+v, want alex's", rows)
 	}
 }
