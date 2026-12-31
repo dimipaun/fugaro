@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"slices"
@@ -27,16 +28,25 @@ func TestWatchNames(t *testing.T) {
 	lc := &localcfg.Config{User: "sam@example.com"}
 
 	authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { return "sam@corp.example", nil }
-	if got := watchNames(t.Context(), lc); !slices.Equal(got, []string{"sam@example.com", "sam@corp.example"}) {
-		t.Fatalf("names = %v", got)
+	if got, unread := watchNames(t.Context(), lc); unread || !slices.Equal(got, []string{"sam@example.com", "sam@corp.example"}) {
+		t.Fatalf("names = %v, unread %v", got, unread)
+	}
+	for err, want := range map[error]bool{errors.New("offline"): true, errServiceAccount: false} {
+		authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { return "", err }
+		if _, unread := watchNames(t.Context(), lc); unread != want {
+			t.Errorf("%v: unread = %v, want %v", err, unread, want)
+		}
 	}
 
 	release := make(chan struct{})
 	defer close(release)
 	authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { <-release; return "late@example.com", nil }
 	watchLoginWait = 10 * time.Millisecond
-	if got := watchNames(t.Context(), lc); !slices.Equal(got, []string{"sam@example.com"}) {
-		t.Fatalf("names = %v, want the local one alone", got)
+	if got, unread := watchNames(t.Context(), lc); !unread || !slices.Equal(got, []string{"sam@example.com"}) {
+		t.Fatalf("names = %v, unread %v, want the local one alone and the login unread", got, unread)
+	}
+	if v := (&watchOptions{}).viewer(t.Context(), lc); !v.LoginUnread {
+		t.Error("the viewer does not say the login was not read")
 	}
 }
 
