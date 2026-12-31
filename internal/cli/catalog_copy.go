@@ -202,7 +202,7 @@ func refuseMixedCatalogCopy(e config.Entry, src catalog.Resolved, definition []b
 }
 
 // writeCatalogObject puts data at key unless the object already holds it:
-// layer_copy.go's read-compare-write rule, for every object a catalog copy
+// the read-compare-write rule, for every object a catalog copy
 // stages. max is the ceiling a caller reads the object back with, so an object
 // over it is treated as one this call did not write — the arm that replaces it
 // without a generation to condition on, because there is nothing to read.

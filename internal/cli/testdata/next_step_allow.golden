@@ -42,7 +42,6 @@ apply.go	Run fugaro update
 catalog_copy.go	run fugaro image build
 config_env.go	run fugaro update
 config_env.go	then fugaro config publish
-config_publish.go	run fugaro config publish
 config_publish.go	run fugaro update
 config_rollback.go	run fugaro update
 config_show.go	with fugaro config publish
@@ -75,7 +74,6 @@ doctor_render.go	Run fugaro update
 doctor_render.go	run fugaro update
 doctor_render.go	then fugaro update
 doctor_routing.go	run fugaro update
-doctor_titles.go	run fugaro config publish
 doctor_titles.go	run fugaro project policy publish
 doctor_titles.go	run fugaro update
 doctor_workspace.go	fugaro update deploys it
@@ -136,7 +134,6 @@ issue_mine.go	run fugaro update
 launch_budget.go	run cannot use. Nothing is launched: run fugaro update
 launch_budget.go	run fugaro update
 launch_identity.go	run fugaro update
-layer_copy.go	run fugaro update
 mailbox.go	run fugaro update
 mobile_switch.go	run fugaro project policy publish
 mobile_switch.go	run fugaro update

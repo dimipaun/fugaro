@@ -265,8 +265,7 @@ func TestPublishRefusesAClaimForAnUndefinedProvider(t *testing.T) {
 }
 
 // A launcher's publish is refused with the admin-role text before any
-// write (stand-in for bucket-iam plan Task 6's own test on operator_write.go,
-// not yet merged; see operatorWriteErr in layer_copy.go).
+// write (operatorWriteErr).
 func TestPublishLayerRefusedAsLauncher(t *testing.T) {
 	ctx := context.Background()
 	fake := gcpfake.NewGCS(t)
