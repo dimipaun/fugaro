@@ -66,16 +66,16 @@ func unitStepNoPerson(door unitDoor) string {
 	return "the login unit is written by a run you are watching at your own terminal: this one has nobody at it, so nothing is written (" + by + ")"
 }
 
-func (s *orchestratorUnitStage) Check(context.Context) (initflow.Status, error) {
-	_, st, err := unitStepRead(s.e, unitDoorSetup)
+func (s *orchestratorUnitStage) Check(ctx context.Context) (initflow.Status, error) {
+	_, st, err := unitStepRead(ctx, s.e, unitDoorSetup)
 	return st, err
 }
 
 // Plan has nothing of its own to add: the read is the plan — whether there is a
 // unit, whether it is this release's, and where it goes — and the loop prints
 // the check's line as the stage's detail.
-func (s *orchestratorUnitStage) Plan(context.Context, initflow.Env) (initflow.Plan, error) {
-	_, st, err := unitStepRead(s.e, unitDoorSetup)
+func (s *orchestratorUnitStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
+	_, st, err := unitStepRead(ctx, s.e, unitDoorSetup)
 	if err != nil {
 		return initflow.Plan{}, err
 	}
@@ -83,7 +83,7 @@ func (s *orchestratorUnitStage) Plan(context.Context, initflow.Env) (initflow.Pl
 }
 
 func (s *orchestratorUnitStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
-	u, st, err := unitStepRead(s.e, unitDoorSetup)
+	u, st, err := unitStepRead(ctx, s.e, unitDoorSetup)
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
@@ -275,7 +275,7 @@ const (
 // `setup` door keeps both writes whatever build it is: the person is at a
 // terminal, the plan line names the path, and the run they confirmed is the run
 // that asked for the unit.
-func unitStepRead(e *initEngine, door unitDoor) (service.Unit, initflow.Status, error) {
+func unitStepRead(ctx context.Context, e *initEngine, door unitDoor) (service.Unit, initflow.Status, error) {
 	u, err := orchestratorUnit()
 	if err != nil {
 		var un *service.UnsupportedError
@@ -299,7 +299,7 @@ func unitStepRead(e *initEngine, door unitDoor) (service.Unit, initflow.Status, 
 				return u, initflow.Status{State: initflow.Skipped, Detail: unitStepLeavesNoUnit(u, binary)}, nil
 			}
 		}
-		return u, unitStepTodo(e, door, true, unitStepInstallDetail(u)), nil
+		return u, unitStepLoadable(ctx, unitStepTodo(e, door, true, unitStepInstallDetail(u))), nil
 	case was == u.Text:
 		// The file is right; the config may still not be. Which projects of this
 		// machine the daemon serves is the second half of this step and a write
@@ -313,7 +313,7 @@ func unitStepRead(e *initEngine, door unitDoor) (service.Unit, initflow.Status, 
 		// none would leave a step the run could never have applied — and the
 		// person's own next terminal update is the one that opts the project in.
 		if optInMissing(e.path) && initflow.PersonAtTheTerminal(e.r.conditions()) {
-			return u, initflow.Status{State: initflow.Todo, Detail: unitStepOptInDetail(u)}, nil
+			return u, unitStepLoadable(ctx, initflow.Status{State: initflow.Todo, Detail: unitStepOptInDetail(u)}), nil
 		}
 		return u, initflow.Status{State: initflow.Done, Detail: "No changes: the login unit at " + safetext.Field(u.Path) +
 			" is this release's template"}, nil
@@ -469,6 +469,33 @@ func unitStepTodo(e *initEngine, door unitDoor, needsPerson bool, detail string)
 		return initflow.Status{State: initflow.Skipped, Detail: unitStepNoPerson(door)}
 	}
 	return initflow.Status{State: initflow.Todo, Detail: detail}
+}
+
+// unitStepLoadable is st, or a skip where this login has no service manager:
+// a first unit there would be a file nothing reads. A re-render never comes
+// here, so an installed unit's failure stays one.
+func unitStepLoadable(ctx context.Context, st initflow.Status) initflow.Status {
+	if st.State != initflow.Todo {
+		return st
+	}
+	if why := unitAbsentDetail(ctx); why != "" {
+		return initflow.Status{State: initflow.Skipped, Detail: why}
+	}
+	return st
+}
+
+// unitAbsentDetail is the one line for a login with no service manager, "" for
+// any other: why, and what runs the queue instead.
+func unitAbsentDetail(ctx context.Context) string {
+	m, err := orchestratorService()
+	if err != nil {
+		return "" // the write reports it
+	}
+	why := m.Absent(ctx)
+	if why == "" {
+		return ""
+	}
+	return why + ": run `" + selfCommand() + " orchestrator run` to drive the queue"
 }
 
 // verifyUnitOnDisk is the loop's read-back after either door's write: the file

@@ -273,6 +273,42 @@ func TestUpdateWithoutServiceManagerStillSucceeds(t *testing.T) {
 	}
 }
 
+// A Linux login with no user session is the same answer, and the opt-in waits
+// for a manager with it.
+func TestUpdateWithoutAUserSessionStillSucceeds(t *testing.T) {
+	for name, onDisk := range map[string]bool{"no unit": false, "a unit never loaded": true} {
+		t.Run(name, func(t *testing.T) {
+			unitHome(t)
+			f := fakeUnitService(t)
+			f.absent = "this login has no systemd user session"
+			typed(t)
+			releaseUpdate(t)
+			e, _ := updateUnitEngine(t, &initOptions{})
+			e.path = filepath.Join(t.TempDir(), "aurora.yaml")
+			config := "version: 3\nname: aurora\ngcp_project: aurora-prod\nregion: us-east5\nruns_bucket: aurora-runs\n"
+			if err := os.WriteFile(e.path, []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if onDisk {
+				unitFileAt(t, currentUnit(t).Text, time.Now())
+			}
+			res, _ := runUnitStage(t, e, newUpdateUnitStage(e))
+			if got := stateOf(res, initflow.Unit); got != initflow.Skipped {
+				t.Fatalf("the step is %s, want skipped: %+v", got, res.Stages)
+			}
+			if d := res.Stages[0].Detail; !strings.Contains(d, f.absent) || !strings.Contains(d, " orchestrator run`") {
+				t.Errorf("the line is %q", d)
+			}
+			if _, err := os.Stat(currentUnit(t).Path); !onDisk && !os.IsNotExist(err) {
+				t.Errorf("a unit was written (stat: %v)", err)
+			}
+			if len(f.reloads) != 0 || len(res.Left) != 0 || readFileString(t, e.path) != config {
+				t.Errorf("reloads %v, left %v, config:\n%s", f.reloads, res.Left, readFileString(t, e.path))
+			}
+		})
+	}
+}
+
 // TestUpdateLeavesACurrentUnitAlone: the text on disk is what this release
 // renders, so there is nothing to write and nothing to reload — a repeated
 // update is quiet, which is what makes the step safe to run on every release.

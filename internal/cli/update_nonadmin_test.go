@@ -7,17 +7,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/versionstamp"
 )
 
 const nonAdmin = "user:me@example.com"
@@ -535,4 +539,84 @@ func TestUpdateFollowsTheSelectedProject(t *testing.T) {
 			t.Errorf("beta's config was written:\n%s", now)
 		}
 	})
+}
+
+// The fence reads the project the update acts on, whichever is set up here.
+func TestUpdateStampIsTheSelectedProjects(t *testing.T) {
+	update := func(o initOptions) initOptions { o.door = updateDoor.name; return o }
+	beta := cloudOptions{project: "beta"}
+	for name, tc := range map[string]struct {
+		o     initOptions
+		newer string
+		fail  bool
+	}{
+		"a newer beta":                  {update(initOptions{}), "beta", false},
+		"a newer aurora":                {update(initOptions{}), initProjectName, true},
+		"a newer aurora, a plan":        {update(initOptions{planOnly: true}), initProjectName, true},
+		"a newer beta, --project":       {update(initOptions{cloud: beta}), "beta", true},
+		"a newer aurora, --project":     {update(initOptions{cloud: beta}), initProjectName, false},
+		"a newer beta, --name":          {update(initOptions{name: "beta"}), "beta", true},
+		"a newer beta, --gcp-project":   {update(initOptions{cloud: cloudOptions{gcpProject: "beta-proj"}}), "beta", true},
+		"a newer aurora, --gcp-project": {update(initOptions{cloud: cloudOptions{gcpProject: "another-proj"}}), initProjectName, false},
+		"a newer beta, setup":           {initOptions{door: setupDoor.name}, "beta", true},
+		"a newer aurora, setup":         {initOptions{door: setupDoor.name}, initProjectName, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, db := nonAdminRig(t)
+			joinedOnly(t, r)
+			stubGoogleToken(t, nil)
+			typed(t)
+			betaDB := gcpfake.NewRTDB(t)
+			f, err := os.OpenFile(writeProject(t, "beta", "beta-proj"), os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(f, "budget:\n  rtdb_url: %s\nendpoints:\n  no_auth: true\n", betaDB.URL)
+			f.Close()
+			if err := localcfg.WriteDefaultProject(os.Getenv, initProjectName); err != nil {
+				t.Fatal(err)
+			}
+			seedStamp(t, map[string]*gcpfake.RTDB{"beta": betaDB, initProjectName: db}[tc.newer], "9.0.0")
+			cmd := &cobra.Command{}
+			cmd.SetContext(t.Context())
+			var warned strings.Builder
+			cmd.SetErr(&warned)
+			err = refuseUpdateBelowTheStamp(cmd, &tc.o, stampDoor{creating: true, name: tc.o.name})
+			var below *versionstamp.BelowError
+			if errors.As(err, &below) != tc.fail || !tc.fail && err != nil || warned.Len() != 0 {
+				t.Errorf("err = %v, want a refusal: %v; warned %q", err, tc.fail, warned.String())
+			}
+		})
+	}
+}
+
+// A joined project that cannot be read is never fenced by another's stamp.
+func TestUpdateStampOfAnUnreadJoinedProject(t *testing.T) {
+	r, _ := nonAdminRig(t)
+	joinedOnly(t, r)
+	typed(t)
+	writeProject(t, "beta", "beta-proj")
+	if err := localcfg.WriteDefaultProject(os.Getenv, initProjectName); err != nil {
+		t.Fatal(err)
+	}
+	sharedFetch = func(context.Context, func(string) string, time.Time, string, string) (*localcfg.Config, string, error) {
+		return nil, "", errors.New("unreachable")
+	}
+	o := &initOptions{door: updateDoor.name}
+	if lc := stampDoorProject(t.Context(), o, stampDoor{creating: true}); lc != nil {
+		t.Errorf("the stamp read is %s's", lc.Name)
+	}
+}
+
+// A database that does not answer is said once.
+func TestUpdateForAJoinedProjectReadsTheStampOnce(t *testing.T) {
+	r, _ := nonAdminRig(t)
+	joinedOnly(t, r)
+	src := noStampSource(t)
+	if out, errOut, err := execute(t, "update"); err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if src.calls != 1 {
+		t.Errorf("the stamp was read %d times", src.calls)
+	}
 }

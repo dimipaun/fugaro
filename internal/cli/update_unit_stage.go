@@ -32,7 +32,7 @@ import (
 // terminal, a coding agent's session and --plan-only write no unit and say so in
 // one line, and the person's own next terminal `fugaro update` installs it. A
 // machine with no launchd and no systemd user unit gets one line too, and the
-// update goes on (unitStepRead's UnsupportedError arm).
+// update goes on (unitStepRead, unitStepLoadable).
 //
 // D2700 supersedes the stateless-orchestrator plan's T7/Q2 ruling that this door
 // "never installs" a unit (F36 of that reconciliation); R2 of the
@@ -74,13 +74,13 @@ func (*updateUnitStage) Left() initflow.Left {
 		Text: selfCommand() + " update"}
 }
 
-func (s *updateUnitStage) Check(context.Context) (initflow.Status, error) {
-	_, st, err := unitStepRead(s.e, unitDoorUpdate)
+func (s *updateUnitStage) Check(ctx context.Context) (initflow.Status, error) {
+	_, st, err := unitStepRead(ctx, s.e, unitDoorUpdate)
 	return st, err
 }
 
-func (s *updateUnitStage) Plan(context.Context, initflow.Env) (initflow.Plan, error) {
-	_, st, err := unitStepRead(s.e, unitDoorUpdate)
+func (s *updateUnitStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
+	_, st, err := unitStepRead(ctx, s.e, unitDoorUpdate)
 	if err != nil {
 		return initflow.Plan{}, err
 	}
@@ -88,7 +88,7 @@ func (s *updateUnitStage) Plan(context.Context, initflow.Env) (initflow.Plan, er
 }
 
 func (s *updateUnitStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
-	u, st, err := unitStepRead(s.e, unitDoorUpdate)
+	u, st, err := unitStepRead(ctx, s.e, unitDoorUpdate)
 	if err != nil {
 		return initflow.Outcome{}, err
 	}

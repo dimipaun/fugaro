@@ -440,6 +440,53 @@ func TestJoinWhereNoUnitIsSupported(t *testing.T) {
 	m.wantUnit(t, "", 0)
 }
 
+// A server, a container or WSL: the join and every later update succeed.
+func TestJoinWhereThereIsNoUserSession(t *testing.T) {
+	const why = "this login has no systemd user session"
+	for name, onDisk := range map[string]bool{"no unit": false, "a unit never loaded": true} {
+		t.Run(name, func(t *testing.T) {
+			m := joinRigAs(t, accesslib.RoleOperator)
+			m.unit.absent, m.unit.reloadErr = why, errors.New("no bus")
+			m.unit.status = func() (service.Status, error) { return service.Status{}, nil }
+			want := ""
+			if onDisk {
+				want = currentUnit(t).Text
+				unitFileAt(t, want, time.Now())
+			}
+			for _, args := range [][]string{{"project", "join", "proj-1234"}, {"update"}, {"update"}} {
+				out, errOut, err := execute(t, args...)
+				if err != nil {
+					t.Fatalf("%q: %v", args, err)
+				}
+				var said string
+				for _, line := range strings.Split(out+errOut, "\n") {
+					if strings.HasPrefix(line, "unit: ") {
+						said += line
+					}
+				}
+				if !strings.Contains(said, why) || !strings.Contains(said, " orchestrator run`") || strings.Count(said, "unit: ") != 1 {
+					t.Errorf("%q says %q", args, said)
+				}
+				m.wantUnit(t, want, 0)
+			}
+			if _, _, err := execute(t, "orchestrator", "install"); err == nil || !strings.Contains(err.Error(), "no bus") {
+				t.Errorf("the explicit install: %v, want the failure", err)
+			}
+		})
+	}
+}
+
+// An installed unit that needs a new text fails as it did.
+func TestUpdateRerenderWithNoUserSessionFails(t *testing.T) {
+	m := joinRigAs(t, accesslib.RoleOperator)
+	joinAurora(t)
+	unitFileAt(t, strings.Replace(currentUnit(t).Text, "orchestrator", "orchestrator ", 1), time.Now())
+	m.unit.absent, m.unit.reloadErr = "this login has no systemd user session", errors.New("no bus")
+	if _, _, err := execute(t, "update"); err == nil || !strings.Contains(err.Error(), "no bus") {
+		t.Errorf("err = %v, want the failed reload", err)
+	}
+}
+
 func TestDoctorOnAJoinedMachine(t *testing.T) {
 	joinRig(t)
 	joinAurora(t)

@@ -200,8 +200,16 @@ func runUpdateMachineOnly(r *initRun) (done bool, err error) {
 	if err != nil || lc == nil {
 		return false, nil
 	}
-	// The door's fence reads a local config only.
+	joined := false
 	if sel.From == "shared config" {
+		names, err := localcfg.Joined(os.Getenv)
+		if err != nil {
+			return true, userErr("%w", err)
+		}
+		joined = names[lc.Name] == lc.GCPProject
+	}
+	// The door's fence reads a local config or a joined project's.
+	if sel.From == "shared config" && !joined {
 		if err := refuseBelowStampOf(cmd, lc); err != nil {
 			return true, err
 		}
@@ -230,14 +238,7 @@ func runUpdateMachineOnly(r *initRun) (done bool, err error) {
 
 	// A joined project is in the daemon's list, and one known only from a
 	// checkout is not.
-	installUnit := false
-	if sel.From == "shared config" {
-		joined, err := localcfg.Joined(os.Getenv)
-		if err != nil {
-			return true, userErr("%w", err)
-		}
-		installUnit = joined[lc.Name] == lc.GCPProject && who.runsAQueue()
-	}
+	installUnit := joined && who.runsAQueue()
 	if err := setUpThisMachine(ctx, &initEngine{r: r, lc: lc}, sel.Path, installUnit); err != nil {
 		return true, userErr("%v", err)
 	}
@@ -362,6 +363,10 @@ func loadCurrentUnit(ctx context.Context, e *initEngine, u service.Unit) error {
 	}
 	if status, err := m.Status(ctx, u); err != nil || status.Loaded {
 		return nil // unread is not unloaded
+	}
+	if why := unitAbsentDetail(ctx); why != "" {
+		printStep(e.r.w, stepResult{name: "unit", state: stepState(initflow.Skipped), reason: why})
+		return nil
 	}
 	if err := installUnit(ctx, m, u, ""); err != nil {
 		return fmt.Errorf("unit: %w", err)

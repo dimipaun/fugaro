@@ -40,6 +40,8 @@ type unitFake struct {
 	// so a doctor check that is not about the daemon's health never warns. The
 	// tests that are set it.
 	status func() (service.Status, error)
+	// absent is why this login has no manager at all.
+	absent string
 }
 
 func (f *unitFake) Platform() string { return f.platform }
@@ -47,6 +49,8 @@ func (f *unitFake) Platform() string { return f.platform }
 func (f *unitFake) Render(func(string) string, string, string) (service.Unit, error) {
 	return service.Unit{}, errors.New("the fake renders nothing: every test comes through service.Render")
 }
+
+func (f *unitFake) Absent(context.Context) string { return f.absent }
 
 func (f *unitFake) Reload(_ context.Context, u service.Unit) error {
 	f.reloads = append(f.reloads, u)
