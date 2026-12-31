@@ -7,6 +7,7 @@ package cli
 // hold is where the person's token goes, and that nothing goes anywhere else.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -265,7 +266,7 @@ func TestTeammateOutsideACheckoutIsToldWhereToRunIt(t *testing.T) {
 			_, calls := teammateRig(t, fenceOwnAddress, false)
 			t.Chdir(t.TempDir())
 			_, _, err := executeStdin(t, addToken()+"\n", args...)
-			if err == nil || !strings.Contains(err.Error(), "run this in a checkout whose fugaro.yaml has `gcp_project:`") {
+			if err == nil || !strings.Contains(err.Error(), "run `fugaro project join <gcp-project>`") {
 				t.Errorf("err = %v", err)
 			}
 			calls.none(t)
@@ -427,5 +428,127 @@ func TestTeammatePoolLsRefusesATamperedAddress(t *testing.T) {
 	}
 	if len(*listed) != 0 {
 		t.Errorf("own pools were read at %v", *listed)
+	}
+}
+
+// joinedAurora is a teammate outside any checkout whose default is beta and who
+// joined aurora: a token stored in beta would be served to beta's runs.
+func joinedAurora(t *testing.T) teammateCalls {
+	t.Helper()
+	_, calls := teammateRig(t, fenceOwnAddress, false)
+	t.Chdir(t.TempDir())
+	writeProject(t, "beta", "beta-proj")
+	if err := localcfg.WriteDefaultProject(os.Getenv, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.SaveJoined(os.Getenv, "aurora", "proj-1234"); err != nil {
+		t.Fatal(err)
+	}
+	return calls
+}
+
+func TestAccountsAddStoresInTheNamedProject(t *testing.T) {
+	calls := joinedAurora(t)
+	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two", "--project", "aurora")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	calls.reachedAurora(t, "accounts add", teammateLegacyIntake)
+}
+
+func TestAccountsAddRetryNamesTheProject(t *testing.T) {
+	joinedAurora(t)
+	prev := accountsPoolPersonalEditDo
+	accountsPoolPersonalEditDo = func(context.Context, string, credsvc.PersonalPoolEditRequest) (credsvc.PersonalPoolEditAnswer, error) {
+		return credsvc.PersonalPoolEditAnswer{}, userErr("the credentials service cannot edit a pool yet (404): run `fugaro update`")
+	}
+	t.Cleanup(func() { accountsPoolPersonalEditDo = prev })
+	_, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two", "--pool", "team", "--project", "aurora")
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("err = %v, want the edit's refusal", err)
+	}
+	for _, w := range []string{"`fugaro accounts add two --pool team --project aurora`", "`fugaro update --project aurora`"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("the error lacks %s: %v", w, err)
+		}
+	}
+	if strings.Contains(err.Error(), "pool add") {
+		t.Errorf("the error names a command with no --project: %v", err)
+	}
+}
+
+func TestAccountsAddSharedTakesTheProject(t *testing.T) {
+	rig := accountsAddFixture(t, accountsAddLocal)
+	accountsAddCheckout(t, "acme/app")
+	beta := writeProject(t, "beta", "beta-proj")
+	if err := localcfg.WriteDefaultProject(os.Getenv, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	aurora := writeProject(t, "aurora", "proj-1234")
+	if err := os.WriteFile(aurora, []byte(readFileString(t, rig)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FUGARO_CONFIG", "")
+	before := readFileString(t, beta)
+	ownerAtTheTerminal(t)
+
+	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two", "--shared", "--project", "aurora")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if !strings.Contains(readFileString(t, aurora), "two") || readFileString(t, beta) != before {
+		t.Errorf("aurora's file alone was to be written:\n%s", out)
+	}
+	// The read-back and the last line are aurora's too.
+	for _, w := range []string{"may use: default, legacy, two", "fugaro run --project aurora --pool"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("the answer lacks %q:\n%s", w, out)
+		}
+	}
+}
+
+func TestAccountsAddSharedRefusesAnotherProjectsCheckout(t *testing.T) {
+	for _, project := range []string{"beta", "aurora"} {
+		t.Run("checkout of "+project, func(t *testing.T) {
+			rig := newAddRigWith(t, accountsAddLocal)
+			aurora := writeProject(t, "aurora", "proj-1234")
+			if err := os.WriteFile(aurora, []byte(readFileString(t, rig.cfg)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			beta := writeProject(t, "beta", "beta-proj")
+			t.Setenv("FUGARO_CONFIG", "")
+			t.Chdir(gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: "+project+"\n"))
+			ownerAtTheTerminal(t)
+			before := []string{readFileString(t, aurora), readFileString(t, beta)}
+			calls := len(rig.db.Credentials())
+
+			stdin := strings.NewReader(addToken() + "\n")
+			cmd := NewRootCmd()
+			var out bytes.Buffer
+			cmd.SetIn(stdin)
+			cmd.SetOut(&out)
+			cmd.SetErr(&out)
+			cmd.SetArgs([]string{"accounts", "add", "two", "--shared", "--project", "aurora"})
+			err := cmd.Execute()
+
+			if project == "aurora" {
+				if err != nil || readFileString(t, aurora) == before[0] {
+					t.Fatalf("the checkout's own project was not written: %v\n%s", err, out.String())
+				}
+				return
+			}
+			if err == nil || ExitCode(err) != ExitUserError || err.Error() != "this checkout belongs to project beta; --project says aurora" {
+				t.Fatalf("err = %v, want the checkout's refusal\n%s", err, out.String())
+			}
+			if readFileString(t, aurora) != before[0] || readFileString(t, beta) != before[1] {
+				t.Error("a project config was written")
+			}
+			if n := len(rig.db.Credentials()) - calls; n != 0 {
+				t.Errorf("%d database requests", n)
+			}
+			if stdin.Len() != int(stdin.Size()) {
+				t.Error("the token was read")
+			}
+		})
 	}
 }

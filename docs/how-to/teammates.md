@@ -1,6 +1,16 @@
 # Teammates: no setup
 
-A launcher or an operator in a checkout of an onboarded repository can run `fugaro run`, `fugaro runs ls`, `fugaro diagnose`, `fugaro logs` and `fugaro watch` on a fresh machine with no local config and no `fugaro setup`. So can `fugaro accounts add`, `fugaro accounts pool add` and `fugaro accounts pool rm` without `--shared`: `fugaro accounts add <name> --claude` stores your own Claude token. Design: [shared-config/spec.md](../shared-config/spec.md).
+A launcher or an operator who joined the project (`fugaro project join <gcp-project>`), or is in a checkout of an onboarded repository, can run `fugaro run`, `fugaro runs ls`, `fugaro diagnose`, `fugaro logs` and `fugaro watch` on a fresh machine with no local config and no `fugaro setup`. So can `fugaro accounts add`, `fugaro accounts pool add` and `fugaro accounts pool rm` without `--shared`: `fugaro accounts add <name> --claude` stores your own Claude token. Design: [shared-config/spec.md](../shared-config/spec.md).
+
+## Join a project (**per installation**, on each machine)
+
+```bash
+fugaro project join <gcp-project>
+```
+
+It reads the project's name and published config, saves the name and the GCP project on this machine, and changes nothing in the cloud. After it, those commands work from any directory. With no access, it says to ask an admin to run `fugaro update`.
+
+The first project here becomes the default. If you already had one project, that one stays the default: pass `--project <name>`, or run `fugaro project use <name>`. A coding agent's session cannot join.
 
 ## The shared file (**per installation**)
 
@@ -10,9 +20,9 @@ It is `fugaro/config.yaml` in `gs://fugaro-runs-<gcp-project>`. It holds the pro
 
 ## The `gcp_project:` line (**per repository**)
 
-The checkout's `fugaro.yaml` carries `gcp_project: <id>` next to `project:`. It is the trust anchor: the GCP project is never guessed. Without it a command refuses and says which line to add, and `fugaro project repos add <owner/name>`, run in the checkout, writes it.
+The checkout's `fugaro.yaml` carries `gcp_project: <id>` next to `project:`. It is the trust anchor: the GCP project is never guessed. In a checkout of a project you have not joined, a command without the line refuses and says which line to add, and `fugaro project repos add <owner/name>`, run in the checkout, writes it.
 
-The first project your machine sends your Google login to needs nothing more. For another one, name it once, in its checkout: `fugaro runs ls --gcp-project <gcp-project>`. Until then, commands that send your login there refuse and print that line.
+The first project your machine sends your Google login to needs nothing more. For another one, join it, or name it once in its checkout: `fugaro runs ls --gcp-project <gcp-project>`. Until then, commands that send your login there refuse and print that line.
 
 ## A local config on another machine (**per installation**)
 

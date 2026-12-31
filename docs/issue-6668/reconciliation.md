@@ -50,7 +50,7 @@ One capability, so no capability map.
 - **D5063.** The address fence is `selectProject`'s, unchanged, with F7's limits. Tying `intake.url` to the installation's own service would reopen D4487 for every intake verb, so it is not done here. Neither command joins `consoleReadPaths`, which would skip it.
 - **D5064.** `secretsIntakeRefusal` and the name checks run before the selection.
 - **D5065.** Two sentences:
-  - `localcfg.Select`, with no config at all and a caller that may read the shared one (`Shared` set): ``no project config: run this in a checkout whose fugaro.yaml has `gcp_project:`, or `fugaro setup` for a new project``. Every command that uses `selectProject` prints it, `fugaro run` included, so it keeps the pointer to setup. Offline callers keep today's sentence.
+  - `localcfg.Select`, with no config at all and a caller that may read the shared one (`Shared` set): ``no project config: run `fugaro project join <gcp-project>`, or `fugaro setup` for a new project``. Every command that uses `selectProject` prints it, `fugaro run` included, so it keeps the pointer to setup. Offline callers keep today's sentence.
   - `personalPoolServiceURL`: ``this installation has no credentials service: an operator runs `fugaro update` to deploy it``. Its line leaves `laconic_allowlist.txt`, and `laconicAllowlistMax` drops by one.
 
 ## Open tensions

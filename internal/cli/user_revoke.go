@@ -327,7 +327,7 @@ func (r *initRun) projectWords() string {
 	if r.o.cloud.config != "" {
 		words = " --config " + shellword.Quote(r.o.cloud.config)
 	}
-	names, err := localcfg.Projects(os.Getenv)
+	names, err := localcfg.KnownProjects(os.Getenv)
 	if r.o.cloud.project != "" || words == "" && (err != nil || len(names) > 1) {
 		words += " --project " + shellword.Quote(r.projectName)
 	}

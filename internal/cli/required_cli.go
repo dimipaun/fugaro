@@ -141,6 +141,7 @@ var fenceExemptions = map[string]fenceExemption{
 	"fugaro update-skills":    {why: "the plugin pin is part of the upgrade, so it may not be the thing that stops one"},
 	"fugaro budget kill":      {why: "stopping spend must always work, in every form and --workspace included (D3270)"},
 	"fugaro init":             {why: "the retired tombstone only says where init went and applies nothing"},
+	"fugaro project join":     {why: "it acts on the project it names, so neither a checkout's nor another project's stamp is about it"},
 	"fugaro orchestrator run": {why: "the daemon reads the stamp itself at every tick and holds for an update rather than refusing (R7)"},
 	// The in-cloud entry points: each is a process the installation itself
 	// starts, on a machine whose image the installation pins, and each is

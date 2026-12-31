@@ -186,6 +186,7 @@ cmd	project job-shape ls
 cmd	project job-shape rm
 cmd	project job-shape set
 cmd	project job-shape show
+cmd	project join
 cmd	project lease
 cmd	project lease break
 cmd	project orchestrator
@@ -350,6 +351,7 @@ flag	accounts add	bool		--claude
 flag	accounts add	bool		--shared
 flag	accounts add	bool	-h	--help
 flag	accounts add	value		--pool
+flag	accounts add	value		--project
 flag	accounts add	value		--type
 flag	accounts cascade	bool	-h	--help
 flag	accounts cascade	bool	-v	--verbose
@@ -1264,6 +1266,7 @@ flag	project job-shape rm	bool	-h	--help
 flag	project job-shape set	bool	-h	--help
 flag	project job-shape show	bool		--json
 flag	project job-shape show	bool	-h	--help
+flag	project join	bool	-h	--help
 flag	project lease	bool		--json
 flag	project lease	bool	-h	--help
 flag	project lease	bool	-v	--verbose

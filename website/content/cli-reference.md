@@ -275,6 +275,7 @@ Flags:
 | `--claude` | bool | `false` | no | run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt |
 | `-h`, `--help` | bool | `false` | no | help for add |
 | `--pool` | string | "" | no | put the token in the named pool (your own, default mine; with --shared, the project's): declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
+| `--project` | string | "" | no | the Fugaro project that gets the token (default: as fugaro run selects it; with --shared, as other settings writes do) |
 | `--shared` | bool | `false` | no | declare the account in the project's config, served to every admitted run, instead of keeping the token in a pool of your own. --type, --ask and --yes need it |
 | `--type` | string | "" | no | declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, a name no credential holds is declared claude-oauth) |
 
@@ -7798,6 +7799,7 @@ Subcommands:
 - `fugaro project hold` -- Stop new runs from starting; runs in progress finish (budget admins)
 - `fugaro project issue-sync` -- Feed the project's backlog from its repositories' GitHub issues
 - `fugaro project job-shape` -- The project's job shapes: the shapes its jobs are deployed as
+- `fugaro project join` -- Work in a project from any directory, with no local config
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
@@ -8353,6 +8355,29 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for show |
 | `--json` | bool | `false` | no | print machine-readable output |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project join`
+
+Work in a project from any directory, with no local config
+
+Save the project installed in GCP_PROJECT on this machine, so commands like
+fugaro run and fugaro watch work in it from any directory, with no local config
+and no checkout. It needs access to the project, and changes nothing in it.
+
+It becomes the default project if it is the only one here. If another one was
+the only one, that one becomes the default. Joining again repairs what is missing.
+
+Usage: `fugaro project join GCP_PROJECT`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for join |
 
 Subcommands:
 
