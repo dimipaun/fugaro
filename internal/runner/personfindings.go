@@ -57,10 +57,7 @@ func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Ver
 	for _, f := range v.Findings {
 		if !aboutScopeAlone(f) || !files[f.File] {
 			rest = append(rest, f)
-			if beyondScope(f) && r.isPersonFinding(f) {
-				back = true
-				r.forgetDeferred(findingKey(f)) // now it is handled as any other
-			} else if !files[f.File] && r.isPersonFinding(f) && unfiled(f) == "" {
+			if !files[f.File] && r.isPersonFinding(f) && unfiled(f) == "" {
 				back = true
 				r.rememberDeferred(runstore.DeferredFinding{
 					Key: findingKey(f), Summary: r.redact(f.Summary), Reason: runFindingReason, Source: runstore.TriageSourceTable,

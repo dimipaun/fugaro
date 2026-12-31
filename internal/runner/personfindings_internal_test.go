@@ -274,16 +274,3 @@ func TestUnfiledReasonsWithAnOctopusMerge(t *testing.T) {
 
 // A finding set aside that a later round scores as more than scope is handled as
 // any other: its entry goes.
-func TestAPersonFindingScoredWorseIsNoLongerSetAside(t *testing.T) {
-	g := newRORig(t)
-	person := g.commit(t, map[string]string{"own.txt": "own\n"})
-	g.r.follow = &followState{startSHA: person, baseSHA: g.start, personCommits: []string{person}}
-	f := Finding{File: "own.txt", Summary: "not asked for", Scope: string(rigor.ScopeBeyond), Likelihood: 4, Impact: 4, FixCost: 2, Class: "maintainability"}
-	if _, taken := g.r.deferPersonFindings(t.Context(), policy.LevelL2, Verdict{Verdict: "changes", Findings: []Finding{f}}); taken != 1 {
-		t.Fatalf("%d set aside, want 1", taken)
-	}
-	f.Class = string(rigor.Security)
-	if v, taken := g.r.deferPersonFindings(t.Context(), policy.LevelL2, Verdict{Verdict: "ship", Findings: []Finding{f}}); taken != 0 || len(v.Findings) != 1 || g.r.rec.Deferred != nil {
-		t.Fatalf("%d set aside, deferred %+v; want the finding in its round and no entry", taken, g.r.rec.Deferred)
-	}
-}

@@ -498,3 +498,34 @@ func TestAPersonFindingWhenTheModeRises(t *testing.T) {
 		}
 	})
 }
+
+// A round that ships repairs nothing, so a finding it scores worse than the one
+// set aside has only that entry to be read from.
+func TestAPersonFindingScoredWorseStaysListed(t *testing.T) {
+	l3 := strings.Replace(followUpYAML(t, ""), "  review_rounds: 2\n", "  review_rounds: 2\n  adversarial_rounds: 1\n  levels: { l3: { model: "+opus+" } }\n", 1)
+	for name, worse := range map[string]map[string]any{
+		"security": {"class": "security"},
+		"impact 5": {"impact": 5},
+		"unscored": {"likelihood": 0, "impact": 0, "fix_cost": 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := followUpHarness(t, l3, nil, commitOnly("feature"), review("ship", 0), review("ship", 0))
+			h.personCommits(t, "b.txt")
+			h.followUp(t, followID, runID, "Go on.")
+			rec, err := h.run(t, implement("one"), reviewScored("changes", scopeFinding("b.txt", "beyond", nil), blockingFinding()), fixStep,
+				reviewScored("ship", scopeFinding("b.txt", "beyond", worse)), review("ship", 0), review("ship", 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := deferredOf(rec)[findingKeyOf("b.txt", scopeSummary)]; !ok {
+				t.Error("the record has no entry for it")
+			}
+			if !strings.Contains(h.state(t).PRs[0].Body, scopeSummary) || !strings.Contains(h.report(t), scopeSummary) {
+				t.Error("the pull request or the report does not list it")
+			}
+			if len(h.openFindings(t)) == 0 {
+				t.Error("findings.json does not hold it")
+			}
+		})
+	}
+}
