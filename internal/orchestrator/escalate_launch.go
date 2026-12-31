@@ -364,7 +364,7 @@ func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]time
 	read, err := c.tick.Ladder.Read.LadderFacts(ctx, w)
 	if err != nil {
 		// Unread is not ended, for a day.
-		if counted && c.now.Sub(since) < followUpBusyLimit {
+		if counted && c.now.Sub(waitedSince(c.tick.ClearSince, since, w.Repo)) < followUpBusyLimit {
 			going[key] = since
 		}
 		return none, false, c.ladderFailed(ctx, w, err)
@@ -383,7 +383,7 @@ func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]time
 		// nothing.
 		c.rep.Waited++
 		going[key] = c.now
-		if !read.RunningSince.IsZero() && c.now.Sub(read.RunningSince) >= followUpBusyLimit {
+		if !read.RunningSince.IsZero() && c.now.Sub(waitedSince(c.tick.ClearSince, read.RunningSince, w.Repo)) >= followUpBusyLimit {
 			return none, false, c.askLadder(ctx, w, ladderHeldQuestion(w, read.Running))
 		}
 		return none, false, nil
@@ -744,7 +744,7 @@ func (c *cycle) ladderFailed(ctx context.Context, w WorkItem, err error) error {
 		if since.IsZero() {
 			since = c.now
 		}
-		if c.now.Sub(since) >= followUpBusyLimit {
+		if c.now.Sub(waitedSince(c.tick.ClearSince, since, w.Repo)) >= followUpBusyLimit {
 			return c.askLadder(ctx, w, ladderBusyQuestion(w, err))
 		}
 		c.ladderWait(w, since)
