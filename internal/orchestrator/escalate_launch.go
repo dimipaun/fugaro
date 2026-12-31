@@ -739,7 +739,9 @@ func (c *cycle) ladderFailed(ctx context.Context, w WorkItem, err error) error {
 		// The breaker says its own line, and an outage is not the item's wait.
 		c.ladderWait(w, c.ladderSince)
 	case errors.Is(err, ErrFollowUpBusy):
-		c.rep.LadderErr = errors.Join(c.rep.LadderErr, fmt.Errorf("%s: %w", w.ID, err))
+		if !c.holdLaunch(err) {
+			c.rep.LadderErr = errors.Join(c.rep.LadderErr, fmt.Errorf("%s: %w", w.ID, err))
+		}
 		since := c.ladderSince
 		if since.IsZero() {
 			since = c.now

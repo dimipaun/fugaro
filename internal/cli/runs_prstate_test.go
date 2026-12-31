@@ -15,6 +15,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -626,5 +627,76 @@ func TestPauseFiguresBoundsEachRead(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("pauseFigures did not return: the read is not bounded")
+	}
+}
+
+func TestPauseFiguresUnderAHold(t *testing.T) {
+	f := newCloudFixture(t)
+	now := time.Now()
+	run := wallRunIDAt(0, "170000", "0c0c")
+	pausedRun(t, f, run, "", 0, now.UTC().Truncate(time.Second))
+	pausedNode(t, f, run, run, now.Add(-2*time.Hour), false)
+	db, err := rtdb.New(f.budget.DB.URL, rtdb.Auth{IDToken: func() string { return "" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := map[string]any{"on": true}
+	lifted := func(ago time.Duration) map[string]any {
+		return map[string]any{"on": false, "at": now.Add(-ago).UnixMilli()}
+	}
+	for name, tc := range map[string]struct {
+		path    string
+		node    any
+		overdue int
+	}{
+		"held":              {budget.PathHoldGlobal, held, 0},
+		"its repo held":     {budget.PathHoldRepo(appSlug), held, 0},
+		"another repo held": {budget.PathHoldRepo("gh-acme-other"), held, 1},
+		"lifted 5m ago":     {budget.PathHoldGlobal, lifted(5 * time.Minute), 0},
+		"lifted 20m ago":    {budget.PathHoldGlobal, lifted(20 * time.Minute), 1},
+		"lifted before it":  {budget.PathHoldGlobal, lifted(3 * time.Hour), 1},
+		"the holds unread":  {"", nil, 0},
+		"never on hold":     {budget.PathHoldGlobal, nil, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f.budget.DB.Set(budget.PathHold, nil)
+			if tc.path != "" {
+				f.budget.DB.Set(tc.path, tc.node)
+			} else {
+				f.budget.DB.DenyRead(budget.PathHold)
+				defer f.budget.DB.DenyRead("")
+			}
+			fig := pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, now)
+			if len(fig.overdue) != tc.overdue || fig.paused != 1 || fig.unstarted != 0 {
+				t.Errorf("overdue %d, paused %d, unstarted %d; want %d, 1, 0", len(fig.overdue), fig.paused, fig.unstarted, tc.overdue)
+			}
+		})
+	}
+}
+
+// The gate must not wait for a pause only this release can resume, or a hold
+// set for the upgrade would block it.
+func TestPauseFiguresUnderAHoldKeepTheGateOpen(t *testing.T) {
+	f := newCloudFixture(t)
+	run := wallRunIDAt(0, "170000", "0c0c")
+	pausedRun(t, f, run, "", 0, time.Now().UTC().Truncate(time.Second))
+	pausedNode(t, f, run, run, time.Now().Add(-2*time.Hour), false)
+	b := openPauseBucket(t, f)
+	s := runstore.Open(b.Bucket, appSlug, run)
+	ts, err := s.ReadTask(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.ContextRepos = []string{"acme/lib"}
+	if err := s.WriteTask(context.Background(), ts); err != nil {
+		t.Fatal(err)
+	}
+	f.budget.DB.Set(budget.PathHoldGlobal, map[string]any{"on": true})
+	db, err := rtdb.New(f.budget.DB.URL, rtdb.Auth{IDToken: func() string { return "" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fig := pauseFigures(context.Background(), b, db, nil, time.Now()); fig.paused != 1 || fig.unstarted != 1 || len(fig.overdue) != 0 {
+		t.Errorf("paused %d, unstarted %d, overdue %d; want 1, 1, 0", fig.paused, fig.unstarted, len(fig.overdue))
 	}
 }

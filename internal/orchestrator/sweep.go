@@ -221,8 +221,8 @@ func (b *Breakers) open(deps ...Dependency) Dependency {
 }
 
 // refusedReissue counts a re-issue refused with err, and ends the attempt at the
-// third once it is past its deadline. An outage, a cap and a claim count for
-// nothing. It reports whether the attempt ended.
+// third once it is past its deadline, time on hold left out. An outage, a cap
+// and a claim count for nothing. It reports whether the attempt ended.
 func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, error) {
 	it, open := openIntentOf(c.state, a.ItemID)
 	w, _ := c.state.Item(a.ItemID)
@@ -231,7 +231,7 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 		return false, nil
 	}
 	n := c.tick.sweep.refuse(w.ID, it.RunID)
-	if n < maxRefusedReissues || c.now.Sub(it.At) < c.tick.Deadlines.ReadyDeadline() {
+	if n < maxRefusedReissues || c.now.Sub(waitedSince(c.tick.ClearSince, it.At, w.Repo)) < c.tick.Deadlines.ReadyDeadline() {
 		return false, nil
 	}
 	// A run may have started since this cycle read it, or have no launch record.

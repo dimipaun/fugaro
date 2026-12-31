@@ -124,6 +124,45 @@ func TestHoldReissueIsNotCounted(t *testing.T) {
 	}
 }
 
+func TestReissueRefusalsGetADeadlineAfterAHold(t *testing.T) {
+	h := openSweep(t, 72*time.Hour)
+	h.launcher.refuse = errors.New("the task no longer parses")
+	lifted := h.clock.at
+	var asked []string
+	h.tick.ClearSince = clearFrom(lifted, &asked)
+	for _, d := range []time.Duration{time.Minute, time.Minute, time.Minute, 12*time.Minute - time.Second} {
+		if err := h.cycle(d); err == nil {
+			t.Fatal("a refusal did not end the cycle")
+		}
+		if it := h.state().Intents[0]; it.Outcome != "" {
+			t.Fatalf("%s after the hold the attempt is %q", h.clock.at.Sub(lifted), it.Outcome)
+		}
+	}
+	if err := h.cycle(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	s := h.state()
+	if s.Intents[0].Outcome != orchestrator.OutcomeAbandoned {
+		t.Errorf("a whole deadline after the hold the attempt is %q", s.Intents[0].Outcome)
+	}
+	if len(asked) == 0 || asked[0] != s.WorkItems[0].Repo {
+		t.Errorf("asked about %v, want the item's repository", asked)
+	}
+}
+
+func TestHeldFollowUpsAreSaidOnce(t *testing.T) {
+	h, f := retryHarness(t, 12, orchestrator.MergeOpen)
+	f.refuse = fmt.Errorf("%w: %w", orchestrator.ErrFollowUpBusy, onHold())
+	if rep := h.step(); rep.BusyErr != nil || len(rep.HeldErrs) != 1 || rep.HeldErrs[0].Error() != "new runs are on hold" {
+		t.Errorf("a held follow-up: busy %v, held %v", rep.BusyErr, rep.HeldErrs)
+	}
+	l, r, _ := refusedItem(t)
+	r.launchErr = f.refuse
+	if rep := l.step(); rep.LadderErr != nil || len(rep.HeldErrs) != 1 || rep.HeldErrs[0].Error() != "new runs are on hold" {
+		t.Errorf("a held ladder: ladder %v, held %v", rep.LadderErr, rep.HeldErrs)
+	}
+}
+
 func TestBusyFollowUpGetsADayAfterAHold(t *testing.T) {
 	h, f := retryHarness(t, 12, orchestrator.MergeOpen)
 	f.refuse = fmt.Errorf("%w: %w", orchestrator.ErrFollowUpBusy, onHold())

@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -22,6 +24,44 @@ const maxHoldLine = 140
 
 func launchOnHold(err error) error {
 	return userErr("%w", &orchestrator.LaunchHeld{By: launchHoldBy, Err: err, CycleGoesOn: true})
+}
+
+// isLaunchHold reports whether a hold on new runs is what refused err.
+func isLaunchHold(err error) bool {
+	var held *orchestrator.LaunchHeld
+	return errors.As(err, &held) && held.By == launchHoldBy
+}
+
+// launchHolds is every hold of lc's project, none where it has no database.
+func launchHolds(ctx context.Context, lc *localcfg.Config) (budget.AllHolds, error) {
+	if lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return budget.AllHolds{}, nil
+	}
+	db, err := newBudgetClient(ctx, lc.Budget.RTDBURL, lc.Endpoints.NoAuth)
+	if err != nil {
+		return budget.AllHolds{}, err
+	}
+	return budget.ReadAllHolds(ctx, db)
+}
+
+// holdClock is one read of the holds, for the limits that time on hold does not
+// count towards. The zero one is of a project never on hold.
+type holdClock struct {
+	holds budget.AllHolds
+	err   error
+}
+
+// clearSince is budget.Holds.ClearSince for slug, "" being a repository this
+// machine cannot place, which has the project's hold alone. Unread holds answer
+// now, so that no limit runs out on an unknown.
+func (h holdClock) clearSince(slug string, now time.Time) time.Time {
+	switch {
+	case h.err != nil:
+		return now
+	case slug == "":
+		return budget.Holds{Global: h.holds.Global}.ClearSince(now)
+	}
+	return h.holds.For(slug).ClearSince(now)
 }
 
 // heldByService is the same refusal when only the service saw the hold.

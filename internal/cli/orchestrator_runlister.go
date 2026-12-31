@@ -191,7 +191,7 @@ func (l *orchestratorRunLister) runInFlight(ctx context.Context, repo, slug, run
 		return orchestrator.RunInFlight{}, false
 	}
 	over, err := l.executionOver(ctx, slug, runID, launch)
-	if deadline := runDeadline(launch, rec, nil); errors.Is(err, errExecutionDeleted) && !deadline.IsZero() && l.clock().After(deadline) {
+	if deadline := runDeadline(launch, rec, nil, time.Time{}); errors.Is(err, errExecutionDeleted) && !deadline.IsZero() && l.clock().After(deadline) {
 		// Nothing will ever report on it, so an item for it would never end.
 		return orchestrator.RunInFlight{}, false
 	}

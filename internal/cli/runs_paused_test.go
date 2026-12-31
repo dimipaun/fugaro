@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -243,6 +244,47 @@ func TestRunsLsMarksThePauseNothingHasResumed(t *testing.T) {
 	if line := rowLine(t, out, taken); strings.Contains(line, "overdue") {
 		t.Errorf("a pause a run has resumed is marked overdue:\n%s", line)
 	}
+}
+
+func TestRunsLsPauseUnderAHoldIsNotOverdue(t *testing.T) {
+	reads := &holdReads{}
+	reads.use(t)
+	f := newCloudFixture(t)
+	stuck := wallRunIDAt(0, "164000", "5a5a")
+	at := lsNow().UTC().Truncate(time.Second)
+	pausedRun(t, f, stuck, "", 0, at)
+	overdue := func(name string, want bool) {
+		t.Helper()
+		out, _, err := execute(t, "runs", "ls", "--since", "0")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if line := rowLine(t, out, stuck); strings.Contains(line, "overdue") != want {
+			t.Errorf("%s: overdue should be %v:\n%s", name, want, line)
+		}
+	}
+
+	pausedNode(t, f, stuck, stuck, at.Add(time.Hour), false)
+	overdue("not due", false)
+	if n := reads.n.Load(); n != 0 {
+		t.Errorf("a listing with no late pause read the holds %d times", n)
+	}
+	pausedNode(t, f, stuck, stuck, at.Add(-2*time.Hour), false)
+	overdue("no hold", true)
+	if n := reads.n.Load(); n != 1 {
+		t.Errorf("one listing read the holds %d times, want once", n)
+	}
+	setHold(f.ledgerDB, budget.PathHoldGlobal, time.Time{})
+	overdue("held", false)
+	f.ledgerDB.Set(budget.PathHoldGlobal, map[string]any{"on": false, "at": lsNow().Add(-5 * time.Minute).UnixMilli()})
+	overdue("lifted 5m ago", false)
+	f.ledgerDB.Set(budget.PathHoldGlobal, map[string]any{"on": false, "at": lsNow().Add(-20 * time.Minute).UnixMilli()})
+	overdue("lifted 20m ago", true)
+	setHold(f.ledgerDB, budget.PathHoldRepo(appSlug), time.Time{})
+	overdue("its repository held", false)
+	f.ledgerDB.Set(budget.PathHold, nil)
+	reads.fail = true
+	overdue("holds unread", false)
 }
 
 // TestRunsLsHasNoResumeColumnWithoutAPausedRun: the column is the page's, and a

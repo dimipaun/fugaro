@@ -712,9 +712,10 @@ func (l *orchestratorLauncher) forLaunch(ctx context.Context) (*orchestratorLaun
 
 var _ orchestrator.LaunchChecker = (*orchestratorLauncher)(nil)
 
-// CheckLaunch is orchestrator.LaunchChecker: CI is read before the intent
-// (D5416), and so is the routing table: a held item takes no room. Only those
-// two and an unusable config hold; Launch meets and reports the rest.
+// CheckLaunch is orchestrator.LaunchChecker: a hold on new runs is read before
+// the intent and before any host, then CI (D5416) and the routing table: a held
+// item takes no room. Only those and an unusable config hold; Launch meets and
+// reports the rest.
 func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrator.Spec) error {
 	ctx = withServiceReadCache(withoutCheckout(ctx))
 	runID, err := task.NewRunID(time.Now(), crand.Reader)
@@ -730,6 +731,11 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 			return err
 		}
 		l.checkEnv = fresh.env
+	}
+	if slug, err := l.checkEnv.repoSlug(spec.Repo, checkoutOf(ctx, spec.Repo)); err == nil {
+		if err := l.checkEnv.holdGateOf(ctx, slug, spec.Repo); err != nil {
+			return err
+		}
 	}
 	quiet := *l
 	quiet.env, quiet.stderr = l.checkEnv, io.Discard

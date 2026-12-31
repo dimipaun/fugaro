@@ -843,7 +843,8 @@ var readPauseRecord = func(ctx context.Context, b *blobx.Bucket, slug, run strin
 // this project's pauses: how many suspended chains are in flight at all, how
 // many of those a pause still holds (the pausedRuns reading, contract-pause C3
 // and R26), and which of them stand past pauseOverdue with nothing resuming
-// them. A pause already resumed is in none of them.
+// them. A pause already resumed is in none of them, and time on hold makes none
+// overdue.
 //
 // It is one function because the two readers print one line each off it and the
 // two lines must not disagree: the update's count under its note, and doctor's
@@ -879,6 +880,8 @@ func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn fu
 	if len(nodes) == 0 {
 		return fig
 	}
+	var clock holdClock
+	clock.holds, clock.err = budget.ReadAllHolds(ctx, db)
 	pauses := pauseLookupWith(ctx, db, warn)
 	type pauseJob struct {
 		slug, run string
@@ -963,8 +966,10 @@ func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn fu
 				fig.holderUnread = holderErr
 			}
 			fig.paused++
-			overdue := now.Sub(at) > pauseOverdue
-			holds := unstarted == "" && !hold.stranded && !(overdue && hold.updateFirst)
+			overdue := now.Sub(laterOf(at, clock.clearSince(j.slug, now))) > pauseOverdue
+			// By its own time: a hold set for an upgrade must not make that upgrade
+			// wait for a pause only the upgrade can resume.
+			holds := unstarted == "" && !hold.stranded && !(now.Sub(at) > pauseOverdue && hold.updateFirst)
 			if !holds {
 				fig.unstarted++
 			}
