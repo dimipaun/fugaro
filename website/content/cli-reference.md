@@ -1476,8 +1476,8 @@ names a file whose contents are the brief the run is launched with, at most
 64 KB; without it the brief is the title.
 
 Nothing runs the item: it arrives queued and unapproved (D2717), and
-approving it is the person's own word, over the spec the patch shows them
-(fugaro orchestrator patch, which asks nothing).
+approving it is the person's own word
+(fugaro orchestrator approve --backlog, which asks nothing).
 
 Usage: `fugaro backlog add`
 
@@ -6590,7 +6590,8 @@ state prints the generated summary of the live node; --brief prints only
 that summary, and --brief --offline prints the brief the daemon cached at
 session start instead, reaching no network at all. health says whether
 the daemon is healthy, degraded, down or absent. events reads the audit
-log. patch applies one document from -f: a session lands every op of the
+log. approve approves queued items and lists the ones waiting, and unapprove
+takes an approval back. patch applies one document from -f: a session lands every op of the
 vocabulary — approving a work item or a plan's items, setting the goal,
 closing a decision — on the person's behalf, and it asks nothing.
 import loads one of two documents: a plan's graph, which becomes the
@@ -6620,6 +6621,7 @@ Flags:
 Subcommands:
 
 - `fugaro orchestrator answer` -- Answer one open decision
+- `fugaro orchestrator approve` -- Approve queued items, or list the ones waiting for approval
 - `fugaro orchestrator breaker` -- Act on the daemon's breakers
 - `fugaro orchestrator compact` -- Drop the state's aged-out history until it is back under its size target
 - `fugaro orchestrator events` -- Read the orchestrator's audit log
@@ -6632,6 +6634,7 @@ Subcommands:
 - `fugaro orchestrator run` -- Run the project's orchestrator daemon in the foreground
 - `fugaro orchestrator state` -- Print the orchestrator's state: the generated summary of its live node
 - `fugaro orchestrator status` -- Report the login unit that runs the daemon
+- `fugaro orchestrator unapprove` -- Take back the approval of items that have not started
 - `fugaro orchestrator uninstall` -- Remove the login unit that runs the daemon
 
 ## `fugaro orchestrator answer`
@@ -6656,6 +6659,41 @@ Flags:
 | `-h`, `--help` | bool | `false` | no | help for answer |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator approve`
+
+Approve queued items, or list the ones waiting for approval
+
+Approve work items as they stand in the queue now, so the daemon may spend
+money on them, and print what was approved. It asks nothing.
+
+With no item it approves nothing: it lists the items waiting for approval,
+in your queue, its plans and the backlog, with the command for each.
+
+--dry-run prints the named items with their whole briefs and approves
+nothing. --plan and --backlog name the node the items are in.
+`fugaro orchestrator unapprove` takes an approval back.
+
+Usage: `fugaro orchestrator approve [item]...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | act on items of the standing backlog |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--dry-run` | bool | `false` | no | print the named items with their whole briefs and approve nothing |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for approve |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
+| `--plan` | string | "" | no | act on items of one imported plan, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -7176,6 +7214,36 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for status |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator unapprove`
+
+Take back the approval of items that have not started
+
+Take back the approval of items no run is going for, so the daemon starts
+nothing for them until they are approved again. An item that is running or in
+review is refused: `fugaro cancel` stops its run.
+
+--plan and --backlog name the node the items are in.
+
+Usage: `fugaro orchestrator unapprove <item>...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | act on items of the standing backlog |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for unapprove |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
+| `--plan` | string | "" | no | act on items of one imported plan, named by the plan's folder under `docs/` |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 

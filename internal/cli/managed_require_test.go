@@ -242,6 +242,8 @@ func TestFencedCommandRefusesUnmanaged(t *testing.T) {
 			{"orchestrator import", []string{"-f", patch}},
 			{"orchestrator breaker reset", []string{"github"}},
 			{"orchestrator answer", []string{"q-1234", "resume"}},
+			{"orchestrator approve", []string{"add-endpoint"}},
+			{"orchestrator unapprove", []string{"add-endpoint"}},
 			{"orchestrator patch", []string{"-f", patch}},
 			// A bare `fugaro pair` asks the mobile service as any member and opens none of this.
 			{"pair", []string{"--email", "someone@example.com"}},

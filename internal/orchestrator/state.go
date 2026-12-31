@@ -206,6 +206,14 @@ func (p Phase) active() bool {
 	return p == PhaseQueued || p == PhaseRunning || p == PhaseReview
 }
 
+// Startable reports whether an approval of an item in p is what may start a run.
+func (p Phase) Startable() bool {
+	return p == PhaseQueued || p == PhaseFailed || p == PhaseBlocked
+}
+
+// NeedsApproval reports whether nothing runs for w until a person approves it.
+func (w WorkItem) NeedsApproval() bool { return w.Approved == nil && w.Phase.Startable() }
+
 // CanMoveTo reports whether an item may move from p to next, by the spec's
 // table: queued -> running -> review -> done, any active phase -> failed,
 // blocked or cancelled, and failed or blocked -> queued, which is the path a

@@ -133,6 +133,7 @@ cmd	models search
 cmd	models use
 cmd	orchestrator
 cmd	orchestrator answer
+cmd	orchestrator approve
 cmd	orchestrator breaker
 cmd	orchestrator breaker reset
 cmd	orchestrator compact
@@ -145,6 +146,7 @@ cmd	orchestrator patch
 cmd	orchestrator run
 cmd	orchestrator state
 cmd	orchestrator status
+cmd	orchestrator unapprove
 cmd	orchestrator uninstall
 cmd	pair
 cmd	pair ls
@@ -1031,6 +1033,16 @@ flag	orchestrator answer	value		--gcp-project
 flag	orchestrator answer	value		--name
 flag	orchestrator answer	value		--project
 flag	orchestrator answer	value		--region
+flag	orchestrator approve	bool		--backlog
+flag	orchestrator approve	bool		--dry-run
+flag	orchestrator approve	bool		--json
+flag	orchestrator approve	bool	-h	--help
+flag	orchestrator approve	value		--config
+flag	orchestrator approve	value		--gcp-project
+flag	orchestrator approve	value		--name
+flag	orchestrator approve	value		--plan
+flag	orchestrator approve	value		--project
+flag	orchestrator approve	value		--region
 flag	orchestrator breaker	bool	-h	--help
 flag	orchestrator breaker	bool	-v	--verbose
 flag	orchestrator breaker reset	bool		--json
@@ -1111,12 +1123,22 @@ flag	orchestrator state	bool		--sizes
 flag	orchestrator state	bool	-h	--help
 flag	orchestrator state	value		--config
 flag	orchestrator state	value		--gcp-project
+flag	orchestrator state	value		--item
 flag	orchestrator state	value		--name
 flag	orchestrator state	value		--plan
 flag	orchestrator state	value		--project
 flag	orchestrator state	value		--region
 flag	orchestrator status	bool	-h	--help
 flag	orchestrator status	value		--name
+flag	orchestrator unapprove	bool		--backlog
+flag	orchestrator unapprove	bool		--json
+flag	orchestrator unapprove	bool	-h	--help
+flag	orchestrator unapprove	value		--config
+flag	orchestrator unapprove	value		--gcp-project
+flag	orchestrator unapprove	value		--name
+flag	orchestrator unapprove	value		--plan
+flag	orchestrator unapprove	value		--project
+flag	orchestrator unapprove	value		--region
 flag	orchestrator uninstall	bool	-h	--help
 flag	orchestrator uninstall	value		--name
 flag	pair	bool		--json
