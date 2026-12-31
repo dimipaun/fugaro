@@ -430,8 +430,8 @@ func (r *initRun) mailboxKeyUnusable(k cloudMailboxKey) string {
 
 // checkMailboxGrants refuses a key that anyone but Fugaro's own signers may use. A
 // signer whose removal is recorded is a row an update had not yet deleted: the state
-// that named it is gone, so no later one will, and the owner is told, once. Alone the
-// row signs and delivers nothing: writing to a phone takes the database's own right.
+// that named it is gone, so no later one will, and the owner is told, once. The
+// row alone signs but does not deliver: that takes a right on the database as well.
 func (r *initRun) checkMailboxGrants(ctx context.Context, wd *infra.Workdir, lc *localcfg.Config, grants []mailboxGrant) error {
 	vars, err := wd.Vars()
 	if err != nil {
