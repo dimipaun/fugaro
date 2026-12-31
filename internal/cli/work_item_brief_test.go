@@ -6,6 +6,7 @@ package cli
 // the runs bucket, approved by hash, and handed whole to the run.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +20,9 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -472,5 +475,109 @@ func TestSweepBriefs(t *testing.T) {
 	}
 	if held(unnamed) || !held(young) || !held(backlog) || !held(plan) || !held(other) {
 		t.Error("the sweep kept or deleted the wrong brief")
+	}
+}
+
+// oldBriefs is a runs bucket with generations, as Cloud Storage has.
+type oldBriefs struct {
+	t   *testing.T
+	gcs *gcpfake.GCS
+	*blobx.Bucket
+}
+
+func newOldBriefs(t *testing.T) oldBriefs {
+	g := gcpfake.NewGCS(t)
+	return oldBriefs{t: t, gcs: g, Bucket: g.Bucket(t, "runs")}
+}
+
+func (b oldBriefs) put(text string, at time.Time) string {
+	b.t.Helper()
+	b.gcs.SetClock(func() time.Time { return at })
+	if err := b.Put(b.t.Context(), briefObject(briefSHA256(text)), []byte(text), "text/markdown"); err != nil {
+		b.t.Fatal(err)
+	}
+	return briefSHA256(text)
+}
+
+func (b oldBriefs) held(sum string) bool {
+	b.t.Helper()
+	ok, err := b.Exists(b.t.Context(), briefObject(sum))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return ok
+}
+
+// One sweep a day for the project, whoever asks and however often.
+func TestSweepBriefsDaily(t *testing.T) {
+	b, now := newOldBriefs(t), orchestratorTestNow
+	db := &fakeOrchestratorStore{at: now}
+	for _, tc := range []struct {
+		after time.Duration
+		swept bool
+	}{{0, true}, {time.Hour, false}, {25 * time.Hour, true}} {
+		at := now.Add(tc.after)
+		sum := b.put("named by nothing", at.Add(-8*24*time.Hour))
+		b.gcs.SetClock(func() time.Time { return at })
+		if err := sweepBriefsDaily(t.Context(), b.Bucket, db, orchestratorTestProject, at); err != nil {
+			t.Fatal(err)
+		}
+		if b.held(sum) == tc.swept {
+			t.Errorf("after %s: swept %v, want %v", tc.after, !tc.swept, tc.swept)
+		}
+	}
+}
+
+// A project with no laptop's daemon is cleaned up by its hosted one.
+func TestTheHostedTickSweepsBriefs(t *testing.T) {
+	b, now := newOldBriefs(t), orchestratorTestNow
+	sum := b.put("named by nothing", now.Add(-8*24*time.Hour))
+	for name, open := range map[string]func(context.Context) (*cloudEnv, error){
+		"no bucket": func(context.Context) (*cloudEnv, error) { return nil, errors.New("no bucket") },
+		"a bucket":  func(context.Context) (*cloudEnv, error) { return &cloudEnv{bucket: b.gcs.Bucket(t, "runs")}, nil },
+	} {
+		var log bytes.Buffer
+		srv, err := newResidentOrchestrator(orchestratorConfig{id: orchestratorTestProject, db: &fakeOrchestratorStore{at: now},
+			launch: &fakeResidentLauncher{}, open: open, log: runner.NewLogger(&log)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := srv.tick(t.Context()); err != nil {
+			t.Fatalf("%s: a cleanup failed the tick: %v", name, err)
+		}
+		if failed := strings.Contains(log.String(), "were not cleaned up"); failed != (name == "no bucket") {
+			t.Errorf("%s: the log says %s", name, log.String())
+		}
+	}
+	if b.held(sum) {
+		t.Error("the hosted tick left a brief no item names")
+	}
+}
+
+// refiledStore files a brief again once the sweep reads the nodes: the object
+// first and then its item, on a node the sweep has already read.
+type refiledStore struct {
+	*fakeOrchestratorStore
+	refile func()
+}
+
+func (s *refiledStore) Get(ctx context.Context, path string, out any) (bool, error) {
+	if s.refile != nil {
+		s.refile()
+		s.refile = nil
+	}
+	return s.fakeOrchestratorStore.Get(ctx, path, out)
+}
+
+func TestSweepBriefsKeepsOneFiledAgainMeanwhile(t *testing.T) {
+	b, now := newOldBriefs(t), orchestratorTestNow
+	sum, other := b.put("filed again", now.Add(-8*24*time.Hour)), b.put("named by nothing", now.Add(-8*24*time.Hour))
+	db := &refiledStore{fakeOrchestratorStore: &fakeOrchestratorStore{at: now}, refile: func() { b.put("filed again", now) }}
+	n, err := sweepBriefs(t.Context(), b.Bucket, db, orchestratorTestProject, now)
+	if err != nil || n != 1 || db.refile != nil {
+		t.Fatalf("%d deleted, err %v", n, err)
+	}
+	if !b.held(sum) || b.held(other) {
+		t.Error("the sweep deleted a brief filed again while it ran")
 	}
 }

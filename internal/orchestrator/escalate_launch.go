@@ -174,6 +174,25 @@ type LadderLauncher interface {
 	LaunchLadder(ctx context.Context, req LadderRequest) error
 }
 
+// ClaimedLadder is launcher behind claims: a ladder run works its item as an
+// attempt does, so another queue that holds the item stops it too.
+func ClaimedLadder(claims ClaimGuard, agentID string, launcher LadderLauncher) LadderLauncher {
+	return claimedLadder{claims, agentID, launcher}
+}
+
+type claimedLadder struct {
+	claims   ClaimGuard
+	agentID  string
+	launcher LadderLauncher
+}
+
+func (l claimedLadder) LaunchLadder(ctx context.Context, req LadderRequest) error {
+	if err := takeClaim(ctx, l.claims, l.agentID, req.Item); err != nil {
+		return err
+	}
+	return l.launcher.LaunchLadder(ctx, req)
+}
+
 // LadderCommenter posts one comment on the pull request of the item: the
 // transition the ladder made, ending in the marker E8 reads back. A host that
 // will not take it is a channel that failed and not a record (the triage's own
@@ -747,6 +766,9 @@ func (c *cycle) ladderFailed(ctx context.Context, w WorkItem, err error) error {
 	switch {
 	case !c.fresh || ctx.Err() != nil || errors.Is(err, ErrLeaseLost) || errors.Is(err, ErrStateMoved) || errors.Is(err, ErrNoServerTime):
 		return err
+	case errors.Is(err, ErrItemClaimed):
+		c.note(w.ID, err)
+		c.skipClaimed(w.ID, err)
 	case errors.Is(err, ErrHeld):
 		// The breaker says its own line, and an outage is not the item's wait.
 		c.ladderWait(w, c.ladderSince)

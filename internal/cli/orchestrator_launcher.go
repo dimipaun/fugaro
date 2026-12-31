@@ -686,6 +686,8 @@ type orchestratorLauncher struct {
 	// config could not be used in it, so it is read once (newCycle).
 	checkEnv  *cloudEnv
 	configErr error
+	// ownPools is the operator's, read once a cycle too.
+	ownPools *ownPools
 }
 
 // forLaunch is a copy of l for one launch, over the config as it stands now. A
@@ -707,8 +709,9 @@ func (l *orchestratorLauncher) forLaunch(ctx context.Context) (*orchestratorLaun
 var _ orchestrator.LaunchChecker = (*orchestratorLauncher)(nil)
 
 // CheckLaunch is orchestrator.LaunchChecker: CI is read before the intent
-// (D5416), and so is the routing table: a held item takes no room. Only those
-// two and an unusable config hold; Launch meets and reports the rest.
+// (D5416), and so are the routing table and the operator's pools: a held item
+// takes no room. Only those and an unusable config hold; Launch meets and
+// reports the rest.
 func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrator.Spec) error {
 	ctx = withServiceReadCache(withoutCheckout(ctx))
 	runID, err := task.NewRunID(time.Now(), crand.Reader)
@@ -750,6 +753,15 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 	if err := quiet.env.chainRoutingGate(ctx, ts); err != nil {
 		return holdForPool(err)
 	}
+	if err := quiet.env.heldPoolGate(ctx, ts, func() ownPools {
+		if l.ownPools == nil {
+			own := quiet.env.ownPools(ctx)
+			l.ownPools = &own
+		}
+		return *l.ownPools
+	}); err != nil {
+		return holdForPool(err)
+	}
 	l.shareCI(o)
 	err = knownFailuresGate(ctx, quiet.env, o, slug, ts, io.Discard)
 	var over *knownFailuresOver
@@ -763,11 +775,11 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 // inside the lease the cycle holds.
 const ciCycleBudget = 20 * time.Second
 
-// newCycle drops the last cycle's reads of the config and of CI, so each
+// newCycle drops the last cycle's reads of the config, the pools and CI, so each
 // repository's CI is read once a cycle, a failed read included.
 func (l *orchestratorLauncher) newCycle() {
 	left := ciCycleBudget
-	l.ciReads, l.ciLeft, l.checkEnv, l.configErr = map[string]ciRead{}, &left, nil, nil
+	l.ciReads, l.ciLeft, l.checkEnv, l.configErr, l.ownPools = map[string]ciRead{}, &left, nil, nil, nil
 }
 
 // shareCI hands o this cycle's reads and what is left of their budget.

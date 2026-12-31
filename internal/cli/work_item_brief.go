@@ -167,7 +167,7 @@ func rawJSON(v any) json.RawMessage {
 	return raw
 }
 
-// briefSweepEvery is how often a daemon sweeps the stored briefs, and
+// briefSweepEvery is how often a project's stored briefs are swept, and
 // briefKeep how old one no item names has to be before it goes.
 const (
 	briefSweepEvery = 24 * time.Hour
@@ -237,15 +237,52 @@ func sweepBriefs(ctx context.Context, b *blobx.Bucket, db orchestrator.ShardDB, 
 	return n, nil
 }
 
-// sweepBriefs runs the sweep once a day. A failure is a line and tomorrow's to
-// try again.
+// briefSweptObject holds when the project's briefs were last swept, by any
+// daemon. It is no brief's hash, and a sweep that deletes it costs one more.
+const briefSweptObject = gcp.BriefsBucketPrefix + "/swept"
+
+// sweepBriefsDaily sweeps unless somebody did in the last day. The stamp goes
+// first, so a sweep that fails is tomorrow's to try again.
+func sweepBriefsDaily(ctx context.Context, b *blobx.Bucket, db orchestrator.ShardDB, project string, now time.Time) error {
+	raw, _, err := b.ReadMax(ctx, briefSweptObject, 64)
+	if err != nil && !errors.Is(err, blobx.ErrNotExist) {
+		return fmt.Errorf("reading when they last were: %w", err)
+	}
+	if last, err := time.Parse(time.RFC3339, string(raw)); err == nil && now.Sub(last) < briefSweepEvery {
+		return nil
+	}
+	if err := b.Put(ctx, briefSweptObject, []byte(now.UTC().Format(time.RFC3339)), "text/plain"); err != nil {
+		return fmt.Errorf("recording the cleanup: %w", err)
+	}
+	_, err = sweepBriefs(ctx, b, db, project, now)
+	return err
+}
+
+// sweepBriefs asks for the day's sweep, once a day in one process.
 func (d *orchestratorDaemon) sweepBriefs(ctx context.Context) {
 	now, ok := d.db.ServerNow()
 	if !ok || d.env == nil || ctx.Err() != nil || now.Sub(d.briefsSwept) < briefSweepEvery {
 		return
 	}
 	d.briefsSwept = now
-	if _, err := sweepBriefs(ctx, d.env.bucket, d.db, d.lc.Name, now); err != nil {
+	if err := sweepBriefsDaily(ctx, d.env.bucket, d.db, d.lc.Name, now); err != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: the stored briefs were not cleaned up: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+	}
+}
+
+// sweepBriefs is the hosted tick's, for a project no laptop's daemon works.
+func (s *residentOrchestrator) sweepBriefs(ctx context.Context) {
+	now, ok := s.db.ServerNow()
+	if !ok || s.open == nil {
+		return
+	}
+	env, err := s.open(ctx)
+	if err == nil {
+		defer env.Close()
+		err = sweepBriefsDaily(ctx, env.bucket, s.db, s.id, now)
+	}
+	if err != nil {
+		s.log.Warn("the stored briefs were not cleaned up",
+			"process", orchestratorProcessName, "orchestrator", s.id, "error", oneLine(err.Error()))
 	}
 }
