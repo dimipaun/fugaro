@@ -552,23 +552,18 @@ radius (§1), and `accounts.<name>.allow_data_to` plus the two gates are what bo
 - **0.8.x does not read any of it.** The job shape field, the `accounts` block and the jobs ship in
   0.9.0; an older binary meeting a version-3 policy refuses it and says which release reads it
   (§5).
-- **A GitHub run on a shared job reaches its provider, and it is still not a per-repository job.**
-  Every job of a **github** job shape carries the App's **ID** in its environment —
-  `FUGARO_GITHUB_APP_ID` (`providers.EnvGitHubAppID`), resolved from the installation's local config
-  by `projectJobGitHubAppID` ([`internal/infra/projectjobs.go`](../internal/infra/projectjobs.go),
-  owner ruling of 2026-10-17, plan task 3.5 step 4) — and the key is the job shape's project-wide
-  `github-app-key` mount, so the provider the run opens has both halves of the credential it is
-  built from; `fugaro setup` refuses a config that records no App ID, or two different ones, rather
-  than deploy a job whose runs would halt. `checkout: clone` is **shipped in 0.9.0** (`cloneShipped`,
+- **A GitHub run on a shared job reaches its provider.** The job carries no App ID and mounts no App
+  key (`projectJobEnv`, [`internal/infra/jobsurvivors.go`](../internal/infra/jobsurvivors.go)): the
+  credentials service resolves the App, signs, and answers the run's installation token.
+  `checkout: clone` is **shipped in 0.9.0** (`cloneShipped`,
   [`internal/cli/recipes_skew.go`](../internal/cli/recipes_skew.go)) and was not in the released
   0.8.x, where a clone launch is refused — so on the released CLI no clone run reaches a shared job
   at all. What a shared job still does not carry is the table in
   [repo-settings.md §"Which runs work on a shared job today"](repo-settings.md#which-runs-work-on-a-shared-job-today):
   no `FUGARO_CHECKOUT` (which no run reads any more: whether a run clones is the absence of a usable
   baked checkout, D3440), no local compute-price override, the default budget grace, and no
-  repository-level
-  `workflows.<n>.secrets` — only the job shape's project-wide ones. The model variables are no longer
-  among them: the routes, the price overrides and the allow-list a run on a shared job goes by are
+  mounted secret: every credential a run uses comes from the credentials service. The model
+  variables are no longer among them: the routes, the price overrides and the allow-list a run on a shared job goes by are
   the published policy's (`fugaro project policy publish` writes them, and `internal/runner`'s
   `resolvePolicy` reads them and cuts the routes to the repository the run is for), so a run whose
   coder a provider serves resolves it on a shared job as it does on its own — the node, not the
@@ -578,7 +573,8 @@ radius (§1), and `accounts.<name>.allow_data_to` plus the two gates are what bo
   around the owner's cap. **The account
   gates are not what admits such a run, and no live check has proved one end to end on a shared
   job:** the check that would (the plan's own, `docs/project-centric/implementation-plan.md` Task 3.7)
-  has not been run. A Bitbucket repository never reaches a shared job at all.
+  has not been run. A Bitbucket repository's runs reach a shared job too, through the
+  service's Bitbucket proxy.
 - **No per-account budget dimension.** The budget schema is keyed by model, repository, project and
   person, never by credential: a run on a named account adds to the notional (subscription,
   unbilled) counters, and the account's own limits are Anthropic's, not Fugaro's
