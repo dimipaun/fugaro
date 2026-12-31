@@ -579,6 +579,10 @@ func settingsRewriteList(old []byte, block, name string, values []string, proxy 
 	var err error
 	for _, at := range [][]string{{block, name}, {block, name, "allow_data_to"}} {
 		cleared, clearErr := yamledit.ClearFlow(next, at)
+		if yamledit.ReasonOf(clearErr) == yamledit.ReasonFlowCollection {
+			// A list written across lines: the entry can still go whole.
+			cleared, clearErr = yamledit.RemoveKeyWithOptions(next, []string{block, name}, yamledit.RemoveOptions{DropEmptyParents: true})
+		}
 		if next, err = workspaceEditResult(path, cleared, clearErr); err != nil {
 			return nil, err
 		}

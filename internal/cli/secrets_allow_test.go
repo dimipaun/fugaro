@@ -733,6 +733,23 @@ func TestSecretsAllowKeepsAFlowEntrysCommentsAndProxy(t *testing.T) {
 	}
 }
 
+// A list written across lines cannot be cleared in place, and is still written.
+func TestSecretsAllowRewritesAFlowListAcrossLines(t *testing.T) {
+	secretsRmFugaro(t)
+	secretsFixture(t)
+	projectSecretFixture(t, "project_secrets:\n  bitbucket-token:\n    allow_data_to: [acme/app,\n      acme/api]\n    proxy: false\n")
+	path := os.Getenv("FUGARO_CONFIG")
+	noTerminal(t)
+
+	if out, _, err := execute(t, "secrets", "allow", "bitbucket-token", "acme/web"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	entry := secretsPolicyEntry(t, path, "bitbucket-token")
+	if !slices.Equal(entry.AllowDataTo, []string{"acme/app", "acme/api", "acme/web"}) || entry.Proxy == nil || *entry.Proxy {
+		t.Errorf("entry = %+v", entry)
+	}
+}
+
 // An empty flow block holds no member to splice around, so the entry is
 // written under it as a block, as under a block written with no value
 // (yamledit's descend).
