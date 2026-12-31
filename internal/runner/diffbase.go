@@ -212,7 +212,11 @@ func (r *run) narrowReviewRange(ctx context.Context) {
 			"git", v, "range", r.redact(def)+"...HEAD", "err", r.redactErr(err))
 		return
 	}
-	or := ownRangeBase(ctx, r.repo, r.rec.Branch, def)
+	var or ownRange
+	_ = r.originRead(ctx, func(ctx context.Context, repo *gitops.Repo) error {
+		or = ownRangeBase(ctx, repo, r.rec.Branch, def)
+		return nil
+	})
 	if or.Base == "" {
 		r.rec.ReviewScope = runstore.NewReviewScope(false, or.WhyNot, nil, nil)
 		r.d.Log.Info("the review range is the run's recorded base", "range", r.redact(def)+"...HEAD", "why", r.redact(or.Why))

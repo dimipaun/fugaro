@@ -1,9 +1,11 @@
 package runner_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -90,6 +92,8 @@ func TestAgentsOwnPush(t *testing.T) {
 			h := newHarness(t, "", nil)
 			h.useHTTPRemote(t, testutil.Token("x-token-auth", gitToken))
 			h.provider.Auth = staticAuth(gitToken)
+			var logs bytes.Buffer
+			h.deps.Log = slog.New(slog.NewTextHandler(&logs, nil))
 			var tip, head string
 			rec, err := h.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
 				shell(t, req, pushed)
@@ -111,6 +115,9 @@ func TestAgentsOwnPush(t *testing.T) {
 			}
 			if !strings.HasPrefix(rec.Reason, "the run branch has a commit pushed outside Fugaro, so it was not overwritten (the work is saved at ") {
 				t.Errorf("reason = %q", rec.Reason)
+			}
+			if !strings.Contains(logs.String(), "a commit this run did not push") {
+				t.Errorf("the log does not say why the push was refused:\n%s", logs.String())
 			}
 			bundle := filepath.Join(t.TempDir(), "work.bundle")
 			if err := os.WriteFile(bundle, readWork(t, h), 0o600); err != nil {

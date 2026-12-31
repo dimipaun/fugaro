@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -259,5 +260,35 @@ func TestLFSPushUnroutedIgnoresCommittedPushURL(t *testing.T) {
 	}
 	if !remoteHasObject(remote, oid) {
 		t.Fatal("the object did not reach origin")
+	}
+}
+
+// A commit the agent pushed itself, without its LFS objects: git-lfs would skip
+// what refs/remotes/origin holds, and the branch is already at the commit.
+func TestPushUploadsLFSObjectsTheAgentDidNot(t *testing.T) {
+	for name, push := range map[string]func(*Repo, string) error{
+		"Push":            func(r *Repo, sha string) error { return r.Push(ctx, "fugaro/x", sha) },
+		"PushFastForward": func(r *Repo, sha string) error { return r.PushFastForward(ctx, "fugaro/x", sha) },
+	} {
+		for _, more := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, more commits: %v", name, more), func(t *testing.T) {
+				repo, remote := lfsSetup(t)
+				repo.Start = headOf(repo)
+				oid := commitLFS(t, repo, "graph.bin", "graph one\n")
+				testutil.Git(t, repo.Dir, "push", "--quiet", "--no-verify", "origin", "HEAD:refs/heads/fugaro/x")
+				if testutil.Git(t, repo.Dir, "rev-parse", "refs/remotes/origin/fugaro/x") != headOf(repo) || remoteHasObject(remote, oid) {
+					t.Fatal("the agent's push left no tracking ref, or uploaded: the test proves nothing")
+				}
+				if more {
+					localCommit(t, repo, map[string]string{"b.txt": "b\n"})
+				}
+				if err := push(repo, headOf(repo)); err != nil {
+					t.Fatal(err)
+				}
+				if !remoteHasObject(remote, oid) {
+					t.Fatal("the remote holds the pointer and no object")
+				}
+			})
+		}
 	}
 }

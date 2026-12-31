@@ -256,8 +256,10 @@ func (r *run) committedBinaries(ctx context.Context) (refused []strayArtifact, a
 // are subtracted from the rows the range reports (withoutBasePaths), which is
 // what keeps the range's own start from deciding whether a file is the run's.
 func (r *run) committedRange(ctx context.Context) string {
-	if nb := r.narrowed(); nb != "" && r.onOrigin(ctx, nb) {
-		return nb
+	if nb := r.narrowed(); nb != "" {
+		if held, _ := r.onOrigin(ctx, nb); held {
+			return nb
+		}
 	}
 	return r.workBase()
 }
@@ -289,7 +291,7 @@ func (r *run) committedRange(ctx context.Context) string {
 // read — no such branch on origin, a tip this checkout does not hold —
 // subtracts nothing rather than failing the reading, which leaves those rows
 // in and so refuses more rather than less: the direction a bound that cannot be
-// read has to fail in, the one readableBounds takes.
+// read has to fail in, the one ReadableBounds takes.
 func (r *run) withoutBasePaths(ctx context.Context, added []rawChange) []rawChange {
 	if len(added) == 0 {
 		return added
@@ -322,7 +324,11 @@ func (r *run) withoutBasePaths(ctx context.Context, added []rawChange) []rawChan
 // or partial rather than an error, which subtracts less and so refuses more.
 func (r *run) baseFiles(ctx context.Context, base string, paths []string) map[string]bool {
 	files := make(map[string]bool)
-	tip, err := r.repo.RemoteTip(ctx, base)
+	var tip string
+	err := r.originRead(ctx, func(ctx context.Context, repo *gitops.Repo) (err error) {
+		tip, err = repo.RemoteTip(ctx, base)
+		return err
+	})
 	if err != nil || !gitops.IsFullSHA(tip) {
 		why := "origin has no branch by that name"
 		if err != nil {
