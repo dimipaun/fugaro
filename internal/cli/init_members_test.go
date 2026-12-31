@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/oauth2"
+
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -210,6 +212,8 @@ func TestUserEmail(t *testing.T) {
 		"service account":   {200, `{"email":"a@proj.iam.gserviceaccount.com","email_verified":true}`, "", "", true},
 		"not json":          {200, `x`, "", "no email", false},
 		"denied":            {401, `{}`, "", "401", false},
+		"no scope":          {403, `{}`, "", "403", false},
+		"an outage":         {503, `{}`, "", "503", false},
 		"a list in a field": {200, `{"email":"a@b.com,c@d.com","email_verified":true}`, "", "not an email", false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -228,10 +232,32 @@ func TestUserEmail(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tc.err) {
 					t.Fatalf("%q, %v", got, err)
 				}
+				if again := !errors.As(err, new(loginError)); again != (tc.status == 503) {
+					t.Fatalf("%v: worth asking again = %v", err, again)
+				}
 			case err != nil || got != tc.want:
 				t.Fatalf("%q, %v", got, err)
 			}
 		})
+	}
+}
+
+// TestExpiredLoginIsNotWorthAskingAgain: a login Google refuses to refresh
+// gives no email until the person logs in; a token endpoint that is down may.
+func TestExpiredLoginIsNotWorthAskingAgain(t *testing.T) {
+	for code, want := range map[string]bool{"invalid_grant": true, "temporarily_unavailable": false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"` + code + `"}`))
+		}))
+		conf := oauth2.Config{Endpoint: oauth2.Endpoint{TokenURL: srv.URL}}
+		hc := conf.Client(t.Context(), &oauth2.Token{RefreshToken: "r"})
+		_, err := userEmail(t.Context(), hc, srv.URL)
+		srv.Close()
+		if err == nil || errors.As(err, new(loginError)) != want {
+			t.Errorf("%s: %v, want a login that never answers %v", code, err, want)
+		}
 	}
 }
 
