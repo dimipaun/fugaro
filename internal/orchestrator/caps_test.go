@@ -358,3 +358,15 @@ func TestFutureStampCountsInEveryWindow(t *testing.T) {
 		t.Fatalf("the wide caps plan %+v, and the retry is the one thing this state waits for", a)
 	}
 }
+
+func TestWorkItemApprovedBy(t *testing.T) {
+	for want, w := range map[string]orchestrator.WorkItem{
+		"now@example.com":  {Approved: &orchestrator.Approval{By: "now@example.com"}, SpentApprovalBy: "then@example.com"},
+		"then@example.com": {SpentApprovalBy: "then@example.com"},
+		"":                 {},
+	} {
+		if got := w.ApprovedBy(); got != want {
+			t.Errorf("ApprovedBy = %q, want %q", got, want)
+		}
+	}
+}

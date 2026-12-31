@@ -345,6 +345,7 @@ func (m *model) rebuild() {
 	runFilter := m.o.RunFilter
 	runFilter.Mine = m.o.Viewer.Mine()
 	v = FilterRuns(v, runFilter)
+	v.Orchestrator = v.Orchestrator.Mine(runFilter.Mine)
 	v, _ = m.filter.Apply(v, m.acks.Has)
 	v = DropEmptyFinishedBlocks(v)
 	m.view = v

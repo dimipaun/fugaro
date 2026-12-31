@@ -467,6 +467,7 @@ func (d *WatchDeps) emit(o *watchOptions, v watch.View, header bool) error {
 	runFilter.Mine = d.Viewer.Mine()
 	scope := d.Viewer.Scope(v, false, d.Loading != nil && d.Loading())
 	v = watch.FilterRuns(v, runFilter)
+	v.Orchestrator = v.Orchestrator.Mine(runFilter.Mine)
 	if o.json {
 		doc := watch.BuildJSON(d.LC.Name, v)
 		doc.Total.MaxParallel = maxParallelOf(d.LC)
@@ -661,7 +662,7 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 		}
 		if d.Orchestrator != nil {
 			v = watch.MergeOrchestrator(v, d.LC.Name, d.Orchestrator())
-			if k := v.Orchestrator.Key(); k != lastOrch {
+			if k := v.Orchestrator.Mine(d.Viewer.Mine()).Key(); k != lastOrch {
 				dirty, lastOrch = true, k
 			}
 		}
