@@ -26,6 +26,7 @@
 - A person with one local project joins a second: their commands outside a checkout still reach the first. (Task 2)
 - A settings write in a checkout of a locally set up project, while the default is a joined one: it writes the checkout's project. (Task 1)
 - `accounts add --project acme` stores the token, then the pool edit fails: the printed retry names acme. (Task 3)
+- The plugin cannot be installed (no `claude` on the PATH) during a join: the project is joined, the unit is installed, and the output says what is left. (Task 5)
 - The runs bucket is unreachable while the daemon serves a joined project: its loop goes on. (Task 5)
 - `onboarding-instructions a@x | pbcopy`: the clipboard holds the message and no admin note. (Task 7)
 
@@ -155,18 +156,18 @@ Storage: `<config home>/state/joined-projects/<name>`, one file per project hold
 - [ ] **Step 4: Regenerate the CLI reference and run** `go test ./internal/cli/ -run 'TestLeave|TestProjectDestroy|Laconic|NoPrompt|ReportExempt|Docs' -count=1` and `go test ./internal/localcfg/ -count=1` at the same time. Expected: PASS.
 - [ ] **Step 5: Commit** `project leave: undo a join (#7644)`.
 
-### Task 5: The daemon and `fugaro update`
+### Task 5: The daemon, and the machine setup in join and `fugaro update`
 
 One task: a unit that serves nothing, or a daemon nothing installs, is no use alone.
 
 **Files:**
-- Modify: `internal/cli/orchestrator_all.go` (`cycle`, `noteWaiting`'s line), `update.go` (`runUpdateMachineOnly`, `rerenderInstalledUnit`), `init_inputs.go` (`takeCheckoutInstallation`)
+- Modify: `internal/cli/project_join.go`, `orchestrator_all.go` (`cycle`, `noteWaiting`'s line), `update.go` (`runUpdateMachineOnly`, `rerenderInstalledUnit`), `init_inputs.go` (`takeCheckoutInstallation`)
 - Test: `internal/cli/orchestrator_all_test.go`; the test file that covers `runUpdateMachineOnly`
 - Docs: `docs/how-to/teammates.md:33`, `docs/how-to/orchestrator-cutover.md`, `docs/doctor-by-role/reconciliation.md` (D5306: a dated amendment naming #7644)
 
 **Interfaces:**
 - Consumes: `localcfg.Joined`, `sharedFetch`, `newSharedAddress(...).check`.
-- Produces: `runUpdateMachineOnly` installs the unit when the project is joined, the role is at least operator and no unit is on disk.
+- Produces: `func setUpThisMachine(ctx context.Context, e *initEngine, config string, installUnit bool) error`, the plugin and unit steps taken out of `runUpdateMachineOnly`. It runs both and joins their errors. `installUnit` is true for a joined project whose role is at least operator; otherwise an installed unit is only re-rendered. Join and `runUpdateMachineOnly` both call it.
 
 - [ ] **Step 1: Write the failing daemon tests:**
   - `TestSupervisorServesAJoinedProject`: one local opted-in project and one joined; both loops start, the joined one on a config whose `Published()` is true.
@@ -174,20 +175,23 @@ One task: a unit that serves nothing, or a daemon nothing installs, is no use al
   - `TestSupervisorKeepsAJoinedLoopThroughAFailedRead`: the fetch fails on the second cycle; the loop is not stopped.
   - `TestSupervisorRefusesAForeignAddress`: the published config names another service; no loop starts, one warning, and the other project is served.
   - `TestSupervisorLocalConfigWins`: joined and set up here without `orchestrator_daemon`; not served.
-- [ ] **Step 2: Write the failing update tests:**
+- [ ] **Step 2: Write the failing join and update tests:**
+  - `TestJoinSetsTheMachineUp`: for an operator and for an admin; the plugin and unit are installed, no Terraform runs and there is no cloud write.
+  - `TestJoinStandsWhenTheSetupFails`: the plugin install fails; exit 1, the project is joined, the unit is installed, and the error names `fugaro update`, which then finishes it.
+  - `TestJoinASecondProjectLeavesTheSetupAlone`: the unit is not restarted.
   - `TestUpdateOnAJoinedMachineInstallsTheUnit`: operator, at a terminal, no unit; the plugin and unit are installed, and there is no cloud write. A second run writes nothing.
   - `TestUpdateInACheckoutAloneInstallsNoUnit`.
   - `TestUpdateForAJoinedViewerInstallsNoUnit`.
   - `TestUpdateOnAJoinedMachineInAnAgentSession`: no unit is written, and the step's own line says so.
   - `TestUpdateForAJoinedAdminAsksForNothing`: no local config, no checkout; the name and GCP project come from the join and the local config is written.
-- [ ] **Step 3: Run** `go test ./internal/cli/ -run 'TestSupervisor|TestUpdateOnAJoined|TestUpdateForAJoined|TestUpdateInACheckoutAlone' -count=1`. Expected: FAIL.
+- [ ] **Step 3: Run** `go test ./internal/cli/ -run 'TestSupervisor|TestJoin|TestUpdateOnAJoined|TestUpdateForAJoined|TestUpdateInACheckoutAlone' -count=1`. Expected: FAIL.
 - [ ] **Step 4: Implement.** `cycle` adds joined projects that have no local config. A project whose loop is already going is marked as served before anything is fetched, so a failed read cannot stop it. `takeCheckoutInstallation` takes the pair from the checkout, else from the selected joined project; it stays for the update door only. The waiting line reads `no project on this machine to serve (join one, or add orchestrator_daemon: true to a project config); waiting`.
 - [ ] **Step 5: Check the published-config path.** `orchestrator_ladder_merge.go:304` loads a config by path. Add the merge step to `TestSupervisorServesAJoinedProject` with an empty path; it uses the published config or skips with its cause, and never faults.
 - [ ] **Step 6: Run** at the same time, all expected to PASS:
   - `go build ./... && go vet ./internal/cli`
   - `go test ./internal/cli/ -run 'TestSupervisor|TestOrchestrator(Run|All|Install)|Laconic|Docs' -count=1`
   - `go test ./internal/cli/ -run 'TestUpdate.*(Joined|MachineOnly|NonAdmin|Unit|Checkout)' -count=1`
-- [ ] **Step 7: Commit** `update, orchestrator: a joined project's queue runs (#7644)`.
+- [ ] **Step 7: Commit** `project join, update: set the machine up, and run a joined project's queue (#7644)`.
 
 ### Task 6: Joined projects in the console's list
 
@@ -219,17 +223,17 @@ One task: a unit that serves nothing, or a daemon nothing installs, is no use al
 - Test: `plugin/onboarding_text_test.go`, using `newCommandIndex` and `checkCommand`
 
 **Interfaces, produced:**
-- `func OnboardingText(address, project, gcp string, token, admin bool) string`: the message, exported for the plugin's test.
+- `func OnboardingText(address, project, gcp string, token bool) string`: the message, exported for the plugin's test.
 - `func runsBucketHolds(ctx context.Context, lc *localcfg.Config, member string) (bool, error)`: whether any binding of the runs bucket's policy names the member, compared with `sameUserMemberFold`. Client and options as in `doctorRunsBucketIAM`.
 - `func routingNamesLauncherPool(ctx context.Context, lc *localcfg.Config) (named, known bool)`: `ownPublishedPolicy`'s routing, else `lc.ModelRouting`; `known` is false where neither holds a table or the read failed.
 
 - [ ] **Step 1: Write the failing tests**, on `userPairRig`:
-  - `TestOnboardingTextIsTheSpecs`: `OnboardingText("new@example.com", "acme", "acme-fugaro", true, false)` equals the spec's block from `Fugaro setup` on, byte for byte. With `token` false, step 7 is `fugaro watch` and no `accounts add` appears. With `admin` true, step 2 also holds `terraform version` and `1.9 or newer, before 2.0`.
+  - `TestOnboardingTextIsTheSpecs`: `OnboardingText("new@example.com", "acme", "acme-fugaro", true)` equals the spec's block from `Fugaro setup` on, byte for byte. With `false`, step 6 is `fugaro watch` and no `accounts add` appears.
   - `TestOnboardingReadiness`: one row per line of the spec's readiness table, asserting exit, stdout and stderr. Every refusal has an empty stdout. Policies come from `SetBucketPolicy` and `RefuseBucketPolicy`.
   - `TestOnboardingTokenStep`: a chain with the launcher's pool prints it; without one it does not; unreadable routing prints it, with a note on stderr.
   - `TestOnboardingStdoutIsTheMessageAlone`: stdout is exactly `OnboardingText(...)`; `Send these instructions to` and the update note are on stderr.
   - `TestOnboardingRunsInAnAgentSession`, and it writes nothing to the database, the bucket or the config home.
-  - `TestOnboardingTextNamesOnlyRealCommandsAndFlags` in `plugin/`: every `fugaro` command passes `checkCommand`; it finds `project join`, `update`, `accounts add` and `watch`, so a parser that finds nothing fails.
+  - `TestOnboardingTextNamesOnlyRealCommandsAndFlags` in `plugin/`: every `fugaro` command passes `checkCommand`; it finds `project join`, `accounts add` and `watch`, so a parser that finds nothing fails.
 - [ ] **Step 2: Run** `go test ./internal/cli/ -run TestOnboarding -count=1` and `go test ./plugin/ -run TestOnboarding -count=1`. Expected: FAIL to compile.
 - [ ] **Step 3: Implement.** `addCloudFlags`, `selectProject`, `userLocalConfig`, `userPairMember`. The role comes from `accesslib.Read`; with no Firebase budget, from `terraform.operators` and `terraform.admins`. A project-scoped operator or admin passes. A runs bucket whose name is not `fugaro-runs-<gcp>` is refused before any read. The install line is `userInstallLine`. Messages, stderr:
   - no role: `new@example.com has no role in acme: run fugaro user grant new@example.com --role operator --scope project`

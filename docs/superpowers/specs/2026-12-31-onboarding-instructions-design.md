@@ -1,6 +1,6 @@
 # Instructions for a new operator, and `fugaro project join` (#7644)
 
-Issue: #7644. Status: approved by the owner, 2026-12-31; widened the same day (daemon, console, leave), and that part waits for approval.
+Issue: #7644. Status: approved by the owner, 2026-12-31; widened the same day (daemon, console, leave, join sets the machine up), and that part waits for approval.
 
 ## Why
 
@@ -37,7 +37,9 @@ What join saves:
 4. Record the GCP project as one the person named (`TrustTokenProject`), as `--gcp-project` does today.
 5. Settle the default, only where none is saved: the project that was already the only one here, else the joined one if there was none.
 
-Joining again changes nothing. A name already joined, or set up here, with another GCP project is refused, naming the file to remove if the old one is stale. No access says: ask an admin to run `fugaro update`.
+6. Set this machine up: the Claude Code plugin and the orchestrator's login unit, the machine's half of `fugaro update`. It never changes the cloud project, for an admin either.
+
+If step 6 fails, the join stands, and the error names `fugaro update` as the retry. Joining again repairs whatever is missing and changes nothing else. A name already joined, or set up here, with another GCP project is refused, naming the file to remove if the old one is stale. No access says: ask an admin to run `fugaro update`.
 
 The person types the GCP ID, so it is trusted as much as `--gcp-project` is now. The check of the credentials service's address before a token is sent stays as it is.
 
@@ -61,13 +63,13 @@ Outside a checkout, "no project config" says to run `fugaro project join <gcp-pr
 
 ## `fugaro project leave NAME`
 
-It removes the join, the saved default when it names this project, the project's caches and its entry among the projects this machine sends a login to. The daemon stops serving it at its next cycle. The person's role and stored token stay in the cloud, and the command says so.
+It removes the join, the saved default when it names this project, the project's caches and its entry among the projects this machine sends a login to. The daemon stops serving it at its next cycle; the plugin and the login unit are the machine's, and stay. The person's role and stored token stay in the cloud, and the command says so.
 
 It refuses a project set up here with a local config, and an agent's session. Leaving a project that is not joined says so and succeeds.
 
 ## `fugaro update` on a machine that joined
 
-It stays the one command that sets a machine up, for everyone (D5301).
+Join sets the machine up the first time. `fugaro update` stays the one command that keeps it up to date and repairs it, for everyone (D5301), and both run the same code.
 
 - **An operator:** it updates this machine only, as today, and now also installs the orchestrator's login unit when there is none. Each person has their own queue (#7364) and only their own daemon starts it, so without the unit queued work never runs. This amends D5306. It holds for a joined project only: one known just from a checkout is not in the daemon's list.
 - **An admin:** it takes the project's name and GCP ID from the join, where it asks for them today, and writes the local config from the installation.
@@ -100,21 +102,18 @@ Fugaro setup
    If it isn't installed: https://cloud.google.com/sdk/docs/install
 3. Sign in to Google as new@example.com:
    gcloud auth application-default login
-4. Join the project:
+4. Join the project. This also installs the Claude Code plugin and your orchestrator:
    fugaro project join acme-fugaro
-5. Set up this machine (the Claude Code plugin and your orchestrator):
-   fugaro update
-6. Load the plugin in Claude Code sessions that are already open:
+5. Load the plugin in Claude Code sessions that are already open:
    /reload-plugins
-7. Store your Claude token:
+6. Store your Claude token:
    fugaro accounts add my-claude-token --claude --project acme
-8. Check that it works:
+7. Check that it works:
    fugaro watch
 ```
 
-- Step 7 appears only where the project's routing names the launcher's own pool. If the routing cannot be read, it appears, with a note to the admin on stderr.
+- Step 6 appears only where the project's routing names the launcher's own pool. If the routing cannot be read, it appears, with a note to the admin on stderr.
 - Only the message goes to stdout. The first line above and every note for the admin go to stderr, so a pipe carries the message alone.
-- For a new admin, step 2 also checks `terraform version` (1.9 or newer, before 2.0), which their `fugaro update` needs.
 - The admin running the command needs a local config, as `user grant` does. An agent's session may run it: it only reads.
 
 **Whether the person is ready.** The command reads their role, then the runs bucket's IAM policy:
@@ -152,7 +151,9 @@ Printed for a project-scoped operator or admin. Any other grant keeps today's li
 - A checkout naming a joined project with another GCP ID is refused.
 - Each row of the readiness table; routing with and without the launcher's own pool.
 - `project join` and `project leave` in an agent's session write nothing.
-- Join, then leave: the config home and caches are as before the join.
+- Join installs the plugin and the unit, for an operator and an admin, and writes nothing to the cloud.
+- A failed plugin install leaves the project joined; `fugaro update` finishes it.
+- Join, then leave: the config home and caches are as before the join. The plugin and the unit stay.
 - A joined operator's `fugaro update` installs the unit; a second run changes nothing; an operator who is only in a checkout gets none.
 - The daemon serves a joined project, stops when it is left, and keeps running through a failed config read.
 - `config list --json` lists a joined project with and without a cached config, and opens no bucket.
@@ -161,4 +162,4 @@ Printed for a project-scoped operator or admin. Any other grant keeps today's li
 
 Exact wording, the state file's name, and the docs that change: `docs/how-to/teammates.md`, the CLI reference, the `working` skill and the release notes.
 
-Three pull requests: join, selection and `accounts add --project`; then leave, update, the daemon and the console's list; then the instructions, so they go out once every step in them works.
+Three pull requests: join, selection and `accounts add --project`; then leave, the daemon, the machine setup in join and update, and the console's list; then the instructions, so they go out once every step in them works.
