@@ -58,7 +58,8 @@ func newOrchestratorApproveCmd() *cobra.Command {
 		Use:   "approve [item]...",
 		Short: "Approve queued items, or list the ones waiting for approval",
 		Long: "Approve work items as they stand in the queue now, so the daemon may spend\n" +
-			"money on them, and print what was approved. It asks nothing.\n\n" +
+			"money on them, and print what was approved. It asks nothing. An item that is\n" +
+			"already running is refused.\n\n" +
 			"With no item it approves nothing: it lists the items waiting for approval,\n" +
 			"in your queue, its plans and the backlog, with the command for each.\n\n" +
 			"--dry-run prints the named items with their whole briefs and approves\n" +
@@ -85,11 +86,10 @@ func newOrchestratorApproveCmd() *cobra.Command {
 				return p, nil
 			}
 			o.report = func(out io.Writer, t *orchestratorTarget, s orchestrator.State) {
-				waits := approvalWaits(cmd.Context(), t, s)
 				for _, id := range ids {
 					w, _ := s.Item(id)
 					fmt.Fprint(out, "approved ")
-					printApprovalItem(out, s, w, waits(s, w))
+					printApprovalItem(out, s, w, nil)
 					start := w.Brief
 					if lines := strings.SplitN(start, "\n", approvedBriefLines+1); len(lines) > approvedBriefLines {
 						start = strings.Join(lines[:approvedBriefLines], "\n")
@@ -97,6 +97,14 @@ func newOrchestratorApproveCmd() *cobra.Command {
 					fmt.Fprintln(out, orchestrator.Fenced(start, approvedBriefRunes))
 					if w.BriefSHA256 != "" || strings.TrimSpace(w.Brief[len(start):]) != "" || utf8.RuneCountInString(start) > approvedBriefRunes {
 						fmt.Fprintf(out, "  only the start of the brief: %s --dry-run prints it all\n", o.approveCommand(o.name, o.nodeName(), id))
+					}
+				}
+				// Last: it may read other nodes, and the approval has landed.
+				waits := approvalWaits(cmd.Context(), t, s)
+				for _, id := range ids {
+					w, _ := s.Item(id)
+					if needs := waits(s, w); len(needs) > 0 {
+						fmt.Fprintf(out, "%s waits for %s\n", safetext.Field(id), safetext.OneLine(strings.Join(needs, ", ")))
 					}
 				}
 			}
@@ -349,6 +357,11 @@ func previewApproval(cmd *cobra.Command, o *orchestratorPatchOptions, ids []stri
 	items, err := o.namedItems(s, ids)
 	if err != nil {
 		return err
+	}
+	for _, w := range items {
+		if err := orchestrator.Approvable(w); err != nil {
+			return userErr("%v: nothing was written", err)
+		}
 	}
 	doc := orchestratorApprovalsDoc{Version: orchestratorOutputVersion, Kind: "approvals", ID: t.id}
 	var text strings.Builder

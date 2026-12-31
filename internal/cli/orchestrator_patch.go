@@ -71,6 +71,8 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"for it, and hold false releases it, with the approval already standing.\n" +
 			"Nothing here asks for a confirmation, and\n" +
 			"--json, a pipe and a coding agent's session work like any other command.\n" +
+			"An item that is already running takes no approval: a work_item_approve of one\n" +
+			"refuses the patch, and a plan_approve skips it.\n\n" +
 			"An approval carries the digest of the spec it approves, which\n" +
 			"`fugaro orchestrator state --json` prints for each item: an approval whose\n" +
 			"digest is not the item's now is refused, and an edit to the spec revokes it.\n" +
@@ -302,6 +304,9 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		if errors.Is(err, orchestrator.ErrStaleRev) {
 			return userErr("%v: read the state again with %s and build the patch from the revision it prints", err, o.stateCommand())
 		}
+		if running := (*orchestrator.ItemRunningError)(nil); errors.As(err, &running) {
+			return userErr("%v: nothing was written", running)
+		}
 		return userErr("%v: nothing was written", err)
 	}
 	// The issues an approved item came from are read back after Apply and before
@@ -359,6 +364,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		return dbErr(lc, err, true)
 	}
 	logPersonWrite(cmd, db, id, node.Path(), s, next, p)
+	warnRunningNotApproved(cmd, s, p)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
@@ -384,6 +390,24 @@ func (o *orchestratorPatchOptions) stateCommand() string {
 		return c + " --backlog"
 	default:
 		return c
+	}
+}
+
+// warnRunningNotApproved names the running items a plan approval skipped.
+func warnRunningNotApproved(cmd *cobra.Command, s orchestrator.State, p orchestrator.Patch) {
+	var ids []string
+	for _, op := range p.Ops {
+		if op.PlanApprove == nil {
+			continue
+		}
+		for _, it := range op.PlanApprove.Items {
+			if w, ok := s.Item(it.ID); ok && orchestrator.Approvable(w) != nil {
+				ids = append(ids, it.ID)
+			}
+		}
+	}
+	if len(ids) > 0 {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: already running, so not approved: %s\n", safetext.OneLine(strings.Join(ids, ", ")))
 	}
 }
 

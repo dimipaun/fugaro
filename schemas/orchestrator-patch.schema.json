@@ -316,7 +316,7 @@
         "spec_digest": {
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$",
-          "description": "The digest of the spec the person read. Apply refuses it unless it is the item's digest right then, which is what binds the approval to what was approved. There is no approval field on an upsert: an approval comes from this op and from nothing else."
+          "description": "The digest of the spec the person read. Apply refuses it unless it is the item's digest right then, which is what binds the approval to what was approved, and refuses it for an item that is running. There is no approval field on an upsert: an approval comes from this op and from nothing else."
         }
       }
     },
@@ -335,7 +335,7 @@
           "type": "array",
           "minItems": 1,
           "maxItems": 100,
-          "description": "The items the import wrote and the digests the person read, which is the whole scope of the approval (D2738). An item whose spec has moved since it was read is skipped rather than approved, and the skip is recorded as one fact naming the item; an id the node does not carry, or one that is not an item of `node`, is skipped silently. Nothing here refuses the patch, so one moved item does not hold up the rest."
+          "description": "The items the import wrote and the digests the person read, which is the whole scope of the approval (D2738). An item whose spec has moved since it was read is skipped rather than approved, and the skip is recorded as one fact naming the item; a running item is skipped too; an id the node does not carry, or one that is not an item of `node`, is skipped silently. Nothing here refuses the patch, so one moved item does not hold up the rest."
         }
       }
     },
