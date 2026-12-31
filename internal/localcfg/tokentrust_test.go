@@ -53,3 +53,32 @@ func TestTokenProjectTrusted(t *testing.T) {
 		t.Errorf("an unreadable record answered %v, %v", ok, err)
 	}
 }
+
+// A config a sign-in link wrote is no word of the person's.
+func TestALinkWrittenProjectIsNotTrusted(t *testing.T) {
+	env := map[string]string{"XDG_CONFIG_HOME": t.TempDir()}
+	getenv := func(k string) string { return env[k] }
+	want := func(ok bool) {
+		t.Helper()
+		if got, err := TokenProjectTrusted(getenv, "proj-link"); err != nil || got != ok {
+			t.Errorf("trusted = %v, %v; want %v", got, err, ok)
+		}
+	}
+	if err := NoteLinkWritten(getenv, "proj-link"); err != nil {
+		t.Fatal(err)
+	}
+	want(false)
+	path, err := ProjectPath(getenv, "aurora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "version: 2\nname: aurora\ngcp_project: proj-link\nregion: europe-west4\nruns_bucket: fugaro-runs-x\n")
+	want(false)
+	if err := TrustTokenProject(getenv, "proj-link"); err != nil {
+		t.Fatal(err)
+	}
+	want(true)
+	if linked, err := LinkWritten(getenv, "proj-link"); err != nil || !linked {
+		t.Errorf("trust erased how the config got here: %v, %v", linked, err)
+	}
+}

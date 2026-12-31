@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	fcli "github.com/dimipaun/fugaro/internal/cli"
+	"github.com/dimipaun/fugaro/internal/filelock"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -93,7 +94,7 @@ func coordinatorLockCredential(project string) (*coordinatorCredentialLock, erro
 	if err != nil {
 		return nil, fcli.RemoteErr(fmt.Errorf("this project's credential lock (%s): %w", path, err))
 	}
-	if err := lockCredentialFile(f); err != nil {
+	if err := filelock.Lock(f); err != nil {
 		_ = f.Close()
 		return nil, fcli.RemoteErr(fmt.Errorf("this project's credential lock (%s) could not be taken: %w", path, err))
 	}
@@ -108,6 +109,6 @@ func (l *coordinatorCredentialLock) release() {
 	}
 	f := l.f
 	l.f = nil
-	_ = unlockCredentialFile(f)
+	_ = filelock.Unlock(f)
 	_ = f.Close()
 }

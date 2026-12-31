@@ -9,6 +9,9 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const HTML = read('site/computer/index.html')
 const SCRIPT = read('site/computer/page.js')
 
+// The contract with `fugaro login`, whose own test reads the same file.
+const VECTORS = JSON.parse(read('../internal/computersession/testdata/page.json'))
+
 const PAGE = 'https://join.fugaro.dev/computer/'
 const LINK = { endpoint: 'https://fugaro-mobile-synthetic.a.run.app', challenge: 'synthetic-challenge', port: 51234, state: 'synthetic_state' }
 const AUTH = 'https://accounts.google.com/o/oauth2/auth?client_id=synthetic'
@@ -170,4 +173,24 @@ test('a page kept for Back, or given another link, starts over', async () => {
   page.view.pageshow({ persisted: true })
   page.view.hashchange()
   assert.deepEqual(page.went, [['reload'], ['reload']])
+})
+
+test('the page and fugaro login agree on the request, the endpoint and the answers', async () => {
+  const failures = []
+  for (const answer of VECTORS.answers) {
+    const browser = tab({
+      ...(answer.error === 'refused' && { assertion: refused(403) }),
+      ...(answer.error === 'unavailable' && { assertion: null }),
+    })
+    const first = await browser.open(VECTORS.url)
+    await first.parts.google.click()
+    assert.deepEqual(JSON.parse(browser.store.get('fugaro-computer-login')).request, VECTORS.request)
+    const second = await browser.open(answer.error === 'cancelled' ? `${PAGE}?error=access_denied` : BACK)
+    const url = new URL(second.went.at(-1)[1])
+    assert.equal(`${url.origin}${url.pathname}`, VECTORS.callback)
+    assert.deepEqual(Object.fromEntries(url.searchParams), answer)
+    if (answer.error) failures.push(answer.error.toUpperCase())
+  }
+  assert.deepEqual(failures.concat('BAD_LINK', 'DONE', 'WORKING').sort(), Object.keys(NOTICES).sort(), 'a new failure needs a vector')
+  for (const endpoint of VECTORS.endpoints) assert.equal(readRequest(JSON.stringify({ ...LINK, endpoint }))?.endpoint, endpoint)
 })
