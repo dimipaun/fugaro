@@ -19,6 +19,13 @@ import (
 // rather than treating it as a failed write of this publish's own.
 var errNewerReposCopy = errors.New("a newer publish already wrote this repository's copy")
 
+// reposCopySum is the LayerSum of the repository's copy: one that is not the
+// published settings' SHA256, or has an error, is not the published settings.
+func reposCopySum(ctx context.Context, b *blobx.Bucket, slug string) (string, error) {
+	data, _, err := b.ReadMax(ctx, config.ReposCopyKey(slug), config.ReposMaxBytes)
+	return config.LayerSum(data), err
+}
+
 // writeReposCopy makes builds/<slug>/project-repos.yaml, the copy the daily
 // image check and Cloud Build read (decision L6), hold data, writing only
 // when it differs, except that an existing object over ReposMaxBytes

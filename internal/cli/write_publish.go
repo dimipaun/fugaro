@@ -193,11 +193,11 @@ func publishAfterWriteStages(ctx context.Context, cmd *cobra.Command, change aft
 	}
 	if err != nil || res.Failed != nil || len(res.Left) > 0 {
 		kept := afterWriteKept(names, unanswered, res)
-		if r.copiesOwed && slices.Equal(kept, []string{initflow.Layer}) {
-			// Not recorded as owed: `apply` finds the layer published and
-			// writes no copy.
-			return userErr("%s is published, but a repository's copy is not written: run `%s config publish`",
-				safetext.Field(change.Key), selfCommand())
+		if r.copiesOwed != "" && slices.Equal(kept, []string{initflow.Layer}) {
+			// Not recorded as owed: the change itself is live, and the next
+			// update writes a copy that is still missing.
+			return userErr("%s is published, but a repository's copy is not written: %s",
+				safetext.Field(change.Key), r.copiesOwed)
 		}
 		// Every other way a stage can stop short is one answer for the person: the
 		// change is saved and it is not live. What stopped it is the run's own

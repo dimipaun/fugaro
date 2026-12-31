@@ -1179,8 +1179,8 @@ func TestConfigPublishFailedCopyStaysOnScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	var screen, log bytes.Buffer
-	if failed := fanOutLayerSplit(ctx, nil, &screen, &log, env, l, gen); failed != 1 {
-		t.Fatalf("failed = %d, want 1", failed)
+	if failed, skipped := fanOutLayerSplit(ctx, nil, &screen, &log, env, l, gen); failed != 1 || skipped != 1 {
+		t.Fatalf("failed = %d, skipped = %d, want 1 and 1", failed, skipped)
 	}
 	if !strings.Contains(screen.String(), "acme/other: skipped") || strings.Contains(screen.String(), "copied to") {
 		t.Errorf("screen %q: the failure stays, the success goes", screen.String())

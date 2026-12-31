@@ -230,7 +230,7 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 					return err
 				}
 			}
-			if failed := fanOutLayerSplit(ctx, nil, r.w, r.w, &cloudEnv{lc: lc, bucket: b}, &config.ProjectRepos{Raw: old}, newGen); failed > 0 {
+			if failed, _ := fanOutLayerSplit(ctx, nil, r.w, r.w, &cloudEnv{lc: lc, bucket: b}, &config.ProjectRepos{Raw: old}, newGen); failed > 0 {
 				return remote(fmt.Errorf("%d repository copy(ies) of the repo settings were not written; run %s again", failed, selfCommand()+" update"))
 			}
 		}

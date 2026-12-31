@@ -58,6 +58,13 @@ func (r *layerRig) put(t *testing.T, text string) {
 	layerRigFile(t, filepath.Join(r.runs, filepath.FromSlash(config.ReposKey)), text)
 }
 
+// putCopy writes the rig's one repository's copy of the published layer, as
+// every publish leaves it.
+func (r *layerRig) putCopy(t *testing.T, text string) {
+	t.Helper()
+	layerRigFile(t, filepath.Join(r.runs, filepath.FromSlash(config.ReposCopyKey(mustSlug("bitbucket", "acme/sandbox")))), text)
+}
+
 // layerRigFile writes one file of the rig's bucket, creating its directory.
 func layerRigFile(t *testing.T, path, data string) {
 	t.Helper()
@@ -534,6 +541,7 @@ func TestUpdatePublishesALayerFileAWriterJustWrote(t *testing.T) {
 func TestUpdateLayerStageIsANoOpWhenNothingChanged(t *testing.T) {
 	converged := layerAfterUpdate(t, testProjectLayer)
 	r := newLayerRig(t, converged)
+	r.putCopy(t, converged)
 	fakeTerminal(t)
 	path := localLayerPath(t)
 	recordLayer(t, converged, "0")
@@ -902,6 +910,9 @@ func newRigorStageRig(t *testing.T, published, local, generation, mode string) *
 func newLayerStageRigFor(t *testing.T, published, local, generation string, o *initOptions) *layerStageRig {
 	t.Helper()
 	r := newLayerRig(t, published)
+	if published != "" {
+		r.putCopy(t, published)
+	}
 	if local != "" {
 		recordLayer(t, local, generation)
 	}
@@ -1536,7 +1547,7 @@ func TestTheLayerStageAfterAWriteNamesFailedCopies(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a failed copy ended the command 0:\n%s", screen)
 	}
-	if want := "layer.defaults.agent.max_budget_usd is published, but a repository's copy is not written: run `fugaro config publish`"; ErrorText(err) != want {
+	if want := "layer.defaults.agent.max_budget_usd is published, but a repository's copy is not written: set the provider named above, then run `fugaro config publish`"; ErrorText(err) != want {
 		t.Errorf("the command ends on %q, want %q", ErrorText(err), want)
 	}
 	all := screen + err.Error()

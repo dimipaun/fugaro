@@ -255,10 +255,10 @@ func newConfigPublishCmd() *cobra.Command {
 			// The layer's step ends after the fan-out so its line can say how
 			// many repositories read the object; the object IS published
 			// whatever the copies do, so a failed copy only lowers the count.
-			failed := fanOutLayerSplit(ctx, rep, nil, rep.Log(), env, l, gen)
+			failed, skipped := fanOutLayerSplit(ctx, rep, nil, rep.Log(), env, l, gen)
 			step.DoneWhole("published the repo settings of " + env.lc.Name + readersClause(len(env.lc.Repos)-failed))
 			if failed > 0 {
-				return remote(fmt.Errorf("the repo settings is published, but %d repository copy(ies) failed (listed above); run fugaro config publish again", failed))
+				return remote(fmt.Errorf("the repo settings is published, but %d repository copy(ies) failed (listed above); %s again", failed, copiesFix(failed, skipped, "fugaro config publish")))
 			}
 			return nil
 		},
@@ -1043,12 +1043,23 @@ func templateClause(name string) string {
 // own step is the stage — passes a nil rep and gets the same sentences as
 // lines of its own output, which is what it printed before this task.
 func fanOutLayer(ctx context.Context, rep *report.Reporter, w io.Writer, env *cloudEnv, l *config.ProjectRepos, gen int64) (failed int) {
-	return fanOutLayerSplit(ctx, rep, w, nil, env, l, gen)
+	failed, _ = fanOutLayerSplit(ctx, rep, w, nil, env, l, gen)
+	return failed
+}
+
+// copiesFix is what writes the copies a fan-out left. Where every one of them
+// was skipped, again alone would skip them again.
+func copiesFix(failed, skipped int, again string) string {
+	if failed == skipped {
+		return "set the provider named above, then run " + again
+	}
+	return "run " + again
 }
 
 // fanOutLayerSplit sends each successful copy to log when there is one; a
-// refusal or a failed copy is still reported as fanOutLayer reports it.
-func fanOutLayerSplit(ctx context.Context, rep *report.Reporter, w, log io.Writer, env *cloudEnv, l *config.ProjectRepos, gen int64) (failed int) {
+// refusal or a failed copy is still reported as fanOutLayer reports it. skipped
+// is how many of failed have no known provider.
+func fanOutLayerSplit(ctx context.Context, rep *report.Reporter, w, log io.Writer, env *cloudEnv, l *config.ProjectRepos, gen int64) (failed, skipped int) {
 	repos := slices.Sorted(maps.Keys(env.lc.Repos))
 	for i, repo := range repos {
 		_, curGen, err := env.bucket.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
@@ -1059,15 +1070,15 @@ func fanOutLayerSplit(ctx context.Context, rep *report.Reporter, w, log io.Write
 		case err == nil:
 			layerSays(rep, w, log, "stopped", fmt.Sprintf("another publisher changed %s while this fan-out ran; run fugaro config publish again to fan out the current layer (%d of %d repositories not yet copied)",
 				config.ReposKey, remaining, len(repos)), true)
-			return failed + remaining
+			return failed + remaining, skipped
 		case errors.Is(err, blobx.ErrNotExist):
 			layerSays(rep, w, log, "stopped", fmt.Sprintf("%s is gone (something else deleted the repo settings while this fan-out ran); run fugaro config publish again (%d of %d repositories not yet copied)",
 				config.ReposKey, remaining, len(repos)), true)
-			return failed + remaining
+			return failed + remaining, skipped
 		default:
 			layerSays(rep, w, log, "stopped", fmt.Sprintf("could not confirm %s is still the layer this fan-out published: %s; run fugaro config publish again (%d of %d repositories not yet copied)",
 				config.ReposKey, oneLineCLI(err.Error()), remaining, len(repos)), true)
-			return failed + remaining
+			return failed + remaining, skipped
 		}
 		// The provider resolves as a launch's own env.repoSlug does: the local
 		// config, which holds the layer's default for an entry that states none.
@@ -1075,13 +1086,14 @@ func fanOutLayerSplit(ctx context.Context, rep *report.Reporter, w, log io.Write
 		if err != nil {
 			layerSays(rep, w, log, repo, fmt.Sprintf("skipped: provider of %s is not known here: set repos.<name>.provider in the local config or publish from its checkout; its copy was not written", repo), true)
 			failed++
+			skipped++
 			continue
 		}
 		if err := writeReposCopy(ctx, env.bucket, slug, l.Raw); err != nil {
 			if errors.Is(err, errNewerReposCopy) {
 				layerSays(rep, w, log, "stopped", fmt.Sprintf("another publisher's fan-out already wrote %s's copy; run fugaro config publish again to fan out the current layer (%d of %d repositories not yet copied)",
 					repo, remaining, len(repos)), true)
-				return failed + remaining
+				return failed + remaining, skipped
 			}
 			layerSays(rep, w, log, repo, "not copied: "+oneLineCLI(err.Error()), true)
 			failed++
@@ -1089,7 +1101,7 @@ func fanOutLayerSplit(ctx context.Context, rep *report.Reporter, w, log io.Write
 		}
 		layerSays(rep, w, log, repo, "copied to "+config.ReposCopyKey(slug), false)
 	}
-	return failed
+	return failed, skipped
 }
 
 // layerSays reports one line of the fan-out: a repository's copy, or the
