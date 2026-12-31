@@ -43,6 +43,8 @@ type OrchestratorSnapshot struct {
 	Health    orchestrator.Health
 	HasHealth bool
 	Open      []orchestrator.WorkItem // every node's unfinished items
+	// Unapproved is how many items wait for a person's approval.
+	Unapproved int
 	// Unreadable says a node is there that this release cannot decode.
 	Unreadable bool
 }
@@ -87,6 +89,9 @@ func ReadOrchestrator(ctx context.Context, db OrchestratorDB, id string, now tim
 			continue
 		}
 		for _, w := range st.WorkItems {
+			if w.NeedsApproval() {
+				s.Unapproved++
+			}
 			if !w.Phase.Done() && w.Phase != orchestrator.PhaseFailed {
 				s.Open = append(s.Open, w)
 			}
@@ -146,6 +151,8 @@ type OrchestratorLine struct {
 	Items    []OrchestratorItem
 	// Waiting is the held and the overdue items.
 	Waiting []OrchestratorWaiting
+	// Unapproved is how many items wait for a person's approval.
+	Unapproved int
 	// LastError is the daemon's last error, whatever the state.
 	LastError string
 }
@@ -183,7 +190,7 @@ func orchestratorLine(project string, s *OrchestratorSnapshot, now time.Time) *O
 		return nil
 	}
 	h := s.Health
-	l := &OrchestratorLine{State: OrchHealthy, Counts: h.Counts, LastError: field(h.LastError)}
+	l := &OrchestratorLine{State: OrchHealthy, Counts: h.Counts, Unapproved: s.Unapproved, LastError: field(h.LastError)}
 	listed := map[string]bool{}
 	for _, it := range h.NeedsPerson {
 		listed[it.ID] = true
@@ -273,7 +280,7 @@ func (l *OrchestratorLine) Lines(ascii bool) []string {
 }
 
 // waitingLines is a line for each overdue item that asked nobody, and one for
-// everything the same thing holds.
+// everything the same thing holds or that waits for approval.
 func (l *OrchestratorLine) waitingLines() []string {
 	asked := map[string]bool{}
 	for _, it := range l.Items {
@@ -290,6 +297,9 @@ func (l *OrchestratorLine) waitingLines() []string {
 		case !asked[w.ID]:
 			out = append(out, fmt.Sprintf("  %-9s  %s  %s: %s", "overdue", w.ID, w.State, w.Reason))
 		}
+	}
+	if l.Unapproved > 0 {
+		out = append(out, fmt.Sprintf("  %-9s  %d waiting for approval: fugaro orchestrator approve", "approve", l.Unapproved))
 	}
 	for _, by := range holders {
 		out = append(out, fmt.Sprintf("  %-9s  %d waiting on %s", "held", held[by], by))

@@ -218,6 +218,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// The write's own sentence is the proof the fixture reached it rather than
 	// the revision refusal a document with no node to land on would meet.
 	"fugaro orchestrator answer":        {args: []string{"breaker-tripped-nope"}},
+	"fugaro orchestrator approve":       {args: []string{"nope"}},
+	"fugaro orchestrator unapprove":     {args: []string{"nope"}},
 	"fugaro orchestrator breaker reset": {args: []string{"github"}},
 	"fugaro orchestrator patch": {
 		doc:     `{"base_rev":0,"ops":[{"op":"goal_set","goal":{"goal":"ship slice one"}}]}`,

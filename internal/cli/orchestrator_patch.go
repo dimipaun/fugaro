@@ -42,6 +42,10 @@ type orchestratorPatchOptions struct {
 	// answer is set for `orchestrator answer`, whose patch is built on the read
 	// revision: a moved node is fixed by running it again, not by a new document.
 	answer bool
+	// build, when set, makes the patch out of the state this run reads, as
+	// answer's is, and report prints what it did in place of the ops' count.
+	build  func(orchestrator.State) (orchestrator.Patch, error)
+	report func(io.Writer, orchestrator.State)
 	// briefs are the long ones the document's brief_file fields named, stored
 	// just before the write.
 	briefs []itemBrief
@@ -216,8 +220,8 @@ func runOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions) error
 	return applyOrchestratorPatch(cmd, o, p)
 }
 
-// applyOrchestratorPatch lands p as a session. For answer it builds p on the
-// revision this run reads; the save is still conditional on that read.
+// applyOrchestratorPatch lands p as a session. For answer and build it builds p
+// on the revision this run reads; the save is still conditional on that read.
 func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p orchestrator.Patch) error {
 	ctx := cmd.Context()
 	lc, db, err := openBudget(ctx, o.cloudOptions)
@@ -265,7 +269,12 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	if !ok {
 		return userErr("the database answered without its own clock, and every stamp this patch writes comes from it (D1230)")
 	}
-	if o.answer {
+	if o.build != nil {
+		if p, err = o.build(s); err != nil {
+			return err
+		}
+	}
+	if o.answer || o.build != nil {
 		p.BaseRev = s.Rev
 	}
 	actor := orchestrator.Actor{Class: orchestrator.Session, Now: now}
@@ -341,8 +350,8 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	}
 	if err := node.Save(ctx, next, etag); err != nil {
 		resend()
-		if errors.Is(err, orchestrator.ErrStateMoved) && o.answer {
-			return userErr("the state node moved while this ran, so nothing was written: run the answer again")
+		if errors.Is(err, orchestrator.ErrStateMoved) && (o.answer || o.build != nil) {
+			return userErr("the state node moved while this ran, so nothing was written: run the command again")
 		}
 		if errors.Is(err, orchestrator.ErrStateMoved) {
 			return userErr("the state node moved since this run read it (rev %d), so the patch was not written: read the state again with %s and build the patch from the revision it prints", s.Rev, o.stateCommand())
@@ -356,6 +365,10 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 			Version: orchestratorOutputVersion, Kind: "patch", ID: id,
 			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops),
 		})
+	}
+	if o.report != nil {
+		o.report(w, next)
+		return nil
 	}
 	fmt.Fprintf(w, "wrote %d %s as a %s: orchestrator %s is at rev %d\n",
 		len(p.Ops), plural(len(p.Ops), "op", "ops"), actor.Class, safetext.Field(id), next.Rev)

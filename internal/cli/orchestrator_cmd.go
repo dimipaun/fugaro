@@ -246,7 +246,8 @@ func newOrchestratorCmd() *cobra.Command {
 			"that summary, and --brief --offline prints the brief the daemon cached at\n" +
 			"session start instead, reaching no network at all. health says whether\n" +
 			"the daemon is healthy, degraded, down or absent. events reads the audit\n" +
-			"log. patch applies one document from -f: a session lands every op of the\n" +
+			"log. approve approves queued items and lists the ones waiting, and unapprove\n" +
+			"takes an approval back. patch applies one document from -f: a session lands every op of the\n" +
 			"vocabulary — approving a work item or a plan's items, setting the goal,\n" +
 			"closing a decision — on the person's behalf, and it asks nothing.\n" +
 			"import loads one of two documents: a plan's graph, which becomes the\n" +
@@ -263,7 +264,7 @@ func newOrchestratorCmd() *cobra.Command {
 			"root — the unit is one file under your own home and the service manager\n" +
 			"is asked at your own login level.",
 	}
-	cmd.AddCommand(newOrchestratorLsCmd(), newOrchestratorStateCmd(), newOrchestratorEventsCmd(), newOrchestratorPatchCmd(), newOrchestratorAnswerCmd(), newOrchestratorCompactCmd(),
+	cmd.AddCommand(newOrchestratorLsCmd(), newOrchestratorStateCmd(), newOrchestratorEventsCmd(), newOrchestratorPatchCmd(), newOrchestratorApproveCmd(), newOrchestratorUnapproveCmd(), newOrchestratorAnswerCmd(), newOrchestratorCompactCmd(),
 		newOrchestratorImportCmd(), newOrchestratorRunCmd(), newOrchestratorInstallCmd(), newOrchestratorUninstallCmd(), newOrchestratorStatusCmd(),
 		newOrchestratorServeCmd(), newOrchestratorBreakerCmd(), newOrchestratorHealthCmd())
 	return cmd
