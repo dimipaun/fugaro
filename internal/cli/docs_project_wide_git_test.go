@@ -101,7 +101,7 @@ func TestSecurityMdStatesTheProjectScopeDefault(t *testing.T) {
 		"Inside a shared job there is no IAM boundary between repositories, and the job shape is not one either.",
 		"**The data-policy gate is the project's `allow_repos`.**",
 		"`workflows.<n>.secrets` **can** be shared this way, through the operator's own `workflow_secrets.<name>` entry",
-		"A **shared project job** never mounts one at all",
+		"No job-shape job mounts a secret: its run fetches a workflow secret from the credentials service by name, and only for a repository the project's record admits.",
 		// IS11, D2313: a workflow's own `secrets:` entry is a project secret
 		// like any other name now, and a repository-level copy of one is
 		// refused. The section said the opposite — a name with no project-wide
