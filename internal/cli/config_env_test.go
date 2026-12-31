@@ -339,9 +339,17 @@ func TestConfigEnvEditsAFlowMap(t *testing.T) {
 	}
 	// The editor cannot take braces over several lines apart.
 	rig := configEnvWorld(t, writeOutputLayer+"env: {\n  A: b,\n  B: zz-value\n}\n")
-	if out := configEnvRefused(t, rig, "rm", "A"); !strings.Contains(out, "one name per line") || strings.Contains(out, "zz-value") {
+	const says = "change it in the file, then fugaro config publish --executable-changes"
+	if out := configEnvRefused(t, rig, "rm", "A"); !strings.Contains(out, says) || strings.Contains(out, "zz-value") {
 		t.Errorf("the refusal is %s", out)
 	}
+	t.Run("a block scalar", func(t *testing.T) {
+		rig := configEnvWorld(t, writeOutputLayer+"env:\n  A: |\n    zz-value\n")
+		out := configEnvRefused(t, rig, "set", "A=x")
+		if !strings.Contains(out, "cannot edit env here") || !strings.Contains(out, says) || strings.Contains(out, "zz-value") {
+			t.Errorf("the refusal is %s", out)
+		}
+	})
 }
 
 func TestConfigEnvRetriesAFailedPublish(t *testing.T) {
@@ -461,10 +469,11 @@ func TestConfigEnvAgentSession(t *testing.T) {
 			{[]string{"set", "A=zz-value", "B=zz-value"}, "fugaro config env set A=... B=..."},
 			{[]string{"rm", "A"}, "fugaro config env rm A"},
 			{[]string{"set", "zz-value"}, "fugaro config env set NAME=..."},
+			{[]string{"set", "ZZ123"}, "fugaro config env set NAME=..."},
 		} {
 			out := configEnvRefused(t, rig, tc.args...)
 			configEnvHas(t, "the refusal", out, tc.want)
-			if strings.Contains(out, "zz-value") {
+			if strings.Contains(out, "zz-value") || strings.Contains(out, "ZZ123") {
 				t.Errorf("the refusal holds a value: %s", out)
 			}
 		}

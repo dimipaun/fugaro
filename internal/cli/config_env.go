@@ -207,7 +207,7 @@ func newConfigEnvWriteCmd(verb, args, short, long string) *cobra.Command {
 
 func runConfigEnvWrite(cmd *cobra.Command, verb, template string, args []string) error {
 	if agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())) != "" {
-		return userErr("nothing was written: a coding agent's session cannot change env; run this yourself: %s", envCommandShown(verb, template, args))
+		return userErr("nothing was written: an agent's session cannot change env; run it yourself: %s", envCommandShown(verb, template, args))
 	}
 	approved, err := envApprovals(verb, template, args)
 	if err != nil {
@@ -269,7 +269,7 @@ func runConfigEnvWrite(cmd *cobra.Command, verb, template string, args []string)
 	}
 	next, err := envEdit(old, target.keyPath, have, approved)
 	if err != nil {
-		return userErr("nothing was written: cannot edit env here (%s): write it one name per line and run this again", yamledit.ReasonOf(err))
+		return userErr("nothing was written: cannot edit env here (%s): change it in the file, then fugaro config publish --executable-changes", yamledit.ReasonOf(err))
 	}
 	want, err := envLayer(next, target)
 	if err != nil {
@@ -324,7 +324,8 @@ func envCommandShown(verb, template string, args []string) string {
 	words := []string{"fugaro config env " + verb}
 	for _, arg := range args {
 		name, _, hasValue := strings.Cut(arg, "=")
-		if !config.EnvNameRE.MatchString(name) {
+		// A word with no = may be a value typed without its name.
+		if !config.EnvNameRE.MatchString(name) || verb != "rm" && !hasValue {
 			name = "NAME"
 		}
 		if hasValue || verb != "rm" {
@@ -441,9 +442,9 @@ func envPublished(ctx context.Context, lc *localcfg.Config) (base, head *config.
 	return parse(data), head, nil
 }
 
-// envEdit is src with the approved values in the env: map at path. A map the
-// editor cannot splice into (`{}`, or braces over several lines) is written anew
-// as a block; one left empty is removed, and a template it was all of stays.
+// envEdit is src with the approved values in the env: map at path. One left
+// empty is removed, and a template it was all of stays; any other the editor
+// cannot splice into is an error.
 func envEdit(src []byte, path []string, have *config.ProjectRepos, approved []envApproval) ([]byte, error) {
 	env := maps.Clone(have.Env)
 	if t := approved[0].Template; t != "" {
@@ -468,24 +469,16 @@ func envEdit(src []byte, path []string, have *config.ProjectRepos, approved []en
 			next, err = setEnvText(next, at, *a.Value)
 		}
 	}
+	if len(env) > 0 {
+		return next, err
+	}
 	if err != nil && yamledit.ReasonOf(err) != yamledit.ReasonFlowCollection {
 		return nil, err
 	}
-	if len(env) > 0 && err == nil {
-		return next, nil
-	}
-	if parent, _ := settingsNodeIn(src, path[:len(path)-1]).(map[string]any); len(env) == 0 && len(parent) == 1 {
+	if parent, _ := settingsNodeIn(src, path[:len(path)-1]).(map[string]any); len(parent) == 1 {
 		return yamledit.SetEmptyMapping(src, path[:len(path)-1])
 	}
-	if next, err = yamledit.RemoveKey(src, path); err != nil {
-		return nil, err
-	}
-	for _, name := range slices.Sorted(maps.Keys(env)) {
-		if next, err = setEnvText(next, append(slices.Clone(path), name), env[name]); err != nil {
-			return nil, err
-		}
-	}
-	return next, nil
+	return yamledit.RemoveKey(src, path)
 }
 
 // setEnvText is SetScalar for a value that is text whatever it spells.
