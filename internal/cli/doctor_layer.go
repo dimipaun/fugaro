@@ -852,7 +852,7 @@ func workflowCatalogEntry(cat *config.Catalog, mapping imageMapping, provider st
 // entry's digest from.
 func catalogEntrySlugs(ctx context.Context, env *cloudEnv, slug string, e config.Entry) []string {
 	if e.Source.Kind == config.SourceDockerfile && e.Source.Repo != "" {
-		s, err := env.repoSlug(e.Source.Repo, func() *config.Config { return checkoutConfig(ctx, e.Source.Repo) })
+		s, err := env.repoSlug(ctx, e.Source.Repo, func() *config.Config { return checkoutConfig(ctx, e.Source.Repo) })
 		if err != nil {
 			return nil
 		}
@@ -860,7 +860,7 @@ func catalogEntrySlugs(ctx context.Context, env *cloudEnv, slug string, e config
 	}
 	out := []string{slug}
 	for _, repo := range slices.Sorted(maps.Keys(env.lc.Repos)) {
-		s, err := env.repoSlug(repo, func() *config.Config { return checkoutConfig(ctx, repo) })
+		s, err := env.repoSlug(ctx, repo, func() *config.Config { return checkoutConfig(ctx, repo) })
 		if err != nil || s == slug {
 			continue
 		}

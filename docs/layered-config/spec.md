@@ -240,7 +240,7 @@ A JSON schema, `schemas/project-repos.schema.json`, describes it for editors.
 
 **Strict and lenient readers** (decision L16).
 - **Strict.** Launches, cloud builds, `config show`, `config layer`, `config init` and `config publish` fail when the bucket cannot be read.
-- **Lenient.** The commands that worked offline before 0.6.0 (`validate`, `doctor`, `init`'s repository and anchor stages, `secrets`, `image render`) never fail for that reason. With no project config selected they read only the cache. Otherwise a read failure leaves the layer unknown and says so. A file that needs the layer then gets a problem naming `--project-layer FILE`.
+- **Lenient.** The commands that worked offline before 0.6.0 (`validate`, `doctor`, `init`'s repository and anchor stages, `secrets`, `image render`) read the bucket too, with or without a project config selected, but never fail for that reason. A read failure leaves the layer unknown and says so. A file that needs the layer then gets one problem, `project settings`, naming the cause and the fix; no key or template the layer may supply is reported as missing.
 - **Both.** A present but invalid object fails every reader.
 
 **Reading: every launch reads the bucket** (decision L13). Recipes and the shared config use a 24-hour fresh window. The project layer does not, because a stale copy is exactly the classic failure mode. The cache, `$XDG_CACHE_HOME/fugaro/project-layers/<project>.json`, is used only when the bucket cannot be reached at all, for up to 7 days, with a warning. A 403, a 5xx or a refusal never falls back to it. A present but invalid object fails the command; it never counts as "no layer".
@@ -253,7 +253,7 @@ A JSON schema, `schemas/project-repos.schema.json`, describes it for editors.
 | `fugaro config layer [--json]` | The published project layer: text, generation, sha256 (`doctor` reports a repository whose copy differs) |
 | `fugaro config publish FILE [--executable-changes]` | As above |
 | `fugaro config init [--profile P] [--base-branch B]` | Writes the minimal file into a checkout that has none. It asks nothing and takes no flag for the write, and refuses to overwrite (§12) |
-| `fugaro validate [--offline] [--project-layer FILE]` | Resolves exactly as the runner will when the project config is selected (otherwise from the cache, saying so). `--project-layer` checks a layer file before it is published, and lets CI without bucket access validate a minimal file |
+| `fugaro validate [--offline] [--project-layer FILE]` | Resolves exactly as the runner will, with or without a project config selected, and says so when it could not read the project layer. `--project-layer` checks a layer file before it is published, and lets CI without bucket access validate a minimal file |
 
 ## 8. How every consumer gets the same bytes
 

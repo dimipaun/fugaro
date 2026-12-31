@@ -38,7 +38,7 @@ func (l *orchestratorLadderLauncher) LaunchLadder(ctx context.Context, req orche
 	}
 	l = &orchestratorLadderLauncher{base: fresh, merge: l.merge}
 	env := fresh.env
-	slug, err := env.repoSlug(w.Repo, checkoutOf(ctx, w.Repo))
+	slug, err := env.repoSlug(ctx, w.Repo, checkoutOf(ctx, w.Repo))
 	if err != nil {
 		return followUpBusy(err)
 	}

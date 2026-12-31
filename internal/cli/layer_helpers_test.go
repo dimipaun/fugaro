@@ -393,7 +393,7 @@ func layerBucketURL(t *testing.T, project string) string {
 // its layerCheckout/publishedLayer) already sets bucket_url: file://, so
 // only a test anchoring one of the former needs this. The read then comes
 // back "not found" (no layer applies), never a real network call: TestMain
-// panics any test that reaches a gs:// URL through this seam.
+// answers a gs:// URL through this seam as an unreachable bucket.
 func noProjectLayerBucket(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()

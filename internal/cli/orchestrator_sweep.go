@@ -106,7 +106,7 @@ func (l *orchestratorLauncher) refusedOverCutLaunch(ctx context.Context, repo, r
 	if !errors.As(refusal, new(*orchestrator.ItemRefused)) && !errors.Is(refusal, orchestrator.ErrFollowUpRefused) {
 		return nil
 	}
-	slug, err := l.env.repoSlug(repo, checkoutOf(ctx, repo))
+	slug, err := l.env.repoSlug(ctx, repo, checkoutOf(ctx, repo))
 	if err != nil {
 		return nil
 	}

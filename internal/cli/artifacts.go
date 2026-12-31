@@ -207,7 +207,7 @@ func artifactsRun(ctx context.Context, env *cloudEnv, ref, repo string, o resolv
 		}
 		return runstore.Open(env.bucket.Bucket, slug, id), nil
 	}
-	slug, err := env.repoSlug(repo, checkoutOf(ctx, repo))
+	slug, err := env.repoSlug(ctx, repo, checkoutOf(ctx, repo))
 	if err != nil {
 		return nil, err
 	}

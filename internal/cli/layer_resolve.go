@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,8 +26,7 @@ type layerOptions struct {
 	// NoBucket never reads the canonical object: without File there is no layer.
 	NoBucket bool
 	// Lenient is for the commands that worked offline before 0.6.0
-	// (validate, doctor, init's stages, secrets, image render): with no
-	// project config selected they read only the cache, and a bucket that
+	// (validate, doctor, init's stages, secrets, image render): a bucket that
 	// cannot be read leaves the layer unknown, with a note, instead of
 	// failing. An invalid object still fails. Launches and builds are
 	// strict (decision L16).
@@ -43,9 +43,44 @@ type foundLayer struct {
 	Generation int64
 	CheckedAt  time.Time // when the bucket was read (the cache's stamp when cached)
 	// Unknown: whether one applies could not be told (--offline with
-	// nothing cached).
-	Unknown bool
-	Note    string // a warning: a cached copy, or why none applies
+	// nothing cached, or a failed lenient read). Cause and Fix say why and
+	// what to do.
+	Unknown    bool
+	Cause, Fix string
+	Note       string // a warning: a cached copy, or why none applies
+}
+
+// layerProblemPath is the Path of the one problem that stands for every field
+// unread repo settings may supply.
+const layerProblemPath = "project settings"
+
+// problem is why fl is Unknown, as that one problem.
+func (fl foundLayer) problem() config.Problem {
+	return config.Problem{Path: layerProblemPath, Message: "could not be read, " + fl.Cause + ": " + fl.Fix}
+}
+
+// layerProblemOf is the problem of ps that is about the repo settings rather
+// than the file, if any.
+func layerProblemOf(ps []config.Problem) (config.Problem, bool) {
+	for _, p := range ps {
+		if p.Path == layerProblemPath {
+			return p, true
+		}
+	}
+	return config.Problem{}, false
+}
+
+// layerUnreadCause is why a read of gcp's runs bucket failed and what to do.
+func layerUnreadCause(err error, gcp string) (cause, fix string) {
+	switch {
+	case googleLoginRefused(err):
+		return "no Google sign-in", googleLoginFix()
+	case isAccessDenied(err):
+		return "no access", "ask an admin for a role in " + gcp
+	case isUnreachable(err):
+		return "the bucket cannot be reached", "check the network and try again"
+	}
+	return oneLineCLI(err.Error()), "try again"
 }
 
 // resolvedFile is a checkout's fugaro.yaml resolved over its repo settings.
@@ -187,14 +222,6 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	case o.NoBucket:
 		return foundLayer{}, nil
 	}
-	// offline is forced, not the user's own --offline, when a lenient
-	// command has no project config selected: it still only ever reads the
-	// cache, but the messages below must say so differently (o.Offline
-	// alone, never this local offline, decides whether to say "--offline:").
-	offline := o.Offline
-	if lc == nil && o.Lenient {
-		offline = true
-	}
 	bucketName := "fugaro-runs-" + gcp
 	bucketURL := "gs://" + bucketName
 	// A selected project config whose own name differs from the
@@ -231,35 +258,24 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 		}
 		return foundLayer{Layer: l, Where: where, Generation: cached.Generation, CheckedAt: cached.CheckedAt, Note: note}, nil
 	}
-	if offline {
-		prefix := ""
-		if o.Offline {
-			prefix = "--offline: "
-		}
+	if o.Offline {
 		if ours {
-			return fromCache(prefix + fmt.Sprintf("using the cached repo settings of %s, %s old", project, ageDays(now.Sub(cached.CheckedAt))))
+			return fromCache(fmt.Sprintf("--offline: using the cached repo settings of %s, %s old", project, ageDays(now.Sub(cached.CheckedAt))))
 		}
-		// Each sentence says its own true reason: a config selected but
-		// --offline passed names no project (never "no project config is
-		// selected"); a cache that exists for this installation but is
-		// over the 7-day offline limit (decision L13) is not "not cached".
-		var reason string
-		switch {
-		case matches:
+		// Each sentence says its own true reason: a cache that exists for this
+		// installation but is over the 7-day offline limit (decision L13) is
+		// not "not cached".
+		reason, cause := fmt.Sprintf("no repo settings of %s is cached", project), "--offline and no saved copy"
+		if matches {
+			cause = "--offline, saved copy over 7 days old"
 			reason = fmt.Sprintf("the cached repo settings of %s is %s old, over the 7-day offline limit", project, ageDays(now.Sub(cached.CheckedAt)))
-		default:
-			reason = fmt.Sprintf("no repo settings of %s is cached", project)
 		}
-		if !o.Offline {
-			reason = "no project config is selected and " + reason
-		} else {
-			reason = prefix + reason
-		}
-		return foundLayer{Unknown: true, Note: reason + ", so it was not checked"}, nil
+		return foundLayer{Unknown: true, Cause: cause, Fix: "run fugaro validate online, or with --project-layer FILE", Note: "--offline: " + reason + ", so it was not checked"}, nil
 	}
 	unread := func(err error) (foundLayer, error) {
 		if o.Lenient {
-			return foundLayer{Unknown: true, Note: fmt.Sprintf("the repo settings of %s could not be read (%s), so it was not checked", project, oneLineCLI(err.Error()))}, nil
+			cause, fix := layerUnreadCause(err, gcp)
+			return foundLayer{Unknown: true, Cause: cause, Fix: fix, Note: fmt.Sprintf("the repo settings of %s could not be read (%s), so it was not checked", project, oneLineCLI(err.Error()))}, nil
 		}
 		return foundLayer{}, err
 	}
@@ -281,6 +297,14 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 			return fromCache(unreachableNote)
 		}
 		return unread(fmt.Errorf("the repo settings' bucket (%s) is a fake endpoint in this installation, so it is not read for real", bucketURL))
+	}
+	// Looked for before the open: with no login the driver opens anyway, writes
+	// a warning to stdout (into a --json document) and fails the read with an
+	// error about a private key.
+	if strings.HasPrefix(bucketURL, "gs://") && (lc == nil || !lc.Endpoints.NoAuth) {
+		if err := findGoogleLogin(ctx); err != nil {
+			return unread(remote(fmt.Errorf("reading the repo settings of %s: %w (%s)", project, errNoGoogleLogin, googleLoginFix())))
+		}
 	}
 	// Opened with ctx, never a derived, cancellable one: gocloud's gcsblob
 	// driver loads default credentials once per process (a sync.Once in
@@ -351,10 +375,9 @@ func resolveFugaroYAML(ctx context.Context, data []byte, lc *localcfg.Config, o 
 	}
 	cfg, res, ps := config.Resolve(data, fl.Layer)
 	if fl.Unknown {
-		for i, p := range ps {
-			if p.Code == config.CodeNeedsLayer {
-				ps[i].Message += "; " + fl.Note + ": select the project config, connect, or pass --project-layer FILE"
-			}
+		own := slices.DeleteFunc(slices.Clone(ps), func(p config.Problem) bool { return p.Code == config.CodeNeedsLayer })
+		if len(own) < len(ps) {
+			ps = append([]config.Problem{fl.problem()}, own...)
 		}
 	}
 	return resolvedFile{Cfg: cfg, Res: res, Layer: fl, Problems: ps}, nil

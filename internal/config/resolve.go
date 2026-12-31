@@ -32,8 +32,8 @@ func IsLayerSource(src string) bool {
 	return src == SourceProject || strings.HasPrefix(src, "template ")
 }
 
-// CodeNeedsLayer is the Code of a problem that only a project layer can
-// solve: a template named, or no workflows, with no layer given.
+// CodeNeedsLayer is the Code of a problem a project layer can solve: a
+// template named, no workflows or no git.provider, with no layer given.
 const CodeNeedsLayer = "needs_project_layer"
 
 // Resolution says how a config was resolved.
@@ -233,12 +233,23 @@ func resolve(data []byte, l *ProjectRepos, refuseLifted, keepRetired bool) (*Con
 		}
 	}
 	if l == nil {
-		if ps := layerlessProblems(repo); len(ps) > 0 {
-			return nil, nil, ps
-		}
+		needs := layerlessProblems(repo)
 		applyDefaults(repo)
-		if ps := Validate(repo); len(ps) > 0 {
-			return nil, nil, noLayerHint(repo, ps)
+		ps := Validate(repo)
+		written := &Resolution{Sources: map[string]string{}}
+		markLeaves(tree, "", SourceRepo, written.Sources)
+		if len(needs) > 0 {
+			// A template may complete a workflow, but not a wrong value written
+			// outside one.
+			for _, p := range ps {
+				if !strings.HasPrefix(p.Path, "workflows") && written.SourceOf(p.Path) == SourceRepo {
+					needs = append(needs, p)
+				}
+			}
+			return nil, nil, needs
+		}
+		if len(ps) > 0 {
+			return nil, nil, noLayerHint(repo, ps, written)
 		}
 		out := dropped
 		applyDefaults(out)
@@ -420,13 +431,17 @@ func layerlessProblems(c *Config) []Problem {
 	return ps
 }
 
-// noLayerHint adds, to the no-workflows problem of an anchored file, that
-// a project layer could supply them.
-func noLayerHint(c *Config, ps []Problem) []Problem {
+// noLayerHint marks the problems of an anchored file that a project layer
+// could solve, and says so on the no-workflows one. written is what the file
+// sets: a value it wrote is its own to fix.
+func noLayerHint(c *Config, ps []Problem, written *Resolution) []Problem {
 	if c.GCPProject == "" {
 		return ps
 	}
 	for i, p := range ps {
+		if p.Path == "git.provider" && written.SourceOf(p.Path) != SourceRepo {
+			ps[i].Code = CodeNeedsLayer
+		}
 		if p.Path == "workflows" {
 			ps[i].Message += fmt.Sprintf("; a fugaro.yaml without workflows takes one from project %s's layer, and none was found (fugaro config repos)", showKey(c.Project))
 			ps[i].Code = CodeNeedsLayer

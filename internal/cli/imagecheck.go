@@ -641,7 +641,7 @@ func runImageStatus(cmd *cobra.Command, o cloudOptions, only string, asJSON bool
 	out := imageStatusOut{Project: env.lc.Name, Workflows: []imageStatusRow{}}
 	for _, repo := range repos {
 		local, _ := env.localRepo(repo)
-		slug, err := env.repoSlug(repo, func() *config.Config { return checkoutConfig(ctx, repo) })
+		slug, err := env.repoSlug(ctx, repo, func() *config.Config { return checkoutConfig(ctx, repo) })
 		if err != nil {
 			return err
 		}

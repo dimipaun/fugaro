@@ -1356,7 +1356,7 @@ func (d *orchestratorDaemon) repoSlug(ctx context.Context, repo string) (string,
 			env = d.launcher.checkEnv
 		}
 	}
-	return env.repoSlug(repo, checkoutOf(withoutCheckout(ctx), repo))
+	return env.repoSlug(withoutCheckout(ctx), repo, checkoutOf(withoutCheckout(ctx), repo))
 }
 
 // caps are the daemon's guardrails: the project's orchestrator block with the
@@ -2008,7 +2008,7 @@ func (d *orchestratorDaemon) stateSlugs(ctx context.Context) ([]string, error) {
 			continue
 		}
 		seen[item.Repo] = true
-		slug, err := d.env.repoSlug(item.Repo, checkoutOf(withoutCheckout(ctx), item.Repo))
+		slug, err := d.env.repoSlug(withoutCheckout(ctx), item.Repo, checkoutOf(withoutCheckout(ctx), item.Repo))
 		if err != nil {
 			continue
 		}
@@ -2289,7 +2289,7 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 		return nil, err
 	}
 	// The slug carries the provider, which owner/name alone does not.
-	wantSlug, err := v.env.repoSlug(repo, checkoutOf(withoutCheckout(ctx), repo))
+	wantSlug, err := v.env.repoSlug(withoutCheckout(ctx), repo, checkoutOf(withoutCheckout(ctx), repo))
 	if err != nil {
 		return nil, err
 	}

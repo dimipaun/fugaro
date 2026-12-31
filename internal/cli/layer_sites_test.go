@@ -211,16 +211,7 @@ func TestValidateShowsTheRealLayerSHA256Prefix(t *testing.T) {
 	}
 }
 
-// doctor's fugaroYAMLCheck call site (doctor.go) must hand it the selected
-// project config, not nil: with the shared bucket's layer published and a
-// minimal (layer-only) checkout, resolving needs that lc to find the layer
-// at all.
-//
-// Mutation (run, restore): change doctor.go's `fugaroYAMLCheck(ctx,
-// co.Root, lc)` call to pass nil, and this test fails (fy.Valid becomes
-// false: with no project config selected the lenient path never checks the
-// bucket, so the minimal file's "must define at least one workflow" problem
-// is never resolved).
+// doctor resolves a minimal (layer-only) checkout over the published layer.
 func TestDoctorJSONResolvesTheLayerForTheSelectedProject(t *testing.T) {
 	r := newDoctorRig(t)
 	isolateCache(t)

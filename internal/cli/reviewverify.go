@@ -429,7 +429,7 @@ func reviewHead(ctx context.Context, env *cloudEnv, repo string, pr int) (string
 		}
 	}
 	if kind == "" {
-		return "", userErr("cannot tell the git provider of %s, so its pull request's head cannot be read: %s, or run from its checkout", pluginwire.Printable(repo), env.providerFix(repo))
+		return "", noProvider(ctx, repo, "cannot tell the git provider of %s, so its pull request's head cannot be read: %s, or run from its checkout", pluginwire.Printable(repo), env.providerFix(repo))
 	}
 	p, err := serviceReadProvider(ctx, env, kind, repo, reviewHeadRead)
 	if err != nil {

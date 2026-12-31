@@ -502,7 +502,7 @@ func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db 
 		if going {
 			continue
 		}
-		slug, err := runs.env.repoSlug(w.Repo, checkoutOf(withoutCheckout(ctx), w.Repo))
+		slug, err := runs.env.repoSlug(withoutCheckout(ctx), w.Repo, checkoutOf(withoutCheckout(ctx), w.Repo))
 		if err != nil {
 			return runs, err
 		}

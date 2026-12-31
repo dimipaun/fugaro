@@ -4,9 +4,11 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,11 +16,13 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 var layerNow = time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC)
@@ -276,7 +280,7 @@ func TestResolveFugaroYAMLOfflineWithoutCache(t *testing.T) {
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
 	rf, err := resolveFugaroYAML(context.Background(), []byte(minimalAnchored), fileEnv(t, f).lc, layerOptions{Offline: true})
-	if err != nil || !rf.Layer.Unknown || len(rf.Problems) == 0 || !strings.Contains(rf.Problems[len(rf.Problems)-1].Message, "--project-layer") {
+	if err != nil || !rf.Layer.Unknown || len(rf.Problems) == 0 || !strings.Contains(rf.Problems[0].Message, "--project-layer") {
 		t.Fatalf("%v %+v", err, rf)
 	}
 }
@@ -403,19 +407,180 @@ func TestFindLayerOfflineRefusesACacheOfAnotherInstallation(t *testing.T) {
 	}
 }
 
-// (f) Lenient with no project config selected forces cache-only and never
-// opens the bucket at all (not merely "never reads" it).
-func TestFindLayerLenientNoConfigNeverOpensTheBucket(t *testing.T) {
+// (f) With no project config selected a lenient read still goes to the bucket
+// gcp_project names, with nothing cached and with a copy too old to use, and
+// renews the cache (#7657).
+func TestFindLayerReadsTheBucketWithNoConfig(t *testing.T) {
+	for _, stale := range []bool{false, true} {
+		isolateCache(t)
+		layerServedAt(t, "gs://fugaro-runs-proj-1234", testProjectLayer)
+		if stale {
+			if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+				GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234", CheckedAt: layerNow.Add(-8 * 24 * time.Hour), YAML: "version: 1\n",
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), nil, layerOptions{Lenient: true}, layerNow)
+		if err != nil || got.Layer == nil || got.Note != "" {
+			t.Fatalf("stale=%v: got %+v, %v", stale, got, err)
+		}
+		if c, ok := localcfg.LoadReposCache(os.Getenv, "aurora"); !ok || !c.CheckedAt.Equal(layerNow) || c.YAML != testProjectLayer {
+			t.Fatalf("stale=%v: cache not renewed: %+v, %v", stale, c, ok)
+		}
+	}
+}
+
+// layerServedAt serves text as the repo settings of the bucket at url, and
+// nothing anywhere else, counting the opens.
+func layerServedAt(t *testing.T, url, text string) *int {
+	t.Helper()
+	dir, opens := t.TempDir(), 0
+	testutil.WriteFiles(t, dir, map[string]string{config.ReposKey: text})
+	open := layerBucketOpener
+	t.Cleanup(func() { layerBucketOpener = open })
+	layerBucketOpener = func(ctx context.Context, got string) (*blobx.Bucket, error) {
+		if got != url {
+			return open(ctx, got)
+		}
+		opens++
+		return blobx.Open(ctx, "file://"+dir)
+	}
+	return &opens
+}
+
+// unreadLayer makes every read of the repo settings fail: with login where the
+// machine has no Google login, else with read.
+func unreadLayer(t *testing.T, login, read error) {
+	t.Helper()
+	layerServedAt(t, "gs://fugaro-runs-proj-1234", testProjectLayer)
+	oldLogin, oldRead := findGoogleLogin, layerRead
+	t.Cleanup(func() { findGoogleLogin, layerRead = oldLogin, oldRead })
+	findGoogleLogin = func(context.Context) error { return login }
+	layerRead = func(context.Context, *blobx.Bucket) ([]byte, int64, error) { return nil, 0, read }
+}
+
+// Settings that cannot be read are the one problem, with its cause and fix; no
+// field or template they may supply is blamed on the file (#7657).
+func TestUnknownLayerIsTheOneProblem(t *testing.T) {
+	const signIn = "could not be read, no Google sign-in: run gcloud auth application-default login"
+	t.Setenv(personADCPathEnv, "")
+	for _, tc := range []struct {
+		name        string
+		login, read error
+		cached      bool
+		want        string
+	}{
+		{"no sign-in", errNoGoogleLogin, nil, true, signIn},
+		{"an expired sign-in", nil, &oauth2.RetrieveError{Response: &http.Response{StatusCode: 400}}, true, signIn},
+		{"no access, with a fresh copy", nil, &googleapi.Error{Code: 403, Message: "forbidden"}, true, "could not be read, no access: ask an admin for a role in proj-1234"},
+		{"no network", nil, &net.OpError{Op: "dial", Err: errors.New("no route to host")}, false, "could not be read, the bucket cannot be reached: check the network and try again"},
+		{"a server error", nil, &googleapi.Error{Code: 500, Message: "server error"}, false, ": try again"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateCache(t)
+			unreadLayer(t, tc.login, tc.read)
+			if tc.cached {
+				if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+					GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234", CheckedAt: time.Now(), YAML: testProjectLayer,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, file := range []string{minimalAnchored, minimalAnchored + "template: svc\n", minimalAnchored + "workflows: { web: { template: svc } }\n"} {
+				rf, err := resolveFugaroYAML(context.Background(), []byte(file), nil, layerOptions{Lenient: true})
+				if err != nil || len(rf.Problems) != 1 || rf.Problems[0].Path != layerProblemPath || !strings.HasSuffix(rf.Problems[0].Message, tc.want) {
+					t.Fatalf("%s\n%+v, %v", file, rf.Problems, err)
+				}
+			}
+			// A file that needs nothing from the settings stays valid, with a note.
+			rf, err := resolveFugaroYAML(context.Background(), []byte(completeAnchored), nil, layerOptions{Lenient: true})
+			if err != nil || len(rf.Problems) != 0 || rf.Cfg == nil || rf.Layer.Note == "" {
+				t.Fatalf("a complete file: %+v, %v", rf, err)
+			}
+		})
+	}
+}
+
+const completeAnchored = minimalAnchored + "git: { provider: github }\nworkflows: { web: { commands: { build: a, test: b } } }\n"
+
+// A wrong value the file writes is its own problem, beside the unread settings.
+func TestAWrongValueSurvivesAnUnknownLayer(t *testing.T) {
+	isolateCache(t)
+	unreadLayer(t, errNoGoogleLogin, nil)
+	for _, rest := range []string{"", "template: svc\n", "workflows: { web: { template: svc } }\n"} {
+		rf, err := resolveFugaroYAML(context.Background(), []byte(minimalAnchored+"git: { provider: gitlab }\n"+rest), nil, layerOptions{Lenient: true})
+		if err != nil || len(rf.Problems) != 2 || rf.Problems[0].Path != layerProblemPath || rf.Problems[1].Path != "git.provider" {
+			t.Fatalf("%q: %+v, %v", rest, rf.Problems, err)
+		}
+	}
+}
+
+// --offline, and a file with no gcp_project:, open no bucket and look for no
+// login.
+func TestNoLayerReadOfflineOrUnanchored(t *testing.T) {
+	isolateCache(t)
+	noLayerBucketReads(t)
+	login := findGoogleLogin
+	t.Cleanup(func() { findGoogleLogin = login })
+	findGoogleLogin = func(context.Context) error { t.Fatal("the Google login was looked for"); return nil }
+	rf, err := resolveFugaroYAML(context.Background(), []byte(minimalAnchored), nil, layerOptions{Offline: true, Lenient: true})
+	if err != nil || len(rf.Problems) != 1 || !strings.Contains(rf.Problems[0].Message, "--offline and no saved copy: run fugaro validate online, or with --project-layer FILE") {
+		t.Fatalf("--offline: %+v, %v", rf.Problems, err)
+	}
+	rf, err = resolveFugaroYAML(context.Background(), []byte("version: 1\nproject: aurora\n"), nil, layerOptions{Lenient: true})
+	if err != nil || len(rf.Problems) == 0 || rf.Layer.Unknown {
+		t.Fatalf("unanchored: %+v, %v", rf, err)
+	}
+}
+
+// validate reads the bucket once, from a machine with no config and no cache,
+// and never says the unread settings twice.
+func TestValidateWithNoConfigReadsTheSettings(t *testing.T) {
+	dir := t.TempDir()
+	isolateProjects(t, dir)
+	isolateCache(t)
+	t.Setenv(personADCPathEnv, "")
+	opens := layerServedAt(t, "gs://fugaro-runs-proj-1234", testProjectLayer)
+	t.Chdir(gitCheckout(t, filepath.Join(dir, "app"), minimalAnchored))
+	if out, errOut, err := execute(t, "validate"); err != nil || *opens != 1 {
+		t.Fatalf("%v, %d opens\n%s%s", err, *opens, out, errOut)
+	}
+	unreadLayer(t, errNoGoogleLogin, nil)
+	out, errOut, err := execute(t, "validate", "--json")
+	var doc validateOutput
+	if json.Unmarshal([]byte(out), &doc) != nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if len(doc.Problems) != 1 || doc.Problems[0].Path != layerProblemPath || strings.Contains(out, "was not checked") {
+		t.Fatalf("%s", out)
+	}
+}
+
+// A complete file with a budget takes its pins from the settings: unread, they
+// are the problem, not the missing pins.
+func TestValidateBlamesUnreadSettingsForMissingPins(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
-	opens := 0
-	open := layerBucketOpener
-	t.Cleanup(func() { layerBucketOpener = open })
-	layerBucketOpener = func(ctx context.Context, url string) (*blobx.Bucket, error) { opens++; return open(ctx, url) }
-	got, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), nil, layerOptions{Lenient: true}, layerNow)
-	if err != nil || !got.Unknown || got.Layer != nil || opens != 0 {
-		t.Fatalf("got %+v, %v, %d opens", got, err, opens)
+	layerCheckout(t, f, completeAnchored+"budget: { mode: enforce, per_run_usd: 5 }\n")
+	unreadLayer(t, nil, &googleapi.Error{Code: 403, Message: "forbidden"})
+	out, _, err := execute(t, "validate")
+	if err == nil || !strings.Contains(out, "project settings: could not be read, no access") || strings.Contains(out, "is required with a budget") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// doctor names the unread settings, not the file.
+func TestDoctorNamesTheUnreadSettings(t *testing.T) {
+	isolateCache(t)
+	t.Setenv(personADCPathEnv, "")
+	unreadLayer(t, errNoGoogleLogin, nil)
+	root := t.TempDir()
+	testutil.WriteFiles(t, root, map[string]string{"fugaro.yaml": minimalAnchored})
+	c, _, _ := fugaroYAMLCheck(context.Background(), root, nil)
+	if c == nil || c.OK || c.Problem != "project settings could not be read, no Google sign-in" || c.Fix != "run gcloud auth application-default login" {
+		t.Fatalf("%+v", c)
 	}
 }
 
@@ -449,10 +614,7 @@ func TestFindLayerLenientWithConfigUnreadableBucketDoesNotFail(t *testing.T) {
 //
 // Mutation (run, restore): delete the `if lc != nil &&
 // fakeEndpointsOnGS(lc, bucketURL)` block from findLayer, and this test
-// fails: layerBucketOpener is never overridden here, so it would call the
-// real blobx.Open with a gs:// URL (main_test.go's TestMain would panic
-// the whole run, which is the point: this guard is what keeps that panic
-// from ever firing for a config like this one).
+// fails: the notes and errors say the bucket is unreachable, not a fake.
 func TestFindLayerSkipsAFakeEndpointGSBucket(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
@@ -513,8 +675,7 @@ func TestFindLayerNonDefaultBucketNameGetsNoLayer(t *testing.T) {
 }
 
 // Messages (1) and (2): the offline note says "--offline:" only when the
-// user actually passed --offline, never when a lenient command forced it
-// because no project config is selected.
+// user actually passed --offline, never when the network is down.
 func TestFindLayerOfflineNoteOnlySaysOfflineWhenPassed(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
@@ -529,25 +690,20 @@ func TestFindLayerOfflineNoteOnlySaysOfflineWhenPassed(t *testing.T) {
 	}
 	got, err = findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), nil, layerOptions{Lenient: true}, layerNow.Add(time.Hour))
 	if err != nil || strings.Contains(got.Note, "--offline") {
-		t.Fatalf("forced by lenient with no config selected: got %+v, %v", got, err)
+		t.Fatalf("no network, no config selected: got %+v, %v", got, err)
 	}
 }
 
 // Message (2): the "no repo settings is cached" note gives its own true
-// reason in each of its three cases, never the same sentence for all.
+// reason in each of its two cases, never the same sentence for all.
 func TestFindLayerOfflineNoteNamesItsTrueReason(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, "")
 	lc := fileEnv(t, f).lc
 
-	got, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), nil, layerOptions{Lenient: true}, layerNow)
-	if err != nil || !strings.Contains(got.Note, "no project config is selected and no repo settings of aurora is cached") {
-		t.Fatalf("no config selected, nothing cached: got %+v, %v", got, err)
-	}
-
-	got, err = findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{Offline: true}, layerNow)
-	if err != nil || strings.Contains(got.Note, "no project config is selected") || !strings.Contains(got.Note, "no repo settings of aurora is cached") {
+	got, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{Offline: true}, layerNow)
+	if err != nil || !strings.Contains(got.Note, "no repo settings of aurora is cached") {
 		t.Fatalf("--offline with a config selected: got %+v, %v", got, err)
 	}
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -246,11 +247,13 @@ func TestMain(m *testing.M) {
 	// gs:// runs bucket URL, which most do, would otherwise have it opened
 	// for real the first time anything resolves a project layer. A test that
 	// means to exercise a layer already uses a file:// bucket_url or
-	// overrides this var itself; anything else panics loudly instead of
-	// quietly reaching storage.googleapis.com.
+	// overrides this var itself; for anything else there is no network, which
+	// findLayer treats as such: every command in a checkout reads this bucket,
+	// so most tests get here without meaning to.
+	findGoogleLogin = func(context.Context) error { return nil }
 	layerBucketOpener = func(ctx context.Context, url string) (*blobx.Bucket, error) {
 		if strings.HasPrefix(url, "gs://") {
-			panic("fugaro: test tried to open a real gs:// project layer bucket: " + url + "; use a bucket_url: file:// fixture or override layerBucketOpener")
+			return nil, &net.OpError{Op: "dial", Err: errors.New("fugaro: test tried to open the real bucket " + url + "; use a bucket_url: file:// fixture or override layerBucketOpener")}
 		}
 		return blobx.Open(ctx, url)
 	}
@@ -358,26 +361,13 @@ func (stubBucket) As(any) bool                        { return false }
 func (stubBucket) ErrorAs(error, any) bool            { return false }
 func (stubBucket) Close() error                       { return nil }
 
-// A test that reaches findLayer's bucket with a gs:// URL and no seam
-// override of its own must crash loudly, not quietly cross the network
-// (TestNoRealGCSFromTests would stop the credentials and the proxy, but a
-// slow failure there is still the gax retry loop the production risk fix
-// in layer_resolve.go's layerBucketTimeout exists for).
-//
-// Mutation (run, restore): change the `strings.HasPrefix(url, "gs://")`
-// condition in TestMain to `false`, and this test fails because nothing
-// panics.
+// A test that reaches findLayer's bucket with a gs:// URL and no seam override
+// of its own must not cross the network.
 func TestLayerBucketOpenerRefusesARealGSBucket(t *testing.T) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Fatal("layerBucketOpener did not panic on a gs:// URL")
-		}
-		if !strings.Contains(fmt.Sprint(r), "gs://") {
-			t.Fatalf("panic = %v", r)
-		}
-	}()
-	_, _ = layerBucketOpener(context.Background(), "gs://fugaro-tests-should-never-open-this")
+	_, err := layerBucketOpener(context.Background(), "gs://fugaro-tests-should-never-open-this")
+	if !isUnreachable(err) || !strings.Contains(err.Error(), "test tried to open") {
+		t.Fatalf("err = %v", err)
+	}
 }
 
 // TestATestNeverWritesTheDeveloperConfigHome: the commands a test runs

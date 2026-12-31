@@ -35,6 +35,36 @@ var googleToken = func(ctx context.Context) error {
 	return err
 }
 
+// findGoogleLogin finds the Application Default Credentials without using them.
+// A variable so a test needs no Google.
+var findGoogleLogin = func(ctx context.Context) error {
+	if _, err := google.FindDefaultCredentials(ctx, cloudPlatformScope); err != nil {
+		return fmt.Errorf("%w: %w", errNoGoogleLogin, err)
+	}
+	return nil
+}
+
+// googleLoginRefused is whether err says there is no usable Google login: none
+// was found, or Google refused the one there is.
+func googleLoginRefused(err error) bool {
+	var refused *oauth2.RetrieveError
+	if errors.As(err, &refused) && refused.Response != nil {
+		switch refused.Response.StatusCode {
+		case http.StatusBadRequest, http.StatusUnauthorized:
+			return true
+		}
+	}
+	return errors.Is(err, errNoGoogleLogin)
+}
+
+// googleLoginFix is what to do about a login googleLoginRefused reports.
+func googleLoginFix() string {
+	if os.Getenv(personADCPathEnv) != "" {
+		return "the credential " + personADCPathEnv + " names does not work; fix it or unset it"
+	}
+	return "run gcloud auth application-default login"
+}
+
 // checkGoogleLogin refuses a command whose Google login (ADC) is missing or
 // refused, before it does anything. Only a definite refusal stops it: a token
 // endpoint that is down or slow says nothing about the login. The gcloud login
@@ -53,18 +83,8 @@ func checkGoogleLogin(ctx context.Context, lc *localcfg.Config) error {
 	if ctx.Err() != nil {
 		return remote(fmt.Errorf("the Google login was not checked: %w", ctx.Err()))
 	}
-	var refused *oauth2.RetrieveError
-	if errors.As(err, &refused) && refused.Response != nil {
-		switch refused.Response.StatusCode {
-		case http.StatusBadRequest, http.StatusUnauthorized:
-			err = errNoGoogleLogin
-		}
-	}
-	if !errors.Is(err, errNoGoogleLogin) {
+	if !googleLoginRefused(err) {
 		return nil
 	}
-	if os.Getenv(personADCPathEnv) != "" {
-		return userErr("not signed in to Google: the credential %s names does not work; fix it or unset it", personADCPathEnv)
-	}
-	return userErr("not signed in to Google: run gcloud auth application-default login")
+	return userErr("not signed in to Google: %s", googleLoginFix())
 }

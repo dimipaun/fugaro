@@ -2962,7 +2962,7 @@ func resolveAttemptPlan(ctx context.Context, env *cloudEnv, o *runOptions, total
 		return nil, userErr("--repo: %v", err)
 	}
 	checkout := checkoutOf(ctx, repo)
-	slug, err := env.repoSlug(repo, checkout)
+	slug, err := env.repoSlug(ctx, repo, checkout)
 	if err != nil {
 		return nil, err
 	}
@@ -3511,7 +3511,7 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 		return "", nil, userErr("--repo: %v", err)
 	}
 	checkout := checkoutOf(ctx, repo)
-	slug, err := env.repoSlug(repo, checkout)
+	slug, err := env.repoSlug(ctx, repo, checkout)
 	if err != nil {
 		return "", nil, err
 	}
