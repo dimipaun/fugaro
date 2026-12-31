@@ -297,11 +297,9 @@ func (c *Claim) TakeApproved(ctx context.Context, ref ItemRef, approvedAt time.T
 	if err := c.leftOldQueue(ctx, ref); err != nil {
 		return false, err
 	}
-	at, err := c.stamped()
-	if err != nil {
-		return false, err
-	}
-	err = c.db.PutIfMatch(ctx, path, etag, claimDoc{Holder: c.agentID, At: at})
+	// The old stamp stays: the launch may yet be held or fail, and the finish put
+	// back then must not be newer than the approval that opened the claim.
+	err = c.db.PutIfMatch(ctx, path, etag, claimDoc{Holder: c.agentID, At: doc.At})
 	if errors.Is(err, rtdb.ErrPrecondition) {
 		return false, nil
 	}

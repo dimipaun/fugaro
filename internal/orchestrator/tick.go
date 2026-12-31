@@ -114,6 +114,10 @@ type Tick struct {
 	SweepStore SweepStore
 	Deadlines  *projectpolicy.OrchestratorDeadlines
 	Executions ExecutionFinder
+	// Fence keeps a run of repo that never started from starting, before its
+	// attempt is closed: the hosted tick may be launching it. An error is a run
+	// that may start all the same. Nil is a daemon with no runs bucket.
+	Fence func(ctx context.Context, repo, runID string) error
 	// Notifier is where a finished run and a question for a person go, or nil
 	// for a daemon that tells nobody.
 	Notifier Notifier
@@ -240,7 +244,7 @@ func (t *Tick) States() []State { return slices.Clone(t.seen) }
 // after a restart re-stamps no claim: a claim it took before the restart keeps
 // the stamp it was written with until the first cycle reads the nodes, which is
 // one beat and one cycle and the safe direction whatever the gap — nothing reads
-// an item's stamp to decide anything (claim.go's header), and the walk of the
+// an unfinished item's stamp to decide anything (claim.go), and the walk of the
 // claims node that would close the gap is the read the refresh exists without.
 //
 // What comes back is a copy: the caller settles the claims it names and never
@@ -775,6 +779,12 @@ func (c *cycle) blockEnded(ctx context.Context, itemID string, why error) error 
 	if it, open := openIntentOf(c.state, itemID); open {
 		if it.isBump() || !c.neverStarted(ctx, itemID, it.RunID) {
 			return nil
+		}
+		if c.tick.Fence != nil {
+			if err := c.tick.Fence(ctx, w.Repo, it.RunID); err != nil {
+				c.note(itemID, err)
+				return nil
+			}
 		}
 		outcome := OutcomeAbandoned
 		op.Intent = &IntentOp{ID: it.ID, Outcome: &outcome}

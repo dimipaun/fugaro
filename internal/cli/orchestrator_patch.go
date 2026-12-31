@@ -510,7 +510,7 @@ func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db 
 
 // fenceUnstarted keeps a run that never started from starting, with the marker
 // every launch checks before and after its claim. A launch past both checks
-// holds a fresh claim or left its record, and refuses the patch. fenced is
+// holds a fresh claim or left its record, and is an error. fenced is
 // whether the run was told to stop and the error, if any, does not say so.
 func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) (fenced bool, err error) {
 	if err := run.RequestCancel(ctx); err != nil {
@@ -525,7 +525,7 @@ func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) (fenced
 		return true, remote(err)
 	}
 	if launch != nil || claim != nil && time.Since(claim.At) < runstore.ClaimTTL {
-		return false, userErr("run %s is starting, and was told to stop: send the patch again in ten minutes", safetext.Field(id))
+		return false, userErr("run %s is starting, and was told to stop: try again in ten minutes", safetext.Field(id))
 	}
 	return true, nil
 }

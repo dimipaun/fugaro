@@ -100,6 +100,25 @@ func TestSweepFindsAnExecutionWithNoRecord(t *testing.T) {
 	}
 }
 
+// TestDaemonFencesAnAttemptItCloses: a run another launcher is starting is an
+// error, and one nobody starts can start no more.
+func TestDaemonFencesAnAttemptItCloses(t *testing.T) {
+	f, d, cs := crashDaemon(t, true, false)
+	s := f.runStore(t, cs.runID)
+	if err := d.tick.Fence(t.Context(), cs.item.Repo, cs.runID); err != nil {
+		t.Fatalf("a run nobody starts: %v", err)
+	}
+	if on, err := s.CancelRequested(t.Context()); err != nil || !on {
+		t.Errorf("the run was not told to stop: %v", err)
+	}
+	if ok, _, err := s.Claim(t.Context(), "another launcher", time.Now()); err != nil || !ok {
+		t.Fatalf("taking the claim: %v %v", ok, err)
+	}
+	if err := d.tick.Fence(t.Context(), cs.item.Repo, cs.runID); err == nil {
+		t.Error("a run that is starting was taken for one that never will")
+	}
+}
+
 func TestRunDeadline(t *testing.T) {
 	at := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	launch := &runstore.Launch{LaunchedAt: at}

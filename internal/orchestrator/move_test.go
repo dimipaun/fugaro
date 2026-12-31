@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1071,6 +1072,112 @@ func TestAnUnstartedAttemptOfAnEndedTaskIsClosed(t *testing.T) {
 	d = r.daemon(moveTo, later, moveNewRun)
 	if d.step(); len(d.launcher.asked) != 1 {
 		t.Error("the new approval does not start the item")
+	}
+}
+
+// startedSince answers a cycle's first read of the runs, and says started after it.
+type startedSince struct {
+	*tickReader
+	run   string
+	reads int
+}
+
+func (r *startedSince) Runs(ctx context.Context, ids []string) ([]orchestrator.RunReport, error) {
+	if r.reads++; r.reads > 1 {
+		return []orchestrator.RunReport{{RunID: r.run, Started: true}}, nil
+	}
+	return r.tickReader.Runs(ctx, ids)
+}
+
+// An attempt of an ended task that may be starting stays open: closed, its run
+// would go on unseen beside the next one.
+func TestAnAttemptThatMayBeStartingStaysOpen(t *testing.T) {
+	now := o6Now()
+	for name, tc := range map[string]struct {
+		arrange func(*cg4Orchestrator)
+		closed  bool
+	}{
+		"never started":          {func(*cg4Orchestrator) {}, true},
+		"started since the read": {func(d *cg4Orchestrator) { d.tick.Runs = &startedSince{tickReader: d.reader, run: moveLiveRun} }, false},
+		"an execution is going":  {func(d *cg4Orchestrator) { d.tick.Executions = executions{going: true} }, false},
+		"the fence says it may run": {func(d *cg4Orchestrator) {
+			d.tick.Fence = func(context.Context, string, string) error { return errors.New("starting") }
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newMoveRig(t)
+			open, done, attempt, _ := taskItems(false, orchestrator.PhaseRunning, now.Add(-time.Hour), now)
+			done.Phase, done.Approved, done.RunID, done.Attempts = orchestrator.PhaseDone, nil, moveNewRun, 1
+			ended := orchestrator.Intent{ID: orchestrator.IntentID(done.ID, 1), RunID: moveNewRun, SpecDigest: orchestrator.SpecDigest(done), ApprovalAt: now, At: now, Outcome: orchestrator.OutcomeSucceeded}
+			r.claim(moveTo, now, true)
+			r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{open, done}, attempt, ended)
+			d := r.daemon(moveTo, now)
+			tc.arrange(d)
+			d.step()
+			s := d.planState()
+			i := slices.IndexFunc(s.Intents, func(it orchestrator.Intent) bool { return it.ID == attempt.ID })
+			if i < 0 || (s.Intents[i].Outcome != "") != tc.closed {
+				t.Errorf("the attempt's outcome, want closed %v: %+v", tc.closed, s.Intents)
+			}
+			if len(d.launcher.asked) != 0 {
+				t.Errorf("started %v", d.launcher.asked)
+			}
+		})
+	}
+}
+
+// checkedLauncher answers CheckLaunch with held.
+type checkedLauncher struct {
+	*o6Launcher
+	held error
+}
+
+func (l *checkedLauncher) CheckLaunch(context.Context, orchestrator.Spec) error { return l.held }
+
+// A new approval of an ended task outlives a launch that was held, or that failed
+// after its attempt was written: the finish put back on the claim is the old one.
+func TestANewApprovalOutlivesALaunchThatDidNotStart(t *testing.T) {
+	now := o6Now()
+	for name, failed := range map[string]bool{"held": false, "failed": true} {
+		t.Run(name, func(t *testing.T) {
+			r := newMoveRig(t)
+			done, mine, attempt, _ := taskItems(false, orchestrator.PhaseDone, now.Add(-time.Hour), now.Add(-2*time.Hour))
+			r.claim(moveTo, now.Add(-30*time.Minute), true)
+			r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{done, mine}, attempt)
+			d := r.daemon(moveTo, now, moveNewRun, "20261107-130000-cccc")
+			clock := func(at time.Time) {
+				d.tick.Now, d.tick.Claims = clockAt(at), cg4Claim(t, rtdbClient(t, r.f), moveTo, clockAt(at))
+			}
+			d.step()
+			at := now.Add(time.Minute)
+			if err := r.approve(moveTo, mine.ID, at); err != nil {
+				t.Fatal(err)
+			}
+			at = at.Add(time.Minute)
+			clock(at)
+			l := &checkedLauncher{o6Launcher: d.launcher}
+			d.tick.Launcher = l
+			if failed {
+				d.launcher.refuse = errors.New("the platform answered 500")
+			} else {
+				l.held = &orchestrator.LaunchHeld{By: "a pool", CycleGoesOn: true, Err: errors.New("no pool")}
+			}
+			if _, err := d.tick.Step(t.Context()); (err != nil) != failed {
+				t.Fatalf("the cycle: %v", err)
+			}
+			if err := d.tick.Claims.Refresh(t.Context(), d.tick.Held()); err != nil {
+				t.Fatal(err)
+			}
+			if len(d.launcher.started) != 0 {
+				t.Fatal("the launch was meant not to start")
+			}
+			l.held, d.launcher.refuse = nil, nil
+			clock(at.Add(orchestrator.ClaimTTL + time.Minute))
+			if d.step(); len(d.launcher.started) != 1 {
+				w, _ := d.planState().Item(mine.ID)
+				t.Errorf("the approval was lost: %s %q", w.Phase, w.Note)
+			}
+		})
 	}
 }
 

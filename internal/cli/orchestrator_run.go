@@ -1040,6 +1040,14 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		Deadlines:  d.deadlines,
 		ClearSince: d.clearSince,
 		Executions: launchedExecutions{env: d.env},
+		Fence: func(ctx context.Context, repo, runID string) error {
+			slug, err := d.env.repoSlug(repo, checkoutOf(withoutCheckout(ctx), repo))
+			if err != nil {
+				return err
+			}
+			_, err = fenceUnstarted(ctx, runstore.Open(d.env.bucket.Bucket, slug, runID), runID)
+			return err
+		},
 		// A tick has six things to say — a run it folded ended, it committed
 		// a question (O7), it merged under a ceiling that tells somebody
 		// (D2030), it blocked an item on a cycle across orchestrators (D3220),
