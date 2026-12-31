@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
@@ -431,6 +433,44 @@ func TestFindLayerReadsTheBucketWithNoConfig(t *testing.T) {
 	}
 }
 
+// The cache is one file per project name: a checkout naming aurora in another GCP
+// project neither replaces nor drops aurora's copy, and a copy left by one is
+// read as aurora's by nobody (#7657).
+func TestAForeignCheckoutLeavesTheCachedSettings(t *testing.T) {
+	foreign := "version: 1\nproject: aurora\ngcp_project: proj-9999\n"
+	foreignLayer := strings.Replace(testProjectLayer, "proj-1234", "proj-9999", 1)
+	own := localcfg.SharedCacheEntry{GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234", CheckedAt: layerNow, YAML: testProjectLayer}
+	read := layerRead
+	t.Cleanup(func() { layerRead = read })
+	for name, answer := range map[string]struct {
+		text string
+		err  error
+	}{"published": {foreignLayer, nil}, "absent": {"", blobx.ErrNotExist}, "invalid": {"nope: 1\n", nil}} {
+		isolateCache(t)
+		layerServedAt(t, "gs://fugaro-runs-proj-9999", foreignLayer)
+		layerRead = func(context.Context, *blobx.Bucket) ([]byte, int64, error) { return []byte(answer.text), 1, answer.err }
+		if err := localcfg.SaveReposCache(os.Getenv, "aurora", own); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = findLayer(context.Background(), os.Getenv, []byte(foreign), nil, layerOptions{Lenient: true}, layerNow)
+		if e, ok := localcfg.LoadReposCache(os.Getenv, "aurora"); !ok || e != own {
+			t.Errorf("%s: aurora's copy is now %+v, %v", name, e, ok)
+		}
+	}
+
+	own.GCPProject, own.Bucket, own.YAML = "proj-9999", "fugaro-runs-proj-9999", foreignLayer
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", own); err != nil {
+		t.Fatal(err)
+	}
+	r := &settingsRead{project: "aurora", now: layerNow, local: &localcfg.Config{Name: "aurora", GCPProject: "proj-1234"}}
+	if r.readLayerCache(); r.layer != nil || modelsLayer("aurora", "proj-1234") != nil {
+		t.Error("another GCP project's copy was read as this one's")
+	}
+	if modelsLayer("aurora", "proj-9999") == nil {
+		t.Error("the control copy was not read")
+	}
+}
+
 // layerServedAt serves text as the repo settings of the bucket at url, and
 // nothing anywhere else, counting the opens.
 func layerServedAt(t *testing.T, url, text string) *int {
@@ -475,7 +515,8 @@ func TestUnknownLayerIsTheOneProblem(t *testing.T) {
 		{"an expired sign-in", nil, &oauth2.RetrieveError{Response: &http.Response{StatusCode: 400}}, true, signIn},
 		{"no access, with a fresh copy", nil, &googleapi.Error{Code: 403, Message: "forbidden"}, true, "could not be read, no access: ask an admin for a role in proj-1234"},
 		{"no network", nil, &net.OpError{Op: "dial", Err: errors.New("no route to host")}, false, "could not be read, the bucket cannot be reached: check the network and try again"},
-		{"a server error", nil, &googleapi.Error{Code: 500, Message: "server error"}, false, ": try again"},
+		{"a server error", nil, &googleapi.Error{Code: 500, Message: "server error"}, false, "could not be read, Google answered 500: try again"},
+		{"a TLS error", nil, &url.Error{Op: "Get", URL: "https://storage.googleapis.com/fugaro-runs-proj-1234/fugaro/project-repos.yaml", Err: errors.New("tls: failed to verify certificate: x509: certificate signed by unknown authority")}, false, "x509: certificate signed by unknown authority: try again"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateCache(t)
@@ -489,13 +530,13 @@ func TestUnknownLayerIsTheOneProblem(t *testing.T) {
 			}
 			for _, file := range []string{minimalAnchored, minimalAnchored + "template: svc\n", minimalAnchored + "workflows: { web: { template: svc } }\n"} {
 				rf, err := resolveFugaroYAML(context.Background(), []byte(file), nil, layerOptions{Lenient: true})
-				if err != nil || len(rf.Problems) != 1 || rf.Problems[0].Path != layerProblemPath || !strings.HasSuffix(rf.Problems[0].Message, tc.want) {
+				if err != nil || len(rf.Problems) != 1 || rf.Problems[0].Path != layerProblemPath || !strings.HasSuffix(rf.Problems[0].Message, tc.want) || utf8.RuneCountInString(rf.Problems[0].String()) > 140 {
 					t.Fatalf("%s\n%+v, %v", file, rf.Problems, err)
 				}
 			}
 			// A file that needs nothing from the settings stays valid, with a note.
 			rf, err := resolveFugaroYAML(context.Background(), []byte(completeAnchored), nil, layerOptions{Lenient: true})
-			if err != nil || len(rf.Problems) != 0 || rf.Cfg == nil || rf.Layer.Note == "" {
+			if err != nil || len(rf.Problems) != 0 || rf.Cfg == nil || !strings.HasPrefix(rf.Layer.Note, "the repo settings could not be read, ") || utf8.RuneCountInString("project layer: "+rf.Layer.Note) > 140 {
 				t.Fatalf("a complete file: %+v, %v", rf, err)
 			}
 		})

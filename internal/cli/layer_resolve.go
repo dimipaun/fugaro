@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/api/googleapi"
 	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
@@ -80,7 +81,18 @@ func layerUnreadCause(err error, gcp string) (cause, fix string) {
 	case isUnreachable(err):
 		return "the bucket cannot be reached", "check the network and try again"
 	}
-	return oneLineCLI(err.Error()), "try again"
+	var gerr *googleapi.Error
+	if errors.As(err, &gerr) {
+		return fmt.Sprintf("Google answered %d", gerr.Code), "try again"
+	}
+	// The end of the chain is what went wrong; the rest names the request.
+	const most = 75
+	line, _, _ := strings.Cut(strings.TrimSpace(err.Error()), "\n")
+	text := []rune(line)
+	if len(text) > most {
+		text = append([]rune("…"), text[len(text)-most+1:]...)
+	}
+	return pluginwire.Printable(string(text)), "try again"
 }
 
 // resolvedFile is a checkout's fugaro.yaml resolved over its repo settings.
@@ -244,6 +256,15 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	cached, ok := localcfg.LoadReposCache(getenv, project)
 	matches := ok && cached.GCPProject == gcp && cached.Bucket == bucketName
 	ours := matches && cached.UsableOffline(now)
+	// The cache is one file per project name. A checkout that names this project
+	// in another GCP project leaves the copy alone, unless the selected config
+	// is that installation's.
+	keep := ok && cached.GCPProject != gcp && (lc == nil || lc.Name != project || lc.GCPProject != gcp)
+	dropCache := func() {
+		if !keep {
+			_ = localcfg.DropReposCache(getenv, project)
+		}
+	}
 	// fromCache parses a cached copy. Unlike the published object, this is
 	// never "ask an operator to publish a valid one": the bucket may be
 	// perfectly fine, it is this machine's local cache file that failed to
@@ -275,7 +296,7 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	unread := func(err error) (foundLayer, error) {
 		if o.Lenient {
 			cause, fix := layerUnreadCause(err, gcp)
-			return foundLayer{Unknown: true, Cause: cause, Fix: fix, Note: fmt.Sprintf("the repo settings of %s could not be read (%s), so it was not checked", project, oneLineCLI(err.Error()))}, nil
+			return foundLayer{Unknown: true, Cause: cause, Fix: fix, Note: "the repo settings could not be read, " + cause + ": " + fix}, nil
 		}
 		return foundLayer{}, err
 	}
@@ -296,7 +317,7 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 		if ours {
 			return fromCache(unreachableNote)
 		}
-		return unread(fmt.Errorf("the repo settings' bucket (%s) is a fake endpoint in this installation, so it is not read for real", bucketURL))
+		return unread(fmt.Errorf("the repo settings in %s are not read: this installation's endpoints are fake", bucketURL))
 	}
 	// Looked for before the open: with no login the driver opens anyway, writes
 	// a warning to stdout (into a --json document) and fails the read with an
@@ -338,7 +359,7 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	switch {
 	case err == nil:
 	case errors.Is(err, blobx.ErrNotExist):
-		_ = localcfg.DropReposCache(getenv, project)
+		dropCache()
 		return foundLayer{}, nil
 	case errors.Is(err, blobx.ErrTooLarge):
 		// Always an error, in both strict and lenient mode (unlike
@@ -353,10 +374,12 @@ func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	}
 	l, err := parse(text, where)
 	if err != nil {
-		_ = localcfg.DropReposCache(getenv, project)
+		dropCache()
 		return foundLayer{}, err
 	}
-	_ = localcfg.SaveReposCache(getenv, project, localcfg.SharedCacheEntry{GCPProject: gcp, Bucket: bucketName, Generation: gen, CheckedAt: now, YAML: string(text)})
+	if !keep {
+		_ = localcfg.SaveReposCache(getenv, project, localcfg.SharedCacheEntry{GCPProject: gcp, Bucket: bucketName, Generation: gen, CheckedAt: now, YAML: string(text)})
+	}
 	return foundLayer{Layer: l, Where: where, Generation: gen, CheckedAt: now}, nil
 }
 

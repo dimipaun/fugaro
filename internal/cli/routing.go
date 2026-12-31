@@ -311,7 +311,7 @@ func routingModels(cmd *cobra.Command, lc *localcfg.Config) ([]routingModel, err
 			files.repo, files.data, files.agent = true, data, agent
 		}
 	}
-	files.layer = modelsLayer(lc.Name)
+	files.layer = modelsLayer(lc.Name, lc.GCPProject)
 	eff, _ := craft.Resolve(craftLsLayers(files), craftLsSpread(lc))
 	// Read after the layers are assembled: files.agent stays the checkout's own
 	// block, which craftLsLayers reads the repo layer's crafts from.

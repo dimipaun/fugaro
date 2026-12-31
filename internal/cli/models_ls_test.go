@@ -66,7 +66,7 @@ func modelsFixtureWith(t *testing.T, extra string) string {
 	t.Helper()
 	home := t.TempDir()
 	isolateProjects(t, home)
-	path := writeProject(t, "aurora", "aurora-gcp")
+	path := writeProject(t, "aurora", testutil.PinsGCPProject)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

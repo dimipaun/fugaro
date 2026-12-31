@@ -60,7 +60,7 @@ func googleLoginRefused(err error) bool {
 // googleLoginFix is what to do about a login googleLoginRefused reports.
 func googleLoginFix() string {
 	if os.Getenv(personADCPathEnv) != "" {
-		return "the credential " + personADCPathEnv + " names does not work; fix it or unset it"
+		return "fix or unset " + personADCPathEnv
 	}
 	return "run gcloud auth application-default login"
 }

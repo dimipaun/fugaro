@@ -550,8 +550,9 @@ func TestEmbedProjectLayerIgnoresACacheEntryFromADifferentProjectSelection(t *te
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
-	root := layerCheckout(t, f, minimalAnchored)
-	env := fileEnv(t, f) // this launch's real scope: aurora/proj-1234
+	layerCheckout(t, f, minimalAnchored)
+	root := checkoutRoot(t.Context(), "acme/other") // git's own spelling, which is the cache's key
+	env := fileEnv(t, f)                            // this launch's real scope: aurora/proj-1234
 
 	ctx := withCheckoutParseCache(context.Background())
 	fake := foundLayer{Layer: &config.ProjectRepos{
@@ -622,6 +623,24 @@ func TestNoProviderNamesTheUnreadSettings(t *testing.T) {
 	testutil.WriteFiles(t, ".", map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\nnope: 1\n"})
 	if _, err := env.repoSlug(t.Context(), "acme/other", checkoutOf(t.Context(), "acme/other")); err == nil || !strings.Contains(err.Error(), "does not parse: ") || !strings.Contains(err.Error(), "nope") {
 		t.Errorf("a file that does not parse: %v", err)
+	}
+}
+
+// A launch never goes by what a lenient read could not tell: it reads again,
+// strictly, and refuses.
+func TestLaunchNeverUsesAnUnknownLayer(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	publishedLayer(t, f, testProjectLayer)
+	layerCheckout(t, f, completeAnchored)
+	unreadLayer(t, nil, &googleapi.Error{Code: 403, Message: "forbidden"})
+	ctx := withCheckoutParseCache(t.Context())
+	if checkoutConfig(ctx, "acme/other") == nil {
+		t.Fatal("the lenient read refused a complete file")
+	}
+	spec := &task.Spec{Version: 1, RunID: "20261008-100000-abcd", Repo: "acme/other", Ref: "main", Workflow: "web", Task: "x"}
+	if _, err := embedProjectLayer(ctx, fileEnv(t, f), spec, io.Discard); err == nil || !strings.Contains(err.Error(), "no access") {
+		t.Fatalf("err = %v, want the unread settings", err)
 	}
 }
 
