@@ -5,15 +5,18 @@ package cli
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -233,6 +236,95 @@ func TestDaemonHoldClocks(t *testing.T) {
 	reads.fail = true
 	if held := refresh(); !held("acme/app") || !held("nowhere/known") {
 		t.Error("holds that cannot be read: want every clock to stand")
+	}
+}
+
+func TestLadderFactsLeaveOutTimeOnHold(t *testing.T) {
+	f := newLadderReadFixture(t)
+	for name, tc := range map[string]struct{ clear, want time.Duration }{
+		"on hold": {0, 0}, "ended an hour ago": {time.Hour, time.Hour}, "ended before the run": {5 * time.Hour, 3 * time.Hour},
+	} {
+		var asked string
+		f.triage.clearSince = func(repo string) time.Time { asked = repo; return orchestratorTestNow.Add(-tc.clear) }
+		if got := f.facts(t); got.Elapsed != tc.want || asked != "acme/app" {
+			t.Errorf("%s: elapsed %s of %q, want %s", name, got.Elapsed, asked, tc.want)
+		}
+	}
+	f.triage.clearSince = func(string) time.Time { return time.Time{} }
+	if got := f.facts(t); got.Elapsed != 3*time.Hour {
+		t.Errorf("never on hold: elapsed %s", got.Elapsed)
+	}
+}
+
+// ladderAt moves the ladder's clock, which outlives the lease.
+func ladderAt(t *testing.T, f *triageFixture, at time.Time) {
+	t.Helper()
+	f.db.SetClock(func() time.Time { return at })
+	if _, err := f.d.lease.Acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.d.refreshCaps(t.Context())
+}
+
+func TestDaemonLadderClimbsToRungTwoAfterAHold(t *testing.T) {
+	f, items := ladderWireFixture(t)
+	ladderOn(t, f, true)
+	f.rebuild(t)
+	rec := f.stubLadder(t)
+	f.triage.clearSince = orchestratorTriageSeams(f.d).Read.(*orchestratorTriage).clearSince
+	f.step(t)
+	row := f.d.tick.Ladder.Thresholds.Rows[rigor.Pro]
+	later := orchestratorTestNow.Add(time.Duration((row.CeilingHours + 48) * float64(time.Hour)))
+	liftHold(f.cloudFixture, budget.PathHoldGlobal, later.Add(-time.Duration(row.R2Hours*float64(time.Hour))))
+	ladderAt(t, f, later)
+	f.step(t) // the rebases give their slots back
+	f.step(t)
+	n := 0
+	for _, req := range rec.launched {
+		if req.Recipe == orchestrator.RecipeEscalate {
+			n++
+		}
+	}
+	if d := f.state(t).Decisions; n != len(items) || len(d) != 0 {
+		t.Errorf("%d stronger passes for %d items, asked %+v", n, len(items), d)
+	}
+}
+
+func TestDaemonLadderMergeWaitLeavesOutAHold(t *testing.T) {
+	f := newLadderE2E(t)
+	f.prov.State.Checks[triageHeadSHA] = []gitprov.CheckRun{{Status: "pending"}}
+	f.cycles(4)
+	liftHold(f.cloudFixture, budget.PathHoldGlobal, orchestratorTestNow.Add(25*time.Hour))
+	ladderAt(t, f.triageFixture, orchestratorTestNow.Add(26*time.Hour))
+	f.cycles(1)
+	if d := f.state(t).Decisions; len(d) != 0 {
+		t.Fatalf("asked an hour after the hold: %+v", d)
+	}
+	ladderAt(t, f.triageFixture, orchestratorTestNow.Add(32*time.Hour))
+	f.cycles(1)
+	if d := f.state(t).Decisions; len(d) != 1 || !strings.Contains(d[0].Question, "ci_unknown") {
+		t.Errorf("seven hours after the hold: %+v, want the wait asked about", d)
+	}
+}
+
+// The launches read the config afresh, so the clocks must know what they know.
+func TestDaemonHoldClocksKnowARepositoryAddedSince(t *testing.T) {
+	f := newDaemonFixture(t)
+	d, _ := f.running(t, "")
+	d.launcher.newCycle()
+	lc := *d.env.lc
+	lc.Repos = maps.Clone(lc.Repos)
+	lc.Repos["acme/added"] = lc.Repos["acme/app"]
+	fresh := &cloudEnv{lc: &lc}
+	slug, err := fresh.repoSlug("acme/added", checkoutOf(withoutCheckout(f.ctx), "acme/added"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setHold(f.db, budget.PathHoldRepo(slug), time.Time{})
+	d.refreshCaps(f.ctx)
+	d.launcher.checkEnv = fresh
+	if at := d.clearSince("acme/added"); time.Since(at) > time.Minute {
+		t.Errorf("clear since %s, want its clock to stand", at)
 	}
 }
 

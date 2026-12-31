@@ -1321,8 +1321,13 @@ func (d *orchestratorDaemon) orchestratorBlockOf(published *projectpolicy.Policy
 }
 
 // clearSince is orchestrator.Tick.ClearSince over this cycle's read of the holds.
+// It places repo by the config this cycle's launches read, once one has.
 func (d *orchestratorDaemon) clearSince(repo string) time.Time {
-	slug, err := d.env.repoSlug(repo, checkoutOf(withoutCheckout(context.Background()), repo))
+	env := d.env
+	if d.launcher != nil && d.launcher.checkEnv != nil {
+		env = d.launcher.checkEnv
+	}
+	slug, err := env.repoSlug(repo, checkoutOf(withoutCheckout(context.Background()), repo))
 	if err != nil {
 		slug = ""
 	}

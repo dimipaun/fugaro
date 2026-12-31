@@ -7,16 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/rigor"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 func onHold() error {
-	return &orchestrator.LaunchHeld{By: "a hold on new runs", Err: errors.New("new runs are on hold"), CycleGoesOn: true}
+	return &orchestrator.LaunchHeld{By: "a hold on new runs", Err: errors.New("new runs are on hold"), CycleGoesOn: true, NewRuns: true}
 }
 
 // heldNow is ClearSince while a hold stands on every repository.
@@ -163,6 +166,20 @@ func TestHeldFollowUpsAreSaidOnce(t *testing.T) {
 	}
 }
 
+// Only a hold is every launch's one cause: any other wait keeps its item.
+func TestPoolHeldFollowUpsKeepTheirOwnLine(t *testing.T) {
+	h, f := retryHarness(t, 12, orchestrator.MergeOpen)
+	f.refuse = fmt.Errorf("wi-1: %w: %w", orchestrator.ErrFollowUpBusy, heldPool())
+	if rep := h.step(); rep.BusyErr == nil || !strings.Contains(rep.BusyErr.Error(), "wi-1: ") || len(rep.HeldErrs) != 0 {
+		t.Errorf("a follow-up with no pool: busy %v, held %v", rep.BusyErr, rep.HeldErrs)
+	}
+	l, r, _ := refusedItem(t)
+	r.launchErr = fmt.Errorf("%w: %w", orchestrator.ErrFollowUpBusy, heldPool())
+	if rep := l.step(); rep.LadderErr == nil || !strings.Contains(rep.LadderErr.Error(), "wi-1: ") || len(rep.HeldErrs) != 0 {
+		t.Errorf("a ladder with no pool: ladder %v, held %v", rep.LadderErr, rep.HeldErrs)
+	}
+}
+
 func TestBusyFollowUpGetsADayAfterAHold(t *testing.T) {
 	h, f := retryHarness(t, 12, orchestrator.MergeOpen)
 	f.refuse = fmt.Errorf("%w: %w", orchestrator.ErrFollowUpBusy, onHold())
@@ -278,4 +295,47 @@ func TestLadderUnreadRunKeepsItsSlotUnderAHold(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The stamp is the head's first wait, here for CI, and the hold comes after it.
+func TestLadderMergeWaitLeavesOutAHold(t *testing.T) {
+	now := o6Now()
+	m := landable(t, now, mergeJudgeRun)
+	unjudged := mergePass(headA)
+	unjudged.JudgeRun, unjudged.JudgeScored, unjudged.Verdict = "", false, runstore.MergeJudge{}
+	m.reader.reads["wi-1"] = unjudged
+	act := func(at time.Time) {
+		t.Helper()
+		m.setClock(at)
+		m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
+	}
+	waiting := "ladder-r3-wait-" + headA[:8]
+	m.host.checks = []gitprov.CheckRun{{Status: "pending"}}
+	act(now)
+	m.host.checks = mergeGreen()
+
+	m.seams.ClearSince = heldNow(func() (time.Time, bool) { return m.now, true })
+	m.stub.launchErr = fmt.Errorf("%w: %w", orchestrator.ErrFollowUpBusy, onHold())
+	m.setClock(now.Add(time.Hour))
+	if _, err := m.seams.Beyond()(t.Context(), m.item("wi-1"), r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA)); !errors.Is(err, orchestrator.ErrFollowUpBusy) {
+		t.Fatalf("the judge's launch on hold: %v", err)
+	}
+
+	lifted := now.Add(25 * time.Hour)
+	var asked []string
+	m.seams.ClearSince = clearFrom(lifted, &asked)
+	m.stub.launchErr = nil
+	act(lifted)
+	if len(m.stub.launched) != 1 {
+		t.Fatalf("launched %+v, want the judge", m.stub.launched)
+	}
+	for _, d := range []time.Duration{time.Minute, 6 * time.Hour} {
+		act(lifted.Add(d))
+		waitedOut(t, m, headA, waiting, string(orchestrator.GateJudgeSpent))
+	}
+	if len(asked) == 0 || asked[0] != m.item("wi-1").Repo {
+		t.Errorf("asked about %v, want the item's repository", asked)
+	}
+	act(lifted.Add(6*time.Hour + time.Minute))
+	refusedAt(t, m, headA, waiting, string(orchestrator.GateJudgeSpent))
 }

@@ -714,8 +714,8 @@ var _ orchestrator.LaunchChecker = (*orchestratorLauncher)(nil)
 
 // CheckLaunch is orchestrator.LaunchChecker: a hold on new runs is read before
 // the intent and before any host, then CI (D5416) and the routing table: a held
-// item takes no room. Only those and an unusable config hold; Launch meets and
-// reports the rest.
+// item takes no room. Only those, holds that cannot be read and an unusable
+// config stop it; Launch meets and reports the rest.
 func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrator.Spec) error {
 	ctx = withServiceReadCache(withoutCheckout(ctx))
 	runID, err := task.NewRunID(time.Now(), crand.Reader)

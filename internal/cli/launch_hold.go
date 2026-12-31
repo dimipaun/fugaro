@@ -23,7 +23,7 @@ const launchHoldBy = "a hold on new runs"
 const maxHoldLine = 140
 
 func launchOnHold(err error) error {
-	return userErr("%w", &orchestrator.LaunchHeld{By: launchHoldBy, Err: err, CycleGoesOn: true})
+	return userErr("%w", &orchestrator.LaunchHeld{By: launchHoldBy, Err: err, CycleGoesOn: true, NewRuns: true})
 }
 
 // isLaunchHold reports whether a hold on new runs is what refused err.

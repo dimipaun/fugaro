@@ -77,6 +77,9 @@ type LaunchHeld struct {
 	CycleGoesOn bool
 	// AskPerson is a hold that may never lift by itself.
 	AskPerson bool
+	// NewRuns is a hold on new runs, one cause for every launch it stops, so the
+	// report says it once and names no item.
+	NewRuns bool
 }
 
 func (e *LaunchHeld) Error() string { return e.Err.Error() }

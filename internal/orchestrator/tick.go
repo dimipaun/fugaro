@@ -386,8 +386,8 @@ type Report struct {
 	// be pinned (ErrContextPin). It never fails the cycle.
 	PinErr error
 	// BusyErr is every follow-up that cannot start yet and is asked again later,
-	// a retry whose pull request could not be read among them. One a LaunchHeld
-	// stops is in HeldErrs instead.
+	// a retry whose pull request could not be read among them. One a hold
+	// on new runs stops is in HeldErrs instead.
 	BusyErr error
 	// HeldErrs is why launches were held while the cycle went on (LaunchHeld), one
 	// per distinct refusal.
@@ -709,6 +709,13 @@ func (c *cycle) holdLaunch(err error) bool {
 		c.rep.HeldErrs = append(c.rep.HeldErrs, held)
 	}
 	return true
+}
+
+// newRunsHeld is holdLaunch for a hold on new runs alone. Any other wait of a
+// follow-up or a ladder launch is the item's own, and is said with its ID.
+func (c *cycle) newRunsHeld(err error) bool {
+	var held *LaunchHeld
+	return errors.As(err, &held) && held.NewRuns && c.holdLaunch(err)
 }
 
 // skipClaimed counts an item skipped over its claim (ErrItemClaimed).
@@ -2228,7 +2235,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			if errors.Is(err, ErrFollowUpBusy) {
 				c.state = next
 				c.note(a.ItemID, err)
-				if !c.holdLaunch(err) {
+				if !c.newRunsHeld(err) {
 					c.rep.BusyErr = errors.Join(c.rep.BusyErr, err)
 				}
 				// The slot goes to other work: the node is planned again

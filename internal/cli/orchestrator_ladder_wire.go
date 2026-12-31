@@ -72,6 +72,7 @@ func orchestratorLadderBeyond(d *orchestratorDaemon, reader orchestratorLadderRe
 			Log:         reader,
 			Notify:      d.desktop,
 			Now:         d.db.ServerNow,
+			ClearSince:  d.clearSince,
 			Mint:        func(now time.Time) (string, error) { return task.NewRunID(now, crand.Reader) },
 			ReadyDrafts: lc != nil && lc.EscalationReadyDrafts(),
 			Warn: func(err error) {
