@@ -186,9 +186,14 @@ func (d RTDBDevices) SetRole(ctx context.Context, uid string, role access.Role) 
 	if err := checkMobileUID(uid); err != nil {
 		return err
 	}
+	return setNodeRole(ctx, d.DB, mobileDevicePath(uid), role)
+}
+
+// setNodeRole is SetRole on the node at path.
+func setNodeRole(ctx context.Context, db MobileRefreshDB, path string, role access.Role) error {
 	for attempt := 1; ; attempt++ {
 		var node map[string]any
-		etag, found, err := d.DB.GetETag(ctx, mobileDevicePath(uid), &node)
+		etag, found, err := db.GetETag(ctx, path, &node)
 		if err != nil {
 			return err
 		}
@@ -196,7 +201,7 @@ func (d RTDBDevices) SetRole(ctx context.Context, uid string, role access.Role) 
 			return errMobileDeviceGone
 		}
 		node["role"] = string(role)
-		err = d.DB.PutIfMatch(ctx, mobileDevicePath(uid), etag, node)
+		err = db.PutIfMatch(ctx, path, etag, node)
 		if !errors.Is(err, rtdb.ErrPrecondition) || attempt == mobileRoleAttempts {
 			return err
 		}
@@ -686,13 +691,7 @@ func (m *MobileSession) auditOK(ctx context.Context, w http.ResponseWriter, dev 
 // stop. A failure that is the database's own is an outage instead, nothing is
 // deleted, and the phone retries.
 func (m *MobileSession) rotateRefused(ctx context.Context, w http.ResponseWriter, uid string, err error) {
-	switch {
-	case errors.Is(err, errMobileRefreshReplayed),
-		errors.Is(err, errMobileRefreshLapsed),
-		errors.Is(err, errMobileRefreshRevoked),
-		errors.Is(err, errMobileRefreshStale),
-		errors.Is(err, errMobileRefreshUnknown):
-	default:
+	if !refreshFamilyOver(err) {
 		m.unavailable(w, "the refresh token could not be rotated", err)
 		return
 	}

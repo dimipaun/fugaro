@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"io"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	infraTF "github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -127,6 +129,17 @@ func TestCredentialsMobileReadsTheOwnerAndThePriorDevice(t *testing.T) {
 	}
 	if cfg.Mobile.Pair.DeviceTokens == nil {
 		t.Error("no verifier for the phone a pairing replaces")
+	}
+	computers := cfg.Mobile.Computers
+	if got, err := computers.Deployment(context.Background()); err != nil || !reflect.DeepEqual(got, credsvc.ComputerDeployment{}) {
+		t.Errorf("before update writes them, the computer keys read %+v, %v", got, err)
+	}
+	for k, v := range map[string]any{"gcp_project": "p", "region": "r", "services": []any{"https://a"}, "config": "c"} {
+		db.Set(mobileDeploymentPath+"/"+k, v)
+	}
+	want := credsvc.ComputerDeployment{GCPProject: "p", Region: "r", Services: []string{"https://a"}, Config: "c"}
+	if got, err := computers.Deployment(context.Background()); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("the computer keys read %+v, %v with no restart", got, err)
 	}
 }
 

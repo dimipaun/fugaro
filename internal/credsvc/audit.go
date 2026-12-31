@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -498,6 +499,11 @@ const (
 	// PurposeMobileSelfCode is a member asking for a code for their own phone. Its
 	// caller is the address of the Google sign-in the call carried.
 	PurposeMobileSelfCode = "mobile_self_code"
+	// The computer purposes are `fugaro login`'s routes. Their lines have a mobile
+	// line's shape, and may name the computer and the role beside the person.
+	PurposeComputerLogin   = "computer_login"
+	PurposeComputerRefresh = "computer_refresh"
+	PurposeComputerLogout  = "computer_logout"
 )
 
 // ValidPurpose reports whether purpose is one this service records an act
@@ -512,7 +518,8 @@ func ValidPurpose(purpose string) bool {
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
 		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken, PurposeActionsToken, PurposePersonActions,
 		PurposeStorageToken,
-		PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke, PurposeMobileInvite, PurposeMobileSelfCode:
+		PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke, PurposeMobileInvite, PurposeMobileSelfCode,
+		PurposeComputerLogin, PurposeComputerRefresh, PurposeComputerLogout:
 		return true
 	}
 	return false
@@ -589,7 +596,13 @@ func callerWithoutJobPurpose(purpose string) bool {
 		purpose == PurposeBuildProxy || purpose == PurposeRunProjects || purpose == PurposePersonProjects ||
 		purpose == PurposeMobilePair || purpose == PurposeMobileRefresh ||
 		purpose == PurposeMobileRestore || purpose == PurposeMobileRevoke ||
-		purpose == PurposeMobileInvite || purpose == PurposeMobileSelfCode
+		purpose == PurposeMobileInvite || purpose == PurposeMobileSelfCode ||
+		computerPurpose(purpose)
+}
+
+// computerPurpose reports whether a line records an act of a person's computer.
+func computerPurpose(purpose string) bool {
+	return purpose == PurposeComputerLogin || purpose == PurposeComputerRefresh || purpose == PurposeComputerLogout
 }
 
 // credentiallessPurpose reports whether a purpose's line names no credential at
@@ -621,6 +634,7 @@ func callerWithoutJobPurpose(purpose string) bool {
 func credentiallessPurpose(purpose string) bool {
 	switch purpose {
 	case PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke, PurposeMobileInvite, PurposeMobileSelfCode,
+		PurposeComputerLogin, PurposeComputerRefresh, PurposeComputerLogout,
 		PurposeSlipGrant, PurposePoolDesignate:
 		return true
 	}
@@ -785,6 +799,11 @@ type AuditEvent struct {
 	// Reason is why a refusal was made: its code and a short sentence, scrubbed and
 	// cut to maxAuditReasonRunes. Empty on a line with none, so every line has one shape.
 	Reason string
+	// Device is the uid of the computer an act was for and Role the role it was
+	// answered with. Only the computer purposes carry them, and only their lines
+	// have the two fields.
+	Device string
+	Role   string
 }
 
 // Audit completes an event with the identity the service verified: the run,
@@ -970,7 +989,7 @@ func (a *Auditor) Write(ctx context.Context, ev AuditEvent) error {
 			slog.String("field", bad.field),
 			slog.String("reason", bad.reason)))
 	}
-	return a.line(ctx, slog.LevelInfo, auditMessage,
+	attrs := []slog.Attr{
 		slog.String("run", safetext.OneLine(ev.Run)),
 		slog.String("repository", safetext.OneLine(ev.Repository)),
 		slog.String("job", safetext.OneLine(ev.Job)),
@@ -982,7 +1001,11 @@ func (a *Auditor) Write(ctx context.Context, ev AuditEvent) error {
 		slog.String("slip", safetext.OneLine(ev.Slip)),
 		slog.String("owner", safetext.OneLine(ev.Owner)),
 		slog.String("reason", ev.Reason),
-	)
+	}
+	if computerPurpose(ev.Purpose) {
+		attrs = append(attrs, slog.String("device", ev.Device), slog.String("role", ev.Role))
+	}
+	return a.line(ctx, slog.LevelInfo, auditMessage, attrs...)
 }
 
 // line writes one record to the auditor's handler and reports whether it was
@@ -1120,6 +1143,12 @@ func (a *Auditor) checked(ev AuditEvent) (AuditEvent, auditRefusal) {
 		// asked for, and a reader would take the missing half for a call the
 		// service served without one.
 		return AuditEvent{}, auditRefusal{"slip", refusalMissing}
+	case (ev.Device != "" || ev.Role != "") && !computerPurpose(ev.Purpose):
+		return AuditEvent{}, auditRefusal{"device", refusalUnexpected}
+	case ev.Device != "" && !token.ValidDeviceUID(ev.Device):
+		return AuditEvent{}, auditRefusal{"device", refusalMalformed}
+	case ev.Role != "" && !access.Role(ev.Role).Valid():
+		return AuditEvent{}, auditRefusal{"role", refusalUnknown}
 	}
 	// A line that says a credential was used names the whole act; a refusal
 	// carries only what was known when it was refused. A person's or the
@@ -1185,6 +1214,8 @@ func (a *Auditor) redact(ev AuditEvent) AuditEvent {
 	ev.Status = a.scrub(ev.Status)
 	ev.Slip = a.scrub(ev.Slip)
 	ev.Owner = a.scrub(ev.Owner)
+	ev.Device = a.scrub(ev.Device)
+	ev.Role = a.scrub(ev.Role)
 	ev.Reason = safetext.OneLine(a.scrub(ev.Reason))
 	if r := []rune(ev.Reason); len(r) > maxAuditReasonRunes {
 		ev.Reason = string(r[:maxAuditReasonRunes-1]) + "…"

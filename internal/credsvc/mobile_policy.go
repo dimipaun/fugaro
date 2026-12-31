@@ -220,11 +220,20 @@ func (p mobilePolicy) CrashReports(ctx context.Context, _ string) (bool, error) 
 // answered beside the role is the roster's own spelling. A roster that spells one
 // address two ways is an error, so nobody is admitted by either.
 func mobileRosterMember(ctx context.Context, records MobileRecords, implicit []string, address string) (string, accesslib.Role, error) {
+	in, found, err := mobileRosterPlace(ctx, records, implicit, address)
+	if err != nil {
+		return "", accesslib.RoleNone, err
+	}
+	return strings.TrimPrefix(found, "user:"), accesslib.EffectiveAtProject(in, found), nil
+}
+
+// mobileRosterPlace reads the roster and finds the member an address names, "" for none.
+func mobileRosterPlace(ctx context.Context, records MobileRecords, implicit []string, address string) (accesslib.Input, string, error) {
 	in := accesslib.Input{Implicit: implicit}
 	if records != nil {
 		node, err := records.Read(ctx)
 		if err != nil {
-			return "", accesslib.RoleNone, fmt.Errorf("credsvc: the roster could not be read for a mobile call: %w", err)
+			return in, "", fmt.Errorf("credsvc: the roster could not be read for a mobile call: %w", err)
 		}
 		if node.Found {
 			in.Grants = node.Grants
@@ -232,9 +241,9 @@ func mobileRosterMember(ctx context.Context, records MobileRecords, implicit []s
 	}
 	in, found, err := accesslib.Place(in, address)
 	if err != nil {
-		return "", accesslib.RoleNone, fmt.Errorf("credsvc: a mobile caller could not be matched: %w", err)
+		return in, "", fmt.Errorf("credsvc: a mobile caller could not be matched: %w", err)
 	}
-	return strings.TrimPrefix(found, "user:"), accesslib.EffectiveAtProject(in, found), nil
+	return in, found, nil
 }
 
 // recorded refuses an identity that is not the one this project accepted first
