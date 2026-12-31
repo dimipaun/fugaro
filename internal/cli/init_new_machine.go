@@ -138,7 +138,7 @@ func (r *initRun) newMachineConfig(ctx context.Context, e *initEngine) error {
 		next.Terraform.Admins = slices.Clone(outs.Operators)
 	}
 	// The daemon served the join with no opt-in; this file wins over the join.
-	if joined, err := localcfg.Joined(os.Getenv); err == nil && joined[next.Name] == next.GCPProject {
+	if joined, _, err := localcfg.ReadJoined(os.Getenv); err == nil && joined[next.Name] == next.GCPProject {
 		next.OrchestratorDaemon = true
 	}
 	r.newMachineBudget(ctx, e, &next)

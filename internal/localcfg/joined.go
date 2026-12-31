@@ -38,6 +38,22 @@ func Joined(getenv func(string) string) (map[string]string, error) {
 	return joined, nil
 }
 
+// BadJoinError is one project's join that cannot be read.
+type BadJoinError struct{ err error }
+
+func (e *BadJoinError) Error() string { return e.err.Error() }
+func (e *BadJoinError) Unwrap() error { return e.err }
+
+// joinedAs is the GCP project ID name was joined as, "" for none. Another
+// project's unreadable join is not name's.
+func joinedAs(getenv func(string) string, name string) (string, error) {
+	joined, bad, err := ReadJoined(getenv)
+	if err != nil {
+		return "", err
+	}
+	return joined[name], bad[name]
+}
+
 // ReadJoined is Joined for a listing: a join that cannot be read is in bad by
 // name and hides no other.
 func ReadJoined(getenv func(string) string) (joined map[string]string, bad map[string]error, err error) {
@@ -60,12 +76,12 @@ func ReadJoined(getenv func(string) string) (joined map[string]string, bad map[s
 			continue // left since the listing
 		}
 		if err != nil {
-			bad[e.Name()] = err
+			bad[e.Name()] = &BadJoinError{err}
 			continue
 		}
 		gcp := strings.TrimSpace(string(b))
 		if !config.GCPProjectRE.MatchString(gcp) {
-			bad[e.Name()] = fmt.Errorf("%s does not hold a GCP project ID: remove it and join again", p)
+			bad[e.Name()] = &BadJoinError{fmt.Errorf("%s does not hold a GCP project ID: remove it and join again", p)}
 			continue
 		}
 		joined[e.Name()] = gcp
@@ -109,19 +125,18 @@ func SaveJoined(getenv func(string) string, name, gcp string) error {
 }
 
 // KnownProjects are the projects this machine has a config for or joined,
-// sorted.
+// sorted, with one whose join cannot be read: selecting that one says so.
 func KnownProjects(getenv func(string) string) ([]string, error) {
 	names, err := Projects(getenv)
 	if err != nil {
 		return nil, err
 	}
-	joined, err := Joined(getenv)
+	joined, bad, err := ReadJoined(getenv)
 	if err != nil {
 		return nil, err
 	}
-	for name := range joined {
-		names = append(names, name)
-	}
+	names = slices.AppendSeq(names, maps.Keys(joined))
+	names = slices.AppendSeq(names, maps.Keys(bad))
 	slices.Sort(names)
 	return slices.Compact(names), nil
 }

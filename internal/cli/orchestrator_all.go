@@ -65,6 +65,9 @@ type orchestratorSupervisor struct {
 
 	mu      sync.Mutex
 	running map[string]bool
+	// sources is where each running loop's config is from: "" for a local file,
+	// the GCP project for a joined one.
+	sources map[string]string
 	// stops ends one project's loop: a project whose config stops loading or
 	// stops opting in has its loop cancelled at the next cycle rather than
 	// driven until the process restarts (stopDropped).
@@ -93,6 +96,7 @@ func newOrchestratorSupervisor(cmd *cobra.Command, o *orchestratorRunOptions) *o
 		warn:     cmd.ErrOrStderr(),
 		once:     o.once,
 		running:  map[string]bool{},
+		sources:  map[string]string{},
 		stops:    map[string]context.CancelFunc{},
 		said:     map[string]bool{},
 		moved:    make(chan struct{}),
@@ -193,15 +197,23 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		s.warnf("orchestrator", "the project configs could not be listed: %s", safetext.OneLine(err.Error()))
 		return nil
 	}
-	joined, joinedErr := localcfg.Joined(s.getenv)
+	joined, badJoins, joinedErr := localcfg.ReadJoined(s.getenv)
 	if joinedErr != nil {
 		s.warnf("orchestrator", "the joined projects could not be listed: %s", safetext.OneLine(joinedErr.Error()))
 	}
+	for name, err := range badJoins {
+		if !slices.Contains(names, name) {
+			s.warnf("project "+name, "%s", safetext.OneLine(err.Error()))
+		}
+	}
+	// false is a loop on a config from another source: stopDropped ends it, and
+	// a later cycle starts it on this one.
 	serving := map[string]bool{}
-	serve := func(name string, config func(context.Context) (*localcfg.Config, error)) {
-		serving[name] = true
+	serve := func(name, source string, config func(context.Context) (*localcfg.Config, error)) {
 		loopCtx, stop := context.WithCancel(ctx)
-		if !s.begin(name, stop) {
+		started, current := s.begin(name, source, stop)
+		serving[name] = current
+		if !started {
 			stop()
 			return
 		}
@@ -217,7 +229,7 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		if !lc.OrchestratorDaemon {
 			continue
 		}
-		serve(name, func(context.Context) (*localcfg.Config, error) { return lc, nil })
+		serve(name, "", func(context.Context) (*localcfg.Config, error) { return lc, nil })
 	}
 	for name, gcp := range joined {
 		if slices.Contains(names, name) {
@@ -225,11 +237,9 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		}
 		// Read in the loop's own goroutine, and only to start one: a slow or
 		// failed read holds back no other project and stops no running loop.
-		serve(name, func(ctx context.Context) (*localcfg.Config, error) { return s.joinedConfig(ctx, name, gcp) })
+		serve(name, gcp, func(ctx context.Context) (*localcfg.Config, error) { return s.joinedConfig(ctx, name, gcp) })
 	}
-	if joinedErr != nil {
-		s.keepUnlisted(names, serving)
-	}
+	s.keepUnlisted(names, serving, func(name string) bool { return joinedErr != nil || badJoins[name] != nil })
 	s.stopDropped(serving)
 	s.noteWaiting(len(serving))
 	return nil
@@ -251,20 +261,23 @@ func (s *orchestratorSupervisor) joinedConfig(ctx context.Context, name, gcp str
 	}
 	lc.MarkPublished()
 	var unread strings.Builder
-	err = newSharedAddress(lc, func() io.Writer { return &unread }).check(ctx)
+	err = checkPublishedAddress(ctx, lc, func() io.Writer { return &unread })
 	if unread.Len() != 0 {
 		s.warnf("project "+name, "%s", safetext.OneLine(strings.TrimSpace(unread.String())))
 	}
-	return lc, err
+	if err != nil {
+		return nil, err
+	}
+	return lc, nil
 }
 
-// keepUnlisted counts every running loop with no local config as served, for a
-// cycle that could not list the joined projects: which were left is not known.
-func (s *orchestratorSupervisor) keepUnlisted(local []string, serving map[string]bool) {
+// keepUnlisted counts a joined project's running loop as served in a cycle that
+// could not read its join: whether it was left is not known.
+func (s *orchestratorSupervisor) keepUnlisted(local []string, serving map[string]bool, unread func(name string) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for name := range s.running {
-		if !slices.Contains(local, name) {
+		if s.sources[name] != "" && !slices.Contains(local, name) && unread(name) {
 			serving[name] = true
 		}
 	}
@@ -345,23 +358,26 @@ func (s *orchestratorSupervisor) drive(ctx context.Context, name string, config 
 
 // begin reports whether name's loop should be started: false while one is
 // already going, so a cycle that runs while a loop is still driving does not
-// start a second one on the same id. The stop it takes is how a later cycle
-// ends that loop (stopDropped).
-func (s *orchestratorSupervisor) begin(name string, stop context.CancelFunc) bool {
+// start a second one on the same id. current is whether the loop that goes on is
+// on a config from source. The stop it takes is how a later cycle ends that loop
+// (stopDropped).
+func (s *orchestratorSupervisor) begin(name, source string, stop context.CancelFunc) (started, current bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running[name] {
-		return false
+		return false, s.sources[name] == source
 	}
 	s.running[name] = true
+	s.sources[name] = source
 	s.stops[name] = stop
-	return true
+	return true, true
 }
 
 func (s *orchestratorSupervisor) end(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.running, name)
+	delete(s.sources, name)
 	delete(s.stops, name)
 }
 
