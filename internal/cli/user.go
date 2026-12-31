@@ -163,9 +163,8 @@ func installationMemberDoor(verb string) string {
 //     `terraform.admins` and nothing else. Those lists are what an
 //     admin's `fugaro update` applies to the installation, so the change
 //     takes effect then and not here. Nothing is applied, no IAM grant is
-//     written and no invitation is sent: the command prints the invite for a
-//     person to paste, which is the spec's rule (the CLI sends no email by
-//     default).
+//     written and nothing is sent (the CLI sends no email by default): the
+//     command names the next steps.
 //
 //     Since the roles node exists (RS3, D1581) those two keys are DERIVED:
 //     the node is what an installation's roles are, a converge reads it and
@@ -203,8 +202,8 @@ func installationMemberDoor(verb string) string {
 // where the lists live, so the sentence cannot drift between them.
 const userListSource = "terraform.operators and terraform.admins in this machine's own project config"
 
-// userInstallLine is the one install line the invite carries, the same one the
-// README and the console show.
+// userInstallLine is the one install line the onboarding instructions carry,
+// the same one the README and the console show.
 const userInstallLine = "brew install dimipaun/tap/fugaro"
 
 // newUserCmd is `fugaro user`.
@@ -268,7 +267,7 @@ func newUserRmCmd() *cobra.Command {
 func newUserEditCmd(use, short string, add bool) *cobra.Command {
 	var o cloudOptions
 	var role string
-	// The two share every sentence but one: the invite is add's alone, and a
+	// The two share every sentence but one: the next steps are add's alone, and a
 	// paragraph of rm's own would be a claim about the other subcommand.
 	long := `Change one member of one of the installation's two IAM lists: ` + userListSource + `.
 
@@ -288,9 +287,8 @@ fugaro user grant and fugaro user revoke there.
 `
 	if add {
 		long += `
-Where these lists decide, it prints an invite naming the project, the install line and the fact that the
-repository's fugaro.yaml names the project, to paste wherever the person will
-read it: no email is sent.
+Where these lists decide, it names the next steps: fugaro update, then fugaro
+user onboarding-instructions, which prints what to send the person.
 `
 	}
 	if !add {
@@ -608,9 +606,7 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 		nameGrant()
 		return nil
 	}
-	fmt.Fprintf(w, "%s is now %s of %s\n", safetext.Field(who), r.phrase(), safetext.Field(lc.Name))
-	userInvite(w, who, lc)
-	fmt.Fprintf(w, "the change takes effect on the operator's next fugaro update: nothing was applied here, and no email is sent\n")
+	printOnboardingNext(w, who, string(r), lc.Name, selectionArg(cmd, o))
 	return nil
 }
 
@@ -781,19 +777,6 @@ func userSave(w io.Writer, path string, _ []byte, next *localcfg.Config) error {
 	}
 	fmt.Fprintf(w, "wrote %s (the old file is at %s)\n", safetext.Field(path), safetext.Field(backup))
 	return nil
-}
-
-// userInvite prints what the operator pastes to the person who was added: the
-// project's name, the install line, and the fact that the checkout needs no
-// setup — the repository's fugaro.yaml names the project. No email is sent and
-// nothing else is carried: no address is minted here, no token, no key and no
-// secret is part of the invitation (the person's own fugaro session is what
-// their machine holds, not this text).
-func userInvite(w io.Writer, who string, lc *localcfg.Config) {
-	fmt.Fprintf(w, "invite for %s, to paste wherever they will read it (no email is sent):\n", safetext.Field(who))
-	fmt.Fprintf(w, "  project: %s\n", safetext.Field(lc.Name))
-	fmt.Fprintf(w, "  install: %s\n", userInstallLine)
-	fmt.Fprintf(w, "  the repository's fugaro.yaml names the project; no setup is needed\n")
 }
 
 // printUserLists prints the two lists of this machine's own config, as they are

@@ -308,7 +308,7 @@ func userPair(cmd *cobra.Command, o *userGrantOptions, arg string, grant bool) e
 	if err := requireOwnBudgetDB(ctx, lc, db, "nothing was "+pairPast(grant)); err != nil {
 		return err
 	}
-	return userPairWrite(ctx, cmd.OutOrStdout(), lc, db, member, role, scope, grant)
+	return userPairWrite(ctx, cmd.OutOrStdout(), lc, db, member, role, scope, grant, selectionArg(cmd, o.cloudOptions))
 }
 
 // holderCommand is the command a person has to run instead of the agent: the
@@ -410,7 +410,7 @@ func scopeNames() string {
 
 // userPairWrite reads the node, judges the change against that read, and writes
 // conditionally on its ETag, re-judging from a fresh read on a mismatch (F23).
-func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *rtdb.Client, member string, role accesslib.Role, scope accesslib.Scope, grant bool) error {
+func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *rtdb.Client, member string, role accesslib.Role, scope accesslib.Scope, grant bool, words string) error {
 	caller, err := userCallerLookup(ctx)
 	if err != nil {
 		return userErr("this command decides what you may change from the credential it is using, and it could not read who that credential belongs to: %v. The caller is the credential and never the local config's `user:` key or git config user.email (finding F21): sign in with gcloud auth application-default login and run this again", err)
@@ -483,7 +483,7 @@ func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *
 			// The change's own line first, then the mobile act: the write has
 			// landed, and a removal that could not complete is a second fact
 			// about a revoke that happened rather than a reason to print nothing.
-			if err := userPairDone(out, lc, member, role, scope, grant); err != nil {
+			if err := userPairDone(out, lc, member, role, scope, grant, words); err != nil {
 				return err
 			}
 			if grant {
@@ -863,10 +863,14 @@ func userPairNoSuchPair(grants []accesslib.Grant, member string, role accesslib.
 // writes: the scope as ParseScope stores it, so a person who typed a ".git"
 // suffix or an upper-case owner sees the spelling the resolver reads back
 // (F17.4).
-func userPairDone(out io.Writer, lc *localcfg.Config, member string, role accesslib.Role, scope accesslib.Scope, grant bool) error {
+func userPairDone(out io.Writer, lc *localcfg.Config, member string, role accesslib.Role, scope accesslib.Scope, grant bool, words string) error {
 	if !grant {
 		fmt.Fprintf(out, "%s no longer holds %s at %s in project %s's grants node. The installation's IAM lists are derived from the node: run fugaro update (an implicit admin's task) for the change to reach them\n",
 			safetext.Field(member), role, safetext.Field(scope.String()), safetext.Field(lc.Name))
+		return nil
+	}
+	if scope.Kind == accesslib.ScopeProject && role.AtLeast(accesslib.RoleOperator) {
+		printOnboardingNext(out, member, string(role), lc.Name, words)
 		return nil
 	}
 	fmt.Fprintf(out, "%s now holds %s at %q in project %s's grants node. The installation's IAM lists are derived from the node: run fugaro update (an implicit admin's task) for the change to reach them\n",

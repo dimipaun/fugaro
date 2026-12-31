@@ -13182,9 +13182,8 @@ that differs and the command that settles it (fugaro update).
 With a Firebase budget, updates read the roster instead of these lists: use
 fugaro user grant and fugaro user revoke there.
 
-Where these lists decide, it prints an invite naming the project, the install line and the fact that the
-repository's fugaro.yaml names the project, to paste wherever the person will
-read it: no email is sent.
+Where these lists decide, it names the next steps: fugaro update, then fugaro
+user onboarding-instructions, which prints what to send the person.
 
 Run it in your own terminal, with your own credentials. A coding agent's
 session is refused.

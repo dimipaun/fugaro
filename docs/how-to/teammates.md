@@ -1,5 +1,7 @@
 # Teammates: no setup
 
+Admin: after you grant a teammate the operator or admin role at project scope, run `fugaro update`, then `fugaro user onboarding-instructions <email>` and send them what it prints.
+
 A launcher or an operator who joined the project (`fugaro project join <gcp-project>`), or is in a checkout of an onboarded repository, can run `fugaro run`, `fugaro runs ls`, `fugaro diagnose`, `fugaro logs` and `fugaro watch` on a fresh machine with no local config and no `fugaro setup`. So can `fugaro accounts add`, `fugaro accounts pool add` and `fugaro accounts pool rm` without `--shared`: `fugaro accounts add <name> --claude` stores your own Claude token. Design: [shared-config/spec.md](../shared-config/spec.md).
 
 ## Join a project (**per installation**, on each machine)

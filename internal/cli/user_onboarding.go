@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/routing"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/shellword"
 )
 
@@ -69,10 +71,7 @@ func userOnboarding(cmd *cobra.Command, o cloudOptions, arg string) error {
 	if err != nil {
 		return err
 	}
-	same := projectArg(cmd)
-	if o.config != "" {
-		same = " --config " + shellword.Quote(o.config)
-	}
+	same := selectionArg(cmd, o)
 	if !held && policyNodeUnreachable(lc) {
 		// With no roster, `user grant` refuses.
 		return userErr("%s has no role in %s: run fugaro user add %s --role operator%s", address, lc.Name, shellword.Quote(member), same)
@@ -98,6 +97,24 @@ func userOnboarding(cmd *cobra.Command, o cloudOptions, arg string) error {
 	fmt.Fprintf(notes, "Send these instructions to %s:\n\n", address)
 	_, err = fmt.Fprint(cmd.OutOrStdout(), OnboardingText(address, lc.Name, lc.GCPProject, token || !known))
 	return err
+}
+
+// selectionArg is the --project or --config this command was given, for the
+// commands it names.
+func selectionArg(cmd *cobra.Command, o cloudOptions) string {
+	if o.config != "" {
+		return " --config " + shellword.Quote(o.config)
+	}
+	return projectArg(cmd)
+}
+
+// printOnboardingNext follows a role that gives cloud access: member gets it at
+// the update, and the instructions are what to send them.
+func printOnboardingNext(w io.Writer, member, role, project, words string) {
+	address := strings.TrimPrefix(member, "user:")
+	fmt.Fprintf(w, "%s is now %s of %s.\nNext:\n  %s update%s\n  %s user onboarding-instructions %s%s\n",
+		safetext.Field(address), userRole(role).phrase(), safetext.Field(project),
+		selfCommand(), words, selfCommand(), shellword.Quote(address), words)
 }
 
 // OnboardingText is the message a new operator follows on a machine with no
