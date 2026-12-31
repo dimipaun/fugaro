@@ -239,7 +239,7 @@ func artifactOnBatchRefusal(backendName string, rcp *recipe.Recipe) (string, boo
 // than two spellings of it. It names the design and its decision, and what the
 // boundary is waiting for, because the next reader of it is the plan that
 // removes it.
-const artifactOnBatchMessage = "an artifact-producing run is never launched on cloud-batch: this repository's recipe is mode: artifact, so its runs deliver into the runs bucket rather than opening a pull request, and a Batch run's account is not per-repository -- the same run's inputs, artifacts and record would be readable and overwritable by every run on the job shape (docs/artifact-runs/spec.md §8.5 and D11). What this waits for is a per-run prefix condition or a per-run account; until one of them exists, an artifact-producing run stays on backend: cloud-run, and nothing in this build removes the refusal"
+const artifactOnBatchMessage = "an artifact-producing run is never launched on cloud-batch: this repository's recipe is mode: artifact, so its runs deliver into the runs bucket rather than opening a pull request, and a Batch run's account is not per-repository -- the same run's inputs, artifacts and record would be readable and overwritable by every run on that account (docs/artifact-runs/spec.md §8.5 and D11). What this waits for is a per-run prefix condition or a per-run account; until one of them exists, an artifact-producing run stays on backend: cloud-run, and nothing in this build removes the refusal"
 
 // artifactUnreadOfflineRefusal is the offline arm's fail-closed shape of the
 // same boundary: an installation on cloud-batch whose recipe this checkout

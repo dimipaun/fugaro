@@ -67,7 +67,7 @@ gcp_project=chk610-test-proj
 region=us-east5
 repo=acme-owner/chk610-sandbox
 origin=https://github.com/acme-owner/chk610-sandbox.git
-# The profile job a review lands on, and a repository's own job beside it.
+# The job-shape job a review lands on, and a repository's own job beside it.
 job="fugaro-p-standard-go-9ad48043ad9f"
 per_repo_job="fugaro-acme-owner-chk610-sandbox-chk-105651dae500"
 base_branch=main
@@ -741,7 +741,7 @@ test_happy_path() {
   expect_row policy "PASS — $install's published policy admits $repo, 1 profile(s) serve it (standard) and its budget mode is 'observe'" "the happy path: the policy row"
   expect_row job "PASS — the review landed on '$job', which mounts no GitHub App key" "the happy path: the job row"
   expect_row pull "PASS — a throwaway pull request of $repo was opened by this check: #$pr, branch $branch (base $base_branch, one file, CHK610.md), and the checkout $dir/sandbox is back on $base_branch" "the happy path: the pull request row"
-  expect_row launch "PASS — fugaro review --pr $pr launched ONE review run of $repo ($run_id, status 'launched') on the profile job '$job'" "the happy path: the launch row"
+  expect_row launch "PASS — fugaro review --pr $pr launched ONE review run of $repo ($run_id, status 'launched') on the job-shape job '$job'" "the happy path: the launch row"
   expect_row run "PASS — the review run ($run_id) of $repo ended 'succeeded' with outcome 'reviewed' on the pull request this check opened (#$pr, recipe 'review')" "the happy path: the run row"
   expect_row review "PASS — the review recorded its artifact for the run $run_id and the pull request #$pr" "the happy path: the review row"
   expect_row review "the head commit $head_sha and the verdict 'comment'" "the happy path: what the artifact states"
@@ -1081,9 +1081,9 @@ test_no_profile_job_is_not_measured() {
   local dir=$work/no-profile-job
   prepare "$dir"
   run_check "$dir" FAKE_JOBS_FILE=jobs-none.json
-  expect_status "$status" 2 "no profile job"
-  expect_row job "FAIL — gcloud run jobs list shows no 'fugaro-p-…' job" "no profile job: the row"
-  assert_no_launch "$dir" "no profile job"
+  expect_status "$status" 2 "no job-shape job"
+  expect_row job "FAIL — gcloud run jobs list shows no 'fugaro-p-…' job" "no job-shape job: the row"
+  assert_no_launch "$dir" "no job-shape job"
 }
 
 test_a_review_job_that_mounts_the_app_key_is_a_finding() {
@@ -1242,7 +1242,7 @@ test_a_launch_on_another_job_is_a_finding() {
   prepare "$dir"
   run_check "$dir" FAKE_LAUNCH_FILE=launch-other-job.json
   expect_status "$status" 1 "a review that landed on a coding job"
-  expect_row launch "FAIL — fugaro review --pr $pr launched the run $run_id on '$per_repo_job', which is not a 'fugaro-p-…' profile job" "a review on another job: the row names it"
+  expect_row launch "FAIL — fugaro review --pr $pr launched the run $run_id on '$per_repo_job', which is not a 'fugaro-p-…' job-shape job" "a review on another job: the row names it"
 }
 
 test_a_launch_as_another_account_is_a_finding() {

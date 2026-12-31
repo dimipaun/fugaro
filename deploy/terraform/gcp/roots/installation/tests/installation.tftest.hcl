@@ -95,10 +95,10 @@ run "root_passes_inputs" {
   }
 }
 
-# The one service account every profile job runs as (design
+# The one service account every job-shape job runs as (design
 # docs/job-model/spec.md item 5; plan task J2a). These two runs plan the ROOT,
 # so they can read the account and its one grant; the module runs below cannot
-# see them. The account is not conditional on the service — a profile job is
+# see them. The account is not conditional on the service — a job-shape job is
 # deployed whether the service is on or not, and the account it runs as is the
 # installation's one — so only the invoker grant is, because there is no service
 # to bind it on without one.
@@ -144,7 +144,7 @@ run "the_account_is_not_conditional_on_the_service" {
 
   assert {
     condition     = google_service_account.profile_job.account_id == "fugaro-profile-job"
-    error_message = "the profile-job account is the installation's, not the credentials service's: an installation that has not deployed the service yet still has the account a profile job runs as"
+    error_message = "the profile-job account is the installation's, not the credentials service's: an installation that has not deployed the service yet still has the account a job-shape job runs as"
   }
   assert {
     condition     = length(google_cloud_run_v2_service_iam_member.profile_job_invoker) == 0
@@ -152,7 +152,7 @@ run "the_account_is_not_conditional_on_the_service" {
   }
 }
 
-# The profile job's one grant is the right to start it, on the credentials
+# The job-shape job's one grant is the right to start it, on the credentials
 # service's account and on nobody else; with the service off there is none.
 run "profile_job_launch_grant" {
   command = plan
@@ -186,7 +186,7 @@ run "profile_job_launch_grant" {
       one(google_cloud_run_v2_job_iam_member.launch[*].role) == "projects/proj-1234/roles/fugaroJobRunner" &&
       one(google_cloud_run_v2_job_iam_member.launch[*].name) == "fugaro-p-web-default-0a1b2c3d"
     )
-    error_message = "the profile job must bind fugaroJobRunner to the credentials service's account, on that job"
+    error_message = "the job-shape job must bind fugaroJobRunner to the credentials service's account, on that job"
   }
 }
 

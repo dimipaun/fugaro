@@ -425,7 +425,7 @@ func TestDocsStateBitbucketSharedJobIsolation(t *testing.T) {
 		text  string
 		pairs string
 	}{
-		{"docs/git-providers.md", providers, "pairs the verified run identity to the repositories the job's own job shape admits"},
+		{"docs/git-providers.md", providers, "pairs the verified run identity to the repositories the project's `allow_repos` admits"},
 		{"SECURITY.md", sec, "pairs the verified run identity to the repositories the project's `allow_repos` admits"},
 	} {
 		for _, want := range []string{

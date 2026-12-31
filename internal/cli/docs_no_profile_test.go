@@ -60,7 +60,7 @@ const (
 
 // keptProfile lets phrases say profile in one file. A phrase is matched as
 // written, white space aside; in a Go file it is matched against the literal's
-// source, so a phrase with its quotes is that whole literal and nothing longer.
+// source, and a phrase in double quotes only against a literal that is all of it.
 type keptProfile struct {
 	file    string
 	why     string
@@ -90,8 +90,6 @@ var keptProfiles = []keptProfile{
 	{"console/src/shared/schema.ts", profileWireName, []string{`profile: 'label',`}},
 
 	{"internal/backend/gcp/names.go", profileGoName, []string{`"gcp.ProfileJobName:`}},
-	{"SECURITY.md", profileGoName, []string{"`TestGoldenImplicitReviewJobIsDeployedWithoutProfiles`"}},
-	{"website/content/security.md", profileGoName, []string{"`TestGoldenImplicitReviewJobIsDeployedWithoutProfiles`"}},
 	{"docs/design/update-in-flight.md", profileGoName, []string{
 		"`internal/cli/update_profile_keys.go`", "`internal/cli/update_profile_keys_test.go`",
 		"`TestUpdateConvergesFrom052Profiles`", "`modules/profilejob`", "`carryKeptProfileJobs`",
@@ -130,35 +128,72 @@ var keptProfiles = []keptProfile{
 	{"website/content/cli-reference.md", profileUnrelated, []string{"your powershell profile"}},
 }
 
+// profileUnit is one text the word is looked for in: its fields joined by one
+// space, and the line each of its bytes is on.
+type profileUnit struct {
+	text  string
+	lines []int
+}
+
+func newProfileUnit(text string, line int) profileUnit {
+	var b strings.Builder
+	var lines []int
+	for l := range strings.SplitSeq(text, "\n") {
+		for _, field := range strings.Fields(l) {
+			if b.Len() > 0 {
+				field = " " + field
+			}
+			b.WriteString(field)
+			for range len(field) {
+				lines = append(lines, line)
+			}
+		}
+		line++
+	}
+	return profileUnit{b.String(), lines}
+}
+
 // profileUnits is the texts of one file the word is looked for in.
-func profileUnits(kind, path string, data []byte) ([]string, error) {
+func profileUnits(kind, path string, data []byte) ([]profileUnit, error) {
+	var units []profileUnit
 	switch kind {
 	case "Go string":
-		f, err := parser.ParseFile(token.NewFileSet(), path, data, parser.SkipObjectResolution)
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, path, data, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}
-		var units []string
 		ast.Inspect(f, func(n ast.Node) bool {
 			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-				units = append(units, strings.Join(strings.Fields(lit.Value), " "))
+				units = append(units, newProfileUnit(lit.Value, fset.Position(lit.Pos()).Line))
 			}
 			return true
 		})
 		return units, nil
 	case "console label":
-		// A line that is only a comment is dropped. One after code is read: a
-		// false alarm there is cheaper than a parser.
-		var units []string
+		// A comment that starts its line is dropped, to its end. One after code
+		// is read: a false alarm there is cheaper than a parser.
+		n, inComment := 0, false
 		for line := range strings.Lines(string(data)) {
+			n++
 			line = strings.TrimSpace(line)
-			if !strings.HasPrefix(line, "//") && !strings.HasPrefix(line, "*") && !strings.HasPrefix(line, "/*") {
-				units = append(units, line)
+			if strings.HasPrefix(line, "/*") || strings.HasPrefix(line, "{/*") {
+				inComment = true
+			}
+			if inComment {
+				_, after, closed := strings.Cut(line, "*/")
+				if !closed {
+					continue
+				}
+				inComment, line = false, after
+			}
+			if !strings.HasPrefix(line, "//") {
+				units = append(units, newProfileUnit(line, n))
 			}
 		}
 		return units, nil
 	}
-	return []string{strings.Join(strings.Fields(string(data)), " ")}, nil
+	return []profileUnit{newProfileUnit(string(data), 1)}, nil
 }
 
 // profileFiles is the files of one root, relative to the checkout.
@@ -249,10 +284,13 @@ func profileScan(checkout string, sources []profileSource, kept []keptProfile) (
 					return nil, err
 				}
 				for _, unit := range units {
-					rest := []byte(unit)
+					rest := []byte(unit.text)
 					for _, phrase := range append(slices.Clone(folders), allowed[rel]...) {
+						if src.kind == "Go string" && strings.HasPrefix(phrase, `"`) && strings.HasSuffix(phrase, `"`) && phrase != unit.text {
+							continue
+						}
 						for at := 0; ; {
-							i := strings.Index(unit[at:], phrase)
+							i := strings.Index(unit.text[at:], phrase)
 							if i < 0 {
 								break
 							}
@@ -262,8 +300,8 @@ func profileScan(checkout string, sources []profileSource, kept []keptProfile) (
 						}
 					}
 					for _, m := range profileWordRE.FindAllIndex(rest, -1) {
-						around := unit[max(0, m[0]-50):min(len(unit), m[1]+50)]
-						problems = append(problems, fmt.Sprintf("%s: a %s says profile: %q", rel, src.kind, around))
+						around := unit.text[max(0, m[0]-50):min(len(unit.text), m[1]+50)]
+						problems = append(problems, fmt.Sprintf("%s:%d: a %s says profile: %q", rel, unit.lines[m[0]], src.kind, around))
 					}
 				}
 			}
@@ -330,6 +368,17 @@ func writeProfileFile(t *testing.T, checkout, rel, shown, hidden string) {
 	}
 }
 
+// profileLine is the line writeProfileFile puts shown on.
+func profileLine(rel string) int {
+	switch filepath.Ext(rel) {
+	case ".go":
+		return 4
+	case ".ts":
+		return 5
+	}
+	return 2
+}
+
 func TestDocsNoProfileScanCanFail(t *testing.T) {
 	scan := func(t *testing.T, checkout string, kept ...keptProfile) []string {
 		t.Helper()
@@ -347,7 +396,7 @@ func TestDocsNoProfileScanCanFail(t *testing.T) {
 					t.Fatalf("a clean checkout is reported: %q", got)
 				}
 				writeProfileFile(t, checkout, files[root], "runs on the Profile job", "clean")
-				if got := scan(t, checkout); len(got) != 1 || !strings.HasPrefix(got[0], files[root]+": a "+src.kind) {
+				if got := scan(t, checkout); len(got) != 1 || !strings.HasPrefix(got[0], fmt.Sprintf("%s:%d: a %s", files[root], profileLine(files[root]), src.kind)) {
 					t.Errorf("a planted line is reported as %q, want %s once", got, files[root])
 				}
 			})
@@ -391,6 +440,25 @@ func TestDocsNoProfileScanCanFail(t *testing.T) {
 		writeProfileFile(t, checkout, files["internal"], "the profile", "")
 		if got := scan(t, checkout, kept); len(got) != 2 {
 			t.Errorf("a longer literal is reported as %q, want the line and the stale phrase", got)
+		}
+		body := "package p\n\nvar s = `say \"profile\" here`\n"
+		if err := os.WriteFile(filepath.Join(checkout, files["internal"]), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := scan(t, checkout, kept); len(got) != 2 {
+			t.Errorf("a backtick literal that holds the phrase is reported as %q, want the line and the stale phrase", got)
+		}
+	})
+
+	t.Run("a starred line of a template literal is read", func(t *testing.T) {
+		checkout, files := profileTree(t)
+		rel := files["console/src"]
+		body := "/* the profile\n   the profile */\nconst label = `\n* the profile`\n"
+		if err := os.WriteFile(filepath.Join(checkout, rel), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := scan(t, checkout); len(got) != 1 || !strings.HasPrefix(got[0], rel+":4: ") {
+			t.Errorf("reported %q, want %s:4 once", got, rel)
 		}
 	})
 }

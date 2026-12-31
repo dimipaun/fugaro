@@ -436,7 +436,7 @@ test_happy_path() {
   expect_contains "$out" "runs as $sa" "the job's own account is named"
   expect_contains "$out" "exactly one secret as CLAUDE_CODE_OAUTH_TOKEN: $token_secret" "the mount is the account's own secret"
   expect_contains "$out" "fugaro_secret=claude-oauth-token-work" "the secret's label is the account's derived name"
-  expect_contains "$out" "labelled fugaro_secret=github-app-key" "the profile's own mount is read too"
+  expect_contains "$out" "labelled fugaro_secret=github-app-key" "the provider's own mount is read too"
   # The calls: the job list is filtered by the account's labels, the job is
   # described, and the two policies are read — the account's own, and the other
   # account's, which is where the isolation is read.
@@ -748,7 +748,7 @@ test_a_job_that_lost_the_profile_mount_is_a_finding() {
 JSON
   run_default "$dir"
   expect_status "$status" 1 "a job with no App-key mount"
-  expect_contains "$out" "FACT profile-mounts: FAIL" "the profile's own mount fails"
+  expect_contains "$out" "FACT profile-mounts: FAIL" "the provider's own mount fails"
   expect_contains "$out" "mounts no secret as FUGARO_GITHUB_APP_PRIVATE_KEY" "the row says what is missing"
 }
 
@@ -766,7 +766,7 @@ test_an_app_key_mounted_out_of_the_wrong_secret_is_a_finding() {
 JSON
   run_default "$dir"
   expect_status "$status" 1 "an App key out of another secret"
-  expect_contains "$out" "FACT profile-mounts: FAIL" "the profile's own mount fails"
+  expect_contains "$out" "FACT profile-mounts: FAIL" "the provider's own mount fails"
   expect_contains "$out" "whose fugaro_secret label is claude-oauth-token-other and not github-app-key" "the row names both labels"
 }
 

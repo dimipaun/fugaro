@@ -1,6 +1,6 @@
-# The profile job (design docs/job-model/spec.md items 2 and 5; plan task
+# The job-shape job (design docs/job-model/spec.md items 2 and 5; plan task
 # J2b): the job of one (profile, catalog entry), on the one service account
-# every profile job runs as.
+# every job-shape job runs as.
 #
 # It holds no secret. There is no secret_env loop, no bucket condition and no
 # service account of its own: a run claims its identity before it reads
@@ -8,11 +8,11 @@
 # tokens that identity is served (contract-run-scope.md, F18), so what a job
 # is deployed with is the image, its size and the installation's own
 # environment. There is no review twin either: a review is a run on an
-# ordinary profile job whose identity says so (spec item 7), not a job.
+# ordinary job-shape job whose identity says so (spec item 7), not a job.
 #
 # Its task timeout is Cloud Run's maximum, because the run's is the run's
-# (spec item 6): the launcher writes timeout_class's sum on the execution at
-# launch, and the job's own value — which Cloud Run requires — must never be
+# (spec item 6): the launcher writes the workflow's total and its slack on the
+# execution at launch, and the job's own value — which Cloud Run requires — must never be
 # the thing that ends a run early. Deletion protection is what every job of
 # the installation has.
 resource "google_cloud_run_v2_job" "this" {
@@ -23,7 +23,7 @@ resource "google_cloud_run_v2_job" "this" {
   labels = {
     fugaro         = "managed"
     fugaro_profile = var.job.profile
-    # The entry, not the account or the provider: a profile job has neither,
+    # The entry, not the account or the provider: a job-shape job has neither,
     # and the entry is what tells the jobs of one profile apart (F13). The
     # project module's account_label has no counterpart here — an empty label
     # value is the absence of the label, and there is nothing to spell.

@@ -1237,7 +1237,7 @@ test_a_shared_project_job_without_the_url_while_the_config_records_one_is_a_fail
 }
 
 # A shared project job is judged by the same switch a repository's own job is
-# (B5.2), and the service admits it as a profile job from the published policy,
+# (B5.2), and the service admits it as a job-shape job from the published policy,
 # so the check reads it end to end.
 test_a_shared_project_job_is_measured() {
   setup_case profilejob

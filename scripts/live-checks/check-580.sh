@@ -34,7 +34,7 @@
 #     and the published budget mode is one the gateway exists in (`observe` or
 #     `enforce` — off is not a mode any more, D3009 — since no gateway is no
 #     path to the service);
-#   * the profile's shared jobs, read back with `gcloud run jobs list`: at least
+#   * the job shape's shared jobs, read back with `gcloud run jobs list`: at least
 #     one is named `fugaro-p-<profile>-bitbucket…` (one job per (profile,
 #     provider, account), gcp.ProjectJobName), EVERY one of them carries
 #     `FUGARO_CREDENTIALS_SERVICE_URL` (the switch, which nothing but a launcher
@@ -52,7 +52,7 @@
 #     internal/backend's Execution.Name — the only place a run's job is written
 #     down). It has to be one of the profile's shared Bitbucket jobs: a run on a
 #     per-repository job, or on another profile's, is a launch that did not
-#     select this profile's shared job, and nothing below would be about one;
+#     select this job shape's shared job, and nothing below would be about one;
 #   * the run's GIT traffic, out of the credentials service's OWN lines
 #     (`gcloud logging read` over `credsvc: audit`, filtered by the run id): at
 #     least one line of purpose `git` with status `ok` under the run's own id,
@@ -868,12 +868,12 @@ step_policy() {
   PROFILE_ACCOUNTS=$(field "$SCRATCH/policy.txt" account_names)
   SHARED_PREFIX="fugaro-p-${PROFILE}-bitbucket"
   if [ "$PROVIDER" != bitbucket ]; then
-    fact policy FAIL "${REPO} is admitted to the profile '${PROFILE}', which serves provider '${PROVIDER:-<none>}': a shared job serves exactly ONE provider (the provider is part of the job's name and of the git credential it holds), and this check is the Bitbucket one. Name a sandbox BITBUCKET repository of a Bitbucket profile"
+    fact policy FAIL "${REPO} is admitted to the job shape '${PROFILE}', which serves provider '${PROVIDER:-<none>}': a shared job serves exactly ONE provider (the provider is part of the job's name and of the git credential it holds), and this check is the Bitbucket one. Name a sandbox BITBUCKET repository of a Bitbucket profile"
     PROFILE_STOP=yes
     return 0
   fi
   if [ -z "$PROFILE_ACCOUNTS" ]; then
-    fact policy FAIL "the profile '${PROFILE}' admits ${REPO} and lists no claude_accounts, so its shared jobs hold NO model credential of their own: a shared job holds no Claude OAuth token (F17), and the model access of a run of this repository is the profile's account through the cascade — a profile with no account is a run whose model calls can only fail. Add the account to the profile (its claude_accounts, published from this machine's config: 'fugaro project policy publish') and re-apply with 'fugaro update', then run this check again"
+    fact policy FAIL "the job shape '${PROFILE}' admits ${REPO} and lists no claude_accounts, so its shared jobs hold NO model credential of their own: a shared job holds no Claude OAuth token (F17), and the model access of a run of this repository is the profile's account through the cascade — a profile with no account is a run whose model calls can only fail. Add the account to the profile (its claude_accounts, published from this machine's config: 'fugaro project policy publish') and re-apply with 'fugaro update', then run this check again"
     PROFILE_STOP=yes
     return 0
   fi
@@ -881,12 +881,12 @@ step_policy() {
   mode=$(field "$SCRATCH/policy.txt" mode)
   case "$mode" in
   - | '')
-    unmeasured policy "${REPO} is on the profile '${PROFILE}' and the policy document carries no budget mode (it reads '${mode:-<none>}'), so whether the gateway exists for a run of this repository is NOT measured: the gateway exists in observe and enforce (D2071, GatewayOn), and a mode the document does not carry is neither. Publish the project policy so it carries one ('fugaro project policy publish', observe or enforce) and run this check again"
+    unmeasured policy "${REPO} is on the job shape '${PROFILE}' and the policy document carries no budget mode (it reads '${mode:-<none>}'), so whether the gateway exists for a run of this repository is NOT measured: the gateway exists in observe and enforce (D2071, GatewayOn), and a mode the document does not carry is neither. Publish the project policy so it carries one ('fugaro project policy publish', observe or enforce) and run this check again"
     PROFILE_STOP=yes
     return 0
     ;;
   esac
-  fact policy PASS "${REPO} is admitted to the profile '${PROFILE}' (provider bitbucket), which lists the model account(s) ${PROFILE_ACCOUNTS} — the credential the model row below holds the run's first call to — and the published budget mode is '${mode}' (the mode is the gateway's; the credentials-service switch is the job's own environment, read next)"
+  fact policy PASS "${REPO} is admitted to the job shape '${PROFILE}' (provider bitbucket), which lists the model account(s) ${PROFILE_ACCOUNTS} — the credential the model row below holds the run's first call to — and the published budget mode is '${mode}' (the mode is the gateway's; the credentials-service switch is the job's own environment, read next)"
 }
 
 # step_job: the profile's own shared Bitbucket jobs, read back before anything is
@@ -906,7 +906,7 @@ step_job() {
   say "reading the installation's jobs: gcloud run jobs list --project=${PROJECT} --region=${REGION}"
   run_bounded "$CLI_TIMEOUT" jobs gcloud run jobs list --project="$PROJECT" --region="$REGION" --format=json
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured job "gcloud run jobs list did not answer (exit ${BOUNDED_STATUS}): the jobs of the profile '${PROFILE}' are what the run has to land on, and a read that did not answer is not an installation with none. Its output is in $SCRATCH/jobs.out and $SCRATCH/jobs.err"
+    unmeasured job "gcloud run jobs list did not answer (exit ${BOUNDED_STATUS}): the jobs of the job shape '${PROFILE}' are what the run has to land on, and a read that did not answer is not an installation with none. Its output is in $SCRATCH/jobs.out and $SCRATCH/jobs.err"
     JOB_STOP=yes
     return 0
   fi
@@ -918,21 +918,21 @@ step_job() {
   listed=$(field "$SCRATCH/jobs.txt" jobs)
   SHARED_JOBS=$(field "$SCRATCH/jobs.txt" names)
   if [ "${listed:-0}" -lt 1 ]; then
-    unmeasured job "no job of the installation is named '${SHARED_PREFIX}…' in 'gcloud run jobs list', so the profile '${PROFILE}' serves no shared Bitbucket job: the profile's jobs are the ones a run of ${REPO} would land on, and this check reads a run of a SHARED job (gcp.ProjectJobName: fugaro-p-<profile>-<provider>[-<account>]). Deploy the profile's job ('fugaro update', which deploys one per (profile, provider, account) the config's profiles list) and run this check again"
+    unmeasured job "no job of the installation is named '${SHARED_PREFIX}…' in 'gcloud run jobs list', so the job shape '${PROFILE}' serves no shared Bitbucket job: the job shape's jobs are the ones a run of ${REPO} would land on, and this check reads a run of a SHARED job (gcp.ProjectJobName: fugaro-p-<profile>-<provider>[-<account>]). Deploy the job shape's job ('fugaro update', which deploys one per (profile, provider, account) the config's profiles list) and run this check again"
     JOB_STOP=yes
     return 0
   fi
   if [ "$(field "$SCRATCH/jobs.txt" urls)" -lt "$listed" ]; then
-    fact job FAIL "$(field "$SCRATCH/jobs.txt" urls) of ${listed} shared Bitbucket job(s) of the profile '${PROFILE}' carry FUGARO_CREDENTIALS_SERVICE_URL and the rest do not: the job that names no service holds whatever credential it mounts and reaches nothing, and a Bitbucket shared job holds NO token, so its git and model traffic would go nowhere. This is the profile's own switch and it is turned on for every job of the profile at once ('fugaro update', from this machine's local config). Re-apply and run this check again"
+    fact job FAIL "$(field "$SCRATCH/jobs.txt" urls) of ${listed} shared Bitbucket job(s) of the job shape '${PROFILE}' carry FUGARO_CREDENTIALS_SERVICE_URL and the rest do not: the job that names no service holds whatever credential it mounts and reaches nothing, and a Bitbucket shared job holds NO token, so its git and model traffic would go nowhere. This is the profile's own switch and it is turned on for every job of the profile at once ('fugaro update', from this machine's local config). Re-apply and run this check again"
     JOB_STOP=yes
     return 0
   fi
   if [ "$(field "$SCRATCH/jobs.txt" tokens)" -gt 0 ]; then
-    fact job FAIL "$(field "$SCRATCH/jobs.txt" tokens) of the ${listed} shared Bitbucket job(s) of the profile '${PROFILE}' carry FUGARO_BITBUCKET_TOKEN: a Bitbucket shared job mounts no token at all (D2302) — its clone, fetch, push and REST traffic reach bitbucket.org through the credentials service, paired to the run's own repository — so a job holding one is a job whose run's git traffic would not be the service's. The jobs this check read: $(printf '%s' "$SHARED_JOBS" | tr ',' ' '). Re-apply with 'fugaro update' so the profile's jobs are rewritten without it, then run this check again"
+    fact job FAIL "$(field "$SCRATCH/jobs.txt" tokens) of the ${listed} shared Bitbucket job(s) of the job shape '${PROFILE}' carry FUGARO_BITBUCKET_TOKEN: a Bitbucket shared job mounts no token at all (D2302) — its clone, fetch, push and REST traffic reach bitbucket.org through the credentials service, paired to the run's own repository — so a job holding one is a job whose run's git traffic would not be the service's. The jobs this check read: $(printf '%s' "$SHARED_JOBS" | tr ',' ' '). Re-apply with 'fugaro update' so the job shape's jobs are rewritten without it, then run this check again"
     JOB_STOP=yes
     return 0
   fi
-  fact job PASS "${listed} shared Bitbucket job(s) of the profile '${PROFILE}' are deployed — $(printf '%s' "$SHARED_JOBS" | tr ',' ' ') — every one of them carries FUGARO_CREDENTIALS_SERVICE_URL (the switch, which nothing but a launcher writes) and none of them carries FUGARO_BITBUCKET_TOKEN (D2302: the job holds no token at all)"
+  fact job PASS "${listed} shared Bitbucket job(s) of the job shape '${PROFILE}' are deployed — $(printf '%s' "$SHARED_JOBS" | tr ',' ' ') — every one of them carries FUGARO_CREDENTIALS_SERVICE_URL (the switch, which nothing but a launcher writes) and none of them carries FUGARO_BITBUCKET_TOKEN (D2302: the job holds no token at all)"
 }
 
 # task_write FILE RID: the throwaway task, by the FILE argument and never by a
@@ -1048,10 +1048,10 @@ step_landed() {
   fi
   case ",$SHARED_JOBS," in
   *",$job,"*)
-    fact landed PASS "the run (${RUN_ID}) ran on '${job}', one of the profile '${PROFILE}''s shared Bitbucket jobs (the installation's are: $(printf '%s' "$SHARED_JOBS" | tr ',' ' ')) — so the launch landed on a SHARED job and the rows below are about that job's run"
+    fact landed PASS "the run (${RUN_ID}) ran on '${job}', one of the job shape '${PROFILE}''s shared Bitbucket jobs (the installation's are: $(printf '%s' "$SHARED_JOBS" | tr ',' ' ')) — so the launch landed on a SHARED job and the rows below are about that job's run"
     ;;
   *)
-    fact landed FAIL "the run (${RUN_ID}) ran on '${job}', which is not one of the profile '${PROFILE}''s shared Bitbucket jobs (the installation's are: $(printf '%s' "${SHARED_JOBS:-<none>}" | tr ',' ' ')): a run lands on a shared job only when the repository's own fugaro.yaml SELECTS the profile — 'job_shape:' in ${REPO}'s fugaro.yaml — and this installation deploys that profile's job. Make the repository select the profile (and re-apply: 'fugaro update'), then run this check again"
+    fact landed FAIL "the run (${RUN_ID}) ran on '${job}', which is not one of the job shape '${PROFILE}''s shared Bitbucket jobs (the installation's are: $(printf '%s' "${SHARED_JOBS:-<none>}" | tr ',' ' ')): a run lands on a shared job only when the repository's own fugaro.yaml SELECTS the profile — 'job_shape:' in ${REPO}'s fugaro.yaml — and this installation deploys that job shape's job. Make the repository select the profile (and re-apply: 'fugaro update'), then run this check again"
     ;;
   esac
 }
@@ -1140,15 +1140,15 @@ step_served() {
   fi
   fact git PASS "${git_lines} served git line(s) of the credentials service's own audit for the run (${RUN_ID}) — purpose 'git', status ok — naming the credential(s) ${git_creds:-<none>}: that is the git proxy's own credential (the seeded 'bitbucket-token', or the document key of a named token once one is chosen, T8/R9, and no tier — a git line names a credential and never one of the cascade's), a NAME and never a value, and it is not the model account. The run's clone and fetch reached the service and were forwarded by it. The purpose does not tell a fetch from a push (credsvc's PurposeGit is one request of a run's git traffic), so the push itself is read off the run's own row above (pushed=yes, pull request #$(field "$SCRATCH/row.txt" pr))"
   if [ -z "$first_forward" ]; then
-    fact model FAIL "the service wrote no served model line (purpose 'forward', status ok) for the run (${RUN_ID}) of ${REPO}, so nothing shows WHICH credential answered its model calls: a shared job holds no Claude OAuth token (F17) and its model access is the profile '${PROFILE}''s claude_accounts (${PROFILE_ACCOUNTS}) through the cascade, so a run whose first model call is not one of the service's own lines was answered somewhere else — the job's own mounts, or a credential this service does not serve. The credential|tier|purpose the service's lines for this run name: ${triples:-<none>}. Check the job's own environment ('gcloud run jobs describe', the mounts and the service URL) and the service's bundle ('fugaro creds set')"
+    fact model FAIL "the service wrote no served model line (purpose 'forward', status ok) for the run (${RUN_ID}) of ${REPO}, so nothing shows WHICH credential answered its model calls: a shared job holds no Claude OAuth token (F17) and its model access is the job shape '${PROFILE}''s claude_accounts (${PROFILE_ACCOUNTS}) through the cascade, so a run whose first model call is not one of the service's own lines was answered somewhere else — the job's own mounts, or a credential this service does not serve. The credential|tier|purpose the service's lines for this run name: ${triples:-<none>}. Check the job's own environment ('gcloud run jobs describe', the mounts and the service URL) and the service's bundle ('fugaro creds set')"
     return 0
   fi
   case ",${PROFILE_ACCOUNTS}," in
   *",$first_forward,"*)
-    fact model PASS "the run's first model call (${RUN_ID}) was served with the credential '${first_forward}', one of the profile '${PROFILE}''s claude_accounts (${PROFILE_ACCOUNTS}) — the earliest served line of purpose 'forward' the service wrote for that run, read by name and never by value. That is F17: a Bitbucket shared job holds no Claude OAuth token, and its model access is the profile's account through the cascade"
+    fact model PASS "the run's first model call (${RUN_ID}) was served with the credential '${first_forward}', one of the job shape '${PROFILE}''s claude_accounts (${PROFILE_ACCOUNTS}) — the earliest served line of purpose 'forward' the service wrote for that run, read by name and never by value. That is F17: a Bitbucket shared job holds no Claude OAuth token, and its model access is the profile's account through the cascade"
     ;;
   *)
-    fact model FAIL "the run's first model call (${RUN_ID}) was served with the credential '${first_forward}', which is NOT one of the profile '${PROFILE}''s claude_accounts (${PROFILE_ACCOUNTS}): a shared job holds no Claude OAuth token (F17), so its model access is the profile's account through the cascade, and a line naming another credential is a call answered by something this profile does not serve — the project's paid key above all. The credential|tier|purpose the service's lines for this run name: ${triples:-<none>}. Check the policy's own accounts block for this profile ('fugaro project policy show --json') and the service's bundle ('fugaro creds set')"
+    fact model FAIL "the run's first model call (${RUN_ID}) was served with the credential '${first_forward}', which is NOT one of the job shape '${PROFILE}''s claude_accounts (${PROFILE_ACCOUNTS}): a shared job holds no Claude OAuth token (F17), so its model access is the profile's account through the cascade, and a line naming another credential is a call answered by something this profile does not serve — the project's paid key above all. The credential|tier|purpose the service's lines for this run name: ${triples:-<none>}. Check the policy's own accounts block for this profile ('fugaro project policy show --json') and the service's bundle ('fugaro creds set')"
     ;;
   esac
 }

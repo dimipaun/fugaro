@@ -257,7 +257,7 @@ func TestValidateRefusesAMintingInstallationOnCloudBatch(t *testing.T) {
 // the per-repository Cloud Run backend until a per-run prefix condition or a
 // per-run account exists, because a Batch run's account is not per-repository
 // and the same run's inputs, artifacts and record would be readable and
-// overwritable by every run on the job shape (docs/artifact-runs/spec.md
+// overwritable by every run on that account (docs/artifact-runs/spec.md
 // §8.5, D11). The refusal is what Task 10 must leave standing; nothing else
 // in this plan enforces that boundary.
 //

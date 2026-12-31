@@ -22,7 +22,7 @@ resource "google_project_iam_custom_role" "launcher" {
   depends_on = [google_project_service.this]
 }
 
-# Granted to the credentials service on each profile job, by modules/profilejob.
+# Granted to the credentials service on each job-shape job, by modules/profilejob.
 resource "google_project_iam_custom_role" "job_runner" {
   project     = var.project
   role_id     = var.names.role_ids.job_runner

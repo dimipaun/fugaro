@@ -1074,7 +1074,7 @@ var runJobMountClassTokens = []string{"vault_secret_names", "build_secrets"}
 //
 // U2 left in keys-through-service's KS16, which is what T1 says the owning
 // task's pull request does with its row: the credentials service serves a
-// provider's key to a profile's shared job there, so a switched job mounts none
+// provider's key to a job shape's shared job there, so a switched job mounts none
 // of them and the FUGARO_PROVIDER_KEY_* class is a hit like any other — the
 // guard's own scan is what would catch such a mount now
 // (TestRunJobsMountNoWorkflowSecret's Go half).
@@ -2149,7 +2149,7 @@ locals {
 }
 `
 
-// The one service account every profile job runs as (design
+// The one service account every job-shape job runs as (design
 // docs/job-model/spec.md item 5; plan task J2a). Its whole reach is the
 // credentials service's invoker bit: a run claims its identity before it reads
 // anything and then opens the bucket on a token of its own
@@ -2194,7 +2194,7 @@ func TestSharedAccountHasNoGrants(t *testing.T) {
 	}
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
-		t.Fatalf("the tree names the profile-job account in %q, want %q: one account serves every profile job, and its one grant is the credentials service's invoker bit", got, want)
+		t.Fatalf("the tree names the profile-job account in %q, want %q: one account serves every job-shape job, and its one grant is the credentials service's invoker bit", got, want)
 	}
 
 	src, err := fs.ReadFile(FS, root)
