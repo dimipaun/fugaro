@@ -235,6 +235,7 @@ var doctorShorts = map[string]doctorShort{
 	"policy-published":               {"no project policy is published, or it could not be read.", "run `fugaro project policy publish`"},
 	"pools-legacy-open":              {"a pool with no owner is served to everyone the roster admits.", ""},
 	"project-layer":                  {"which project layer applies to this checkout, or that it could not be read.", ""},
+	"project-layer-copy":             {"this machine's project config has no entry for the repository.", ""},
 	"project-layer-drift":            {"the last run ran without the project layer.", ""},
 	"provider-price-catalog":         {"the provider price catalog is old or unreadable.", ""},
 	"provider-zdr-unverified":        {"require_zdr prices provider models at ZDR-eligible endpoints; the account setting is unread.", ""},
