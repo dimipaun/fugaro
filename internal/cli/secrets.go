@@ -380,9 +380,8 @@ Manager, creating the secret if it doesn't exist.
 
 NAME is one of ` + strings.Join(slices.Sorted(maps.Keys(config.ReservedSecrets)), ", ") + `,
 the secret of a model provider in the local config's providers block or a secret some workflow
-declares under secrets: in the repository's fugaro.yaml (run it from a
-checkout of the repository for those; a name your local config's
-workflow_secrets lists needs no checkout).
+declares under secrets: in the repository's fugaro.yaml, once your local
+config's workflow_secrets lists it (no checkout needed).
 
 The value is read only from stdin: pipe or redirect it in
 (fugaro secrets set npm-token < token-file), or, when stdin is a
@@ -413,9 +412,11 @@ project_secrets entry, and a model provider's key, reach every
 enrolled repository, while an entry that
 names repositories -- project_secrets' or workflow_secrets' -- reaches
 exactly those. A workflow's own secret is stored once
-for the project only through such an entry: with no workflow_secrets entry
-it stays in the repository's own container as before, and an entry present
-with an empty allow_data_to is refused, since it would mount nowhere.
+for the project only through such an entry: with no workflow_secrets entry,
+or one with an empty allow_data_to (it would mount nowhere), nothing is
+stored; in a checkout of a repository the entry does not list, only
+--project-wide stores it. Write the entry in the local config yourself;
+fugaro secrets allow NAME OWNER/NAME then adds repositories to it.
 
 bitbucket-token is not stored by this command: fugaro creds set
 bitbucket-token puts it in the credentials service's bundle. An operator
@@ -438,9 +439,10 @@ means every repository it matches, now and later: onboarding one mounts the
 project copy with nothing else to do.
 
 With --repo (owner/name, or with no value for this checkout's origin) the
-value is stored as the repository's own copy instead. Where the project also
-holds a copy, that is the one a run uses: a repository's own copy no longer
-wins over it.
+value is stored as the repository's own copy instead, except a workflow's own
+secret: a repository's copy of one is disabled, so nothing is stored.
+Where the project also holds a copy, that is the one a run uses: a
+repository's own copy no longer wins over it.
 
 The policy flags write the entry that decides who may mount the value,
 instead of reading one:
