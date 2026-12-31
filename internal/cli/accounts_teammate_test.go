@@ -429,3 +429,79 @@ func TestTeammatePoolLsRefusesATamperedAddress(t *testing.T) {
 		t.Errorf("own pools were read at %v", *listed)
 	}
 }
+
+// joinedAurora is a teammate outside any checkout whose default is beta and who
+// joined aurora: a token stored in beta would be served to beta's runs.
+func joinedAurora(t *testing.T) teammateCalls {
+	t.Helper()
+	_, calls := teammateRig(t, fenceOwnAddress, false)
+	t.Chdir(t.TempDir())
+	writeProject(t, "beta", "beta-proj")
+	if err := localcfg.WriteDefaultProject(os.Getenv, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.SaveJoined(os.Getenv, "aurora", "proj-1234"); err != nil {
+		t.Fatal(err)
+	}
+	return calls
+}
+
+func TestAccountsAddStoresInTheNamedProject(t *testing.T) {
+	calls := joinedAurora(t)
+	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two", "--project", "aurora")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	calls.reachedAurora(t, "accounts add", teammateLegacyIntake)
+}
+
+func TestAccountsAddRetryNamesTheProject(t *testing.T) {
+	joinedAurora(t)
+	prev := accountsPoolPersonalEditDo
+	accountsPoolPersonalEditDo = func(context.Context, string, credsvc.PersonalPoolEditRequest) (credsvc.PersonalPoolEditAnswer, error) {
+		return credsvc.PersonalPoolEditAnswer{}, userErr("the credentials service cannot edit a pool yet (404): run `fugaro update`")
+	}
+	t.Cleanup(func() { accountsPoolPersonalEditDo = prev })
+	_, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two", "--pool", "team", "--project", "aurora")
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("err = %v, want the edit's refusal", err)
+	}
+	for _, w := range []string{"`fugaro accounts add two --pool team --project aurora`", "`fugaro update --project aurora`"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("the error lacks %s: %v", w, err)
+		}
+	}
+	if strings.Contains(err.Error(), "pool add") {
+		t.Errorf("the error names a command with no --project: %v", err)
+	}
+}
+
+func TestAccountsAddSharedTakesTheProject(t *testing.T) {
+	rig := accountsAddFixture(t, accountsAddLocal)
+	accountsAddCheckout(t, "acme/app")
+	beta := writeProject(t, "beta", "beta-proj")
+	if err := localcfg.WriteDefaultProject(os.Getenv, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	aurora := writeProject(t, "aurora", "proj-1234")
+	if err := os.WriteFile(aurora, []byte(readFileString(t, rig)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FUGARO_CONFIG", "")
+	before := readFileString(t, beta)
+	ownerAtTheTerminal(t)
+
+	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two", "--shared", "--project", "aurora")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if !strings.Contains(readFileString(t, aurora), "two") || readFileString(t, beta) != before {
+		t.Errorf("aurora's file alone was to be written:\n%s", out)
+	}
+	// The read-back and the last line are aurora's too.
+	for _, w := range []string{"may use: default, legacy, two", "fugaro run --project aurora --pool"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("the answer lacks %q:\n%s", w, out)
+		}
+	}
+}
