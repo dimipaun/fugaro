@@ -26,24 +26,32 @@ func (h Hold) InForce(now time.Time) bool {
 	return h.On && (h.Until == 0 || now.UnixMilli() < h.Until)
 }
 
+// Setter is who set or lifted the hold, short enough for one line.
+func (h Hold) Setter() string {
+	by, _, _ := strings.Cut(safetext.Strip(h.By), "@")
+	return safetext.Clip(by, 30)
+}
+
+// Clock is a hold's time on this machine, with the date when it is not now's.
+func Clock(ms int64, now time.Time) string {
+	t, layout := time.UnixMilli(ms), "15:04"
+	if t.Format(time.DateOnly) != now.Local().Format(time.DateOnly) {
+		layout = "Jan 2 15:04"
+	}
+	return t.Format(layout)
+}
+
 // Text is the hold as one line: its reason, who set it, when, and its end.
 func (h Hold) Text(now time.Time) string {
-	clock := func(ms int64) string {
-		t, layout := time.UnixMilli(ms), "15:04"
-		if t.Format(time.DateOnly) != now.Local().Format(time.DateOnly) {
-			layout = "Jan 2 15:04"
-		}
-		return t.Format(layout)
-	}
 	var parts []string
-	if by, _, _ := strings.Cut(safetext.Strip(h.By), "@"); by != "" {
+	if by := h.Setter(); by != "" {
 		parts = append(parts, by)
 	}
 	if h.At != 0 {
-		parts = append(parts, clock(h.At))
+		parts = append(parts, Clock(h.At, now))
 	}
 	if h.Until != 0 {
-		parts = append(parts, "until "+clock(h.Until))
+		parts = append(parts, "until "+Clock(h.Until, now))
 	}
 	var out []string
 	if r := safetext.Clip(safetext.Strip(h.Reason), 50); r != "" {

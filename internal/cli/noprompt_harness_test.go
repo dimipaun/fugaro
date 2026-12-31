@@ -195,7 +195,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// The project-wide kill switch, which a repository's own is not: the
 	// fixture drives --all, and T3 took the ask away, so what the run says is
 	// the kill and its undo.
-	"fugaro budget kill": {args: []string{"--all"}, reaches: "Running runs halt within seconds"},
+	"fugaro budget kill":  {args: []string{"--all"}, reaches: "Running runs halt within seconds"},
+	"fugaro project hold": {args: []string{"--for", "1h"}, reaches: "new runs are on hold"},
 	// A resume moves a switch, so the fixture's database is killed first: the
 	// move is the subject of this run.
 	"fugaro budget resume": {

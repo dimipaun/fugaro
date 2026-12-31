@@ -179,7 +179,7 @@ func (o *secretsOptions) addFlags(cmd *cobra.Command) {
 // NormalizeRepoArgs is argv with a bare --repo (no "=value" and no token
 // after it) rewritten to --repo=, whose empty value the commands that take it
 // read as "the repository this checkout belongs to": resolveSecretRepo for
-// secrets set/ls, and namedRepo for budget set/kill/resume.
+// secrets set/ls, and namedRepo for budget set/kill/resume and project hold.
 //
 // --repo takes an optional value, which pflag has no way to declare: the flag
 // itself is an ordinary string flag (no NoOptDefVal of its own), so cobra
@@ -237,6 +237,7 @@ var optionalRepoVerbs = map[string]map[string]bool{
 	"secrets": {"set": true, "ls": true},
 	"secret":  {"set": true, "ls": true}, // secrets' alias
 	"budget":  {"set": true, "kill": true, "resume": true},
+	"project": {"hold": true},
 }
 
 // secretsBoolFlags are the secrets commands' boolean flags, written as the

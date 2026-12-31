@@ -192,3 +192,41 @@ func TestHoldText(t *testing.T) {
 		}
 	}
 }
+
+func TestHoldTextClipsTheSetter(t *testing.T) {
+	h := budget.Hold{By: strings.Repeat("é", 200) + "@example.com"}
+	if got, want := h.Text(holdNow), "("+strings.Repeat("é", 30)+")"; got != want {
+		t.Errorf("Text = %q, want %q", got, want)
+	}
+}
+
+// overtakenDB lets another write land before the first conditional one.
+type overtakenDB struct {
+	budget.KillDB
+	rival func()
+}
+
+func (o *overtakenDB) PutIfMatch(ctx context.Context, path, etag string, v any) error {
+	if o.rival != nil {
+		o.rival()
+		o.rival = nil
+	}
+	return o.KillDB.PutIfMatch(ctx, path, etag, v)
+}
+
+func TestLiftHoldReReadsAfterALostRace(t *testing.T) {
+	ctx := context.Background()
+	client, db := readKillClient(t)
+	db.Set(budget.PathHoldGlobal, budget.Hold{On: true, Reason: "first"})
+	raced := &overtakenDB{KillDB: client, rival: func() {
+		db.Set(budget.PathHoldGlobal, budget.Hold{On: true, Reason: "second"})
+	}}
+	prev, lifted, err := budget.LiftHold(ctx, raced, budget.PathHoldGlobal, "dana", holdNow)
+	if err != nil || !lifted || prev.Reason != "second" {
+		t.Fatalf("LiftHold = %+v, %v, %v; want the second hold lifted", prev, lifted, err)
+	}
+	got, err := budget.ReadGlobalHold(ctx, client)
+	if err != nil || got.Global == nil || got.Global.On {
+		t.Errorf("after the lift: %+v, %v", got.Global, err)
+	}
+}
