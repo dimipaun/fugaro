@@ -13330,6 +13330,9 @@ launched by, silent, lost and near-deadline flags) and one of finished runs,
 each row naming its repositories. It reads the project's Firebase Realtime
 Database as you (the Viewer role), like fugaro budget show.
 
+It shows your own runs; --everyone, or e in the interactive screen, shows
+everyone's, and --launched-by the people you name. --json is always everyone's.
+
 --state, --launched-by and --recipe narrow both lists to the rows that match,
 each repeatable (a row matches any value of a flag) and ANDed with each other
 and with --repo, in every output mode.
@@ -13370,6 +13373,7 @@ Flags:
 | `--all` | bool | `false` | no | show every finished run, not just the ones that finished within --keep |
 | `--ascii` | bool | `false` | no | use ASCII instead of ⚠ ▓░ ▸ |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--everyone` | bool | `false` | no | show everyone's runs, not just your own |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for watch |
 | `--interval` | duration | `0s` | no | the least time between plain frames (default 10s) and the polling period (default 5s); never below 5s |

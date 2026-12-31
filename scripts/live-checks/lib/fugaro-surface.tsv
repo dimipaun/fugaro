@@ -2004,6 +2004,7 @@ flag	verify	value		--shard
 flag	version	bool	-h	--help
 flag	watch	bool		--all
 flag	watch	bool		--ascii
+flag	watch	bool		--everyone
 flag	watch	bool		--json
 flag	watch	bool		--no-color
 flag	watch	bool		--once
