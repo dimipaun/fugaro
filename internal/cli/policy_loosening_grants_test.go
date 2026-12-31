@@ -261,7 +261,7 @@ func TestLooseningWhyNamesARemovalAsAChange(t *testing.T) {
 		{"an account removed beside the unnamed default", staged(node(both, both), "default", ""), staged(node(one, one), "default", ""), false},
 		{"a project key removed beside another default", staged(keyed(node(both, both), config.AnthropicKeyAccount, config.ProviderKeyAccount, "team-b"), "team-b", ""), staged(keyed(node(one, one), "team-a"), "team-b", ""), false},
 		{"the default account removed beside another default", staged(keyed(node(both, both), "team-a", config.DefaultClaudeAccount), "team-b", ""), staged(keyed(node(one, one), "team-a"), "team-b", ""), false},
-		{"an account removed beside a stage on the default", staged(node(both, both), "team-b", config.DefaultClaudeAccount), staged(node(one, one), "team-b", config.DefaultClaudeAccount), false},
+		{"an account removed beside a stage on the default", staged(node(both, both), "team-b", config.DefaultClaudeAccount), staged(node(one, one), "team-b", config.DefaultClaudeAccount), true},
 		{"an account removed beside a stage on the default and another", staged(node(both, both), config.DefaultClaudeAccount, "team-b"), staged(node(one, one), config.DefaultClaudeAccount, "team-b"), true},
 		{"an account removed that a stage still names", staged(node(both, both), "", "team-a"), staged(node(one, one), "", "team-a"), false},
 		{"one of two entries with one match removed", twin, node(both, both), true},

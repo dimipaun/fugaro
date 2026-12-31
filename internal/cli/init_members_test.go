@@ -16,6 +16,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/watch"
 )
 
 // fakeUser replaces the credentials' owner and counts the lookups.
@@ -205,16 +206,17 @@ func TestUserEmail(t *testing.T) {
 		want   string
 		err    string
 		sa     bool
+		note   string
 	}{
-		"a user":            {200, `{"email":"Me@Example.com","email_verified":true}`, "me@example.com", "", false},
-		"unverified":        {200, `{"email":"me@example.com","email_verified":false}`, "", "not verified", false},
-		"no email":          {200, `{"sub":"1"}`, "", "no email", false},
-		"service account":   {200, `{"email":"a@proj.iam.gserviceaccount.com","email_verified":true}`, "", "", true},
-		"not json":          {200, `x`, "", "no email", false},
-		"denied":            {401, `{}`, "", "401", false},
-		"no scope":          {403, `{}`, "", "403", false},
-		"an outage":         {503, `{}`, "", "503", false},
-		"a list in a field": {200, `{"email":"a@b.com,c@d.com","email_verified":true}`, "", "not an email", false},
+		"a user":            {200, `{"email":"Me@Example.com","email_verified":true}`, "me@example.com", "", false, ""},
+		"unverified":        {200, `{"email":"me@example.com","email_verified":false}`, "", "not verified", false, watch.UnverifiedEmail},
+		"no email":          {200, `{"sub":"1"}`, "", "no email", false, watch.NoLoginEmail},
+		"service account":   {200, `{"email":"a@proj.iam.gserviceaccount.com","email_verified":true}`, "", "", true, ""},
+		"not json":          {200, `x`, "", "no email", false, watch.NoLoginEmail},
+		"denied":            {401, `{}`, "", "401", false, watch.LoginRefused},
+		"no scope":          {403, `{}`, "", "403", false, watch.LoginRefused},
+		"an outage":         {503, `{}`, "", "503", false, ""},
+		"a list in a field": {200, `{"email":"a@b.com,c@d.com","email_verified":true}`, "", "not an email", false, watch.NoLoginEmail},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -232,8 +234,9 @@ func TestUserEmail(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tc.err) {
 					t.Fatalf("%q, %v", got, err)
 				}
-				if again := !errors.As(err, new(loginError)); again != (tc.status == 503) {
-					t.Fatalf("%v: worth asking again = %v", err, again)
+				var never loginError
+				if errors.As(err, &never); never.note != tc.note {
+					t.Fatalf("%v: note = %q, want %q", err, never.note, tc.note)
 				}
 			case err != nil || got != tc.want:
 				t.Fatalf("%q, %v", got, err)
@@ -245,7 +248,7 @@ func TestUserEmail(t *testing.T) {
 // TestExpiredLoginIsNotWorthAskingAgain: a login Google refuses to refresh
 // gives no email until the person logs in; a token endpoint that is down may.
 func TestExpiredLoginIsNotWorthAskingAgain(t *testing.T) {
-	for code, want := range map[string]bool{"invalid_grant": true, "temporarily_unavailable": false} {
+	for code, want := range map[string]string{"invalid_grant": watch.LoginExpired, "invalid_client": watch.LoginRefused, "temporarily_unavailable": ""} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
@@ -255,8 +258,9 @@ func TestExpiredLoginIsNotWorthAskingAgain(t *testing.T) {
 		hc := conf.Client(t.Context(), &oauth2.Token{RefreshToken: "r"})
 		_, err := userEmail(t.Context(), hc, srv.URL)
 		srv.Close()
-		if err == nil || errors.As(err, new(loginError)) != want {
-			t.Errorf("%s: %v, want a login that never answers %v", code, err, want)
+		var never loginError
+		if errors.As(err, &never); err == nil || never.note != want {
+			t.Errorf("%s: %v, note = %q, want %q", code, err, never.note, want)
 		}
 	}
 }

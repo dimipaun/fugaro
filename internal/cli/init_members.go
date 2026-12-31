@@ -72,8 +72,13 @@ func userEmail(ctx context.Context, hc *http.Client, url string) (string, error)
 	resp, err := hc.Do(req)
 	if err != nil {
 		err = fmt.Errorf("asking who you are: %w", err)
-		if refused := (*oauth2.RetrieveError)(nil); errors.As(err, &refused) && refused.ErrorCode == "invalid_grant" {
-			return "", loginError{err, watch.LoginExpired}
+		if refused := (*oauth2.RetrieveError)(nil); errors.As(err, &refused) {
+			switch refused.ErrorCode {
+			case "invalid_grant":
+				return "", loginError{err, watch.LoginExpired}
+			case "invalid_request", "invalid_client", "unauthorized_client", "unsupported_grant_type", "invalid_scope", "access_denied":
+				return "", loginError{err, watch.LoginRefused}
+			}
 		}
 		return "", err
 	}
@@ -85,7 +90,7 @@ func userEmail(ctx context.Context, hc *http.Client, url string) (string, error)
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return "", loginError{fmt.Errorf("asking who you are: %s", resp.Status), watch.NoLoginEmail}
+		return "", loginError{fmt.Errorf("asking who you are: %s", resp.Status), watch.LoginRefused}
 	default:
 		return "", fmt.Errorf("asking who you are: %s", resp.Status)
 	}
