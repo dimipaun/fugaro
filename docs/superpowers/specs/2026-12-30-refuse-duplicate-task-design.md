@@ -6,7 +6,7 @@ The same `fugaro run --task-file …` was entered twice, 87 seconds apart. Both 
 
 ## Behaviour
 
-A launch with no `--plan-task` is refused, with nothing started, when a run still going has the same repository, the same ref and the same task text:
+A launch with no `--plan-task` is refused, with nothing started, when a run still going has the same repository, ref, workflow, recipe and task text:
 
 ```
 run a1b2, started 1 minute ago, is already doing this task; to launch it again: --allow-duplicate
@@ -15,13 +15,15 @@ run a1b2, started 1 minute ago, is already doing this task; to launch it again: 
 - **Still going** is the plan-task check's own meaning: launching, pending, running, or paused with the pause standing. Whoever launched it.
 - **The text** is compared whole, as stored. A shared title is not a match.
 - **The ref** must match: the same brief on another branch is a backport.
+- **The workflow and recipe** must match too: otherwise it is different work (owner, 2026-12-30, #7586).
+- **An A/B shadow run** never refuses, with or without `--plan-task`: it opens no pull request.
 - **A finished run never refuses**, even one that left a pull request.
 - **`--allow-duplicate`** launches anyway, with a one-line note naming the run.
 - **Checked:** a plain launch, `--attempts`, `--change-set` and `--fan-out`, once and before any run starts. The attempts of one batch never refuse each other.
 - **Not checked:** `--pr`, `--continues`, `--retry`, reviews, the orchestrator's own launches, and a repeated `--run-id`, which still reports its own launch.
 - **Unreadable run records:** one warning, and the launch goes ahead.
 
-`--plan-task` launches keep their check unchanged.
+`--plan-task` launches otherwise keep their check unchanged.
 
 ## Approaches
 

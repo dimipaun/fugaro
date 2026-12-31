@@ -628,7 +628,7 @@ func TestRunDuplicateCheckFailsOpen(t *testing.T) {
 	}
 	var warn strings.Builder
 	o := &runOptions{planTask: duplicatePlan}
-	if err := refuseDuplicate(ctx, envOn(t, f, blobx.Wrap(b)), o, appSlug, "acme/app", "main", "Add a feature", dupNext, &warn); err != nil {
+	if err := refuseDuplicate(ctx, envOn(t, f, blobx.Wrap(b)), o, appSlug, &task.Spec{RunID: dupNext, Repo: "acme/app", Ref: "main", Task: "Add a feature"}, &warn); err != nil {
 		t.Fatalf("a read the guard cannot make must not refuse: %v", err)
 	}
 	if !strings.Contains(warn.String(), "could not check whether plan task "+duplicatePlan) {
@@ -793,6 +793,34 @@ func dupTextRun(t *testing.T, f *cloudFixture, slug, repo, id string, change fun
 	}
 }
 
+// dupShadow makes a stored task the challenger of an A/B pair.
+func dupShadow(s *task.Spec) {
+	s.AB = &task.AB{PairID: "ab-20261111-abcd1234", Arm: task.ABArmChallenger, Publish: task.ABPublishNone,
+		Challenger: "claude-opus-5-6", ChallengerSource: task.ABChallengerOwner}
+}
+
+// TestRunPlanTaskIgnoresAnABShadow: the shadow never opens a pull request, so
+// once its champion ended it holds the plan task no more than it holds a text.
+func TestRunPlanTaskIgnoresAnABShadow(t *testing.T) {
+	f := duplicateRig(t)
+	ctx := context.Background()
+	b, _ := blob.OpenBucket(ctx, f.bucket)
+	defer b.Close()
+	spec := firstRunSpec(dupLive)
+	spec.PlanTask = duplicatePlan
+	dupShadow(spec)
+	s := runstore.Open(b, appSlug, dupLive)
+	if err := s.CreateTask(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: dupLive, PlanTask: duplicatePlan, LaunchedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", dupNext, "--plan-task", duplicatePlan, "Add a feature"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRunRefusesADuplicateText(t *testing.T) {
 	refused := func(t *testing.T, f *cloudFixture, args ...string) {
 		t.Helper()
@@ -808,6 +836,11 @@ func TestRunRefusesADuplicateText(t *testing.T) {
 		refused(t, f, "run", "--repo", "acme/app", "\n "+dupText+"\n\n")
 		refused(t, f, dupTextArgs("--title", "Another title")...)
 		refused(t, f, dupTextArgs("--attempts", "2")...)
+	})
+	t.Run("the same recipe", func(t *testing.T) {
+		f := duplicateRig(t)
+		dupTextRun(t, f, appSlug, "acme/app", dupLive, func(s *task.Spec) { s.Recipe = &task.Recipe{Name: "solo", Source: "repo"} })
+		refused(t, f, dupTextArgs("--recipe", "solo")...)
 	})
 	t.Run("a paused run", func(t *testing.T) {
 		f := duplicateRig(t)
@@ -835,6 +868,9 @@ func TestRunLaunchesATextThatIsNoDuplicate(t *testing.T) {
 	for name, change := range map[string]func(*task.Spec){
 		"another ref":                       func(s *task.Spec) { s.Ref = "release-1" },
 		"another text under the same title": func(s *task.Spec) { s.Task = "# Task: Add a feature\n\nDo something else" },
+		"another workflow":                  func(s *task.Spec) { s.Workflow = "other" },
+		"another recipe":                    func(s *task.Spec) { s.Recipe = &task.Recipe{Name: "solo", Source: "repo"} },
+		"an A/B shadow run":                 dupShadow,
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := duplicateRig(t)
@@ -947,7 +983,7 @@ func TestRunDuplicateTextCheckFailsOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	var warn strings.Builder
-	if err := refuseDuplicate(ctx, envOn(t, f, blobx.Wrap(b)), &runOptions{}, appSlug, "acme/app", "main", dupText, dupNext, &warn); err != nil {
+	if err := refuseDuplicate(ctx, envOn(t, f, blobx.Wrap(b)), &runOptions{}, appSlug, &task.Spec{RunID: dupNext, Repo: "acme/app", Ref: "main", Task: dupText}, &warn); err != nil {
 		t.Fatalf("a read the guard cannot make must not refuse: %v", err)
 	}
 	if strings.Count(warn.String(), "could not check whether this task is already running") != 1 {
