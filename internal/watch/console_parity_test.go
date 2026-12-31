@@ -68,7 +68,7 @@ type consoleParityFixtureDoc struct {
 func TestConsoleParityFixtureMatchesWatch(t *testing.T) {
 	v := consoleParityView()
 	plain := new(strings.Builder)
-	if err := RenderPlain(plain, "acme", v, ReadyRowsOf(v), PlainOptions{}); err != nil {
+	if err := RenderPlain(plain, "acme", v, PlainOptions{}); err != nil {
 		t.Fatalf("RenderPlain: %v", err)
 	}
 	want, err := consoleParityBytes(consoleParityFixtureDoc{

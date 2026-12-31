@@ -33,7 +33,7 @@ func driftLinesOf(t *testing.T, v View) []string {
 func plainOf(t *testing.T, v View) string {
 	t.Helper()
 	b := new(strings.Builder)
-	if err := RenderPlain(b, "acme", v, nil, PlainOptions{}); err != nil {
+	if err := RenderPlain(b, "acme", v, PlainOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()

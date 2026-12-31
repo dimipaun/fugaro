@@ -13449,6 +13449,9 @@ launched by, silent, lost and near-deadline flags) and one of finished runs,
 each row naming its repositories. It reads the project's Firebase Realtime
 Database as you (the Viewer role), like fugaro budget show.
 
+It shows your own runs; --everyone, or e in the interactive screen, shows
+everyone's, and --launched-by the people you name. --json is always everyone's.
+
 --state, --launched-by and --recipe narrow both lists to the rows that match,
 each repeatable (a row matches any value of a flag) and ANDed with each other
 and with --repo, in every output mode.
@@ -13480,16 +13483,6 @@ starts that way. --json is not narrowed by that window: it carries every
 finished run, and among them the ones ready for review, whatever --keep,
 --keep-count or --all say.
 
-The "Ready for your review" list drops a pull request that is already merged
-or closed (declined on Bitbucket). The state is asked of your own gh (when it
-is installed and logged in), or, for a Bitbucket pull request, of the
-credentials service, by pull request number and repository, never through a
-shell and never with the run's title or any other run text; the answer is cached, and
-anything that goes wrong — no gh, no login, a rate limit, a failure, a
-timeout — leaves the pull request listed as it is today, with one note saying
-so. --no-pr-state turns the lookup off entirely (nothing is executed), and
---json is unaffected: its ready[] is the runs bucket's own record.
-
 Usage: `fugaro watch`
 
 Flags:
@@ -13499,6 +13492,7 @@ Flags:
 | `--all` | bool | `false` | no | show every finished run, not just the ones that finished within --keep |
 | `--ascii` | bool | `false` | no | use ASCII instead of ⚠ ▓░ ▸ |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--everyone` | bool | `false` | no | show everyone's runs, not just your own |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for watch |
 | `--interval` | duration | `0s` | no | the least time between plain frames (default 10s) and the polling period (default 5s); never below 5s |
@@ -13507,7 +13501,6 @@ Flags:
 | `--keep-count` | int | `15` | no | how many finished runs stay shown, failed runs included (with --keep, whichever is stricter) |
 | `--launched-by` | stringArray | `[]` | no | only runs launched by these identities (repeatable) |
 | `--no-color` | bool | `false` | no | no colour (NO_COLOR and TERM=dumb do the same) |
-| `--no-pr-state` | bool | `false` | no | do not ask gh about the ready PRs: list every one of them, run nothing |
 | `--once` | bool | `false` | no | print one snapshot and exit (with --json or plain text) |
 | `--plain` | bool | `false` | no | print text frames instead of the interactive screen |
 | `--poll` | bool | `false` | no | read by polling instead of streaming (for proxies that buffer) |

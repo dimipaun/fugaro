@@ -97,10 +97,8 @@ type PlainOptions struct {
 	// Repo, when set, is the repository name the view was narrowed to (the
 	// project line then still shows the whole project).
 	Repo string
-	// PRNote is a one-line reason the ready list's pull request states could
-	// not be read from the operator's gh; it is printed once, under the ready
-	// section, and never carries the gh output itself.
-	PRNote string
+	// Scope is whose work the frame shows.
+	Scope Scope
 }
 
 // RenderPlain writes v as one readable text frame: lines of words and
@@ -116,20 +114,15 @@ type PlainOptions struct {
 // resolveRun but take a whole id too, so the whole id stays `--json`'s, and
 // `runs ls` names each row by its ending beside the repository in its own
 // column.
-//
-// ready is ReadyRowsOf the view before the finished-run filter hid anything
-// (design generic-tool §10.1): a ready PR stays listed past --keep and
-// --keep-count, which bound how much history the rest of the frame shows,
-// not what still needs a look. The caller resolves it, since by the time
-// RenderPlain runs, v may already be filtered and the run's own block gone.
-// The caller also hands it through PRState first, so a pull request the gh of
-// the operator's machine says is merged or closed is not listed here at all.
-func RenderPlain(w io.Writer, project string, v View, ready []ReadyRow, o PlainOptions) error {
+func RenderPlain(w io.Writer, project string, v View, o PlainOptions) error {
 	warn, sep := "⚠", " · "
 	if o.ASCII {
 		warn, sep = "!", " | "
 	}
 	var b strings.Builder
+	if s := ScopeText(o.Scope, sep); s != "" {
+		fmt.Fprintln(&b, s)
+	}
 	if l := v.Orchestrator; l != nil {
 		for _, s := range l.Lines(o.ASCII) {
 			fmt.Fprintln(&b, s)
@@ -207,17 +200,6 @@ func RenderPlain(w io.Writer, project string, v View, ready []ReadyRow, o PlainO
 		for _, d := range v.Drift {
 			fmt.Fprintf(&b, "%s %s\n", warn, driftText(d))
 		}
-	}
-	if len(ready) > 0 {
-		fmt.Fprintf(&b, "\nReady for your review (%d)\n", len(ready))
-		tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-		for _, item := range ready {
-			fmt.Fprintf(tw, "  %s\t#%d\t%s\t%s\n", item.Repo, item.Run.PRNumber, dashIfEmpty(item.Run.PRURL), dash(item.Run.Title))
-		}
-		tw.Flush()
-	}
-	if o.PRNote != "" {
-		fmt.Fprintf(&b, "%s\n", o.PRNote)
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
