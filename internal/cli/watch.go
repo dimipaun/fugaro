@@ -211,7 +211,8 @@ func (o *watchOptions) viewer(ctx context.Context, lc *localcfg.Config) watch.Vi
 	if o.json {
 		return watch.Viewer{Everyone: true}
 	}
-	return watch.Viewer{Names: watchNames(ctx, lc), Everyone: o.everyone, ByFlag: len(o.launchedBy) > 0}
+	names, unread := watchNames(ctx, lc)
+	return watch.Viewer{Names: names, LoginUnread: unread, Everyone: o.everyone, ByFlag: len(o.launchedBy) > 0}
 }
 
 func newWatchCmd() *cobra.Command {

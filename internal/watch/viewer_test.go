@@ -13,6 +13,8 @@ func TestScopeText(t *testing.T) {
 		{Scope{Mine: true, Keys: true, Others: 3}, "mine · e: everyone · 3 running by others"},
 		{Scope{Mine: true, Keys: true}, "mine · e: everyone"},
 		{Scope{Mine: true, Others: 3}, "mine · 3 running by others"},
+		{Scope{Mine: true, Keys: true, Others: 3, LoginUnread: true}, "mine · e: everyone · Google login not read, some may be hidden: reopen to retry · 3 running by others"},
+		{Scope{Everyone: true, Keys: true, LoginUnread: true}, "everyone · e: mine"},
 		{Scope{Everyone: true, Keys: true}, "everyone · e: mine"},
 		{Scope{Everyone: true, Keys: true, Loading: true}, "everyone · loading"},
 		{Scope{Everyone: true}, "everyone"},
