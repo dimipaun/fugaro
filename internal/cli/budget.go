@@ -755,12 +755,12 @@ func runBudgetShow(cmd *cobra.Command, o *budgetShowOptions) error {
 		doc.Repos = append(doc.Repos, rs)
 		listed++
 	}
-	// The feed carries the rows and the project's kill switch and nothing else:
+	// The feed carries the rows and the project's kill switch and hold, nothing else:
 	// the warnings below are readings of the whole listing (a repository the
 	// document does not name, counters that do not add up), and RS1's end line
 	// has no room for them, so a consumer that needs them reads the document.
 	if o.stream {
-		return streamBudgetRows(cmd.OutOrStdout(), doc.Repos, doc.Global.Kill)
+		return streamBudgetRows(cmd.OutOrStdout(), doc.Repos, doc.Global.Kill, doc.Global.Hold)
 	}
 	if !o.all && o.repo == "" {
 		all := map[string]bool{}

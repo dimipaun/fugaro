@@ -2056,7 +2056,9 @@ p.graph-empty {
   }
 
   div.live-kill,
+  div.live-hold,
   div.spend-kill,
+  div.spend-hold,
   div.projects-kill,
   div.run-halt,
   div.live-stale,
@@ -2070,7 +2072,9 @@ p.graph-empty {
   span.spend-degraded,
   span.projects-kill-word,
   span.live-kill-word,
+  span.live-hold-word,
   span.spend-kill-word,
+  span.spend-hold-word,
   span.run-halt-word,
   span.run-failed-word,
   span.run-flaky-word,
@@ -2286,7 +2290,9 @@ p.graph-empty {
   li.run-tolerated-finding,
   li.run-log-line,
   div.live-kill,
+  div.live-hold,
   div.spend-kill,
+  div.spend-hold,
   div.projects-kill,
   div.run-halt,
   /* The redesign moved the queued and stuck rules off the row and onto its

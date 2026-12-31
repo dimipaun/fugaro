@@ -548,7 +548,8 @@ feed that failed after at least one row had gone out. A `row` is **one element
 of this document's `repos` array, unchanged**, in the document's own order (by
 slug) — or the project's own kill switch as a row whose `slug` is the literal
 `kill`, which no repository's slug can be, and that is how a reader tells the
-two apart. **The feed carries nothing else of this document**: not `global`,
+two apart. That row also carries `global`'s `hold` (`omitempty`; **absent = not
+on hold**). **The feed carries nothing else of this document**: not the rest of `global`,
 `defaults`, `running`, `warnings`, `mode` or the day counters, so a consumer
 that needs one of those reads the whole document. A feed with no `end` line is
 an interrupted read, and the count is what tells an empty window from a

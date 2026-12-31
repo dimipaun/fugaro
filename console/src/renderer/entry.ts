@@ -125,7 +125,6 @@ import {
   fillSpendReport,
   personView,
   readCapsStream,
-  withHold,
   readReportStream,
   renderSpendFrame,
 } from './screens/spend'
@@ -2701,11 +2700,13 @@ export function feedHealthOf(receivedAt: unknown, at: string): FeedHealth {
  * bar (`LiveModel.total.kill`), each repository's (`LiveRepoRow.kill`), and the
  * `KILLED_FLAG` a killed repository's runs carry (`LiveRunRow.flags`) -- because
  * a screen that cleared one of the three would still be showing the kill switch.
+ * The project's hold goes with them: its banner draws another person's words
+ * from the same control state.
  */
 export function killWithheld(model: LiveModel): LiveModel {
   return {
     ...model,
-    total: { ...model.total, kill: null },
+    total: { ...model.total, kill: null, hold: null },
     repos: model.repos.map((repo) => ({ ...repo, kill: null })),
     runs: model.runs.map((run) => ({ ...run, flags: run.flags.filter((flag) => flag !== KILLED_FLAG) })),
   }
@@ -5622,13 +5623,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
           // on their own, and the document that read answers becomes the one the
           // report model's own `caps` field draws on.
           void railBudget().then((document) => {
-            if (document === null) return
-            spendBudget = document
-            // The feed carries no project hold, so the banner waits for this
-            // document.
-            if (spendCaps === null || stale(mine) || !spendCapsRead.current(token)) return
-            spendCaps = withHold(spendCaps, document)
-            paintCaps()
+            if (document !== null) spendBudget = document
           })
         }
       }

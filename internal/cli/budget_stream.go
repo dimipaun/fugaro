@@ -1,17 +1,21 @@
 package cli
 
-import "io"
+import (
+	"io"
+
+	"github.com/dimipaun/fugaro/internal/budget"
+)
 
 // budget show's --stream feed. The document `budget show --json` prints is a
 // list of per-repository rows, the project's own figures beside them and the
-// project's kill switch in the global block -- and the project's kill switch is
-// a read of its own, the config node, so it is a row of the feed's own rather
+// project's kill switch and hold in the global block -- and the project's kill
+// switch is a read of its own, the config node, so it is a row of the feed's own rather
 // than a member a consumer waits for the whole document to read (D2906, O3).
 //
 // The rows are written through the one writer the CLI's line-delimited
 // documents share (runs_stream.go): a `row` line per repository, each carrying
 // one element of the document's own `repos` array unchanged, then a `row` line
-// carrying the project's kill switch, then the `end` line. Nothing is buffered
+// carrying the project's kill switch and hold, then the `end` line. Nothing is buffered
 // -- each line is one write -- so a consumer drawing the caps table appends a
 // repository as its line arrives instead of holding the document.
 //
@@ -46,9 +50,9 @@ const budgetStreamDocVersion = 1
 // slug can be and a consumer tells the two kinds of row apart by it.
 const budgetKillRowSlug = "kill"
 
-// budgetKillRow is the project's own kill switch as a row of the feed: the one
-// thing about the project's caps that is read on its own, and the row a
-// repository's own kill switch is not -- that one is a member of the
+// budgetKillRow is the project's own kill switch as a row of the feed, with the
+// project's hold beside it: what about the project is read off the config node,
+// and the row a repository's own kill switch is not -- that one is a member of the
 // repository's row, as it is a member of its element of the document.
 //
 // Kill is null rather than absent when the switch is off: a consumer reads the
@@ -58,11 +62,13 @@ const budgetKillRowSlug = "kill"
 type budgetKillRow struct {
 	Slug string    `json:"slug"`
 	Kill *showKill `json:"kill"`
+	// Hold is absent, never null, as on the document's global block.
+	Hold *budget.HoldJSON `json:"hold,omitempty"`
 }
 
 // streamBudgetRows writes the caps listing as a --stream feed: one row line per
 // repository, in the document's own order (by slug), then the project's kill
-// switch as a row of its own, then the end line. The rows are the document's
+// switch and hold as a row of its own, then the end line. The rows are the document's
 // rows, so a feed of a listing and the document of that listing carry the same
 // repositories under the same members.
 //
@@ -72,14 +78,14 @@ type budgetKillRow struct {
 // of the index facts a listing of runs puts there (streamEndLine). A consumer
 // that needs them reads the whole document; the feed is the caps table drawn as
 // it arrives.
-func streamBudgetRows(w io.Writer, rows []showRepo, kill *showKill) error {
+func streamBudgetRows(w io.Writer, rows []showRepo, kill *showKill, hold *budget.HoldJSON) error {
 	sw := newStreamWriter(w)
 	for _, r := range rows {
 		if err := sw.row(r); err != nil {
 			return sw.failed(err)
 		}
 	}
-	if err := sw.row(budgetKillRow{Slug: budgetKillRowSlug, Kill: kill}); err != nil {
+	if err := sw.row(budgetKillRow{Slug: budgetKillRowSlug, Kill: kill, Hold: hold}); err != nil {
 		return sw.failed(err)
 	}
 	if err := sw.end(budgetStreamDocVersion, nil); err != nil {

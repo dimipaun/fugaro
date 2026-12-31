@@ -616,8 +616,7 @@ test('a document carrying a hold is read, and nothing is drawn from it', () => {
   assert.equal(judged.ok, true);
   assert.equal('hold' in judged.document.total, false);
   assert.equal('hold' in judged.document.repos[0], false);
-  // Every member may be absent; an unknown one, or a hold that is no object, is refused.
-  assert.equal(validateDocument(wire({ total: { ...wire().total, hold: {} } })).ok, true);
-  assert.equal(validateDocument(wire({ total: { ...wire().total, hold: { why: 'x' } } })).ok, false);
-  assert.equal(validateDocument(wire({ repos: [{ ...repo, hold: 'yes' }] })).ok, false);
+  // What is thrown away is not judged: a newer writer's member costs no document.
+  assert.equal(validateDocument(wire({ total: { ...wire().total, hold: { why: 'x' } } })).ok, true);
+  assert.equal(validateDocument(wire({ repos: [{ ...repo, hold: { why: 'x' } }] })).ok, true);
 });

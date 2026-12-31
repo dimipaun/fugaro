@@ -66,7 +66,9 @@ import {
   SPEND_THEMES,
   UNREADABLE_MARKER,
   buildSpendModel,
+  capsFromFeed,
   dayRange,
+  fillSpendCaps,
   keyClass,
   peopleArguments,
   renderSpend,
@@ -2259,6 +2261,16 @@ describe('the caps panel', () => {
       `NEW RUNS ON HOLD by dana@example.com until 2026-10-03T13:00:00Z ${reason}`,
     )
     expect(all(renderSpend(factory, modelOf(), 'light'), 'spend-hold')).toEqual([])
+  })
+
+  it('draws the project hold off the feed alone, and none once a read carries none', () => {
+    const drawnCaps = (hold?: Readonly<Record<string, unknown>>) => {
+      const tree = new FakeScreen('section')
+      fillSpendCaps(factory, capsFromFeed([{ slug: 'kill', kill: null, ...(hold === undefined ? {} : { hold }) }]), tree)
+      return tree
+    }
+    expect(texts(drawnCaps({ reason: 'Upgrading' }), 'spend-hold-reason')).toEqual(['Upgrading'])
+    expect(all(drawnCaps(), 'spend-hold')).toEqual([])
   })
 
   it('draws the CLI\'s warnings verbatim and the notional account beside the counted one', () => {

@@ -2442,7 +2442,7 @@ export function capsFromFeed(rows: readonly NewOpsDocument[]): SpendCaps {
     mode: null,
     modeCarried: false,
     reserve: why,
-    // The project's own block: the feed carries its kill switch and none of its
+    // The project's own block: the feed carries its kill switch and hold, and none of its
     // figures, so the block is drawn (its switch is a fact this read has) with
     // every cap in it unavailable.
     global: feed.killed
@@ -2454,7 +2454,7 @@ export function capsFromFeed(rows: readonly NewOpsDocument[]): SpendCaps {
           notional: why,
           headroom: why,
           kill: killOf(feed.kill),
-          hold: null,
+          hold: holdOf(feed.hold),
         }
       : null,
     defaults: null,
@@ -2462,13 +2462,6 @@ export function capsFromFeed(rows: readonly NewOpsDocument[]): SpendCaps {
     warnings: [],
     note: CAPS_STREAM_ABSENT,
   }
-}
-
-/** withHold puts the project's hold of a `budget show --json` document on caps
- * drawn from the feed, which carries none. */
-export function withHold(caps: SpendCaps, document: Readonly<Record<string, unknown>>): SpendCaps {
-  if (caps.global === null) return caps
-  return { ...caps, global: { ...caps.global, hold: holdOf(objectAt(document['global'])?.['hold']) } }
 }
 
 /** CapsStreamRead is the caps section's streamed read: `budget show --stream

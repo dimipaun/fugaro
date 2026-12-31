@@ -904,6 +904,23 @@ describe('the dashboard the entry mounts', () => {
     expect(await killedFlags(aReducedCompatibility()), 'the reduced mode drew the kill state').toEqual([])
   })
 
+  it('draws the hold banner, and withholds it in the reduced mode', async () => {
+    const last = syntheticDocuments()[syntheticDocuments().length - 1] as Readonly<Record<string, unknown>>
+    const held = {
+      ...last,
+      total: { ...(last['total'] as Readonly<Record<string, unknown>>), hold: { reason: 'Upgrading' } },
+    }
+    const banners = async (compatibility: Record<string, unknown>): Promise<readonly FakeNode[]> => {
+      const { bridge } = fakeBridge({ compatibility, replies: { subscribeLive: () => snapshotReply(held) } })
+      const document = await boot(bridge, new FakeDocument())
+      const panel = panelOf(document)
+      expect(classed(panel, 'live-run'), 'the Live screen was not drawn').not.toEqual([])
+      return classed(panel, 'live-hold')
+    }
+    expect(await banners(anOkCompatibility())).toHaveLength(1)
+    expect(await banners(aReducedCompatibility()), 'the reduced mode drew the hold').toEqual([])
+  })
+
   it('draws the spend-rate gauge and the runs cap bar, and withholds them in the reduced mode', async () => {
     // The `caps` view is the Live screen's spend rate, its red zone and the two
     // figures that are a limit rather than money spent (`REDUCED_VIEWS`,
@@ -4710,27 +4727,6 @@ describe('the sections Spend fills as their own reads land', () => {
   })
   afterEach(() => {
     vi.useRealTimers()
-  })
-
-  it('draws the project hold on a streamed caps read, whose feed carries none', async () => {
-    const { bridge } = spendBridge({
-      showBudget: () => ({ ok: true, data: { document: { global: { hold: { reason: 'Upgrading' } } } } }),
-    })
-    bridge['streamBudget'] = () => ({
-      ok: true,
-      data: {
-        document: {
-          lines: [
-            { type: 'row', row: { slug: 'kill', kill: null } },
-            { type: 'end', version: 1, count: 1 },
-          ],
-        },
-      },
-    })
-    const document = await openSpend(bridge)
-    // The feed paints between chunks on a timer, which is faked here.
-    await vi.advanceTimersByTimeAsync(100)
-    expect(classed(sectionOf(document, 'spend-caps'), 'spend-hold-reason')[0]?.textContent).toBe('Upgrading')
   })
 
   it('opens on the recent week by day, and offers the wider windows beside it', async () => {
