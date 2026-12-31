@@ -1179,16 +1179,23 @@ func TestClaimOnAFinishedItem(t *testing.T) {
 				}
 
 				if kind.stands {
-					// An item the caller's reading does not name as finished —
-					// the item put back to work, whose node the next reading
-					// carries as unfinished — is re-stamped, so the claim stops
-					// reading finished while the work is going again.
-					if err := claims.Refresh(ctx, []orchestrator.Held{{Ref: ref}}); err != nil {
-						t.Fatalf("re-stamping the claim of a plan task put back to work: %v", err)
+					// Another item of the task, not finished itself, does not take
+					// the mark off (#7596), and neither does a launch on an approval
+					// no later than the finish. The launch that puts the task back
+					// to work does, so the claim stops reading finished while the
+					// work is going again.
+					finished := func() bool {
+						fin, _ := nodeObject(t, f.Value(path), "the claim")["finished"].(bool)
+						return fin
 					}
-					doc := nodeObject(t, f.Value(path), "the claim")
-					if fin, _ := doc["finished"].(bool); fin {
-						t.Errorf("the claim node is %#v with the item back to work, and the node records a finish only while the item is finished", doc)
+					if err := claims.Refresh(ctx, []orchestrator.Held{{Ref: ref}}); err != nil || !finished() {
+						t.Errorf("a refresh for an unfinished item of the task took the finish off (%v)", err)
+					}
+					if took, err := claims.TakeApproved(ctx, ref, now); err == nil || took || !finished() {
+						t.Errorf("an approval as old as the finish: took=%v, err=%v", took, err)
+					}
+					if took, err := claims.TakeApproved(ctx, ref, now.Add(time.Second)); err != nil || !took || finished() {
+						t.Errorf("a later approval: took=%v, err=%v, and the claim reads finished: %v", took, err, finished())
 					}
 					return
 				}

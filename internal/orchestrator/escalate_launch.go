@@ -772,7 +772,7 @@ func (c *cycle) ladderFailed(ctx context.Context, w WorkItem, err error) error {
 		return err
 	case errors.Is(err, ErrItemClaimed):
 		c.note(w.ID, err)
-		c.skipClaimed(w.ID, err)
+		return c.skipClaimed(ctx, w.ID, err)
 	case errors.Is(err, ErrHeld):
 		// The breaker says its own line, and an outage is not the item's wait.
 		c.ladderWait(w, c.ladderSince)

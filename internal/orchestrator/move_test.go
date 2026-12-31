@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/rigor"
 )
 
 const (
@@ -830,9 +831,11 @@ func TestAMovedLiveRunIsNotDoubled(t *testing.T) {
 					if w, _ := d.planState().Item(mine.ID); w.Phase != orchestrator.PhaseBlocked || w.Note == "" {
 						t.Errorf("nothing says why the item waits: %+v", w)
 					}
-					if err := r.approve(moveTo, mine.ID, now); err != nil {
+					later := now.Add(time.Minute)
+					if err := r.approve(moveTo, mine.ID, later); err != nil {
 						t.Fatal(err)
 					}
+					d = r.daemon(moveTo, later, moveNewRun)
 					if d.step(); len(d.launcher.asked) != 1 {
 						t.Error("the task is stuck: a new approval does not start it")
 					}
@@ -902,19 +905,20 @@ func TestAMovedItemDoesNotRepeatWhatTheTargetFinished(t *testing.T) {
 	if d.step(); len(d.launcher.asked) != 0 {
 		t.Fatalf("the finished task ran again on an older approval: %v", d.launcher.asked)
 	}
-	if err := r.approve(moveTo, waits.ID, now); err != nil {
+	later := now.Add(time.Minute)
+	if err := r.approve(moveTo, waits.ID, later); err != nil {
 		t.Fatal(err)
 	}
+	d = r.daemon(moveTo, later, moveNewRun)
 	if d.step(); len(d.launcher.asked) != 1 {
 		t.Error("the task is stuck: a new approval does not start it")
 	}
 }
 
-// Two items of one task, both approved and neither running: one run at a time,
-// and the second not at all once the first has finished the task.
-func TestTwoMovedItemsOfOneTaskRunOnce(t *testing.T) {
-	now := o6Now()
-	r := newMoveRig(t)
+// twoOfOneTask is a queue after a move left it two approved items of one task,
+// one of which its daemon has started. It answers the one that waits.
+func twoOfOneTask(t *testing.T, r moveRig, now time.Time) (*cg4Orchestrator, string) {
+	t.Helper()
 	theirs, mine, their, _ := taskItems(false, orchestrator.PhaseFailed, now.Add(-time.Hour), now.Add(-time.Minute))
 	r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{theirs}, their)
 	r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{mine})
@@ -928,14 +932,184 @@ func TestTwoMovedItemsOfOneTaskRunOnce(t *testing.T) {
 	if len(d.launcher.asked) != 1 {
 		t.Fatalf("one task has %d runs going: %v", len(d.launcher.asked), d.launcher.asked)
 	}
-	d.reader.reports = []orchestrator.RunReport{{RunID: moveNewRun, Started: true, Finished: true, Outcome: orchestrator.OutcomeSucceeded}}
-	d.step()
-	rep := d.step()
-	if len(d.launcher.asked) != 1 {
+	for _, w := range d.planState().WorkItems {
+		if w.RunID != moveNewRun {
+			return d, w.ID
+		}
+	}
+	t.Fatal("no item waits")
+	return nil, ""
+}
+
+// Two items of one task, both approved and neither running: one run at a time,
+// and the second not at all once the first has brought the task to an end, with
+// a pull request or without. It is blocked with the reason, and stays so when the
+// finished item leaves the list; a new approval starts it.
+func TestTwoMovedItemsOfOneTaskRunOnce(t *testing.T) {
+	now := o6Now()
+	for name, tc := range map[string]struct {
+		outcome orchestrator.Outcome
+		pr      int
+		ends    bool
+	}{
+		"done": {orchestrator.OutcomeSucceeded, 0, true}, "in review": {orchestrator.OutcomeSucceeded, 12, true},
+		"cancelled": {orchestrator.OutcomeCancelled, 0, true},
+		"failed":    {orchestrator.OutcomeFailed, 0, false}, "refused": {orchestrator.OutcomeRefused, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newMoveRig(t)
+			d, waits := twoOfOneTask(t, r, now)
+			// It waits for room too, so only the look at every item can block it.
+			d.tick.Caps.MaxRunning = 0
+			d.reader.reports = []orchestrator.RunReport{{RunID: moveNewRun, Started: true, Finished: true, Outcome: tc.outcome, PRNumber: tc.pr}}
+			d.step()
+			d.tick.Caps = o6Caps()
+			w, _ := d.planState().Item(waits)
+			if !tc.ends {
+				if d.step(); len(d.launcher.asked) != 2 {
+					t.Errorf("a run that ended %s keeps the task's other item from starting: %+v", tc.outcome, w)
+				}
+				return
+			}
+			if w.Phase != orchestrator.PhaseBlocked || w.Approved != nil || !strings.HasPrefix(w.Note, waits+" is held") || len(w.Note) > 140 || strings.Contains(w.Note, "another orchestrator") {
+				t.Errorf("nothing says why the item waits: %+v", w)
+			}
+			s := d.planState()
+			r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{w}, s.Intents...)
+			d.step()
+			if d.step(); len(d.launcher.asked) != 1 {
+				t.Fatalf("the finished task ran again on an older approval: %v", d.launcher.asked)
+			}
+			later := now.Add(time.Minute)
+			if err := r.approve(moveTo, waits, later); err != nil {
+				t.Fatal(err)
+			}
+			d = r.daemon(moveTo, later, "20261107-130000-cccc")
+			if d.step(); len(d.launcher.asked) != 1 {
+				t.Error("the task is stuck: a new approval does not start it")
+			}
+		})
+	}
+}
+
+// The item that finished the task has left the list: its claim still holds the
+// old approval of the other one, which failed once and has a retry left.
+func TestAFinishedClaimOutlivesTheItemThatFinished(t *testing.T) {
+	now := o6Now()
+	r := newMoveRig(t)
+	mine, _, it, _ := taskItems(false, orchestrator.PhaseFailed, now.Add(-2*time.Hour), now)
+	r.claim(moveTo, now.Add(-time.Hour), true)
+	r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{mine}, it)
+	d := r.daemon(moveTo, now, moveNewRun, "20261107-130000-cccc")
+	d.tick.Caps.MaxRunning = 0
+	d.step() // Only settles the claims.
+	d.tick.Caps = o6Caps()
+	if d.step(); len(d.launcher.asked) != 0 {
 		t.Fatalf("the finished task ran again on an older approval: %v", d.launcher.asked)
 	}
-	if len(rep.HeldErrs) != 1 || !strings.Contains(rep.HeldErrs[0].Error(), "approve it again") || len(rep.OldQueue) != 0 {
-		t.Errorf("the daemon does not say why the other item waits: %v, old queue %v", rep.HeldErrs, rep.OldQueue)
+	if w, _ := d.planState().Item(mine.ID); w.Phase != orchestrator.PhaseBlocked || !strings.HasPrefix(w.Note, mine.ID+" is held") {
+		t.Errorf("nothing says why the item waits: %+v", w)
+	}
+	later := now.Add(time.Minute)
+	if err := r.approve(moveTo, mine.ID, later); err != nil {
+		t.Fatal(err)
+	}
+	d = r.daemon(moveTo, later, moveNewRun, "20261107-130000-cccc")
+	if d.step(); len(d.launcher.asked) != 1 {
+		t.Fatal("the task is stuck: a new approval does not start it")
+	}
+	d.reader.reports = []orchestrator.RunReport{{RunID: moveNewRun, Started: true, Finished: true, Outcome: orchestrator.OutcomeFailed}}
+	if d.step(); len(d.launcher.asked) != 2 {
+		t.Error("the new approval's retry was refused over the older finish")
+	}
+}
+
+// A put-back task's retry is not held by the copy that finished it before.
+func TestARetryBesideAFinishedTwinStillStarts(t *testing.T) {
+	now := o6Now()
+	r := newMoveRig(t)
+	done, mine, attempt, _ := taskItems(false, orchestrator.PhaseDone, now.Add(-time.Hour), now)
+	r.claim(moveTo, now.Add(-30*time.Minute), true)
+	r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{done, mine}, attempt)
+	d := r.daemon(moveTo, now, moveNewRun, "20261107-130000-cccc")
+	d.step()
+	d.reader.reports = []orchestrator.RunReport{{RunID: moveNewRun, Started: true, Finished: true, Outcome: orchestrator.OutcomeFailed}}
+	d.tick.Caps.MaxRunning = 0
+	d.step()
+	d.tick.Caps = o6Caps()
+	if d.step(); len(d.launcher.asked) != 2 {
+		t.Errorf("%d runs, want the first attempt and its retry", len(d.launcher.asked))
+	}
+}
+
+// A committed attempt never started, and another run of the task ended since: the
+// attempt is closed, so that the new approval the note asks for can be given.
+func TestAnUnstartedAttemptOfAnEndedTaskIsClosed(t *testing.T) {
+	now := o6Now()
+	r := newMoveRig(t)
+	const adopted = "20261107-113000-dddd"
+	open, _, attempt, _ := taskItems(false, orchestrator.PhaseRunning, now.Add(-time.Hour), now)
+	byHand := workItemOf(adopted)
+	byHand.PlanTask, byHand.Phase, byHand.RunID, byHand.Attempts, byHand.Adopted = cg4PlanTask, orchestrator.PhaseRunning, adopted, 1, true
+	run := orchestrator.Intent{ID: orchestrator.IntentID(adopted, 1), RunID: adopted, SpecDigest: orchestrator.SpecDigest(byHand), ApprovalAt: now, At: now}
+	r.claim(moveTo, now.Add(-time.Hour), false)
+	r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{open, byHand}, attempt, run)
+	d := r.daemon(moveTo, now, moveNewRun)
+	d.reader.reports = []orchestrator.RunReport{{RunID: adopted, Started: true}}
+	if d.step(); len(d.launcher.asked) != 0 {
+		t.Fatalf("the attempt was started beside the adopted run: %v", d.launcher.asked)
+	}
+	d.reader.reports = []orchestrator.RunReport{{RunID: adopted, Started: true, Finished: true, Outcome: orchestrator.OutcomeSucceeded, PRNumber: 12}}
+	d.step()
+	if w, _ := d.planState().Item(open.ID); w.Phase != orchestrator.PhaseBlocked || w.Note == "" || len(d.launcher.asked) != 0 {
+		t.Fatalf("the attempt was not closed: %+v, asked %v", w, d.launcher.asked)
+	}
+	later := now.Add(time.Minute)
+	if err := r.approve(moveTo, open.ID, later); err != nil {
+		t.Fatalf("the approval the note asks for: %v", err)
+	}
+	d = r.daemon(moveTo, later, moveNewRun)
+	if d.step(); len(d.launcher.asked) != 1 {
+		t.Error("the new approval does not start the item")
+	}
+}
+
+// The ladder starts nothing for an item whose task another item is running.
+func TestTickLadderWaitsForATwinsRun(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, nil)
+	w.PlanTask = cg4PlanTask
+	for i := range its {
+		its[i].SpecDigest = orchestrator.SpecDigest(w)
+	}
+	for _, running := range []bool{false, true} {
+		items, intents := []orchestrator.WorkItem{w}, its
+		if running {
+			twin, it := o6OpenItem("twin", moveLiveRun, now, now)
+			twin.PlanTask = cg4PlanTask
+			items, intents = append(items, twin), append(intents[:len(intents):len(intents)], it)
+		}
+		h, l := ladderTick(t, stack(t, now, items, intents), now, moveNewRun)
+		h.reader.reports = []orchestrator.RunReport{{RunID: moveLiveRun, Started: true}}
+		l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
+		if h.step(); (len(l.launched) == 0) != running {
+			t.Errorf("twin running %v: the ladder launched %d", running, len(l.launched))
+		}
+	}
+}
+
+// An older release's command can write the plan's old node again: the item then
+// waits for the next update, and an empty node holds nothing.
+func TestTheOldQueuesPlanWrittenAgainAsksForAnUpdate(t *testing.T) {
+	now := o6Now()
+	for _, items := range [][]orchestrator.WorkItem{{workItemOf("demo-b")}, {}} {
+		r := newMoveRig(t)
+		r.claim(moveFrom, now, true)
+		r.put(moveFrom, orchestrator.PlanShard("demo"), items)
+		took, err := cg4Claim(t, rtdbClient(t, r.f), moveTo, clockAt(now)).TakeApproved(t.Context(), cg4Ref(t, moveTo), now.Add(time.Minute))
+		if stands := len(items) > 0; took == stands || stands != (err != nil && strings.Contains(err.Error(), "run fugaro update")) {
+			t.Errorf("%d items in the old node: %v (%v)", len(items), took, err)
+		}
 	}
 }
 
@@ -1019,6 +1193,49 @@ func TestTwoLiveRunsOfOneTaskAreNotRetried(t *testing.T) {
 		d.step()
 		if d.step(); len(d.launcher.asked) != 0 {
 			t.Errorf("sameID=%v: a retry started beside the live run", sameID)
+		}
+	}
+}
+
+// Neither of two live attempts turns out to have started: each is closed, and
+// the note does not claim that a person approved the item again.
+func TestTwoUnstartedAttemptsSayWhyTheyWereClosed(t *testing.T) {
+	now := o6Now()
+	r := newMoveRig(t)
+	theirs, mine, their, _ := taskItems(false, orchestrator.PhaseRunning, now.Add(-time.Hour), now.Add(-time.Hour))
+	mine.Phase, mine.RunID, mine.Attempts = orchestrator.PhaseRunning, moveNewRun, 1
+	my := orchestrator.Intent{ID: orchestrator.IntentID(mine.ID, 1), RunID: moveNewRun, SpecDigest: orchestrator.SpecDigest(mine), ApprovalAt: mine.Approved.At, At: mine.Approved.At}
+	r.claim(moveFrom, now, false)
+	r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{theirs}, their)
+	r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{mine}, my)
+	if _, err := r.move(rtdbClient(t, r.f), false); err != nil {
+		t.Fatal(err)
+	}
+	d := r.daemon(moveTo, now)
+	if d.step(); len(d.launcher.asked) != 0 {
+		t.Fatalf("started %v", d.launcher.asked)
+	}
+	for _, w := range d.planState().WorkItems {
+		if w.Phase != orchestrator.PhaseBlocked || !strings.Contains(w.Note, "taken off") || strings.Contains(w.Note, "a person approved") {
+			t.Errorf("%s is %s: %q", w.ID, w.Phase, w.Note)
+		}
+	}
+}
+
+// The run that ended the task may have left its item in any phase: a closed pull
+// request or a failed bump takes it out of review again.
+func TestASucceededRunHoldsItsTwinInAnyPhase(t *testing.T) {
+	now := o6Now()
+	for _, phase := range []orchestrator.Phase{orchestrator.PhaseFailed, orchestrator.PhaseBlocked} {
+		r := newMoveRig(t)
+		ran, waits, attempt, _ := taskItems(false, orchestrator.PhaseDone, now.Add(-time.Hour), now.Add(-2*time.Hour))
+		ran.Phase = phase
+		r.claim(moveTo, now.Add(-3*time.Hour), false)
+		r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{ran, waits}, attempt)
+		d := r.daemon(moveTo, now, moveNewRun)
+		d.step()
+		if w, _ := d.planState().Item(waits.ID); len(d.launcher.asked) != 0 || w.Phase != orchestrator.PhaseBlocked {
+			t.Errorf("beside a %s item whose run succeeded: started %v, item %s", phase, d.launcher.asked, w.Phase)
 		}
 	}
 }

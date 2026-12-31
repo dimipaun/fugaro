@@ -401,9 +401,16 @@ func warnRunningNotApproved(cmd *cobra.Command, s orchestrator.State, p orchestr
 			continue
 		}
 		for _, it := range op.PlanApprove.Items {
-			if w, ok := s.Item(it.ID); ok && orchestrator.Approvable(s, w) != nil {
-				ids = append(ids, it.ID)
+			w, ok := s.Item(it.ID)
+			var running *orchestrator.ItemRunningError
+			if !ok || !errors.As(orchestrator.Approvable(s, w), &running) {
+				continue
 			}
+			id := it.ID
+			if running.Twin != "" {
+				id += " (as " + running.Twin + ")"
+			}
+			ids = append(ids, id)
 		}
 	}
 	if len(ids) > 0 {
