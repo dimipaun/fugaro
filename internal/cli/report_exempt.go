@@ -301,6 +301,8 @@ var exemptAnswers = map[string]string{
 	"orchestrator compact":       "shrinks the state node by its own retention and prints one line naming what left and the bytes freed",
 	"orchestrator import":        "lands a plan's graph into the plan's node, or the one-time session dump into the state, and prints what it wrote and what the person is left to approve",
 	"orchestrator install":       "writes the login unit that runs the daemon, printing its own account by hand",
+	"orchestrator approve":       "approves the named items and prints what it approved, or lists what waits",
+	"orchestrator unapprove":     "takes back the approval of the named items, and prints one line each",
 	"orchestrator answer":        "closes one decision on the state, and prints the state it wrote",
 	"orchestrator patch":         "applies one typed patch document to the state, and prints the state it wrote",
 	"orchestrator run":           "runs the daemon in the foreground and streams its own log, which no step account fits",

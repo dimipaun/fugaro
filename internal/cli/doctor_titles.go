@@ -151,6 +151,7 @@ var doctorShorts = map[string]doctorShort{
 	"launch-route-grant":          {"the credentials service cannot start some job-shape jobs.", "run `fugaro update`"},
 	"launch-route-public":         {"a Cloud Run job can be started by allUsers or allAuthenticatedUsers, which is anyone.", ""},
 	"launch-route-unread":         {"some Cloud Run jobs' IAM could not be read, so who can start them is unknown.", ""},
+	"firebase-people":             {"a launcher or operator lacks a Firebase role, or the roles could not be read.", ""},
 	"batch-launcher-iam":          {"the launchers' Batch jobsEditor grant is not the one Fugaro writes, or could not be read.", ""},
 	"allow-list-uncovered":        {"the published policy does not admit a repository this machine's config names.", ""},
 	"bitbucket-project-unpinned":  {"a Bitbucket project entry has no pinned UUID, so a reused key would widen it.", ""},

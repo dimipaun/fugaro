@@ -143,12 +143,12 @@ type WorkItemOp struct {
 	// the second because only the daemon knows which runs it adopted (D2702).
 	External *string `json:"external,omitempty"`
 	Adopted  *bool   `json:"adopted,omitempty"`
-	// ClearApproval takes the standing approval off an item. It is the
-	// daemon's alone, and it is how a stop leaves an item no plan will start
-	// (stalledStop): an approval a stop left standing is one nextAttempt would
-	// launch the follow-up from. It never writes an approval — an approval
-	// comes from work_item_approve and nowhere else — and an item that carries
-	// none is unchanged by it.
+	// ClearApproval takes the standing approval off an item, for the daemon
+	// and for a person taking their own word back. It is how a stop leaves an
+	// item no plan will start (stalledStop): an approval a stop left standing
+	// is one nextAttempt would launch the follow-up from. It never writes an
+	// approval — an approval comes from work_item_approve and nowhere else —
+	// and an item that carries none is unchanged by it.
 	ClearApproval *bool      `json:"clear_approval,omitempty"`
 	Bump          *BumpState `json:"bump,omitempty"`
 }
@@ -458,9 +458,12 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		return fmt.Errorf("%w: a %s may not hold or release a work item, which is a person's or a session's", ErrActorNotAllowed, a.Class)
 	}
 	daemonOnly := op.Phase != nil || op.RunID != nil || op.SpentApprovalAt != nil || op.Attempts != nil ||
-		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.ClearApproval != nil || op.Bump != nil
+		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.Bump != nil
 	if daemonOnly && a.Class != Daemon {
-		return fmt.Errorf("%w: a %s may not write a work item's phase, run id, spent approval, attempts, intent, escalation, external id, adoption or clear-approval mark", ErrActorNotAllowed, a.Class)
+		return fmt.Errorf("%w: a %s may not write a work item's phase, run id, spent approval, attempts, intent, escalation, external id or adoption", ErrActorNotAllowed, a.Class)
+	}
+	if op.ClearApproval != nil && a.Class != Daemon && !mayActForAPerson(a.Class) {
+		return fmt.Errorf("%w: a %s may not take back an approval", ErrActorNotAllowed, a.Class)
 	}
 	i, exists := s.indexOf(op.ID)
 	w := WorkItem{ID: op.ID, Phase: PhaseQueued, DependsOn: []string{}}

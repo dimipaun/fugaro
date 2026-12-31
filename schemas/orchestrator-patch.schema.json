@@ -205,7 +205,7 @@
         },
         "clear_approval": {
           "type": "boolean",
-          "description": "Set by the daemon to take a standing approval off an item it has stopped: the stalled-pull-request step records a stop as a note and a question, and an item a plan could still start from (queued, failed, blocked) must not be started by that plan in the same cycle — with nothing left to approve an attempt, the plan finds no action (D3623). The daemon's alone to write. It never changes the digest: the approval's own record is what moves, and the item's spec is not touched."
+          "description": "Takes a standing approval off an item. A person or a session sets it to take the approval back (`fugaro orchestrator unapprove`), and the daemon to stop an item: the stalled-pull-request step records a stop as a note and a question, and an item a plan could still start from (queued, failed, blocked) must not be started by that plan in the same cycle — with nothing left to approve an attempt, the plan finds no action (D3623). The decision agent may not write it. It never changes the digest: the approval's own record is what moves, and the item's spec is not touched."
         },
         "hold": {
           "type": "boolean",

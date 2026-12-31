@@ -283,7 +283,10 @@ type RunRow struct {
 	// true only while now is still before it — a wait that has lapsed is not
 	// one this view claims, and a run that resumed clears the field.
 	WaitingUntil int64
-	Waiting      bool
+	// WaitingFor is what the run waits for when another run holds the account
+	// (budget.AccountHeldPrefix), "" for any other wait.
+	WaitingFor string
+	Waiting    bool
 
 	// Finished marks a row built from the runs bucket's result.json, not
 	// RTDB: the run's registry entry is already gone (design generic-tool
@@ -793,6 +796,9 @@ func runRow(slug, run string, e budget.AgentEntry, now time.Time) RunRow {
 	// before it could would otherwise read as waiting for ever.
 	if e.WaitingUntil > 0 {
 		r.WaitingUntil = e.WaitingUntil
+		if strings.HasPrefix(e.Action, budget.AccountHeldPrefix) {
+			r.WaitingFor = field(e.Action)
+		}
 		r.Waiting = now.Before(time.UnixMilli(e.WaitingUntil))
 	}
 	if e.Round > 0 {

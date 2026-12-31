@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"slices"
@@ -68,6 +69,11 @@ func finishedRuns(v View) []RunRow {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].StartedAt > out[j].StartedAt })
 	return out
+}
+
+// waitingText is what a waiting run waits for, and until when at the latest.
+func waitingText(r RunRow) string {
+	return cmp.Or(r.WaitingFor, "waiting for a credential") + ", expected resume " + stampText(r.WaitingUntil)
 }
 
 // plainFlags is a run's FLAGS cell: flags() plus the repository kill switch,
@@ -423,7 +429,7 @@ func flags(r RunRow, warn string) string {
 	// the one flag that says when it will (D152's "waiting, expected resume
 	// time").
 	if r.Waiting {
-		f = append(f, "waiting for a credential, expected resume "+stampText(r.WaitingUntil))
+		f = append(f, waitingText(r))
 	}
 	switch r.Health {
 	case HealthSilent:

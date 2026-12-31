@@ -190,6 +190,7 @@ func doctorStages(cmd *cobra.Command, in doctorStageInputs) []doctorStage {
 			return doctorRoutingTableChecks(ctx, cmd, lc, in.checkBitbucketToken)
 		}),
 		checks("workspace", "Installation", func(ctx context.Context) []doctorCheck { return doctorWorkspaceChecks(ctx, lc) }),
+		checks("firebase-people", "Installation", func(ctx context.Context) []doctorCheck { return doctorFirebasePeople(ctx, lc, crmSvc) }),
 		checks("run-index", "Installation", func(ctx context.Context) []doctorCheck { return doctorRunIndexChecks(ctx, lc) }),
 	}
 	if in.iamSvc != nil {

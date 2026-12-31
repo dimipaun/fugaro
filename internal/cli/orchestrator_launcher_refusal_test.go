@@ -135,7 +135,7 @@ func TestLauncherLeavesATransientTaskReadUnmarked(t *testing.T) {
 	if err := l.env.bucket.Close(); err != nil {
 		t.Fatal(err)
 	}
-	_, err := l.storedBrief(context.Background(), orchestrator.Spec{ItemID: "wi-1", Repo: "acme/app"}, "20261109-101500-abcd")
+	_, err := l.briefForAttempt(context.Background(), orchestrator.Spec{ItemID: "wi-1", Repo: "acme/app"}, "20261109-101500-abcd")
 	if err == nil || errors.As(err, new(*orchestrator.ItemRefused)) {
 		t.Errorf("a task read that failed: %v, want an unmarked error", err)
 	}

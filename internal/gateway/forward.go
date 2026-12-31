@@ -900,7 +900,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 		// (withRoute, upstreamRequest), so its answer is the provider's --
 		// read as the service's it would halt the run for an answer that is
 		// exactly what R6/D1634 keep on the runner path.
-		st, done, served, probes, a := s.serviceAnswer(w, resp, rt.provider == nil, rt.provider != nil && rt.provider.Served)
+		st, done, served, probes, a := s.serviceAnswer(w, resp, rt.provider == nil, rt.provider != nil && rt.provider.Served, p.model)
 		chain = a
 		if !unanswered {
 			*tier = served // "" when the answer carried none, which is a halt or a relayed error
@@ -2035,7 +2035,7 @@ func (s *Server) forwardFree(w http.ResponseWriter, r *http.Request, rt route) {
 		// answer is not asked for a tier -- but a refusal is the service's
 		// own answer here too, and is acted on rather than copied to the
 		// agent (D143). A model answer passed through.
-		if _, done, _, _, _ := s.serviceAnswer(w, resp, false, false); done {
+		if _, done, _, _, _ := s.serviceAnswer(w, resp, false, false, ""); done {
 			return
 		}
 	}

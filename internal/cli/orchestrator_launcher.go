@@ -846,8 +846,7 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	// text nobody read. It is here and not inside prepare because a refusal
 	// must cost nothing of the launch — no plan resolution, no gate, no task.
 	//
-	// A run that already holds a stored task is a different matter, and
-	// briefForAttempt is what tells the two apart.
+	// A run that already went is told apart by briefForAttempt.
 	brief, err := l.briefForAttempt(ctx, spec, runID)
 	if errors.Is(err, errRunLaunched) {
 		return runID, nil
@@ -943,83 +942,63 @@ func tagLaunchError(err error) error {
 	return err
 }
 
-// errRunLaunched is a run that already went and whose task can no longer be read.
+// errRunLaunched is a run that already went: there is nothing to start.
 var errRunLaunched = errors.New("the run already launched")
 
-// briefForAttempt is the brief this launch uses: the one the run already
-// holds, where it holds one, and the brief built for this attempt otherwise
-// (briefFor).
+// briefForAttempt is the brief this launch uses, always built from the approved
+// item (briefFor).
 //
-// The two differ for one case, and it is the case a crash leaves: an attempt
-// whose task was stored and whose start did not happen is re-issued by the next
-// tick under the same run id (D1231), and what the runner of that run reads is
-// the stored task. So the stored brief is the run's own text, and rebuilding it
-// is both unnecessary and unsafe for an item that came from an issue — the
-// ticket is read again, and a body edited at the forge since the launch would
-// take the requeue path (requeueBodyChanged): the attempt the running launch
-// holds is closed as one nothing ran under, the item is requeued and
-// unapproved, a fact says nothing was launched, and the next approval starts a
-// second run over an execution that is already going. Nothing of that can be
-// true of a run whose task is the one it was briefed with, and the ticket the
-// stored brief carries is the text that was checked against the item's hash
-// when it was built — which is the check this launch owes, already made.
+// A crash between storing the task and starting the run leaves a stored task,
+// and the next tick launches again under the same run id (D1231). The runs
+// bucket is not the approver's, so its text is only ever compared: a run that
+// has not started starts on what the item was approved with, or not at all.
 //
-// createTask is what holds the two together: a re-issue whose resolved task
-// differs from the stored one is refused, so a brief built from a ticket read
-// again is a brief that can only ever be refused — the attempt failing under
-// its own run id every tick.
+// Whether the run already went is asked first. An issue edited since would
+// otherwise be requeued under a live run (requeueBodyChanged), and refusing the
+// item would abandon the attempt under it.
 func (l *orchestratorLauncher) briefForAttempt(ctx context.Context, spec orchestrator.Spec, runID string) (string, error) {
-	stored, err := l.storedBrief(ctx, spec, runID)
-	if err != nil {
-		return "", err
-	}
-	if stored != "" {
-		return stored, nil
-	}
-	return l.briefFor(ctx, spec)
-}
-
-// storedBrief is the brief the run recorded as runID was started with, or ""
-// where that run holds no stored task.
-//
-// It reads the task the launch path itself writes (runstore.Store.ReadTask,
-// under the slug the launch resolves and under the checkoutless context the
-// whole launch runs in), and an absent one is an answer and not an error:
-// every launch that has not reached its task store yet is this answer. Anything
-// else the bucket says — an answer that is not a task, a bucket that could not
-// be read — is an error, because a launch that could not tell whether its run
-// is the one already briefed is one that must not guess.
-//
-// The task's own text is the brief, and it is read for nothing else: the rest
-// of it is re-resolved by prepare, which keeps the stored task's own copy where
-// the two differ (createTask).
-func (l *orchestratorLauncher) storedBrief(ctx context.Context, spec orchestrator.Spec, runID string) (string, error) {
 	slug, err := l.env.repoSlug(spec.Repo, checkoutOf(ctx, spec.Repo))
 	if err != nil {
 		return "", err
 	}
 	s := runstore.Open(l.env.bucket.Bucket, slug, runID)
-	ts, err := s.ReadTask(ctx)
-	if err == nil && spec.BriefSHA256 != "" && spec.External == "" && briefSHA256(ts.Task) != spec.BriefSHA256 {
-		err = fmt.Errorf("%w: the stored task is not the text the item was approved with", runstore.ErrCorrupt)
+	ts, taskErr := s.ReadTask(ctx)
+	if errors.Is(taskErr, runstore.ErrNotFound) {
+		return l.briefFor(ctx, spec)
 	}
-	switch {
-	case errors.Is(err, runstore.ErrNotFound):
-		return "", nil
-	case errors.Is(err, runstore.ErrCorrupt):
-		// Refusing the item abandons the attempt, which would orphan a run that went.
-		prior, lerr := existingLaunch(ctx, l.env, s, &task.Spec{RunID: runID, PlanTask: spec.PlanTask})
-		if lerr != nil {
-			return "", lerr
-		}
-		if prior != nil {
-			return "", errRunLaunched
-		}
-		return "", &orchestrator.ItemRefused{Err: userErr("%v", err)}
-	case err != nil:
-		return "", remote(err)
+	if taskErr != nil && !errors.Is(taskErr, runstore.ErrCorrupt) {
+		return "", remote(taskErr)
 	}
-	return ts.Task, nil
+	prior, err := existingLaunch(ctx, l.env, s, &task.Spec{RunID: runID, PlanTask: spec.PlanTask})
+	if err != nil {
+		return "", err
+	}
+	if prior != nil {
+		return "", errRunLaunched
+	}
+	if taskErr != nil {
+		return "", &orchestrator.ItemRefused{Err: userErr("%v", taskErr)}
+	}
+	// Building either brief can requeue or block the item by itself, so a launch
+	// that may still be going is asked about first, launch record or not.
+	if spec.External != "" || spec.BriefSHA256 != "" {
+		if starting, err := startedOrStarting(ctx, l.env, s); err != nil {
+			return "", err
+		} else if starting {
+			return "", &orchestrator.LaunchHeld{By: "an earlier launch of it", Err: fmt.Errorf("run %s is still being started: the next cycle looks again", runID), CycleGoesOn: true}
+		}
+		if err := heldByClaimedLaunch(ctx, l.env, s, runID); err != nil {
+			return "", err
+		}
+	}
+	brief, err := l.briefFor(ctx, spec)
+	if err != nil {
+		return "", err
+	}
+	if ts.Task != brief {
+		return "", &orchestrator.ItemRefused{Err: userErr("run %s: its stored task is not the text the item was approved with", runID)}
+	}
+	return brief, nil
 }
 
 // launchTitle is an item's title cut to what a task holds: an item keeps more
