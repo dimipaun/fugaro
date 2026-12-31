@@ -38,3 +38,40 @@ func TestCoverStateBucketGrant(t *testing.T) {
 		}
 	}
 }
+
+// An update's cover names the state bucket and no members: it covers the delete
+// of the module's own grant, as the state stores it, and no other change there.
+func TestCoverStateBucketGrantDelete(t *testing.T) {
+	const state, person, addr = "fugaro-tfstate-proj-1", "user:op@example.com", "module.installation.google_storage_bucket_iam_member."
+	c := Cover{Projects: []string{"proj-1"}, Listed: []string{person}, Buckets: []string{"fugaro-runs-proj-1"}, StateBucket: state}
+	for _, tc := range []struct {
+		name, addr, bucket, member, role string
+		acts                             []string
+		cond                             any
+		ok                               bool
+	}{
+		{"the grant", `state["` + person + `"]`, "b/" + state, person, "roles/storage.objectAdmin", []string{"delete"}, nil, true},
+		{"the member in IAM's case", `state["` + person + `"]`, "b/" + state, "user:Op@Example.com", "roles/storage.objectAdmin", []string{"delete"}, nil, true},
+		{"another state bucket", `state["` + person + `"]`, "b/fugaro-tfstate-proj-2", person, "roles/storage.objectAdmin", []string{"delete"}, nil, false},
+		{"b/ twice", `state["` + person + `"]`, "b/b/" + state, person, "roles/storage.objectAdmin", []string{"delete"}, nil, false},
+		{"another role", `state["` + person + `"]`, "b/" + state, person, "roles/storage.objectViewer", []string{"delete"}, nil, false},
+		{"another address", `runs["` + person + `"]`, "b/" + state, person, "roles/storage.objectAdmin", []string{"delete"}, nil, false},
+		{"another person's address", `state["user:else@example.com"]`, "b/" + state, person, "roles/storage.objectAdmin", []string{"delete"}, nil, false},
+		{"a condition", `state["` + person + `"]`, "b/" + state, person, "roles/storage.objectAdmin", []string{"delete"}, []any{map[string]any{"title": "t", "expression": "true"}}, false},
+		{"a create", `state["` + person + `"]`, state, person, "roles/storage.objectAdmin", []string{"create"}, nil, false},
+		{"a replace", `state["` + person + `"]`, state, person, "roles/storage.objectAdmin", []string{"delete", "create"}, nil, false},
+		{"a replace, create first", `state["` + person + `"]`, state, person, "roles/storage.objectAdmin", []string{"create", "delete"}, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			side := map[string]any{"bucket": tc.bucket, "member": tc.member, "role": tc.role, "condition": tc.cond}
+			ch := Change{Actions: tc.acts, Before: side, After: side}
+			if len(tc.acts) == 1 && tc.acts[0] == "delete" {
+				ch.After = nil
+			}
+			out, _ := c.NotCoveredSplit(&Plan{ResourceChanges: []ResourceChange{{Address: addr + tc.addr, Type: "google_storage_bucket_iam_member", Change: ch}}}, nil)
+			if (len(out) == 0) != tc.ok {
+				t.Errorf("refusals %q, want none = %v", out, tc.ok)
+			}
+		})
+	}
+}

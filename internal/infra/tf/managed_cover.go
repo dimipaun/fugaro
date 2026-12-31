@@ -566,9 +566,9 @@ func managedActions(acts []string) bool {
 // its name, its type, the account it is on — rather than reading the empty
 // after a delete has.
 //
-// For a plain delete the view also names a grant's bucket or registry as the
-// rules do (shortStoredName). A replace keeps the stored text, so its old half
-// is read exactly.
+// For a plain delete the view also names what a grant is on as the rules do
+// (shortStoredName). A replace keeps the stored text, so its old half is read
+// exactly.
 func (c Cover) removed(rc ResourceChange) ResourceChange {
 	rc.Change.After = rc.Change.Before
 	if slices.Equal(rc.Change.Actions, []string{"delete"}) {
@@ -584,22 +584,31 @@ func (c Cover) removed(rc ResourceChange) ResourceChange {
 	return rc
 }
 
-// shortStoredName is the attribute naming what a removed bucket or registry
-// grant is on, and the name its stored form stands for: the provider's read
-// writes b/<bucket> and projects/<p>/locations/<l>/repositories/<r> into the
-// state. "" for any other type or text, and for a registry outside this run's
-// projects and region: the rules then read the text as it is and refuse it.
+// shortStoredName is the attribute naming what a removed grant is on, and the
+// name its stored form stands for: the provider's read writes b/<bucket>, and
+// projects/<p>/... for a registry, a secret and a job, into the state. "" for
+// any other type or text, and for a path outside this run's projects and
+// region: the rules then read the text as it is and refuse it.
 func (c Cover) shortStoredName(rc ResourceChange) (attr, name string) {
+	var kind string
 	switch rc.Type {
 	case "google_storage_bucket_iam_member":
 		if b, ok := strings.CutPrefix(str(rc.Change.Before["bucket"]), "b/"); ok {
 			return "bucket", b
 		}
+		return "", ""
 	case "google_artifact_registry_repository_iam_member":
-		for _, p := range c.Projects {
-			if r, ok := strings.CutPrefix(str(rc.Change.Before["repository"]), "projects/"+p+"/locations/"+c.Region+"/repositories/"); ok {
-				return "repository", r
-			}
+		attr, kind = "repository", "/locations/"+c.Region+"/repositories/"
+	case "google_cloud_run_v2_job_iam_member":
+		attr, kind = "name", "/locations/"+c.Region+"/jobs/"
+	case "google_secret_manager_secret_iam_member":
+		attr, kind = "secret_id", "/secrets/"
+	default:
+		return "", ""
+	}
+	for _, p := range c.Projects {
+		if n, ok := strings.CutPrefix(str(rc.Change.Before[attr]), "projects/"+p+kind); ok {
+			return attr, n
 		}
 	}
 	return "", ""

@@ -1695,7 +1695,7 @@ func withInstance(rc ResourceChange) ResourceChange {
 // resource in before, null in after, and no after_unknown. It is what the
 // removed half of a delete or a replace is read from.
 //
-// The bucket or registry of a grant is in the form the provider's read stores.
+// What a grant is on is in the form the provider's read stores (storedName).
 //
 // The view carries an id, because terraform's state does: every resource of
 // Google's provider has one, and it is what the owner's delete list binds an
@@ -1707,11 +1707,8 @@ func destroyed(rc ResourceChange) ResourceChange {
 	for k, v := range rc.Change.After {
 		before[k] = v
 	}
-	switch rc.Type {
-	case "google_storage_bucket_iam_member":
-		before["bucket"] = "b/" + str(before["bucket"])
-	case "google_artifact_registry_repository_iam_member":
-		before["repository"] = "projects/proj-1/locations/us-east5/repositories/" + str(before["repository"])
+	if attr, prefix := storedName(rc.Type); attr != "" {
+		before[attr] = prefix + str(before[attr])
 	}
 	rc.Change.Actions = []string{"delete"}
 	rc.Change.Before = before

@@ -12,7 +12,11 @@ func TestCoversReadTheStoredNameOfADeletedGrant(t *testing.T) {
 	const (
 		bucketGrant   = "google_storage_bucket_iam_member"
 		registryGrant = "google_artifact_registry_repository_iam_member"
+		secretGrant   = "google_secret_manager_secret_iam_member"
+		jobGrant      = "google_cloud_run_v2_job_iam_member"
 		registry      = "projects/proj-1/locations/us-east5/repositories/"
+		secret        = "projects/proj-1/secrets/"
+		job           = "projects/proj-1/locations/us-east5/jobs/"
 	)
 	integrity := map[string]func(ResourceChange) []string{
 		"installation": func(rc ResourceChange) []string {
@@ -28,9 +32,10 @@ func TestCoversReadTheStoredNameOfADeletedGrant(t *testing.T) {
 	}
 	names := map[string]map[string]string{
 		"installation": {bucketGrant: "fugaro-runs-proj-1", registryGrant: "fugaro-shared"},
-		"managed":      {bucketGrant: ManagedPrefix + "bucket", registryGrant: ManagedPrefix + "repo"},
+		"managed": {bucketGrant: ManagedPrefix + "bucket", registryGrant: ManagedPrefix + "repo",
+			secretGrant: ManagedPrefix + "token", jobGrant: ManagedPrefix + "job"},
 	}
-	attrs := map[string]string{bucketGrant: "bucket", registryGrant: "repository"}
+	attrs := map[string]string{bucketGrant: "bucket", registryGrant: "repository", secretGrant: "secret_id", jobGrant: "name"}
 	for cover, refusals := range integrity {
 		for _, tc := range []struct {
 			name, typ, before, after string // NAME is the cover's own name for the type
@@ -55,8 +60,23 @@ func TestCoversReadTheStoredNameOfADeletedGrant(t *testing.T) {
 			{"the path and no registry", registryGrant, registry, "", []string{"delete"}, false},
 			{"the path on a create", registryGrant, "", registry + "NAME", []string{"create"}, false},
 			{"the path on a replace", registryGrant, registry + "NAME", registry + "NAME", []string{"delete", "create"}, false},
+			{"the secret", secretGrant, secret + "NAME", "", []string{"delete"}, true},
+			{"another project's secret", secretGrant, "projects/other-1/secrets/NAME", "", []string{"delete"}, false},
+			{"a secret outside the prefix", secretGrant, secret + "other", "", []string{"delete"}, false},
+			{"a secret's version", secretGrant, secret + "NAME/versions/1", "", []string{"delete"}, false},
+			{"a secret's path on a create", secretGrant, "", secret + "NAME", []string{"create"}, false},
+			{"a secret's path on a replace", secretGrant, secret + "NAME", secret + "NAME", []string{"delete", "create"}, false},
+			{"the job", jobGrant, job + "NAME", "", []string{"delete"}, true},
+			{"another project's job", jobGrant, "projects/other-1/locations/us-east5/jobs/NAME", "", []string{"delete"}, false},
+			{"another region's job", jobGrant, "projects/proj-1/locations/europe-west1/jobs/NAME", "", []string{"delete"}, false},
+			{"a job outside the prefix", jobGrant, job + "other", "", []string{"delete"}, false},
+			{"a job's path on a create", jobGrant, "", job + "NAME", []string{"create"}, false},
+			{"a job's path on a replace", jobGrant, job + "NAME", job + "NAME", []string{"delete", "create"}, false},
 			{"b/ on an object", "google_storage_bucket_object", "b/NAME", "", []string{"delete"}, false},
 		} {
+			if cover == "installation" && (tc.typ == secretGrant || tc.typ == jobGrant) {
+				continue // that cover refuses no secret or job by its name
+			}
 			t.Run(cover+", "+tc.name, func(t *testing.T) {
 				attr, name := attrs[tc.typ], names[cover][tc.typ]
 				if attr == "" {
@@ -80,5 +100,61 @@ func TestCoversReadTheStoredNameOfADeletedGrant(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// storedName is the attribute a grant type's read rewrites and the prefix it
+// puts before the name, "" for a type stored as it is configured.
+func storedName(typ string) (attr, prefix string) {
+	switch typ {
+	case "google_storage_bucket_iam_member":
+		return "bucket", "b/"
+	case "google_artifact_registry_repository_iam_member":
+		return "repository", "projects/proj-1/locations/us-east5/repositories/"
+	case "google_secret_manager_secret_iam_member":
+		return "secret_id", "projects/proj-1/secrets/"
+	case "google_cloud_run_v2_job_iam_member":
+		return "name", "projects/proj-1/locations/us-east5/jobs/"
+	case "google_cloud_run_v2_service_iam_member":
+		return "name", "projects/proj-1/locations/us-east5/services/"
+	case "google_logging_log_view_iam_member":
+		return "name", "projects/proj-1/locations/global/buckets/fugaro-runs/views/"
+	}
+	return "", ""
+}
+
+// An update refuses no plain delete of a grant type the modules declare because
+// of the form the state stores it in.
+func TestCoverAdmitsTheStoredDeleteOfEveryGrantType(t *testing.T) {
+	on := map[string]map[string]any{
+		"google_artifact_registry_repository_iam_member": {"repository": "fugaro-shared", "project": "proj-1"},
+		"google_cloud_run_v2_job_iam_member":             {"name": "fugaro-history", "project": "proj-1"},
+		"google_cloud_run_v2_service_iam_member":         {"name": "fugaro-credentials", "project": "proj-1"},
+		"google_kms_crypto_key_iam_member":               {"crypto_key_id": mailboxCryptoKeyPath("proj-1", "us-east5")},
+		"google_logging_log_view_iam_member":             {"name": "runs", "parent": "projects/proj-1", "bucket": "fugaro-runs"},
+		"google_project_iam_member":                      {"project": "proj-1"},
+		"google_secret_manager_secret_iam_member":        {"secret_id": "fugaro-token", "project": "proj-1"},
+		"google_service_account_iam_member":              {"service_account_id": deployerAccountName("proj-1")},
+		"google_storage_bucket_iam_member":               {"bucket": "fugaro-runs-proj-1"},
+	}
+	for typ := range allowedTypes {
+		if !strings.HasSuffix(typ, "_iam_member") {
+			continue
+		}
+		t.Run(typ, func(t *testing.T) {
+			before := maps.Clone(on[typ])
+			if before == nil {
+				t.Fatal("no fixture for this grant type")
+			}
+			if attr, prefix := storedName(typ); attr != "" {
+				before[attr] = prefix + str(before[attr])
+			}
+			before["member"], before["role"] = "user:gone@example.com", "roles/viewer"
+			out, _ := testCover.NotCoveredSplit(&Plan{ResourceChanges: []ResourceChange{{Address: "module.installation." + typ + ".x", Type: typ,
+				Change: Change{Actions: []string{"delete"}, Before: before}}}}, nil)
+			if len(out) != 0 {
+				t.Errorf("refused: %q", out)
+			}
+		})
 	}
 }

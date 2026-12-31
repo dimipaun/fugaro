@@ -151,8 +151,9 @@ func TestSetupAnswersCurrencyIsNeverReplaced(t *testing.T) {
 	}
 }
 
-// Only a first run's review covers the operators' grant on the state bucket.
-func TestCoverNamesTheStateBucketOnAFirstRunOnly(t *testing.T) {
+// Only a first run's review covers the operators' grant on the state bucket: an
+// update's names the bucket, for a delete, and nobody to grant it to.
+func TestCoverNamesTheStateMembersOnAFirstRunOnly(t *testing.T) {
 	r := newInitRig(t)
 	e := freshEngine(t, r, &initOptions{})
 	e.spec.StateBucket, e.spec.Operators = initStateBucket, []string{"user:op@example.com"}
@@ -161,7 +162,7 @@ func TestCoverNamesTheStateBucketOnAFirstRunOnly(t *testing.T) {
 		t.Errorf("a first run covers %q for %v", c.StateBucket, c.StateMembers)
 	}
 	e.old = []byte("name: aurora\n")
-	if c := e.cover(); c.StateBucket != "" || len(c.StateMembers) != 0 {
+	if c := e.cover(); c.StateBucket != initStateBucket || len(c.StateMembers) != 0 {
 		t.Errorf("an update covers %q for %v", c.StateBucket, c.StateMembers)
 	}
 }
