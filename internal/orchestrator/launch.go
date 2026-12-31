@@ -740,11 +740,70 @@ func (d Starter) claim(ctx context.Context, s State, itemID string) error {
 	if !ok {
 		return fmt.Errorf("%w: the state holds no item %q, so no claim of it can be taken", ErrInvalid, safetext.OneLine(itemID))
 	}
+	if err := heldByTwin(s, w); err != nil {
+		return err
+	}
 	return takeClaim(ctx, d.Claims, s.AgentID, w)
 }
 
+// twinRunning is another item of w's plan task that has a run going: a queue may
+// hold a launch's own item beside the plan's, or two after a move. They share one
+// claim, so it cannot tell them apart.
+func twinRunning(s State, w WorkItem) (WorkItem, bool) {
+	for _, o := range s.WorkItems {
+		if o.ID == w.ID || !samePlanTask(o.PlanTask, w.PlanTask) {
+			continue
+		}
+		if _, open := openIntentOf(s, o.ID); open || o.Phase == PhaseRunning {
+			return o, true
+		}
+	}
+	return WorkItem{}, false
+}
+
+// What holds an item whose task another item, or the old queue, has run.
+const (
+	twinHold   = "a run of the same task"
+	finishHold = "an approval older than the task's finish"
+)
+
+// heldByTwin refuses a run of w beside its twin's, and one approved before a twin
+// that has finished the task was started: no approval lands while a twin runs
+// (Approvable). The claim says the latter too, but only from the cycle's end on.
+func heldByTwin(s State, w WorkItem) error {
+	if twin, ok := twinRunning(s, w); ok {
+		return &LaunchHeld{By: twinHold, CycleGoesOn: true,
+			Err: fmt.Errorf("%q waits: %q is running the same task (%w)", safetext.OneLine(w.ID), safetext.OneLine(twin.ID), ErrItemClaimed)}
+	}
+	at, ok := ladderCoveredAt(w)
+	if !ok || w.Phase == PhaseReview {
+		return nil
+	}
+	for _, o := range s.WorkItems {
+		if o.ID == w.ID || o.Phase != PhaseDone || !samePlanTask(o.PlanTask, w.PlanTask) {
+			continue
+		}
+		if it, ok := newestAttempt(s, o.ID); ok && at.Before(it.At) {
+			return finishedSince(w.ID)
+		}
+	}
+	return nil
+}
+
+// finishedSince holds an item whose plan task finished after its approval.
+func finishedSince(item string) error {
+	return &LaunchHeld{By: finishHold, CycleGoesOn: true,
+		Err: fmt.Errorf("the task of %q finished after its approval: approve it again to run it once more (%w)", safetext.OneLine(item), ErrItemClaimed)}
+}
+
 func takeClaim(ctx context.Context, claims ClaimGuard, agentID string, w WorkItem) error {
-	taken, err := claims.Take(ctx, ClaimRef(agentID, w))
+	ref := ClaimRef(agentID, w)
+	take := claims.Take
+	// An item in review goes on with its own pull request, not with a new run.
+	if at, ok := ladderCoveredAt(w); ok && w.Phase != PhaseReview {
+		take = func(ctx context.Context, ref ItemRef) (bool, error) { return claims.TakeApproved(ctx, ref, at) }
+	}
+	taken, err := take(ctx, ref)
 	if err != nil {
 		return err
 	}

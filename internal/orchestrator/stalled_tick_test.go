@@ -100,6 +100,11 @@ type heldElsewhere struct{ err error }
 func (h heldElsewhere) Take(context.Context, orchestrator.ItemRef) (bool, error) {
 	return false, h.err
 }
+
+func (c heldElsewhere) TakeApproved(ctx context.Context, ref orchestrator.ItemRef, _ time.Time) (bool, error) {
+	return c.Take(ctx, ref)
+}
+
 func (heldElsewhere) Refresh(context.Context, []orchestrator.Held) error { return nil }
 
 // stalledShipped is a reading of one pull request whose last attempt left the

@@ -20,7 +20,8 @@
 // in a state write.
 //
 // **A claim is held until its item is finished, and never taken over**, but for
-// the shared backlog's (sharedBacklog) and a queue's move (MoveQueue). The node
+// the shared backlog's (sharedBacklog), a queue's move (MoveQueue) and a finished
+// one that move left behind (TakeApproved). The node
 // names the holder and the server time it took that claim at or last re-stamped
 // it at, and a node naming another orchestrator is that orchestrator's item:
 // nothing here reads a lease, applies a grace or takes a standing claim away
@@ -151,6 +152,9 @@ type ClaimGuard interface {
 	// Take takes the claim of ref for this orchestrator, or answers false when
 	// another orchestrator holds it.
 	Take(ctx context.Context, ref ItemRef) (bool, error)
+	// TakeApproved is Take for a run an approval of approvedAt starts: a plan
+	// task that finished runs again only on a later approval.
+	TakeApproved(ctx context.Context, ref ItemRef, approvedAt time.Time) (bool, error)
 	// Refresh re-stamps the claims of the items the caller's own nodes carry,
 	// records the finish on the plan tasks among them whose item has finished
 	// and releases the work items among them (Held, HeldClaims).
@@ -208,7 +212,8 @@ func NewClaim(db CAS, agentID string, now ServerNow) (*Claim, error) {
 // A node marked finished is answered the same way as one that is not: its holder
 // takes it again (an item put back to work is that orchestrator's own), and
 // nobody else does — a plan task finished by another orchestrator is work that is
-// done, not an item that has come free.
+// done, not an item that has come free. A launch asks TakeApproved, which also
+// holds the approval against the finish.
 func (c *Claim) Take(ctx context.Context, ref ItemRef) (bool, error) {
 	path, err := ClaimPath(ref)
 	if err != nil {
@@ -243,6 +248,54 @@ func (c *Claim) Take(ctx context.Context, ref ItemRef) (bool, error) {
 		last = err
 	}
 	return false, fmt.Errorf("%w: %d claims, each refused by a moved ETag: %w", ErrClaimContention, claimAttempts, last)
+}
+
+// TakeApproved is Take, but a finished plan task is refused to an approval older
+// than its claim's stamp. A later one also takes the finished claim that a move
+// left with the project's old queue, or no queue could start the task again
+// (MoveQueue): that queue's node of the plan is gone, so nothing works it there.
+func (c *Claim) TakeApproved(ctx context.Context, ref ItemRef, approvedAt time.Time) (bool, error) {
+	if !isPlanTask(ref.Item) {
+		return c.Take(ctx, ref)
+	}
+	path, err := ClaimPath(ref)
+	if err != nil {
+		return false, err
+	}
+	etag, doc, found, err := c.read(ctx, path)
+	if err != nil {
+		return false, err
+	}
+	old := projectOf(c.agentID)
+	if !found || !doc.Finished || doc.Holder != c.agentID && doc.Holder != old {
+		return c.Take(ctx, ref)
+	}
+	if doc.Holder != c.agentID {
+		node, err := shardPath(old, LaunchShard(ref.Item))
+		if err != nil {
+			return false, err
+		}
+		var raw json.RawMessage
+		if _, stands, err := c.db.GetETag(ctx, node, &raw); err != nil || stands {
+			return false, err
+		}
+	}
+	if approvedAt.Before(doc.At) {
+		return false, finishedSince(ref.Item)
+	}
+	if doc.Holder != c.agentID {
+		at, err := c.stamped()
+		if err != nil {
+			return false, err
+		}
+		if err := c.db.PutIfMatch(ctx, path, etag, claimDoc{Holder: c.agentID, At: at}); err != nil {
+			if errors.Is(err, rtdb.ErrPrecondition) {
+				return false, nil
+			}
+			return false, err
+		}
+	}
+	return c.Take(ctx, ref)
 }
 
 // leftOldQueue refuses an item the project's one queue of before #7364 still

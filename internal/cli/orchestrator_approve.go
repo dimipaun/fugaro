@@ -324,6 +324,9 @@ func listApprovals(cmd *cobra.Command, o *orchestratorPatchOptions) error {
 			if theirs {
 				fmt.Fprintf(&text, "  approved by %s, whose daemon does not work this queue\n", safetext.Field(w.Approved.By))
 			}
+			if w.Phase == orchestrator.PhaseBlocked && w.Note != "" {
+				fmt.Fprintf(&text, "  blocked: %s\n", safetext.OneLine(w.Note))
+			}
 			fmt.Fprintf(&text, "  %s\n", o.approveCommand(o.name, n.Name, w.ID))
 		}
 	}
@@ -359,7 +362,7 @@ func previewApproval(cmd *cobra.Command, o *orchestratorPatchOptions, ids []stri
 		return err
 	}
 	for _, w := range items {
-		if err := orchestrator.Approvable(w); err != nil {
+		if err := orchestrator.Approvable(s, w); err != nil {
 			return userErr("%v: nothing was written", err)
 		}
 	}

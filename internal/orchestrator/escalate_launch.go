@@ -362,6 +362,10 @@ func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]time
 		// moves the head that run is working on.
 		return none, false, nil
 	}
+	if err := heldByTwin(c.state, w); err != nil {
+		c.note(w.ID, err)
+		return none, false, nil
+	}
 	if ladderTransitions(w) >= MaxEscalationTransitions {
 		// The bound the validator puts on a ledger, which the ladder itself
 		// cannot reach (it spends at most six). A ledger this long was written

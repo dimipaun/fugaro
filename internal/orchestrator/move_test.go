@@ -708,3 +708,317 @@ func TestMoveQueueKeepsARunningItemsApproval(t *testing.T) {
 		t.Errorf("the item arrived as %+v", w)
 	}
 }
+
+// daemon is the orchestrator id's own cycle over its nodes as they stand.
+func (r moveRig) daemon(id string, now time.Time, runs ...string) *cg4Orchestrator {
+	r.t.Helper()
+	o := &cg4Orchestrator{t: r.t, launcher: &o6Launcher{}, mint: &o6Mint{t: r.t, runs: runs}, reader: &tickReader{}, plan: r.node(id, orchestrator.PlanShard("demo"))}
+	o.tick = &orchestrator.Tick{
+		Store: r.node(id, orchestrator.ShardState), Nodes: []orchestrator.Store{o.plan}, Runs: o.reader, Launcher: o.launcher,
+		Mint: o.mint.mint, Caps: o6Caps(), Claims: cg4Claim(r.t, rtdbClient(r.t, r.f), id, clockAt(now)), Now: clockAt(now), Notifier: &tickSink{},
+	}
+	return o
+}
+
+// claim is id's claim of the plan task, last stamped at at.
+func (r moveRig) claim(id string, at time.Time, finished bool) {
+	r.t.Helper()
+	c := cg4Claim(r.t, rtdbClient(r.t, r.f), id, clockAt(at))
+	if ok, err := c.Take(r.t.Context(), cg4Ref(r.t, id)); err != nil || !ok {
+		r.t.Fatalf("the fixture's claim: %v (%v)", ok, err)
+	}
+	if err := c.Refresh(r.t.Context(), []orchestrator.Held{{Ref: cg4Ref(r.t, id), Finished: finished}}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// approve is a person's approval of one item of id's plan.
+func (r moveRig) approve(id, item string, at time.Time) error {
+	r.t.Helper()
+	n := r.node(id, orchestrator.PlanShard("demo"))
+	s, etag, err := n.Load(r.t.Context())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	w, ok := s.Item(item)
+	if !ok {
+		r.t.Fatalf("no item %s", item)
+	}
+	next, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{{
+		Op: orchestrator.OpWorkItemApprove, Approve: &orchestrator.ApproveOp{ID: item, SpecDigest: orchestrator.SpecDigest(w)},
+	}}}, orchestrator.Actor{Class: orchestrator.Session, Name: "owner", Now: at})
+	if err != nil {
+		return err
+	}
+	return n.Save(r.t.Context(), next, etag)
+}
+
+const (
+	moveLiveRun = "20261107-100000-aaaa"
+	moveNewRun  = "20261107-130000-bbbb"
+)
+
+// taskItems is one plan task as both queues hold it: the old queue's item with
+// an attempt, and the target's own, approved at own. sameID gives both one id, the
+// target's having failed once by hand before that approval.
+func taskItems(sameID bool, phase orchestrator.Phase, started, own time.Time) (theirs, mine orchestrator.WorkItem, their orchestrator.Intent, my []orchestrator.Intent) {
+	theirs, their = o6OpenItem("demo-a", moveLiveRun, started, started)
+	theirs.PlanTask = cg4PlanTask
+	theirs = o6ApprovedBy(theirs, started)
+	their.SpecDigest = orchestrator.SpecDigest(theirs)
+	switch theirs.Phase = phase; phase {
+	case orchestrator.PhaseDone:
+		theirs.Approved, their.Outcome = nil, orchestrator.OutcomeSucceeded
+	case orchestrator.PhaseFailed:
+		their.Outcome = orchestrator.OutcomeFailed
+	}
+	mine = workItemOf("my-a")
+	if sameID {
+		var failed orchestrator.Intent
+		mine, failed = o6FailedItem("demo-a", started.Add(-2*time.Hour), started.Add(-2*time.Hour))
+		my = []orchestrator.Intent{failed}
+	}
+	mine.PlanTask = cg4PlanTask
+	mine = o6ApprovedBy(mine, own)
+	for i := range my {
+		my[i].SpecDigest = orchestrator.SpecDigest(mine)
+	}
+	return theirs, mine, their, my
+}
+
+// The target's own approved item of a task does not start beside the run the old
+// queue has going, nor on that approval once the run finished it; a person's
+// next approval starts it (#7596).
+func TestAMovedLiveRunIsNotDoubled(t *testing.T) {
+	now := o6Now()
+	for _, sameID := range []bool{false, true} {
+		for _, own := range []time.Duration{-3 * time.Hour, -time.Minute} {
+			for _, cutOff := range []bool{false, true} {
+				t.Run(fmt.Sprintf("sameID=%v own=%v cutOff=%v", sameID, own, cutOff), func(t *testing.T) {
+					r := newMoveRig(t)
+					theirs, mine, their, my := taskItems(sameID, orchestrator.PhaseRunning, now.Add(-time.Hour), now.Add(own))
+					r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{theirs}, their)
+					r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{mine}, my...)
+					r.claim(moveFrom, now, false)
+					if cutOff {
+						if _, err := r.move(&cutDB{QueueDB: rtdbClient(t, r.f), err: errors.New("cut off")}, false); err == nil {
+							t.Fatal("the move was not cut off")
+						}
+					}
+					if _, err := r.move(rtdbClient(t, r.f), false); err != nil {
+						t.Fatal(err)
+					}
+					d := r.daemon(moveTo, now, moveNewRun)
+					d.reader.reports = []orchestrator.RunReport{{RunID: moveLiveRun, Started: true}}
+					d.step()
+					if len(d.launcher.asked) != 0 {
+						t.Fatalf("a run started beside the live one: %v", d.launcher.asked)
+					}
+					var running *orchestrator.ItemRunningError
+					if err := r.approve(moveTo, mine.ID, now); !errors.As(err, &running) {
+						t.Errorf("an approval while the task's run is going: %v", err)
+					}
+					d.reader.reports = []orchestrator.RunReport{{RunID: moveLiveRun, Started: true, Finished: true, Outcome: orchestrator.OutcomeSucceeded}}
+					d.step()
+					d.step()
+					if len(d.launcher.asked) != 0 {
+						t.Fatalf("the finished task ran again on an older approval: %v", d.launcher.asked)
+					}
+					if sameID {
+						return // One item, and it is done.
+					}
+					if w, _ := d.planState().Item(mine.ID); w.Phase != orchestrator.PhaseBlocked || w.Note == "" {
+						t.Errorf("nothing says why the item waits: %+v", w)
+					}
+					if err := r.approve(moveTo, mine.ID, now); err != nil {
+						t.Fatal(err)
+					}
+					if d.step(); len(d.launcher.asked) != 1 {
+						t.Error("the task is stuck: a new approval does not start it")
+					}
+				})
+			}
+		}
+	}
+}
+
+// A task the old queue finished runs again only on an approval given after it,
+// however close to the finish the older one came (#7596).
+func TestAMovedFinishedTaskNeedsANewApproval(t *testing.T) {
+	now := o6Now()
+	beat := now.Add(-time.Minute)
+	for _, sameID := range []bool{false, true} {
+		for name, own := range map[string]time.Time{"before the last beat": beat.Add(-time.Minute), "between it and the finish": beat.Add(10 * time.Second)} {
+			for _, archived := range []bool{false, true} {
+				t.Run(fmt.Sprintf("sameID=%v archived=%v %s", sameID, archived, name), func(t *testing.T) {
+					r := newMoveRig(t)
+					theirs, mine, their, my := taskItems(sameID, orchestrator.PhaseDone, now.Add(-time.Hour), own)
+					items := []orchestrator.WorkItem{theirs}
+					intents := []orchestrator.Intent{their}
+					if archived {
+						items, intents = []orchestrator.WorkItem{workItemOf("demo-b")}, nil
+					}
+					r.put(moveFrom, orchestrator.PlanShard("demo"), items, intents...)
+					r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{mine}, my...)
+					r.claim(moveFrom, beat, true)
+					if _, err := r.move(rtdbClient(t, r.f), false); err != nil {
+						t.Fatal(err)
+					}
+					d := r.daemon(moveTo, now, moveNewRun)
+					d.step()
+					if len(d.launcher.asked) != 0 {
+						t.Fatalf("the finished task ran again on an older approval: %v", d.launcher.asked)
+					}
+					if w, _ := d.planState().Item(mine.ID); w.Phase != orchestrator.PhaseBlocked || w.Note == "" {
+						t.Errorf("nothing says why the item waits: %+v", w)
+					}
+					later := now.Add(time.Minute)
+					if err := r.approve(moveTo, mine.ID, later); err != nil {
+						t.Fatal(err)
+					}
+					d = r.daemon(moveTo, later, moveNewRun)
+					if d.step(); len(d.launcher.asked) != 1 {
+						t.Error("the task is stuck: a new approval does not start it")
+					}
+				})
+			}
+		}
+	}
+}
+
+// The other way round: the target finished the task, and the old queue's item of
+// it was approved before that.
+func TestAMovedItemDoesNotRepeatWhatTheTargetFinished(t *testing.T) {
+	now := o6Now()
+	r := newMoveRig(t)
+	done, waits, attempt, _ := taskItems(false, orchestrator.PhaseDone, now.Add(-time.Hour), now.Add(-2*time.Hour))
+	r.claim(moveTo, now, true)
+	r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{waits})
+	r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{done}, attempt)
+	if _, err := r.move(rtdbClient(t, r.f), false); err != nil {
+		t.Fatal(err)
+	}
+	d := r.daemon(moveTo, now, moveNewRun)
+	if d.step(); len(d.launcher.asked) != 0 {
+		t.Fatalf("the finished task ran again on an older approval: %v", d.launcher.asked)
+	}
+	if err := r.approve(moveTo, waits.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if d.step(); len(d.launcher.asked) != 1 {
+		t.Error("the task is stuck: a new approval does not start it")
+	}
+}
+
+// Two items of one task, both approved and neither running: one run at a time,
+// and the second not at all once the first has finished the task.
+func TestTwoMovedItemsOfOneTaskRunOnce(t *testing.T) {
+	now := o6Now()
+	r := newMoveRig(t)
+	theirs, mine, their, _ := taskItems(false, orchestrator.PhaseFailed, now.Add(-time.Hour), now.Add(-time.Minute))
+	r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{theirs}, their)
+	r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{mine})
+	r.claim(moveFrom, now.Add(-2*time.Minute), false)
+	if _, err := r.move(rtdbClient(t, r.f), false); err != nil {
+		t.Fatal(err)
+	}
+	d := r.daemon(moveTo, now, moveNewRun, "20261107-130000-cccc")
+	d.step()
+	d.step()
+	if len(d.launcher.asked) != 1 {
+		t.Fatalf("one task has %d runs going: %v", len(d.launcher.asked), d.launcher.asked)
+	}
+	d.reader.reports = []orchestrator.RunReport{{RunID: moveNewRun, Started: true, Finished: true, Outcome: orchestrator.OutcomeSucceeded}}
+	d.step()
+	rep := d.step()
+	if len(d.launcher.asked) != 1 {
+		t.Fatalf("the finished task ran again on an older approval: %v", d.launcher.asked)
+	}
+	if len(rep.HeldErrs) != 1 || !strings.Contains(rep.HeldErrs[0].Error(), "approve it again") || len(rep.OldQueue) != 0 {
+		t.Errorf("the daemon does not say why the other item waits: %v, old queue %v", rep.HeldErrs, rep.OldQueue)
+	}
+}
+
+// stopDB fails every write after the first left ones.
+type stopDB struct {
+	orchestrator.QueueDB
+	left int
+}
+
+func (d *stopDB) PutIfMatch(ctx context.Context, path, etag string, v any) error {
+	if d.left--; d.left < 0 {
+		return errors.New("cut off")
+	}
+	return d.QueueDB.PutIfMatch(ctx, path, etag, v)
+}
+
+// A move cut off after any of its writes, and finished by the same or another
+// person, starts nothing beside the live run in either person's queue.
+func TestACutOffMoveDoublesNoRun(t *testing.T) {
+	const other = "aurora~b"
+	now := o6Now()
+	for _, sameID := range []bool{false, true} {
+		for writes := range 3 {
+			for _, next := range []string{moveTo, other} {
+				t.Run(fmt.Sprintf("sameID=%v after %d writes, then %s", sameID, writes, next), func(t *testing.T) {
+					r := newMoveRig(t)
+					db := rtdbClient(t, r.f)
+					theirs, mine, their, my := taskItems(sameID, orchestrator.PhaseRunning, now.Add(-time.Hour), now.Add(-time.Minute))
+					r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{theirs}, their)
+					for _, id := range []string{moveTo, other} {
+						r.put(id, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{mine}, my...)
+					}
+					r.claim(moveFrom, now, false)
+					if _, err := r.move(&stopDB{QueueDB: db, left: writes}, false); err == nil {
+						t.Fatal("the move was not cut off")
+					}
+					quiet := func(when string) {
+						t.Helper()
+						for _, id := range []string{moveTo, other} {
+							d := r.daemon(id, now, moveNewRun)
+							d.reader.reports = []orchestrator.RunReport{{RunID: moveLiveRun, Started: true}}
+							if d.step(); len(d.launcher.asked) != 0 {
+								t.Fatalf("%s, %s started a run beside the live one", when, id)
+							}
+						}
+					}
+					quiet("after the cut")
+					target := orchestrator.MoveTarget(t.Context(), db, moveFrom, next, orchestrator.RoleOrchestrator)
+					if _, _, err := orchestrator.MoveQueue(t.Context(), db, moveFrom, target, orchestrator.RoleOrchestrator, false); err != nil {
+						t.Fatal(err)
+					}
+					quiet("after the second move")
+					if r.ids(moveFrom, orchestrator.PlanShard("demo")) != "" {
+						t.Error("the old queue still stands")
+					}
+				})
+			}
+		}
+	}
+}
+
+// Both queues have a run of the task going: neither is retried on the approval it
+// had, which would start beside the other.
+func TestTwoLiveRunsOfOneTaskAreNotRetried(t *testing.T) {
+	now := o6Now()
+	for _, sameID := range []bool{false, true} {
+		r := newMoveRig(t)
+		theirs, mine, their, my := taskItems(sameID, orchestrator.PhaseRunning, now.Add(-time.Hour), now.Add(-time.Minute))
+		const byHand = "20261107-113000-dddd"
+		mine.Phase, mine.RunID, mine.Attempts = orchestrator.PhaseRunning, byHand, len(my)+1
+		my = append(my, orchestrator.Intent{ID: orchestrator.IntentID(mine.ID, mine.Attempts), RunID: byHand,
+			SpecDigest: orchestrator.SpecDigest(mine), ApprovalAt: mine.Approved.At, At: mine.Approved.At})
+		r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{theirs}, their)
+		r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{mine}, my...)
+		r.claim(moveFrom, now, false)
+		if _, err := r.move(rtdbClient(t, r.f), false); err != nil {
+			t.Fatal(err)
+		}
+		d := r.daemon(moveTo, now, moveNewRun)
+		d.reader.reports = []orchestrator.RunReport{{RunID: moveLiveRun, Started: true}, {RunID: byHand, Started: true, Finished: true, Outcome: orchestrator.OutcomeFailed}}
+		d.step()
+		if d.step(); len(d.launcher.asked) != 0 {
+			t.Errorf("sameID=%v: a retry started beside the live run", sameID)
+		}
+	}
+}

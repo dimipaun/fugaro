@@ -709,7 +709,11 @@ func (c *cycle) holdLaunch(err error) bool {
 func (c *cycle) skipClaimed(itemID string, err error) {
 	c.rep.Skipped++
 	var held *LaunchHeld
-	if errors.As(err, &held) {
+	switch {
+	case !errors.As(err, &held):
+	case held.By == twinHold, held.By == finishHold:
+		c.holdLaunch(err)
+	default:
 		c.rep.OldQueue = append(c.rep.OldQueue, itemID)
 	}
 }
