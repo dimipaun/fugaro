@@ -1073,6 +1073,9 @@ func TestAnUnstartedAttemptOfAnEndedTaskIsClosed(t *testing.T) {
 	if d.step(); len(d.launcher.asked) != 1 {
 		t.Error("the new approval does not start the item")
 	}
+	if w, _ := d.planState().Item(open.ID); w.Note != "" {
+		t.Errorf("the item started, and its note still says %q", w.Note)
+	}
 }
 
 // startedSince answers a cycle's first read of the runs, and says started after it.
@@ -1123,6 +1126,36 @@ func TestAnAttemptThatMayBeStartingStaysOpen(t *testing.T) {
 				t.Errorf("started %v", d.launcher.asked)
 			}
 		})
+	}
+}
+
+// While the attempt stays open no approval is taken, so nothing may ask for one,
+// or promise that the run starts.
+func TestAnAttemptLeftOpenAsksForNoApproval(t *testing.T) {
+	now := o6Now()
+	w, it := o6OpenItem("wi-1", sweepRun, now.Add(-time.Hour), now.Add(-time.Hour))
+	twin := w
+	twin.ID, twin.Phase, twin.Approved, twin.RunID, twin.Attempts = "wi-2", orchestrator.PhaseDone, nil, moveNewRun, 1
+	w.PlanTask, twin.PlanTask = cg4PlanTask, cg4PlanTask
+	it.SpecDigest = orchestrator.SpecDigest(w)
+	w.Approved.SpecDigest = it.SpecDigest
+	ended := orchestrator.Intent{ID: orchestrator.IntentID(twin.ID, 1), RunID: moveNewRun, SpecDigest: orchestrator.SpecDigest(twin), ApprovalAt: it.ApprovalAt, At: now, Outcome: orchestrator.OutcomeSucceeded}
+	h := newSweep(t, newHarness(t, tickState(t, now, []orchestrator.WorkItem{w, twin}, []orchestrator.Intent{it, ended}), now), now)
+	h.tick.Fence = func(context.Context, string, string) error { return errors.New("the run is starting") }
+	h.clock.at = h.clock.at.Add(time.Minute)
+	rep, err := h.tick.Step(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.HeldErrs) != 1 || rep.HeldErrs[0].Error() != "wi-1: the run is starting" {
+		t.Errorf("said %v, want the fence's own reason", rep.HeldErrs)
+	}
+	q := h.questions()
+	if len(q) != 1 || !strings.Contains(q[0].Question, "closes by itself") || strings.Contains(q[0].Question, "starts by itself") {
+		t.Errorf("asked %+v", q)
+	}
+	if len(h.launcher.asked) != 0 {
+		t.Errorf("started %v", h.launcher.asked)
 	}
 }
 
@@ -1178,6 +1211,25 @@ func TestANewApprovalOutlivesALaunchThatDidNotStart(t *testing.T) {
 				t.Errorf("the approval was lost: %s %q", w.Phase, w.Note)
 			}
 		})
+	}
+}
+
+// The resident pass takes no claim, and starts nothing beside a twin's run either.
+func TestResidentCarryWaitsForATwinsRun(t *testing.T) {
+	now := o6Now()
+	w, it := o6OpenItem("wi-1", sweepRun, now.Add(-time.Hour), now.Add(-time.Hour))
+	twin, live := o6OpenItem("wi-2", moveLiveRun, now, now)
+	for _, same := range []bool{false, true} {
+		if same {
+			w.PlanTask, twin.PlanTask = cg4PlanTask, cg4PlanTask
+		}
+		it.SpecDigest, live.SpecDigest = orchestrator.SpecDigest(w), orchestrator.SpecDigest(twin)
+		w.Approved.SpecDigest, twin.Approved.SpecDigest = it.SpecDigest, live.SpecDigest
+		l := &o6Launcher{}
+		orchestrator.ResidentCarry(t.Context(), orchestrator.Starter{Launcher: l}, stack(t, now, []orchestrator.WorkItem{w, twin}, []orchestrator.Intent{it, live}), orchestrator.RunView{}, orchestrator.Caps{}, now)
+		if started := len(l.started) > 0; started == same {
+			t.Errorf("one task %v: started %v", same, l.started)
+		}
 	}
 }
 

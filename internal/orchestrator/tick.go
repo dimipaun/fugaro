@@ -766,9 +766,12 @@ func (c *cycle) blockTwins(ctx context.Context) error {
 }
 
 // blockEnded blocks the bound node's item with why as its note, and takes off the
-// approval that is too old. An attempt of it that may have started is left alone.
+// approval that is too old. An attempt of it that may have started is left open,
+// and what is said is why: no approval is taken while it is.
+//
+// shortcut: a run the fence stops while it starts ends its item cancelled, for
+// good; file the work again. The window is seconds.
 func (c *cycle) blockEnded(ctx context.Context, itemID string, why error) error {
-	c.holdLaunch(why)
 	w, ok := c.state.Item(itemID)
 	if !ok {
 		return nil
@@ -777,18 +780,17 @@ func (c *cycle) blockEnded(ctx context.Context, itemID string, why error) error 
 	queued, blocked := PhaseQueued, PhaseBlocked
 	op := WorkItemOp{ID: itemID, Phase: &blocked, Note: &note, ClearApproval: &off}
 	if it, open := openIntentOf(c.state, itemID); open {
-		if it.isBump() || !c.neverStarted(ctx, itemID, it.RunID) {
+		c.note(itemID, fmt.Errorf("its run %s may be going", it.RunID))
+		if it.isBump() || !c.neverStarts(ctx, w, it.RunID) {
+			open := notClosed{c.why[sweepKey(c.state.AgentID, w)]}
+			c.note(itemID, open)
+			c.holdLaunch(&LaunchHeld{By: endHold, CycleGoesOn: true, Err: fmt.Errorf("%s: %w", safetext.OneLine(itemID), open)})
 			return nil
-		}
-		if c.tick.Fence != nil {
-			if err := c.tick.Fence(ctx, w.Repo, it.RunID); err != nil {
-				c.note(itemID, err)
-				return nil
-			}
 		}
 		outcome := OutcomeAbandoned
 		op.Intent = &IntentOp{ID: it.ID, Outcome: &outcome}
 	}
+	c.holdLaunch(why)
 	var ops []Op
 	if w.Phase == PhaseFailed {
 		// The phase table reaches blocked from failed only through queued.
@@ -2720,6 +2722,13 @@ func (c *cycle) triage(ctx context.Context) error {
 		return nil
 	}
 	for _, target := range triageDue(c.state, c.now, TriageAfter(rigor.Default)) {
+		// A run is judged once: a paused one not before it could resume.
+		if c.reports[target.RunID].Pause != nil {
+			it, _ := attemptOf(c.state, target.RunID)
+			if target.Age = c.now.Sub(waitedSince(c.tick.ClearSince, it.At, target.Item.Repo)); target.Age < target.Threshold {
+				continue
+			}
+		}
 		done, err := c.tick.Triage.Log.Triaged(ctx, target.RunID)
 		if err != nil {
 			return err

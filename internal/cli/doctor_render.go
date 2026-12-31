@@ -698,6 +698,10 @@ func printDoctorAsk(w io.Writer, s report.Style, items []doctorCheck) {
 		if c.blocksRuns != "" {
 			title, mark = c.blocksRuns, report.KindLeft
 		}
+		if c.ID == holdCheckID {
+			fmt.Fprintln(w, doctorItemHead(s, c))
+			continue
+		}
 		fmt.Fprintln(w, s.Mark(mark)+" "+s.Dim(c.ID)+"  "+doctorTitle(title, doctorTitleRoom(c.ID))+doctorTag(s, c.ID))
 	}
 }
@@ -1435,8 +1439,12 @@ var doctorUpdateFixes = map[string]string{
 
 // doctorShortProblem is the one sentence the default view prints for a check.
 // A check with its own short form uses it; every other one is the first
-// sentence of its Problem, which is what doctor already words for a person.
+// sentence of its Problem, which is what doctor already words for a person. A
+// hold's is whole: the full stop may be its reason's.
 func doctorShortProblem(c doctorCheck) string {
+	if c.ID == holdCheckID {
+		return c.Problem
+	}
 	if c.ID == "secret-scope-shadowed" {
 		// The names are the check's own first words, and a decision has to name
 		// what it is about; the clause after them is what a shadowed name means.

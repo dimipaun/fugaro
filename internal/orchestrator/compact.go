@@ -100,7 +100,7 @@ type AgedItem struct {
 // day, and the goal. An item a standing approval or the ladder's ledger holds
 // past its grace is dropped by the shrink step when the node needs the room,
 // rather than keeping the node over target for the rest of the retention
-// (agedOutForRoom). A node that carries nothing but the list above stays over
+// (agedOutForRoom), an approved retry after everything else. A node that carries nothing but the list above stays over
 // target, and Report.Reached says so rather than the loop dropping work a run
 // needs.
 //

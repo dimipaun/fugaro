@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -325,6 +326,20 @@ func TestDaemonHoldClocksKnowARepositoryAddedSince(t *testing.T) {
 	d.launcher.checkEnv = fresh
 	if at := d.clearSince("acme/added"); time.Since(at) > time.Minute {
 		t.Errorf("clear since %s, want its clock to stand", at)
+	}
+	// In a cycle that checks no launch, the clock reads the config itself.
+	path := os.Getenv("FUGARO_CONFIG")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := strings.Replace(string(raw), "repos:\n", "repos:\n  acme/added: { provider: github, workflows: [ci] }\n", 1)
+	if err := os.WriteFile(path, []byte(added), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.launcher.newCycle()
+	if at := d.clearSince("acme/added"); time.Since(at) > time.Minute {
+		t.Errorf("clear since %s with no launch checked, want its clock to stand", at)
 	}
 }
 

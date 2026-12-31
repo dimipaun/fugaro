@@ -75,8 +75,8 @@ const TerminalGrace = 24 * time.Hour
 // TerminalRetention is how long a terminal item is kept once the grace has
 // run, however it is protected by history: a standing approval the daemon has
 // not spent, and the ladder's ledger, hold the item while the item is young and
-// let it go after this. Days and not weeks, because the work list is what the
-// node is for and a tail of abandoned work — a launch a day, each item carrying
+// let it go after this, but for an approved retry (awaitsRetry). Days and not
+// weeks, because the work list is what the node is for and a tail of abandoned work — a launch a day, each item carrying
 // its brief — is what fills the node with nothing a compaction may drop.
 //
 // A node over its target does not wait for it: the shrink step reads the grace
@@ -1247,7 +1247,7 @@ func retainItems(s State, now time.Time) ([]WorkItem, []Archived, int) {
 		dropped := false
 		kept := make([]WorkItem, 0, len(work))
 		for _, w := range work {
-			if finished > keptTerminal && agedOut(work, s.Intents, s.Decisions, w, now) == nil {
+			if finished > keptTerminal && agedOut(work, s.Intents, s.Decisions, w, now) == nil && !awaitsRetry(s, w) {
 				archived = append(archived, Archived{ID: w.ID, Outcome: string(w.Phase), At: now})
 				finished--
 				dropped = true
@@ -1414,9 +1414,9 @@ func protectedIntent(s State, it Intent, now time.Time) bool {
 // shrink drops one more piece of history from a node that is still over the
 // target after the passes above, and reports whether it dropped anything. The
 // order is what each loss costs: entries that only record something already
-// finished first, and the facts last, because a fact is the only thing here
-// the loop still works from — a fact it needs again it can write again, but
-// nothing will write it back on its own.
+// finished first, then the facts, because a fact is something the loop still
+// works from — a fact it needs again it can write again, but nothing will write
+// it back on its own — and last an approved retry that waits (awaitsRetry).
 //
 // It stops at what the node is for: an open decision, a resolved one inside
 // the window a call count is derived over, an item something still waits on
@@ -1439,8 +1439,9 @@ func shrink(s *State, now time.Time) bool {
 // section names the state's own document uses.
 //
 // Its work step reads agedOutForRoom and not agedOut: a node that needs the
-// room takes the oldest terminal item nothing else holds, without waiting out
-// the retention a standing approval or the ladder's ledger would otherwise get.
+// room takes the oldest terminal item nothing else holds and no approved retry
+// waits on, without waiting out the retention a standing approval or the
+// ladder's ledger would otherwise get.
 // The list is oldest-first (a new item is appended), so the first one the rule
 // lets go is the oldest one there is.
 func shrinkOne(s *State, now time.Time, unreferenced ...string) (string, bool) {
@@ -1455,7 +1456,7 @@ func shrinkOne(s *State, now time.Time, unreferenced ...string) (string, bool) {
 		}
 	}
 	for i, w := range s.WorkItems {
-		if agedOutForRoom(s.WorkItems, s.Intents, s.Decisions, w, now) == nil {
+		if agedOutForRoom(s.WorkItems, s.Intents, s.Decisions, w, now) == nil && !awaitsRetry(*s, w) {
 			s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
 			pruneOrphanHolds(s)
 			return "items", true
@@ -1484,7 +1485,27 @@ func shrinkOne(s *State, now time.Time, unreferenced ...string) (string, bool) {
 			return "facts", true
 		}
 	}
+	// An approved retry goes last, and only so that a full node can shrink.
+	for i, w := range s.WorkItems {
+		if agedOutForRoom(s.WorkItems, s.Intents, s.Decisions, w, now) == nil {
+			s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
+			pruneOrphanHolds(s)
+			return "items", true
+		}
+	}
 	return "", false
+}
+
+// awaitsRetry reports whether a failed item has an approved attempt left. What it
+// waits for, a hold on new runs above all, may last longer than any grace, so its
+// age is no reason to drop it.
+func awaitsRetry(s State, w WorkItem) bool {
+	a := w.Approved
+	if a == nil || w.Phase != PhaseFailed || a.SpecDigest != SpecDigest(w) {
+		return false
+	}
+	n := normalRunsUnder(s, w, *a)
+	return n == 0 || n < a.Attempts && failedUnder(s, w.ID, a.At, a.SpecDigest)
 }
 
 // idleInReview reports whether a review item has sat for ReviewIdle with no run
@@ -1540,6 +1561,7 @@ func archivable(work []WorkItem, intents []Intent, w WorkItem) error {
 //     an item a standing approval or the ladder's ledger still holds: those are
 //     history once the retention is up, and an item the daemon has not retried
 //     and the ladder has not walked for days is the abandoned tail, not work.
+//     Both callers keep an approved retry longer still (awaitsRetry).
 //
 // The compaction's shrink step reads the same rule without that last bound
 // (agedOutForRoom), because a node over its target has no room to wait it out.
@@ -1811,6 +1833,9 @@ func LaunchShard(planTask string) Shard {
 // A run the state already carries is left as it is, and the item's id is
 // answered: a repeat of one launch, a run the daemon started or adopted, is not
 // a second item and not a second attempt.
+//
+// shortcut: a launch beside a run of the same plan task is refused here, since a
+// task carries one attempt at a time; the daemon adopts it at its next start.
 //
 // now is the server's clock as the caller read it (D1230); nothing here reads a
 // clock of its own.
