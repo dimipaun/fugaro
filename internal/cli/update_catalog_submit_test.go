@@ -222,13 +222,13 @@ func TestCatalogSubmitLeavesAHeldEntry(t *testing.T) {
 // TestCatalogSubmitLeavesToTheEnd: what cannot be built safely beside the
 // credentials service's replacement is the last step's.
 func TestCatalogSubmitLeavesToTheEnd(t *testing.T) {
-	for name, change := range map[string]func(*initEngine){
-		"a base that is not this release's": func(e *initEngine) {
+	for name, change := range map[string]func(*testing.T, *initEngine){
+		"a base that is not this release's": func(_ *testing.T, e *initEngine) {
 			e.lc.BaseImages = map[string]string{config.BaseKind: "ghcr.io/acme-mirror/fugaro-base:" + convergePrev}
 		},
-		"no credentials service address": func(e *initEngine) { e.lc.CredentialsService.URL = "" },
-		"a new machine":                  func(e *initEngine) { e.newMachine = "yes" },
-		"an agent outside the gate":      func(*initEngine) { t.Setenv("CLAUDECODE", "1") },
+		"no credentials service address": func(_ *testing.T, e *initEngine) { e.lc.CredentialsService.URL = "" },
+		"a new machine":                  func(_ *testing.T, e *initEngine) { e.newMachine = "yes" },
+		"an agent outside the gate":      func(t *testing.T, _ *initEngine) { t.Setenv("CLAUDECODE", "1") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			withVersion(t, convergeRelease)
@@ -238,7 +238,7 @@ func TestCatalogSubmitLeavesToTheEnd(t *testing.T) {
 			if why := e.images.notEarly(); why != "" {
 				t.Fatalf("the fixture is already left to the end: %s", why)
 			}
-			change(e)
+			change(t, e)
 			if e.images.notEarly() == "" {
 				t.Error("the builds are submitted early, want them left to the last step")
 			}
