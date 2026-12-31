@@ -119,7 +119,7 @@ func secretsSetTogether(cmd *cobra.Command, o secretsOptions, names []string) er
 	}
 	left := "failed: " + names[n]
 	if errors.As(failed, new(*intakeUnconfirmed)) {
-		left = "no answer, so maybe stored: " + names[n]
+		left = "maybe stored: " + names[n]
 	}
 	if n+1 < len(names) {
 		left += "; not tried: " + strings.Join(names[n+1:], ", ")
