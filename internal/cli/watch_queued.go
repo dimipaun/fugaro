@@ -201,7 +201,7 @@ func scanRun(ctx context.Context, env *cloudEnv, slug, id string, w scanWindow, 
 		return scanResult{}, err
 	}
 	if ro.skipped {
-		return scanResult{Theirs: true}, nil
+		return scanResult{Theirs: true, Facts: watch.RunFacts{RequestedBy: ro.in.Task.RequestedBy}}, nil
 	}
 	in := ro.in
 	if in.Problem != "" {
@@ -213,6 +213,9 @@ func scanRun(ctx context.Context, env *cloudEnv, slug, id string, w scanWindow, 
 	// it is stamped onto are the view's, not this function's
 	// (watch.MergeFacts).
 	facts := watch.RunFacts{}
+	if in.Task != nil {
+		facts.RequestedBy = in.Task.RequestedBy
+	}
 	if in.Launch != nil {
 		facts.Job, facts.LaunchedBy = in.Launch.Job, in.Launch.LaunchedBy
 		facts.PlanTask = in.Launch.PlanTask
@@ -397,9 +400,9 @@ type queuedScanner struct {
 	cacheMu       sync.Mutex
 	finishedCache map[string]cachedFinishedRun
 	// theirs is the runs of each repository's last listing that somebody
-	// outside mine launched, by slug and run ID: a task never changes its
+	// outside mine launched, by slug and run ID, with who did: a task never changes its
 	// launcher, so a scan for mine does not read them again. cacheMu guards it.
-	theirs map[string]map[string]bool
+	theirs map[string]map[string]string
 	// mine is the names the next scan is for; empty reads everyone's. Only the
 	// scanning goroutine touches it.
 	mine []string
@@ -558,26 +561,26 @@ func (s *queuedScanner) pruneFinishedCache(finishedSince time.Time) {
 
 // keepTheirs drops the remembered runs of slug that are no longer listed, and
 // returns a copy of the rest.
-func (s *queuedScanner) keepTheirs(slug string, ids []string) map[string]bool {
+func (s *queuedScanner) keepTheirs(slug string, ids []string) map[string]string {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
-	kept := map[string]bool{}
+	kept := map[string]string{}
 	for _, id := range ids {
-		if s.theirs[slug][id] {
-			kept[id] = true
+		if by := s.theirs[slug][id]; by != "" {
+			kept[id] = by
 		}
 	}
 	if s.theirs == nil {
-		s.theirs = map[string]map[string]bool{}
+		s.theirs = map[string]map[string]string{}
 	}
 	s.theirs[slug] = maps.Clone(kept)
 	return kept
 }
 
-func (s *queuedScanner) addTheirs(slug, id string) {
+func (s *queuedScanner) addTheirs(slug, id, by string) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
-	s.theirs[slug][id] = true
+	s.theirs[slug][id] = by
 }
 
 // repoScan is one repository's part of a scan.
@@ -615,8 +618,8 @@ func (s *queuedScanner) scanRepo(ctx context.Context, env *cloudEnv, slug string
 	var toRead []int
 	theirs := s.keepTheirs(slug, ids)
 	for i, id := range ids {
-		if len(w.Mine) > 0 && theirs[id] {
-			results[i] = result{scanResult{Theirs: true}, nil, true}
+		if by := theirs[id]; len(w.Mine) > 0 && by != "" {
+			results[i] = result{scanResult{Theirs: true, Facts: watch.RunFacts{RequestedBy: by}}, nil, true}
 			continue
 		}
 		if c, ok := s.cachedFinished(slug + "/" + id); ok {
@@ -637,7 +640,7 @@ func (s *queuedScanner) scanRepo(ctx context.Context, env *cloudEnv, slug string
 					continue // cut off: the result is not trusted
 				}
 				if res.Theirs {
-					s.addTheirs(slug, ids[i])
+					s.addTheirs(slug, ids[i], res.Facts.RequestedBy)
 				}
 				if res.IsFinished {
 					s.cacheFinished(slug+"/"+ids[i], cachedFinishedRun{row: res.Finished, facts: res.Facts})
@@ -659,7 +662,7 @@ feed:
 
 	r := repoScan{total: len(ids)}
 	for i, res := range results {
-		if res.done && res.err == nil && (res.res.Facts.Job != "" || res.res.Facts.LaunchedBy != "" || res.res.Facts.PlanTask != "" || res.res.Facts.Resumes != "") {
+		if res.done && res.err == nil && (res.res.Facts.Job != "" || res.res.Facts.LaunchedBy != "" || res.res.Facts.RequestedBy != "" || res.res.Facts.PlanTask != "" || res.res.Facts.Resumes != "") {
 			if r.facts == nil {
 				r.facts = watch.Facts{}
 			}
@@ -795,7 +798,7 @@ feed:
 // and the plan task are carried as they were read; watch.MergeFacts sanitises
 // them for display like every other bucket-derived string.
 func (s *queuedScanner) factsOf(f watch.RunFacts) watch.RunFacts {
-	return watch.RunFacts{JobRef: s.index.ref(f.Job), LaunchedBy: f.LaunchedBy, PlanTask: f.PlanTask, Resumes: f.Resumes}
+	return watch.RunFacts{JobRef: s.index.ref(f.Job), LaunchedBy: f.LaunchedBy, RequestedBy: f.RequestedBy, PlanTask: f.PlanTask, Resumes: f.Resumes}
 }
 
 // Facts is the job and launcher of each run the last scan read, by the run's

@@ -378,7 +378,9 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 		names = d.Viewer.Names
 	}
 	qsrc := startQueuedSource(ctx, lc, o.repo, names, d.Viewer.Everyone, index)
-	d.SetEveryone, d.Loading = qsrc.SetEveryone, qsrc.Loading
+	if !o.json { // the feed has no scope line to redraw
+		d.SetEveryone, d.Loading = qsrc.SetEveryone, qsrc.Loading
+	}
 	defer qsrc.Wait() // never return while its goroutine might still be running
 	defer cancel()    // runs before Wait (LIFO): cancellation always precedes the wait
 	d.Queued, d.Facts = qsrc.Get, qsrc.Facts

@@ -224,7 +224,7 @@ type RunRow struct {
 	Workflow    string
 	RequestedBy string
 	// Requester is who asked for the run, for RunFilter.Mine: a live row's from
-	// its registry entry, which is there before any launch.json is read. It is
+	// its registry entry until its task is read (RunFacts.RequestedBy). It is
 	// not RequestedBy because the feed writes that one, for queued rows alone.
 	Requester string
 
@@ -791,7 +791,11 @@ func runRow(slug, run string, e budget.AgentEntry, now time.Time) RunRow {
 		PRNumber:   prNumberOf(prURL),
 		DeadlineAt: e.StageDeadline,
 		Credential: clean(e.Credential),
-		Requester:  clean(e.RequestedBy),
+	}
+	// A resume the orchestrator starts carries its own service account here, not
+	// the person the run is for: that names nobody until the task is read.
+	if !strings.HasSuffix(e.RequestedBy, ".gserviceaccount.com") {
+		r.Requester = clean(e.RequestedBy)
 	}
 	// A wait the entry still carries is one only while its instant is ahead:
 	// the run clears waiting_until when it resumes, and a run that halted

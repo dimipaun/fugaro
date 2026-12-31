@@ -5,12 +5,14 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -157,5 +159,65 @@ func TestWatchDegradedShowsMine(t *testing.T) {
 		if out := watchOnceOut(t, flag); !strings.Contains(out, "d001") || !strings.Contains(out, "d002") {
 			t.Fatalf("%s left a run out:\n%s", flag, out)
 		}
+	}
+}
+
+// TestWatchTaskDecidesWhoseALiveRunIs: a resume the orchestrator starts puts a
+// service account in the registry entry, so the run's task says whose it is and,
+// until that is read, nobody is named.
+func TestWatchTaskDecidesWhoseALiveRunIs(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	now := time.Now().UnixMilli()
+	live := func(suffix, title, requestedBy string) {
+		run := runID(5*time.Minute, suffix)
+		f.db.Set(budget.PathAgent(appSlug, run), map[string]any{
+			"repo": "acme/app", "title": title, "stage": "code", "auth": "api_key",
+			"startedAt": now - 60_000, "updatedAt": now, "requestedBy": "orch@proj-1234.iam.gserviceaccount.com"})
+		if requestedBy != "" {
+			f.writeTask(t, appSlug, run, `,"requested_by":"`+requestedBy+`"`)
+		}
+	}
+	live("e001", "mine resumed", "someone@example.com")
+	live("e002", "alex resumed", "alex@example.com")
+	live("e003", "not read yet", "")
+	out := watchOnceOut(t)
+	if !strings.Contains(out, "mine resumed") || !strings.Contains(out, "not read yet") ||
+		strings.Contains(out, "alex resumed") || !strings.Contains(out, "mine · 1 running by others") {
+		t.Fatalf("a run is shown as the wrong person's:\n%s", out)
+	}
+}
+
+// TestWatchJSONStreamHasNoFrameForTheScope: the first scan landing changes the
+// scope line alone, which the feed does not have.
+func TestWatchJSONStreamHasNoFrameForTheScope(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	seedWatch(f, "streamed")
+	cmd := NewRootCmd()
+	out := &lockedBuf{}
+	cmd.SetOut(out)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"watch", "--json"})
+	first := make(chan struct{})
+	old := openQueueBucket
+	t.Cleanup(func() { openQueueBucket = old })
+	openQueueBucket = func(ctx context.Context, lc *localcfg.Config) (*blobx.Bucket, error) {
+		<-first
+		return old(ctx, lc)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- cmd.ExecuteContext(ctx) }()
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(out.String(), "\n") && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(first)
+	time.Sleep(2500 * time.Millisecond) // past the feed's one document a second
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out.String(), "\n"); n != 1 {
+		t.Fatalf("%d documents for one unchanged state:\n%s", n, out.String())
 	}
 }
