@@ -2411,10 +2411,9 @@ func (v *orchestratorRunView) pauseNode(ctx context.Context, slug, runID string)
 	}
 	node, err := runstore.ParsePauseNode(raw)
 	if err != nil {
-		// A node carrying a member this release does not know, or one naming no
-		// usable pause: half a node is not a pause the orchestrator may act on
-		// (R18, R25's own rule), and what a person is told is that there is
-		// none rather than an instant nothing backs.
+		// A node naming no usable pause is not one the orchestrator may act on,
+		// and what a person is told is that there is none rather than an instant
+		// nothing backs.
 		fmt.Fprintf(v.warn, "run %s/%s: it ended paused and its pause node is not one this release can read: %s\n",
 			slug, task.ShortRun(oneLine(runID)), safetext.OneLine(err.Error()))
 		return nil

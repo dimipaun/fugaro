@@ -326,6 +326,26 @@ func TestAPausePastItsTimeOnAnOpenPullRequestIsResumed(t *testing.T) {
 	}
 }
 
+// TestADuePauseANewerServiceWroteIsResumed: a member this release does not know
+// does not leave the chain suspended (#7627).
+func TestADuePauseANewerServiceWroteIsResumed(t *testing.T) {
+	f := newDaemonFixture(t)
+	d, _ := f.daemon(t, "")
+	p := f.seedPausedRun(t, "20261109-101500-abcd", 9, time.Now().Add(-time.Hour))
+	f.db.Set(runstore.PauseNodePath(appSlug, p.run), json.RawMessage(fmt.Sprintf(
+		`{"launcher":"owner@example.com","resume_at":%d,"chain":%q,"later":{"a":1}}`, p.resume.UnixMilli(), p.run)))
+	tick := f.tickFor(t, d)
+	pauses := f.pauses(t, d, map[int]orchestrator.MergeState{9: orchestrator.MergeOpen})
+
+	out, err := orchestrator.ResumePauses(context.Background(), pauses, tick.Resume, tick.Caps, false, time.Now())
+	if err != nil || out.Resumed != 1 {
+		t.Fatalf("the pass resumed %d pauses (%v, refusals: %v), want the due one", out.Resumed, err, out.Refused)
+	}
+	if f.resumedRun(t, p.run) == "" {
+		t.Fatal("no run names the paused run under `resumes`")
+	}
+}
+
 // TestAPauseBeforeItsTimeIsLeftAlone: the service computed an instant that has
 // not come, so the pass starts nothing and closes nothing whatever the pull
 // request says — the work is not due yet, and a resumed chain before its time is

@@ -184,11 +184,20 @@ func TestPauseShapesAreStable(t *testing.T) {
 			}
 		}
 
-		// A member this release does not know is refused, as the record's is:
-		// the node is an input to the orchestrator, and it resumes nothing it
-		// could not read.
-		if _, err := ParsePauseNode([]byte(`{"launcher":"112233445566778899","resume_at":1800000000000,"chain":"20260926-221530-abcd","resumed_by":"20260926-221530-abce"}`)); err == nil {
-			t.Error("ParsePauseNode read a node carrying an unknown member")
+		// A member a newer service added is ignored, whatever its shape, and one
+		// this release knows is still held to its type.
+		got, err := ParsePauseNode([]byte(`{"launcher":"112233445566778899","resume_at":1800000000000,"chain":"20260926-221530-abcd","later":{"a":[1]}}`))
+		if err != nil || *got != valid {
+			t.Errorf("ParsePauseNode of a node carrying an unknown member: %+v, %v, want %+v", got, err, valid)
+		}
+		for _, bad := range []string{
+			`{"launcher":"112233445566778899","resume_at":"soon","chain":"20260926-221530-abcd","later":1}`,
+			`{"launcher":"112233445566778899","resume_at":1800000000000,"chain":"20260926-221530-abcd","cancelled":"yes"}`,
+			`{"launcher":"112233445566778899","resume_at":0,"chain":"20260926-221530-abcd","later":1}`,
+		} {
+			if _, err := ParsePauseNode([]byte(bad)); !errors.Is(err, ErrInvalidPauseNode) {
+				t.Errorf("ParsePauseNode of %s: %v, want ErrInvalidPauseNode", bad, err)
+			}
 		}
 		if _, err := ParsePauseNode([]byte(`{"launcher":"112233445566778899","resume_at":1800000000000,"chain":"20260926-221530-abcd"} {}`)); err == nil {
 			t.Error("ParsePauseNode read two JSON values")

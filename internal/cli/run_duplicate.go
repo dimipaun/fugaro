@@ -357,12 +357,10 @@ func pausedBefore(ctx context.Context, env *cloudEnv, slug string, since, now ti
 	var rows []runview.Row
 	var unread error
 	for key, raw := range nodes {
-		// Not ParsePauseNode: it refuses a member a newer service added.
-		var node struct {
-			ResumeAt  int64 `json:"resume_at"`
-			Cancelled bool  `json:"cancelled"`
-		}
-		if json.Unmarshal(raw, &node) != nil || node.Cancelled || time.UnixMilli(node.ResumeAt).Before(since) {
+		// A node that decodes but is not valid still counts: pauseNode counts it
+		// as standing too.
+		node, _ := runstore.ParsePauseNode(raw)
+		if node == nil || node.Cancelled || time.UnixMilli(node.ResumeAt).Before(since) {
 			continue
 		}
 		run, err := budget.Unkey(key)
