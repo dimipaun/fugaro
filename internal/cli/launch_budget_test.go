@@ -95,7 +95,8 @@ const budgetRun = "20261002-100000-abcd"
 // The launch also reads the project layer a repository's file resolves over
 // (S1) and registers the work item with the orchestrator (#4595), whose store
 // is checked as this database's own first (the marker, the root, the state):
-// none of them is a cap, a kill switch or a lease.
+// none of them is a cap, a kill switch or a lease. Nor is a hold on new runs,
+// which --no-budget-check does not skip.
 func launchReadIsNotTheBudget(r gcpfake.Request) bool {
 	if strings.HasPrefix(r.Path, "/orchestrator/") {
 		// The registration's own audit lines are appended with a PATCH.
@@ -104,7 +105,7 @@ func launchReadIsNotTheBudget(r gcpfake.Request) bool {
 	if r.Method != "GET" {
 		return false
 	}
-	for _, part := range []string{"config/policy/", "policyRules", accesslib.PathNode, "/fugaro/project.json", "/fugaro/mark.json", creds.PathProjectSecrets()} {
+	for _, part := range []string{"config/policy/", budget.PathHold, "policyRules", accesslib.PathNode, "/fugaro/project.json", "/fugaro/mark.json", creds.PathProjectSecrets()} {
 		if strings.Contains(r.Path, part) {
 			return true
 		}

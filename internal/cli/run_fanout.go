@@ -115,6 +115,11 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, env *cloudEnv, o *runOpt
 		}
 	}
 	for i := range specs {
+		if err := env.holdGateOf(ctx, slugs[i], plans[i].repo); err != nil {
+			return err
+		}
+	}
+	for i := range specs {
 		o.repo = plans[i].repo
 		if err := planTaskDuplicate(ctx, env, o, slugs[i], plans[i].repo, specs[i].RunID, warn); err != nil {
 			return fmt.Errorf("fan-out member %s: %w", members[i], err)

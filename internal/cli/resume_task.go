@@ -51,6 +51,9 @@ func resumeTask(ts *task.Spec, rec *runstore.Record, pausedID, runID string) tas
 // has its launch: nothing is left to do. A launch still in flight is a
 // *launchGoing.
 func prepareResume(ctx context.Context, env *cloudEnv, slug, paused string, ts *task.Spec, rec *runstore.Record, resumeAt, now time.Time, warn io.Writer) (next task.Spec, started bool, err error) {
+	if err := env.holdGate(ctx, slug); err != nil {
+		return next, false, err
+	}
 	run, err := pauseResumer(ctx, env, slug, paused, resumeAt, now)
 	if err != nil {
 		return next, false, err
@@ -76,7 +79,7 @@ func prepareResume(ctx context.Context, env *cloudEnv, slug, paused string, ts *
 		return next, false, err
 	}
 	fresh := next.KnownFailures
-	err = createTask(ctx, env, s, &next, warn)
+	err = createTask(withHoldClear(ctx, slug), env, s, &next, warn)
 	if errors.Is(err, errDifferentTask) || taskNotJSON(err) {
 		return next, false, userErr("run %s holds another task than the resume of %s, so nothing started; `fugaro cancel %s` ends the pause",
 			task.ShortRun(run), task.ShortRun(paused), paused)

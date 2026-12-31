@@ -371,6 +371,12 @@ func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, ru
 	if err != nil {
 		return "", err
 	}
+	if prior == nil {
+		if err := env.holdGateOf(ctx, slug, ts.Repo); err != nil {
+			return "", err
+		}
+		ctx = withHoldClear(ctx, slug)
+	}
 	// A stored list is never trusted, and known_failures is one of the fields
 	// the item carries no counterpart for (residentRunIsTheItems): a run's job
 	// account can write it, so a planted list would otherwise reach the runner,

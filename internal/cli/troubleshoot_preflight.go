@@ -66,6 +66,10 @@ func troubleshootDeclineCloud(reason error) string {
 // not among them: it judges a pull request's head, and a diagnosis has no pull
 // request.
 func troubleshootLaunchPath(ctx context.Context, env *cloudEnv, o *runOptions, slug string, s *runstore.Store, spec *task.Spec) error {
+	// Here too, because the evidence is uploaded before the task is stored.
+	if err := env.holdGateOf(ctx, slug, spec.Repo); err != nil {
+		return err
+	}
 	// A copy, so a caller's --attach is not silently carried into a launch
 	// shape that uploads nothing: the block's own attach arm would gate and
 	// prepare files this pre-flight has no use for.
