@@ -60,6 +60,12 @@ import (
 // repositories, and the service is what reaches GitHub.
 const BuildTokenPath = "/v1/build/token"
 
+// BuildPolicyUnread is the refusal of a policy this service cannot read. A
+// catalog build's credential step waits on exactly this sentence while an
+// update replaces the service (internal/cli's mintRetrying), and services
+// already deployed send it, so its wording is wire and does not change.
+const BuildPolicyUnread = "the project's policy could not be read, so the entry's repositories could not be read"
+
 // buildTokenMaxTTL is the longest life this service gives a build's credential
 // (rule 7). It is B1's own decision and not the request's: the contract leaves
 // the cap here ("What this contract does not decide"), and Request.TTLSeconds is
@@ -492,7 +498,7 @@ func (s *Server) buildToken(ctx context.Context, w http.ResponseWriter, r *http.
 		// image map to narrow against, and a build is never answered a credential
 		// over "no set at all" (D143, fail closed).
 		s.refuseBuild(ctx, w, caller, purpose, credential, StatusUnavailable, ErrorStateUnavailable,
-			"the project's policy could not be read, so the entry's repositories could not be read")
+			BuildPolicyUnread)
 		return
 	}
 	entry, err := s.buildEntryRepos(ctx, shared, req)
