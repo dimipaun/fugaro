@@ -1765,7 +1765,8 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, sel
 			s.log.Error("credsvc: a refused call could not be audited", "error", aerr)
 		}
 		ans := ExhaustedUntil{ResetAt: reset, Tried: tried}
-		// The cause: the mark THIS call wrote when it wrote one, the class read
+		// The cause: the lease holder when a lease is what the wait is for, else
+		// the mark THIS call wrote when it wrote one, the class read
 		// off the mark the wait is about when it did not (heldWhy), and otherwise
 		// one built from the answer's own two facts — the instant every source is
 		// usable again and every credential the wait is about (pauseCause). It is
@@ -1773,7 +1774,9 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, sel
 		// line names it whatever the action is, and the answer carries it beside
 		// the action it rides with (below).
 		head := why
-		if head == "" && until.LeaseOnly {
+		if until.LeaseOnly {
+			// Over this call's own mark: the runner reads the holder from the cause
+			// (LeaseHolder) to wake early, and the mark is in the usage log line.
 			head = leaseHeldCause(until, reset)
 		}
 		if head == "" {

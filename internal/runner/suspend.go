@@ -42,6 +42,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -217,6 +218,7 @@ func (r *run) pauseCheckpoint(ctx context.Context) (string, string) {
 	if err != nil {
 		return "", fmt.Sprintf("the run could not read the commit to push: %s", r.redact(err.Error()))
 	}
+	ctx = gitops.ShareHistoryLimit(ctx)
 	if !r.checkpointClean(ctx, sha) {
 		return "", "the commits this pause would push did not clear the run's own scan for the values it redacts"
 	}

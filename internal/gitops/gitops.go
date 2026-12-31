@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -448,6 +449,16 @@ func (r *Repo) gitRun(ctx context.Context, env, prefix []string, in io.Reader, o
 		return err
 	}
 	cmd.WaitDelay = cmp.Or(r.WaitDelay, gitWaitDelay)
+	if args[0] == "fetch" {
+		// Killed outright, a fetch leaves .git/shallow.lock, which fails every
+		// later one. WaitDelay kills one that does not stop.
+		cmd.Cancel = func() error {
+			if cmd.Process.Signal(syscall.SIGTERM) != nil {
+				return cmd.Process.Kill() // Windows has no SIGTERM
+			}
+			return nil
+		}
+	}
 	cmd.Stdin = in
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = out, &stderr

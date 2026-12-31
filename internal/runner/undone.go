@@ -114,18 +114,19 @@ func (r *run) checkPersonCommits(ctx context.Context, sha string) (kept []string
 		return refuse(err)
 	}
 	// What a merge of the base took away, no run did.
-	if slices.ContainsFunc(changes, func(c gitops.UndoneChange) bool { return c.Gone }) {
-		for _, base := range r.workBases() {
-			tip, err := r.freshBase(ctx, base)
-			if err != nil {
-				return refuse(err)
-			}
-			removed, err := r.repo.RemovedOn(ctx, tip, r.follow.startSHA, sha)
-			if err != nil {
-				return refuse(err)
-			}
-			changes = slices.DeleteFunc(changes, func(c gitops.UndoneChange) bool { return c.Gone && removed[c.Path] })
+	for _, base := range r.workBases() {
+		if !slices.ContainsFunc(changes, func(c gitops.UndoneChange) bool { return c.Gone }) {
+			break
 		}
+		tip, err := r.freshBase(ctx, base)
+		if err != nil {
+			return refuse(err)
+		}
+		removed, err := r.repo.RemovedOn(ctx, tip, r.follow.startSHA, sha)
+		if err != nil {
+			return refuse(err)
+		}
+		changes = slices.DeleteFunc(changes, func(c gitops.UndoneChange) bool { return c.Gone && removed[c.Path] })
 	}
 	if len(changes) > 0 {
 		r.d.Log.Warn("the run undid a person's commits; nothing is pushed", "changes", r.redact(fmt.Sprint(changes)))
