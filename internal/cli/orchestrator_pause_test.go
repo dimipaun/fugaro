@@ -374,8 +374,8 @@ func TestAPauseBeforeItsTimeIsLeftAlone(t *testing.T) {
 }
 
 // TestAPauseOfAnUnknownShapeIsRefused: a node this release cannot read is
-// reported rather than acted on — the pause spans a fugaro update, so a member a
-// newer release wrote must not be guessed at (resume.go, contract-pause).
+// reported rather than acted on: a known member with a bad value must not be
+// guessed at (resume.go, contract-pause).
 func TestAPauseOfAnUnknownShapeIsRefused(t *testing.T) {
 	f := newDaemonFixture(t)
 	d, _ := f.daemon(t, "")
@@ -383,7 +383,7 @@ func TestAPauseOfAnUnknownShapeIsRefused(t *testing.T) {
 	p := f.seedPausedRun(t, "20261109-101500-abcd", 7, time.Now().Add(-time.Hour))
 	f.db.Set(runstore.PauseNodePath(appSlug, p.run), map[string]any{
 		"launcher": "owner@example.com", "resume_at": time.Now().Add(-time.Hour).UnixMilli(),
-		"chain": p.run, "a_member_this_release_does_not_know": true,
+		"chain": p.run, "cancelled": "yes",
 	})
 	tick := f.tickFor(t, d)
 	pauses := f.pauses(t, d, map[int]orchestrator.MergeState{7: orchestrator.MergeMerged})
@@ -393,7 +393,7 @@ func TestAPauseOfAnUnknownShapeIsRefused(t *testing.T) {
 		t.Fatalf("the pass over the project's pauses failed: %v", err)
 	}
 	if len(out.Refused) == 0 {
-		t.Fatal("a pause this release cannot read was acted on, and a member it cannot place is a pause it must not guess at")
+		t.Fatal("a pause this release cannot read was acted on, and a bad value is one it must not guess at")
 	}
 	if out.Resumed != 0 || out.Closed != 0 {
 		t.Fatalf("the pass resumed %d and closed %d of the pauses, want the unreadable node neither", out.Resumed, out.Closed)

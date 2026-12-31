@@ -1675,15 +1675,13 @@ func TestRunViewTellsNoPauseItCouldNotRead(t *testing.T) {
 			wants: "recorded no pause",
 		},
 		{
-			// A node carrying a member this release does not know: the pause
-			// spans a fugaro update (F36), so a node written by another release
-			// is a shape this one refuses rather than reads as the members it
-			// happens to recognise (R18, R25's own rule).
+			// A known member with a bad value: the node is refused rather than
+			// read as the members that happen to parse (R18).
 			name: "a node this release cannot place",
 			seed: func(_ *testing.T, f *daemonFixture, path string) {
 				f.db.Set(path, map[string]any{
 					"launcher": "person@example.com", "resume_at": f.now.Add(time.Hour).UnixMilli(),
-					"chain": "20261122-120000-abcd", "resumed_by": "20261122-130000-bbbb",
+					"chain": "20261122-120000-abcd", "cancelled": "yes",
 				})
 			},
 			wants: "not one this release can read",
