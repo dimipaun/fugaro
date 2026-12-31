@@ -390,7 +390,7 @@ behaviour line carries the same four, and the tests that pin them are named ther
 - **R2.** One audit line per proxied request, names only: task, repository, action, the pushed ref
   only when it is the run's branch (otherwise a refusal class, never caller text), outcome (F25;
   corrected in review round 2).
-- **R3.** SECURITY.md keeps D148's wording and adds that the agent can act as the run (F3, F5).
+- **R3.** SECURITY.md keeps D148's wording and adds that the agent can act as the run (F3, F5; amended at O1, 2026-12-31).
 - **R4.** The proxy is MIT core (F26).
 
 ## 6. What 0.12.1 does meanwhile (D490, D492)
@@ -408,7 +408,7 @@ the proxy (S1) is 0.14.0.
   The rule cannot be enforced: the agent can read what the runner holds and call the service as
   the run. What the proxy buys is a **run** narrowed to one repository and branch, with no real
   token in reach. R3 states it in SECURITY.md (plan B1.10). A real agent sandbox is a separate,
-  larger project. → **O1.**
+  larger project. → **O1**, amended 2026-12-31.
 - **T2. The spec's token store against D134. Settled by D494**: the run identity; the spec's store
   is not built. Recorded as a departure from the owner's spec.
 - **T3. Uniformity against D145. Settled by D491**: staged, uniform at the end. Recorded
@@ -429,6 +429,9 @@ the proxy (S1) is 0.14.0.
 - **O1 (T1).** Confirm that SECURITY.md says plainly, from S1 on, that the agent can act as the run
   at the proxy (one repository, one branch, the run's life), and that no agent sandbox is planned.
   The plan writes it so (B1.10); the owner may want a sandbox project instead.
+  **Amended 2026-12-31, the owner's word (also R3 and T1):** the fence now exists, so SECURITY.md
+  says "The proxy counts on no agent sandbox, and none beyond the fence is planned", and that the
+  proxy assumes the agent can act as the run, which a stage behind the fence cannot.
 - **O2 (D493).** The re-planned S2's release split. This document's reading: **every** remaining
   S2 task moves to 0.14.0 with the proxy, so the policy version is bumped once, in 0.14.0, on the
   day an enforcer for the block exists. T2.1 and T2.3 are **amended** (review round 1): the block is
