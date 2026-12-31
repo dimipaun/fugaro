@@ -221,10 +221,10 @@ func (c fileChange) undone(was, asked, is treeEntry, all *contents) bool {
 		return was.id == c.to.id && asked.id != c.from.id && is.id == c.from.id && c.from.id != c.to.id
 	}
 	for _, h := range all.hunks[[2]string{c.from.id, c.to.id}] {
-		// Judged both ways, since neither rule holds the other. One that asked is
-		// undone by only excuses what is undone by that one.
-		if s, ok := all.spot(c, h, before); ok && slices.ContainsFunc([]bool{false, true}, func(exact bool) bool {
-			return s.undone(after, exact) && !s.undone(all.texts[asked.id], exact)
+		// Judged by every rule of movedIn. One that asked is undone by only excuses
+		// what is undone by that one: a stricter rule finds more undone in asked too.
+		if s, ok := all.spot(c, h, before); ok && slices.ContainsFunc([]int{0, 1, 2}, func(rule int) bool {
+			return s.undone(after, rule) && !s.undone(all.texts[asked.id], rule)
 		}) {
 			return true
 		}
@@ -275,12 +275,12 @@ func (c fileChange) lost(was, asked treeEntry, all *contents) (parts []lostPart)
 		return nil
 	}
 	for _, h := range all.hunks[[2]string{c.from.id, c.to.id}] {
-		if s, ok := all.spot(c, h, before); ok && !s.undone(all.texts[asked.id], false) {
+		if s, ok := all.spot(c, h, before); ok && !s.undone(all.texts[asked.id], 0) {
 			known := s.lines
 			if len(trimmed(known)) < 2 { // too few to know them by
 				known = s.placed[0].new.lines
 			}
-			part(known, func(t *text) bool { return !s.undone(t, false) && !s.undone(t, true) || t.tells(known) })
+			part(known, func(t *text) bool { return !s.undone(t, 0) && !s.undone(t, 2) || t.tells(known) })
 		}
 	}
 	return parts
@@ -728,9 +728,12 @@ func (t *text) times(lines []string) int {
 // they do the same: every one is as often in o, together or sorted apart. A line
 // that is elsewhere in t too may be that one, so one of them must be nowhere
 // else, and none such may be under a line of t it was not under: a guard moved
-// to another function guards nothing. Of lines that are alike only exact tells
-// which one it is under, and which branch; sections says o has such as [this].
-func (all *contents) movedIn(t, o *text, lines []string, exact, sections bool) bool {
+// to another function guards nothing. Of lines that are alike, rule 0 cannot tell
+// which one it is under. Rule 1 lines the files up for that, and tells branches
+// and sections, which sections says o has. Rule 2 lines them up from both sides,
+// and reads a bare [section] inside an array as one too.
+func (all *contents) movedIn(t, o *text, lines []string, rule int, sections bool) bool {
+	exact := rule > 0
 	b := block{lines: trimmed(lines)}
 	if len(b.lines) == 0 || b.count(t, len(t.lines)) != b.count(o, len(o.lines)) &&
 		slices.ContainsFunc(b.lines, func(l string) bool { return !blank(l) && len(t.at[l]) != len(o.at[l]) }) {
@@ -745,7 +748,7 @@ func (all *contents) movedIn(t, o *text, lines []string, exact, sections bool) b
 	if exact {
 		was, readings = all.origins(o, t), []reading{{sections: sections}, {sections: sections, branches: true}}
 	}
-	if exact && sections { // no one reading of where an array ends is right for every file
+	if rule > 1 && sections { // no one reading of where an array ends is right for every file
 		readings = append(readings, reading{true, false, true}, reading{true, true, true})
 	}
 	for _, how := range readings {
@@ -764,7 +767,7 @@ func (all *contents) movedIn(t, o *text, lines []string, exact, sections bool) b
 					if len(like) == 1 && !above[like[0]] {
 						return false
 					}
-					if exact && !own[o.lines[i]] && slices.ContainsFunc(was[i][:], func(at int) bool { return at >= 0 && !above[at] }) {
+					if exact && !own[o.lines[i]] && slices.ContainsFunc(was[i][:rule], func(at int) bool { return at >= 0 && !above[at] }) {
 						return false
 					}
 				}
@@ -915,10 +918,10 @@ type spot struct {
 	sections bool
 }
 
-// undone reports whether t has the hunk undone, and not moved; for exact see
+// undone reports whether t has the hunk undone, and not moved, by a rule of
 // movedIn.
-func (s spot) undone(t *text, exact bool) bool {
-	return slices.ContainsFunc(s.placed, func(p placed) bool { return p.undone(t) }) && !(s.added && s.all.movedIn(s.at, t, s.lines, exact, s.sections))
+func (s spot) undone(t *text, rule int) bool {
+	return slices.ContainsFunc(s.placed, func(p placed) bool { return p.undone(t) }) && !(s.added && s.all.movedIn(s.at, t, s.lines, rule, s.sections))
 }
 
 // sectioned are the kinds of file whose keys mean what their [section] says.

@@ -488,6 +488,12 @@ func TestUndoneSince(t *testing.T) {
 	toml := func(inA, inB string) tree {
 		return tree{"f.toml": "[a]\nx = 1\n" + inA + "\n[b]\ny = 2\n" + inB}
 	}
+	rows := func(top, end, q string) tree {
+		return tree{"f.toml": "[p]\n" + top + "m = [\n  [true]\n]\n" + end + "\n[q]\nw = 3\n" + q}
+	}
+	list := func(a, b, z string) tree {
+		return tree{"f.toml": "[a]\nlist = [\n  \"q\"]\n" + a + "\n[b]\ny = [\n  2\n]\n" + b + "\n[z]\nw = 3\n" + z}
+	}
 	for _, tc := range []struct {
 		name                       string
 		before, start, asked, head tree
@@ -504,6 +510,8 @@ func TestUndoneSince(t *testing.T) {
 		{"a neighbour edited, then the hunk undone", plain, two, e(map[int]string{10: "ten", 11: "x", 30: "thirty"}), e(map[int]string{11: "x", 30: "thirty"}), true},
 		{"a key moved to another section, then deleted", toml("", ""), toml("", "safe = true\n"), toml("safe = true\n", ""), toml("", ""), true},
 		{"a key moved to another section, then an edit elsewhere", toml("", ""), toml("", "safe = true\n"), toml("safe = true\n", ""), toml("safe = true\nz = 3\n", ""), false},
+		{"a key moved past a row of one word, then to another section", rows("", "", ""), rows("", "safe = true\n", ""), rows("safe = true\n", "", ""), rows("", "", "safe = true\n"), true},
+		{"a key moved to a section after an array closed behind its last item, then to a third", list("", "", ""), list("safe = true\n", "", ""), list("", "safe = true\n", ""), list("", "", "safe = true\n"), true},
 		{"a new file deleted", plain, with("one\n"), plain, plain, false},
 		{"a new file edited, then deleted", plain, with("one\n"), with("two\n"), plain, true},
 		{"a deleted file restored, then edited", with("one\n"), plain, with("one\n"), with("two\n"), false},
