@@ -293,8 +293,8 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 			len(p.Ops), plural(len(p.Ops), "op", "ops"), safetext.Field(name), safetext.Field(id), next.Rev)
 	}
 	if unapproved > 0 {
-		fmt.Fprintf(w, "%d of the plan's %d %s unapproved: approve them with fugaro orchestrator patch, and --json prints the {id, digest} list an approval takes\n",
-			unapproved, len(ids), plural(len(ids), "task", "tasks"))
+		fmt.Fprintf(w, "%d of the plan's %d %s unapproved: %s lists them\n",
+			unapproved, len(ids), plural(len(ids), "task", "tasks"), approveCommand(o.name, name, ""))
 	}
 	return nil
 }
@@ -401,8 +401,8 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	fmt.Fprintf(w, "imported %d %s as a session: orchestrator %s is at rev %d\n",
 		len(p.Ops), plural(len(p.Ops), "op", "ops"), safetext.Field(t.id), next.Rev)
 	if n := importedUnapproved(next, p); n > 0 {
-		fmt.Fprintf(w, "%d work %s arrived unapproved: approve one with fugaro orchestrator patch, carrying the digest fugaro orchestrator state --json prints\n",
-			n, plural(n, "item", "items"))
+		fmt.Fprintf(w, "%d work %s arrived unapproved: %s lists them\n",
+			n, plural(n, "item", "items"), approveCommand(o.name, "", ""))
 	}
 	return nil
 }

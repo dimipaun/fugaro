@@ -112,8 +112,8 @@ func newBacklogAddCmd() *cobra.Command {
 			"names a file whose contents are the brief the run is launched with, at most\n" +
 			"64 KB; without it the brief is the title.\n\n" +
 			"Nothing runs the item: it arrives queued and unapproved (D2717), and\n" +
-			"approving it is the person's own word, over the spec the patch shows them\n" +
-			"(fugaro orchestrator patch, which asks nothing).",
+			"approving it is the person's own word\n" +
+			"(fugaro orchestrator approve --backlog, which asks nothing).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runBacklogAdd(cmd, &o) },
 	}
@@ -211,7 +211,7 @@ func runBacklogAdd(cmd *cobra.Command, o *backlogAddOptions) error {
 	// daemon may launch, and a reader who took the write for a launch would wait
 	// for a run that never starts (D2717). The reporter's closing line stays the
 	// last of the run (D1354), so this one is printed above it.
-	fmt.Fprintf(cmd.OutOrStdout(), "%s is queued and unapproved: it runs once a person approves it (fugaro orchestrator patch)\n", safetext.Field(id))
+	fmt.Fprintf(cmd.OutOrStdout(), "%s is queued and unapproved: approve it with %s\n", safetext.Field(id), approveCommand("", orchestrator.BacklogNode, id))
 	rep.Summary()
 	return nil
 }

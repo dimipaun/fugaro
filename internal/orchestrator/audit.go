@@ -297,6 +297,9 @@ func changeEntries(node string, prev map[string]itemSeen, next State, actor stri
 		if w.Approved != nil && !w.Approved.At.Equal(was.approvedAt) {
 			add(w, "approved", "approved by "+w.Approved.By)
 		}
+		if w.Approved == nil && !was.approvedAt.IsZero() && w.Phase == was.phase && actor == ActorPerson {
+			add(w, "unapproved", "no longer approved")
+		}
 		// A new queued item is filed, not moved; an adopted one starts further on.
 		if w.Phase == was.phase || (!existed && w.Phase == PhaseQueued) {
 			continue

@@ -1,0 +1,387 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/safetext"
+)
+
+// What an approval prints of a brief: --dry-run prints the whole of it.
+const (
+	approvedBriefLines = 5
+	approvedBriefRunes = 400
+)
+
+// maxApprovalHints is how many waiting items `state` names a command for: a
+// backlog the issue sync fills may hold hundreds.
+const maxApprovalHints = 10
+
+// orchestratorApprovalsDoc is what `approve --json` prints when it approves
+// nothing: the items waiting, or the named ones under --dry-run.
+type orchestratorApprovalsDoc struct {
+	Version int                        `json:"version"`
+	Kind    string                     `json:"kind"`
+	ID      string                     `json:"id"`
+	Items   []orchestratorApprovalItem `json:"items"`
+}
+
+type orchestratorApprovalItem struct {
+	ID         string   `json:"id"`
+	Node       string   `json:"node"`
+	Title      string   `json:"title"`
+	Repo       string   `json:"repo"`
+	Phase      string   `json:"phase"`
+	Digest     string   `json:"digest"`
+	ApprovedBy string   `json:"approved_by,omitempty"`
+	WaitsFor   []string `json:"waits_for,omitempty"`
+	Brief      string   `json:"brief,omitempty"`
+	Command    string   `json:"command"`
+}
+
+func newOrchestratorApproveCmd() *cobra.Command {
+	var o orchestratorPatchOptions
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "approve [item]...",
+		Short: "Approve queued items, or list the ones waiting for approval",
+		Long: "Approve work items as they stand in the queue now, so the daemon may spend\n" +
+			"money on them, and print what was approved. It asks nothing.\n\n" +
+			"With no item it approves nothing: it lists the items waiting for approval,\n" +
+			"in your queue, its plans and the backlog, with the command for each.\n\n" +
+			"--dry-run prints the named items with their whole briefs and approves\n" +
+			"nothing. --plan and --backlog name the node the items are in.\n" +
+			"`fugaro orchestrator unapprove` takes an approval back.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ids := uniqueIDs(args)
+			switch {
+			case len(ids) == 0:
+				return listApprovals(cmd, &o)
+			case dryRun:
+				return previewApproval(cmd, &o, ids)
+			}
+			o.build = func(s orchestrator.State) (orchestrator.Patch, error) {
+				items, err := o.namedItems(s, ids)
+				if err != nil {
+					return orchestrator.Patch{}, err
+				}
+				var p orchestrator.Patch
+				for _, w := range items {
+					p.Ops = append(p.Ops, orchestrator.Op{Op: orchestrator.OpWorkItemApprove,
+						Approve: &orchestrator.ApproveOp{ID: w.ID, SpecDigest: orchestrator.SpecDigest(w)}})
+				}
+				return p, nil
+			}
+			o.report = func(out io.Writer, s orchestrator.State) {
+				for _, id := range ids {
+					w, _ := s.Item(id)
+					fmt.Fprint(out, "approved ")
+					printApprovalItem(out, s, w)
+					start := w.Brief
+					if lines := strings.SplitN(start, "\n", approvedBriefLines+1); len(lines) > approvedBriefLines {
+						start = strings.Join(lines[:approvedBriefLines], "\n")
+					}
+					fmt.Fprintln(out, orchestrator.Fenced(start, approvedBriefRunes))
+				}
+			}
+			return applyOrchestratorPatch(cmd, &o, orchestrator.Patch{})
+		},
+	}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the named items with their whole briefs and approve nothing")
+	addApprovalFlags(cmd, &o)
+	return cmd
+}
+
+func newOrchestratorUnapproveCmd() *cobra.Command {
+	var o orchestratorPatchOptions
+	cmd := &cobra.Command{
+		Use:   "unapprove <item>...",
+		Short: "Take back the approval of items that have not started",
+		Long: "Take back the approval of items no run is going for, so the daemon starts\n" +
+			"nothing for them until they are approved again. An item that is running or in\n" +
+			"review is refused: `fugaro cancel` stops its run.\n\n" +
+			"--plan and --backlog name the node the items are in.",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ids := uniqueIDs(args)
+			o.build = func(s orchestrator.State) (orchestrator.Patch, error) {
+				items, err := o.namedItems(s, ids)
+				if err != nil {
+					return orchestrator.Patch{}, err
+				}
+				var p orchestrator.Patch
+				for _, w := range items {
+					switch {
+					case w.Phase == orchestrator.PhaseRunning || w.Phase == orchestrator.PhaseReview:
+						return p, userErr("%s has started (%s), so nothing was written: `fugaro cancel` stops its run", safetext.Field(w.ID), w.Phase)
+					case w.Approved == nil:
+						return p, userErr("%s has no approval to take back: nothing was written", safetext.Field(w.ID))
+					}
+					off := true
+					p.Ops = append(p.Ops, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert,
+						WorkItem: &orchestrator.WorkItemOp{ID: w.ID, ClearApproval: &off}})
+				}
+				return p, nil
+			}
+			o.report = func(out io.Writer, _ orchestrator.State) {
+				for _, id := range ids {
+					fmt.Fprintf(out, "%s is no longer approved\n", safetext.Field(id))
+				}
+			}
+			return applyOrchestratorPatch(cmd, &o, orchestrator.Patch{})
+		},
+	}
+	addApprovalFlags(cmd, &o)
+	return cmd
+}
+
+func addApprovalFlags(cmd *cobra.Command, o *orchestratorPatchOptions) {
+	f := cmd.Flags()
+	addOrchestratorNameFlag(cmd, &o.name)
+	f.StringVar(&o.plan, "plan", "", "act on items of one imported plan, named by the plan's folder under `docs/`")
+	f.BoolVar(&o.backlog, "backlog", false, "act on items of the standing backlog")
+	f.BoolVar(&o.json, "json", false, "print machine-readable output")
+	addCloudFlags(cmd, &o.cloudOptions)
+}
+
+func uniqueIDs(args []string) []string {
+	var ids []string
+	for _, id := range args {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// namedItems is the items of s the command was given, each one unfinished.
+func (o *orchestratorPatchOptions) namedItems(s orchestrator.State, ids []string) ([]orchestrator.WorkItem, error) {
+	items := make([]orchestrator.WorkItem, 0, len(ids))
+	for _, id := range ids {
+		w, ok := s.Item(id)
+		if !ok {
+			return nil, userErr("no item %s here, so nothing was written: `%s` lists the waiting ones", safetext.Field(id), approveCommand(o.name, "", ""))
+		}
+		if w.Phase.Done() {
+			return nil, userErr("%s is %s, so nothing was written", safetext.Field(id), w.Phase)
+		}
+		items = append(items, w)
+	}
+	return items, nil
+}
+
+// approveCommand is the line that approves id in one node of an orchestrator,
+// or lists what waits when id is empty. node is a ShardName, "" for the state's.
+func approveCommand(name, node, id string) string {
+	c := "fugaro orchestrator approve"
+	if id != "" {
+		c += " " + safetext.Field(id)
+	}
+	switch node {
+	case "", orchestrator.ShardName(orchestrator.ShardState):
+	case orchestrator.BacklogNode:
+		c += " --backlog"
+	default:
+		c += " --plan " + safetext.Field(node)
+	}
+	if name != "" {
+		c += " --name " + name
+	}
+	return c
+}
+
+// unfinishedNeeds is what w still waits for: what it depends on or builds on
+// that is not done in s, or that s does not hold.
+func unfinishedNeeds(s orchestrator.State, w orchestrator.WorkItem) []string {
+	var out []string
+	for _, id := range slices.Concat(w.DependsOn, w.Upstreams()) {
+		if dep, ok := s.Item(id); (!ok || dep.Phase != orchestrator.PhaseDone) && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// printApprovalItem is an item's title, repository and what holds its start.
+func printApprovalItem(out io.Writer, s orchestrator.State, w orchestrator.WorkItem) {
+	fmt.Fprintf(out, "%s: %s\n  %s, %s", safetext.Field(w.ID), safetext.OneLine(w.Title), safetext.Field(w.Repo), w.Phase)
+	if needs := unfinishedNeeds(s, w); len(needs) > 0 {
+		fmt.Fprintf(out, ", waits for %s", safetext.OneLine(strings.Join(needs, ", ")))
+	}
+	if s.Holds(w.ID) {
+		fmt.Fprint(out, ", held")
+	}
+	fmt.Fprintln(out)
+}
+
+func approvalItem(s orchestrator.State, w orchestrator.WorkItem, name, node string) orchestratorApprovalItem {
+	it := orchestratorApprovalItem{ID: w.ID, Node: node, Title: w.Title, Repo: w.Repo, Phase: string(w.Phase),
+		Digest: string(orchestrator.SpecDigest(w)), WaitsFor: unfinishedNeeds(s, w), Command: approveCommand(name, node, w.ID)}
+	if w.Approved != nil {
+		it.ApprovedBy = w.Approved.By
+	}
+	return it
+}
+
+// listApprovals prints the items waiting for an approval: of the named node, or
+// of every one.
+func listApprovals(cmd *cobra.Command, o *orchestratorPatchOptions) error {
+	ctx := cmd.Context()
+	shard, err := flagShard(cmd, o.plan, o.backlog)
+	if err != nil {
+		return err
+	}
+	t, err := openOrchestratorShard(ctx, o.cloudOptions, shard, o.name)
+	if err != nil {
+		return err
+	}
+	s, _, err := t.node.Load(ctx)
+	if err != nil {
+		return dbErr(t.lc, err, false)
+	}
+	nodes := []orchestrator.NodeBrief{{Name: orchestrator.ShardName(shard), State: s}}
+	if shard == orchestrator.ShardState {
+		others, err := orchestratorBriefNodes(ctx, t.db, t.id)
+		if err != nil {
+			return dbErr(t.lc, err, false)
+		}
+		nodes = append(nodes, others...)
+	}
+	mine := personNames(ctx, t.lc)
+	doc := orchestratorApprovalsDoc{Version: orchestratorOutputVersion, Kind: "approvals", ID: t.id, Items: []orchestratorApprovalItem{}}
+	var text strings.Builder
+	for _, n := range nodes {
+		for _, w := range n.State.WorkItems {
+			// A teammate's approval starts nothing in this queue. The backlog is
+			// everybody's, and that teammate's own daemon starts the item there.
+			theirs := w.Approved != nil && w.Phase.Startable() && n.Name != orchestrator.BacklogNode && !isOneOf(mine, w.Approved.By)
+			if !w.NeedsApproval() && !theirs {
+				continue
+			}
+			doc.Items = append(doc.Items, approvalItem(n.State, w, o.name, n.Name))
+			printApprovalItem(&text, n.State, w)
+			if theirs {
+				fmt.Fprintf(&text, "  approved by %s, whose daemon does not work this queue\n", safetext.Field(w.Approved.By))
+			}
+			fmt.Fprintf(&text, "  %s\n", approveCommand(o.name, n.Name, w.ID))
+		}
+	}
+	out := cmd.OutOrStdout()
+	if o.json {
+		return writeJSON(out, doc)
+	}
+	if len(doc.Items) == 0 {
+		fmt.Fprintln(out, "no item waits for approval")
+		return nil
+	}
+	fmt.Fprintf(out, "%d %s for approval:\n%s", len(doc.Items), plural(len(doc.Items), "item waits", "items wait"), text.String())
+	return nil
+}
+
+// previewApproval prints what an approval of ids would cover, and writes nothing.
+func previewApproval(cmd *cobra.Command, o *orchestratorPatchOptions, ids []string) error {
+	ctx := cmd.Context()
+	shard, err := flagShard(cmd, o.plan, o.backlog)
+	if err != nil {
+		return err
+	}
+	t, err := openOrchestratorShard(ctx, o.cloudOptions, shard, o.name)
+	if err != nil {
+		return err
+	}
+	s, _, err := t.node.Load(ctx)
+	if err != nil {
+		return dbErr(t.lc, err, false)
+	}
+	items, err := o.namedItems(s, ids)
+	if err != nil {
+		return err
+	}
+	doc := orchestratorApprovalsDoc{Version: orchestratorOutputVersion, Kind: "approvals", ID: t.id}
+	var text strings.Builder
+	for _, w := range items {
+		brief, err := wholeBrief(ctx, t.lc, w)
+		if err != nil {
+			return err
+		}
+		it := approvalItem(s, w, o.name, orchestrator.ShardName(shard))
+		it.Brief = brief
+		doc.Items = append(doc.Items, it)
+		printApprovalItem(&text, s, w)
+		fmt.Fprintln(&text, orchestrator.Fenced(brief, len(brief)))
+		if w.External != "" {
+			issue, err := issueApprovalBlock(ctx, w)
+			if err != nil {
+				return err
+			}
+			text.WriteString(issue)
+		}
+	}
+	if o.json {
+		return writeJSON(cmd.OutOrStdout(), doc)
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "%snothing was approved: drop --dry-run to approve\n", text.String())
+	return nil
+}
+
+// wholeBrief is an item's brief, read from the runs bucket where the item
+// carries only its start.
+func wholeBrief(ctx context.Context, lc *localcfg.Config, w orchestrator.WorkItem) (string, error) {
+	if w.BriefSHA256 == "" {
+		return w.Brief, nil
+	}
+	env, err := openCloudFor(ctx, lc)
+	if err != nil {
+		return "", err
+	}
+	defer env.Close()
+	brief, err := readBrief(ctx, env.bucket, w.BriefSHA256)
+	if errors.Is(err, errBriefGone) {
+		return "", userErr("%s: %v: write it again with fugaro orchestrator patch", safetext.Field(w.ID), err)
+	} else if err != nil {
+		return "", remote(err)
+	}
+	return brief, nil
+}
+
+// personNames are the names an approval of this person may carry.
+func personNames(ctx context.Context, lc *localcfg.Config) []string {
+	var names []string
+	for _, who := range []func(context.Context, *localcfg.Config) (string, error){
+		func(ctx context.Context, lc *localcfg.Config) (string, error) { return lc.Me(ctx) }, queuePerson, authenticatedUser,
+	} {
+		if me, err := who(ctx, lc); err == nil {
+			names = append(names, me)
+		}
+	}
+	return names
+}
+
+func isOneOf(names []string, by string) bool {
+	return slices.ContainsFunc(names, func(me string) bool { return strings.EqualFold(me, by) })
+}
+
+// approvalHints is a line per item of s that waits for an approval, with the
+// command that gives it.
+func approvalHints(s orchestrator.State, name, node string) string {
+	var b strings.Builder
+	n := 0
+	for _, w := range s.WorkItems {
+		if w.NeedsApproval() {
+			n++
+			fmt.Fprintf(&b, "%s waits for approval: %s\n", safetext.Field(w.ID), approveCommand(name, node, w.ID))
+		}
+	}
+	if n > maxApprovalHints {
+		return fmt.Sprintf("%d items wait for approval: %s\n", n, approveCommand(name, node, ""))
+	}
+	return b.String()
+}

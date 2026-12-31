@@ -296,6 +296,7 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 	fmt.Fprint(w, text)
 	// --brief stays the summary alone, the form the daemon caches.
 	if !o.brief {
+		fmt.Fprint(w, approvalHints(s, o.name, orchestrator.ShardName(shard)))
 		for _, item := range s.WorkItems {
 			if by := orchestratorBlockedBy(s, item); len(by) > 0 {
 				fmt.Fprintf(w, "%s is blocked by %s, which needs a person\n", safetext.Field(item.ID), safetext.Field(strings.Join(by, ", ")))
@@ -313,18 +314,9 @@ func printOrchestratorItem(cmd *cobra.Command, o *orchestratorStateOptions, t *o
 	if !ok {
 		return userErr("this node holds no item %s: name another with --backlog or --plan", safetext.Field(o.item))
 	}
-	brief := w.Brief
-	if w.BriefSHA256 != "" {
-		env, err := openCloudFor(ctx, t.lc)
-		if err != nil {
-			return err
-		}
-		defer env.Close()
-		if brief, err = readBrief(ctx, env.bucket, w.BriefSHA256); errors.Is(err, errBriefGone) {
-			return userErr("%s: %v: write it again with fugaro orchestrator patch", safetext.Field(w.ID), err)
-		} else if err != nil {
-			return remote(err)
-		}
+	brief, err := wholeBrief(ctx, t.lc, w)
+	if err != nil {
+		return err
 	}
 	s.WorkItems = []orchestrator.WorkItem{w}
 	out, items := cmd.OutOrStdout(), orchestratorStateItems(s)
