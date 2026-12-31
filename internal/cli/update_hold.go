@@ -61,7 +61,9 @@ func (e *initEngine) holdNewRuns(ctx context.Context) (lift func()) {
 	set, err := budget.SetHoldUnlessHeld(sctx, db, budget.PathHoldGlobal, h, now)
 	if err != nil {
 		// The write may have landed with its answer lost.
-		_, _ = budget.LiftOwnHold(sctx, db, budget.PathHoldGlobal, h, budgetNow())
+		lctx, cancel := context.WithTimeout(base, updateHoldTimeout)
+		defer cancel()
+		_, _ = budget.LiftOwnHold(lctx, db, budget.PathHoldGlobal, h, budgetNow())
 		return unheld(holdWriteErr(e.lc, err))
 	}
 	if !set {

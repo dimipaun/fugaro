@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -159,5 +161,61 @@ func TestUpdateLiftsItsHoldHoweverItEnds(t *testing.T) {
 				t.Errorf("the hold after the update is %v", n)
 			}
 		})
+	}
+}
+
+// A coding agent's session takes the lease after the door, so its update must
+// not touch the hold of the update that has it.
+func TestAnAgentsUpdateLeavesALiveUpdatesHold(t *testing.T) {
+	r := credentialsRigAt(t, "1.2.4")
+	r.setPlanAt(t, "installation", installationCredentialsPlan("no-op", r.credentialsRefAt("1.2.4"))...)
+	credentialsOutputs(t, r)
+	seedCredentialsService(t, r, r.credentialsRefAt("1.2.4"))
+	r.installationState(t)
+	r.db.Set("fugaro/project", "aurora")
+	r.db.Set(budget.PathMark, auroraMark())
+	live := budget.Hold{On: true, By: "ada", At: time.Now().UnixMilli(), Reason: updateHoldReason, Until: time.Now().Add(time.Hour).UnixMilli()}
+	r.db.Set(budget.PathHoldGlobal, live)
+	otherMachine(t, r.initRig, infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"})
+	t.Setenv("CLAUDECODE", "1")
+
+	out, errOut, err := executeStdin(t, "", "update")
+	if err == nil || !strings.Contains(ErrorText(err), "builder-7") {
+		t.Fatalf("the second update was not refused: %v\n%s", err, out+errOut)
+	}
+	if n, _ := r.db.Value(budget.PathHoldGlobal).(map[string]any); n["on"] != true || n["by"] != "ada" {
+		t.Errorf("the live update's hold is %v", n)
+	}
+}
+
+// lostHoldAnswer lets the write of a hold land, then ends the run and loses the
+// answer.
+type lostHoldAnswer struct{ stop func() }
+
+func (l lostHoldAnswer) RoundTrip(rq *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(rq)
+	if err != nil || rq.Method != http.MethodPut || rq.Context().Err() != nil {
+		return resp, err
+	}
+	l.stop()
+	if rq.Context().Err() != nil {
+		_ = resp.Body.Close()
+		return nil, rq.Context().Err()
+	}
+	return resp, nil
+}
+
+func TestUpdateLiftsAHoldWhoseAnswerWasLost(t *testing.T) {
+	f := holdFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	budgetTransport = lostHoldAnswer{cancel}
+	t.Cleanup(func() { budgetTransport = nil })
+	e, _ := updateHoldEngine(t)
+	e.holdNewRuns(ctx)
+	if len(e.r.res.Warnings) != 1 {
+		t.Errorf("warnings = %q", e.r.res.Warnings)
+	}
+	if n := holdNodeAt(f, budget.PathHoldGlobal); n == nil || n["on"] == true {
+		t.Errorf("the hold is %v, want one written and lifted", n)
 	}
 }
