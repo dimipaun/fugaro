@@ -2514,6 +2514,9 @@ with "valid": false and a reason, and is never silently dropped. The
 paths are local state: they are never published to the runs bucket, to
 the shared config or to any log.
 
+A project this machine only joined is listed too ("joined": true), with
+what its cached published config says.
+
 This is a local read: it opens no bucket and needs no project selected, so it
 works outside a checkout and with no config at all (an empty list).
 

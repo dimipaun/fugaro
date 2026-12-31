@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -225,7 +226,7 @@ func TestConfigListNeverCarriesAConfigField(t *testing.T) {
 		name, _, _ := strings.Cut(instType.Field(i).Tag.Get("json"), ",")
 		got = append(got, name)
 	}
-	want := []string{"name", "gcp_project", "region", "shared_merged", "shared_checked_at", "base_branch", "checkouts"}
+	want := []string{"name", "gcp_project", "region", "joined", "shared_merged", "shared_checked_at", "base_branch", "checkouts"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("configListInstallation fields = %v, want exactly the named set %v", got, want)
 	}
@@ -247,6 +248,115 @@ func jsonTags(t *testing.T, v any) []string {
 		out = append(out, name)
 	}
 	return out
+}
+
+// configListJoined is a machine with one joined project and no config of its
+// own, and a checkout of its repository; cached says its published config was
+// fetched once.
+func configListJoined(t *testing.T, cached bool) (checkout string, checked time.Time) {
+	t.Helper()
+	isolateProjects(t, t.TempDir())
+	if err := localcfg.SaveJoined(os.Getenv, "aurora", "aurora-gcp"); err != nil {
+		t.Fatal(err)
+	}
+	const origin = "https://github.com/acme/app.git"
+	checkout = checkoutsAt(t, filepath.Join(t.TempDir(), "app"), checkoutsProjectYAML("aurora"), origin)
+	checkoutsRemember(t, "aurora", checkout, origin)
+	checked = time.Now().UTC().Truncate(time.Second)
+	if cached {
+		if err := localcfg.SaveSharedCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+			GCPProject: "aurora-gcp", Bucket: "fugaro-runs-aurora-gcp", Generation: 1, CheckedAt: checked, Project: true,
+			YAML: "version: 1\nname: aurora\ngcp_project: aurora-gcp\nregion: us-east5\nbase_branch: main\n" +
+				"runs_bucket: fugaro-runs-aurora-gcp\nregistry_host: us-east5-docker.pkg.dev/aurora-gcp\n" +
+				"repos:\n  acme/app:\n    provider: github\n",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return checkout, checked
+}
+
+func TestConfigListListsAJoinedProject(t *testing.T) {
+	t.Run("cached", func(t *testing.T) {
+		checkout, checked := configListJoined(t, true)
+		doc, _ := configListJSON(t)
+		want := []configListInstallation{{
+			Name: "aurora", GCPProject: "aurora-gcp", Region: "us-east5", Joined: true,
+			SharedMerged: true, SharedCheckedAt: &checked, BaseBranch: "main",
+			Checkouts: []configListCheckout{{Repository: "github/acme/app", Path: checkout, Enrolled: true, Valid: true}},
+		}}
+		if !reflect.DeepEqual(doc.Installations, want) || len(doc.Warnings) != 0 {
+			t.Errorf("installations = %+v, warnings = %q, want %+v", doc.Installations, doc.Warnings, want)
+		}
+	})
+	t.Run("not cached", func(t *testing.T) {
+		checkout, _ := configListJoined(t, false)
+		doc, _ := configListJSON(t)
+		want := []configListInstallation{{
+			Name: "aurora", GCPProject: "aurora-gcp", Joined: true,
+			Checkouts: []configListCheckout{{Repository: "github/acme/app", Path: checkout, Reason: checkoutNotEnrolled}},
+		}}
+		if !reflect.DeepEqual(doc.Installations, want) || len(doc.Warnings) != 0 {
+			t.Errorf("installations = %+v, warnings = %q, want %+v", doc.Installations, doc.Warnings, want)
+		}
+	})
+	t.Run("another project's cache", func(t *testing.T) {
+		configListJoined(t, false)
+		if err := localcfg.SaveSharedCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+			GCPProject: "other-gcp", Bucket: "fugaro-runs-other-gcp", CheckedAt: time.Now(),
+			YAML: "name: aurora\ngcp_project: other-gcp\nregion: us-east5\n",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		doc, _ := configListJSON(t)
+		if inst := doc.Installations[0]; inst.SharedMerged || inst.Region != "" || inst.GCPProject != "aurora-gcp" {
+			t.Errorf("installation = %+v, want nothing from another project's cache", inst)
+		}
+	})
+}
+
+func TestConfigListLocalConfigWins(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	if err := localcfg.SaveJoined(os.Getenv, "aurora", "aurora-gcp"); err != nil {
+		t.Fatal(err)
+	}
+	writeProject(t, "aurora", "aurora-gcp")
+	doc, out := configListJSON(t)
+	if len(doc.Installations) != 1 || doc.Installations[0].Joined || strings.Contains(out, `"joined"`) {
+		t.Errorf("want the local config's one row:\n%s", out)
+	}
+}
+
+// A join file that cannot be read is listed by name, like a broken config, and
+// hides no other project.
+func TestConfigListReportsABrokenJoin(t *testing.T) {
+	configListJoined(t, false)
+	if err := localcfg.SaveJoined(os.Getenv, "bramble", "bramble-gcp"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", localcfg.CheckoutsDir, "joined-projects")
+	if err := os.WriteFile(filepath.Join(dir, "bramble"), []byte("Not An ID\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := configListJSON(t)
+	if len(doc.Installations) != 2 || doc.Installations[0].GCPProject != "aurora-gcp" ||
+		doc.Installations[1].Name != "bramble" || doc.Installations[1].GCPProject != "" || !doc.Installations[1].Joined {
+		t.Errorf("installations = %+v", doc.Installations)
+	}
+	if len(doc.Warnings) != 1 || !strings.Contains(doc.Warnings[0], filepath.Join(dir, "bramble")) {
+		t.Errorf("warnings = %q", doc.Warnings)
+	}
+}
+
+func TestConfigListOpensNoBucket(t *testing.T) {
+	configListJoined(t, false)
+	prev := sharedBucketOpener
+	sharedBucketOpener = func(context.Context, string) (*blobx.Bucket, error) {
+		t.Error("config list opened a bucket")
+		return nil, fmt.Errorf("no bucket")
+	}
+	t.Cleanup(func() { sharedBucketOpener = prev })
+	configListJSON(t)
 }
 
 // configListJSON runs `config list --json` and decodes its document.
