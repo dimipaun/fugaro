@@ -742,11 +742,88 @@ func (d Starter) claim(ctx context.Context, s State, itemID string) error {
 	if !ok {
 		return fmt.Errorf("%w: the state holds no item %q, so no claim of it can be taken", ErrInvalid, safetext.OneLine(itemID))
 	}
+	if err := heldByTwin(s, w); err != nil {
+		return err
+	}
 	return takeClaim(ctx, d.Claims, s.AgentID, w)
 }
 
+// twinRunning is another item of w's plan task that has a run going: a queue may
+// hold a launch's own item beside the plan's, or two after a move. They share one
+// claim, so it cannot tell them apart.
+func twinRunning(s State, w WorkItem) (WorkItem, bool) {
+	for _, o := range s.WorkItems {
+		if o.ID == w.ID || !samePlanTask(o.PlanTask, w.PlanTask) {
+			continue
+		}
+		if _, open := openIntentOf(s, o.ID); open || o.Phase == PhaseRunning {
+			return o, true
+		}
+	}
+	return WorkItem{}, false
+}
+
+// What holds an item whose task another item, or the old queue, has run.
+const (
+	twinHold = "a run of the same task"
+	endHold  = "an approval older than the task's end"
+)
+
+// heldByTwin refuses a run of w beside its twin's, and one approved before a twin
+// ran the task to an end: no approval lands while a twin runs (Approvable), so
+// one no later than the twin's start is older than its end. A twin that only
+// failed holds nothing.
+func heldByTwin(s State, w WorkItem) error {
+	if twin, ok := twinRunning(s, w); ok {
+		return &LaunchHeld{By: twinHold, CycleGoesOn: true,
+			Err: heldItem(fmt.Sprintf("%s waits: %s is running the same task", safetext.OneLine(w.ID), safetext.OneLine(twin.ID)))}
+	}
+	at, ok := ladderCoveredAt(w)
+	if !ok || w.Phase == PhaseReview {
+		return nil
+	}
+	for _, o := range s.WorkItems {
+		if o.ID == w.ID || !samePlanTask(o.PlanTask, w.PlanTask) {
+			continue
+		}
+		ended := o.Phase == PhaseReview || o.Phase.Done()
+		if slices.ContainsFunc(s.Intents, func(it Intent) bool {
+			return IntentItem(it.ID) == o.ID && !it.isBump() && !at.After(it.At) && (ended || it.Outcome == OutcomeSucceeded)
+		}) {
+			return endedSince(w.ID)
+		}
+	}
+	return nil
+}
+
+// heldItem is why an item waits for another run of its own task. It is an
+// ErrItemClaimed that does not say so: no other orchestrator is involved.
+type heldItem string
+
+func (e heldItem) Error() string { return string(e) }
+
+func (e heldItem) Is(target error) bool { return target == ErrItemClaimed }
+
+// errTaskEnded is TakeApproved's refusal, which knows the task and not the item.
+var errTaskEnded = errors.New("orchestrator: the task ended after the approval")
+
+// endedSince holds an item whose plan task ended after its approval.
+func endedSince(itemID string) error {
+	return &LaunchHeld{By: endHold, CycleGoesOn: true,
+		Err: heldItem(safetext.OneLine(itemID) + " is held: its task ended after this approval; approve it again to run it once more")}
+}
+
 func takeClaim(ctx context.Context, claims ClaimGuard, agentID string, w WorkItem) error {
-	taken, err := claims.Take(ctx, ClaimRef(agentID, w))
+	ref := ClaimRef(agentID, w)
+	take := claims.Take
+	// An item in review goes on with its own pull request, not with a new run.
+	if at, ok := ladderCoveredAt(w); ok && w.Phase != PhaseReview {
+		take = func(ctx context.Context, ref ItemRef) (bool, error) { return claims.TakeApproved(ctx, ref, at) }
+	}
+	taken, err := take(ctx, ref)
+	if errors.Is(err, errTaskEnded) {
+		return endedSince(w.ID)
+	}
 	if err != nil {
 		return err
 	}

@@ -788,16 +788,23 @@ func appendEscalation(w *WorkItem, next Escalation) error {
 
 // ItemRunningError refuses an approval of an item a run is going for: it would
 // give that run's item a fresh allowance of attempts.
-type ItemRunningError struct{ ID string }
+// Twin is the item of the same plan task that has the run, when it is not ID.
+type ItemRunningError struct{ ID, Twin string }
 
 func (e *ItemRunningError) Error() string {
+	if e.Twin != "" {
+		return safetext.OneLine(e.Twin) + " is running the task of " + safetext.OneLine(e.ID) + ": approve it again if that run fails"
+	}
 	return safetext.OneLine(e.ID) + " is already running: approve it again if it fails"
 }
 
 // Approvable refuses an item no approval may land on now.
-func Approvable(w WorkItem) error {
+func Approvable(s State, w WorkItem) error {
 	if w.Phase == PhaseRunning {
 		return &ItemRunningError{ID: w.ID}
+	}
+	if twin, ok := twinRunning(s, w); ok {
+		return &ItemRunningError{ID: w.ID, Twin: twin.ID}
 	}
 	return nil
 }
@@ -818,7 +825,7 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	if !ok {
 		return fmt.Errorf("%w: no work item %q", ErrNotFound, safetext.OneLine(op.ID))
 	}
-	if err := Approvable(s.WorkItems[i]); err != nil {
+	if err := Approvable(*s, s.WorkItems[i]); err != nil {
 		return err
 	}
 	if got := SpecDigest(s.WorkItems[i]); got != op.SpecDigest {

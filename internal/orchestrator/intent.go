@@ -21,6 +21,10 @@ const abandonEditedSpec = "the attempt was abandoned: the item's spec is not the
 // says what actually closed the attempt — it is the sentence a person reads.
 const abandonReplacedApproval = "the attempt was abandoned: a person approved the item again since, so nothing was started under its run id and nothing will be"
 
+// abandonNoApproval closes one whose approval was taken off, as a queue's move
+// does when the other queue has a run of the same task (settleClash).
+const abandonNoApproval = "the attempt was abandoned: its approval was taken off before it started; approve the item again to run it"
+
 // abandonBumpReapproved closes a bump the item was approved again over before
 // it started. The pull request is open, so the item stays in review and is
 // bumped under the new approval.
@@ -407,6 +411,9 @@ func recovery(s State, view RunView, w WorkItem, it Intent, now time.Time) (Acti
 	if !approvalCovers(w, it) && !spentBy(w, it) {
 		a.Kind = ActionAbandon
 		a.Reason = abandonReplacedApproval
+		if w.Approved == nil && w.SpentApprovalAt == nil {
+			a.Reason = abandonNoApproval
+		}
 		return a, true
 	}
 	a.Kind = ActionReissue

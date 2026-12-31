@@ -385,6 +385,10 @@ func (brokenClaims) Take(context.Context, orchestrator.ItemRef) (bool, error) {
 	return false, errors.New("the claim does not decode")
 }
 
+func (c brokenClaims) TakeApproved(ctx context.Context, ref orchestrator.ItemRef, _ time.Time) (bool, error) {
+	return c.Take(ctx, ref)
+}
+
 // A question the daemon closed is no answer.
 func TestSweepUnreadableExecutionClosedByTheDaemonEndsNothing(t *testing.T) {
 	h := openSweep(t, time.Hour)
@@ -492,6 +496,10 @@ type pinnedClaims struct{ heldElsewhere }
 
 func (pinnedClaims) Take(context.Context, orchestrator.ItemRef) (bool, error) {
 	return false, orchestrator.ErrContextPin
+}
+
+func (c pinnedClaims) TakeApproved(ctx context.Context, ref orchestrator.ItemRef, _ time.Time) (bool, error) {
+	return c.Take(ctx, ref)
 }
 
 func TestOverdueQuestionClasses(t *testing.T) {

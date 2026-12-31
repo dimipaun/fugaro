@@ -110,11 +110,15 @@ func TestApproveReachesPlansAndTheBacklog(t *testing.T) {
 	}
 	planned := shardItem("t1", "Planned", "small")
 	planned.Spec = "demo"
+	planned.Phase, planned.Note = orchestrator.PhaseBlocked, "why it stopped"
 	moved := theirs("t2")
 	seedOrchestratorShard(t, f, planPath, planned, moved)
 	filed := orchestratorPath(t, orchestrator.BacklogNode)
 	seedOrchestratorShard(t, f, filed, shardItem("20260101-01", "Filed", "small"), theirs("20260101-02"))
 
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "approve"); err != nil || !strings.Contains(out, "  note: why it stopped\n  fugaro orchestrator approve t1 --plan demo\n") {
+		t.Errorf("the list does not say why t1 is blocked (%v):\n%s", err, out)
+	}
 	out, _, err := runOrchestrator(t, "", "orchestrator", "approve", "--json")
 	if err != nil {
 		t.Fatal(err)
@@ -508,8 +512,10 @@ func TestPatchPlanApprovalNamesTheRunningItemItSkips(t *testing.T) {
 	}
 	going, waiting := shardItem("t1", "Going", "small"), shardItem("t2", "Waiting", "small")
 	going.Phase, going.RunID = orchestrator.PhaseRunning, residentLaunchRun
-	going.Spec, waiting.Spec = "demo", "demo"
-	seedOrchestratorShard(t, f, planPath, going, waiting)
+	twin := shardItem("t1-again", "Of the same task", "small")
+	going.Spec, waiting.Spec, twin.Spec = "demo", "demo", "demo"
+	going.PlanTask, twin.PlanTask = "demo/t1", "demo/t1"
+	seedOrchestratorShard(t, f, planPath, going, waiting, twin)
 	load := func() orchestrator.State {
 		raw, err := json.Marshal(f.db.Value(planPath))
 		if err != nil {
@@ -522,8 +528,8 @@ func TestPatchPlanApprovalNamesTheRunningItemItSkips(t *testing.T) {
 		return s
 	}
 	s := load()
-	_, stderr, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", patchFile(t, patchDoc(t, s.Rev, planApprove(t, s, "demo", "t1", "t2"))))
-	if err != nil || !strings.Contains(stderr, "Warning: already running, so not approved: t1\n") {
+	_, stderr, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", patchFile(t, patchDoc(t, s.Rev, planApprove(t, s, "demo", "t1", "t2", "t1-again"))))
+	if err != nil || !strings.Contains(stderr, "Warning: already running, so not approved: t1, t1-again (as t1)\n") {
 		t.Fatalf("err %v, stderr %q", err, stderr)
 	}
 	s = load()

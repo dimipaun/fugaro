@@ -111,7 +111,7 @@ func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
 			recordPlanApproveSkip(s, item.ID, a.Class)
 			continue
 		}
-		if Approvable(*w) != nil {
+		if Approvable(*s, *w) != nil {
 			continue
 		}
 		w.Approved = &Approval{By: by, At: at, SpecDigest: item.Digest, Attempts: ApprovalAttempts}

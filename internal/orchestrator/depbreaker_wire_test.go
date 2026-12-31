@@ -196,6 +196,10 @@ func (oneClaimedElsewhere) Take(_ context.Context, ref orchestrator.ItemRef) (bo
 	return ref.Item != "wi-1", nil
 }
 
+func (c oneClaimedElsewhere) TakeApproved(ctx context.Context, ref orchestrator.ItemRef, _ time.Time) (bool, error) {
+	return c.Take(ctx, ref)
+}
+
 func (oneClaimedElsewhere) Refresh(context.Context, []orchestrator.Held) error { return nil }
 
 // A probe taken by a launch that never reached anything goes to the next one.

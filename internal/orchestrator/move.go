@@ -115,6 +115,17 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 		if dry {
 			return moved, kept, nil
 		}
+		// Settled in the same write as the copy, so that a move cut off after it
+		// leaves nothing to start twice.
+		tasks, err := claimedTasks(ctx, db, s, shard)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, task := range tasks {
+			if err := settleClash(ctx, db, &next, s, t, moved, task); err != nil {
+				return nil, nil, err
+			}
+		}
 		err = dst.Save(ctx, next, at)
 		if errors.Is(err, ErrStateMoved) {
 			continue
@@ -125,13 +136,10 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 		for _, w := range moved {
 			copied[w.ID] = true
 		}
-		tasks, err := claimedTasks(ctx, db, s, shard)
-		if err != nil {
-			return nil, nil, err
-		}
 		for _, task := range tasks {
 			// An item the target had of its own could run a finished task again,
-			// unless it ran already and only a person's new word starts it.
+			// unless it ran already and only a person's new word starts it. The
+			// claim left behind is for Claim.TakeApproved.
 			own := slices.ContainsFunc(next.WorkItems, func(w WorkItem) bool {
 				again := w.Attempts > 0 && (w.Approved == nil || AttemptsUnder(next, w.ID, w.Approved.At) == 0)
 				return !again && samePlanTask(w.PlanTask, task) && !slices.ContainsFunc(moved, func(m WorkItem) bool { return m.ID == w.ID })
@@ -149,6 +157,66 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 		}
 	}
 	return nil, nil, fmt.Errorf("%w: it was written during every attempt to move it", ErrStateMoved)
+}
+
+// settleClash takes the approval off an item of one plan task when the queue it
+// was not in is running the task, or finished it without this item's queue
+// knowing: that approval was not given over the other run (#7596). The item keeps
+// a note, and a new approval starts it.
+func settleClash(ctx context.Context, db CAS, next *State, src, dst State, moved []WorkItem, task string) error {
+	path, err := ClaimPath(ItemRef{Orchestrator: src.AgentID, Item: task})
+	if err != nil {
+		return err
+	}
+	c := Claim{db: db, agentID: src.AgentID}
+	_, claim, _, err := c.read(ctx, path)
+	if err != nil {
+		return err
+	}
+	for i := range next.WorkItems {
+		w := &next.WorkItems[i]
+		if !samePlanTask(w.PlanTask, task) || w.Approved == nil && w.SpentApprovalAt == nil ||
+			!w.Phase.Startable() && w.Phase != PhaseRunning {
+			continue
+		}
+		own, other := dst, src
+		if slices.ContainsFunc(moved, func(m WorkItem) bool { return m.ID == w.ID }) {
+			own, other = src, dst
+		}
+		note, known := "", false
+		finished := claim.Finished && claim.Holder == other.AgentID
+		for _, o := range other.WorkItems {
+			if !samePlanTask(o.PlanTask, task) || o.RunID == "" {
+				continue
+			}
+			run := o.RunID
+			it, open := openIntentOf(other, o.ID)
+			if open {
+				run = it.RunID
+			}
+			switch {
+			case slices.ContainsFunc(own.Intents, func(it Intent) bool {
+				return it.RunID == run && (it.Outcome != "" || IntentItem(it.ID) == w.ID)
+			}):
+				known = true
+			case open || o.Phase == PhaseRunning || o.Phase == PhaseReview:
+				note = fmt.Sprintf("run %s of the other queue was on this task when the queues merged: approve it again if it still needs a run", run)
+			case o.Phase == PhaseDone:
+				finished = true
+			}
+		}
+		if note == "" && finished && !known {
+			note = "the other queue finished this task, maybe after this approval: approve it again to run it once more"
+		}
+		if note == "" {
+			continue
+		}
+		w.Approved, w.SpentApprovalAt, w.SpentApprovalBy, w.Note = nil, nil, "", note
+		if w.Phase != PhaseRunning {
+			w.Phase = PhaseBlocked
+		}
+	}
+	return nil
 }
 
 // claimedTasks is every plan task of one node that may be claimed: its items', and
@@ -175,8 +243,9 @@ func claimedTasks(ctx context.Context, db QueueDB, s State, shard Shard) ([]stri
 }
 
 // handOverClaim gives from's claim of a plan task to to, which could never
-// start the task again otherwise (Claim.Take). keepFinished leaves a finished one.
-func handOverClaim(ctx context.Context, db CAS, from, to, task string, keepFinished bool) error {
+// start the task again otherwise (Claim.Take). keepFinished leaves a finished one,
+// stamped now: every approval from then on is later than the finish.
+func handOverClaim(ctx context.Context, db QueueDB, from, to, task string, keepFinished bool) error {
 	path, err := ClaimPath(ItemRef{Orchestrator: from, Item: task})
 	if err != nil {
 		return err
@@ -184,10 +253,18 @@ func handOverClaim(ctx context.Context, db CAS, from, to, task string, keepFinis
 	c := Claim{db: db, agentID: from}
 	for range claimAttempts {
 		etag, doc, found, err := c.read(ctx, path)
-		if err != nil || !found || doc.Holder != from || doc.Finished && keepFinished {
+		if err != nil || !found || doc.Holder != from {
 			return err
 		}
-		doc.Holder = to
+		if doc.Finished && keepFinished {
+			now, ok := db.ServerNow()
+			if !ok {
+				return ErrNoServerTime
+			}
+			doc.At = stamp(now)
+		} else {
+			doc.Holder = to
+		}
 		if err := db.PutIfMatch(ctx, path, etag, doc); !errors.Is(err, rtdb.ErrPrecondition) {
 			return err
 		}
@@ -211,10 +288,36 @@ func dropHistory(s *State, now time.Time) {
 	}
 }
 
+// goesOnUnknown reports whether s has a run of the item going that other never
+// recorded.
+func goesOnUnknown(s, other State, itemID string) bool {
+	it, ok := openIntentOf(s, itemID)
+	return ok && !slices.ContainsFunc(other.Intents, func(o Intent) bool { return o.RunID == it.RunID })
+}
+
+// appendAttempts moves src's attempts of an item behind dst's, which counted its
+// own from 1 too, and answers the last one's number. A run both hold is one attempt.
+func appendAttempts(dst, src *State, itemID string) int {
+	src.Intents = slices.DeleteFunc(src.Intents, func(it Intent) bool {
+		if IntentItem(it.ID) != itemID {
+			return false
+		}
+		if i := slices.IndexFunc(dst.Intents, func(o Intent) bool { return o.RunID == it.RunID }); i < 0 {
+			it.ID = IntentID(itemID, attemptsCommitted(*dst, itemID)+1)
+			dst.Intents = append(dst.Intents, it)
+		} else if dst.Intents[i].Outcome == "" {
+			dst.Intents[i].Outcome = it.Outcome
+		}
+		return true
+	})
+	return attemptsCommitted(*dst, itemID)
+}
+
 // mergeQueue is dst with src's work in it, the items it took from src, and the
 // ids whose copy in dst it kept over another in src.
 //
-// Of an item both hold, the copy with more attempts stands, then the one this
+// Of an item both hold, the copy whose run is going and unknown to the other
+// stands, then the one with more attempts, then the one this
 // same move wrote a moment ago (copied), then dst's: dst's daemon may have
 // worked it since a move that stopped halfway. An item dst archived is finished
 // and does not come back, unless this same move archived it (dropHistory). Of a
@@ -230,6 +333,13 @@ func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []Wor
 			continue
 		case i < 0:
 			next.WorkItems = append(next.WorkItems, w)
+		case goesOnUnknown(next, src, w.ID):
+			left[w.ID] = true
+			kept = append(kept, w.ID)
+			continue
+		case goesOnUnknown(src, next, w.ID):
+			w.Attempts = max(w.Attempts, appendAttempts(&next, &src, w.ID))
+			next.WorkItems[i] = w
 		case w.Attempts > next.WorkItems[i].Attempts,
 			copied[w.ID] && w.Attempts == next.WorkItems[i].Attempts,
 			reflect.DeepEqual(next.WorkItems[i], w):

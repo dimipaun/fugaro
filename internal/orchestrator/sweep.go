@@ -237,16 +237,20 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 	if n < maxRefusedReissues || c.now.Sub(waitedSince(c.tick.ClearSince, it.At, w.Repo)) < c.tick.Deadlines.ReadyDeadline() {
 		return false, nil
 	}
-	// A run may have started since this cycle read it, or have no launch record.
-	// An answer that cannot be had ends nothing.
-	reports, rerr := c.tick.Runs.Runs(ctx, []string{it.RunID})
-	if rerr != nil || slices.ContainsFunc(reports, func(r RunReport) bool { return r.Started || !r.Deadline.IsZero() }) {
-		return false, nil
-	}
-	if c.mayBeGoing(ctx, w.ID, it.RunID) {
+	if !c.neverStarted(ctx, w.ID, it.RunID) {
 		return false, nil
 	}
 	return c.giveUp(ctx, w, &it, fmt.Sprintf("the run never started: %d re-issues were refused: %s", n, brief(err.Error())))
+}
+
+// neverStarted reports whether no run of runID has started. One may have since
+// this cycle read it, or have no launch record; an answer that cannot be had is no.
+func (c *cycle) neverStarted(ctx context.Context, itemID, runID string) bool {
+	reports, err := c.tick.Runs.Runs(ctx, []string{runID})
+	if err != nil || slices.ContainsFunc(reports, func(r RunReport) bool { return r.Started || !r.Deadline.IsZero() }) {
+		return false
+	}
+	return !c.mayBeGoing(ctx, itemID, runID)
 }
 
 // mayBeGoing reports whether a run with no launch record has an execution, or

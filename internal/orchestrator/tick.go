@@ -114,6 +114,10 @@ type Tick struct {
 	SweepStore SweepStore
 	Deadlines  *projectpolicy.OrchestratorDeadlines
 	Executions ExecutionFinder
+	// Fence keeps a run of repo that never started from starting, before its
+	// attempt is closed: the hosted tick may be launching it. An error is a run
+	// that may start all the same. Nil is a daemon with no runs bucket.
+	Fence func(ctx context.Context, repo, runID string) error
 	// Notifier is where a finished run and a question for a person go, or nil
 	// for a daemon that tells nobody.
 	Notifier Notifier
@@ -240,7 +244,7 @@ func (t *Tick) States() []State { return slices.Clone(t.seen) }
 // after a restart re-stamps no claim: a claim it took before the restart keeps
 // the stamp it was written with until the first cycle reads the nodes, which is
 // one beat and one cycle and the safe direction whatever the gap — nothing reads
-// an item's stamp to decide anything (claim.go's header), and the walk of the
+// an unfinished item's stamp to decide anything (claim.go), and the walk of the
 // claims node that would close the gap is the read the refresh exists without.
 //
 // What comes back is a copy: the caller settles the claims it names and never
@@ -718,13 +722,88 @@ func (c *cycle) newRunsHeld(err error) bool {
 	return errors.As(err, &held) && held.NewRuns && c.holdLaunch(err)
 }
 
-// skipClaimed counts an item skipped over its claim (ErrItemClaimed).
-func (c *cycle) skipClaimed(itemID string, err error) {
+// skipClaimed counts an item skipped over its claim (ErrItemClaimed). One whose
+// task ended after its approval is blocked: nothing but a person lifts that.
+func (c *cycle) skipClaimed(ctx context.Context, itemID string, err error) error {
 	c.rep.Skipped++
 	var held *LaunchHeld
-	if errors.As(err, &held) {
+	switch {
+	case !errors.As(err, &held):
+	case held.By == twinHold:
+		c.holdLaunch(err)
+	case held.By == endHold:
+		return c.blockEnded(ctx, itemID, err)
+	default:
 		c.rep.OldQueue = append(c.rep.OldQueue, itemID)
 	}
+	return nil
+}
+
+// blockTwins blocks every item another one of its task has run since its
+// approval. It looks at each cycle's whole nodes, or an item that waits for room
+// or a dependency would outlast the record of that run and start.
+func (c *cycle) blockTwins(ctx context.Context) error {
+	for i := range c.nodes {
+		c.bind(i)
+		for _, w := range slices.Clone(c.state.WorkItems) {
+			if !c.fresh || OverCap(c.state) {
+				break
+			}
+			if _, open := openIntentOf(c.state, w.ID); open || !w.Phase.Startable() || w.Approved == nil && !LadderMayRun(c.state, w) {
+				continue
+			}
+			var held *LaunchHeld
+			if err := heldByTwin(c.state, w); errors.As(err, &held) && held.By == endHold {
+				if err := c.blockEnded(ctx, w.ID, err); err != nil {
+					return err
+				}
+			}
+		}
+		c.settle()
+	}
+	c.bind(0)
+	return nil
+}
+
+// blockEnded blocks the bound node's item with why as its note, and takes off the
+// approval that is too old. An attempt of it that may have started is left alone.
+func (c *cycle) blockEnded(ctx context.Context, itemID string, why error) error {
+	c.holdLaunch(why)
+	w, ok := c.state.Item(itemID)
+	if !ok {
+		return nil
+	}
+	off, note := true, why.Error()
+	queued, blocked := PhaseQueued, PhaseBlocked
+	op := WorkItemOp{ID: itemID, Phase: &blocked, Note: &note, ClearApproval: &off}
+	if it, open := openIntentOf(c.state, itemID); open {
+		if it.isBump() || !c.neverStarted(ctx, itemID, it.RunID) {
+			return nil
+		}
+		if c.tick.Fence != nil {
+			if err := c.tick.Fence(ctx, w.Repo, it.RunID); err != nil {
+				c.note(itemID, err)
+				return nil
+			}
+		}
+		outcome := OutcomeAbandoned
+		op.Intent = &IntentOp{ID: it.ID, Outcome: &outcome}
+	}
+	var ops []Op
+	if w.Phase == PhaseFailed {
+		// The phase table reaches blocked from failed only through queued.
+		ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: itemID, Phase: &queued}})
+	}
+	ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &op})
+	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
+	if err != nil || !ok {
+		return err
+	}
+	if err := c.commit(ctx, next); err != nil {
+		return err
+	}
+	c.rep.Blocked++
+	return nil
 }
 
 // openIntentElsewhere answers whether the state holds an attempt that has not
@@ -1596,6 +1675,9 @@ func (c *cycle) run(ctx context.Context) error {
 	if err := c.readCross(ctx); err != nil {
 		return c.settled(err)
 	}
+	if err := c.blockTwins(ctx); err != nil {
+		return c.settled(err)
+	}
 	// The counts are read once, here, and held for every node the cycle plans —
 	// the state node and the plan and backlog nodes after it. Reading them again
 	// per node would count the launches this cycle has itself committed, which
@@ -2181,7 +2263,9 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				if errors.Is(err, ErrContextPin) {
 					c.rep.PinErr = errors.Join(c.rep.PinErr, err)
 				} else {
-					c.skipClaimed(a.ItemID, err)
+					if serr := c.skipClaimed(ctx, a.ItemID, err); serr != nil {
+						return serr
+					}
 				}
 				// The slot the plan gave the action goes back to the cycle: the
 				// item was never started, so it must not hold room a launch

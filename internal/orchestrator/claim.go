@@ -20,7 +20,8 @@
 // in a state write.
 //
 // **A claim is held until its item is finished, and never taken over**, but for
-// the shared backlog's (sharedBacklog) and a queue's move (MoveQueue). The node
+// the shared backlog's (sharedBacklog), a queue's move (MoveQueue) and a finished
+// one that move left behind (TakeApproved). The node
 // names the holder and the server time it took that claim at or last re-stamped
 // it at, and a node naming another orchestrator is that orchestrator's item:
 // nothing here reads a lease, applies a grace or takes a standing claim away
@@ -151,6 +152,9 @@ type ClaimGuard interface {
 	// Take takes the claim of ref for this orchestrator, or answers false when
 	// another orchestrator holds it.
 	Take(ctx context.Context, ref ItemRef) (bool, error)
+	// TakeApproved is Take for a run an approval of approvedAt starts: a plan
+	// task that finished runs again only on a later approval.
+	TakeApproved(ctx context.Context, ref ItemRef, approvedAt time.Time) (bool, error)
 	// Refresh re-stamps the claims of the items the caller's own nodes carry,
 	// records the finish on the plan tasks among them whose item has finished
 	// and releases the work items among them (Held, HeldClaims).
@@ -208,7 +212,8 @@ func NewClaim(db CAS, agentID string, now ServerNow) (*Claim, error) {
 // A node marked finished is answered the same way as one that is not: its holder
 // takes it again (an item put back to work is that orchestrator's own), and
 // nobody else does — a plan task finished by another orchestrator is work that is
-// done, not an item that has come free.
+// done, not an item that has come free. A launch asks TakeApproved, which also
+// holds the approval against the finish.
 func (c *Claim) Take(ctx context.Context, ref ItemRef) (bool, error) {
 	path, err := ClaimPath(ref)
 	if err != nil {
@@ -245,6 +250,62 @@ func (c *Claim) Take(ctx context.Context, ref ItemRef) (bool, error) {
 	return false, fmt.Errorf("%w: %d claims, each refused by a moved ETag: %w", ErrClaimContention, claimAttempts, last)
 }
 
+// TakeApproved is Take, but a finished plan task is refused, with errTaskEnded, to
+// an approval no later than its claim's stamp. A later one opens the claim again:
+// the task is put back to work. It also takes the finished claim that a move
+// left with the project's old queue, or no queue could start the task again
+// (MoveQueue): that queue's node of the plan is gone, so nothing works it there.
+func (c *Claim) TakeApproved(ctx context.Context, ref ItemRef, approvedAt time.Time) (bool, error) {
+	if !isPlanTask(ref.Item) {
+		return c.Take(ctx, ref)
+	}
+	path, err := ClaimPath(ref)
+	if err != nil {
+		return false, err
+	}
+	etag, doc, found, err := c.read(ctx, path)
+	if err != nil {
+		return false, err
+	}
+	old := projectOf(c.agentID)
+	if !found || !doc.Finished || doc.Holder != c.agentID && doc.Holder != old {
+		return c.Take(ctx, ref)
+	}
+	if doc.Holder != c.agentID {
+		node, err := shardPath(old, LaunchShard(ref.Item))
+		if err != nil {
+			return false, err
+		}
+		var left struct {
+			WorkItems []json.RawMessage          `json:"work_items"`
+			Archived  []json.RawMessage          `json:"archived"`
+			Decisions []json.RawMessage          `json:"decisions"`
+			Facts     map[string]json.RawMessage `json:"facts"`
+			Goal      string                     `json:"goal"`
+		}
+		if _, _, err := c.db.GetETag(ctx, node, &left); err != nil {
+			return false, err
+		}
+		// What moveNode moves: an empty node is one it leaves alone.
+		if len(left.WorkItems)+len(left.Archived)+len(left.Decisions)+len(left.Facts) > 0 || left.Goal != "" {
+			return false, inOldQueue(ref.Item)
+		}
+	}
+	if !approvedAt.After(doc.At) {
+		return false, errTaskEnded
+	}
+	if err := c.leftOldQueue(ctx, ref); err != nil {
+		return false, err
+	}
+	// The old stamp stays: the launch may yet be held or fail, and the finish put
+	// back then must not be newer than the approval that opened the claim.
+	err = c.db.PutIfMatch(ctx, path, etag, claimDoc{Holder: c.agentID, At: doc.At})
+	if errors.Is(err, rtdb.ErrPrecondition) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // leftOldQueue refuses an item the project's one queue of before #7364 still
 // holds, because a daemon of an earlier release may be starting it. MoveQueue
 // takes that queue away only at the revision it copied, so once the item is gone
@@ -267,11 +328,15 @@ func (c *Claim) leftOldQueue(ctx context.Context, ref ItemRef) error {
 			return err
 		}
 		if _, ok := FindItem(doc.WorkItems, ref.Item); ok {
-			return &LaunchHeld{By: "the project's old queue", CycleGoesOn: true,
-				Err: fmt.Errorf("the old queue still has %q: run fugaro update (%w)", safetext.OneLine(ref.Item), ErrItemClaimed)}
+			return inOldQueue(ref.Item)
 		}
 	}
 	return nil
+}
+
+func inOldQueue(item string) error {
+	return &LaunchHeld{By: "the project's old queue", CycleGoesOn: true,
+		Err: fmt.Errorf("the old queue still has %q: run fugaro update (%w)", safetext.OneLine(item), ErrItemClaimed)}
 }
 
 // sharedBacklog reports whether ref is an item of the project's one backlog,
@@ -329,10 +394,11 @@ func (c *Claim) Refresh(ctx context.Context, held []Held) error {
 // whose own copy of the task still reads approved would take a node that is not
 // there as an item nobody has taken and start a second run of it — while a work
 // item's id is minted inside one node (D26), so nothing else can be misled by
-// its absence and the node comes off. A node already marked finished and whose
-// item is still finished is left exactly as it stands, so a plan task that is
-// done is not rewritten on every beat; the cycle after the item is put back to
-// work re-stamps it, which takes the mark off.
+// its absence and the node comes off. A node already marked finished is left
+// exactly as it stands, whatever h says: h may be another item of the task, whose
+// approval is older than the finish, and the one that finished it may have left
+// the list. The launch that puts the task back to work takes the mark off
+// (TakeApproved).
 //
 // A node naming another orchestrator, one this release cannot read and one that
 // is not there are all left exactly as they stand.
@@ -345,13 +411,13 @@ func (c *Claim) settleOne(ctx context.Context, h Held) error {
 	if err != nil || !found || doc.Holder != c.agentID {
 		return nil
 	}
+	if isPlanTask(h.Ref.Item) && doc.Finished {
+		return nil
+	}
 	if !h.Finished {
 		return c.restamp(ctx, path, etag)
 	}
 	if isPlanTask(h.Ref.Item) {
-		if doc.Finished {
-			return nil
-		}
 		return c.write(ctx, path, etag, claimDoc{Holder: c.agentID, At: doc.At, Finished: true})
 	}
 	return c.write(ctx, path, etag, nil)
@@ -442,7 +508,8 @@ func claimKey(agentID string, w WorkItem) string {
 // been started: what a cycle hands Refresh, and what the daemon re-stamps on its
 // beat (Tick.Held). One Held per claim and not one per item, because two nodes
 // that carry the same plan task are one claim for the whole project (ClaimRef):
-// they are one reference here, finished when either copy of the item says so.
+// they are one reference here, and the copy whose attempt is newest says whether
+// it is finished: a task put back to work is not, whatever its finished copy says.
 //
 // An item no attempt was committed for holds no claim — a claim is taken by the
 // starter, and only a launching action reaches it (launch.go) — so what this
@@ -452,8 +519,9 @@ func claimKey(agentID string, w WorkItem) string {
 // file's header).
 func HeldClaims(states []State) ([]Held, error) {
 	var (
-		held  []Held
-		index = map[string]int{}
+		held   []Held
+		newest []time.Time
+		index  = map[string]int{}
 	)
 	for _, s := range states {
 		for _, w := range s.WorkItems {
@@ -466,11 +534,18 @@ func HeldClaims(states []State) ([]Held, error) {
 				return nil, err
 			}
 			finished := w.Phase.Done()
+			it, _ := newestAttempt(s, w.ID)
 			if i, ok := index[path]; ok {
-				held[i].Finished = held[i].Finished || finished
+				switch it.At.Compare(newest[i]) {
+				case 0:
+					held[i].Finished = held[i].Finished || finished
+				case 1:
+					held[i].Finished, newest[i] = finished, it.At
+				}
 				continue
 			}
 			index[path] = len(held)
+			newest = append(newest, it.At)
 			held = append(held, Held{Ref: ref, Finished: finished})
 		}
 	}
