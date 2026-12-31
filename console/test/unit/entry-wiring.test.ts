@@ -904,6 +904,23 @@ describe('the dashboard the entry mounts', () => {
     expect(await killedFlags(aReducedCompatibility()), 'the reduced mode drew the kill state').toEqual([])
   })
 
+  it('draws the hold banner, and withholds it in the reduced mode', async () => {
+    const last = syntheticDocuments()[syntheticDocuments().length - 1] as Readonly<Record<string, unknown>>
+    const held = {
+      ...last,
+      total: { ...(last['total'] as Readonly<Record<string, unknown>>), hold: { reason: 'Upgrading' } },
+    }
+    const banners = async (compatibility: Record<string, unknown>): Promise<readonly FakeNode[]> => {
+      const { bridge } = fakeBridge({ compatibility, replies: { subscribeLive: () => snapshotReply(held) } })
+      const document = await boot(bridge, new FakeDocument())
+      const panel = panelOf(document)
+      expect(classed(panel, 'live-run'), 'the Live screen was not drawn').not.toEqual([])
+      return classed(panel, 'live-hold')
+    }
+    expect(await banners(anOkCompatibility())).toHaveLength(1)
+    expect(await banners(aReducedCompatibility()), 'the reduced mode drew the hold').toEqual([])
+  })
+
   it('draws the spend-rate gauge and the runs cap bar, and withholds them in the reduced mode', async () => {
     // The `caps` view is the Live screen's spend rate, its red zone and the two
     // figures that are a limit rather than money spent (`REDUCED_VIEWS`,

@@ -631,3 +631,96 @@ func TestRunRowRecipe(t *testing.T) {
 		t.Fatalf("json = %+v", doc.Runs)
 	}
 }
+
+// holdFrames is s at now as the plain frame, the screen and the document.
+func holdFrames(t *testing.T, s *State, now time.Time) (plain, screen, doc string) {
+	t.Helper()
+	v := Build(s, now, Config{})
+	var b strings.Builder
+	if err := RenderPlain(&b, "aurora", v, PlainOptions{ASCII: true}); err != nil {
+		t.Fatal(err)
+	}
+	js, err := json.Marshal(BuildJSON("aurora", v))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.String(), frame(v, 120, 30), string(js)
+}
+
+func TestWatchShowsAHold(t *testing.T) {
+	at, until := t0.Add(-time.Hour), t0.Add(time.Hour)
+	project := fmt.Sprintf(`{"on":true,"by":"dana@example.com","at":%d,"until":%d,"reason":"Up\u001b[31mgrading"}`, ms(at), ms(until))
+	projectLine := `NEW RUNS ON HOLD "Upgrading" (dana, ` + budget.Clock(ms(at), t0) + ", until " + budget.Clock(ms(until), t0) + ")"
+	projectJSON := `"run_hours":0,"hold":{"by":"dana@example.com","at":"2026-10-03T11:00:00Z","reason":"Upgrading","until":"2026-10-03T13:00:00Z"}}`
+	// acme/web.js has a dot, which the database's key escapes.
+	web := budget.Key("acme-web.js")
+	for name, tc := range map[string]struct {
+		hold  string
+		lines []string
+		docs  []string
+	}{
+		"project":          {`{"global":` + project + `}`, []string{projectLine}, []string{projectJSON}},
+		"one repository":   {`{"repos":{"` + web + `":{"on":true,"by":"lee"}}}`, []string{"1 repository on hold: acme-web.js"}, []string{`"kill":null,"hold":{"by":"lee"}}`}},
+		"two repositories": {`{"repos":{"` + web + `":{"on":true},"app":{"on":true},"off":{"on":false,"at":5}}}`, []string{"2 repositories on hold"}, []string{`"hold":{}`}},
+		"both":             {`{"global":` + project + `,"repos":{"app":{"on":true}}}`, []string{projectLine, "1 repository on hold: app"}, []string{projectJSON, `"hold":{}`}},
+		"does not decode":  {`"stop"`, []string{`NEW RUNS ON HOLD "unreadable hold"`}, []string{`"hold":{"reason":"unreadable hold"}`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newState(t)
+			put(t, s, SrcConfig, "/", `{"kill":{"global":{"on":true,"by":"kim"}},"hold":`+tc.hold+`}`, t0)
+			plain, screen, doc := holdFrames(t, s, t0)
+			for what, out := range map[string]string{"plain": plain, "screen": screen} {
+				last := strings.Index(out, "PROJECT KILLED")
+				for _, l := range tc.lines {
+					i := strings.Index(out, l+"\n")
+					if what == "screen" {
+						i = strings.Index(out, l)
+					}
+					if last < 0 || i < last {
+						t.Errorf("%s: want %q below the kill banner:\n%s", what, l, out)
+					}
+					last = i
+				}
+				if strings.Contains(out, "\x1b[31m") {
+					t.Errorf("%s: the reason's escape came through", what)
+				}
+			}
+			for _, want := range tc.docs {
+				if !strings.Contains(doc, want) {
+					t.Errorf("the document has no %s:\n%s", want, doc)
+				}
+			}
+			if short := frame(Build(s, t0, Config{}), 120, 6); !strings.Contains(short, tc.lines[0]) {
+				t.Errorf("a short terminal drops the hold:\n%s", short)
+			}
+		})
+	}
+}
+
+func TestWatchDropsAnEndedHold(t *testing.T) {
+	s := newState(t)
+	put(t, s, SrcConfig, "/", fmt.Sprintf(`{"hold":{"global":{"on":true,"until":%d},"repos":{"app":{"on":true,"until":%[1]d}}}}`, ms(t0.Add(time.Minute))), t0)
+	if plain, _, _ := holdFrames(t, s, t0); !strings.Contains(plain, "NEW RUNS ON HOLD") || !strings.Contains(plain, "1 repository on hold: app") {
+		t.Fatalf("the hold is not shown while it stands:\n%s", plain)
+	}
+	plain, screen, doc := holdFrames(t, s, t0.Add(time.Minute))
+	if all := plain + screen + doc; strings.Contains(strings.ToLower(all), "hold") || strings.Contains(doc, `"app"`) {
+		t.Errorf("an ended hold is still shown:\n%s", all)
+	}
+}
+
+func TestWatchHoldAbsentKey(t *testing.T) {
+	s := newState(t)
+	put(t, s, SrcConfig, "/", `{"kill":{"repos":{"app":{"on":true}}}}`, t0)
+	if _, _, doc := holdFrames(t, s, t0); strings.Contains(doc, `"hold"`) || !strings.Contains(doc, `"repo":"app"`) {
+		t.Errorf("no hold, and the document has the key:\n%s", doc)
+	}
+}
+
+func TestWatchHoldKeepsAFilteredBlock(t *testing.T) {
+	s := newState(t)
+	put(t, s, SrcConfig, "/", `{"hold":{"repos":{"app":{"on":true}}}}`, t0)
+	if v := DropEmptyFinishedBlocks(Build(s, t0, Config{})); len(v.Repos) != 1 {
+		t.Errorf("blocks = %+v, want the held repository's", v.Repos)
+	}
+}

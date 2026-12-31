@@ -7795,6 +7795,7 @@ Subcommands:
 - `fugaro project binaries` -- The paths a run may add a binary at, and the cap one is held to
 - `fugaro project clone-url` -- The clone URL each of the project's repositories clones from
 - `fugaro project destroy` -- Delete a project: what Fugaro made in the cloud, and this machine's files
+- `fugaro project hold` -- Stop new runs from starting; runs in progress finish (budget admins)
 - `fugaro project issue-sync` -- Feed the project's backlog from its repositories' GitHub issues
 - `fugaro project job-shape` -- The project's job shapes: the shapes its jobs are deployed as
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
@@ -8096,6 +8097,35 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for destroy |
 | `--project` | string | "" | no | the project to delete (required) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project hold`
+
+Stop new runs from starting; runs in progress finish (budget admins)
+
+Put a hold on new runs, of the project or of one repository (--repo
+[owner/name]; with no value, this checkout's). Runs in progress finish. It
+lasts until --lift, or for --for. Holding again replaces the reason and the
+end.
+
+Usage: `fugaro project hold [--repo [owner/name]] [--reason TEXT] [--for 2h] | --lift [--repo [owner/name]]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--for` | duration | `0s` | no | how long, such as 2h (default: until lifted) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for hold |
+| `--lift` | bool | `false` | no | let new runs start again |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--reason` | string | "" | no | why (recorded, shown to whoever is refused) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--repo` | string | "" | no | one repository, given as owner/name or a path inside its checkout (no value: this checkout's origin) |
 
 Subcommands:
 
@@ -10360,7 +10390,8 @@ it would start a second run of the task this refusal just stopped.
 --allow-duplicate launches anyway, for a second attempt that is deliberate,
 such as the redundant attempts of one hard task.
 A launch with no --plan-task is refused the same way while a run still going has
-the same repository, ref and task text; a run that ended never refuses it.
+the same repository, ref, workflow, recipe and task text; a run that ended never
+refuses it.
 The check reads the run records and never the code host, so a pull request a
 run left is still refused once it has been merged; a read that cannot be made
 is skipped with one warning, and the launch goes ahead: it never blocks on its
@@ -10393,7 +10424,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--allow-duplicate` | bool | `false` | no | launch even though the task is already being worked on: with --plan-task, a run of it in flight or a pull request a run of it left behind; without, a run still going with the same repository, ref and task text. For a second attempt that is deliberate (the redundant attempts of a hard task); it records nothing |
+| `--allow-duplicate` | bool | `false` | no | launch even though the task is already being worked on: with --plan-task, a run of it in flight or a pull request a run of it left behind; without, a run still going with the same repository, ref, workflow, recipe and task text. For a second attempt that is deliberate (the redundant attempts of a hard task); it records nothing |
 | `--attach` | stringArray | `[]` | no | attach a file to the run: repeatable, uploaded to the run's own inputs/ and downloaded by a mode: artifact run into the checkout's inputs/ (needs a mode: artifact recipe; refused on a run ID that already has a task) |
 | `--attempts` | int | `0` | no | launch N (2 to 4) independent runs of the same task, workflow, ref and recipe as a best-of-N batch (bestof-<first run id> unless --batch is given); refused with --pr, --run-id, --retry or a review-mode recipe |
 | `--batch` | string | "" | no | batch label, to group runs in fugaro runs ls |

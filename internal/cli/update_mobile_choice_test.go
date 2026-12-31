@@ -713,6 +713,9 @@ func TestAdoptMailboxKeyChecksIt(t *testing.T) {
 			k.grants = append(k.grants, mailboxGrant{on: on, role: role, member: member})
 		}
 	}
+	state := func(s kmspb.CryptoKeyVersion_CryptoKeyVersionState) func(*cloudMailboxKey) {
+		return func(k *cloudMailboxKey) { k.version.State = s }
+	}
 	record := func(key byte) any {
 		return map[string]any{"v": mailbox.ConsumerKeyNodeVersion, "public_key": mailbox.EncodeConsumerPublicKey(bytes.Repeat([]byte{key}, mailbox.ConsumerPublicKeySize))}
 	}
@@ -742,10 +745,15 @@ func TestAdoptMailboxKeyChecksIt(t *testing.T) {
 			wrong: onKey + " has algorithm EC_SIGN_P256_SHA256" + off},
 		"protection level": {key: func(k *cloudMailboxKey) { k.version.ProtectionLevel = kmspb.ProtectionLevel_EXTERNAL },
 			wrong: onKey + " has protection level EXTERNAL" + off},
-		"imported":    {key: func(k *cloudMailboxKey) { k.version.ImportJob = "job" }, wrong: onKey + " was imported" + off},
-		"import only": {key: func(k *cloudMailboxKey) { k.about.ImportOnly, k.version = true, nil }, wrong: onKey + " was imported" + off},
-		"no version": {key: func(k *cloudMailboxKey) { k.version = nil },
-			wrong: onKey + " has no version 1: create it in Cloud KMS as EC_SIGN_ED25519, then update"},
+		"imported":              {key: func(k *cloudMailboxKey) { k.version.ImportJob = "job" }, wrong: onKey + " was imported" + off},
+		"import only":           {key: func(k *cloudMailboxKey) { k.about.ImportOnly, k.version = true, nil }, wrong: onKey + " was imported" + off},
+		"a deleted version 1":   {key: func(k *cloudMailboxKey) { k.version = nil }, wrong: onKey + " lost its version 1" + off},
+		"a destroyed version 1": {key: state(kmspb.CryptoKeyVersion_DESTROYED), wrong: onKey + " has a destroyed version 1" + off},
+		"a version 1 being destroyed": {key: state(kmspb.CryptoKeyVersion_DESTROY_SCHEDULED),
+			wrong: onKey + "'s version 1 is being destroyed: restore and enable it in Cloud KMS, then update"},
+		"a disabled version 1": {key: state(kmspb.CryptoKeyVersion_DISABLED),
+			wrong: onKey + "'s version 1 is disabled: enable it in Cloud KMS, then update"},
+		"an enabled version 1": {key: state(kmspb.CryptoKeyVersion_ENABLED)},
 		"an unexpected signer": {key: grant(onKey, signer, gone), wrong: "unexpected " + gone + " (fugaroMailboxSigner) on KMS " + onKey + removal},
 		"another project's orchestrator": {key: grant(onKey, signer, "serviceAccount:fugaro-orch@other.iam.gserviceaccount.com"),
 			wrong: "unexpected serviceAccount:fugaro-orch@other.iam.gserviceaccount.com (fugaroMailboxSigner) on KMS " + onKey + removal},
@@ -841,7 +849,7 @@ func TestUpdateGoesOnPastAWrongMailboxKey(t *testing.T) {
 	setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
 
 	out := mobileUpdate(t)
-	if !strings.Contains(out, "mobile service not deployed: key fugaro-mailbox-consumer has purpose ENCRYPT_DECRYPT: ") || strings.Contains(out, "tries again") {
+	if !strings.Contains(out, "mobile service not deployed: key fugaro-mailbox-consumer has purpose ENCRYPT_DECRYPT: ") {
 		t.Errorf("the update does not name the fault:\n%s", out)
 	}
 	if !strings.Contains(out, "credentials service updated") {
@@ -870,7 +878,7 @@ func TestUpdateGoesOnPastAMailboxKeyThatNeverAnswers(t *testing.T) {
 	setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
 
 	out := mobileUpdate(t)
-	if !strings.Contains(out, "reading the phones' signing key: ") || strings.Contains(out, "had no deadline") {
+	if !strings.Contains(out, "reading the phones' signing key: Cloud KMS did not answer in 20ms") || strings.Contains(out, "had no deadline") {
 		t.Errorf("the update does not say that the read ran out of time:\n%s", out)
 	}
 	if !strings.Contains(out, "credentials service updated") {

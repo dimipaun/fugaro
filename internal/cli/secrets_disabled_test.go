@@ -23,6 +23,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -159,6 +160,22 @@ func TestRepoScopeSecretsCommandsAnswerTheNotice(t *testing.T) {
 		}
 		if !strings.Contains(out, config.RepoSecretsDisabledNotice) {
 			t.Errorf("stdout = %q, want %q", out, config.RepoSecretsDisabledNotice)
+		}
+	})
+	t.Run("secrets set --json", func(t *testing.T) {
+		out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "npm-token", "--json")
+		if err != nil {
+			t.Fatalf("%v: %s%s", err, out, errOut)
+		}
+		var doc struct {
+			Stored      *bool
+			Reason, Fix string
+		}
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatalf("stdout is not one JSON document: %v\n%s", err, out)
+		}
+		if doc.Stored == nil || *doc.Stored || doc.Reason != config.RepoSecretsDisabledNotice || !strings.Contains(doc.Fix, "--project-wide") {
+			t.Errorf("document = %s", out)
 		}
 	})
 	t.Run("secrets rm", func(t *testing.T) {
@@ -308,4 +325,19 @@ func TestRepoSecretsStayInTheRepoRootInputs(t *testing.T) {
 		}
 	}
 	config.RepoSecretsOff = true
+}
+
+// A repository the entry lists already has only the command left to run.
+func TestRepoScopeNoticeSkipsTheEntryAlreadyWritten(t *testing.T) {
+	repoSecretsOn(t)
+	secretsFixture(t)
+	projectSecretFixture(t, "workflow_secrets:\n  npm-token: { allow_data_to: [acme/app] }\n")
+	appCheckout(t)
+	out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "npm-token", "--repo", "acme/app")
+	if err != nil {
+		t.Fatalf("%v: %s%s", err, out, errOut)
+	}
+	if strings.Contains(out, "list the repository") || !strings.Contains(out, "to store it for the project, run '") {
+		t.Errorf("stdout = %q, want the command alone", out)
+	}
 }

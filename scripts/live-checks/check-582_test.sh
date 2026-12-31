@@ -317,7 +317,7 @@ PY
 }
 
 # jobs_json OUT WHICH — the installation's jobs. `both` is the state before the
-# update: the profile's shared job and the repository's own two. `shared` is the
+# update: the job shape's shared job and the repository's own two. `shared` is the
 # state after it: the shared job alone. `left` is the state of a retirement that
 # left one of the repository's jobs behind. `no-image` and `no-switch` are the
 # state before the update with the shared job's image emptied and its
@@ -405,7 +405,7 @@ test_the_happy_path() {
   expect_fact "$out" scratch-removed PASS "the happy path"
   expect_no_fail "$out" "the happy path"
   # The rows really read what they say they read: the repository's own jobs by
-  # label, the profile's shared job, and the run on it.
+  # label, the job shape's shared job, and the run on it.
   expect_contains "$out" "$repo_label" "the happy path: the repository's label is read"
   expect_contains "$out" "$repo_job_a" "the happy path: the repository's own jobs are read"
   expect_contains "$out" "$shared_job" "the happy path: the shared job is read"

@@ -252,22 +252,26 @@ export interface BudgetFeedRows {
   readonly repos: readonly NewOpsDocument[]
   readonly kill: unknown
   readonly killed: boolean
+  /** the project's hold, which rides the same row; absent when there is none */
+  readonly hold: unknown
 }
 
 export function budgetFeedRows(rows: readonly NewOpsDocument[]): BudgetFeedRows {
   const repos: NewOpsDocument[] = []
   let kill: unknown = null
   let killed = false
+  let hold: unknown = null
   for (const row of rows) {
     if (row === null || typeof row !== 'object') continue
     if (row['slug'] === BUDGET_KILL_ROW_SLUG) {
       killed = true
       kill = row['kill'] ?? null
+      hold = row['hold'] ?? null
       continue
     }
     repos.push(row)
   }
-  return { repos, kill, killed }
+  return { repos, kill, killed, hold }
 }
 
 /** feedRows is one of a document's arrays as the feed's own row type: the

@@ -292,6 +292,7 @@ func (w *rsE2EWorld) answer() {
 		Policy:          credsvc.RTDBPolicy{DB: w.db},
 		State:           &creds.RTDBStore{DB: w.db},
 		Kills:           credsvc.RTDBKills{DB: w.db},
+		Holds:           credsvc.RTDBHolds{DB: w.db},
 		DB:              w.db,
 		Probes:          w.db,
 		Signs:           w.db,

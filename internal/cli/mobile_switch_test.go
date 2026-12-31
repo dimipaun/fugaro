@@ -15,7 +15,7 @@ const mobileOffOut = "phone access is off for aurora: no new phone can join, and
 // The one switch writes one value in the project's database, says what happens to
 // phones now and what the next update does, and asks nothing.
 func TestSettingsSetMobileEnabled(t *testing.T) {
-	on := "phone access is on for aurora: the next `fugaro update` starts its public mobile service\n"
+	on := "phone access is on for aurora: run `fugaro update` to start its public mobile service\n"
 	for name, tc := range map[string]struct {
 		was, node, want any
 		noPolicy        bool
@@ -25,9 +25,9 @@ func TestSettingsSetMobileEnabled(t *testing.T) {
 		"on":            {args: []string{"true"}, want: true, out: on},
 		"on, no policy": {noPolicy: true, args: []string{"true"}, want: true, out: on + "no phone can join until the project has a policy: run `fugaro project policy publish`\n"},
 		"on again":      {was: true, args: []string{"true"}, want: true, out: strings.Replace(on, "is on", "is already on", 1)},
-		"off, deployed": {was: true, node: map[string]any{"serving": true}, args: []string{"false"}, want: false, out: mobileOffOut + "nothing of theirs is deleted; the next `fugaro update` removes the public mobile service\n"},
+		"off, deployed": {was: true, node: map[string]any{"serving": true}, args: []string{"false"}, want: false, out: mobileOffOut + "nothing of theirs is deleted; run `fugaro update` to remove the public mobile service\n"},
 		"off, a service of an older release": {was: true, node: map[string]any{"endpoint": "https://m.example.com"}, args: []string{"false"}, want: false,
-			out: "phone access is off for aurora once the next `fugaro update` removes the mobile service: an older release's ignores this switch\nnothing of the paired phones is deleted\n"},
+			out: "the switch is off, but phones of aurora connect until you run `fugaro update`: an older release's service ignores it\nnothing of the paired phones is deleted\n"},
 		"off, never run": {args: []string{"false"}, want: false, out: mobileOffOut},
 		"on before the update that removes it": {was: false, node: map[string]any{"serving": true}, args: []string{"true"}, want: true,
 			out: "phone access is on for aurora: its paired phones connect\n"},
@@ -88,7 +88,7 @@ func TestSettingsSetMobileEnabledRefusesOtherForms(t *testing.T) {
 // The read shows the value, that the project's database decides it, and that the
 // next update applies it where the service does not match yet.
 func TestSettingsReadsMobileEnabled(t *testing.T) {
-	const applies = "the next `fugaro update` applies it"
+	const applies = "run `fugaro update` to apply it"
 	for name, tc := range map[string]struct {
 		chosen, node                any
 		value, wins, state, pending string

@@ -870,7 +870,7 @@ test_a_jobs_list_that_could_not_be_read_leaves_the_rows_unmeasured() {
 }
 
 # The whole pass, on a sound installation: the policy admits the repository to
-# exactly one profile, the profile's shared job names the service, the run
+# exactly one profile, the job shape's shared job names the service, the run
 # finishes on that job, the service's own lines carry a proxied model call whose
 # verified caller is the job's own service account, that job mounts no model
 # credential, and a launch of the repository outside the profile is refused
@@ -882,7 +882,7 @@ test_the_happy_path() {
   run197 "$dir"
   expect_status "$status" 0 "happy path: the verdict"
   expect_contains "$out" "FACT policy: PASS" "happy path: the policy"
-  expect_contains "$out" "admitted to the profile 'sandbox'" "happy path: the profile it read"
+  expect_contains "$out" "admitted to the job shape 'sandbox'" "happy path: the profile it read"
   expect_contains "$out" "FACT switch: PASS" "happy path: the switch"
   expect_contains "$out" "$SHARED_JOB" "happy path: the shared job"
   expect_contains "$out" "FACT no-model-mounts: PASS" "happy path: the mount row"
@@ -999,7 +999,7 @@ test_a_run_that_landed_on_a_per_repository_job_is_a_failure() {
   run197 "$dir" FAKE_FUGARO_MODE=run-on-per-repo-job
   expect_status "$status" 1 "per-repository job: the verdict"
   expect_contains "$out" "FACT job-one: FAIL" "per-repository job: the row"
-  expect_contains "$out" "which is not a shared project job of the profile 'sandbox'" "per-repository job: the row says which"
+  expect_contains "$out" "which is not a shared project job of the job shape 'sandbox'" "per-repository job: the row says which"
   expect_contains "$out" "fugaro.yaml" "per-repository job: the remedy"
   expect_contains "$out" "FACT run-one: PASS" "per-repository job: the run itself still finished"
 }
@@ -1232,7 +1232,7 @@ test_a_bitbucket_job_without_the_service_url_is_a_failure() {
     CHECK197_BITBUCKET="$BB_REPO" FAKE_REPOS="$BB_REPOS_ALL"
   expect_status "$status" 1 "bitbucket no url: the verdict"
   expect_contains "$out" "FACT job-bitbucket: FAIL" "bitbucket no url: the row"
-  expect_contains "$out" "shared Bitbucket job(s) of the profile 'sandbox-bb'" "bitbucket no url: the row says which"
+  expect_contains "$out" "shared Bitbucket job(s) of the job shape 'sandbox-bb'" "bitbucket no url: the row says which"
 }
 
 # A development build is not the release this check is about: the check runs on

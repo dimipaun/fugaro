@@ -225,6 +225,32 @@ func TestBudgetShowStreamKillRowAlwaysComes(t *testing.T) {
 	}
 }
 
+// TestBudgetShowStreamHold: the project's hold rides the kill switch's row, as
+// the document's global block spells it, and the key is absent without one.
+func TestBudgetShowStreamHold(t *testing.T) {
+	f := budgetStreamFixture(t)
+	last := func() map[string]json.RawMessage {
+		t.Helper()
+		out, errOut, err := execute(t, "budget", "show", "--all", "--json", "--stream")
+		if err != nil {
+			t.Fatalf("budget show --stream: %v (%s)", err, errOut)
+		}
+		rows, _ := readBudgetFeed(t, out)
+		var row map[string]json.RawMessage
+		if err := json.Unmarshal(rows[len(rows)-1].Raw, &row); err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	if hold, ok := last()["hold"]; ok {
+		t.Errorf("no hold, and the row carries %s", hold)
+	}
+	f.db.Set(budget.PathHoldGlobal, map[string]any{"on": true, "by": "dana@example.com", "reason": "Upgrading"})
+	if got, want := string(last()["hold"]), `{"by":"dana@example.com","reason":"Upgrading"}`; got != want {
+		t.Errorf("the row's hold = %s, want %s", got, want)
+	}
+}
+
 // TestBudgetShowStreamCompute: --compute means in the feed what it means in the
 // document. The figure is the repository row's own member, so a row drawn as it
 // arrives carries the compute of the day it was read on, null where the day

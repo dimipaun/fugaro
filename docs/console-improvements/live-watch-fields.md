@@ -62,6 +62,7 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `total.kill.by` | `live-kill-by` |
 | `total.kill.at` | `live-kill-at` |
 | `total.kill.reason` | `live-kill-reason` |
+| `total.hold` | `live-hold` |
 | `repos[].slug` | not drawn — read to match runs to their repository (the kill set and the orphan split); no cell draws it |
 | `repos[].repo` | not drawn — a run's repositories are drawn from `runs[].all_repos` on its row (`live-run-repos`), not from this field |
 | `repos[].counted_usd` | not drawn — the per-repository figures are gone (D3704); the fleet's own is `live-counted` |
@@ -78,6 +79,7 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `repos[].kill.by` | not drawn — the repository's kill banner is gone (D3704); the `killed` flag carries only the fact |
 | `repos[].kill.at` | not drawn — the repository's kill banner is gone (D3704) |
 | `repos[].kill.reason` | not drawn — the repository's kill banner is gone (D3704) |
+| `repos[].hold` | not drawn — only the project's hold has a banner |
 | `runs[].run` | `live-run-id` (with `data-run-id`, the row's door) |
 | `runs[].slug` | not drawn — the row keeps it to disambiguate the drawn ending and to mark a killed repository's runs; the door is `runs[].run`, and a run's repositories are `runs[].all_repos` (`live-run-repos`) |
 | `runs[].repo` | not drawn — decoded and never read: a run's repositories are `runs[].all_repos` (`live-run-repos`) |

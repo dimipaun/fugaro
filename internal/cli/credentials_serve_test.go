@@ -792,6 +792,7 @@ func TestCredentialsServiceConfigBuildsFromAFullEnvironment(t *testing.T) {
 		{"Policy", cfg.Policy != nil},
 		{"State", cfg.State != nil},
 		{"Kills", cfg.Kills != nil},
+		{"Holds", cfg.Holds != nil},
 		{"DB", cfg.DB != nil},
 		{"Probes", cfg.Probes != nil},
 		{"Slips", cfg.Slips != nil},

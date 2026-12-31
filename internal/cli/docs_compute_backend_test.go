@@ -930,7 +930,7 @@ func TestDocsComputeBackendTasksCarryTheirAnatomy(t *testing.T) {
 // is not per-repository, so docs/artifact-runs/spec.md §8.5 and its D11 keep
 // an artifact-producing run on the plain per-repository Cloud Run backend until
 // a per-run prefix condition or a per-run account exists — and that design says
-// in its own words that no code enforces it today and that the plan which
+// that the launch and the runner both refuse one there, and that the plan which
 // enables artifact runs on another backend must bring the per-run boundary with
 // it. This plan is that plan's neighbour, so the boundary is asserted twice:
 // that the design really says it (the citation is not invented), and that the
@@ -941,7 +941,7 @@ func TestDocsComputeBackendKeepsTheArtifactBoundary(t *testing.T) {
 	artifacts := readDoc(t, design)
 	for _, want := range []string{
 		"an artifact-producing run stays on the plain per-repository Cloud Run backend until a per-run prefix condition or a per-run account exists",
-		"**No code in this slice enforces that, and this document does not claim it does**",
+		"the launch and the runner both refuse one on `backend: cloud-batch`",
 		"must bring the per-run boundary with it",
 	} {
 		if !strings.Contains(artifacts, want) {

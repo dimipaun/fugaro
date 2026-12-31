@@ -133,13 +133,37 @@ func (e *initEngine) noticeRepoValues(ctx context.Context) {
 	// repository — and it is a notice for the same reason the two dead values
 	// are: the file reads until the window closes, and the version line is the
 	// repository's own edit.
-	e.noticeConfigVersions(ctx, views)
+	versions := e.noticeConfigVersions(ctx, views)
 	lines := noticeRepoLines(views)
-	if len(lines) == 0 {
+	if len(lines) > 0 {
+		e.reportRepos(repoNoticesStep, lines)
+		e.oweRepoLines(lines)
+	}
+	e.adviseHold(ctx, len(versions)+len(lines) > 0)
+}
+
+// adviseHold names the hold while repositories are left to change, and its lift
+// once none is. It only says so: an update never sets or lifts a hold.
+func (e *initEngine) adviseHold(ctx context.Context, left bool) {
+	all, err := launchHolds(ctx, e.lc)
+	if err != nil {
 		return
 	}
-	e.reportRepos(repoNoticesStep, lines)
-	e.oweRepoLines(lines)
+	held := all.Global != nil && all.Global.InForce(budgetNow())
+	var line string
+	switch {
+	case left && !held:
+		line = `to keep new runs from starting meanwhile: fugaro project hold --reason "upgrading"`
+	case !left && held:
+		line = "new runs are still on hold; when you are done: " + holdLiftCommand("")
+	default:
+		return
+	}
+	if e.drawsSummary() {
+		e.r.owe(line)
+		return
+	}
+	fmt.Fprintln(e.r.w, line)
 }
 
 // oweRepoLines records work left to a repository's owner: the full lines go to

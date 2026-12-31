@@ -37,6 +37,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/routing"
 )
 
@@ -144,6 +145,17 @@ func (s *Server) pauseResume(ctx context.Context, w http.ResponseWriter, r *http
 		refuse(StatusUnavailable, ErrorStateUnavailable, "the credentials service is stopped by the "+which+" kill switch")
 		return
 	}
+	// The resume is not named here, as on the grant route.
+	held, err := s.launchHeld(ctx, req.Slug, "", "")
+	if err != nil {
+		s.log.Error("credsvc: the holds could not be read for a pause resume", "error", err)
+		refuse(StatusUnavailable, ErrorStateUnavailable, holdUnread)
+		return
+	}
+	if held {
+		refuse(StatusUnavailable, identitywire.LaunchHeld, identitywire.LaunchHeldMessage)
+		return
+	}
 	// The class decides the authority. A caller that presents the resident
 	// orchestrator's own identity (an ask whose Sub is empty opens this route for
 	// the daemon's own resume) is judged by its class and the record alone, as
@@ -162,8 +174,9 @@ func (s *Server) pauseResume(ctx context.Context, w http.ResponseWriter, r *http
 // and the status — and no credential and no job, which is the shape this
 // purpose's line has (PurposePauseResume).
 func (s *Server) refusePauseResume(ctx context.Context, w http.ResponseWriter, caller, run, repository string, status int, typ, message string) {
+	auditStatus, reason := holdAudit(typ)
 	if err := s.audit.Write(ctx, AuditEvent{
-		Caller: caller, Run: run, Repository: repository, Purpose: PurposePauseResume, Status: typ,
+		Caller: caller, Run: run, Repository: repository, Purpose: PurposePauseResume, Status: auditStatus, Reason: reason,
 	}); err != nil {
 		// The service's own log line is where an operator reads a line it could
 		// not record, for the reason refuseGrant gives: the answer to the caller

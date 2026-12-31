@@ -2453,3 +2453,31 @@ func TestRemoveKeyReadsTheRestBack(t *testing.T) {
 		})
 	}
 }
+
+func TestClearFlowKeepsEverythingButTheValue(t *testing.T) {
+	for _, tc := range []struct {
+		name, doc string
+		path      []string
+		want      string
+	}{
+		{"a mapping", "# above\na: { b: [x, \"#y\"] } # after\n\nc: 1\n", []string{"a"}, "# above\na: # after\n\nc: 1\n"},
+		{"a nested sequence", "a:\n  # above\n  b: [x]  # after\n  c: 1\n", []string{"a", "b"}, "a:\n  # above\n  b:  # after\n  c: 1\n"},
+		{"an empty sequence", "a: [] # after\n", []string{"a"}, "a: # after\n"},
+		{"a comment against the bracket", "a: []# after\n", []string{"a"}, "a: # after\n"},
+		{"a block sequence", "a:\n  - x\n", []string{"a"}, "a:\n  - x\n"},
+		{"an absent key", "a: 1\n", []string{"b"}, "a: 1\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := yamledit.ClearFlow([]byte(tc.doc), tc.path)
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("got %q, %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+	for _, doc := range []string{"a: [x,\n  y]\n", "a: [x, # note\n  y]\n"} {
+		got, err := yamledit.ClearFlow([]byte(doc), []string{"a"})
+		if yamledit.ReasonOf(err) != yamledit.ReasonFlowCollection || string(got) != doc {
+			t.Errorf("%q: got %q, %v, want it refused unchanged", doc, got, err)
+		}
+	}
+}

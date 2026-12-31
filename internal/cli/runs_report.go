@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
@@ -76,16 +77,17 @@ func printReport(w io.Writer, rep *lsReport, since string) {
 	}
 }
 
-func printReportDoc(w io.Writer, project string, read lsRead, warns []string, batch, since string, asJSON bool) error {
+func printReportDoc(w io.Writer, project string, read lsRead, warns []string, holds lsHolds, now time.Time, batch, since string, asJSON bool) error {
 	rep := reportRows(batch, read.rows)
 	if asJSON {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
-		return enc.Encode(lsDoc{Project: project, Runs: read.rows, Totals: read.tot, Report: rep, Warnings: warns})
+		return enc.Encode(lsDoc{Project: project, Runs: read.rows, Totals: read.tot, Report: rep, Holds: holds.doc(now), Warnings: warns})
 	}
 	for _, line := range warns {
 		fmt.Fprintln(w, line)
 	}
+	holds.print(w, now)
 	printReport(w, rep, since)
 	return nil
 }

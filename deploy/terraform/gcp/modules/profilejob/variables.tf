@@ -1,9 +1,9 @@
-# One profile job (design docs/job-model/spec.md items 2 and 5; plan task
-# J2b): the installation root calls this module once per (profile, catalog
-# entry) with its slice of terraform.tfvars.json's profile_jobs. The
+# One job-shape job (design docs/job-model/spec.md items 2 and 5; plan task
+# J2b): the installation root calls this module once per (job shape,
+# catalog entry) with its slice of terraform.tfvars.json's profile_jobs. The
 # validation blocks check shapes only; nothing here derives a name, and
-# nothing here reads a repository — a profile job serves every repository
-# admitted to its profile, so the repository arrives at launch, with the rest
+# nothing here reads a repository — a job-shape job serves every repository
+# the project admits, so the repository arrives at launch, with the rest
 # of the run identity, never at deploy (F25).
 
 variable "project" {
@@ -36,7 +36,7 @@ variable "region" {
   }
 }
 
-# The one service account every profile job runs as (J2a), as its email. It is
+# The one service account every job-shape job runs as (J2a), as its email. It is
 # a variable rather than a literal here because the account is the
 # installation root's resource: this module creates none, and a second
 # spelling of the address would be a second thing to keep in step with
@@ -44,7 +44,7 @@ variable "region" {
 # which the Terraform suite holds to each other
 # (TestSharedAccountHasNoGrants).
 variable "service_account" {
-  description = "The email of the one service account every profile job runs as (the installation root's fugaro-profile-job account)."
+  description = "The email of the one service account every job-shape job runs as (the installation root's fugaro-profile-job account)."
   type        = string
 
   validation {
@@ -56,7 +56,7 @@ variable "service_account" {
 # The credentials service's account as an IAM member, or "" while the service
 # is off: the one principal that may start the job.
 variable "launch_member" {
-  description = "The member that may start every profile job (the credentials service's account), or an empty string when the service is off."
+  description = "The member that may start every job-shape job (the credentials service's account), or an empty string when the service is off."
   type        = string
   default     = ""
 
@@ -67,7 +67,7 @@ variable "launch_member" {
 }
 
 variable "job" {
-  description = "One profile job: one entry of the installation tfvars' profile_jobs, keyed by its Cloud Run job name. It carries no repository, no forge, no account, no secret mount and no timeout of its own (design docs/job-model/spec.md items 2, 5 and 6)."
+  description = "One job-shape job: one entry of the installation tfvars' profile_jobs, keyed by its Cloud Run job name. It carries no repository, no forge, no account, no secret mount and no timeout of its own (design docs/job-model/spec.md items 2, 5 and 6)."
   type = object({
     profile = string
     entry   = string
@@ -89,7 +89,7 @@ variable "job" {
 
   validation {
     condition     = can(regex("^fugaro-p-[a-z0-9-]+$", var.job.job)) && length(var.job.profile) > 0 && length(var.job.entry) > 0
-    error_message = "job.job must be a profile job name (fugaro-p-<profile>-<entry>-<hash>), with its profile and its catalog entry set: every job name carries an entry, the catalog's default one included (F13)."
+    error_message = "job.job must be a job-shape job name (fugaro-p-<profile>-<entry>-<hash>), with its profile and its catalog entry set: every job name carries an entry, the catalog's default one included (F13)."
   }
 
   validation {

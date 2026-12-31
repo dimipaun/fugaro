@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check 980 — the job model's migration on a live installation: `fugaro update`
 # from the release behind converges, a run launched before it finishes, and the
-# runs launched after it land on a profile job.
+# runs launched after it land on a job-shape job.
 #
 # Plan task CK of docs/job-model/implementation-plan.md writes this check with
 # Check 981. What it settles, read from the outside and nowhere else:
@@ -19,7 +19,7 @@
 #   * **new runs land on `fugaro-p-<profile>-<entry>`** (spec item 2, C-JOBNAME):
 #     a second throwaway run is launched AFTER the converge, and the job its own
 #     execution ran on is read back out of its record. That job has to be a
-#     profile job of the new model — `fugaro-p-<profile>-<entry>`, the name
+#     job-shape job of the new model — `fugaro-p-<profile>-<entry>`, the name
 #     gcp.ProfileJobName derives — and not a per-repository job of the release
 #     behind (`fugaro-<slug>-<workflow>-<hex>`), which is what a run of an
 #     installation that did not migrate still lands on. The name is COMPUTED and
@@ -37,7 +37,7 @@
 #   * before: the run launched BEFORE the converge, and its own execution's job.
 #     This row is the control the `jobs` row below is read against: on an
 #     installation at the release behind it lands on the per-repository job, and
-#     on one that already migrated it lands on a profile job — either way the
+#     on one that already migrated it lands on a job-shape job — either way the
 #     name is recorded before the update touches anything;
 #   * update: the real `fugaro update --project <name>`, stdin on /dev/null,
 #     streams captured, under a deadline (TERM, then KILL). Exit 0 is a
@@ -382,7 +382,7 @@ What it would do, in order:
                -> the run whose execution the jobs row reads: a run that really started on the
                installation this update left behind.
   jobs         the <JOB> of the post-update run's execution (projects/<p>/locations/<l>/jobs/<JOB>/...)
-               -> it must be a profile job of the new model, fugaro-p-<profile>-<entry>, and not a
+               -> it must be a job-shape job of the new model, fugaro-p-<profile>-<entry>, and not a
                per-repository job of the release behind (fugaro-<slug>-<workflow>-<hex>). The
                pre-update run's own job is printed beside it, as the control.
   restore      the check's own scratch directory is removed. The two runs' branches and pull requests
@@ -588,7 +588,7 @@ elif what == "runs":
         kv(key, pick(found, key))
 elif what == "slugs":
     # Every repository slug the installation's own run history names, which is
-    # what tells a per-repository job's name apart from a profile job's: the slug
+    # what tells a per-repository job's name apart from a job-shape job's: the slug
     # is the segment a per-repository job wears (internal/backend/gcp's derive).
     # It is the FIRST segment of the row's run — runview's Run is "slug/runid" —
     # and never a key of its own, so a row whose run id is missing falls back to
@@ -1050,11 +1050,11 @@ step_after() {
 # gave a repository its own job (`fugaro-<slug>-<workflow>-<hex>`).
 step_jobs() {
   if [ "$NO_RUN" = yes ]; then
-    fact jobs UNVERIFIED "no run was launched (--no-run), so no placement was read: whether a run of this installation lands on a profile job, fugaro-p-<profile>-<entry>, is NOT measured"
+    fact jobs UNVERIFIED "no run was launched (--no-run), so no placement was read: whether a run of this installation lands on a job-shape job, fugaro-p-<profile>-<entry>, is NOT measured"
     return 0
   fi
   if [ -z "$AFTER_JOB" ]; then
-    fact jobs FAIL "the run launched after the converge names no job in its own execution ('$(one_line "$(field "$SCRATCH/runs.txt" execution)")'), so the placement is not readable: a run of this model is placed on a profile job, and a record that names none is what a launch of the release behind — or a record written before the placement was recorded — looks like. Read it yourself: fugaro runs show ${RUN_ID} --project ${NAME}"
+    fact jobs FAIL "the run launched after the converge names no job in its own execution ('$(one_line "$(field "$SCRATCH/runs.txt" execution)")'), so the placement is not readable: a run of this model is placed on a job-shape job, and a record that names none is what a launch of the release behind — or a record written before the placement was recorded — looks like. Read it yourself: fugaro runs show ${RUN_ID} --project ${NAME}"
     return 0
   fi
   # The slugs this installation's own run history names are what tells a
@@ -1063,7 +1063,7 @@ step_jobs() {
   slugs=$(slugs_of || true)
   # shellcheck disable=SC2086
   if names_a_repository_job "$AFTER_JOB" $slugs; then
-    fact jobs FAIL "the run launched after the converge was placed on ${AFTER_JOB}, which is a per-repository job of the release behind (fugaro-<slug>-<workflow>-<hex>), not a profile job: the job model's migration has not placed new runs on fugaro-p-<profile>-<entry>. The pre-update run's own job was ${BEFORE_JOB:-<not read>}. Check the policy this installation publishes and what 'fugaro update' converged; the runs' records are in ${SCRATCH} (CHECK980_KEEP_SCRATCH=1 keeps the directory)"
+    fact jobs FAIL "the run launched after the converge was placed on ${AFTER_JOB}, which is a per-repository job of the release behind (fugaro-<slug>-<workflow>-<hex>), not a job-shape job: the job model's migration has not placed new runs on fugaro-p-<profile>-<entry>. The pre-update run's own job was ${BEFORE_JOB:-<not read>}. Check the policy this installation publishes and what 'fugaro update' converged; the runs' records are in ${SCRATCH} (CHECK980_KEEP_SCRATCH=1 keeps the directory)"
     return 0
   fi
   case "$AFTER_JOB" in
@@ -1072,15 +1072,15 @@ step_jobs() {
     fugaro-p-*-*)
       local changed=no
       if [ -n "$BEFORE_JOB" ] && [ "$BEFORE_JOB" != "$AFTER_JOB" ]; then changed=yes; fi
-      fact jobs PASS "the run launched after the converge was placed on ${AFTER_JOB}, which is a profile job of the new model — the stem fugaro-p- and a profile with a catalog entry after it, as gcp.ProfileJobName derives (fugaro-p-<profile>-<entry>). The run launched before the update was on ${BEFORE_JOB:-<not read>}$([ "$changed" = yes ] && printf ', a different job: the placement changed across the update, which is the migration being visible'). What this row does NOT check is that the (profile, entry) is the pair the published policy maps this repository and workflow to: that is the service's own reading of the run's claim set (RS1, Check 981's fifth claim)"
+      fact jobs PASS "the run launched after the converge was placed on ${AFTER_JOB}, which is a job-shape job of the new model — the stem fugaro-p- and a profile with a catalog entry after it, as gcp.ProfileJobName derives (fugaro-p-<profile>-<entry>). The run launched before the update was on ${BEFORE_JOB:-<not read>}$([ "$changed" = yes ] && printf ', a different job: the placement changed across the update, which is the migration being visible'). What this row does NOT check is that the (profile, entry) is the pair the published policy maps this repository and workflow to: that is the service's own reading of the run's claim set (RS1, Check 981's fifth claim)"
       ;;
     *)
-      fact jobs FAIL "${AFTER_JOB} carries the profile job's stem and names no catalog entry: a profile job of this model is fugaro-p-<profile>-<entry> (spec item 2, C-JOBNAME), and a name with one segment after the stem is a job no policy pair derives. The pre-update run was on ${BEFORE_JOB:-<not read>}"
+      fact jobs FAIL "${AFTER_JOB} carries the job-shape job's stem and names no catalog entry: a job-shape job of this model is fugaro-p-<profile>-<entry> (spec item 2, C-JOBNAME), and a name with one segment after the stem is a job no policy pair derives. The pre-update run was on ${BEFORE_JOB:-<not read>}"
       ;;
     esac
     ;;
   *)
-    fact jobs FAIL "the run launched after the converge was placed on ${AFTER_JOB}, which is neither a profile job of the new model (fugaro-p-<profile>-<entry>) nor a per-repository job this installation's own run history names: the name is computed and never parsed back (internal/backend/gcp's derive), so what this row can say is that it is not one of the two shapes a run of this installation lands on. The pre-update run was on ${BEFORE_JOB:-<not read>}"
+    fact jobs FAIL "the run launched after the converge was placed on ${AFTER_JOB}, which is neither a job-shape job of the new model (fugaro-p-<profile>-<entry>) nor a per-repository job this installation's own run history names: the name is computed and never parsed back (internal/backend/gcp's derive), so what this row can say is that it is not one of the two shapes a run of this installation lands on. The pre-update run was on ${BEFORE_JOB:-<not read>}"
     ;;
   esac
 }

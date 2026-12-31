@@ -844,6 +844,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		Policy:   credsvc.RTDBPolicy{DB: db},
 		State:    &creds.RTDBStore{DB: db},
 		Kills:    credsvc.RTDBKills{DB: db},
+		Holds:    credsvc.RTDBHolds{DB: db},
 		DB:       db,
 		Probes:   db,
 		// The same client is the create-only write the sign route's

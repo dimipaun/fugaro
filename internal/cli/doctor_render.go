@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/updatecheck"
@@ -344,6 +345,8 @@ var doctorActionableInfoIDs = map[string]bool{
 	// held for good, whose one fix is `fugaro resume` — a launch, not a repair,
 	// so no part of the installation is wrong and this is never a failure.
 	"pause-overdue": true,
+	// A hold on new runs, which whoever set it lifts by a command.
+	holdCheckID: true,
 	// A pause that could not be read may be one of those.
 	"pause-unread": true,
 	// An unanswered breaker question holding the orchestrator, under an hour
@@ -1099,13 +1102,14 @@ type doctorGroup struct {
 // doctorCollapse folds the series and the repeated rows of one check into one
 // group each: `foo`, `foo-1`, `foo-2` and `foo-managed`, and three rows that
 // all carry `profile-account-covered`, are one line with a count. The detail
-// rows are not lost — --all and --json print every one of them.
+// rows are not lost — --all and --json print every one of them. A hold stays a
+// line of its own: each has its own words and its own command.
 func doctorCollapse(items []doctorCheck) []doctorGroup {
 	var groups []doctorGroup
 	index := map[string]int{}
 	for _, c := range items {
 		k := doctorSeriesKey(c.ID)
-		if i, ok := index[k]; ok {
+		if i, ok := index[k]; ok && k != holdCheckID {
 			groups[i].items = append(groups[i].items, c)
 			continue
 		}
@@ -1283,9 +1287,19 @@ func printDoctorFix(w io.Writer, cmd string) {
 
 // doctorItemHead is one finding's head line: the mark of its severity, its id
 // dim, and its one-line title. A title that does not fit is cut at a word and
-// marked; the whole of it stays in --all and --json.
+// marked; the whole of it stays in --all and --json. A hold's line is not cut at
+// a sentence, since a person's reason can end one and who, when and until stand
+// after it; a long one takes the topic tag's room too.
 func doctorItemHead(s report.Style, c doctorCheck) string {
-	return s.Mark(doctorKind(c)) + " " + s.Dim(c.ID) + "  " + doctorTitle(doctorShortProblem(c), doctorTitleRoom(c.ID)) + doctorTag(s, c.ID)
+	title, tag := doctorTitle(doctorShortProblem(c), doctorTitleRoom(c.ID)), doctorTag(s, c.ID)
+	if c.ID == holdCheckID {
+		room := doctorHeadLimit - len("! "+holdCheckID+"  ")
+		title = doctorClip(c.Problem, room)
+		if utf8.RuneCountInString(title+"  ["+doctorTopic(c.ID)+"]") > room {
+			tag = ""
+		}
+	}
+	return s.Mark(doctorKind(c)) + " " + s.Dim(c.ID) + "  " + title + tag
 }
 
 // doctorTopics are the topic tags, by id prefix, first match wins; an id none
@@ -1456,6 +1470,9 @@ func doctorShortFix(c doctorCheck) string {
 	}
 	if c.fixCommand != "" {
 		return doctorRun(c.fixCommand)
+	}
+	if c.ID == holdCheckID && strings.HasPrefix(c.Fix, "run `"+holdLiftCommand("")) {
+		return c.Fix // with the checkout to run it in
 	}
 	if doctorOwnCommand(c.ID) {
 		return doctorRun(doctorOneCommand(c.Fix))

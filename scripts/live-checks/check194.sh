@@ -372,7 +372,7 @@ jobs   argv: `gcloud run jobs list --format=json`'s file, a repository, the
        where it could not be read) and the names of interest. Prints one
        `job=<name>|<account>|<url>` line per job a run of that repository can land
        on — its own, matched by the job's own FUGARO_REMOTE and by the slug the
-       installation derives, and the installation's SHARED profile jobs
+       installation derives, and the installation's SHARED job-shape jobs
        (`fugaro_profile`/`fugaro_entry`, no `fugaro_repo` label,
        docs/job-model/), which is every job a repository with no job of its own
        runs on — then one `mount=<ENV>|<id>|<job>` line
@@ -492,7 +492,7 @@ def jobs_of(path, repo, slug=""):
     updateTime, label, account) — its OWN, matched by the repository's own
     FUGARO_REMOTE and by the slug the installation derives for it, which a job
     of it writes as its `fugaro_repo` label — and the installation's SHARED
-    profile jobs.
+    job-shape jobs.
 
     A shared job (`fugaro_profile` and `fugaro_entry`, no `fugaro_repo` label and
     no repository's remote, docs/job-model/) is the job every repository of that
@@ -1127,7 +1127,7 @@ step_slug_row() {
   label=$(reader label "$SCRATCH/jobs.json" "$REPO" "$SLUG" | sed -n 's/^label=//p')
   case "$label" in
   "" | "-")
-    fact slug PASS "${REPO}'s slug is ${SLUG}, which is what 'fugaro project repos status --json' derives for it (task.Slug) and the key its creds/workflowsecrets record is read at. No job of the repository carries a 'fugaro_repo' label to cross-check it against, which is the state of a repository served by the installation's shared profile job (docs/job-model/)"
+    fact slug PASS "${REPO}'s slug is ${SLUG}, which is what 'fugaro project repos status --json' derives for it (task.Slug) and the key its creds/workflowsecrets record is read at. No job of the repository carries a 'fugaro_repo' label to cross-check it against, which is the state of a repository served by the installation's shared job-shape job (docs/job-model/)"
     ;;
   "$SLUG")
     fact slug PASS "${REPO}'s slug is ${SLUG}, which is what 'fugaro project repos status --json' derives for it (task.Slug) and the key its creds/workflowsecrets record is read at, and what a job of the repository writes as its 'fugaro_repo' label"
@@ -1238,7 +1238,7 @@ step_nomounts() {
     return 0
   fi
   # The jobs a run of the repository can land on: its own, matched by its remote
-  # and by the 'fugaro_repo' label, and the installation's SHARED profile jobs
+  # and by the 'fugaro_repo' label, and the installation's SHARED job-shape jobs
   # (docs/job-model/) — the jobs a repository with none of its own runs on, and
   # the ones a mount left behind on the flip would still hand a run a value from.
   # The slug the 'slug' row read is handed in for the label match; a repository
@@ -1247,14 +1247,14 @@ step_nomounts() {
   n=$(field_of jobs "$got")
   carried=$(field_of carried "$got")
   if [ "${n:-0}" -lt 1 ]; then
-    unmeasured no-mounts "no job of ${REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list' and the list holds no shared profile job either, so there is no job whose mounts could be read: run 'gcloud run jobs list --project=${P} --region=${L}' yourself, then this check again"
+    unmeasured no-mounts "no job of ${REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list' and the list holds no shared job-shape job either, so there is no job whose mounts could be read: run 'gcloud run jobs list --project=${P} --region=${L}' yourself, then this check again"
     return 0
   fi
   if [ "${carried:-0}" != 0 ]; then
-    fact no-mounts FAIL "${n} job(s) a run of ${REPO} can land on — its own, and the installation's shared profile jobs — and ${carried} of them still hand a run a variable the flip takes away: $(printf '%s\n' "$got" | grep -E '^(mount|present)=' | tr '\n' ' ' | sed 's/ *$//'). No job a repository runs on holds a workflow secret in any form — the mount goes with the class the service serves, and the value comes out of the record's container through the service instead. Run 'fugaro update', then this check again"
+    fact no-mounts FAIL "${n} job(s) a run of ${REPO} can land on — its own, and the installation's shared job-shape jobs — and ${carried} of them still hand a run a variable the flip takes away: $(printf '%s\n' "$got" | grep -E '^(mount|present)=' | tr '\n' ' ' | sed 's/ *$//'). No job a repository runs on holds a workflow secret in any form — the mount goes with the class the service serves, and the value comes out of the record's container through the service instead. Run 'fugaro update', then this check again"
     return 0
   fi
-  fact no-mounts PASS "${n} job(s) a run of ${REPO} can land on — its own, and the installation's shared profile jobs — and none of them hands a run ${ENV_ONE} or ${ENV_TWO} in any form. The address a run reaches the service at is not read here: it is a launch-time entry on the run's own execution and never on a job template, and the served row below reads a fetch that could only have been made with it"
+  fact no-mounts PASS "${n} job(s) a run of ${REPO} can land on — its own, and the installation's shared job-shape jobs — and none of them hands a run ${ENV_ONE} or ${ENV_TWO} in any form. The address a run reaches the service at is not read here: it is a launch-time entry on the run's own execution and never on a job template, and the served row below reads a fetch that could only have been made with it"
 }
 
 # step_served: a run whose job mounts neither variable finishes all the same,
@@ -1344,7 +1344,7 @@ step_other() {
   got=$(reader jobs "$SCRATCH/jobs.json" "$OTHER_REPO" "$OTHER_SLUG" "$ENV_ONE,$ENV_TWO")
   n=$(field_of jobs "$got")
   if [ "${n:-0}" -lt 1 ]; then
-    unmeasured other "no job of ${OTHER_REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list' and the list holds no shared profile job either, so there is no job a run of it could land on whose environment could be read: run 'gcloud run jobs list --project=${P} --region=${L}' yourself, then this check again"
+    unmeasured other "no job of ${OTHER_REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list' and the list holds no shared job-shape job either, so there is no job a run of it could land on whose environment could be read: run 'gcloud run jobs list --project=${P} --region=${L}' yourself, then this check again"
     return 0
   fi
   names=$(reader wfs "$SCRATCH/wfs-$key.json")
@@ -1435,7 +1435,7 @@ env_of() { # env_of DOC_TEXT ENV
 # on a machine with no credentials at all.
 print_plan() {
   say "dry run: NOTHING below was run, and no tool was called at all — not gcloud, not fugaro, not curl. A real run first checks that this is the fugaro-dev installation, that this is your own session (a coding agent's is refused) and that fugaro version is not a development build, then reads the installation's Realtime Database URL out of the local config, then:"
-  say "  [network] gcloud run jobs list --project=${P} --region=${L} --format=json  (the jobs a run of each repository can land on — its own, and the installation's shared profile jobs — and the 'fugaro_repo' label that cross-checks the slug below)"
+  say "  [network] gcloud run jobs list --project=${P} --region=${L} --format=json  (the jobs a run of each repository can land on — its own, and the installation's shared job-shape jobs — and the 'fugaro_repo' label that cross-checks the slug below)"
   say "  [network, read only] fugaro project repos status --json --project fugaro  (the installation's own answer about its enrolment, which is where each repository's slug comes from; its exit status is NOT read — it is nonzero whenever a row blocking a launch fails, and the document is printed all the same)"
   say "  [network, read only] gcloud auth print-access-token, then GET ${RTDB:-<budget.rtdb_url>}/creds/workflowsecrets/<slug>.json for each repository — the slug being that repository's task slug ('<readable>-<16 hex>'), which the check reads from the command above and never spells out of the repository's name — the record 'fugaro update' writes; READ, never written, and this check narrows no record"
   say "  [local] the record's shape: version and workflows, per entry env and id, and no key this release does not model (a member that could hold a value is a FAIL, G18)"

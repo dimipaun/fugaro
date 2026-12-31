@@ -366,7 +366,7 @@ PY
  {"metadata":{"name":"fugaro-p-github-only-abc123"},
   "spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"x","env":[]}]}}}}}}]
 JSON
-  # The profile's job without the service URL: the switch is what makes a
+  # The job shape's job without the service URL: the switch is what makes a
   # Bitbucket shared job reach anything at all, and this is a job that names no
   # service.
   python3 - "$1/json/jobs.json" "$1/json/jobs-no-url.json" <<'PY'
@@ -379,7 +379,7 @@ PY
   sed 's/{"name":"FUGARO_PROJECT","value":"'"$install"'"}/{"name":"FUGARO_PROJECT","value":"'"$install"'"},{"name":"FUGARO_BITBUCKET_TOKEN","value":"x"}/' \
     "$1/json/jobs.json" >"$1/json/jobs-token.json"
   # A second job of the profile that carries no service URL: the switch is
-  # per-profile, so one job without it is the profile's jobs not being flipped.
+  # per-profile, so one job without it is the job shape's jobs not being flipped.
   python3 - "$1/json/jobs.json" "$1/json/jobs-two.json" <<'PY'
 import json, sys
 doc = json.load(open(sys.argv[1]))
@@ -400,7 +400,7 @@ doc[0]["metadata"]["labels"] = {"fugaro": "p", "fugaro_profile": "bb", "fugaro_p
 json.dump(doc, open(sys.argv[2], "w"))
 PY
   # The run's own row: it ended succeeded, pushed and opened a pull request, and
-  # its execution names the profile's shared job.
+  # its execution names the job shape's shared job.
   cat >"$1/json/row.json" <<JSON
 [{"run_id":"@RID@","repo":"$repo","status":"succeeded","terminal":true,"outcome":"ready","pushed":true,
   "pr":42,"pr_url":"https://bitbucket.org/$repo/pull-requests/42",
@@ -662,15 +662,15 @@ test_happy_path() {
   expect_status "$status" 0 "the happy path"
   expect_contains "$out" "FACT sandbox: PASS — $dir/sandbox is a Fugaro repository's checkout of the BITBUCKET repository $repo, and it belongs to the $install installation ($gcp_project, region $region)" "the happy path: the sandbox row"
   expect_contains "$out" "FACT policy: PASS" "the happy path: the policy row"
-  expect_contains "$out" "the profile 'bb' (provider bitbucket), which lists the model account(s) work" "the happy path: the profile and its accounts"
+  expect_contains "$out" "the job shape 'bb' (provider bitbucket), which lists the model account(s) work" "the happy path: the profile and its accounts"
   expect_contains "$out" "the published budget mode is 'enforce'" "the happy path: the mode it read"
-  expect_contains "$out" "FACT job: PASS — 1 shared Bitbucket job(s) of the profile 'bb' are deployed — $job" "the happy path: the job row"
+  expect_contains "$out" "FACT job: PASS — 1 shared Bitbucket job(s) of the job shape 'bb' are deployed — $job" "the happy path: the job row"
   expect_contains "$out" "FACT run: PASS" "the happy path: the run row"
   expect_contains "$out" "pushed=yes) and names pull request #42 (https://bitbucket.org/$repo/pull-requests/42)" "the happy path: the row says what the run did"
   expect_contains "$out" "FACT landed: PASS — the run ($run_id) ran on '$job'" "the happy path: the landed row"
   expect_contains "$out" "FACT git: PASS — 2 served git line(s)" "the happy path: the git row"
   expect_contains "$out" "naming the credential(s) bitbucket-token" "the happy path: the git credential it read"
-  expect_contains "$out" "FACT model: PASS — the run's first model call ($run_id) was served with the credential 'work', one of the profile 'bb''s claude_accounts (work)" "the happy path: the model row"
+  expect_contains "$out" "FACT model: PASS — the run's first model call ($run_id) was served with the credential 'work', one of the job shape 'bb''s claude_accounts (work)" "the happy path: the model row"
   expect_contains "$out" "FACT restore: PASS" "the happy path: the restore row"
   expect_contains "$out" "which is the owner's to settle" "the happy path: what stays behind"
   expect_contains "$out" "FACT scratch-removed: PASS" "the happy path: the scratch row"
@@ -969,7 +969,7 @@ test_a_profile_of_another_provider_does_not_admit_the_repository() {
   prepare "$dir"
   run_check "$dir" FAKE_POLICY_FILE=policy-other-provider.json
   expect_status "$status" 0 "a profile of another provider beside the one that admits it"
-  expect_contains "$out" "FACT policy: PASS — $repo is admitted to the profile 'bb' (provider bitbucket)" "a profile of another provider: the ONE profile that admits it"
+  expect_contains "$out" "FACT policy: PASS — $repo is admitted to the job shape 'bb' (provider bitbucket)" "a profile of another provider: the ONE profile that admits it"
   expect_absent "$out" "github-only" "a profile of another provider: it is not read as the one that admits the repository"
   assert_scratch_removed "$dir" "a profile of another provider beside the one that admits it"
 }
@@ -988,7 +988,7 @@ test_a_profile_with_no_claude_accounts_is_a_finding() {
   prepare "$dir"
   run_check "$dir" FAKE_POLICY_FILE=policy-no-accounts.json
   expect_status "$status" 1 "a profile with no claude_accounts"
-  expect_contains "$out" "FACT policy: FAIL — the profile 'bb' admits $repo and lists no claude_accounts" "a profile with no claude_accounts: the row"
+  expect_contains "$out" "FACT policy: FAIL — the job shape 'bb' admits $repo and lists no claude_accounts" "a profile with no claude_accounts: the row"
   expect_contains "$out" "holds no Claude OAuth token (F17)" "a profile with no claude_accounts: why it matters"
   assert_no_launch "$dir" "a profile with no claude_accounts"
 }
@@ -998,7 +998,7 @@ test_a_policy_with_no_budget_mode_is_not_measured() {
   prepare "$dir"
   run_check "$dir" FAKE_POLICY_FILE=policy-no-mode.json
   expect_status "$status" 2 "a policy with no budget mode"
-  expect_contains "$out" "FACT policy: FAIL — $repo is on the profile 'bb' and the policy document carries no budget mode" "a policy with no budget mode: the row"
+  expect_contains "$out" "FACT policy: FAIL — $repo is on the job shape 'bb' and the policy document carries no budget mode" "a policy with no budget mode: the row"
   expect_contains "$out" "a mode the document does not carry is neither" "a policy with no budget mode: why it is not a finding"
   assert_no_launch "$dir" "a policy with no budget mode"
 }
@@ -1023,7 +1023,7 @@ test_a_shared_job_without_the_service_url_is_a_finding() {
   prepare "$dir"
   run_check "$dir" FAKE_JOBS_FILE=jobs-no-url.json
   expect_status "$status" 1 "a shared job without the service URL"
-  expect_contains "$out" "FACT job: FAIL — 0 of 1 shared Bitbucket job(s) of the profile 'bb' carry FUGARO_CREDENTIALS_SERVICE_URL" "a shared job without the service URL: the row"
+  expect_contains "$out" "FACT job: FAIL — 0 of 1 shared Bitbucket job(s) of the job shape 'bb' carry FUGARO_CREDENTIALS_SERVICE_URL" "a shared job without the service URL: the row"
   expect_contains "$out" "a Bitbucket shared job holds NO token" "a shared job without the service URL: why it matters"
   assert_no_launch "$dir" "a shared job without the service URL"
 }
@@ -1033,7 +1033,7 @@ test_a_shared_job_that_carries_a_bitbucket_token_is_a_finding() {
   prepare "$dir"
   run_check "$dir" FAKE_JOBS_FILE=jobs-token.json
   expect_status "$status" 1 "a shared job carrying a Bitbucket token"
-  expect_contains "$out" "FACT job: FAIL — 1 of the 1 shared Bitbucket job(s) of the profile 'bb' carry FUGARO_BITBUCKET_TOKEN" "a shared job carrying a token: the row"
+  expect_contains "$out" "FACT job: FAIL — 1 of the 1 shared Bitbucket job(s) of the job shape 'bb' carry FUGARO_BITBUCKET_TOKEN" "a shared job carrying a token: the row"
   expect_contains "$out" "a Bitbucket shared job mounts no token at all (D2302)" "a shared job carrying a token: the decision it breaks"
   expect_contains "$out" "$job" "a shared job carrying a token: the jobs it read are named"
   assert_no_launch "$dir" "a shared job carrying a token"
@@ -1043,10 +1043,10 @@ test_one_job_of_the_profile_without_the_url_is_a_finding() {
   local dir=$work/two-jobs
   prepare "$dir"
   run_check "$dir" FAKE_JOBS_FILE=jobs-two.json
-  expect_status "$status" 1 "one of the profile's jobs without the URL"
-  expect_contains "$out" "FACT job: FAIL — 1 of 2 shared Bitbucket job(s) of the profile 'bb' carry FUGARO_CREDENTIALS_SERVICE_URL" "one job without the URL: the row"
+  expect_status "$status" 1 "one of the job shape's jobs without the URL"
+  expect_contains "$out" "FACT job: FAIL — 1 of 2 shared Bitbucket job(s) of the job shape 'bb' carry FUGARO_CREDENTIALS_SERVICE_URL" "one job without the URL: the row"
   expect_contains "$out" "the profile's own switch and it is turned on for every job of the profile at once" "one job without the URL: the switch is per profile"
-  assert_no_launch "$dir" "one of the profile's jobs without the URL"
+  assert_no_launch "$dir" "one of the job shape's jobs without the URL"
 }
 
 test_a_job_with_a_truncated_name_is_found_by_its_labels() {
@@ -1168,7 +1168,7 @@ test_a_run_that_landed_on_another_job_is_a_finding() {
   prepare "$dir"
   run_check "$dir" FAKE_ROW_FILE=row-other-job.json
   expect_status "$status" 1 "a run on another job"
-  expect_contains "$out" "FACT landed: FAIL — the run ($run_id) ran on '$other_job', which is not one of the profile 'bb''s shared Bitbucket jobs" "a run on another job: the row"
+  expect_contains "$out" "FACT landed: FAIL — the run ($run_id) ran on '$other_job', which is not one of the job shape 'bb''s shared Bitbucket jobs" "a run on another job: the row"
   expect_contains "$out" "a run lands on a shared job only when the repository's own fugaro.yaml SELECTS the profile" "a run on another job: why it matters"
   # The served rows still run: the service's own lines are read for the run that
   # did launch, whatever job it landed on.
@@ -1221,7 +1221,7 @@ test_a_first_model_call_with_another_credential_is_a_finding() {
   prepare "$dir"
   run_check "$dir" FAKE_LOG_FILE=log-other-credential.json
   expect_status "$status" 1 "a first model call with another credential"
-  expect_contains "$out" "FACT model: FAIL — the run's first model call ($run_id) was served with the credential 'anthropic-api-key', which is NOT one of the profile 'bb''s claude_accounts (work)" "another credential: the row"
+  expect_contains "$out" "FACT model: FAIL — the run's first model call ($run_id) was served with the credential 'anthropic-api-key', which is NOT one of the job shape 'bb''s claude_accounts (work)" "another credential: the row"
   expect_contains "$out" "the project's paid key above all" "another credential: the case it is about"
   expect_contains "$out" "The credential|tier|purpose the service's lines for this run name: anthropic-api-key|B|forward" "another credential: the lines it read are named"
 }
@@ -1234,7 +1234,7 @@ test_the_first_model_call_is_read_by_its_time() {
   # happens to walk past.
   run_check "$dir" FAKE_LOG_FILE=log-two-forwards.json
   expect_status "$status" 0 "two served model calls"
-  expect_contains "$out" "FACT model: PASS — the run's first model call ($run_id) was served with the credential 'work', one of the profile 'bb''s claude_accounts (work)" "two served model calls: the earliest is judged"
+  expect_contains "$out" "FACT model: PASS — the run's first model call ($run_id) was served with the credential 'work', one of the job shape 'bb''s claude_accounts (work)" "two served model calls: the earliest is judged"
   expect_absent "$out" "served with the credential 'spare-account'" "two served model calls: the later switch is not the first call"
 }
 

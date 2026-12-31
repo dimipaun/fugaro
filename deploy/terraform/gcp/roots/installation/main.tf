@@ -70,10 +70,10 @@ module "installation" {
 # task J2b): one Cloud Run job per (profile, catalog entry), all of them on the
 # one account below.
 #
-# The key is absent for an installation that names no profile, and the module
+# The key is absent for an installation that names no job shape, and the module
 # then creates nothing. fugaro update computes every name, image and env of
 # each entry (internal/infra.ProfileJobs); nothing here derives one. No
-# secrets are handed in: a profile job mounts none, and the module has no
+# secrets are handed in: a job-shape job mounts none, and the module has no
 # input for one.
 module "profile_job" {
   source   = "../../modules/profilejob"
@@ -83,7 +83,7 @@ module "profile_job" {
   fugaro_project = var.fugaro_project
   region         = var.region
   job            = each.value
-  # The one account every profile job runs as, read off its own resource so
+  # The one account every job-shape job runs as, read off its own resource so
   # the jobs are created after it. The account holds no secret grant and no
   # bucket grant: what a run may read is decided by the identity it claims,
   # and this account proves only that a Fugaro job called (F25).
@@ -97,9 +97,9 @@ module "profile_job" {
   depends_on = [module.installation]
 }
 
-# The one service account every profile job runs as (design
-# docs/job-model/spec.md item 5; plan task J2a). A profile job serves every
-# repository admitted to its profile, so its identity cannot be per repository
+# The one service account every job-shape job runs as (design
+# docs/job-model/spec.md item 5; plan task J2a). A job-shape job serves every
+# repository the project admits, so its identity cannot be per repository
 # or per account: what a call is admitted FOR comes wholly from the run's claim
 # set, and the account proves only that a Fugaro job called (F25). It is
 # identitywire.ProfileJobAccountID, the address the credentials service admits
@@ -109,7 +109,6 @@ module "profile_job" {
 # Its whole reach is the one binding below: no secret grant and no bucket grant,
 # because a run claims its identity before it reads anything and then opens the
 # bucket on a token of its own (contract-run-scope.md, "The storage answer").
-# The account is inert until J4's switch moves launches onto the profile jobs.
 resource "google_service_account" "profile_job" {
   project      = var.project
   account_id   = "fugaro-profile-job"
@@ -119,7 +118,7 @@ resource "google_service_account" "profile_job" {
   depends_on = [module.installation]
 }
 
-# A profile job reaches the credentials service the way every other job does,
+# A job-shape job reaches the credentials service the way every other job does,
 # because a call to it is served with run.invoker whatever the caller is: the
 # per-account jobs' own grant was modules/project's, and this is the same
 # binding for the one account that has no module of its own. Nothing else

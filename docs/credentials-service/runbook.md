@@ -144,6 +144,8 @@ fugaro budget resume                      # --all or --repo, to clear it
 
 The service reads the same kill switch the rest of Fugaro does, **before it reads the bundle**: a stopped service reads no credential at all and answers a typed refusal that halts the run. This is the one-command "stop issuing" — it needs no service deploy, and it reaches runs already in flight (they halt within seconds, except a run in its last stage, which finishes pushing its work first). An unreadable switch is a refusal, never an off switch, so a database outage stops issuance rather than opening it.
 
+To stop only new runs and let the ones in progress finish, hold them instead: [budgets.md](../how-to/budgets.md).
+
 This is also the switch that a wrong credential or a runaway tier A is answered with: stop issuance first, then work out which credential was wrong. `fugaro budget show` names who set the switch, when and why.
 
 ## 8. Taking a `credentials` member off a published node

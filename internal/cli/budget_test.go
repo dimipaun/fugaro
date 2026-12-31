@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -1692,5 +1693,49 @@ func TestBudgetSetStampsTheCapsAsTheOwners(t *testing.T) {
 	}
 	if got := f.db.Value(budget.PathCapsSet); got != budget.ChosenByUpdate {
 		t.Errorf("%s = %v after an unchanged set, want it left alone", budget.PathCapsSet, got)
+	}
+}
+
+func TestBudgetShowHold(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	show := func(args ...string) string {
+		t.Helper()
+		out, _, err := execute(t, append([]string{"budget", "show"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if out := show() + show("--json"); strings.Contains(strings.ToLower(out), "hold") {
+		t.Fatalf("no hold, and one is shown:\n%s", out)
+	}
+	at, until := time.Date(2026, 12, 30, 14, 5, 0, 0, time.UTC), time.Date(2099, 12, 30, 16, 5, 0, 0, time.UTC)
+	reason := strings.Repeat("a long reason ", 13) + "\x1b[31mends"
+	f.db.Set(budget.PathHoldGlobal, map[string]any{"on": true, "by": "dana@example.com", "at": at.UnixMilli(), "until": until.UnixMilli(), "reason": reason})
+	f.db.Set(budget.PathHoldRepo(mustSlug("github", "acme/lib")), map[string]any{"on": true, "by": "lee"})
+	whole := strings.Repeat("a long reason ", 13) + "ends"
+	out := show("--all")
+	says(t, out, "  new runs: ON HOLD since 2026-12-30T14:05:00Z by dana@example.com until 2099-12-30T16:05:00Z: "+whole+"\n",
+		"  new runs: ON HOLD by lee\n")
+	type held struct {
+		Slug string            `json:"slug"`
+		Hold map[string]string `json:"hold"`
+	}
+	var doc struct {
+		Global held   `json:"global"`
+		Repos  []held `json:"repos"`
+	}
+	if err := json.Unmarshal([]byte(show("--all", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"by": "dana@example.com", "at": "2026-12-30T14:05:00Z", "until": "2099-12-30T16:05:00Z", "reason": whole}; !maps.Equal(doc.Global.Hold, want) {
+		t.Errorf("global hold = %v, want %v", doc.Global.Hold, want)
+	}
+	if len(doc.Repos) != 1 || doc.Repos[0].Slug != mustSlug("github", "acme/lib") || !maps.Equal(doc.Repos[0].Hold, map[string]string{"by": "lee"}) {
+		t.Errorf("repos = %+v, want the held repository alone", doc.Repos)
+	}
+	f.db.Set(budget.PathHoldGlobal, map[string]any{"on": true, "until": at.Add(-48 * time.Hour).UnixMilli()})
+	if out := show(); strings.Contains(out, "ON HOLD") {
+		t.Errorf("an ended hold is shown:\n%s", out)
 	}
 }
