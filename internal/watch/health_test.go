@@ -227,7 +227,11 @@ func TestWatchWaitingItems(t *testing.T) {
 func TestWatchCountsWhatWaitsForApproval(t *testing.T) {
 	doc := strings.Replace(blockedDoc, "SV", strconv.Itoa(orchestrator.SchemaVersion), 1)
 	l := readLine(t, orchDB{"orchestrator/p/state": doc})
-	if l == nil || !strings.Contains(strings.Join(l.Lines(false), "\n"), "1 waiting for approval: fugaro orchestrator approve") {
+	if l == nil {
+		t.Fatal("no line")
+	}
+	l.ApproveCommand = "fugaro orchestrator approve --name night"
+	if !strings.Contains(strings.Join(l.Lines(false), "\n"), "1 waiting for approval: fugaro orchestrator approve --name night") {
 		t.Fatalf("line %+v", l)
 	}
 }

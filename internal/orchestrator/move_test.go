@@ -619,3 +619,21 @@ func TestMoveQueueHandsOverAMovedItemsFinishedClaim(t *testing.T) {
 		t.Errorf("a move that finishes an earlier one left the claim behind: %v (%v)", ok, err)
 	}
 }
+
+// A move carries a running item's approval over; nothing approves it again.
+func TestMoveQueueKeepsARunningItemsApproval(t *testing.T) {
+	now := o6Now()
+	r := newMoveRig(t)
+	item, open := o6OpenItem("wi-1", "20261107-120000-eeee", now.Add(-time.Hour), now)
+	r.put(moveFrom, orchestrator.ShardState, []orchestrator.WorkItem{item}, open)
+	if n, err := r.move(rtdbClient(t, r.f), false); err != nil || n != 1 {
+		t.Fatalf("moved %d: %v", n, err)
+	}
+	s, _, err := r.node(moveTo, orchestrator.ShardState).Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := s.Item("wi-1"); w.Phase != orchestrator.PhaseRunning || w.Approved == nil || !w.Approved.At.Equal(item.Approved.At) {
+		t.Errorf("the item arrived as %+v", w)
+	}
+}

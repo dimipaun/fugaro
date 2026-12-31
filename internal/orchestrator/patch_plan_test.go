@@ -371,6 +371,23 @@ func TestPlanApproveSkipsFinishedItems(t *testing.T) {
 	}
 }
 
+// A running item is skipped without a fact, and holds up none beside it.
+func TestPlanApproveSkipsARunningItem(t *testing.T) {
+	now := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
+	plan := "orchestrator-graph-estimates"
+	runID := "20261117-090000-abcd"
+	s := planState(t, now, plan, "wi-1", "wi-2")
+	s = mustApply(t, s, orchestrator.Daemon, "orchestrator-a", now, phaseOp("wi-2", ptr(orchestrator.PhaseRunning), &runID))
+
+	next := mustApply(t, s, orchestrator.Person, "owner", now, planApproveOp(plan, planItems(t, s, "wi-1", "wi-2")...))
+	if approvedBy(t, next, "wi-1") == nil || approvedBy(t, next, "wi-2") != nil {
+		t.Fatalf("approved: wi-1 %+v, wi-2 %+v", approvedBy(t, next, "wi-1"), approvedBy(t, next, "wi-2"))
+	}
+	if got := skipSentences(next); len(got) != 0 {
+		t.Fatalf("a running item left a fact: %q", got)
+	}
+}
+
 // TestPlanApproveOnBacklogNode is D2717: the standing backlog is the other node
 // this op approves, and its items are the ones carrying no spec at all (D2715).
 // The node is what the fence reads, so a backlog approval leaves a plan's items

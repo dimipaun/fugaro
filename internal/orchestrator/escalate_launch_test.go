@@ -196,6 +196,9 @@ func TestTickR0OncePerHead(t *testing.T) {
 		"20261107-120000-c0de", "20261107-130000-c0de")
 	l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
 
+	if !orchestrator.LadderMayRun(h.state(), w) {
+		t.Error("LadderMayRun denies the run this cycle starts under a spent approval")
+	}
 	h.step()
 	if len(l.launched) != 1 {
 		t.Fatalf("the ladder launched %d runs for an item stalled at a head no rebase has seen", len(l.launched))
