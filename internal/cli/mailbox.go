@@ -648,7 +648,7 @@ var mailboxConsumerSigners = func(ctx context.Context, lc *localcfg.Config) (mai
 // installation's project as the quota project, and the same two switches the
 // doctor's own API clients take, so an installation that fakes its endpoints is
 // not one this client reaches Google with.
-func mailboxKMSOptions(lc *localcfg.Config) []option.ClientOption {
+var mailboxKMSOptions = func(lc *localcfg.Config) []option.ClientOption {
 	opts := []option.ClientOption{option.WithLogger(slog.New(slog.DiscardHandler))}
 	if lc.Endpoints.NoAuth {
 		opts = append(opts, option.WithoutAuthentication())

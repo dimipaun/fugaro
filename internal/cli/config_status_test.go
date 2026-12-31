@@ -544,6 +544,47 @@ func TestPullWithAGoneBaseAdoptsTheirs(t *testing.T) {
 	}
 }
 
+// With no recorded base a clashing key goes to the side the flag names, and a key
+// only the bucket holds is still taken.
+func TestPullWithNoBaseHonoursTheNamedSide(t *testing.T) {
+	const kept, keptRegion = "kept this machine's max_parallel, not the published one", "kept the published scheduler_region"
+	for name, tc := range map[string]struct {
+		args   []string
+		mine   bool
+		region string
+		says   string
+	}{
+		"no side":     {nil, false, "europe-west1", keptRegion},
+		"--theirs":    {[]string{"--theirs"}, false, "europe-west1", keptRegion},
+		"--ours":      {[]string{"--ours"}, true, "us-central1", kept},
+		"--ours=KEY":  {[]string{"--ours=max_parallel"}, true, "europe-west1", kept},
+		"another KEY": {[]string{"--ours=defaults.rigor"}, false, "europe-west1", keptRegion},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := newCfgMachines(t)
+			a.edit("scheduler_region: us-east5", "scheduler_region: europe-west1\nsecret_rotation_days: 60")
+			a.edit("max_parallel: 20", "max_parallel: 40")
+			a.mustPublish()
+			b.edit("max_parallel: 20", "max_parallel: 25")
+			b.edit("scheduler_region: us-east5", "scheduler_region: us-central1")
+			old := cfgReadGeneration
+			t.Cleanup(func() { cfgReadGeneration = old })
+			cfgReadGeneration = func(context.Context, *blobx.Bucket, string, int64) ([]byte, error) { return nil, blobx.ErrNotExist }
+			out, err := b.run(append([]string{"config", "pull"}, tc.args...)...)
+			if err != nil {
+				t.Fatalf("pull: %v\n%s", err, out)
+			}
+			f := b.fileText()
+			if strings.Contains(f, "max_parallel: 25") != tc.mine || !strings.Contains(f, "scheduler_region: "+tc.region) || !strings.Contains(f, "secret_rotation_days: 60") {
+				t.Errorf("the pulled file:\n%s", f)
+			}
+			if !strings.Contains(out, tc.says) {
+				t.Errorf("the pull does not say what it kept:\n%s", out)
+			}
+		})
+	}
+}
+
 func TestConflictKeysAreCapped(t *testing.T) {
 	if got := conflictKeys([]string{"a", "b", "c", "d", "e", "f", "g"}); got != "a, b, c, d, e and 2 more" {
 		t.Errorf("conflictKeys = %q", got)
