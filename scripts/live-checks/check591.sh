@@ -419,7 +419,7 @@ request() {
   local out=$1 method=$2 url=$3
   shift 3
   local code=000
-  code=$(curl -sS -o "$out" -w '%{http_code}' --max-time "$CURL_SECONDS" \
+  code=$(trap exit ERR; curl -sS -o "$out" -w '%{http_code}' --max-time "$CURL_SECONDS" \
     --request "$method" "$@" "$url" 2>>"$SCRATCH/curl.log") || code=000
   printf '%s' "$code"
 }
@@ -914,7 +914,7 @@ step_bundle() {
     fact bundle FAIL "fugaro creds ls --project ${INSTALLATION} --json exited ${rc}, so the two records this check's sentences are about could not be read: $(last_line "$SCRATCH/creds.err"). Nothing was launched"
     stop "fugaro creds ls could not be read (exit ${rc}): this check has to read the records before it launches anything, because which token SERVES a repository is decided from them"
   fi
-  got=$(reader creds "$SCRATCH/creds.json" "$REPO_TOKEN_NAME" "$PROJECT_TOKEN_NAME" 2>"$SCRATCH/reader.err") \
+  got=$(trap exit ERR; reader creds "$SCRATCH/creds.json" "$REPO_TOKEN_NAME" "$PROJECT_TOKEN_NAME" 2>"$SCRATCH/reader.err") \
     || stop "fugaro creds ls --json wrote something this check cannot read: $(head -n 1 "$SCRATCH/reader.err" 2>/dev/null)"
   present_t=$(field_of present-token "$got")
   present_p=$(field_of present-project "$got")
@@ -1170,7 +1170,7 @@ step_audit() { # step_audit LABEL RUNID EXPECTED
     fact "$label" UNVERIFIED "'gcloud logging read' did not answer for ${rid} ('${AUDIT_GCLOUD_ERROR}'), so the credentials service's own lines for the run on ${repo} were NOT read and which token served it was NOT measured. Nothing about the swap is concluded from this row. The reading needs roles/logging.viewer (or a role holding logging.views.access) on ${GCP_PROJECT} for the account 'gcloud auth' is using, and the service's lines are under resource.labels.service_name=\"${SERVICE_NAME}\""
     return 0
   fi
-  facts=$(reader audit "$SCRATCH/audit-${label}.json" "$rid" 2>"$SCRATCH/reader.err") \
+  facts=$(trap exit ERR; reader audit "$SCRATCH/audit-${label}.json" "$rid" 2>"$SCRATCH/reader.err") \
     || stop "the service's lines for ${rid} could not be read: $(head -n 1 "$SCRATCH/reader.err" 2>/dev/null)"
   local lines git_lines creds purposes statuses refusals classes repositories
   lines=$(field_of lines "$facts")

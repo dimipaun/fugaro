@@ -295,7 +295,7 @@ step_project() {
     stop "fugaro config list --json did not answer, so this run cannot tell which installation it is looking at. Run it yourself and fix what it reports: the check needs a local config for the sandbox installation"
   fi
   local answer
-  answer=$(reader config "$NAME" <"$SCRATCH/configs.json") || stop "the answer to fugaro config list --json is not the document this check reads (is this fugaro too old to print --json?)"
+  answer=$(trap exit ERR; reader config "$NAME" <"$SCRATCH/configs.json") || stop "the answer to fugaro config list --json is not the document this check reads (is this fugaro too old to print --json?)"
   if [ "$(field_of found "$answer")" != yes ]; then
     stop "this machine has no installation named $NAME (it lists $(field_of installations "$answer") of them). Run 'fugaro config list' yourself and name the sandbox one"
   fi
@@ -323,7 +323,7 @@ step_read() {
   if ! run_capture "$SCRATCH/view.json" fugaro coordinator status --from-store --all --json --project "$NAME"; then
     stop "fugaro coordinator status --from-store --all --json --project $NAME did not answer, so this run has nothing to read: the check needs an account that may read the project's database (roles/firebasedatabase.viewer) and a config that lists at least one repository"
   fi
-  READ_ANSWER=$(reader view <"$SCRATCH/view.json") || stop "the answer to fugaro coordinator status --from-store --all --json is not JSON, so it is not a document this check can read"
+  READ_ANSWER=$(trap exit ERR; reader view <"$SCRATCH/view.json") || stop "the answer to fugaro coordinator status --from-store --all --json is not JSON, so it is not a document this check can read"
   REPOS=$(field_of repos "$READ_ANSWER")
   REPOS_STORED=$(field_of stored "$READ_ANSWER")
   REPOS_UNSTORED=$(field_of unstored "$READ_ANSWER")

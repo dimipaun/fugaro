@@ -515,7 +515,7 @@ step_service() {
     die "the Cloud Run service ${SERVICE} could not be described in ${P}/${L} ($(last_line "$(cat "$SCRATCH/service.err" 2>/dev/null || true)")): this check measures the service the workspace's members call, which the workspace owner's 'fugaro update' deploys. Run 'gcloud run services describe $SERVICE --project $P --region $L' here yourself to read the error, or name the service with CHECK770_SERVICE"
   fi
   local out
-  out=$(reader service "$SCRATCH/service.json") || die "the service document could not be read ($(last_line "$out"))"
+  out=$(trap exit ERR; reader service "$SCRATCH/service.json") || die "the service document could not be read ($(last_line "$out"))"
   SERVICE_URL=$(field_of url "$out")
   REVISION=$(field_of revision "$out")
   MIN_INSTANCES=$(field_of min_instances "$out")
@@ -556,7 +556,7 @@ step_window() {
     unmeasured load-window "the service's log entries could not be read ($(last_line "$(cat "$SCRATCH/logs.err" 2>/dev/null || true)")): reading them needs roles/logging.viewer on ${P}. Read them yourself: gcloud logging read 'resource.labels.service_name=\"${SERVICE}\"' --project $P --freshness=${WINDOW_MINUTES}m --format=json | head -50"
     return 0
   fi
-  out=$(reader logs "$SCRATCH/logs.json") || die "the log entries could not be parsed ($(last_line "$out"))"
+  out=$(trap exit ERR; reader logs "$SCRATCH/logs.json") || die "the log entries could not be parsed ($(last_line "$out"))"
   entries=$(field_of entries "$out")
   if [ "${entries:-0}" -ge "$LOG_LIMIT" ]; then
     unmeasured load-window "the read came back at its own limit: ${entries} entries, which is the --limit=${LOG_LIMIT} this check asked for, so what the service logged OLDER than the newest ${LOG_LIMIT} of them was never read — and the refusals and the instance count a load leaves behind are exactly what the oldest of them would have shown. A row read from a truncated window is no reading at all. Narrow CHECK770_WINDOW_MINUTES to the minutes the load itself ran in, or read a shorter window by hand: gcloud logging read 'resource.labels.service_name=\"${SERVICE}\" AND httpRequest.status>=0' --project $P --freshness=${WINDOW_MINUTES}m --limit=20000 --format=json | head -50"
@@ -622,7 +622,7 @@ step_reservations() {
     return 0
     ;;
   esac
-  out=$(reader meter "$SCRATCH/meter.json" "$month" "$(date -u +%s)000") || die "the meter node could not be parsed ($(last_line "$out"))"
+  out=$(trap exit ERR; reader meter "$SCRATCH/meter.json" "$month" "$(date -u +%s)000") || die "the meter node could not be parsed ($(last_line "$out"))"
   local settled reserved held stale
   settled=$(field_of settled "$out")
   reserved=$(field_of reserved "$out")

@@ -359,7 +359,7 @@ request() {
   local out=$1 method=$2 path=$3
   shift 3
   local code=000
-  code=$(curl -sS -o "$out" -w '%{http_code}' --max-time "$CURL_SECONDS" \
+  code=$(trap exit ERR; curl -sS -o "$out" -w '%{http_code}' --max-time "$CURL_SECONDS" \
     --request "$method" "$@" "$API_ROOT$path" 2>>"$SCRATCH/curl.log") || code=000
   printf '%s' "$code"
 }
@@ -371,7 +371,7 @@ request_h() { # request_h OUT HEADERS METHOD PATH [curl args...]
   local out=$1 headers=$2 method=$3 path=$4
   shift 4
   local code=000
-  code=$(curl -sS -o "$out" -D "$headers" -w '%{http_code}' --max-time "$CURL_SECONDS" \
+  code=$(trap exit ERR; curl -sS -o "$out" -D "$headers" -w '%{http_code}' --max-time "$CURL_SECONDS" \
     --request "$method" "$@" "$API_ROOT$path" 2>>"$SCRATCH/curl.log") || code=000
   printf '%s' "$code"
 }
@@ -865,7 +865,7 @@ step_verifier() { # step_verifier TYPE NAME FILE [extra args...]
     stop "fugaro creds set ${name} was REFUSED (exit ${rc}) for the ${type} token: $(last_line "$err"). The add-time check is the whole of D2352 — nothing was written, and the refusal names the answer Bitbucket gave. A refusal here is a reading of the token rather than of this check, so record it in the block by hand and read docs/bitbucket-token-types/reconciliation.md's U rows against it. No value is printed"
   fi
   local facts got_type coverage identity write_verified
-  facts=$(reader setjson "$out" 2>"$SCRATCH/reader.err") \
+  facts=$(trap exit ERR; reader setjson "$out" 2>"$SCRATCH/reader.err") \
     || stop "fugaro creds set ${name} wrote something this check cannot read as its own --json document: $(head -n 1 "$SCRATCH/reader.err" 2>/dev/null)"
   got_type=$(field_of type "$facts")
   coverage=$(field_of coverage "$facts")

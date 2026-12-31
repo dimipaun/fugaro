@@ -342,7 +342,7 @@ step_doctor() {
   if [ ! -s "$SCRATCH/doctor.json" ]; then
     stop "fugaro doctor --json printed nothing (exit $status): $(sed -n '1,3p' "$SCRATCH/doctor.err" | tr '\n' ' ')"
   fi
-  out=$(reader doctor <"$SCRATCH/doctor.json" 2>"$SCRATCH/reader.err") \
+  out=$(trap exit ERR; reader doctor <"$SCRATCH/doctor.json" 2>"$SCRATCH/reader.err") \
     || stop "fugaro doctor --json is not the document this check reads: $(sed -n '1,3p' "$SCRATCH/reader.err" | tr '\n' ' ')"
   DOC_PROJECT=$(field_of project "$out")
   DOC_REGION=$(field_of region "$out")
@@ -397,7 +397,7 @@ step_job() {
     --format=json; then
     stop "gcloud run jobs list did not answer for $P/$R: this check needs an identity that may read Cloud Run there"
   fi
-  answer=$(reader joblist <"$SCRATCH/jobs.json" 2>"$SCRATCH/reader.err") \
+  answer=$(trap exit ERR; reader joblist <"$SCRATCH/jobs.json" 2>"$SCRATCH/reader.err") \
     || stop "the project's job list is not the document this check reads (gcloud run jobs list --format=json): $(sed -n '1,3p' "$SCRATCH/reader.err" | tr '\n' ' ')"
   found=$(field_of count "$answer")
   carriers=$(field_of carriers "$answer")
@@ -446,7 +446,7 @@ step_job() {
   if ! run_capture "$SCRATCH/job.json" gcloud run jobs describe "$JOB" --project="$P" --region="$R" --format=json; then
     stop "gcloud run jobs describe did not answer for $JOB in $P/$R"
   fi
-  answer=$(reader job <"$SCRATCH/job.json" 2>"$SCRATCH/reader.err") \
+  answer=$(trap exit ERR; reader job <"$SCRATCH/job.json" 2>"$SCRATCH/reader.err") \
     || stop "the job's own document is not the shape this check reads: $(sed -n '1,3p' "$SCRATCH/reader.err" | tr '\n' ' ')"
   JOB_MOUNTS="$answer"
   JOBSA=$(field_of sa "$answer")
@@ -483,7 +483,7 @@ secret_label() { # secret_label SECRET_ID — sets SECRET_LABEL, "" when unread
     SECRET_SAID=$(sed -n '1,5p' "$SCRATCH/cmd.err" | tr '\n' ' ')
     return 1
   fi
-  out=$(reader secret <"$SCRATCH/secret.json" 2>/dev/null) || {
+  out=$(trap exit ERR; reader secret <"$SCRATCH/secret.json" 2>/dev/null) || {
     SECRET_SAID="the describe is not the document this check reads"
     return 1
   }
@@ -578,7 +578,7 @@ step_sa() {
   if ! run_capture "$SCRATCH/policy.json" gcloud secrets get-iam-policy "$TOKEN_SECRET" --project="$P" --format=json; then
     stop "gcloud secrets get-iam-policy did not answer for $TOKEN_SECRET in $P: this check needs an identity that may read a secret's policy there"
   fi
-  out=$(reader iampolicy "serviceAccount:$JOBSA" <"$SCRATCH/policy.json" 2>"$SCRATCH/reader.err") \
+  out=$(trap exit ERR; reader iampolicy "serviceAccount:$JOBSA" <"$SCRATCH/policy.json" 2>"$SCRATCH/reader.err") \
     || stop "the secret's policy is not the document this check reads: $(sed -n '1,3p' "$SCRATCH/reader.err" | tr '\n' ' ')"
   accessor=$(field_of accessor "$out")
   if [ "$accessor" = yes ]; then
@@ -593,7 +593,7 @@ step_sa() {
     --filter="labels.fugaro_secret~^claude-oauth-token" --format=json; then
     stop "gcloud secrets list did not answer for $P: this check needs an identity that may list Secret Manager there"
   fi
-  out=$(reader secrets <"$SCRATCH/secrets.json" 2>"$SCRATCH/reader.err") \
+  out=$(trap exit ERR; reader secrets <"$SCRATCH/secrets.json" 2>"$SCRATCH/reader.err") \
     || stop "the project's secret list is not the document this check reads (gcloud secrets list --format=json): $(sed -n '1,3p' "$SCRATCH/reader.err" | tr '\n' ' ')"
   ids=$(printf '%s\n' "$out" | sed -n 's/^secret=//p')
   for id in $ids; do
@@ -602,7 +602,7 @@ step_sa() {
     if ! run_capture "$SCRATCH/policy.json" gcloud secrets get-iam-policy "$id" --project="$P" --format=json; then
       stop "gcloud secrets get-iam-policy did not answer for $id in $P, and it is another account's token secret: this check cannot say whether $JOBSA may read it"
     fi
-    out=$(reader iampolicy "serviceAccount:$JOBSA" <"$SCRATCH/policy.json" 2>/dev/null) \
+    out=$(trap exit ERR; reader iampolicy "serviceAccount:$JOBSA" <"$SCRATCH/policy.json" 2>/dev/null) \
       || stop "the policy of $id is not the document this check reads"
     if [ "$(field_of accessor "$out")" = yes ]; then
       others="$others $id"

@@ -554,12 +554,12 @@ run_capture() {
 node_read() {
   local out=$1 url token code
   url="${RTDB%/}/$NODE_PATH.json"
-  token=$(gcloud auth print-access-token 2>"$SCRATCH/token.err") || {
+  token=$(trap exit ERR; gcloud auth print-access-token 2>"$SCRATCH/token.err") || {
     sed -n '1,3p' "$SCRATCH/token.err" >&4 || true
     return 1
   }
   [ -n "$token" ] || return 1
-  code=$(curl -sS -o "$out" -w '%{http_code}' -H "Authorization: Bearer $token" "$url" 2>"$SCRATCH/curl.err") || {
+  code=$(trap exit ERR; curl -sS -o "$out" -w '%{http_code}' -H "Authorization: Bearer $token" "$url" 2>"$SCRATCH/curl.err") || {
     sed -n '1,3p' "$SCRATCH/curl.err" >&4 || true
     return 1
   }
@@ -586,7 +586,7 @@ step_installation() {
     stop "fugaro doctor --json did not answer, so this run cannot tell which installation it is looking at. Run it yourself and fix what it reports: the check needs your own credentials and a local config for the installation"
   fi
   local answer name project region
-  answer=$(reader doctor <"$SCRATCH/doctor.json") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
+  answer=$(trap exit ERR; reader doctor <"$SCRATCH/doctor.json") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
   case "$answer" in *error=*) stop "fugaro doctor --json printed something this check cannot read: run it yourself and see" ;; esac
   name=$(field_of name "$answer")
   project=$(field_of project "$answer")
@@ -609,7 +609,7 @@ step_installation() {
 # members each list holds under the role the version's meaning gives them.
 step_config_before() {
   local answer
-  answer=$(reader config "$CONFIG") || stop "the config at $CONFIG is not a document this check can read"
+  answer=$(trap exit ERR; reader config "$CONFIG") || stop "the config at $CONFIG is not a document this check can read"
   case "$answer" in *error=*) stop "the config at $CONFIG is not the YAML this check reads ($(field_of error "$answer")): name the installation's own local config" ;; esac
   local version cproject
   version=$(field_of version "$answer")
@@ -653,7 +653,7 @@ step_node_before() {
     stop "the grants node at ${RTDB%/}/$NODE_PATH could not be read with your own credentials. Fix that read (it is your ADC and the database's IAM) and run the check again: without it this check measures nothing"
   fi
   local answer doc
-  answer=$(reader node <"$SCRATCH/node-before.json") || stop "the node document is not the shape this check reads"
+  answer=$(trap exit ERR; reader node <"$SCRATCH/node-before.json") || stop "the node document is not the shape this check reads"
   case "$answer" in *error=*) stop "the node at $NODE_PATH is not the document this check reads ($(field_of error "$answer")): is something else written at that path?" ;; esac
   doc=$(field_of doc "$answer")
   BEFORE_GRANTS=$(field_of grants "$answer")
@@ -678,7 +678,7 @@ step_update() {
     stop "the converge did not finish (exit $status): fix what it reported and run the check again — nothing was concluded about the migration"
   fi
   local answer
-  answer=$(reader update <"$SCRATCH/update.log") || stop "the converge's output is not the text this check reads"
+  answer=$(trap exit ERR; reader update <"$SCRATCH/update.log") || stop "the converge's output is not the text this check reads"
   MIGRATED=$(field_of migrated "$answer")
   DRIFT=$(field_of drift "$answer")
   MIG_OP=$(field_of migrated_op "$answer")
@@ -709,7 +709,7 @@ step_node_after() {
     stop "the grants node could not be read after the converge: run the check again (this is a read of $NODE_PATH with your own credentials)"
   fi
   local answer doc nonuser oscope other_roles
-  answer=$(reader node <"$SCRATCH/node-after.json") || stop "the node document is not the shape this check reads"
+  answer=$(trap exit ERR; reader node <"$SCRATCH/node-after.json") || stop "the node document is not the shape this check reads"
   case "$answer" in *error=*) stop "the node at $NODE_PATH is not the document this check reads ($(field_of error "$answer"))" ;; esac
   doc=$(field_of doc "$answer")
   AFTER_GRANTS=$(field_of grants "$answer")
@@ -756,7 +756,7 @@ step_node_after() {
 # lists are the node's, and the version-1 spellings are never written again.
 step_config_after() {
   local answer version
-  answer=$(reader config "$CONFIG") || stop "the config at $CONFIG could not be read after the converge"
+  answer=$(trap exit ERR; reader config "$CONFIG") || stop "the config at $CONFIG could not be read after the converge"
   case "$answer" in *error=*) stop "the config at $CONFIG is not the YAML this check reads after the converge" ;; esac
   version=$(field_of version "$answer")
   AFTER_FILE_OP=$(field_of roles_op "$answer")
@@ -816,7 +816,7 @@ step_plan() {
     return 0
   fi
   local answer
-  answer=$(reader update <"$SCRATCH/plan.log") || stop "the plan-only run's output is not the text this check reads"
+  answer=$(trap exit ERR; reader update <"$SCRATCH/plan.log") || stop "the plan-only run's output is not the text this check reads"
   if [ "$(field_of no_changes "$answer")" = yes ]; then
     fact plan PASS "the converge after the migration printed \"No changes: the installation matches the plan.\": the rename is pure — the roles moved from the file to the node and Terraform has nothing to apply (D1589)"
   else

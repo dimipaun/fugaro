@@ -209,9 +209,9 @@ restore_node() {
     return 0
   fi
   local status
-  status=$(api DELETE "/$ORCH_ID.json" "$SCRATCH/restore.delete" 2>/dev/null) || status=000
+  status=$(trap exit ERR; api DELETE "/$ORCH_ID.json" "$SCRATCH/restore.delete" 2>/dev/null) || status=000
   local back
-  back=$(api GET "/$ORCH_ID.json" "$SCRATCH/restore.get" 2>/dev/null) || back=000
+  back=$(trap exit ERR; api GET "/$ORCH_ID.json" "$SCRATCH/restore.get" 2>/dev/null) || back=000
   local body=""
   [ -f "$SCRATCH/restore.get" ] && body=$(cat "$SCRATCH/restore.get" 2>/dev/null || true)
   if [ "$status" = 200 ] && [ "$back" = 200 ] && [ "$body" = "null" ]; then
@@ -372,7 +372,7 @@ step_installation() {
     stop "fugaro doctor --json did not answer, so this run cannot tell which installation it is looking at. Run it yourself and fix what it reports: the check needs your own credentials and a local config for the installation"
   fi
   local answer name project
-  answer=$(python3 "$SCRATCH/doctor_reader.py" <"$SCRATCH/doctor.json") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
+  answer=$(trap exit ERR; python3 "$SCRATCH/doctor_reader.py" <"$SCRATCH/doctor.json") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
   name=$(printf '%s\n' "$answer" | sed -n 's/^name=//p')
   project=$(printf '%s\n' "$answer" | sed -n 's/^project=//p')
   [ -n "$name" ] || stop "fugaro doctor --json named no project, so this check cannot tell which installation it is looking at"
@@ -404,7 +404,7 @@ step_config() {
   [ -n "$FP" ] || stop "$cfg carries no budget.firebase_project"
   DB=$(printf '%s' "$url" | sed -e 's|^https://||' -e 's|/*$||')
   local tok
-  tok=$(gcloud auth print-access-token 2>"$SCRATCH/token.err") || {
+  tok=$(trap exit ERR; gcloud auth print-access-token 2>"$SCRATCH/token.err") || {
     sed -n '1,3p' "$SCRATCH/token.err" >&4 || true
     stop "gcloud auth print-access-token did not answer: this check writes as you (project owner, editor or budget admin), which is D1241's answer — run 'gcloud auth login' and try again"
   }
@@ -449,7 +449,7 @@ step_update() {
 GEN=2 # rules.OrchestratorRulesVersion (internal/budget/rules/marker.go); a bump rewrites this line and the section that pins it
 step_marker() {
   local status body
-  status=$(api GET "/config/limits/orchestratorRules.json" "$SCRATCH/marker.json") || status=000
+  status=$(trap exit ERR; api GET "/config/limits/orchestratorRules.json" "$SCRATCH/marker.json") || status=000
   body=$(cat "$SCRATCH/marker.json" 2>/dev/null || true)
   if [ "$status" != 200 ]; then
     fact marker FAIL "reading config/limits/orchestratorRules as you answered $status, so the deployed generation cannot be told"
@@ -472,14 +472,14 @@ step_marker() {
 # subtree.
 step_subtree() {
   local status
-  status=$(api GET "/.settings/rules.json" "$SCRATCH/rules.json") || status=000
+  status=$(trap exit ERR; api GET "/.settings/rules.json" "$SCRATCH/rules.json") || status=000
   if [ "$status" != 200 ]; then
     fact subtree FAIL "reading the deployed rules as you answered $status, so the document cannot be read"
     return 0
   fi
   cp "$SCRATCH/rules.json" "$SCRATCH/rules.before.json" 2>/dev/null || true
   local answer
-  answer=$(python3 "$SCRATCH/rules_reader.py" "$SCRATCH/rules.json") || stop "the deployed rules are not the JSON document this check reads"
+  answer=$(trap exit ERR; python3 "$SCRATCH/rules_reader.py" "$SCRATCH/rules.json") || stop "the deployed rules are not the JSON document this check reads"
   case "$answer" in
   "subtree=present write=false read=user children=0")
     fact subtree PASS "the deployed document carries /orchestrator with an explicit .write of false, a .read carrying the paired phone's mu claim and the device conjunct, and no rule of its own on any of its direct children"
@@ -497,7 +497,7 @@ step_subtree() {
 step_person_write() {
   API_ARGS=(-H 'Content-Type: application/json' -d '{"schemaVersion":1,"phase":"check300"}')
   local status
-  status=$(api PUT "/$ORCH_ID/state.json" "$SCRATCH/write.json") || status=000
+  status=$(trap exit ERR; api PUT "/$ORCH_ID/state.json" "$SCRATCH/write.json") || status=000
   API_ARGS=()
   # Recorded here and not after the read-back: a write that answered 200 wrote
   # the node whatever the read-back then did, and the Restore's row is about
@@ -508,7 +508,7 @@ step_person_write() {
     return 0
   fi
   local back
-  back=$(api GET "/$ORCH_ID/state.json" "$SCRATCH/write.back.json") || back=000
+  back=$(trap exit ERR; api GET "/$ORCH_ID/state.json" "$SCRATCH/write.back.json") || back=000
   # The comparison is the document, not its bytes: the API is free to store and
   # return the value with other spacing, and a byte comparison would read that
   # as a failed write.
@@ -528,9 +528,9 @@ step_person_write() {
 step_token_refusal() {
   local put get
   ANON_ARGS=(-H 'Content-Type: application/json' -d '{"schemaVersion":1,"phase":"check300-anon"}')
-  put=$(anon PUT "/$ORCH_ID/state.json" "$SCRATCH/anon.put") || put=000
+  put=$(trap exit ERR; anon PUT "/$ORCH_ID/state.json" "$SCRATCH/anon.put") || put=000
   ANON_ARGS=()
-  get=$(anon GET "/$ORCH_ID/state.json" "$SCRATCH/anon.get") || get=000
+  get=$(trap exit ERR; anon GET "/$ORCH_ID/state.json" "$SCRATCH/anon.get") || get=000
   case "$put$get" in
   401401 | 401403 | 403401 | 403403)
     fact token-refusal PASS "a client with no credential at all is refused the write ($put) and the read ($get) of /$ORCH_ID/state, the node your own credential wrote a moment ago — the same URL, method and body, so the refusal is this node's rule"
@@ -546,7 +546,7 @@ step_token_refusal() {
 # check writes is its own under /orchestrator/check300.
 step_untouched() {
   local status
-  status=$(api GET "/.settings/rules.json" "$SCRATCH/rules.after.json") || status=000
+  status=$(trap exit ERR; api GET "/.settings/rules.json" "$SCRATCH/rules.after.json") || status=000
   if [ "$status" != 200 ]; then
     fact untouched FAIL "the second read of the deployed rules answered $status, so whether this check changed it cannot be told"
     return 0

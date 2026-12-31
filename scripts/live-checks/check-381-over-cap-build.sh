@@ -522,7 +522,7 @@ judge_project() {
   local status=0
   "$FUGARO_BIN" "${args[@]}" >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" || status=$?
   local answer
-  answer=$(python3 "$SCRATCH/read.py" doctor "$SCRATCH/doctor.json" 2>/dev/null) || answer=""
+  answer=$(trap exit ERR; python3 "$SCRATCH/read.py" doctor "$SCRATCH/doctor.json" 2>/dev/null) || answer=""
   PROJECT_NAME=$(printf '%s\n' "$answer" | sed -n 's/^name=//p' | head -1)
   PROJECT_GCP=$(printf '%s\n' "$answer" | sed -n 's/^gcp=//p' | head -1)
   if [ -z "$PROJECT_NAME" ]; then
@@ -555,12 +555,12 @@ step_checkout() {
     stop "$CHECKOUT is not a git work tree"
   fi
   local url status=0
-  url=$(git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || status=$?
+  url=$(trap exit ERR; git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || status=$?
   if [ "$status" -ne 0 ] || [ -z "$url" ]; then
     fact checkout FAIL "$CHECKOUT has no 'origin' remote, so this check cannot name the repository the build is charged to (fugaro image build resolves it from the same remote). Run it in the checkout of a SANDBOX repository whose origin names it"
     stop "$CHECKOUT has no origin remote that names a repository"
   fi
-  REPO_NAME=$(python3 "$SCRATCH/read.py" origin "$url" 2>/dev/null | sed -n 's/^repo=//p' | head -1) || true
+  REPO_NAME=$(trap exit ERR; python3 "$SCRATCH/read.py" origin "$url" 2>/dev/null | sed -n 's/^repo=//p' | head -1) || true
   if [ -z "$REPO_NAME" ]; then
     fact checkout FAIL "the origin remote of $CHECKOUT ($url) does not name a repository this check can read as owner/name"
     stop "the origin remote of $CHECKOUT does not name a repository this check can read"
@@ -1144,7 +1144,7 @@ main() {
     origin=$(git -C "$CHECKOUT" remote get-url origin 2>/dev/null || true)
     dry_repo=""
     if [ -n "$origin" ]; then
-      dry_repo=$(printf '%s' "$origin" | python3 "$SCRATCH/read.py" origin /dev/stdin 2>/dev/null | sed -n 's/^repo=//p' | head -1) || true
+      dry_repo=$(trap exit ERR; printf '%s' "$origin" | python3 "$SCRATCH/read.py" origin /dev/stdin 2>/dev/null | sed -n 's/^repo=//p' | head -1) || true
     fi
     BLOCK_KEYS=(xtrace agent-session belong project checkout mode caps write build refusal overcap teardown dry-run)
     dry_rows "$origin" "$dry_repo"

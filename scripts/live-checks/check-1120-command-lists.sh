@@ -310,7 +310,7 @@ step_installation() {
   (cd "$CHECKOUT" && fugaro doctor --json) >"$jf" 2>"$SCRATCH/doctor.err" || rc=$?
   [ "$rc" = 0 ] || [ "$rc" = 1 ] || stop "\`fugaro doctor --json\` did not answer in $CHECKOUT: run this check from one of your installation's checkouts"
   local line
-  line=$(python3 - "$jf" <<'PY'
+  line=$(trap exit ERR; python3 - "$jf" <<'PY'
 import json, sys
 try:
     doc = json.load(open(sys.argv[1]))
@@ -446,7 +446,7 @@ YAML
 
 run_joined() { # run_joined <dir> <outfile> -> exit of the joined command
   local joined rc=0
-  joined=$(join_of "$1" "$2") || return 90
+  joined=$(trap exit ERR; join_of "$1" "$2") || return 90
   [ -n "$joined" ] || return 91
   sh -c "$joined" >"$3" 2>&1 || rc=$?
   return "$rc"

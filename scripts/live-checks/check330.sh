@@ -791,19 +791,19 @@ step_runs() {
     stop "fugaro runs ls --json printed something this check cannot read as its document: $SCRATCH/rows.out"
 
   local row
-  if row=$(resolve_run "$RUN_REF" run); then
+  if row=$(trap exit ERR; resolve_run "$RUN_REF" run); then
     RUN_ID=$(printf '%s' "$row" | cut -f1)
     RUN_KEY=$(printf '%s' "$row" | cut -f2)
     RUN_EXEC=$(printf '%s' "$row" | cut -f4)
     fact run PASS "$RUN_REF is run $RUN_ID of $(printf '%s' "$row" | cut -f5), status=$(printf '%s' "$row" | cut -f3), execution=$(printf '%s' "$row" | cut -f4): slice A's task, the run whose review class this check reads"
   fi
-  if row=$(resolve_run "$CONTRAST_REF" contrast-run); then
+  if row=$(trap exit ERR; resolve_run "$CONTRAST_REF" contrast-run); then
     CONTRAST_ID=$(printf '%s' "$row" | cut -f1)
     CONTRAST_KEY=$(printf '%s' "$row" | cut -f2)
     CONTRAST_EXEC=$(printf '%s' "$row" | cut -f4)
     fact contrast-run PASS "$CONTRAST_REF is run $CONTRAST_ID of $(printf '%s' "$row" | cut -f5), status=$(printf '%s' "$row" | cut -f3), execution=$(printf '%s' "$row" | cut -f4): the same task with a review stage account published, the other half of the pair"
   fi
-  if [ -n "$REVIEW_REF" ] && row=$(resolve_run "$REVIEW_REF" review-run); then
+  if [ -n "$REVIEW_REF" ] && row=$(trap exit ERR; resolve_run "$REVIEW_REF" review-run); then
     REVIEW_ID=$(printf '%s' "$row" | cut -f1)
     REVIEW_KEY=$(printf '%s' "$row" | cut -f2)
     REVIEW_EXEC=$(printf '%s' "$row" | cut -f4)

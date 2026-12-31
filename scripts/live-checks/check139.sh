@@ -718,7 +718,7 @@ step_run() {
     die "fugaro runs ls --json did not answer (exit ${BOUNDED_STATUS}): the listing is how this check finds a run to read, and it needs an account that may read the runs bucket of ${P}. Its output is in $SCRATCH/ls.out and $SCRATCH/ls.err; run 'fugaro runs ls --all --project ${INSTALLATION} --json --since=${SINCE} --limit=${SCAN}' here yourself and read what it says"
   fi
   local out
-  if ! out=$(reader runs "$SCRATCH/ls.out" 2>"$SCRATCH/reader.err"); then
+  if ! out=$(trap exit ERR; reader runs "$SCRATCH/ls.out" 2>"$SCRATCH/reader.err"); then
     die "fugaro runs ls --json printed a document this check could not read ($(last_line "$(cat "$SCRATCH/reader.err" 2>/dev/null || true)")): what it printed is in $SCRATCH/ls.out"
   fi
   printf '%s\n' "$out" >"$SCRATCH/cands.txt"
@@ -780,7 +780,7 @@ step_execution() {
     die "fugaro diagnose ${RUN} --project ${INSTALLATION} --json did not answer (exit ${BOUNDED_STATUS}): the run's own record names the execution this check reads the entries of. Its output is in $SCRATCH/diag.out and $SCRATCH/diag.err; run it here yourself and read what it says"
   fi
   local out
-  if ! out=$(reader diag "$SCRATCH/diag.out" 2>"$SCRATCH/reader.err"); then
+  if ! out=$(trap exit ERR; reader diag "$SCRATCH/diag.out" 2>"$SCRATCH/reader.err"); then
     die "fugaro diagnose ${RUN} printed a document this check could not read ($(last_line "$(cat "$SCRATCH/reader.err" 2>/dev/null || true)")): what it printed is in $SCRATCH/diag.out"
   fi
   DIAG=$(printf '%s\n' "$out")

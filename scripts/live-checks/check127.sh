@@ -409,14 +409,14 @@ step_installation() {
     stop "fugaro doctor --json did not answer in $SANDBOX, so this run cannot tell which installation the sandbox belongs to. Run it yourself there and fix what it reports: the check needs your own credentials and a local config for that installation"
   fi
   local answer
-  answer=$(reader doctor <"$SCRATCH/doctor.json") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
+  answer=$(trap exit ERR; reader doctor <"$SCRATCH/doctor.json") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
   NAME=$(field_of name "$answer")
   PROJECT=$(field_of project "$answer")
   REGION=$(field_of region "$answer")
   [ -n "$PROJECT" ] || stop "fugaro doctor --json named no project, so this check cannot say which installation the sandbox belongs to"
   guard_belong "$PROJECT" "$NAME"
   local url
-  url=$(git -C "$SANDBOX" remote get-url origin 2>/dev/null) || stop "$SANDBOX is not a git checkout with an origin remote, so the repository the runs belong to cannot be read from it"
+  url=$(trap exit ERR; git -C "$SANDBOX" remote get-url origin 2>/dev/null) || stop "$SANDBOX is not a git checkout with an origin remote, so the repository the runs belong to cannot be read from it"
   REPO=$(repo_from_url "$url")
   case "$url" in
   *github.com*) ;;
@@ -453,7 +453,7 @@ base_branch() { config_key git.base_branch; }
 # generates the index from them rather than by a second copy of the default.
 backlog_dir() {
   local answer
-  if answer=$(run_in "$SANDBOX" "$SCRATCH/backlog-list.json" fugaro backlog list --json &&
+  if answer=$(trap exit ERR; run_in "$SANDBOX" "$SCRATCH/backlog-list.json" fugaro backlog list --json &&
     reader backlog <"$SCRATCH/backlog-list.json" 2>/dev/null); then
     local dir
     dir=$(field_of dir "$answer")
@@ -479,7 +479,7 @@ run_row() { # run_row NAME REF [REPO]
   if ! runs_ls "$name" "$repo"; then
     stop "fugaro runs ls --json did not answer for $repo, so no run's record can be read. Run it yourself in $SANDBOX: the check needs your own credentials for the installation"
   fi
-  answer=$(reader run "$ref" <"$SCRATCH/ls-$name.json") \
+  answer=$(trap exit ERR; reader run "$ref" <"$SCRATCH/ls-$name.json") \
     || stop "the answer to fugaro runs ls --json is not the document this check reads (is this fugaro too old to print --json?)"
   if [ "$(field_of found "$answer")" != yes ]; then
     printf '%s\n' "$answer" >&2
@@ -511,7 +511,7 @@ step_poc() {
   fi
   fact poc-run PASS "the run $RUN_REF resolved mode poc, decided by the '$POC_FROM' layer, from $POC_REVISION, and it cost \$$POC_COST of model spend"
   local answer
-  if ! answer=$(run_diagnose "$RUN_REF" "$SCRATCH/diag-poc.json"); then
+  if ! answer=$(trap exit ERR; run_diagnose "$RUN_REF" "$SCRATCH/diag-poc.json"); then
     unmeasured diagnose "fugaro diagnose $RUN_REF --json did not answer, so the run's rounds and the findings its mode tolerated cannot be read"
     return 0
   fi
@@ -544,7 +544,7 @@ step_critical() {
   fi
   fact critical-run PASS "the run $CRITICAL_REF resolved mode critical, decided by the '$(field_of from "$RUN_ANSWER")' layer, and it cost \$$(field_of cost_model "$RUN_ANSWER") of model spend"
   local answer
-  if ! answer=$(run_diagnose "$CRITICAL_REF" "$SCRATCH/diag-critical.json"); then
+  if ! answer=$(trap exit ERR; run_diagnose "$CRITICAL_REF" "$SCRATCH/diag-critical.json"); then
     unmeasured mode-diff "fugaro diagnose $CRITICAL_REF --json did not answer, so the two runs cannot be compared"
     return 0
   fi
@@ -597,7 +597,7 @@ step_hotfix() {
     unmeasured floor "fugaro security paths --check $FLOOR_PATH --json did not answer in $SANDBOX, so whether the list in force treats that path as security-sensitive cannot be read"
     return 0
   fi
-  answer=$(reader paths <"$SCRATCH/paths.json") || stop "the answer to fugaro security paths --json is not the document this check reads"
+  answer=$(trap exit ERR; reader paths <"$SCRATCH/paths.json") || stop "the answer to fugaro security paths --json is not the document this check reads"
   local sensitive matched
   sensitive=$(field_of sensitive "$answer")
   matched=$(field_of matched "$answer")
@@ -605,7 +605,7 @@ step_hotfix() {
     fact floor FAIL "the list in force does NOT treat $FLOOR_PATH as security-sensitive (no row of it matched), so this run's finding on it was a finding the mode's table may weigh rather than the mode's own floor: T1.5's built-in set — .github/workflows/ and the credential paths — is what makes such a path a floor in every mode, and it is not in this tree yet, so today the step needs a repository that declares the path itself (a security: row in fugaro.yaml)"
     return 1
   fi
-  if ! answer=$(run_diagnose "$HOTFIX_REF" "$SCRATCH/diag-hotfix.json"); then
+  if ! answer=$(trap exit ERR; run_diagnose "$HOTFIX_REF" "$SCRATCH/diag-hotfix.json"); then
     unmeasured floor "fugaro diagnose $HOTFIX_REF --json did not answer, so the findings this run's mode tolerated cannot be read"
     return 0
   fi
@@ -630,7 +630,7 @@ step_preview() {
     return 0
   fi
   local critical answer
-  critical=$(reader preview <"$SCRATCH/preview-critical.json") \
+  critical=$(trap exit ERR; reader preview <"$SCRATCH/preview-critical.json") \
     || stop "the answer to fugaro budget preview --json is not the document this check reads (is this fugaro too old to print --json?)"
   local ceiling knobs verdict
   ceiling=$(field_of ceiling "$critical")
@@ -683,7 +683,7 @@ step_postmerge() {
     return 0
   fi
   local answer state sha
-  answer=$(reader pr <"$SCRATCH/pr.json") || stop "the answer to gh pr view --json is not the document this check reads"
+  answer=$(trap exit ERR; reader pr <"$SCRATCH/pr.json") || stop "the answer to gh pr view --json is not the document this check reads"
   state=$(field_of merged "$answer")
   sha=$(field_of merge_sha "$answer")
   if [ "$state" != yes ]; then
@@ -695,7 +695,7 @@ step_postmerge() {
     return 0
   fi
   local ci
-  ci=$(reader ciruns "$sha" <"$SCRATCH/ci.json") || stop "the answer to gh run list --json is not the document this check reads"
+  ci=$(trap exit ERR; reader ciruns "$sha" <"$SCRATCH/ci.json") || stop "the answer to gh run list --json is not the document this check reads"
   if [ "$(field_of found "$ci")" != yes ]; then
     fact post-merge FAIL "the pull request $n is merged into $head (merge commit ${sha:-unknown}), and gh run list names no workflow run whose head is that commit: the post-merge CI either did not fire or fired on another commit, which is the thing step 5 exists to read. Read it yourself in the provider's own UI before concluding anything about the merge"
     return 1
@@ -714,7 +714,7 @@ step_two_repos() {
     unmeasured second-repo "fugaro doctor --json did not answer in $CHECKOUT2, so the two checkouts cannot be held to the same project"
     return 0
   }
-  answer2=$(reader doctor <"$SCRATCH/doctor2.json") || stop "the answer to fugaro doctor --json in $CHECKOUT2 is not the document this check reads"
+  answer2=$(trap exit ERR; reader doctor <"$SCRATCH/doctor2.json") || stop "the answer to fugaro doctor --json in $CHECKOUT2 is not the document this check reads"
   local project2
   project2=$(field_of project "$answer2")
   if [ -z "$project2" ]; then
@@ -743,8 +743,8 @@ step_two_repos() {
     unmeasured project-default "fugaro config show --json did not answer in $SANDBOX, so the sandbox repository's own rigor.default cannot be read"
     return 0
   fi
-  a=$(reader config rigor.default <"$SCRATCH/config-sandbox.json") || stop "the answer to fugaro config show --json in $SANDBOX is not the document this check reads"
-  b=$(reader config rigor.default <"$SCRATCH/config-second.json") || stop "the answer to fugaro config show --json in $CHECKOUT2 is not the document this check reads"
+  a=$(trap exit ERR; reader config rigor.default <"$SCRATCH/config-sandbox.json") || stop "the answer to fugaro config show --json in $SANDBOX is not the document this check reads"
+  b=$(trap exit ERR; reader config rigor.default <"$SCRATCH/config-second.json") || stop "the answer to fugaro config show --json in $CHECKOUT2 is not the document this check reads"
   va=$(field_of value "$a")
   vb=$(field_of value "$b")
   sa=$(field_of source "$a")
@@ -845,7 +845,7 @@ step_ref() {
   fact ref-revision PASS "the run $REF_RUN resolved its mode from the '$from' layer at revision '$rev'${branch:+, while the run itself is on $branch}${base:+, and its base branch is $base} — the configuration the mode came from is named, and it is not the branch under review"
   if [ -n "$REF" ]; then
     local text
-    if text=$(git -C "$SANDBOX" show "$REF:fugaro.yaml" 2>/dev/null); then
+    if text=$(trap exit ERR; git -C "$SANDBOX" show "$REF:fugaro.yaml" 2>/dev/null); then
       local branch_default
       branch_default=$(printf '%s\n' "$text" | reader yaml-rigor-default || true)
       fact ref-branch INFO "the branch $REF's own fugaro.yaml says '${branch_default:-nothing}' for rigor.default, and the record carries '$(field_of mode "$RUN_ANSWER")' from '$rev': the two are the comparison step 7 is about, and a person reads whether the branch's own block was ignored as D25 says"
@@ -891,7 +891,7 @@ step_watch() {
     return 0
   fi
   local answer live nomode
-  answer=$(reader watch <"$SCRATCH/watch.json") || stop "the answer to fugaro watch --json is not the document this check reads"
+  answer=$(trap exit ERR; reader watch <"$SCRATCH/watch.json") || stop "the answer to fugaro watch --json is not the document this check reads"
   live=$(field_of runs "$answer")
   nomode=$(field_of nomode "$answer")
   if [ "${live:-0}" -eq 0 ]; then
@@ -949,7 +949,7 @@ step_item_pr() {
     unmeasured item-pr "gh pr view $ITEM_PR did not answer for $REPO, so the pull request's files and commits cannot be read"
     return 0
   fi
-  answer=$(reader pr <"$SCRATCH/itempr.json") || stop "the answer to gh pr view --json is not the document this check reads"
+  answer=$(trap exit ERR; reader pr <"$SCRATCH/itempr.json") || stop "the answer to gh pr view --json is not the document this check reads"
   local merged ref size dir items
   merged=$(field_of merged "$answer")
   ref=$(item_ref "$answer")
@@ -964,7 +964,7 @@ step_item_pr() {
   # one that got there first rather than the measurement.
   [ "$merged" = yes ] || owner "the pull request $ITEM_PR is not merged yet ('$(field_of state "$answer")'): the flip and the index are read off it as they stand"
   dir=$(backlog_dir)
-  items=$(pr_items "$answer") || {
+  items=$(trap exit ERR; pr_items "$answer") || {
     unmeasured item-pr "the item files of $ITEM_PR could not be listed"
     return 0
   }
@@ -1032,13 +1032,13 @@ step_item_branches() {
     unmeasured item-branches "gh pr view did not answer for one of the two pull requests, so the two branches cannot be compared"
     return 0
   fi
-  a=$(reader pr <"$SCRATCH/itempr-a.json") || stop "the answer to gh pr view --json is not the document this check reads"
-  b=$(reader pr <"$SCRATCH/itempr-b.json") || stop "the answer to gh pr view --json is not the document this check reads"
+  a=$(trap exit ERR; reader pr <"$SCRATCH/itempr-a.json") || stop "the answer to gh pr view --json is not the document this check reads"
+  b=$(trap exit ERR; reader pr <"$SCRATCH/itempr-b.json") || stop "the answer to gh pr view --json is not the document this check reads"
   if [ "$(field_of merged "$a")" != yes ] || [ "$(field_of merged "$b")" != yes ]; then
     stop "one of the two pull requests is not merged ($ITEM_PR: $(field_of state "$a"), $ITEM_PR2: $(field_of state "$b")): step 11 is about the order two merged branches land in, so both merges have to be in before the index can be read"
   fi
-  items_a=$(pr_items "$a") || items_a=""
-  items_b=$(pr_items "$b") || items_b=""
+  items_a=$(trap exit ERR; pr_items "$a") || items_a=""
+  items_b=$(trap exit ERR; pr_items "$b") || items_b=""
   names_a=$(printf '%s\n' "$items_a" | sed -n 's|^path=.*/||p' | sort | tr '\n' ' ')
   names_b=$(printf '%s\n' "$items_b" | sed -n 's|^path=.*/||p' | sort | tr '\n' ' ')
   if [ -z "${names_a// /}" ] || [ -z "${names_b// /}" ]; then

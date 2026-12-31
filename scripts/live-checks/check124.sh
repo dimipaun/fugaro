@@ -273,9 +273,9 @@ guard_owner() {
 }
 
 guard_checkout() {
-  CHECKOUT=$(git rev-parse --show-toplevel 2>/dev/null) \
+  CHECKOUT=$(trap exit ERR; git rev-parse --show-toplevel 2>/dev/null) \
     || stop "Check 124 stopped: this is not a git checkout (git rev-parse --show-toplevel failed). Run it from the sandbox checkout: cd <sandbox checkout> && bash <fugaro checkout>/scripts/live-checks/check124.sh --part ${PART}"
-  ORIGIN=$(git -C "$CHECKOUT" remote get-url origin 2>/dev/null) \
+  ORIGIN=$(trap exit ERR; git -C "$CHECKOUT" remote get-url origin 2>/dev/null) \
     || stop "Check 124 stopped: this checkout has no origin remote, so which repository this run is about is unknown"
   ORIGIN=$(printf '%s' "$ORIGIN" | sed -E 's#//[^@/]*@#//#')
   case "$ORIGIN" in

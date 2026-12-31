@@ -1060,7 +1060,7 @@ step_installation() {
     stop "fugaro doctor --json did not answer (exit ${status}), so this run cannot tell which installation it is looking at. Run it yourself and fix what it reports: the check needs your own credentials and a local config for the installation"
   fi
   local answer name
-  answer=$(reader doctor "$SCRATCH/doctor.out") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
+  answer=$(trap exit ERR; reader doctor "$SCRATCH/doctor.out") || stop "the answer to fugaro doctor --json is not the document this check reads (is this fugaro too old to print --json?)"
   name=$(field_of name "$answer")
   PROJECT=$(field_of project "$answer")
   REGION=$(field_of region "$answer")
@@ -1260,7 +1260,7 @@ read_row() {
     "$FUGARO_BIN" runs ls --repo "${LAUNCH_REPO:-$REPO}" --json --limit "$RUNS_LIMIT" || status=$?
   [ "$status" = 0 ] || return 1
   local answer
-  answer=$(reader row "$SCRATCH/rows.out" "$RUN_ID") || return 1
+  answer=$(trap exit ERR; reader row "$SCRATCH/rows.out" "$RUN_ID") || return 1
   ROW_STAGE=$(field_of stage "$answer")
   ROW_STATUS=$(field_of status "$answer")
   ROW_TERMINAL=$(field_of terminal "$answer")

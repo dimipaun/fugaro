@@ -223,7 +223,7 @@ scratch_up() {
   # endings the display rule can still tell apart.
   SHARED4=$(rand_hex)
   local stamps
-  stamps=$(python3 - "$SHARED4" <<'STAMP_EOF'
+  stamps=$(trap exit ERR; python3 - "$SHARED4" <<'STAMP_EOF'
 import datetime, sys
 base = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
 print(base.strftime("%Y%m%d-%H%M%S") + "-" + sys.argv[1])

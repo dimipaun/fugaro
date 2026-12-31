@@ -728,7 +728,7 @@ read_lease() { # read_lease KEY
     return 1
   fi
   local answer
-  answer=$(python3 "$SCRATCH/ls_reader.py" "$SCRATCH/$1.out") || {
+  answer=$(trap exit ERR; python3 "$SCRATCH/ls_reader.py" "$SCRATCH/$1.out") || {
     fact lease FAIL "the answer to fugaro orchestrator ls --json is not the document this check reads (is this fugaro too old to print --json?)"
     return 1
   }
