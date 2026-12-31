@@ -230,3 +230,67 @@ func TestLiftHoldReReadsAfterALostRace(t *testing.T) {
 		t.Errorf("after the lift: %+v, %v", got.Global, err)
 	}
 }
+
+func TestSetHoldUnlessHeld(t *testing.T) {
+	ctx := context.Background()
+	at := holdNow.UnixMilli()
+	h := budget.Hold{On: true, By: "dana", At: at, Reason: "fugaro update", Until: at + 1000}
+	for name, tc := range map[string]struct {
+		node any
+		set  bool
+	}{
+		"absent":          {nil, true},
+		"lifted":          {budget.Hold{By: "ada", At: 1}, true},
+		"ended":           {budget.Hold{On: true, Reason: "db move", Until: at - 1}, true},
+		"in force":        {budget.Hold{On: true, By: "ada", At: 1, Reason: "db move"}, false},
+		"undecodable":     {"stop", false},
+		"the same reason": {budget.Hold{On: true, By: "ada", At: 1, Reason: "fugaro update"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, db := readKillClient(t)
+			if tc.node != nil {
+				db.Set(budget.PathHoldGlobal, tc.node)
+			}
+			set, err := budget.SetHoldUnlessHeld(ctx, client, budget.PathHoldGlobal, h, holdNow)
+			if err != nil || set != tc.set {
+				t.Fatalf("set = %v, %v; want %v", set, err, tc.set)
+			}
+			got, err := budget.ReadGlobalHold(ctx, client)
+			if err != nil || got.Global == nil || (*got.Global == h) != tc.set {
+				t.Errorf("the node is %+v, %v", got.Global, err)
+			}
+		})
+	}
+}
+
+func TestLiftOwnHold(t *testing.T) {
+	ctx := context.Background()
+	own := budget.Hold{On: true, By: "dana", At: 5, Reason: "fugaro update", Until: 9}
+	for name, tc := range map[string]struct {
+		edit   func(*budget.Hold)
+		lifted bool
+	}{
+		"own":            {func(*budget.Hold) {}, true},
+		"another time":   {func(h *budget.Hold) { h.At = 6 }, false},
+		"another person": {func(h *budget.Hold) { h.By = "ada" }, false},
+		"another reason": {func(h *budget.Hold) { h.Reason = "db move" }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, db := readKillClient(t)
+			cur := own
+			tc.edit(&cur)
+			db.Set(budget.PathHoldGlobal, cur)
+			lifted, err := budget.LiftOwnHold(ctx, client, budget.PathHoldGlobal, own, holdNow)
+			if err != nil || lifted != tc.lifted {
+				t.Fatalf("lifted = %v, %v; want %v", lifted, err, tc.lifted)
+			}
+			want := cur
+			if tc.lifted {
+				want = budget.Hold{By: "dana", At: holdNow.UnixMilli()}
+			}
+			if got, err := budget.ReadGlobalHold(ctx, client); err != nil || got.Global == nil || *got.Global != want {
+				t.Errorf("the node is %+v, %v; want %+v", got.Global, err, want)
+			}
+		})
+	}
+}

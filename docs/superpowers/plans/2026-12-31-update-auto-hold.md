@@ -24,7 +24,7 @@
 2. A person replaces the hold while the update runs: theirs stays (Tasks 1 and 2).
 3. A rerun after a killed update: it takes the old hold over and lifts it (Tasks 1 and 2).
 4. A caller who may not write the node: the update warns and converges (Task 2).
-5. `--json`: the count of paused runs is read lazily there, so it must be read before the hold is set, or the update blames its own hold (Task 2).
+5. A database that does not answer: each side of the hold gives up after 15 seconds and the update goes on (Task 2).
 
 ---
 
@@ -56,7 +56,7 @@
 - Test: `internal/cli/update_hold_test.go`, `internal/cli/update_in_flight_test.go`, `internal/cli/update_noop_e2e_test.go`
 
 **Interfaces:**
-- Consumes: Task 1's two functions; `newBudgetClient`, `requireOwnBudgetDB`, `budget.ReadGlobalHold`, `budgetNow`, `e.readRunsInFlight`, `e.r.warn`
+- Consumes: Task 1's two functions; `newBudgetClient`, `requireOwnBudgetDB`, `budget.ReadGlobalHold`, `budgetNow`, `e.r.warn`
 - Produces: `func (e *initEngine) holdNewRuns(ctx context.Context) (lift func())`. `lift` is never nil and does nothing when no hold was set.
 
 - [ ] **Step 1: Write the failing tests** in `update_hold_test.go`, on the rig `TestUpdateServiceHeldNamesTheHold` uses:
@@ -65,9 +65,8 @@
   - `TestUpdateTakesOverADeadUpdatesHold`: a hold in force with reason `"fugaro update"` ends `on == false`.
   - `TestUpdateGoesOnWithoutAHold`: the hold's PUT is refused; the update succeeds and prints one warning of at most 140 characters starting `new runs are not on hold during this update: `.
   - `TestUpdatePlanOnlySetsNoHold`: `--plan-only` leaves `config/hold` absent.
-  - `TestUpdateJSONDoesNotBlameItsOwnHold`: `--json` with one due paused run says nothing of `paused runs cannot resume while new runs are on hold`.
-- [ ] **Step 2:** `go test ./internal/cli/ -run 'TestUpdateHoldsNewRuns|TestUpdateLeavesAPersonsHold|TestUpdateTakesOver|TestUpdateGoesOnWithoutAHold|TestUpdatePlanOnlySetsNoHold|TestUpdateJSONDoesNotBlame' -count=1`. Expected: FAIL.
-- [ ] **Step 3: Implement `holdNewRuns`.** In order: return a no-op for another door, `planOnly`, `printVars` or no budget database; call `e.readRunsInFlight`; `requireOwnBudgetDB`; `ReadGlobalHold`, which leaves an unreadable value above the node alone; `SetHoldUnlessHeld`. On success print `new runs are on hold while this update applies; runs in progress finish`. `lift` uses `context.WithoutCancel(ctx)` with a 15-second timeout; its failure warns `the hold on new runs was not lifted: fugaro project hold --lift`.
+- [ ] **Step 2:** `go test ./internal/cli/ -run 'TestUpdateHoldsNewRuns|TestUpdateLeavesAPersonsHold|TestUpdateTakesOver|TestUpdateGoesOnWithoutAHold|TestUpdatePlanOnlySetsNoHold' -count=1`. Expected: FAIL.
+- [ ] **Step 3: Implement `holdNewRuns`.** In order: return a no-op for another door, `planOnly`, `printVars` or no budget database; `requireOwnBudgetDB`; `ReadGlobalHold`, which leaves an unreadable value above the node alone; `SetHoldUnlessHeld`. On success print `new runs are on hold while this update applies; runs in progress finish`. `lift` uses `context.WithoutCancel(ctx)` with a 15-second timeout; its failure warns `the hold on new runs was not lifted: fugaro project hold --lift`.
 - [ ] **Step 4: Call it** immediately before `runStages`, and `lift()` immediately after `settleEarlyBuilds`, ahead of the tail steps, so `adviseHold` never sees this update's hold. Correct `adviseHold`'s comment, which says an update never sets one.
 - [ ] **Step 5:** Run step 2's command. Expected: PASS.
 - [ ] **Step 6: Extend the two pinned tests.** `TestUpdateLeavesARunInFlightRunning`: the run's writes land while the hold stands. `TestUpdateTwiceSecondTouchesNothing`: allow writes to `config/hold/global` and nothing else new. Run both. Expected: PASS.

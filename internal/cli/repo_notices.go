@@ -143,7 +143,8 @@ func (e *initEngine) noticeRepoValues(ctx context.Context) {
 }
 
 // adviseHold names the hold while repositories are left to change, and its lift
-// once none is. It only says so: an update never sets or lifts a hold.
+// once none is. It only says so: the hold an update sets ends with its stages,
+// and an update never lifts a person's.
 func (e *initEngine) adviseHold(ctx context.Context, left bool) {
 	all, err := launchHolds(ctx, e.lc)
 	if err != nil {

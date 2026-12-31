@@ -221,6 +221,23 @@ func LiftHold(ctx context.Context, db KillDB, path, by string, now time.Time) (p
 	})
 }
 
+// SetHoldUnlessHeld writes h at path unless a hold with another reason is in
+// force there. One with h's own reason is its earlier writer's, and is replaced.
+func SetHoldUnlessHeld(ctx context.Context, db KillDB, path string, h Hold, now time.Time) (set bool, err error) {
+	_, set, err = writeHold(ctx, db, path, func(cur Hold) (Hold, bool) {
+		return h, !cur.InForce(now) || cur.Reason == h.Reason
+	})
+	return set, err
+}
+
+// LiftOwnHold ends own at path, and leaves any other hold as it is.
+func LiftOwnHold(ctx context.Context, db KillDB, path string, own Hold, now time.Time) (lifted bool, err error) {
+	_, lifted, err = writeHold(ctx, db, path, func(cur Hold) (Hold, bool) {
+		return Hold{By: own.By, At: now.UnixMilli()}, cur == own
+	})
+	return lifted, err
+}
+
 func writeHold(ctx context.Context, db KillDB, path string, next func(cur Hold) (Hold, bool)) (Hold, bool, error) {
 	for attempt := 1; attempt <= SetAttempts; attempt++ {
 		var cur holdNode

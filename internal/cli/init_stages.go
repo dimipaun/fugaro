@@ -855,8 +855,10 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// Past the refusals: from here the update publishes the shared config at
 	// its end, however it ends.
 	e.r.sharedOwed = e.r.deferShared
+	liftHold := e.holdNewRuns(ctx)
 	res, err := e.r.runStages(ctx, stages, opts)
 	e.settleEarlyBuilds(ctx, res)
+	liftHold() // before the tail steps, which advise about a person's hold
 	// A run refused before its preview still has the early line up.
 	e.endEarly()
 	e.flushWarnRepeats()
