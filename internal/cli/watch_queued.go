@@ -274,7 +274,7 @@ func finishedResult(in runview.Input, finishedSince, now time.Time) scanResult {
 		Run: in.RunID, Slug: in.Slug, Title: runTitle(in.Task), Workflow: row.Workflow,
 		Recipe: row.Recipe, ContextRepos: contextRepos,
 		Status: row.Status, Outcome: row.Outcome, PRNumber: row.PR, PRURL: row.PRURL,
-		LaunchedBy: row.LaunchedBy,
+		LaunchedBy: row.LaunchedBy, RequestedBy: row.RequestedBy,
 		FinishedAt: finishedAt,
 	}}
 }

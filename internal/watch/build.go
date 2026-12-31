@@ -223,6 +223,10 @@ type RunRow struct {
 	Stuck       bool
 	Workflow    string
 	RequestedBy string
+	// Requester is who asked for the run, for RunFilter.Mine: a live row's from
+	// its registry entry, which is there before any launch.json is read. It is
+	// not RequestedBy because the feed writes that one, for queued rows alone.
+	Requester string
 
 	// Job is the Cloud Run job this run executes on (MergeFacts). It is ""
 	// for a run whose launch.json the reader does not have, and in the
@@ -787,6 +791,7 @@ func runRow(slug, run string, e budget.AgentEntry, now time.Time) RunRow {
 		PRNumber:   prNumberOf(prURL),
 		DeadlineAt: e.StageDeadline,
 		Credential: clean(e.Credential),
+		Requester:  clean(e.RequestedBy),
 	}
 	// A wait the entry still carries is one only while its instant is ahead:
 	// the run clears waiting_until when it resumes, and a run that halted
