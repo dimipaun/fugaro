@@ -595,7 +595,7 @@ func (c *call) caller(r *http.Request) (credsvc.LauncherCaller, bool) {
 			return credsvc.LauncherCaller{}, false
 		}
 		c.refuse(credsvc.StatusUnavailable, ErrorStateUnavailable,
-			"the intake could not check the caller's Google ID token")
+			"the intake could not check who the caller is")
 		return credsvc.LauncherCaller{}, false
 	}
 	c.ev.Caller, c.ev.Sub = caller.Account, caller.Sub
@@ -658,6 +658,9 @@ func (c *call) fail(err error) {
 	case errors.Is(err, errNotAdmin):
 		c.refuse(credsvc.StatusUnverified, ErrorNotAdmin,
 			"the project-shared prefix is written by a project admin, and the derived admin list does not name this caller")
+	case errors.Is(err, errComputerNotAdmin):
+		c.refuse(credsvc.StatusUnverified, ErrorNotAdmin,
+			"this act takes an admin's own gcloud login, not a signed-in computer")
 	case errors.Is(err, errAdminListMissing):
 		c.refuse(credsvc.StatusUnavailable, ErrorStateUnavailable,
 			"the intake's admin list (admin/intake-admins.json) is missing or unreadable: run fugaro update")
