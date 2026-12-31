@@ -192,11 +192,18 @@ func publishAfterWriteStages(ctx context.Context, cmd *cobra.Command, change aft
 		warnSkipped(cmd.ErrOrStderr(), res)
 	}
 	if err != nil || res.Failed != nil || len(res.Left) > 0 {
-		// Every way a stage can stop short is one answer for the person: the
+		kept := afterWriteKept(names, unanswered, res)
+		if r.copiesOwed && slices.Equal(kept, []string{initflow.Layer}) {
+			// Not recorded as owed: `apply` finds the layer published and
+			// writes no copy.
+			return userErr("%s is published, but a repository's copy is not written: run `%s config publish`",
+				safetext.Field(change.Key), selfCommand())
+		}
+		// Every other way a stage can stop short is one answer for the person: the
 		// change is saved and it is not live. What stopped it is the run's own
 		// line, printed above by the stage that stopped, and the sentence below
 		// is the one thing the command itself says about it (D2614).
-		return afterWriteOwed(lc, change, afterWriteKept(names, unanswered, res))
+		return afterWriteOwed(lc, change, kept)
 	}
 	// A warned policy step ran and published nothing live (cut or refused); a
 	// Repository skip is not one and keeps its own line and exit 0.

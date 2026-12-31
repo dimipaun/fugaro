@@ -501,15 +501,19 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 			return 0, userErr("nothing was published: this fugaro cannot compare executable key %s: upgrade it or file a bug", cerr)
 		}
 		if len(changes) > 0 {
-			fmt.Fprintln(w, executableChangesBanner)
-			for _, c := range changes {
-				fmt.Fprintln(w, "  "+pluginwire.Printable(c))
+			left, lerr := unapprovedChanges(prev, next, rec.env)
+			approved := lerr == nil && len(left) == 0
+			banner := w
+			if approved {
+				// The command that took these values has shown them.
+				banner = log
 			}
-			if !executable {
-				left, err := unapprovedChanges(prev, next, rec.env)
-				if err != nil || len(left) > 0 {
-					return 0, errExecutableRefused
-				}
+			fmt.Fprintln(banner, executableChangesBanner)
+			for _, c := range changes {
+				fmt.Fprintln(banner, "  "+pluginwire.Printable(c))
+			}
+			if !executable && !approved {
+				return 0, errExecutableRefused
 			}
 		}
 		if confirm != nil && try == 1 {
