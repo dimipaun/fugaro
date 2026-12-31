@@ -111,8 +111,10 @@ var nextStepShapes = []*regexp.Regexp{
 	// every text that merely mentions two things in one sentence.
 	regexp.MustCompile(`(?i)\bwith\s+` + nextStepFollowedAlt),
 	// The update named by its turn and not by its command.
-	regexp.MustCompile(`(?i)(?:\S+ ){0,4}\b(?:next|later) update\b(?: \S+){0,3}`),
+	nextStepDeferral,
 }
+
+var nextStepDeferral = regexp.MustCompile(`(?i)(?:\S+ ){0,4}\b(?:next|later) update\b(?: \S+){0,3}`)
 
 // nextStepSite is one message that phrases one of them: the file it is in and
 // the phrasing read out of it.
@@ -153,6 +155,12 @@ func nextStepSites(t *testing.T) []nextStepSite {
 		}
 		var found []string
 		ast.Inspect(f, func(n ast.Node) bool {
+			if e, ok := n.(*ast.BinaryExpr); ok && e.Op == token.ADD {
+				if m := nextStepDeferral.FindString(nextStepConcat(e)); m != "" {
+					found = append(found, nextStepPhrase(m))
+				}
+				return true
+			}
 			lit, ok := n.(*ast.BasicLit)
 			if !ok || lit.Kind != token.STRING {
 				return true
@@ -185,6 +193,30 @@ func nextStepSites(t *testing.T) []nextStepSite {
 		return strings.Compare(a.phrase, b.phrase)
 	})
 	return out
+}
+
+// nextStepConcat is a concatenation's text with selfCommand() read as nothing, so "a later " + selfCommand() + " update" is "a later update",
+// and any other operand as %s.
+func nextStepConcat(e ast.Expr) string {
+	var text func(ast.Expr) string
+	text = func(e ast.Expr) string {
+		switch e := e.(type) {
+		case *ast.ParenExpr:
+			return text(e.X)
+		case *ast.BinaryExpr:
+			return text(e.X) + text(e.Y)
+		case *ast.BasicLit:
+			if s, err := strconv.Unquote(e.Value); err == nil {
+				return s
+			}
+		case *ast.CallExpr:
+			if id, ok := e.Fun.(*ast.Ident); ok && id.Name == "selfCommand" {
+				return ""
+			}
+		}
+		return "%s"
+	}
+	return strings.ReplaceAll(text(e), "  ", " ")
 }
 
 // nextStepPhrase is a match as the golden records it: one line, with the
@@ -227,6 +259,17 @@ func TestNoMessageHandsOverAFollowedUpCommand(t *testing.T) {
 			continue
 		}
 		t.Errorf("%s records %q and no message says it any more: delete the line — a golden line that passes fails this test", nextStepAllowPath, line)
+	}
+}
+
+// A deferral spelled around selfCommand() reads as one text.
+func TestTheLintReadsAConcatenatedDeferral(t *testing.T) {
+	e, err := parser.ParseExpr(`"not read (" + why + "); a later " + selfCommand() + " update retries"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := nextStepConcat(e); !nextStepDeferral.MatchString(text) {
+		t.Errorf("%q is not caught", text)
 	}
 }
 

@@ -128,7 +128,7 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	// write into — an entry added here would replace it rather than join it.
 	p, _, err := r.policyMemo().read(ctx, e.lc)
 	if err != nil && !olderPolicyNode(err) {
-		r.warn("no workflow was mapped: the project's policy could not be read; a later " + selfCommand() + " update retries")
+		r.warn(fmt.Sprintf("no workflow was mapped: the policy could not be read (%s); fix that and run `%s update` again", oneLineCLI(policyReadErr(err).Error()), selfCommand()))
 		return
 	}
 	var published *config.Catalog

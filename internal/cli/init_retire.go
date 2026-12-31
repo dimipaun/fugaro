@@ -2199,13 +2199,17 @@ func (r *initRun) retireRootsOf(ctx context.Context, e *initEngine, l *initflow.
 		// a flag left set for the repository before this one would skip its
 		// lift or its own reading of the tree (retireFromStateOnly).
 		r.retired, r.retireWholeRoot, r.retireFromStateOnly, r.retireSet = false, false, false, nil
+		before := r.rootsRetired
 		if err := r.retireSharedRoot(ctx, c, e.bin, rdir, lc, policy, policyHoldCause, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
 			holdRepo(l, s.view.Repo, "its own root is not retired here: "+err.Error())
 			continue
 		}
 		if r.retired {
-			retired++
 			rets = append(rets, r.retireSet...)
+		}
+		// A held root is planned and not retired: its own note says why.
+		if r.rootsRetired > before || r.retired && r.o.planOnly {
+			retired++
 			l.Add(newRepoLine(s.view.Repo, initflow.RepoDone, ""))
 		}
 	}
