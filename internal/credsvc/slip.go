@@ -942,7 +942,7 @@ func (s *Server) launcherCaller(ctx context.Context, tok string) (grantCaller, e
 	// is the installation's. No address is named here, because what the caller
 	// presented is its own claim set (the package's no-echo rule), and the
 	// refusal is still the class's own code, so the wire answer is unchanged.
-	return grantCaller{}, fmt.Errorf("%w: a slip is granted to a person on this installation's roster, to one of its roster service accounts, or to the resident orchestrator; a roster change reaches this service at the next fugaro update", ErrUnverifiedJob)
+	return grantCaller{}, fmt.Errorf("%w: a slip is granted to a person on this installation's roster, to one of its roster service accounts, or to the resident orchestrator; a person needs the operator role on this project, and a service account's change reaches this service at the next fugaro update", ErrUnverifiedJob)
 }
 
 // errPolicyUnreadable is the class of a refused grant whose pools could not be

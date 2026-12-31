@@ -319,6 +319,9 @@ const (
 	// PurposePersonProjects is a person asking for the projects of repositories
 	// they name (D4745). Its line names no repository, run or job.
 	PurposePersonProjects = "person_projects"
+	// PurposePersonVerify is the secrets intake asking who a signed-in computer's
+	// person is.
+	PurposePersonVerify = "person_verify"
 	// PurposeSettleMint is one settle token the coordinator asked for (G10b,
 	// D3910): bound to a change set's repositories and heads. Its line names the
 	// coordinator, one repository of the set per line, and no run or job.
@@ -508,7 +511,7 @@ const (
 func ValidPurpose(purpose string) bool {
 	switch purpose {
 	case PurposeForward, PurposeProbe, PurposeMint, PurposeReviewSign, PurposeReviewVerify, PurposeBitbucketRead, PurposeBitbucketFetch, PurposeGitHubRead,
-		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeLadderComment, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposePersonProjects, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
+		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeLadderComment, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposePersonProjects, PurposePersonVerify, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
 		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken, PurposeActionsToken, PurposePersonActions,
 		PurposeStorageToken,
@@ -586,7 +589,7 @@ func callerWithoutJobPurpose(purpose string) bool {
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGrant ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||
-		purpose == PurposeBuildProxy || purpose == PurposeRunProjects || purpose == PurposePersonProjects ||
+		purpose == PurposeBuildProxy || purpose == PurposeRunProjects || purpose == PurposePersonProjects || purpose == PurposePersonVerify ||
 		purpose == PurposeMobilePair || purpose == PurposeMobileRefresh ||
 		purpose == PurposeMobileRestore || purpose == PurposeMobileRevoke ||
 		purpose == PurposeMobileInvite || purpose == PurposeMobileSelfCode
@@ -621,7 +624,7 @@ func callerWithoutJobPurpose(purpose string) bool {
 func credentiallessPurpose(purpose string) bool {
 	switch purpose {
 	case PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke, PurposeMobileInvite, PurposeMobileSelfCode,
-		PurposeSlipGrant, PurposePoolDesignate:
+		PurposeSlipGrant, PurposePoolDesignate, PurposePersonVerify:
 		return true
 	}
 	return false

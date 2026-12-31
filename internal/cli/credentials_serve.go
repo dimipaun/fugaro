@@ -30,6 +30,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -755,6 +756,13 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 			emails = append(emails, m.JobAccounts...)
 		}
 	}
+	// A workspace's service admits members' jobs, and no person on a computer.
+	var computers credsvc.ComputerCallers
+	intakeAccount := ""
+	if workspace == "" {
+		computers = credsvc.NewComputerCallers(db, credentialsImplicitMembers(implicitAdmins))
+		intakeAccount = infra.IntakeAccountID + "@" + env[envGCPProject] + ".iam.gserviceaccount.com"
+	}
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project:         env[envProject],
 		FirebaseProject: env[envFirebaseFP],
@@ -782,6 +790,8 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// installation whose roster names no launcher starts with a class that
 		// admits nobody and its read mints unchanged.
 		LauncherAccounts: launchers,
+		Computers:        computers,
+		IntakeAccount:    intakeAccount,
 		// ... and its second class (BB5): the coordinator's own service
 		// account, which is the identity the scheduled sweep calls with. Empty
 		// is the state an installation that runs no coordinator starts in.
