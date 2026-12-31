@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,7 +27,7 @@ func orchFrames(t *testing.T, s *OrchestratorSnapshot) (plain, screen, doc strin
 	v = FilterRuns(FilterRepo(v, "r"), RunFilter{States: []string{"running"}})
 	v, _ = Filter{}.Apply(v, func(string, string) bool { return false })
 	var b bytes.Buffer
-	if err := RenderPlain(&b, "belong", v, nil, PlainOptions{}); err != nil {
+	if err := RenderPlain(&b, "belong", v, PlainOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	j, err := json.Marshal(BuildJSON("belong", v))
@@ -226,7 +227,65 @@ func TestWatchWaitingItems(t *testing.T) {
 func TestWatchCountsWhatWaitsForApproval(t *testing.T) {
 	doc := strings.Replace(blockedDoc, "SV", strconv.Itoa(orchestrator.SchemaVersion), 1)
 	l := readLine(t, orchDB{"orchestrator/p/state": doc})
-	if l == nil || !strings.Contains(strings.Join(l.Lines(false), "\n"), "1 waiting for approval: fugaro orchestrator approve") {
+	if l == nil {
+		t.Fatal("no line")
+	}
+	l.ApproveCommand = "fugaro orchestrator approve --name night"
+	if !strings.Contains(strings.Join(l.Lines(false), "\n"), "1 waiting for approval: fugaro orchestrator approve --name night") {
 		t.Fatalf("line %+v", l)
+	}
+}
+
+// TestOrchestratorLineMine: a person's lines are about the work they approved
+// and the work nobody did; the state and what waits for approval are the
+// project's.
+func TestOrchestratorLineMine(t *testing.T) {
+	s := healthySnap()
+	s.Unapproved = 2
+	s.ApprovedBy = map[string]string{"a1": "alex@example.com", "a2": "alex@example.com", "a3": "alex@example.com", "a4": "alex@example.com", "s1": "Sam@example.com", "s2": "sam@example.com"}
+	s.Open = []orchestrator.WorkItem{{ID: "a1", Phase: orchestrator.PhaseBlocked}, {ID: "s1", Phase: orchestrator.PhaseBlocked}}
+	s.Health.NeedsPerson = []orchestrator.HealthItem{{ID: "a2", Reason: "x"}, {ID: "n1", Reason: "x"}}
+	s.Health.Waiting = []orchestrator.WaitingItem{
+		{Item: "a3", State: "ready", HeldBy: "the github breaker"},
+		{Item: "a4", State: "running", Overdue: true},
+		{Item: "s2", State: "running", Overdue: true},
+		{Item: "n2", State: "ready", HeldBy: "the github breaker"},
+	}
+	all := orchestratorLine("belong", s, orchNow)
+	before := strings.Join(all.Lines(false), "\n")
+	mine := all.Mine([]string{"sam@example.com"})
+
+	var got []string
+	for _, it := range mine.Items {
+		got = append(got, it.ID)
+	}
+	for _, w := range mine.Waiting {
+		got = append(got, w.ID)
+	}
+	if want := []string{"n1", "s1", "s2", "n2"}; !slices.Equal(got, want) {
+		t.Fatalf("kept %v, want %v", got, want)
+	}
+	if mine.Detail != all.Detail || mine.Unapproved != 2 {
+		t.Fatalf("the project's own line changed: %+v", mine)
+	}
+	if after := strings.Join(all.Lines(false), "\n"); after != before {
+		t.Fatalf("the original line changed:\n%s\n%s", before, after)
+	}
+	if (*OrchestratorLine)(nil).Mine([]string{"sam@example.com"}) != nil {
+		t.Fatal("no line became one")
+	}
+}
+
+func TestHeldByApproverWording(t *testing.T) {
+	s := healthySnap()
+	stored := orchestrator.HeldByApprover + "alex@example.com starts it"
+	s.Health.Waiting = []orchestrator.WaitingItem{{Item: "1", State: "ready", HeldBy: stored}, {Item: "2", State: "ready", HeldBy: stored}}
+	plain, screen, doc := orchFrames(t, s)
+	const want = "  held       2 for alex's orchestrator to start"
+	if !strings.Contains(plain, want+"\n") || !strings.Contains(screen, want) {
+		t.Fatalf("plain:\n%s\nscreen:\n%s", plain, screen)
+	}
+	if !strings.Contains(doc, stored) {
+		t.Fatalf("the feed's text changed: %s", doc)
 	}
 }

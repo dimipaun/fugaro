@@ -53,24 +53,35 @@ func MoveQueue(ctx context.Context, db QueueDB, from, to, role string, dry bool)
 // person's cut-off move already copied an item into, which an approval both
 // hold shows. Sent to a third queue, the item could start in two.
 func MoveTarget(ctx context.Context, db QueueDB, from, to, role string) string {
-	// A queue that cannot be read holds no move back: to is the answer without it.
-	states, _ := ReadProjectStates(ctx, db, from, role)
-	i := slices.IndexFunc(states, func(s State) bool { return s.AgentID == from })
-	if i < 0 {
-		return to
+	// A node that cannot be read holds no move back: to is the answer without it.
+	ids, _ := NodeIDs(ctx, db)
+	plans, _ := PlanNames(ctx, db, from)
+	shards := []Shard{ShardState}
+	for _, p := range plans {
+		shards = append(shards, PlanShard(p))
 	}
 	target := to
-	for _, s := range states {
-		if s.AgentID == from || !slices.ContainsFunc(states[i].WorkItems, func(w WorkItem) bool {
-			o, ok := s.Item(w.ID)
-			return ok && w.Approved != nil && reflect.DeepEqual(o.Approved, w.Approved)
-		}) {
+	for _, shard := range shards {
+		src, err := ReadShard(ctx, db, from, role, shard)
+		if err != nil {
 			continue
 		}
-		if s.AgentID == to {
-			return to
+		for _, id := range ids {
+			if id == from || projectOf(id) != projectOf(from) {
+				continue
+			}
+			s, err := ReadShard(ctx, db, id, role, shard)
+			if err != nil || !slices.ContainsFunc(src.WorkItems, func(w WorkItem) bool {
+				o, ok := s.Item(w.ID)
+				return ok && w.Approved != nil && reflect.DeepEqual(o.Approved, w.Approved)
+			}) {
+				continue
+			}
+			if id == to {
+				return to
+			}
+			target = id
 		}
-		target = s.AgentID
 	}
 	return target
 }
@@ -119,9 +130,11 @@ func moveNode(ctx context.Context, db QueueDB, from, to, role string, shard Shar
 			return nil, nil, err
 		}
 		for _, task := range tasks {
-			// An item the target had of its own could run a finished task again.
+			// An item the target had of its own could run a finished task again,
+			// unless it ran already and only a person's new word starts it.
 			own := slices.ContainsFunc(next.WorkItems, func(w WorkItem) bool {
-				return samePlanTask(w.PlanTask, task) && !slices.ContainsFunc(moved, func(m WorkItem) bool { return m.ID == w.ID })
+				again := w.Attempts > 0 && (w.Approved == nil || AttemptsUnder(next, w.ID, w.Approved.At) == 0)
+				return !again && samePlanTask(w.PlanTask, task) && !slices.ContainsFunc(moved, func(m WorkItem) bool { return m.ID == w.ID })
 			})
 			if err := handOverClaim(ctx, db, from, to, task, own); err != nil {
 				return nil, nil, err

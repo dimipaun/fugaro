@@ -486,7 +486,7 @@ func TestUpdateMobileFailureCostsOnlyTheService(t *testing.T) {
 			setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
 		}
 		out := mobileUpdate(t)
-		if !strings.Contains(out, "the next update tries again: the organisation policy refuses allUsers") {
+		if !strings.Contains(out, "mobile service not deployed: the organisation policy refuses allUsers") {
 			t.Fatalf("update %d does not say why:\n%s", i+1, out)
 		}
 		if !strings.Contains(out, "credentials service updated") {

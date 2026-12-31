@@ -510,6 +510,8 @@ run_capture() {
 # `present`, `absent`, `yes`, `no`, `lines=3`, and the like. Its one subcommand
 # that hands out a credential is `identity`, which prints the run's ID token on
 # stdout for a shell variable and nowhere else.
+# A fallback goes inside its $(): bash 3.2, the one macOS ships, runs the ERR
+# trap for a failure in there even where `|| x=""` follows it.
 reader() { python3 "$SCRATCH/reader.py" "$@"; }
 
 # field_of NAME TEXT — the value of a NAME= line the reader printed.
@@ -1312,7 +1314,7 @@ step_front_end() {
   # body separates them: Google's refusal is the platform's HTML, and the
   # service's is its typed JSON. So the body is read first, and the count
   # decides only what it leaves.
-  refused=$(reader refusal <"$SCRATCH/noident.json" 2>/dev/null) || refused=""
+  refused=$(reader refusal <"$SCRATCH/noident.json" 2>/dev/null || true)
   error=$(field_of error "$refused")
   case "$status" in
   403)
@@ -1428,7 +1430,7 @@ step_mint() {
   # check cannot read — and the refusal's own error is the useful fact.
   if [ "$MINT_STATUS" != 200 ]; then
     local refusal
-    refusal=$(printf '%s' "$ANSWER" | reader refusal 2>/dev/null) || refusal=""
+    refusal=$(printf '%s' "$ANSWER" | reader refusal 2>/dev/null || true)
     MINT_REFUSED=yes
     fact mint FAIL "the mint answered $MINT_STATUS, not 200: $(field_of error "$refusal") — $(field_of message "$refusal"). Read the audit row: the service records a refusal like an issuance, which is what tells a refusal at the bundle (the operator has not run 'fugaro creds set github-app-key') from one at the identity or the pairing. The rows below still ran: the pairing refusal, the outsider's answer and the audit line are about identities and accounts, and none of them needs a token"
     return 0
@@ -1524,7 +1526,7 @@ step_pairing() {
   identity RUNTOKX "$OTHER_SLUG" "$RUNX" || stop "the second run identity ($OTHER_SLUG's) could not be minted and exchanged"
   mint "$JOBTOK" "$RUNTOKX" || stop "the pairing call did not answer"
   status=$MINT_STATUS
-  ans=$(printf '%s' "$ANSWER" | reader refusal 2>/dev/null) || ans=""
+  ans=$(printf '%s' "$ANSWER" | reader refusal 2>/dev/null || true)
   local error message
   error=$(field_of error "$ans")
   message=$(field_of message "$ans")
@@ -1567,7 +1569,7 @@ step_outsider() {
   local status ans
   mint "$NONJOBTOK" "$RUNTOK" || stop "the call from an account that is no job account did not answer"
   status=$MINT_STATUS
-  ans=$(printf '%s' "$ANSWER" | reader refusal 2>/dev/null) || ans=""
+  ans=$(printf '%s' "$ANSWER" | reader refusal 2>/dev/null || true)
   local error message
   error=$(field_of error "$ans")
   message=$(field_of message "$ans")

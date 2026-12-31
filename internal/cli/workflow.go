@@ -449,7 +449,7 @@ func workflowExecutableGate(cmd *cobra.Command, target settingsTarget, o setting
 // layerExecutableRefusal is workflowExecutableRefusal's sentence for the layer
 // file, which is the document this door writes: one constant, because the flag
 // that would have allowed it is the same on both.
-const layerExecutableRefusal = "nothing was written: the layer changes commands or image steps (shown above); review them, then run again with --executable-changes"
+const layerExecutableRefusal = "nothing was written: the layer changes commands, image steps or env (shown above); review them, then run again with --executable-changes"
 
 // settingsLayerGate is the two refusals a write into this machine's project
 // layer file meets (G4, D1175; spec §3.6), in the order the file's own rules are

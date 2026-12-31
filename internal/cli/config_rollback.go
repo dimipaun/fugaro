@@ -61,7 +61,7 @@ func newConfigRollbackCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&only, "document", "", "layer or project (default: project)")
-	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to)")
+	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a template's commands or image steps, the project's preflight, or either's env (they run, or set what runs, in every repository they apply to)")
 	cmd.Flags().StringVarP(&merge.message, "message", "m", "", "a line saying why, kept with the published generation (at most 200 characters)")
 	return cmd
 }
@@ -117,7 +117,7 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 		return nil
 	}
 	if d.name == docProject {
-		if err := checkRecordedAddress(ctx, s.lc, old, s.anchor, s.warnLine); err != nil {
+		if err := checkRecordedAddress(ctx, s.lc, old, s.anchor, s.warnLine, nil); err != nil {
 			return fmt.Errorf("nothing was published: %w", err)
 		}
 	}

@@ -49,6 +49,13 @@ type TUIOptions struct {
 	// state, launcher and recipe (D3706); the zero value keeps every row. It is
 	// applied beside RepoKey's own narrowing.
 	RunFilter RunFilter
+	// Viewer is who is watching and whose work the screen starts with; e
+	// changes Everyone.
+	Viewer Viewer
+	// SetEveryone tells the scan behind Queued whose runs to read, and Loading
+	// says everyone's were asked for and are not read yet. Both may be nil.
+	SetEveryone func(bool)
+	Loading     func() bool
 	// Queued is the latest queued-run and finished-run rows and degrade
 	// note, read fresh on every rebuild; nil when the project has no
 	// queued-run source.
@@ -79,16 +86,7 @@ type TUIOptions struct {
 	KeepCount int
 	// AckPath is the acknowledgements file (AckPath's default when ""); a
 	// bad or missing file is the empty set (LoadAcks never fails).
-	AckPath string
-	// PRState filters the ready list by what the operator's own gh says about
-	// each pull request. The command always passes one: --no-pr-state gives a
-	// disabled resolver (NewPRState(PRStateOptions{Disabled: true})), which
-	// lists every ready row and runs nothing. It is asked on every rebuild and
-	// answers from its cache, so the screen never waits for it; a new answer is
-	// picked up by the next tick (Version). Its methods are nil-safe, so a
-	// caller that builds TUIOptions by hand may leave it nil.
-	PRState *PRState
-
+	AckPath        string
 	ASCII, NoColor bool
 	// Exec runs a confirmed kill or resume (Execute against the database).
 	// Nil: the screen has no kill keys.
@@ -145,20 +143,21 @@ type model struct {
 	follow   bool
 	help     bool
 
-	view   View
-	dirty  bool
-	prSeen uint64 // the PRState version the last frame was drawn at
+	view  View
+	dirty bool
 	// factsSeen is the run facts the last frame was drawn from: the scan
 	// answers off this loop, so a new map is a reason to redraw even though
 	// no row and no update changed. pausesSeen is the same for the pauses
 	// read, which lands off this loop the same way.
 	factsSeen  Facts
 	pausesSeen Pauses
-	frame      string
-	notice     string
-	pend       *pending
-	closed     bool
-	act        Kind // the kind of the write in flight or pending
+	// loadingSeen is what loading answered for the last frame.
+	loadingSeen bool
+	frame       string
+	notice      string
+	pend        *pending
+	closed      bool
+	act         Kind // the kind of the write in flight or pending
 }
 
 func newModel(ctx context.Context, o TUIOptions) *model {
@@ -245,14 +244,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.wait()
 	case renderMsg:
-		// A PR-state answer lands off the render loop; the tick is what turns
-		// it into the next frame, so a merged PR leaves the list within one
-		// redraw period of the answer. The run facts arrive the same way: a
-		// run that started between two scans gains its job and its launcher
-		// with no change to any row, so the map is part of what a frame says
-		// and so part of what makes one (watchStream, internal/cli).
-		if m.dirty || (m.o.PRState != nil && m.o.PRState.Version() != m.prSeen) ||
-			!maps.Equal(m.facts(), m.factsSeen) || !maps.Equal(m.pauses(), m.pausesSeen) {
+		// The run facts arrive off the render loop: a run that started between
+		// two scans gains its job and its launcher with no change to any row, so
+		// the map is part of what a frame says and so part of what makes one
+		// (watchStream, internal/cli).
+		if m.dirty || !maps.Equal(m.facts(), m.factsSeen) || !maps.Equal(m.pauses(), m.pausesSeen) || m.loading() != m.loadingSeen {
 			m.rebuild()
 		}
 		return m, m.tick()
@@ -340,24 +336,16 @@ func (m *model) rebuild() {
 		v = MergeOrchestrator(v, m.o.Project, m.o.Orchestrator())
 	}
 	m.pausesSeen = pauses
+	m.flow.SetCounts(RunningCount(v, m.o.Viewer.Names)) // K stops what the view hides too
 	if m.o.RepoKey != "" {
 		v = FilterRepo(v, m.o.RepoKey)
 	}
-	v = FilterRuns(v, m.o.RunFilter)
-	ready := ReadyRowsOf(v) // before the filter: a ready PR outlives --keep (design generic-tool §10.1)
-	// A pull request the operator's own gh reports merged or closed is not
-	// ready for review any more, whatever result.json said. The list is drawn
-	// from the cache as it is now; a lookup still running leaves the row
-	// listed (fail open) and the next tick redraws once it answers.
-	//
-	// The version is read BEFORE the filter, so it names the cache this frame
-	// was drawn from. An answer landing during the build is then a version the
-	// frame has not shown, and the next tick redraws it; reading it afterwards
-	// would treat that answer as already drawn — and since a merged answer is
-	// never re-asked and its URL is no longer busy, no later bump would come
-	// to correct it: the row would stay on screen for the life of the screen.
-	prVersion := m.o.PRState.Version()
-	ready = m.o.PRState.Filter(ready)
+	m.loadingSeen = m.loading()
+	scope := m.o.Viewer.Scope(v, true, m.loadingSeen)
+	runFilter := m.o.RunFilter
+	runFilter.Mine = m.o.Viewer.Mine()
+	v = FilterRuns(v, runFilter)
+	v.Orchestrator = v.Orchestrator.Mine(runFilter.Mine)
 	v, _ = m.filter.Apply(v, m.acks.Has)
 	v = DropEmptyFinishedBlocks(v)
 	m.view = v
@@ -371,13 +359,11 @@ func (m *model) rebuild() {
 	fr := Render(v, RenderOptions{
 		Width: m.w, Height: m.h, Project: m.o.Project, ASCII: m.o.ASCII, Color: !m.o.NoColor,
 		Selected: m.cur, Expanded: m.expanded, Scroll: m.scroll, Follow: m.follow, Help: m.help,
-		Footer: foot, Keys: m.o.Exec != nil, Repo: m.o.Repo, FilterAll: m.filter.All, Ready: ready,
-		PRNote: m.o.PRState.Note(),
+		Footer: foot, Keys: m.o.Exec != nil, Repo: m.o.Repo, FilterAll: m.filter.All, Scope: scope,
 	})
 	m.scroll, m.follow = fr.Scroll, false
 	m.frame = fr.String()
 	m.dirty = false
-	m.prSeen = prVersion
 }
 
 // dismissSelected dismisses the selected row (key x) when it names a finished
@@ -486,6 +472,8 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.space()
 		case "a":
 			m.filter.All = !m.filter.All
+		case "e":
+			m.toggleEveryone()
 		case "x":
 			m.dismissSelected()
 		case "K":
@@ -496,6 +484,20 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// toggleEveryone switches between the person's own work and everyone's. There is
+// nothing to switch when nobody knows who they are, or --launched-by chose.
+func (m *model) toggleEveryone() {
+	if m.o.Viewer.ByFlag || len(m.o.Viewer.Names) == 0 {
+		return
+	}
+	m.o.Viewer.Everyone = !m.o.Viewer.Everyone
+	if m.o.SetEveryone != nil {
+		m.o.SetEveryone(m.o.Viewer.Everyone)
+	}
+}
+
+func (m *model) loading() bool { return m.o.Loading != nil && m.o.Loading() }
 
 func (m *model) move(d int) {
 	if len(m.rows) == 0 {

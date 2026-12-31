@@ -129,10 +129,10 @@ func runUpdateSkills(cmd *cobra.Command, dir string, check, asJSON bool) error {
 	}
 	loc, ok := pluginwire.Locate(dir)
 	if !ok {
-		say("%s is not in a checkout (no .git above it), so there is no repository to install the plugin from.\n", pluginwire.Printable(dir))
 		if check {
-			return fail(updateSkillsOutput{}, fmt.Errorf("%s is not in a checkout", pluginwire.Printable(dir)))
+			return fail(updateSkillsOutput{}, fmt.Errorf("%s is not in a checkout, so nothing was compared: run it in one", pluginwire.Printable(dir)))
 		}
+		say("%s is not in a checkout, so nothing was installed: run it in one, or run `%s update` anywhere\n", pluginwire.Printable(dir), selfCommand())
 		return emit(updateSkillsOutput{})
 	}
 	report := pluginwire.Status(loc.Settings, Version, installedPlugins())

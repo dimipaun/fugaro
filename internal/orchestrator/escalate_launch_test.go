@@ -196,6 +196,9 @@ func TestTickR0OncePerHead(t *testing.T) {
 		"20261107-120000-c0de", "20261107-130000-c0de")
 	l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
 
+	if !orchestrator.LadderMayRun(h.state(), w) {
+		t.Error("LadderMayRun denies the run this cycle starts under a spent approval")
+	}
 	h.step()
 	if len(l.launched) != 1 {
 		t.Fatalf("the ladder launched %d runs for an item stalled at a head no rebase has seen", len(l.launched))
@@ -228,6 +231,33 @@ func TestTickR0OncePerHead(t *testing.T) {
 	}
 	if got := rungs(itemAt(t, h.state(), "wi-1").Escalation); len(got) != 2 || got[1] != string(escalation.R0) {
 		t.Fatalf("the ledger reads %v, and a second rebase is a second rung 0 transition", got)
+	}
+}
+
+// An item another queue holds is that queue's: no ladder run, no rung spent.
+func TestTickLadderNeedsTheItemsClaim(t *testing.T) {
+	now := o6Now()
+	oldQueue := &orchestrator.LaunchHeld{Err: orchestrator.ErrItemClaimed, CycleGoesOn: true}
+	for name, tc := range map[string]struct {
+		guard heldElsewhere
+		old   int
+	}{
+		"held by another":        {},
+		"still in the old one's": {guard: heldElsewhere{err: oldQueue}, old: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, its := spentOn(t, "wi-1", now, nil)
+			h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now, "20261107-120000-c0de")
+			l.reads["wi-1"] = reading(rigor.Pro, time.Hour, headA)
+			h.tick.Ladder.Launch = orchestrator.ClaimedLadder(tc.guard, h.state().AgentID, l)
+			rep := h.step()
+			if len(l.launched) != 0 || itemAt(t, h.state(), "wi-1").Escalation != nil {
+				t.Errorf("the ladder launched %d runs of an item it does not hold", len(l.launched))
+			}
+			if rep.Skipped != 1 || len(rep.OldQueue) != tc.old || rep.LadderErr != nil {
+				t.Errorf("skipped %d, old queue %v, error %v", rep.Skipped, rep.OldQueue, rep.LadderErr)
+			}
+		})
 	}
 }
 

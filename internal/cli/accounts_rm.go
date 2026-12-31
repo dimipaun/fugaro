@@ -525,6 +525,8 @@ func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc, after *l
 	switch {
 	case err != nil:
 		return nil, unwrittenErr(err)
+	case doc.Refused != nil:
+		return nil, unwrittenErr(doc.Refused)
 	case doc.Conflict != nil:
 		return nil, userErr("nothing was written: %v, with fugaro update", doc.Conflict)
 	}

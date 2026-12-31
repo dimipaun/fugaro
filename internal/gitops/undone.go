@@ -464,8 +464,8 @@ func (r *Repo) RemovedOn(ctx context.Context, tip, start, head string) (map[stri
 // PartlyLost lists the changes of which a rewrite of the branch lost a part and
 // kept the commit's name, as taking the base's side of one conflict does.
 // carried has each commit's names in head. A part is lost where it was in place
-// in start, the file still has its place, and neither the base nor any of the
-// carried commits brought anything there.
+// in start, the file still has its place, and none of the carried commits
+// changed anything there. The base is not read: its side taken is a loss.
 func (r *Repo) PartlyLost(ctx context.Context, carried map[string][]string, start, head string) ([]UndoneChange, error) {
 	var commits, names []string
 	for _, c := range slices.Sorted(maps.Keys(carried)) {

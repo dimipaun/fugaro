@@ -552,13 +552,17 @@ func (c *cycle) stopped(x *wait, w WorkItem, why error) {
 	case OverCap(c.state):
 		x.HeldBy = "the size cap of its node"
 	case c.tick.Caps.notMine(w) != "":
-		x.HeldBy = "its approver: only a daemon of " + c.tick.Caps.notMine(w) + " starts it"
+		x.HeldBy = HeldByApprover + c.tick.Caps.notMine(w) + " starts it"
 	default:
 		x.HeldBy = c.heldBy(w.Repo, why)
 		var held *LaunchHeld
 		x.asks = errors.As(why, &held) && held.AskPerson
 	}
 }
+
+// HeldByApprover starts the HeldBy of an item another person approved; their
+// name and " starts it" follow. A reader tells such an item by it.
+const HeldByApprover = "its approver: only a daemon of "
 
 // runs is waits for an attempt whose run started. Its clock is the end of the
 // run's own limit.

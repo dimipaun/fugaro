@@ -57,15 +57,16 @@ type PlanApproveItem struct {
 
 // applyPlanApprove approves the items the op lists, at the digests it carries.
 //
-// Four things leave an item unapproved, and none of them fails the patch: the
+// Five things leave an item unapproved, and none of them fails the patch: the
 // node may no longer carry it, it may not be an item of the node the op names,
-// it may already be finished, or its spec may have moved since the person read
+// it may already be finished or running (Approvable), or its spec may have moved since the person read
 // it. That one is recorded as one fact naming the item, so that a person who
 // approved a plan whose re-import changed a task learns which task did not go
 // rather than finding out when it never launches (the shape D2740 gives the
 // same situation). The others are silent: an id the node does not carry is not
 // a question about the item, an item of another node is one this op was never
-// about, and a finished item needs no approval and has nothing left to do.
+// about, a finished item needs no approval and has nothing left to do, and the
+// caller names the running ones, which it reads off the state it sent.
 //
 // The op is all-or-nothing in the one direction that matters: nothing here
 // refuses the patch, so one item that cannot be approved cannot hold up the
@@ -108,6 +109,9 @@ func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
 		}
 		if SpecDigest(*w) != item.Digest {
 			recordPlanApproveSkip(s, item.ID, a.Class)
+			continue
+		}
+		if Approvable(*w) != nil {
 			continue
 		}
 		w.Approved = &Approval{By: by, At: at, SpecDigest: item.Digest, Attempts: ApprovalAttempts}

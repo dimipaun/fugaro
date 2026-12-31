@@ -23,7 +23,7 @@ func TestWatchShowsAnArtifactRunsOutcome(t *testing.T) {
 
 	// The plain table, end to end: RenderPlain writes the row.
 	var b strings.Builder
-	if err := RenderPlain(&b, "acme/app", View{Repos: []RepoBlock{{Slug: "acme/app", Finished: []RunRow{run}}}}, nil, PlainOptions{ASCII: true}); err != nil {
+	if err := RenderPlain(&b, "acme/app", View{Repos: []RepoBlock{{Slug: "acme/app", Finished: []RunRow{run}}}}, PlainOptions{ASCII: true}); err != nil {
 		t.Fatal(err)
 	}
 	text := b.String()

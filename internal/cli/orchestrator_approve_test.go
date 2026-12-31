@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 func TestApproveCommand(t *testing.T) {
@@ -58,10 +60,14 @@ func TestApproveCommand(t *testing.T) {
 	}
 
 	out := run("approve", "add-endpoint", "add-client", "add-client")
-	for _, want := range []string{"approved add-endpoint: Add the endpoint\n", "acme/repo, queued, waits for add-endpoint\n", "five"} {
+	for _, want := range []string{"approved add-endpoint: Add the endpoint\n", "acme/repo, queued\n", "five", "\nadd-client waits for add-endpoint\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the approval does not say %q:\n%s", want, out)
 		}
+	}
+	if !strings.Contains(out, "only the start of the brief: fugaro orchestrator approve add-client --dry-run prints it all\n") ||
+		strings.Contains(out, "approve add-endpoint --dry-run") {
+		t.Errorf("the cut brief, and only it, does not say where the rest is:\n%s", out)
 	}
 	if strings.Contains(out, "six") {
 		t.Errorf("the approval prints more than the brief's start:\n%s", out)
@@ -221,5 +227,309 @@ func TestApproveLineKeepsTheProjectItWasPrintedFor(t *testing.T) {
 	}
 	if !approved(birch, birchNode) || approved(aurora, auroraNode) {
 		t.Errorf("approved in birch: %v, in aurora: %v", approved(birch, birchNode), approved(aurora, auroraNode))
+	}
+}
+
+// An approval a retry spent still covers the ladder's runs, so unapprove says
+// what stops them, and only while one may start.
+func TestUnapproveNamesWhatStopsASpentApproval(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	planPath, err := orchestrator.PathPlan(orchestratorTestID, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := orchestratorTestNow.Add(-2 * time.Hour)
+	spent := shardItem("wi-1", "Spent", "small")
+	spent.Phase, spent.RunID, spent.Attempts, spent.SpentApprovalAt = orchestrator.PhaseFailed, "20261107-100000-bbbb", 2, &at
+	never := shardItem("wi-2", "Never approved", "small")
+	seed := func(path string, held bool) {
+		s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID,
+			Role: orchestrator.RoleOrchestrator, WorkItems: []orchestrator.WorkItem{spent, never}}
+		for n, run := range []string{"20261107-090000-aaaa", "20261107-100000-bbbb"} {
+			s.Intents = append(s.Intents, orchestrator.Intent{ID: orchestrator.IntentID("wi-1", n+1), RunID: run,
+				SpecDigest: orchestrator.SpecDigest(spent), ApprovalAt: at, At: at.Add(time.Minute), Outcome: orchestrator.OutcomeFailed})
+		}
+		if held {
+			s.Facts = map[string]orchestrator.Fact{orchestrator.HoldFactKey("wi-1"): {Value: "held", By: orchestrator.Person}}
+		}
+		raw, err := orchestrator.EncodeState(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.db.Set(path, json.RawMessage(raw))
+	}
+	for _, c := range []struct {
+		name string
+		held bool
+		args []string
+		want string
+	}{
+		{"spent", false, []string{"wi-1"}, "a run may still start under it: patch it with `hold: true`"},
+		{"spent in a plan, where no hold lands", false, []string{"wi-1", "--plan", "demo"}, "patch it with `work_item_cancel`"},
+		{"held", true, []string{"wi-1"}, "has no approval to take back"},
+		{"never approved", false, []string{"wi-2"}, "has no approval to take back"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			seed(orchestratorPath(t, orchestrator.StateNode), c.held)
+			seed(planPath, c.held)
+			_, _, err := runOrchestrator(t, "", append([]string{"orchestrator", "unapprove"}, c.args...)...)
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "nothing was written") {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// "waits for" is the daemon's rule: a cancelled dependency, an upstream in
+// review and a finished item of another node or orchestrator hold nothing.
+func TestApproveWaitsForWhatTheDaemonWaitsFor(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	in := func(id string, phase orchestrator.Phase) orchestrator.WorkItem {
+		w := shardItem(id, id, "small")
+		w.Phase = phase
+		return w
+	}
+	waiting := in("waiting", orchestrator.PhaseQueued)
+	waiting.DependsOn = []string{"dropped", "open", "beta/far-done", "beta/far-open", orchestratorTestID + "/t1"}
+	waiting.PublicationsFrom = []string{"lib:npm"}
+	seedOrchestratorShard(t, f, orchestratorPath(t, orchestrator.StateNode),
+		in("dropped", orchestrator.PhaseCancelled), in("open", orchestrator.PhaseBlocked), in("lib", orchestrator.PhaseReview), waiting)
+	planPath, err := orchestrator.PathPlan(orchestratorTestID, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	planned := in("t2", orchestrator.PhaseQueued)
+	planned.DependsOn = []string{orchestratorTestID + "/dropped", "beta/far-open"}
+	seedOrchestratorShard(t, f, planPath, in("t1", orchestrator.PhaseDone), planned)
+	far, err := orchestrator.PathState("beta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := orchestrator.EncodeState(orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: "beta",
+		Role: orchestrator.RoleOrchestrator, WorkItems: []orchestrator.WorkItem{in("far-done", orchestrator.PhaseDone), in("far-open", orchestrator.PhaseQueued)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(far, json.RawMessage(raw))
+
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "waits for open, beta/far-open\n"},
+		{[]string{"--dry-run", "waiting"}, "waits for open, beta/far-open\n"},
+		{[]string{"waiting"}, "waits for open, beta/far-open\n"},
+		{[]string{"--plan", "demo"}, "waits for beta/far-open\n"},
+		{[]string{"t2", "--plan", "demo"}, "waits for beta/far-open\n"},
+	} {
+		out, _, err := runOrchestrator(t, "", append([]string{"orchestrator", "approve"}, c.args...)...)
+		if err != nil || !strings.Contains(out, c.want) {
+			t.Errorf("approve %v: %v, want %q in\n%s", c.args, err, c.want, out)
+		}
+	}
+}
+
+func TestApproveRefusalListsTheNodeItWasGiven(t *testing.T) {
+	newOrchestratorFixture(t)
+	asPerson(t)
+	for _, args := range [][]string{{"--plan", "demo"}, {"--backlog"}, {"--name", "night"}} {
+		_, _, err := runOrchestrator(t, "", append([]string{"orchestrator", "approve", "nope"}, args...)...)
+		if want := "`fugaro orchestrator approve " + strings.Join(args, " ") + "`"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want %s", err, want)
+		}
+	}
+}
+
+func TestApproveDryRunJSONCarriesTheIssue(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	const body = "it fails\nevery third run"
+	issueItemSeed(t, f, "issue-1", "github:acme/repo#12", issueBodySHA256(body))
+	testutil.FakeCommand(t, "gh", issueGHReply(t, "the flaky test", body))
+	out, _, err := runOrchestrator(t, "", "orchestrator", "approve", "issue-1", "--backlog", "--dry-run", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	orchestratorDocMatchesSchema(t, out)
+	var doc orchestratorApprovalsDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Items) != 1 || doc.Items[0].Issue == nil || *doc.Items[0].Issue != (issueReadDoc{Title: "the flaky test", Body: body}) {
+		t.Fatalf("the document is\n%s", out)
+	}
+}
+
+// health and watch name the queue they read in the line they print.
+func TestHealthAndWatchPrintTheApproveCommandOfTheirQueue(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	seedOrchestratorState(t, f, workItemUpsert("mine", "Mine"))
+	night := orchestratorTestProject + "~night"
+	path, err := orchestrator.PathState(night)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := orchestrator.EncodeState(orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: night,
+		Role: orchestrator.RoleOrchestrator, WorkItems: []orchestrator.WorkItem{shardItem("late", "Late", "small")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(path, json.RawMessage(raw))
+	config := os.Getenv("FUGARO_CONFIG")
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"orchestrator", "health", "--config", config}, "waiting for approval: fugaro orchestrator approve --config "},
+		{[]string{"watch", "--once", "--plain", "--config", config}, "waiting for approval: fugaro orchestrator approve --config "},
+		{[]string{"orchestrator", "health", "--name", "night"}, "waiting for approval: fugaro orchestrator approve --name night\n"},
+		{[]string{"orchestrator", "health"}, "waiting for approval: fugaro orchestrator approve\n"},
+	} {
+		out, _, err := execute(t, c.args...)
+		if err != nil || !strings.Contains(out, c.want) {
+			t.Errorf("%v: %v, want %q in\n%s", c.args, err, c.want, out)
+		}
+	}
+}
+
+// seedRunning is a queue of three: wi-1 running, wi-2 queued and wi-3 failed.
+func seedRunning(t *testing.T, f *budgetFixture) {
+	t.Helper()
+	s, err := orchestrator.DecodeState([]byte(strings.Replace(
+		residentNode(t, orchestratorTestNow, [2]string{"wi-1", residentLaunchRun}), `"agent_id":"aurora"`, `"agent_id":"`+orchestratorTestID+`"`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := shardItem("wi-3", "Failed", "small")
+	failed.Phase = orchestrator.PhaseFailed
+	s.WorkItems = append(s.WorkItems, shardItem("wi-2", "Queued", "small"), failed)
+	raw, err := orchestrator.EncodeState(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(orchestratorPath(t, orchestrator.StateNode), json.RawMessage(raw))
+}
+
+// An approval would give a running item a fresh allowance, so it is refused,
+// with every item named beside it; a failed item still takes one.
+func TestApproveRefusesARunningItem(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	seedRunning(t, f)
+	before := storedOrchestratorState(t, f)
+
+	for _, args := range [][]string{{"wi-1"}, {"wi-2", "wi-1", "wi-3"}, {"--dry-run", "wi-1"}, {"--dry-run", "--json", "wi-2", "wi-1"}} {
+		out, _, err := runOrchestrator(t, "", append([]string{"orchestrator", "approve"}, args...)...)
+		if err == nil || !strings.Contains(err.Error(), "wi-1 is already running: approve it again if it fails: nothing was written") || out != "" {
+			t.Errorf("approve %v: err %v, printed %q", args, err, out)
+		}
+	}
+	if after := storedOrchestratorState(t, f); !reflect.DeepEqual(before, after) {
+		t.Errorf("a refusal changed the queue:\n%+v\nwas\n%+v", after, before)
+	}
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "approve"); err != nil || strings.Contains(out, "wi-1") || !strings.Contains(out, "2 items wait") {
+		t.Errorf("the list: %v\n%s", err, out)
+	}
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "approve", "wi-3"); err != nil {
+		t.Fatalf("a failed item: %v\n%s", err, out)
+	}
+	if w, _ := storedOrchestratorState(t, f).Item("wi-3"); w.Approved == nil {
+		t.Error("the failed item was not approved")
+	}
+}
+
+// An item that starts between the command's read and its write is not approved.
+func TestApproveRefusesAnItemThatStartsMeanwhile(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	running := strings.Replace(residentNode(t, orchestratorTestNow, [2]string{"wi-1", residentLaunchRun}),
+		`"agent_id":"aurora"`, `"agent_id":"`+orchestratorTestID+`"`, 1)
+	node := orchestratorPath(t, orchestrator.StateNode)
+	seedOrchestratorShard(t, f, node, shardItem("wi-1", "Queued", "small"))
+	read, answer := f.db.HoldNext(node)
+	write, land := f.db.HoldNext(node)
+	go func() {
+		<-read
+		answer()
+		<-write
+		f.db.Set(node, json.RawMessage(running))
+		land()
+	}()
+	_, _, err := runOrchestrator(t, "", "orchestrator", "approve", "wi-1")
+	if err == nil || !strings.Contains(err.Error(), "nothing was written") {
+		t.Fatalf("err = %v", err)
+	}
+	if w, _ := storedOrchestratorState(t, f).Item("wi-1"); w.Phase != orchestrator.PhaseRunning || w.Approved == nil || w.Approved.By != "owner" {
+		t.Errorf("the run's own approval was replaced: %+v", w)
+	}
+}
+
+// patch refuses the same approval with every op beside it, and still lands a
+// hold on the running item.
+func TestPatchRefusesToApproveARunningItem(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	seedRunning(t, f)
+	before := storedOrchestratorState(t, f)
+	running, _ := before.Item("wi-1")
+	send := func(op ...orchestrator.Op) error {
+		_, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", patchFile(t, patchDoc(t, before.Rev, op...)))
+		return err
+	}
+	hold := true
+	held := orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{ID: "wi-1", Hold: &hold}}
+	err := send(held, orchestrator.Op{Op: orchestrator.OpWorkItemApprove,
+		Approve: &orchestrator.ApproveOp{ID: "wi-1", SpecDigest: orchestrator.SpecDigest(running)}})
+	if err == nil || !strings.Contains(err.Error(), "wi-1 is already running") || !strings.Contains(err.Error(), "nothing was written") {
+		t.Fatalf("err = %v", err)
+	}
+	if after := storedOrchestratorState(t, f); !reflect.DeepEqual(before, after) {
+		t.Fatalf("a refused patch changed the queue:\n%+v", after)
+	}
+	if err := send(held); err != nil {
+		t.Fatalf("a hold on a running item: %v", err)
+	}
+	after := storedOrchestratorState(t, f)
+	if w, _ := after.Item("wi-1"); !after.Holds("wi-1") || !reflect.DeepEqual(w, running) {
+		t.Errorf("held %v, item %+v", after.Holds("wi-1"), w)
+	}
+}
+
+// A plan approval lands on the rest of the plan and says which item it left.
+func TestPatchPlanApprovalNamesTheRunningItemItSkips(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	planPath, err := orchestrator.PathPlan(orchestratorTestID, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	going, waiting := shardItem("t1", "Going", "small"), shardItem("t2", "Waiting", "small")
+	going.Phase, going.RunID = orchestrator.PhaseRunning, residentLaunchRun
+	going.Spec, waiting.Spec = "demo", "demo"
+	seedOrchestratorShard(t, f, planPath, going, waiting)
+	load := func() orchestrator.State {
+		raw, err := json.Marshal(f.db.Value(planPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := orchestrator.DecodeState(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := load()
+	_, stderr, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", patchFile(t, patchDoc(t, s.Rev, planApprove(t, s, "demo", "t1", "t2"))))
+	if err != nil || !strings.Contains(stderr, "Warning: already running, so not approved: t1\n") {
+		t.Fatalf("err %v, stderr %q", err, stderr)
+	}
+	s = load()
+	t1, _ := s.Item("t1")
+	t2, _ := s.Item("t2")
+	if t1.Approved != nil || t2.Approved == nil {
+		t.Errorf("t1 carries %+v, t2 %+v", t1.Approved, t2.Approved)
 	}
 }

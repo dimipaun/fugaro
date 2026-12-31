@@ -335,7 +335,7 @@ type orchestratorDaemon struct {
 	launched *launchInFlight
 	// breakers hold the calls of a dependency that is failing.
 	breakers *orchestrator.Breakers
-	// briefsSwept is when this daemon last cleaned the stored briefs up.
+	// briefsSwept is when this daemon last asked for the stored briefs' cleanup.
 	briefsSwept time.Time
 	// desktop notifies a Mac's user of what needs them.
 	desktop *orchestrator.DesktopSink
@@ -1375,12 +1375,7 @@ func (d *orchestratorDaemon) caps(ctx context.Context) (orchestrator.Caps, error
 // launched by hand records the local config's or git's, a patch the Google
 // login's. It is never nil, so a daemon that can read neither starts nothing.
 func (d *orchestratorDaemon) approvers(ctx context.Context) []string {
-	names := []string{}
-	for _, who := range []func(context.Context) (string, error){d.lc.Me, func(ctx context.Context) (string, error) { return queuePerson(ctx, d.lc) }} {
-		if me, err := who(ctx); err == nil && !slices.Contains(names, me) {
-			names = append(names, me)
-		}
-	}
+	names := localNames(ctx, d.lc)
 	if d.login == "" {
 		// Asked again each cycle until it answers: one failed read must not
 		// fence off the person's own work for the daemon's life.

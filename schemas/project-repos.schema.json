@@ -129,6 +129,12 @@
       "items": { "type": "string", "pattern": "\\S" },
       "description": "Commands that must all exit 0 in the job before a coding run's first agent stage, in every repository the layer applies to; a workflow's commands.preflight adds to the list. See docs/repo-settings.md."
     },
+    "env": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/template/properties/secrets/items/properties/env" },
+      "additionalProperties": { "type": ["string", "number", "boolean"] },
+      "description": "Plain settings by variable name: a template's wins over the project's, and a secret of the same name wins over both. A value holds no login. See docs/repo-settings.md."
+    },
     "claude_models": {
       "type": "object",
       "description": "Explicit Claude model IDs a route the installation config defines also serves (docs/mixed-credentials/spec.md §4, docs/repo-settings.md §6): provider name -> one explicit \"anthropic/<id>\" per entry, never a pattern and never a class. A name the installation config does not define, an empty list, or an entry overlapping another route's pattern is refused by `fugaro validate` and `fugaro config publish`, the surfaces that hold the installation's whole route table. A run does not refuse it: a claim naming a route the job's own table does not carry (a repository the provider's allow_data_to does not list has no such route in its job) is dropped, so the claim enables nothing and a pin on that ID is refused as a model no provider serves, before any call. Each entry is a route's own model entry once merged, so it is judged by the route-entry rule too: at most 100 characters (config.CheckModelPattern), the same bound the gateway's routes apply.",
@@ -533,6 +539,7 @@
             "then": { "properties": { "secrets": { "items": { "properties": { "file": { "not": { "const": true } } } } } } }
           }
         },
+        "env": { "$ref": "#/properties/env" },
         "secrets": {
           "type": "array",
           "items": {

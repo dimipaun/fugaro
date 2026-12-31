@@ -77,6 +77,7 @@ As of 2026-12-30 (US Eastern), after release 0.52.0: read from `main` at `9fc4bc
 | orchestrator-graph-estimates | 39/39 | the owner's confirmation of the decisions amended after review (O4) |
 | outer-loop-escalation | not counted | owner Checks 540 and 541, after `fugaro update` on 0.52.0; 542 passed 2026-12-27 |
 | periodic-reviews | 16/17 | owner-run R5 (Checks 136, 341, 342 and 343 passed) |
+| plain-env | 4/4 | owner-run Check 1860, after 0.54.0 and `fugaro update`; docs/superpowers/specs/2026-12-30-plain-env-design.md |
 | pool-management | 12/12 | owner-run Check 1740, after `fugaro update` on 0.50.0; D5120–D5136 answered; docs/pool-management |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | pr-title-pattern | 4/4 | owner-run Check 1580, after 0.47.0 and `fugaro update`; docs/pr-title-pattern |
@@ -103,6 +104,7 @@ As of 2026-12-30 (US Eastern), after release 0.52.0: read from `main` at `9fc4bc
 | test-shards | 14/14 | owner-run Check 1130 (its script merged, #5559); a workflow's `test` may be a list of named shards in `fugaro.yaml` version 2, never narrowing the final verify; D3970–D3981; docs/test-shards |
 | update-after-0-39-0 | 15/15 | owner Check 1141 and the image rehearsal, still owed (Check 1141: a Bitbucket catalog entry over 100 context entries; Check 1140 passed 2026-12-12 on 0.39.2, run bb47 opened PR #8 on dimipaun/fugarosandbox); 0.39.1 and 0.39.2 released 2026-12-12 with P4 and R1 added; D4000 to D4008 answered; issues #5282 to #5284 closed |
 | update-base-branch | 2/2 | owner decision U2: an entry 0.41.2 already rewrote is restored by hand, or `update` repairs it; docs/update-base-branch |
+| update-early-builds | 3/3 | time the first real `fugaro update` that rebuilds an image, after the release that ships it, and record it on #7542; docs/update-early-builds |
 | update-overhaul | 20/20 | owner Check 960 (NU4 waits on it; no script exists; the 2026-12-08 reading did not reproduce the service redeploy, one machine only); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
 | update-reliability | 26/26 | owner-run Check 1560 (1561 waived 2026-12-27), after 0.47.0 and `fugaro update`; docs/update-reliability |
 | upstream-handoff | 14/14 | owner-run Checks 1570 to 1572, after 0.47.0 and `fugaro update`; docs/upstream-handoff |

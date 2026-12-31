@@ -584,16 +584,16 @@ func TestRunOutsideACheckoutEmbedsTheInstallationLayer(t *testing.T) {
 // every config.ExecutableKeys entry is either one of this launch's run-time
 // keys (layerAnnounceKeys, printed by announceTemplateCommands) or an
 // image-time one (workflows.*.image.*, which runs later in Cloud Build, not
-// as part of this launch; see layerAnnounceKeys' own comment). A key that is
-// neither falls silently out of the launch-time announcement.
+// as part of this launch; see layerAnnounceKeys' own comment), or env, which is
+// no command. A key that is neither falls silently out of the launch-time announcement.
 func TestLayerAnnounceKeysCoversEveryExecutableKey(t *testing.T) {
 	for _, key := range config.ExecutableKeys {
 		bare := strings.TrimPrefix(key, "workflows.*.")
-		if strings.HasPrefix(bare, "image.") {
+		if strings.HasPrefix(bare, "image.") || bare == "env" {
 			continue
 		}
 		if !slices.Contains(layerAnnounceKeys, bare) {
-			t.Errorf("config.ExecutableKeys has %q, which is neither in layerAnnounceKeys nor image-time: classify it", key)
+			t.Errorf("config.ExecutableKeys has %q, which is neither in layerAnnounceKeys nor exempt: classify it", key)
 		}
 	}
 }

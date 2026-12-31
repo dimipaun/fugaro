@@ -137,7 +137,7 @@ func TestWatchShowsClaimedRunAsQueued(t *testing.T) {
 		t.Fatalf("row = %+v", row)
 	}
 
-	plain, _, err := execute(t, "watch", "--once", "--plain")
+	plain, _, err := execute(t, "watch", "--once", "--plain", "--everyone")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -647,7 +647,7 @@ func TestWatchQueuedTaskFieldsSanitised(t *testing.T) {
 			t.Fatalf("an escape sequence leaked into the JSON: %+v", r)
 		}
 	}
-	plain, _, err := execute(t, "watch", "--once", "--plain")
+	plain, _, err := execute(t, "watch", "--once", "--plain", "--everyone")
 	if err != nil {
 		t.Fatal(err)
 	}

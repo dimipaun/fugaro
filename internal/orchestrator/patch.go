@@ -786,6 +786,22 @@ func appendEscalation(w *WorkItem, next Escalation) error {
 	return nil
 }
 
+// ItemRunningError refuses an approval of an item a run is going for: it would
+// give that run's item a fresh allowance of attempts.
+type ItemRunningError struct{ ID string }
+
+func (e *ItemRunningError) Error() string {
+	return safetext.OneLine(e.ID) + " is already running: approve it again if it fails"
+}
+
+// Approvable refuses an item no approval may land on now.
+func Approvable(w WorkItem) error {
+	if w.Phase == PhaseRunning {
+		return &ItemRunningError{ID: w.ID}
+	}
+	return nil
+}
+
 // applyApprove is the go for an item: a person's, and a session's acting for
 // one (D1225 as amended 2026-11-29). The op carries the digest the approver
 // was shown and it must be the item's digest now: the approval binds the spec
@@ -801,6 +817,9 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	i, ok := s.indexOf(op.ID)
 	if !ok {
 		return fmt.Errorf("%w: no work item %q", ErrNotFound, safetext.OneLine(op.ID))
+	}
+	if err := Approvable(s.WorkItems[i]); err != nil {
+		return err
 	}
 	if got := SpecDigest(s.WorkItems[i]); got != op.SpecDigest {
 		return fmt.Errorf("%w: the item's spec digest is %s and the approval carries %s: read the item again and approve what it says now", ErrDigestMismatch, got, op.SpecDigest)

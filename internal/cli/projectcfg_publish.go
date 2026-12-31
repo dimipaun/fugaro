@@ -84,6 +84,9 @@ type projectPublishResult struct {
 	// Conflict is the conflict a dry run met: the write it is due would be
 	// refused.
 	Conflict error
+	// Refused is the address a dry run met that the publish refuses, whether or
+	// not a write is due: only Pending says that one is.
+	Refused error
 	// Merged is the document the bucket holds, or would hold, after the publish.
 	Merged []byte
 	// Published is the document the bucket held when it was read, nil with none.
@@ -283,12 +286,16 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		}
 		same = len(changes) == 0
 	}
+	refused := checkRecordedAddress(ctx, lc, merged, a, warn, rollbackFix(ctx, b, lc.ProjectConfigGeneration, gen))
+	if refused != nil {
+		refused = fmt.Errorf("nothing was published: %w", refused)
+	}
 	if o.DryRun {
-		res.Pending = !same
+		res.Pending, res.Refused = !same, refused
 		return res, gen, false, nil
 	}
-	if err := checkRecordedAddress(ctx, lc, merged, a, warn); err != nil {
-		return res, gen, false, fmt.Errorf("nothing was published: %w", err)
+	if refused != nil {
+		return res, gen, false, refused
 	}
 	if same {
 		res.Generation = gen

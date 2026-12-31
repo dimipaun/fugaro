@@ -1354,6 +1354,9 @@
         "layer.defaults.rigor.repos": {
           "default": "unset = none"
         },
+        "layer.env": {
+          "default": "unset = none"
+        },
         "layer.gcp_project": {
           "default": "unset = the installation's GCP project"
         },
@@ -1487,6 +1490,9 @@
           "default": "unset = none"
         },
         "layer.templates.*.description": {
+          "default": "unset = none"
+        },
+        "layer.templates.*.env": {
           "default": "unset = none"
         },
         "layer.templates.*.image.apt": {
@@ -2101,6 +2107,9 @@
           "default": "unset = none"
         },
         "workflows.*.dockerfile": {
+          "default": "unset = none"
+        },
+        "workflows.*.env": {
           "default": "unset = none"
         },
         "workflows.*.image.apt": {

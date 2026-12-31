@@ -37,8 +37,9 @@ package cli
 // than none, and the failure it would block on is this machine's rather than
 // the task's. --allow-duplicate launches anyway, for the second attempt that
 // is deliberate (the redundant attempts the parallelism skill plans). And a
-// launch that names no plan task is not checked at all: with no task to
-// duplicate there is nothing to find.
+// launch that names no plan task is matched by its text alone, against the runs
+// still going (textDuplicate, #7531): with no task id, a run that ended says
+// nothing about whether launching the same text again is a mistake.
 
 import (
 	"context"
@@ -223,37 +224,90 @@ func (d duplicateOf) refusal(planTask, repo string) string {
 	return fmt.Sprintf("%s, so this launch would be its second run: nothing was launched. %s.", d.what(planTask, repo), ways)
 }
 
-// planTaskDuplicate is the guard itself, called by every launch shape that
+// refuseDuplicate is the guard itself, called by every launch shape that
 // starts a new task (a plain launch and a best-of-N batch): it refuses
 // o.planTask while the task is already being worked on, unless
 // --allow-duplicate says the second attempt is deliberate, and it launches as
 // today whenever it cannot find out. slug is the repository's name in the runs
-// bucket, which is all the read below is made over; repo is the caller's own
-// <owner/name> for it, which is what the refusal names, since no command it
-// prints takes the slug. runID is the run this launch is about (spec.RunID),
-// left out of the read so that a repeated --run-id reports its own launch
-// instead of being refused as its own duplicate; it is "" for a batch, whose
-// attempts are minted after this call.
+// bucket, which is all the read below is made over; next is the task this
+// launch would store. Its Repo is what the refusal names, since no command it
+// prints takes the slug, and its RunID is left out of the read so that a
+// repeated --run-id reports its own launch instead of being refused as its own
+// duplicate; it is "" for a batch, whose attempts are minted after this call.
 //
 // A --pr follow-up, a --retry and a --continues launch never reach it: they
 // are the ways out of the refusal, and each continues a run that already
 // exists rather than starting a second one.
-func planTaskDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug, repo, runID string, warn io.Writer) error {
-	if o.planTask == "" {
-		return nil
-	}
+func refuseDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug string, next *task.Spec, warn io.Writer) error {
 	if warn == nil {
 		warn = io.Discard
 	}
-	d, found := findPlanTaskDuplicate(ctx, env, o, slug, runID, warn)
+	if o.planTask == "" {
+		return textDuplicate(ctx, env, o, slug, next, warn)
+	}
+	d, found := findPlanTaskDuplicate(ctx, env, o, slug, next.RunID, warn)
 	if !found {
 		return nil
 	}
 	if o.allowDuplicate {
-		fmt.Fprintf(warn, "note: --allow-duplicate: %s; launching a second run of it\n", d.what(oneLine(o.planTask), repo))
+		fmt.Fprintf(warn, "note: --allow-duplicate: %s; launching a second run of it\n", d.what(oneLine(o.planTask), next.Repo))
 		return nil
 	}
-	return userErr("%s", d.refusal(oneLine(o.planTask), repo))
+	return userErr("%s", d.refusal(oneLine(o.planTask), next.Repo))
+}
+
+// textDuplicate refuses a launch with no plan task while a run still going has
+// the same repository, ref, workflow, recipe and task text: the same brief on
+// another branch is a backport, and on another workflow or recipe it is other
+// work. A launch that left the recipe to the runner matches only another that
+// did. The window is a run's longest
+// life, not findPlanTaskDuplicate's 90 days: a run that ended never matches.
+func textDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug string, next *task.Spec, warn io.Writer) error {
+	now := time.Now()
+	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-runInFlightWindow), warn: warn, noCache: true}, now)
+	if err != nil {
+		fmt.Fprintf(warn, "fugaro: warning: could not check whether this task is already running, so launching anyway: %s\n", oneLine(strings.TrimSpace(err.Error())))
+		return nil
+	}
+	pauses := pauseFactsFor(ctx, env, func(format string, a ...any) { fmt.Fprintf(warn, format, a...) })
+	var newest *runview.Row
+	for i, r := range rows {
+		if r.RunID == next.RunID || newest != nil && !r.Created.After(newest.Created) {
+			continue
+		}
+		if _, paused := pauseInFlight(r, resumers, pauses); !paused && !liveStatus(r.Status) {
+			continue
+		}
+		// A task that cannot be read is no evidence of a duplicate.
+		spec, err := runstore.Open(env.bucket.Bucket, slug, r.RunID).ReadTask(ctx)
+		if err != nil || abShadow(spec) || spec.Ref != next.Ref || spec.Workflow != next.Workflow ||
+			recipeName(spec) != recipeName(next) || spec.Task != next.Task {
+			continue
+		}
+		newest = &rows[i]
+	}
+	if newest == nil {
+		return nil
+	}
+	what := fmt.Sprintf("run %s, started %s ago, is already doing this task", task.ShortRun(oneLine(newest.Run)), humanAge(max(0, now.Sub(newest.Created))))
+	if o.allowDuplicate {
+		fmt.Fprintf(warn, "note: --allow-duplicate: %s; launching it again\n", what)
+		return nil
+	}
+	return userErr("%s; to launch it again: --allow-duplicate", what)
+}
+
+// abShadow reports whether a task is an A/B pair's challenger: it never opens a
+// pull request, so it does not hold the task its champion does.
+func abShadow(spec *task.Spec) bool {
+	return spec.AB != nil && spec.AB.Arm == task.ABArmChallenger
+}
+
+func recipeName(spec *task.Spec) string {
+	if spec.Recipe == nil {
+		return ""
+	}
+	return spec.Recipe.Name
 }
 
 // findPlanTaskDuplicate reads the plan task's own runs and answers what holds
@@ -302,6 +356,9 @@ func findPlanTaskDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, sl
 		// second launch of the task was admitted between the pause and its
 		// resume.
 		if f, paused := pauseInFlight(r, resumers, pauses); liveStatus(r.Status) || paused {
+			if spec, err := runstore.Open(env.bucket.Bucket, slug, r.RunID).ReadTask(ctx); err == nil && abShadow(spec) {
+				continue
+			}
 			// The newest one is named, so a task whose runs piled up is
 			// answered with the run a reader would look at.
 			if found.live == "" || r.Created.After(newest) {

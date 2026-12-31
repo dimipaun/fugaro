@@ -637,7 +637,7 @@ func holdFrames(t *testing.T, s *State, now time.Time) (plain, screen, doc strin
 	t.Helper()
 	v := Build(s, now, Config{})
 	var b strings.Builder
-	if err := RenderPlain(&b, "aurora", v, nil, PlainOptions{ASCII: true}); err != nil {
+	if err := RenderPlain(&b, "aurora", v, PlainOptions{ASCII: true}); err != nil {
 		t.Fatal(err)
 	}
 	js, err := json.Marshal(BuildJSON("aurora", v))

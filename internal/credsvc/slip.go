@@ -527,7 +527,7 @@ func (s *Server) slipGrant(ctx context.Context, w http.ResponseWriter, r *http.R
 			s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, personalPoolStoreUnread)
 			return
 		case !found:
-			s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorNoPool, noPoolLine)
+			s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorNoPool, NoPoolLine)
 			return
 		}
 	}
@@ -1154,7 +1154,8 @@ func (s *Server) grantPersonalPool(ctx context.Context, shared *projectpolicy.Po
 	return nil
 }
 
-const noPoolLine = "you have no pool: add your token with fugaro accounts add, or check fugaro accounts pool ls and designate one"
+// NoPoolLine refuses the slip of a run that needs the launcher's pool and has none.
+const NoPoolLine = "you have no pool: add your token with fugaro accounts add, or check fugaro accounts pool ls and designate one"
 
 // grantResolvedPool is the sole personal pool a launch with no `--pool` and no
 // designation for this project resolves to, "" when there is none to pin: the

@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/updatecheck"
 	"github.com/dimipaun/fugaro/internal/versionstamp"
@@ -219,6 +220,17 @@ func fenceCommand(cmd *cobra.Command) error {
 		return nil
 	}
 	return requireCLI(ctx, fenceProject(ctx, cmd), cmd.ErrOrStderr())
+}
+
+// fenceOldNames makes the rest of the command read the old key names, and runs the
+// fence where the root's own passed a config it could not load without them.
+func fenceOldNames(cmd *cobra.Command) (done func(), err error) {
+	asked := fenceProject(cmd.Context(), cmd) != nil
+	done = config.ReadOldNames()
+	if asked {
+		return done, nil
+	}
+	return done, fenceCommand(cmd)
 }
 
 // fenceProject is the project a command's own facts select, resolved for the

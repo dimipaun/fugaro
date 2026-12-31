@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 	"strings"
@@ -162,11 +163,14 @@ type RunFilter struct {
 	States    []string
 	Launchers []string
 	Recipes   []string
+	// Mine is every name of the person watching: rows other people launched are
+	// dropped, and a row that names nobody is kept.
+	Mine []string
 }
 
 // Matches reports whether r is one the filter keeps.
 func (f RunFilter) Matches(r RunRow) bool {
-	return f.matches(r.State(), r.Recipe, r.LaunchedBy)
+	return IsMine(f.Mine, launcherOf(r)) && f.matches(r.State(), r.Recipe, r.LaunchedBy)
 }
 
 // MatchesRow reports whether r, a row of a degraded listing, is one the filter
@@ -177,7 +181,32 @@ func (f RunFilter) Matches(r RunRow) bool {
 // person asked to see -- so the display-only launcher permission stays here,
 // with the filter, and not in internal/cli.
 func (f RunFilter) MatchesRow(r runview.Row) bool {
-	return f.matches(string(r.Status), r.Recipe, r.LaunchedBy)
+	return IsMine(f.Mine, cmp.Or(r.LaunchedBy, r.RequestedBy)) && f.matches(string(r.Status), r.Recipe, r.LaunchedBy)
+}
+
+// launcherOf is who launched r: its launch.json's word, else the one its
+// registry entry or its task names.
+func launcherOf(r RunRow) string { return cmp.Or(r.LaunchedBy, r.Requester) }
+
+// IsMine reports whether by is one of names. With no names, or nobody recorded,
+// it is true: what cannot be told apart is shown.
+func IsMine(names []string, by string) bool {
+	return len(names) == 0 || by == "" || slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, by) })
+}
+
+// RunningCount is how many runs of v are running, and how many of those
+// somebody other than names launched.
+func RunningCount(v View, names []string) (running, others int) {
+	for _, r := range v.Runs() {
+		if r.Queued || r.Finished {
+			continue
+		}
+		running++
+		if !IsMine(names, launcherOf(r)) {
+			others++
+		}
+	}
+	return running, others
 }
 
 // matches is the three axes over a state word, recipe and recorded launcher.
@@ -194,10 +223,9 @@ func (f RunFilter) matches(state, recipe, launchedBy string) bool {
 	return true
 }
 
-// Empty reports whether the filter keeps every run: nobody typed --state,
-// --launched-by or --recipe.
+// Empty reports whether the filter keeps every run.
 func (f RunFilter) Empty() bool {
-	return len(f.States) == 0 && len(f.Launchers) == 0 && len(f.Recipes) == 0
+	return len(f.States) == 0 && len(f.Launchers) == 0 && len(f.Recipes) == 0 && len(f.Mine) == 0
 }
 
 // launcherMatches reports whether by, a row's recorded launcher, matches one of

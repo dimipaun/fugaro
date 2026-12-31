@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/runview"
 )
 
 // The orchestrator's line in watch (docs/orchestrator-reliability/spec.md §11).
@@ -43,8 +44,13 @@ type OrchestratorSnapshot struct {
 	Health    orchestrator.Health
 	HasHealth bool
 	Open      []orchestrator.WorkItem // every node's unfinished items
+	// ApprovedBy is who approved each item, finished and failed ones too: the
+	// daemon's own lists may name those.
+	ApprovedBy map[string]string
 	// Unapproved is how many items wait for a person's approval.
 	Unapproved int
+	// ApproveCommand lists them: the reader's own flags are in it.
+	ApproveCommand string
 	// Unreadable says a node is there that this release cannot decode.
 	Unreadable bool
 }
@@ -89,6 +95,12 @@ func ReadOrchestrator(ctx context.Context, db OrchestratorDB, id string, now tim
 			continue
 		}
 		for _, w := range st.WorkItems {
+			if by := w.ApprovedBy(); by != "" {
+				if s.ApprovedBy == nil {
+					s.ApprovedBy = map[string]string{}
+				}
+				s.ApprovedBy[w.ID] = by
+			}
 			if w.NeedsApproval() {
 				s.Unapproved++
 			}
@@ -152,7 +164,8 @@ type OrchestratorLine struct {
 	// Waiting is the held and the overdue items.
 	Waiting []OrchestratorWaiting
 	// Unapproved is how many items wait for a person's approval.
-	Unapproved int
+	Unapproved     int
+	ApproveCommand string
 	// LastError is the daemon's last error, whatever the state.
 	LastError string
 }
@@ -167,6 +180,7 @@ type OrchestratorBreaker struct {
 type OrchestratorItem struct {
 	ID, Reason, Action string
 	Blocked            bool
+	By                 string // who approved it, "" when nobody did
 }
 
 // OrchestratorWaiting is one item that something holds, or that is past its
@@ -175,6 +189,7 @@ type OrchestratorWaiting struct {
 	ID, State, HeldBy, Reason string
 	Overdue                   bool
 	Since                     time.Time
+	By                        string // who approved it, "" when nobody did
 }
 
 // MergeOrchestrator stamps v with the line of s as of v.Now.
@@ -190,20 +205,20 @@ func orchestratorLine(project string, s *OrchestratorSnapshot, now time.Time) *O
 		return nil
 	}
 	h := s.Health
-	l := &OrchestratorLine{State: OrchHealthy, Counts: h.Counts, Unapproved: s.Unapproved, LastError: field(h.LastError)}
+	l := &OrchestratorLine{State: OrchHealthy, Counts: h.Counts, Unapproved: s.Unapproved, ApproveCommand: s.ApproveCommand, LastError: field(h.LastError)}
 	listed := map[string]bool{}
 	for _, it := range h.NeedsPerson {
 		listed[it.ID] = true
-		l.Items = append(l.Items, OrchestratorItem{ID: field(it.ID), Reason: field(it.Reason), Action: field(it.Action)})
+		l.Items = append(l.Items, OrchestratorItem{ID: field(it.ID), Reason: field(it.Reason), Action: field(it.Action), By: field(s.ApprovedBy[it.ID])})
 	}
 	for _, w := range s.Open {
 		if w.Phase == orchestrator.PhaseBlocked && !listed[w.ID] {
-			l.Items = append(l.Items, OrchestratorItem{ID: field(w.ID), Reason: field(w.Note), Blocked: true})
+			l.Items = append(l.Items, OrchestratorItem{ID: field(w.ID), Reason: field(w.Note), Blocked: true, By: field(s.ApprovedBy[w.ID])})
 		}
 	}
 	for _, w := range h.Waiting {
 		if w.HeldBy != "" || w.Overdue {
-			l.Waiting = append(l.Waiting, OrchestratorWaiting{ID: field(w.Item), State: field(w.State), HeldBy: field(w.HeldBy), Reason: field(w.Reason), Overdue: w.Overdue, Since: w.Since})
+			l.Waiting = append(l.Waiting, OrchestratorWaiting{ID: field(w.Item), State: field(w.State), HeldBy: field(w.HeldBy), Reason: field(w.Reason), Overdue: w.Overdue, Since: w.Since, By: field(s.ApprovedBy[w.Item])})
 		}
 	}
 	deps := make([]string, 0, len(h.Breakers))
@@ -255,6 +270,27 @@ func orchestratorLine(project string, s *OrchestratorSnapshot, now time.Time) *O
 	return l
 }
 
+// Mine is l without the items somebody other than names approved. The state,
+// the counts and what waits for approval stay the project's.
+func (l *OrchestratorLine) Mine(names []string) *OrchestratorLine {
+	if l == nil || len(names) == 0 {
+		return l
+	}
+	m := *l
+	m.Items, m.Waiting = nil, nil
+	for _, it := range l.Items {
+		if IsMine(names, it.By) {
+			m.Items = append(m.Items, it)
+		}
+	}
+	for _, w := range l.Waiting {
+		if IsMine(names, w.By) {
+			m.Waiting = append(m.Waiting, w)
+		}
+	}
+	return &m
+}
+
 func field(s string) string { return clip(oneLine(s)) }
 
 // Key is what of the line makes a new frame: not the ages, which move every
@@ -299,10 +335,14 @@ func (l *OrchestratorLine) waitingLines() []string {
 		}
 	}
 	if l.Unapproved > 0 {
-		out = append(out, fmt.Sprintf("  %-9s  %d waiting for approval: fugaro orchestrator approve", "approve", l.Unapproved))
+		out = append(out, fmt.Sprintf("  %-9s  %d waiting for approval: %s", "approve", l.Unapproved, l.ApproveCommand))
 	}
 	for _, by := range holders {
-		out = append(out, fmt.Sprintf("  %-9s  %d waiting on %s", "held", held[by], by))
+		what := "waiting on " + by
+		if who, ok := strings.CutPrefix(by, orchestrator.HeldByApprover); ok {
+			what = "for " + runview.LauncherShort(strings.TrimSuffix(who, " starts it")) + "'s orchestrator to start"
+		}
+		out = append(out, fmt.Sprintf("  %-9s  %d %s", "held", held[by], what))
 	}
 	return out
 }

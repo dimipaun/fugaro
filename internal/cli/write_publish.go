@@ -111,7 +111,7 @@ func publishAfterWriteStages(ctx context.Context, cmd *cobra.Command, change aft
 	// update` — the gate's D2097 exemption for one command's own hand
 	// (accounts_alias.go) is that command's and is not extended to every
 	// command by this one.
-	o := &initOptions{door: managedApplySubcommand(cmd), yes: true, nonInteractive: true, asJSON: true, afterWrite: true, afterWriteKey: change.Key, wroteOver: change.Before, wrote: change.After, named: change.Named}
+	o := &initOptions{door: managedApplySubcommand(cmd), yes: true, nonInteractive: true, asJSON: true, afterWrite: true, afterWriteKey: change.Key, wroteOver: change.Before, wrote: change.After, named: change.Named, approvedEnv: change.Env}
 	// The run reads nothing and asks nothing, from here on: the hook runs after
 	// the command's write, where every question is answered already, and a
 	// confirmation that waited on this command's input would be a command that
@@ -192,11 +192,18 @@ func publishAfterWriteStages(ctx context.Context, cmd *cobra.Command, change aft
 		warnSkipped(cmd.ErrOrStderr(), res)
 	}
 	if err != nil || res.Failed != nil || len(res.Left) > 0 {
-		// Every way a stage can stop short is one answer for the person: the
+		kept := afterWriteKept(names, unanswered, res)
+		if r.copiesOwed && slices.Equal(kept, []string{initflow.Layer}) {
+			// Not recorded as owed: `apply` finds the layer published and
+			// writes no copy.
+			return userErr("%s is published, but a repository's copy is not written: run `%s config publish`",
+				safetext.Field(change.Key), selfCommand())
+		}
+		// Every other way a stage can stop short is one answer for the person: the
 		// change is saved and it is not live. What stopped it is the run's own
 		// line, printed above by the stage that stopped, and the sentence below
 		// is the one thing the command itself says about it (D2614).
-		return afterWriteOwed(lc, change, afterWriteKept(names, unanswered, res))
+		return afterWriteOwed(lc, change, kept)
 	}
 	// A warned policy step ran and published nothing live (cut or refused); a
 	// Repository skip is not one and keeps its own line and exit 0.
@@ -359,6 +366,11 @@ func afterWriteGate(ctx context.Context, lc *localcfg.Config, subcommand string,
 // sentence is true because the arm that reaches it recorded the steps first
 // (afterWriteOwed), and `fugaro apply` reads exactly that record.
 func afterWriteNotLive(change afterWriteChange) error {
+	if len(change.Env) > 0 {
+		// `apply` carries no approval, so it would refuse these.
+		return userErr("%s is saved and is not live yet: run this again, or `%s config publish --executable-changes`",
+			safetext.Field(change.Key), selfCommand())
+	}
 	return userErr("%s is saved and is not live yet: run `%s apply` to finish the steps it can answer",
 		safetext.Field(change.Key), selfCommand())
 }

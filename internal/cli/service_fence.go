@@ -72,6 +72,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +83,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -92,19 +94,25 @@ import (
 // hosts, because "not this installation's service" without them leaves the
 // reader unable to tell a tampered file from a converged one, and it names the
 // cause.
-const serviceFenceMismatch = "the shared config names %s, not this installation's own credentials service %s: someone may have edited it"
+const serviceFenceMismatch = "the shared config names %s, not this installation's own credentials service %s" + serviceFenceCause
 
 // serviceFenceUnread is the one stderr line a service the caller cannot read at
 // all earns: what could not be read, and what was therefore not checked. It is
 // a note and not a refusal (this file's comment says why).
-const serviceFenceUnread = "fugaro: note: this installation's own credentials service could not be read, so the address the shared config names was not checked (%s)"
+const serviceFenceUnread = serviceFenceNote + "this installation's own credentials service could not be read, so the address the shared config names was not checked (%s)"
 
 // serviceFenceAbsent is the refusal an answer of "no such service here" earns:
 // the region the shared config names holds none. It prints the address the
 // config names and the region the read asked, because the region is the read's
 // own input and it comes from the same shared config, so it is what a bucket
 // writer sets to earn this answer for a service that is not theirs.
-const serviceFenceAbsent = "the shared config names %s, and Cloud Run answers no %s service in %s: someone may have edited it"
+const serviceFenceAbsent = "the shared config names %s, and Cloud Run answers no %s service in %s" + serviceFenceCause
+
+// serviceFenceCause ends both refusals, where no repair is this reader's to run.
+const serviceFenceCause = ": someone may have edited it"
+
+// serviceFenceNote starts the note, for a caller that prints a prefix of its own.
+const serviceFenceNote = "fugaro: note: "
 
 // serviceAbsentError is the read's answer when Cloud Run reports no such
 // service under the name it asked about (NOT_FOUND, or the INVALID_ARGUMENT of
@@ -257,7 +265,8 @@ func (a *sharedAddress) check(ctx context.Context) error {
 // this machine's own file (recordProjectConfig), whose address is asked about no
 // more. An address the file already holds is this machine's, and passes. The
 // read goes through lc's endpoints, never through one the document names.
-func checkRecordedAddress(ctx context.Context, lc *localcfg.Config, doc []byte, a SharedAnchor, warn func(string)) error {
+// fix, where given, is the command that repairs the published document.
+func checkRecordedAddress(ctx context.Context, lc *localcfg.Config, doc []byte, a SharedAnchor, warn func(string), fix func() string) error {
 	path := policyConfigPath(lc)
 	if path == "" {
 		return nil // nothing is recorded
@@ -286,9 +295,26 @@ func checkRecordedAddress(ctx context.Context, lc *localcfg.Config, doc []byte, 
 	var note strings.Builder
 	err = verifyInstallationServiceAddress(ctx, next, &note)
 	if note.Len() != 0 {
-		warn(strings.TrimSpace(note.String()))
+		warn(strings.TrimPrefix(strings.TrimSpace(note.String()), serviceFenceNote))
+	}
+	if err != nil && fix != nil {
+		return userErr("%s; %s", strings.TrimSuffix(err.Error(), serviceFenceCause), fix())
 	}
 	return err
+}
+
+// rollbackFix names the rollback that takes a foreign address out of the published
+// project config of generation gen: to the one this machine recorded, where gen
+// directly follows it. A rollback replaces the whole document, so past any other
+// publish in between it would undo that one too.
+func rollbackFix(ctx context.Context, b *blobx.Bucket, recorded string, gen int64) func() string {
+	return func() string {
+		if vs, err := b.ListVersions(ctx, infra.ProjectConfigObject); err == nil && len(vs) > 1 &&
+			vs[0].Generation == gen && strconv.FormatInt(vs[1].Generation, 10) == recorded {
+			return "run fugaro config rollback " + recorded
+		}
+		return "find the last good one in fugaro config history, then run fugaro config rollback <generation>"
+	}
 }
 
 // addressHost is where a token sent to address goes, as sameHost compares it.

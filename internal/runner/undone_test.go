@@ -12,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/runmsg"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -317,6 +318,28 @@ func TestAnUnmarkedImplementRevertIsNotPushed(t *testing.T) {
 		h.followUp(t, followID, runID, "")
 		rec, err := h.run(t, doing("git rm -q app.txt && git commit -qm 'Not needed'"), review("ship", 0))
 		h.wantNotPushed(t, rec, err, theirs, runstore.StatusFailed, undid(theirs))
+	})
+	noMain := func(h *fuHarness) string { return "git --git-dir='" + h.remote + "' update-ref -d refs/heads/main" }
+	t.Run("the file deleted, with a base that cannot be read", func(t *testing.T) {
+		h, theirs := personHarness(t)
+		h.followUp(t, followID, runID, "")
+		rec, err := h.run(t, doing("git rm -q app.txt && git commit -qm 'Not needed' && "+noMain(h)), review("ship", 0))
+		h.wantNotPushed(t, rec, err, theirs, runstore.StatusFailed, "could not be checked, so nothing was pushed")
+	})
+	// The configured base is not asked once the pull request's explains it all.
+	t.Run("a merge of the pull request's base, with a stale configured one", func(t *testing.T) {
+		h, _ := personHarness(t)
+		dir := filepath.Join(t.TempDir(), "next")
+		testutil.Git(t, filepath.Dir(dir), "clone", "--quiet", h.remote, dir)
+		testutil.Git(t, dir, "rm", "-q", "app.txt")
+		testutil.Git(t, dir, "commit", "--quiet", "-m", "Not needed")
+		testutil.Git(t, dir, "push", "--quiet", "origin", "HEAD:refs/heads/next")
+		h.editState(t, func(st *fake.State) { st.PRs[0].Spec.Base = "next" })
+		h.followUp(t, followID, runID, "")
+		rec, err := h.run(t, doing("git fetch -q origin next && { git merge -q --no-edit FETCH_HEAD || { git rm -q app.txt; git commit -q --no-edit; }; } && "+noMain(h)), review("ship", 0))
+		if err != nil || rec.PushedHead == "" || rec.PushedHead != h.remoteTip(t) {
+			t.Fatalf("rec = %+v, err = %v; want the merge pushed", rec, err)
+		}
 	})
 	t.Run("a merge of the base", func(t *testing.T) {
 		h, _ := personHarness(t)

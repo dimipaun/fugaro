@@ -2467,6 +2467,8 @@ type policyMigrateStage struct {
 	// docChecked and docPending are the one read of the project document this
 	// run makes to tell whether a publish is owed (R14); forget drops them.
 	docChecked, docPending bool
+	// docRefused is why that publish would be refused, nil where it would not.
+	docRefused error
 
 	// noMerge is whether this run's project-file publish, in the owner's own
 	// session, returned no merged document: the plan then keeps the node's
@@ -2494,7 +2496,12 @@ func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 	if !s.docChecked {
 		s.docChecked = true
 		res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{DryRun: true})
-		s.docPending = err == nil && (res.Pending || s.plannedOnMerge && mergedEnginesDoc(s.e.lc, res.Merged) != nil)
+		s.docPending = res.Pending || err == nil && s.plannedOnMerge && mergedEnginesDoc(s.e.lc, res.Merged) != nil
+		// An address this machine does not hold yet is the installation stage's to
+		// write first, so only one it holds says how the publish will end.
+		if s.docRefused = nil; s.e.lc.CredentialsService != nil {
+			s.docRefused = res.Refused
+		}
 	}
 	return s.docPending
 }
@@ -2838,7 +2845,17 @@ func (s *policyMigrateStage) Check(ctx context.Context) (initflow.Status, error)
 	st, err := s.checkNode(ctx)
 	// A stage that skips leaves the step owed as it always did; one that finds
 	// the node done still has the project document to publish.
-	if err == nil && st.State == initflow.Done && s.documentPending(ctx) {
+	if err != nil || st.State != initflow.Done && (st.State != initflow.Todo || !s.e.r.o.planOnly) {
+		return st, err
+	}
+	pending := s.documentPending(ctx)
+	// A refusal is said only of a stage that runs anyway: one that is done has
+	// nothing to publish, and stopping at it would hold every later stage.
+	if s.docRefused != nil && (pending || st.State == initflow.Todo) {
+		// Whole: the command that repairs it ends the line.
+		return initflow.Status{State: initflow.Todo, Detail: strings.TrimPrefix(s.docRefused.Error(), "nothing was published: ")}, nil
+	}
+	if pending && st.State == initflow.Done {
 		return initflow.Status{State: initflow.Todo, Detail: "the project config has changes to publish or take"}, nil
 	}
 	return st, err

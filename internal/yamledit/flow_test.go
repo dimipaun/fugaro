@@ -411,6 +411,21 @@ func TestFlowEditRefusesNestedFlow(t *testing.T) {
 			"a: [x]\n",
 			func(d []byte) ([]byte, error) { return yamledit.AddListItem(d, []string{"a"}, "y") },
 		},
+		{
+			"an item added to an empty sequence inside a flow mapping",
+			"a: { b: [] }\n",
+			func(d []byte) ([]byte, error) { return yamledit.AddListItem(d, []string{"a", "b"}, "y") },
+		},
+		{
+			"an empty sequence inside a flow mapping replaced",
+			"a: { b: [] }\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetSequence(d, []string{"a", "b"}, []string{"y"}) },
+		},
+		{
+			"an empty mapping inside a flow mapping expanded",
+			"a: { b: {} }\n",
+			func(d []byte) ([]byte, error) { return yamledit.ExpandEmptyMapping(d, []string{"a", "b"}) },
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := tc.op([]byte(tc.doc))

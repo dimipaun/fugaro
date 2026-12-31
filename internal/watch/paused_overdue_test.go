@@ -32,7 +32,7 @@ func heldOverdueFrame(t *testing.T, now time.Time, ascii bool, hold string, rows
 	v.Day, v.Mode, v.Conn = "2026-11-24", "enforce", Connection{Kind: ConnLive}
 	v.Repos = []RepoBlock{{Slug: "acme-app", Name: "acme/app", Finished: rows}}
 	var b strings.Builder
-	if err := RenderPlain(&b, "p", v, nil, PlainOptions{ASCII: ascii}); err != nil {
+	if err := RenderPlain(&b, "p", v, PlainOptions{ASCII: ascii}); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()

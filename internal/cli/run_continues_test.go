@@ -621,7 +621,7 @@ func TestRunStatesWhatAChainItBeginsHasUsed(t *testing.T) {
 		t.Fatalf("%d executions, want the chain's first run launched", n)
 	}
 	_, _, err := execute(t, "run", "--repo", limitsRepo, "--run-id", wallRunIDAt(0, "131500", "d4d4"),
-		"--max-usd", "2", "--used-usd", "3", "A task")
+		"--max-usd", "2", "--used-usd", "3", "Another task")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v, want a --used-* that spends the whole limit refused", err)
 	}

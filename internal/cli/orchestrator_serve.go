@@ -43,6 +43,9 @@
 // floor is 0, the scheduler job that wakes it is enabled, and a forced tick
 // reads the store and starts nothing the node's own record did not already hold.
 //
+// Once a day a tick also deletes the runs bucket's stored briefs that no item
+// names (work_item_brief.go).
+//
 // THE SAME ONE TICK IS THE MAILBOX HALF (P5.1f). The pass that reads this
 // installation's node also consumes its mailboxes: internal/orchestrator's
 // Consume — the phase-1 consumer of `fugaro mailbox` (P4.1) run by this process
@@ -345,7 +348,10 @@ type orchestratorConfig struct {
 	consumer *orchestratorConsumer
 	// resume opens the tick's pause seams; nil resumes nothing.
 	resume residentResumeOpen
-	log    *slog.Logger
+	// open is the environment the stored briefs are cleaned up in; nil cleans
+	// none.
+	open func(context.Context) (*cloudEnv, error)
+	log  *slog.Logger
 	// upstream is the resident starter's Starter.Upstream.
 	upstream orchestrator.UpstreamRead
 }
@@ -635,7 +641,7 @@ func orchestratorServiceConfig(ctx context.Context, getenv func(string) string, 
 	// left at its zero value and the tick reports it — a builder that filled it
 	// with a consumer reading a key nobody loaded would be the same deployment
 	// with a line that could not say why nothing was read.
-	return orchestratorConfig{id: id, db: db, launch: launch, upstream: upstream, resume: resume, log: runner.NewLogger(errw)}, nil
+	return orchestratorConfig{id: id, db: db, launch: launch, upstream: upstream, resume: resume, open: open, log: runner.NewLogger(errw)}, nil
 }
 
 // orchestratorProductionTokens is the one thing the builder needs that reaches
@@ -723,6 +729,7 @@ type residentOrchestrator struct {
 	// (orchestratorConfig says why that is a deployment and not a mistake).
 	consumer *orchestratorConsumer
 	resume   residentResumeOpen
+	open     func(context.Context) (*cloudEnv, error)
 	upstream orchestrator.UpstreamRead
 	log      *slog.Logger
 }
@@ -755,7 +762,7 @@ func newResidentOrchestrator(cfg orchestratorConfig) (*residentOrchestrator, err
 	if cfg.consumer != nil && (cfg.consumer.reader == nil || cfg.consumer.holder == "") {
 		return nil, fmt.Errorf("a mailbox consumer with no holder or no reader: a deployment either has a consumer it can run or none at all")
 	}
-	return &residentOrchestrator{id: cfg.id, db: cfg.db, launch: cfg.launch, consumer: cfg.consumer, resume: cfg.resume, upstream: cfg.upstream, log: cfg.log}, nil
+	return &residentOrchestrator{id: cfg.id, db: cfg.db, launch: cfg.launch, consumer: cfg.consumer, resume: cfg.resume, open: cfg.open, upstream: cfg.upstream, log: cfg.log}, nil
 }
 
 // ServeHTTP is the whole of what this service answers.
@@ -1009,6 +1016,7 @@ func (s *residentOrchestrator) tick(ctx context.Context) (orchestratorPass, erro
 	}
 	s.carry(ctx, &pass)
 	s.consume(ctx, &pass)
+	s.sweepBriefs(ctx)
 	return pass, nil
 }
 

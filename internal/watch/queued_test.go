@@ -115,7 +115,7 @@ func TestMergeQueuedSanitisesTheTitle(t *testing.T) {
 	q := []QueuedRun{{Run: "r-esc0002", Slug: "acme__app", Title: "pwned\x1b]0;x\x07\u202eevil", Workflow: "w", LaunchedAt: t0.Add(-time.Minute)}}
 	v := MergeQueued(fixture(), Config{}, q, "", t0)
 	var plain strings.Builder
-	if err := RenderPlain(&plain, "aurora", v, nil, PlainOptions{}); err != nil {
+	if err := RenderPlain(&plain, "aurora", v, PlainOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(plain.String(), "\x1b") || strings.Contains(plain.String(), "\u202e") {
@@ -234,7 +234,7 @@ func TestMergeQueuedSanitisesTaskFields(t *testing.T) {
 			}
 			v := MergeQueued(fixture(), Config{}, []QueuedRun{q}, "", t0)
 			var plain strings.Builder
-			if err := RenderPlain(&plain, "aurora", v, nil, PlainOptions{}); err != nil {
+			if err := RenderPlain(&plain, "aurora", v, PlainOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			doc, err := json.Marshal(BuildJSON("aurora", v))

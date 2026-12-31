@@ -4,7 +4,9 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"os"
@@ -12,8 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 func TestLauncherMarksWhatTheItemSays(t *testing.T) {
@@ -90,6 +94,87 @@ func TestLauncherHeldPoolLeavesTheAttemptToStartLater(t *testing.T) {
 	refusal = nil
 	if got, err := l.Launch(context.Background(), spec, runID); err != nil || got != runID {
 		t.Fatalf("once the pool exists Launch = %q, %v", got, err)
+	}
+}
+
+// A pool refusal the launch is sure to meet holds the item before its intent, so
+// it takes no slot; anything less certain is the service's to say.
+func TestLauncherChecksThePoolBeforeTheIntent(t *testing.T) {
+	const (
+		sub    = "118273645546372819283"
+		shared = "model_routing:\n  - {match: \"claude-*\", chain: [{kind: launcher-pool}, {kind: anthropic, admit: [acme/app]}]}\ncrafts:\n  coder: {model: claude-sonnet-5-5}\n"
+		routed = `{"version":16,"allow_repos":["github/acme/*"],"model_routing":{"entries":[{"match":"claude-*","chain":[{"kind":"launcher-pool"}]}]}}`
+	)
+	me := routing.Principal{Kind: routing.PrincipalPerson, ID: sub}
+	token := "h." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"`+sub+`"}`)) + ".s"
+	pools := func(names ...string) (out []credsvc.PersonalPoolRecord) {
+		for _, n := range names {
+			out = append(out, credsvc.PersonalPoolRecord{Principal: me, Project: "aurora", Pool: n, Members: []string{"a"}})
+		}
+		return out
+	}
+	empty := pools("mine")
+	empty[0].Members = nil
+	for name, tc := range map[string]struct {
+		table, token string
+		mine         []credsvc.PersonalPoolRecord
+		listErr      error
+		designated   bool
+		unrouted     bool
+		want         string
+	}{
+		"no pool":                                {want: "fugaro accounts add"},
+		"an empty pool":                          {mine: empty, want: "fugaro accounts add"},
+		"no pool of their own, a designated one": {designated: true},
+		"no pool, and nobody to look up":         {token: "opaque"},
+		"pools that could not be read":           {listErr: errors.New("unavailable")},
+		"no pool, and another source":            {table: shared},
+		"one pool":                               {mine: pools("a")},
+		"two pools":                              {mine: pools("a", "b"), want: "fugaro accounts pool designate"},
+		"two pools, and another source":          {table: shared, mine: pools("a", "b"), want: "fugaro accounts pool designate"},
+		"two pools, one designated":              {mine: pools("a", "b"), designated: true},
+		"two pools, no published routing":        {mine: pools("a", "b"), unrouted: true},
+		"an unpublished pool":                    {table: gonePoolTable, mine: pools("a"), want: "an unpublished pool"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLauncherFixture(t)
+			f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n"+cmp.Or(tc.table, poolOnlyTable))
+			if !tc.unrouted {
+				publishPolicy(t, f.launchBudgetFixture, routed)
+			}
+			if tc.designated {
+				f.db.Set(creds.DesignationPath(me), map[string]any{"principal": map[string]any{"kind": "person", "id": sub}, "project": "aurora", "pool": "shared"})
+			}
+			prevList, prevID := accountsPoolPersonalListDo, slipIdentity
+			accountsPoolPersonalListDo = func(context.Context, string) ([]credsvc.PersonalPoolRecord, error) { return tc.mine, tc.listErr }
+			slipIdentity = func(context.Context, string) (personMint, error) {
+				return personMint{Token: cmp.Or(tc.token, token)}, nil
+			}
+			t.Cleanup(func() { accountsPoolPersonalListDo, slipIdentity = prevList, prevID })
+
+			l := f.launcher(t)
+			spec := orchestrator.Spec{ItemID: "wi-1", Title: "Start the run", Repo: "acme/app", Recipe: "standard", Brief: "Start the run."}
+			err := l.CheckLaunch(t.Context(), spec)
+			var held *orchestrator.LaunchHeld
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("held over %v", err)
+				}
+				return
+			}
+			if !errors.As(err, &held) || !held.CycleGoesOn || !strings.Contains(held.By, tc.want) {
+				t.Fatalf("the check answered %v, want it held by %q", err, tc.want)
+			}
+			// What lifts it is seen by the next cycle, with no restart.
+			tc.mine = pools("a")
+			if tc.table == gonePoolTable {
+				f.rewriteConfig(t, ", {kind: pool, pool: subscription}", "")
+			}
+			l.newCycle()
+			if err := l.CheckLaunch(t.Context(), spec); err != nil {
+				t.Errorf("still held once it is lifted: %v", err)
+			}
+		})
 	}
 }
 

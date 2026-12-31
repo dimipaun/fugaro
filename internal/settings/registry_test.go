@@ -321,7 +321,7 @@ func TestRegistryOwnerNamesACommand(t *testing.T) {
 	families := []string{
 		"settings set", "models", "rigor", "rigor floor", "rigor security",
 		"accounts", "secrets",
-		"config", "budget", "project", "setup", "update", "workspace",
+		"config", "config env", "budget", "project", "setup", "update", "workspace",
 		// The catalog and the pick, whose one home is the local config
 		// (D5090): `fugaro engines set|rm|use` writes them.
 		"engines",

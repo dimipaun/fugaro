@@ -1,5 +1,7 @@
 package cli
 
+import "github.com/dimipaun/fugaro/internal/updatecheck"
+
 // doctorShort is one check's short form: the sentence and the fix. A fix is
 // one command, "run `<command>`", or empty: the screen never prints a check's
 // prose, which stays in --explain and --json. doctorOwnCommandIDs take it from the
@@ -74,7 +76,7 @@ var doctorShorts = map[string]doctorShort{
 	// The node is newer than this binary: the release that understands it is not
 	// installed yet, so the upgrade is the one command, and the update behind it
 	// is the class's line once the binary is new.
-	"policy-newer-than-binary":       {"the published policy is newer than this Fugaro, so no run reads it.", "run `brew upgrade fugaro`"},
+	"policy-newer-than-binary":       {"the published policy is newer than this Fugaro, so no run reads it.", "run `" + updatecheck.BrewCommand + "`"},
 	"policy-unknown-keys":            {"the published policy holds a key this Fugaro does not know and ignores.", "run `fugaro project policy show`"},
 	"allow-list-empty":               {"the published policy admits no repository, so every run stops before it starts.", ""},
 	"project-secret-stored":          {"a secret this checkout's jobs mount has no stored version a run can read.", ""},

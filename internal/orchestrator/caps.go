@@ -60,13 +60,19 @@ type Caps struct {
 	Approvers []string
 }
 
+// ApprovedBy is who approved w: the approval that stands, else the one its last
+// attempt spent. "" when nobody did.
+func (w WorkItem) ApprovedBy() string {
+	if w.Approved != nil {
+		return w.Approved.By
+	}
+	return w.SpentApprovalBy
+}
+
 // notMine is who approved an item when that is somebody other than the person
 // this daemon runs as, and "" for an item it may start.
 func (c Caps) notMine(w WorkItem) string {
-	by := w.SpentApprovalBy
-	if w.Approved != nil {
-		by = w.Approved.By
-	}
+	by := w.ApprovedBy()
 	// shortcut: an approval spent before schema 8 names nobody and is let
 	// through; drop this once no node can still hold one.
 	if c.Approvers == nil || by == "" {

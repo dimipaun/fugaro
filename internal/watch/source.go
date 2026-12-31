@@ -368,7 +368,8 @@ type OrchestratorSource struct {
 }
 
 // StartOrchestrator reads at once, then every orchestratorPoll until ctx ends.
-func StartOrchestrator(ctx context.Context, db *rtdb.Client, id string) *OrchestratorSource {
+// approve is each snapshot's ApproveCommand.
+func StartOrchestrator(ctx context.Context, db *rtdb.Client, id, approve string) *OrchestratorSource {
 	o := &OrchestratorSource{}
 	o.wg.Add(1)
 	go func() {
@@ -384,6 +385,7 @@ func StartOrchestrator(ctx context.Context, db *rtdb.Client, id string) *Orchest
 			snap, err := ReadOrchestrator(rctx, db, id, now)
 			cancel()
 			if err == nil {
+				snap.ApproveCommand = approve
 				o.mu.Lock()
 				o.last = &snap
 				o.mu.Unlock()

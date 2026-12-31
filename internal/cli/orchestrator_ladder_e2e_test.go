@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -339,6 +340,27 @@ func TestLadderMergesOnlyWhenEveryInputPasses(t *testing.T) {
 }
 
 const noCheckWaitTest = 11 * time.Minute
+
+// Every ladder launch takes the item's claim first, on every rung.
+func TestLadderLaunchesOnlyAnItemItsClaimIsFree(t *testing.T) {
+	f := newLadderE2E(t)
+	item := orchestrator.WorkItem{ID: "wi-1", Repo: "acme/app", RunID: triageRunID, PlanTask: "demo/A"}
+	claims := func(id string) *orchestrator.Claim {
+		c, err := orchestrator.NewClaim(f.d.db, id, f.d.db.ServerNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if ok, err := claims("another").Take(context.Background(), orchestrator.ClaimRef("another", item)); err != nil || !ok {
+		t.Fatalf("the fixture's claim: %v (%v)", ok, err)
+	}
+	f.d.claims = claims(f.d.id)
+	err := orchestratorLadderOver(f.d, f.triage).Launch.LaunchLadder(context.Background(), orchestrator.LadderRequest{Item: item, Recipe: orchestrator.RecipeRebase})
+	if !errors.Is(err, orchestrator.ErrItemClaimed) {
+		t.Errorf("the ladder launched an item another orchestrator holds: %v", err)
+	}
+}
 
 func TestLadderRefusesAMovedHead(t *testing.T) {
 	f := newLadderE2E(t)

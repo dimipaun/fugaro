@@ -1397,7 +1397,7 @@ func doctorSeverityWord(c doctorCheck) string {
 // doctor_required.go because a sentence that sends a reader to a command is
 // pinned to its file by a checker over the whole tree
 // (testdata/next_step_allow.golden, apply_enforce_test.go).
-const cliBelowRequiredFix = "run `brew upgrade fugaro`, then `fugaro update`"
+const cliBelowRequiredFix = "run `" + updatecheck.BrewCommand + "`, then `fugaro update`"
 
 // doctorUpdateFixes is the one fix of an update-class item, per ID where the
 // command needs a flag or comes after another one, and `fugaro update` plain

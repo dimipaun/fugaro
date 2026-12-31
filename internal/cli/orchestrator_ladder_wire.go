@@ -29,7 +29,10 @@ func orchestratorLadderSeams(d *orchestratorDaemon) orchestrator.LadderSeams {
 func orchestratorLadderOver(d *orchestratorDaemon, t *orchestratorTriage) orchestrator.LadderSeams {
 	reader := orchestratorLadderReader{t}
 	merge := orchestratorLadderMerge{reader}
-	launcher := &orchestratorLadderLauncher{base: d.launcher, merge: merge}
+	var launcher orchestrator.LadderLauncher = &orchestratorLadderLauncher{base: d.launcher, merge: merge}
+	if d.claims != nil {
+		launcher = orchestrator.ClaimedLadder(d.claims, d.id, launcher)
+	}
 	return d.breakers.Ladder(orchestrator.LadderSeams{
 		Enabled:    merge.enabled,
 		Thresholds: d.lc.EscalationThresholds(),

@@ -21,6 +21,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repofiles"
+	"github.com/dimipaun/fugaro/internal/versionstamp"
 )
 
 const twoJobShapes = "  standard: { cpu: 2, memory: 4Gi }\n  large: { cpu: 4, memory: 16Gi }\n"
@@ -521,8 +522,6 @@ func (p *pinRig) clash(t *testing.T) (project, repos string) {
 	p.oldBucket(t)
 	p.oldFiles(t)
 	setConfigJoined(t, p.cfg, func(s string) string {
-		// Deprecated, and no pull takes a config that sets it.
-		s = strings.Replace(s, "build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }\n", "", 1)
 		s = strings.Replace(s, oldJobShapesBlock, oldJobShapesBlock+"  mine: { cpu: 2, memory: 6Gi }\n", 1)
 		return s + "max_parallel: 25\n"
 	})
@@ -558,6 +557,9 @@ func TestPullSettlesAClashOnTheOldNames(t *testing.T) {
 				if readWhole(t, p.cfg) != cfg || readWhole(t, localLayerPath(t)) != layer {
 					t.Error("a refused pull wrote a file")
 				}
+				if !strings.Contains(cfg, "service_account:") {
+					t.Fatal("the config holds no build.service_account, which must not stop the pull")
+				}
 
 				out, errOut, err := executeStdin(t, "", "config", "pull", side)
 				if err != nil {
@@ -565,6 +567,12 @@ func TestPullSettlesAClashOnTheOldNames(t *testing.T) {
 				}
 				if p.object(t, infra.ProjectConfigObject) != project || p.object(t, config.ReposKey) != repos {
 					t.Error("the pull published")
+				}
+				if now := readWhole(t, p.cfg); strings.Contains(now, "build:") {
+					t.Errorf("the pull left an empty build block:\n%s", now)
+				}
+				if !strings.Contains(out, "dropped build.service_account") {
+					t.Errorf("the pull does not name the key it dropped:\n%s", out)
 				}
 				p.newNames(t)
 				if len(backups(t, p.cfg)) == 0 || len(backups(t, localLayerPath(t))) == 0 {
@@ -611,7 +619,6 @@ func TestUnrecordedSettingsOnOldNamesAreSettledByPull(t *testing.T) {
 			p.oldBucket(t)
 			p.oldFiles(t)
 			setConfigJoined(t, p.cfg, func(s string) string {
-				s = strings.Replace(s, "build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }\n", "", 1)
 				return strings.Replace(s, `layer_generation: "`+strconv.FormatInt(p.layerGen, 10)+"\"\n", "", 1)
 			})
 			unpublished(t, "defaults:\n", "defaults:\n  rigor: { default: pro }\n")
@@ -670,6 +677,25 @@ func TestAgentPullStillRefusesOldNames(t *testing.T) {
 			}
 			if readWhole(t, p.cfg) != cfg || readWhole(t, localLayerPath(t)) != layer {
 				t.Error("the refused pull wrote a file")
+			}
+		})
+	}
+}
+
+// TestPullAsksTheFenceOnce: a stamp that cannot be read is said once, whichever
+// names the config is on.
+func TestPullAsksTheFenceOnce(t *testing.T) {
+	for _, names := range []string{"old", "new"} {
+		t.Run(names, func(t *testing.T) {
+			r, db := stampGuardRig(t)
+			fakeTerminal(t)
+			db.DenyRead(versionstamp.Path)
+			if names == "old" {
+				oldConfigFile(t, r.cfg)
+			}
+			_, errOut, _ := executeStdin(t, "", "config", "pull", "--theirs")
+			if n := strings.Count(errOut, "could not read this project's required CLI"); n != 1 {
+				t.Errorf("the note was printed %d times, want once:\n%s", n, errOut)
 			}
 		})
 	}

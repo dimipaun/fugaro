@@ -2278,6 +2278,7 @@ Flags:
 Subcommands:
 
 - `fugaro config diff` -- Print the key-level changes of the working copy against the generation it was published from
+- `fugaro config env` -- List, add, set and remove the plain env values of the repo settings
 - `fugaro config example` -- Print an annotated fugaro.yaml template
 - `fugaro config history` -- List the published generations of the repo settings and project config, newest first
 - `fugaro config init` -- Write the minimal fugaro.yaml of a repository whose project publishes a repo settings
@@ -2301,6 +2302,123 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `--document` | string | "" | no | only this document: layer or project |
 | `-h`, `--help` | bool | `false` | no | help for diff |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config env`
+
+List, add, set and remove the plain env values of the repo settings
+
+env: in the repo settings gives jobs plain values, such as a registry URL,
+for the whole project or for one template. Anyone who reads the settings
+reads them, so a password goes in secrets: instead.
+
+Usage: `fugaro config env`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for env |
+
+Subcommands:
+
+- `fugaro config env add` -- Add plain env values and publish them
+- `fugaro config env ls` -- List the plain env values of the repo settings
+- `fugaro config env rm` -- Remove plain env values and publish the removal
+- `fugaro config env set` -- Set plain env values and publish them
+
+## `fugaro config env add`
+
+Add plain env values and publish them
+
+Add one or more values and publish them. A name that is already there is
+refused: use set.
+Several names are one change.
+
+The command prints each old and new value, writes this machine's repo
+settings file and publishes it. Typing it is the approval, for these values
+only; a coding agent's session is refused it.
+
+Usage: `fugaro config env add NAME=VALUE...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for add |
+| `--template` | string | "" | no | write this template's env, not the project's |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config env ls`
+
+List the plain env values of the repo settings
+
+List the project's values and every template's, from this machine's repo
+settings file.
+
+Usage: `fugaro config env ls`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--json` | bool | `false` | no | print the versioned document |
+| `--template` | string | "" | no | list this template's values only |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config env rm`
+
+Remove plain env values and publish the removal
+
+Remove one or more values and publish the removal.
+Several names are one change.
+
+The command prints each old and new value, writes this machine's repo
+settings file and publishes it. Typing it is the approval, for these values
+only; a coding agent's session is refused it.
+
+Usage: `fugaro config env rm NAME...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+| `--template` | string | "" | no | write this template's env, not the project's |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config env set`
+
+Set plain env values and publish them
+
+Set one or more values, there already or not, and publish them.
+Several names are one change.
+
+The command prints each old and new value, writes this machine's repo
+settings file and publishes it. Typing it is the approval, for these values
+only; a coding agent's session is refused it.
+
+Usage: `fugaro config env set NAME=VALUE...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for set |
+| `--template` | string | "" | no | write this template's env, not the project's |
 
 Subcommands:
 
@@ -2424,7 +2542,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it |
+| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, the project's preflight, or either's env (they run, or set what runs, in every repository they apply to); a coding agent's session is refused it |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for publish |
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
@@ -2488,7 +2606,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--document` | string | "" | no | layer or project (default: project) |
-| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, or the project's preflight (they run as shell in every repository they apply to) |
+| `--executable-changes` | bool | `false` | no | allow a change to a template's commands or image steps, the project's preflight, or either's env (they run, or set what runs, in every repository they apply to) |
 | `-h`, `--help` | bool | `false` | no | help for rollback |
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 
@@ -6671,7 +6789,8 @@ This command has no subcommands.
 Approve queued items, or list the ones waiting for approval
 
 Approve work items as they stand in the queue now, so the daemon may spend
-money on them, and print what was approved. It asks nothing.
+money on them, and print what was approved. It asks nothing. An item that is
+already running is refused.
 
 With no item it approves nothing: it lists the items waiting for approval,
 in your queue, its plans and the backlog, with the command for each.
@@ -7061,6 +7180,9 @@ carrying hold true holds it, so the daemon's launch selection starts nothing
 for it, and hold false releases it, with the approval already standing.
 Nothing here asks for a confirmation, and
 --json, a pipe and a coding agent's session work like any other command.
+An item that is already running takes no approval: a work_item_approve of one
+refuses the patch, and a plan_approve skips it.
+
 An approval carries the digest of the spec it approves, which
 `fugaro orchestrator state --json` prints for each item: an approval whose
 digest is not the item's now is refused, and an edit to the spec revokes it.
@@ -10267,6 +10389,9 @@ launched already, so a --retry of it would do nothing, and a --continues of
 it would start a second run of the task this refusal just stopped.
 --allow-duplicate launches anyway, for a second attempt that is deliberate,
 such as the redundant attempts of one hard task.
+A launch with no --plan-task is refused the same way while a run still going has
+the same repository, ref, workflow, recipe and task text; a run that ended never
+refuses it.
 The check reads the run records and never the code host, so a pull request a
 run left is still refused once it has been merged; a read that cannot be made
 is skipped with one warning, and the launch goes ahead: it never blocks on its
@@ -10299,7 +10424,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--allow-duplicate` | bool | `false` | no | launch even though the plan task named by --plan-task is already being worked on: a run of it in flight, or a pull request a run of it left behind. It turns that one refusal off, for a second attempt that is deliberate (the redundant attempts of a hard task); it records nothing, and with no --plan-task there is nothing to duplicate and it changes nothing |
+| `--allow-duplicate` | bool | `false` | no | launch even though the task is already being worked on: with --plan-task, a run of it in flight or a pull request a run of it left behind; without, a run still going with the same repository, ref, workflow, recipe and task text. For a second attempt that is deliberate (the redundant attempts of a hard task); it records nothing |
 | `--attach` | stringArray | `[]` | no | attach a file to the run: repeatable, uploaded to the run's own inputs/ and downloaded by a mode: artifact run into the checkout's inputs/ (needs a mode: artifact recipe; refused on a run ID that already has a task) |
 | `--attempts` | int | `0` | no | launch N (2 to 4) independent runs of the same task, workflow, ref and recipe as a best-of-N batch (bestof-<first run id> unless --batch is given); refused with --pr, --run-id, --retry or a review-mode recipe |
 | `--batch` | string | "" | no | batch label, to group runs in fugaro runs ls |
@@ -11337,8 +11462,8 @@ Manager, creating the secret if it doesn't exist.
 
 NAME is one of anthropic-api-key, bitbucket-token, claude-oauth-token, github-app-key,
 the secret of a model provider in the local config's providers block or a secret some workflow
-declares under secrets: in the repository's fugaro.yaml (run it from a
-checkout of the repository for those).
+declares under secrets: in the repository's fugaro.yaml, once your local
+config's workflow_secrets lists it (no checkout needed).
 
 The value is read only from stdin: pipe or redirect it in
 (fugaro secrets set npm-token < token-file), or, when stdin is a
@@ -11369,9 +11494,11 @@ project_secrets entry, and a model provider's key, reach every
 enrolled repository, while an entry that
 names repositories -- project_secrets' or workflow_secrets' -- reaches
 exactly those. A workflow's own secret is stored once
-for the project only through such an entry: with no workflow_secrets entry
-it stays in the repository's own container as before, and an entry present
-with an empty allow_data_to is refused, since it would mount nowhere.
+for the project only through such an entry: with no workflow_secrets entry,
+or one with an empty allow_data_to (it would mount nowhere), nothing is
+stored; in a checkout of a repository the entry does not list, only
+--project-wide stores it. Write the entry in the local config yourself;
+fugaro secrets allow NAME OWNER/NAME then adds repositories to it.
 
 bitbucket-token is not stored by this command: fugaro creds set
 bitbucket-token puts it in the credentials service's bundle. An operator
@@ -11394,9 +11521,10 @@ means every repository it matches, now and later: onboarding one mounts the
 project copy with nothing else to do.
 
 With --repo (owner/name, or with no value for this checkout's origin) the
-value is stored as the repository's own copy instead. Where the project also
-holds a copy, that is the one a run uses: a repository's own copy no longer
-wins over it.
+value is stored as the repository's own copy instead, except a workflow's own
+secret: a repository's copy of one is disabled, so nothing is stored.
+Where the project also holds a copy, that is the one a run uses: a
+repository's own copy no longer wins over it.
 
 The policy flags write the entry that decides who may mount the value,
 instead of reading one:
@@ -11975,8 +12103,9 @@ unset to remove the key.
 A write into a repository's fugaro.yaml that changes a workflow's commands or
 image steps needs --executable-changes: those values run as shell in every run
 of that repository, so the change is the owner's own step exactly as it is for
-`fugaro workflow add|rm` and `fugaro config publish` (spec §3.7). A dry run
-writes nothing and is answered rather than refused.
+`fugaro workflow add|rm` and `fugaro config publish` (spec §3.7). A
+--layer project write that changes a template's commands, image steps or env
+needs it too. A dry run writes nothing and is answered rather than refused.
 
 A stage's Claude account is a key of its own — `stages.<stage>.claude_account`, one
 per stage name this binary runs (plan, implement, review_first, review,
@@ -12025,7 +12154,7 @@ Flags:
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this write would otherwise get (the y/N) instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back — a widening is the owner's own step and is asked nothing with or without it (D1552). Refused where nobody can answer them (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
-| `--executable-changes` | bool | `false` | no | allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them) |
+| `--executable-changes` | bool | `false` | no | allow a --layer repo write that changes a workflow's commands or image steps, or a --layer project write that changes a template's commands, image steps or env (they run, or set what runs, in the repositories that take them) |
 | `-h`, `--help` | bool | `false` | no | help for set |
 | `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |
@@ -12083,7 +12212,7 @@ Flags:
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this removal would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed; refused beside --dry-run and --json |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dry-run` | bool | `false` | no | print what the edit would do and write nothing |
-| `--executable-changes` | bool | `false` | no | allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a template's commands or image steps (both run as shell in every run of the repositories that take them) |
+| `--executable-changes` | bool | `false` | no | allow a --layer repo write that takes away a workflow's commands or image steps, or a --layer project write that changes a template's commands, image steps or env (they run, or set what runs, in the repositories that take them) |
 | `-h`, `--help` | bool | `false` | no | help for unset |
 | `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |
@@ -13360,6 +13489,9 @@ launched by, silent, lost and near-deadline flags) and one of finished runs,
 each row naming its repositories. It reads the project's Firebase Realtime
 Database as you (the Viewer role), like fugaro budget show.
 
+It shows your own runs; --everyone, or e in the interactive screen, shows
+everyone's, and --launched-by the people you name. --json is always everyone's.
+
 --state, --launched-by and --recipe narrow both lists to the rows that match,
 each repeatable (a row matches any value of a flag) and ANDed with each other
 and with --repo, in every output mode.
@@ -13391,16 +13523,6 @@ starts that way. --json is not narrowed by that window: it carries every
 finished run, and among them the ones ready for review, whatever --keep,
 --keep-count or --all say.
 
-The "Ready for your review" list drops a pull request that is already merged
-or closed (declined on Bitbucket). The state is asked of your own gh (when it
-is installed and logged in), or, for a Bitbucket pull request, of the
-credentials service, by pull request number and repository, never through a
-shell and never with the run's title or any other run text; the answer is cached, and
-anything that goes wrong — no gh, no login, a rate limit, a failure, a
-timeout — leaves the pull request listed as it is today, with one note saying
-so. --no-pr-state turns the lookup off entirely (nothing is executed), and
---json is unaffected: its ready[] is the runs bucket's own record.
-
 Usage: `fugaro watch`
 
 Flags:
@@ -13410,6 +13532,7 @@ Flags:
 | `--all` | bool | `false` | no | show every finished run, not just the ones that finished within --keep |
 | `--ascii` | bool | `false` | no | use ASCII instead of ⚠ ▓░ ▸ |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--everyone` | bool | `false` | no | show everyone's runs, not just your own |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for watch |
 | `--interval` | duration | `0s` | no | the least time between plain frames (default 10s) and the polling period (default 5s); never below 5s |
@@ -13418,7 +13541,6 @@ Flags:
 | `--keep-count` | int | `15` | no | how many finished runs stay shown, failed runs included (with --keep, whichever is stricter) |
 | `--launched-by` | stringArray | `[]` | no | only runs launched by these identities (repeatable) |
 | `--no-color` | bool | `false` | no | no colour (NO_COLOR and TERM=dumb do the same) |
-| `--no-pr-state` | bool | `false` | no | do not ask gh about the ready PRs: list every one of them, run nothing |
 | `--once` | bool | `false` | no | print one snapshot and exit (with --json or plain text) |
 | `--plain` | bool | `false` | no | print text frames instead of the interactive screen |
 | `--poll` | bool | `false` | no | read by polling instead of streaming (for proxies that buffer) |

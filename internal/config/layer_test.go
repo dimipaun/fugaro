@@ -727,6 +727,7 @@ func TestTemplateHasExecutable(t *testing.T) {
 		"commands: { lint: make lint }", "commands: { fix: make fmt }",
 		"commands: { rerun_failed: { command: go test, each: ' -run {id}' } }",
 		"image: { apt: [graphviz] }", "image: { setup: [make tools] }",
+		"env: { MAVEN_OPTS: -Xmx1g }",
 		// A mise tool is as powerful as image.setup: every URL/host-form
 		// backend (cargo:, go:, npm:, asdf:/vfox:, ubi:/github:/aqua:)
 		// passes ValidMiseTool's charset, and the build installs it with

@@ -351,6 +351,8 @@ func runAccountsPoolRename(cmd *cobra.Command, from, to string) error {
 	switch {
 	case err != nil:
 		return unwrittenErr(err)
+	case doc.Refused != nil:
+		return unwrittenErr(doc.Refused)
 	case doc.Conflict != nil:
 		return userErr("nothing was written: %v, with fugaro update", doc.Conflict)
 	case lc.ProjectConfigGeneration == "" && documentHoldsPool(doc.Merged, from):

@@ -919,7 +919,7 @@ func readRefRows(ctx context.Context, env *cloudEnv, f lsFilter, refs []lsRef, l
 	runs := make([]runObjects, len(refs))
 	errs := make([]error, len(refs))
 	parallel(len(refs), func(i int) {
-		runs[i], errs[i] = readRunVia(ctx, env, readers[refs[i]], refs[i].slug, refs[i].id, f.pr, useCache)
+		runs[i], errs[i] = readRunVia(ctx, env, readers[refs[i]], refs[i].slug, refs[i].id, f.pr, useCache, nil)
 		runs[i].in.StaleActive = stale[refs[i]]
 	})
 	if err := errors.Join(errs...); err != nil {
@@ -1758,6 +1758,9 @@ type runObjects struct {
 	// stateOnly means --pr kept the run for the fold alone: a review run in
 	// flight on the pull request is a run of it, and not a row --pr lists.
 	stateOnly bool
+	// skipped means the caller's skip refused the run at its task, and nothing
+	// after it was read.
+	skipped bool
 }
 
 // readRun reads what the bucket knows about one run; it makes no backend
@@ -1766,7 +1769,7 @@ type runObjects struct {
 // objects and never its summary: a caller of this one wants the run itself
 // (a digest, an estimate, a gate), not the row a listing prints.
 func readRun(ctx context.Context, env *cloudEnv, slug, id string) (runObjects, error) {
-	return readRunVia(ctx, env, runcache.Reader{}, slug, id, 0, false)
+	return readRunVia(ctx, env, runcache.Reader{}, slug, id, 0, false, nil)
 }
 
 // readRunVia is readRun through rd, which may answer an object from the
@@ -1786,7 +1789,11 @@ func readRun(ctx context.Context, env *cloudEnv, slug, id string) (runObjects, e
 // passes false. A summary this reader cannot vouch for (absent, unreadable,
 // another version, another run) is no error and no row: the three objects
 // answer instead, which is every run written before summaries existed.
-func readRunVia(ctx context.Context, env *cloudEnv, rd runcache.Reader, slug, id string, pr int, sum bool) (runObjects, error) {
+//
+// skip, when not nil, is asked about the run's task, and a true leaves the rest
+// of the run unread (runObjects.skipped). A task that cannot be read is no
+// answer: the run is then read whole.
+func readRunVia(ctx context.Context, env *cloudEnv, rd runcache.Reader, slug, id string, pr int, sum bool, skip func(*task.Spec) bool) (runObjects, error) {
 	s := runstore.Open(env.bucket.Bucket, slug, id)
 	r := runObjects{in: runview.Input{Slug: slug, RunID: id}, store: s}
 	in := &r.in
@@ -1823,6 +1830,10 @@ func readRunVia(ctx context.Context, env *cloudEnv, rd runcache.Reader, slug, id
 		if taskOnOtherPR(in.Task, pr) {
 			return r, nil
 		}
+	}
+	if skip != nil && in.Task != nil && skip(in.Task) {
+		r.skipped = true
+		return r, nil
 	}
 	// A corrupt object is this run's error row, with a warning; a read that
 	// fails otherwise (the bucket, the network) still fails the listing. On

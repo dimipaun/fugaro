@@ -199,7 +199,7 @@ func TestFinishedWholeRunIDIsOnlyInJSON(t *testing.T) {
 		t.Fatalf("a finished row drew a detail, so the whole id would be reachable there instead:\n%s", got)
 	}
 	var b strings.Builder
-	if err := RenderPlain(&b, "aurora", v, nil, PlainOptions{ASCII: true}); err != nil {
+	if err := RenderPlain(&b, "aurora", v, PlainOptions{ASCII: true}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(b.String(), full) {
