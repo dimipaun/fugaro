@@ -959,8 +959,8 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	var built, byOther, refusedNightly, refusedAdmin []string
 	eager, recreationDeferred := s.registryRecreation(ctx, set.entries)
 	if recreationDeferred {
-		fmt.Fprintf(w, "  the shared image registry is not rebuilt: a run in flight uses its images, and a later update rebuilds it once that run has finished\n")
-		parts = append(parts, "the shared image registry is not rebuilt while a run in flight uses its images; a later update rebuilds it")
+		fmt.Fprintf(w, "  the shared image registry is not rebuilt: a run in flight uses its images; run `fugaro update` after it ends\n")
+		parts = append(parts, "the shared image registry is not rebuilt while a run in flight uses its images")
 	}
 	covered := map[string]bool{}
 	late := s.rebuildCatalog(ctx, eager)

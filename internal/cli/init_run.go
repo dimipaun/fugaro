@@ -999,7 +999,7 @@ func stagesNeedLease(stages []initflow.Stage) bool {
 
 // lockDoor is lockTheDoor for a door that may owe only lease-free steps: with
 // lease false it takes the workdir locks alone and, when an update is running,
-// says once that the change applies at its next run (R18).
+// says once that the change needs an update after it (R18).
 func (r *initRun) lockDoor(ctx context.Context, lc *localcfg.Config, lease bool) (func(), error) {
 	if r.agentViewErr != nil {
 		return nil, r.agentViewErr
@@ -1046,7 +1046,7 @@ func (r *initRun) lockPlanOnly(ctx context.Context, lc *localcfg.Config) (func()
 }
 
 // noteHeldLease says, when an update holds the project's lease, that a publish
-// made now applies at the update's next run. It waits for nothing and any
+// made now needs an update after it. It waits for nothing and any
 // failure to look is silence: the line is a courtesy, not a gate.
 func (r *initRun) noteHeldLease(ctx context.Context, lc *localcfg.Config) {
 	if r.o.printVars || refuseHostileEnv(lc) != nil {
@@ -1058,7 +1058,7 @@ func (r *initRun) noteHeldLease(ctx context.Context, lc *localcfg.Config) {
 	}
 	store := infra.NewUpdateLeaseStore(c.Storage, infra.StateBucketName(r.o.stateBucket, lc))
 	if h, held, err := store.Live(ctx, updateLeaseWait.TTL); err == nil && held {
-		fmt.Fprintf(r.notes(), "%s is updating project %s; this change applies at its next update\n", h.Who(), lc.GCPProject)
+		fmt.Fprintf(r.notes(), "%s is updating project %s from earlier settings; run `fugaro update` after it ends to apply this change\n", h.Who(), lc.GCPProject)
 	}
 }
 

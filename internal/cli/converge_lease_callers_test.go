@@ -169,7 +169,7 @@ func TestImageRefreshNamesItselfAsTheLeaseHolder(t *testing.T) {
 
 // TestConvergeDoorsAreRefusedAtTheDoorBesideALease: accounts add and rm and
 // repos add are refused beside another machine's update before they read the
-// catalog or build a spec, and without the "applies at its next update" line a
+// catalog or build a spec, and without the "after it ends to apply this change" line a
 // lease-free door would print.
 func TestConvergeDoorsAreRefusedAtTheDoorBesideALease(t *testing.T) {
 	refused := func(t *testing.T, out, errOut string, err error) {
@@ -177,7 +177,7 @@ func TestConvergeDoorsAreRefusedAtTheDoorBesideALease(t *testing.T) {
 		if err == nil || !strings.Contains(ErrorText(err), "builder-7 (pid 4211) holds the update lease") {
 			t.Fatalf("the door ran beside an update: %v\n%s%s", err, out, errOut)
 		}
-		if strings.Contains(out+errOut, "applies at its next update") {
+		if strings.Contains(out+errOut, "after it ends to apply this change") {
 			t.Errorf("the door took no lease and only noted the update:\n%s%s", out, errOut)
 		}
 	}

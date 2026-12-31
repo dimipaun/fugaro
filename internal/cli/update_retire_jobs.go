@@ -259,7 +259,7 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 func (r *initRun) sayRetired(byFamily []jobFamilyRetire) {
 	for _, f := range byFamily {
 		if f.deleted > 0 || f.kept > 0 {
-			fmt.Fprintf(r.w, "retired %s: %d deleted, %d left for a later update\n", f.many, f.deleted, f.kept)
+			fmt.Fprintf(r.w, "retired %s: %d deleted, %d kept\n", f.many, f.deleted, f.kept)
 		}
 	}
 }
@@ -511,13 +511,13 @@ func (r *initRun) deleteRetiredJobs(ctx context.Context, c *infra.Clients, spec 
 			}
 			busy, read, why := infra.JobInFlight(ctx, c, spec.Project, j.Region, j.Name)
 			if !read {
-				r.warn(fmt.Sprintf("%s %s: %s, so it stays and a later update asks again", f.one, j.Name, why))
+				r.warn(fmt.Sprintf("%s %s stays: whether a run is on it could not be read (%s); fix that and run `fugaro update` again", f.one, j.Name, why))
 				kept = append(kept, keptJob{j.Name, j.Labels, f.axes[0] == infra.ProfileJobAxis})
 				counts.kept++
 				continue
 			}
 			if busy {
-				r.warn(fmt.Sprintf("%s %s: a run in flight is on it, so it is not destroyed; a later update retires it", f.one, j.Name))
+				r.warn(fmt.Sprintf("%s %s: a run in flight is on it, so it is not destroyed; run `fugaro update` after it ends", f.one, j.Name))
 				kept = append(kept, keptJob{j.Name, j.Labels, f.axes[0] == infra.ProfileJobAxis})
 				counts.kept++
 				continue
@@ -550,7 +550,7 @@ func (r *initRun) deleteRetiredJobs(ctx context.Context, c *infra.Clients, spec 
 				account = liveJobAccount(ctx, c, spec.Project, j.Region, j.Name)
 			}
 			if err := deleteOrphanedJob(ctx, c, spec.Project, j.Region, j.Name, want); err != nil {
-				r.warn(fmt.Sprintf("%s %s: it could not be deleted (%s), so it stays and a later update retries", f.one, j.Name, safetext.FieldErr(err)))
+				r.warn(fmt.Sprintf("%s %s: it could not be deleted (%s), so it stays: fix that and run `fugaro update` again", f.one, j.Name, safetext.FieldErr(err)))
 				kept = append(kept, keptJob{j.Name, j.Labels, f.axes[0] == infra.ProfileJobAxis})
 				counts.kept++
 				continue

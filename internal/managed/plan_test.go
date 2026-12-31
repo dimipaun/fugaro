@@ -1025,7 +1025,7 @@ func TestManagedGuardAdmitsTheMinterRowDeletes(t *testing.T) {
 // ever or applied under a running execution.
 func TestGateDefersARecreatableRemovalWhileARunIsExecuting(t *testing.T) {
 	const account = tf.ManagedPrefix + "run"
-	const line = "a run is executing on " + tf.ManagedPrefix + "job, and a later update removes it once that run has finished"
+	const line = "a run is executing on " + tf.ManagedPrefix + "job; run `fugaro update` after it ends"
 	facts := tf.RemovalFacts{InFlight: []tf.InFlightJob{{Name: tf.ManagedPrefix + "job", Account: account}}}
 	for name, tc := range map[string]struct {
 		addr   string

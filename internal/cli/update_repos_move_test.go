@@ -443,7 +443,7 @@ func TestUpdateKeepsBothWhenAnOlderCLIPublishedAfterTheMove(t *testing.T) {
 	}
 }
 
-// A write to the old key between the copy and the delete leaves the move owed.
+// A write to the old key between the copy and the delete leaves both, named as a difference.
 func TestUpdateConcurrentWriteToTheOldKeyLeavesTheMoveOwed(t *testing.T) {
 	newLayerRig(t, "")
 	fakeTerminal(t)
@@ -459,7 +459,7 @@ func TestUpdateConcurrentWriteToTheOldKeyLeavesTheMoveOwed(t *testing.T) {
 	if got, gerr := rig.text(t, legacyReposKey); gerr != nil || got != changed {
 		t.Errorf("the old object was deleted over a concurrent write (%v):\n%s", gerr, got)
 	}
-	if !strings.Contains(out+errOut, "changed while it was moved") {
+	if !strings.Contains(out+errOut, "project-repos.yaml differs from project-layer.yaml") {
 		t.Errorf("the owed move is not named:\n%s%s", out, errOut)
 	}
 }

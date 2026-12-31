@@ -613,7 +613,7 @@ func TestRetireWaitsOnInFlight(t *testing.T) {
 		t.Fatalf("the update failed over a repository whose job is running a run: %v\n%s", err, out)
 	}
 	want := "note: " + repo + "'s own root is not retired here: a run is executing on " + job +
-		"; a later update retires it once that run has finished"
+		"; run `fugaro update` after that run ends"
 	if !strings.Contains(out, want) {
 		t.Errorf("the run does not say %q:\n%s", want, out)
 	}
@@ -743,7 +743,7 @@ func TestRetireWaitsOnInFlightWithNoLocalTree(t *testing.T) {
 		t.Fatalf("the update failed over a repository whose job is running a run: %v\n%s", err, out)
 	}
 	want := "note: " + repo + "'s own root is not retired here: a run is executing on " + job +
-		"; a later update retires it once that run has finished"
+		"; run `fugaro update` after that run ends"
 	if !strings.Contains(out, want) {
 		t.Errorf("the run does not say %q:\n%s", want, out)
 	}
@@ -844,7 +844,7 @@ func TestRetireWaitsOnAnOpenBuildLease(t *testing.T) {
 		t.Fatalf("the update failed over a repository with a build in flight: %v\n%s", err, out)
 	}
 	want := "note: " + repo + "'s own root is not retired here: a build of it may still be running" +
-		"; a later update retires it once that build has finished"
+		"; run `fugaro update` after that build ends"
 	if !strings.Contains(out, want) {
 		t.Errorf("the run does not say %q:\n%s", want, out)
 	}

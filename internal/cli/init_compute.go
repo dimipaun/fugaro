@@ -413,14 +413,14 @@ func (s *computeStage) updateApply(ctx context.Context) (initflow.Outcome, error
 		// is claiming with them cannot be repaired at all.
 		n, read, why := s.batchRunsInFlight(ctx)
 		if !read {
-			fmt.Fprintf(r.w, "the runs in flight could not be read (%s): the Batch grants stay; the next update takes them off\n", why)
+			fmt.Fprintf(r.w, "the runs in flight could not be read (%s), so the Batch grants stay: fix that and run `fugaro update` again\n", why)
 			if err := s.recordBatchBlock(ctx); err != nil {
 				return initflow.Outcome{}, err
 			}
 			return initflow.Outcome{Detail: "an opt-out waits for the runs in flight"}, nil
 		}
 		if n > 0 {
-			fmt.Fprintf(r.w, "%s in flight: the Batch grants stay; the next update takes them off\n", runsPhrase(n))
+			fmt.Fprintf(r.w, "%s in flight: the Batch grants stay; run `fugaro update` once none is\n", runsPhrase(n))
 			if err := s.recordBatchBlock(ctx); err != nil {
 				return initflow.Outcome{}, err
 			}

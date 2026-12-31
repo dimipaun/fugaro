@@ -165,7 +165,7 @@ func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Ou
 				fmt.Fprintf(r.w, "warning: %s\n", de.Error())
 				return initflow.Outcome{Changed: changed, Warned: true, Detail: "left the published object"}, nil
 			}
-			fmt.Fprintf(r.w, "warning: %s was not moved: %s; the next update retries\n", legacyReposKey, oneLineCLI(err.Error()))
+			fmt.Fprintf(r.w, "warning: %s was not moved: %s; fix that and run `fugaro update` again\n", legacyReposKey, oneLineCLI(err.Error()))
 			return initflow.Outcome{Changed: changed, Warned: true, Detail: "left the published object"}, nil
 		}
 		changed = true
@@ -231,7 +231,7 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 				}
 			}
 			if failed, _ := fanOutLayerSplit(ctx, nil, r.w, r.w, &cloudEnv{lc: lc, bucket: b}, &config.ProjectRepos{Raw: old}, newGen); failed > 0 {
-				return remote(fmt.Errorf("%d repository copy(ies) of the repo settings were not written; run %s again", failed, selfCommand()+" update"))
+				return remote(fmt.Errorf("%d repository copy(ies) of the repo settings were not written", failed))
 			}
 		}
 	}
@@ -251,7 +251,8 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 	switch derr := b.DeleteIf(ctx, legacyReposKey, oldGen, old); {
 	case derr == nil, gcerrors.Code(derr) == gcerrors.NotFound && !errors.Is(derr, blobx.ErrForbidden):
 	case errors.Is(derr, blobx.ErrConflict):
-		return userErr("%s changed while it was moved; the next update retries", legacyReposKey)
+		// Read again: the same bytes are deleted, others are named as a difference.
+		return s.moveObject(ctx, p)
 	default:
 		return remote(fmt.Errorf("removing %s: %w", legacyReposKey, derr))
 	}
@@ -287,7 +288,7 @@ func reposMergeBeforeMove(ctx context.Context, w io.Writer, b *blobx.Bucket, lc 
 	}
 	l, ps := projectLayerProblems(local, lc)
 	if len(ps) > 0 {
-		return false, userErr("%s is invalid and older than the published settings; fix it, then run %s update", file, selfCommand())
+		return false, userErr("%s is invalid and older than the published settings", file)
 	}
 	lr := layerRecord{path: policyConfigPath(lc), lc: lc, file: file, resolve: resolve}
 	next, merged, err := layerToWrite(ctx, w, b, legacyReposKey, l, old, oldGen, nil, lr)
