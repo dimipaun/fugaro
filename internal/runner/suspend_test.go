@@ -1146,3 +1146,16 @@ func TestSuspendRefusesACommitHoldingASecret(t *testing.T) {
 	// for. What is asserted here is that the pause did not take: no ask, no
 	// record, and a halt that names the scan.
 }
+
+func TestSuspendWithAPublicValue(t *testing.T) {
+	b := pauseRun(t, &pauseService{})
+	b.mount("REGISTRY_USERNAME", "fugaro")
+	handle := watchRun(t)
+	runner.SetCredsWait(t, noWait(t))
+	reset := time.Now().Add(3 * time.Minute)
+	var st []int
+	rec, err := b.run(t, suspendingStage(handle, reset, reset.Add(30*time.Minute), calling(&st, implement("feature"), call{sonnet, 4000})))
+	if err != nil || rec.Status != runstore.StatusPaused {
+		t.Fatalf("rec = %+v, err = %v; want a suspended run", rec, err)
+	}
+}

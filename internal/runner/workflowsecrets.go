@@ -302,7 +302,7 @@ func (r *run) askWorkflowSecret(ctx context.Context, svc *gateway.Service, url s
 // and registers it with the redactor first: the environment write is the first
 // place it exists outside this call.
 func (r *run) keepWorkflowSecret(name, value string) {
-	r.addSecret(value)
+	r.addNamedSecret(name, value)
 	r.d.Env = append(r.d.Env, name+"="+value)
 }
 

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -295,14 +294,13 @@ func (r *run) saveWork(ctx context.Context, kind gitops.RejectKind) string {
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), workSaveTimeout)
 	defer cancel()
 	since := r.workBase()
-	redact := agent.RedactFunc(r.secretList())
-	scan, err := r.repo.ScanWork(wctx, since, func(text string) bool { return redact(text) != text })
+	scan, name, err := r.scanForSecrets(wctx, since, "")
 	switch {
 	case err != nil:
 		r.d.Log.Warn("scanning the work failed", "err", r.redact(err.Error()))
 		return "the work was not saved because it could not be checked for secrets"
 	case scan.Hit:
-		return "the work was not saved because its commits hold a secret value; it is lost with the container"
+		return "the work was not saved because its commits hold " + heldValue(name, "a secret value") + "; it is lost with the container"
 	case scan.TooLarge:
 		return "the work was not saved because its commits are too large to check for secrets; it is lost with the container"
 	case scan.Unscannable:
