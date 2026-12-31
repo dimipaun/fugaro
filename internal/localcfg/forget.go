@@ -16,8 +16,8 @@ var backupSuffixRE = regexp.MustCompile(`\.bak-\d{8}T\d{6}Z(-\d+)?$`)
 
 // ForgetProject removes what this machine keeps for project name: its files in
 // ProjectsDir and Fugaro's backups of them, its entries in the state documents
-// and its caches. The project config goes last, and only when all else went,
-// so a failure leaves what a retry needs.
+// and its caches. The join and the project config go last, and only when all
+// else went, so a failure leaves what a retry needs.
 func ForgetProject(getenv func(string) string, name string) error {
 	path, err := ProjectPath(getenv, name)
 	if err != nil {
@@ -52,6 +52,13 @@ func ForgetProject(getenv func(string) string, name string) error {
 		errs = append(errs, os.RemoveAll(filepath.Join(cache, "fugaro", "recipes", name)))
 	}
 	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	joined, err := joinedPath(getenv)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(joined, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {

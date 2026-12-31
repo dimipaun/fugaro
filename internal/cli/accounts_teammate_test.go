@@ -265,7 +265,7 @@ func TestTeammateOutsideACheckoutIsToldWhereToRunIt(t *testing.T) {
 			_, calls := teammateRig(t, fenceOwnAddress, false)
 			t.Chdir(t.TempDir())
 			_, _, err := executeStdin(t, addToken()+"\n", args...)
-			if err == nil || !strings.Contains(err.Error(), "run this in a checkout whose fugaro.yaml has `gcp_project:`") {
+			if err == nil || !strings.Contains(err.Error(), "run `fugaro project join <gcp-project>`") {
 				t.Errorf("err = %v", err)
 			}
 			calls.none(t)
