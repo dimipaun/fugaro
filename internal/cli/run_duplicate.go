@@ -43,12 +43,14 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -260,31 +262,55 @@ func refuseDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug str
 // the same repository, ref, workflow, recipe and task text: the same brief on
 // another branch is a backport, and on another workflow or recipe it is other
 // work. A launch that left the recipe to the runner matches only another that
-// did. The window is a run's longest
-// life, not findPlanTaskDuplicate's 90 days: a run that ended never matches.
+// did. The window is a run's longest life, not findPlanTaskDuplicate's 90 days:
+// a run that ended never matches, and pausedBefore finds the older paused ones.
+//
+// shortcut: --attach is not compared, so the same text over other files is
+// refused too. This launch's files are hashed only as they upload, after this.
 func textDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug string, next *task.Spec, warn io.Writer) error {
 	now := time.Now()
-	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-runInFlightWindow), warn: warn, noCache: true}, now)
+	since := now.Add(-runInFlightWindow)
+	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: since, warn: warn, noCache: true, noPauses: true}, now)
 	if err != nil {
 		fmt.Fprintf(warn, "fugaro: warning: could not check whether this task is already running, so launching anyway: %s\n", oneLine(strings.TrimSpace(err.Error())))
 		return nil
 	}
+	older, err := pausedBefore(ctx, env, slug, since, now, warn)
+	if err != nil {
+		fmt.Fprintf(warn, "fugaro: warning: could not check older paused runs for this task: %s\n", oneLine(strings.TrimSpace(err.Error())))
+	}
+	rows = append(rows, older...)
 	pauses := pauseFactsFor(ctx, env, func(format string, a ...any) { fmt.Fprintf(warn, format, a...) })
 	var newest *runview.Row
+	var unread error
 	for i, r := range rows {
 		if r.RunID == next.RunID || newest != nil && !r.Created.After(newest.Created) {
 			continue
 		}
-		if _, paused := pauseInFlight(r, resumers, pauses); !paused && !liveStatus(r.Status) {
+		if !liveStatus(r.Status) && r.Status != string(runstore.StatusPaused) {
 			continue
 		}
 		// A task that cannot be read is no evidence of a duplicate.
 		spec, err := runstore.Open(env.bucket.Bucket, slug, r.RunID).ReadTask(ctx)
-		if err != nil || abShadow(spec) || spec.Ref != next.Ref || spec.Workflow != next.Workflow ||
+		if err != nil {
+			if unread == nil {
+				unread = fmt.Errorf("run %s: %w", task.ShortRun(r.RunID), err)
+			}
+			continue
+		}
+		if abShadow(spec) || spec.Ref != next.Ref || spec.Workflow != next.Workflow ||
 			recipeName(spec) != recipeName(next) || spec.Task != next.Task {
 			continue
 		}
+		// Asked after the text: a pause it cannot read is one line, owed only to
+		// a launch of the same task.
+		if _, paused := pauseInFlight(r, resumers, pauses); !paused && !liveStatus(r.Status) {
+			continue
+		}
 		newest = &rows[i]
+	}
+	if newest == nil && unread != nil {
+		fmt.Fprintf(warn, "fugaro: warning: could not compare this task with every run still going: %s\n", oneLine(unread.Error()))
 	}
 	if newest == nil {
 		return nil
@@ -295,6 +321,43 @@ func textDuplicate(ctx context.Context, env *cloudEnv, o *runOptions, slug strin
 		return nil
 	}
 	return userErr("%s; to launch it again: --allow-duplicate", what)
+}
+
+// pausedBefore is slug's runs minted before since that a pause may still hold,
+// found from the pauses the service recorded rather than from the history. A
+// node is never deleted, so only a pause due after since counts: whatever
+// resumed one was minted after that too, and is among the window's own runs.
+//
+// shortcut: a pause overdue by more than the window is missed; doctor names it.
+func pausedBefore(ctx context.Context, env *cloudEnv, slug string, since, now time.Time, warn io.Writer) ([]runview.Row, error) {
+	_, db, err := budgetDBFor(ctx, env.lc)
+	if err != nil {
+		return nil, err
+	}
+	var nodes map[string]json.RawMessage
+	if _, err := db.Get(ctx, runstore.PauseNodeRoot+"/"+budget.Key(slug), &nodes); err != nil {
+		return nil, err
+	}
+	var rows []runview.Row
+	for key, raw := range nodes {
+		node, err := runstore.ParsePauseNode(raw)
+		if err != nil || node.Cancelled || time.UnixMilli(node.ResumeAt).Before(since) {
+			continue
+		}
+		run, err := budget.Unkey(key)
+		if err != nil {
+			continue
+		}
+		if minted, err := runstore.RunTime(run); err != nil || !minted.Before(since) {
+			continue
+		}
+		got, err := loadRows(ctx, env, lsFilter{runRef: slug + "/" + run, warn: warn, noCache: true, noPauses: true}, now)
+		if err != nil {
+			return rows, err
+		}
+		rows = append(rows, got...)
+	}
+	return rows, nil
 }
 
 // abShadow reports whether a task is an A/B pair's challenger: it never opens a
