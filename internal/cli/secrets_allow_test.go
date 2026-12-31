@@ -703,6 +703,36 @@ func TestSecretsAllowRefusesTheFlowBlockThatCannotHoldTheEntry(t *testing.T) {
 	}
 }
 
+// The rewrite out of flow style keeps the comments and the Bitbucket switch.
+func TestSecretsAllowKeepsAFlowEntrysCommentsAndProxy(t *testing.T) {
+	const above, beside = "# the project's block\nproject_secrets:\n  # who may push\n  bitbucket-token:", " # beside\n"
+	for name, tc := range map[string]struct{ shape, want string }{
+		"a flow entry": {
+			above + " { allow_data_to: [acme/app], proxy: false }" + beside,
+			above + beside + "    allow_data_to:\n      - acme/app\n      - acme/web\n    proxy: false\n",
+		},
+		"a flow list": {
+			above + "\n    proxy: false\n    allow_data_to: [acme/app]" + beside,
+			above + "\n    proxy: false\n    allow_data_to:" + beside + "      - acme/app\n      - acme/web\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			secretsRmFugaro(t)
+			secretsFixture(t)
+			projectSecretFixture(t, tc.shape)
+			path := os.Getenv("FUGARO_CONFIG")
+			noTerminal(t)
+
+			if out, _, err := execute(t, "secrets", "allow", "bitbucket-token", "acme/web"); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if after := readFileString(t, path); !strings.Contains(after, tc.want) {
+				t.Errorf("got\n%s\nwant the block\n%s", after, tc.want)
+			}
+		})
+	}
+}
+
 // An empty flow block holds no member to splice around, so the entry is
 // written under it as a block, as under a block written with no value
 // (yamledit's descend).

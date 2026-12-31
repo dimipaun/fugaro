@@ -19,7 +19,7 @@
 // cannot vouch for.
 //
 // The operations are generic: a path of mapping keys, and sequence items.
-// SetScalar, SetSequence, SetEmptyMapping, ExpandEmptyMapping, RemoveKey,
+// SetScalar, SetSequence, SetEmptyMapping, ExpandEmptyMapping, ClearFlow, RemoveKey,
 // AddListItem, RemoveListItem, UpsertSeqItemByKey, UpsertSeqItemListByKey,
 // RemoveSeqItemByKey, RemoveSeqItemFieldByKey and RenameKey return new bytes and
 // never write a file. An operation that
@@ -300,6 +300,32 @@ func ExpandEmptyMapping(src []byte, path []string) ([]byte, error) {
 		// and the value it left is a block mapping, a scalar or no value at all.
 		v := resolve(root, path)
 		return v == nil || v.Kind != yaml.MappingNode || len(v.Content) != 0
+	}); err != nil {
+		return src, err
+	}
+	return out, nil
+}
+
+// ClearFlow takes away the flow collection at path and leaves its key with no
+// value, so a caller can write the members again in block style where the entry
+// stands: the key's line, the comment after the value and the comments above it
+// stay. Any other value, an absent key included, is left alone.
+func ClearFlow(src []byte, path []string) ([]byte, error) {
+	const op = "ClearFlow"
+	if err := checkPath(op, path); err != nil {
+		return src, err
+	}
+	d, err := open(op, src)
+	if err != nil {
+		return src, err
+	}
+	out, err := d.clearFlow(op, path, func(*yaml.Node) bool { return true })
+	if err != nil {
+		return src, err
+	}
+	if err := verified(op, path, out, func(root *yaml.Node) bool {
+		v := resolve(root, path)
+		return v == nil || v.Style&yaml.FlowStyle == 0
 	}); err != nil {
 		return src, err
 	}
@@ -1325,6 +1351,12 @@ func (d *doc) openEmptySequence(op string, path []string) (*doc, error) {
 }
 
 func (d *doc) expandEmpty(op string, path []string, kind yaml.Kind) ([]byte, error) {
+	return d.clearFlow(op, path, func(v *yaml.Node) bool { return v.Kind == kind && len(v.Content) == 0 })
+}
+
+// clearFlow removes the flow collection at path that match accepts, and nothing
+// after it on its line.
+func (d *doc) clearFlow(op string, path []string, match func(*yaml.Node) bool) ([]byte, error) {
 	chain, found, err := d.walk(op, path)
 	if err != nil || !found {
 		return d.src, err
@@ -1334,7 +1366,7 @@ func (d *doc) expandEmpty(op string, path []string, kind yaml.Kind) ([]byte, err
 		return nil, err
 	}
 	v := e.value
-	if v.Kind != kind || v.Style&yaml.FlowStyle == 0 || len(v.Content) != 0 {
+	if v.Style&yaml.FlowStyle == 0 || !match(v) {
 		return d.src, nil
 	}
 	// Inside `{...}` there is no line below the key to open a block on.
@@ -1345,7 +1377,11 @@ func (d *doc) expandEmpty(op string, path []string, kind yaml.Kind) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	end, err := d.nodeEnd(op, v)
+	start, err := d.offset(v)
+	if err != nil {
+		return nil, withOp(err, op)
+	}
+	end, err := d.flowClose(op, start)
 	if err != nil {
 		return nil, err
 	}
