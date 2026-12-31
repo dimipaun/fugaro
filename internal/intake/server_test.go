@@ -251,6 +251,37 @@ func newFixtureLogging(t *testing.T, launchers []string, admins AdminList, h slo
 	return &fixture{srv: srv, store: store, admins: admins, lines: lines}
 }
 
+// computerCallers admits one signed-in computer, as credsvc.RemoteCallers does.
+type computerCallers struct{ who credsvc.LauncherCaller }
+
+func (c computerCallers) VerifyLauncher(context.Context, string) (credsvc.LauncherCaller, error) {
+	return c.who, nil
+}
+
+func TestIntakeAdmitsAComputer(t *testing.T) {
+	name := secretname.UserPrefix + testAdminSub + "_api-key"
+	f := newFixture(t, nil, []access.Admin{{Email: testAdminEmail, Sub: testAdminSub}})
+	f.srv.cfg.Callers = computerCallers{credsvc.LauncherCaller{Account: testAdminEmail, Sub: testAdminSub, Computer: true}}
+	f.store.containers[name] = Secret{ID: name, Annotations: map[string]string{
+		AnnotationOwnerSub: testAdminSub, AnnotationOwnerEmail: testAdminEmail, AnnotationCreatedBy: testAdminEmail,
+	}}
+	w := f.post(t, ListPath, "computer", `{"scope":"user"}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), name) {
+		t.Fatalf("own list: got %d %s", w.Code, w.Body.String())
+	}
+	if line := audit(t, f); line["caller"] != testAdminEmail {
+		t.Errorf("audit line = %v", line)
+	}
+
+	// Its person is on the admin list, and the computer still gets no admin's act.
+	f.lines.Reset()
+	w = f.post(t, ListPath, "computer", `{"scope":"shared"}`)
+	if w.Code != http.StatusForbidden || errorType(t, w) != ErrorNotAdmin || !strings.Contains(w.Body.String(), "signed-in computer") {
+		t.Errorf("shared list: got %d %s", w.Code, w.Body.String())
+	}
+	audit(t, f)
+}
+
 // brokenHandler is a log that records every level and fails every write: the
 // state the intake's fail-closed rule is about, and one no bytes.Buffer can be.
 type brokenHandler struct{}

@@ -3,6 +3,7 @@ package computersession
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/access"
@@ -75,5 +76,15 @@ func TestLoginResponseIgnoresAnUnknownKey(t *testing.T) {
 	}
 	if got.ProjectID != "acme" || got.Role != access.RoleOperator {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestAddressPathsFoldTheCase(t *testing.T) {
+	for name, path := range map[string]func(string) (string, error){MembersRoot: MemberPath, ClosedRoot: ClosedPath} {
+		a, err := path("Ana@Example.com")
+		b, err2 := path("ana@example.com")
+		if err != nil || err2 != nil || a != b || !strings.HasPrefix(a, name+"/") {
+			t.Errorf("%q and %q, %v, %v", a, b, err, err2)
+		}
 	}
 }

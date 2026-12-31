@@ -127,6 +127,15 @@ type RTDBRefreshStore struct {
 	// it, and a test sets it to walk a family past IdleLifetime without
 	// waiting.
 	Now func() time.Time
+	// Root is where the families live; empty is the phones' own.
+	Root string
+}
+
+func (s RTDBRefreshStore) path(uid string) string {
+	if s.Root != "" {
+		return s.Root + "/" + uid
+	}
+	return mobilesession.RefreshFamilyPath(uid)
 }
 
 // mobileRefreshFamily is the node at mobilesession.RefreshFamilyPath(uid): the one
@@ -169,7 +178,7 @@ func (s RTDBRefreshStore) Issue(ctx context.Context, project, uid string) (mobil
 		Live:    mobileRefreshHash(token),
 		Expires: now.Add(mobilesession.IdleLifetime),
 	}
-	path := mobilesession.RefreshFamilyPath(uid)
+	path := s.path(uid)
 	etag, _, err := s.DB.GetETag(ctx, path, nil)
 	if err != nil {
 		return mobilesession.RefreshGrant{}, err
@@ -220,7 +229,7 @@ func (s RTDBRefreshStore) Rotate(ctx context.Context, project, token string) (mo
 	if !ok {
 		return mobilesession.RefreshGrant{}, errMobileRefreshUnknown
 	}
-	path := mobilesession.RefreshFamilyPath(uid)
+	path := s.path(uid)
 	for attempt := 0; attempt < mobileRefreshAttempts; attempt++ {
 		var family mobileRefreshFamily
 		etag, found, err := s.DB.GetETag(ctx, path, &family)
@@ -280,7 +289,7 @@ func (s RTDBRefreshStore) Revoke(ctx context.Context, project, family string) er
 	if err := s.usable(project, family); err != nil {
 		return err
 	}
-	path := mobilesession.RefreshFamilyPath(family)
+	path := s.path(family)
 	for attempt := 0; attempt < mobileRefreshAttempts; attempt++ {
 		etag, found, err := s.DB.GetETag(ctx, path, nil)
 		if err != nil {
@@ -418,4 +427,14 @@ func mobileRefreshSecret() ([]byte, error) {
 		return nil, fmt.Errorf("credsvc: drawing a refresh token's secret failed: %w", err)
 	}
 	return secret, nil
+}
+
+// refreshFamilyOver reports whether a refused rotation means the session is over,
+// rather than that the store could not answer.
+func refreshFamilyOver(err error) bool {
+	return errors.Is(err, errMobileRefreshReplayed) ||
+		errors.Is(err, errMobileRefreshLapsed) ||
+		errors.Is(err, errMobileRefreshRevoked) ||
+		errors.Is(err, errMobileRefreshStale) ||
+		errors.Is(err, errMobileRefreshUnknown)
 }

@@ -40,6 +40,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runner"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/oauth2"
 )
 
 // mobileFlagName is the mode's own name: `credentials serve --mobile`. It is
@@ -115,12 +116,20 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	}
 
 	tokens, _ := credentialsProductionWiring()
+	// IAM Credentials refuses the database's scopes, so what mints has a source of its own.
+	iamTokens := func(ctx context.Context) (oauth2.TokenSource, error) {
+		return serviceTokenSource(ctx, cloudPlatformScope)
+	}
 	if credentialsTest != nil && credentialsTest.tokens != nil {
-		tokens = credentialsTest.tokens
+		tokens, iamTokens = credentialsTest.tokens, credentialsTest.tokens
 	}
 	ts, err := tokens(ctx)
 	if err != nil {
 		return credsvc.Config{}, remote(fmt.Errorf("no credentials for the installation's database: %w", err))
+	}
+	iam, err := iamTokens(ctx)
+	if err != nil {
+		return credsvc.Config{}, remote(fmt.Errorf("no credentials to mint a session with: %w", err))
 	}
 	db, err := credentialsDatabase(ctx, env[envRTDBURL], ts)
 	if err != nil {
@@ -142,7 +151,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		return credsvc.Config{}, userErr("the mobile service cannot record an act, so it will not start: %v", err)
 	}
 
-	minter, err := credsvc.NewDeviceMinter(deployment.SignerAccount, ts)
+	minter, err := credsvc.NewDeviceMinter(deployment.SignerAccount, iam)
 	if err != nil {
 		return credsvc.Config{}, userErr("the mobile service cannot mint a device session, so it will not start: %v", err)
 	}
@@ -229,15 +238,36 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	if err != nil {
 		return credsvc.Config{}, userErr("the mobile service cannot serve a restore, so it will not start: %v", err)
 	}
+	computers, err := credsvc.NewComputers(credsvc.ComputersConfig{
+		Project:      project,
+		ChallengeKey: challengeKey,
+		Deployment: func(ctx context.Context) (credsvc.ComputerDeployment, error) {
+			return computerDeploymentRead(ctx, db)
+		},
+		DB:             db,
+		Verifier:       verifier,
+		GoogleKeys:     credsvc.NewGoogleKeys(credsvc.WithKeysEndpoint(credsvc.GoogleOAuthCertsURL)),
+		Policy:         policy,
+		Records:        records,
+		ImplicitAdmins: implicit,
+		Minter:         minter,
+		Tokens:         credsvc.NewPersonTokens(iam),
+		Audit:          audit,
+		Log:            log,
+	})
+	if err != nil {
+		return credsvc.Config{}, userErr("the mobile service cannot sign in a computer, so it will not start: %v", err)
+	}
 
 	return credsvc.Config{
 		Log:      log,
 		AuditLog: log.Handler(),
 		Mobile: &credsvc.MobileConfig{
-			Pair:    pair,
-			Session: session,
-			Restore: restore,
-			Audit:   audit,
+			Pair:      pair,
+			Session:   session,
+			Restore:   restore,
+			Computers: computers,
+			Audit:     audit,
 		},
 	}, nil
 }
@@ -274,6 +304,22 @@ func mobileDeploymentRead(ctx context.Context, db *rtdb.Client) (mobileDeploymen
 		return mobileDeployment{}, userErr("the mobile service's deployment node %s names no signer account, so no device session could be minted", mobileDeploymentPath)
 	}
 	return d, nil
+}
+
+// computerDeploymentRead reads the deployment node's keys for `fugaro login`, which
+// `fugaro update` may not have written yet. It is apart from mobileDeployment so that
+// a bad one of them never keeps the phones' routes from starting.
+func computerDeploymentRead(ctx context.Context, db *rtdb.Client) (credsvc.ComputerDeployment, error) {
+	var d struct {
+		GCPProject string   `json:"gcp_project"`
+		Region     string   `json:"region"`
+		Services   []string `json:"services"`
+		Config     string   `json:"config"`
+	}
+	if _, err := db.Get(ctx, mobileDeploymentPath, &d); err != nil {
+		return credsvc.ComputerDeployment{}, fmt.Errorf("reading %s: %w", mobileDeploymentPath, err)
+	}
+	return credsvc.ComputerDeployment(d), nil
 }
 
 // mobileChallengeKey decodes the deployment's challenge key and refuses one
