@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -16,25 +17,39 @@ import (
 // a finding.
 const personFindingReason = "a person's commit made this change, so it is not judged against the task"
 
+// runFindingReason is what they say once such a finding is the run's again.
+const runFindingReason = "the run may have changed this file since, so this is its own work"
+
+// personFilesTimeout bounds personFiles, a variable for tests: git compares
+// every moved file with every other, so the time grows with their square.
+var personFilesTimeout = time.Minute
+
 // deferPersonFindings takes out of one review round the findings that call a
 // person's commit out of the task's scope (docs/persons-commits, R7), files
 // them as deferrals, and returns the round without them and how many there
-// were. Every doubt leaves a finding in the round.
+// were. Every doubt leaves a finding in the round, and makes one an earlier round
+// filed that way the run's own.
 func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Verdict) (Verdict, int) {
 	f := r.follow
 	if f == nil || f.personCommitsUnsure || len(f.personCommits) == 0 || f.baseSHA == "" || r.commitReports ||
-		!slices.ContainsFunc(v.Findings, aboutScopeAlone) {
+		!slices.ContainsFunc(v.Findings, func(f Finding) bool { return aboutScopeAlone(f) || r.isPersonFinding(f) }) {
 		return v, 0
 	}
 	files, err := r.personFiles(ctx)
 	if err != nil {
 		r.d.Log.Warn("reading the files only a person changed failed; the round keeps every finding", "err", r.redact(err.Error()))
-		return v, 0
 	}
 	var rest []Finding
+	back := false
 	for _, f := range v.Findings {
 		if !aboutScopeAlone(f) || !files[f.File] {
 			rest = append(rest, f)
+			if !files[f.File] && r.isPersonFinding(f) {
+				back = true
+				r.rememberDeferred(runstore.DeferredFinding{
+					Key: findingKey(f), Summary: r.redact(f.Summary), Reason: runFindingReason, Source: runstore.TriageSourceTable,
+				})
+			}
 			continue
 		}
 		r.follow.personFindings = append(r.follow.personFindings, f)
@@ -43,6 +58,10 @@ func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Ver
 		})
 	}
 	taken := len(v.Findings) - len(rest)
+	if taken > 0 || back {
+		r.rec.Deferred = runstore.NewDeferred(r.deferred)
+		r.save(ctx)
+	}
 	if taken == 0 {
 		return v, 0
 	}
@@ -52,13 +71,19 @@ func (r *run) deferPersonFindings(ctx context.Context, level policy.Level, v Ver
 	for _, kept := range r.keptRounds(level) {
 		kept.Findings, kept.Person = rest, taken
 	}
-	r.rec.Deferred = runstore.NewDeferred(r.deferred)
-	r.save(ctx)
 	return v, taken
 }
 
+// isPersonFinding reports whether an earlier round filed f as a person's.
+func (r *run) isPersonFinding(f Finding) bool {
+	key := findingKey(f)
+	return slices.ContainsFunc(r.deferred, func(d runstore.DeferredFinding) bool {
+		return d.Key == key && d.Source == runstore.TriageSourcePerson
+	})
+}
+
 // openPersonFindings is what every round set aside for a person's commit and no
-// later round took back. One finding of two rounds is in it twice.
+// later round blocked on. One finding of two rounds is in it twice.
 func (r *run) openPersonFindings() []Finding {
 	if r.follow == nil {
 		return nil
@@ -67,7 +92,7 @@ func (r *run) openPersonFindings() []Finding {
 	for _, f := range r.follow.personFindings {
 		key := findingKey(f)
 		if slices.ContainsFunc(r.deferred, func(d runstore.DeferredFinding) bool {
-			return d.Key == key && d.Source == runstore.TriageSourcePerson
+			return d.Key == key && (d.Source == runstore.TriageSourcePerson || d.Reason == runFindingReason)
 		}) {
 			open = append(open, f)
 		}
@@ -105,6 +130,8 @@ func (r *run) keptRounds(level policy.Level) []*seniorRound {
 // sides, no edit left in the working tree, and no copy or rename of a file one
 // of those changed.
 func (r *run) personFiles(ctx context.Context) (map[string]bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, personFilesTimeout)
+	defer cancel()
 	head, err := r.repo.HeadSHA(ctx)
 	if err != nil {
 		return nil, err
