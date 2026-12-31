@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agentenv"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // settingsAimHome is the aim tests' fixture: a config home holding two
@@ -276,5 +277,29 @@ func TestSettingsAimedWriteInAnAgentSessionIsRefused(t *testing.T) {
 				t.Error("the refused write changed a config in a coding agent's session")
 			}
 		})
+	}
+}
+
+// A joined default has no file to write: a write in a checkout of the project
+// set up here still reaches that project's config.
+func TestSettingsWriteInACheckoutPassesAJoinedDefault(t *testing.T) {
+	for _, k := range agentMarkers {
+		t.Setenv(k, "")
+	}
+	isolateProjects(t, t.TempDir())
+	settingsBucketAt(t)
+	path := writeProject(t, "aurora", "aurora-gcp")
+	if err := localcfg.SaveJoined(os.Getenv, "basalt", "basalt-gcp"); err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteDefaultProject(os.Getenv, "basalt"); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(gitCheckout(t, t.TempDir(), "version: 1\nproject: aurora\n"))
+	if out, _, err := execute(t, "settings", "set", "max_parallel", "9", "--layer", "local"); err != nil {
+		t.Fatalf("the write was refused: %v\n%s", err, out)
+	}
+	if got := readFileString(t, path); !strings.Contains(got, "max_parallel: 9") {
+		t.Errorf("aurora's config does not carry the write:\n%s", got)
 	}
 }

@@ -186,6 +186,7 @@ cmd	project job-shape ls
 cmd	project job-shape rm
 cmd	project job-shape set
 cmd	project job-shape show
+cmd	project join
 cmd	project lease
 cmd	project lease break
 cmd	project orchestrator
@@ -1264,6 +1265,7 @@ flag	project job-shape rm	bool	-h	--help
 flag	project job-shape set	bool	-h	--help
 flag	project job-shape show	bool		--json
 flag	project job-shape show	bool	-h	--help
+flag	project join	bool	-h	--help
 flag	project lease	bool		--json
 flag	project lease	bool	-h	--help
 flag	project lease	bool	-v	--verbose

@@ -177,7 +177,7 @@ func doctorProjectDefaultCheck(getenv func(string) string, terminal bool) *docto
 	if err != nil || name == "" {
 		return nil
 	}
-	if names, err := localcfg.Projects(getenv); err == nil && !slices.Contains(names, name) {
+	if names, err := localcfg.KnownProjects(getenv); err == nil && !slices.Contains(names, name) {
 		return &doctorCheck{ID: "project-default", Severity: "warning",
 			Problem: fmt.Sprintf("the default project %q has no project config", name),
 			Fix:     "run fugaro project use <name>"}
@@ -480,10 +480,10 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	if co, err := checkoutProject(ctx, ""); err == nil && co != nil && co.GCPProject != "" {
 		namesGCP = true
 	}
-	if names, err := localcfg.Projects(os.Getenv); err == nil && len(names) == 0 && !namesGCP {
+	if names, err := localcfg.KnownProjects(os.Getenv); err == nil && len(names) == 0 && !namesGCP {
 		o.Checks = append(o.Checks, doctorCheck{ID: "installation", OK: false,
 			Problem: "no Fugaro installation is configured",
-			Fix:     "run fugaro setup"})
+			Fix:     "run fugaro project join <gcp-project>, or fugaro setup for a new project"})
 		o.OK = !checksFail(o.Checks, strict)
 		return emitDoctor(cmd, o, asJSON, view)
 	}

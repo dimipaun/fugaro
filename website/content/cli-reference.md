@@ -7798,6 +7798,7 @@ Subcommands:
 - `fugaro project hold` -- Stop new runs from starting; runs in progress finish (budget admins)
 - `fugaro project issue-sync` -- Feed the project's backlog from its repositories' GitHub issues
 - `fugaro project job-shape` -- The project's job shapes: the shapes its jobs are deployed as
+- `fugaro project join` -- Work in a project from any directory, with no local config
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
@@ -8353,6 +8354,29 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for show |
 | `--json` | bool | `false` | no | print machine-readable output |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project join`
+
+Work in a project from any directory, with no local config
+
+Save the project installed in GCP_PROJECT on this machine, so commands like
+fugaro run and fugaro watch work in it from any directory, with no local config
+and no checkout. It needs access to the project, and changes nothing in it.
+
+It becomes the default project if it is the only one here. If another one was
+the only one, that one becomes the default. Joining again repairs what is missing.
+
+Usage: `fugaro project join GCP_PROJECT`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for join |
 
 Subcommands:
 
