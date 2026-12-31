@@ -29,7 +29,7 @@ Must not happen: your own run hidden, or a project-wide kill that looks as if it
 
 **Running rows.** They come from the database, not the scan, and the registry entry already names the launcher (`requestedBy`). `watch` starts reading that field and filters on it when drawing. An entry with no name stays visible.
 
-**`e`.** It shows everyone's running rows at once and starts a scan that forgets the remembered IDs. Until that scan lands, the header says `everyone · loading`. Going back to `mine` is immediate.
+**`e`.** It shows everyone's running rows at once and starts a scan that reads the runs it had skipped. Until that scan lands, the header says `everyone · loading`. Going back to `mine` is immediate.
 
 **Header.** `mine · e: everyone · 3 running by others`, or `everyone · e: mine`. The count is of running rows only, because the scan no longer knows the state of other people's queued and finished runs. Text output prints the same without the key.
 
@@ -39,7 +39,7 @@ Must not happen: your own run hidden, or a project-wide kill that looks as if it
 
 **Orchestrator lines.** An item another person approved is hidden under `mine`, by matching its ID to the approval on the item. An item nobody approved, or whose approval is unknown, stays. The headline counts stay the daemon's own. Under `everyone`, held items read `2 for alex's orchestrator to start`.
 
-**Ready list.** Removed: the section, `internal/watch/prstate.go`, the `gh` and Bitbucket lookups, `--no-pr-state` and their tests. A finished run keeps its pull request link for as long as its row shows. `fugaro runs ls` and the git host answer "what is ready".
+**Ready list.** Removed: the section, `watch`'s `gh` and Bitbucket lookups, `--no-pr-state` and their tests. The lookup itself stays, because `fugaro plan status` asks it whether a pull request merged; only the half that serves a screen goes (`Filter`, `Note`, `Version`, `Settle`, the retry clock). A finished run keeps its pull request link for as long as its row shows. `fugaro runs ls` and the git host answer "what is ready".
 
 ## Tests
 
@@ -54,4 +54,4 @@ Must not happen: your own run hidden, or a project-wide kill that looks as if it
 
 Exact wording, where the header sits, and the docs that name the flag or the list: the CLI reference, the `working` skill's `status.md`, `scripts/live-checks/lib/fugaro-surface.tsv` and the release notes.
 
-One pull request, two commits: remove the ready list, then add the default.
+One pull request: the ready list goes first, then the default, a commit per task.
