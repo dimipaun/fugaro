@@ -777,11 +777,30 @@ func (s *imagesStage) waitForCatalogHolder(ctx context.Context, env catalogLease
 				next = now.Add(catalogLeaseLine)
 				fmt.Fprintf(w, "  still waiting for another update's build of %s%s\n", name, catalogBuildPhrase(held.Lease.BuildID))
 			}
-			// A build that ended in a failure may be built again here, and it
-			// is Cloud Build's own answer about the build the lease names —
+			// A build that ended and left the entry stale may be built again
+			// here, and it is Cloud Build's own answer about the build the lease names —
 			// never the silence of a holder that is gone, which is what the
 			// lease's own timeout is for.
-			if (held.Lease.BuildID != "" && s.catalogHolderBuildFailed(ctx, held.Lease.BuildID)) || wait.Expired(now) {
+			status := ""
+			if held.Lease.BuildID != "" {
+				status = s.catalogHolderBuildStatus(ctx, held.Lease.BuildID)
+			}
+			over := gcp.TerminalStatus(status)
+			if status == "SUCCESS" {
+				// The build may have written its record since the read above. One
+				// still stale is an older release's build, whose update stopped
+				// before it released the lease.
+				stale := false
+				if env.records != nil {
+					rec, err := catalogEntryRecord(ctx, env.records, []string{se.repo.Slug}, se.entry.Name)
+					if err == nil && rec != nil && !catalogRecordStale(rec, s.catalogBaseTarget()) {
+						return imagecheck.Held{}, true, nil
+					}
+					stale = err == nil
+				}
+				over = stale
+			}
+			if over || wait.Expired(now) {
 				taken, takenOver, err := takeOver(held, now)
 				if err != nil {
 					return imagecheck.Held{}, false, err
@@ -799,20 +818,20 @@ func (s *imagesStage) waitForCatalogHolder(ctx context.Context, env catalogLease
 	}
 }
 
-// catalogHolderBuildFailed asks Cloud Build whether the build another
-// machine's lease names ended in a failure. A status this machine cannot read
-// is not a failed build: the wait goes on, and the lease's own timeout is
-// what ends a wait on a machine that is gone.
-func (s *imagesStage) catalogHolderBuildFailed(ctx context.Context, id string) bool {
+// catalogHolderBuildStatus asks Cloud Build for the status of the build another
+// machine's lease names, "" when this machine cannot read it: the wait goes on
+// then, and the lease's own timeout is what ends a wait on a machine that is
+// gone.
+func (s *imagesStage) catalogHolderBuildStatus(ctx context.Context, id string) string {
 	b, err := newCloudBuilder(ctx, s.e.lc)
 	if err != nil {
-		return false
+		return ""
 	}
 	status, err := b.Status(ctx, id)
 	if err != nil {
-		return false
+		return ""
 	}
-	return gcp.TerminalStatus(status) && status != "SUCCESS"
+	return status
 }
 
 // catalogBuildPhrase names the build a waited-on lease holds, empty when the

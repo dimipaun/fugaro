@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
@@ -42,6 +44,9 @@ func (b *earlyBuild) submitted() { b.once.Do(func() { close(b.ready) }) }
 // notEarly is why no entry is submitted early, "" when they may be.
 func (s *imagesStage) notEarly() string {
 	switch {
+	case agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" && !s.e.r.gateUnderway():
+		// The step would stop for a person here, and the steps after it with it.
+		return "a coding agent's session submits no build outside the managed gate"
 	case s.e.newMachine != "":
 		return "this run changes nothing in the cloud"
 	case configuredCredentialsServiceURL(s.e.lc) == "":
@@ -161,7 +166,9 @@ func (e *initEngine) settleEarlyBuilds(ctx context.Context, res *initflow.Result
 	builds := slices.DeleteFunc(e.earlyBuilds, func(b *earlyBuild) bool {
 		select {
 		case <-b.done:
-			return true
+			// A wait that ended in an error, as Ctrl-C ends it, says nothing
+			// about the build.
+			return b.res.err == nil || b.id == ""
 		default:
 			return b.id == ""
 		}
@@ -177,8 +184,15 @@ func (e *initEngine) settleEarlyBuilds(ctx context.Context, res *initflow.Result
 	var cancelled []*earlyBuild
 	cb, err := newCloudBuilder(ctx, e.lc)
 	for _, b := range builds {
-		if err != nil || cb.Cancel(ctx, b.id) != nil {
+		if err != nil {
 			refused++
+			continue
+		}
+		if cb.Cancel(ctx, b.id) != nil {
+			// A build that has ended refuses the cancel too.
+			if status, err := cb.Status(ctx, b.id); err != nil || !gcp.TerminalStatus(status) {
+				refused++
+			}
 			continue
 		}
 		cancelled = append(cancelled, b)

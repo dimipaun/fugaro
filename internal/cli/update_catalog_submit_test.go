@@ -51,13 +51,19 @@ func holdBuilds(t *testing.T) *heldBuilds {
 	t.Helper()
 	h := &heldBuilds{release: make(chan error)}
 	prev := catalogRebuild
-	catalogRebuild = func(_ *cobra.Command, entry string, o imageBuildOptions) error {
+	catalogRebuild = func(cmd *cobra.Command, entry string, o imageBuildOptions) error {
 		h.mu.Lock()
 		h.calls = append(h.calls, entry)
 		n := len(h.calls)
 		h.mu.Unlock()
 		submitted(o, fmt.Sprintf("b%04d", n))
-		return <-h.release
+		// The real wait ends with the run's context, whatever the build does.
+		select {
+		case err := <-h.release:
+			return err
+		case <-cmd.Context().Done():
+			return cmd.Context().Err()
+		}
 	}
 	t.Cleanup(func() { catalogRebuild = prev })
 	return h
@@ -222,6 +228,7 @@ func TestCatalogSubmitLeavesToTheEnd(t *testing.T) {
 		},
 		"no credentials service address": func(e *initEngine) { e.lc.CredentialsService.URL = "" },
 		"a new machine":                  func(e *initEngine) { e.newMachine = "yes" },
+		"an agent outside the gate":      func(*initEngine) { t.Setenv("CLAUDECODE", "1") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			withVersion(t, convergeRelease)
@@ -271,12 +278,12 @@ func TestStopBeforeThePolicyCancelsTheBuilds(t *testing.T) {
 }
 
 // earlyBuildRig is an engine with one early build, b0001, still going.
-func earlyBuildRig(t *testing.T) (*catalogLeaseRig, *heldBuilds) {
+func earlyBuildRig(t *testing.T, ctx context.Context) (*catalogLeaseRig, *heldBuilds) {
 	t.Helper()
 	r := newCatalogLeaseRig(t)
 	r.engine.images = r.machine()
 	h := holdBuilds(t)
-	r.engine.images.submitEarly(t.Context(), catalogLeaseEntries())
+	r.engine.images.submitEarly(ctx, catalogLeaseEntries())
 	if len(r.engine.earlyBuilds) != 1 {
 		t.Fatalf("%d early builds, want one", len(r.engine.earlyBuilds))
 	}
@@ -295,7 +302,7 @@ func leaseStands(t *testing.T, r *catalogLeaseRig) (string, bool) {
 // TestStopBeforeThePolicyReleasesTheLease: the next update need not wait for a
 // build that was cancelled.
 func TestStopBeforeThePolicyReleasesTheLease(t *testing.T) {
-	r, h := earlyBuildRig(t)
+	r, h := earlyBuildRig(t, t.Context())
 	r.builder.onCancel = func(string) { h.release <- errors.New("CANCELLED") }
 	r.engine.settleEarlyBuilds(t.Context(), policyResult(initflow.Blocked))
 	if id, ok := leaseStands(t, r); ok {
@@ -307,7 +314,7 @@ func TestStopBeforeThePolicyReleasesTheLease(t *testing.T) {
 // then, so the build is wanted, and its lease tells the next update so.
 func TestStopAfterThePolicyLeavesTheBuilds(t *testing.T) {
 	for _, state := range []initflow.State{initflow.Done, initflow.Changed, initflow.Skipped} {
-		r, h := earlyBuildRig(t)
+		r, h := earlyBuildRig(t, t.Context())
 		early := r.engine.earlyBuilds[0]
 		r.engine.settleEarlyBuilds(t.Context(), policyResult(state))
 		if len(r.builder.cancelled) != 0 {
@@ -324,20 +331,35 @@ func TestStopAfterThePolicyLeavesTheBuilds(t *testing.T) {
 // TestInterruptBeforeThePolicyCancelsTheBuilds: Ctrl-C ends the run's context,
 // and the cancel is still sent.
 func TestInterruptBeforeThePolicyCancelsTheBuilds(t *testing.T) {
-	r, h := earlyBuildRig(t)
-	r.builder.onCancel = func(string) { h.release <- context.Canceled }
 	ctx, stop := context.WithCancel(t.Context())
+	r, _ := earlyBuildRig(t, ctx)
 	stop()
+	<-r.engine.earlyBuilds[0].done
 	r.engine.settleEarlyBuilds(ctx, nil)
 	if !slices.Equal(r.builder.cancelled, []string{"b0001"}) {
 		t.Errorf("cancelled %q, want b0001", r.builder.cancelled)
 	}
 }
 
+// TestCancelOfAnEndedBuildIsQuiet: Cloud Build refuses to cancel a build that
+// has ended, and there is nothing to tell anyone about it.
+func TestCancelOfAnEndedBuildIsQuiet(t *testing.T) {
+	r, h := earlyBuildRig(t, t.Context())
+	early := r.engine.earlyBuilds[0]
+	r.builder.cancelErr = errors.New("the build has ended")
+	r.builder.statuses = map[string]string{"b0001": "SUCCESS"}
+	r.engine.settleEarlyBuilds(t.Context(), policyResult(initflow.Blocked))
+	if w := r.engine.r.res.Warnings; len(w) != 0 {
+		t.Errorf("warned %q about a build that had ended", w)
+	}
+	h.release <- nil
+	<-early.done
+}
+
 // TestCancelRefusedWarnsOnce: a role that may submit a build may not cancel
 // one. The person is told once and the run does not wait for the builds.
 func TestCancelRefusedWarnsOnce(t *testing.T) {
-	r, h := earlyBuildRig(t)
+	r, h := earlyBuildRig(t, t.Context())
 	early := r.engine.earlyBuilds[0]
 	r.engine.earlyBuilds = append(r.engine.earlyBuilds, &earlyBuild{se: early.se, id: "b0002", done: early.done})
 	r.builder.cancelErr = errors.New("googleapi: Error 403: " + strings.Repeat("the caller does not have permission ", 8))
