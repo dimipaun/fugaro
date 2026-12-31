@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // The login unit's step in `fugaro update` (O9, T7's ruling of 2026-11-05, and
@@ -150,7 +151,11 @@ func (s *updateUnitStage) Apply(ctx context.Context, _ initflow.Env) (initflow.O
 		planned = "the unit"
 	}
 	fmt.Fprintf(s.e.r.w, "  no confirmation of its own: %s stays a file of your own under your home\n", planned)
-	return initflow.Outcome{Changed: action != "" || opted, Detail: unitStepAppliedDetail(u, action, opted)}, nil
+	detail := unitStepAppliedDetail(u, action, opted)
+	if load && action == "" {
+		detail = "loaded " + safetext.Field(u.Path) + " with " + u.Platform + optInWords(opted)
+	}
+	return initflow.Outcome{Changed: load || opted, Detail: detail}, nil
 }
 
 func (s *updateUnitStage) Verify(ctx context.Context) error { return verifyUnitOnDisk() }

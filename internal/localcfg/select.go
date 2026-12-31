@@ -389,11 +389,10 @@ func (s *selector) agreesWithJoin(name, gcp string) error {
 	if s.in.Creating {
 		return nil
 	}
-	joined, err := Joined(s.in.Getenv)
+	was, err := joinedAs(s.in.Getenv, name)
 	if err != nil {
 		return err
 	}
-	was := joined[name]
 	if was == "" || was == gcp {
 		return nil
 	}
@@ -414,11 +413,10 @@ func (s *selector) shared(name, from string) (sel Selection, c *Config, ok bool,
 	if in.Creating {
 		return Selection{}, nil, false, nil
 	}
-	joined, err := Joined(in.Getenv)
+	was, err := joinedAs(in.Getenv, name)
 	if err != nil {
 		return Selection{}, nil, true, err
 	}
-	was := joined[name]
 	gcp := cmp.Or(in.GCPProject, was)
 	if was != "" && was != gcp {
 		dir, err := joinedPath(in.Getenv)

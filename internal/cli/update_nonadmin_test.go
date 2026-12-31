@@ -394,6 +394,12 @@ func joinedAdminRig(t *testing.T) *initRig {
 func TestUpdateForAJoinedAdminAsksForNothing(t *testing.T) {
 	for name, setup := range map[string]func(*testing.T){
 		"alone": func(*testing.T) {},
+		"the default beside a bad join": func(t *testing.T) {
+			spoilJoin(t, "gamma")
+			if err := localcfg.WriteDefaultProject(os.Getenv, initProjectName); err != nil {
+				t.Fatal(err)
+			}
+		},
 		// What was joined is updated, never the one project set up here.
 		"the default beside a project set up here": func(t *testing.T) {
 			writeProject(t, "beta", "beta-proj")
@@ -619,4 +625,54 @@ func TestUpdateForAJoinedProjectReadsTheStampOnce(t *testing.T) {
 	if src.calls != 1 {
 		t.Errorf("the stamp was read %d times", src.calls)
 	}
+}
+
+// A join that cannot be read stops the update of its own project alone.
+func TestUpdateBesideABadJoin(t *testing.T) {
+	update := func(o initOptions) initOptions { o.door = updateDoor.name; return o }
+	for name, tc := range map[string]struct {
+		o             initOptions
+		def, want, in string
+	}{
+		"a project set up here":      {update(initOptions{cloud: cloudOptions{project: "beta"}}), "", "beta", ""},
+		"the default, set up here":   {update(initOptions{}), "beta", "beta", ""},
+		"a joined project":           {update(initOptions{cloud: cloudOptions{project: initProjectName}}), "", initProjectName, ""},
+		"the default, joined":        {update(initOptions{}), initProjectName, initProjectName, ""},
+		"the bad one":                {update(initOptions{cloud: cloudOptions{project: "gamma"}}), "", "", "gamma does not hold a GCP project ID"},
+		"the bad one is the default": {update(initOptions{}), "gamma", "", "gamma does not hold a GCP project ID"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			joinedAdminRig(t)
+			typed(t)
+			writeProject(t, "beta", "beta-proj")
+			if err := localcfg.SaveJoined(os.Getenv, "gamma", "gamma-proj"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.def != "" {
+				if err := localcfg.WriteDefaultProject(os.Getenv, tc.def); err != nil {
+					t.Fatal(err)
+				}
+			}
+			spoilJoin(t, "gamma")
+			lc, _, out, err := gathered(t, tc.o)
+			if tc.in != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.in) {
+					t.Fatalf("err = %v, want %q\n%s", err, tc.in, out)
+				}
+				return
+			}
+			if err != nil || lc.Name != tc.want {
+				t.Fatalf("%v, %v, want %s\n%s", lc, err, tc.want, out)
+			}
+		})
+	}
+	t.Run("this machine only", func(t *testing.T) {
+		r, _ := nonAdminRig(t)
+		joinedOnly(t, r)
+		spoilJoin(t, "gamma")
+		out, errOut, err := execute(t, "update", "--project", initProjectName)
+		if err != nil || !saysMachineOnly(out) {
+			t.Errorf("%v\n%s%s", err, out, errOut)
+		}
+	})
 }

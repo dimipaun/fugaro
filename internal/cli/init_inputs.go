@@ -358,8 +358,8 @@ func (r *initRun) refuseOtherGCPProject(ctx context.Context, id string) error {
 // config ignores the joined projects, so where it would go on with a project set
 // up here that no other command would select, other names that project.
 func (r *initRun) joinedProject(co *localcfg.Checkout) (name, gcp, other string, err error) {
-	joined, err := localcfg.Joined(os.Getenv)
-	if err != nil || len(joined) == 0 {
+	joined, bad, err := localcfg.ReadJoined(os.Getenv)
+	if err != nil || len(joined)+len(bad) == 0 {
 		return "", "", "", err
 	}
 	o := r.o
@@ -377,7 +377,8 @@ func (r *initRun) joinedProject(co *localcfg.Checkout) (name, gcp, other string,
 	}
 	sel, lc, err := localcfg.Select(in)
 	var mismatch *localcfg.MismatchError
-	if errors.As(err, &mismatch) {
+	var unread *localcfg.BadJoinError
+	if errors.As(err, &mismatch) || errors.As(err, &unread) {
 		return "", "", "", err
 	}
 	if err == nil && (sel.From != "shared config" || joined[lc.Name] != lc.GCPProject) {

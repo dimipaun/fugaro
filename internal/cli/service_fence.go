@@ -179,18 +179,48 @@ var (
 // newSharedAddress puts lc, a published config, in sharedAddresses. Its check's
 // note goes to errw.
 func newSharedAddress(lc *localcfg.Config, errw func() io.Writer) *sharedAddress {
+	a := unlistedAddress(lc, errw)
+	a.list(func(*sharedAddress) bool { return true })
+	return a
+}
+
+func unlistedAddress(lc *localcfg.Config, errw func() io.Writer) *sharedAddress {
 	// The config as published: --region, or a deploy, changes the caller's later.
 	was := *lc
-	a := &sharedAddress{lc: &was, errw: errw, done: make(chan struct{})}
+	return &sharedAddress{lc: &was, errw: errw, done: make(chan struct{})}
+}
+
+// list puts a in sharedAddresses under each of its hosts whose entry, nil for
+// none, over takes.
+func (a *sharedAddress) list(over func(was *sharedAddress) bool) {
+	named := configuredCredentialsServiceURL(a.lc)
+	if named == "" {
+		return
+	}
+	hosts := []string{addressHost(named)}
+	if intake, err := intakeURLOf(a.lc); err == nil {
+		hosts = append(hosts, addressHost(intake))
+	}
 	sharedAddressesMu.Lock()
 	defer sharedAddressesMu.Unlock()
-	if named := configuredCredentialsServiceURL(lc); named != "" {
-		sharedAddresses[addressHost(named)] = a
-		if intake, err := intakeURLOf(lc); err == nil {
-			sharedAddresses[addressHost(intake)] = a
+	for _, host := range hosts {
+		if over(sharedAddresses[host]) {
+			sharedAddresses[host] = a
 		}
 	}
-	return a
+}
+
+// checkPublishedAddress checks lc, a published config, before a daemon that
+// serves several projects uses it. A refusal is lc's own: listed, it would stop
+// the project whose service that is, so it replaces only an earlier check of the
+// same installation, whose running loop must not go on sending there.
+func checkPublishedAddress(ctx context.Context, lc *localcfg.Config, errw func() io.Writer) error {
+	a := unlistedAddress(lc, errw)
+	err := a.check(ctx)
+	a.list(func(was *sharedAddress) bool {
+		return err == nil || was != nil && was.lc.GCPProject == lc.GCPProject
+	})
+	return err
 }
 
 // noteSharedAddress is newSharedAddress for a selection, which a command may

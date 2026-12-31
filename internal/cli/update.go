@@ -202,7 +202,7 @@ func runUpdateMachineOnly(r *initRun) (done bool, err error) {
 	}
 	joined := false
 	if sel.From == "shared config" {
-		names, err := localcfg.Joined(os.Getenv)
+		names, _, err := localcfg.ReadJoined(os.Getenv)
 		if err != nil {
 			return true, userErr("%w", err)
 		}

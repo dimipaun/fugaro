@@ -856,3 +856,41 @@ func TestUpdateLoadsACurrentUnitTheManagerDoesNotHave(t *testing.T) {
 		t.Errorf("the project is not opted in after the step (err %v):\n%s", err, readFileString(t, path))
 	}
 }
+
+// The load an earlier run failed is made by the next update, opted in or not.
+func TestUpdateLoadsAnOptedInProjectsUnit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status  service.Status
+		err     error
+		nobody  bool
+		absent  string
+		want    initflow.State
+		reloads int
+	}{
+		"not loaded":             {want: initflow.Changed, reloads: 1},
+		"loaded":                 {status: service.Status{Loaded: true}, want: initflow.Done},
+		"unread":                 {err: errors.New("no answer"), want: initflow.Done},
+		"nobody at the terminal": {nobody: true, want: initflow.Done},
+		"no user session":        {absent: "this login has no systemd user session", want: initflow.Skipped},
+	} {
+		t.Run(name, func(t *testing.T) {
+			unitHome(t)
+			f := fakeUnitService(t)
+			f.absent, f.status = tc.absent, func() (service.Status, error) { return tc.status, tc.err }
+			if !tc.nobody {
+				typed(t)
+			}
+			releaseUpdate(t)
+			e, _ := updateUnitEngine(t, &initOptions{})
+			e.path = writeProjectConfig(t, "aurora", "orchestrator_daemon: true\n")
+			unitFileAt(t, currentUnit(t).Text, time.Now())
+			res, _ := runUnitStage(t, e, newUpdateUnitStage(e))
+			if got := stateOf(res, initflow.Unit); got != tc.want || len(f.reloads) != tc.reloads {
+				t.Fatalf("the step is %s with %d loads, want %s with %d: %+v", got, len(f.reloads), tc.want, tc.reloads, res.Stages)
+			}
+			if d := res.Stages[0].Detail; tc.reloads == 1 && (!strings.HasPrefix(d, "loaded ") || strings.Contains(d, "opted")) {
+				t.Errorf("the line says %q, want the load alone", d)
+			}
+		})
+	}
+}

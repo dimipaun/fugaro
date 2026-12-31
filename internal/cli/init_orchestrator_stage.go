@@ -315,6 +315,11 @@ func unitStepRead(ctx context.Context, e *initEngine, door unitDoor) (service.Un
 		if optInMissing(e.path) && initflow.PersonAtTheTerminal(e.r.conditions()) {
 			return u, unitStepLoadable(ctx, initflow.Status{State: initflow.Todo, Detail: unitStepOptInDetail(u)}), nil
 		}
+		// An earlier run wrote the file and its load failed (Apply makes it).
+		if door == unitDoorUpdate && initflow.PersonAtTheTerminal(e.r.conditions()) && unitNotLoaded(ctx, u) {
+			return u, unitStepLoadable(ctx, initflow.Status{State: initflow.Todo, Detail: "loads the login unit at " + safetext.Field(u.Path) +
+				": the file is this release's, and " + u.Platform + " does not have it"}), nil
+		}
 		return u, initflow.Status{State: initflow.Done, Detail: "No changes: the login unit at " + safetext.Field(u.Path) +
 			" is this release's template"}, nil
 	}
@@ -482,6 +487,17 @@ func unitStepLoadable(ctx context.Context, st initflow.Status) initflow.Status {
 		return initflow.Status{State: initflow.Skipped, Detail: why}
 	}
 	return st
+}
+
+// unitNotLoaded is whether the login service says it does not have u; one that
+// cannot be asked has not said so.
+func unitNotLoaded(ctx context.Context, u service.Unit) bool {
+	m, err := orchestratorService()
+	if err != nil {
+		return false
+	}
+	st, err := m.Status(ctx, u)
+	return err == nil && !st.Loaded
 }
 
 // unitAbsentDetail is the one line for a login with no service manager, "" for
