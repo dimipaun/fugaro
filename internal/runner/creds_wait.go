@@ -402,9 +402,11 @@ func (r *run) waitForLease(ctx context.Context, d time.Duration, model string) e
 		if err := credsWait(ctx, leaseAskEvery); err != nil {
 			return err
 		}
+		asked := r.d.Now()
 		if r.credentialReady(ctx, model) {
 			return nil
 		}
+		d -= r.d.Now().Sub(asked)
 	}
 	return credsWait(ctx, d)
 }

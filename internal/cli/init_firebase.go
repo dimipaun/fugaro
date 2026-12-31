@@ -891,7 +891,7 @@ func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, s
 	unread := ""
 	if r.accessDerive != nil {
 		var err error
-		if missing, stale, err = infra.FirebasePeopleDrift(ctx, c, fp, slices.Concat(spec.Launchers, spec.Operators, spec.Viewers), managed); err != nil {
+		if missing, stale, err = infra.FirebasePeopleDrift(ctx, c, spec.Project, fp, slices.Concat(spec.Launchers, spec.Operators, spec.Viewers), managed); err != nil {
 			unread = "; who holds the Firebase roles could not be read: " + oneLineCLI(err.Error())
 		}
 	}

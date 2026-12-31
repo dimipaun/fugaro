@@ -27,7 +27,7 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 			Problem: "cannot tell who may read the budget database of project " + pluginwire.Printable(fp) + ": " + oneLineCLI(err.Error()),
 			Fix:     "a project owner runs fugaro doctor"}}
 	}
-	missing := infra.FirebasePeopleMissing(p, people)
+	missing := infra.FirebasePeopleMissing(p, lc.GCPProject, fp, people)
 	if len(missing) == 0 {
 		return []doctorCheck{{ID: id, OK: true}}
 	}

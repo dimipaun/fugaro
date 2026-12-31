@@ -18,10 +18,15 @@ var FirebasePersonRoles = []string{"roles/firebasedatabase.viewer", "roles/datas
 const firebaseViewerAddress = `module.firebase.google_project_iam_member.viewer["`
 
 // FirebasePeopleMissing are the members of people that p leaves without one of
-// FirebasePersonRoles. A conditional binding is not the root's row.
-func FirebasePeopleMissing(p *crm.Policy, people []string) []string {
+// FirebasePersonRoles in the Firebase project fp of the installation project.
+// A conditional binding is not the root's row, and a member the root refuses (a
+// domain) is never missing: no apply could grant it.
+func FirebasePeopleMissing(p *crm.Policy, project, fp string, people []string) []string {
 	var out []string
 	for _, m := range sortedUnique(people) {
+		if CheckFirebaseMembers(project, fp, map[string][]string{"people": {m}}) != nil {
+			continue
+		}
 		if slices.ContainsFunc(FirebasePersonRoles, func(role string) bool { return !holdsProjectRole(p, role, m) }) {
 			out = append(out, m)
 		}
@@ -34,7 +39,7 @@ func FirebasePeopleMissing(p *crm.Policy, people []string) []string {
 // of the root's state while nobody lists them. The live policy is asked because
 // `fugaro user revoke` takes the roles away and leaves the state's rows, which
 // must neither hide a later grant nor call for an apply on every update.
-func FirebasePeopleDrift(ctx context.Context, c *Clients, fp string, people []string, managed map[string]bool) (missing, stale []string, err error) {
+func FirebasePeopleDrift(ctx context.Context, c *Clients, project, fp string, people []string, managed map[string]bool) (missing, stale []string, err error) {
 	p, err := c.CRM.Projects.GetIamPolicy(fp, &crm.GetIamPolicyRequest{Options: &crm.GetPolicyOptions{RequestedPolicyVersion: 3}}).Context(ctx).Do()
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading the IAM policy of project %s: %w", fp, err)
@@ -51,7 +56,7 @@ func FirebasePeopleDrift(ctx context.Context, c *Clients, fp string, people []st
 		}
 	}
 	slices.Sort(stale)
-	return FirebasePeopleMissing(p, people), stale, nil
+	return FirebasePeopleMissing(p, project, fp, people), stale, nil
 }
 
 // holdsProjectRole folds case: IAM may hand a member back in another spelling.

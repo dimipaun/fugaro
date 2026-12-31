@@ -836,3 +836,26 @@ func TestAPlainUpdateGrantsANewOperatorTheFirebaseRoles(t *testing.T) {
 		})
 	}
 }
+
+// TestADomainOperatorIsNotMissingFirebaseRoles: the Firebase root refuses a
+// domain, so one on the roster must not call for its apply on every update.
+func TestADomainOperatorIsNotMissingFirebaseRoles(t *testing.T) {
+	r := alwaysRig(t)
+	convergedFirebase(t, r)
+	mayCreate(t, r)
+	policy := r.crm.Policy(fpID)
+	for _, role := range infra.FirebasePersonRoles {
+		policy = append(policy, gcpfake.Binding{Role: role, Members: []string{"user:owner@example.com"}})
+	}
+	r.crm.SetPolicy(fpID, policy...)
+	r.fbPlan(t, nil, nil, runIndexAddresses())
+	r.save(t)
+	fakeTerminal(t)
+	out, err := updateRun(t, r.initRig, "update", "--operator", "domain:example.com")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if plan := tfRan(t, r.initRig, "firebase", "plan"); len(plan) != 0 {
+		t.Errorf("a domain on the roster planned the Firebase root: %v", plan)
+	}
+}

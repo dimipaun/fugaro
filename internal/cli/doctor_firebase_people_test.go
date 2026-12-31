@@ -22,7 +22,7 @@ func TestDoctorNamesAPersonWithoutTheFirebaseRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	lc := &localcfg.Config{GCPProject: "proj-1234", Budget: &localcfg.Budget{FirebaseProject: "proj-1234"}}
-	lc.Terraform.Operators = []string{"user:Old@example.com", "user:new@example.com"}
+	lc.Terraform.Operators = []string{"user:Old@example.com", "user:new@example.com", "domain:example.com"}
 	grant := func(last ...string) {
 		var bs []gcpfake.Binding
 		for i, role := range infra.FirebasePersonRoles {
