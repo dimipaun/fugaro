@@ -68,23 +68,27 @@ func googleLoginFix() string {
 // checkGoogleLogin refuses a command whose Google login (ADC) is missing or
 // refused, before it does anything. Only a definite refusal stops it: a token
 // endpoint that is down or slow says nothing about the login. The gcloud login
-// is never asked, because nothing ADC can serve needs it.
+// is never asked, because nothing ADC can serve needs it. A login that works still
+// acts on no project that only a sign-in link names.
 func checkGoogleLogin(ctx context.Context, lc *localcfg.Config) error {
-	if lc == nil || lc.Endpoints.NoAuth || googleLoginOK.Load() {
+	if lc == nil || lc.Endpoints.NoAuth {
 		return nil
+	}
+	if googleLoginOK.Load() {
+		return checkLinkedProject(lc)
 	}
 	tctx, cancel := context.WithTimeout(ctx, googleLoginTimeout)
 	defer cancel()
 	err := googleToken(tctx)
 	if err == nil {
 		googleLoginOK.Store(true)
-		return nil
+		return checkLinkedProject(lc)
 	}
 	if ctx.Err() != nil {
 		return remote(fmt.Errorf("the Google login was not checked: %w", ctx.Err()))
 	}
 	if !googleLoginRefused(err) {
-		return nil
+		return checkLinkedProject(lc)
 	}
 	return userErr("not signed in to Google: %s", googleLoginFix())
 }

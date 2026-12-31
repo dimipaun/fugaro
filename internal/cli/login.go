@@ -135,8 +135,8 @@ func runLogin(cmd *cobra.Command, o cloudOptions, link string) error {
 		_ = login.Abandon(ctx, answer)
 		return loginErr(err)
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Signed in to %s as %s (%s)\n",
-		safetext.Field(answer.ProjectID), safetext.Field(answer.Email), answer.Role)
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Signed in to %s (GCP project %s) as %s (%s)\n",
+		safetext.Field(answer.ProjectID), safetext.Field(answer.GCPProject), safetext.Field(answer.Email), answer.Role)
 	return err
 }
 
@@ -174,8 +174,12 @@ func loginTargetOf(ctx context.Context, o cloudOptions, link string) (loginTarge
 	// Signing in makes a published config this computer's own, whose address is
 	// asked about no more, so it is asked about here.
 	service := configuredCredentialsServiceURL(lc)
-	if err := checkTokenProjects(); err != nil {
-		return loginTarget{}, err
+	// A config already here needs no trust to sign in: personIdentity asks for it
+	// before it sends a proof.
+	if sel.Path == "" {
+		if err := checkTokenProjects(); err != nil {
+			return loginTarget{}, err
+		}
 	}
 	if err := checkSharedAddress(ctx, service); err != nil {
 		return loginTarget{}, err
@@ -324,6 +328,7 @@ func loginConfig(ctx context.Context, t loginTarget, a computersession.LoginResp
 		return userErr("reading this computer's project configs: %w", err)
 	}
 	anchor := SharedAnchor{Name: name, GCPProject: gcp, Bucket: "fugaro-runs-" + gcp}
+	exists := false
 	for _, n := range names {
 		held, path, err := localcfg.LoadProject(os.Getenv, n)
 		switch {
@@ -336,10 +341,13 @@ func loginConfig(ctx context.Context, t loginTarget, a computersession.LoginResp
 		case n != name && held.GCPProject == gcp:
 			return userErr("GCP project %s is %s on this computer, and the link calls it %s: ask an admin for a new link", gcp, n, name)
 		case n == name:
-			if own, err := pairMobileEndpoint(held); err == nil && !sameHost(own, t.endpoint) {
-				return userErr("%s here has another sign-in address than this link: ask an admin for a new link", n)
+			if own, err := pairMobileEndpoint(held); err == nil {
+				if !sameHost(own, t.endpoint) {
+					return userErr("%s here has another sign-in address than this link: ask an admin for a new link", n)
+				}
+				return nil
 			}
-			return nil
+			exists = true
 		}
 	}
 	data, err := withoutDocumentLocalKeys([]byte(a.Config), nil)
@@ -356,9 +364,18 @@ func loginConfig(ctx context.Context, t loginTarget, a computersession.LoginResp
 	if err := loginProvesConfig(ctx, t.endpoint, c, a); err != nil {
 		return err
 	}
+	if exists {
+		return nil
+	}
 	path, err := localcfg.ProjectPath(os.Getenv, name)
 	if err != nil {
 		return userErr("%w", err)
+	}
+	// Before the config, which would otherwise count as the person's own word.
+	if t.lc == nil {
+		if err := localcfg.NoteLinkWritten(os.Getenv, gcp); err != nil {
+			return userErr("recording that a link names GCP project %s: %w", gcp, err)
+		}
 	}
 	// A local half with no project file is another life of this project's.
 	if err := backupStrayLocalHalf(path, time.Now()); err != nil {
@@ -374,6 +391,10 @@ func loginConfig(ctx context.Context, t loginTarget, a computersession.LoginResp
 // that project's service can lend its shared account's Google-signed token for its
 // credentials service, and the sign-in address is that service's sibling.
 func loginProvesConfig(ctx context.Context, endpoint string, c *localcfg.Config, a computersession.LoginResponse) error {
+	service := strings.TrimSuffix(configuredCredentialsServiceURL(c), "/")
+	if service == "" {
+		return userErr("the project's config names no credentials service: ask an admin to run fugaro update")
+	}
 	own, err := pairMobileEndpoint(c)
 	if err == nil {
 		own, err = loginEndpoint(own)
@@ -381,16 +402,21 @@ func loginProvesConfig(ctx context.Context, endpoint string, c *localcfg.Config,
 	if err != nil || own != endpoint {
 		return userErr("the project's config does not name this sign-in address: ask an admin for a new link")
 	}
-	service := configuredCredentialsServiceURL(c)
 	account, ok := computersession.AccountFor(a.Role, c.GCPProject)
 	if !ok {
 		return userErr("the sign-in service gave no role this release knows: ask an admin")
 	}
-	err = credsvc.VerifyServiceAccountToken(ctx, loginGoogleKeys, a.FrontDoor[service], account, service, time.Now())
-	if errors.Is(err, credsvc.ErrUnavailable) {
-		return remote(errors.New("Google's public keys could not be read, so the project is unproven: run fugaro login again"))
+	audience := service
+	if _, ok := a.FrontDoor[audience]; !ok {
+		audience += "/"
 	}
-	if err != nil {
+	err = credsvc.VerifyServiceAccountToken(ctx, loginGoogleKeys, a.FrontDoor[audience], account, audience, time.Now())
+	switch {
+	case errors.Is(err, credsvc.ErrUnavailable):
+		return remote(errors.New("Google's public keys could not be read, so the project is unproven: run fugaro login again"))
+	case errors.Is(err, credsvc.ErrTokenTime):
+		return userErr("the project's proof is not valid at this computer's time: check its clock, then run fugaro login again")
+	case err != nil:
 		return userErr("the sign-in service did not prove it is GCP project %s's: ask an admin before you try again", c.GCPProject)
 	}
 	return nil
