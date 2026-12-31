@@ -191,7 +191,7 @@ func TestGrantRefusesARequiredPoolThatIsMissing(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ReadWireError: %v: %s", err, answer)
 			}
-			if resp.StatusCode != StatusRequestRefused || e.Error != ErrorNoPool || e.Message != noPoolLine {
+			if resp.StatusCode != StatusRequestRefused || e.Error != ErrorNoPool || e.Message != NoPoolLine {
 				t.Errorf("the grant is answered %d %q %q", resp.StatusCode, e.Error, e.Message)
 			}
 			lines := auditLines(t, s.audit)

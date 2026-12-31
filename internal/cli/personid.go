@@ -435,6 +435,24 @@ func personTokenExpiry(tok string) time.Time {
 	return time.Unix(claims.Exp, 0)
 }
 
+// personTokenSubject is the token's `sub`, read as personTokenExpiry reads its
+// `exp`, "" where it cannot be read.
+func personTokenSubject(tok string) string {
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var claims struct {
+		Sub string `json:"sub"`
+	}
+	_ = json.Unmarshal(raw, &claims)
+	return claims.Sub
+}
+
 // personMintDo makes one call to the credentials service with a person's own
 // identity, and makes it ONCE MORE with the gcloud-minted token when the service
 // answers its identity refusal to a token ADC minted (personMint).

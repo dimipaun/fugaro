@@ -411,6 +411,36 @@ func TestMoveTargetFinishesACutOffMove(t *testing.T) {
 	}
 }
 
+// The same move, cut off at a plan's node: the state node is gone by then.
+func TestMoveTargetFinishesAMoveCutOffInAPlan(t *testing.T) {
+	const other = "aurora~b"
+	r := newMoveRig(t)
+	db := rtdbClient(t, r.f)
+	task := o6ApprovedBy(workItemOf("demo-a"), o6Now().Add(-time.Hour))
+	r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{task})
+	r.put(moveFrom, orchestrator.ShardBacklog, []orchestrator.WorkItem{o6ApprovedBy(workItemOf("b-1"), o6Now())})
+	target := func(to string) string {
+		return orchestrator.MoveTarget(t.Context(), db, moveFrom, to, orchestrator.RoleOrchestrator)
+	}
+	if got := target(other); got != other {
+		t.Fatalf("a move nobody began goes to %s", got)
+	}
+	cut := errors.New("cut off")
+	if _, err := r.move(&cutDB{QueueDB: db, err: cut}, false); !errors.Is(err, cut) {
+		t.Fatalf("the move was not cut off: %v", err)
+	}
+	for _, to := range []string{moveTo, other} {
+		if got := target(to); got != moveTo {
+			t.Errorf("the update of %s moves to %s, want %s", to, got, moveTo)
+		}
+	}
+	// A plan that cannot be read hides no other.
+	r.f.Set("orchestrator/"+moveFrom+"/plans/broken", json.RawMessage(`{"schema_version":999}`))
+	if got := target(other); got != moveTo {
+		t.Errorf("with an unreadable plan the update moves to %s", got)
+	}
+}
+
 // Two moves were cut off: each person's next update finishes their own.
 func TestMoveTargetPrefersTheUpdatersOwnCopy(t *testing.T) {
 	const other = "aurora~b"
@@ -592,6 +622,47 @@ func TestMoveQueueKeepsAFinishedClaimFromTheTargetsOwnItem(t *testing.T) {
 			}
 			if ok, err := cg4Claim(t, db, moveTo, clockAt(o6Now())).Take(t.Context(), cg4Ref(t, moveTo)); err != nil || ok != tc.want {
 				t.Errorf("the target may start the task: %v (%v), want %v", ok, err, tc.want)
+			}
+		})
+	}
+}
+
+// The target's own item already ran, so its next run is one a person asks for: the
+// old queue's finished claim comes along, or nothing could ever start the task.
+func TestMoveQueueHandsOverAFinishedClaimToAnItemThatRan(t *testing.T) {
+	now := o6Now()
+	old, attempt := o6FailedItem("demo-a", now.Add(-2*time.Hour), now.Add(-time.Hour))
+	old.PlanTask = cg4PlanTask
+	attempt.SpecDigest = orchestrator.SpecDigest(old)
+	again := o6ApprovedBy(old, now)
+	byHand := workItemOf("20261107-110000-c0de")
+	byHand.PlanTask, byHand.Attempts, byHand.Adopted = cg4PlanTask, 1, true
+	retrying := o6ApprovedBy(old, attempt.ApprovalAt)
+	for name, tc := range map[string]struct {
+		mine orchestrator.WorkItem
+		want bool
+	}{
+		"approved again after a move that was cut off": {again, true},
+		"run by hand": {byHand, true},
+		"with a retry left that nobody asked for": {retrying, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newMoveRig(t)
+			db := rtdbClient(t, r.f)
+			r.put(moveFrom, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{old}, attempt)
+			r.put(moveTo, orchestrator.PlanShard("demo"), []orchestrator.WorkItem{tc.mine}, attempt)
+			from := cg4Claim(t, db, moveFrom, clockAt(now))
+			if ok, err := from.Take(t.Context(), cg4Ref(t, moveFrom)); err != nil || !ok {
+				t.Fatalf("the fixture's claim: %v (%v)", ok, err)
+			}
+			if err := from.Refresh(t.Context(), []orchestrator.Held{{Ref: cg4Ref(t, moveFrom), Finished: true}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.move(db, false); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := cg4Claim(t, db, moveTo, clockAt(now)).Take(t.Context(), cg4Ref(t, moveTo)); err != nil || ok != tc.want {
+				t.Errorf("the task may start from the new queue: %v (%v), want %v", ok, err, tc.want)
 			}
 		})
 	}

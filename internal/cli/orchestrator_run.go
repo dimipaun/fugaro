@@ -335,7 +335,7 @@ type orchestratorDaemon struct {
 	launched *launchInFlight
 	// breakers hold the calls of a dependency that is failing.
 	breakers *orchestrator.Breakers
-	// briefsSwept is when this daemon last cleaned the stored briefs up.
+	// briefsSwept is when this daemon last asked for the stored briefs' cleanup.
 	briefsSwept time.Time
 	// desktop notifies a Mac's user of what needs them.
 	desktop *orchestrator.DesktopSink

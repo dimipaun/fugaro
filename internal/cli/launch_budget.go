@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -791,6 +792,108 @@ func (e *cloudEnv) gonePools(ctx context.Context, table routing.Table, models []
 		stranded = stranded || lost && !usable
 	}
 	return gone, stranded
+}
+
+// ownPools is what is known of the launcher's own pools before a slip is asked:
+// several and none chosen, or none to serve from. The zero value knows nothing.
+type ownPools struct {
+	several []string
+	none    bool
+}
+
+// ownPools reads them the way the service picks one (credsvc's LauncherPool). A
+// designation, or anything it cannot read, leaves the answer to the service.
+func (e *cloudEnv) ownPools(ctx context.Context) ownPools {
+	ctx, cancel := context.WithTimeout(ctx, ownPoolsTimeout)
+	defer cancel()
+	listed, why := personalPoolsRead(ctx, e.lc)
+	if why != "" || e.lc.Budget == nil || e.lc.Budget.RTDBURL == "" {
+		return ownPools{}
+	}
+	var names []string
+	for _, p := range listed {
+		if len(p.Members) > 0 {
+			names = append(names, p.Pool)
+		}
+	}
+	if len(names) == 1 {
+		return ownPools{}
+	}
+	if len(names) > 1 {
+		// Without a published table the service serves no pool, and refuses none.
+		if p, found, err := e.policy.read(ctx, e.lc); err != nil || !found || p == nil || p.ModelRouting == nil {
+			return ownPools{}
+		}
+	}
+	var who []routing.Principal
+	if len(listed) > 0 {
+		who = append(who, listed[0].Principal)
+	} else if who = launcherPrincipals(ctx, configuredCredentialsServiceURL(e.lc)); len(who) == 0 {
+		return ownPools{}
+	}
+	db, err := newBudgetClient(ctx, e.lc.Budget.RTDBURL, e.lc.Endpoints.NoAuth)
+	if err != nil {
+		return ownPools{}
+	}
+	for _, p := range who {
+		if _, found, err := creds.ReadDesignation(ctx, db, p); err != nil || found {
+			return ownPools{}
+		}
+	}
+	return ownPools{several: names, none: len(names) == 0}
+}
+
+// ownPoolsTimeout keeps the read well inside the lease a daemon's cycle holds.
+const ownPoolsTimeout = 10 * time.Second
+
+// launcherPrincipals are whom the service may see this launcher as: its first
+// token's person, and gcloud's, which is presented where that one is refused.
+func launcherPrincipals(ctx context.Context, serviceURL string) []routing.Principal {
+	m, err := slipIdentity(ctx, serviceURL)
+	if err != nil {
+		return nil
+	}
+	tokens := []string{m.Token}
+	if m.Gcloud != nil {
+		if tok, err := m.Gcloud(ctx); err == nil {
+			tokens = append(tokens, tok)
+		}
+	}
+	var who []routing.Principal
+	for _, tok := range tokens {
+		sub := personTokenSubject(tok)
+		if sub == "" {
+			return nil
+		}
+		who = append(who, routing.Principal{Kind: routing.PrincipalPerson, ID: sub})
+	}
+	return who
+}
+
+// heldPoolGate is the refusal the launch's slip would meet over a pool, nil where
+// that is not certain: runSlipEnv asks the service, and its word stands.
+func (e *cloudEnv) heldPoolGate(ctx context.Context, spec *task.Spec, own func() ownPools) error {
+	// A review may run on a job that asks for no slip.
+	if configuredCredentialsServiceURL(e.lc) == "" || spec.Mode == recipe.ModeReview {
+		return nil
+	}
+	table, models := e.routes(ctx), launchCalledModels(ctx, e, spec)
+	required := e.requiresPool(ctx, spec)
+	if _, why := slipCredentialNames(ctx, e, spec); why != "" {
+		return nil
+	}
+	if required || len(models) > 0 && chainNamesTheLaunchersPool(table, models, spec.Repo) {
+		switch mine := own(); {
+		case len(mine.several) > 0:
+			return userErr("%w", &multiplePoolsError{mine.several})
+		case mine.none && required:
+			return userErr("%w", &noPoolError{credsvc.NoPoolLine})
+		}
+	}
+	if gone, stranded := e.gonePools(ctx, table, models, spec.Repo); stranded {
+		return userErr("%w", &gonePoolError{gone})
+	}
+	return nil
 }
 
 // chainRoutingGate refuses a launch of a repository whose project publishes a
