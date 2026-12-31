@@ -86,6 +86,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/personsession"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -142,6 +143,9 @@ func verifyInstallationServiceAddress(ctx context.Context, lc *localcfg.Config, 
 		// input and the region comes from the shared config, so this answer is
 		// one a bucket writer can produce for a service that is not theirs.
 		return userErr(serviceFenceAbsent, safetext.Field(hostOf(named)), infra.CredentialsServiceName, safetext.Field(absent.region))
+	case errors.Is(err, personsession.ErrSignInAgain):
+		// Not an outage: a pass here would hold for a gcloud token as well.
+		return userErr("%w", errSignInAgain)
 	case err != nil:
 		fmt.Fprintf(errw, serviceFenceUnread+"\n", oneLineCLI(err.Error()))
 		return nil
@@ -297,7 +301,7 @@ func checkRecordedAddress(ctx context.Context, lc *localcfg.Config, doc []byte, 
 	if note.Len() != 0 {
 		warn(strings.TrimPrefix(strings.TrimSpace(note.String()), serviceFenceNote))
 	}
-	if err != nil && fix != nil {
+	if err != nil && fix != nil && !errors.Is(err, personsession.ErrSignInAgain) {
 		return userErr("%s; %s", strings.TrimSuffix(err.Error(), serviceFenceCause), fix())
 	}
 	return err
@@ -348,6 +352,9 @@ func installationCredentialsServiceURI(ctx context.Context, lc *localcfg.Config)
 		var ge *googleapi.Error
 		if errors.As(err, &ge) && (ge.Code == http.StatusNotFound || ge.Code == http.StatusBadRequest) {
 			return "", &serviceAbsentError{project: lc.GCPProject, region: lc.Region}
+		}
+		if errors.Is(err, personsession.ErrSignInAgain) {
+			return "", err
 		}
 		return "", fmt.Errorf("the read of it failed (%s)", oneLineCLI(err.Error()))
 	}

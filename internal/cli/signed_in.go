@@ -49,24 +49,79 @@ var convergeRun atomic.Bool
 
 func noteConvergeRun(cmd *cobra.Command) {
 	path := strings.Fields(cmd.CommandPath())
-	convergeRun.Store(len(path) > 1 && slices.Contains([]string{"setup", "update", "restore", "managed"}, path[1]))
+	convergeRun.Store(len(path) > 1 && slices.Contains([]string{"setup", "update", "restore", "managed", "login"}, path[1]))
 }
 
 // openSession is the project's session, nil where gcloud's login answers: there
 // is none, no keychain to hold one, or an admin has both.
 func openSession(project string) googlecred.Provider {
-	adc := haveADCFile()
-	// A keychain read can prompt, so one who has gcloud and never signed in pays none.
-	if adc && (convergeRun.Load() || !signedInHere(project)) {
+	if haveADCFile() {
+		if convergeRun.Load() {
+			return nil
+		}
+		if s := sessionBesideGcloud(project); s != nil {
+			return s
+		}
 		return nil
 	}
+	if s := heldSession(project); s != nil {
+		return s
+	}
+	return nil
+}
+
+// sessionBesideGcloud is the session of a person who has a gcloud login too, nil
+// for an admin, who keeps to gcloud.
+func sessionBesideGcloud(project string) *personsession.Session {
+	// A keychain read can prompt, so one who never signed in pays none.
+	if !signedInHere(project) {
+		return nil
+	}
+	if s := heldSession(project); s != nil && s.Role() != accesslib.RoleAdmin {
+		return s
+	}
+	return nil
+}
+
+func heldSession(project string) *personsession.Session {
 	ctx, cancel := context.WithTimeout(context.Background(), googleLoginTimeout)
 	defer cancel()
 	s, ok, err := personsession.Open(ctx, project)
-	if err != nil || !ok || (adc && s.Role() == accesslib.RoleAdmin) {
+	if err != nil || !ok {
 		return nil
 	}
 	return s
+}
+
+// gcloudRole is a variable so a test needs no Google.
+var gcloudRole = callerRole
+
+// updateOnSession moves a `fugaro update` from gcloud's login to the session of
+// one who is no admin, where Google refuses that login or it cannot read a role
+// here: a converge as that account would fail part way. nil keeps gcloud, which
+// a project owner with no grant converges with. A variable for tests.
+var updateOnSession = func(cmd *cobra.Command, lc *localcfg.Config) *callerRoleAnswer {
+	if !canSignIn(lc) || !haveADCFile() || os.Getenv(personADCPathEnv) != "" || !machineOnlyRun(cmd) {
+		return nil
+	}
+	s := sessionBesideGcloud(lc.GCPProject)
+	if s == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), googleLoginTimeout)
+	defer cancel()
+	if !googleLoginRefused(googleToken(ctx)) && gcloudRole(cmd.Context(), lc).Role != "" {
+		return nil
+	}
+	email, _ := s.Person()
+	member, err := accesslib.Member(email)
+	if err != nil {
+		return nil
+	}
+	convergeRun.Store(false)
+	googlecred.Reset()
+	registerSession(lc)
+	return &callerRoleAnswer{Member: member, Role: userLsMeRoleWord(s.Role())}
 }
 
 func haveADCFile() bool {
@@ -141,17 +196,25 @@ func sessionMint(ctx context.Context, s googlecred.Provider, service, what strin
 	return personMint{Token: tok}, nil
 }
 
+// errSignInAgain is an ended session, in a command's own words.
+var errSignInAgain error = signInAgain{}
+
+type signInAgain struct{}
+
+func (signInAgain) Error() string        { return "not signed in: run fugaro login" }
+func (signInAgain) Is(target error) bool { return target == personsession.ErrSignInAgain }
+
 // checkSignIn is checkGoogleLogin for a command that a session can serve.
 func checkSignIn(ctx context.Context, lc *localcfg.Config) error {
 	if s := sessionOf(lc); s != nil {
 		if _, err := s.TokenSource(ctx).Token(); errors.Is(err, personsession.ErrSignInAgain) {
-			return userErr("not signed in: run fugaro login")
+			return userErr("%w", errSignInAgain)
 		}
 		return nil
 	}
 	return googleLoginCheck(ctx, lc, func() string {
 		if needsSignIn(lc) {
-			return "not signed in: run fugaro login"
+			return errSignInAgain.Error()
 		}
 		return noGoogleLogin()
 	})

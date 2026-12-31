@@ -99,6 +99,7 @@ func refuseUpdateBelowTheStamp(cmd *cobra.Command, o *initOptions, d stampDoor) 
 	if o.doorName() == updateDoor.name {
 		// One who cannot converge updates this machine alone, with no gcloud.
 		login = checkSignIn
+		o.onSession = updateOnSession(cmd, lc)
 	}
 	if err := login(cmd.Context(), lc); err != nil {
 		return err

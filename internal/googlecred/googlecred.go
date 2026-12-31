@@ -75,7 +75,7 @@ func Register(gcpProject string, open func() Provider, addresses ...string) {
 	}
 }
 
-// Reset forgets every project, for tests.
+// Reset forgets every project, so that the next Register asks again.
 func Reset() {
 	mu.Lock()
 	defer mu.Unlock()

@@ -309,7 +309,6 @@ func TestRequestedByIsThePersonNotTheAccount(t *testing.T) {
 	sharedAccount := func(context.Context) (string, error) { return "", accesslib.ErrServiceAccount }
 	for name, who := range map[string]func() (string, error){
 		"requested_by": func() (string, error) { return lc.Me(t.Context()) },
-		"the queue":    func() (string, error) { return queuePerson(t.Context(), lc) },
 		"the login":    func() (string, error) { return authenticatedUser(t.Context(), lc) },
 		"the member": func() (string, error) {
 			m, err := callerOf(t.Context(), lc, sharedAccount)
@@ -323,6 +322,14 @@ func TestRequestedByIsThePersonNotTheAccount(t *testing.T) {
 	}
 	if who := launcherPrincipals(t.Context(), lc.CredentialsService.URL); len(who) != 1 || who[0].ID != "100200300" {
 		t.Errorf("the launcher's principal is %+v", who)
+	}
+	// Work already queued is under the configured name, so signing in keeps it.
+	for user, want := range map[string]string{"someone@else.example": "someone@else.example", "": person} {
+		c := *lc
+		c.User = user
+		if got, err := queuePerson(t.Context(), &c); err != nil || got != want {
+			t.Errorf("the queue of user %q is %q, %v", user, got, err)
+		}
 	}
 	// Without a session everything is as it was.
 	googlecred.Reset()
@@ -370,6 +377,72 @@ func TestSeamChecksTheAddressFirst(t *testing.T) {
 	a.start.Do(func() { a.err = refusal; close(a.done) })
 	if _, err := personIdentity(t.Context(), lc.CredentialsService.URL, "x"); !errors.Is(err, refusal) {
 		t.Errorf("a session's token was minted for a refused address: %v", err)
+	}
+}
+
+// TestSeamEndedSessionPassesNoAddress: a check an ended session could not make is
+// no pass, or a gcloud token could follow it to an address nobody checked.
+func TestSeamEndedSessionPassesNoAddress(t *testing.T) {
+	lc, svc, _ := seamWorld(t)
+	svc.lifetime = time.Minute // under the margin a token is renewed at
+	seamSignIn(t)
+	registerSession(lc)
+	svc.refused = true
+	lc.Region, lc.Endpoints.Run = "us-east5", "http://127.0.0.1:1"
+	var note strings.Builder
+	err := verifyInstallationServiceAddress(t.Context(), lc, &note)
+	if err == nil || err.Error() != "not signed in: run fugaro login" || note.Len() != 0 {
+		t.Errorf("an ended session: %v, note %q", err, note.String())
+	}
+}
+
+// TestSeamUpdateLogin: whose login a signed-in operator's update acts with.
+func TestSeamUpdateLogin(t *testing.T) {
+	lapsed := &oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusBadRequest}}
+	unread := callerRoleAnswer{Converges: true}
+	owner := callerRoleAnswer{Member: "user:owner@example.com", Role: whoamiRoleNone, Converges: true}
+	for name, c := range map[string]struct {
+		login   error
+		gcloud  callerRoleAnswer
+		role    accesslib.Role
+		flag    string
+		session bool
+	}{
+		"a lapsed gcloud login":          {login: lapsed, role: accesslib.RoleOperator, session: true},
+		"a login with no access":         {gcloud: unread, role: accesslib.RoleOperator, session: true},
+		"an owner with no admin grant":   {gcloud: owner, role: accesslib.RoleOperator},
+		"an admin's lapsed login":        {login: lapsed, role: accesslib.RoleAdmin},
+		"a flag the machine cannot take": {login: lapsed, role: accesslib.RoleOperator, flag: "repo"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lc, svc, _ := seamWorld(t)
+			svc.role = c.role
+			seamSignIn(t)
+			seamGcloudLogin(t)
+			stubGoogleToken(t, c.login)
+			old := gcloudRole
+			gcloudRole = func(context.Context, *localcfg.Config) callerRoleAnswer { return c.gcloud }
+			t.Cleanup(func() { gcloudRole = old })
+			cmd := newUpdateCmd()
+			cmd.SetContext(t.Context())
+			if c.flag != "" {
+				if err := cmd.Flags().Set(c.flag, "true"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			convergeRun.Store(true)
+			registerSession(lc)
+			if sessionOf(lc) != nil {
+				t.Fatal("update began on the session")
+			}
+			who := updateOnSession(cmd, lc)
+			if (who != nil) != c.session || (sessionOf(lc) != nil) != c.session {
+				t.Fatalf("update acts as %+v, on a session %v; want %v", who, sessionOf(lc) != nil, c.session)
+			}
+			if c.session && *who != (callerRoleAnswer{Member: "user:ana@example.com", Role: "operator"}) {
+				t.Errorf("update acts as %+v", who)
+			}
+		})
 	}
 }
 
