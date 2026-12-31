@@ -388,6 +388,8 @@ features:
     specs:
       - model-ab-testing
 excluded:
+  - spec: read-project-settings
+    reason: "A fix to where a new machine reads the project's settings, not a capability of its own."
   - spec: scan-ignores-public
     reason: "A fix to what stops a checkpoint push, not a capability of its own."
   - spec: followup-trust

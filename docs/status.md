@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-30 (US Eastern), after release 0.53.0: read from `main` at `889d25681d`.
+As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `1403b395db`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -251,6 +251,7 @@ As of 2026-12-30 (US Eastern), after release 0.53.0: read from `main` at `889d25
 | project-workflow-secrets | none |
 | provider-price-catalog | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | provider-routes-onboarding | none (5/5; text-only tasks, no owner check) |
+| read-project-settings | none (#7657; ships in 0.54.1); docs/superpowers/specs/2026-12-31-read-project-settings-design.md |
 | recipes | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | refuse-duplicate-task | none (#7585; ships in 0.54.0); docs/superpowers/specs/2026-12-30-refuse-duplicate-task-design.md |
 | registry-remote-repository | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |

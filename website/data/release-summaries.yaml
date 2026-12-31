@@ -127,3 +127,4 @@ summaries:
   v0.52.0: A run that runs out of memory now stops and says so, fugaro update keeps what other machines published, and the escalation ladder can be switched on.
   v0.53.0: Your phone can join a project, each person has their own orchestrator, and runs leave your own commits alone.
   v0.54.0: Put new runs on hold while running ones finish, queue long tasks, and see your own runs first.
+  v0.54.1: Updating works again on managed projects, new teammates can start from a fresh clone, and a run keeps its work when a push fails.
