@@ -454,7 +454,7 @@ const DIAGRAM_FACTS = [
  */
 const DIAGRAM_LIMITS = [
   'What limits the blast radius today: one container per run, per-repository identities, and narrow git credentials — a project-wide credential is not narrow',
-  "What no boundary stops: network egress is unrestricted, the agent shares the container with the runner and can read its `/proc`, and the caps are the gateway's — set a credit limit on every key you give Fugaro",
+  "What no boundary stops: network egress is unrestricted, the agent shares the container with the runner and, unfenced, can read its `/proc`, and the caps are the gateway's — set a credit limit on every key you give Fugaro",
 ].map((line) => inline(quoted(line)))
   .map((html) => withKeyIdeas(html))
 

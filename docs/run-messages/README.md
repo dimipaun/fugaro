@@ -13,7 +13,7 @@
 
 ## In one paragraph
 
-`fugaro tell RUN "text"` lets any launcher send a short message to a run that is going. The run never waits for one. The message lives under `tokens/<slug>/<run>/messages/`, a prefix no job account can write, so an agent cannot forge one. The runner puts it into the next coder stage's prompt and never into a review's. `--now` yields the agent between tool calls and resumes the same session with the message, and `--wrap-up` does the same and then ends the coder stage. Every message's fate is in the record, the report and `diagnose`.
+`fugaro tell RUN "text"` lets any launcher send a short message to a run that is going. The run never waits for one. The message lives under `tokens/<slug>/<run>/messages/`, a prefix no job account can write; the run's storage token can, and the fence keeps the agent from it ([SECURITY.md](../../SECURITY.md), "Messaging a running run"). The runner puts it into the next coder stage's prompt and never into a review's. `--now` yields the agent between tool calls and resumes the same session with the message, and `--wrap-up` does the same and then ends the coder stage. Every message's fate is in the record, the report and `diagnose`.
 
 ## Numbers
 

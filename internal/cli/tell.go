@@ -186,8 +186,8 @@ func tellRun(ctx context.Context, env *cloudEnv, o *tellOptions, ref, text strin
 	if err := tellTokenGrant(ctx, env, s, slug, runRef, errOut); err != nil {
 		return err
 	}
-	// The sender's name is display only and self-declared (D2940): the bucket's
-	// IAM, not this field, is what makes a message unforgeable. A machine that
+	// The sender's name is display only and self-declared (D2940): it
+	// authenticates nothing (SECURITY.md, "Messaging a running run"). A machine that
 	// cannot name its own user still gets to send one, so the failure is not
 	// carried into the message or the command.
 	me, _ := env.lc.Me(ctx)

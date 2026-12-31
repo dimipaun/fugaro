@@ -118,8 +118,8 @@ var (
 // Message is one message object: tokens/<slug>/<run>/messages/NNNN.msg.json.
 // It is the person's own words and the little needed to place them — who sent
 // it, when, and whether it asks for anything beyond the next coder stage. The
-// sender's name is self-declared and display only (D2940): the bucket's IAM,
-// not this field, is what makes a message unforgeable.
+// sender's name is self-declared and display only (D2940): it
+// authenticates nothing (SECURITY.md, "Messaging a running run").
 type Message struct {
 	// Version is the format the sender wrote, which is at most Format. A
 	// reader refuses a version above the one it knows rather than guessing.

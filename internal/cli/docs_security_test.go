@@ -932,7 +932,7 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 // its own.
 //
 // Mutation (verified, run and restored): the R3 sentence removed from the
-// section -- "The agent can act as the run at the proxy (R3, O1)." -- fails
+// section -- "The proxy assumes the agent can act as the run (R3, O1)." -- fails
 // this on that pin and on the "one repository" sentence that follows it.
 //
 // The pins T14 of docs/bitbucket-token-types added are the three paragraphs
@@ -983,12 +983,12 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 	for _, want := range []string{
 		// R3 and O1: the agent acts as the run, and the run is what the proxy
 		// narrows. No agent sandbox is planned, said rather than assumed.
-		"The agent can act as the run at the proxy",
+		"The proxy assumes the agent can act as the run",
 		"one repository",
 		"the run's own branch",
 		"the run's own pull requests",
 		"the run's life",
-		"There is no agent sandbox, and none is planned",
+		"The proxy counts on no agent sandbox, and none beyond the fence is planned",
 		// The switch a repository is proxied by, and the one source of that
 		// fact (G15): the published node's block admits it, and the launcher
 		// then writes the service's address on its job's execution.
@@ -1454,6 +1454,49 @@ func TestSecurityDocsSeparateJobShapeJobsFromUnretiredOnes(t *testing.T) {
 					t.Errorf("%s:%d does not say %q", p, i+1, want)
 				}
 			}
+		}
+	}
+}
+
+// TestSecurityMdSaysWhyAMessageIsNotForged: a run's storage token writes its
+// own tokens/ prefix (TestStorageTokenBoundary), so the reason is the fence
+// (TestAFencedStageReachesNoStorageToken), said with where it does not hold.
+func TestSecurityMdSaysWhyAMessageIsNotForged(t *testing.T) {
+	s := readDoc(t, "SECURITY.md")
+	for _, c := range []struct {
+		section string
+		want    []string
+	}{
+		{"### Messaging a running run", []string{
+			"what stops a run from forging one is that its agent does not reach the token that writes there",
+			"The run's storage token can write there, under its own repository's prefix",
+			"they reach neither the runner's `/proc` nor the metadata server",
+			"Where the fence does not hold, a run can forge a message to a run of its own repository",
+			"behind the fence it cannot forge a message",
+		}},
+		{"### Known limits", []string{
+			"reaches neither the runner's environment nor the metadata server. The fence does not hold for:",
+			"an agent stage that runs unfenced: an `oauth` run with no gateway, or a stage account;",
+			"a local `fugaro exec`, which has none;",
+			"a `docker: true` run, whose commands are root on its VM",
+			"what stays open around the runner's own git and helpers",
+			"There the agent can also read the runner's environment through `/proc`.",
+		}},
+	} {
+		got := normSpace(docSection(t, "SECURITY.md", s, c.section))
+		for _, want := range c.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("SECURITY.md's %q does not say %q", c.section, want)
+			}
+		}
+	}
+	for _, banned := range []string{
+		"A message lives where no job account can write",
+		"A message is therefore unforgeable from inside a run",
+		"the one part of a message a run cannot have written",
+	} {
+		if strings.Contains(s, banned) {
+			t.Errorf("SECURITY.md says %q: the run's storage token writes tokens/", banned)
 		}
 	}
 }
