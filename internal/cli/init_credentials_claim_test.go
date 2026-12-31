@@ -1138,6 +1138,7 @@ func TestUpdateServiceHeldNamesTheHold(t *testing.T) {
 	}{
 		"held and due":                   {pausedRunAt, budget.PathHoldGlobal, "fugaro project hold --lift\n"},
 		"its repository held and due":    {pausedRunAt, budget.PathHoldRepo(pausedSlug), "fugaro project hold --lift --repo acme/app\n"},
+		"its repository not listed":      {pausedRunAt, budget.PathHoldRepo(pausedSlug), "fugaro project hold --lift --repo\n  run it in a checkout of " + pausedSlug + "\n"},
 		"another repository held":        {pausedRunAt, budget.PathHoldRepo("gh-acme-other"), ""},
 		"held, nothing due":              {time.Now().Add(time.Hour), budget.PathHoldGlobal, ""},
 		"not held":                       {pausedRunAt, "", ""},
@@ -1149,7 +1150,9 @@ func TestUpdateServiceHeldNamesTheHold(t *testing.T) {
 			credentialsOutputs(t, r)
 			seedCredentialsService(t, r, oldCredentialsRef("1.2.3"))
 			seedRepoClaimDeploy(t, r)
-			rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Repos["acme/app"] = localcfg.Repo{Provider: "github"} })
+			if !strings.HasSuffix(name, "not listed") {
+				rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Repos["acme/app"] = localcfg.Repo{Provider: "github"} })
+			}
 			fakeRunsBucket(t)
 			startPausedRunWith(t, r.db, false, runstore.StatusPaused, tc.due)
 			open := strings.HasSuffix(name, "is open")

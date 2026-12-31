@@ -5179,8 +5179,8 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    * in as many words (console-styling spec, "What the rail draws": "the spend is
    * the console's own budget read -- `budget.show` on the dashboard's channel --
    * ... and no field is added to it for the rail"), and the feed could not fill
-   * it anyway: its rows are the repositories and the project's kill switch, and
-   * neither the project's counted dollars the rail draws nor the counters the
+   * it anyway: its rows are the repositories and the project's kill switch and
+   * hold, and neither the project's counted dollars the rail draws nor the counters the
    * gauge does are among them. So both figures are filled here or not at all.
    *
    * **It is one read for both screens** -- the Spend caps section and the Project
@@ -5216,7 +5216,7 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
    *
    * **spendBudget is the document and only a document read has one** (RS5): the
    * `budget show --stream` feed carries the repositories' rows and the project's
-   * kill switch and neither the project's own figures nor the counters the rail
+   * kill switch and hold, and neither the project's own figures nor the counters the rail
    * and the gauge read, so where the feed answered the section holds no document
    * of its own and the report model's own `caps` field is built from what the
    * session already holds -- until the console's own budget read, made for the

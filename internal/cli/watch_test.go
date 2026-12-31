@@ -11,10 +11,12 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/watch"
 )
@@ -528,33 +530,37 @@ func TestWatchOnceJSONOrchestrator(t *testing.T) {
 // database changes then.
 func TestWatchStreamDropsAHoldThatEnds(t *testing.T) {
 	f := newBudgetFixture(t, "")
-	seedWatch(f, "streamed")
-	f.db.Set(budget.PathHoldGlobal, map[string]any{"on": true, "until": time.Now().Add(3 * time.Second).UnixMilli()})
-	cmd := NewRootCmd()
-	out := &lockedBuf{}
-	cmd.SetOut(out)
-	cmd.SetErr(io.Discard)
-	cmd.SetArgs([]string{"watch", "--json"})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- cmd.ExecuteContext(ctx) }()
-	held := func() (first, last bool) {
-		docs := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-		return strings.Contains(docs[0], `"hold"`), strings.Contains(docs[len(docs)-1], `"hold"`)
+	noon := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	f.db.Set(budget.PathHoldGlobal, map[string]any{"on": true, "until": noon.Add(time.Second).UnixMilli()})
+	db, err := newBudgetClient(t.Context(), f.db.URL, true)
+	if err != nil {
+		t.Fatal(err)
 	}
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		if first, last := held(); first && !last {
-			break
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var seconds atomic.Int64
+	sup := watch.Start(ctx, db, watch.Options{Tick: 10 * time.Millisecond,
+		Now: func() time.Time { return noon.Add(time.Duration(seconds.Load()) * time.Second) }})
+	out := &lockedBuf{}
+	done := make(chan error, 1)
+	go func() {
+		done <- watchStream(ctx, &WatchDeps{Out: out, Err: io.Discard, LC: &localcfg.Config{}, DB: db, Sup: sup}, &watchOptions{json: true})
+	}()
+	held := func() bool {
+		docs := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		return strings.Contains(docs[len(docs)-1], `"hold"`)
+	}
+	// Only a watch that never says it meets the deadline.
+	for deadline := time.Now().Add(time.Minute); seconds.Load() == 0 || held(); time.Sleep(10 * time.Millisecond) {
+		if held() {
+			seconds.Store(2)
 		}
-		time.Sleep(20 * time.Millisecond)
+		if time.Now().After(deadline) {
+			t.Fatalf("second %d and the last document is wrong about the hold:\n%s", seconds.Load(), out)
+		}
 	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
-	}
-	if first, last := held(); !first || last {
-		t.Fatalf("held first %v, last %v; want a document with the hold and then one without:\n%s", first, last, out)
 	}
 }

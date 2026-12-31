@@ -18,12 +18,15 @@ package cli
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -401,6 +404,35 @@ func TestRunsLsShowsAHold(t *testing.T) {
 	d = lsJSON()
 	if len(d.Holds) != 0 || len(d.Warnings) != 1 || !strings.HasPrefix(d.Warnings[0], "note: whether new runs are on hold could not be read: ") || utf8.RuneCountInString(d.Warnings[0]) > 140 {
 		t.Errorf("holds %v, warnings %q", d.Holds, d.Warnings)
+	}
+}
+
+// A repository's hold names who set it and why, so a listing shows it only to
+// who may read that repository.
+func TestRunsLsShowsNoHoldOfAHiddenRepository(t *testing.T) {
+	f := newCloudFixture(t)
+	idx := &indexFake{summary: runindex.Summary{Version: runindex.Version, Complete: true, States: map[string]int64{}}}
+	lsIndex(t, idx)
+	lsIndexRun(t, f, idx, 24*time.Hour, runstore.StatusSucceeded, "a1a1")
+	lsIndexRunIn(t, f, idx, otherSlug, "acme/other", 24*time.Hour, runstore.StatusSucceeded, "b2b2")
+	for path, by := range map[string]string{budget.PathHoldGlobal: "pat", budget.PathHoldRepo(appSlug): "ann", budget.PathHoldRepo(otherSlug): "oli"} {
+		f.ledgerDB.Set(path, map[string]any{"on": true, "by": by + "@example.com", "reason": "reason of " + by})
+	}
+	accessRunAs(t, accessViewer)
+	// This machine's config does not list acme/other, so its rows name it.
+	for repo, want := range map[string][]string{accessRepoA: {"pat", "ann"}, accessRepoB: {"pat", "oli"}} {
+		f.budget.DB.Set(accesslib.PathNode, accessNodeDoc(userStored(t, accessViewer, accesslib.RoleViewer, repo)))
+		for _, args := range [][]string{{"--all"}, {"--all", "--json"}, {"--all", "--since", "72h"}} {
+			out, errOut, err := execute(t, append([]string{"runs", "ls"}, args...)...)
+			if err != nil {
+				t.Fatalf("runs ls %v: %v", args, err)
+			}
+			for _, by := range []string{"pat", "ann", "oli"} {
+				if shown := strings.Contains(out+errOut, "reason of "+by); shown != slices.Contains(want, by) {
+					t.Errorf("a viewer of %s, runs ls %v: the hold of %s shown = %v:\n%s", repo, args, by, shown, out)
+				}
+			}
+		}
 	}
 }
 

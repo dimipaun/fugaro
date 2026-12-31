@@ -2337,8 +2337,9 @@ func doctorHoldChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	var checks []doctorCheck
 	now := budgetNow()
 	for _, h := range holdsInForce(lc, all, now) {
+		lift, where := holdLiftFor(lc, h.slug)
 		checks = append(checks, doctorCheck{ID: holdCheckID, Severity: "info",
-			Problem: h.line(now), Fix: "run `" + holdLiftFor(lc, h.slug) + "`"})
+			Problem: h.line(now), Fix: strings.TrimSpace("run `" + lift + "` " + where)})
 	}
 	return checks
 }

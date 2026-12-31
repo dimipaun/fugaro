@@ -368,6 +368,22 @@ func TestHoldLetsAGrantedResumeStart(t *testing.T) {
 			r.nothingStarted(t)
 		})
 	}
+	t.Run("a pause that does not exist", func(t *testing.T) {
+		r := rig(t, run)
+		r.db.Set(creds.PathPause(r.slug, resumedRun), nil)
+		for _, a := range r.resumeAsks() {
+			before := r.audit.Len()
+			resp, body := r.post(t, a.bearer, a.req)
+			wantHeld(t, r.svc, before, resp.StatusCode, body)
+		}
+		code, body, before := ticket(r)
+		wantHeld(t, r.svc, before, code, body)
+		r.nothingStarted(t)
+		// A pause nobody wrote is marked for no run, which is no run's grant.
+		if held, err := r.server.launchHeld(t.Context(), r.slug, "", resumedRun); err != nil || !held {
+			t.Errorf("a resume of no pause for no run: held %v, %v", held, err)
+		}
+	})
 	t.Run("a pause that cannot be read", func(t *testing.T) {
 		r := rig(t, run)
 		r.putPause(t, func(p *creds.Pause) { p.Chain = "" })

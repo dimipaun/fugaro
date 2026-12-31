@@ -300,10 +300,11 @@ type lsHolds struct {
 }
 
 // readLsHolds takes the slugs as the run index does: none is every repository.
-func readLsHolds(ctx context.Context, lc *localcfg.Config, slugs []string, now time.Time) (h lsHolds) {
+// repo is the --repo value, and rows are the ones gate let through.
+func readLsHolds(ctx context.Context, lc *localcfg.Config, gate accessRowGate, slugs []string, repo string, rows []runview.Row, now time.Time) (h lsHolds) {
 	h.holds, h.err = launchHolds(ctx, lc)
 	for _, s := range holdsInForce(lc, h.holds, now) {
-		if s.scope == "project" || len(slugs) == 0 || slices.Contains(slugs, s.slug) {
+		if s.scope == "project" || (len(slugs) == 0 || slices.Contains(slugs, s.slug)) && gate.showsHold(s, repo, rows) {
 			h.shown = append(h.shown, s)
 		}
 	}
@@ -636,7 +637,7 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 		}
 		var holds lsHolds
 		if !o.stream {
-			holds = readLsHolds(ctx, env.lc, f.slugs, now)
+			holds = readLsHolds(ctx, env.lc, gate, f.slugs, o.repo, read.rows, now)
 		}
 		if holds.err != nil && o.asJSON {
 			warns = append(slices.Clip(warns), safetext.Clip("note: whether new runs are on hold could not be read: "+oneLine(holds.err.Error()), maxHoldLine))

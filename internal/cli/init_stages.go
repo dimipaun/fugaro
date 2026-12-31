@@ -2241,7 +2241,11 @@ func (e *initEngine) sayServiceHeld(why string, byRuns bool) {
 		fmt.Fprintln(e.r.w, line)
 	}
 	if p := e.inFlightPauses; byRuns && p.heldScope != "" {
-		fmt.Fprintln(e.r.w, "paused runs cannot resume while new runs are on hold: "+holdLiftFor(e.lc, p.heldSlug))
+		lift, where := holdLiftFor(e.lc, p.heldSlug)
+		fmt.Fprintln(e.r.w, "paused runs cannot resume while new runs are on hold: "+lift)
+		if where != "" {
+			fmt.Fprintln(e.r.w, "  run it "+where) // indented, so the screen keeps it with its line
+		}
 	}
 }
 

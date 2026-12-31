@@ -103,15 +103,15 @@ func (h scopedHold) line(now time.Time) string {
 
 // holdLiftFor is the command that lifts the hold of slug's repository, or the
 // project's when slug is "". One this machine's config does not list is lifted
-// from its own checkout.
-func holdLiftFor(lc *localcfg.Config, slug string) string {
+// from its own checkout, and where says which (a slug has 63 characters at most).
+func holdLiftFor(lc *localcfg.Config, slug string) (command, where string) {
 	if slug == "" {
-		return holdLiftCommand("")
+		return holdLiftCommand(""), ""
 	}
 	if repo, ok := diagnoseRepoName(lc, slug); ok {
-		return holdLiftCommand(repo)
+		return holdLiftCommand(repo), ""
 	}
-	return holdLiftCommand("") + " --repo"
+	return holdLiftCommand("") + " --repo", "in a checkout of " + safetext.Clip(safetext.Strip(slug), 63)
 }
 
 // heldByService is the same refusal when only the service saw the hold.
