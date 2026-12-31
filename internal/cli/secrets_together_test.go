@@ -246,15 +246,15 @@ func TestSecretsSetTogetherSaysAnUnansweredStoreMayHaveLanded(t *testing.T) {
 		"a gateway error": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusGatewayTimeout) },
 		// The intake answers this when its audit line fails after the version was added.
 		"an unrecorded store": func(w http.ResponseWriter, _ *http.Request) {
-			credsvc.WriteWireError(w, credsvc.StatusUnavailable, credsvc.WireError{Error: intake.ErrorStateUnavailable})
+			credsvc.WriteWireError(w, credsvc.StatusUnavailable, credsvc.WireError{Error: intake.ErrorStateUnavailable, Message: "lost " + togetherUser})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			togetherIntake(t, h)
 			_, _, err := executeStdin(t, togetherUser+"\n"+togetherPass+"\n", "secrets", "set", "registry-username", "registry-password")
 			const want = "stored: none; maybe stored: registry-username; not tried: registry-password; run the same command again"
-			if err == nil || err.Error() != want {
-				t.Errorf("err = %v, want %q", err, want)
+			if err == nil || err.Error() != want || ExitCode(err) != ExitRemoteError {
+				t.Errorf("err = %v (exit %d), want %q and exit %d", err, ExitCode(err), want, ExitRemoteError)
 			}
 		})
 	}
@@ -383,6 +383,42 @@ func TestIntakeStoreKeepsTheContainersName(t *testing.T) {
 	out, errOut, err := executeStdin(t, "registry\n", "secrets", "set", "registry-username", "--json")
 	if err != nil || !strings.Contains(out, `"secret": "`+id+`"`) {
 		t.Errorf("the document lost the container's name: %v %q (%s)", err, out, errOut)
+	}
+}
+
+// An owner in the container's name that is the value itself is an echo.
+func TestIntakeStoreRedactsAValueEchoedAsTheOwner(t *testing.T) {
+	const digits = "123456789012345678901"
+	togetherIntake(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(intake.SecretAnswer{ID: secretname.UserPrefix + digits + "_registry-username", Version: "4"})
+	})
+	out, errOut, err := executeStdin(t, digits+"\n", "secrets", "set", "registry-username", "--json")
+	if err != nil || !strings.Contains(out, "[REDACTED]") {
+		t.Fatalf("%v: %q (%s)", err, out, errOut)
+	}
+	noLeak(t, digits, out, errOut)
+}
+
+// A sign-in accepted once and refused later is presented to no store after that.
+func TestIntakeSignInRefusedLaterIsNotPresentedAgain(t *testing.T) {
+	prev := secretsIntakeIdentity
+	t.Cleanup(func() { secretsIntakeIdentity = prev })
+	secretsIntakeIdentity = func(context.Context, string, string) (personMint, error) {
+		return personMint{Token: adcTokenFixture, Gcloud: func(context.Context) (string, error) { return gcloudTokenFixture, nil }}, nil
+	}
+	ctx := withOneIntakeSignIn(t.Context())
+	if _, err := intakeSignIn(ctx, "", ""); err != nil { // accepted, so its Gcloud is never asked
+		t.Fatal(err)
+	}
+	second, err := intakeSignIn(ctx, "", "")
+	if err != nil || second.Token != adcTokenFixture {
+		t.Fatalf("second = %q, %v", second.Token, err)
+	}
+	if _, err := second.Gcloud(ctx); err != nil { // refused
+		t.Fatal(err)
+	}
+	if third, err := intakeSignIn(ctx, "", ""); err != nil || third.Token != gcloudTokenFixture {
+		t.Errorf("the third store presents %q (%v), want the sign-in that worked", third.Token, err)
 	}
 }
 

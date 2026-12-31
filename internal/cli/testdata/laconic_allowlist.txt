@@ -688,7 +688,6 @@
 "--commit-reports hands the project's stored reports to the run and --attach adds files to a recipe's inputs, and a report object is never a recipe input: a commit run reads the reports its task names, not files in inputs/, so this launch refuses both flags at once — pass one of them"
 "--commit-reports hands the project's stored reports to the run, but this launch leaves the recipe to the runner (agent.recipe in fugaro.yaml at %s, else default), so the CLI cannot tell whether the run it starts is a commit run; pass --recipe commit-reports"
 "run %s/%s is a report run that has not finished; %s has one report run at a time, because both would write the same reports: wait for it, or stop it with fugaro cancel %s"
-"fugaro: warning: could not check whether plan task %s is already being worked on: %s; launching without that check, so the task may already have a run or a pull request\n"
 "note: could not tell locally which template workflow %s would use (%s); project layer %s generation %d still applies, and the runner resolves it at launch\n"
 "--promote reads the area out of %s's own fugaro.yaml (rigor.areas) and the project layer it resolves over, and this launch has no checkout of that repository in the working directory: run it from the repository's own checkout, or name the area of the repository you are in"
 "--promote %s: neither %s's fugaro.yaml (rigor.areas) nor the project layer its configuration resolves over declares a rigor.areas rule, so there is no area to raise"

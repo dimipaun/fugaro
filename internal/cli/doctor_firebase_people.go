@@ -27,7 +27,7 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 	if lc.Budget.RTDBURL == "" {
 		return []doctorCheck{{ID: id, Severity: "info", unread: true,
 			Problem: "cannot tell who may read the budget database: budget.rtdb_url is not set in the project's config",
-			Fix:     "a project owner runs fugaro update --firebase-project " + firebaseProjectIDWord(fp)}}
+			Fix:     "a project owner runs fugaro update"}}
 	}
 	people, found, err := doctorRoster(ctx, lc)
 	if err != nil {
@@ -59,8 +59,9 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 			Fix:     "a project owner runs fugaro update"})
 	}
 	if missing := infra.FirebasePeopleMissing(p, lc.GCPProject, fp, groups); len(missing) > 0 {
-		checks = append(checks, doctorCheck{ID: id, Severity: "info", unread: true,
-			Problem: pluginwire.Printable(strings.Join(missing, ", ")) + " lacks a Firebase role in project " + pluginwire.Printable(fp) + "; this machine's list naming it may be out of date",
+		checks = append(checks, doctorCheck{ID: id, Severity: "info",
+			// The names come last: a screen line is cut at its end.
+			Problem: "a group on this machine's list, which may be out of date, lacks a Firebase role in project " + pluginwire.Printable(fp) + ": " + pluginwire.Printable(strings.Join(missing, ", ")),
 			Fix:     "a project owner runs fugaro update"})
 	}
 	if checks == nil {
