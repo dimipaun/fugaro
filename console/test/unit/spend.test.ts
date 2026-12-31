@@ -2245,6 +2245,22 @@ describe('the caps panel', () => {
     expect(drawn(tree)).toContain('KILLED by')
   })
 
+  it('draws a project hold as a banner, and none for a repository\'s or without one', () => {
+    const reason = '<b>Upgrading</b>'
+    const hold = { by: 'dana@example.com', until: '2026-10-03T13:00:00Z', reason }
+    const model = buildSpendModel(DAY_REPORT, {
+      ...BUDGET,
+      global: { ...THE_GLOBAL, hold },
+      repos: [{ ...THE_REPOS[0], hold }],
+    })
+    expect(model.caps.repos[0]?.hold).toEqual({ ...hold, at: null })
+    const tree = renderSpend(factory, model, 'light')
+    expect(drawn(one(tree, 'spend-hold'))).toBe(
+      `NEW RUNS ON HOLD by dana@example.com until 2026-10-03T13:00:00Z ${reason}`,
+    )
+    expect(all(renderSpend(factory, modelOf(), 'light'), 'spend-hold')).toEqual([])
+  })
+
   it('draws the CLI\'s warnings verbatim and the notional account beside the counted one', () => {
     const tree = renderSpend(factory, modelOf(), 'light')
     expect(texts(tree, 'spend-warning')).toEqual([

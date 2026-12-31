@@ -125,6 +125,7 @@ import {
   fillSpendReport,
   personView,
   readCapsStream,
+  withHold,
   readReportStream,
   renderSpendFrame,
 } from './screens/spend'
@@ -5621,7 +5622,13 @@ async function mountDashboard(deps: DashboardDeps): Promise<void> {
           // on their own, and the document that read answers becomes the one the
           // report model's own `caps` field draws on.
           void railBudget().then((document) => {
-            if (document !== null) spendBudget = document
+            if (document === null) return
+            spendBudget = document
+            // The feed carries no project hold, so the banner waits for this
+            // document.
+            if (spendCaps === null || stale(mine) || !spendCapsRead.current(token)) return
+            spendCaps = withHold(spendCaps, document)
+            paintCaps()
           })
         }
       }

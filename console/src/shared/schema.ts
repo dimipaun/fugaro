@@ -837,6 +837,16 @@ function optionalCountAt(raw: Record<string, unknown>, key: string, field: strin
 // The shapes.
 // ---------------------------------------------------------------------------
 
+/** HoldView is a hold on new runs (`budget.HoldJSON`). The CLI drops an ended
+ * one itself, so a hold here is one in force; a member it does not know is
+ * `null`. */
+export interface HoldView {
+  readonly by: string | null
+  readonly at: string | null
+  readonly reason: string | null
+  readonly until: string | null
+}
+
 /** KillView is a kill switch that is ON (`JSONKill`). `null` on the wire is
  * "not killed", which is a measured fact about the document, not an unknown. */
 export interface KillView {
@@ -887,6 +897,7 @@ export interface TotalsView {
   readonly percent: Reading
   readonly burn: BurnView
   readonly kill: KillView | null
+  readonly hold: HoldView | null
 }
 
 /** RepoView is one repository block (`JSONRepo`). */
@@ -1213,6 +1224,7 @@ export const TOTAL_KEYS = [
   'kill',
   'runs',
   'run_hours',
+  'hold',
 ]
 /** REPO_KEYS is `JSONRepo`'s own key set (`internal/watch/json.go:42`): a
  * repository is a total, and the two keys it does *not* carry are `runs` and
@@ -1239,6 +1251,7 @@ export const REPO_KEYS = [
   'percent',
   'burn',
   'kill',
+  'hold',
 ]
 /** RUN_KEYS is **every** JSON key of `JSONRun` (`internal/watch/json.go`), in
  * the struct's own order -- `runs[]`, the Live screen's feed. Until the
@@ -1674,6 +1687,13 @@ function killAt(raw: unknown, field: string, where: string): KillView | null {
   }
 }
 
+function holdAt(raw: unknown, field: string, where: string): HoldView | null {
+  if (raw === null || raw === undefined) return null
+  const hold = objectAt(raw, field, where)
+  const member = (key: string): string | null => optionalText(hold, key, field, where) || null
+  return { by: member('by'), at: member('at'), reason: member('reason'), until: member('until') }
+}
+
 function burnAt(raw: unknown, field: string, where: string): BurnView {
   const burn = objectAt(raw, field, where)
   const known = boolAt(required(burn, 'known', field, where), `${field}.known`, where)
@@ -1710,6 +1730,7 @@ function totalsOf(total: Record<string, unknown>, field: string, where: string):
     percent: readingOf(total, 'percent', `${field}.percent`),
     burn: burnAt(required(total, 'burn', field, where), `${field}.burn`, where),
     kill: killAt(total.kill, `${field}.kill`, where),
+    hold: holdAt(total.hold, `${field}.hold`, where),
   }
 }
 

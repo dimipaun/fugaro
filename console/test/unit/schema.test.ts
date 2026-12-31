@@ -951,7 +951,7 @@ describe('both document shapes decode', () => {
     expect(REPO_KEYS.length).toBe(fromTheStruct.length)
     expect(fromTheStruct).toEqual([
       'slug', 'repo', 'counted_usd', 'spent_usd', 'notional_usd', 'leased_usd',
-      'daily_cap_usd', 'percent', 'burn', 'kill',
+      'daily_cap_usd', 'percent', 'burn', 'kill', 'hold',
     ])
     for (const notARepository of ['runs', 'run_hours']) {
       expect(REPO_KEYS, notARepository).not.toContain(notARepository)
@@ -969,7 +969,8 @@ describe('both document shapes decode', () => {
     const repo = value.repos[0]
     expect(repo).toBeDefined()
     const wireRepo = (first as { repos?: readonly Record<string, unknown>[] }).repos?.[0] ?? {}
-    expect(Object.keys(wireRepo).sort()).toEqual([...fromTheStruct].sort())
+    // The fixture holds no hold, and the CLI writes the key only while one stands.
+    expect(Object.keys(wireRepo).sort()).toEqual(fromTheStruct.filter((key) => key !== 'hold').sort())
     expect(repo?.repo).toBe('r-4c25cf20/r-f1aa9214')
     expect(repo?.countedUsd.value).toBeGreaterThan(0)
     expect(value.total.countedUsd.state).toBe('measured')
@@ -987,7 +988,7 @@ describe('both document shapes decode', () => {
     const fromTheStruct = structTags(WATCH_SOURCE, 'JSONTotal').map((tag) => tag.key)
     expect(fromTheStruct).toEqual([
       'counted_usd', 'spent_usd', 'notional_usd', 'leased_usd', 'daily_cap_usd',
-      'percent', 'max_parallel', 'burn', 'kill', 'runs', 'run_hours',
+      'percent', 'max_parallel', 'burn', 'kill', 'runs', 'run_hours', 'hold',
     ])
     expect([...TOTAL_KEYS].sort()).toEqual([...fromTheStruct].sort())
     expect(TOTAL_KEYS.length).toBe(fromTheStruct.length)
@@ -1002,7 +1003,7 @@ describe('both document shapes decode', () => {
     // walks (`mayLackOldRecording`, `docs_desktop_console_test.go`): the list is
     // the struct's, whether or not the document the fixture holds is old enough
     // to carry every key.
-    const approvedAheadOfTheFixture = ['max_parallel']
+    const approvedAheadOfTheFixture = ['max_parallel', 'hold']
     const wireTotal = (first as { total?: Record<string, unknown> }).total ?? {}
     expect(Object.keys(wireTotal).sort()).toEqual(
       [...fromTheStruct].filter((key) => !approvedAheadOfTheFixture.includes(key)).sort(),
@@ -1064,6 +1065,27 @@ describe('both document shapes decode', () => {
     const carried = new Set<string>()
     for (const document of documents) for (const key of Object.keys(document)) carried.add(key)
     expect([...carried].sort()).toEqual(LIVE_KEYS.filter((key) => key !== 'queued_note').sort())
+  })
+})
+
+describe('a hold on new runs', () => {
+  const HOLD = { by: 'dana@example.com', at: '2026-10-03T11:00:00Z', reason: 'Upgrading', until: '2026-10-03T13:00:00Z' }
+
+  it('decodes on the total and on a repository', () => {
+    const value = decoded(patched(patched(first, ['total', 'hold'], HOLD), ['repos', 0, 'hold'], HOLD))
+    expect(value.total.hold).toEqual(HOLD)
+    expect(value.repos[0]?.hold).toEqual(HOLD)
+  })
+
+  it('is null where the document has none, and null member by member', () => {
+    expect(decoded(first).total.hold).toBeNull()
+    expect(decoded(first).repos[0]?.hold).toBeNull()
+    expect(decoded(patched(first, ['total', 'hold'], { by: HOLD.by })).total.hold).toEqual({
+      by: HOLD.by,
+      at: null,
+      reason: null,
+      until: null,
+    })
   })
 })
 

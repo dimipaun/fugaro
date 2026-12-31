@@ -608,3 +608,16 @@ test('a judged document carries the connection itself, not the judge of it', () 
   assert.equal(withRepo.total.counted.value, 12.5);
   assert.equal(withRepo.total.ok, undefined);
 });
+
+test('a document carrying a hold is read, and nothing is drawn from it', () => {
+  const hold = { by: 'operator', at: '2026-10-03T11:00:00Z', reason: 'Upgrading', until: '2026-10-03T13:00:00Z' };
+  const repo = { slug: 'github-acme-widget', burn: { known: false, usd_per_min: 0, fast: false }, kill: null, hold };
+  const judged = validateDocument(wire({ total: { ...wire().total, hold }, repos: [repo] }));
+  assert.equal(judged.ok, true);
+  assert.equal('hold' in judged.document.total, false);
+  assert.equal('hold' in judged.document.repos[0], false);
+  // Every member may be absent; an unknown one, or a hold that is no object, is refused.
+  assert.equal(validateDocument(wire({ total: { ...wire().total, hold: {} } })).ok, true);
+  assert.equal(validateDocument(wire({ total: { ...wire().total, hold: { why: 'x' } } })).ok, false);
+  assert.equal(validateDocument(wire({ repos: [{ ...repo, hold: 'yes' }] })).ok, false);
+});

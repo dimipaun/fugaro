@@ -171,6 +171,7 @@ const TOTAL_FIELDS = Object.freeze([
   'kill',
   'runs',
   'run_hours',
+  'hold',
 ]);
 
 const REPO_FIELDS = Object.freeze([
@@ -185,10 +186,12 @@ const REPO_FIELDS = Object.freeze([
   'percent',
   'burn',
   'kill',
+  'hold',
 ]);
 
 const BURN_FIELDS = Object.freeze(['known', 'usd_per_min', 'fast']);
 const KILL_FIELDS = Object.freeze(['by', 'at', 'reason']);
+const HOLD_FIELDS = Object.freeze(['by', 'at', 'reason', 'until']);
 const CONN_FIELDS = Object.freeze(['state', 'reason', 'age_seconds']);
 
 /** The longest a document's text field may be, so nothing unbounded reaches a
@@ -303,6 +306,13 @@ function killOf(value) {
   });
 }
 
+/** A hold on new runs is accepted and dropped: no screen of this app draws it. */
+function holdOk(value) {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.keys(value).every((key) => HOLD_FIELDS.includes(key));
+}
+
 /** The figures a total and a repository block share. `where` names the field
  * for the refusal a caller reads. The judgement is `{ ok, figures }` or a
  * refusal -- never a bare figure block, so a caller cannot mistake a payload
@@ -313,6 +323,7 @@ function figuresOf(value, fields, where) {
   if (burn === null) return refuse(DOCUMENT_CODES.BAD_TYPE, `${where}.burn`);
   const kill = killOf(value.kill);
   if (kill === undefined) return refuse(DOCUMENT_CODES.BAD_TYPE, `${where}.kill`);
+  if (!holdOk(value.hold)) return refuse(DOCUMENT_CODES.BAD_TYPE, `${where}.hold`);
   return Object.freeze({
     ok: true,
     figures: Object.freeze({
