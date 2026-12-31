@@ -24,7 +24,7 @@ func TestCredsSleepEndsWithTheWait(t *testing.T) {
 		close(ended)
 		return ctx.Err()
 	})
-	done, stop := credsSleep(context.Background(), time.Hour)
+	done, stop := credsSleep(context.Background(), sleepFor(time.Hour))
 	stop() // the wait is over — a halt, or the run's context
 	select {
 	case <-ended:

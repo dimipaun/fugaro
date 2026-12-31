@@ -207,9 +207,8 @@ func probeCall(cl *call, c creds.Credential) (*call, bool) {
 	switch cl.path {
 	case MessagesPath, CountTokensPath:
 	default:
-		// Unreachable through ServeHTTP, which serves those two paths and
-		// nothing else. A refusal rather than a panic, like every other
-		// unreachable branch the service answers.
+		// CredentialReadyPath sends nothing upstream, a probe included: the
+		// run is answered the wait.
 		return nil, false
 	}
 	return &call{

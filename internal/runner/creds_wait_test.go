@@ -3,6 +3,7 @@ package runner_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -675,4 +676,58 @@ func TestDeniedCascadeWriteHaltsNamed(t *testing.T) {
 	// The reason is one the published schema knows: a consumer validating
 	// result.json must not refuse the record of this halt (C1.17).
 	assertStoredRecordValidates(t, b.store)
+}
+
+// TestALeaseWaitEndsWhenTheHolderDoes is #7557: a run waiting for an account
+// another run holds asks again while it waits, and resumes once it is free. A
+// usage limit's wait, and a service without the route, stay one whole wait.
+func TestALeaseWaitEndsWhenTheHolderDoes(t *testing.T) {
+	const held = "main: held by run a1b2 until 2026-12-30T20:58:09Z"
+	for _, tc := range []struct {
+		name, why string
+		freeAt    int // the ask answered yes, 0 for never
+		asks      int
+		early     bool
+	}{
+		{"the holder ends", held, 2, 2, true},
+		{"the holder goes on", held, 0, 3, false},
+		{"a usage limit", "main: 429 rate_limit_error", 1, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var waited time.Duration
+			asks := 0
+			svc := &pauseService{ready: func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				if asks++; asks != tc.freeAt {
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}}
+			b := pauseRun(t, svc)
+			handle := watchRun(t)
+			runner.SetCredsWait(t, func(_ context.Context, d time.Duration) error {
+				mu.Lock()
+				defer mu.Unlock()
+				waited += d
+				return nil
+			})
+			stage := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+				handle().ServiceAnswer(gateway.ServiceAnswer{Exhausted: &gateway.Exhausted{
+					ResetAt: time.Now().Add(3 * time.Minute), Action: gateway.ActionWait, Why: tc.why, Model: sonnet}})
+				<-ctx.Done()
+				return initOnly(t, req.SessionID), ctx.Err()
+			}
+			rec, err := b.run(t, stage, implement("feature"), review("ship", 0))
+			if err != nil || rec.Status != runstore.StatusSucceeded {
+				t.Fatalf("rec = %+v, err = %v", rec, err)
+			}
+			if asks != tc.asks || (waited < 2*time.Minute) != tc.early {
+				t.Fatalf("asked %d times and waited %s; want %d asks, an early end %v", asks, waited, tc.asks, tc.early)
+			}
+			if tc.why == held && !strings.Contains(b.logs.String(), "waiting for a Claude account in use by run a1b2") {
+				t.Error("the log does not name the run that holds the account")
+			}
+		})
+	}
 }

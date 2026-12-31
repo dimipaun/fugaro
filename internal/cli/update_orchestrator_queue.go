@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -130,28 +129,19 @@ func (e *initEngine) moveOrchestratorQueue(ctx context.Context) {
 			}
 		}
 		if others > 0 {
-			fmt.Fprintf(r.w, "orchestrator: %d of them wait: somebody else approved them, so that queue's owner must approve them again\n", others)
+			fmt.Fprintf(r.w, "orchestrator: %d of them wait: somebody else approved them, so that queue's owner must approve them again (fugaro orchestrator approve)\n", others)
 		}
 		return
 	}
 	fmt.Fprintf(r.w, "orchestrator: %s %d item(s) from the project's old queue to yours (%s)\n", verb, len(items), safetext.Field(id))
-	mine := []string{}
-	if me, err := e.lc.Me(ctx); err == nil {
-		mine = append(mine, me)
-	}
-	if me, err := queuePerson(ctx, e.lc); err == nil {
-		mine = append(mine, me)
-	}
-	if me, err := authenticatedUser(ctx, e.lc); err == nil {
-		mine = append(mine, me)
-	}
+	mine := personNames(ctx, e.lc)
 	others := 0
 	for _, w := range items {
-		if w.Approved != nil && !slices.ContainsFunc(mine, func(me string) bool { return strings.EqualFold(me, w.Approved.By) }) {
+		if w.Approved != nil && !isOneOf(mine, w.Approved.By) {
 			others++
 		}
 	}
 	if others > 0 {
-		fmt.Fprintf(r.w, "orchestrator: %d of them were approved by somebody else and wait: approve them again to run them\n", others)
+		fmt.Fprintf(r.w, "orchestrator: %d of them were approved by somebody else and wait: `fugaro orchestrator approve` lists them\n", others)
 	}
 }
