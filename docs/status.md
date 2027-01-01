@@ -75,7 +75,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | more-fixes-after-0-41-0 | 9/9 | owner Checks 1240 to 1242, after `fugaro update`; D4240–D4243 and D4247 answered 2026-12-15; docs/more-fixes-after-0-41-0 |
 | more-fixes-after-0-45-1 | 20/20 | owner-run Checks 1550, 1551 and 1552; in the 0.46.0 list, not its gate; D4820–D4832 answered; docs/more-fixes-after-0-45-1 |
 | orchestrator-graph-estimates | 39/39 | the owner's confirmation of the decisions amended after review (O4) |
-| outer-loop-escalation | not counted | nothing once orchestrator-reliability is on `main`: Checks 540 and 541 are retired there; 542 passed 2026-12-27 |
+| orchestrator-reliability | 55/56 | owner-run OW2: Check 1880 before the release; Checks 1621 to 1625 after the release that carries slices 4 to 6 and `fugaro update`; docs/orchestrator-reliability |
 | periodic-reviews | 16/17 | owner-run R5 (Checks 136, 341, 342 and 343 passed) |
 | plain-env | 4/4 | owner-run Check 1860, after 0.54.0 and `fugaro update`; docs/superpowers/specs/2026-12-30-plain-env-design.md |
 | pool-management | 12/12 | owner-run Check 1740, after `fugaro update` on 0.50.0; D5120–D5136 answered; docs/pool-management |
@@ -123,7 +123,6 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| orchestrator-reliability | 25/56 | not started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
 
@@ -237,6 +236,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | onboarding-instructions | none (#7669; on `main`, not yet released); docs/superpowers/specs/2026-12-31-onboarding-instructions-design.md |
 | one-project-file | none (13/13; Checks 1380 and 1381 passed 2026-12-24); docs/one-project-file |
 | one-provider-key | none: owner live check PASSED 2026-12-08 on the installation `fugaro`: `fugaro update` then `fugaro creds ls` showed the project entry `provider-key--openrouter` and three repositories keeping their own differing OpenRouter value, named in one line; the equal-entry collapse is not observed live (no entry was equal), covered by its tests |
+| outer-loop-escalation | none (replaced by orchestrator-reliability; Check 542 passed 2026-12-27; Checks 540 and 541 retired) |
 | own-pool-grant | none (1/1; Check 1530 waived 2026-12-27); docs/own-pool-grant |
 | person-identity-header | none (2/2; Check 1500 waived 2026-12-27); docs/person-identity-header |
 | personal-pools-default | none (15/15; Check 1520 passed 2026-12-24); docs/personal-pools-default |
