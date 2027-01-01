@@ -13,6 +13,7 @@ export const NOTICES = {
   // The CLI is told the key, in lower case.
   CANCELLED: 'The Google sign-in was cancelled. Run fugaro login again.',
   REFUSED: 'The sign-in was refused. Run fugaro login again.',
+  OTHER_SIGN_IN: 'This address already has another sign-in with Fugaro. Ask your admin to invite another Google address, or delete the old account and its saved project list, with its password, at join.fugaro.dev/delete-account/.',
   UNAVAILABLE: 'The sign-in service isn’t answering. Run fugaro login again in a few minutes.',
 }
 
@@ -52,7 +53,6 @@ export async function start(window, { apiKey, assertionUrl }) {
   /** The answer's body. It throws the name of the notice for any other end. */
   async function post(url, fields, headers = {}) {
     let response
-    let body
     try {
       response = await window.fetch(url, {
         method: 'POST',
@@ -64,13 +64,16 @@ export async function start(window, { apiKey, assertionUrl }) {
         referrerPolicy: 'no-referrer',
         signal: AbortSignal.timeout(15_000),
       })
-      body = await response.json()
     } catch {
       throw 'UNAVAILABLE'
     }
     if (response.status === 429 || response.status >= 500) throw 'UNAVAILABLE'
     if (response.status !== 200) throw 'REFUSED'
-    return body
+    try {
+      return await response.json()
+    } catch {
+      throw 'UNAVAILABLE'
+    }
   }
 
   const ask = (method, fields) => post(`${ACCOUNTS}:${method}?key=${encodeURIComponent(apiKey)}`, fields)
@@ -101,7 +104,7 @@ export async function start(window, { apiKey, assertionUrl }) {
     const { authUri, sessionId } = await ask('createAuthUri', {
       providerId: 'google.com',
       continueUri: `${location.origin}/computer/`,
-      // The answer is then a code in the query, useless without the client's secret, and never a token.
+      // The answer is then a code in the query, good once and only with this tab's `sessionId`, and never a token.
       authFlowType: 'CODE_FLOW',
       customParameter: { prompt: 'select_account' },
     })
@@ -113,8 +116,9 @@ export async function start(window, { apiKey, assertionUrl }) {
   async function comeBack(request, sessionId, returned) {
     const error = new URL(returned).searchParams.get('error')
     if (error) throw error === 'access_denied' ? 'CANCELLED' : 'REFUSED'
-    const { idToken } = await ask('signInWithIdp', { requestUri: returned, sessionId, returnSecureToken: true })
-    if (typeof idToken !== 'string' || !idToken) throw 'REFUSED'
+    const { idToken, needConfirmation } = await ask('signInWithIdp', { requestUri: returned, sessionId, returnSecureToken: true })
+    // Google has just proved the address is this person's, so they may hear of its account.
+    if (typeof idToken !== 'string' || !idToken) throw needConfirmation === true ? 'OTHER_SIGN_IN' : 'REFUSED'
     const { assertion } = await post(
       assertionUrl,
       { audience: request.endpoint, challenge: request.challenge },
@@ -129,16 +133,18 @@ export async function start(window, { apiKey, assertionUrl }) {
   window.addEventListener('pageshow', (event) => event.persisted && location.reload())
   window.addEventListener('hashchange', () => location.reload())
 
+  // Every opening ends what an earlier one kept, so a sign-in left at Google does not stay.
+  let kept = null
+  try {
+    kept = JSON.parse(window.sessionStorage.getItem(KEPT))
+    window.sessionStorage.removeItem(KEPT)
+  } catch {
+    // Handled as nothing kept.
+  }
+
   if (location.search) {
     const returned = location.href
     history.replaceState(null, '', '/computer/')
-    let kept = null
-    try {
-      kept = JSON.parse(window.sessionStorage.getItem(KEPT))
-      window.sessionStorage.removeItem(KEPT)
-    } catch {
-      // Handled as nothing kept.
-    }
     const request = readRequest(JSON.stringify(kept?.request ?? null))
     if (!request) return say(NOTICES.BAD_LINK)
     return run(request, () => comeBack(request, kept.sessionId, returned))

@@ -149,8 +149,9 @@ func SignatureMessage(purpose SignaturePurpose, value string) []byte {
 }
 
 // AudienceOf returns the audience an assertion for this endpoint must carry:
-// the endpoint's scheme and host lower-cased, its path kept, and any trailing
-// slash removed. It refuses a string that is not an http or https URL, one
+// the endpoint's scheme and host lower-cased, its scheme's default port dropped,
+// its path percent-encoded, as a browser's URL has them, and any trailing slash
+// removed. It refuses a string that is not an http or https URL, one
 // carrying a userinfo, a query or a fragment, and one with no host.
 //
 // It exists because of F39: the QR carries the endpoint and nothing else that
@@ -176,8 +177,11 @@ func AudienceOf(endpoint string) (string, bool) {
 	if u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return "", false
 	}
-	path := strings.TrimSuffix(u.Path, "/")
-	return scheme + "://" + strings.ToLower(u.Host) + path, true
+	host := strings.ToLower(u.Host)
+	if port := u.Port(); port == "" || scheme == "https" && port == "443" || scheme == "http" && port == "80" {
+		host = strings.TrimSuffix(host, ":"+port)
+	}
+	return scheme + "://" + host + strings.TrimSuffix(u.EscapedPath(), "/"), true
 }
 
 // Claims is an assertion's claim set (D2792): what the identity project
