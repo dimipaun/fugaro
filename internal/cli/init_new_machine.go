@@ -114,6 +114,9 @@ func (e *initEngine) unfinishedInstall(ctx context.Context) (bool, error) {
 // newMachineConfig writes the local config from the existing installation and
 // says what the person may lack, with the one-line command an owner runs.
 func (r *initRun) newMachineConfig(ctx context.Context, e *initEngine) error {
+	if err := e.refuseAddedAdmins(ctx); err != nil {
+		return err
+	}
 	fmt.Fprintf(r.w, "new machine: the installation of GCP project %s already exists (its Terraform state is in gs://%s) and this machine has no local config for it: this run writes the local config from it and applies nothing.\n", e.spec.Project, e.spec.StateBucket)
 	if r.o.planOnly {
 		return nil

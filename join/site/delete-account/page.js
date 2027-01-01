@@ -1,13 +1,23 @@
-// Deletes a person's sign-in account and its saved project list, with their own
-// password. The session lives in one variable and is gone with the page.
+// Deletes a person's sign-in account and its saved project list, once they sign in
+// with their password or with Google. The session lives in one variable and is gone
+// with the page. Only a trip to Google keeps anything: the id that ties its answer to this tab.
 
 const ACCOUNTS = 'https://identitytoolkit.googleapis.com/v1/accounts'
+const GOOGLE = 'https://accounts.google.com'
+const KEPT = 'fugaro-delete-account'
 
 export const NOTICES = {
   // One sentence for every refusal: which one it was would say whether the address has an account.
   NOT_SIGNED_IN: 'That didn’t work. Check the email address and password, or reset the password. After several tries, wait a few minutes.',
   RESET_SENT: 'If that address has an account, a reset mail is on its way. Choose a new password, then sign in here.',
   NO_EMAIL: 'Enter your full email address first.',
+  CANCELLED: 'The Google sign-in was cancelled.',
+  GOOGLE_REFUSED: 'The Google sign-in didn’t work. Try again.',
+  ENDED: 'That sign-in has ended. Sign in again.',
+  OTHER_SIGN_IN: 'This address signs in with a password. Enter it here, or reset it.',
+  // Google may answer this for an address whose account has only a password.
+  NO_ACCOUNT: 'No Fugaro account uses that Google sign-in. If you chose a password in the app, sign in with it here.',
+  NEW_ACCOUNT_LEFT: 'You had no account with that Google sign-in, but one was just made. Sign in with Google again to delete it.',
   OFFLINE: 'The sign-in service isn’t answering. Try again in a few minutes.',
   WORKING: 'Working…',
   DELETED: 'Your account and its saved project list are deleted.',
@@ -18,6 +28,9 @@ export const NOTICES = {
 
 /** What Firebase answers a reset with when only the address is why. None of them is told apart. */
 const ABOUT_THE_ADDRESS = ['EMAIL_NOT_FOUND', 'USER_DISABLED', 'RESET_PASSWORD_EXCEED_LIMIT', 'TOO_MANY_ATTEMPTS_TRY_LATER']
+
+/** What Firebase answers a Google sign-in with when nobody has that account. */
+const NOBODY = ['EMAIL_NOT_FOUND', 'USER_NOT_FOUND']
 
 const OVER = ['INVALID_ID_TOKEN', 'TOKEN_EXPIRED', 'CREDENTIAL_TOO_OLD_LOGIN_AGAIN', 'USER_DISABLED']
 
@@ -32,10 +45,13 @@ function isConfirmed(idToken) {
 
 export function start(document, { apiKey, listUrl, fetch }) {
   const at = (id) => document.getElementById(id)
+  const view = document.defaultView
   let idToken = null
   let busy = false
   /** Moves on when the page is left, so that an answer that comes later signs nobody in. */
   let visit = 0
+  /** Whether leaving the page ended a sign-in. */
+  let ended = false
 
   /** `{ status, body, reason }`, or null when no answer came. */
   async function send(url, init) {
@@ -74,16 +90,93 @@ export function start(document, { apiKey, listUrl, fetch }) {
   async function run(step) {
     if (busy) return
     busy = true
+    const mine = visit
     at('notice').textContent = NOTICES.WORKING
     try {
-      at('notice').textContent = (await step()) ?? ''
+      const notice = await step()
+      // With nothing to say, what leaving the page put there stays.
+      if (notice !== null || mine === visit) at('notice').textContent = notice ?? ''
     } finally {
       busy = false
     }
   }
 
-  // Accounts from Google, Microsoft or Apple are to get their own way to an
-  // `idToken` here, once the app has them; what follows is the same for all.
+  function question(token, email) {
+    idToken = token
+    at('who').textContent = email
+    show('question')
+    at('question').focus()
+  }
+
+  /** The session id kept for a trip to Google, which every opening ends, or null. */
+  function takeKept() {
+    try {
+      const kept = view.sessionStorage.getItem(KEPT)
+      view.sessionStorage.removeItem(KEPT)
+      return kept
+    } catch {
+      // A browser that refuses storage kept nothing.
+      return null
+    }
+  }
+
+  /** The notice for an answer that is no sign-in, or null. */
+  function googleFailure(answer) {
+    if (!answer || answer.status === 429 || answer.status >= 500) return NOTICES.OFFLINE
+    if (answer.status === 200) return answer.body ? null : NOTICES.OFFLINE
+    return NOBODY.includes(answer.reason) ? NOTICES.NO_ACCOUNT : NOTICES.GOOGLE_REFUSED
+  }
+
+  async function goToGoogle() {
+    const mine = visit
+    const answer = await ask('createAuthUri', {
+      providerId: 'google.com',
+      continueUri: `${view.location.origin}/delete-account/`,
+      // The answer is then a code in the query, good once and only with this tab's `sessionId`, and never a token.
+      authFlowType: 'CODE_FLOW',
+      customParameter: { prompt: 'select_account' },
+    })
+    if (mine !== visit) return null
+    const failure = googleFailure(answer)
+    if (failure) return failure
+    const { authUri, sessionId } = answer.body
+    if (typeof sessionId !== 'string' || !sessionId || !URL.canParse(authUri) || new URL(authUri).origin !== GOOGLE) return NOTICES.GOOGLE_REFUSED
+    try {
+      view.sessionStorage.setItem(KEPT, sessionId)
+    } catch {
+      return NOTICES.GOOGLE_REFUSED
+    }
+    show(null)
+    view.location.assign(authUri)
+    return NOTICES.WORKING
+  }
+
+  async function comeBack(sessionId, returned) {
+    const mine = visit
+    const error = new URL(returned).searchParams.get('error')
+    if (error) return error === 'access_denied' ? NOTICES.CANCELLED : NOTICES.GOOGLE_REFUSED
+    // `autoCreate` is described only in the reference of this method's v3: it refuses a person with no account.
+    const answer = await ask('signInWithIdp', { requestUri: returned, sessionId, returnSecureToken: true, autoCreate: false })
+    const failure = googleFailure(answer)
+    if (failure) return failure
+    const { idToken: token, isNewUser, needConfirmation, originalEmail, email } = answer.body
+    if (needConfirmation === true) return NOTICES.OTHER_SIGN_IN
+    if (typeof token !== 'string' || !token) return NOTICES.GOOGLE_REFUSED
+    // Made by this very sign-in all the same: it goes, even if the page was left meanwhile.
+    if (isNewUser === true) {
+      const gone = await ask('delete', { idToken: token })
+      return gone?.status === 200 || gone?.reason === 'USER_NOT_FOUND' ? NOTICES.NO_ACCOUNT : NOTICES.NEW_ACCOUNT_LEFT
+    }
+    if (mine !== visit) return null
+    // The account's own address, when Google's is another.
+    const account = originalEmail || email
+    if (typeof account !== 'string' || !account) return NOTICES.GOOGLE_REFUSED
+    question(token, account)
+    return null
+  }
+
+  // Accounts from Microsoft or Apple are to get their own way to `question` here,
+  // once the app has them; what follows is the same for all.
   async function signIn() {
     const mine = visit
     const email = at('email').value.trim()
@@ -93,10 +186,7 @@ export function start(document, { apiKey, listUrl, fetch }) {
     if (mine !== visit) return null
     if (answer?.status !== 200 && answer?.status !== 400) return NOTICES.OFFLINE
     if (typeof answer.body?.idToken !== 'string') return NOTICES.NOT_SIGNED_IN
-    idToken = answer.body.idToken
-    at('who').textContent = email
-    show('question')
-    at('question').focus()
+    question(answer.body.idToken, email)
     return null
   }
 
@@ -135,16 +225,37 @@ export function start(document, { apiKey, listUrl, fetch }) {
     event.preventDefault()
     return run(signIn)
   })
+  at('google').addEventListener('click', () => run(goToGoogle))
   at('reset').addEventListener('click', () => run(reset))
   at('delete').addEventListener('click', () => run(erase))
   at('cancel').addEventListener('click', () => run(async () => forget()))
   // The browser may keep the page as it is, and show it again on Back.
-  document.defaultView.addEventListener('pagehide', () => {
+  view.addEventListener('pagehide', () => {
+    ended = busy || idToken !== null
     visit += 1
     forget()
     at('email').value = ''
     at('password').value = ''
     at('notice').textContent = ''
   })
+  view.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return
+    const kept = takeKept()
+    if (kept || ended) at('notice').textContent = NOTICES.ENDED
+  })
+
+  const kept = takeKept()
+  const returned = view.location.href
+  const query = new URL(returned).searchParams
+  const isAnswer = query.has('code') || query.has('error')
+  if (isAnswer) view.history.replaceState(null, '', '/delete-account/')
+  if (isAnswer && kept) {
+    return run(async () => {
+      const notice = await comeBack(kept, returned)
+      if (idToken === null) show('sign-in')
+      return notice
+    })
+  }
   show('sign-in')
+  if (isAnswer || kept) at('notice').textContent = NOTICES.ENDED
 }

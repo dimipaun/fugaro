@@ -202,6 +202,15 @@ type initRun struct {
 	// signerDrops are the deletes the Firebase root's apply may make of what an
 	// earlier release let that service sign with.
 	signerDrops []string
+	// servicesRetry makes the apply under way start a new revision of each of these
+	// services (releaseService.key) at the image its state already holds.
+	servicesRetry []string
+	// servicesMoved are those the last plan of the installation root moved to an
+	// image its state did not hold.
+	servicesMoved []string
+	// credentialsStuck is a retry that did not bring the credentials service up, or
+	// was of other services alone, so the stage does not say it was updated.
+	credentialsStuck bool
 	// mobileAccount is the apply that makes that service's account ahead of it, and
 	// mobileReached the one that takes its database role away.
 	mobileAccount    bool

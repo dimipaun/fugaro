@@ -606,7 +606,7 @@ func TestFreshWorkdirIntakeCarriesItsOwnLiveImage(t *testing.T) {
 
 // TestUpdateOnAFreshWorkdirCarriesANewerLiveImage: a service already past this
 // binary is carried as it runs, and never rolled back to this
-// release's image.
+// release's image, nor is the intake beside it.
 func TestUpdateOnAFreshWorkdirCarriesANewerLiveImage(t *testing.T) {
 	r, _, _ := freshWorkdirOnAnOlderService(t, "update", false)
 	newer := credentialsImage("1.2.5")
@@ -619,6 +619,9 @@ func TestUpdateOnAFreshWorkdirCarriesANewerLiveImage(t *testing.T) {
 	}
 	if got := credentialsServiceEntry(t, r)["image"]; got != newer {
 		t.Errorf("credentials_service.image = %v, want the live %s", got, newer)
+	}
+	if in, _ := r.tfvars(t)["intake"].(map[string]any); in["image"] != newer || in["url"] != intakeServiceURL {
+		t.Errorf("the intake is %v, want the newer service's image %s at its own address", in, newer)
 	}
 }
 

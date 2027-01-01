@@ -226,17 +226,25 @@ func (e *initEngine) mobileServes(ctx context.Context, vars []byte) (earlier boo
 	if err != nil {
 		return false, err
 	}
-	image, deployed, why := e.liveImage(ctx, tf.MobileServiceName)
+	return e.serviceServes(ctx, tf.MobileServiceName, "public service", infra.MobileConfigImage(config))
+}
+
+// errNoService is serviceServes' answer for a service Cloud Run does not hold.
+var errNoService = errors.New("Cloud Run has no service")
+
+// serviceServes is mobileServes for the named service, what in words, and its image.
+func (e *initEngine) serviceServes(ctx context.Context, service, what, image string) (earlier bool, err error) {
+	live, deployed, why := e.liveImage(ctx, service)
 	switch {
 	case why != "":
 		return false, errors.New(why)
 	case !deployed:
-		return false, errors.New("Cloud Run has no service " + tf.MobileServiceName)
+		return false, fmt.Errorf("%w %s", errNoService, service)
 	}
 	// Cloud Run names a revision's image by its digest alone.
-	_, serving, _ := strings.Cut(image, "@")
-	if _, want, _ := strings.Cut(infra.MobileConfigImage(config), "@"); want == "" || serving != want {
-		return want != "" && serving != "", errors.New("the public service still runs its earlier image, the new one did not start")
+	_, serving, _ := strings.Cut(live, "@")
+	if _, want, _ := strings.Cut(image, "@"); want == "" || serving != want {
+		return want != "" && serving != "", fmt.Errorf("the %s still runs its earlier image, the new one did not start", what)
 	}
 	return false, nil
 }

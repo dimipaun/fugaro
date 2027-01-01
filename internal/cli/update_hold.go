@@ -9,8 +9,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
-// updateHoldReason marks a hold an update set. The update lease lets one update
-// run at a time, so a hold with it that a new update finds is a dead one's.
+// updateHoldReason marks a hold an update set, and `project hold` refuses it. The
+// update lease lets one update run at a time, so a hold with it that an update with
+// the lease finds is a dead one's. Without the lease it may be a live one's.
 const updateHoldReason = "fugaro update"
 
 // updateHoldFor bounds how long a killed update's hold can block a team.
@@ -55,10 +56,14 @@ func (e *initEngine) holdNewRuns(ctx context.Context) (lift func()) {
 	if err != nil {
 		return unheld(err)
 	}
-	if g := all.Global; g != nil && g.InForce(now) && g.Reason != updateHoldReason {
-		return func() {}
+	var dead *budget.Hold
+	if g := all.Global; g != nil && g.InForce(now) {
+		if g.Reason != updateHoldReason || r.lease == nil {
+			return func() {}
+		}
+		dead = g
 	}
-	set, err := budget.SetHoldUnlessHeld(sctx, db, budget.PathHoldGlobal, h, now)
+	set, err := budget.SetHoldUnlessHeld(sctx, db, budget.PathHoldGlobal, h, dead, now)
 	if err != nil {
 		// The write may have landed with its answer lost.
 		lctx, cancel := context.WithTimeout(base, updateHoldTimeout)

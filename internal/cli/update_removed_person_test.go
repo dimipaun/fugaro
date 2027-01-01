@@ -203,6 +203,27 @@ func TestUpdateGivesANewAdminTheStateBucket(t *testing.T) {
 	})
 }
 
+// TestUpdateAdminFlagOnAManagedProject: a person's own `--admin` gives the new admin
+// the state bucket in that same run, and an agent's session gives nobody anything.
+func TestUpdateAdminFlagOnAManagedProject(t *testing.T) {
+	for _, agent := range []bool{false, true} {
+		t.Run(map[bool]string{false: "at a terminal", true: "in a session"}[agent], func(t *testing.T) {
+			u, _ := removedPersonRig(t, agent, grantChange("state", revokeMember, "roles/storage.objectAdmin", "create"))
+			if !agent {
+				u.managedRuns(t, initProjectName, initProject)
+				isolateGateCredentials(t)
+			}
+			got, err, applied := removedPersonUpdate(t, u, "--admin", revokeAdmin, "--admin", revokeMember)
+			if applied == agent || (err == nil) == agent {
+				t.Fatalf("applied %v: %v\n%s", applied, err, got)
+			}
+			if all := got + namedLog(t, got); !agent && (!strings.Contains(all, "a grant on the state bucket to "+revokeMember) || strings.Contains(all, "which is not this run's")) {
+				t.Errorf("the step does not name the grant as it is:\n%s", got)
+			}
+		})
+	}
+}
+
 // TestUnrecordedRefusalNamesTheRoleStillHeld: somebody the roster still names is
 // revoked, not offboarded.
 func TestUnrecordedRefusalNamesTheRoleStillHeld(t *testing.T) {

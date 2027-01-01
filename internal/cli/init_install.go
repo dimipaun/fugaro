@@ -2051,7 +2051,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// plan read (F29), and the run says "unchanged" rather than "No changes"
 	// because it truly planned nothing. What an apply aside changes is settled
 	// below this, so its inputs look unmoved.
-	if stored, ok := r.rootUnchanged(ctx, c, spec.StateBucket, wd); ok && !aside {
+	if stored, ok := r.rootUnchanged(ctx, c, spec.StateBucket, wd); ok && !aside && len(r.servicesRetry) == 0 {
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(stored.Outputs, &raw); err != nil {
 			return outs, false, remote(fmt.Errorf("reading the cached installation outputs: %w", err))
@@ -2548,6 +2548,10 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 				return userErr("setting the resident orchestrator in the installation's %s: %v", infra.VarsFile, err)
 			}
 		}
+	}
+	// After the block above, which has no attempt of its own.
+	if doc, r.servicesMoved, err = infra.SettleAttempts(doc, st, r.servicesRetry); err != nil {
+		return userErr("settling the services in the installation's %s: %v", infra.VarsFile, err)
 	}
 	if !ok && infra.MobileServiceInState(st.Addresses()) {
 		return userErr("the state holds the mobile service and this run composed no credentials service block for it, so the plan would delete it")
