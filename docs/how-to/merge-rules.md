@@ -19,7 +19,7 @@ Grant the GitHub App **Checks**, **Commit statuses** and **Administration** (all
 
 ## Write the rules (**per repository**)
 
-Add `merge:` to `fugaro.yaml` once the repository's job image is on this release: an older one refuses the file. It is read at the base branch. With no rules here or shared, nothing merges. Keys: [repo settings](../repo-settings.md#merge-rules).
+Add `merge:` to `fugaro.yaml` once the repository's job image is on this release: an older one refuses the file. It is read at the base branch. With no rules here or shared, nothing merges.
 
 A library:
 

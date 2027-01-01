@@ -154,9 +154,6 @@ var settingsGenericKeys = map[string]bool{
 	"local_runs.mode":        true,
 	"local_runs.repos.*":     true,
 	"readonly_paths":         true,
-	"merge.rules":            true,
-	"merge.tests":            true,
-	"merge.method":           true,
 	"update_check":           true,
 	mobileEnabledKey:         true,
 	"commit_name":            true,
@@ -1013,7 +1010,6 @@ var settingsHintListKeys = map[string]bool{
 	"git.pr.labels":                true, // config.PRSettings.Labels
 	"git.pr.reviewers":             true, // config.PRSettings.Reviewers
 	"readonly_paths":               true, // config.Config.ReadonlyPaths
-	"merge.rules":                  true, // config.Merge.Rules
 	"escalation.merge_rules":       true, // localcfg.Escalation.MergeRules
 	"layer.defaults.git.pr.labels": true, // config.LayerPR.Labels
 	// A craft's skills (docs/craft-skills, D5520), in both files: the project
@@ -3229,7 +3225,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 			// The console sends its text field as one argument, so a list
 			// typed there would land as one item that matches nothing.
 			// A merge rule is a sentence, commas and all.
-			if key != "merge.rules" && key != "escalation.merge_rules" && settingsJoinedItems(item) || spaceless && strings.ContainsAny(item, "; \t\r\n") {
+			if key != "escalation.merge_rules" && settingsJoinedItems(item) || spaceless && strings.ContainsAny(item, "; \t\r\n") {
 				return userErr("%s takes one argument per item, not one joined list; nothing was written", key)
 			}
 		}
