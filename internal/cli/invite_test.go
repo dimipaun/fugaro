@@ -62,7 +62,7 @@ func inviteLinkIn(t *testing.T, out string) mobilesession.InviteLink {
 	if !ok || strings.Contains(doc, mobilesession.InviteLinkBase) {
 		t.Fatalf("the output does not carry exactly one link:\n%s", out)
 	}
-	doc = strings.FieldsFunc(doc, func(r rune) bool { return r == '\n' || r == '"' })[0]
+	doc = strings.FieldsFunc(doc, func(r rune) bool { return strings.ContainsRune("\n\"'", r) })[0]
 	raw, err := base64.RawURLEncoding.DecodeString(doc)
 	if err != nil {
 		t.Fatal(err)
