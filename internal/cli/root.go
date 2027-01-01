@@ -328,6 +328,7 @@ var managedExemptCommands = map[string]string{
 	"diagnose":                   "it only reads: how one run went, from its record and its logs",
 	"doctor":                     "it only reads: it is the screen that tells an owner their project is not managed",
 	"estimate":                   "it only reads: one run's recorded tokens repriced on another model",
+	"escalation":                 "it is retired: it refuses and names fugaro orchestrator health",
 	"exec":                       "the container entrypoint runs it: it is the run's own process, launched by a fenced fugaro run (D2219)",
 	"followups":                  "the run files its own deferred findings (D2219: the run's own records)",
 	"graph":                      "a paid name: the stub this build shows refuses in one line and runs nothing, and the Subscription Edition's own command is not this table's to classify",
