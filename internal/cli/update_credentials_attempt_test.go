@@ -5,10 +5,12 @@ package cli
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // credentialsAttemptRig is an installation the previous release's update left: the
@@ -28,6 +30,11 @@ func credentialsAttemptRig(t *testing.T) *imagesRig {
 // at attempt, "" for none.
 func credentialsRunningAt(t *testing.T, r *imagesRig, attempt string) {
 	t.Helper()
+	credentialsStateAt(t, r, r.credentialsRef(), attempt)
+}
+
+func credentialsStateAt(t *testing.T, r *imagesRig, image, attempt string) {
+	t.Helper()
 	labels := map[string]any{"fugaro": "managed", "fugaro_role": "credentials"}
 	if attempt != "" {
 		labels["fugaro_attempt"] = attempt
@@ -35,7 +42,7 @@ func credentialsRunningAt(t *testing.T, r *imagesRig, attempt string) {
 	b, err := json.Marshal(map[string]any{"format_version": "1.0", "values": map[string]any{"root_module": map[string]any{
 		"child_modules": []any{map[string]any{"address": "module.installation", "resources": []any{map[string]any{"address": credentialsServiceAddr,
 			"values": map[string]any{"template": []any{map[string]any{"labels": labels,
-				"containers": []any{map[string]any{"image": r.credentialsRef()}}}}}}}}}}}})
+				"containers": []any{map[string]any{"image": image}}}}}}}}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +93,108 @@ func TestUpdateTriesTheCredentialsRevisionAgain(t *testing.T) {
 		if out := credentialsAttemptUpdate(t); attempt() != float64(2) || strings.Contains(out, behind) {
 			t.Errorf("a service that serves was moved to attempt %v:\n%s", attempt(), out)
 		}
+	}
+}
+
+const credentialsNotReady = "Error waiting to update Service: Error code 9, message: Revision 'x' is not ready"
+
+// A revision that can never start costs each update one try and one warning: the
+// stages after it run, and the installation stage before it applies nothing.
+func TestUpdateGoesOnPastACredentialsRevisionThatNeverStarts(t *testing.T) {
+	for name, recorded := range map[string]bool{"the state records the failed try": true, "the state does not": false} {
+		t.Run(name, func(t *testing.T) {
+			r := credentialsAttemptRig(t)
+			r.run.SetServiceImages(infra.CredentialsServiceName, oldCredentialsRef(convergePrev))
+			r.script["apply@installation"] = map[string]any{"exit": 1, "stderr": "Error: " + credentialsNotReady}
+			r.save(t)
+			seen := 0
+			for i, attempt := range []float64{1, 2, 3} {
+				want := attempt
+				if !recorded {
+					want = 1
+				}
+				before := len(rootSubs(t, r.initRig, "installation", "apply"))
+				applies := r.captureApplies(t)
+				out := credentialsAttemptUpdate(t)
+				if got := len(rootSubs(t, r.initRig, "installation", "apply")) - before; got != 1 {
+					t.Errorf("update %d applied the installation root %d times, want the one try", i+1, got)
+				}
+				docs := capturedApplies(t, applies, "installation")
+				if len(docs) <= seen {
+					t.Fatalf("update %d tried nothing:\n%s", i+1, out)
+				}
+				seen = len(docs)
+				tried := false
+				for _, doc := range docs {
+					svc, _ := doc["credentials_service"].(map[string]any)
+					tried = tried || svc["attempt"] == want
+				}
+				if !tried {
+					t.Errorf("update %d made no try at attempt %v", i+1, want)
+				}
+				if !strings.Contains(out, "the credentials service still runs its earlier image: "+credentialsNotReady) {
+					t.Errorf("update %d does not say why:\n%s", i+1, out)
+				}
+				if strings.Contains(out, "credentials service updated") || !strings.Contains(out, "\n= credentials-copy") {
+					t.Errorf("update %d says the service was updated, or ran no later stage:\n%s", i+1, out)
+				}
+				if recorded {
+					credentialsRunningAt(t, r, strconv.Itoa(i+1))
+				}
+			}
+		})
+	}
+}
+
+// credentialsUpgradeRig is the same installation one release behind: its tfvars, its
+// state and Cloud Run all have the earlier image.
+func credentialsUpgradeRig(t *testing.T) *imagesRig {
+	t.Helper()
+	r := credentialsAttemptRig(t)
+	old := oldCredentialsRef(convergePrev)
+	r.run.SetServiceImages(infra.CredentialsServiceName, old)
+	credentialsStateAt(t, r, old, "")
+	setCredentialsMember(t, r, "image", old)
+	return r
+}
+
+// The update that moves the image stops on its failure, as any failed apply does.
+func TestUpdateStopsWhereTheCredentialsImageItMovesDoesNotStart(t *testing.T) {
+	r := credentialsUpgradeRig(t)
+	r.script["apply@installation"] = []any{map[string]any{"exit": 0}, map[string]any{"exit": 1, "stderr": "Error: " + credentialsNotReady}}
+	r.save(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err == nil || !strings.Contains(ErrorText(err), credentialsNotReady) {
+		t.Fatalf("err %v, want the failed move:\n%s%s", err, out, errOut)
+	}
+	if got := credentialsServiceEntry(t, r)["image"]; got != r.credentialsRef() {
+		t.Errorf("the apply that failed was not the move: the tfvars name %v", got)
+	}
+}
+
+// A move left for a later update never tried the new image, so nothing says it failed.
+func TestSetupSaysNoFailedStartOfACredentialsMoveItDeferred(t *testing.T) {
+	const job = "fugaro-p-acme-standard-github-0123456789ab"
+	r := credentialsUpgradeRig(t)
+	r.setPlanAt(t, "installation", planChange{"address": `module.project["` + testutil.ProjectJobNamed("standard", "github", "") + `"].google_cloud_run_v2_job.this`,
+		"type": "google_cloud_run_v2_job",
+		"change": map[string]any{"actions": []string{"delete"},
+			"before": map[string]any{"name": job}, "after": map[string]any{}}})
+	r.save(t)
+	r.run.Project, r.run.Region = initProject, "us-east5"
+	r.run.SetJob(job, nil, "")
+	r.run.Start(job)
+	fakeTerminal(t)
+	before := len(rootSubs(t, r.initRig, "installation", "apply"))
+	out, errOut, err := executeStdin(t, askYes, "setup") // a managed update's gate refuses this plan instead
+	if out += errOut; err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	if got := len(rootSubs(t, r.initRig, "installation", "apply")) - before; got != 0 {
+		t.Fatalf("applied %d times, want the root deferred:\n%s", got, out)
+	}
+	if !strings.Contains(out, "nothing was applied: a run is executing on") || strings.Contains(out, "still runs its earlier image") {
+		t.Errorf("the update does not say only that it deferred:\n%s", out)
 	}
 }
 

@@ -303,16 +303,19 @@ func TestSettleCredentialsAttempt(t *testing.T) {
 		"a state without the service":  {&tf.State{}, `{"image":"new","attempt":5}`, true, 5.0},
 	} {
 		t.Run(name, func(t *testing.T) {
-			next, err := SettleCredentialsAttempt([]byte(`{"credentials_service":`+tc.svc+`}`), tc.state, tc.again)
+			next, move, err := SettleCredentialsAttempt([]byte(`{"credentials_service":`+tc.svc+`}`), tc.state, tc.again)
 			var doc struct {
 				S map[string]any `json:"credentials_service"`
+			}
+			if move != strings.Contains(tc.svc, "newer") {
+				t.Errorf("move = %v for %s", move, tc.svc)
 			}
 			if err != nil || json.Unmarshal(next, &doc) != nil || doc.S["attempt"] != tc.want {
 				t.Errorf("attempt %v, %v; want %v", doc.S["attempt"], err, tc.want)
 			}
 		})
 	}
-	if next, err := SettleCredentialsAttempt([]byte(`{}`), state(at2), true); err != nil || string(next) != `{}` {
+	if next, _, err := SettleCredentialsAttempt([]byte(`{}`), state(at2), true); err != nil || string(next) != `{}` {
 		t.Errorf("tfvars with no service became %s, %v", next, err)
 	}
 }

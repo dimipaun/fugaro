@@ -2526,10 +2526,11 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 		return slices.ContainsFunc(st.Addresses(), func(a string) bool { return strings.HasPrefix(a, "module.installation."+prefix+"[") })
 	}
 	orchestrator := holds("google_service_account.orchestrator") && !retiring
-	doc, err := infra.SettleCredentialsAttempt(found, st, r.credentialsRetry)
+	doc, move, err := infra.SettleCredentialsAttempt(found, st, r.credentialsRetry)
 	if err != nil {
 		return userErr("settling the credentials service in the installation's %s: %v", infra.VarsFile, err)
 	}
+	r.credentialsMove = move
 	image, ok, err := infra.CredentialsServiceImageOf(doc)
 	if err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)

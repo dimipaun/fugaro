@@ -205,26 +205,29 @@ func runningAttempt(template map[string]any) int64 {
 // SettleCredentialsAttempt returns vars with the credentials service at the attempt
 // the state's own service is at, so that no machine's older tfvars move its revision.
 // again is one try more, where the state already holds the image vars name: a plan is
-// then empty though that image never started. Any other image makes a revision itself.
-func SettleCredentialsAttempt(vars []byte, state *tf.State, again bool) ([]byte, error) {
+// then empty though that image never started. Any other image makes a revision itself,
+// and is move.
+func SettleCredentialsAttempt(vars []byte, state *tf.State, again bool) (next []byte, move bool, err error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	svc, _ := doc["credentials_service"].(map[string]any)
 	template, container := runningTemplate(state, credentialsServiceAddress)
 	if svc == nil || template == nil {
-		return vars, nil
+		return vars, false, nil
 	}
 	n := runningAttempt(template)
-	if again && container["image"] == svc["image"] {
+	move = container["image"] != svc["image"]
+	if again && !move {
 		n++
 	}
 	delete(svc, mobileAttempt)
 	if n > 0 {
 		svc[mobileAttempt] = n
 	}
-	return sortedJSON(doc)
+	next, err = sortedJSON(doc)
+	return next, move, err
 }
 
 // RunningMobileConfig is mobile_service_config as the state's own service has it,

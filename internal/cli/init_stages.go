@@ -1696,7 +1696,7 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 		return initflow.Outcome{Changed: true, Detail: s.did(), Summary: "set up this machine"}, nil
 	case !s.applied:
 		return initflow.Outcome{Detail: "No changes"}, nil
-	case s.name == initflow.CredentialsService:
+	case s.name == initflow.CredentialsService && !s.e.r.credentialsStuck:
 		detail := "applied"
 		if s.changes != nil {
 			detail += ": " + s.changes.String()
@@ -3777,6 +3777,17 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			if err := e.setup(ctx); err != nil {
 				return err
 			}
+			if st.skip() != "" {
+				// Only a revision that never started brought the run here.
+				if started, err := e.retryCredentials(ctx); err != nil || !started {
+					return err
+				}
+				e.serviceMoves()
+				if _, err := e.fillCredentialsAudience(ctx); err != nil {
+					return err
+				}
+				return e.finishServices(ctx)
+			}
 			if doc, _, err := e.recordedCredentialsImage(); err != nil {
 				return err
 			} else if doc == nil {
@@ -3800,7 +3811,6 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			if err := e.moveCredentialsImage(ctx); err != nil {
 				return err
 			}
-			retry := e.credentialsBehind(ctx)
 			_, wrote, err := e.ensureOrchestratorBlock()
 			if err != nil {
 				return err
@@ -3829,14 +3839,16 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					fmt.Fprintf(e.r.screen(), "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
-			e.r.credentialsRetry = retry
+			e.r.credentialsMove = false
 			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
-			e.r.credentialsRetry = false
 			if err := e.orchestratorApplied(wrote, err); err != nil {
 				return err
 			}
-			if retry && !e.r.o.planOnly && e.credentialsBehind(ctx) {
-				e.r.warn("the credentials service still runs its earlier image, the new one did not start: run `fugaro update` again")
+			// A move of the image is its own first try; its failure was returned above.
+			if !e.r.credentialsMove && !e.r.rootDeferred {
+				if _, err := e.retryCredentials(ctx); err != nil {
+					return err
+				}
 			}
 			e.serviceMoves()
 			if _, err := e.fillCredentialsAudience(ctx); err != nil {
@@ -3881,6 +3893,47 @@ func (e *initEngine) credentialsBehind(ctx context.Context) bool {
 		}
 	}
 	return behind
+}
+
+// retryCredentials tries the revision of the credentials service that never started
+// once more, in an apply of its own, and reports whether it serves now. The service
+// has run its earlier image since an update before this one, so a failure is one
+// warning and stops no later stage; only a cancelled run is an error.
+func (e *initEngine) retryCredentials(ctx context.Context) (started bool, err error) {
+	r := e.r
+	if !e.credentialsBehind(ctx) {
+		return false, nil
+	}
+	before, err := e.wd.Vars()
+	if err != nil {
+		return false, userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	changes := r.res.Changes
+	r.credentialsStuck = true
+	r.credentialsRetry, r.installLabel = true, " (the credentials service, tried again)"
+	_, _, err = r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+	r.credentialsRetry = false
+	if err != nil {
+		r.res.Changes = changes
+		err = errors.Join(err, e.wd.WriteVars(before))
+		if ctx.Err() != nil {
+			return false, err
+		}
+		r.warn(oneLineCLI("the credentials service still runs its earlier image: " + mobileCause(err)))
+		return false, nil
+	}
+	if changes != nil {
+		r.countExtra(*changes)
+	}
+	if r.o.planOnly || r.rootDeferred {
+		return false, nil
+	}
+	if e.credentialsBehind(ctx) {
+		r.warn("the credentials service still runs its earlier image, the new one did not start: run `fugaro update` again")
+		return false, nil
+	}
+	r.credentialsStuck = false
+	return true, nil
 }
 
 // finishServices is what a run that just deployed the services still owes in
