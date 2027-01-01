@@ -63,7 +63,7 @@ members=$(get "workspaces/${repo%%/*}/members?pagelen=10")
 echo "FACT members: status $members"
 [ "$members" != 200 ] || echo "FACT members: $(facts '{people: (.values|length), user_fields: ([.values[].user|keys[]]|unique)}')"
 
-people=$(get "repositories/$repo/pullrequests?state=OPEN&state=MERGED&state=DECLINED&pagelen=10&fields=%2Bvalues.participants,%2Bvalues.reviewers")
+people=$(get "repositories/$repo/pullrequests?state=OPEN&state=MERGED&state=DECLINED&pagelen=10&sort=-created_on&fields=%2Bvalues.participants,%2Bvalues.reviewers")
 echo "FACT people: status $people"
 [ "$people" != 200 ] || echo "FACT people: $(facts '{pull_requests: (.values|length), author_fields: ([.values[].author // {}|keys[]]|unique), participants: ([.values[].participants[]?]|length), reviewers: ([.values[].reviewers[]?]|length)}')"
 
