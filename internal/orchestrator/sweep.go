@@ -579,10 +579,6 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 		default:
 			x.HeldBy, x.Reason = c.heldBy(w.Repo, why), why.Error()
 		}
-		if strings.Contains(x.Reason, notOwnPR) {
-			x.deadline = 0
-			x.ask = fmt.Sprintf("%s: the record of its run names a pull request that %s. Approve the item again to start over, or cancel it.", id, notOwnPR)
-		}
 		return x, true
 	}
 	if err := c.unreadUpstream[sweepKey(c.state.AgentID, w)]; err != nil {

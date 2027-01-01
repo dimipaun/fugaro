@@ -167,6 +167,12 @@ func (c *cycle) merge(ctx context.Context) error {
 			return err
 		}
 		c.settle()
+		for _, op := range ops {
+			if w := op.WorkItem; w != nil && w.Phase != nil && *w.Phase == PhaseBlocked && w.Note != nil {
+				c.rep.Blocked++
+				c.say(ctx, Notification{Kind: NotifyDecisionNeeded, Subject: w.ID, Text: *w.Note})
+			}
+		}
 	}
 	// The read reaches every node, so the cycle comes back to the node it was
 	// working on: the state node's own turn — the plan, then the ladder, the
@@ -341,11 +347,17 @@ func (c *cycle) mergeRepo(ctx context.Context, seams *MergeWaitSeams, states []S
 		}
 		if state == MergeMerged || state == MergeClosed {
 			w, _ := states[it.node].Item(it.id)
-			if err := c.ownPR(ctx, states[it.node], w, it.runID, it.number); err != nil {
+			err := c.ownPR(ctx, states[it.node], w, it.runID, it.number)
+			if errors.As(err, new(*otherPR)) {
+				// Blocked, because neither an approval nor a cancel moves an item in review.
+				blocked, off := PhaseBlocked, true
+				note := fmt.Sprintf("its run names pull request %d, which is not its own work: approve it again to start over, or cancel it", it.number)
+				ops = append(ops, nodeOp{node: it.node, op: Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Phase: &blocked, Note: &note, ClearApproval: &off}}})
+				continue
+			}
+			if err != nil {
 				c.noteReview(states[it.node], it.id, err)
-				if !errors.As(err, new(*otherPR)) {
-					warnMergeRead(ctx, seams, g.repo, err)
-				}
+				warnMergeRead(ctx, seams, g.repo, err)
 				continue
 			}
 		}
@@ -356,9 +368,6 @@ func (c *cycle) mergeRepo(ctx context.Context, seams *MergeWaitSeams, states []S
 	return ops
 }
 
-// notOwnPR marks the reason of an otherPR, in an error and in a wait.
-const notOwnPR = "is not this item's own work"
-
 // otherPR is a pull request that a run's record names and that is not its item's.
 type otherPR struct {
 	number int
@@ -366,7 +375,7 @@ type otherPR struct {
 }
 
 func (e *otherPR) Error() string {
-	return fmt.Sprintf("pull request %d %s: %s", e.number, notOwnPR, e.why)
+	return fmt.Sprintf("its run names pull request %d, which is not this item's own work: %s", e.number, e.why)
 }
 
 // ownPR refuses pull request number, which the record of run names, where the
@@ -381,24 +390,24 @@ func (c *cycle) ownPR(ctx context.Context, s State, w WorkItem, run string, numb
 		return errors.New("nothing can check whose pull request it is")
 	}
 	f, err := c.tick.Land.Host.LandFacts(ctx, w.Repo, run)
-	if err != nil {
+	pr := f.Read.PR
+	if err != nil && pr.Number != number {
 		return err
 	}
-	pr := f.Read.PR
 	if pr.Number != number {
 		return cmp.Or(f.ReadErr, errors.New("its pull request could not be read from its host"))
 	}
 	f.State = s
 	if len(f.Authors) == 0 {
-		// Nobody recorded Fugaro's own account: a fork and the branch still tell.
+		// Fugaro's own account is not known, or a service of the release behind does
+		// not name it: a fork and the branch still tell.
 		f.Read.PR.AuthorID = cmp.Or(pr.AuthorID, "unknown")
 		f.Authors = []string{f.Read.PR.AuthorID}
 	}
 	it := landRun(s, w.ID)
-	if it.Base == "" {
-		// Its run is from before the base was recorded.
-		it.Base = pr.Base
-	}
+	// A person may merge it into another base, and the intent's own misses one that
+	// only the repository's fugaro.yaml names. Landing still holds it to the base.
+	it.Base = pr.Base
 	if why := notTheItems(f, w, it); why != "" {
 		return &otherPR{number, why}
 	}

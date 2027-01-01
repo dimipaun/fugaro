@@ -3,6 +3,7 @@ package orchestrator_test
 //fugaro:labels orchestrator
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -24,28 +25,70 @@ func TestRecordPRThatIsNotTheItems(t *testing.T) {
 			h.reader.reports = []orchestrator.RunReport{mergeReport(mergeRunA, 12)}
 			h.reads.states[mergeKey(mergeRepo, 12)] = state
 			h.tick.Land.Host = ownHost{&landHost{}, h.harness, 12}
-			sw := newSweep(t, h.harness, now)
-			for range 4 {
-				if err := sw.cycle(time.Minute); err != nil {
-					t.Fatal(err)
-				}
-				if got := h.mergePhase("wi-a"); got != orchestrator.PhaseReview || len(h.launcher.asked) != 0 {
-					t.Fatalf("the item is %s and its dependent started %v", got, h.launcher.asked)
-				}
+			for range 3 {
+				h.step()
+				h.clock.at = h.clock.at.Add(time.Minute)
 			}
-			q := sw.questions()
-			if len(q) != 1 || !strings.Contains(q[0].Question, "wi-a") || !strings.Contains(q[0].Question, "not this item's own work") {
-				t.Fatalf("questions %+v, want one about wi-a", q)
+			w, _ := h.state().Item("wi-a")
+			if w.Phase != orchestrator.PhaseBlocked || w.Approved != nil || !strings.Contains(w.Note, "not its own work") || len(h.launcher.asked) != 0 {
+				t.Fatalf("the item is %+v and its dependent started %v", w, h.launcher.asked)
 			}
-			if len(q[0].Question) > 160 {
-				t.Errorf("the question is %d characters: %s", len(q[0].Question), q[0].Question)
+			if got := h.sink.got; len(got) != 1 || got[0].Kind != orchestrator.NotifyDecisionNeeded || len(got[0].Text) > 140 {
+				t.Errorf("a person was told %+v", got)
 			}
-			sw.answer(q[0].ID)
-			if err := sw.cycle(time.Minute); err != nil || len(sw.questions()) != 0 {
-				t.Errorf("asked again after the answer: %+v, %v", sw.questions(), err)
+			// Both things the note offers work.
+			cancel := orchestrator.Patch{BaseRev: h.state().Rev, Ops: []orchestrator.Op{cancelOp("wi-a", "not now")}}
+			if _, err := orchestrator.Apply(h.state(), cancel, orchestrator.Actor{Class: orchestrator.Person, Name: "owner", Now: h.clock.at}); err != nil {
+				t.Errorf("cancelled: %v", err)
+			}
+			h.reader.reports = append(h.reader.reports, orchestrator.RunReport{RunID: mergeRunC})
+			h.approve(t, "wi-a")
+			if h.step(); len(h.launcher.asked) != 1 || h.mergePhase("wi-a") == orchestrator.PhaseBlocked {
+				t.Errorf("approved again: %s, launched %v", h.mergePhase("wi-a"), h.launcher.asked)
 			}
 		})
 	}
+}
+
+// Whatever a person did at the merge, the item's own pull request finishes it; an
+// unknown author leaves the branch and the fork to tell.
+func TestRecordPRGuards(t *testing.T) {
+	authorless := func(f *orchestrator.LandFacts) { f.Authors = nil }
+	for name, tc := range map[string]struct {
+		change func(*orchestrator.LandFacts)
+		err    error
+		want   orchestrator.Phase
+	}{
+		"its own":                     {func(*orchestrator.LandFacts) {}, nil, orchestrator.PhaseDone},
+		"merged into another base":    {func(f *orchestrator.LandFacts) { f.Read.PR.Base = "release" }, nil, orchestrator.PhaseDone},
+		"the account cannot be read":  {authorless, errors.New("no name"), orchestrator.PhaseDone},
+		"another account":             {func(f *orchestrator.LandFacts) { f.Read.PR.AuthorID, f.Read.AuthorUUID = "someone", "" }, nil, orchestrator.PhaseBlocked},
+		"a fork":                      {func(f *orchestrator.LandFacts) { f.Read.Fork = true }, nil, orchestrator.PhaseBlocked},
+		"a fork, the account unknown": {func(f *orchestrator.LandFacts) { f.Read.Fork = true; f.Authors = nil }, errors.New("no name"), orchestrator.PhaseBlocked},
+	} {
+		now := o6Now()
+		w, it := mergeReviewItem("wi-1", mergeRepo, mergeRunA, now.Add(-time.Hour))
+		h := newMergeWaitHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
+		h.reader.reports = []orchestrator.RunReport{mergeReport(mergeRunA, 12)}
+		h.reads.states[mergeKey(mergeRepo, 12)] = orchestrator.MergeMerged
+		f := landPR(mergeRunA, 12)
+		tc.change(&f)
+		h.tick.Land.Host = &partialFacts{&landHost{}, f, tc.err}
+		if h.step(); h.mergePhase("wi-1") != tc.want {
+			t.Errorf("%s: %s, want %s", name, h.mergePhase("wi-1"), tc.want)
+		}
+	}
+}
+
+// partialFacts answers what it read beside the error, as the daemon's host does.
+type partialFacts struct {
+	*landHost
+	f   orchestrator.LandFacts
+	err error
+}
+
+func (h *partialFacts) LandFacts(context.Context, string, string) (orchestrator.LandFacts, error) {
+	return h.f, h.err
 }
 
 // The host not answering is not an answer, and neither is no host to ask.
@@ -70,8 +113,8 @@ func TestRecordPRUnreadLeavesReview(t *testing.T) {
 func TestRecordPRWithNoKnownAuthor(t *testing.T) {
 	for branch, want := range map[string]orchestrator.Phase{
 		"fugaro/" + mergeRunA + "--a-title": orchestrator.PhaseDone,
-		"fugaro/" + mergeRunC + "--other":   orchestrator.PhaseReview,
-		"feature/mine":                      orchestrator.PhaseReview,
+		"fugaro/" + mergeRunC + "--other":   orchestrator.PhaseBlocked,
+		"feature/mine":                      orchestrator.PhaseBlocked,
 	} {
 		now := o6Now()
 		w, it := mergeReviewItem("wi-1", mergeRepo, mergeRunA, now.Add(-time.Hour))

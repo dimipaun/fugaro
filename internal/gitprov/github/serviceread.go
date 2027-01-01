@@ -74,6 +74,7 @@ type serviceReadAnswer struct {
 	Token      string    `json:"token"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	Repository string    `json:"repository"`
+	AppSlug    string    `json:"app_slug"`
 }
 
 // The read mint's own refusals, in the shape the run's mint already has: one
@@ -144,6 +145,14 @@ type ServiceReadTokens struct {
 	mu      sync.Mutex
 	token   string
 	expires time.Time
+	slug    string
+}
+
+// AppSlug is the App's name as the last mint answered it, "" where it named none.
+func (s *ServiceReadTokens) AppSlug() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.slug
 }
 
 // ServiceReadTokens is the TokenSource a provider installs (gitprov.TokenSource)
@@ -284,6 +293,7 @@ func (s *ServiceReadTokens) mint(ctx context.Context, path string, minValid time
 	if ans.ExpiresAt.Sub(s.now()) < minValid {
 		return "", time.Time{}, fmt.Errorf("%w: the token the service minted expires too soon to satisfy the requested %s validity", ErrServiceRead, minValid)
 	}
+	s.slug = ans.AppSlug // under Token's lock
 	return ans.Token, ans.ExpiresAt, nil
 }
 
