@@ -27,7 +27,7 @@ This skill is for a landing by hand. A running orchestrator daemon lands the rea
 | `signed-all` | only after a signed separate review that ships |
 | `manual` | only on the person's word, `fugaro orchestrator land <item>` |
 
-Under every value, one that changes agent instructions, `fugaro.yaml`, `.fugaro/`, CI files or `SECURITY.md` waits for the person's word. They give it in their own terminal: an agent's session is refused, and so is one that loosens the policy. A signature proves which run gave the verdict on which commit, not that the reviewer was right. Before you classify one of the daemon's pull requests, read what it waits for: `fugaro orchestrator state`.
+Under every value, one that changes agent instructions, `fugaro.yaml`, `.fugaro/`, CI files, `CODEOWNERS` or `SECURITY.md` waits for the person's word. They give it in their own terminal: an agent's session is refused, and so is one that loosens the policy. A signature proves which run gave the verdict on which commit, not that the reviewer was right. Before you classify one of the daemon's pull requests, read what it waits for: `fugaro orchestrator state`.
 
 ## The three answers
 

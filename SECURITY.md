@@ -131,7 +131,7 @@ A **credentials service** ([docs/credentials-service/](docs/credentials-service/
 
   A policy that is missing or unreadable, or a value this release does not know, is `manual`. Only the owner may loosen it; an agent's session may not.
 
-  **Always a person, under every value:** a change to agent instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`, skills and plugin manifests, in any folder), `fugaro.yaml`, `.fugaro/`, CI files or `SECURITY.md`, by a file's old name or its new one, and any change whose list of files may be incomplete. No review starts for one. The person's word for that commit lands it, and skips no other gate. A failing check, a missing required review, a fork, another base branch and a commit the run did not push wait for a person too.
+  **Always a person, under every value:** a change in any folder to agent instructions (a coding agent's own files, skills and plugin files), `fugaro.yaml`, `.fugaro/`, CI files, `CODEOWNERS` or `SECURITY.md`, by a file's old name or its new one, and any change whose list of files may be incomplete. No review starts for one. The person's word for that commit lands it, and skips no other gate. A failing check, a missing required review, a fork, another base branch and a commit the run did not push wait for a person too. **The list goes by file names**, so it misses a plugin's `agents/` and `commands/` outside a folder named `plugin/` or `plugins/<name>/`: add a `security:` row for those, which asks a signed review of them under the default.
 
   **What a signature proves:** which run gave that verdict, on which repository, pull request, commit, base and task. It does not prove that the reviewer was right, or that the tests passed.
 

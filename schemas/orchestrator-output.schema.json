@@ -327,6 +327,10 @@
           "maximum": 64,
           "description": "How many ops this import wrote, which is zero for a re-import of an unchanged plan (D2745). The upper bound is internal/orchestrator.MaxOps, the most a patch carries."
         },
+        "footprints_dropped": {
+          "type": "boolean",
+          "description": "True where the graph lists the files its tasks touch and the plan's node had no room for them, so none of its tasks can be split. Absent otherwise."
+        },
         "items": {
           "type": "array",
           "description": "Every task of the graph in the graph's own order, each with the id its item stands under in the node and the digest of the spec it stands for. This is the list `plan_approve` takes and the reason the document exists: the import lands as a session and approves nothing, so the items are approved from this list (D2706).",

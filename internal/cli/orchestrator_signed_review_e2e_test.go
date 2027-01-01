@@ -194,7 +194,8 @@ func (w *signedWorld) works(run string, edit func(*runstore.Record)) {
 	testutil.WriteFiles(t, seed, map[string]string{"fetch.sh": "echo retry " + run + "\n"})
 	testutil.Git(t, seed, "add", "-A")
 	testutil.Git(t, seed, "commit", "--quiet", "-m", "retry the fetch")
-	at := time.Now()
+	// Long enough ago for its checks to count.
+	at := time.Now().Add(-10 * time.Minute)
 	rec.Status, rec.Outcome, rec.PushedHead, rec.FinishedAt = runstore.StatusSucceeded, runstore.OutcomeReady, testutil.Git(t, seed, "rev-parse", "HEAD"), &at
 	to := from
 	if ts.Branch == "" {

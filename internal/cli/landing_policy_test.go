@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -243,6 +244,7 @@ func TestUpdateNamesTheLandingDefault(t *testing.T) {
 		"never published":               {node: map[string]any{}, raised: 10, want: []string{on, off}},
 		"the daemon cannot land yet":    {node: map[string]any{}, raised: 9},
 		"never raised":                  {node: map[string]any{}},
+		"the orchestrator switched off": {node: map[string]any{"orchestrator_enabled": false}, raised: 10},
 		"published":                     {node: map[string]any{"landing_policy": "signed-sensitive"}, raised: 10},
 		"published by hand":             {node: map[string]any{"landing_policy": "manual"}, raised: 10},
 		"no node, which is manual":      {raised: 10},
@@ -275,6 +277,85 @@ func TestUpdateNamesTheLandingDefault(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The whole update says it, and the two commands it and the release notes name
+// publish the word: `settings set` a new value, here and below, and `project
+// policy publish` one the file holds already (TestLandingPolicyUnpublishedManualStays).
+func TestUpdateSaysLandingIsOnUntilTheWordIsPublished(t *testing.T) {
+	node := staleNode(t)
+	node["version"] = projectpolicy.Version
+	r := newConvergeRig(t, node)
+	publishCredentialsImage(t, r.imagesRig, convergeRelease)
+	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(), "intake": intakeServiceOutput(),
+	})}
+	r.save(t)
+	r.db.Set(orchestrator.RaisedPath, 10)
+	currentRelease(t)
+	fakeTerminal(t)
+	const line = "Ready pull requests now land by themselves."
+	run := func(args ...string) string {
+		t.Helper()
+		out, errOut, err := executeStdin(t, "", args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s%s", args, err, out, errOut)
+		}
+		return out + errOut
+	}
+	if s := run("update"); !strings.Contains(s, line) {
+		t.Errorf("the update does not say it:\n%s", s)
+	}
+	published := func() any {
+		n, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any)
+		return n["landing_policy"]
+	}
+	if got := published(); got != nil {
+		t.Fatalf("the update published %v", got)
+	}
+	run("settings", "set", "landing_policy", "manual")
+	if got := published(); got != "manual" {
+		t.Errorf("`settings set` left %v published", got)
+	}
+	if s := run("update"); strings.Contains(s, line) {
+		t.Errorf("said again after the word was published:\n%s", s)
+	}
+}
+
+// Set between `brew upgrade` and `fugaro update`, on the node of the release
+// behind, `manual` is published before landing can turn on.
+func TestLandingPolicySetBeforeTheUpdateIsPublished(t *testing.T) {
+	r := newConvergeRig(t, staleNode(t))
+	currentRelease(t)
+	fakeTerminal(t)
+	if out, errOut, err := executeStdin(t, "", "settings", "set", "landing_policy", "manual"); err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if n, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any); n["landing_policy"] != "manual" {
+		t.Errorf("published %v", n["landing_policy"])
+	}
+}
+
+// With nothing published the daemon is at manual, and that is what is shown.
+func TestSettingsShowLandingOfAMissingNode(t *testing.T) {
+	f := newProjectFixture(t, "")
+	shows := func(when, want string) {
+		t.Helper()
+		out, _, err := execute(t, "settings", "get", "landing_policy", "--json")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		var doc struct {
+			Settings []struct{ Value string }
+		}
+		if err := json.Unmarshal([]byte(out), &doc); err != nil || len(doc.Settings) != 1 || !strings.Contains(doc.Settings[0].Value, want) {
+			t.Errorf("%s: %v, want %q:\n%s", when, err, want, out)
+		}
+	}
+	shows("no node", "manual")
+	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
+	shows("a node without the key", "signed-sensitive")
 }
 
 // A file silent about the key is measured against the published value.

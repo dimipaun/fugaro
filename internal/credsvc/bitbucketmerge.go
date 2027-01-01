@@ -24,14 +24,24 @@ import (
 // BitbucketMergePath is the path the daemon asks for the merge on.
 const BitbucketMergePath = creds.BitbucketMergePath
 
-func readBitbucketMerge(body []byte) (creds.BitbucketMergeRequest, error) {
-	var req creds.BitbucketMergeRequest
+// BitbucketDraftPath is the path the daemon asks on to mark a pull request
+// ready, or to make it a draft again when its landing is called off.
+const BitbucketDraftPath = creds.BitbucketDraftPath
+
+// readBitbucketMerge reads either route's body: only the draft route's has a
+// state, and it must have one.
+func readBitbucketMerge(body []byte, draft bool) (creds.BitbucketDraftRequest, error) {
+	var req creds.BitbucketDraftRequest
 	if len(body) > maxMintRequestBytes {
 		return req, fmt.Errorf("the body is larger than the %d bytes this service accepts", maxMintRequestBytes)
 	}
 	// Strict, as every body of this contract: a field nobody reads is refused,
 	// because this is a security allow-list.
-	if err := decodeStrict(body, &req); err != nil {
+	into := any(&req.BitbucketMergeRequest)
+	if draft {
+		into = &req
+	}
+	if err := decodeStrict(body, into); err != nil {
 		return req, errors.New("the body is not one JSON object of this route's fields")
 	}
 	switch {
@@ -45,16 +55,24 @@ func readBitbucketMerge(body []byte) (creds.BitbucketMergeRequest, error) {
 		return req, errors.New("the call names no base branch")
 	case !config.ValidBranchName(req.Branch):
 		return req, errors.New("the call names no source branch")
+	case draft && req.State != creds.BitbucketStateReady && req.State != creds.BitbucketStateDraft:
+		return req, errors.New("the call's state is neither ready nor draft")
 	}
 	return req, nil
 }
 
-// bitbucketMerge answers one merge. Its order is the merge mint's, and the audit
+// bitbucketMerge answers one merge, or one change of a draft. Its order is the merge mint's, and the audit
 // line is written between the last check and the merge: a merge cannot be undone,
 // so one this service cannot record is not made (D143). What Bitbucket then
-// answers goes to the log and the caller, not to a second line.
+// answers goes to the log and the caller, not to a second line. Both routes count
+// against one hourly limit.
 func (s *Server) bitbucketMerge(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	_, credential := routeAct(BitbucketMergePath)
+	purpose, credential := routeAct(r.URL.Path)
+	drafting := r.URL.Path == BitbucketDraftPath
+	nothing := "nothing was merged: "
+	if drafting {
+		nothing = "the draft was not changed: "
+	}
 	tok, err := bearerFromHTTP(r)
 	if err != nil {
 		s.refuse(w, StatusUnverified, ErrorUnverifiedJobIdentity, err.Error())
@@ -68,14 +86,14 @@ func (s *Server) bitbucketMerge(ctx context.Context, w http.ResponseWriter, r *h
 	slug, recorded := "", false
 	record := func(status, reason string) error {
 		err := s.audit.Write(ctx, AuditEvent{Caller: caller, Repository: slug, Credential: credential,
-			Purpose: PurposeBitbucketMerge, Status: status, Reason: reason})
+			Purpose: purpose, Status: status, Reason: reason})
 		recorded = err == nil
 		return err
 	}
 	refuse := func(status int, we WireError) {
 		if !recorded {
 			if err := record(we.Error, we.Reason); err != nil {
-				s.log.Error("credsvc: a refused Bitbucket merge could not be audited", "error", err)
+				s.log.Error("credsvc: a refused Bitbucket call could not be audited", "error", err)
 			}
 		}
 		WriteWireError(w, status, we)
@@ -89,7 +107,7 @@ func (s *Server) bitbucketMerge(ctx context.Context, w http.ResponseWriter, r *h
 	for _, h := range []string{HeaderRunIdentity, HeaderRunJob, HeaderBuild, HeaderPersonProxy} {
 		if r.Header.Get(h) != "" {
 			refuse(StatusUnverified, WireError{Error: ErrorUnverifiedRunIdentity, Reason: string(reasonRunIdentity),
-				Message: "this route takes no run or build identity: it merges for the orchestrator daemon"})
+				Message: "this route takes no run or build identity: it acts for the orchestrator daemon"})
 			return
 		}
 	}
@@ -98,7 +116,7 @@ func (s *Server) bitbucketMerge(ctx context.Context, w http.ResponseWriter, r *h
 		refused(reasonBadRequest, requestRefused+err.Error())
 		return
 	}
-	req, err := readBitbucketMerge(cl.body)
+	req, err := readBitbucketMerge(cl.body, drafting)
 	if err != nil {
 		refused(reasonBadRequest, requestRefused+err.Error())
 		return
@@ -134,7 +152,7 @@ func (s *Server) bitbucketMerge(ctx context.Context, w http.ResponseWriter, r *h
 		return
 	}
 	if !s.mergeMints.allow(slug) {
-		unavailable(reasonRateLimited, fmt.Sprintf("this service merges for one repository %d times an hour, and this one has asked as often as that", mergeMintPerRepo))
+		unavailable(reasonRateLimited, fmt.Sprintf("this service merges and changes drafts for one repository %d times an hour, and this one has asked as often as that", mergeMintPerRepo))
 		return
 	}
 	b, err := s.cfg.Bundles.Load(ctx)
@@ -164,11 +182,15 @@ func (s *Server) bitbucketMerge(ctx context.Context, w http.ResponseWriter, r *h
 		unavailable(reasonInternal, "the Bitbucket provider could not be built")
 		return
 	}
-	outcome, err := prov.MergeRechecked(ctx, bitbucket.MergeWant{
-		Number: req.Number, Head: req.HeadSHA, Base: req.Base, Branch: req.Branch,
-		Record: func() error { return record(StatusOK, "") },
-	})
-	attrs := []any{"repository", slug, "credential", credential, "number", req.Number}
+	want := bitbucket.MergeWant{Number: req.Number, Head: req.HeadSHA, Base: req.Base, Branch: req.Branch,
+		Record: func() error { return record(StatusOK, "") }}
+	outcome := gitprov.MergeOutcome(req.State)
+	if drafting {
+		err = prov.DraftRechecked(ctx, want, req.State == creds.BitbucketStateDraft)
+	} else {
+		outcome, err = prov.MergeRechecked(ctx, want)
+	}
+	attrs := []any{"purpose", purpose, "repository", slug, "credential", credential, "number", req.Number}
 	if err != nil {
 		reason := string(reasonInternal)
 		var mr *bitbucket.MergeRefusal
@@ -180,11 +202,11 @@ func (s *Server) bitbucketMerge(ctx context.Context, w http.ResponseWriter, r *h
 		if errors.As(err, &se) {
 			attrs = append(attrs, "status", se.Status)
 		}
-		s.log.Warn("credsvc: a Bitbucket merge was not made", append(attrs, "reason", reason)...)
-		we := upstreamWireError(err, "nothing was merged: "+reason)
+		s.log.Warn("credsvc: a Bitbucket write was not made", append(attrs, "reason", reason)...)
+		we := upstreamWireError(err, nothing+reason)
 		we.Reason = reason
 		switch reason {
-		case bitbucket.MergeUnread, bitbucket.MergeUnrecorded, bitbucket.MergeHostRefused, bitbucket.MergeRateLimited, string(reasonInternal):
+		case bitbucket.MergeUnread, bitbucket.MergeUnrecorded, bitbucket.MergeHostRefused, bitbucket.MergeDraftRefused, bitbucket.MergeRateLimited, string(reasonInternal):
 			refuse(StatusUnavailable, we)
 		case bitbucket.MergeNotPermitted:
 			we.Error = ErrorMergeRefused
@@ -194,10 +216,10 @@ func (s *Server) bitbucketMerge(ctx context.Context, w http.ResponseWriter, r *h
 		}
 		return
 	}
-	s.log.Info("credsvc: a Bitbucket merge was asked for", append(attrs, "outcome", string(outcome))...)
+	s.log.Info("credsvc: a Bitbucket write was asked for", append(attrs, "outcome", string(outcome))...)
 	if !recorded {
 		if err := record(StatusOK, string(outcome)); err != nil {
-			unavailable(reasonUnaudited, "the call could not be audited; it merged nothing")
+			unavailable(reasonUnaudited, "the call could not be audited; it changed nothing")
 			return
 		}
 	}

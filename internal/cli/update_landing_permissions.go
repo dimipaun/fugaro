@@ -93,8 +93,8 @@ func landingPermissionsLine(app, owner string, gaps []string) string {
 
 // nameLandingDefault says that the daemon lands by itself on an installation
 // that never said whether it may, and how to keep it off. It says so until the
-// node holds an answer, and only where the daemon can land: the state is at the
-// version that carries a landing.
+// node holds an answer, and only where the daemon can land: it is not switched
+// off, and the state is at the version that carries a landing.
 func (e *initEngine) nameLandingDefault(ctx context.Context) {
 	r, o := e.r, e.r.o
 	if o.doorName() != updateDoor.name || o.planOnly || e.lc == nil || e.lc.Budget == nil || e.lc.Budget.RTDBURL == "" {
@@ -107,7 +107,7 @@ func (e *initEngine) nameLandingDefault(ctx context.Context) {
 	// The node as this run left it: what was read earlier is from before its publish.
 	p, _, err := projectpolicy.Read(ctx, db)
 	var raised int
-	if err != nil || p == nil || p.LandingPolicy != "" {
+	if err != nil || p == nil || p.LandingPolicy != "" || !p.OrchestratorOn() {
 		return
 	}
 	if _, err := db.Get(ctx, orchestrator.RaisedPath, &raised); err != nil || raised < 10 {

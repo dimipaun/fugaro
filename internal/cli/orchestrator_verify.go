@@ -62,7 +62,7 @@ func verifyDaemonReview(ctx context.Context, lc *localcfg.Config, id orchestrato
 	}
 	taskSig, err := read(runner.ReviewTaskSignName)
 	if errors.Is(err, runstore.ErrNotFound) {
-		return none, errors.New("it does not say which task it ran: its job image is probably older than Fugaro, run `fugaro update`")
+		return none, errors.New("it does not say which task it ran: it ran on Batch, or its job image is old (run `fugaro update`)")
 	}
 	if err != nil {
 		return none, fmt.Errorf("the task signature of run %s cannot be read: %w", run, err)

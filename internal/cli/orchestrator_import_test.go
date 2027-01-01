@@ -514,6 +514,22 @@ func TestOrchestratorImportPlanWritesTheGraph(t *testing.T) {
 	}
 }
 
+// File lists left out are said, and only where the node could have held them.
+func TestOrchestratorImportPlanSaysFootprintsWereDropped(t *testing.T) {
+	in := orchestrator.PlanImportInput{Nodes: []orchestrator.PlanImportNode{{ID: "A", Footprint: []string{"a.go"}}}}
+	s := orchestrator.State{SchemaVersion: 10, WorkItems: []orchestrator.WorkItem{{ID: "A"}}}
+	if !footprintsDropped(s, in, []string{"A"}) {
+		t.Error("a node that left the lists out says nothing")
+	}
+	s.WorkItems[0].Footprint = []string{"a.go"}
+	if footprintsDropped(s, in, []string{"A"}) {
+		t.Error("a node that holds the lists says it dropped them")
+	}
+	if footprintsDropped(orchestrator.State{SchemaVersion: 9}, in, []string{"A"}) {
+		t.Error("a node too old for the lists blames its room")
+	}
+}
+
 // TestOrchestratorImportPlanReadsThePlanAtTheCommit: the section a brief hashes
 // is the section at the commit the brief pins, not whatever the working tree
 // holds. A plan edited but not committed is a plan no approval can bind — the

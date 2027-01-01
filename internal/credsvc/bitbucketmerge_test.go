@@ -182,6 +182,16 @@ func TestBitbucketMergeAnswersWhatHappened(t *testing.T) {
 }
 
 func TestBitbucketMergeRefusesEveryOtherCaller(t *testing.T) {
+	t.Run("merge", func(t *testing.T) { refusesEveryOtherCaller(t, BitbucketMergePath, bitbucketMergeCall()) })
+	t.Run("draft", func(t *testing.T) { refusesEveryOtherCaller(t, BitbucketDraftPath, bitbucketDraftCall("draft")) })
+}
+
+func refusesEveryOtherCaller(t *testing.T, path string, call any) {
+	t.Helper()
+	sent, err := json.Marshal(call)
+	if err != nil {
+		t.Fatal(err)
+	}
 	s, up, _ := bitbucketMergeSvc(t)
 	for name, tok := range map[string]string{
 		"a run's identity":                 s.runToken(),
@@ -196,7 +206,7 @@ func TestBitbucketMergeRefusesEveryOtherCaller(t *testing.T) {
 		"the orchestrator through gcloud":  s.orchestratorToken(func(c map[string]any) { c["aud"] = GcloudAudience }),
 		"the orchestrator through the ADC": s.orchestratorToken(func(c map[string]any) { c["aud"] = ADCAudience }),
 	} {
-		if resp, body := s.askBitbucketMerge(t, tok, bitbucketMergeCall()); resp.StatusCode != StatusUnverified {
+		if resp, body := s.callPerson(t, path, string(sent), tok); resp.StatusCode != StatusUnverified {
 			t.Errorf("%s: HTTP %d %s", name, resp.StatusCode, body)
 		}
 	}
@@ -205,7 +215,7 @@ func TestBitbucketMergeRefusesEveryOtherCaller(t *testing.T) {
 	}
 	for _, h := range []string{HeaderRunIdentity, HeaderRunJob, HeaderBuild, HeaderPersonProxy} {
 		before := len(s.auditLines(t))
-		resp, body := s.askBitbucketMerge(t, s.orchestratorToken(), bitbucketMergeCall(), func(r *http.Request) { r.Header.Set(h, "x") })
+		resp, body := s.callPerson(t, path, string(sent), s.orchestratorToken(), func(r *http.Request) { r.Header.Set(h, "x") })
 		if resp.StatusCode != StatusUnverified || len(s.auditLines(t)) != before+1 {
 			t.Errorf("with %s: HTTP %d %s", h, resp.StatusCode, body)
 		}
@@ -236,5 +246,78 @@ func TestBitbucketMergeUnauditedMergesNothing(t *testing.T) {
 	resp, body := s.askBitbucketMerge(t, s.orchestratorToken(), bitbucketMergeCall())
 	if e := refusal(t, resp.StatusCode, body); e.Reason != bitbucket.MergeUnrecorded || mergesAsked(up) != 0 {
 		t.Errorf("reason %q, and Bitbucket saw %d writes", e.Reason, mergesAsked(up))
+	}
+}
+
+func bitbucketDraftCall(state string) creds.BitbucketDraftRequest {
+	return creds.BitbucketDraftRequest{BitbucketMergeRequest: bitbucketMergeCall(), State: state}
+}
+
+// The daemon's own client through the real handler, both ways.
+func TestBitbucketDraftIsChangedForTheDaemon(t *testing.T) {
+	pr := "/2.0/repositories/" + testBitbucketRepo + "/pullrequests/3"
+	for _, draft := range []bool{true, false} {
+		s, up, answers := bitbucketMergeSvc(t)
+		flag := func(draft bool) string {
+			return strings.Replace(bitbucketMergePR("OPEN", "main", landHead), `{"id":3`, fmt.Sprintf(`{"id":3,"draft":%v`, draft), 1)
+		}
+		answers["GET "+pr], answers["PUT "+pr] = flag(!draft), flag(draft)
+		c := &creds.ServiceBitbucketMerge{URL: s.http.URL, IDToken: func(context.Context) (string, error) { return s.orchestratorToken(), nil }}
+		if err := c.SetDraft(t.Context(), bitbucketMergeCall(), draft); err != nil || mergesAsked(up) != 1 {
+			t.Fatalf("draft %v: %v; Bitbucket saw %d writes", draft, err, mergesAsked(up))
+		}
+		line := s.onlyAuditLine(t)
+		for k, want := range map[string]string{"caller": testOrchestratorSA, "purpose": "bitbucket_draft", "status": StatusOK,
+			"repository": s.slug, "credential": config.BitbucketSecret} {
+			if got := auditField(line, k); got != want {
+				t.Errorf("the line's %s = %q, want %q", k, got, want)
+			}
+		}
+		// The same call again finds it done, writes nothing and is recorded.
+		answers["GET "+pr] = flag(draft)
+		if err := c.SetDraft(t.Context(), bitbucketMergeCall(), draft); err != nil || mergesAsked(up) != 1 || len(s.auditLines(t)) != 2 {
+			t.Errorf("again: %v; Bitbucket saw %d writes, %d lines", err, mergesAsked(up), len(s.auditLines(t)))
+		}
+	}
+}
+
+func TestBitbucketDraftRefusals(t *testing.T) {
+	pr := "GET /2.0/repositories/" + testBitbucketRepo + "/pullrequests/3"
+	draft := bitbucketDraftCall("draft")
+	moved, outside := draft, draft
+	moved.HeadSHA, outside.Repository = landBase, personOtherRepo
+	for name, tc := range map[string]struct {
+		path, pr string
+		call     any
+		reason   string
+	}{
+		"no state":               {call: bitbucketDraftCall(""), reason: string(reasonBadRequest)},
+		"the merge route's body": {call: bitbucketMergeCall(), reason: string(reasonBadRequest)},
+		"another state":          {call: bitbucketDraftCall("merged"), reason: string(reasonBadRequest)},
+		"a state on the merge":   {path: BitbucketMergePath, call: draft, reason: string(reasonBadRequest)},
+		"another head":           {call: moved, reason: bitbucket.MergeHeadMoved},
+		"a repository outside":   {call: outside, reason: string(reasonUnknownRepository)},
+		"a person's":             {call: draft, pr: strings.Replace(bitbucketMergePR("OPEN", "main", landHead), mergeAuthor, "{person}", 1), reason: bitbucket.MergeOtherAuthor},
+		"merged":                 {call: draft, pr: bitbucketMergePR("MERGED", "main", landHead), reason: bitbucket.MergeNotOpen},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, up, answers := bitbucketMergeSvc(t)
+			if tc.pr != "" {
+				answers[pr] = tc.pr
+			}
+			path := tc.path
+			if path == "" {
+				path = BitbucketDraftPath
+			}
+			sent, err := json.Marshal(tc.call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, body := s.callPerson(t, path, string(sent), s.orchestratorToken())
+			if e := refusal(t, resp.StatusCode, body); e.Reason != tc.reason || mergesAsked(up) != 0 {
+				t.Errorf("reason %q, want %q; Bitbucket saw %d writes", e.Reason, tc.reason, mergesAsked(up))
+			}
+			s.onlyAuditLine(t)
+		})
 	}
 }

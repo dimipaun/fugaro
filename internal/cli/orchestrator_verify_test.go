@@ -221,7 +221,7 @@ func TestArtifactCarriesTaskDigestTheDaemonWrote(t *testing.T) {
 	}
 	if err := f.refuses(t, "which task"); errors.Is(err, runner.ErrReviewVerifyUnavailable) {
 		t.Errorf("an unstated task reads as an outage: %v", err)
-	} else if said := err.Error(); len(said) > 100 || !strings.Contains(said, "its job image is probably older") || !strings.Contains(said, "`fugaro update`") {
+	} else if said := err.Error(); len(said) > 100 || !strings.Contains(said, "its job image is old") || !strings.Contains(said, "`fugaro update`") {
 		// A person reads the first 100 characters (orchestrator.reviewEnded).
 		t.Errorf("a review by an older image says %q", said)
 	}

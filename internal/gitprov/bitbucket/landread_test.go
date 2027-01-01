@@ -175,13 +175,13 @@ func TestLandReadNeverAnswersForAnUnreadPart(t *testing.T) {
 func TestLandReadShowsAnotherHead(t *testing.T) {
 	twin := head[:12] + strings.Repeat("2", 28)
 	for name, set := range map[string]map[string][]string{
-		"before":                {"/pullrequests/12": {landPull(landOlder, "main", "acme/web", "")}},
+		"before":                {"/pullrequests/12": {landPull(landOlder, "main", "acme/web", "")}, "branch fugaro/x": {landBranch("fugaro/x", landOlder)}},
 		"after":                 {"branch fugaro/x": {landBranch("fugaro/x", head), landBranch("fugaro/x", landOlder)}},
 		"the same abbreviation": {"branch fugaro/x": {landBranch("fugaro/x", twin)}},
 	} {
 		replies := landReplies()
 		maps.Copy(replies, set)
-		if got, err := landReadOf(t, replies); !errors.Is(err, gitprov.ErrHeadMoved) || got.PR.HeadSHA == head || got.Checks != "" {
+		if got, err := landReadOf(t, replies); !errors.Is(err, gitprov.ErrHeadMoved) || got.PR.HeadSHA == head || len(got.PR.HeadSHA) != 40 || got.Checks != "" {
 			t.Errorf("%s: LandRead = %+v, %v; want ErrHeadMoved and the head it is at", name, got, err)
 		}
 	}
@@ -189,9 +189,12 @@ func TestLandReadShowsAnotherHead(t *testing.T) {
 
 // The host's 12 digits are no head to compare a full commit with.
 func TestLandReadNamesNoHeadItDidNotRead(t *testing.T) {
-	for name, replies := range map[string][]string{"at once": {"502"}, "later": {landBranch("fugaro/x", head), "502"}} {
+	for name, replies := range map[string][]string{"at once": {"502"}, "moved": {"502"}, "later": {landBranch("fugaro/x", head), "502"}} {
 		all := landReplies()
 		all["branch fugaro/x"] = replies
+		if name == "moved" {
+			all["/pullrequests/12"] = []string{landPull(landOlder, "main", "acme/web", "")}
+		}
 		if got, err := landReadOf(t, all); err == nil || got.PR.HeadSHA != "" || got.PR.Number != 12 {
 			t.Errorf("%s: LandRead = %+v, %v; want an error and no head", name, got, err)
 		}
