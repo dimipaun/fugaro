@@ -269,7 +269,8 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 		if !exists || w.Repo != repo {
 			op.Repo = &repo
 		}
-		if !exists || w.Recipe != in.Recipe {
+		// An existing item keeps its recipe: another one would void its approval.
+		if !exists {
 			op.Recipe = &in.Recipe
 		}
 		if !exists || w.RigorTier != string(rigor) {

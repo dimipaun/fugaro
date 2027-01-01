@@ -102,7 +102,8 @@ func TestStaleTaskIsKeptWhereARunMayHaveStarted(t *testing.T) {
 	}
 }
 
-// A person's cancel wins whenever it lands: the n-th time the fence is asked.
+// A person's cancel wins whenever it lands: the n-th time the fence is asked. The
+// run can never start, so the attempt ends in the same cycle, which goes on.
 func TestStaleTaskIsNotReplacedOverACancel(t *testing.T) {
 	for n := 1; n <= 3; n++ {
 		h, p := staleSweep(t)
@@ -114,18 +115,18 @@ func TestStaleTaskIsNotReplacedOverACancel(t *testing.T) {
 			return true, nil
 		}
 		h.tick.Fence = func(_ context.Context, _, runID string) (bool, error) { fenced = runID; return true, nil }
-		if err := h.cycle(0); !errors.Is(err, runstore.ErrCancelled) {
+		if err := h.cycle(0); err != nil {
 			t.Errorf("ask %d: %v", n, err)
 		}
 		if slices.ContainsFunc(p.steps, func(s string) bool { return strings.HasPrefix(s, "start ") }) {
 			t.Errorf("ask %d: %q", n, p.steps)
 		}
-		run, cancelled := sweepRun, ""
+		run := sweepRun
 		if n == 3 {
 			// Committed already: the cancel is the new run's.
-			run, cancelled = bumpRun, bumpRun
+			run = bumpRun
 		}
-		if it := h.state().Intents[0]; it.RunID != run || fenced != cancelled {
+		if it := h.state().Intents[0]; it.RunID != run || fenced != run || it.Outcome != orchestrator.OutcomeAbandoned {
 			t.Errorf("ask %d: intent %+v, fenced %q", n, it, fenced)
 		}
 	}

@@ -142,10 +142,14 @@ func (t *orchestratorTarget) writeTask(cmd *cobra.Command, id, action, said stri
 		} else if err != nil {
 			return s, false, dbErr(t.lc, err, true)
 		}
+		transition := fmt.Sprintf("%s-r%d-%d", action, next.Rev, now.UnixMilli())
+		if action == submittedOnce {
+			transition = action
+		}
 		appendAudit(ctx, t.db, t.id, append(orchestrator.ChangeEntries(t.node.Path(), s, next, orchestrator.ActorPerson), orchestrator.Entry{
 			Subject: id, Actor: orchestrator.ActorPerson, Text: said,
 			// Each node counts its own revisions, so the time keeps two nodes' apart.
-			Transition: fmt.Sprintf("%s-r%d-%d", action, next.Rev, now.UnixMilli())}), cmd.ErrOrStderr())
+			Transition: transition}), cmd.ErrOrStderr())
 		return next, true, nil
 	}
 	return orchestrator.State{}, false, userErr("the orchestrator's state kept moving, so nothing was written: run the command again")
@@ -161,10 +165,9 @@ func newOrchestratorSubmitCmd() *cobra.Command {
 			"orchestrator starts it. It waits for nothing: the item's id is what the other\n" +
 			"commands take.\n\n" +
 			"The brief's first line is `# Task: <title>`. One brief for one repository is one\n" +
-			"item while the backlog still remembers it: submitting it again, from any machine,\n" +
-			"starts nothing and prints where the first one stands. A full backlog can forget a\n" +
-			"finished item after a day, and the same brief then runs again. Change the brief to\n" +
-			"run a finished task again.",
+			"item: submitting it again, from any machine, starts nothing and prints where the\n" +
+			"first one stands. Change the brief to run a finished task again. It runs the\n" +
+			"recipe the repository's fugaro.yaml names.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runOrchestratorSubmit(cmd, &o, repo, args[0]) },
 	}
@@ -209,16 +212,21 @@ func runOrchestratorSubmit(cmd *cobra.Command, o *orchestratorPatchOptions, repo
 		return err
 	}
 	id := submittedID(repo, cmp.Or(brief.long, brief.brief))
-	ended := ""
-	s, wrote, err := t.writeTask(cmd, id, "submitted", "submitted", orchestrator.Actor{Class: orchestrator.Session},
+	ended, recipeName := "", ""
+	s, wrote, err := t.writeTask(cmd, id, submittedOnce, "submitted", orchestrator.Actor{Class: orchestrator.Session},
 		func(s orchestrator.State, actor *orchestrator.Actor) ([]orchestrator.Op, error) {
-			// shortcut: one item only while the backlog still remembers it: a full one
-			// drops ended items after a day, so keep the ids elsewhere if briefs run twice.
 			if i := slices.IndexFunc(s.Archived, func(a orchestrator.Archived) bool { return a.ID == id }); i >= 0 {
 				ended = s.Archived[i].Outcome
 				return nil, nil
 			}
 			if _, ok := s.Item(id); ok {
+				return nil, nil
+			}
+			// A full backlog drops ended items after a day; the log keeps them.
+			if was, err := orchestrator.Logged(ctx, t.db, t.id, id, submittedOnce); err != nil {
+				return nil, dbErr(t.lc, err, false)
+			} else if was {
+				ended = "no longer kept"
 				return nil, nil
 			}
 			if actor.Name == "" {
@@ -230,8 +238,9 @@ func runOrchestratorSubmit(cmd *cobra.Command, o *orchestratorPatchOptions, repo
 				if err := storeLongBrief(ctx, t.lc, brief); err != nil {
 					return nil, err
 				}
+				recipeName = filedRecipe(ctx, t.lc, repo, cmd.ErrOrStderr())
 			}
-			recipeName, tierName := recipe.DefaultName, string(tier.Medium)
+			tierName := string(tier.Medium)
 			file := &orchestrator.WorkItemOp{ID: id, Title: &title, Repo: &repo, Recipe: &recipeName, RigorTier: &tierName, Brief: &brief.brief}
 			if brief.sha256 != "" {
 				file.BriefSHA256 = &brief.sha256
@@ -269,6 +278,31 @@ func runOrchestratorSubmit(cmd *cobra.Command, o *orchestratorPatchOptions, repo
 		}
 	}
 	return o.printTask(cmd.OutOrStdout(), doc, text)
+}
+
+// submittedOnce is the log's transition for a submitted item. It names no
+// revision, so the item's one line can be looked up by its ID.
+const submittedOnce = "submitted"
+
+// filedRecipe is the recipe a new item of repo runs: its fugaro.yaml's
+// agent.recipe, or the default, which an item has to name.
+func filedRecipe(ctx context.Context, lc *localcfg.Config, repo string, warn io.Writer) string {
+	cfg := checkoutConfig(ctx, repo)
+	if cfg == nil {
+		env, err := openCloudFor(ctx, lc)
+		if err == nil {
+			defer env.Close()
+			base, _ := launchBaseBranch(ctx, env, repo)
+			cfg, err = env.launchDocumentAtTheRef(ctx, &task.Spec{Repo: repo, Ref: base})
+		}
+		if err != nil {
+			fmt.Fprintf(warn, "the fugaro.yaml of %s could not be read, so the item runs the default recipe\n", safetext.Field(repo))
+		}
+	}
+	if cfg != nil && cfg.Agent.Recipe != "" {
+		return cfg.Agent.Recipe
+	}
+	return recipe.DefaultName
 }
 
 // submittedID is the key of one brief for one repository, whose host may spell

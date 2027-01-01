@@ -293,6 +293,9 @@ func landChecks(f LandFacts) (LandVerdict, string) {
 	settled := known && f.Now.Sub(f.PushedAt) >= noCheckWait
 	switch f.Read.Checks {
 	case gitprov.LandChecksPass:
+		if known && !settled {
+			return LandWait, "The run has just pushed: another check may still start."
+		}
 		return "", ""
 	case gitprov.LandChecksFail:
 		return LandNeedsPerson, "A check fails on the pull request: fix it, or run it again."
