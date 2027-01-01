@@ -371,7 +371,7 @@
   {
    "task": "T8",
    "needs": "T6",
-   "reason": "both edit server.go and the rule file"
+   "reason": "it reads the records T6 wires, and both edit server.go and the rule file"
   },
   {
    "task": "T9",
