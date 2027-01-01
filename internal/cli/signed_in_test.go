@@ -622,10 +622,14 @@ func TestAnEndedSessionNamesFugaroLogin(t *testing.T) {
 	svc.lifetime = time.Minute // under the margin a token is renewed at
 	seamSignIn(t)
 	registerSession(lc)
-	(&orchestratorMintStub{sourceErr: errors.New("refused")}).use(t)
+	mint := (&orchestratorMintStub{sourceErr: errors.New("impersonate: status code 403: denied")}).use(t)
 	id := orchestratorIdentity{url: lc.CredentialsService.URL, account: "daemon@" + seamProject + ".iam.gserviceaccount.com"}
 	if _, err := orchestratorIDToken(t.Context(), id); err == nil || !strings.Contains(err.Error(), "admin") {
 		t.Errorf("a sign-in that may not act as the daemon: %v", err)
+	}
+	mint.sourceErr = errors.New("impersonate: unable to generate ID token: the network timed out")
+	if _, err := orchestratorIDToken(t.Context(), id); err == nil || !strings.Contains(err.Error(), "timed out") || strings.Contains(err.Error(), "gcloud") || ExitCode(err) != ExitRemoteError {
+		t.Errorf("a network failure: %v", err)
 	}
 	svc.refused = true
 	_, daemon := orchestratorIDToken(t.Context(), id)

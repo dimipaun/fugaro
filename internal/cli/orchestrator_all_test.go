@@ -771,3 +771,34 @@ func TestAnUnreadJoinedServiceStopsNoLocalProject(t *testing.T) {
 		t.Errorf("aurora's refusal is not said:\n%s", r.warn.String())
 	}
 }
+
+// alpha wrongly names beta's service and is served; then its config is fixed, or
+// it stops opting in, and beta opts in.
+func TestSupervisorFreesAnAddressOnceItsConfigIsFixed(t *testing.T) {
+	for name, fixed := range map[string]string{
+		"fixed":     "orchestrator_daemon: true\ncredentials_service:\n    url: https://fugaro-credentials-222222222222.us-east5.run.app\n",
+		"opted out": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newSupervisorRig(t)
+			namedServices(t, "alpha")
+			step := 0
+			r.cycles(t, 3, func() {
+				r.s.wg.Wait()
+				switch step++; step {
+				case 1:
+					namedServices(t, "beta")
+				case 2:
+					if !googlecred.Contested(sharedServiceURL) {
+						t.Error("two configs name the address, and it is not contested")
+					}
+					writeProjectConfig(t, "alpha", fixed)
+				}
+			})
+			r.s.wg.Wait()
+			if googlecred.Contested(sharedServiceURL) || !slices.Contains(r.ranNames(), "beta") {
+				t.Errorf("beta's own service is still contested, served %v:\n%s", r.ranNames(), r.warn.String())
+			}
+		})
+	}
+}

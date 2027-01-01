@@ -46,6 +46,8 @@ var askAgain = time.Minute
 
 type entry struct {
 	open func() Provider
+	// at is the keys of the addresses the project's newest config names.
+	at map[string]bool
 
 	mu    sync.Mutex
 	p     Provider
@@ -63,13 +65,12 @@ func (e *entry) provider() Provider {
 
 var (
 	mu sync.Mutex
-	// entries is keyed by GCP project and by address. A nil entry is an address
-	// that two projects name, which answers for neither.
+	// entries is keyed by GCP project.
 	entries = map[string]*entry{}
 )
 
 // Register makes a project's session findable by its GCP project and by its
-// addresses (gs:// and https:// URLs). open is asked when a credential is first
+// addresses (gs:// and https:// URLs), which replace those it had. open is asked when a credential is first
 // wanted, and again later while it answers nil, for a project with no session.
 func Register(gcpProject string, open func() Provider, addresses ...string) {
 	mu.Lock()
@@ -79,17 +80,41 @@ func Register(gcpProject string, open func() Provider, addresses ...string) {
 		e = &entry{open: open}
 		entries[gcpProject] = e
 	}
+	e.at = map[string]bool{}
 	for _, a := range addresses {
-		k := key(a)
-		if k == "" {
-			continue
+		if k := key(a); k != "" {
+			e.at[k] = true
 		}
-		if was, taken := entries[k]; taken && was != e {
-			entries[k] = nil
-			continue
-		}
-		entries[k] = e
 	}
+}
+
+// Release drops a project's addresses, for a daemon that serves it no more. Its
+// session stays findable by the project.
+func Release(gcpProject string) {
+	mu.Lock()
+	defer mu.Unlock()
+	if e := entries[gcpProject]; e != nil {
+		e.at = nil
+	}
+}
+
+// find is the one project that address is, or belongs to. Where two name it, it
+// answers for neither, and contested is true. mu is held.
+func find(address string) (e *entry, contested bool) {
+	k := key(address)
+	if e := entries[k]; e != nil {
+		return e, false
+	}
+	for _, c := range entries {
+		switch {
+		case !c.at[k]:
+		case e != nil:
+			return nil, true
+		default:
+			e = c
+		}
+	}
+	return e, false
 }
 
 // Reset forgets every project, so that the next Register asks again.
@@ -115,7 +140,7 @@ func For(address string) Provider {
 		return nil
 	}
 	mu.Lock()
-	e := entries[key(address)]
+	e, _ := find(address)
 	mu.Unlock()
 	if e == nil {
 		return nil
@@ -128,8 +153,8 @@ func For(address string) Provider {
 func Contested(address string) bool {
 	mu.Lock()
 	defer mu.Unlock()
-	e, named := entries[key(address)]
-	return named && e == nil
+	_, contested := find(address)
+	return contested
 }
 
 // TokenSource answers tokens for address. A session's outlives ctx, as Google's

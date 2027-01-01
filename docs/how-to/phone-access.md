@@ -34,7 +34,9 @@ The state says when the service does not obey the switch until the next `fugaro 
 
 ## After a break-in at the public service (**per installation**)
 
-Whoever ran code in the public service may hold its own database sign-in, which may outlive the break-in. Once the service is clean:
+The public service's own database sign-in may outlive the break-in. To end it:
 
-1. In the Firebase console, open **Authentication → Users** and delete the user `s~mobile`. That revokes its refresh token. An ID token already taken works for up to an hour.
-2. Do nothing else: the service signs in again by itself.
+1. Wait about two hours after the clean version serves. What the old one held can sign in anew for about an hour, and that sign-in works for about an hour more.
+2. In the Firebase console, open **Authentication → Users** and delete the user `s~mobile`.
+
+The service signs in again by itself. This ends that one sign-in and nothing else.

@@ -43,6 +43,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -189,7 +190,7 @@ var orchestratorIDToken = func(ctx context.Context, id orchestratorIdentity) (st
 	defer cancel()
 	src, err := orchestratorIDTokenSource(cctx, id)
 	if err != nil {
-		if serr := orchestratorSessionRefusal(cctx, id); serr != nil {
+		if serr := orchestratorSessionRefusal(cctx, id, err); serr != nil {
 			return "", serr
 		}
 		// One refusal names the one login that answers both a machine with no
@@ -202,7 +203,7 @@ var orchestratorIDToken = func(ctx context.Context, id orchestratorIdentity) (st
 	}
 	tok, err := src.Token()
 	if err != nil {
-		if serr := orchestratorSessionRefusal(cctx, id); serr != nil {
+		if serr := orchestratorSessionRefusal(cctx, id, err); serr != nil {
 			return "", serr
 		}
 		return "", userErr("the daemon's own Google ID token could not be minted as %s for the installation's credentials service at %s, and the service admits that identity and no other: run `gcloud auth application-default login` on the machine the daemon runs on, and, if the impersonation itself is what was refused, your Google account is not one of the installation's operators, who are the only members `fugaro update` grants roles/iam.serviceAccountTokenCreator on that account: add it to the operators and run `fugaro update`",
@@ -217,13 +218,20 @@ var orchestratorIDToken = func(ctx context.Context, id orchestratorIdentity) (st
 
 // orchestratorSessionRefusal is a failed mint in the words of one signed in with
 // `fugaro login`, whom gcloud's command would not help; nil without a session.
-func orchestratorSessionRefusal(ctx context.Context, id orchestratorIdentity) error {
+// IAM's refusal is told by the library's words: it returns no typed error.
+func orchestratorSessionRefusal(ctx context.Context, id orchestratorIdentity, cause error) error {
 	s := googlecred.For(orchestratorInstallationProject(id.account))
 	if s == nil {
 		return nil
 	}
-	if _, err := s.TokenSource(ctx).Token(); errors.Is(err, personsession.ErrSignInAgain) {
+	_, err := s.TokenSource(ctx).Token()
+	switch {
+	case errors.Is(err, personsession.ErrSignInAgain):
 		return userErr("the daemon is not signed in: run fugaro login on this machine")
+	case err != nil:
+		return remote(fmt.Errorf("the daemon's sign-in could not be renewed: %w", err))
+	case !strings.Contains(cause.Error(), "impersonate: status code 403"):
+		return remote(fmt.Errorf("the daemon's identity token could not be minted: %s", oneLineCLI(cause.Error())))
 	}
 	return userErr("your sign-in could not act as the daemon's account: that needs an admin's `gcloud auth application-default login`")
 }

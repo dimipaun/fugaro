@@ -133,3 +133,24 @@ func TestContested(t *testing.T) {
 		}
 	}
 }
+
+func TestAFixedConfigGivesUpItsAddress(t *testing.T) {
+	const shared = "https://shared.example"
+	register(t, "wrong", nil, shared)
+	register(t, "owner", nil, shared)
+	if !Contested(shared) || For(shared) != nil {
+		t.Fatal("two projects name it, and one is answered for")
+	}
+	register(t, "wrong", nil, "https://own.example")
+	if p := For(shared); Contested(shared) || p == nil || p.(fake).name != "owner" {
+		t.Errorf("after the fix the address answers %v", p)
+	}
+	register(t, "wrong", nil, shared)
+	if !Contested(shared) {
+		t.Error("named by two again, and not contested")
+	}
+	Release("wrong")
+	if Contested(shared) || For("wrong") == nil {
+		t.Error("a released project still holds the address, or lost its session")
+	}
+}
