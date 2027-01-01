@@ -49,6 +49,8 @@ func TestErrKindSorts(t *testing.T) {
 		"one repo's cap":   {answer(503, `{"reason":"rate-limited"}`), FailureWork},
 		"no token":         {answer(503, `{"reason":"no-token"}`), FailureWork},
 		"no app key":       {answer(503, `{"reason":"no-app-key"}`), FailureWork},
+		"not granted":      {answer(503, `{"error":"merge_refused","reason":"not-granted"}`), FailureWork},
+		"may bypass":       {answer(503, `{"error":"merge_refused","reason":"may-bypass"}`), FailureWork},
 		"bad app key":      {answer(503, `{"reason":"bad-app-key"}`), FailureWork},
 		"cancelled call":   {fmt.Errorf("%w", httpjson.Unreachable(cancelled())), FailureWork},
 		"read of upstream": {&httpjson.StatusError{Status: 503, Body: `{"class":"upstream","upstream_status":403}`}, FailurePermission},

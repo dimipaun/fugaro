@@ -96,6 +96,12 @@ func TestLandFactsAreReadFromTheRunAndTheHost(t *testing.T) {
 		t.Error("a fugaro.yaml nobody can read counts as read")
 	}
 
+	f.fileErr = github.ErrFileNotFound
+	f.prov.State.LandReads = nil
+	if got, err := f.l.LandFacts(ctx, "acme/app", triageRunID); err != nil || got.ReadErr == nil {
+		t.Errorf("a read in part hides what failed: %v, %v", got.ReadErr, err)
+	}
+
 	// A merged one still says where its head is, and nothing more is asked.
 	f.prov.State.PRs[0].State = gitprov.PRMerged
 	if got, err := f.l.LandFacts(ctx, "acme/app", triageRunID); err != nil || got.Read.PR.State != gitprov.PRMerged || got.Read.PR.HeadSHA != triageHeadSHA {
@@ -190,6 +196,10 @@ func TestLandMergeRefusalNamesTheCause(t *testing.T) {
 		mint := &creds.ServiceMergeMint{URL: srv.URL, AppID: "12345", IDToken: func(context.Context) (string, error) { return "id", nil }}
 		_, err := mint.MintMerge(t.Context(), "acme/app", 7, triageHeadSHA)
 		srv.Close()
+		// A setup that refuses is no outage, and must not hold the launches.
+		if k := orchestrator.ErrKind(err).Kind; k != orchestrator.FailureWork {
+			t.Errorf("%s counts as %s", reason, k)
+		}
 		if got := landMergeError(err); !errors.Is(got, gitprov.ErrMergeRefused) || !strings.Contains(got.Error(), want) {
 			t.Errorf("%s: %v", reason, got)
 		}

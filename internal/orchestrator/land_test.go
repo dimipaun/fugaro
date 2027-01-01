@@ -34,6 +34,7 @@ type landHost struct {
 	merges   []orchestrator.LandMerge
 	answer   gitprov.MergeOutcome
 	err      error
+	factsErr error
 	// lands is whether a merge that is asked for happens, whatever it answers.
 	lands bool
 	// before runs ahead of the n-th read, from 1.
@@ -49,7 +50,7 @@ func (h *landHost) LandFacts(_ context.Context, _, runID string) (orchestrator.L
 	if h.before != nil {
 		h.before(len(h.reads))
 	}
-	return h.facts[runID], nil
+	return h.facts[runID], h.factsErr
 }
 
 func (h *landHost) LandStanding(context.Context, string) (projectpolicy.LandingPolicy, string, error) {
@@ -693,4 +694,185 @@ func TestSweepLandingDeadlineInAnOutage(t *testing.T) {
 	if len(br.Snapshot()) != 1 {
 		t.Errorf("breakers %+v", br.Snapshot())
 	}
+}
+
+// restart is a new daemon over the same nodes.
+func (h *landHarness) restart() {
+	old := h.tick
+	h.tick = &orchestrator.Tick{Store: old.Store, Runs: old.Runs, Launcher: old.Launcher, Mint: old.Mint, Caps: old.Caps, Now: old.Now,
+		Notifier: old.Notifier, SweepStore: old.SweepStore, Audit: old.Audit, Land: orchestrator.LandSeams{Host: h.host, Policy: old.Land.Policy}}
+}
+
+// unreadSweep fails its reads while down.
+type unreadSweep struct {
+	orchestrator.SweepStore
+	down bool
+}
+
+func (s *unreadSweep) LoadSweep(ctx context.Context) (orchestrator.Sweep, error) {
+	if s.down {
+		return orchestrator.Sweep{}, errors.New("no answer")
+	}
+	return s.SweepStore.LoadSweep(ctx)
+}
+
+// The step is on the state node and its reason only in the health node, so the
+// cycle that writes the one may not write the other.
+func TestLandHostRefusalWhoseReasonIsLost(t *testing.T) {
+	lose := map[string]func(*landHarness){
+		"a crash before the health write": func(h *landHarness) {
+			if _, err := h.tick.Step(context.Background()); err != nil {
+				h.t.Fatal(err)
+			}
+			h.restart()
+		},
+		"the sweep's state unread": func(h *landHarness) {
+			h.restart()
+			store := &unreadSweep{h.tick.SweepStore, true}
+			h.tick.SweepStore = store
+			h.turn(0)
+			store.down = false
+		},
+		"another item's launch ends the cycle": func(h *landHarness) {
+			h.launcher.refuse = errors.New("the platform is broken")
+			if h.cycle(0) == nil {
+				h.t.Fatal("the launch ended no cycle")
+			}
+			h.launcher.refuse = nil
+		},
+	}
+	for name, lost := range lose {
+		for step, set := range map[string]func(*landHarness){
+			orchestrator.LandStepRefused: func(h *landHarness) {
+				h.host.lands, h.host.err = false, fmt.Errorf("%w: a review is required", gitprov.ErrMergeRefused)
+			},
+			orchestrator.LandStepPerson: func(h *landHarness) {
+				h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.Checks = gitprov.LandChecksFail })
+			},
+		} {
+			w, it := readyItem("wi-1", landRunA)
+			items := []orchestrator.WorkItem{w}
+			if name == "another item's launch ends the cycle" {
+				items = append(items, o6Item("wi-new", orchestrator.PhaseQueued, o6Now().Add(-time.Hour)))
+			}
+			h := newLand(t, landState(t, items, []orchestrator.Intent{it}))
+			set(h)
+			lost(h)
+			merges := len(h.host.merges)
+			h.wants(name, "wi-1", orchestrator.PhaseReview, step, merges)
+			// Nothing can be read any more, so only what is stored can ask.
+			h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.ReadErr = errors.New("no answer") })
+			for range 8 {
+				h.turn(5 * time.Minute)
+			}
+			q := h.asks(name+", "+step, "wi-1")
+			told := 0
+			for _, n := range h.sink.got {
+				if n.Subject == q.ID {
+					told++
+				}
+			}
+			if told != 1 {
+				t.Errorf("%s, %s: told %d times", name, step, told)
+			}
+			h.host.facts[landRunA] = landPR(landRunA, 7)
+			h.host.lands, h.host.err = true, nil
+			h.clock.at = h.clock.at.Add(time.Minute)
+			h.answer(q.ID)
+			h.turn(time.Minute)
+			h.wants(name+", answered", "wi-1", orchestrator.PhaseDone, "", len(h.host.merges))
+		}
+	}
+}
+
+// A question from the merge step, answered, says nothing of the refusal after it.
+func TestLandHostRefusalLostAfterAnAnsweredQuestion(t *testing.T) {
+	h := oneReady(t)
+	h.host.lands, h.host.answer = false, gitprov.MergeStarted
+	h.turn(0)
+	h.turn(15 * time.Minute)
+	h.answer(h.asks("unfinished").ID)
+	h.host.answer, h.host.err = "", fmt.Errorf("%w: a review is required", gitprov.ErrMergeRefused)
+	h.clock.at = h.clock.at.Add(10 * time.Minute)
+	if _, err := h.tick.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.restart()
+	h.turn(time.Minute)
+	h.wants("refused", "wi-1", orchestrator.PhaseReview, orchestrator.LandStepRefused, len(h.host.merges))
+	h.asks("refused", "host refused the merge")
+}
+
+// A failed read is no new reason: the question a person has stays the one it is.
+func TestLandHeadMovedThenUnreadKeepsItsQuestion(t *testing.T) {
+	h := oneReady(t)
+	moved := func(f *orchestrator.LandFacts) { f.Read.PR.HeadSHA, f.ReadErr = gateOther, gitprov.ErrHeadMoved }
+	h.host.set(landRunA, moved)
+	h.turn(0)
+	first := h.asks("moved")
+	for i := range 12 {
+		h.host.factsErr = nil
+		if i%2 == 0 {
+			h.host.factsErr = errors.New("no answer")
+		}
+		h.turn(10 * time.Minute)
+		if q := h.asks("read again"); q.ID != first.ID {
+			t.Fatalf("read %d: asked %s after %s", i, q.ID, first.ID)
+		}
+	}
+	// Another landing, or a hold, is no new reason either.
+	h.host.factsErr = nil
+	h.host.facts[landRunA] = landPR(landRunA, 7)
+	h.host.judging = func(n int) {
+		if n%2 == 0 {
+			h.host.stopped = "a hold on the project"
+		}
+	}
+	h.turn(10 * time.Minute)
+	if q := h.asks("held between the gates and the merge"); q.ID != first.ID || len(h.sink.got) != 1 {
+		t.Errorf("asked %s after %s, told %d times", q.ID, first.ID, len(h.sink.got))
+	}
+}
+
+// An answer that changed nothing is answered with the same question, once.
+func TestLandHeadMovedAnsweredWithNothingChanged(t *testing.T) {
+	h := oneReady(t)
+	h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.Checks = gitprov.LandChecksFail })
+	h.turn(0)
+	for n := 1; n <= 3; n++ {
+		for range 5 {
+			h.turn(10 * time.Minute)
+		}
+		q := h.asks("unanswered", "check fails")
+		if len(h.sink.got) != n {
+			t.Fatalf("told %d times after %d answers", len(h.sink.got), n-1)
+		}
+		h.clock.at = h.clock.at.Add(time.Minute)
+		h.answer(q.ID)
+		h.turn(time.Minute)
+	}
+}
+
+func TestLandHeadMovedGuards(t *testing.T) {
+	t.Run("the policy tightened before the merge", func(t *testing.T) {
+		for _, policy := range []projectpolicy.LandingPolicy{projectpolicy.LandingSignedAll, projectpolicy.LandingSignedSensitive} {
+			h := oneReady(t)
+			h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.Paths = []string{"SECURITY.md"} })
+			h.host.before = func(n int) {
+				if n == 2 {
+					h.host.policy = policy
+				}
+			}
+			h.turn(0)
+			h.wants(string(policy), "wi-1", orchestrator.PhaseReview, orchestrator.LandStepPerson, 0)
+		}
+	})
+	t.Run("the task edited after its run", func(t *testing.T) {
+		w, it := readyItem("wi-1", landRunA)
+		w.Brief += " And one thing more."
+		h := newLand(t, landState(t, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}))
+		h.turn(0)
+		h.wants("edited", "wi-1", orchestrator.PhaseReview, orchestrator.LandStepPerson, 0)
+		h.asks("edited", "edited after its run")
+	})
 }

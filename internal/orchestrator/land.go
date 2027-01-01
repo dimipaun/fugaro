@@ -93,6 +93,14 @@ func (c *cycle) noteLanding(w WorkItem, n landNote) {
 	c.landing[sweepKey(c.state.AgentID, w)] = n
 }
 
+// noteWait notes a wait, unless a person was asked already: for them it is no new
+// reason, and it would ask again.
+func (c *cycle) noteWait(w WorkItem, n landNote) {
+	if !handed(landingOf(c.state, w)) {
+		c.noteLanding(w, n)
+	}
+}
+
 // landError is the note an error leaves.
 func (c *cycle) landError(w WorkItem, err error) {
 	n := landNote{reason: brief(err.Error()), held: c.heldBy(w.Repo, err)}
@@ -100,7 +108,7 @@ func (c *cycle) landError(w WorkItem, err error) {
 	if errors.As(err, &a) && a.Reason == reasonRateLimited {
 		n.held, n.asks = "the hourly limit of merges", true
 	}
-	c.noteLanding(w, n)
+	c.noteWait(w, n)
 }
 
 // landsItself reports whether the landing step has the bound node's item, so
@@ -177,9 +185,7 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 	key, mem, at := sweepKey(c.state.AgentID, w), c.tick.Land.memory(), landingOf(c.state, w)
 	if ours {
 		if held := c.landHeld(w); held != "" {
-			if !handed(at) {
-				c.noteLanding(w, landNote{held: held})
-			}
+			c.noteWait(w, landNote{held: held})
 			return nil
 		}
 		if at.Step == LandStepRefused && !c.saidSince(w, at.At) {
@@ -203,9 +209,7 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 		c.landError(w, err)
 		return nil
 	} else if stopped != "" {
-		if !handed(at) {
-			c.noteLanding(w, landNote{held: stopped})
-		}
+		c.noteWait(w, landNote{held: stopped})
 		return nil
 	}
 	for {
@@ -229,7 +233,7 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 			return nil
 		}
 		if stopped != "" {
-			c.noteLanding(w, landNote{held: stopped})
+			c.noteWait(w, landNote{held: stopped})
 			return nil
 		}
 		f.Policy = policy
@@ -260,7 +264,7 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 			return c.mergeLanding(ctx, w, it, f)
 		}
 		if other := c.landingInto(w, f.Read.PR.Base); other != "" {
-			c.noteLanding(w, landNote{reason: "one pull request lands into " + clip(f.Read.PR.Base) + " at a time", held: "the landing of " + other, asks: true})
+			c.noteWait(w, landNote{reason: "one pull request lands into " + clip(f.Read.PR.Base) + " at a time", held: "the landing of " + other, asks: true})
 			return nil
 		}
 		if open, err = c.beginLanding(ctx, w, f); err != nil || !open {
@@ -417,9 +421,7 @@ func (c *cycle) notLanded(ctx context.Context, w WorkItem, it Intent, open bool,
 		case known && f.Read.Checks == gitprov.LandChecksPending && f.Read.ChecksMoving:
 			n.held, n.asks = "its running checks", true
 		}
-		if !handed(at) {
-			c.noteLanding(w, n)
-		}
+		c.noteWait(w, n)
 		if open {
 			return c.endLanding(ctx, w, it, OutcomeCancelled, false, &Landing{}, why)
 		}
@@ -518,6 +520,10 @@ func (c *cycle) landWait(w WorkItem, was map[string]WaitingItem) wait {
 		x.State, x.base, x.deadline = WaitLanding, at.At, d.LandingDeadline()
 	}
 	prev := was[overdueID(c.state.AgentID, w, x.State)]
+	if handed(at) && prev.Since.Before(at.At.Truncate(time.Second)) {
+		// What the sweep kept is an earlier step's, and so is the question it asked.
+		prev, x.fixed = WaitingItem{}, true
+	}
 	// Hosts are read on a cadence, so most cycles know only the last answer.
 	n, read := c.landing[sweepKey(c.state.AgentID, w)]
 	if !read {
@@ -526,11 +532,18 @@ func (c *cycle) landWait(w WorkItem, was map[string]WaitingItem) wait {
 	x.Reason, x.HeldBy, x.asks = n.reason, n.held, n.asks
 	id, why := safetext.Field(w.ID), strings.TrimSuffix(brief(n.reason), ".")
 	switch {
+	case why == "" && at.Step == LandStepRefused:
+		// The step was stored and its reason was not: a cycle may end between them.
+		x.deadline = 0
+		x.ask = id + ": the host refused the merge. Look at the pull request, then answer to try again."
+	case why == "" && at.Step == LandStepPerson:
+		// The next read says why; this asks only if none does before the deadline.
+		x.ask = id + " needs a person to land. Look at its pull request, then answer to try again."
 	case why == "":
 	case handed(at):
 		x.deadline, x.HeldBy, x.asks = 0, "", false
-		if prev.Reason != "" && prev.Reason != brief(n.reason) {
-			// Another reason is another question.
+		if prev.Reason != "" && (prev.Reason != brief(n.reason) || read && c.saidSince(w, prev.Since)) {
+			// Another reason is another question, and so is one an answer did not change.
 			x.base, x.fixed = c.now, true
 		}
 		x.ask = fmt.Sprintf("%s, %s.", id, why)
