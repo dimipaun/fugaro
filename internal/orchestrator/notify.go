@@ -62,6 +62,9 @@ const (
 	// cycle — only a person edits a dependency — so this is the one reading of
 	// a deadlock a person gets.
 	NotifyCycleBlocked Kind = "cycle-blocked"
+	// NotifyRunsSpent is an item blocked because its approval has no run left:
+	// only a person's new approval gives it more.
+	NotifyRunsSpent Kind = "runs-spent"
 	// NotifyRunPaused is a run behind one of the node's intents that
 	// suspended itself because the chain it draws on is exhausted until a
 	// reset further away than the in-job wait (C3, D3184): the pause holds
@@ -84,7 +87,7 @@ const (
 )
 
 // Kinds is the whole vocabulary.
-var Kinds = []Kind{NotifyRunFinished, NotifyDecisionNeeded, NotifyMergedNeedsReview, NotifyCycleBlocked, NotifyRunPaused, NotifyPauseHalted}
+var Kinds = []Kind{NotifyRunFinished, NotifyDecisionNeeded, NotifyMergedNeedsReview, NotifyCycleBlocked, NotifyRunsSpent, NotifyRunPaused, NotifyPauseHalted}
 
 // Notification is one thing a tick says. Subject is the id the event is
 // about — the run's id, or the decision's — and Text is the line a person

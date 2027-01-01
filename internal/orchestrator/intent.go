@@ -291,14 +291,8 @@ func ladderCoveredDigest(s State, w WorkItem, at time.Time) (Digest, bool) {
 // (LadderLaunch): the ladder's executor asks for that one, and what this
 // function reads is what a person's approval plans by itself.
 //
-// The write that records the attempt does not count that way yet, so a retry
-// this plans over a ladder run recorded under the approval is one it refuses
-// (TestRetryOverALadderRunIsRefusedByTheWriteSide, and the gap this task
-// reports): patch.go's commitIntent spends the allowance by every attempt
-// recorded under it, whatever recipe ran it (AttemptsUnder). What the write
-// side owes is this count, and until it holds it the item waits — the direction
-// that starts nothing rather than the one that spends a person's attempt on a
-// run the ladder launched.
+// The task's limit counts wider: every run of any kind takes one (runsLeft),
+// and with none left nothing starts here, whatever the two attempts say.
 //
 // other is what this cycle resolved the item's cross references to (D3208), and
 // nil for a caller that holds no such reading: an item depending on another
@@ -331,7 +325,7 @@ func nextAttempt(s State, other crossPhases, w WorkItem) (Action, bool) {
 		return Action{}, false
 	}
 	under := normalRunsUnder(s, w, *approval)
-	if under >= approval.Attempts {
+	if under >= approval.Attempts || runsLeft(s, w) == 0 {
 		// The allowance is spent. What opens another one is a person, and the
 		// daemon cannot approve anything on their behalf.
 		return Action{}, false

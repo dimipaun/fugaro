@@ -15,6 +15,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -292,7 +293,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		if err != nil {
 			return userErr("an approval is recorded with the name of the person whose credentials sent it, and this run could not read who they belong to: %v", err)
 		}
-		actor.Name = name
+		actor.Name, actor.RunsPerTask = name, publishedRunsPerTask(ctx, lc)
 	}
 	runs, err := endedRuns(ctx, cmd, lc, db, s, p, now)
 	if runs.env != nil {
@@ -382,6 +383,17 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	fmt.Fprintf(w, "wrote %d %s as a %s: orchestrator %s is at rev %d\n",
 		len(p.Ops), plural(len(p.Ops), "op", "ops"), actor.Class, safetext.Field(id), next.Rev)
 	return nil
+}
+
+// publishedRunsPerTask is the limit a new approval stores: the published one and
+// never this checkout's own, which any session may edit. One that cannot be read
+// is unset, and so the default.
+func publishedRunsPerTask(ctx context.Context, lc *localcfg.Config) projectpolicy.RunsPerTask {
+	p, _, err := projectPolicyRead(ctx, lc)
+	if err != nil || p == nil {
+		return 0
+	}
+	return p.RunsPerTask
 }
 
 // stateCommand is the read that prints the node this patch lands on.

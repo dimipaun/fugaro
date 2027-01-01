@@ -211,7 +211,8 @@ func settleClash(ctx context.Context, db CAS, next *State, src, dst State, moved
 		if note == "" {
 			continue
 		}
-		w.Approved, w.SpentApprovalAt, w.SpentApprovalBy, w.Note = nil, nil, "", note
+		w.revoke()
+		w.SpentApprovalAt, w.SpentApprovalBy, w.Note = nil, "", note
 		if w.Phase != PhaseRunning {
 			w.Phase, w.Note = PhaseBlocked, blockNoteMark+note
 		}
@@ -338,6 +339,14 @@ func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []Wor
 			kept = append(kept, w.ID)
 			continue
 		case goesOnUnknown(src, next, w.ID):
+			// Both queues ran it: the count src kept never saw dst's runs.
+			at, _ := ladderCoveredAt(w)
+			for _, it := range next.Intents {
+				if IntentItem(it.ID) == w.ID && it.ApprovalAt.Equal(at) && it.Kind != IntentLand &&
+					!slices.ContainsFunc(src.Intents, func(o Intent) bool { return o.RunID == it.RunID }) {
+					spendRun(&next, &w)
+				}
+			}
 			w.Attempts = max(w.Attempts, appendAttempts(&next, &src, w.ID))
 			next.WorkItems[i] = w
 		case w.Attempts > next.WorkItems[i].Attempts,

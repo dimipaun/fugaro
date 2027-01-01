@@ -223,7 +223,7 @@ func TestIntentKindWaitsForVersion10(t *testing.T) {
 		if name == "bump" {
 			s = bumpState(t, kindNow, 1)
 		}
-		s.SchemaVersion = orchestrator.HeldSchemaVersion
+		s.SchemaVersion, s.WorkItems[0].RunsLeft = orchestrator.HeldSchemaVersion, nil
 		p := &preparing{}
 		next, err := p.starter(t, nil).Start(context.Background(), s, run(s), kindNow)
 		if err != nil || !slices.Equal(p.steps, []string{"commit", "start " + bumpRun}) {
@@ -235,7 +235,7 @@ func TestIntentKindWaitsForVersion10(t *testing.T) {
 		}
 	}
 	s := bumpState(t, kindNow, 1)
-	s.SchemaVersion = orchestrator.HeldSchemaVersion
+	s.SchemaVersion, s.WorkItems[0].RunsLeft = orchestrator.HeldSchemaVersion, nil
 	p := &preparing{}
 	if _, err := p.starter(t, nil).Start(context.Background(), s, besideAction(s, orchestrator.IntentReview), kindNow); err == nil || len(p.steps) != 0 {
 		t.Errorf("a review at version 9: %v, %q", err, p.steps)

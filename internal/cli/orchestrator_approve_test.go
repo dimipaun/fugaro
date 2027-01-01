@@ -14,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -543,4 +544,33 @@ func TestPatchPlanApprovalNamesTheRunningItemItSkips(t *testing.T) {
 		t.Fatalf("err %v, --json %s", err, out)
 	}
 	orchestratorDocMatchesSchema(t, out)
+}
+
+// The limit an approval stores is the published one: neither this checkout's
+// config nor the patch can raise it, and one that cannot be read is the default.
+func TestApproveStoresThePublishedRunsPerTask(t *testing.T) {
+	for name, tc := range map[string]struct {
+		node any
+		want projectpolicy.RunsPerTask
+	}{
+		"published":   {map[string]any{"version": projectpolicy.Version, "orchestrator_runs_per_task": 3}, 3},
+		"unset":       {map[string]any{"version": projectpolicy.Version}, projectpolicy.DefaultRunsPerTask},
+		"unreadable":  {"not a policy", projectpolicy.DefaultRunsPerTask},
+		"unpublished": {nil, projectpolicy.DefaultRunsPerTask},
+	} {
+		f := newOrchestratorFixture(t)
+		asPerson(t)
+		if tc.node != nil {
+			f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+			f.db.Set(projectpolicy.PathShared(), tc.node)
+		}
+		f.appendConfig(t, "orchestrator_runs_per_task: 40\n")
+		seedOrchestratorState(t, f, workItemUpsert("a", "A"))
+		if out, _, err := runOrchestrator(t, "", "orchestrator", "approve", "a"); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		if w := storedOrchestratorState(t, f).WorkItems[0]; w.RunsLeft == nil || *w.RunsLeft != int(tc.want) {
+			t.Errorf("%s: %+v, want %d runs left", name, w, tc.want)
+		}
+	}
 }

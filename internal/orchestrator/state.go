@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/escalation"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -58,10 +59,10 @@ const SchemaVersion = 10
 // field it does not know, and with it every launch of the daemon.
 const HeldSchemaVersion = 9
 
-// ApprovalAttempts is what one approval covers: the attempt the person
-// approved and at most one automatic retry of that same spec (the owner's
-// ruling of 2026-11-04). A second failure needs a new approval, which is why
-// the allowance is spent by the retry's own intent and not by the first.
+// ApprovalAttempts is what a plan starts by itself under one approval: the
+// attempt the person approved and at most one automatic retry of that same spec
+// (the owner's ruling of 2026-11-04). The task's limit is WorkItem.RunsLeft's;
+// an approval that stored none covers these two runs and no more.
 const ApprovalAttempts = 2
 
 // RetentionWindow is the longest window any spawn cap counts over — the
@@ -541,7 +542,10 @@ type WorkItem struct {
 	Landing *Landing `json:"landing,omitempty"`
 	// LastMove is the last move picked for the item.
 	LastMove *LastMove `json:"last_move,omitempty"`
-	// RunsLeft is what is left of the task's limit: 0 is spent, absent unknown.
+	// RunsLeft is what is left of the limit the item's approval stored: 0 is
+	// spent. Absent is an approval from before the limit, or none, or a piece,
+	// whose count is its parent's. It is a field of its own, and not the
+	// approval's attempts, because every other reader takes only two there.
 	RunsLeft *int `json:"runs_left,omitempty"`
 	// SplitFrom is the item this one is a piece of.
 	SplitFrom string `json:"split_from,omitempty"`
@@ -1630,7 +1634,7 @@ func shrinkOne(s *State, now time.Time, unreferenced ...string) (string, bool) {
 // age is no reason to drop it.
 func awaitsRetry(s State, w WorkItem) bool {
 	a := w.Approved
-	if a == nil || w.Phase != PhaseFailed || a.SpecDigest != SpecDigest(w) {
+	if a == nil || w.Phase != PhaseFailed || a.SpecDigest != SpecDigest(w) || runsLeft(s, w) == 0 {
 		return false
 	}
 	n := normalRunsUnder(s, w, *a)
@@ -1927,6 +1931,8 @@ type LaunchItem struct {
 	// beside it, so an item cannot name one plan in its spec and another in its
 	// plan task.
 	PlanTask string
+	// RunsPerTask is Actor.RunsPerTask, for the approval this launch may be.
+	RunsPerTask projectpolicy.RunsPerTask
 	// By names the person whose launch this is: the approval's By and the
 	// session the declaration and the approval are written as (D1225 as amended
 	// 2026-11-29).
@@ -1987,7 +1993,7 @@ func RegisterLaunch(s State, in LaunchItem, now time.Time) (State, string, error
 	if err != nil {
 		return s, "", err
 	}
-	person := Actor{Class: Session, Name: cleanLine(in.By, MaxActorNameRunes), Now: now}
+	person := Actor{Class: Session, Name: cleanLine(in.By, MaxActorNameRunes), Now: now, RunsPerTask: in.RunsPerTask}
 	w, exists := s.Item(id)
 	if !exists || w.Approved == nil {
 		// The declaration is written for a new item, and for one that stands
