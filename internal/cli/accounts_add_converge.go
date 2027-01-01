@@ -359,6 +359,17 @@ func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun,
 		return nil, false, err
 	}
 	defer unlock()
+	names, err := chainSteps(accountsRmChanges())
+	if err != nil {
+		return nil, false, err
+	}
+	if old, err = r.settleAccess(ctx, lc, path, old, names); err != nil {
+		// add and switch have not recorded their steps, and the stop names apply.
+		if _, serr := chainSave(lc, accountsRmChanges(), names); serr != nil {
+			return nil, false, serr
+		}
+		return nil, false, notLive(err)
+	}
 	// installSpec and not installOptions: this door composes the same spec
 	// `fugaro update` does and plans the same jobs, so a config that can no
 	// longer compose the job of a default profile this installation holds must

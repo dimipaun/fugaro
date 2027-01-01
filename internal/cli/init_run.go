@@ -1435,6 +1435,13 @@ func runInit(r *initRun) error {
 		if err := r.pinConfig(cmd.Context()); err != nil {
 			return err
 		}
+		// A list only the bucket changed is taken before a stage applies the old
+		// one. The pin has refused a list changed on both sides.
+		if r.pin != nil && r.pin.projectGen != 0 && !r.pin.projectPulled && !o.planOnly {
+			if old, err = r.settleAccess(cmd.Context(), lc, path, old, []string{initflow.Installation}); err != nil {
+				r.warn("the published access lists were not taken: " + oneLineCLI(err.Error()))
+			}
+		}
 	}
 	spec, err := installOptions(o, lc)
 	if err != nil {

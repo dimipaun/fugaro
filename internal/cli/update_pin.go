@@ -195,7 +195,7 @@ func (r *initRun) pinDoc(ctx context.Context, s *cfgSession, d *cfgDoc, pin *con
 		fillFromPublished(r.lc, d.theirs, d.gen)
 	}
 	if r.agentPub == nil {
-		if _, err := s.planRead(ctx, d, configmerge.Resolution{}, io.Discard); err != nil {
+		if _, err := s.planRead(ctx, r.withoutRosterClash(ctx, s, d), configmerge.Resolution{}, io.Discard); err != nil {
 			var ce *pullConflictError
 			if errors.As(err, &ce) {
 				return userErr("%s", cappedLine(fmt.Sprintf("%s changed here and in the bucket (%s); run fugaro config pull", d.name, conflictKeys(ce.keys))))
@@ -210,6 +210,34 @@ func (r *initRun) pinDoc(ctx context.Context, s *cfgSession, d *cfgDoc, pin *con
 		pin.projectGen, pin.project = d.gen, d.theirs
 	}
 	return nil
+}
+
+// rosterDecides is whether the installation has a roster, which settles
+// rosterKeys later in the same update.
+func rosterDecides(lc *localcfg.Config) bool { return lc.Budget != nil && lc.Budget.RTDBURL != "" }
+
+// withoutRosterClash is d as the pin compares it: where the roster decides, a list
+// of rosterKeys changed on both sides is no conflict, and refusing it would stop
+// every later update, which is the run that settles it.
+func (r *initRun) withoutRosterClash(ctx context.Context, s *cfgSession, d *cfgDoc) *cfgDoc {
+	if d.name != docProject || !rosterDecides(r.lc) {
+		return d
+	}
+	base, known, err := s.base(ctx, d)
+	if err != nil || !known {
+		return d // planRead names the fault, and takes the published side with no base
+	}
+	ours, err := s.workingCopy(d, base)
+	if err != nil {
+		return d
+	}
+	theirs, err := withRosterLists(ours, currentProject(d.theirs), allRosterKeys)
+	if err != nil {
+		return d
+	}
+	compared := *d
+	compared.theirs = theirs
+	return &compared
 }
 
 // readAgentView reads the project document of the default runs bucket for an

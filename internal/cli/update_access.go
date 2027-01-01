@@ -1224,6 +1224,7 @@ func grantKeys(grants []accesslib.Grant) []string {
 // `fugaro login` serves them (signInServes). An installed viewer stays one at any
 // role: an update refuses to remove a person's grant that nobody recorded.
 func (e *initEngine) deriveAccess(ctx context.Context, node accesslib.Node) {
+	e.r.readFromCloud(rosterKeys...) // the roster, not the merge, settles the published lists
 	ranOperators, ranAdmins := e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin)
 	operators, admins := e.carriedMembers()
 	installedViewers := e.installedViewers()

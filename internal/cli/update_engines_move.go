@@ -694,7 +694,7 @@ func (s *enginesMoveStage) mergeRefusal(ctx context.Context, next *localcfg.Conf
 	probe := *s.e.lc
 	dry := func() (projectPublishResult, error) {
 		return publishProjectConfig(withConfigPin(ctx, s.e.r.pin), &probe, projectPublishOptions{
-			DryRun: true, Out: io.Discard, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
+			DryRun: true, Out: io.Discard, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead, RosterUnread: s.e.r.rosterUnread})
 	}
 	// A lost base is judged without the moved engines: where the settings are
 	// otherwise equal, next records the published generation, or the engines
