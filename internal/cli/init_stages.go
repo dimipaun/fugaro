@@ -3056,6 +3056,7 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 			return false, err
 		}
 	}
+	e.r.reachedApply = true
 	if err := e.t.Apply(ctx, infra.PlanFile); err != nil {
 		return false, remote(err)
 	}

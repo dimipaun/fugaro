@@ -35,6 +35,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -1514,19 +1515,31 @@ func servingImages(ctx context.Context, lc *localcfg.Config, service string) (im
 		return nil, deployed, why
 	}
 	if len(revs) == 0 {
-		return nil, true, "the service reports no revision serving traffic, so the release that reads the bundle cannot be shown"
+		return nil, true, "the service reports no revision serving traffic, so its release cannot be shown"
 	}
 	for _, rev := range revs {
+		shown := "the revision of " + serviceInWords(service) + " (" + safetext.Field(revisionShort(rev)) + ")"
 		r, err := svc.Projects.Locations.Services.Revisions.Get(rev).Context(ctx).Do()
 		if err != nil {
-			return nil, true, "the revision that serves this bundle (" + safetext.Field(revisionShort(rev)) + ") could not be read (" + oneLineCLI(err.Error()) + ")"
+			return nil, true, shown + " could not be read (" + oneLineCLI(err.Error()) + ")"
 		}
 		if len(r.Containers) == 0 || r.Containers[0].Image == "" {
-			return nil, true, "the revision that serves this bundle (" + safetext.Field(revisionShort(rev)) + ") names no container image"
+			return nil, true, shown + " names no container image"
 		}
 		images = append(images, taggedAsTemplate(r.Containers[0].Image, s))
 	}
 	return images, true, ""
+}
+
+// serviceInWords is a Cloud Run service of the installation as a message names it.
+func serviceInWords(service string) string {
+	switch service {
+	case tf.MobileServiceName:
+		return "the public service"
+	case infra.IntakeServiceName:
+		return "the secrets intake"
+	}
+	return "the service that serves this bundle"
 }
 
 // servingService is the named service and every revision of it that serves traffic.
@@ -1549,7 +1562,7 @@ func servingService(ctx context.Context, lc *localcfg.Config, service string) (s
 			// instead, and "no service" is not "unknown".
 			return nil, nil, nil, false, ""
 		}
-		return nil, nil, nil, false, "the read of the service that serves this bundle failed (" + oneLineCLI(err.Error()) + ")"
+		return nil, nil, nil, false, "the read of " + serviceInWords(service) + " failed (" + oneLineCLI(err.Error()) + ")"
 	}
 	return svc, s, servingRevisions(s), true, ""
 }

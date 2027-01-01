@@ -58,6 +58,9 @@ type Run struct {
 	FailPolicyOf map[string]int
 	// FailServiceOf makes services get of the services it names answer that status.
 	FailServiceOf map[string]int
+	// StalledServiceOf makes the newest revision of the services it names one that
+	// never became ready, while the revisions before it serve.
+	StalledServiceOf map[string]bool
 	// FailGetOf makes jobs get of the jobs it names answer that HTTP status.
 	// Set it before the fake serves.
 	FailGetOf map[string]int
@@ -801,7 +804,10 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 					traffic = append(traffic, map[string]any{"type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION", "percent": 100 / len(images), "revision": base + strconv.Itoa(i)})
 				}
 			}
-			body["latestReadyRevision"] = base + "0"
+			body["latestReadyRevision"], body["latestCreatedRevision"] = base+"0", base+"0"
+			if f.StalledServiceOf[name] {
+				body["latestCreatedRevision"] = base + "stalled"
+			}
 			body["template"] = map[string]any{"containers": []any{map[string]any{"image": images[0]}}}
 			body["traffic"] = traffic
 		}

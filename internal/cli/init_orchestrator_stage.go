@@ -284,6 +284,9 @@ func unitStepRead(ctx context.Context, e *initEngine, door unitDoor) (service.Un
 		}
 		return service.Unit{}, initflow.Status{}, err
 	}
+	if fix := unitUnmaskFix(u); fix != "" {
+		return u, initflow.Status{State: initflow.Skipped, Detail: "warning: the login unit is masked and was left alone: " + fix}, nil
+	}
 	was, ok, err := unitTextOnDisk(u)
 	if err != nil {
 		return service.Unit{}, initflow.Status{}, err
@@ -478,7 +481,7 @@ func unitStepTodo(e *initEngine, door unitDoor, needsPerson bool, detail string)
 
 // unitStepLoadable is st, or a skip where this login has no service manager:
 // a first unit there would be a file nothing reads. A re-render never comes
-// here, so an installed unit's failure stays one.
+// here: the update door writes it, for the next login to load.
 func unitStepLoadable(ctx context.Context, st initflow.Status) initflow.Status {
 	if st.State != initflow.Todo {
 		return st

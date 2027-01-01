@@ -954,6 +954,9 @@ func doctorOrchestratorUnit(ctx context.Context) doctorCheck {
 	if !ok {
 		return doctorCheck{ID: id, OK: true}
 	}
+	if fix := unitUnmaskFix(u); fix != "" {
+		return doctorCheck{ID: id, ownFix: true, Severity: "warning", Problem: "the login unit is masked, so the daemon does not start", Fix: fix}
+	}
 	if was != u.Text {
 		return doctorCheck{ID: id, Severity: "warning",
 			Problem: "the login unit at " + safetext.Field(u.Path) + " was written from an older template or another binary path, so the daemon it starts is not the one this release would write",

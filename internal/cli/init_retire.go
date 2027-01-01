@@ -608,7 +608,7 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 		// The consent step's own banner says what remains, and here there is
 		// no apply left to do: the delete is all of it (I-C).
 		r.retireClean = true
-		if err := r.retireConsent(ctx, t, rets, spec, retireUndone("nothing was applied and no job was deleted", removed), true, nil, nil); err != nil {
+		if err := r.retireConsent(ctx, t, rets, spec, retireUndone(r.nothingApplied()+" and no job was deleted", removed), true, nil, nil); err != nil {
 			return leftover(err)
 		}
 		r.retireApplied = true
@@ -645,6 +645,7 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	if err := r.retireConsent(ctx, t, rets, spec, retireUndone("the plan was not applied and no job was deleted", removed), true, plan, im.Keys()); err != nil {
 		return leftover(err)
 	}
+	r.reachedApply = true
 	if err := t.Apply(ctx, infra.PlanFile); err != nil {
 		return leftover(remote(err))
 	}

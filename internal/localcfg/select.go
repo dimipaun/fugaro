@@ -97,6 +97,10 @@ type SelectError struct {
 
 func (e *SelectError) Error() string { return e.Msg }
 
+// ProjectFlagHint is the part of a SelectError that a command with no --project
+// takes out.
+const ProjectFlagHint = " (or pass --project <name>)"
+
 // MismatchError is a config found whose gcp_project is not the checkout's. It
 // is not a SelectError: a project is selected, so "none selected" would be
 // false. Config is it, for a reader that only gates on it.
@@ -337,9 +341,9 @@ func (s *selector) run() (Selection, *Config, error) {
 				note += fmt.Sprintf(" (the saved default project %s has no config)", def)
 			}
 		}
-		fix := "run `export FUGARO_PROJECT=<name>` (or pass --project <name>)"
+		fix := "run `export FUGARO_PROJECT=<name>`" + ProjectFlagHint
 		if !s.agentSession() {
-			fix = "run `fugaro project use <name>`, `export FUGARO_PROJECT=<name>` (or pass --project <name>)"
+			fix = "run `fugaro project use <name>`, `export FUGARO_PROJECT=<name>`" + ProjectFlagHint
 		}
 		return Selection{}, nil, &SelectError{Projects: names, Msg: fmt.Sprintf(
 			"several project configs (%s) and nothing selects one%s: %s, or run from a checkout whose fugaro.yaml names its project",

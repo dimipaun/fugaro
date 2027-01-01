@@ -263,7 +263,7 @@ func workspaceLinkPast(link bool) string {
 func workspaceLinkMember(sel localcfg.Selection, lc *localcfg.Config, what string) (workspaceLinkMemberRef, error) {
 	var ref workspaceLinkMemberRef
 	if sel.Path == "" {
-		return ref, noLocalConfigErr(sel.Name)
+		return ref, noLocalConfigErr(sel.Name, lc)
 	}
 	if lc == nil {
 		return ref, userErr("no project config was read: %s needs the selected project's own config", what)
