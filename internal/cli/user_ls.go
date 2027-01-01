@@ -482,7 +482,7 @@ func userLsPrint(w io.Writer, lc *localcfg.Config, node accesslib.Node, doc user
 	if len(people) > 0 {
 		fmt.Fprintln(w, "git accounts:")
 		for _, a := range people {
-			fmt.Fprintf(w, "  %s\n", accountLine(a))
+			fmt.Fprintf(w, "  %s\n", accountLine(a, nil))
 		}
 	}
 	if repo == "" {

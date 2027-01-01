@@ -233,6 +233,7 @@ var exemptListings = map[string]exemptListing{
 	"security paths":           {"a listing: the pattern list in force, and a path's answer against it", true},
 	"settings":                 {"a listing: every setting, what decides it and its default, table or document", true},
 	"settings get":             {"a listing: one setting, what decides it and its default, table or document", true},
+	"user accounts":            {"a listing: each git host's accounts and who each is linked to, table or document", true},
 	"user ls":                  {"a listing: the installation's grants, and the role held in a repository, table or document", true},
 	"workspace login":          {"a listing: the sign-in this project's pin asks for, which is one answer", true},
 	"workspace domains ls":     {"a listing: the domains the workspace admits people from, printed whole", false},

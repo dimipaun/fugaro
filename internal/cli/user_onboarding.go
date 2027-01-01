@@ -146,7 +146,7 @@ func signInOnboarding(cmd *cobra.Command, o cloudOptions, lc *localcfg.Config, a
 	notes := cmd.ErrOrStderr()
 	// A viewer launches nothing, so no token of theirs is used.
 	token := role == accesslib.RoleOperator && tokenStep(cmd.Context(), notes, lc)
-	made, admits, err := makeInvite(cmd, invite, address)
+	made, admits, err := makeInvite(cmd, invite, address, nil)
 	if err != nil {
 		return err
 	}

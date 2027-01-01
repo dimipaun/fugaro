@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/computersession"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -534,5 +536,150 @@ func TestInviteCancelSaysWhatAPartialFailureLeft(t *testing.T) {
 	_, _, err = inviteRun(t, "cancel", inviteNew)
 	if err == nil || !strings.HasSuffix(err.Error(), userMobileRevokeAgain) || strings.Contains(err.Error(), "removes them") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// inviteAccounts is what the service lists for the pairing fixture's repository.
+func inviteAccounts(t *testing.T) *[]string {
+	t.Helper()
+	stubSelfCommand(t)
+	return standAccounts(t, map[string]creds.PersonCheckAnswer{pickApp: {Accounts: pickPeople}})
+}
+
+func TestInviteLinks(t *testing.T) {
+	f := inviteRig(t)
+	inviteAccounts(t)
+	out := inviteMust(t, inviteNew, "--role", "operator", "--github", "Bob")
+	inviteLinkIn(t, out)
+	if want := "\nuser:" + inviteNew + ": github 1002 (bob, Sam Lee)\nLinked.\n"; !strings.HasSuffix(out, want) {
+		t.Errorf("printed:\n%swant at its end:\n%s", out, want)
+	}
+	wantLinked(t, f.db, accesslib.Account{User: "user:" + inviteNew, GitHub: "1002"})
+
+	t.Run("as JSON", func(t *testing.T) {
+		f := inviteRig(t)
+		inviteAccounts(t)
+		out, errOut, err := inviteRun(t, inviteNew, "--role", "viewer", "--github", "1001", "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc inviteDocument
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatalf("stdout is not one document: %v\n%s", err, out)
+		}
+		want := []accesslib.Account{{User: "user:" + inviteNew, GitHub: "1001"}}
+		if !slices.Equal(doc.GitAccounts, want) || doc.Link == "" || !strings.Contains(errOut, "github 1001\nLinked. It counts once") {
+			t.Errorf("the document is %s\nstderr:\n%s", out, errOut)
+		}
+		wantLinked(t, f.db, want...)
+	})
+
+	// Two accounts fit, one is another person's, and the map cannot be read:
+	// each is refused before the first write.
+	for name, tc := range map[string]struct {
+		args []string
+		rows any
+		want string
+	}{
+		"an ambiguous name":   {args: []string{"--github", "sam lee"}, want: "2 github accounts are called sam lee"},
+		"another person's":    {args: []string{"--github", "bob"}, rows: []accesslib.Account{{User: "user:" + pairLauncher, GitHub: "1002"}}, want: "1002 is already linked to user:" + pairLauncher},
+		"an unreadable map":   {args: []string{"--github", "1001"}, rows: []any{map[string]any{"user": "nobody"}}, want: accesslib.PathAccounts},
+		"an empty account":    {args: []string{"--github", ""}, want: "--github is empty"},
+		"--ask, no terminal":  {args: []string{"--ask"}, want: "--ask needs a person at a terminal"},
+		"--ask beside --json": {args: []string{"--ask", "--json"}, want: "--ask needs a person at a terminal"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := inviteRig(t)
+			inviteAccounts(t)
+			if tc.rows != nil {
+				f.db.Set(accesslib.PathAccounts, map[string]any{"accounts": tc.rows})
+			}
+			before := len(userNodeLines(t, f.db))
+			out, _, err := inviteRun(t, append([]string{inviteNew, "--role", "viewer"}, tc.args...)...)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if len(userNodeLines(t, f.db)) != before || f.db.Value(mobilesession.InviteRoot) != nil || out != "" {
+				t.Errorf("a refused invitation wrote or printed something:\n%s", out)
+			}
+		})
+	}
+
+	t.Run("picked at a terminal", func(t *testing.T) {
+		f := inviteRig(t)
+		inviteAccounts(t)
+		noAgentSession(t)
+		terminal(t, true)
+		cmd := newInviteCmd()
+		cmd.SetIn(strings.NewReader("1\n"))
+		out, errOut, err := userCommandOn(t, cmd, inviteNew, "--role", "viewer", "--ask")
+		if err != nil {
+			t.Fatalf("%v\n%s%s", err, out, errOut)
+		}
+		inviteLinkIn(t, out)
+		wantLinked(t, f.db, accesslib.Account{User: "user:" + inviteNew, GitHub: "1001"})
+	})
+}
+
+func TestInviteWithoutAnAccount(t *testing.T) {
+	const not = "Not linked to a git account: fugaro user accounts\n"
+	f := inviteRig(t)
+	asked := inviteAccounts(t)
+	if out := inviteMust(t, inviteNew, "--role", "viewer"); !strings.HasSuffix(out, not) {
+		t.Errorf("printed:\n%s", out)
+	}
+	out, errOut, err := inviteRun(t, inviteNew, "--json")
+	if err != nil || !strings.Contains(out, `"git_accounts":[]`) || !strings.HasSuffix(errOut, not) {
+		t.Errorf("%v\n%s%s", err, out, errOut)
+	}
+	// Linked before, under another case.
+	setLinked(f.db, accesslib.Account{User: "user:Person-3@example.com", GitHub: "1001"})
+	if out := inviteMust(t, inviteNew); strings.Contains(out, "Not linked") {
+		t.Errorf("printed:\n%s", out)
+	}
+	if len(*asked) != 0 {
+		t.Errorf("the service was asked about %v", *asked)
+	}
+	// A map that cannot be read stops nobody who names no account.
+	f.db.Set(accesslib.PathAccounts, map[string]any{"accounts": []any{map[string]any{"user": "nobody"}}})
+	out, _, err = inviteRun(t, inviteNew, "--json")
+	if err != nil || strings.Contains(out, "git_accounts") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	inviteLinkIn(t, out)
+}
+
+// The link is shown only once, so a failed link to an account does not cost it.
+func TestInviteShowsItsLinkWhenLinkingFails(t *testing.T) {
+	for _, asJSON := range []bool{false, true} {
+		f := inviteRig(t)
+		inviteAccounts(t)
+		f.db.Deny(accesslib.PathAccounts)
+		args := []string{inviteNew, "--role", "viewer", "--github", "bob", "--project", "aurora"}
+		if asJSON {
+			args = append(args, "--json")
+		}
+		out, errOut, err := inviteRun(t, args...)
+		want := "invited, but not linked to a git account: run fugaro user link user:" + inviteNew + " --github 1002 --project aurora"
+		if err == nil || ExitCode(err) != ExitUserError || err.Error() != want {
+			t.Errorf("JSON %v: err = %v, want %q", asJSON, err, want)
+		}
+		if !strings.Contains(errOut, "no link was changed") || strings.Contains(out, "git_accounts") {
+			t.Errorf("JSON %v:\n%s%s", asJSON, out, errOut)
+		}
+		if link := inviteLinkIn(t, out); f.inviteSlot(t, inviteNew)["nonce_hash"] != mobilesession.InviteNonceHash(link.Nonce) {
+			t.Error("the link printed is not the one that was written")
+		}
+		wantLinked(t, f.db)
+	}
+}
+
+func TestInviteAgentLineRepeatsTheAccount(t *testing.T) {
+	inviteRig(t)
+	t.Setenv("CLAUDECODE", "1")
+	cmd := newInviteCmd()
+	_, _, err := userCommandOn(t, cmd, inviteNew, "--role", "viewer", "--github", "Sam Lee", "--repo", "acme/app", "--ask")
+	if want := "invite " + inviteNew + " --role viewer --github 'Sam Lee' --repo acme/app --ask. "; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %q in it", err, want)
 	}
 }

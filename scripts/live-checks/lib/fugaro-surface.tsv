@@ -299,6 +299,7 @@ cmd	troubleshoot
 cmd	update
 cmd	update-skills
 cmd	user
+cmd	user accounts
 cmd	user add
 cmd	user grant
 cmd	user link
@@ -920,13 +921,17 @@ flag	image survey	value		--config
 flag	image survey	value		--gcp-project
 flag	image survey	value		--project
 flag	image survey	value		--region
+flag	invite	bool		--ask
 flag	invite	bool		--json
 flag	invite	bool	-h	--help
 flag	invite	bool	-v	--verbose
+flag	invite	value		--bitbucket
 flag	invite	value		--config
 flag	invite	value		--gcp-project
+flag	invite	value		--github
 flag	invite	value		--project
 flag	invite	value		--region
+flag	invite	value		--repo
 flag	invite	value		--role
 flag	invite cancel	bool	-h	--help
 flag	invite cancel	value		--config
@@ -1998,6 +2003,13 @@ flag	update-skills	bool	-h	--help
 flag	update-skills	value		--dir
 flag	user	bool	-h	--help
 flag	user	bool	-v	--verbose
+flag	user accounts	bool		--json
+flag	user accounts	bool	-h	--help
+flag	user accounts	value		--config
+flag	user accounts	value		--gcp-project
+flag	user accounts	value		--project
+flag	user accounts	value		--region
+flag	user accounts	value		--repo
 flag	user add	bool	-h	--help
 flag	user add	value		--config
 flag	user add	value		--gcp-project
@@ -2011,6 +2023,7 @@ flag	user grant	value		--project
 flag	user grant	value		--region
 flag	user grant	value		--role
 flag	user grant	value		--scope
+flag	user link	bool		--ask
 flag	user link	bool	-h	--help
 flag	user link	value		--bitbucket
 flag	user link	value		--config
@@ -2018,6 +2031,7 @@ flag	user link	value		--gcp-project
 flag	user link	value		--github
 flag	user link	value		--project
 flag	user link	value		--region
+flag	user link	value		--repo
 flag	user ls	bool		--json
 flag	user ls	bool		--me
 flag	user ls	bool	-h	--help

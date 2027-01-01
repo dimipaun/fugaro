@@ -721,6 +721,8 @@ const CLI_COMMANDS: readonly CliCommand[] = [
   { command: 'user offboard', kind: 'mutating', where: 'internal/cli/offboard.go:106' },
   { command: 'user link', kind: 'mutating', where: 'internal/cli/user_link.go' },
   { command: 'user unlink', kind: 'mutating', where: 'internal/cli/user_link.go' },
+  // A read of the git hosts' accounts, for the person who links one.
+  { command: 'user accounts', kind: 'unused', where: 'internal/cli/user_accounts.go' },
   // **The console's one write** (design §5.1 rule 11, D22). `run` was the
   // first writer in this list and the one no argv could drive; since V2.5.1a it
   // is a command the allow-list admits, in exactly one argv, so it is `allowed`

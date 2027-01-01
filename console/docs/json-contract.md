@@ -4308,7 +4308,8 @@ listing everybody. It is also the one form that reads no roster: with `--me` the
 command refuses rather than fall back to the IAM lists a legacy member would come
 from. The roster's document has since gained `git_accounts`, an array of
 `{user, github, bitbucket}` that is never null: the people linked to a git account
-(`fugaro user link`), with `""` for a host they have none on.
+(`fugaro user link`), with `""` for a host they have none on. `user accounts` has a document of its own,
+which the console does not read.
 
 | Field | Type | omitempty | Note |
 |---|---|---|---|
