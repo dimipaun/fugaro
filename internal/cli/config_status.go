@@ -639,7 +639,7 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 		theirs = guardMovedKeys(ctx, s.b, baseGen, base, ours, theirs, s.warnLine)
 	}
 	if d.name == docProject && resolve.All == configmerge.SideOurs {
-		if mine, err = withPublishedAccess(base, mine, theirs, resolve, out); err != nil {
+		if mine, err = withPublishedAccess(base, mine, theirs, resolve, false, out); err != nil {
 			return nil, userErr("nothing was pulled: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 		}
 	}
@@ -670,7 +670,8 @@ var accessKeys = [][]string{
 // --ours would give a removed person access again at the next publish. A list the
 // base held and the published config lacks was deleted, as every release publishes
 // these keys; with no base that is not known, so this machine's list stays.
-func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer) ([]byte, error) {
+// noMerge takes a list only the bucket changed too, which a merge does by itself.
+func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resolution, noMerge bool, out io.Writer) ([]byte, error) {
 	var docs [3]yaml.Node
 	for i, data := range [][]byte{base, ours, theirs} {
 		if err := yaml.Unmarshal(data, &docs[i]); err != nil {
@@ -695,7 +696,7 @@ func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resoluti
 		// would keep a list this machine never touched.
 		untouched := configmerge.NodeEqual(o, b) &&
 			(len(path) == 1 || at(2, path[:1]) != nil || configmerge.NodeEqual(at(1, path[:1]), at(0, path[:1])))
-		if resolve.Keys[key] == configmerge.SideOurs || configmerge.NodeEqual(o, t) || untouched || configmerge.NodeEqual(t, b) {
+		if resolve.Keys[key] == configmerge.SideOurs || configmerge.NodeEqual(o, t) || untouched && !noMerge || configmerge.NodeEqual(t, b) {
 			continue
 		}
 		parent, last := docs[1].Content[0], path[len(path)-1]
