@@ -86,7 +86,7 @@ func importedUnapproved(next orchestrator.State, p orchestrator.Patch) int {
 			continue
 		}
 		seen[op.WorkItem.ID] = true
-		if w, ok := next.Item(op.WorkItem.ID); ok && w.Approved == nil {
+		if w, ok := next.Item(op.WorkItem.ID); ok && w.Approved == nil && !next.IsSplit(w) {
 			n++
 		}
 	}
@@ -124,7 +124,7 @@ type orchestratorPlanImportDoc struct {
 	Rev     int64                     `json:"rev"`
 	Ops     int                       `json:"ops"`
 	Items   []orchestratorPlanItemDoc `json:"items"`
-	// FootprintsDropped is a graph whose file lists the node had no room for.
+	// FootprintsDropped is a graph none of whose file lists the node holds.
 	FootprintsDropped bool `json:"footprints_dropped,omitempty"`
 }
 
@@ -296,7 +296,7 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 			len(p.Ops), plural(len(p.Ops), "op", "ops"), safetext.Field(name), safetext.Field(id), next.Rev)
 	}
 	if dropped {
-		fmt.Fprintln(w, "the tasks' file lists were left out, for want of room: no task of this plan can be split. A smaller plan keeps them.")
+		fmt.Fprintf(w, "the tasks' file lists were left out (%s), so no task of this plan can be split\n", footprintsDroppedWhy(in))
 	}
 	if unapproved > 0 {
 		fmt.Fprintf(w, "%d of the plan's %d %s unapproved: %s lists them\n",
@@ -311,6 +311,16 @@ func footprintsDropped(s orchestrator.State, in orchestrator.PlanImportInput, id
 	return s.SchemaVersion >= 10 &&
 		slices.ContainsFunc(in.Nodes, func(n orchestrator.PlanImportNode) bool { return len(n.Footprint) > 0 }) &&
 		!slices.ContainsFunc(ids, func(id string) bool { w, _ := s.Item(id); return len(w.Footprint) > 0 })
+}
+
+// footprintsDroppedWhy is why: room or a start, unless no item could hold any of the lists.
+func footprintsDroppedWhy(in orchestrator.PlanImportInput) string {
+	if slices.ContainsFunc(in.Nodes, func(n orchestrator.PlanImportNode) bool {
+		return len(n.Footprint) > 0 && orchestrator.FootprintFits(n.Footprint)
+	}) {
+		return "no room for them, or the tasks had started"
+	}
+	return "no item can hold them: too many paths, or an odd one"
 }
 
 // planImportItems reads the plan's items back out of the node the import left,
@@ -329,7 +339,7 @@ func planImportItems(s orchestrator.State, ids []string) ([]orchestratorPlanItem
 		if !ok {
 			continue
 		}
-		if w.Approved == nil {
+		if w.Approved == nil && !s.IsSplit(w) {
 			unapproved++
 		}
 		items = append(items, orchestratorPlanItemDoc{ID: id, Digest: string(orchestrator.SpecDigest(w))})

@@ -664,3 +664,22 @@ func TestDaemonKeepsAReviewItemAnotherOrchestratorDependsOn(t *testing.T) {
 		}
 	}
 }
+
+// Over the cap a landing that was called off still ends its attempt, and no
+// other landing step grows the node.
+func TestACalledOffLandingEndsOverTheCap(t *testing.T) {
+	now := o6Now()
+	s, _ := reviewOnlyState(t, now, 60)
+	s.SchemaVersion = 10
+	w := s.WorkItems[0]
+	it := &s.Intents[0]
+	it.Kind, it.Outcome, it.PR, it.Base, it.TaskDigest = orchestrator.IntentLand, "", 1, "main", ""
+	for step, lands := range map[string]bool{orchestrator.LandStepCalledOff: true, orchestrator.LandStepMerge: false} {
+		op := intentOutcomeOp(it.ID, orchestrator.OutcomeFailed)
+		op.WorkItem.Landing = &orchestrator.Landing{Step: step, At: now}
+		_, err := applyAs(t, s, orchestrator.Daemon, "d", now, op)
+		if lands != (err == nil) || !lands && !errors.Is(err, orchestrator.ErrTooLarge) {
+			t.Errorf("%s of %s: %v", step, w.ID, err)
+		}
+	}
+}

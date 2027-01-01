@@ -172,6 +172,8 @@ type orchestratorStateItem struct {
 	// Approved is whether an approval stands: a failed item that has one may be
 	// started again.
 	Approved bool `json:"approved,omitempty"`
+	// Split is a task whose pieces run under the approval it had: it waits for none.
+	Split bool `json:"split,omitempty"`
 	// Held is the pause standing on the item: the brief says so in the item's
 	// line, and this is the same fact for a consumer that reads the items and
 	// not the prose. Absent for an item no one has paused.
@@ -230,7 +232,7 @@ func orchestratorStateItems(s orchestrator.State, waits map[string]string) []orc
 		items = append(items, orchestratorStateItem{
 			ID: w.ID, Phase: string(w.Phase), RunID: w.RunID, Attempts: w.Attempts, Repo: w.Repo, Spec: w.Spec,
 			Digest: string(orchestrator.SpecDigest(w)), Note: w.Note,
-			Approved: w.Approved != nil, Held: s.Holds(w.ID), Context: w.Context, Pins: pins,
+			Approved: w.Approved != nil, Split: s.IsSplit(w), Held: s.Holds(w.ID), Context: w.Context, Pins: pins,
 			BlockedBy: orchestratorBlockedBy(s, w), LastMove: w.LastMove, Waits: waits[w.ID],
 		})
 	}
@@ -350,10 +352,11 @@ func printOrchestratorItem(cmd *cobra.Command, o *orchestratorStateOptions, t *o
 	if err != nil {
 		return err
 	}
+	split := s.IsSplit(w)
 	s.WorkItems = []orchestrator.WorkItem{w}
 	waits := orchestratorWaits(ctx, t, s)
 	out, items := cmd.OutOrStdout(), orchestratorStateItems(s, waits)
-	items[0].Brief = brief
+	items[0].Brief, items[0].Split = brief, split
 	if o.json {
 		return writeJSON(out, orchestratorStateDoc{
 			Version: orchestratorOutputVersion, Kind: "state", ID: t.id, Source: "node",
@@ -363,6 +366,8 @@ func printOrchestratorItem(cmd *cobra.Command, o *orchestratorStateOptions, t *o
 	approved := "not approved"
 	if w.Approved != nil {
 		approved = "approved"
+	} else if items[0].Split {
+		approved = "split into pieces"
 	}
 	fmt.Fprintf(out, "%s: %s\n%s, %s, %s\ndigest %s\n\n%s\n", safetext.Field(w.ID), safetext.OneLine(w.Title),
 		safetext.Field(w.Repo), w.Phase, approved, items[0].Digest, orchestrator.Fenced(brief, len(brief)))

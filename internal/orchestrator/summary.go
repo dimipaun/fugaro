@@ -211,6 +211,8 @@ func (br Brief) String() string {
 		case w.Approved != nil:
 			fmt.Fprintf(&b, "    approved by %s at %s, attempt %d of %d\n",
 				safe(w.Approved.By), w.Approved.At.Format(time.RFC3339), w.Attempts, w.Approved.Attempts)
+		case s.IsSplit(w):
+			b.WriteString("    split: its pieces run under its approval, and approving it again stops them\n")
 		case w.SpentApprovalAt != nil:
 			fmt.Fprintf(&b, "    its approval was spent at %s, so the next attempt needs a new one\n",
 				w.SpentApprovalAt.Format(time.RFC3339))

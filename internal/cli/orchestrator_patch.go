@@ -192,6 +192,13 @@ func (o cloudOptions) spentErr(err error, s orchestrator.State, p orchestrator.P
 	if !errors.As(err, &spent) {
 		return nil
 	}
+	if _, filed := s.Item(spent.ID); !filed {
+		ran := spent.ID
+		if spent.Twin != "" {
+			ran = spent.Twin
+		}
+		return userErr("nothing was written: %s has run this task, so file it without its approval; then the owner approves it", safetext.Field(ran))
+	}
 	ids := needOwner(s, p)
 	if len(ids) == 0 {
 		// The document itself filed the item again.
