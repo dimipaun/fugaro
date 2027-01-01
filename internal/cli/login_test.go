@@ -836,9 +836,25 @@ func TestLeaveAgainClearsWhatAStoppedLeaveLeft(t *testing.T) {
 	if err := errors.Join(os.RemoveAll(w.configPath()), os.RemoveAll(localcfg.LocalHalfPath(w.configPath()))); err != nil {
 		t.Fatal(err)
 	}
-	if out, _, err := execute(t, "project", "leave", "belong"); err != nil || out != "belong is not joined here\n" {
-		t.Fatalf("%v\n%s", err, out)
+	again := func() {
+		t.Helper()
+		if out, _, err := execute(t, "project", "leave", "belong"); err != nil || out != "belong is not joined here\n" {
+			t.Fatalf("%v\n%s", err, out)
+		}
 	}
+	// A config that does not load may be any project's, so every record stays.
+	broken := writeProject(t, "cirrus", "proj-9999")
+	if err := os.WriteFile(broken, []byte("version: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again()
+	if on, err := localcfg.LoginWritten(os.Getenv, "fugaro-belong"); err != nil || !on {
+		t.Errorf("beside a broken config the record went: %v, %v", on, err)
+	}
+	if err := os.Remove(broken); err != nil {
+		t.Fatal(err)
+	}
+	again()
 	for gcp, want := range map[string]bool{"fugaro-belong": false, "proj-5678": true} {
 		if on, err := localcfg.LoginWritten(os.Getenv, gcp); err != nil || on != want {
 			t.Errorf("%s recorded: %v, %v, want %v", gcp, on, err, want)
@@ -856,7 +872,7 @@ func TestLeaveWithAnUnreadableKeychain(t *testing.T) {
 	}
 	w.store.Backend = keychain.ErrBackend
 	out, errOut, err := execute(t, "project", "leave", "belong")
-	if err != nil || !strings.HasPrefix(out, "left belong") || !strings.Contains(errOut, "belong's sign-in could not be cleared from the keychain: ") {
+	if err != nil || !strings.HasPrefix(out, "left belong") || !strings.Contains(errOut, "belong's sign-in could not be cleared from the keychain: ") || !strings.Contains(errOut, "delete its item fugaro-fugaro-belong-session\n") {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
 	if _, err := os.Stat(w.configPath()); !os.IsNotExist(err) {

@@ -529,7 +529,7 @@ func TestUpdateRerenderWithNoUserSessionWarns(t *testing.T) {
 	unitFileAt(t, strings.Replace(currentUnit(t).Text, "orchestrator", "orchestrator ", 1), time.Now())
 	m.unit.absent, m.unit.reloadErr = "this login has no desktop session", errors.New("no bus")
 	out, errOut, err := execute(t, "update")
-	if all := out + errOut; err != nil || !strings.Contains(all, "written but not loaded: this login has no desktop session; it loads at your next login") || strings.Contains(all, "reloaded") {
+	if all := out + errOut; err != nil || !strings.Contains(all, "written but not loaded: this login has no desktop session; log in there, or run `") || strings.Contains(all, "reloaded") {
 		t.Errorf("err = %v:\n%s", err, all)
 	}
 	m.wantUnit(t, currentUnit(t).Text, loads)
@@ -546,6 +546,9 @@ func TestUpdateLeavesAMaskedUnitAlone(t *testing.T) {
 	out, errOut, err := execute(t, "update")
 	if err != nil || !strings.Contains(out+errOut, "the login unit is masked") {
 		t.Errorf("err = %v:\n%s%s", err, out, errOut)
+	}
+	if c := doctorOrchestratorUnit(t.Context()); c.OK || !strings.Contains(c.Fix, "systemctl --user unmask") {
+		t.Errorf("doctor: %+v", c)
 	}
 	if to, err := os.Readlink(path); err != nil || to != os.DevNull || len(m.unit.reloads) != loads {
 		t.Errorf("the mask is %q (%v), %d loads, want %d", to, err, len(m.unit.reloads), loads)

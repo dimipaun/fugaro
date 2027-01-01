@@ -141,7 +141,7 @@ func (s *updateUnitStage) Apply(ctx context.Context, _ initflow.Env) (initflow.O
 		if err := writeUnit(u); err != nil {
 			return initflow.Outcome{}, err
 		}
-		s.e.r.warn("the login unit was written but not loaded: " + absent + "; it loads at your next login")
+		s.e.r.warn("the login unit was written but not loaded: " + absent + "; log in there, or run `" + selfCommand() + " orchestrator install` once it can load")
 	} else if load {
 		// The unit's file only. No name: `fugaro update` writes the project's own
 		// orchestrator's unit and never touches a named one's (D3206).

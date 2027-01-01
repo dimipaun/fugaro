@@ -74,6 +74,9 @@ func kindDoor(service string) string {
 	return "door-" + hex.EncodeToString(sum[:8])
 }
 
+// SessionItem is the keychain item that holds a GCP project's session.
+func SessionItem(gcpProject string) string { return "fugaro-" + gcpProject + "-" + kindSession }
+
 func itemFor(gcpProject, kind string) (keychain.Item, error) {
 	if gcpProject == "" {
 		return keychain.Item{}, errors.New("no GCP project to look a session up by")

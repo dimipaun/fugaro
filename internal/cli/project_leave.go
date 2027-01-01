@@ -109,6 +109,7 @@ func leaveSession(ctx context.Context, cmd *cobra.Command, name, gcp string) err
 	had, told, err := personsession.Logout(ctx, gcp)
 	if errors.Is(err, keychain.ErrBackend) {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s's sign-in could not be cleared from the keychain: %s\n", name, oneLine(err.Error()))
+		fmt.Fprintf(cmd.ErrOrStderr(), "the session may remain: to end it, unlock the keychain and delete its item %s\n", personsession.SessionItem(gcp))
 		return nil
 	}
 	if err != nil {

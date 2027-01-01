@@ -330,6 +330,42 @@ func TestAForeignFirebaseStateIsMovedAside(t *testing.T) {
 	}
 }
 
+// TestALeftoverFirebaseLockStopsNoUpdate: a lock with no state behind it is neither a
+// database to adopt nor a root terraform could create in.
+func TestALeftoverFirebaseLockStopsNoUpdate(t *testing.T) {
+	r := alwaysRig(t)
+	mayCreate(t, r)
+	noDatabaseYet(t, r)
+	fakeTerminal(t)
+	const lock = infra.StatePrefixFirebase + "/default.tflock"
+	r.gcs.Put(initStateBucket, lock, []byte("{}"))
+	r.script["plan@firebase"] = map[string]any{"exit": 1, "stderr": "Error acquiring the state lock"}
+	r.save(t)
+
+	out, err := updateRun(t, r.initRig, "update")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"its Terraform state is locked", "only if no other update is running, a project owner runs this", "`gcloud storage rm gs://" + initStateBucket + "/" + lock + "`"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the run does not say %q:\n%s", want, out)
+		}
+	}
+	if plans := tfRan(t, r.initRig, "firebase", "plan"); len(plans) != 0 {
+		t.Errorf("the run planned the locked root: %v", plans)
+	}
+	for _, stage := range []string{initflow.Images, initflow.Installation2} {
+		if stepLineOf(reportLines(out), stage) == "" {
+			t.Errorf("the run stopped at the Firebase stage: no %s line in\n%s", stage, out)
+		}
+	}
+	// A state beside the lock counts, and is adopted.
+	r.firebaseState(t)
+	if out, err := updateRun(t, r.initRig, "update"); err != nil || !strings.Contains(out, "is the one this installation already has") {
+		t.Errorf("with a state: %v\n%s", err, out)
+	}
+}
+
 // TestAnUpdateThatCannotCreateTheDatabaseSaysWhoMust is R2's other arm: the
 // credential may not make the project's IAM changes, or the project has no
 // billing to hold a database at all. The stage changes nothing, says in one

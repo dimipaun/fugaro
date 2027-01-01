@@ -22,7 +22,8 @@ counted like any other (D2702).
 
 It also starts a unit you stopped or disabled. On Linux it leaves a masked one
 alone and says so. With no desktop login on a Mac, or no systemd user session,
-a re-rendered unit loads at your next login.
+a re-rendered unit loads at your next login, or with
+`fugaro orchestrator install` once there is one.
 
 A teammate needs no local config: `fugaro project join <gcp-project>` installs
 the unit for an operator or an admin, and the daemon serves every joined project

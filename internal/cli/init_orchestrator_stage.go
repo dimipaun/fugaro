@@ -284,8 +284,8 @@ func unitStepRead(ctx context.Context, e *initEngine, door unitDoor) (service.Un
 		}
 		return service.Unit{}, initflow.Status{}, err
 	}
-	if why := unitMaskedDetail(u); why != "" {
-		return u, initflow.Status{State: initflow.Skipped, Detail: why}, nil
+	if fix := unitUnmaskFix(u); fix != "" {
+		return u, initflow.Status{State: initflow.Skipped, Detail: "warning: the login unit is masked and was left alone: " + fix}, nil
 	}
 	was, ok, err := unitTextOnDisk(u)
 	if err != nil {

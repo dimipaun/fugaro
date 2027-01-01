@@ -218,6 +218,21 @@ func StateExists(ctx context.Context, c *Clients, stateBucket, statePrefix strin
 	return found, nil
 }
 
+// StateLock is the lock object on the root's state, "" for none: a command holds it,
+// or one that died left it, and terraform refuses to plan that root meanwhile.
+// Read-only.
+func StateLock(ctx context.Context, c *Clients, stateBucket, statePrefix string) (string, error) {
+	name := statePrefix + "/default.tflock"
+	_, err := c.Storage.Objects.Get(stateBucket, name).Context(ctx).Do()
+	switch {
+	case notFound(err):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("reading gs://%s/%s: %w", stateBucket, name, err)
+	}
+	return name, nil
+}
+
 // RepoStateObjects are the repository's state objects in the state
 // bucket (its *.tfstate objects under RepoStatePrefix; a lock is not
 // state), sorted.
