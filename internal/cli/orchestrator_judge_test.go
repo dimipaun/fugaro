@@ -223,6 +223,12 @@ func TestJudgeForgedAnswerRefusedByItsSignature(t *testing.T) {
 	if run, err := f.j.JudgeRun(context.Background(), ask); err != nil || run.Head != f.head {
 		t.Errorf("the run is about %+v, %v", run, err)
 	}
+	// Its brief names a head by the daemon's task alone.
+	other := ask
+	other.TaskDigest = orchestrator.Digest(task.Digest([]byte("x")))
+	if run, err := f.j.JudgeRun(context.Background(), other); err != nil || run.Head != "" {
+		t.Errorf("a task that was changed names a head: %+v, %v", run, err)
+	}
 	for name, change := range map[string]func(*orchestrator.ReviewAsk){
 		"another head":         func(a *orchestrator.ReviewAsk) { a.HeadSHA = strings.Repeat("b", 40) },
 		"another task":         func(a *orchestrator.ReviewAsk) { a.TaskDigest = orchestrator.Digest(task.Digest([]byte("x"))) },
@@ -285,6 +291,73 @@ func TestJudgeOldImageWaitsByItsRecord(t *testing.T) {
 	}
 }
 
+// stalledAsk asks about the fixture's item and its runs, whose intent names no pull request.
+func (f *landFixture) stalledAsk(t *testing.T, runs ...string) orchestrator.StalledAsk {
+	t.Helper()
+	_, digest, err := runstore.Open(f.d.env.bucket.Bucket, appSlug, runs[0]).ReadTaskDigest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return orchestrator.StalledAsk{Item: f.item, Runs: runs, TaskDigest: orchestrator.Digest(digest)}
+}
+
+// A record names a pull request, or none, as its run likes: the host is asked
+// by the branch the daemon's own task gave the run.
+func TestJudgeForgedAnswerRefusedFromTheRecordsPullRequest(t *testing.T) {
+	ctx := context.Background()
+	f := newLandFixture(t)
+	j := orchestratorJudge{f.l}
+	f.db.Set(budget.PathProject, f.d.lc.Name)
+	f.db.Set(budget.PathMode, budget.ModeObserve)
+	other := f.prov.State.PRs[0]
+	other.PR.Number, other.Spec.Branch = 8, "fugaro/"+ladderReviewRun+"--other"
+	f.prov.State.PRs = append(f.prov.State.PRs, other)
+	for name, pr := range map[string]*runstore.PRRef{"another's": {Number: 8}, "none": nil} {
+		f.run(t, triageRunID, nil, func(r *runstore.Record) { r.Outcome, r.PR = runstore.OutcomeDraft, pr })
+		if got, err := j.StalledFacts(ctx, f.stalledAsk(t, triageRunID)); err != nil || got.Land.Read.PR.Number != triagePRNumber || got.PRUnknown != "" {
+			t.Errorf("a record that names %s: pull request %d (%s), %v", name, got.Land.Read.PR.Number, got.PRUnknown, err)
+		}
+	}
+	ask := f.stalledAsk(t, triageRunID)
+	for _, digest := range []orchestrator.Digest{"", orchestrator.Digest(task.Digest([]byte("x")))} {
+		ask.TaskDigest = digest
+		if got, err := j.StalledFacts(ctx, ask); err != nil || got.PRUnknown == "" || got.Land.Read.PR.Number != 0 {
+			t.Errorf("a task that is not the daemon's: %+v, %v", got.Land.Read.PR, err)
+		}
+	}
+	f.prov.FailPullRequestByBranch = 1
+	if _, err := j.StalledFacts(ctx, f.stalledAsk(t, triageRunID)); err == nil {
+		t.Error("a host that did not answer says there is none")
+	}
+	f.prov.State.PRs = f.prov.State.PRs[1:]
+	if got, err := j.StalledFacts(ctx, f.stalledAsk(t, triageRunID)); err != nil || got.Land.Read.PR.Number != 0 || got.PRUnknown != "" {
+		t.Errorf("the host has none: %+v, %v", got, err)
+	}
+}
+
+// What the run says of a draft's findings is read as the landing step reads it.
+func TestJudgeAskedOncePerHeadWithTheFindingsALandingReads(t *testing.T) {
+	ctx := context.Background()
+	for severity, clean := range map[string]bool{"nit": true, "high": false} {
+		f := newLandFixture(t)
+		f.db.Set(budget.PathProject, f.d.lc.Name)
+		f.db.Set(budget.PathMode, budget.ModeObserve)
+		f.run(t, triageRunID, nil, func(r *runstore.Record) {
+			r.Outcome, r.PushedHead = runstore.OutcomeDraft, triageHeadSHA
+			r.Reviews = []runstore.ReviewSummary{{Verdict: "changes", Head: triageHeadSHA, Tier: runstore.TierSenior}}
+		})
+		f.findings(t, `{"severity":"`+severity+`","path":"a.go","key":"k"}`)
+		land, err := f.l.LandFacts(ctx, "acme/app", triageRunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := orchestratorJudge{f.l}.StalledFacts(ctx, f.stalledAsk(t, triageRunID))
+		if err != nil || !got.Land.HeadReviewed || got.Land.NoOpenMajor != clean || land.NoOpenMajor != clean || !land.HeadReviewed {
+			t.Errorf("%s: reviewed %v, no major %v (landing %v), %v", severity, got.Land.HeadReviewed, got.Land.NoOpenMajor, land.NoOpenMajor, err)
+		}
+	}
+}
+
 func TestJudgeAskedOncePerHeadWithFactsOfTheHost(t *testing.T) {
 	ctx := context.Background()
 	f := newLandFixture(t)
@@ -292,7 +365,7 @@ func TestJudgeAskedOncePerHeadWithFactsOfTheHost(t *testing.T) {
 	f.policy(t, "in-job", `,`+engineCatalog)
 	f.db.Set(budget.PathProject, f.d.lc.Name)
 	f.db.Set(budget.PathMode, budget.ModeObserve)
-	ask := orchestrator.StalledAsk{Item: f.item, Runs: []string{triageRunID, ladderReviewRun}}
+	ask := f.stalledAsk(t, triageRunID, ladderReviewRun)
 	f.run(t, triageRunID, nil, func(r *runstore.Record) {
 		r.Outcome, r.FailureClass, r.PushedHead, r.Reason = runstore.OutcomeDraft, failure.InfraError, "an-older-head", "no\u200b answer\r\nafter the push"
 	})
@@ -333,7 +406,7 @@ func TestJudgeAskedOncePerHeadWithNoRecordToRead(t *testing.T) {
 	f.db.Set(budget.PathProject, f.d.lc.Name)
 	f.db.Set(budget.PathMode, budget.ModeObserve)
 	got, err := orchestratorJudge{f.l}.StalledFacts(context.Background(), orchestrator.StalledAsk{Item: f.item, Runs: []string{"20261108-090000-ffff"}})
-	if err != nil || got.RunRead || len(got.Classes) != 0 || got.Land.Read.PR.Number != 0 {
+	if err != nil || got.RunRead || len(got.Classes) != 0 || got.Land.Read.PR.Number != 0 || got.PRUnknown == "" {
 		t.Errorf("%+v, %v", got, err)
 	}
 }

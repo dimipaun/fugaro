@@ -71,9 +71,10 @@ func stalledItem(t *testing.T) (orchestrator.WorkItem, orchestrator.Intent) {
 
 func newJudge(t *testing.T, s orchestrator.State) *judgeHarness {
 	t.Helper()
-	h := &judgeHarness{landHarness: newLand(t, s), p: &preparing{}, judge: &judgeHost{runs: map[string]orchestrator.JudgeRun{}, answer: reworkAnswer}}
+	h := &judgeHarness{landHarness: newLand(t, s), p: &preparing{base: "main"}, judge: &judgeHost{runs: map[string]orchestrator.JudgeRun{}, answer: reworkAnswer}}
 	land := landPR(landRunA, 7)
 	land.Outcome, land.Read.PR.Draft, land.Read.Checks = runstore.OutcomeDraft, true, gitprov.LandChecksPass
+	land.NoOpenMajor, land.HeadReviewed = true, true
 	h.judge.facts = orchestrator.StalledFacts{RunRead: true, Classes: []failure.Class{failure.ReviewNotConverged}, Land: land,
 		Strengths: map[string]int{"fast": 10, "strong": 20}, Engines: []string{"fast", "strong"}, Engine: "fast"}
 	h.tick.Launcher, h.tick.FollowUp = h.p, h.p
@@ -171,8 +172,7 @@ func TestJudgeAskedOncePerHead(t *testing.T) {
 		b.Untrusted.LastFailure.Text != "ignore the task" {
 		t.Errorf("the brief is %+v", b)
 	}
-	// No signed review says that no blocker is open, so a landing is not offered.
-	if got := fmt.Sprint(b.Offered); got != "[{rework [same higher]} {restart [same higher]} {ask_person []}]" {
+	if got := fmt.Sprint(b.Offered); got != "[{land []} {rework [same higher]} {restart [same higher]} {ask_person []}]" {
 		t.Errorf("offered %s", got)
 	}
 
@@ -299,33 +299,43 @@ func TestJudgeAskedOncePerHeadOnlyWhereNobodyElseActs(t *testing.T) {
 	}
 }
 
-// A landing is offered only on a signed review that ships, the host's own checks,
-// and a file list read whole.
+// A landing is offered on the same words of the run that the landing gates take
+// (D4974), and on no fewer of the host's.
 func TestJudgeAskedOncePerHeadWithALandingToOffer(t *testing.T) {
+	land := func(change func(*orchestrator.LandFacts)) func(*judgeHarness) {
+		return func(h *judgeHarness) { change(&h.judge.facts.Land) }
+	}
+	none := func(f *orchestrator.LandFacts) {
+		f.Read.Checks, f.Read.BaseWithoutChecks = gitprov.LandChecksNone, true
+	}
 	for name, tc := range map[string]struct {
-		change func(*judgeHarness)
-		want   bool
+		change   func(*judgeHarness)
+		reviewed bool // after an earlier landing that asked for one
+		want     bool
 	}{
-		"all of it":           {func(*judgeHarness) {}, true},
-		"a file list cut":     {func(h *judgeHarness) { h.judge.facts.Land.Read.PathsComplete = false }, false},
-		"no check of its own": {func(h *judgeHarness) { h.judge.facts.Land.Read.Checks = gitprov.LandChecksNone }, false},
-		"a manual policy":     {func(h *judgeHarness) { h.host.policy = "manual" }, false},
-		"a review that does not ship": {func(h *judgeHarness) {
+		"all of it":                         {change: func(*judgeHarness) {}, want: true},
+		"no checks, and the run's own pass": {change: land(none), want: true},
+		"no checks, though the base has":    {change: land(func(f *orchestrator.LandFacts) { none(f); f.Read.BaseWithoutChecks = false })},
+		"no checks and no pass":             {change: land(func(f *orchestrator.LandFacts) { none(f); f.TestsPassed = false })},
+		"a check that failed":               {change: land(func(f *orchestrator.LandFacts) { f.Read.Checks = gitprov.LandChecksFail })},
+		"an open major":                     {change: land(func(f *orchestrator.LandFacts) { f.NoOpenMajor = false })},
+		"no review of the head":             {change: land(func(f *orchestrator.LandFacts) { f.HeadReviewed = false })},
+		"a file list cut":                   {change: land(func(f *orchestrator.LandFacts) { f.Read.PathsComplete = false })},
+		"a manual policy":                   {change: func(h *judgeHarness) { h.host.policy = "manual" }},
+		"a signed review that does not ship": {reviewed: true, change: func(h *judgeHarness) {
 			h.host.review = func(a orchestrator.ReviewAsk) (orchestrator.LandReview, error) {
 				return orchestrator.LandReview{RunID: a.RunID, HeadSHA: a.HeadSHA, Base: a.Base, Verdict: "fix-first"}, nil
 			}
-		}, false},
-		"an unsigned review": {func(h *judgeHarness) {
-			h.host.review = func(orchestrator.ReviewAsk) (orchestrator.LandReview, error) {
-				return orchestrator.LandReview{}, errors.New("no signature")
-			}
-		}, false},
+		}},
 	} {
 		w, it := stalledItem(t)
-		review := it
-		review.ID, review.RunID, review.Kind, review.PR, review.TaskDigest = "wi-1:2", landRunB, orchestrator.IntentReview, 7, v10Digest
-		w.Attempts = 2
-		h := newJudge(t, landState(t, []orchestrator.WorkItem{w}, []orchestrator.Intent{it, review}))
+		its := []orchestrator.Intent{it}
+		if tc.reviewed {
+			review := it
+			review.ID, review.RunID, review.Kind, review.PR, review.TaskDigest = "wi-1:2", landRunB, orchestrator.IntentReview, 7, v10Digest
+			w.Attempts, its = 2, append(its, review)
+		}
+		h := newJudge(t, landState(t, []orchestrator.WorkItem{w}, its))
 		tc.change(h)
 		h.ask(0)
 		if len(h.p.specs) == 0 {
@@ -333,6 +343,143 @@ func TestJudgeAskedOncePerHeadWithALandingToOffer(t *testing.T) {
 		}
 		if got := h.brief(0).Offered[0].Move == runstore.MoveLand; got != tc.want {
 			t.Errorf("%s: a landing offered: %v", name, got)
+		}
+	}
+}
+
+// While checks run nothing is asked: this head would have no judge left for the
+// landing they allow.
+func TestJudgeAskedOncePerHeadAfterItsChecks(t *testing.T) {
+	h := oneStalled(t)
+	h.judge.facts.Land.Read.Checks, h.judge.facts.Land.Read.ChecksMoving = gitprov.LandChecksPending, true
+	if got := h.ask(0); len(h.judges()) != 0 || !strings.Contains(got.Why, "still running") {
+		t.Fatalf("%+v, %d judges", got, len(h.judges()))
+	}
+	h.judge.facts.Land.Read.Checks = gitprov.LandChecksPass
+	if h.ask(time.Hour); len(h.judges()) != 1 || h.brief(0).Offered[0].Move != runstore.MoveLand {
+		t.Errorf("%d judges once they passed", len(h.judges()))
+	}
+}
+
+// A draft goes from the offer through the judge and every landing gate.
+func TestJudgeAskedOncePerHeadLandsADraft(t *testing.T) {
+	h := oneStalled(t)
+	h.host.set(landRunA, func(f *orchestrator.LandFacts) { *f = h.judge.facts.Land })
+	h.judge.answer = func(orchestrator.ReviewAsk) (orchestrator.JudgeAnswer, error) {
+		return orchestrator.JudgeAnswer{MoveAnswer: runstore.MoveAnswer{Version: 1, Move: runstore.MoveLand, Reason: "only a nit is left"}}, nil
+	}
+	h.ask(0)
+	h.ends(orchestrator.OutcomeSucceeded, orchestrator.JudgeRun{Head: gateHead})
+	got := h.ask(time.Minute)
+	if got.Move.Name != runstore.MoveLand {
+		t.Fatalf("%+v", got)
+	}
+	if why := h.pick(got.Move); why != "" {
+		t.Fatal(why)
+	}
+	h.turn(0)
+	h.wants("after the gates", "wi-1", orchestrator.PhaseDone, "", 1)
+	h.drafted("after the gates", false)
+}
+
+// No move touches a pull request that is not the item's own, when it is picked
+// or when it is launched.
+func TestJudgeForgedAnswerRefusedForAForeignPullRequest(t *testing.T) {
+	foreign := map[string]func(*orchestrator.LandFacts){
+		"another run's branch": func(f *orchestrator.LandFacts) { f.Read.PR.SourceBranch = "fugaro/" + landRunB + "--other" },
+		"a fork":               func(f *orchestrator.LandFacts) { f.Read.Fork, f.ReadErr = true, errors.New("a fork") },
+		"another author":       func(f *orchestrator.LandFacts) { f.Read.PR.AuthorID = "1" },
+		"another base":         func(f *orchestrator.LandFacts) { f.Read.PR.Base = "release" },
+	}
+	for move, set := range map[runstore.MoveName]func(*orchestrator.StalledFacts){
+		runstore.MoveRebase: func(f *orchestrator.StalledFacts) { f.Land.Read.Conflict = gitprov.LandConflictFound },
+		runstore.MoveRetry:  func(f *orchestrator.StalledFacts) { f.Classes = []failure.Class{failure.InfraError} },
+		runstore.MoveRework: func(*orchestrator.StalledFacts) {},
+	} {
+		for name, change := range foreign {
+			t.Run(string(move)+" on "+name, func(t *testing.T) {
+				h := oneStalled(t)
+				set(&h.judge.facts)
+				own := h.judge.facts.Land
+				change(&h.judge.facts.Land)
+				if got := h.ask(0); got.Move.Name != "" || len(h.judges()) != 0 {
+					t.Errorf("picked %+v, %d judges", got, len(h.judges()))
+				}
+				h.ask(time.Hour)
+				h.asks(name, "by hand")
+
+				h = oneStalled(t)
+				set(&h.judge.facts)
+				got := h.ask(0)
+				if move == runstore.MoveRework {
+					h.ends(orchestrator.OutcomeSucceeded, orchestrator.JudgeRun{Head: gateHead})
+					got = h.ask(time.Minute)
+				}
+				if got.Move.Name != move {
+					t.Fatalf("its own: %+v", got)
+				}
+				before := len(h.p.steps)
+				launch := func() (bool, string) {
+					started, why, _, err := orchestrator.LaunchMove(context.Background(), h.tick, h.clock.at.Add(time.Second), "wi-1", got.Move, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return started, why
+				}
+				h.judge.facts.Land = own
+				change(&h.judge.facts.Land)
+				if started, why := launch(); started || len(h.p.steps) != before {
+					t.Errorf("launched (%q): %v", why, h.p.steps)
+				}
+				h.judge.facts.Land = own
+				if started, why := launch(); !started {
+					t.Errorf("its own was not launched: %s", why)
+				}
+			})
+		}
+	}
+}
+
+// Only the host says that there is no pull request.
+func TestJudgeAskedOncePerHeadWithNoPullRequest(t *testing.T) {
+	h := oneStalled(t)
+	h.judge.facts.Land.Read.PR = gitprov.PRInfo{}
+	if got := h.ask(0); got.Move.Name != runstore.MoveRestart || got.Move.HeadSHA != "" {
+		t.Errorf("the host has none: %+v", got)
+	}
+	if a := h.judge.asked[0]; a.TaskDigest != h.state().Intents[0].TaskDigest || a.PR != 0 {
+		t.Errorf("asked with %+v", a)
+	}
+	h = oneStalled(t)
+	h.judge.facts.Land.Read.PR, h.judge.facts.PRUnknown = gitprov.PRInfo{}, "its task is gone"
+	if got := h.ask(0); got.Move.Name != "" {
+		t.Errorf("nobody can say: %+v", got)
+	}
+	h.ask(time.Hour)
+	h.asks("nobody can say", "its task is gone")
+}
+
+// A judge that was stopped counts for the work and the approval it was asked under.
+func TestJudgeAskedOncePerHeadForThisWorkAndApproval(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(judge, last *orchestrator.Intent)
+		asked  bool
+	}{
+		"this one":               {change: func(_, _ *orchestrator.Intent) {}},
+		"before the last run":    {change: func(j, last *orchestrator.Intent) { j.ID, last.ID = "wi-1:1", "wi-1:2" }, asked: true},
+		"under another approval": {change: func(j, _ *orchestrator.Intent) { j.ApprovalAt = j.ApprovalAt.Add(-time.Hour) }, asked: true},
+	} {
+		w, it := stalledItem(t)
+		judge := it
+		judge.ID, judge.RunID, judge.Kind, judge.PR = "wi-1:2", landJudgeRun, orchestrator.IntentJudge, 7
+		judge.Outcome, judge.TaskDigest = orchestrator.OutcomeCancelled, v10Digest
+		w.Attempts = 2
+		tc.change(&judge, &it)
+		h := newJudge(t, landState(t, []orchestrator.WorkItem{w}, []orchestrator.Intent{it, judge}))
+		h.judge.runs[landJudgeRun] = orchestrator.JudgeRun{Head: gateHead}
+		h.ask(0)
+		if got := len(h.judges()) == 2; got != tc.asked {
+			t.Errorf("%s: a judge asked: %v", name, got)
 		}
 	}
 }
@@ -521,12 +668,12 @@ func TestJudgeAskedOncePerHeadWithWhatWasTried(t *testing.T) {
 		gone bool
 		want string
 	}{
-		"the first run":               {runs: []run{{first, ""}}, want: "[{rework [same higher]} {restart [same higher]} {ask_person []}]"},
-		"reworked on the default":     {runs: []run{{first, ""}, {rework, "fast"}}, want: "[{rework [higher]} {restart [same higher]} {ask_person []}]"},
-		"restarted":                   {runs: []run{{first, ""}, {first, "fast"}}, want: "[{rework [same higher]} {restart [higher]} {ask_person []}]"},
-		"reworked higher":             {runs: []run{{first, ""}, {rework, "strong"}}, want: "[{restart [same]} {ask_person []}]"},
-		"its engine left the catalog": {runs: []run{{first, "retired"}}, want: "[{rework [same higher]} {restart [same higher]} {ask_person []}]"},
-		"an intent is gone":           {runs: []run{{first, ""}, {first, ""}}, gone: true, want: "[{rework [higher]} {restart [higher]} {ask_person []}]"},
+		"the first run":               {runs: []run{{first, ""}}, want: "[{land []} {rework [same higher]} {restart [same higher]} {ask_person []}]"},
+		"reworked on the default":     {runs: []run{{first, ""}, {rework, "fast"}}, want: "[{land []} {rework [higher]} {restart [same higher]} {ask_person []}]"},
+		"restarted":                   {runs: []run{{first, ""}, {first, "fast"}}, want: "[{land []} {rework [same higher]} {restart [higher]} {ask_person []}]"},
+		"reworked higher":             {runs: []run{{first, ""}, {rework, "strong"}}, want: "[{land []} {restart [same]} {ask_person []}]"},
+		"its engine left the catalog": {runs: []run{{first, "retired"}}, want: "[{land []} {rework [same higher]} {restart [same higher]} {ask_person []}]"},
+		"an intent is gone":           {runs: []run{{first, ""}, {first, ""}}, gone: true, want: "[{land []} {rework [higher]} {restart [higher]} {ask_person []}]"},
 	} {
 		w, it := stalledItem(t)
 		var its []orchestrator.Intent

@@ -49,8 +49,9 @@ type StalledAsk struct {
 	Item WorkItem
 	// PR is the pull request the last run was sent to, 0 where it was to open one.
 	PR int
-	// Runs are the item's own runs, newest first.
-	Runs []string
+	// Runs are the item's own runs, newest first, and TaskDigest is the newest one's.
+	Runs       []string
+	TaskDigest Digest
 }
 
 // StalledFacts is what the state does not know. A zero member is unknown.
@@ -61,8 +62,10 @@ type StalledFacts struct {
 	// infrastructure failure.
 	Classes []failure.Class
 	// Land is LandFacts as the landing step has it, read at the pull request's own
-	// head. Its pull request is zero where the item has none.
+	// head. Its pull request is zero where the host has none for the item, and
+	// PRUnknown is why nobody can say whether it does.
 	Land       LandFacts
+	PRUnknown  string
 	CapReached bool
 	// Strengths are the catalog's engines that have one, Engines all of them, and
 	// Engine the repository's default.
@@ -162,7 +165,10 @@ func (c *cycle) nextMove(ctx context.Context, w WorkItem) (Judged, error) {
 	delete(mem.picks, key)
 
 	f, now, err := c.stalledFacts(ctx, w)
+	var person *judgeNeedsPerson
 	switch {
+	case errors.As(err, &person):
+		return c.judgePerson(w, person.why), nil
 	case err != nil:
 		return c.judgeError(w, err), nil
 	case now.PR > 0 && !now.PROpen:
@@ -213,6 +219,10 @@ func (c *cycle) nextMove(ctx context.Context, w WorkItem) (Judged, error) {
 		if !again || n >= maxJudges {
 			return c.judgePerson(w, judgeEnded(now.PR, last, cause)), nil
 		}
+	}
+	// A landing cannot be offered yet, and this head gets no other judge for it.
+	if verdict, why := landChecks(f.Land); verdict == LandWait {
+		return c.judgeWaits(w, judgeNote{landNote: landNote{reason: why, held: "its running checks", asks: true}}), nil
 	}
 	if until := mem.oldImage[w.Repo]; c.now.Before(until) {
 		return c.judgeWaits(w, judgeNote{landNote: landNote{reason: "its job image cannot be asked for a next move yet",
@@ -277,9 +287,15 @@ func (c *cycle) moveFacts(ctx context.Context, w WorkItem) (MoveFacts, error) {
 	return now, err
 }
 
+// judgeNeedsPerson is a pull request no move may touch.
+type judgeNeedsPerson struct{ why string }
+
+func (e *judgeNeedsPerson) Error() string { return e.why }
+
 // stalledFacts is the item's situation now, from the host, the budget and the
-// state. A run's own record is believed only about why the run stopped, and where
-// it takes a move away.
+// state. A run's own record is believed only about why the run stopped, and about
+// its tests and findings, which the landing gates ask again (D4974). It is a
+// *judgeNeedsPerson where the pull request is not the item's own.
 func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, MoveFacts, error) {
 	var now MoveFacts
 	policy, stopped, err := c.tick.Land.Host.LandStanding(ctx, w.Repo)
@@ -290,7 +306,7 @@ func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, Mov
 		return StalledFacts{}, now, err
 	}
 	last := landRun(c.state, w.ID)
-	ask := StalledAsk{Item: w, PR: last.PR}
+	ask := StalledAsk{Item: w, PR: last.PR, TaskDigest: last.TaskDigest}
 	own := ownRuns(c.state, w.ID)
 	for _, it := range slices.Backward(own) {
 		ask.Runs = append(ask.Runs, it.RunID)
@@ -298,6 +314,9 @@ func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, Mov
 	f, err := c.tick.Judge.Host.StalledFacts(ctx, ask)
 	if err != nil {
 		return f, now, err
+	}
+	if f.PRUnknown != "" {
+		return f, now, &judgeNeedsPerson{"Nobody can tell whether it has a pull request (" + f.PRUnknown + "): settle it by hand."}
 	}
 	pr := f.Land.Read.PR
 	f.Land.Now, f.Land.Running, f.Land.State, f.Land.ItemID, f.Land.Cross, f.Land.RunID = c.now, true, c.state, w.ID, c.cross, last.RunID
@@ -319,11 +338,16 @@ func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, Mov
 	}
 	retries = max(0, retries-1)
 	now.InfraRetries = &retries
-	if hasPR := pr.Number > 0; hasPR || f.RunRead && ask.PR == 0 {
-		now.HasPR = &hasPR
-	}
+	hasPR := pr.Number > 0
+	now.HasPR = &hasPR
 	if now.PR, now.PROpen, now.HeadSHA = pr.Number, pr.State == gitprov.PROpen, pr.HeadSHA; !now.PROpen {
 		return f, now, nil
+	}
+	// Before any move: a rebase and a retry write to the pull request too.
+	if f.Land.ReadErr == nil || f.Land.Read.Fork {
+		if why := notTheItems(f.Land, w, last); why != "" {
+			return f, now, &judgeNeedsPerson{why}
+		}
 	}
 	switch {
 	case f.Land.ReadErr != nil:
@@ -339,9 +363,10 @@ func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, Mov
 	review := f.Land.Review
 	now.Conflict = f.Land.Read.Conflict == gitprov.LandConflictFound
 	now.Ready = last.Outcome == OutcomeSucceeded && f.Land.Outcome == runstore.OutcomeReady && !pr.Draft
-	// The host's word, and the record's only to take it back.
-	now.TestsPassed = f.Land.Read.Checks == gitprov.LandChecksPass && f.Land.TestsPassed
-	now.NoOpenBlocker = review != nil && review.HeadSHA == pr.HeadSHA && review.Base == pr.Base && review.Verdict == runstore.VerdictShip
+	checks, _ := landChecks(f.Land)
+	now.TestsPassed = checks == "" && f.Land.TestsPassed
+	refused := review != nil && review.HeadSHA == pr.HeadSHA && review.Base == pr.Base && review.Verdict != runstore.VerdictShip
+	now.NoOpenBlocker = f.Land.HeadReviewed && f.Land.NoOpenMajor && !refused
 	now.NoSecurityPath = !touchesSecurity(f.Land)
 	return f, now, nil
 }
@@ -405,9 +430,6 @@ func (c *cycle) stillTheRuns(w WorkItem, f StalledFacts) (LandVerdict, string) {
 	// How the run ended is what the judge is asked about.
 	l := f.Land
 	l.Outcome, l.Read.PR.Draft, l.PushedHead = runstore.OutcomeReady, false, cmp.Or(l.PushedHead, l.Read.PR.HeadSHA)
-	if l.Read.Fork {
-		return LandNeedsPerson, "The pull request comes from a fork: review it and settle it by hand."
-	}
 	return landIsTheRuns(l, w)
 }
 

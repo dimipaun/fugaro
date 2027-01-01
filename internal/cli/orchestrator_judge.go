@@ -69,7 +69,7 @@ func (j orchestratorJudge) StalledFacts(ctx context.Context, ask orchestrator.St
 	repo := ask.Item.Repo
 	pr := ask.PR
 	for i, id := range ask.Runs {
-		rec, err := j.record(ctx, id)
+		store, rec, err := j.record(ctx, id)
 		if err != nil {
 			return out, err
 		}
@@ -78,13 +78,7 @@ func (j orchestratorJudge) StalledFacts(ctx context.Context, ask orchestrator.St
 		}
 		if i == 0 {
 			out.RunRead = true
-			out.Land.Outcome, out.Land.PushedHead, out.Land.TestsPassed = rec.Outcome, rec.PushedHead, runner.VerifiedAt(rec, rec.PushedHead)
-			if rec.FinishedAt != nil {
-				out.Land.PushedAt = *rec.FinishedAt
-			}
-			if pr == 0 && rec.PR != nil {
-				pr = rec.PR.Number
-			}
+			recordFacts(ctx, store, rec, &out.Land)
 		}
 		if out.Classes = append(out.Classes, rec.FailureClass); !orchestrator.RunsAgain(rec.FailureClass) {
 			break
@@ -112,16 +106,21 @@ func (j orchestratorJudge) StalledFacts(ctx context.Context, ask orchestrator.St
 		return out, fmt.Errorf("the engines could not be read: %w", err)
 	}
 
-	if pr <= 0 {
-		return out, nil
-	}
 	prov, err := j.provider(ctx, repo)
 	if err != nil {
 		return out, err
 	}
-	info, err := prov.PullRequest(ctx, pr)
-	if err != nil {
-		return out, fmt.Errorf("pull request %d could not be read: %w", pr, err)
+	var info gitprov.PRInfo
+	if pr > 0 {
+		if info, err = prov.PullRequest(ctx, pr); err != nil {
+			return out, fmt.Errorf("pull request %d could not be read: %w", pr, err)
+		}
+	} else {
+		var found bool
+		if info, found, out.PRUnknown, err = j.branchPR(ctx, prov, slug, ask); err != nil || !found {
+			return out, err
+		}
+		pr = info.Number
 	}
 	out.Land.Read.PR = info
 	if info.State != gitprov.PROpen {
@@ -135,19 +134,43 @@ func (j orchestratorJudge) StalledFacts(ctx context.Context, ask orchestrator.St
 	return out, err
 }
 
-// record is a run's record, nil where there is none that reads.
-func (j orchestratorJudge) record(ctx context.Context, runID string) (*runstore.Record, error) {
+// branchPR is the pull request of the branch that the item's last run was given,
+// by the task its intent pins: the record is the run's own to write. unknown is
+// why nobody can say whether there is one.
+func (j orchestratorJudge) branchPR(ctx context.Context, prov gitprov.Provider, slug string, ask orchestrator.StalledAsk) (info gitprov.PRInfo, found bool, unknown string, err error) {
+	reader, ok := prov.(gitprov.PRBranchReader)
+	if !ok || len(ask.Runs) == 0 {
+		return info, false, "its host finds none by its branch", nil
+	}
+	run := ask.Runs[0]
+	ts, digest, err := runstore.Open(j.bucket, slug, run).ReadTaskDigest(ctx)
+	if err != nil && !lastingRead(err) {
+		return info, false, "", fmt.Errorf("the task of run %s could not be read: %w", task.ShortRun(run), err)
+	}
+	if err != nil || ask.TaskDigest == "" || digest != string(ask.TaskDigest) {
+		return info, false, "the task of its run is gone or was changed", nil
+	}
+	branch, err := followUpsBranch(slug, run, ts)
+	if err != nil {
+		return info, false, "the task of its run names no branch", nil
+	}
+	info, found, err = reader.PullRequestByBranch(ctx, branch)
+	return info, found, "", err
+}
+
+// record is a run's record and its store, nil where there is none that reads.
+func (j orchestratorJudge) record(ctx context.Context, runID string) (*runstore.Store, *runstore.Record, error) {
 	store, _, err := j.storeOf(ctx, runID)
 	if err == nil {
 		var rec *runstore.Record
 		if rec, err = store.ReadRecord(ctx); err == nil {
-			return rec, nil
+			return store, rec, nil
 		}
 	}
 	if errors.Is(err, runstore.ErrNotFound) || errors.Is(err, runstore.ErrCorrupt) {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return nil, fmt.Errorf("run %s could not be read: %w", task.ShortRun(runID), err)
+	return nil, nil, fmt.Errorf("run %s could not be read: %w", task.ShortRun(runID), err)
 }
 
 // JudgeText is orchestrator.JudgeHost's. Hidden characters are taken out: a judge
@@ -226,7 +249,7 @@ func (j orchestratorJudge) JudgeRun(ctx context.Context, ask orchestrator.Review
 	if err == nil {
 		out.Head = brief.Facts.Head
 	}
-	rec, err := j.record(ctx, ask.RunID)
+	_, rec, err := j.record(ctx, ask.RunID)
 	if err != nil || rec == nil {
 		return out, err
 	}
