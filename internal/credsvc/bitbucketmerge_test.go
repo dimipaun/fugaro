@@ -120,6 +120,7 @@ func TestBitbucketMergeRechecksHeadAndBaseAndSaysWhich(t *testing.T) {
 		"another author":             {path: pr, ans: strings.Replace(bitbucketMergePR("OPEN", "main", landHead), mergeAuthor, "{person}", 1), reason: bitbucket.MergeOtherAuthor},
 		"an unread pull request":     {path: pr, ans: "500|", reason: bitbucket.MergeUnread},
 		"a conflict":                 {path: merge, ans: "400|{}", reason: bitbucket.MergeHostRefused, merges: 1},
+		"Bitbucket's own limit":      {path: merge, ans: "429|{}", reason: string(reasonRateLimited), merges: 1},
 		"a token that may not merge": {path: merge, ans: "403|{}", reason: bitbucket.MergeNotPermitted, merges: 1},
 		"no head":                    {call: func(r *creds.BitbucketMergeRequest) { r.HeadSHA = "" }, reason: string(reasonBadRequest)},
 		"an abbreviated head":        {call: func(r *creds.BitbucketMergeRequest) { r.HeadSHA = landHead[:12] }, reason: string(reasonBadRequest)},
