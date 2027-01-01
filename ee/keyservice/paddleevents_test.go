@@ -139,7 +139,7 @@ func notificationBody(t *testing.T, e Event, origin string) []byte {
 	if origin != "" {
 		data["origin"] = origin
 	}
-	if e.Type == EventRefund || e.Type == EventChargeback || e.Type == paddleActionCredit {
+	if e.Type == EventRefund || e.Type == EventChargeback || e.Type == "credit" {
 		data["action"] = e.Type
 		// Paddle states an adjustment's status beside its action, and only the
 		// one whose money has gone back is acted on, so the body this fixture
@@ -201,7 +201,7 @@ func paddleTypeOf(e Event) string {
 		return paddleSubscriptionUpdated
 	case EventCancellation:
 		return paddleSubscriptionCanceled
-	case EventRefund, EventChargeback, paddleActionCredit:
+	case EventRefund, EventChargeback, "credit":
 		return paddleAdjustmentCreated
 	default:
 		return "customer.updated"
