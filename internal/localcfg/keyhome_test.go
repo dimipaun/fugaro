@@ -49,7 +49,7 @@ func TestKeyHomeLocalKeys(t *testing.T) {
 	if !reflect.DeepEqual(local, want) {
 		t.Errorf("local keys = %v, want %v", local, want)
 	}
-	for _, key := range []string{"intake", "locations", "issues", "escalation", "secret_expires", "secret_rotation_days"} {
+	for _, key := range []string{"intake", "locations", "issues", "secret_expires", "secret_rotation_days"} {
 		if h, ok := KeyHome(key); !ok || h != HomeProject {
 			t.Errorf("%s is %q, want shared (D4484, spec table)", key, h)
 		}

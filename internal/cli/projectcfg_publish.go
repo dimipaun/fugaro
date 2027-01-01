@@ -182,7 +182,9 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	// What is published is compared by its own bytes, and merged by the names
 	// this command reads.
 	published := theirs
-	theirs = currentProject(theirs)
+	if theirs, _, err = withoutTopLevel(currentProject(theirs), retiredProjectKey); err != nil {
+		return res, gen, false, userErr("nothing was published: the published project config: %v", err)
+	}
 	// base is what this machine last published or pulled; resolution is how a
 	// key that differs on both sides is settled when no flag did it.
 	var base []byte
@@ -386,6 +388,14 @@ func (e *projectConflictError) Error() string {
 // removed its entries, so the two sides merge entry by entry; the result never holds an empty map, which
 // would take every machine's entries off the policy node.
 func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool, read map[string]bool, pull bool) ([]byte, error) {
+	// A retired block one side still holds, or changed, is no conflict.
+	for _, side := range []*[]byte{&base, &ours, &theirs} {
+		cut, _, err := withoutTopLevel(*side, retiredProjectKey)
+		if err != nil {
+			return nil, userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
+		}
+		*side = cut
+	}
 	const images = "workflow_images"
 	baseHas := projectKeyNodes(base)[images] != nil
 	for _, side := range []*[]byte{&base, &ours, &theirs} {
@@ -804,7 +814,7 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 	if data, err = withoutDocumentLocalKeys(data, nil); err != nil {
 		return nil, err
 	}
-	// The retired grades are fugaro update's to migrate out of this file; a
+	// The retired blocks are fugaro update's to take out of this file; a
 	// copy in the bucket would be pulled back into every teammate's file.
 	if data, _, err = withoutTopLevel(data, retiredProjectKey); err != nil {
 		return nil, err
@@ -814,7 +824,9 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 
 // retiredProjectKey is a top-level key no publish carries, from this file or
 // from the base: the bucket document a release behind wrote may still hold one.
-func retiredProjectKey(k string) bool { return k == "model_grades" }
+func retiredProjectKey(k string) bool {
+	return k == "model_grades" || k == localcfg.RetiredEscalationKey
+}
 
 // withMemoryChanges sets in data, whole, each project key whose value in lc
 // differs from the file's: a converge that changed lc and publishes before it

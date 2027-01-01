@@ -327,9 +327,8 @@ var managedExemptCommands = map[string]string{
 	"creds ls":                   "it only reads: the names and metadata of the bundle's credentials, never a value",
 	"diagnose":                   "it only reads: how one run went, from its record and its logs",
 	"doctor":                     "it only reads: it is the screen that tells an owner their project is not managed",
-	"escalation ls":              "it only reads: the ladder's ledger per pull request (D2219: the run's own records)",
-	"escalation show":            "it only reads: one pull request's escalation ledger (D2219: the run's own records)",
 	"estimate":                   "it only reads: one run's recorded tokens repriced on another model",
+	"escalation":                 "it is retired: it refuses and names fugaro orchestrator health",
 	"exec":                       "the container entrypoint runs it: it is the run's own process, launched by a fenced fugaro run (D2219)",
 	"followups":                  "the run files its own deferred findings (D2219: the run's own records)",
 	"graph":                      "a paid name: the stub this build shows refuses in one line and runs nothing, and the Subscription Edition's own command is not this table's to classify",
@@ -613,7 +612,7 @@ func newCoreRoot() *cobra.Command {
 	root.PersistentFlags().BoolP(verboseFlag, "v", false, "print the run's full output as it goes, not one line per step")
 	root.AddCommand(
 		newVersionCmd(), newValidateCmd(), newConfigCmd(), newVerifyCmd(), newExecCmd(), newImageCmd(),
-		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newSkillsCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newResumeCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newInviteCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newEnginesCmd(), newWorkspaceCmd(), newRoutingCmd(), newLocalCmd(), newTestsCmd(),
+		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newSkillsCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newResumeCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newRetiredEscalationCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newInviteCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newEnginesCmd(), newWorkspaceCmd(), newRoutingCmd(), newLocalCmd(), newTestsCmd(),
 		// The independent review's own command. It is registered like any other
 		// core command, and its launch still refuses where one of E7's two
 		// halves is missing — an installation with no credentials service, or a
@@ -632,11 +631,6 @@ func newCoreRoot() *cobra.Command {
 		// project's orchestrator state (the stateless-orchestrator plan's O5,
 		// D1223). It reads and writes the node its project's daemon keeps.
 		newOrchestratorCmd(),
-		// What the escalation ladder has done to the project's stalled pull
-		// requests (the outer-loop-escalation plan's E13): the ledger E7 keeps
-		// on each work item, read-only. A person's window onto the ladder that
-		// otherwise only the daemon acts on.
-		newEscalationCmd(),
 		// The credentials service's own entry point: hidden, and the only
 		// thing the service's image runs (credentials_serve.go, plan task
 		// C1.14). It is registered like every other command so `fugaro

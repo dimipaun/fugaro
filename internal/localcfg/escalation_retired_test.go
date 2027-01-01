@@ -3,40 +3,30 @@ package localcfg
 import (
 	"strings"
 	"testing"
-
-	"github.com/dimipaun/fugaro/internal/escalation"
 )
 
-// TestRetiredEscalationKeysWarnOnce: escalation.r2_coder and merge_judge are
-// retired (docs/grade-engines, D4577). A file that still writes them, with any
-// value, loads with one warning, and the rows stay the rigor defaults.
-func TestRetiredEscalationKeysWarnOnce(t *testing.T) {
-	c, err := Parse([]byte(sample + "escalation:\n  r2_coder: tier2\n  merge_judge: strongest\n  modes:\n    pro:\n      r2_coder: sonnet\n"))
-	if err != nil {
-		t.Fatalf("a file with the retired keys is refused: %v", err)
-	}
-	n := 0
-	for _, w := range c.Warnings() {
-		if strings.Contains(w, "r2_coder") {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Errorf("warnings = %q, want one line naming r2_coder", c.Warnings())
-	}
-	want := escalation.DefaultThresholds()
-	for mode, row := range c.EscalationThresholds().Rows {
-		if row != want.Rows[mode] {
-			t.Errorf("%s: row = %+v, want the rigor default %+v", mode, row, want.Rows[mode])
-		}
-	}
-	plain, err := Parse([]byte(sample))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, w := range plain.Warnings() {
-		if strings.Contains(w, "r2_coder") {
-			t.Errorf("a file with no retired key warns %q", w)
+// TestEscalationSettingsRetiredLoad: a file with the ladder's block loads
+// whatever the block holds, by the strict decode too. It warns of nothing, as
+// fugaro update says when the block goes, and no marshalled config carries it.
+func TestEscalationSettingsRetiredLoad(t *testing.T) {
+	for _, block := range []string{
+		"escalation:\n  enabled: true\n  merge_rules: [A docs change may merge.]\n  modes: {pro: {r3_after_hours: 20}}\n",
+		"escalation:\n  r3_after_hours: 0\n  modes: {nope: {}}\n  a_key_nobody_wrote: 1\n",
+		"escalation: {r2_coder: x, <<: {? [x]: 1}}\n",
+		"escalation:\n",
+	} {
+		for name, parse := range map[string]func([]byte) (*Config, error){"Parse": Parse, "ParseJoined": ParseJoined} {
+			c, err := parse([]byte(sample + block))
+			if err != nil {
+				t.Errorf("%s refuses %q: %v", name, block, err)
+				continue
+			}
+			if w := c.Warnings(); len(w) > 0 {
+				t.Errorf("%s: warnings = %q", name, w)
+			}
+			if out, err := c.Marshal(); err != nil || strings.Contains(string(out), "escalation") {
+				t.Errorf("%s: Marshal carries the block (%v):\n%s", name, err, out)
+			}
 		}
 	}
 }

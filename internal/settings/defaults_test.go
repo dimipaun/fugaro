@@ -93,18 +93,6 @@ func TestRegistryDefaultsMatchApplyDefaults(t *testing.T) {
 		"issues.nudge_recurrence": func() string {
 			return strconv.Itoa((&localcfg.Config{}).NudgeRecurrence())
 		},
-		// The ladder's own two (E3): the minimal local file states no
-		// escalation: block, so each reader reads the loader's own answer back
-		// out — the shipped scale, and the switch that ships on (D2046).
-		"escalation.critical_path_factor": func() string {
-			return strconv.FormatFloat((&localcfg.Config{}).EscalationThresholds().CriticalPathFactor, 'f', -1, 64)
-		},
-		"escalation.enabled": func() string {
-			return strconv.FormatBool((&localcfg.Config{}).EscalationEnabled())
-		},
-		"escalation.ready_drafts": func() string {
-			return strconv.FormatBool((&localcfg.Config{}).EscalationReadyDrafts())
-		},
 		// The shared images' retention (C8c): the minimal local file states no
 		// images: block, so the reader reads the loader's own answer back out
 		// — the 30 days a prune uses.

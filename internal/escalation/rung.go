@@ -1,6 +1,6 @@
 // Package escalation is what is left of the outer loop's ladder: the words its
-// stored ledgers are read by, the thresholds its settings still hold, and the
-// engine picker the daemon uses. Nothing decides by rungs any more.
+// stored ledgers are read by, and the engine picker the daemon uses. Nothing
+// decides by rungs any more.
 package escalation
 
 import "slices"
@@ -40,26 +40,6 @@ var Rungs = []Rung{R0, R1, R2, R3, R4}
 // KnownRung reports whether r is one of Rungs. The zero Rung — an item that
 // has entered none — is not.
 func KnownRung(r Rung) bool { return slices.Contains(Rungs, r) }
-
-// Rank orders the rungs by how far along the ladder they are: R0 0, R1 1, R2
-// 2, R3 3, R4 4. A rung outside the vocabulary — the zero Rung an item that
-// has entered none carries — ranks -1, so it is below every real one and a
-// comparison ("is the item past rung 2?") never reads it as the far end.
-func (r Rung) Rank() int {
-	switch r {
-	case R0:
-		return 0
-	case R1:
-		return 1
-	case R2:
-		return 2
-	case R3:
-		return 3
-	case R4:
-		return 4
-	}
-	return -1
-}
 
 // MaxRebases is how many rung 0 runs one item could spend (D2042, G4), so how
 // many its log may name.

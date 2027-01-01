@@ -19,8 +19,8 @@ project config** — a sentence it prints and exits on — so the figures below
 are counted from the registry in this tree through the same predicate the write path uses, which is
 what the guard at the end of this section re-runs.
 
-- **F1 — the registry is 636 rows and the generic writer carries 270 of them.** 143 by name,
-  without the eight `stages` account keys listed below, which #7640 retired
+- **F1 — the registry is 625 rows and the generic writer carries 259 of them.** 140 by name,
+  without the eight `stages` account keys and the three `escalation.modes` keys listed below, both retired
   (`internal/cli/settings_set.go:117`), the six `crafts.<craft>.max_output_tokens`, `landing_policy` and `orchestrator_runs_per_task` among them, made of the thirteen §4.4 names (the four budget scalars,
   `base_branch`, `max_parallel`, `update_check`, `commit_name`, `commit_email`, `layer.default_profile`,
   and D873's three account keys — `default_claude_account`, `claude_account_auto` and the wildcard
@@ -41,7 +41,7 @@ what the guard at the end of this section re-runs.
   `project` family's) —
   and 128 through the ten prefixes
   (`internal/cli/settings_set.go:315`: `agent.`, `git.`, `followup.`, `governance.`, `watch.`,
-  `layer.defaults.`, `layer.governance.`, `credentials.`, `clone_urls.`, `escalation.`):
+  `layer.defaults.`, `layer.governance.`, `credentials.`, `clone_urls.`):
   13 + 7 + 2 + 1 + 37 + 38 + 1 + 4 + 4 = 107, the last four being the ladder's per-mode override rows
   below, and R1's thirteen named rows (F1's amendment below) bring it to 120, and W3's two named
   wildcard rows to 122.

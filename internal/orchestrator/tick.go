@@ -27,7 +27,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -2557,17 +2556,23 @@ func (c *cycle) say(ctx context.Context, n Notification) {
 }
 
 // TriageAfter is the age at which the long-run rule is due, which `fugaro runs
-// watch` prints against: the default ceiling for the mode (D2032). Zero when the
-// table carries no row for the mode, which the rule reads as not due.
+// watch` prints against, per mode (D2032). Zero for a mode it does not know,
+// which the rule reads as not due.
 //
 // The critical-path factor is not applied here either — it scales the
 // review rounds a mode gets, not the age at which a long run is judged.
 func TriageAfter(mode rigor.Rigor) time.Duration {
-	row, ok := escalation.DefaultThresholds().Rows[mode]
-	if !ok || row.CeilingHours <= 0 {
-		return 0
+	switch mode {
+	case rigor.Hotfix:
+		return 3 * time.Hour
+	case rigor.POC:
+		return 5 * time.Hour
+	case rigor.Startup:
+		return 9 * time.Hour
+	case rigor.Pro, rigor.Critical:
+		return 12 * time.Hour
 	}
-	return time.Duration(row.CeilingHours * float64(time.Hour))
+	return 0
 }
 
 // attemptOf is the intent recorded for one run id, reported or not.
