@@ -31507,6 +31507,8 @@ rm ~/check1760-r1.txt ~/check1760-r2.txt
 
 ## Check 1770: a paused run that reads another repository resumes and still reads it (project `sandbox`, never `belong`; run by you; **RUN 2026-12-29: FAIL**)
 
+**RUN 2027-01-01: FAIL.** Owner-run on 0.54.0: run `20270101-205715-1770` (PR #38) was asked to pause, then halted at its next model call, before suspending: `this job could not present its identity to the credentials service`. The log does not carry the cause. Nothing resumed.
+
 **RUN 2026-12-29: FAIL.** Owner-run on 0.52.0: run `20261230-005257-1770` paused with PR #37 and the orchestrator launched its resume `20261230-010004-7cd1`, which ended at bootstrap: `follow-ups on a public repository need followup.allow_public`. Fixed by #7447; run again on the release carrying it.
 
 **RUN 2026-12-28: FAIL.** Owner-run on 0.51.0, `sandbox`: run `20261229-002631-1770` paused with PR #28; the orchestrator recorded its resume `20261229-003401-53fc` and never launched it. The credentials service answered `a resume's launch was refused: the pause is not held by this run`, then `you may not launch this repository`. A resume with a context list is checked by `resumedContext` (`internal/credsvc/launch.go`), which needs the pause to name the new run already.
