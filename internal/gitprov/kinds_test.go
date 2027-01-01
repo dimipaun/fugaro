@@ -47,6 +47,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/cli/validate.go":                         "the validation of a Bitbucket project entry, which only a Bitbucket repository can match",
 	"internal/cli/repo_images_migrate.go":              "the image-map keys a Bitbucket project pattern decides",
 	"internal/config/project_secrets.go":               "the project form of allow_data_to, read for Bitbucket alone",
+	"internal/access/accounts.go":                      "which of a person's linked account IDs is a host's: a third host needs its own field",
 	"internal/creds/projectsecrets.go":                 "whether a secret rule names a project of a Bitbucket repository's workspace",
 	"internal/credsvc/personprojects.go":               "the person project route: Bitbucket repositories alone",
 	"internal/credsvc/repoprojectroute.go":             "the repository project route: the one kind that has projects",
