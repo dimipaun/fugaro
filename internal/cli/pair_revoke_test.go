@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
@@ -188,6 +189,158 @@ func TestPairRevokeClosesThePersonsRestores(t *testing.T) {
 	}
 	if v := f.db.Value(path); v != nil {
 		t.Fatalf("the removal left %v", v)
+	}
+}
+
+// seedComputer signs a computer of email in, as the service records it.
+func (f *pairFixture) seedComputer(t *testing.T, uid, label, email string) {
+	t.Helper()
+	f.db.Set(computersession.ComputersRoot+"/"+uid, map[string]any{"email": email, "label": label, "role": "operator", "at": "2026-12-31T00:00:00Z"})
+	f.db.Set(computersession.RefreshRoot+"/"+uid, map[string]any{"v": 1})
+	member, err := computersession.MemberPath(email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(member, map[string]any{"sub": "1"})
+}
+
+// computersLeft is what is left of a person's computers: nodes, families, record.
+func (f *pairFixture) computersLeft(t *testing.T, email string, uids ...string) (left []string) {
+	t.Helper()
+	member, err := computersession.MemberPath(email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{member}
+	for _, uid := range uids {
+		paths = append(paths, computersession.ComputersRoot+"/"+uid, computersession.RefreshRoot+"/"+uid)
+	}
+	for _, path := range paths {
+		if f.db.Value(path) != nil {
+			left = append(left, path)
+		}
+	}
+	return left
+}
+
+// A disconnect, by a phone or by a computer, ends every computer of the person, keeps
+// them out until a new link and voids the one they hold. Nobody else's are touched.
+func TestPairRevokeEndsThePersonsComputers(t *testing.T) {
+	closed, err := computersession.ClosedPath(pairMe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		args  []string
+		phone bool
+	}{
+		"by the phone":           {[]string{"--uid", pairDevA}, false},
+		"by a computer's uid":    {[]string{"--uid", "c~1"}, true},
+		"by a computer's name":   {[]string{"--name", "laptop"}, true},
+		"by a computer, as JSON": {[]string{"--uid", "c~1", "--json"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPairFixture(t, pairMe)
+			f.pairSeedDevice(pairDevA, "phone-a")
+			f.pairSeedItem(t, pairDevA)
+			f.seedComputer(t, "c~1", "laptop", pairMe)
+			f.seedComputer(t, "c~2", "desktop", strings.ToUpper(pairMe[:1])+pairMe[1:])
+			f.seedComputer(t, "c~3", "other", pairLauncher)
+			key := pairAddressKey(t, pairMe)
+			for _, slot := range mobilesession.InviteSlots() {
+				f.db.Set(mobilesession.InvitePath(key, slot), map[string]any{"v": mobilesession.InviteVersion, "email": pairMe})
+			}
+
+			out, errOut, err := pairRun(t, append([]string{"revoke"}, tc.args...)...)
+			if err != nil {
+				t.Fatalf("%v\n%s%s", err, out, errOut)
+			}
+
+			if left := f.computersLeft(t, pairMe, "c~1", "c~2"); left != nil {
+				t.Errorf("still there: %v", left)
+			}
+			if f.db.Value(closed) == nil {
+				t.Error("their computers may sign in again without a new link")
+			}
+			if f.db.Value(mobilesession.InvitePath(key, mobilesession.InviteSlotAdmin)) != nil {
+				t.Error("the link sent before the disconnect still works")
+			}
+			if f.db.Value(mobilesession.InvitePath(key, mobilesession.InviteSlotSelf)) == nil {
+				t.Error("their own code went too")
+			}
+			if (f.db.Value(rules.PathDevices+"/"+pairDevA) != nil) != tc.phone {
+				t.Errorf("the phone is there = %v, want %v", !tc.phone, tc.phone)
+			}
+			if left := f.computersLeft(t, pairLauncher, "c~3"); len(left) != 3 {
+				t.Errorf("another person keeps only %v", left)
+			}
+		})
+	}
+}
+
+// The mark that keeps the person out is written before any computer goes, and a
+// computer that could not be ended is said.
+func TestPairRevokeSaysAComputerIsLeft(t *testing.T) {
+	f := newPairFixture(t, pairMe)
+	f.pairSeedDevice(pairDevA, "phone-a")
+	f.pairSeedItem(t, pairDevA)
+	f.seedComputer(t, "c~1", "laptop", pairMe)
+	f.db.Deny(computersession.RefreshRoot + "/c~1")
+	_, _, err := pairRun(t, "revoke", "--uid", pairDevA)
+	if err == nil || !strings.Contains(err.Error(), "their computers could not be signed out") || !strings.Contains(err.Error(), "fugaro pair revoke --uid") {
+		t.Errorf("err = %v", err)
+	}
+	closed, _ := computersession.ClosedPath(pairMe)
+	if f.db.Value(closed) == nil {
+		t.Error("the person was not marked")
+	}
+}
+
+func TestPairLsListsComputers(t *testing.T) {
+	f := newPairFixture(t, pairMe)
+	f.pairSeedDevice(pairDevA, "phone-a")
+	f.seedComputer(t, "c~1", "laptop", pairMe)
+	out, _, err := pairRun(t, "ls")
+	if err != nil || !strings.Contains(out, "laptop") || !strings.Contains(out, "phone-a") {
+		t.Errorf("err %v:\n%s", err, out)
+	}
+	out, _, err = pairRun(t, "ls", "--json")
+	if _, computers, ok := strings.Cut(out, `"computers":[`); err != nil || !ok || !strings.Contains(computers, "c~1") || strings.Contains(computers, pairDevA) {
+		t.Errorf("err %v:\n%s", err, out)
+	}
+}
+
+// Every door that takes a person's last role away ends their computers with it.
+func TestRemovingAPersonEndsTheirComputers(t *testing.T) {
+	f := inviteRig(t)
+	f.seedComputer(t, "c~1", "laptop", pairLauncher)
+	f.seedComputer(t, "c~2", "mine", pairMe)
+	out, errOut, err := userRevokeMobileRun(t, "user:"+pairLauncher, "operator", "project")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if left := f.computersLeft(t, pairLauncher, "c~1"); left != nil {
+		t.Errorf("still there: %v", left)
+	}
+	if !strings.Contains(out, "1 signed-in computer(s)") {
+		t.Errorf("the output does not say so:\n%s", out)
+	}
+	if left := f.computersLeft(t, pairMe, "c~2"); len(left) != 3 {
+		t.Errorf("another person keeps only %v", left)
+	}
+}
+
+// Phones that cannot be listed do not keep the computers signed in.
+func TestRemovingAPersonEndsTheirComputersWhateverThePhonesAnswer(t *testing.T) {
+	f := newPairFixture(t, pairMe)
+	f.seedComputer(t, "c~1", "laptop", pairMe)
+	lc, db := pairRevokeEnv(t, f)
+	f.db.DenyRead(rules.PathDevices)
+	if _, err := pairRemoveMember(t.Context(), lc, db, pairMe); err == nil {
+		t.Error("the phones that could not be listed are not said")
+	}
+	if left := f.computersLeft(t, pairMe, "c~1"); left != nil {
+		t.Errorf("still there: %v", left)
 	}
 }
 

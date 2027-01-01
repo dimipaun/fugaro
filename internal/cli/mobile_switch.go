@@ -16,11 +16,11 @@ import (
 
 // The project's one switch for phone access (docs/mobile-identity-pairing/
 // pairing-rules.md, R18). `fugaro settings set` writes it, the mobile service obeys
-// it on every call, and `fugaro update` starts or removes that service to match.
+// it on every call. The service itself runs whatever it says, for `fugaro login`.
 
 const mobileEnabledKey = "mobile.enabled"
 
-// mobileUpdatePending is what a reader is told while the service does not match it.
+// mobileUpdatePending is what a reader is told while the service does not obey it yet.
 const mobileUpdatePending = "run `fugaro update` to apply it"
 
 // errMobileSwitchValue is a node nobody can judge by, which setting it repairs.
@@ -34,19 +34,28 @@ type mobileSwitch struct {
 	serving bool
 	// older is a service that does not read the switch.
 	older bool
+	// signIn is a deployment an update completed for computers too, and everywhere one
+	// whose update knows phones and computers apart.
+	signIn, everywhere bool
 }
 
 func (s mobileSwitch) on() bool { return s.chosen != nil && *s.chosen }
 
 // pending reports a choice no update has applied yet.
-func (s mobileSwitch) pending() bool { return s.chosen != nil && *s.chosen != s.serving }
+func (s mobileSwitch) pending() bool {
+	return s.chosen != nil && (*s.chosen && !s.serving || !*s.chosen && s.older)
+}
 
 func readMobileSwitch(ctx context.Context, db *rtdb.Client) (mobileSwitch, error) {
 	var s mobileSwitch
 	// A node an earlier release wrote has no such member, and that release wrote the
 	// node only where it deployed the service.
 	node := struct {
-		Serving *bool `json:"serving"`
+		Serving    *bool    `json:"serving"`
+		Config     string   `json:"config"`
+		Services   []string `json:"services"`
+		GCPProject string   `json:"gcp_project"`
+		Unproven   bool     `json:"signer_unproven"`
 	}{}
 	found, err := db.Get(ctx, mobileDeploymentPath, &node)
 	if err != nil {
@@ -54,6 +63,8 @@ func readMobileSwitch(ctx context.Context, db *rtdb.Client) (mobileSwitch, error
 	}
 	s.older = found && node.Serving == nil
 	s.serving = s.older || found && *node.Serving
+	s.signIn = node.Config != "" && len(node.Services) > 0 && !node.Unproven
+	s.everywhere = node.GCPProject != ""
 	var raw json.RawMessage
 	if s.etag, found, err = db.GetETag(ctx, mobilesession.EnabledPath, &raw); err != nil || !found {
 		return s, err
@@ -67,8 +78,8 @@ func readMobileSwitch(ctx context.Context, db *rtdb.Client) (mobileSwitch, error
 }
 
 // runSetMobileEnabled is `fugaro settings set mobile.enabled true|false`: one write
-// to the project's database, so it holds for every machine. Turning it on opens a
-// public service, so it is the owner's own step.
+// to the project's database, so it holds for every machine. Turning it on admits
+// phones, so it is the owner's own step.
 func runSetMobileEnabled(cmd *cobra.Command, o settingsWriteOptions, values []string) error {
 	ctx, out := cmd.Context(), cmd.OutOrStdout()
 	if o.layer != "" || o.repo != "" || o.add != "" || o.remove != "" || len(o.addEntry)+len(o.removeEntry) > 0 || len(values) != 1 ||
@@ -135,7 +146,7 @@ func runSetMobileEnabled(cmd *cobra.Command, o settingsWriteOptions, values []st
 		default:
 			fmt.Fprintf(out, "phone access is %s%s for %s: no new phone can join, and paired phones stop within about an hour\n", already, word, name)
 			if s.serving {
-				fmt.Fprintln(out, "nothing of theirs is deleted; run `fugaro update` to remove the public mobile service")
+				fmt.Fprintln(out, "nothing of theirs is deleted, and people still sign in on their computers")
 			}
 		}
 		if on {

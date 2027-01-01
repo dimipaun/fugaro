@@ -29,7 +29,7 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 			Problem: "cannot tell who may read the budget database: budget.rtdb_url is not set in the project's config",
 			Fix:     "a project owner runs fugaro update"}}
 	}
-	people, found, err := doctorRoster(ctx, lc)
+	operators, admins, found, err := doctorRoster(ctx, lc)
 	if err != nil {
 		return []doctorCheck{{ID: id, Severity: "info", unread: true,
 			Problem: "cannot tell who may read the budget database: the project's roster could not be read: " + oneLineCLI(err.Error()),
@@ -43,6 +43,7 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 	groups := slices.DeleteFunc(slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins), func(m string) bool {
 		return !strings.HasPrefix(m, "group:")
 	})
+	people := slices.Concat(operators, admins)
 	if len(people)+len(groups) == 0 {
 		return nil
 	}
@@ -53,7 +54,18 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 			Fix:     "a project owner runs fugaro doctor"}}
 	}
 	var checks []doctorCheck
-	if missing := infra.FirebasePeopleMissing(p, lc.GCPProject, fp, people); len(missing) > 0 {
+	missing := infra.FirebasePeopleMissing(p, lc.GCPProject, fp, people)
+	if len(missing) > 0 {
+		// A person `fugaro update` never granted anything signs in through the public
+		// service, which reads the database for them.
+		granted := slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins, admins)
+		if works, err := signInWorks(ctx, lc); err == nil && works {
+			missing = slices.DeleteFunc(missing, func(m string) bool {
+				return !slices.ContainsFunc(granted, func(g string) bool { return strings.EqualFold(g, m) })
+			})
+		}
+	}
+	if len(missing) > 0 {
 		checks = append(checks, doctorCheck{ID: id, Severity: "warning",
 			Problem: pluginwire.Printable(strings.Join(missing, ", ")) + " cannot read project " + pluginwire.Printable(fp) + "'s database: a Firebase role is missing",
 			Fix:     "a project owner runs fugaro update"})
@@ -72,19 +84,19 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 
 // doctorRoster is the operators and admins the grants node holds at project
 // scope; found is false where the project's lists were never moved into it.
-func doctorRoster(ctx context.Context, lc *localcfg.Config) (people []string, found bool, err error) {
+func doctorRoster(ctx context.Context, lc *localcfg.Config) (operators, admins []string, found bool, err error) {
 	_, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	node, err := accesslib.Read(ctx, db)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	if !node.Found {
 		// Marked, it is a roster of nobody.
 		migrated, err := accesslib.Migrated(ctx, db)
-		return nil, migrated, err
+		return nil, nil, migrated, err
 	}
-	return append(projectMembers(node, accesslib.RoleOperator), projectMembers(node, accesslib.RoleAdmin)...), true, nil
+	return projectMembers(node, accesslib.RoleOperator), projectMembers(node, accesslib.RoleAdmin), true, nil
 }

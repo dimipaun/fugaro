@@ -14,6 +14,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -234,6 +235,83 @@ func TestInviteJSONCarriesTheLinkInOneField(t *testing.T) {
 	}
 }
 
+// phonesOff is a service an update deployed on a project whose phones are off.
+func (f *pairFixture) phonesOff() {
+	f.db.Set(mobilesession.EnabledPath, false)
+	f.db.Set(mobileDeploymentPath, map[string]any{"serving": true, "config": "project: aurora", "services": []any{credentialsServiceURL}})
+}
+
+// With phones off the link still signs in a computer. A service that knows no
+// computers, and a code for a phone, are refused.
+func TestInviteWithPhonesOff(t *testing.T) {
+	f := inviteRig(t)
+	f.phonesOff()
+	out := inviteMust(t, inviteNew, "--role", "viewer")
+	inviteLinkIn(t, out)
+	if !strings.Contains(out, "it signs in one computer (phone access is off) as "+inviteNew) {
+		t.Errorf("the output does not say what the link does:\n%s", out)
+	}
+	if code := pairRefusedCode(t, f, "--email", inviteNew); code != pairRefusedInviteMobileOff {
+		t.Errorf("a phone's code: %q", code)
+	}
+	f.db.Set(mobileDeploymentPath, map[string]any{"serving": true})
+	if _, _, err := inviteRun(t, inviteNew); err == nil || !strings.Contains(err.Error(), "is not running yet") {
+		t.Errorf("a service with no computers: %v", err)
+	}
+}
+
+// A link one of the two used still admits the other: it is listed and can be voided,
+// which keeps the person, and a new link replaces it and forgets that it added them.
+func TestInviteHalfUsed(t *testing.T) {
+	for _, by := range []string{"used_by", "computer_used_by"} {
+		t.Run(by, func(t *testing.T) {
+			f := inviteRig(t)
+			slot := mobilesession.InvitePath(pairAddressKey(t, inviteNew), mobilesession.InviteSlotAdmin)
+			inviteMust(t, inviteNew, "--role", "viewer")
+			f.db.Set(slot+"/"+by, "m~1")
+			if out := inviteMust(t, "ls"); !strings.Contains(out, inviteNew) {
+				t.Errorf("ls hides a link that still admits somebody:\n%s", out)
+			}
+			if out := inviteMust(t, inviteNew); !strings.Contains(out, inviteReplacedText) || f.inviteSlot(t, inviteNew)["added"] != nil {
+				t.Errorf("a new link does not replace it:\n%s", out)
+			}
+			f.db.Set(slot+"/"+by, "m~1")
+			f.db.Set(slot+"/added", true)
+			if out := inviteMust(t, "cancel", inviteNew); !strings.Contains(out, "may have joined already") || !inviteHas(t, f, "user:"+inviteNew+" (viewer) at project") {
+				t.Errorf("the person was removed:\n%s", out)
+			}
+			if f.db.Value(slot) != nil {
+				t.Error("what is left of the link still works")
+			}
+		})
+	}
+}
+
+// Whatever shows that a computer of theirs once joined keeps the person on the project
+// when their link is cancelled.
+func TestInviteCancelKeepsAPersonWhoseComputerJoined(t *testing.T) {
+	member, err := computersession.MemberPath(inviteNew)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed, err := computersession.ClosedPath(inviteNew)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, node := range map[string]any{
+		member:                                 map[string]any{"sub": "1"},
+		closed:                                 map[string]any{"at": "2026-12-31T00:00:00Z"},
+		computersession.ComputersRoot + "/c~1": map[string]any{"email": strings.ToUpper(inviteNew)},
+	} {
+		f := inviteRig(t)
+		inviteMust(t, inviteNew, "--role", "viewer")
+		f.db.Set(path, node)
+		if out := inviteMust(t, "cancel", inviteNew); !strings.Contains(out, "may have joined already") || !inviteHas(t, f, "user:"+inviteNew+" (viewer) at project") {
+			t.Errorf("%s: the person was removed:\n%s", path, out)
+		}
+	}
+}
+
 // A refused invitation writes nothing at all: no grant, no record, no slot.
 func TestInviteRefusalsWriteNothing(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -241,7 +319,7 @@ func TestInviteRefusalsWriteNothing(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		"mobile off":         {func(_ *testing.T, f *pairFixture) { f.pairSeedMobile(false) }, []string{inviteNew, "--role", "viewer"}, "phone access is off for aurora: run `fugaro settings set mobile.enabled true`"},
+		"mobile off":         {func(_ *testing.T, f *pairFixture) { f.pairSeedMobile(false) }, []string{inviteNew, "--role", "viewer"}, "the mobile service of aurora is not running yet"},
 		"no reply key":       {func(_ *testing.T, f *pairFixture) { f.db.Set(pairConsumerKeyPath, nil) }, []string{inviteNew, "--role", "viewer"}, "the mobile service of aurora is not running yet"},
 		"on, no update yet":  {func(_ *testing.T, f *pairFixture) { f.db.Set(mobileDeploymentPath, map[string]any{"serving": false}) }, []string{inviteNew, "--role", "viewer"}, "the mobile service of aurora is not running yet"},
 		"no policy":          {func(_ *testing.T, f *pairFixture) { f.db.Set(projectpolicy.PathShared(), nil) }, []string{inviteNew, "--role", "viewer"}, "run `fugaro project policy publish`"},
@@ -320,7 +398,9 @@ func TestInviteLsShowsOnlyOpenInvitations(t *testing.T) {
 		f.db.Set(mobilesession.InvitePath(pairAddressKey(t, email), mobilesession.InviteSlotAdmin), node)
 	}
 	with(pairLauncher, "v", 2)
+	spent := mobilesession.InvitePath(pairAddressKey(t, "used@example.com"), mobilesession.InviteSlotAdmin)
 	with("used@example.com", "used_by", "m~A")
+	f.db.Set(spent+"/computer_used_by", "c~A")
 	with("expired@example.com", "expires_at", pairT0.Add(-time.Second).Format(time.RFC3339))
 	with("newer@example.com", "v", 3)
 	f.db.Set(mobilesession.InviteRoot+"/"+pairAddressKey(t, "older@example.com"), map[string]any{"v": 1, "email": "older@example.com"})
@@ -416,6 +496,7 @@ func TestInviteCancelRefusesWhatIsNotThere(t *testing.T) {
 	}
 	inviteMust(t, inviteNew, "--role", "viewer")
 	f.db.Set(mobilesession.InvitePath(pairAddressKey(t, inviteNew), mobilesession.InviteSlotAdmin)+"/used_by", "m~A")
+	f.db.Set(mobilesession.InvitePath(pairAddressKey(t, inviteNew), mobilesession.InviteSlotAdmin)+"/computer_used_by", "c~A")
 	if _, _, err := inviteRun(t, "cancel", inviteNew); err == nil || !strings.Contains(err.Error(), "already used it") {
 		t.Errorf("cancelling a used invitation: %v", err)
 	}

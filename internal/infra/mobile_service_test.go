@@ -25,7 +25,6 @@ func TestSettleMobileService(t *testing.T) {
 		vars           string
 		state, tainted []string
 		orchestrator   bool
-		undecided      bool
 		held           any // nil for no key at all
 		drops          []string
 	}{
@@ -35,17 +34,17 @@ func TestSettleMobileService(t *testing.T) {
 		"on and whole":                    {vars: `{"enable_mobile_service": true, "mobile_service_held": ["key"]}`, state: all},
 		"on, half created": {vars: `{"enable_mobile_service": true}`, state: at("account", "service", "key"), tainted: at("service"),
 			held: []any{"account", "key"}, drops: at("service")},
-		"turned off": {vars: `{"enable_mobile_service": false}`, state: all,
-			held: []any{"account", "key", "ring", "role"}, drops: at("database", "service", "public")},
-		"off here, the project's record unread": {vars: `{"enable_mobile_service": false}`, state: all, undecided: true,
+		"off, as an older release recorded phones": {vars: `{"enable_mobile_service": false}`, state: all,
 			held: []any{"account", "database", "key", "public", "ring", "role", "service"}},
+		"on, its public binding gone from the cloud": {vars: `{"enable_mobile_service": true}`, state: WithoutMobilePublic(all),
+			held: []any{"account", "database", "key", "ring", "role", "service"}},
 		"another machine's": {vars: `{}`, state: all,
 			held: []any{"account", "database", "key", "public", "ring", "role", "service"}},
 		"the key of a retiring orchestrator": {vars: `{}`, state: at("ring", "key", "role")},
 		"the key is the orchestrator's":      {vars: `{"enable_mobile_service": false}`, state: at("ring", "key", "role"), orchestrator: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			out, drops, err := SettleMobileService([]byte(tc.vars), MobileFacts{State: tc.state, Tainted: tc.tainted, OrchestratorStays: tc.orchestrator, Undecided: tc.undecided})
+			out, drops, err := SettleMobileService([]byte(tc.vars), MobileFacts{State: tc.state, Tainted: tc.tainted, OrchestratorStays: tc.orchestrator})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,27 +85,14 @@ func TestCarriedMobileServiceTakesTheLastDocument(t *testing.T) {
 	}
 }
 
-// The switch decides, whatever the state holds; only a document that records
-// none goes by the state. An off holds on every machine because the update first
-// sets the switch to the project's shared record (settleMobileChoice in
-// internal/cli), not because the state lost its public service.
-func TestMobileServiceWanted(t *testing.T) {
-	for vars, want := range map[string]bool{
-		`{}`: false,
-		`{"enable_mobile_service": true, "mobile_service_held": []}`:              true,
-		`{"enable_mobile_service": false, "mobile_service_held": ["public"]}`:     false,
-		`{"mobile_service_held": ["account", "public", "service"]}`:               true,
-		`{"mobile_service_held": ["account", "database", "key", "ring", "role"]}`: false,
-	} {
-		if got, err := MobileServiceWanted([]byte(vars), false); err != nil || got != want {
-			t.Errorf("%s: %v, %v, want %v", vars, got, err, want)
-		}
-	}
-}
-
 // goldenMobileState is a state holding the service the golden mobile plan
 // creates, its values edited by edit.
 func goldenMobileState(t *testing.T, edit func(container map[string]any)) *tf.State {
+	t.Helper()
+	return goldenMobileTemplate(t, func(template map[string]any) { edit(template["containers"].([]any)[0].(map[string]any)) })
+}
+
+func goldenMobileTemplate(t *testing.T, edit func(template map[string]any)) *tf.State {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("tf", "testdata", "golden", "installation-mobile.plan.json"))
 	if err != nil {
@@ -121,7 +107,7 @@ func goldenMobileState(t *testing.T, edit func(container map[string]any)) *tf.St
 			continue
 		}
 		after := rc.Change.After
-		edit(after["template"].([]any)[0].(map[string]any)["containers"].([]any)[0].(map[string]any))
+		edit(after["template"].([]any)[0].(map[string]any))
 		raw, err := json.Marshal(map[string]any{"format_version": "1.0", "values": map[string]any{"root_module": map[string]any{"child_modules": []any{
 			map[string]any{"resources": []any{map[string]any{"address": rc.Address, "values": after}}}}}}})
 		if err != nil {
@@ -205,5 +191,42 @@ func TestMailboxKeyImports(t *testing.T) {
 	}
 	if got := MailboxKeyImports(&held, "ring", "key"); len(got) != 0 || !MailboxKeyInState(&held) {
 		t.Errorf("a key the state holds was imported again: %v", got)
+	}
+}
+
+// A try is counted from what the state's service says, and it outlives the next
+// update's own write of the config.
+func TestNextMobileAttempt(t *testing.T) {
+	st := goldenMobileState(t, func(map[string]any) {})
+	vars := `{"enable_mobile_service": true, "credentials_service": {"image": "i", "firebase_project": "f", "rtdb_url": "r"}, "mobile_service_config": `
+	attempt := func(doc []byte) string {
+		t.Helper()
+		config, err := MobileServiceConfigOf(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct{ Attempt json.Number }
+		if err := json.Unmarshal(config, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got.Attempt.String()
+	}
+	doc := []byte(vars + string(RunningMobileConfig(st)) + `}`)
+	if got := attempt(doc); got != "" {
+		t.Fatalf("a service on its first try reads attempt %s", got)
+	}
+	for _, want := range []string{"1", "2"} {
+		next, err := NextMobileAttempt(doc)
+		if err != nil || attempt(next) != want {
+			t.Fatalf("attempt %s, %v, want %s", attempt(next), err, want)
+		}
+		st := goldenMobileTemplate(t, func(template map[string]any) { template["labels"].(map[string]any)[mobileAttemptLabel] = want })
+		doc = []byte(vars + string(RunningMobileConfig(st)) + `}`)
+		if on, err := SetMobileServiceOn(doc); err != nil || attempt(on) != want {
+			t.Errorf("the next update has attempt %s, %v, want %s", attempt(on), err, want)
+		}
+	}
+	if _, err := NextMobileAttempt([]byte(`{}`)); err == nil {
+		t.Error("a document with no service has an attempt")
 	}
 }

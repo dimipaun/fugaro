@@ -31,8 +31,8 @@ func doctorMobileChecks(ctx context.Context, db *rtdb.Client, lc *localcfg.Confi
 	}
 	if s.pending() {
 		problem := "phone access is on, but its public mobile service is not running"
-		if s.serving {
-			problem = "phone access is off, but its public mobile service still runs and refuses every phone"
+		if s.older {
+			problem = "phone access is off, but the project's mobile service is an older one that does not read the switch"
 		}
 		return []doctorCheck{{ID: doctorMobileAccessID, Severity: "warning", Problem: problem, Fix: "run fugaro update"}}
 	}

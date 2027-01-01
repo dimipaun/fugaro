@@ -216,9 +216,6 @@ func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd 
 		// left — so the guard and the managed gate judge every other delete of
 		// this plan exactly as they always have.
 		identity := infra.IdentityAllowDelete(plan, false)
-		if r.mobileChoice.off() {
-			identity = append(identity, infra.AllowDeletesAt(plan, []string{mobileGrantAddress})...)
-		}
 		// The managed gate first, and the guard and the confirmation only when it
 		// does not admit this plan (D1016, update_managed.go).
 		gated, err := r.gateStep(ctx, t, imports, r.coverOfFirebase(), nil, identity, nil)
@@ -671,7 +668,7 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 		if !in.dbKnown {
 			fspec.FirestoreDatabaseExists = runIndexIndexesManaged(managed)
 		}
-		if in.mobile || managed[mobileGrantAddress] && !r.mobileChoice.off() {
+		if in.mobile || managed[mobileGrantAddress] {
 			fspec.MobileAccount = in.outs.MobileServiceAccount
 		}
 		fspec.MobileSignerHeld = fspec.MobileAccount == "" && managed[mobileSignerAddress]

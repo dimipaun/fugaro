@@ -119,7 +119,7 @@ func pairSelfCodeRefusal(project string, status int, body []byte) (string, error
 	_ = json.Unmarshal(body, &said)
 	switch {
 	case status == http.StatusNotFound:
-		return pairRefusedSelfService, fmt.Errorf("%s has no mobile service: ask an admin to run `fugaro settings set mobile.enabled true`, then `fugaro update`", project)
+		return pairRefusedSelfService, fmt.Errorf("%s has no mobile service: ask an admin to run `fugaro update`", project)
 	case status != http.StatusForbidden:
 	case said.Code == mobilesession.CodeNotAMember:
 		return pairRefusedSelfMember, fmt.Errorf("you're not on %s: ask an admin to invite you", project)
