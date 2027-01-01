@@ -158,6 +158,9 @@ func xmlText(s string) string {
 	return r.Replace(s)
 }
 
+// Absent is never known here: every macOS has launchd.
+func (launchd) Absent(context.Context) string { return "" }
+
 // Status asks launchctl to print the label's service. A print that fails means
 // the label is not loaded — the same ordinary case Reload's bootout ignores —
 // so it is Loaded false and no error, and `fugaro doctor` has nothing to say

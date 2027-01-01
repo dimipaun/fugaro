@@ -342,6 +342,8 @@ var exemptAnswers = map[string]string{
 	"project repos set":          "writes one repository's workflow selection or one job shape, and prints the row it wrote",
 	"project routing set":        "writes the project's routing posture into this machine's project config, and prints it",
 	"project routing unset":      "removes the project's routing posture from this machine's project config, and prints the result",
+	"project join":               "records the project on this machine, and prints what it saved",
+	"project leave":              "removes the join from this machine, and prints what stays",
 	"project use":                "sets or prints this machine's default project, and prints it",
 	"project repos rm":           "removes one repository from the policy's allow-list, and prints what it dropped",
 	"project sync":               "offers the installed repositories the allow-list does not admit, printing its own account by hand",
@@ -402,6 +404,8 @@ var exemptAnswers = map[string]string{
 	"routing add":                "writes one new entry of the routing table, and prints the entry it wrote",
 	"routing set":                "writes one entry of this machine's project config's routing table, and prints the entry it wrote",
 	"routing rm":                 "removes one entry from this machine's project config's routing table, and prints what it dropped",
+
+	"user onboarding-instructions": "prints the setup steps to paste to a new operator, which is the whole answer",
 }
 
 // noLogCommands never open an invocation log: each prints a secret, runs in a

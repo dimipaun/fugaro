@@ -201,7 +201,7 @@ func TestSharedDiffIgnoresAnotherMachinesPairing(t *testing.T) {
 func TestSelectSharedCallerWithNoConfig(t *testing.T) {
 	st := &sharedStub{}
 	_, c, err := Select(SelectInput{Shared: st.hook, Getenv: sharedEnv(t)})
-	want := "no project config: run this in a checkout whose fugaro.yaml has `gcp_project:`, or `fugaro setup` for a new project"
+	want := "no project config: run `fugaro project join <gcp-project>`, or `fugaro setup` for a new project"
 	if err == nil || err.Error() != want || c != nil || st.calls != 0 {
 		t.Fatalf("err = %v, config %v, calls %d", err, c, st.calls)
 	}

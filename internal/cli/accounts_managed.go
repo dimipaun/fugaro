@@ -235,12 +235,12 @@ func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Confi
 		// command's own refusal.
 		return initflow.Managed{}, managedGate{}, nil
 	}
-	return initflow.Managed{}, managedGate{}, accountsAddAgentRefusal(name)
+	return initflow.Managed{}, managedGate{}, accountsAddAgentRefusal(name, projectArg(cmd))
 }
 
 // accountsAddAgentRefusal is what an agent session reads on a managed project.
-func accountsAddAgentRefusal(name string) error {
-	return userErr("an agent session can't add a Claude account here: run fugaro accounts add %s --shared in your own terminal", pluginwire.Printable(name))
+func accountsAddAgentRefusal(name, project string) error {
+	return userErr("an agent session can't add a Claude account here: run fugaro accounts add %s --shared%s in your own terminal", pluginwire.Printable(name), project)
 }
 
 // accountsAddTokenStep is the one step of this command no gate admits: the

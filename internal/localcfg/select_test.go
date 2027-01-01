@@ -14,7 +14,7 @@ func projectYAML(name, gcp string) string {
 	return "version: 1\nname: " + name + "\ngcp_project: " + gcp + "\nregion: us-east5\nruns_bucket: fugaro-runs-" + gcp + "\n"
 }
 
-var gcpOf = map[string]string{"aurora": "aurora-gcp-1", "borealis": "proj-1234"}
+var gcpOf = map[string]string{"aurora": "aurora-gcp-1", "borealis": "proj-1234", "acme": "acme-fugaro", "beta": "beta-fugaro"}
 
 // TestSelect walks every step of how a command picks its project config,
 // and every conflict between two selectors, which is refused rather than

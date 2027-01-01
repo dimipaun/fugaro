@@ -261,11 +261,11 @@ func accountsAddClearMark(ctx context.Context, cmd *cobra.Command, lc *localcfg.
 	case prev.State == creds.StateBroken, prev.State == creds.StateExhausted:
 	case prev.State == creds.StateBackedOff:
 		fmt.Fprintf(w, "note: the mark of %s was left alone: a backed-off mark is a probe's to clear (C1.12), because clearing it by hand would route real work to a credential that has not answered since it was held — run `fugaro accounts clear %s` if that is what you mean\n",
-			pluginwire.Printable(name), pluginwire.Printable(name))
+			pluginwire.Printable(name), pluginwire.Printable(name)+projectArg(cmd))
 		return "left as it was: backed off"
 	default:
 		fmt.Fprintf(w, "note: the mark of %s carries the state %s, which this Fugaro does not know, so it was left alone: clearing it could take off a hold a newer release placed — run `fugaro accounts clear %s` if that is what you mean\n",
-			pluginwire.Printable(name), oneLine(string(prev.State)), pluginwire.Printable(name))
+			pluginwire.Printable(name), oneLine(string(prev.State)), pluginwire.Printable(name)+projectArg(cmd))
 		return "left as it was: " + oneLine(string(prev.State))
 	}
 	_, err = store.UpdateMark(ctx, name, func(cur creds.Mark, found bool) (creds.Mark, error) {
@@ -443,7 +443,8 @@ func accountsAddCheck(cmd *cobra.Command, repo string) (accountsListDoc, error) 
 	out := cmd.OutOrStdout()
 	var buf bytes.Buffer
 	cmd.SetOut(&buf)
-	err := accountsLs(cmd, accountsOptions{repo: repo, asJSON: true})
+	project, _ := cmd.Flags().GetString("project") // accounts rm has no such flag
+	err := accountsLs(cmd, accountsOptions{cloud: cloudOptions{project: project}, repo: repo, asJSON: true})
 	cmd.SetOut(out)
 	if err != nil {
 		return accountsListDoc{}, err
@@ -485,7 +486,7 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 	}
 	if held {
 		// Deferred: another step may be left too, and the update is the last line.
-		defer fmt.Fprintln(w, accountsUpdateLeftLine)
+		defer fmt.Fprintln(w, strings.Replace(accountsUpdateLeftLine, "fugaro update", "fugaro update"+projectArg(cmd), 1))
 	}
 	// The last line is what the owner does next, and for an account it is a run.
 	// It is not for a key credential: such a name is served by no Claude account
@@ -497,7 +498,7 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 		// A provider key's line says nothing is left; an Anthropic key's names a
 		// step of its own, which stands beside the update.
 		if !held || !config.ProviderKeyCredentialType(typ) {
-			fmt.Fprintf(w, "%s\n", accountsAddKeyServingLine(name, typ))
+			fmt.Fprintf(w, "%s\n", accountsAddKeyServingLine(name, typ, projectArg(cmd)))
 		}
 		return
 	}
@@ -512,14 +513,14 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 	// fence — fail before the write's step opens, so nothing else on screen would
 	// say why (a skip says its real cause).
 	if bundleErr != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", oneLine(bundleErr.Error()))
-		fmt.Fprintf(w, "%s\n", accountsAddBundleServingLine(name))
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", oneLine(inProject(cmd, bundleErr).Error()))
+		fmt.Fprintf(w, "%s\n", accountsAddBundleServingLine(name, projectArg(cmd)))
 		return
 	}
 	if held {
 		return
 	}
-	fmt.Fprintf(w, "Nothing else to run: %s is ready; a run draws on it through its pool (fugaro run --pool).\n", pluginwire.Printable(name))
+	fmt.Fprintf(w, "Nothing else to run: %s is ready; a run draws on it through its pool (fugaro run%s --pool).\n", pluginwire.Printable(name), projectArg(cmd))
 }
 
 // accountsAddBundleServingLine is the last line for a Claude account whose
@@ -530,9 +531,9 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 // bundle does not hold it — on a profile job that run authenticates as nothing.
 // This line names what is left; the write's own reason is the warning above it,
 // and never a value.
-func accountsAddBundleServingLine(name string) string {
-	return fmt.Sprintf("Left to run: `fugaro creds set %s` (the project-wide copy is stored).\n",
-		pluginwire.Printable(config.ClaudeAccountSecret(name)))
+func accountsAddBundleServingLine(name, project string) string {
+	return fmt.Sprintf("Left to run: `fugaro creds set %s%s` (the project-wide copy is stored).\n",
+		pluginwire.Printable(config.ClaudeAccountSecret(name)), project)
 }
 
 // accountsAddKeyServingLine is the last line for a key credential: the half of
@@ -558,7 +559,7 @@ func accountsAddBundleServingLine(name string) string {
 // bundle's project entry itself, and the provider whose address and auth that
 // entry carries was refused as missing before a value was read
 // (providerKeyFacts).
-func accountsAddKeyServingLine(name, typ string) string {
+func accountsAddKeyServingLine(name, typ, project string) string {
 	shown := pluginwire.Printable(name)
 	secret := pluginwire.Printable(config.CredentialSecret(name))
 	if config.ProviderKeyCredentialType(typ) {
@@ -577,8 +578,8 @@ func accountsAddKeyServingLine(name, typ string) string {
 		return fmt.Sprintf("Nothing else to run: %s is declared and its key is entered in the credentials service's bundle, once for the project under provider-key--<provider>. The service serves a routed call from that entry, whose address and auth are providers.%s's: a job mounts no copy of %s any more.\n",
 			shown, shown, secret)
 	}
-	return fmt.Sprintf("%s is declared and its key is stored under %s. The credentials service serves %s from the bundle it reads, and that bundle is written by one command: run `fugaro creds set %s` at your own terminal to put the value where the service reads it — a run whose craft's access names %s cannot authenticate with it until then.\n",
-		shown, secret, shown, secret, shown)
+	return fmt.Sprintf("%s is declared and its key is stored under %s. The credentials service serves %s from the bundle it reads, and that bundle is written by one command: run `fugaro creds set %s%s` at your own terminal to put the value where the service reads it — a run whose craft's access names %s cannot authenticate with it until then.\n",
+		shown, secret, shown, secret, project, shown)
 }
 
 // accountsAddPublishLine is what the published node now carries for this

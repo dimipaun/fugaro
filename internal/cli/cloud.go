@@ -197,7 +197,7 @@ func (e *cloudEnv) readConfig(ctx context.Context) (*localcfg.Config, error) {
 		return nil, userErr("%v", err)
 	}
 	if lc.Published() {
-		if err := newSharedAddress(lc, e.warnTo).check(ctx); err != nil {
+		if err := checkPublishedAddress(ctx, lc, e.warnTo); err != nil {
 			return nil, err
 		}
 	}

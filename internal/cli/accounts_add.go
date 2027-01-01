@@ -52,6 +52,8 @@ type accountsAddOptions struct {
 	// says so and changes nothing; a session that could not answer refuses
 	// (managed_ask.go). It is refused beside --yes.
 	ask bool
+	// project is --project: whose project gets the token, whatever the default.
+	project string
 }
 
 func newAccountsAddCmd() *cobra.Command {
@@ -125,10 +127,11 @@ stands in for one — so a pipe and a run with no terminal are refused before a
 byte is written. A coding agent's session is refused on a managed project.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runAccountsAdd(cmd, args[0], o)
+			return inProject(cmd, runAccountsAdd(cmd, args[0], o))
 		},
 	}
 	f := cmd.Flags()
+	f.StringVar(&o.project, "project", "", "the Fugaro project that gets the token (default: as fugaro run selects it; with --shared, as other settings writes do)")
 	f.BoolVar(&o.claude, "claude", false, "run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt")
 	f.StringVar(&o.typ, "type", "", "declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, a name no credential holds is declared claude-oauth)")
 	f.StringVar(&o.pool, "pool", "", "put the token in the named pool (your own, default mine; with --shared, the project's): declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone")
@@ -181,7 +184,15 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	if !o.shared {
 		return runAccountsAddPersonal(cmd, name, o)
 	}
-	sel, lc, err := settingsSelection()
+	// --project skips the selection's checkout check, and this stores a token.
+	// An unreadable fugaro.yaml names no project: carry on.
+	if o.project != "" {
+		if co, err := resolveCheckout(cmd.Context(), ""); err == nil && co != nil && co.Project != "" && co.Project != o.project {
+			return userErr("this checkout belongs to project %s; --project says %s",
+				pluginwire.Printable(co.Project), pluginwire.Printable(o.project))
+		}
+	}
+	sel, lc, err := settingsAimedSelection(settingsWriteOptions{project: o.project})
 	if err != nil {
 		return err
 	}
@@ -344,7 +355,7 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// token written for it replaces the one in use, and the sentence says so. It is read from the config as it was, before the edit above.
 	_, rotation := lc.ClaudeAccounts[name]
 	what := accountsAddWhat(after, name, rotation, declType, poolName)
-	command := accountsAddCommand(name, o.claude, o.typ, poolName)
+	command := accountsAddCommand(name, o.claude, o.typ, poolName) + projectArg(cmd)
 	changed := yamledit.Changed(old, next)
 
 	// D2217's fence, and it is asked here rather than left to the two gates
@@ -469,6 +480,38 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	}
 	return err
 }
+
+// projectArg is " --project NAME" for a printed command, when cmd was given one.
+func projectArg(cmd *cobra.Command) string {
+	p, err := cmd.Flags().GetString("project")
+	if err != nil || p == "" {
+		return ""
+	}
+	return " --project " + quoteWord(p)
+}
+
+// inProject adds the given --project to the `fugaro update` an error names, so
+// the retry does not act on the default project.
+func inProject(cmd *cobra.Command, err error) error {
+	arg := projectArg(cmd)
+	if err == nil || arg == "" {
+		return err
+	}
+	said := err.Error()
+	for _, bare := range []string{"`fugaro update`", "run fugaro update first"} {
+		said = strings.ReplaceAll(said, bare, strings.Replace(bare, "fugaro update", "fugaro update"+arg, 1))
+	}
+	return &reworded{said: said, err: err}
+}
+
+// reworded keeps the cause, and so its exit code, under another sentence.
+type reworded struct {
+	said string
+	err  error
+}
+
+func (e *reworded) Error() string { return e.said }
+func (e *reworded) Unwrap() error { return e.err }
 
 // accountsAddPoolNameHeld is the credential of the config this run would write
 // that holds the pool's name, or "" when none does — or when the collision is

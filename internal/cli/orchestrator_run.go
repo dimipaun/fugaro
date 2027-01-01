@@ -110,10 +110,10 @@ func newOrchestratorRunCmd() *cobra.Command {
 			"One process drives one orchestrator: your own unless --name\n" +
 			"names one of its named ones, whose id is `<project>~<name>`.\n\n" +
 			"--all drives the same id for every project of this machine that opts in\n" +
-			"(orchestrator_daemon in the project config), one loop each: it is what the\n" +
-			"login unit runs, so adding or removing a project is a config edit and never\n" +
-			"a unit, and one project's bad config or panic is a line rather than this\n" +
-			"process's exit.",
+			"(orchestrator_daemon in the project config) or is joined (fugaro project\n" +
+			"join), one loop each: it is what the login unit runs, so adding or removing\n" +
+			"a project is never a unit, and one project's bad config or panic is a line\n" +
+			"rather than this process's exit.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runOrchestratorRun(cmd, &o) },
 	}
@@ -123,7 +123,7 @@ func newOrchestratorRunCmd() *cobra.Command {
 	f.DurationVar(&o.interval, "interval", 30*time.Second, "how long to wait between cycles when the node says nothing moved")
 	f.BoolVar(&o.once, "once", false, "run one cycle and exit, releasing the lease, instead of driving the id until it is stopped")
 	f.BoolVar(&o.decide, "decide", false, "wake the decision agent on the judgement cases code cannot decide (a run out of retries, an attempt that never started, a result no phase reads): each judgement is a model call on your own Claude login")
-	f.BoolVar(&o.all, "all", false, "serve every project of this machine that opts in (its project config's orchestrator_daemon), one loop each, instead of the one project the flags select: this is what the login unit runs")
+	f.BoolVar(&o.all, "all", false, "serve every project of this machine that opts in (its project config's orchestrator_daemon) or is joined, one loop each, instead of the one project the flags select: this is what the login unit runs")
 	addCloudFlags(cmd, &o.cloudOptions)
 	return cmd
 }
@@ -144,7 +144,7 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 	}
 	if o.all {
 		if o.config != "" || o.project != "" || o.gcpProject != "" || o.region != "" {
-			return userErr("--all drives every project this machine opts in, so it takes no --config, --project, --gcp-project or --region")
+			return userErr("--all drives every project this machine serves, so it takes no --config, --project, --gcp-project or --region")
 		}
 		return newOrchestratorSupervisor(cmd, o).run(ctx)
 	}

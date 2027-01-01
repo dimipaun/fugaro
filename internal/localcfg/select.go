@@ -1,9 +1,11 @@
 package localcfg
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -55,7 +57,8 @@ type SelectInput struct {
 	// agent.
 	Terminal bool
 	// GCPProject is the GCP project the checkout's fugaro.yaml names, or
-	// --gcp-project: the only way a shared config is found. Never guessed.
+	// --gcp-project: with a joined project's own, the only way a shared config
+	// is found. Never guessed.
 	GCPProject string
 	// Shared, when set (cloud commands), fetches project name's published
 	// config from the runs bucket of gcpProject, with an optional note. It is
@@ -82,8 +85,8 @@ type Selection struct {
 // SelectError is a refusal to pick a project config (exit 1).
 type SelectError struct {
 	Msg string
-	// Projects are the project configs there are, when the refusal lists
-	// them.
+	// Projects are the projects this machine knows, joined ones too, when the
+	// refusal leaves the choice to another selector.
 	Projects []string
 }
 
@@ -122,6 +125,9 @@ func (e *MismatchError) Error() string { return e.Msg }
 // one is used (with a note), and a $FUGARO_CONFIG disagreeing with it on
 // the GCP project or the runs bucket is refused.
 //
+// A joined project counts as a project config in 2 to 7, read from its shared
+// config, unless Creating; a local config of the same name wins.
+//
 // A config whose gcp_project is not the one the checkout names is refused,
 // unless --config named it.
 func Select(in SelectInput) (Selection, *Config, error) {
@@ -144,11 +150,16 @@ type selector struct {
 	read  bool
 }
 
-// projects are the project configs there are; an error reading their
+// projects are the projects this machine knows, without the joined ones for
+// fugaro setup, which writes a config of its own; an error reading either
 // directory is returned, never taken for "none".
 func (s *selector) projects() ([]string, error) {
 	if !s.read {
-		s.names, s.err = Projects(s.in.Getenv)
+		list := KnownProjects
+		if s.in.Creating {
+			list = Projects
+		}
+		s.names, s.err = list(s.in.Getenv)
 		if s.err != nil {
 			s.err = fmt.Errorf("listing the project configs: %w", s.err)
 		}
@@ -263,6 +274,9 @@ func (s *selector) run() (Selection, *Config, error) {
 			return s.named(in.Name, "--name")
 		}
 		c, path, err := LoadProject(in.Getenv, names[0])
+		if errors.Is(err, ErrMissing) {
+			return s.named(names[0], "only project config") // joined
+		}
 		if err != nil {
 			return Selection{}, nil, err
 		}
@@ -273,7 +287,7 @@ func (s *selector) run() (Selection, *Config, error) {
 		}
 		msg := "no project config; see `fugaro setup --config-only`"
 		if in.Shared != nil {
-			msg = "no project config: run this in a checkout whose fugaro.yaml has `gcp_project:`, or `fugaro setup` for a new project"
+			msg = "no project config: run `fugaro project join <gcp-project>`, or `fugaro setup` for a new project"
 		}
 		if p := legacyPath(in.Getenv); p != "" {
 			if _, err := os.Stat(p); err == nil {
@@ -341,6 +355,9 @@ func (s *selector) named(name, from string) (Selection, *Config, error) {
 		// No canonical config: a $FUGARO_CONFIG holding this very project
 		// is its config.
 		if ec, eerr := Load(in.EnvConfig); eerr == nil && ec.Name == name {
+			if err := s.agreesWithJoin(name, ec.GCPProject); err != nil {
+				return Selection{}, nil, err
+			}
 			return s.withNotes(Selection{Path: in.EnvConfig, Name: name, From: from}, ec)
 		}
 	}
@@ -366,16 +383,59 @@ func (s *selector) named(name, from string) (Selection, *Config, error) {
 	return s.withNotes(Selection{Path: path, Name: name, From: from}, c)
 }
 
+// agreesWithJoin refuses a $FUGARO_CONFIG that says project name is gcp where
+// this machine joined it as another. fugaro setup reads no joins.
+func (s *selector) agreesWithJoin(name, gcp string) error {
+	if s.in.Creating {
+		return nil
+	}
+	was, err := joinedAs(s.in.Getenv, name)
+	if err != nil {
+		return err
+	}
+	if was == "" || was == gcp {
+		return nil
+	}
+	dir, err := joinedPath(s.in.Getenv)
+	if err != nil {
+		return err
+	}
+	return s.refuse("%s is joined as %s, but FUGARO_CONFIG says %s: unset it, or remove %s", name, was, gcp, filepath.Join(dir, name))
+}
+
 // shared fetches the project's published config when the caller allows it
-// (cloud commands) and the GCP project is known from the checkout or
-// --gcp-project; ok says it did (or tried to: err). The GCP project is never
-// guessed.
+// (cloud commands) and the GCP project is known from the checkout,
+// --gcp-project or the join; ok says it did (or tried to: err). The GCP
+// project is never guessed, and a joined project is refused by name, never
+// passed over for another.
 func (s *selector) shared(name, from string) (sel Selection, c *Config, ok bool, err error) {
 	in := s.in
-	if in.Shared == nil || in.GCPProject == "" || in.Creating {
+	if in.Creating {
 		return Selection{}, nil, false, nil
 	}
-	c, note, err := in.Shared(name, in.GCPProject)
+	was, err := joinedAs(in.Getenv, name)
+	if err != nil {
+		return Selection{}, nil, true, err
+	}
+	gcp := cmp.Or(in.GCPProject, was)
+	if was != "" && was != gcp {
+		dir, err := joinedPath(in.Getenv)
+		if err != nil {
+			return Selection{}, nil, true, err
+		}
+		return Selection{}, nil, true, s.refuse("project %s was joined as %s, not %s: use %s, or remove %s", name, was, gcp, was, filepath.Join(dir, name))
+	}
+	if in.Shared == nil && was != "" {
+		names, err := s.projects()
+		if err != nil {
+			return Selection{}, nil, true, err
+		}
+		return Selection{}, nil, true, &SelectError{Projects: names, Msg: fmt.Sprintf("project %s is joined here, not set up: this command needs its local config", name)}
+	}
+	if in.Shared == nil || gcp == "" {
+		return Selection{}, nil, false, nil
+	}
+	c, note, err := in.Shared(name, gcp)
 	if err != nil {
 		return Selection{}, nil, true, err
 	}
@@ -437,7 +497,7 @@ func (s *selector) byOrigin(names []string, host, repo string) (sel Selection, c
 			}
 		}
 		if err != nil {
-			continue // an unreadable config is not a candidate; selecting it would fail on its own
+			continue // a joined project lists no repositories here; an unreadable config would fail on its own if selected
 		}
 		for r, rc := range pc.Repos {
 			// The same repository name on another host is another repository.
