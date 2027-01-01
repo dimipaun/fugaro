@@ -65,11 +65,19 @@ func TestSplitPauseReachesThePieces(t *testing.T) {
 	parent, piece := shardItem("T1", "Big", "small"), shardItem("T1-p1", "Piece", "small")
 	piece.SplitFrom = "T1"
 	seedOrchestratorShard(t, f, demoPlanPath(t), parent, piece)
+	taskRun(t, "pause", "T1-p1")
 	taskRun(t, "pause", "T1")
+	// Its own pause comes off, and the task still holds it.
+	if out, err := taskSays(t, "resume", "T1-p1"); err != nil || !strings.Contains(out, "still paused with T1") {
+		t.Errorf("a piece with both pauses: %v\n%s", err, out)
+	}
 	if _, err := taskSays(t, "resume", "T1-p1"); err == nil || !strings.Contains(err.Error(), "is paused with T1") {
 		t.Errorf("a piece resumed alone: %v", err)
 	}
+	// A piece with a pause of its own too is not resumed by taking that one off.
+	taskRun(t, "pause", "T1-p1")
 	taskRun(t, "resume", "T1")
+	taskRun(t, "resume", "T1-p1")
 	if storedShard(t, f, demoPlanPath(t)).Holds("T1-p1") {
 		t.Error("the piece is still held")
 	}

@@ -124,8 +124,9 @@ func newOrchestratorUnapproveCmd() *cobra.Command {
 		Use:   "unapprove <item>...",
 		Short: "Take back the approval of items that have not started",
 		Long: "Take back the approval of items no run is going for, so the daemon starts\n" +
-			"nothing for them until they are approved again. An item that is running or in\n" +
-			"review is refused: `fugaro cancel` stops its run.\n\n" +
+			"nothing for them until they are approved again. A running item is\n" +
+			"refused: `fugaro cancel` stops its run. So is one in review:\n" +
+			"`fugaro orchestrator pause` keeps it from landing.\n\n" +
 			"--plan and --backlog name the node the items are in.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -138,7 +139,9 @@ func newOrchestratorUnapproveCmd() *cobra.Command {
 				var p orchestrator.Patch
 				for _, w := range items {
 					switch {
-					case w.Phase == orchestrator.PhaseRunning || w.Phase == orchestrator.PhaseReview:
+					case w.Phase == orchestrator.PhaseReview:
+						return p, userErr("%s is in review, so nothing was written: `fugaro orchestrator pause` keeps it from landing", safetext.Field(w.ID))
+					case w.Phase == orchestrator.PhaseRunning:
 						return p, userErr("%s has started (%s), so nothing was written: `fugaro cancel` stops its run", safetext.Field(w.ID), w.Phase)
 					case w.Approved == nil && w.Phase.Startable() && !s.NeedsApproval(w):
 						// A split task: its pieces hold the approval, and clearing it ends them.

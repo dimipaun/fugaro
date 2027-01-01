@@ -488,12 +488,12 @@ func runBacklogList(cmd *cobra.Command, o *backlogListOptions) error {
 			// done or cancelled item), and the last few finished items stay in the
 			// node's work list, so counting them would print a figure that never
 			// clears and a person could do nothing about.
-			if w.Approved == nil && !w.Phase.Done() {
+			if w.Approved == nil && !w.Phase.Done() && !src.s.IsSplit(w) {
 				doc.Waiting++
 			}
 			doc.Items = append(doc.Items, backlogRow{
 				ID: w.ID, Title: w.Title, Phase: string(w.Phase), Repo: w.Repo,
-				Node: src.node, Approved: w.Approved != nil,
+				Node: src.node, Approved: w.Approved != nil, Split: src.s.IsSplit(w),
 			})
 		}
 	}
@@ -513,6 +513,8 @@ func runBacklogList(cmd *cobra.Command, o *backlogListOptions) error {
 		approved := "no"
 		if r.Approved {
 			approved = "yes"
+		} else if r.Split {
+			approved = "split"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
 			safetext.Field(r.ID), safetext.Field(r.Phase), safetext.Field(r.Node),
@@ -559,4 +561,6 @@ type backlogRow struct {
 	Repo     string `json:"repo"`
 	Node     string `json:"node"`
 	Approved bool   `json:"approved"`
+	// Split is a task whose pieces run under the approval it had: it waits for none.
+	Split bool `json:"split,omitempty"`
 }

@@ -41,6 +41,12 @@ func (s State) split(w WorkItem) bool {
 		len(s.piecesOf(w.ID)) > 0
 }
 
+// IsSplit reports whether w's pieces run under the approval it had. With a piece
+// cancelled it waits for a person: approving w again runs it whole.
+func (s State) IsSplit(w WorkItem) bool {
+	return s.split(w) && !slices.ContainsFunc(s.piecesOf(w.ID), func(p WorkItem) bool { return p.Phase == PhaseCancelled })
+}
+
 // NeedsApproval reports whether nothing runs for w until a person approves it.
 func (s State) NeedsApproval(w WorkItem) bool {
 	return w.Approved == nil && w.Phase.Startable() && !s.split(w)

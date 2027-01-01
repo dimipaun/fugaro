@@ -422,6 +422,9 @@ func validFootprint(paths []string) bool {
 	})
 }
 
+// FootprintFits reports whether an item can hold paths at all.
+func FootprintFits(paths []string) bool { return validFootprint(paths) }
+
 func validateItem(s State, w WorkItem) error {
 	if err := validateV10(w); err != nil {
 		return err

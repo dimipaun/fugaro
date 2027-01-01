@@ -900,6 +900,18 @@ func TestStalledItemMovesOfferNoLandingOfAPersonsFile(t *testing.T) {
 	}
 }
 
+// A name no rule can be matched against waits for a person, and says that.
+func TestStalledItemMovesSayWhyAnOddNameWaits(t *testing.T) {
+	h := ready(t)
+	h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.Paths = []string{"docs/r\u00e9sum\u00e9.md"} })
+	for range 3 {
+		h.turn(11 * time.Minute)
+	}
+	if h.asks("an odd name", "No rule can be matched against the name of docs/r\u00e9sum\u00e9.md"); len(h.host.merges) != 0 {
+		t.Errorf("%d merges", len(h.host.merges))
+	}
+}
+
 // No move starts a new count: the run that a move used stays used when a session
 // approves again, and once none is left only a person may.
 func TestStalledItemMovesKeepTheCount(t *testing.T) {

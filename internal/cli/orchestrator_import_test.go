@@ -528,6 +528,13 @@ func TestOrchestratorImportPlanSaysFootprintsWereDropped(t *testing.T) {
 	if footprintsDropped(orchestrator.State{SchemaVersion: 9}, in, []string{"A"}) {
 		t.Error("a node too old for the lists blames its room")
 	}
+	if why := footprintsDroppedWhy(in); !strings.Contains(why, "room") {
+		t.Errorf("a list an item can hold: %s", why)
+	}
+	in.Nodes[0].Footprint = []string{"a\nb.go"}
+	if why := footprintsDroppedWhy(in); strings.Contains(why, "room") {
+		t.Errorf("a list no item can hold blames the room: %s", why)
+	}
 }
 
 // TestOrchestratorImportPlanReadsThePlanAtTheCommit: the section a brief hashes

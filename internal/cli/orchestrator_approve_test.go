@@ -167,6 +167,17 @@ func TestUnapproveRefusesAStartedItem(t *testing.T) {
 	}
 }
 
+func TestUnapproveOfAnItemInReviewNamesThePause(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	w := shardItem("wi-1", "In review", "small")
+	w.Phase = orchestrator.PhaseReview
+	seedV10(t, f, orchestratorPath(t, orchestrator.StateNode), orchestratorTestID, w)
+	_, _, err := runOrchestrator(t, "", "orchestrator", "unapprove", "wi-1")
+	if err == nil || !strings.Contains(err.Error(), "orchestrator pause") || strings.Contains(err.Error(), "fugaro cancel") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 // A printed line approves in the project it was printed for: two projects may
 // hold the same backlog id, and here the environment selects the other one.
 func TestApproveLineKeepsTheProjectItWasPrintedFor(t *testing.T) {
@@ -247,9 +258,11 @@ func TestUnapproveNamesWhatStopsASpentApproval(t *testing.T) {
 	at := orchestratorTestNow.Add(-2 * time.Hour)
 	spent := shardItem("wi-1", "Spent", "small")
 	spent.Phase, spent.RunID, spent.Attempts, spent.SpentApprovalAt = orchestrator.PhaseFailed, "20261107-100000-bbbb", 2, &at
+	spent.RunsLeft = new(int)
+	*spent.RunsLeft = 2
 	never := shardItem("wi-2", "Never approved", "small")
 	seed := func(path string, held bool) {
-		s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID,
+		s := orchestrator.State{SchemaVersion: 10, AgentID: orchestratorTestID,
 			Role: orchestrator.RoleOrchestrator, WorkItems: []orchestrator.WorkItem{spent, never}}
 		for n, run := range []string{"20261107-090000-aaaa", "20261107-100000-bbbb"} {
 			s.Intents = append(s.Intents, orchestrator.Intent{ID: orchestrator.IntentID("wi-1", n+1), RunID: run,
