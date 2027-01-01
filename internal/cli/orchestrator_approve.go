@@ -232,6 +232,12 @@ func (o cloudOptions) approveCommand(name, node string, ids ...string) string {
 	if name != "" {
 		c += " --name " + name
 	}
+	return c + o.flagsGiven()
+}
+
+// flagsGiven is the flags that selected the project, for a printed command.
+func (o cloudOptions) flagsGiven() string {
+	c := ""
 	for _, f := range [][2]string{{"--project", o.project}, {"--config", o.config}, {"--gcp-project", o.gcpProject}} {
 		if f[1] != "" {
 			c += " " + f[0] + " " + shellword.Quote(safetext.OneLine(f[1]))

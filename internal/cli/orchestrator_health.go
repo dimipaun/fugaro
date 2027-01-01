@@ -31,6 +31,9 @@ type orchestratorHealthDoc struct {
 	ID      string `json:"id"`
 	*watch.JSONOrchestrator
 	LastError string `json:"last_error,omitempty"`
+	// Switch is the project's orchestrator_enabled, which no state says: a daemon
+	// that is switched off still beats.
+	Switch string `json:"switch"`
 }
 
 func newOrchestratorHealthCmd() *cobra.Command {
@@ -42,7 +45,8 @@ func newOrchestratorHealthCmd() *cobra.Command {
 			"absent, with its open breakers, its last error and the items that need a\n" +
 			"person or are blocked. The first three are what fugaro watch shows; absent\n" +
 			"means no daemon holds the lease, none ever reported and no item is open.\n" +
-			"It exits 0 whenever it could read, whatever the answer.",
+			"A daemon the project switched off still beats, so the switch is said beside\n" +
+			"the state. It exits 0 whenever it could read, whatever the answer.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return runOrchestratorHealth(cmd, &o) },
 	}
@@ -75,19 +79,33 @@ func runOrchestratorHealth(cmd *cobra.Command, o *orchestratorHealthOptions) err
 	} else {
 		doc.LastError = line.LastError
 	}
+	note := ""
+	switch p, _, err := projectPolicyRead(ctx, t.lc); {
+	case err != nil:
+		doc.Switch = "unknown"
+		note = "switch: unknown, the policy could not be read; `fugaro project policy show" + o.flagsGiven() + "` says why"
+	case p.OrchestratorOn():
+		doc.Switch = "on"
+	default:
+		doc.Switch = "off"
+		note = "switched off: it launches nothing until `fugaro project orchestrator on" + o.flagsGiven() + "`"
+	}
 	if o.json {
 		return writeJSON(cmd.OutOrStdout(), doc)
 	}
 	w := cmd.OutOrStdout()
 	if line == nil {
 		fmt.Fprintf(w, "Orchestrator  %s  %s\n", doc.State, doc.Detail)
-		return nil
+	} else {
+		for _, s := range line.Lines(false) {
+			fmt.Fprintln(w, s)
+		}
+		if doc.LastError != "" && !strings.Contains(doc.Detail, doc.LastError) {
+			fmt.Fprintf(w, "last error: %s\n", doc.LastError)
+		}
 	}
-	for _, s := range line.Lines(false) {
-		fmt.Fprintln(w, s)
-	}
-	if doc.LastError != "" && !strings.Contains(doc.Detail, doc.LastError) {
-		fmt.Fprintf(w, "last error: %s\n", doc.LastError)
+	if note != "" {
+		fmt.Fprintln(w, note)
 	}
 	return nil
 }

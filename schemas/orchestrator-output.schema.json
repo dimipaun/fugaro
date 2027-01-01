@@ -399,6 +399,14 @@
             "absent"
           ]
         },
+        "switch": {
+          "description": "The project's orchestrator_enabled: a daemon that is off launches nothing and still beats. unknown is a policy that could not be read; absent is a CLI from before this field.",
+          "enum": [
+            "on",
+            "off",
+            "unknown"
+          ]
+        },
         "detail": {
           "type": "string"
         },
