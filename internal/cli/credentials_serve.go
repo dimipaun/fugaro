@@ -32,6 +32,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -412,7 +413,7 @@ type credentialsWiring struct {
 	// rather than a Firebase host.
 	database func(ctx context.Context, url string, ts oauth2.TokenSource) (*rtdb.Client, error)
 	// mobile points the public service's own sign-in, and its database, at fakes.
-	mobile func(cfg *token.Config, databaseURL *string) []token.IAMOption
+	mobile func(cfg *token.Config, databaseURL *string, signer *credsvc.SessionSigner)
 }
 
 // credentialsTest is nil in production: the three functions above are then
@@ -761,10 +762,11 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 	}
 	// A workspace's service admits members' jobs, and no person on a computer.
 	var computers credsvc.ComputerCallers
-	intakeAccount := ""
+	intakeAccount, publicAccount := "", ""
 	if workspace == "" {
 		computers = credsvc.NewComputerCallers(db, credentialsImplicitMembers(implicitAdmins))
 		intakeAccount = infra.IntakeAccountID + "@" + env[envGCPProject] + ".iam.gserviceaccount.com"
+		publicAccount = tf.MobileAccountID + "@" + env[envGCPProject] + ".iam.gserviceaccount.com"
 	}
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project:         env[envProject],
@@ -792,9 +794,10 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// a class of other routes rather than a widening of that one, so an
 		// installation whose roster names no launcher starts with a class that
 		// admits nobody and its read mints unchanged.
-		LauncherAccounts: launchers,
-		Computers:        computers,
-		IntakeAccount:    intakeAccount,
+		LauncherAccounts:     launchers,
+		Computers:            computers,
+		IntakeAccount:        intakeAccount,
+		PublicServiceAccount: publicAccount,
 		// ... and its second class (BB5): the coordinator's own service
 		// account, which is the identity the scheduled sweep calls with. Empty
 		// is the state an installation that runs no coordinator starts in.

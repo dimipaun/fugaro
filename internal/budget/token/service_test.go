@@ -13,7 +13,9 @@ import (
 // keeps the token that still works while a renewal fails.
 func TestServiceSessionRenewsOnUse(t *testing.T) {
 	e := newEnv(t)
-	s := token.NewServiceSession(token.Config{APIKey: apiKey, IdentityURL: e.itk.URL, SecureTokenURL: e.itk.URL, Now: e.now}, e.signer, "s~mobile", "ms", "aurora-fp")
+	s := token.NewServiceSession(token.Config{APIKey: apiKey, IdentityURL: e.itk.URL, SecureTokenURL: e.itk.URL, Now: e.now}, func(ctx context.Context) (string, error) {
+		return token.MintService(ctx, e.signer, "s~mobile", "ms", "aurora-fp", e.now())
+	})
 	if err := s.Renew(context.Background()); err != nil {
 		t.Fatal(err)
 	}

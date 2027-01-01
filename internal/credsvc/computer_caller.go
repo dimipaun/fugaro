@@ -143,6 +143,12 @@ func computerUIDValid(uid string) bool {
 
 // VerifyIntake admits the secrets intake's own account and nobody else.
 func (a *Authenticator) VerifyIntake(ctx context.Context, tok string) (string, error) {
+	return a.verifyOneAccount(ctx, tok, a.cfg.IntakeAccount, "secrets intake")
+}
+
+// verifyOneAccount admits account by a Google ID token for this service's URL,
+// and nobody where account is empty.
+func (a *Authenticator) verifyOneAccount(ctx context.Context, tok, account, name string) (string, error) {
 	claims, folded, err := a.callerClaims(ctx, tok)
 	if err != nil {
 		return "", err
@@ -150,11 +156,11 @@ func (a *Authenticator) VerifyIntake(ctx context.Context, tok string) (string, e
 	if err := checkCallerAudience(claims, a.cfg.Audience); err != nil {
 		return "", err
 	}
-	if a.cfg.IntakeAccount == "" || !sameAccount(folded, a.cfg.IntakeAccount) {
-		return "", fmt.Errorf("%w: the caller is not this installation's secrets intake", ErrUnverifiedJob)
+	if account == "" || !sameAccount(folded, account) {
+		return "", fmt.Errorf("%w: the caller is not this installation's %s", ErrUnverifiedJob, name)
 	}
 	if err := checkCallerToken(claims, a.now()); err != nil {
 		return "", err
 	}
-	return a.cfg.IntakeAccount, nil
+	return account, nil
 }

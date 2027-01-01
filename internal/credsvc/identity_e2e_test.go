@@ -104,6 +104,8 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 			LauncherAccounts:        []string{testLauncherAccount, testOtherLauncher, testNoScopeLauncher},
 			LauncherServiceAccounts: []string{testRosterSA},
 			OrchestratorAccounts:    []string{testOrchestratorSA},
+			PublicServiceAccount:    testPublicService,
+			IntakeAccount:           testIntakeAccount,
 			Now:                     func() time.Time { return s.now },
 		})
 		if err != nil {
@@ -578,7 +580,7 @@ func TestNoSignerConfiguredIsNotServed(t *testing.T) {
 		identitywire.ClaimPath,
 		identitywire.PairingPath,
 		identitywire.DevicePath,
-		identitywire.ProbePath,
+		identitywire.ProbePath, identitywire.SessionPath,
 		identitywire.JobPath,
 	} {
 		t.Run(path, func(t *testing.T) {

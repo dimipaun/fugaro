@@ -89,7 +89,7 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath,
 		WorkflowSecretsPath, BuildTokenPath, WorkspaceKeepWarmPath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath,
-		identitywire.ProbePath,
+		identitywire.ProbePath, identitywire.SessionPath,
 		BitbucketProxyPrefix + "acme/aurora.git/info/refs"}
 	for _, path := range routes {
 		if !sc.Serves(path) {

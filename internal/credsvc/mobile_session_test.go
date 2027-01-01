@@ -874,7 +874,12 @@ func TestMobileSessionRefreshFailuresOfOursAnswer503(t *testing.T) {
 		"the device node cannot be read": func(f *mobileFixture) {
 			f.devices.readErr = errors.New("the database refused the read")
 		},
-		"the minter refuses": func(f *mobileFixture) { f.minter.err = errors.New("the signer refused") },
+		"the minter refuses": func(f *mobileFixture) {
+			f.minter.err = errors.New("the signer refused")
+			f.refresh.rotateFn = func(string, string) (mobilesession.RefreshGrant, error) {
+				panic("the refresh token was spent for no session")
+			}
+		},
 		"the rotation fails": func(f *mobileFixture) {
 			f.refresh.rotateFn = func(string, string) (mobilesession.RefreshGrant, error) {
 				return mobilesession.RefreshGrant{}, errors.New("the database refused the write")

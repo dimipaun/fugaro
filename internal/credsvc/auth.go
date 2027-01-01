@@ -636,6 +636,9 @@ type AuthConfig struct {
 	// IntakeAccount is the secrets intake's own service account, the one caller
 	// of PersonVerifyPath. Empty admits nobody there.
 	IntakeAccount string
+	// PublicServiceAccount is the installation's public service's own account, the
+	// one caller of the session route. Empty admits nobody.
+	PublicServiceAccount string
 	// Now is the clock, for tests; nil means time.Now.
 	Now func() time.Time
 }
