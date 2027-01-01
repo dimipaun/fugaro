@@ -22,7 +22,7 @@ import (
 
 // theFloorRows is how many rows reconciliation §6's table writes down, and the
 // count changes only with that table.
-const theFloorRows = 43
+const theFloorRows = 50
 
 // TestFloorRowsAreNamedAndBounded holds the table's own shape: every row
 // validates — a name within its bound and its closed character set, a match

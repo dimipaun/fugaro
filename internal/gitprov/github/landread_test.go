@@ -15,6 +15,9 @@ import (
 
 const landBase = "3333333333333333333333333333333333333333"
 
+// landCommits is a comparison's commits when the branch has two and no merge.
+const landCommits = `"total_commits": 2, "commits": [{"parents": [{"sha": "1"}]}, {"parents": [{"sha": "2"}]}]`
+
 // landHost is a pull request GitHub would let land; a test changes one answer.
 // A reply that is a number is that HTTP status.
 type landHost struct {
@@ -38,7 +41,7 @@ func newLandHost() *landHost {
 		// GitHub has no conflict answer until it has been asked once.
 		pulls: []string{landPull(mergeHead, "release/1", "Acme/web", "null"), landPull(mergeHead, "release/1", "Acme/web", "true")},
 		base:  `{"sha": "` + landBase + `"}`,
-		compare: `{"base_commit": {"sha": "` + landBase + `"}, "files": [
+		compare: `{"base_commit": {"sha": "` + landBase + `"}, ` + landCommits + `, "files": [
 			{"filename": "docs/a.go", "previous_filename": "auth/a.go", "status": "renamed"}, {"filename": "b.go", "status": "modified"}]}`,
 		runs:     `{"check_runs": [{"status": "completed", "conclusion": "success"}]}`,
 		statuses: `{"statuses": [{"state": "success"}]}`,
@@ -131,11 +134,24 @@ func TestLandReadEachAnswer(t *testing.T) {
 		"no checks, the base has some": {func(h *landHost) { none(h); h.graphql = landGraphQL(mergeHead, "null", `{"state": "SUCCESS"}`) },
 			func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksNone && !r.BaseWithoutChecks }},
 		"a list at the host's limit": {func(h *landHost) {
-			h.compare = `{"base_commit": {"sha": "` + landBase + `"}, "files": [` +
+			h.compare = `{"base_commit": {"sha": "` + landBase + `"}, ` + landCommits + `, "files": [` +
 				strings.TrimSuffix(strings.Repeat(`{"filename": "a.go"},`, compareFilesLimit), ",") + `]}`
 		}, func(r gitprov.LandRead) bool { return !r.PathsComplete && len(r.Paths) == compareFilesLimit }},
+		"a merge commit on the branch": {func(h *landHost) {
+			h.compare = strings.Replace(h.compare, `[{"sha": "2"}]`, `[{"sha": "2"}, {"sha": "3"}]`, 1)
+		}, func(r gitprov.LandRead) bool { return !r.PathsComplete && len(r.Paths) == 3 }},
+		"more commits than listed": {func(h *landHost) {
+			h.compare = strings.Replace(h.compare, `"total_commits": 2`, `"total_commits": 3`, 1)
+		}, func(r gitprov.LandRead) bool { return !r.PathsComplete }},
+		"no commits listed": {func(h *landHost) { h.compare = strings.Replace(h.compare, landCommits, `"x": 0`, 1) },
+			func(r gitprov.LandRead) bool { return !r.PathsComplete }},
+		"a check still running": {func(h *landHost) { h.runs = `{"check_runs": [{"status": "in_progress"}]}` },
+			func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksPending && r.ChecksMoving }},
+		"every check skipped": {func(h *landHost) {
+			h.runs, h.statuses = `{"check_runs": [{"status": "completed", "conclusion": "skipped"}]}`, `{"statuses": []}`
+		}, func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksPending && !r.ChecksMoving }},
 		"a list short of the count": {func(h *landHost) {
-			h.compare = `{"base_commit": {"sha": "` + landBase + `"}, "files": [{"filename": "a.go"}]}`
+			h.compare = `{"base_commit": {"sha": "` + landBase + `"}, ` + landCommits + `, "files": [{"filename": "a.go"}]}`
 		}, func(r gitprov.LandRead) bool { return !r.PathsComplete }},
 	} {
 		h := newLandHost()

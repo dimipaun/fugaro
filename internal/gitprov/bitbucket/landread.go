@@ -36,6 +36,10 @@ func (p *Provider) LandRead(ctx context.Context, number int, sha string) (gitpro
 	if err != nil {
 		return refuse(err)
 	}
+	linear, err := p.linearFrom(ctx, sha, base)
+	if err != nil {
+		return refuse(err)
+	}
 	conflicts, more, err := landList[struct{}](ctx, p, p.landPath("/file-conflicts/"+spec))
 	if err != nil {
 		return refuse(fmt.Errorf("reading its conflicts: %w", err))
@@ -58,7 +62,8 @@ func (p *Provider) LandRead(ctx context.Context, number int, sha string) (gitpro
 	if out.PR.Base != was {
 		return refuse(fmt.Errorf("its base changed from %s to %s while it was read", was, out.PR.Base))
 	}
-	out.BaseSHA, out.Paths, out.PathsComplete, out.Checks = base, paths, complete, checks
+	out.BaseSHA, out.Paths, out.PathsComplete, out.Checks = base, paths, complete && linear, checks
+	out.ChecksMoving = checks == gitprov.LandChecksPending && gitprov.ChecksPending(runs)
 	out.BaseWithoutChecks = checks == gitprov.LandChecksNone && !baseHasChecks
 	out.Conflict = gitprov.LandConflictNone
 	if len(conflicts) > 0 || more {
@@ -166,25 +171,75 @@ func (p *Provider) statuses(ctx context.Context, sha string) ([]gitprov.CheckRun
 
 // recentChecks reports whether any of the latest commits up to base has a status.
 func (p *Provider) recentChecks(ctx context.Context, base string) (bool, error) {
-	var page struct {
-		Values []struct {
-			Hash string `json:"hash"`
-		} `json:"values"`
+	commits, err := p.latestCommits(ctx, base, gitprov.LandBaseCommits)
+	if err != nil {
+		return false, err
 	}
-	path := p.landPath("/commits/" + url.PathEscape(base) + "?pagelen=" + strconv.Itoa(gitprov.LandBaseCommits))
-	if err := p.api.Do(ctx, "GET", path, nil, &page); err != nil {
-		return false, fmt.Errorf("reading the base's latest commits: %w", err)
-	}
-	if len(page.Values) == 0 {
-		return false, errors.New("reading the base's latest commits: the reply lists none")
-	}
-	for _, c := range page.Values {
+	for _, c := range commits {
 		runs, err := p.statuses(ctx, c.Hash)
 		if err != nil || len(runs) > 0 {
 			return err == nil, err
 		}
 	}
 	return false, nil
+}
+
+type landCommit struct {
+	Hash    string `json:"hash"`
+	Parents []struct {
+		Hash string `json:"hash"`
+	} `json:"parents"`
+}
+
+// latestCommits lists at most n commits, from rev back.
+func (p *Provider) latestCommits(ctx context.Context, rev string, n int) ([]landCommit, error) {
+	var page struct {
+		Values []landCommit `json:"values"`
+	}
+	path := p.landPath("/commits/" + url.PathEscape(rev) + "?pagelen=" + strconv.Itoa(n))
+	if err := p.api.Do(ctx, "GET", path, nil, &page); err != nil {
+		return nil, fmt.Errorf("reading the latest commits of %s: %w", rev, err)
+	}
+	if len(page.Values) == 0 {
+		return nil, fmt.Errorf("reading the latest commits of %s: the reply lists none", rev)
+	}
+	return page.Values, nil
+}
+
+// linearFrom reports whether head reaches a commit of base with no merge commit
+// on the way.
+//
+// shortcut: it looks at the latest listPageSize commits of each, so a branch cut
+// from an older base reads as not linear. Page on when that costs too many reviews.
+func (p *Provider) linearFrom(ctx context.Context, head, base string) (bool, error) {
+	ours, err := p.latestCommits(ctx, head, listPageSize)
+	if err != nil {
+		return false, err
+	}
+	theirs, err := p.latestCommits(ctx, base, listPageSize)
+	if err != nil {
+		return false, err
+	}
+	inBase, parents := map[string]bool{}, map[string][]string{}
+	for _, c := range theirs {
+		inBase[c.Hash] = true
+	}
+	for _, c := range ours {
+		for _, parent := range c.Parents {
+			parents[c.Hash] = append(parents[c.Hash], parent.Hash)
+		}
+	}
+	at := head
+	for range ours {
+		if inBase[at] {
+			return true, nil
+		}
+		if len(parents[at]) != 1 {
+			return false, nil
+		}
+		at = parents[at][0]
+	}
+	return inBase[at], nil
 }
 
 // landList follows a listing to its end, or to landMaxPages, where more is true.
