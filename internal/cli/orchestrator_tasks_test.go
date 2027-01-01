@@ -194,7 +194,8 @@ func TestFiledItemsTakeTheRepositorysRecipe(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	asPerson(t)
 	dir := planImportCheckout(t, planImportGraph, planImportPlanMD)
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\nagent: { recipe: thorough }\nworkflows:\n  web: { verify: { test: \"true\" } }\n"})
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": publishFilePinsHere(t,
+		"version: 1\nproject: aurora\ngit: { provider: github }\nagent: { recipe: thorough }\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n")})
 	t.Chdir(dir)
 	if out, err := taskSays(t, "submit", submitBrief(t, "# Task: Add the endpoint\n")); err != nil {
 		t.Fatalf("%v\n%s", err, out)
