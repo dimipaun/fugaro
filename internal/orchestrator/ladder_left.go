@@ -5,9 +5,10 @@
 package orchestrator
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"slices"
+	"fmt"
 	"strconv"
 
 	"github.com/dimipaun/fugaro/internal/escalation"
@@ -25,26 +26,37 @@ func ladderRun(w WorkItem) string {
 	return w.Escalation.RunID
 }
 
-// ladderRunIDs is ladderRun of every item of every node, without the runs ids
-// names already.
-func (c *cycle) ladderRunIDs(ids []string) []string {
-	var runs []string
+// readLadders reads the ladder's last run of every item into the cycle's reports
+// alone: the fold never sees one, or a refusal of long ago would pause the queue in
+// every cycle. One that cannot be read is its item's note and counts as going for a
+// day, so that no run starts beside it.
+func (c *cycle) readLadders(ctx context.Context) {
 	for _, s := range c.states() {
 		for _, w := range s.WorkItems {
-			if id := ladderRun(w); id != "" && !slices.Contains(ids, id) {
-				runs = append(runs, id)
+			id := ladderRun(w)
+			if _, read := c.reports[id]; id == "" || read {
+				continue
+			}
+			reports, err := c.tick.Runs.Runs(ctx, []string{id})
+			if err != nil {
+				c.noteAt(s.AgentID, w, fmt.Errorf("its last run could not be read: %w", err))
+				c.reports[id] = RunReport{RunID: id, Started: true, Deadline: w.Escalation.EnteredAt.Add(followUpBusyLimit)}
+			}
+			for _, r := range reports {
+				c.reports[r.RunID] = r
 			}
 		}
 	}
-	return runs
 }
 
 // laddersGoing is how many of the ladder's runs still take room under the caps.
 func (c *cycle) laddersGoing() int {
 	n := 0
-	for _, id := range c.ladderRunIDs(nil) {
-		if c.ladderGoing(id) {
-			n++
+	for _, s := range c.states() {
+		for _, w := range s.WorkItems {
+			if c.ladderGoing(ladderRun(w)) {
+				n++
+			}
 		}
 	}
 	return n

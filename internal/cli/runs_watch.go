@@ -258,7 +258,7 @@ func watchRead(ctx context.Context, env *cloudEnv, o *runsWatchOptions, since ti
 		// A host that cannot be built is not a failure of the print: the rule
 		// reads it as CI nobody could read and answers recommend-only, which is
 		// the same answer the daemon gives a project whose provider settings
-		// are incomplete (orchestratorTriageSeams).
+		// are incomplete.
 		warn("no code host is configured, so no run's checks are read: %v", err)
 		open = nil
 	}

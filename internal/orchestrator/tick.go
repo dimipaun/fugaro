@@ -1486,7 +1486,7 @@ func (c *cycle) openRunIDs() []string {
 	for _, s := range c.states() {
 		ids = append(ids, openRunIDs(s)...)
 	}
-	return append(ids, c.ladderRunIDs(ids)...)
+	return ids
 }
 
 // teammatesRuns is the open runs of the shared backlog's items somebody else
@@ -1551,6 +1551,7 @@ func (c *cycle) run(ctx context.Context) error {
 	for _, r := range reports {
 		c.reports[r.RunID] = r
 	}
+	c.readLadders(ctx)
 	// The end of a teammate's backlog run is their daemon's to record and to tell
 	// them. Past the run's own limit anybody's daemon records it, so that an
 	// approver whose daemon is off keeps nothing open for good.

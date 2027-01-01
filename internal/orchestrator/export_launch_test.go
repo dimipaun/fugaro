@@ -32,6 +32,7 @@ func LaunchMove(ctx context.Context, t *Tick, now time.Time, id string, m Move, 
 	for _, r := range reports {
 		c.reports[r.RunID] = r
 	}
+	c.readLadders(ctx)
 	w, _ := c.state.Item(id)
 	if facts == nil {
 		facts = c.moveFacts

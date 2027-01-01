@@ -70,14 +70,6 @@ func startable(p Phase) bool {
 // direction that starts nothing.
 type crossPhases map[string]Phase
 
-// dependenciesDone reports whether every item this one depends on is done, read
-// off the one node the item is on. It is dependenciesMet with no reading of the
-// other orchestrators: what a caller that holds one — a cycle's plan — uses is
-// that function, and every other caller's items depend on their own node's.
-func dependenciesDone(s State, w WorkItem) bool {
-	return dependenciesMet(s, nil, w)
-}
-
 // dependenciesMet reports whether every item this one depends on is done: the
 // items of its own node read off s, and the items of other orchestrators read
 // off the phases a cycle resolved for this node's references (D3208). A

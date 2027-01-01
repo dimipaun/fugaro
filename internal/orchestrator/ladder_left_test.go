@@ -4,8 +4,11 @@ package orchestrator_test
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,6 +150,78 @@ func TestOldEscalationStillReadsARunThatIsGoing(t *testing.T) {
 		if len(h.launcher.started) != tc.starts {
 			t.Errorf("%s: started %d, want %d", name, len(h.launcher.started), tc.starts)
 		}
+	}
+}
+
+// A run the workspace's service refused long ago asks nothing and pauses nothing,
+// in any cycle.
+func TestOldEscalationStillReadsARefusedRun(t *testing.T) {
+	workspaceClaims(t)
+	h := newHarness(t, oldLadderState(t), o6Now(), "20261107-120000-ffff")
+	h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(oldLadderRun, "stop")}
+	asked := len(h.state().Decisions)
+	for range 3 {
+		h.step()
+	}
+	if got := h.state().Decisions; len(got) != asked {
+		t.Errorf("it raised a question: %+v", got)
+	}
+	if len(h.launcher.started) != 1 {
+		t.Errorf("started %d, want the queued item's one", len(h.launcher.started))
+	}
+	if len(h.sink.got) != 0 {
+		t.Errorf("it told a person %+v", h.sink.got)
+	}
+}
+
+// unreadable is a store that cannot read one run.
+type unreadable struct {
+	*tickReader
+	run string
+}
+
+func (r unreadable) Runs(ctx context.Context, ids []string) ([]orchestrator.RunReport, error) {
+	if slices.Contains(ids, r.run) {
+		return nil, errors.New("decoding result.json: corrupt")
+	}
+	return r.tickReader.Runs(ctx, ids)
+}
+
+// Its item alone waits for a run that cannot be read, a day at most.
+func TestOldEscalationStillReadsAnUnreadableRun(t *testing.T) {
+	for name, tc := range map[string]struct {
+		age    time.Duration
+		starts int
+	}{"today": {2 * time.Hour, 1}, "days ago": {50 * time.Hour, 2}} {
+		s := oldLadderState(t)
+		s.WorkItems = append(s.WorkItems, o6Item("wi-4", orchestrator.PhaseQueued, o6Now().Add(-time.Hour)))
+		e := s.WorkItems[0].Escalation
+		e.EnteredAt = o6Now().Add(-tc.age)
+		for i := range e.Transitions {
+			e.Transitions[i].At = e.EnteredAt
+		}
+		h := newHarness(t, s, o6Now(), "20261107-120000-ffff", "20261107-120000-eeee")
+		h.tick.Runs = unreadable{h.reader, oldLadderRun}
+		h.tick.Caps.MaxRunning = 2
+		h.step()
+		if len(h.launcher.started) != tc.starts {
+			t.Errorf("%s: started %d, want %d", name, len(h.launcher.started), tc.starts)
+		}
+	}
+}
+
+func TestFenced(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain":         "```\nplain\n```",
+		"a\n```\nb":     "````\na\n```\nb\n````",
+		"a\x1b[31m\x07": "```\na?\n```",
+	} {
+		if got := orchestrator.Fenced(in, 100); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	if got := orchestrator.Fenced(strings.Repeat("x", 50), 10); strings.Count(got, "x") > 10 {
+		t.Errorf("not clipped: %q", got)
 	}
 }
 
