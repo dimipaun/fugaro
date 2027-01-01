@@ -16,8 +16,7 @@ package cli
 // WHAT THE SEVEN DO NOT CARRY, AND WHERE IT COMES FROM INSTEAD. The public
 // service's container cannot know facts a caller could then name: its own URL
 // (a resource cannot read its own uri), the restricted Firebase API key and the
-// challenge key the restore route stamps with, and the account the device-only
-// signer signs as. They are the deployment's own, read from the installation's
+// challenge key the restore route stamps with. They are the deployment's own, read from the installation's
 // database under config/admin/mobile/deployment.
 //
 // HOW IT REACHES THE DATABASE. With a Firebase token of its own
@@ -40,7 +39,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/assertion"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/credsvc"
-	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
 
@@ -74,7 +72,7 @@ const mobileSeqFloorPath = "config/admin/mobile/keyset-seq"
 const mobileChallengeKeyBytes = 32
 
 // mobileGrantWait is how long the start waits for its first sign-in: the update that
-// creates the service grants its account the signer shortly before, and IAM takes a
+// creates the service lets its account call the credentials service shortly before, and IAM takes a
 // minute or two to say so. It is under Cloud Run's 240 s startup probe.
 var (
 	mobileGrantWait = 3 * time.Minute
@@ -93,8 +91,8 @@ type mobileDeployment struct {
 	// ChallengeKey is the unpadded base64url key the restore route stamps a
 	// challenge with.
 	ChallengeKey string `json:"challenge_key"`
-	// SignerAccount is the device-only signer service account (O8) the service
-	// mints a phone's custom token as.
+	// SignerAccount is what an earlier release's revision signs as, and refuses to
+	// start without. This one reads it nowhere.
 	SignerAccount string `json:"signer_account"`
 }
 
@@ -109,8 +107,7 @@ func mobileFlag(cmd *cobra.Command) {
 // seven names the private service carries, the web API key and the deployment node
 // above. It
 // refuses, by name, a deployment missing any of them: a public endpoint that
-// started with no challenge key or no signer would admit a phone and answer it
-// nothing.
+// started with no challenge key would admit a phone and answer it nothing.
 func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw io.Writer) (credsvc.Config, error) {
 	env := map[string]string{}
 	for _, k := range credentialsServiceEnvNames {
@@ -140,7 +137,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	if err != nil {
 		return credsvc.Config{}, remote(fmt.Errorf("no credentials to mint a session with: %w", err))
 	}
-	db, signedIn, err := mobileDatabase(env[envRTDBURL], env[envProject], env[envFirebaseFP], apiKey, iam)
+	db, signedIn, signer, err := mobileDatabase(env[envRTDBURL], env[envCredentialsServiceURL], apiKey)
 	if err != nil {
 		return credsvc.Config{}, userErr("the public service cannot sign in to the database: %v", err)
 	}
@@ -159,11 +156,6 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	}))
 	if err != nil {
 		return credsvc.Config{}, userErr("the mobile service cannot record an act, so it will not start: %v", err)
-	}
-
-	minter, err := credsvc.NewDeviceMinter(deployment.SignerAccount, iam)
-	if err != nil {
-		return credsvc.Config{}, userErr("the mobile service cannot mint a device session, so it will not start: %v", err)
 	}
 
 	addresses, err := credentialsServiceImplicitAdmins(getenv(envImplicitAdmins))
@@ -208,7 +200,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	pair := credsvc.NewMobilePairDeps(db, credsvc.MobilePairConfig{
 		Verifier:       verifier,
 		Refresh:        refresh,
-		Minter:         minter,
+		Minter:         signer,
 		Policy:         policy,
 		Records:        records,
 		ImplicitAdmins: implicit,
@@ -219,7 +211,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	session, err := credsvc.NewMobileSession(credsvc.MobileSessionConfig{
 		Project: env[envProject],
 		Refresh: refresh,
-		Mint:    minter,
+		Mint:    signer,
 		Devices: devices,
 		Roster:  credsvc.RTDBRoster{Records: records, Implicit: implicit},
 		Switch:  enabled,
@@ -239,7 +231,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		Members:      members,
 		Claims:       claims,
 		Refresh:      refresh,
-		Minter:       minter,
+		Minter:       signer,
 		Devices:      nodes,
 		Closures:     credsvc.NewMobileRestoreClosures(db),
 		Audit:        audit,
@@ -260,7 +252,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		Policy:         policy,
 		Records:        records,
 		ImplicitAdmins: implicit,
-		Minter:         minter,
+		Minter:         signer,
 		Tokens:         credsvc.NewPersonTokens(iam),
 		Audit:          audit,
 		Log:            log,
@@ -282,21 +274,17 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	}, nil
 }
 
-// mobileDatabase is the database as the public service's own identity reaches it. Its
-// claim names project, which the rules compare with /fugaro/project; firebaseProject
-// only says where the signer lives.
-func mobileDatabase(url, project, firebaseProject, apiKey string, iam oauth2.TokenSource) (*rtdb.Client, *token.ServiceSession, error) {
+// mobileDatabase is the database as the public service's own identity reaches it,
+// with a token the credentials service signs, and the signer it asks.
+func mobileDatabase(url, credentialsURL, apiKey string) (*rtdb.Client, *token.ServiceSession, credsvc.SessionSigner, error) {
 	cfg := token.Config{APIKey: apiKey}
-	var opts []token.IAMOption
+	signer := credsvc.SessionSigner{URL: credentialsURL, IDToken: buildIdentityToken}
 	if credentialsTest != nil && credentialsTest.mobile != nil {
-		opts = credentialsTest.mobile(&cfg, &url)
+		credentialsTest.mobile(&cfg, &url, &signer)
 	}
-	session, err := credsvc.NewPublicServiceSession(cfg, tf.DeviceSignerAccountID+"@"+firebaseProject+".iam.gserviceaccount.com", project, iam, opts...)
-	if err != nil {
-		return nil, nil, err
-	}
+	session := token.NewServiceSession(cfg, signer.MintService)
 	db, err := rtdb.New(url, rtdb.Auth{IDToken: session.Token})
-	return db, session, err
+	return db, session, signer, err
 }
 
 // mobileFirstReach signs in, reads the deployment node and records that this
@@ -347,8 +335,6 @@ func mobileDeploymentRead(ctx context.Context, db *rtdb.Client) (mobileDeploymen
 		return mobileDeployment{}, userErr("the mobile service's deployment node %s names no endpoint, so no assertion's audience could be derived", mobileDeploymentPath)
 	case strings.TrimSpace(d.APIKey) == "":
 		return mobileDeployment{}, userErr("the mobile service's deployment node %s names no API key, so a paired phone could not reach its mailbox", mobileDeploymentPath)
-	case strings.TrimSpace(d.SignerAccount) == "":
-		return mobileDeployment{}, userErr("the mobile service's deployment node %s names no signer account, so no device session could be minted", mobileDeploymentPath)
 	}
 	return d, nil
 }
@@ -385,8 +371,7 @@ func mobileChallengeKey(encoded string) ([]byte, error) {
 }
 
 // mobileSecrets is the set the public service's auditor redacts: the two keys
-// its own container holds. The device-only signer's account is not a credential
-// and is kept out, so an audit line that names it reads as the account it is.
+// its own container holds.
 func mobileSecrets(d mobileDeployment) []string {
 	return []string{strings.TrimSpace(d.APIKey), strings.TrimSpace(d.ChallengeKey)}
 }

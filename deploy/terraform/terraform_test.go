@@ -1907,14 +1907,10 @@ var (
 	// account (mobile plan task P5, modules/installation/mobile_service.tf): the
 	// account the second public endpoint runs as, created on the same one switch
 	// (var.credentials_service) as that service, and named by two grants of the
-	// installation module — the unchanged database role in credentials.tf and
-	// the signJwt on the Firebase project's device-only signer in
-	// mobile_service.tf. It is a member here for the voice account's reason: the
-	// account is created by a module and named by a grant. It is the ONE account
-	// of this tree that both sits behind an endpoint anyone may call and may
-	// mint an identity for any uid, so the second of those two grants is
-	// narrowed in internal/infra/tf (mobileMinterGrant, which reads the plan's
-	// service_account_id) and TestDeviceSignerIsOneSpelling below holds the
+	// installation module: the credentials service's invoker (iam.tf) and the
+	// database role an earlier release gave it (credentials.tf). It is a member here for the voice account's reason: the
+	// account is created by a module and named by a grant. Its signJwt, also an
+	// earlier release's, is narrowed in internal/infra/tf (mobileMinterGrant) and TestDeviceSignerIsOneSpelling below holds the
 	// module's two spellings of the signer to tf.DeviceSignerAccountID.
 	//
 	// "allUsers" is deliberately NOT on this list, and the absence is the
@@ -6600,6 +6596,9 @@ func TestMobileServiceNamesAreTheGoSpellings(t *testing.T) {
 	for _, blk := range resourceBlocks(t, path, b, "google_cloud_run_v2_service") {
 		if blk.name == "google_cloud_run_v2_service.mobile" {
 			service = firstAttr(blk.body, "name")
+			if !strings.Contains(squash(blk.body), "depends_on = [google_cloud_run_v2_service_iam_member.credentials_invoker_mobile]") {
+				t.Errorf("%s: the public service's revision can come before its grant on the credentials service, and it does not start without one", path)
+			}
 		}
 	}
 	if service == "" {

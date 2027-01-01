@@ -59,9 +59,8 @@ module "firebase" {
   # is gone from the module (LM18).
   issuer_account = var.issuer_account
 
-  # The public mobile service's runtime account, when the installation runs that
-  # service: the module creates the device-only signer and grants it signJwt
-  # (iam.tf, mobile_token_minter).
+  # What an earlier release let the public service sign with (iam.tf), until
+  # `fugaro update` takes it away.
   mobile_account     = var.mobile_account
   mobile_signer_held = var.mobile_signer_held
 

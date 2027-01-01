@@ -143,6 +143,7 @@ var loaderReadAllow = map[string]string{
 	"project_destroy.go:runProjectDestroy":                "the owner's own command, never a converge: reads the project's own file alone",
 	"update_project_pins.go:pinBitbucketProjects":         "re-reads the file to move its generation record after pinning; steers nothing",
 	"update_project_pins.go:rewriteAtKeys":                "validates the file and the rewritten bytes before writing; steers nothing",
+	"projectcfg_publish.go:recordProjectConfig":           "reads back the file it just wrote, to take only the keys the publish merged",
 	"projectcfg_publish.go:withMemoryChanges":             "reads the file only to tell which project keys the caller changed in memory; the publish source is the file's own bytes",
 	"models_use.go:craftLocalWrite":                       "validates the edited text before saving it; applies nothing",
 	"engines_set.go:runEnginesWrite":                      "validates the bytes the write compares against before editing them; applies nothing",

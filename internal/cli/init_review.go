@@ -661,8 +661,17 @@ func (e *initEngine) cover() tf.Cover {
 	}
 	// The module grants the operators the state bucket too. Only a first run
 	// announces it here; an update still shows it as a step of its own, and
-	// makes it only for an admin the grants node holds.
+	// makes it only for an admin the grants node holds or --admin names.
 	c.StateBucket, c.RecordedAdmins = e.spec.StateBucket, e.recordedAdmins
+	// --admin is recorded only after the cover has judged the plan. People only, by
+	// the owner's ruling (#7671).
+	if initflow.PersonAtTheTerminal(e.r.conditions()) {
+		for _, m := range e.r.o.admins {
+			if isUserMember(m) {
+				c.RecordedAdmins = append(slices.Clone(c.RecordedAdmins), m)
+			}
+		}
+	}
 	if e.firstRun() {
 		c.StateMembers = e.announced(e.spec.Operators)
 	}

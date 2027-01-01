@@ -122,8 +122,8 @@ golden=$repo/internal/infra/tf/testdata/golden
 # installation-voice stay the pair that differs by the voice hop ALONE
 # (deploy/terraform's TestVoiceProviderKeyOptOutIsTwoSteps reads the two plans
 # against each other). firebase-mobile is the Firebase root with the runtime
-# account handed over as mobile_account: the device-only signer, and the one
-# grant that names it, are planned and covered there, and every other Firebase
+# account handed over as mobile_account, as an installation an earlier release
+# made keeps it until the update: the device signer and the grant on it are planned and covered there, and every other Firebase
 # golden here plans neither.
 # The job model's own job (J2b, module.profile_job) is planned in every
 # installation golden whose fixture carries the root's `profile_jobs`: one job

@@ -109,10 +109,11 @@ func TestPersonAccountImpersonation(t *testing.T) {
 	}
 }
 
-// Each of the two calls the services it needs and no other of the installation.
+// Each of the three calls the services it needs and no other of the installation.
 func TestInvokerIsOnTheServicesTheAccountCalls(t *testing.T) {
 	intake := "serviceAccount:" + IntakeAccountID + "@proj-1.iam.gserviceaccount.com"
 	operator := "serviceAccount:" + PersonAccount(PersonOperatorAccountID, "proj-1")
+	public := "serviceAccount:" + MobileAccountID + "@proj-1.iam.gserviceaccount.com"
 	for _, c := range []struct {
 		member, service string
 		covered         bool
@@ -120,6 +121,9 @@ func TestInvokerIsOnTheServicesTheAccountCalls(t *testing.T) {
 		{intake, "fugaro-credentials", true},
 		{intake, "fugaro-intake", false},
 		{intake, "fugaro-orchestrator", false},
+		{public, "fugaro-credentials", true},
+		{public, "fugaro-intake", false},
+		{public, "fugaro-orchestrator", false},
 		{operator, "fugaro-credentials", true},
 		{operator, "fugaro-intake", true},
 		{operator, "fugaro-orchestrator", false},

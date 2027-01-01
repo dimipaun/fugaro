@@ -80,6 +80,8 @@ func runProjectHold(cmd *cobra.Command, o *projectHoldOptions) error {
 		return userErr("--lift takes no --reason and no --for")
 	case flags.Changed("for") && o.length <= 0:
 		return userErr("--for must be above zero")
+	case o.reason == updateHoldReason:
+		return userErr("the reason %q is an update's own, which the next update lifts; give another --reason", updateHoldReason)
 	case utf8.RuneCountInString(o.reason) > maxKillReason:
 		return userErr("--reason is %d characters; keep it to %d", utf8.RuneCountInString(o.reason), maxKillReason)
 	}

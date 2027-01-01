@@ -1,6 +1,9 @@
 package tf
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // A first run covers the listed operators' own grant on the named state bucket
 // in full, and no other grant there.
@@ -74,6 +77,17 @@ func TestCoverStateBucketGrantDelete(t *testing.T) {
 				t.Errorf("refusals %q, want none = %v", out, tc.ok)
 			}
 		})
+	}
+}
+
+// A removal is named as one.
+func TestCoverStateBucketGrantDeleteSaysSo(t *testing.T) {
+	const state, person = "fugaro-tfstate-proj-1", "user:op@example.com"
+	c := Cover{Projects: []string{"proj-1"}, Listed: []string{person}, Buckets: []string{"fugaro-runs-proj-1"}, StateBucket: state}
+	rc := ResourceChange{Address: `module.installation.google_storage_bucket_iam_member.state["` + person + `"]`, Type: "google_storage_bucket_iam_member",
+		Change: Change{Actions: []string{"delete"}, Before: map[string]any{"bucket": "b/" + state, "member": person, "role": "roles/storage.objectAdmin"}}}
+	if _, named := c.NotCoveredSplit(&Plan{ResourceChanges: []ResourceChange{rc}}, nil); len(named) == 0 || !strings.Contains(named[len(named)-1], "takes the state bucket away from "+person) {
+		t.Errorf("findings %q, want the removal named as one", named)
 	}
 }
 

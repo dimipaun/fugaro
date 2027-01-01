@@ -28,8 +28,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	infraTF "github.com/dimipaun/fugaro/internal/infra/tf"
-	"github.com/dimipaun/fugaro/internal/mobilesession"
 )
 
 // The public mobile service's argv is the one fact of the installation module
@@ -123,28 +123,65 @@ func mobileServiceFakes(t *testing.T) (*gcpfake.RTDB, *gcpfake.IAMCredentials) {
 	}
 	t.Setenv(envFirebaseAPIKey, "a-web-key")
 	t.Setenv("K_REVISION", "fugaro-mobile-00002-abc")
-	signer := infraTF.DeviceSignerAccountID + "@" + credentialsServeEnv[envFirebaseFP] + ".iam.gserviceaccount.com"
+	signer := "fugaro-token-signer@" + credentialsServeEnv[envFirebaseFP] + ".iam.gserviceaccount.com"
 	iam, db := gcpfake.NewIAMCredentials(t), gcpfake.NewRTDB(t)
 	iam.AddSigner(signer)
 	firebase := gcpfake.NewIdentityToolkit(t, iam, "a-web-key", credentialsServeEnv[envFirebaseFP])
 	db.Set(mobileDeploymentPath, map[string]any{
-		"endpoint": "https://mobile.example.com", "api_key": "an-api-key", "signer_account": signer,
+		"endpoint": "https://mobile.example.com", "api_key": "an-api-key",
 		"challenge_key": base64.RawURLEncoding.EncodeToString(make([]byte, mobileChallengeKeyBytes)),
 	})
 	fakeCredentialsService(t)
 	credentialsTest.tokens = func(context.Context) (oauth2.TokenSource, error) {
 		return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "the-service-account"}), nil
 	}
-	credentialsTest.mobile = func(cfg *token.Config, url *string) []token.IAMOption {
+	credentials := sessionRoute(t, signer, iam.URL)
+	credentialsTest.mobile = func(cfg *token.Config, url *string, signer *credsvc.SessionSigner) {
 		cfg.IdentityURL, cfg.SecureTokenURL, *url = firebase.URL, firebase.URL, db.URL
-		return []token.IAMOption{token.WithIAMEndpoint(iam.URL)}
+		if signer.URL != credentialsServeEnv[envCredentialsServiceURL] {
+			t.Errorf("the public service asks %q to sign", signer.URL)
+		}
+		signer.URL, signer.Client = credentials.URL, credentials.Client()
+		signer.IDToken = func(context.Context, string) (string, error) { return "own", nil }
 	}
 	return db, iam
 }
 
+// sessionRoute is the credentials service's session route, whose admission
+// internal/credsvc tests.
+func sessionRoute(t *testing.T, signer, iamURL string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req identitywire.SessionRequest
+		body, _ := io.ReadAll(r.Body)
+		if r.URL.Path != identitywire.SessionPath || identitywire.DecodeStrict(body, &req) != nil || req.Validate() != nil {
+			t.Errorf("asked %s with %s", r.URL.Path, body)
+		}
+		s, err := token.NewIAMSigner(signer, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "the-credentials-service"}), token.WithIAMEndpoint(iamURL))
+		if err != nil {
+			t.Error(err)
+		}
+		var ans identitywire.SessionResponse
+		if req.Kind == identitywire.SessionService {
+			ans.Token, err = token.MintService(r.Context(), s, rules.PublicServiceUID, rules.PublicServiceClaim, credentialsServeEnv[envProject], time.Now())
+		} else {
+			var dev token.DeviceToken
+			dev, err = token.MintDeviceForUID(r.Context(), s, req.UID, req.Role, time.Now())
+			ans.Token = dev.Token
+		}
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(ans)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 // The public service reaches the database with its own token and never as its
 // account, and leaves the mark `fugaro update` takes the database role away on. It
-// waits out a signer grant IAM does not show yet, and does not start without one.
+// waits out a signing that fails at first, and does not start without one.
 func TestCredentialsMobileReachesTheDatabaseAsItself(t *testing.T) {
 	wait, poll := mobileGrantWait, mobileGrantPoll
 	mobileGrantWait, mobileGrantPoll = 5*time.Second, time.Millisecond
@@ -241,10 +278,9 @@ func TestCredentialsMobileStartsUnderTheDeployedRules(t *testing.T) {
 	owner(http.MethodPut, "/"+mobileDeploymentPath+".json", node)
 
 	faked := credentialsTest.mobile
-	credentialsTest.mobile = func(cfg *token.Config, databaseURL *string) []token.IAMOption {
-		opts := faked(cfg, databaseURL)
+	credentialsTest.mobile = func(cfg *token.Config, databaseURL *string, signer *credsvc.SessionSigner) {
+		faked(cfg, databaseURL, signer)
 		*databaseURL = proxy.URL
-		return opts
 	}
 	if _, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard); err != nil {
 		t.Fatalf("the rules refuse the service's own token: %v", err)
@@ -296,9 +332,9 @@ func TestCredentialsMobileReadsTheOwnerAndThePriorDevice(t *testing.T) {
 	}
 }
 
-// TestCredentialsMobileMintsWithTheCloudPlatformScope: IAM Credentials refuses a token
+// TestCredentialsMobileLendsWithTheCloudPlatformScope: IAM Credentials refuses a token
 // of any other scope.
-func TestCredentialsMobileMintsWithTheCloudPlatformScope(t *testing.T) {
+func TestCredentialsMobileLendsWithTheCloudPlatformScope(t *testing.T) {
 	mobileServiceFakes(t)
 	oldSource, oldTransport := serviceTokenSource, http.DefaultTransport
 	t.Cleanup(func() { serviceTokenSource, http.DefaultTransport = oldSource, oldTransport })
@@ -322,9 +358,7 @@ func TestCredentialsMobileMintsWithTheCloudPlatformScope(t *testing.T) {
 	if _, _, _, err := cfg.Mobile.Computers.Tokens.Lend(context.Background(), "v@p.iam.gserviceaccount.com", []string{"https://a"}); err != nil {
 		t.Error(err)
 	}
-	// The answer holds no signed token, so only what the call presented matters here.
-	_, _ = cfg.Mobile.Pair.Minter.Mint(context.Background(), mobilesession.MintRequest{UID: "m~" + base64.RawURLEncoding.EncodeToString(make([]byte, 16))})
-	for _, method := range []string{"generateAccessToken", "generateIdToken", "signJwt"} {
+	for _, method := range []string{"generateAccessToken", "generateIdToken"} {
 		if presented[method] != "Bearer "+cloudPlatformScope {
 			t.Errorf("%s was called with %q, want the cloud-platform scope", method, presented[method])
 		}

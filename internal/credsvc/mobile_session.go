@@ -11,7 +11,7 @@ package credsvc
 // credential class — a refresh token, a signature over it by the device's own
 // key, and the device node that key belongs to. What they need is therefore not
 // the service's own configuration but three seams the public service is built
-// with (the refresh family store, the device-only minter of O8, and the roster)
+// with (the refresh family store, the minter, and the roster)
 // plus the published policy, and they are handed those in one struct rather
 // than reaching into the server: the public service mounts exactly these routes
 // (P5, I1), the private one mounts none of them, and a type that could read the
@@ -283,9 +283,7 @@ type MobileSessionConfig struct {
 	Project string
 	// Refresh is the refresh family store (RTDBRefreshStore in a deployment).
 	Refresh MobileRefresh
-	// Mint is the device-only signer's minter (O8): DeviceMinter in a
-	// deployment, and never the account this installation's runs are signed
-	// with.
+	// Mint is SessionSigner in a deployment: this service holds no signing right.
 	Mint mobilesession.Minter
 	// Devices is the device node store.
 	Devices MobileDeviceStore
@@ -653,7 +651,7 @@ func (m *MobileSession) rewriteRole(ctx context.Context, w http.ResponseWriter, 
 	return true
 }
 
-// mint asks the device-only signer for this uid's one-hour custom token (O8).
+// mint asks the signer for this uid's one-hour custom token (O8).
 func (m *MobileSession) mint(ctx context.Context, w http.ResponseWriter, uid string, role access.Role) (mobilesession.CustomToken, bool) {
 	custom, err := m.cfg.Mint.Mint(ctx, mobilesession.MintRequest{UID: uid, Role: role})
 	if err != nil {

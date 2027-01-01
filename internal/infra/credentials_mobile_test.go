@@ -339,9 +339,8 @@ func TestCredentialsMobileSignerIsInTheFirebaseProject(t *testing.T) {
 }
 
 // The runtime account holds no role on any project: what the installation plan
-// grants it is the token creator on the two accounts signed-in people act as. The
-// signJwt on the device-only signer is the Firebase root's
-// (TestCredentialsMobileSignerIsInTheFirebaseProject).
+// grants it is the token creator on the two accounts signed-in people act as and the
+// call to the credentials service, which signs for it.
 func TestCredentialsMobileAccountHoldsNoProjectRole(t *testing.T) {
 	p := credentialsMobilePlanOf(t)
 	var grants []string
@@ -352,6 +351,7 @@ func TestCredentialsMobileAccountHoldsNoProjectRole(t *testing.T) {
 	}
 	slices.Sort(grants)
 	want := []string{
+		"module.installation.google_cloud_run_v2_service_iam_member.credentials_invoker_mobile[0]",
 		"module.installation.google_service_account_iam_member.person_operator_token_creator[0]",
 		"module.installation.google_service_account_iam_member.person_viewer_token_creator[0]"}
 	if !slices.Equal(grants, want) {
@@ -544,6 +544,58 @@ func TestMobileAttemptMovesOneLabel(t *testing.T) {
 	want[mobileAttemptLabel] = "1"
 	if got := rows[addr]; !slices.Equal(got.Actions, []string{"update"}) || !reflect.DeepEqual(labels(got), any(want)) {
 		t.Errorf("another attempt plans %v with the labels %v, want an update to %v", got.Actions, labels(got), want)
+	}
+}
+
+// Each service's attempt is the same one label, and none leaves the service as an
+// earlier release made it.
+func TestAnAttemptMovesOneLabelOfEachService(t *testing.T) {
+	spec := credentialsMobileSpecOf(t)
+	image := spec.CredentialsService.Image
+	blocks := map[string]any{
+		"credentials_service": spec.CredentialsService,
+		"intake":              Intake(image),
+		"voice_service":       VoiceServiceSpec{AccountID: VoiceAccountID, Service: VoiceServiceName, Image: image},
+		OrchestratorKey:       orchestratorBlock(t, spec, spec.CredentialsService.FirebaseProject),
+	}
+	plan := func(attempt any) map[string]map[string]any {
+		t.Helper()
+		extra := map[string]any{}
+		for key, spec := range blocks {
+			var block map[string]any
+			b, err := json.Marshal(spec)
+			if err == nil {
+				err = json.Unmarshal(b, &block)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if attempt != nil {
+				block[mobileAttempt] = attempt
+			}
+			extra[key] = block
+		}
+		_, rows := installationPlanWith(t, spec, extra)
+		templates := map[string]map[string]any{}
+		for key, addr := range attemptServices {
+			templates[key] = rows[addr].After["template"].([]any)[0].(map[string]any)
+		}
+		return templates
+	}
+	firsts, agains := plan(nil), plan(1)
+	for key, role := range map[string]string{"credentials_service": "credentials", "intake": "intake", "voice_service": "voice", OrchestratorKey: "orchestrator"} {
+		first, again := firsts[key], agains[key]
+		if want := map[string]any{"fugaro": "managed", "fugaro_role": role}; !reflect.DeepEqual(first["labels"], any(want)) {
+			t.Errorf("%s: a first try has the labels %v, want %v", key, first["labels"], want)
+		}
+		if want := map[string]any{"fugaro": "managed", "fugaro_role": role, mobileAttemptLabel: "1"}; !reflect.DeepEqual(again["labels"], any(want)) {
+			t.Errorf("%s: another attempt has the labels %v, want %v", key, again["labels"], want)
+		}
+		delete(first, "labels")
+		delete(again, "labels")
+		if !reflect.DeepEqual(first, again) {
+			t.Errorf("%s: another attempt changes more of the template than its labels", key)
+		}
 	}
 }
 

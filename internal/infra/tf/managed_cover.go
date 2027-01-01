@@ -505,8 +505,13 @@ func (c ManagedCover) notCoveredSplit(p *Plan, imports []ImportKey) (all, integr
 			}
 		}
 		if removes {
-			for _, f := range c.notCoveredResource(c.removed(rc), declared, imports) {
-				if !slices.Contains(created, f) {
+			old := c.notCoveredResource(c.removed(rc), declared, imports)
+			why := c.storedNameAlone(rc, old, declared, imports)
+			if why != "" {
+				addIrc(rc, why)
+			}
+			for _, f := range old {
+				if !slices.Contains(created, f) && (f.content || why == "") {
 					addFinding(rc, f)
 				}
 			}
@@ -584,6 +589,24 @@ func (c Cover) removed(rc ResourceChange) ResourceChange {
 	// view's; a removed resource is imported by nothing.
 	rc.Change.Importing = nil
 	return rc
+}
+
+// storedNameAlone is the refusal of a replace whose old half the rules refuse only for
+// the form the state stores its name in, "" for any other. It words a refusal made
+// already and admits nothing.
+func (c ManagedCover) storedNameAlone(rc ResourceChange, old []coverFinding, declared map[string]ConfigResource, imports []ImportKey) string {
+	attr, name := c.shortStoredName(rc)
+	refused := func(f coverFinding) bool { return !f.content }
+	if slices.Equal(rc.Change.Actions, []string{"delete"}) || name == "" || !slices.ContainsFunc(old, refused) {
+		return ""
+	}
+	short := rc
+	short.Change.Before = maps.Clone(rc.Change.Before)
+	short.Change.Before[attr] = name
+	if slices.ContainsFunc(c.notCoveredResource(c.removed(short), declared, imports), refused) {
+		return ""
+	}
+	return "a managed apply cannot replace a grant on " + safetext.Field(str(rc.Change.Before[attr])) + ": apply its removal first, then add it again"
 }
 
 // shortStoredName is the attribute naming what a removed grant is on, and the

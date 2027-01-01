@@ -116,15 +116,10 @@ func mergeImageKeys(lc *localcfg.Config, node *projectpolicy.Policy, base, now p
 		kept("image_scan_allow", allowKept)
 		cat := *lc.ImageCatalog
 		cat.Entries, cat.ScanAllow = nil, nil
-		ownDefault := slices.ContainsFunc(lc.ImageCatalog.Entries, func(e config.Entry) bool { return e.Default })
-		mine := byName(lc.ImageCatalog)
 		// The node's order first, so two machines do not reorder each other.
 		for _, c := range []config.Catalog{theirs, *lc.ImageCatalog} {
 			for _, e := range c.Entries {
 				if v, ok := entries[e.Name]; ok {
-					if _, stated := mine[e.Name]; !stated && ownDefault {
-						v.Default = false
-					}
 					cat.Entries = append(cat.Entries, v)
 					delete(entries, e.Name)
 				}
@@ -137,9 +132,30 @@ func mergeImageKeys(lc *localcfg.Config, node *projectpolicy.Policy, base, now p
 				}
 			}
 		}
+		// Entries of two sides can each be the default: a file behind the node
+		// yields to the published project config, any other states its own.
+		if behind {
+			oneDefault(cat.Entries, now.ImageCatalog)
+		}
+		oneDefault(cat.Entries, lc.ImageCatalog)
 		out.ImageCatalog = &cat
 	}
 	return &out, lines
+}
+
+// oneDefault keeps, of several default entries, the one that is from's default.
+func oneDefault(entries []config.Entry, from *config.Catalog) {
+	isDefault := func(e config.Entry) bool { return e.Default }
+	if from == nil {
+		return
+	}
+	i := slices.IndexFunc(from.Entries, isDefault)
+	if i < 0 || !slices.ContainsFunc(entries, func(e config.Entry) bool { return e.Default && e.Name == from.Entries[i].Name }) {
+		return
+	}
+	for j := range entries {
+		entries[j].Default = entries[j].Name == from.Entries[i].Name
+	}
 }
 
 // nodeCatalog is the published catalog with each entry's services, egress and

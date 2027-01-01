@@ -235,23 +235,27 @@ func TestSetHoldUnlessHeld(t *testing.T) {
 	ctx := context.Background()
 	at := holdNow.UnixMilli()
 	h := budget.Hold{On: true, By: "dana", At: at, Reason: "fugaro update", Until: at + 1000}
+	dead := budget.Hold{On: true, By: "ada", At: 1, Reason: "fugaro update"}
 	for name, tc := range map[string]struct {
 		node any
+		dead *budget.Hold
 		set  bool
 	}{
-		"absent":          {nil, true},
-		"lifted":          {budget.Hold{By: "ada", At: 1}, true},
-		"ended":           {budget.Hold{On: true, Reason: "db move", Until: at - 1}, true},
-		"in force":        {budget.Hold{On: true, By: "ada", At: 1, Reason: "db move"}, false},
-		"undecodable":     {"stop", false},
-		"the same reason": {budget.Hold{On: true, By: "ada", At: 1, Reason: "fugaro update"}, true},
+		"absent":            {nil, nil, true},
+		"lifted":            {budget.Hold{By: "ada", At: 1}, nil, true},
+		"ended":             {budget.Hold{On: true, Reason: "db move", Until: at - 1}, nil, true},
+		"in force":          {budget.Hold{On: true, By: "ada", At: 1, Reason: "db move"}, &dead, false},
+		"undecodable":       {"stop", &dead, false},
+		"the dead one":      {dead, &dead, true},
+		"none known dead":   {dead, nil, false},
+		"set since by else": {budget.Hold{On: true, By: "ada", At: 2, Reason: "fugaro update"}, &dead, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, db := readKillClient(t)
 			if tc.node != nil {
 				db.Set(budget.PathHoldGlobal, tc.node)
 			}
-			set, err := budget.SetHoldUnlessHeld(ctx, client, budget.PathHoldGlobal, h, holdNow)
+			set, err := budget.SetHoldUnlessHeld(ctx, client, budget.PathHoldGlobal, h, tc.dead, holdNow)
 			if err != nil || set != tc.set {
 				t.Fatalf("set = %v, %v; want %v", set, err, tc.set)
 			}
