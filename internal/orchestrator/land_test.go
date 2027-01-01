@@ -54,7 +54,7 @@ func (h *landHost) LandReview(_ context.Context, ask orchestrator.ReviewAsk) (or
 	if h.review != nil {
 		return h.review(ask)
 	}
-	return orchestrator.LandReview{RunID: ask.RunID, HeadSHA: ask.HeadSHA, Base: ask.Base, Verdict: runstore.VerdictShip}, nil
+	return orchestrator.LandReview{RunID: ask.RunID, HeadSHA: ask.HeadSHA, Base: ask.Base, Verdict: runstore.VerdictShip, Clean: true}, nil
 }
 
 func (h *landHost) LandFacts(_ context.Context, _, runID string) (orchestrator.LandFacts, error) {

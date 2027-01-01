@@ -8,11 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/redact"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -32,7 +36,8 @@ func (l *orchestratorLand) LandReview(ctx context.Context, ask orchestrator.Revi
 	if err != nil {
 		return orchestrator.LandReview{}, err
 	}
-	return orchestrator.LandReview{RunID: art.ReviewRun, HeadSHA: art.HeadSHA, Base: art.Base, Verdict: art.Verdict}, nil
+	return orchestrator.LandReview{RunID: art.ReviewRun, HeadSHA: art.HeadSHA, Base: art.Base, Verdict: art.Verdict,
+		Clean: !slices.ContainsFunc(art.Issues, func(is runner.ReviewIssue) bool { return is.Severity != "minor" })}, nil
 }
 
 // reviewTask is the task of a review of o's one pull request, which publishes
@@ -75,6 +80,9 @@ func (l *orchestratorLauncher) storeReview(ctx context.Context, spec orchestrato
 	}
 	// With no title of its own it is named for its pull request.
 	o := &runOptions{repo: spec.Repo, pr: []int{spec.PR}, runID: runID, planTask: spec.PlanTask}
+	if o.reviewOf, err = l.recordedReviewSpec(ctx, spec, slug); err != nil {
+		return none, ladderPlanErr(err)
+	}
 	ts, err := l.reviewTask(ctx, o, slug)
 	if err != nil {
 		return none, err
@@ -95,4 +103,94 @@ func (l *orchestratorLauncher) pausedOn(ctx context.Context, slug string, spec o
 		return followUpBusy(busy)
 	}
 	return nil
+}
+
+// taskRewritten is a stored task that is not the one the daemon wrote.
+type taskRewritten struct{ error }
+
+func (e taskRewritten) Unwrap() error { return e.error }
+
+// recordedRun is what the daemon's state says of one run.
+type recordedRun struct {
+	orchestrator.Intent
+	repo string
+}
+
+// recordedRuns is every run the daemon's nodes name that works on a pull request.
+func (l *orchestratorLauncher) recordedRuns(ctx context.Context) (map[string]recordedRun, error) {
+	runs := map[string]recordedRun{}
+	for _, node := range l.nodes {
+		s, _, err := node.Load(ctx)
+		if err != nil {
+			return nil, remote(err)
+		}
+		for _, it := range s.Intents {
+			if it.Judges() || it.Kind == orchestrator.IntentLand || it.Outcome == orchestrator.OutcomeAbandoned {
+				continue
+			}
+			w, _ := s.Item(orchestrator.IntentItem(it.ID))
+			runs[it.RunID] = recordedRun{it, w.Repo}
+		}
+	}
+	return runs, nil
+}
+
+// recordedTask is the stored task of a run, held to the digest its intent names:
+// any run of the repository may have written another there.
+func (l *orchestratorLauncher) recordedTask(ctx context.Context, slug string, it recordedRun) (*task.Spec, error) {
+	ts, digest, err := runstore.Open(l.env.bucket.Bucket, slug, it.RunID).ReadTaskDigest(ctx)
+	switch {
+	case err != nil && !errors.Is(err, runstore.ErrNotFound) && !corruptObject(err):
+		return nil, remote(err)
+	case err != nil || digest != string(it.TaskDigest):
+		return nil, taskRewritten{userErr("the task of run %s is gone or was changed after its launch: review the pull request by hand", task.ShortRun(it.RunID))}
+	}
+	return ts, nil
+}
+
+// recordedReviewSpec is what the landing step's review judges against: the tasks
+// of the pull request's runs as the daemon wrote them. Which runs those are is
+// read from the daemon's state and from those tasks, never from a run's record.
+func (l *orchestratorLauncher) recordedReviewSpec(ctx context.Context, spec orchestrator.Spec, slug string) (*task.ReviewSpec, error) {
+	runs, err := l.recordedRuns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	read := func(id string) (*task.Spec, error) {
+		it, ok := runs[id]
+		switch {
+		case !ok:
+			return nil, userErr("the orchestrator did not start run %s of the pull request: review it by hand", task.ShortRun(id))
+		case it.TaskDigest == "":
+			return nil, userErr("run %s is from before Fugaro recorded its task: review the pull request by hand", task.ShortRun(id))
+		}
+		return l.recordedTask(ctx, slug, it)
+	}
+	last, err := read(spec.Reviews)
+	if err != nil {
+		return nil, err
+	}
+	root, rootID := last, spec.Reviews
+	if runs[spec.Reviews].PR != 0 {
+		rootID, _ = task.BranchRunID(last.Branch)
+		if root, err = read(rootID); err != nil {
+			return nil, err
+		}
+	}
+	for id, it := range runs {
+		// One that states a kind and no digest was refused before it started.
+		unstarted := it.Kind != "" && it.TaskDigest == ""
+		if it.PR != spec.PR || !strings.EqualFold(it.repo, spec.Repo) || unstarted {
+			continue
+		}
+		if _, err := read(id); err != nil {
+			return nil, err
+		}
+	}
+	rs := runReviewSpec(rootID, root)
+	// A later run of the same brief adds only what a model found in the pull request.
+	if rs.Source == task.ReviewSpecRun && !strings.HasPrefix(last.Task, root.Task) {
+		rs.Followup = clipReviewSpecText(redact.Text(followUpSpecText(last), nil))
+	}
+	return rs, nil
 }

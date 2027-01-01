@@ -68,10 +68,12 @@ Where the gates answer needs-review, the daemon starts one `review` of the pull 
 
 | How the review ended | What follows |
 | --- | --- |
-| it ships | the gates are asked again |
-| it asks for changes, was halted or stopped, or cannot be verified | a person, once |
+| it ships, with no blocker and no major issue | the gates are asked again |
+| it ships and lists one, asks for changes, was halted or stopped, or cannot be verified | a person, once |
 | it failed, never started, or is of another commit or base | one more review, then a person |
 | it cannot be checked now | nothing lands; it is checked again, and a person is asked after the review deadline |
+
+It judges against the tasks of the pull request's runs as the daemon wrote them: every one must still have its intent's `task_digest`, and the run that opened the pull request must be one the daemon started. Otherwise no review starts, and a person is asked. So a pull request with a run from before version 10, which has no digest, goes to a person. The ladder's review checks the same digests, and reads a run with none as before.
 
 A review from before the item's newest run is not read. An answer or a new approval starts a new round. Committing a review clears `landing`.
 

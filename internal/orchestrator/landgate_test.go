@@ -63,7 +63,7 @@ func landFacts() orchestrator.LandFacts {
 func reviewedFacts() orchestrator.LandFacts {
 	f := landFacts()
 	f.Read.Paths = []string{"SECURITY.md"}
-	f.Review = &orchestrator.LandReview{RunID: gateReview, HeadSHA: gateHead, Base: "main", Verdict: runstore.VerdictShip}
+	f.Review = &orchestrator.LandReview{RunID: gateReview, HeadSHA: gateHead, Base: "main", Verdict: runstore.VerdictShip, Clean: true}
 	return f
 }
 

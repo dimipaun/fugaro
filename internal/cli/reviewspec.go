@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -35,6 +36,9 @@ type launchSpecAsk struct {
 	PRs      []int
 	CodeOnly bool
 	SpecFile string
+	// Read reads a run's stored task, readTask where it is nil. Its taskRewritten
+	// ends the launch.
+	Read func(ctx context.Context, slug, id string) (*task.Spec, error)
 }
 
 // resolveLaunchSpec is the spec a launched review is checked against (R1,
@@ -74,7 +78,7 @@ func resolveLaunchSpec(ctx context.Context, env *cloudEnv, slug string, ask laun
 	}
 	specs := make([]*task.ReviewSpec, len(ask.PRs))
 	for i, pr := range ask.PRs {
-		rs, err := launchSpecForPR(ctx, env, slug, pr, warn)
+		rs, err := launchSpecForPR(ctx, env, slug, pr, ask.Read, warn)
 		if err != nil {
 			return nil, err
 		}
@@ -174,7 +178,13 @@ func reviewSpecFlagsRefusal(codeOnly bool, specFile string, mode string) error {
 // launchSpecForPR resolves one pull request's spec (R1): its rows in this
 // repository, the branch they recorded, the root run that branch names, that
 // run's stored task, and the latest follow-up's own text.
-func launchSpecForPR(ctx context.Context, env *cloudEnv, slug string, pr int, warn io.Writer) (*task.ReviewSpec, error) {
+func launchSpecForPR(ctx context.Context, env *cloudEnv, slug string, pr int, read func(context.Context, string, string) (*task.Spec, error), warn io.Writer) (*task.ReviewSpec, error) {
+	if read == nil {
+		read = func(ctx context.Context, slug, id string) (*task.Spec, error) { return readTask(ctx, env, slug, id) }
+	}
+	ends := func(err error) bool {
+		return ExitCode(err) == ExitRemoteError || errors.As(err, new(taskRewritten))
+	}
 	now := time.Now()
 	// The window is the follow-up lookback, so a pull request whose runs are
 	// older reviews code-only with the reason (R1), and noCache because
@@ -226,9 +236,9 @@ func launchSpecForPR(ctx context.Context, env *cloudEnv, slug string, pr int, wa
 		if !ok {
 			continue
 		}
-		spec, err := readTask(ctx, env, slug, id)
+		spec, err := read(ctx, slug, id)
 		switch {
-		case ExitCode(err) == ExitRemoteError:
+		case err != nil && ends(err):
 			return nil, err
 		case err != nil:
 			// A branch's root run with no readable task is no vote: it may be
@@ -261,25 +271,9 @@ func launchSpecForPR(ctx context.Context, env *cloudEnv, slug string, pr int, wa
 		fmt.Fprintf(warn, "warning: %s\n", oneLine(err.Error()))
 		return launchSpecNone(launchSpecNoRun), nil
 	}
-	// A recipe whose first step is the runner's own (digest, commit_reports)
-	// has a launcher label where a brief would be ("periodic run review"), so
-	// reviewing against its text would raise noise and nothing else (R10,
-	// F13): the review is code-only, and says why.
-	if ownStepRecipe(root.Recipe) {
-		return launchSpecNone(launchSpecOwnStep), nil
-	}
-	rs := &task.ReviewSpec{
-		Source: task.ReviewSpecRun,
-		Run:    rootID,
-		Text:   clipReviewSpecText(redact.Text(root.Task, nil)),
-	}
-	// The plan task is a copy of the root task's, held to the rule the field
-	// carries everywhere (R2). A root task that fails it is quoted without the
-	// pointer rather than having the launch refused over it: the text still
-	// says what the pull request was for, and PlanTaskProblem is the
-	// launcher's own shape check on a field it did not write.
-	if p := root.PlanTask; p != "" && task.PlanTaskProblem(p) == "" {
-		rs.PlanTask = p
+	rs := runReviewSpec(rootID, root)
+	if rs.Source != task.ReviewSpecRun {
+		return rs, nil
 	}
 	// The latest follow-up's text, which is what the pull request was last
 	// asked to do (R1). The newest row of the pull request that is a
@@ -296,9 +290,9 @@ func launchSpecForPR(ctx context.Context, env *cloudEnv, slug string, pr int, wa
 		if r.RunID == rootID || r.PR != pr {
 			continue
 		}
-		fu, err := readTask(ctx, env, slug, r.RunID)
+		fu, err := read(ctx, slug, r.RunID)
 		switch {
-		case ExitCode(err) == ExitRemoteError:
+		case err != nil && ends(err):
 			return nil, err
 		case err != nil:
 			fmt.Fprintf(warn, "warning: run %s on PR #%d has no readable task, so the review judges the pull request without its follow-up text\n", task.ShortRun(r.RunID), pr)
@@ -315,6 +309,31 @@ func launchSpecForPR(ctx context.Context, env *cloudEnv, slug string, pr int, wa
 		break
 	}
 	return rs, nil
+}
+
+// runReviewSpec is the spec a pull request's root run and its task give.
+func runReviewSpec(rootID string, root *task.Spec) *task.ReviewSpec {
+	// A recipe whose first step is the runner's own (digest, commit_reports)
+	// has a launcher label where a brief would be ("periodic run review"), so
+	// reviewing against its text would raise noise and nothing else (R10,
+	// F13): the review is code-only, and says why.
+	if ownStepRecipe(root.Recipe) {
+		return launchSpecNone(launchSpecOwnStep)
+	}
+	rs := &task.ReviewSpec{
+		Source: task.ReviewSpecRun,
+		Run:    rootID,
+		Text:   clipReviewSpecText(redact.Text(root.Task, nil)),
+	}
+	// The plan task is a copy of the root task's, held to the rule the field
+	// carries everywhere (R2). A root task that fails it is quoted without the
+	// pointer rather than having the launch refused over it: the text still
+	// says what the pull request was for, and PlanTaskProblem is the
+	// launcher's own shape check on a field it did not write.
+	if p := root.PlanTask; p != "" && task.PlanTaskProblem(p) == "" {
+		rs.PlanTask = p
+	}
+	return rs
 }
 
 // followUpSpecText is what a follow-up run contributes to a review's spec: its
