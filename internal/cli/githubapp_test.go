@@ -187,17 +187,18 @@ func TestUpdateNamesMissingLandingPermissions(t *testing.T) {
 	}
 }
 
-// The owner sees a gap on the update's screen, as a To do; an unread answer is
-// the log's alone. Both run through the step that draws the tick.
+// The owner sees a gap and an unread answer on the update's screen, as a To do;
+// the log alone has the whole reason of the second. Both run through the step that draws the tick.
 func TestUpdateShowsMissingLandingPermissions(t *testing.T) {
 	const gap = "GitHub App 12345 on acme: to land, add read of Checks and accept it"
 	for name, tc := range map[string]struct {
 		status  int
 		onPaper string
-		shown   bool
+		shown   string
 	}{
-		"missing": {status: http.StatusOK, onPaper: gap, shown: true},
-		"unread":  {status: http.StatusServiceUnavailable, onPaper: "landing not confirmed, run `" + selfCommand() + " doctor --check-github-app`: the GitHub App's installation on acme/app was not checked: the credentials service is stopped"},
+		"missing": {status: http.StatusOK, onPaper: gap, shown: gap},
+		"unread": {status: http.StatusServiceUnavailable, onPaper: "landing not confirmed, run `" + selfCommand() + " doctor --check-github-app`: the GitHub App's installation on acme/app was not checked: the credentials service is stopped",
+			shown: "GitHub App 12345 on acme: landing not confirmed, run `" + selfCommand() + " doctor --check-github-app`"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newAppCheckerRig(t, &creds.PersonCheckInstallation{Installed: true, Optional: []string{"Checks: Read"}})
@@ -211,7 +212,7 @@ func TestUpdateShowsMissingLandingPermissions(t *testing.T) {
 			if !strings.Contains(sink.String(), tc.onPaper) {
 				t.Errorf("the log:\n%s", sink)
 			}
-			if strings.Contains(out.String(), tc.onPaper) != tc.shown {
+			if !strings.Contains(out.String(), tc.shown) {
 				t.Errorf("the screen:\n%s", out)
 			}
 			if len(e.tailResults) != 1 || e.tailResults[0].State != initflow.Done || e.tailResults[0].Warned {
