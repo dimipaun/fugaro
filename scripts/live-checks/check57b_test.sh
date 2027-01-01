@@ -427,7 +427,7 @@ run57b_exec() { # [ARGS...]
     extra+=(CHK57B_OWNER_RUN=yes)
   fi
   exec env TMPDIR="$dir/tmp" FAKE57B_DIR="$dir/state" HOME="$dir/home" \
-    "${extra[@]}" PATH="$dir/bin:$PATH" bash "$dir/tree/scripts/live-checks/check57b.sh" "$@"
+    ${extra[@]+"${extra[@]}"} PATH="$dir/bin:$PATH" bash "$dir/tree/scripts/live-checks/check57b.sh" "$@"
 }
 run57b() {
   status=0
