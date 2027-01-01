@@ -134,7 +134,7 @@ type StalledLander interface {
 // and so is the daemon's pause, over the whole project, for the reason the
 // resume reads it: a cycle that is stopped acts on nothing, whatever stopped it.
 func (c *cycle) stalled(ctx context.Context) error {
-	if !c.tick.Stalled.Set() || !c.fresh {
+	if !c.tick.Stalled.Set() || !c.fresh || c.movesOn() {
 		return nil
 	}
 	if c.tick.Caps.KillSwitch || OverCap(c.state) || BreakerOpen(c.state, c.now) || c.paused {

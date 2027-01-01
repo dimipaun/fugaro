@@ -355,6 +355,10 @@ func nextAttempt(s State, other crossPhases, w WorkItem) (Action, bool) {
 		// is not one, and neither is a run a person stopped.
 		return Action{}, false
 	}
+	if _, moves := other[movesKey]; moves && counted(w) && w.Phase != PhaseQueued {
+		// The next-move step has it. One that is queued was put back by a person.
+		return Action{}, false
+	}
 	action.Kind = ActionRetry
 	return action, true
 }

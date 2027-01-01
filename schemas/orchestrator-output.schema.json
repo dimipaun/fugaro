@@ -161,6 +161,21 @@
                   }
                 }
               },
+              "last_move": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["move", "at"],
+                "description": "The newest next move the daemon made for the item. Absent for none.",
+                "properties": {
+                  "move": { "type": "string" },
+                  "at": { "$ref": "#/$defs/stamp" },
+                  "head_sha": { "type": "string" }
+                }
+              },
+              "waits": {
+                "type": "string",
+                "description": "What the item waits for, as the daemon's last cycle had it. Absent when it waits for nothing the daemon times."
+              },
               "blocked_by": {
                 "type": "array",
                 "items": {
@@ -460,7 +475,7 @@
         },
         "waiting": {
           "type": "array",
-          "description": "The items something holds, and those past their deadline. Held work is not overdue.",
+          "description": "The items something holds, those past their deadline, and those with no next move yet (`judge`). Held work is not overdue.",
           "items": {
             "type": "object",
             "additionalProperties": false,

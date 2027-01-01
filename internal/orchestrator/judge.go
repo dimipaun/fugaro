@@ -1,6 +1,6 @@
 // What asks the judge for an item's next move (D4972): the facts of a stopped
 // item, the one judge run for its pull request's head, and the check of what
-// that run answered. Moves says what may be asked; nothing here acts on an
+// that run answered. Moves says what may be asked; move_step.go acts on an
 // answer.
 
 package orchestrator
@@ -130,7 +130,7 @@ type judgeNote struct {
 }
 
 // Judged is an item's next move. Move has no name while there is none, and Why
-// then says what it waits for.
+// then says what it waits for, as it does for a person code settles on.
 type Judged struct {
 	Move Move
 	// Answer is the judge's own, whose follow-ups and pieces others act on; zero
@@ -152,7 +152,8 @@ func (c *cycle) nextMove(ctx context.Context, w WorkItem) (Judged, error) {
 		return c.judgeWaits(w, judgeNote{landNote: landNote{held: held, reason: "it is on hold"}}), nil
 	}
 	every := landEvery
-	if mem.said[key].person {
+	// The landing step reads what code sent it, and sends back what changed.
+	if p := mem.picks[key]; mem.said[key].person || p.Move.Name == runstore.MoveLand && p.Answer.Move == "" {
 		every = landHandedEvery
 	}
 	if last, ok := mem.read[key]; ok && c.now.Before(last.Add(every)) && !c.saidSince(w, last) {
@@ -166,23 +167,44 @@ func (c *cycle) nextMove(ctx context.Context, w WorkItem) (Judged, error) {
 
 	f, now, err := c.stalledFacts(ctx, w)
 	var person *judgeNeedsPerson
+	if now.PR == 0 && w.Phase == PhaseReview && f.Land.Outcome == runstore.OutcomeReady && (err == nil || errors.As(err, &person)) {
+		// Its record names a pull request that its branch does not: the landing
+		// gates read both, and say what is wrong.
+		delete(mem.said, key)
+		pick := Judged{Move: Move{Name: runstore.MoveLand, At: c.now}}
+		mem.picks[key] = pick
+		return pick, nil
+	}
 	switch {
 	case errors.As(err, &person):
 		return c.judgePerson(w, person.why), nil
 	case err != nil:
 		return c.judgeError(w, err), nil
 	case now.PR > 0 && !now.PROpen:
-		delete(mem.said, key)
-		return Judged{Why: "its pull request is not open"}, nil
+		return c.notOpen(ctx, w, now, f.Land.Read.PR.State)
 	}
 	offers, ask := Moves(now.Situation)
+	checks, checking := landChecks(f.Land)
+	if !ask && offers[0].Move == runstore.MoveAskPerson && checks == LandWait {
+		// What the judge may be offered is not known before the checks are.
+		passed := now.Situation
+		passed.TestsPassed = true
+		if _, ask := Moves(passed); ask {
+			return c.judgeWaits(w, judgeNote{landNote: landNote{reason: checking, held: "its running checks", asks: true}}), nil
+		}
+	}
 	if !ask {
 		delete(mem.said, key)
 		m := Move{Name: offers[0].Move, At: c.now, HeadSHA: now.HeadSHA}
 		if len(offers[0].Engines) > 0 {
 			m.Engine = offers[0].Engines[0]
 		}
-		return Judged{Move: m}, nil
+		pick := Judged{Move: m}
+		if m.Name == runstore.MoveAskPerson {
+			pick.Why = askWhy(now)
+		}
+		mem.picks[key] = pick
+		return pick, nil
 	}
 	if verdict, why := c.stillTheRuns(w, f); verdict == LandNeedsPerson {
 		return c.judgePerson(w, why), nil
@@ -221,8 +243,8 @@ func (c *cycle) nextMove(ctx context.Context, w WorkItem) (Judged, error) {
 		}
 	}
 	// A landing cannot be offered yet, and this head gets no other judge for it.
-	if verdict, why := landChecks(f.Land); verdict == LandWait {
-		return c.judgeWaits(w, judgeNote{landNote: landNote{reason: why, held: "its running checks", asks: true}}), nil
+	if checks == LandWait {
+		return c.judgeWaits(w, judgeNote{landNote: landNote{reason: checking, held: "its running checks", asks: true}}), nil
 	}
 	if until := mem.oldImage[w.Repo]; c.now.Before(until) {
 		return c.judgeWaits(w, judgeNote{landNote: landNote{reason: "its job image cannot be asked for a next move yet",
@@ -255,6 +277,9 @@ func (c *cycle) notJudged(w WorkItem) string {
 		return "nothing asks a judge"
 	case c.state.SchemaVersion < 10:
 		return "its node waits for fugaro update"
+	case !counted(w):
+		// Its approval is from before the limit, and covers its one retry.
+		return "it was approved before its runs were counted"
 	case open, going, c.ladderUnread(w):
 		return "a run of it is going"
 	case w.Phase != PhaseFailed && w.Phase != PhaseBlocked && w.Phase != PhaseReview:
@@ -279,6 +304,9 @@ func (c *cycle) notJudged(w WorkItem) string {
 		return "it waits for other work"
 	case c.unreadable[w.Repo]:
 		return "its repository could not be read"
+	}
+	if a, ok := nextAttempt(c.state, c.cross, w); ok && a.Kind == ActionLaunch {
+		return "its approval starts it"
 	}
 	return ""
 }
@@ -362,13 +390,12 @@ func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, Mov
 	if err := c.readReview(ctx, w, &f.Land); errors.Is(err, ErrReviewUnread) {
 		return f, now, err
 	}
-	review := f.Land.Review
 	now.Conflict = f.Land.Read.Conflict == gitprov.LandConflictFound
-	now.Ready = last.Outcome == OutcomeSucceeded && f.Land.Outcome == runstore.OutcomeReady && !pr.Draft
+	now.Ready = last.Outcome == OutcomeSucceeded && f.Land.Outcome == runstore.OutcomeReady
+	now.ChecksFail, now.ReviewRefused = checksFail(f.Land), reviewRefused(f.Land)
 	checks, _ := landChecks(f.Land)
 	now.TestsPassed = checks == "" && f.Land.TestsPassed
-	refused := review != nil && review.HeadSHA == pr.HeadSHA && review.Base == pr.Base && review.Verdict != runstore.VerdictShip
-	now.NoOpenBlocker = f.Land.HeadReviewed && f.Land.NoOpenMajor && !refused
+	now.NoOpenBlocker = f.Land.HeadReviewed && f.Land.NoOpenMajor && !now.ReviewRefused
 	now.NoSecurityPath = !touchesSecurity(f.Land)
 	return f, now, nil
 }
@@ -407,8 +434,11 @@ func (c *cycle) history(s *Situation, w WorkItem, own []Intent, f StalledFacts) 
 		return
 	}
 	at, _ := ladderCoveredAt(w)
-	reworked, runs := false, 0
-	for _, it := range own {
+	reworked, reworkedReady, runs := false, false, 0
+	for i, it := range own {
+		if i > 0 && it.ApprovalAt.Equal(at) && it.PR > 0 && it.Kind == IntentFollowUp && own[i-1].Outcome == OutcomeSucceeded && own[i-1].Kind != IntentRebase {
+			reworkedReady = true
+		}
 		if !it.ApprovalAt.Equal(at) || engine(it) != s.Engine || it.isBump() {
 			continue
 		}
@@ -424,7 +454,7 @@ func (c *cycle) history(s *Situation, w WorkItem, own []Intent, f StalledFacts) 
 	split := slices.ContainsFunc(c.states(), func(o State) bool {
 		return slices.ContainsFunc(o.WorkItems, func(p WorkItem) bool { return p.SplitFrom == w.ID })
 	})
-	s.ReworkedSame, s.RestartedSame, s.WasSplit = &reworked, &restarted, &split
+	s.ReworkedSame, s.RestartedSame, s.WasSplit, s.ReworkedReady = &reworked, &restarted, &split, &reworkedReady
 }
 
 // stillTheRuns is why the pull request is not the item's run's own work any more.
@@ -481,6 +511,9 @@ func (c *cycle) askJudge(ctx context.Context, w WorkItem, f StalledFacts, now Mo
 	text, err := c.tick.Judge.Host.JudgeText(ctx, w.Repo, landRun(c.state, w.ID).RunID, runs, now.PR, now.HeadSHA)
 	if err != nil {
 		return c.judgeError(w, err), nil
+	}
+	if said := landFailure(f.Land); said != "" {
+		text.Untrusted.LastFailure.Text = said + "\n" + text.Untrusted.LastFailure.Text
 	}
 	brief, err := json.Marshal(c.moveBrief(w, f, now, offers, text))
 	if err != nil {

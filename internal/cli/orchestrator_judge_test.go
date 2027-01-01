@@ -335,6 +335,29 @@ func TestJudgeForgedAnswerRefusedFromTheRecordsPullRequest(t *testing.T) {
 	}
 }
 
+// shortHead names a pull request's head by 12 digits, as Bitbucket does.
+type shortHead struct{ landBot }
+
+func (h shortHead) PullRequest(ctx context.Context, n int) (gitprov.PRInfo, error) {
+	info, err := h.landBot.PullRequest(ctx, n)
+	info.HeadSHA = info.HeadSHA[:min(len(info.HeadSHA), 12)]
+	return info, err
+}
+
+func TestStalledItemMovesReadAShortHeadInFull(t *testing.T) {
+	f := newLandFixture(t)
+	f.db.Set(budget.PathProject, f.d.lc.Name)
+	f.db.Set(budget.PathMode, budget.ModeObserve)
+	f.run(t, triageRunID, nil, nil)
+	f.triage.open, f.triage.opened = gitprov.Static(shortHead{landBot{f.prov}}), map[string]gitprov.Provider{}
+	ask := f.stalledAsk(t, triageRunID)
+	ask.PR = triagePRNumber
+	got, err := orchestratorJudge{f.l}.StalledFacts(context.Background(), ask)
+	if err != nil || got.Land.ReadErr != nil || got.Land.Read.PR.HeadSHA != triageHeadSHA {
+		t.Errorf("%+v, %v, %v", got.Land.Read.PR, got.Land.ReadErr, err)
+	}
+}
+
 // What the run says of a draft's findings is read as the landing step reads it.
 func TestJudgeAskedOncePerHeadWithTheFindingsALandingReads(t *testing.T) {
 	ctx := context.Background()

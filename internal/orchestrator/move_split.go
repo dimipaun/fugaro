@@ -216,12 +216,20 @@ func (c *cycle) settleSplits(ctx context.Context) error {
 	for i := range c.nodes {
 		c.bind(i)
 		for _, w := range slices.Clone(c.state.WorkItems) {
-			if !c.fresh || OverCap(c.state) {
+			if !c.fresh {
 				break
 			}
 			op, tell := splitStep(c.state, w)
 			if op == nil || c.tick.Caps.notMine(w) != "" {
 				continue
+			}
+			said := *op.Note
+			if OverCap(c.state) {
+				if op.Phase == nil || *op.Phase != PhaseDone {
+					continue
+				}
+				// The end of a split shrinks its node, without a note that may not.
+				op.Note = new(string)
 			}
 			next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: op}}}, Actor{Class: Daemon, Now: c.now})
 			if err != nil {
@@ -234,7 +242,11 @@ func (c *cycle) settleSplits(ctx context.Context) error {
 				return err
 			}
 			if tell {
-				c.say(ctx, Notification{Kind: NotifyDecisionNeeded, Subject: w.ID, Text: w.ID + " is " + *op.Note})
+				verb := " is "
+				if op.Phase != nil {
+					verb = ": "
+				}
+				c.say(ctx, Notification{Kind: NotifyDecisionNeeded, Subject: w.ID, Text: w.ID + verb + said})
 			}
 		}
 		c.settle()
@@ -274,7 +286,11 @@ func splitStep(s State, w WorkItem) (op *WorkItemOp, tell bool) {
 	}
 	if done == len(pieces) {
 		phase, note := PhaseDone, fmt.Sprintf("its %d pieces are done; close its own pull request if it is still open", done)
-		return &WorkItemOp{ID: w.ID, Phase: &phase, Note: &note}, false
+		if w.External != "" {
+			// A piece's pull request closes no issue: it is not the whole of it.
+			note = fmt.Sprintf("its %d pieces are done; close its own pull request and its issue if they are still open", done)
+		}
+		return &WorkItemOp{ID: w.ID, Phase: &phase, Note: &note}, true
 	}
 	tell = note != ""
 	note = cmp.Or(note, splitNote(ids))

@@ -304,7 +304,7 @@ type JSONOrchestrator struct {
 	// NeedsPerson is the daemon's own count; Items lists them and the blocked.
 	NeedsPerson int                    `json:"needs_person"`
 	Items       []JSONOrchestratorItem `json:"items,omitempty"`
-	// Waiting is the held and the overdue items.
+	// Waiting is the held and the overdue items, and those with no next move yet.
 	Waiting []JSONOrchestratorWaiting `json:"waiting,omitempty"`
 }
 

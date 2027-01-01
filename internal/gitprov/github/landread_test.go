@@ -127,6 +127,18 @@ func TestLandReadEachAnswer(t *testing.T) {
 			func(r gitprov.LandRead) bool { return r.Fork }},
 		"a failing status beside a passing run": {func(h *landHost) { h.statuses = `{"statuses": [{"state": "failure"}]}` },
 			func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksFail }},
+		"what failed, in the host's words": {func(h *landHost) {
+			h.runs = `{"check_runs": [{"status": "completed", "conclusion": "success", "name": "lint"}, {"status": "completed", "conclusion": "failure", "name": "unit", "output": {"title": "1 failed", "summary": null, "text": "FAIL TestFetch"}}]}`
+			h.statuses = `{"statuses": [{"state": "failure", "context": "ci/build", "description": "exit 1"}]}`
+		}, func(r gitprov.LandRead) bool {
+			return len(r.Failed) == 2 && r.Failed[0].Name == "unit" && strings.Contains(r.Failed[0].Output, "1 failed") && strings.Contains(r.Failed[0].Output, "FAIL TestFetch") &&
+				r.Failed[1].Name == "ci/build" && r.Failed[1].Output == "exit 1"
+		}},
+		"a check held for a person": {func(h *landHost) {
+			h.runs = `{"check_runs": [{"status": "completed", "conclusion": "action_required", "name": "deploy"}]}`
+		}, func(r gitprov.LandRead) bool {
+			return r.Checks == gitprov.LandChecksPending && !r.ChecksMoving && len(r.Failed) == 0
+		}},
 		"only a status": {func(h *landHost) { h.runs = `{"check_runs": []}` },
 			func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksPass }},
 		"no checks, the base has none": {none,

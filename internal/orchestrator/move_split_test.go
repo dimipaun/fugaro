@@ -487,6 +487,9 @@ func TestSplitStaysInScope(t *testing.T) {
 		"cut short":              func(f *orchestrator.LandFacts) { f.Read.PathsComplete = false },
 		"no file":                func(f *orchestrator.LandFacts) { f.Read.Paths = nil },
 		"stepping out":           func(f *orchestrator.LandFacts) { f.Read.Paths = []string{"src/../README.md"} },
+		"stepping around":        func(f *orchestrator.LandFacts) { f.Read.Paths = []string{"src/b/../a.go"} },
+		"a part that is a dot":   func(f *orchestrator.LandFacts) { f.Read.Paths = []string{"src/./a.go"} },
+		"a part that is empty":   func(f *orchestrator.LandFacts) { f.Read.Paths = []string{"src//a.go"} },
 		"a path that only looks": func(f *orchestrator.LandFacts) { f.Read.Paths = []string{`src\a.go`} },
 		"no footprint":           func(f *orchestrator.LandFacts) { f.State.WorkItems[1].Footprint = nil },
 		"no parent":              func(f *orchestrator.LandFacts) { f.State.WorkItems = f.State.WorkItems[:1] },
@@ -526,7 +529,7 @@ func TestSplitStaysInScopeOfTheFootprintItHad(t *testing.T) {
 	}
 }
 
-// Nothing picks a split yet: a stopped task stays as it is, cycle after cycle.
+// With no judge a stopped task stays as it is, cycle after cycle.
 func TestSplitOnceIsPickedOnly(t *testing.T) {
 	s := bigItem(t, 5)
 	h := newHarness(t, s, splitNow)

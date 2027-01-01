@@ -224,6 +224,9 @@ func (br Brief) String() string {
 		if w.RunID != "" {
 			fmt.Fprintf(&b, "    run %s\n", safe(w.RunID))
 		}
+		if m := w.LastMove; m != nil && !w.Phase.Done() {
+			fmt.Fprintf(&b, "    last move: %s at %s\n", safe(m.Move), m.At.Format(time.RFC3339))
+		}
 		// A spec is printed only for an item that carries one, so the summary
 		// of a project that uses none is the summary it always was, and a
 		// session reading this one sees which plan the item belongs to before

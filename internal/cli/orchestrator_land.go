@@ -34,8 +34,11 @@ type orchestratorLand struct {
 var _ orchestrator.LandHost = (*orchestratorLand)(nil)
 
 func orchestratorLandSeams(d *orchestratorDaemon, t *orchestratorTriage) orchestrator.LandSeams {
-	host := &orchestratorLand{orchestratorTriage: t, lc: d.lc, slugOf: d.repoSlug, bots: map[string]string{}}
-	return orchestrator.LandSeams{Host: d.breakers.Land(host), Policy: d.landing}
+	return orchestrator.LandSeams{Host: d.breakers.Land(newOrchestratorLand(d, t)), Policy: d.landing}
+}
+
+func newOrchestratorLand(d *orchestratorDaemon, t *orchestratorTriage) *orchestratorLand {
+	return &orchestratorLand{orchestratorTriage: t, lc: d.lc, slugOf: d.repoSlug, bots: map[string]string{}}
 }
 
 func (l *orchestratorLand) LandStanding(ctx context.Context, repo string) (projectpolicy.LandingPolicy, string, error) {

@@ -351,8 +351,8 @@ func TestMoveLaunchStoresTheTaskFirst(t *testing.T) {
 	}
 }
 
-// Nothing picks a move yet, so a stopped item with runs left is as it was.
-func TestMoveLaunchIsNotWiredIn(t *testing.T) {
+// With no judge and no landing step a stopped item with runs left is as it was.
+func TestMoveLaunchNeedsTheStep(t *testing.T) {
 	h, p := moveTick(t, stoppedItem(t, 5))
 	before := h.state()
 	for range 3 {

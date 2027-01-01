@@ -76,7 +76,7 @@ func (p *Provider) LandRead(ctx context.Context, number int, sha string) (gitpro
 		return refuse(fmt.Errorf("its base changed from %s to %s while it was read", was, info.Base))
 	}
 	out.BaseSHA, out.Paths, out.PathsComplete = base, paths, complete
-	out.Reviews, out.Checks = reviews, checks
+	out.Reviews, out.Checks, out.Failed = reviews, checks, gitprov.FailedChecks(runs)
 	out.ChecksMoving = checks == gitprov.LandChecksPending && gitprov.ChecksPending(runs)
 	out.BaseWithoutChecks = checks == gitprov.LandChecksNone && !baseHasChecks
 	switch {

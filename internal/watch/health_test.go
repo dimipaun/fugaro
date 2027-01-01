@@ -209,9 +209,10 @@ func TestWatchWaitingItems(t *testing.T) {
 		{Item: "3", State: "running", Overdue: true, Reason: "listed once"},
 		{Item: "4", State: "review", Overdue: true, Reason: "its pull request\x1b[2J is open"},
 		{Item: "5", State: "review", Reason: "in time"},
+		{Item: "6", State: orchestrator.WaitJudge, Reason: "its next move is rework: no room"},
 	}
 	plain, screen, doc := orchFrames(t, s)
-	for _, want := range []string{"held       2 waiting on the github breaker", "overdue    4  review: its pull request is open"} {
+	for _, want := range []string{"held       2 waiting on the github breaker", "overdue    4  review: its pull request is open", "next move  6  its next move is rework: no room"} {
 		if !strings.Contains(plain, want) || !strings.Contains(screen, want) {
 			t.Errorf("missing %q:\n%s\n%s", want, plain, screen)
 		}

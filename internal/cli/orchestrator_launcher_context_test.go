@@ -66,7 +66,7 @@ func TestLauncherResolvesItemRef(t *testing.T) {
 			if got := next.Intents[0].Context; !slices.Equal(got, []string{tc.want}) {
 				t.Fatalf("the intent pinned %v, want [%s]", got, tc.want)
 			}
-			if got := orchestratorStateItems(next)[1]; len(got.Context) != 1 || len(got.Pins) != 1 || got.Pins[0].Context[0] != tc.want {
+			if got := orchestratorStateItems(next, nil)[1]; len(got.Context) != 1 || len(got.Pins) != 1 || got.Pins[0].Context[0] != tc.want {
 				t.Fatalf("state --json shows %+v", got)
 			}
 		})

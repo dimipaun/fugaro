@@ -81,6 +81,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/cli/known_failures.go":                   "the known-failing list is read from GitHub Actions alone: any other kind gets no list",
 	"internal/cli/orchestrator_issuesync.go":           "the kind the repository an issue is read and opened on: the issue route reads and opens GitHub issues alone, so a repository this installation records as another kind is refused rather than reached for (B4, D2439)",
 	"internal/cli/orchestrator_land.go":                "the landing step: a Bitbucket draft is marked ready by a person, and a Bitbucket merge goes through the credentials service; any other kind takes the GitHub path",
+	"internal/cli/orchestrator_move_land.go":           "the landing step's draft flag: the credentials service writes it on Bitbucket, and any other kind takes the GitHub path",
 	"internal/cli/orchestrator_labels.go":              "the kind the repository an item is on is labelled through: a GitHub one is refused without the App ID the credentials service signs its write with, and a Bitbucket one gets the client whose Supported is false (D2436)",
 	"internal/cli/orchestrator_run.go":                 "the breaker a repository's host calls go through: a Bitbucket one's is bitbucket's, any other kind's is github's",
 	"internal/cli/orchestrator_triage.go":              "the kind the triage opener opens a repository for: a Bitbucket one is read through the credentials service's proxy, any other kind through the GitHub path",

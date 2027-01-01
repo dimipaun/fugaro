@@ -106,6 +106,7 @@ func (f *triageFixture) rebuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.d.tick = tick
+	f.d.tick.Judge = orchestrator.JudgeSeams{}
 	f.d.tick.Runs = startedRuns{}
 }
 

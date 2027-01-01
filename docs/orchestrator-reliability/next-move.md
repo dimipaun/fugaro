@@ -24,7 +24,7 @@ The judge run's task names the pull request, its head and the SHA-256 of the bri
 
 ## When the daemon asks
 
-Code: `internal/orchestrator/judge.go`. Nothing calls it until MV11.
+Code: `internal/orchestrator/judge.go`, called for each item by `move_step.go` (below).
 
 - It asks for a `review`, `failed` or `blocked` item of any node that has an open pull request, an approval that still covers it, and no run, hold, landing, release or question for a person, where `Moves` leaves a choice.
 - One judge run for each head and approval. One that gave no answer, or none that counts, gets one retry; a halted one, or one cancelled after it started, gets none. Then a person is asked once, with the reason; the item itself does not change. Their answer to that question starts another round.
@@ -34,6 +34,22 @@ Code: `internal/orchestrator/judge.go`. Nothing calls it until MV11.
 - A list of files that was cut short counts as a security path. A conflict the host does not know yet waits.
 - An answer counts for the head it was asked about. A new head needs a new one.
 - A job image that is too old is waited for, 24 hours at most, and `waiting[]` says so. Then the retry, then a person.
+
+## What the daemon does with it
+
+Code: `internal/orchestrator/move_step.go`, in each cycle before the landing step. It decides alone on a node of schema 10: the triage step, the ladder, the decision agent's case for spent retries and the plan's own retry are off there.
+
+- It starts at most one run or judge in a cycle. So an update with many stopped items takes them up one by one, inside the caps on runs.
+- An item approved before its runs were counted keeps what its approval covered: the plan's one retry, and the landing step. No judge is asked about it. Once that is spent it waits for an approval, as before.
+- A run that the ladder had going at the update is waited for, one day at most. The ladder starts nothing.
+- Code's own `land` means that the landing gates decide. They skip nothing. What they find comes back as a move where one answers it: a conflict, failed checks, or a signed review that does not ship.
+- A ready pull request whose checks fail, or whose signed review does not ship, may be offered `rework` only. The brief quotes up to 10 failing checks and the end of what the host lists for each (1000 characters), as untrusted text. One such rework for each approval, then a person: a flaky check or a broken base does not spend the other runs.
+- Checks that run, wait for an approval or never started are not failures.
+- A passed check counts 10 minutes after the push. Until then the item waits: no judge, no question.
+- A `restart` and a `split` leave the old pull request open. A person is told once to close it: Fugaro closes no pull request.
+- A split's own pull request that somebody merges by hand ends the task, and its pieces are stopped.
+- A pull request closed without merging waits for a person: an approval starts over.
+- `fugaro orchestrator state` names the last move and why an item waits; `fugaro watch` lists the waits under `next move`.
 
 ## The answer
 

@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/redact"
@@ -30,6 +31,10 @@ import (
 type orchestratorJudge struct{ *orchestratorLand }
 
 var _ orchestrator.JudgeHost = orchestratorJudge{}
+
+func orchestratorJudgeSeams(d *orchestratorDaemon, t *orchestratorTriage) orchestrator.JudgeSeams {
+	return orchestrator.JudgeSeams{Host: d.breakers.Judge(orchestratorJudge{newOrchestratorLand(d, t)})}
+}
 
 // storeJudge stores the task and the brief of a next-move judge and starts nothing.
 func (l *orchestratorLauncher) storeJudge(ctx context.Context, spec orchestrator.Spec, runID string) (orchestrator.StoredTask, error) {
@@ -125,6 +130,15 @@ func (j orchestratorJudge) StalledFacts(ctx context.Context, ask orchestrator.St
 	out.Land.Read.PR = info
 	if info.State != gitprov.PROpen {
 		return out, nil
+	}
+	if !gitops.ValidCommitSHA(info.HeadSHA) {
+		// Bitbucket names a pull request's head by 12 digits.
+		head, err := prov.FetchPRHead(ctx, pr)
+		if err != nil {
+			return out, fmt.Errorf("the commit of pull request %d could not be read: %w", pr, err)
+		}
+		info.HeadSHA = head.SHA
+		out.Land.Read.PR = info
 	}
 	out.Land.Read, out.Land.ReadErr = prov.LandRead(ctx, pr, info.HeadSHA)
 	if out.Land.Read.PR.Number == 0 {

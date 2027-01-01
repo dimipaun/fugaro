@@ -96,6 +96,8 @@ type LandReview struct {
 	Verdict string
 	// Clean is that it lists no blocker and no major issue, which a ship may.
 	Clean bool
+	// Issues are its findings in the reviewer's words, which are untrusted.
+	Issues []string
 }
 
 // LandGate decides whether a pull request may land now (D4974, D4980), with one

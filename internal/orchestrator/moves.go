@@ -30,8 +30,12 @@ type Situation struct {
 	// cannot be read is failure.Unclassified, never "".
 	Class failure.Class
 	HasPR *bool
-	// Ready and Conflict are about the pull request.
+	// Ready and Conflict are about the pull request. Ready is what its run left: a
+	// draft a person made of it since is for the landing gates to ask about.
 	Ready, Conflict bool
+	// ChecksFail and ReviewRefused are what a ready pull request is reworked for:
+	// a check that failed, and a signed review that does not ship.
+	ChecksFail, ReviewRefused bool
 	// TestsPassed, NoOpenBlocker and NoSecurityPath are about its head.
 	// NoOpenBlocker is no open high correctness or security finding.
 	TestsPassed, NoOpenBlocker, NoSecurityPath bool
@@ -46,8 +50,12 @@ type Situation struct {
 	Engine    string
 	// ReworkedSame and RestartedSame say that move already ran on Engine.
 	ReworkedSame, RestartedSame, WasSplit *bool
-	SplitFrom                             string
-	Footprint                             []string
+	// ReworkedReady says a ready pull request was reworked under this approval. A
+	// second time is a person's to ask for: a flaky check or a broken base would
+	// spend every run.
+	ReworkedReady *bool
+	SplitFrom     string
+	Footprint     []string
 }
 
 // Moves answers what may happen to the item next (D4972). With judge false the
@@ -85,7 +93,7 @@ func Moves(s Situation) (offers []runstore.MoveOffer, judge bool) {
 			return only(runstore.MoveRetry, runstore.EngineSame)
 		}
 		return person()
-	case s.Ready && hasPR:
+	case s.Ready && hasPR && !s.ChecksFail && !s.ReviewRefused:
 		return only(runstore.MoveLand)
 	case s.HasPR != nil && !*s.HasPR && s.Class != "" && canRun:
 		if higher {
@@ -96,6 +104,15 @@ func Moves(s Situation) (offers []runstore.MoveOffer, judge bool) {
 		return person()
 	case s.CapReached != nil && *s.CapReached, s.RunsLeft != nil && *s.RunsLeft <= 0:
 		return person()
+	case s.Ready:
+		if !canRun || s.ReworkedReady == nil || *s.ReworkedReady {
+			return person()
+		}
+		rework := runstore.MoveOffer{Move: runstore.MoveRework, Engines: []runstore.EngineStep{runstore.EngineSame}}
+		if higher {
+			rework.Engines = append(rework.Engines, runstore.EngineHigher)
+		}
+		return []runstore.MoveOffer{rework, {Move: runstore.MoveAskPerson}}, true
 	}
 
 	if s.TestsPassed && s.NoOpenBlocker && s.NoSecurityPath && slices.Contains(landingByItself, s.LandingPolicy) {

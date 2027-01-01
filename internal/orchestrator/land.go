@@ -206,6 +206,9 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 		}
 		return c.takeBackDraft(ctx, w)
 	}
+	if !open && c.movesHave(w) {
+		return nil
+	}
 	ours := c.landsItself(w)
 	if !open && !ours {
 		if w.Landing == nil {
@@ -510,6 +513,9 @@ func (c *cycle) notLanded(ctx context.Context, w WorkItem, it Intent, open bool,
 			return c.endLanding(ctx, w, it, OutcomeCancelled, false, &Landing{}, why)
 		}
 		return nil
+	}
+	if moved, err := c.toMoves(ctx, w, it, open, f, verdict, why); moved || err != nil {
+		return err
 	}
 	c.noteLanding(w, landNote{reason: fmt.Sprintf("pull request %d: %s", pr, why)})
 	step := &Landing{Step: LandStepPerson, At: c.now}

@@ -36,8 +36,12 @@ func (l *orchestratorLand) LandReview(ctx context.Context, ask orchestrator.Revi
 	if err != nil {
 		return orchestrator.LandReview{}, err
 	}
+	var issues []string
+	for _, is := range art.Issues {
+		issues = append(issues, judgedText(fmt.Sprintf("%s, %s: %s %s", is.Severity, is.File, is.Summary, is.Fix)))
+	}
 	return orchestrator.LandReview{RunID: art.ReviewRun, HeadSHA: art.HeadSHA, Base: art.Base, Verdict: art.Verdict,
-		Clean: !slices.ContainsFunc(art.Issues, func(is runner.ReviewIssue) bool { return is.Severity != "minor" })}, nil
+		Clean: !slices.ContainsFunc(art.Issues, func(is runner.ReviewIssue) bool { return is.Severity != "minor" }), Issues: issues}, nil
 }
 
 // reviewTask is the task of a review of o's one pull request, which publishes
