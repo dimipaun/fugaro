@@ -254,7 +254,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		theirs = guardMovedKeys(ctx, b, baseGen, base, ours, theirs, warn)
 		// apply settles this before its first step; a write since is settled here.
 		if resolve.All == configmerge.SideOurs {
-			if ours, err = withPublishedAccess(base, ours, theirs, resolve, cmp.Or[io.Writer](o.Out, io.Discard)); err != nil {
+			if ours, err = withPublishedAccess(base, ours, theirs, resolve, false, cmp.Or[io.Writer](o.Out, io.Discard)); err != nil {
 				return res, gen, false, userErr("nothing was published: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 			}
 		}

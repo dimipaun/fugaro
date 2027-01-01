@@ -6,12 +6,12 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/blobx"
-	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/initflow"
 )
 
@@ -75,7 +75,7 @@ func TestApplyOursSettlesAccessBeforeTheSteps(t *testing.T) {
 func TestApplyOursPublishesTheSettledConfig(t *testing.T) {
 	_, b := oursAccessMachines(t)
 	b.use()
-	ours := configmerge.Resolution{All: configmerge.SideOurs}
+	ours := configmergeOurs()
 	lc, err := settlePublishedAccess(context.Background(), b.r.lc(), b.cfg, ours, io.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -120,5 +120,60 @@ func TestPublishOursKeepsThePublishedAccessList(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "took the published "+oursAccessKey) {
 		t.Errorf("the publish says:\n%s", out.String())
+	}
+}
+
+// A list only the bucket changed has no conflict to settle, and the steps read
+// this machine's copy of it all the same.
+func TestApplyOursTakesAListOnlyTheBucketChanged(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.setBlock("terraform", accessYAML(oursAccessKey, "kept", "gone"))
+	a.mustPublish()
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	a.setBlock("terraform", accessYAML(oursAccessKey, "kept"))
+	a.mustPublish()
+	b.use()
+	var out strings.Builder
+	lc, err := settlePublishedAccess(context.Background(), b.r.lc(), b.cfg, configmergeOurs(), &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(lc.Terraform.BudgetAdmins, " "); got != "user:kept@example.com" || !strings.Contains(out.String(), "took the published "+oursAccessKey) {
+		t.Errorf("the steps run over budget_admins %q, said %q", got, out.String())
+	}
+}
+
+// A run over another file cannot take the lists, so it stops before any step
+// and says nothing was taken.
+func TestApplyOursRefusesAnotherConfigFile(t *testing.T) {
+	_, b := oursAccessMachines(t)
+	b.use()
+	lc, before := b.r.lc(), b.fileText()
+	other := filepath.Join(t.TempDir(), "other.yaml")
+	if err := os.WriteFile(other, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	_, err := settlePublishedAccess(context.Background(), lc, other, configmergeOurs(), &out)
+	if err == nil || !strings.Contains(err.Error(), "run it without --config") || out.String() != "" {
+		t.Errorf("apply over another file = %v, said %q", err, out.String())
+	}
+	if b.fileText() != before {
+		t.Errorf("the refusal wrote the project's file:\n%s", b.fileText())
+	}
+}
+
+// An agent's run holds the published view, which is never written over the
+// owner's unpublished changes.
+func TestApplyOursWritesNoConfigInAnAgentSession(t *testing.T) {
+	_, b := oursAccessMachines(t)
+	b.use()
+	agentSession(t)
+	lc, before := b.r.lc(), b.fileText()
+	got, err := settlePublishedAccess(context.Background(), lc, b.cfg, configmergeOurs(), io.Discard)
+	if err != nil || got != lc || b.fileText() != before {
+		t.Errorf("an agent's apply = %v, the file:\n%s", err, b.fileText())
 	}
 }

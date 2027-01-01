@@ -378,7 +378,8 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 // config under a bare --ours and returns the config to run. It runs before the
 // first step, because the Terraform and policy steps read the lists too.
 func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string, resolve configmerge.Resolution, out io.Writer) (*localcfg.Config, error) {
-	if path == "" || fakeEndpointsOnGS(lc, lc.BucketURL()) {
+	// An agent's run already holds the published view, and writes no config.
+	if path == "" || fakeEndpointsOnGS(lc, lc.BucketURL()) || agentMarker(os.Getenv, stdinIsTerminal(os.Stdin)) != "" {
 		return lc, nil
 	}
 	s, err := cfgSessionFor(ctx, lc)
@@ -413,7 +414,8 @@ func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string
 	if hasAnchorsOrTags(ours) {
 		return lc, nil // the publish refuses it by name
 	}
-	next, err := withPublishedAccess(base, ours, currentProject(d.theirs), resolve, out)
+	var took bytes.Buffer
+	next, err := withPublishedAccess(base, ours, currentProject(d.theirs), resolve, true, &took)
 	if err != nil {
 		return nil, userErr("nothing was applied: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
@@ -423,6 +425,13 @@ func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string
 	if err := checkProjectDocument(next, s.anchor); err != nil {
 		return nil, userErr("nothing was applied: the merged project config is invalid: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
+	// The lists are recorded in the project's own file, so a run over another
+	// would keep the old ones.
+	own, ownErr := os.Stat(policyConfigPath(lc))
+	if run, err := os.Stat(path); ownErr != nil || err != nil || !os.SameFile(own, run) {
+		return nil, userErr("nothing was applied: --ours needs the published access lists, and --config names another file; run it without --config")
+	}
+	_, _ = took.WriteTo(out)
 	// Generation 0: the base stays, as this machine's other changes are not published yet.
 	if err := recordProjectConfig(lc, ours, next, 0, out); err != nil {
 		return nil, err
