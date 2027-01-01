@@ -1142,8 +1142,10 @@ again costs nothing. A step that fails leaves its change saved and the step
 owed: this command says so and exits non-zero, and running it again finishes
 the job.
 
-A bare --ours still takes the published list of who has access, such as
-terraform.budget_admins; --ours=KEY keeps yours.
+A published list of who has access, such as terraform.budget_admins, is taken
+before the first step where only it changed. Where yours changed too, nothing
+runs until you pick a side: a bare --ours or --theirs takes the published list,
+and --ours=KEY keeps yours.
 
 With --status it prints what is owed and changes nothing.
 

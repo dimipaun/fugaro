@@ -12,7 +12,9 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 const oursAccessKey = "terraform.budget_admins"
@@ -44,6 +46,7 @@ func TestApplyOursSettlesAccessBeforeTheSteps(t *testing.T) {
 	}{
 		"bare":    {[]string{"--ours"}, false},
 		"named":   {[]string{"--ours", "--ours=" + oursAccessKey}, true},
+		"theirs":  {[]string{"--theirs"}, false},
 		"no flag": {nil, true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -59,7 +62,11 @@ func TestApplyOursSettlesAccessBeforeTheSteps(t *testing.T) {
 			if err := apply.SavePending(os.Getenv, lc.Name, p); err != nil {
 				t.Fatal(err)
 			}
-			out, _ := b.run(append([]string{"apply"}, tc.args...)...) // the rig has no budget backend, so the step may fail
+			out, err := b.run(append([]string{"apply"}, tc.args...)...) // the rig has no budget backend, so the step may fail
+			const stop = "nothing was applied: another publisher changed " + oursAccessKey + " too; settle with fugaro apply --ours or --theirs"
+			if stopped := err != nil && err.Error() == stop; stopped != (tc.args == nil) {
+				t.Errorf("apply = %v\n%s", err, out)
+			}
 			f := b.fileText()
 			if strings.Contains(f, "gone@example.com") != tc.gone || !strings.Contains(f, "max_parallel: 25") {
 				t.Errorf("the file after apply:\n%s\n%s", f, out)
@@ -125,7 +132,7 @@ func TestPublishOursKeepsThePublishedAccessList(t *testing.T) {
 
 // A list only the bucket changed has no conflict to settle, and the steps read
 // this machine's copy of it all the same.
-func TestApplyOursTakesAListOnlyTheBucketChanged(t *testing.T) {
+func TestApplyTakesAListOnlyTheBucketChanged(t *testing.T) {
 	a, b := newCfgMachines(t)
 	a.setBlock("terraform", accessYAML(oursAccessKey, "kept", "gone"))
 	a.mustPublish()
@@ -135,13 +142,20 @@ func TestApplyOursTakesAListOnlyTheBucketChanged(t *testing.T) {
 	a.setBlock("terraform", accessYAML(oursAccessKey, "kept"))
 	a.mustPublish()
 	b.use()
-	var out strings.Builder
-	lc, err := settlePublishedAccess(context.Background(), b.r.lc(), b.cfg, configmergeOurs(), &out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(lc.Terraform.BudgetAdmins, " "); got != "user:kept@example.com" || !strings.Contains(out.String(), "took the published "+oursAccessKey) {
-		t.Errorf("the steps run over budget_admins %q, said %q", got, out.String())
+	before := b.r.lc()
+	file := b.fileText()
+	for name, resolve := range map[string]configmerge.Resolution{"no flag": {}, "--ours": configmergeOurs(), "--theirs": {All: configmerge.SideTheirs}} {
+		if err := localcfg.WriteConfigFile(b.cfg, []byte(file)); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		lc, err := settlePublishedAccess(context.Background(), before, b.cfg, resolve, &out)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := strings.Join(lc.Terraform.BudgetAdmins, " "); got != "user:kept@example.com" || !strings.Contains(out.String(), "took the published "+oursAccessKey) {
+			t.Errorf("%s: the steps run over budget_admins %q, said %q", name, got, out.String())
+		}
 	}
 }
 

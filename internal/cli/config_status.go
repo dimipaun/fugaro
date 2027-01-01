@@ -670,7 +670,8 @@ var accessKeys = [][]string{
 // --ours would give a removed person access again at the next publish. A list the
 // base held and the published config lacks was deleted, as every release publishes
 // these keys; with no base that is not known, so this machine's list stays.
-// noMerge takes a list only the bucket changed too, which a merge does by itself.
+// noMerge does what a merge does by itself: it takes a list only the bucket changed
+// too, and returns a projectConflictError for one no flag settles.
 func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resolution, noMerge bool, out io.Writer) ([]byte, error) {
 	var docs [3]yaml.Node
 	for i, data := range [][]byte{base, ours, theirs} {
@@ -689,6 +690,7 @@ func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resoluti
 		return n
 	}
 	changed := false
+	var unsettled []string
 	for _, path := range accessKeys {
 		key := strings.Join(path, ".")
 		b, o, t := at(0, path), at(1, path), at(2, path)
@@ -697,6 +699,10 @@ func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resoluti
 		untouched := configmerge.NodeEqual(o, b) &&
 			(len(path) == 1 || at(2, path[:1]) != nil || configmerge.NodeEqual(at(1, path[:1]), at(0, path[:1])))
 		if resolve.Keys[key] == configmerge.SideOurs || configmerge.NodeEqual(o, t) || untouched && !noMerge || configmerge.NodeEqual(t, b) {
+			continue
+		}
+		if noMerge && resolve.All == "" && resolve.Keys[key] == "" && !configmerge.NodeEqual(o, b) {
+			unsettled = append(unsettled, key)
 			continue
 		}
 		parent, last := docs[1].Content[0], path[len(path)-1]
@@ -716,6 +722,9 @@ func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resoluti
 			none = " (none)"
 		}
 		fmt.Fprintf(out, "took the published %s%s; to keep yours, copy only that list back from the backup\n", key, none)
+	}
+	if len(unsettled) > 0 {
+		return nil, &projectConflictError{keys: unsettled}
 	}
 	if !changed {
 		return ours, nil
