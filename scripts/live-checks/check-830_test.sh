@@ -923,7 +923,7 @@ run_check() { # run_check [K=V ...] [-- ARGS...]
   )
   [ "$RUN_OWNER" = yes ] && base+=(CHK830_OWNER_RUN=yes)
   set +e
-  out=$(cd "$dir" && env -i "${base[@]}" "${envs[@]}" \
+  out=$(cd "$dir" && env -i "${base[@]}" ${envs[@]+"${envs[@]}"} \
     bash $BASH_FLAGS "$dir/tree/scripts/live-checks/check-830.sh" ${args[@]+"${args[@]}"} 2>"$dir/stderr")
   status=$?
   set -e
