@@ -313,12 +313,12 @@ func footprintsDropped(s orchestrator.State, in orchestrator.PlanImportInput, id
 		!slices.ContainsFunc(ids, func(id string) bool { w, _ := s.Item(id); return len(w.Footprint) > 0 })
 }
 
-// footprintsDroppedWhy is why: room, unless no item could hold any of the lists.
+// footprintsDroppedWhy is why: room or a start, unless no item could hold any of the lists.
 func footprintsDroppedWhy(in orchestrator.PlanImportInput) string {
 	if slices.ContainsFunc(in.Nodes, func(n orchestrator.PlanImportNode) bool {
 		return len(n.Footprint) > 0 && orchestrator.FootprintFits(n.Footprint)
 	}) {
-		return "the plan leaves no room for them"
+		return "no room for them, or the tasks had started"
 	}
 	return "no item can hold them: too many paths, or an odd one"
 }

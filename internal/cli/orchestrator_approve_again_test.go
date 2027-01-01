@@ -178,6 +178,19 @@ func TestASplitTaskDoesNotReadAsNotApproved(t *testing.T) {
 	if _, unapproved := planImportItems(s, []string{"wi-1", "wi-1-p1"}); unapproved != 0 {
 		t.Errorf("an import counts %d as not approved", unapproved)
 	}
+	filed := orchestrator.Patch{Ops: []orchestrator.Op{{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{ID: "wi-1"}}}}
+	if n := importedUnapproved(s, filed); n != 0 {
+		t.Errorf("a backlog import counts %d as not approved", n)
+	}
+	// A cancelled piece leaves the task to a person again.
+	for i := range s.WorkItems {
+		if s.WorkItems[i].SplitFrom == "wi-1" {
+			s.WorkItems[i].Phase, s.WorkItems[i].Approved = orchestrator.PhaseCancelled, nil
+		}
+	}
+	if w, _ := s.Item("wi-1"); s.IsSplit(w) || importedUnapproved(s, filed) != 1 {
+		t.Error("a task with a cancelled piece waits for no one")
+	}
 }
 
 // A document that files a used-up task again with its approval is refused whole,

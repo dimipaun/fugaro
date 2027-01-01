@@ -193,7 +193,11 @@ func (o cloudOptions) spentErr(err error, s orchestrator.State, p orchestrator.P
 		return nil
 	}
 	if _, filed := s.Item(spent.ID); !filed {
-		return userErr("nothing was written: the runs of %s are used up, so file it without its approval; then the owner approves it", safetext.Field(spent.ID))
+		ran := spent.ID
+		if spent.Twin != "" {
+			ran = spent.Twin
+		}
+		return userErr("nothing was written: %s has run this task, so file it without its approval; then the owner approves it", safetext.Field(ran))
 	}
 	ids := needOwner(s, p)
 	if len(ids) == 0 {

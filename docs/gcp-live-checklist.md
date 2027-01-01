@@ -30977,6 +30977,8 @@ Stop unless its block ends exit 0. Then `gh pr close check1621-542 --delete-bran
 
 **Also record, if it happens:** a merge GitHub refuses, and what the item then says.
 
+**Also record, if the run leaves a draft the judge lands:** the daemon marks it ready and merges it. If the landing is called off it makes it a draft again; if GitHub refuses that, note it: under `manual` nobody is told.
+
 **Restore.** `git -C /Users/dimi/git.lattica/fugarosandbox2 pull --ff-only`; the three files may stay.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
@@ -31004,8 +31006,6 @@ gh pr list --repo dimipaun/fugarosandbox2 --state merged --label spec:check1622 
 ```
 
 **Passes when** the pull request changes that file; a separate review run the daemon launched ended `reviewed` before `mergedAt`; it was merged once, by the App's bot; and you ran nothing in between. **Fails when** it merged with no such review run, or before it ended.
-
-**Also record, if the run leaves a draft the judge lands:** the daemon marks it ready and merges it. If the landing is called off it makes it a draft again; if GitHub refuses that, note it: under `manual` nobody is told.
 
 **Restore.**
 
@@ -31091,7 +31091,7 @@ gh pr list --repo dimipaun/fugarosandbox2 --state merged --label spec:check1624 
 
 **Passes when** all of: the first run ends not ready; the events name at least one move picked by the `judge`, and a run the daemon launched for it; the item ends waiting on you with a one-line reason and a suggested action; `runs ls` counts at most 5 runs for it; every run is `trivial`; the merged list is `[]`. **Fails when** any one does not hold, or the item sits past its deadline with no move.
 
-**Also record:** whether severity, file and key were enough for the judge to choose well, and each move seen on GitHub and on Bitbucket.
+**Also record:** whether severity, file and key were enough for the judge to choose well, and each move seen.
 
 **Restore.** Once no run of the item is live:
 
