@@ -14,8 +14,10 @@ Only a Google account can sign in. **These still need gcloud** (`gcloud auth app
 
 - A person whose only roles are on some repositories: signing in takes a project-wide role.
 - Windows: there is no sign-in there yet. Linux needs `secret-tool`.
-- Pairing a phone with your own code, and a workspace's personal grants (#7688). An admin's link pairs a phone without it.
+- Pairing a phone with your own code, and a workspace's personal grants. An admin's invitation pairs a phone without it.
 - Everyone, where an organization's policy refuses a public Cloud Run service: `fugaro update` says so.
+
+To take access away: `fugaro user revoke <email>`, then `fugaro update`. The revoke ends the role, and the `fugaro login` session within minutes. The service that stores secrets judges a gcloud login by the list the last update deployed, so it admits that login until the update.
 
 ## No local config
 

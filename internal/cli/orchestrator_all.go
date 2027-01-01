@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -72,6 +73,8 @@ type orchestratorSupervisor struct {
 	// stops opting in has its loop cancelled at the next cycle rather than
 	// driven until the process restarts (stopDropped).
 	stops map[string]context.CancelFunc
+	// named is the GCP projects the last cycle read; only cycle touches it.
+	named map[string]bool
 	// wg counts the loops that are going, so a stop waits for every one of them
 	// to release its lease and close its endpoint before the process leaves.
 	wg sync.WaitGroup
@@ -220,6 +223,9 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		s.wg.Add(1)
 		go s.drive(loopCtx, name, config)
 	}
+	named := map[string]bool{}
+	var opted []*localcfg.Config
+	hosts := map[string]string{}
 	for _, name := range names {
 		lc, _, err := localcfg.LoadProject(s.getenv, name)
 		if err != nil {
@@ -229,19 +235,51 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		if !lc.OrchestratorDaemon {
 			continue
 		}
+		opted = append(opted, lc)
+		// Each cycle, so that a fixed config gives up the address it named wrongly.
 		registerSession(lc)
-		serve(name, "", func(context.Context) (*localcfg.Config, error) { return lc, nil })
+		named[lc.GCPProject] = true
+		if host := addressHost(configuredCredentialsServiceURL(lc)); host != "" {
+			if gcp, named := hosts[host]; named && gcp != lc.GCPProject {
+				hosts[host] = ""
+			} else {
+				hosts[host] = lc.GCPProject
+			}
+		}
+	}
+	sharedAddressesMu.Lock()
+	localAddresses = hosts
+	sharedAddressesMu.Unlock()
+	for _, lc := range opted {
+		host := addressHost(configuredCredentialsServiceURL(lc))
+		if host != "" && hosts[host] != lc.GCPProject {
+			// Nobody can say whose token belongs there.
+			s.warnf("project "+lc.Name, "another project on this machine names the same service %s: fix the wrong config", safetext.Field(host))
+			continue
+		}
+		serve(lc.Name, "", func(context.Context) (*localcfg.Config, error) { return lc, nil })
 	}
 	for name, gcp := range joined {
 		if slices.Contains(names, name) {
 			continue // the local config wins, and says whether to serve it
 		}
+		named[gcp] = true
 		// Read in the loop's own goroutine, and only to start one: a slow or
 		// failed read holds back no other project and stops no running loop.
 		serve(name, gcp, func(ctx context.Context) (*localcfg.Config, error) { return s.joinedConfig(ctx, name, gcp) })
 	}
 	s.keepUnlisted(names, serving, func(name string) bool { return joinedErr != nil || badJoins[name] != nil })
 	s.stopDropped(serving)
+	for gcp := range s.named {
+		switch {
+		case named[gcp]:
+		case joinedErr != nil || len(badJoins) != 0:
+			named[gcp] = true // whether it was left is not known
+		default:
+			googlecred.Release(gcp)
+		}
+	}
+	s.named = named
 	s.noteWaiting(len(serving))
 	return nil
 }

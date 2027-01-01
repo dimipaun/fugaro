@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 const (
@@ -449,5 +450,35 @@ func TestComputerLoginUndoesWhenStrictTurnsOnMidway(t *testing.T) {
 				t.Error("the code was not put back")
 			}
 		})
+	}
+}
+
+func TestComputerLoginChecksTheSignInsAge(t *testing.T) {
+	f := newComputerE2E(t, "operator")
+	signedInAgo := func(age time.Duration) func(*mobilesession.Claims) {
+		return func(c *mobilesession.Claims) { c.AuthTime = f.now().Add(-age).Unix() }
+	}
+	link := f.adminLink()
+	f.audit.Reset()
+	wantComputer(t, f.newComputer().login(link, "", signedInAgo(projectpolicy.DefaultMobileMaxAuthAge+time.Minute)), computersession.CodeSignInAgain)
+	f.wantNoComputer()
+	if lines := auditLines(t, f.audit); len(lines) != 1 || auditField(lines[0], "status") != ReasonNotAdmitted {
+		t.Errorf("the audit lines are %v, want one refusal", lines)
+	}
+	wantComputer(t, f.newComputer().login(link, "", signedInAgo(projectpolicy.DefaultMobileMaxAuthAge-time.Minute)), "")
+}
+
+func TestComputerLoginLogsWhyAnAssertionFailed(t *testing.T) {
+	f := newComputerE2E(t, "operator")
+	req := f.newComputer().request(f.adminLink(), func(c *mobilesession.Claims) { c.Audience = "https://other.example" })
+	wantComputer(t, f.post(computersession.RouteLogin, req), computersession.CodeSignInAgain)
+	logs := f.logs.String()
+	if !strings.Contains(logs, "was not verified") || !strings.Contains(logs, "assertion refused (aud)") {
+		t.Errorf("the log does not say why: %s", logs)
+	}
+	for _, part := range strings.Split(req.Assertion, ".") {
+		if strings.Contains(logs, part) {
+			t.Error("the log holds a part of the assertion")
+		}
 	}
 }

@@ -13,7 +13,7 @@ export const NOTICES = {
   // The CLI is told the key, in lower case.
   CANCELLED: 'The Google sign-in was cancelled. Run fugaro login again.',
   REFUSED: 'The sign-in was refused. Run fugaro login again.',
-  OTHER_SIGN_IN: 'This address already has another sign-in with Fugaro. Ask your admin to invite another Google address, or delete the old account and its saved project list, with its password, at join.fugaro.dev/delete-account/.',
+  OTHER_SIGN_IN: 'This address already has another sign-in with Fugaro. Ask your admin to invite another Google address, or delete the old account and its saved project list, with its password, at join.fugaro.dev/delete-account/. To pair a phone again with this address, an admin must then remove you and invite you again.',
   UNAVAILABLE: 'The sign-in service isn’t answering. Run fugaro login again in a few minutes.',
 }
 

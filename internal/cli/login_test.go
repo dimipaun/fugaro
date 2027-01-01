@@ -509,6 +509,10 @@ func TestACheckoutsProjectNameSelectsNoLinkWrittenConfig(t *testing.T) {
 	if _, _, err := settingsReadSelection(settingsWriteOptions{}); err == nil || !strings.Contains(err.Error(), "gcp_project: fugaro-belong") {
 		t.Errorf("a settings command: %v", err)
 	}
+	checkout(nameOnly + "gcp_project: other-project\n")
+	if _, _, err := settingsReadSelection(settingsWriteOptions{}); err == nil || !strings.Contains(err.Error(), "says gcp_project other-project") || strings.Contains(err.Error(), "add `") {
+		t.Errorf("a settings command in another GCP project's checkout: %v", err)
+	}
 	checkout(nameOnly + "gcp_project: fugaro-belong\n")
 	if _, _, err := settingsReadSelection(settingsWriteOptions{}); err != nil {
 		t.Errorf("a settings command with both lines: %v", err)
@@ -946,5 +950,61 @@ func TestLoginAgreesWithThePage(t *testing.T) {
 	}
 	if !slices.Equal(spelled, v.Endpoints) {
 		t.Errorf("the endpoints read as %q", spelled)
+	}
+}
+
+func TestASecondLinkMarksItsConfigAgain(t *testing.T) {
+	linkedWorld(t)
+	linked := func() bool {
+		t.Helper()
+		on, err := localcfg.LinkWritten(os.Getenv, "fugaro-belong")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return on
+	}
+	if err := localcfg.ForgetLoginWritten(os.Getenv, "fugaro-belong"); err != nil {
+		t.Fatal(err)
+	}
+	again := func() {
+		t.Helper()
+		if _, _, err := execute(t, "login", loginLink(t, loginEndpointURL)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if again(); linked() {
+		t.Error("a config no sign-in wrote is marked")
+	}
+	if err := localcfg.NoteLoginWritten(os.Getenv, "fugaro-belong"); err != nil {
+		t.Fatal(err)
+	}
+	if again(); !linked() {
+		t.Error("the deleted mark was not put back")
+	}
+}
+
+// An ended session cannot check the address a published config names, and the
+// answer must not be the command that was just run.
+func TestLoginAfterAnEndedSessionNamesAWayOut(t *testing.T) {
+	_, svc, _ := seamWorld(t)
+	noAgentSession(t)
+	fakeTerminal(t)
+	lc, err := parseProjectDoc([]byte(validShared()+"credentials_service:\n    url: "+pairInviteCredentialsURL+"\n"),
+		SharedAnchor{Name: "belong", GCPProject: seamProject, Bucket: "fugaro-runs-" + seamProject})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.lifetime = time.Minute // under the margin a token is renewed at
+	seamSignIn(t)
+	svc.refused = true
+	lc.Endpoints.Run = "http://127.0.0.1:1"
+	old := sharedFetch
+	t.Cleanup(func() { sharedFetch = old; forgetSharedAddress(lc.CredentialsService.URL) })
+	sharedFetch = func(context.Context, func(string) string, time.Time, string, string) (*localcfg.Config, string, error) {
+		return lc, "", nil
+	}
+	_, _, err = execute(t, "login", "--project", "belong", "--gcp-project", seamProject)
+	if err == nil || !strings.Contains(err.Error(), "run fugaro logout, then fugaro login") {
+		t.Errorf("fugaro login answered %v", err)
 	}
 }

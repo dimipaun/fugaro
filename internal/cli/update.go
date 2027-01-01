@@ -238,6 +238,11 @@ func runUpdateMachineOnly(r *initRun) (done bool, err error) {
 		safetext.Field(who.Member), who.Role, lc.Name)
 	r.res.Notices = []initflow.Notice{{Step: "update", Detail: line}}
 	fmt.Fprintln(r.w, line)
+	if who.Why != "" {
+		why := "it acted on your fugaro login: " + who.Why
+		r.res.Notices = append(r.res.Notices, initflow.Notice{Step: "update", Detail: why})
+		fmt.Fprintln(r.w, why)
+	}
 
 	if err := renameThisMachinesFiles(r.w, sel.Path, lc.Name); err != nil {
 		return true, err

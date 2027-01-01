@@ -178,6 +178,9 @@ type sharedAddress struct {
 var (
 	sharedAddressesMu sync.Mutex
 	sharedAddresses   = map[string]*sharedAddress{}
+	// localAddresses is which GCP project's own config on this machine, served by
+	// the daemon, names each host: "" where two do.
+	localAddresses map[string]string
 )
 
 // newSharedAddress puts lc, a published config, in sharedAddresses. Its check's
@@ -218,7 +221,17 @@ func (a *sharedAddress) list(over func(was *sharedAddress) bool) {
 // serves several projects uses it. A refusal is lc's own: listed, it would stop
 // the project whose service that is, so it replaces only an earlier check of the
 // same installation, whose running loop must not go on sending there.
+//
+// An address that a project set up here names is refused before the check, whose
+// answer may be unreadable: listed, it could later refuse that project.
 func checkPublishedAddress(ctx context.Context, lc *localcfg.Config, errw func() io.Writer) error {
+	named := configuredCredentialsServiceURL(lc)
+	sharedAddressesMu.Lock()
+	owner, local := localAddresses[addressHost(named)]
+	sharedAddressesMu.Unlock()
+	if named != "" && local && owner != lc.GCPProject {
+		return userErr("the shared config names %s, which another project on this machine names as its own", safetext.Field(hostOf(named)))
+	}
 	a := unlistedAddress(lc, errw)
 	err := a.check(ctx)
 	a.list(func(was *sharedAddress) bool {

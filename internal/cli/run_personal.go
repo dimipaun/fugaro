@@ -208,12 +208,16 @@ func runPersonalEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, a
 	gctx, gcancel := context.WithTimeout(ctx, reviewIdentityTimeout)
 	defer gcancel()
 	cfg, err := personGcloudAccount(gctx)
-	if err != nil || cfg.serviceAccount() || !cfg.loggedIn() {
-		// D2976's consequence: a machine that is a service account — or one
-		// whose gcloud names no account this launch could mint as, which is
-		// what loggedIn reports — holds no personal token and is asked for
-		// none. Nothing is said: a daemon's launch is the ordinary state of
-		// this machine, not a fault of it.
+	switch {
+	case err != nil:
+		personalWithout(where, "your gcloud login could not be read, and a personal token needs it")
+		return nil
+	case cfg.serviceAccount():
+		// D2976: a service account holds no personal token and is asked for
+		// none. Nothing is said: that is the ordinary state of such a machine.
+		return nil
+	case !cfg.loggedIn():
+		personalWithout(where, "a personal token needs a gcloud login, and this machine has none")
 		return nil
 	}
 	// The request is built in its own statement, as runSlipEnv's is, so that the

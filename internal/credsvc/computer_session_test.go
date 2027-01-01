@@ -1,6 +1,9 @@
 package credsvc
 
 import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"testing"
@@ -112,4 +115,20 @@ func TestComputerAndPhoneSessionsStayApart(t *testing.T) {
 		t.Errorf("the phone's own refresh answered %d %s", w.Code, w.Body)
 	}
 	wantComputer(t, c.refresh(token), "")
+}
+
+// A client that hangs up once its session is refused still leaves no session.
+func TestComputerRefreshCleansUpAfterAHangUp(t *testing.T) {
+	f := newComputerE2E(t, "operator")
+	c, token := f.signedIn()
+	f.grant("")
+	ctx, hangUp := context.WithCancel(t.Context())
+	f.hook.before = func(string, any) error { hangUp(); return nil }
+	sig := ed25519.Sign(c.priv, computersession.SignatureMessage(computersession.PurposeRefresh, token))
+	f.post(computersession.RouteRefresh, computersession.RefreshRequest{RefreshToken: token, Signature: base64.RawURLEncoding.EncodeToString(sig)},
+		func(r *http.Request) { *r = *r.WithContext(ctx) })
+	if ctx.Err() == nil {
+		t.Fatal("the client never hung up")
+	}
+	f.wantNoComputer()
 }

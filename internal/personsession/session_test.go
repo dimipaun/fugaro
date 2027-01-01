@@ -514,3 +514,29 @@ func TestAWaitForTheLockEndsWithItsContext(t *testing.T) {
 	}
 	again()
 }
+
+// stuckStore answers nothing until its context ends, as a keyring that waits on a
+// desktop prompt does.
+type stuckStore struct{ keychain.Store }
+
+func (stuckStore) Key(ctx context.Context, _ keychain.Item) (keychain.Key, error) {
+	<-ctx.Done()
+	return keychain.Key{}, ctx.Err()
+}
+
+func (stuckStore) Delete(ctx context.Context, _ keychain.Item) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestAStuckKeychainIsGivenUpOn(t *testing.T) {
+	old := keychainTimeout
+	t.Cleanup(func() { keychainTimeout = old })
+	keychainTimeout = time.Millisecond
+	if _, _, err := readRecord(t.Context(), stuckStore{}, testProject); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a read: %v", err)
+	}
+	if err := remove(t.Context(), stuckStore{}, testProject, kindSession); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a delete: %v", err)
+	}
+}

@@ -161,6 +161,9 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 	if err != nil {
 		return err
 	}
+	if err := refuseSessionEnrolment(lc); err != nil {
+		return err
+	}
 	// The gate `repos add` has always carried, before the deployed rules are
 	// read and before the node is: the allow-list is what admits a repository
 	// to the project, and F19 puts it among the project-level actions — an

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
@@ -259,13 +260,23 @@ func TestRelayDoesNotRetryRunEnded(t *testing.T) {
 	}
 }
 
+// session is a sign-in whose tokens nobody asks for.
+type session struct{ googlecred.Provider }
+
 func TestRelayMintFailureNamesNoCause(t *testing.T) {
 	front := httptest.NewServer(Handler(&url.URL{Scheme: "http", Host: "127.0.0.1:1"},
 		func(context.Context) (string, error) { return "", io.ErrUnexpectedEOF }, fixed("")))
 	defer front.Close()
 	status, body := send(t, front.URL, "POST "+credsvc.MintPath, runHeader)
-	if status != 502 || strings.Contains(body, "EOF") {
+	if status != 502 || strings.Contains(body, "EOF") || !strings.Contains(body, "gcloud") {
 		t.Errorf("status %d, %q", status, body)
+	}
+	t.Setenv(googlecred.EnvFile, "")
+	t.Cleanup(googlecred.Reset)
+	googlecred.Register("p", func() googlecred.Provider { return session{} }, "http://127.0.0.1:1")
+	status, body = send(t, front.URL, "POST "+credsvc.MintPath, runHeader)
+	if status != 502 || strings.Contains(body, "gcloud") || !strings.Contains(body, "run fugaro login") {
+		t.Errorf("one signed in: status %d, %q", status, body)
 	}
 }
 
