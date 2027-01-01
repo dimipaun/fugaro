@@ -1333,7 +1333,7 @@ added or removed without this sentence moving fails there:
     The ceiling is a ceiling, not a floor — a page with no lead region is a page D188's
     definition does not describe, and this gate says nothing about how much a page's first
     section should say.
-  - **Words per page:** 2990 words. Every word a reader sees inside `main` — command blocks
+  - **Words per page:** 3253 words. Every word a reader sees inside `main` — command blocks
     and code spans included, since the ceiling is a claim about the page rather than about
     its prose — counted by `budget.mjs`'s own reader, which reads a page the way
     `test/lib/html.mjs`'s `textOf` does (a script or style body is not text, an image's
@@ -1369,8 +1369,8 @@ added or removed without this sentence moving fails there:
     **The number is no longer D188's own, and it is derived rather than picked.** The
     privacy statement is the page the App Store and Play listings link as a privacy policy,
     so it carries the software as well as the site and is the one page that is not the
-    site's pitch; the number is that page's own count on the gates' own build — **1998
-    words** — plus 25 %, rounded up, which is **2498**. The count moved nineteen times since
+    site's pitch; the number is that page's own count on the gates' own build — **2602
+    words** — plus 25 %, rounded up, which is **3253**. The count moved many times since
     G2.3: the campaign section took the page 988 → 1030, the owner's ruling of 2026-10-29 on
     the banner's wording — one question, worded for everything the site may load, with the
     refusal's reach stated in the consent card — took it 1030 → 1144, G2.4's sentence
@@ -1410,7 +1410,8 @@ added or removed without this sentence moving fails there:
     run caps and billed to the operator's own model account, took it 1897 → 1985, and the
     review of that card, which replaced the cap it claimed with the fact that no cap Fugaro
     enforces bounds the conversation yet and the host's record of it is not deleted, took it
-    1985 → 1998.
+    1985 → 1998. Later cards took it to 2392, and the card on signing in on a computer with
+    `fugaro login` took it 2392 → 2602.
     `budget.mjs`'s
     `wordsCeilingFailures` holds the derivation to the built page the way the same file
     holds the byte budgets to theirs, so a sentence added there re-derives this line in the
@@ -1639,7 +1640,9 @@ added or removed without this sentence moving fails there:
   - **the hosts the project operates** — no production source under `cmd/`, `internal/`,
     `console/src/`, `mobile/src/`, `shared/` or `ee/` may name the site's canonical host, since
     the page says the software talks "to nothing the Fugaro project operates except the licence
-    service". Every exception is recorded in the test by name rather than inferred from a filter:
+    service and the computer sign-in". The identity service's host is refused in the same way, and
+    `SIGN_IN_HOSTS` names the four files that may each hold one host of the sign-in and no
+    other. Every exception is recorded in the test by name rather than inferred from a filter:
     a Go test whose fixtures test the boundary rule itself; two console files and the app's
     notice — `onboarding.ts`, which holds the console's own link to the project's website (a URL
     handed to the reader's own browser and never a request the console makes), `window.ts`, which
