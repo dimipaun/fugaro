@@ -247,3 +247,34 @@ func TestPersonsOwnReviewNeedsNoIntentWhereTheStateIsUnread(t *testing.T) {
 	orch.Attempt = "wi-1:1"
 	r.answered(t, r.orchestratorToken(), orch, StatusUnavailable, ErrorStateUnavailable)
 }
+
+// A resume's new run ID is in no intent. One that an intent names is held to it,
+// so `resumes` is no way round the intent.
+func TestTicketMatchesTheIntentOfAResumesRunID(t *testing.T) {
+	r := newResumeRig(t)
+	_, _, _ = r.intend(t, orchestrator.IntentRun)
+	r.putResumeTask(resumedRun)
+	ask := r.resumeAsks()["the orchestrator"].req
+	r.held(t, r.orchestratorToken(), ask, identitywire.IntentTask)
+	ask.Slip = ""
+	r.held(t, r.orchestratorToken(), ask, identitywire.IntentTask)
+	r.nothingStarted(t)
+
+	before := len(r.lines(t))
+	resp, body := r.identityE2E.post(t, identitywire.TicketPath, mustBody(t, r.resumeTicket()), r.orchestratorToken())
+	r.refused(t, before, resp, body, http.StatusBadRequest, identitywire.RefusalIdentityRefused)
+	if got := refusal(t, resp.StatusCode, body).Reason; got != identitywire.IntentTask {
+		t.Errorf("the ticket's reason is %q", got)
+	}
+}
+
+// One broken node must not hold every paused run.
+func TestTicketMatchesTheIntentOfAResumeWhereTheStateIsUnread(t *testing.T) {
+	r := newResumeRig(t)
+	r.record.err = errors.New("test: unreadable")
+	a := r.resumeAsks()["the orchestrator"]
+	r.launched(t, a.bearer, a.req)
+	if !strings.Contains(r.logs.String(), "a run was not held to an intent") {
+		t.Error("the unread state was not logged")
+	}
+}

@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/recipe"
@@ -106,51 +108,76 @@ func OpenAttempt(s State, runID string) (string, Spec, bool) {
 	return "", Spec{}, false
 }
 
+// runStateLimit bounds the whole of ReadRunState. A launch may look up twice,
+// and the client that waits for its ticket gives up at 30 s.
+const runStateLimit = 8 * time.Second
+
 // ReadRunState reads the node of one project whose open intent names runID: the
 // state node and each imported plan of every orchestrator, and the backlog. It
 // is the zero State where no node does, and an error where none does and a node
-// could not be read. That is a list of the orchestrators, and for each of them a
-// list of its plans and one read a node.
+// could not be read within runStateLimit. That is a list of the orchestrators,
+// and for each of them a list of its plans and one read a node.
+//
+// No read waits for one it does not follow from, so a node that hangs hides no
+// other.
+// shortcut: 8 reads at a time, so 8 that hang hide the rest; raise it when a
+// project has that many nodes that can hang apart.
 func ReadRunState(ctx context.Context, db ShardDB, project, role, runID string) (State, error) {
-	ids, err := NodeIDs(ctx, db)
-	if err != nil {
-		return State{}, err
-	}
-	ids = slices.DeleteFunc(ids, func(id string) bool { return id == project || projectOf(id) != project })
-	ids = append([]string{project}, ids...)
-	type node struct {
-		id    string
-		shard Shard
-	}
-	plans, errs := make([][]string, len(ids)), make([]error, len(ids))
-	together(len(ids), func(i int) { plans[i], errs[i] = PlanNames(ctx, db, ids[i]) })
-	nodes := []node{{project, ShardBacklog}}
-	for i, id := range ids {
-		nodes = append(nodes, node{id, ShardState})
-		for _, name := range plans[i] {
-			nodes = append(nodes, node{id, PlanShard(name)})
-		}
-	}
-	states, unread := make([]State, len(nodes)), make([]error, len(nodes))
-	together(len(nodes), func(i int) { states[i], unread[i] = ReadShard(ctx, db, nodes[i].id, role, nodes[i].shard) })
-	for _, s := range states {
-		if _, _, ok := OpenAttempt(s, runID); ok {
-			return s, nil
-		}
-	}
-	return State{}, errors.Join(append(errs, unread...)...)
-}
-
-// together does n reads, a few at a time: a launch waits for them.
-func together(n int, do func(i int)) {
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, 8)
-	for i := range n {
-		slots <- struct{}{}
+	ctx, cancel := context.WithTimeout(ctx, runStateLimit)
+	defer cancel()
+	var (
+		wg     sync.WaitGroup
+		mu     sync.Mutex
+		unread []error
+	)
+	found, slots := map[string]State{}, make(chan struct{}, 8)
+	read := func(do func() error) {
 		wg.Go(func() {
+			slots <- struct{}{}
 			defer func() { <-slots }()
-			do(i)
+			if err := do(); err != nil {
+				mu.Lock()
+				defer mu.Unlock()
+				unread = append(unread, err)
+			}
 		})
 	}
+	node := func(id string, shard Shard) {
+		read(func() error {
+			s, err := ReadShard(ctx, db, id, role, shard)
+			if _, _, ok := OpenAttempt(s, runID); err == nil && ok {
+				mu.Lock()
+				defer mu.Unlock()
+				found[id+"/"+string(shard)] = s
+			}
+			return err
+		})
+	}
+	nodes := func(id string) {
+		node(id, ShardState)
+		read(func() error {
+			plans, err := PlanNames(ctx, db, id)
+			for _, name := range plans {
+				node(id, PlanShard(name))
+			}
+			return err
+		})
+	}
+	node(project, ShardBacklog)
+	nodes(project)
+	read(func() error {
+		ids, err := NodeIDs(ctx, db)
+		for _, id := range ids {
+			if id != project && projectOf(id) == project {
+				nodes(id)
+			}
+		}
+		return err
+	})
 	wg.Wait()
+	if len(found) > 0 {
+		// The same one every time, should two nodes name the run.
+		return found[slices.Min(slices.Collect(maps.Keys(found)))], nil
+	}
+	return State{}, errors.Join(unread...)
 }

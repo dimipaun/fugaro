@@ -351,6 +351,10 @@ func (c orchestratedScope) checkOrchestrated(ctx context.Context, caller Identit
 // is where the two would come apart. What this arm answers is the one question
 // this route is the door for: is this ask one this service's own record carries
 // at all?
+//
+// The new run's ID is in no intent, so one that an intent names is held to that
+// intent. A state nobody could read refuses no resume: one broken node would
+// hold every paused run.
 func (c orchestratedScope) checkResume(ctx context.Context, caller IdentityCaller, ask identitywire.TicketRequest) error {
 	if err := c.pauses.Paused(ctx, ask.Slug, ask.Resumes); err != nil {
 		if errors.Is(err, ErrNoPause) {
@@ -364,7 +368,7 @@ func (c orchestratedScope) checkResume(ctx context.Context, caller IdentityCalle
 			Caller:     caller,
 		}
 	}
-	return nil
+	return c.heldToIntent(ctx, caller, ask)
 }
 
 // askNamesTheItemsRepo reports whether askSlug is a storage slug of itemRepo:
