@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // maxPatchDocumentBytes bounds one patch document. O0 bounds the ops at
@@ -514,18 +515,25 @@ func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db 
 
 // fenceUnstarted keeps a run that never started from starting, with the marker
 // every launch checks before and after its claim. A launch already going is an
-// error and is left alone. One that began since that read, and is past both
-// checks, holds a fresh claim or left its record, and is an error too. fenced is
-// whether the run was told to stop and the error, if any, does not say so.
+// error, and no marker is written for it. One that began since that read, and is
+// past both checks, holds a fresh claim or left its record, and is an error too.
+// fenced is whether the run was told to stop and the error, if any, does not say so.
 func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) (fenced bool, err error) {
+	return fenceWith(ctx, run, id, run.RequestCancel)
+}
+
+// fenceWith is fenceUnstarted with the marker mark writes.
+func fenceWith(ctx context.Context, run *runstore.Store, id string, mark func(context.Context) error) (fenced bool, err error) {
 	starting, err := launchStarting(ctx, run)
 	if err != nil {
 		return false, err
 	}
 	if starting {
-		return false, userErr("run %s is starting, and was left alone: try again in ten minutes", safetext.Field(id))
+		return false, userErr("run %s is starting: try again in ten minutes", safetext.Field(id))
 	}
-	if err := run.RequestCancel(ctx); err != nil {
+	if err := mark(ctx); errors.Is(err, runstore.ErrCancelled) {
+		return false, cancelledRun(id)
+	} else if err != nil {
 		return false, remote(fmt.Errorf("writing the cancel marker: %w", err))
 	}
 	if starting, err = launchStarting(ctx, run); err != nil {
@@ -535,6 +543,31 @@ func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) (fenced
 		return false, userErr("run %s is starting, and was told to stop: try again in ten minutes", safetext.Field(id))
 	}
 	return true, nil
+}
+
+// cancelledRun refuses a run someone cancelled before it started.
+func cancelledRun(id string) error {
+	return userErr("run %s: %w; start a new one", task.ShortRun(id), runstore.ErrCancelled)
+}
+
+// refuseMarked refuses to start a stored run that is marked: one the daemon began
+// to replace goes on being replaced, and one anyone cancelled stays cancelled.
+func refuseMarked(ctx context.Context, run *runstore.Store, id string) error {
+	replaced, err := run.Replaced(ctx)
+	switch {
+	case errors.Is(err, runstore.ErrCancelled):
+		return cancelledRun(id)
+	case err != nil:
+		return remote(err)
+	case replaced:
+		return staleTask(id, "its replacement had begun")
+	}
+	return nil
+}
+
+func staleTask(id, why string) error {
+	return &orchestrator.LaunchHeld{By: "its stored task", CycleGoesOn: true,
+		Err: fmt.Errorf("run %s: %w: %s", task.ShortRun(id), orchestrator.ErrStaleTask, why)}
 }
 
 // launchStarting reports whether a launch of run holds a fresh claim or left its

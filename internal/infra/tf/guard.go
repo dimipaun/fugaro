@@ -64,9 +64,9 @@ func Refused(p *Plan, facts RemovalFacts) []string {
 
 // guardHead is the first sentence of a refusal, Guard's and GuardManaged's
 // alike: how many changes it refuses, that an action it does not know is one
-// of them, and that nothing was applied.
+// of them, and that this plan was not applied: a root before it may have been.
 func guardHead(n int) string {
-	return fmt.Sprintf("the plan would delete or replace %d resource(s), or do something the guard doesn't know; nothing was applied", n)
+	return fmt.Sprintf("the plan would delete or replace %d resource(s), or do something the guard doesn't know; this plan was not applied", n)
 }
 
 // Guard refuses a plan whose removals an apply cannot put back — a delete, or

@@ -250,6 +250,48 @@ func TestCascade401MarksBroken(t *testing.T) {
 	}
 }
 
+// rotatedDefaultDocs is the bundle before and after the default account's token
+// is replaced: the service holds the first while the container holds the second.
+func rotatedDefaultDocs(t *testing.T) [][]byte {
+	doc := testBundleDoc(t)
+	return [][]byte{doc, []byte(strings.Replace(string(doc), fakeCred(t, "default"), fakeCred(t, "rotated"), 1))}
+}
+
+// TestCascade401OnAReplacedToken: a 401 on a cached token an operator has since
+// replaced marks nothing, and the call is served on the stored one.
+func TestCascade401OnAReplacedToken(t *testing.T) {
+	s := newSvc(t)
+	s.src.docs = rotatedDefaultDocs(t)
+	s.up.Script = []anthropicfake.Reply{
+		anthropicfake.Error(http.StatusUnauthorized, "authentication_error", "this token is not accepted"),
+		anthropicfake.MessageOK(testModel, testUsage),
+	}
+	if resp, body := s.call(t, callBody("rotated")); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the answer is %d, want 200: %s", resp.StatusCode, body)
+	}
+	if m, ok := s.state.mark("default"); ok && m.State == creds.StateBroken {
+		t.Error("the account is marked broken for a token that is no longer stored")
+	}
+	if got, want := s.up.Seen()[1].Header.Get("Authorization"), "Bearer "+fakeCred(t, "rotated"); got != want {
+		t.Error("the retry did not carry the stored token")
+	}
+}
+
+// TestCascade401MarksBrokenWhenTheStoredTokenCannotBeRead: a failed re-read is
+// no evidence of a rotation, so the 401 stands.
+func TestCascade401MarksBrokenWhenTheStoredTokenCannotBeRead(t *testing.T) {
+	s := newSvc(t)
+	s.src.errs = []error{nil, ErrBundleUnreadable}
+	s.up.Script = []anthropicfake.Reply{
+		anthropicfake.Error(http.StatusUnauthorized, "authentication_error", "this token is not accepted"),
+		anthropicfake.MessageOK(testModel, testUsage),
+	}
+	s.call(t, callBody("unread"))
+	if m, _ := s.state.mark("default"); m.State != creds.StateBroken {
+		t.Errorf("the mark is %q, want %q", m.State, creds.StateBroken)
+	}
+}
+
 // TestCascadeOAuthOnlyWaits: D152's other half. Under `oauth-only` the paid
 // tier is not in the cascade at all, so a wait that is longer than the
 // threshold is still a wait — there is nothing to move to — and the run is told

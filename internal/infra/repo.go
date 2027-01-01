@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	storage "google.golang.org/api/storage/v1"
 
@@ -412,6 +413,20 @@ func GitCredFix(bin, logical string, quote func(string) string) string {
 	return ""
 }
 
+// ClaudeTokenFix is the command that stores a Claude account's token, which runs
+// read from the credentials bundle and `secrets set` refuses; "" for any other
+// name. The default account cannot be added by name, so its fix is a new one.
+func ClaudeTokenFix(bin, logical string, quote func(string) string) string {
+	if !config.ClaudeOAuthSecret(logical) {
+		return ""
+	}
+	account := "NAME"
+	if named := strings.TrimPrefix(logical, config.ClaudeOAuthTokenPrefix); named != logical && named != "" {
+		account = quote(named)
+	}
+	return bin + " accounts add " + account + " --shared"
+}
+
 // SecretFix is the one place that says where a missing logical secret's copy
 // should be stored: project-wide when the installation's local config lets
 // this repository use one (spec.ProjectSecretCandidates, ProjectSecretCandidate's
@@ -442,6 +457,9 @@ func GitCredFix(bin, logical string, quote func(string) string) string {
 // stores the value in the container that decision picks.
 func SecretFix(spec RepoSpec, logical, bin, door string, quote func(string) string) string {
 	if fix := GitCredFix(bin, logical, quote); fix != "" {
+		return fix
+	}
+	if fix := ClaudeTokenFix(bin, logical, quote); fix != "" {
 		return fix
 	}
 	if _, ok := spec.ProjectSecretCandidates[logical]; ok {
@@ -559,7 +577,7 @@ func SecretCommands(spec RepoSpec, versions map[string]bool, bin, door string, q
 		switch {
 		case GitCredFix(bin, logical, quote) != "":
 			st.Commands = []string{set}
-		case logical == config.ClaudeOAuthToken:
+		case config.ClaudeOAuthSecret(logical):
 			st.Commands = []string{"claude setup-token", set}
 		default:
 			st.Commands = []string{set + " < PATH-TO-THE-VALUE-FILE"}

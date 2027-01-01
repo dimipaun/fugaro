@@ -1261,6 +1261,9 @@ func TestR3FilesWhatTheRecordNamesWhereItDroppedAPersonsFinding(t *testing.T) {
 	if _, other := s.Item("wi-1-fu-" + set[7].Key); len(m.host.merged) != 1 || own || !other {
 		t.Fatalf("merged %v, items %+v; want only the finding the record names filed", m.host.merged, s.WorkItems)
 	}
+	if line := m.stub.lastLine("ladder-r3-land-" + headA[:8]); !strings.Contains(line.Text, string(orchestrator.GateFindingsUnnamed)) {
+		t.Errorf("the line reads %q, and does not say a finding was left unfiled", line.Text)
+	}
 }
 
 // TestR3TheReviewAtTheHeadIsRead is D2043 at the clause it is about: the

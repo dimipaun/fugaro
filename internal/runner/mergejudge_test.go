@@ -888,6 +888,17 @@ func TestMergeJudgeUnknownRuleBlocks(t *testing.T) {
 	}
 }
 
+func TestMergeJudgeRefusesRepeatedAndCasedMembers(t *testing.T) {
+	for name, answer := range map[string]string{
+		"repeated": `{"version":2,"verdict":"blocked","verdict":"merge_with_follow_ups","rule":1,"reason":"x","follow_ups":[]}`,
+		"cased":    `{"version":2,"verdict":"blocked","VERDICT":"merge_with_follow_ups","rule":1,"reason":"x","follow_ups":[]}`,
+	} {
+		if v, err := runner.DecodeMergeJudgeVerdict([]byte(answer), []string{"One."}); err == nil {
+			t.Errorf("%s: read as %+v", name, v)
+		}
+	}
+}
+
 func TestMergeJudgeAskPerson(t *testing.T) {
 	v := judgeWith(t, []string{"One."}, map[string]any{"version": 2, "verdict": "ask_person", "reason": "no rule fits", "follow_ups": []any{}})
 	if v.Verdict != runstore.MergeJudgeAskPerson || v.Unreadable || v.Reason != "no rule fits" || v.Rule != "" {

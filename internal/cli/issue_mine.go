@@ -53,10 +53,10 @@ var mineNow = time.Now
 // Google's userinfo endpoint.
 var mineCaller = func(ctx context.Context) (string, error) { return calleraccess.Caller(ctx) }
 
-// mineProject resolves the project this run reads the issues of: the same
-// selection updateRetryBucket makes (selectNamed, so no project header and no
-// note, and the same creating argument, which writes nothing — a machine with
-// no config for the project answers "none" here rather than a refusal).
+// mineProject resolves the project this run reads the issues of, with no project
+// header and no note. It selects as a command that creates nothing does: a
+// joined default project is refused, and never passed over for the one project
+// set up here, whose store issue sync and submit would then write to.
 //
 // It reads the checkout and the local config and nothing else — no credential,
 // no network — so a coding agent's session resolves the project exactly as a
@@ -66,15 +66,17 @@ var mineProject = func(ctx context.Context) (*localcfg.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, lc, err := selectNamed(cloudOptions{}, co, true, "")
+	_, lc, err := selectNamed(cloudOptions{}, co, false, "")
 	if err != nil {
 		return nil, err
 	}
 	if lc == nil {
-		return nil, errors.New("no project with a runs bucket is selected")
+		return nil, errNoMineProject
 	}
 	return lc, nil
 }
+
+var errNoMineProject = errors.New("no project with a runs bucket is selected")
 
 // mineOpen opens a project's shared store. It is a seam for the reason
 // updateRetryBucket is one: a hermetic test cannot reach gs://, and an open

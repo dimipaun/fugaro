@@ -1256,6 +1256,23 @@ func TestShadowFollowupHaltWritesNoStatus(t *testing.T) {
 	}
 }
 
+// A challenger arm names a finding on a person's commit as its champion does.
+func TestShadowFilesNoWorkForAPersonsCommit(t *testing.T) {
+	g, fu := armFollowupHarness(t, armFollowCfg(t))
+	fu.personCommits(t, "a.txt")
+	fu.armFollowup(t, followID, "Go on.", &task.AB{PairID: "pair-" + followID, Arm: task.ABArmChallenger,
+		Publish: task.ABPublishNone, Challenger: challengerModel, ChallengerSource: task.ABChallengerOwner})
+	// Out of time, the round keeps the finding, so only the ending can name it.
+	runner.StopPersonReads(t)
+	rec, err := g.run(t, commitOnly("arm"), reviewScored("ship", scopeFinding("a.txt", "beyond", nil)))
+	if err != nil || rec.AB == nil || rec.AB.Arm != task.ABArmChallenger {
+		t.Fatalf("rec = %+v, err = %v; want the arm's ending", rec, err)
+	}
+	if d := deferredOf(rec)[findingKeyOf("a.txt", scopeSummary)]; d.Source != runstore.TriageSourcePerson {
+		t.Errorf("deferred = %+v, want the finding under source person", rec.Deferred)
+	}
+}
+
 // TestShadowReviewRunPostsNothing: a review run's whole output is the comment
 // it writes on the pull requests it reviews, so a task that is both a review
 // run and a challenger arm could keep its promise only by doing nothing. It

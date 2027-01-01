@@ -658,6 +658,31 @@ func SetSigner(t *testing.T, sign func(digest string) (string, error)) {
 	})
 }
 
+// SetJudgeSigner is SetSigner for a service that also signs the run's task, with
+// another signature, and a run whose identity names that task.
+func SetJudgeSigner(t *testing.T, sign, signTask func(digest string) (string, error)) {
+	setReviewSigner(t, func(r *run) (ReviewSigner, error) {
+		r.claimedTask = r.taskDigest
+		return judgeSigner{sign, signTask}, nil
+	})
+}
+
+// SetJudgeSignerOnly is SetJudgeSigner with the identity as the run claimed it.
+func SetJudgeSignerOnly(t *testing.T, sign, signTask func(digest string) (string, error)) {
+	setReviewSigner(t, func(*run) (ReviewSigner, error) { return judgeSigner{sign, signTask}, nil })
+}
+
+type judgeSigner struct{ plain, task func(string) (string, error) }
+
+func (s judgeSigner) Sign(_ context.Context, digest string) (ReviewSignatures, error) {
+	plain, err := s.plain(digest)
+	if err != nil {
+		return ReviewSignatures{}, err
+	}
+	task, err := s.task(digest)
+	return ReviewSignatures{Artifact: plain, Task: task}, err
+}
+
 // SetMemoryRoot points the runner's memory readings at dir for the rest of t.
 func SetMemoryRoot(t *testing.T, dir string) {
 	prev := memoryRoot

@@ -78,6 +78,12 @@ func (f *orchestratorFollowUpLauncher) follow(ctx context.Context, req orchestra
 	} else if started {
 		return named, nil
 	}
+	if req.Spec.TaskDigest != "" {
+		// Before the chain, where a replacement nothing started is the newer run.
+		if err := refuseMarked(ctx, s, req.RunID); err != nil {
+			return named, followUpAttemptErr(err)
+		}
+	}
 	if ctx, err = l.clearHold(ctx, req.Spec.Repo, req.Spec.PlanTask, req.RunID); err != nil {
 		return named, followUpBusy(err)
 	}
@@ -120,7 +126,8 @@ func followUpAttemptErr(err error) error {
 	if errors.Is(err, errDifferentTask) {
 		err = staleRunID{err}
 	}
-	if err != nil && !errors.Is(err, orchestrator.ErrFollowUpRefused) {
+	// A stale task is the daemon's to replace, so its 24h limit does not end it.
+	if err != nil && !errors.Is(err, orchestrator.ErrFollowUpRefused) && !errors.Is(err, orchestrator.ErrStaleTask) {
 		return followUpBusy(err)
 	}
 	return err

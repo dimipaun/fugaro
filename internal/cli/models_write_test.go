@@ -166,6 +166,7 @@ agent:
 // needs one makes its own (modelsWriteGitCheckout).
 func modelsWriteCheckout(t *testing.T, home, repo, fugaroYAML string) string {
 	t.Helper()
+	settingsInLayersProject(t)
 	dir := filepath.Join(home, "checkouts", strings.ReplaceAll(repo, "/", "-"))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)

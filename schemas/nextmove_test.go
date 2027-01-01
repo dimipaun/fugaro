@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -80,5 +83,52 @@ func TestNextMoveSchemaMatchesTheReader(t *testing.T) {
 		if _, err := runstore.DecodeMove([]byte(r.doc), brief); (err == nil) != r.ok {
 			t.Errorf("%s: the reader says %v", r.name, err)
 		}
+	}
+}
+
+// The schema the judge's call carries is the published answer, without the
+// if/then that structured output does not take.
+func TestNextMoveSchemaIsTheCallsOwn(t *testing.T) {
+	raw, err := os.ReadFile("next-move.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Defs map[string]any `json:"$defs"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var inline func(any) any
+	inline = func(v any) any {
+		switch x := v.(type) {
+		case map[string]any:
+			if ref, ok := x["$ref"].(string); ok {
+				return inline(doc.Defs[strings.TrimPrefix(ref, "#/$defs/")])
+			}
+			for k := range x {
+				x[k] = inline(x[k])
+			}
+		case []any:
+			for i := range x {
+				x[i] = inline(x[i])
+			}
+		}
+		return v
+	}
+	answer := doc.Defs["answer"].(map[string]any)
+	delete(answer, "if")
+	delete(answer, "then")
+	// stripProse drops every key named title, which is a member of a piece.
+	published := inline(answer)
+	title := func(v any) any {
+		return v.(map[string]any)["properties"].(map[string]any)["pieces"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["title"]
+	}
+	var call any
+	if err := json.Unmarshal([]byte(runner.NextMoveSchema), &call); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := stripProse(call), stripProse(published); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(title(call), title(published)) {
+		t.Errorf("the call carries\n%v\nand the document says\n%v", got, want)
 	}
 }

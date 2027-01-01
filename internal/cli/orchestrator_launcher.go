@@ -1004,7 +1004,8 @@ func taskStored(ctx context.Context, s *runstore.Store, ts *task.Spec) (orchestr
 
 // startStored starts the stored task the attempt's intent names, as it stands:
 // building one anew could differ from it. A re-issue passes the gates again, over
-// a copy.
+// a copy, and answers ErrStaleTask when CI's failing tests are no longer the
+// stored ones: the run would excuse a test that was fixed since.
 func (l *orchestratorLauncher) startStored(ctx context.Context, spec orchestrator.Spec, runID string) error {
 	beside := (orchestrator.Intent{Kind: spec.Kind}).Judges() || spec.Kind == orchestrator.IntentRebase
 	if !spec.JustStored && !beside {
@@ -1040,6 +1041,9 @@ func (l *orchestratorLauncher) startStored(ctx context.Context, spec orchestrato
 		return &orchestrator.ItemRefused{Err: userErr("run %s: its stored task has no title", task.ShortRun(runID))}
 	}
 	if !spec.JustStored {
+		if err := refuseMarked(ctx, s, runID); err != nil {
+			return err
+		}
 		gate := *ts
 		o := &runOptions{repo: ts.Repo, recipe: spec.Recipe, tier: string(ts.Tier), runID: runID, title: ts.Title, planTask: ts.PlanTask, engine: ts.Engine}
 		compression, _ := compressionRequested(ctx, l.env, &gate)
@@ -1049,6 +1053,9 @@ func (l *orchestratorLauncher) startStored(ctx context.Context, spec orchestrato
 		l.shareCI(o)
 		if err := knownFailuresGate(ctx, l.env, o, slug, &gate, l.stderr); err != nil {
 			return holdForCI(err)
+		}
+		if !o.ciUnread && !sameKnownFailures(ts.KnownFailures, gate.KnownFailures) {
+			return staleTask(runID, "CI's failing tests changed")
 		}
 	}
 	_, err = launchRun(ctx, l.env, slug, ts, time.Now())

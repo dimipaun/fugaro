@@ -873,7 +873,7 @@ var jsonCases = map[string]jsonCase{
 		stdin: tokenValue + "\n",
 		run: func(t *testing.T) []string {
 			secretsFixture(t)
-			return []string{"secrets", "set", "claude-oauth-token", "--repo", "acme/app"}
+			return []string{"secrets", "set", "anthropic-api-key", "--repo", "acme/app"}
 		},
 	},
 	// The intake's two families print the intake's own answer as the document

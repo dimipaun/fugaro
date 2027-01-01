@@ -51,7 +51,7 @@ func TestNextMoveRefuses(t *testing.T) {
 		{"unknown member", ask(`"reason":"r","merge":true`), "unknown field"},
 		{"version", `{"version":2,"move":"land","reason":"r"}`, "version"},
 		{"no move", `{"version":1,"reason":"r"}`, "not offered"},
-		{"unoffered", `{"version":1,"move":"rebase","reason":"r"}`, "not offered"},
+		{"rebase", `{"version":1,"move":"rebase","reason":"r"}`, "not offered"},
 		{"engine on land", `{"version":1,"move":"land","engine":"same","reason":"r"}`, "takes no engine"},
 		{"no engine on rework", `{"version":1,"move":"rework","reason":"r"}`, "engine"},
 		{"engine not offered", `{"version":1,"move":"restart","engine":"same","reason":"r"}`, "engine"},
@@ -74,6 +74,16 @@ func TestNextMoveRefuses(t *testing.T) {
 		{"long title", split(piece, `{"title":"`+long(MaxMoveTitle)+`","brief":"b"}`), "title"},
 		{"long brief", split(piece, `{"title":"t","brief":"`+long(MaxMovePieceBrief)+`"}`), "brief"},
 		{"control in brief", split(piece, `{"title":"t","brief":"a\u0000"}`), "brief"},
+		{"repeated move", `{"version":1,"move":"ask_person","move":"land","reason":"r"}`, "twice"},
+		{"cased move", `{"version":1,"move":"ask_person","MOVE":"land","reason":"r"}`, "exactly"},
+		{"long s", `{"ver\u017fion":1,"move":"land","reason":"r"}`, "exactly"},
+		{"repeated empty list", ask(`"reason":"r","blocking_issues":["b"],"blocking_issues":[]`), "twice"},
+		{"repeated piece member", split(piece, `{"title":"t","brief":"b","brief":"c"}`), "twice"},
+		{"cased piece member", split(piece, `{"title":"t","Brief":"b"}`), "exactly"},
+		{"zero-width reason", ask(`"reason":"\u200b"`), "reason"},
+		{"tag characters", ask(`"reason":"ok\udb40\udc41"`), "reason"},
+		{"line separator", ask(`"reason":"a\u2028b"`), "reason"},
+		{"paragraph separator", split(piece, `{"title":"t","brief":"a\u2029b"}`), "brief"},
 		{"unknown piece member", split(piece, `{"title":"t","brief":"b","engine":"x"}`), "unknown field"},
 	}
 	for _, r := range rows {
@@ -89,15 +99,42 @@ func TestNextMoveRefuses(t *testing.T) {
 			t.Errorf("%s: the refusal echoes the answer: %d bytes", r.name, len(err.Error()))
 		}
 	}
+	noLand := nextMoveBrief()
+	noLand.Offered = noLand.Offered[1:]
+	if got, err := DecodeMove([]byte(`{"version":1,"move":"land","reason":"r"}`), noLand); err == nil || !strings.Contains(err.Error(), "not offered") {
+		t.Errorf("an unoffered landing: %+v, %v", got, err)
+	}
 	if _, err := DecodeMove([]byte(`{"version":1,"move":"`+long(5000)+`","reason":"r"}`), nextMoveBrief()); err == nil || len(err.Error()) > 300 {
 		t.Errorf("a huge move word: %v", err)
 	}
 }
 
+// What the daemon offers by mistake is refused all the same.
+func TestNextMoveRefusesABadOffer(t *testing.T) {
+	for name, r := range map[string]struct {
+		offer  MoveOffer
+		answer string
+	}{
+		"rework with no engines":  {MoveOffer{Move: MoveRework}, `"move":"rework"`},
+		"restart with no engines": {MoveOffer{Move: MoveRestart}, `"move":"restart"`},
+		"an empty engine":         {MoveOffer{Move: MoveRework, Engines: []EngineStep{""}}, `"move":"rework"`},
+		"an unknown engine":       {MoveOffer{Move: MoveRework, Engines: []EngineStep{"x"}}, `"move":"rework","engine":"x"`},
+		"an empty move":           {MoveOffer{}, `"move":""`},
+		"an unknown move":         {MoveOffer{Move: "merge"}, `"move":"merge"`},
+		"rebase":                  {MoveOffer{Move: MoveRebase}, `"move":"rebase"`},
+		"retry":                   {MoveOffer{Move: MoveRetry, Engines: []EngineStep{EngineSame}}, `"move":"retry","engine":"same"`},
+	} {
+		if got, err := DecodeMove([]byte(`{"version":1,"reason":"r",`+r.answer+`}`), MoveBrief{Offered: []MoveOffer{r.offer}}); err == nil {
+			t.Errorf("%s: accepted as %+v", name, got)
+		}
+	}
+}
+
 func TestNextMoveBriefSaysWhatItCut(t *testing.T) {
 	findings := make([]MoveFinding, MaxMoveFindings+1)
+	findings[1] = MoveFinding{Key: strings.Repeat("k", MaxMoveLine+1)}
 	findings[0] = MoveFinding{Summary: strings.Repeat("s", MaxMoveLine+1), File: "a.go"}
-	in := MoveBrief{Untrusted: MoveUntrusted{
+	in := MoveBrief{Task: MoveTask{Title: "t", Brief: strings.Repeat("é", MaxMoveTask+1)}, Untrusted: MoveUntrusted{
 		Findings:    findings,
 		LastFailure: MoveText{Text: strings.Repeat("é", MaxMoveFailure+1)},
 		Diff:        MoveText{Text: strings.Repeat("é", MaxMoveDiffBytes)},
@@ -109,6 +146,15 @@ func TestNextMoveBriefSaysWhatItCut(t *testing.T) {
 	}
 	if !u.FindingsTruncated || len(u.Findings) != MaxMoveFindings || !u.Findings[0].Truncated || utf8.RuneCountInString(u.Findings[0].Summary) != MaxMoveLine {
 		t.Errorf("findings: %d, cut %v, first %+v", len(u.Findings), u.FindingsTruncated, u.Findings[0].Truncated)
+	}
+	if f := u.Findings[1]; !f.Truncated || len(f.Key) != MaxMoveLine {
+		t.Error("a finding's key was not cut, or does not say so")
+	}
+	if !got.Task.Truncated || got.Task.Title != "t" || utf8.RuneCountInString(got.Task.Brief) != MaxMoveTask {
+		t.Error("the task was not cut, or does not say so")
+	}
+	if long := NewMoveBrief(MoveBrief{Task: MoveTask{Title: strings.Repeat("t", MaxMoveTitle+1)}}).Task; !long.Truncated || len(long.Title) != MaxMoveTitle {
+		t.Error("the task's title was not cut, or does not say so")
 	}
 	if !u.LastFailure.Truncated || utf8.RuneCountInString(u.LastFailure.Text) != MaxMoveFailure {
 		t.Error("the last failure was not cut, or does not say so")
