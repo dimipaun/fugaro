@@ -688,10 +688,10 @@ type githubBypassActor struct {
 }
 
 // rulesetBinds reports whether a ruleset is in force on the base. One whose
-// conditions cannot be read does bind: a ruleset read as not covering is skipped,
+// target or conditions cannot be read does bind: a ruleset read as not covering is skipped,
 // and the App's place on its bypass list never seen.
 func rulesetBinds(rs githubRuleset, branch string) bool {
-	return rs.Target == "branch" && rs.Enforcement != "disabled" && rulesetCoversRef(rs, branch)
+	return !slices.Contains([]string{"tag", "push", "repository"}, rs.Target) && rs.Enforcement != "disabled" && rulesetCoversRef(rs, branch)
 }
 
 // rulesetSaysTheAppMayBypass reports whether the answer lets the App past: its
@@ -820,7 +820,7 @@ const (
 // ~ALL is every ref. ~DEFAULT_BRANCH is undecided: this code does not know
 // whether the base is the default branch, and undecided is the direction that
 // refuses for an include and for an exclude alike. Everything else is GitHub's fnmatch: * and ? match within one
-// path segment, ** crosses segments, and the rest is literal. A pattern this
+// path segment, **/ crosses any number of them, none included, and the rest is literal. A pattern this
 // code does not translate is answered as undecided and never as "does not
 // cover", which is what the caller reads it as.
 //
@@ -879,9 +879,11 @@ func refPatternRegexp(pattern string, acrossSlash bool) (*regexp.Regexp, error) 
 	for i := 0; i < len(pattern); {
 		switch c := pattern[i]; c {
 		case '*':
-			if i+1 < len(pattern) && pattern[i+1] == '*' {
-				b.WriteString(".*")
-				i += 2
+			// Ruby's fnmatch: "**/" at the start of a segment matches any number of
+			// directories, none included. Any other ** is a *. "refs/" keeps i > 0.
+			if pattern[i-1] == '/' && strings.HasPrefix(pattern[i:], "**/") {
+				b.WriteString("(?:.*/)?")
+				i += 3
 				continue
 			}
 			b.WriteString(star)

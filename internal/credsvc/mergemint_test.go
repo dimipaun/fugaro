@@ -135,6 +135,8 @@ type mergeFake struct {
 	mintStatus int
 	// limited has a refused read name GitHub's rate limit as its cause.
 	limited bool
+	// retryAfter is that header on a refused read of the rulesets, with no body.
+	retryAfter string
 	// toMerger, when set, is what a ruleset read by id says to the token that has
 	// the merge's permissions, which the gate's own token does not hear.
 	toMerger map[string]any
@@ -169,7 +171,7 @@ func (f *mergeFake) serve(w http.ResponseWriter, r *http.Request) {
 	rulesNext := f.rulesNext
 	protection, protectionStatus := f.protection, f.protectionStatus
 	token, expires := f.token, f.expires
-	limited, toMerger := f.limited, f.toMerger
+	limited, toMerger, retryAfter := f.limited, f.toMerger, f.retryAfter
 	f.mu.Unlock()
 	if strings.Contains(string(body), `"administration"`) {
 		token += "-gate"
@@ -202,6 +204,9 @@ func (f *mergeFake) serve(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/rulesets"):
 		if rulesStatus != 0 && rulesStatus/100 != 2 {
+			if retryAfter != "" {
+				w.Header().Set("Retry-After", retryAfter)
+			}
 			w.WriteHeader(rulesStatus)
 			return
 		}
@@ -748,6 +753,44 @@ func TestMergeMintRefusesBypassActor(t *testing.T) {
 		{
 			name:  "a ruleset whose include crosses a segment",
 			rules: []map[string]any{mergeRuleset([]string{"refs/**"}, mergeAppActor(testAppID))},
+		},
+		{
+			name:  "a ruleset whose include ends in **/*, which matches no directory too",
+			rules: []map[string]any{mergeRuleset([]string{"refs/heads/**/*"}, mergeAppActor(testAppID))},
+		},
+		{
+			name:  "a ruleset whose include has **/ before the base",
+			rules: []map[string]any{mergeRuleset([]string{"refs/heads/**/main"}, mergeAppActor(testAppID))},
+		},
+		{
+			// A bare ** does not cross a slash, so the exclude misses the base.
+			name:  "a ruleset whose exclude ends in a bare **",
+			base:  "release/a/b",
+			rules: []map[string]any{mergeRulesetExcluding([]string{"~ALL"}, []string{"refs/heads/release/**"}, mergeAppActor(testAppID))},
+		},
+		{
+			name: "a ruleset that does not say its target",
+			rules: []map[string]any{func() map[string]any {
+				rs := mergeRuleset([]string{"refs/heads/main"}, mergeAppActor(testAppID))
+				delete(rs, "target")
+				return rs
+			}()},
+		},
+		{
+			name: "a ruleset whose target is null",
+			rules: []map[string]any{func() map[string]any {
+				rs := mergeRuleset([]string{"refs/heads/main"}, mergeAppActor(testAppID))
+				rs["target"] = nil
+				return rs
+			}()},
+		},
+		{
+			name: "a ruleset that is only evaluated",
+			rules: []map[string]any{func() map[string]any {
+				rs := mergeRuleset([]string{"refs/heads/main"}, mergeAppActor(testAppID))
+				rs["enforcement"] = "evaluate"
+				return rs
+			}()},
 		},
 		{
 			name:  "a ruleset whose include is a wildcard over a base with a slash in it",
@@ -1621,6 +1664,10 @@ func TestMergeMintNamesALastingRefusal(t *testing.T) {
 		{"a hidden bypass list, and no word about the merge", creds.MergeReasonBypassUnknown, func(f *mergeFake) {
 			f.rulesets, f.toMerger = []map[string]any{mergeHiddenRuleset("never")}, mergeHiddenRuleset("")
 		}},
+		{"a hidden bypass list, and an answer to the merge without the field", creds.MergeReasonBypassUnknown, func(f *mergeFake) {
+			f.rulesets, f.toMerger = []map[string]any{mergeHiddenRuleset("never")}, mergeHiddenRuleset("")
+			delete(f.toMerger, "current_user_can_bypass")
+		}},
 		{"a bypass list shown to the merge alone, naming the App", creds.MergeReasonMayBypass, func(f *mergeFake) {
 			f.rulesets, f.toMerger = []map[string]any{mergeHiddenRuleset("never")}, mergeRulesetDetail(mergeRuleset([]string{"refs/heads/main"}, mergeAppActor(testAppID)))
 		}},
@@ -1671,6 +1718,7 @@ func TestMergeMintOutageIsNotARefusal(t *testing.T) {
 		{"the rulesets cannot be read", func(f *mergeFake) { f.rulesStatus = http.StatusInternalServerError }, ErrorStateUnavailable},
 		{"a branch protection cannot be read", func(f *mergeFake) { f.protectionStatus = http.StatusInternalServerError }, ErrorStateUnavailable},
 		{"the rulesets are over the rate limit", func(f *mergeFake) { f.rulesStatus, f.limited = http.StatusForbidden, true }, ErrorStateUnavailable},
+		{"the rulesets answer 403 with a Retry-After alone", func(f *mergeFake) { f.rulesStatus, f.retryAfter = http.StatusForbidden, "60" }, ErrorStateUnavailable},
 		{"the head moved", func(f *mergeFake) { f.head = mergeHead(2) }, ErrorRequestRefused},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
