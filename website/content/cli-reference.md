@@ -7296,7 +7296,8 @@ This command has no subcommands.
 
 Let a paused item go on
 
-Release one paused item, in any node. The approval it had still stands.
+Release one paused item, in any node. The approval it had still stands, and a
+landing a person already gave the word for goes on.
 
 Usage: `fugaro orchestrator resume <item>`
 
@@ -7448,8 +7449,10 @@ orchestrator starts it. It waits for nothing: the item's id is what the other
 commands take.
 
 The brief's first line is `# Task: <title>`. One brief for one repository is one
-item: submitting it again, from any machine, starts nothing and prints where the
-first one stands. Change the brief to run a finished task again.
+item while the backlog still remembers it: submitting it again, from any machine,
+starts nothing and prints where the first one stands. A full backlog can forget a
+finished item after a day, and the same brief then runs again. Change the brief to
+run a finished task again.
 
 Usage: `fugaro orchestrator submit <brief-file>`
 

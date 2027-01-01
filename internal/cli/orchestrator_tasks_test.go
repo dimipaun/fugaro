@@ -241,6 +241,32 @@ func TestOrchestratorPauseResumeReachesEveryNode(t *testing.T) {
 	}
 }
 
+func TestOrchestratorPauseResumePassesOverAnUnreadableNode(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	seedOrchestratorState(t, f, workItemUpsert("mine", "Mine"), workItemUpsert("both", "Both"))
+	seedOrchestratorShard(t, f, demoPlanPath(t), shardItem("T1", "Planned", "small"), shardItem("both", "Both", "small"))
+	broken, err := orchestrator.PathPlan(orchestratorTestID, "broken")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(broken, map[string]any{"schema_version": "x"})
+	for _, name := range []string{"mine", "T1"} {
+		if got := taskRun(t, "pause", name); !got.Held {
+			t.Errorf("pause %s: %+v", name, got)
+		}
+		if got := taskRun(t, "resume", name); got.Held {
+			t.Errorf("resume %s: %+v", name, got)
+		}
+	}
+	if _, _, err := runOrchestrator(t, "", "orchestrator", "pause", "nope"); err == nil || !strings.Contains(err.Error(), "broken could not be") {
+		t.Errorf("an item no readable node has: %v", err)
+	}
+	if _, err := taskSays(t, "pause", "both"); err == nil || !strings.Contains(err.Error(), "--plan") {
+		t.Errorf("an id two nodes carry: %v", err)
+	}
+}
+
 func TestOrchestratorPauseResumeLeavesARunGoing(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	f.db.Set(orchestratorPath(t, orchestrator.StateNode), json.RawMessage(strings.Replace(
@@ -361,6 +387,27 @@ func TestOrchestratorLandIsThePersonsWord(t *testing.T) {
 		f := newLandTaskFixture(t)
 		f.prov.State.PRs[0].State = gitprov.PRMerged
 		refused(t, f, "merged")
+	})
+	t.Run("not when another run took the item meanwhile", func(t *testing.T) {
+		f := newLandTaskFixture(t)
+		s := storedShard(t, f.nodes, demoPlanPath(t))
+		next := s.Intents[0]
+		next.ID, next.RunID = "T1:2", residentLaunchRun
+		s.Intents, s.Rev = append(s.Intents, next), s.Rev+1
+		s.WorkItems[0].RunID, s.WorkItems[0].Attempts = next.RunID, 2
+		raw, err := orchestrator.EncodeState(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		budgetTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodPut && strings.Contains(r.URL.Path, demoPlanPath(t)) {
+				budgetTransport = nil
+				f.db.Set(demoPlanPath(t), json.RawMessage(raw))
+			}
+			return http.DefaultTransport.RoundTrip(r)
+		})
+		t.Cleanup(func() { budgetTransport = nil })
+		refused(t, f, "another run has worked on T1")
 	})
 	t.Run("for the commit the pull request is at", func(t *testing.T) {
 		f := newLandTaskFixture(t)

@@ -78,34 +78,37 @@ func (o *orchestratorPatchOptions) openTask(cmd *cobra.Command, name string) (*o
 	if err := requireOwnBudgetDB(ctx, t.lc, t.db, "nothing was written"); err != nil {
 		return nil, "", err
 	}
-	s, _, err := t.node.Load(ctx)
-	if err != nil {
-		return nil, "", dbErr(t.lc, err, false)
-	}
-	nodes := []orchestrator.NodeBrief{{Name: orchestrator.ShardName(shard), State: s}}
+	shards := []orchestrator.Shard{shard}
 	if shard == orchestrator.ShardState {
-		others, err := orchestratorBriefNodes(ctx, t.db, t.id)
+		plans, err := orchestrator.PlanNames(ctx, t.db, t.id)
 		if err != nil {
 			return nil, "", dbErr(t.lc, err, false)
 		}
-		nodes = append(nodes, others...)
+		for _, plan := range plans {
+			shards = append(shards, orchestrator.PlanShard(plan))
+		}
+		shards = append(shards, orchestrator.ShardBacklog)
 	}
 	var id string
-	var in []string
-	for _, n := range nodes {
-		if w, ok := orchestrator.FindItem(n.State.WorkItems, name); ok {
-			id, in = w.ID, append(in, n.Name)
+	var in, unread []string
+	var unreadErr error
+	for _, sh := range shards {
+		s, err := orchestrator.ReadShard(ctx, t.db, t.id, orchestrator.RoleOrchestrator, sh)
+		if err != nil {
+			unread, unreadErr = append(unread, orchestrator.ShardName(sh)), cmp.Or(unreadErr, err)
+			continue
+		}
+		if w, ok := orchestrator.FindItem(s.WorkItems, name); ok {
+			id, in, shard = w.ID, append(in, orchestrator.ShardName(sh)), sh
 		}
 	}
 	switch {
+	case len(in) == 0 && unreadErr != nil:
+		return nil, "", dbErr(t.lc, fmt.Errorf("no item %s in what could be read, and %s could not be: %w", safetext.Field(name), safetext.OneLine(strings.Join(unread, ", ")), unreadErr), false)
 	case len(in) == 0:
 		return nil, "", userErr("no item %s here: nothing was written", safetext.Field(name))
 	case len(in) > 1:
 		return nil, "", userErr("%s is in %s: name one with --plan or --backlog", safetext.Field(name), safetext.OneLine(strings.Join(in, ", ")))
-	case in[0] == orchestrator.BacklogNode:
-		shard = orchestrator.ShardBacklog
-	case in[0] != orchestrator.ShardName(orchestrator.ShardState):
-		shard = orchestrator.PlanShard(in[0])
 	}
 	t.node, err = orchestratorNodeShard(t.db, t.id, shard)
 	return t, id, err
@@ -158,8 +161,10 @@ func newOrchestratorSubmitCmd() *cobra.Command {
 			"orchestrator starts it. It waits for nothing: the item's id is what the other\n" +
 			"commands take.\n\n" +
 			"The brief's first line is `# Task: <title>`. One brief for one repository is one\n" +
-			"item: submitting it again, from any machine, starts nothing and prints where the\n" +
-			"first one stands. Change the brief to run a finished task again.",
+			"item while the backlog still remembers it: submitting it again, from any machine,\n" +
+			"starts nothing and prints where the first one stands. A full backlog can forget a\n" +
+			"finished item after a day, and the same brief then runs again. Change the brief to\n" +
+			"run a finished task again.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runOrchestratorSubmit(cmd, &o, repo, args[0]) },
 	}
@@ -207,8 +212,8 @@ func runOrchestratorSubmit(cmd *cobra.Command, o *orchestratorPatchOptions, repo
 	ended := ""
 	s, wrote, err := t.writeTask(cmd, id, "submitted", "submitted", orchestrator.Actor{Class: orchestrator.Session},
 		func(s orchestrator.State, actor *orchestrator.Actor) ([]orchestrator.Op, error) {
-			// shortcut: a node keeps its last 16 archived items, so an older brief
-			// runs again; keep the ids elsewhere if that ever happens.
+			// shortcut: one item only while the backlog still remembers it: a full one
+			// drops ended items after a day, so keep the ids elsewhere if briefs run twice.
 			if i := slices.IndexFunc(s.Archived, func(a orchestrator.Archived) bool { return a.ID == id }); i >= 0 {
 				ended = s.Archived[i].Outcome
 				return nil, nil
@@ -313,7 +318,8 @@ func newOrchestratorResumeCmd() *cobra.Command {
 	return newOrchestratorHoldCmd(false, &cobra.Command{
 		Use:   "resume <item>",
 		Short: "Let a paused item go on",
-		Long:  "Release one paused item, in any node. The approval it had still stands.",
+		Long: "Release one paused item, in any node. The approval it had still stands, and a\n" +
+			"landing a person already gave the word for goes on.",
 	})
 }
 
