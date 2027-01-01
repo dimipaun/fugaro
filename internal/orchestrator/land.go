@@ -54,6 +54,10 @@ type LandHost interface {
 	// LandStanding reads the published policy afresh, and what stops every landing
 	// of repo: a kill switch, a hold, or the orchestrator turned off. "" is nothing.
 	LandStanding(ctx context.Context, repo string) (policy projectpolicy.LandingPolicy, stopped string, err error)
+	// LandReview is the signed review ask names, once its signature is verified.
+	// ErrReviewUnread may pass on a later try, and ErrReviewMoved is a genuine
+	// review of another commit or base; any other error is no review.
+	LandReview(ctx context.Context, ask ReviewAsk) (LandReview, error)
 	// Merge merges at exactly m's head. ErrMergeRefused is the host's own word that
 	// it will not; any other error leaves the outcome unknown.
 	Merge(ctx context.Context, m LandMerge) (gitprov.MergeOutcome, error)
@@ -108,6 +112,8 @@ func (c *cycle) landError(w WorkItem, err error) {
 	if errors.As(err, &a) && a.Reason == reasonRateLimited {
 		n.held, n.asks = "the hourly limit of merges", true
 	}
+	var room *LaunchHeld
+	n.asks = n.asks || errors.As(err, &room) && room.AskPerson || errors.Is(err, ErrReviewUnread)
 	c.noteWait(w, n)
 }
 
@@ -226,6 +232,7 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 			c.landError(w, cmp.Or(f.ReadErr, errors.New("its pull request could not be read from its host")))
 			return nil
 		}
+		unreviewed := c.readReview(ctx, w, &f)
 		// Last, so that nothing changed since is missed: what may stop it, then the node.
 		policy, stopped, err := host.LandStanding(ctx, w.Repo)
 		if err != nil {
@@ -257,6 +264,16 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 			}
 		}
 		verdict, why := c.landGate(f, w)
+		if (verdict == LandNow || verdict == LandNeedsReview) && errors.Is(unreviewed, ErrReviewUnread) {
+			c.landError(w, unreviewed)
+			return nil
+		}
+		if verdict == LandNeedsReview && open {
+			return c.endLanding(ctx, w, it, OutcomeCancelled, false, &Landing{}, why)
+		}
+		if verdict == LandNeedsReview {
+			return c.seekReview(ctx, w, f, unreviewed)
+		}
 		if verdict != LandNow {
 			return c.notLanded(ctx, w, it, open, f, verdict, why)
 		}
@@ -323,7 +340,7 @@ func (c *cycle) landGate(f LandFacts, w WorkItem) (LandVerdict, string) {
 		}
 	}
 	verdict, why := LandGate(f)
-	if verdict != LandNow {
+	if verdict != LandNow && verdict != LandNeedsReview {
 		return verdict, why
 	}
 	at, ok := ladderCoveredAt(w)
