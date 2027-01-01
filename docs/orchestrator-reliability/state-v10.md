@@ -62,6 +62,19 @@ A plan whose footprints would take its node over 24 KB is imported without them.
 
 The task is stored first, and the intent is committed with its `base` and `task_digest`. A crash between the two leaves a stored task that nothing starts. A re-issue starts the stored task only while its bytes still have that digest. A `run` or `follow-up` whose task could not be stored is committed without them and takes them once, before its run starts; a `rebase`, `review` or `judge` is not committed at all.
 
+## The landing step's review
+
+Where the gates answer needs-review, the daemon starts one `review` of the pull request. It counts only once its signature is verified for the intent's own run and `task_digest`, this repository and pull request, and the head and base the host states.
+
+| How the review ended | What follows |
+| --- | --- |
+| it ships | the gates are asked again |
+| it asks for changes, was halted or stopped, or cannot be verified | a person, once |
+| it failed, never started, or is of another commit or base | one more review, then a person |
+| it cannot be checked now | nothing lands; it is checked again, and a person is asked after the review deadline |
+
+A review from before the item's newest run is not read. An answer or a new approval starts a new round. Committing a review clears `landing`.
+
 ## What the service holds a run to
 
 The credentials service looks the run ID up in every node of the project: the state node and each imported plan of every orchestrator, and the backlog. Its launch and ticket routes then decide. The comparison is `Spec.Mismatch`, the resident launcher's own.

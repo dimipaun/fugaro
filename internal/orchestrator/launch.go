@@ -1394,6 +1394,9 @@ func (d Starter) abandon(ctx context.Context, s State, a Action, now time.Time) 
 	}
 	if a.Reason != "" && !(beside && w.Phase != PhaseReview) {
 		note := a.Reason
+		if it, open := openIntentOf(s, a.ItemID); open && it.ID == a.IntentID && it.Kind == IntentReview {
+			note = reviewNote(it, note)
+		}
 		op.Note = &note
 	}
 	next, err := Apply(s, Patch{BaseRev: s.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: &op}}}, Actor{Class: Daemon, Now: now})

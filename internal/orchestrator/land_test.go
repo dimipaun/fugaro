@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 const (
@@ -43,6 +44,17 @@ type landHost struct {
 	judging func(n int)
 	// merging runs inside a merge.
 	merging func()
+	// review answers a verification, and asked is every review it was asked of.
+	review func(orchestrator.ReviewAsk) (orchestrator.LandReview, error)
+	asked  []orchestrator.ReviewAsk
+}
+
+func (h *landHost) LandReview(_ context.Context, ask orchestrator.ReviewAsk) (orchestrator.LandReview, error) {
+	h.asked = append(h.asked, ask)
+	if h.review != nil {
+		return h.review(ask)
+	}
+	return orchestrator.LandReview{RunID: ask.RunID, HeadSHA: ask.HeadSHA, Base: ask.Base, Verdict: runstore.VerdictShip}, nil
 }
 
 func (h *landHost) LandFacts(_ context.Context, _, runID string) (orchestrator.LandFacts, error) {
@@ -864,7 +876,10 @@ func TestLandHeadMovedGuards(t *testing.T) {
 				}
 			}
 			h.turn(0)
-			h.wants(string(policy), "wi-1", orchestrator.PhaseReview, orchestrator.LandStepPerson, 0)
+			h.wants(string(policy), "wi-1", orchestrator.PhaseReview, "", 0)
+			if it := h.landings()[0]; it.Outcome != orchestrator.OutcomeCancelled {
+				t.Errorf("%s: the landing ended %q", policy, it.Outcome)
+			}
 		}
 	})
 	t.Run("the task edited after its run", func(t *testing.T) {
