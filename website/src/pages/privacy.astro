@@ -413,7 +413,8 @@ const DELETE_ACCOUNT_PAGE = 'https://join.fugaro.dev/delete-account/'
           sends nothing until you press Sign in with Google. Google's Firebase Authentication then
           keeps an account for the Fugaro project, as it does for the phone app: your Google
           account's email address and identifier, its name and picture if Google passes them on,
-          and when the account was created and last used.
+          and when the account was created and last used. It gets your browser's user agent and IP
+          address too, in the United States, and keeps them as the phone app card below says.
         </p>
         <p>
           The page sends our identity service that sign-in and the address of the project you are
@@ -421,7 +422,8 @@ const DELETE_ACCOUNT_PAGE = 'https://join.fugaro.dev/delete-account/'
           your Google account's identifier and when you signed in, and keeps no copy. Google's logs
           of the request hold your IP address. The page hands the proof to the tool on your
           computer, and the tool gives it to the project, which records your address, that
-          identifier, your role and your computer's name. The console starts no sign-in.
+          identifier, your role, your computer's name and public key, and when you signed in. The
+          console starts no sign-in.
         </p>
       </div>
 
