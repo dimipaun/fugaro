@@ -1878,7 +1878,7 @@ var localRows = []Row{
 	// generic path's refusal is the right answer for them.
 	// local_runs (D4535, D4539): the mode and its per-repository tightenings are
 	// what a publish writes into the policy node; max_jobs is this machine's own.
-	{Key: "landing_policy", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("signed-sensitive: a ready pull request lands by itself, one on a security path after a signed review"), Owner: "settings set", Doc: docReliability},
+	{Key: "landing_policy", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("signed-sensitive: a ready pull request lands by itself, one on a security path after a signed review, a critical one only on your word"), Owner: "settings set", Doc: docReliability},
 	{Key: "orchestrator_runs_per_task", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("5: the runs one approval of a task covers, split pieces included (projectpolicy.DefaultRunsPerTask)"), Owner: "settings set", Doc: docReliability},
 	{Key: "local_runs.max_jobs", Layers: []string{LayerLocal}, Merge: Replace, Default: unset("0: every launch goes to the cloud"), Owner: "settings set", Doc: docLocalRuns},
 	{Key: "local_runs.mode", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("off: nothing runs on a person's own machine"), Owner: "settings set", Doc: docLocalRuns},
@@ -1935,63 +1935,6 @@ var localRows = []Row{
 	// file as an owner while a command writes it is the pair D1178 refuses.
 	{Key: "issues.nudge_after_days", Layers: []string{LayerLocal}, Merge: Replace, Owner: "settings set", Doc: docTroubleshoot},
 	{Key: "issues.nudge_recurrence", Layers: []string{LayerLocal}, Merge: Replace, Owner: "settings set", Doc: docTroubleshoot},
-
-	// The outer loop's ladder (E3, D2032). Every row here is local-only and
-	// every one is `settings set`'s: a threshold, a grade the ladder's rungs
-	// run at and the switch that decides whether the daemon acts at all are the
-	// machine owner's own, and the one door they are written through is this
-	// CLI's generic path — which is what makes the agent-session fence and the
-	// typed form reach them at all. A row naming the file instead would be
-	// refused by the write and print "not by the generic path" beside a key the
-	// generic path does write.
-	//
-	// The four scalars are what every mode reads, and the `modes.*` rows are
-	// the override one mode reads instead; both take their default from the
-	// shipped table (escalation.DefaultThresholds, E1), so the sentence names
-	// that table rather than a figure this table would then have to keep in
-	// step with the code. critical_path_factor and ready_drafts are the two
-	// with a value of their own, and they come from defaultValues below.
-	//
-	// ready_drafts is the one row here whose widening direction is its truth:
-	// the daemon readying a stalled draft is new authority over work a person
-	// left alone (D2041, D2046), so the row carries TypedWhy and the write of
-	// `true` is the typed form.
-	locLocal("escalation.r2_after_hours", "the shipped table's own, one row per mode (escalation.DefaultThresholds)", "settings set", docEscalation),
-	locLocal("escalation.r2_after_attempts", "the shipped table's own, one row per mode (escalation.DefaultThresholds)", "settings set", docEscalation),
-	locLocal("escalation.r3_after_hours", "the shipped table's own, one row per mode (escalation.DefaultThresholds)", "settings set", docEscalation),
-	locLocal("escalation.cost_ceiling", "none: a file that states no ceiling gets no cost trigger", "settings set", docEscalation),
-	// A literal rather than a locLocal call, as max_parallel is: its default is
-	// a value the loader leaves in place, so it comes from defaultValues below
-	// rather than from an "unset means" sentence.
-	{Key: "escalation.critical_path_factor", Layers: []string{LayerLocal}, Merge: Replace, Owner: "settings set", Doc: docEscalation},
-	locLocal("escalation.modes.*.r2_after_hours", "the block's own, or the shipped table's when it states none", "settings set", docEscalation),
-	locLocal("escalation.modes.*.r2_after_attempts", "the block's own, or the shipped table's when it states none", "settings set", docEscalation),
-	locLocal("escalation.modes.*.r3_after_hours", "the block's own, or the shipped table's when it states none", "settings set", docEscalation),
-	{
-		Key:      "escalation.enabled",
-		Layers:   []string{LayerLocal},
-		Merge:    Replace,
-		Owner:    "settings set",
-		Doc:      docEscalation,
-		TypedWhy: "this lets the orchestrator act on stalled pull requests on its own, up to merging them, which is the owner's own decision",
-	},
-	{
-		Key:      "escalation.merge_rules",
-		Layers:   []string{LayerLocal},
-		Merge:    Replace,
-		Default:  unset("none: only a repository's own merge.rules"),
-		Owner:    "settings set",
-		Doc:      docEscalation,
-		TypedWhy: "these rules say which pull requests the orchestrator may merge, which is the owner's own decision",
-	},
-	{
-		Key:      "escalation.ready_drafts",
-		Layers:   []string{LayerLocal},
-		Merge:    Replace,
-		Owner:    "settings set",
-		Doc:      docEscalation,
-		TypedWhy: "this lets the orchestrator ready a stalled draft on its own: it then acts on work a person left alone, which is the owner's own decision",
-	},
 }
 
 // cloudRows are the Realtime Database's own keys (spec §2.1, §2.2): the mode a
@@ -2268,12 +2211,6 @@ var defaultValues = map[string]Default{
 	// default" are one reading here.
 	"issues.nudge_after_days": value("7", "localcfg.DefaultIssuesNudgeAfterDays"),
 	"issues.nudge_recurrence": value("3", "localcfg.DefaultIssuesNudgeRecurrence"),
-	// The ladder's own two (E3): the scale a critical-path item's times are
-	// multiplied by, and the switch that decides whether the orchestrator may
-	// ready a stalled draft itself (on, D2046).
-	"escalation.critical_path_factor": value("0.5", "localcfg.DefaultEscalationCriticalPathFactor"),
-	"escalation.enabled":              value("false", "localcfg.DefaultEscalationEnabled"),
-	"escalation.ready_drafts":         value("true", "localcfg.DefaultEscalationReadyDrafts"),
 	// The shared images' retention (C8c): the local loader answers 30 for a
 	// file that sets it nowhere (localcfg.ImageRetentionDays), so the reader
 	// reads the value a run gets back out through the accessor.

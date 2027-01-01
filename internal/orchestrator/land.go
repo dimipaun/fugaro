@@ -56,8 +56,9 @@ type LandHost interface {
 	// LandFacts fills in what comes from the run's record and from the host: the
 	// groups of LandFacts from Outcome to SecurityRead. The pull request's state and
 	// head are there for one that is no longer open too. An error says they could
-	// not be read; it is never an answer about the pull request.
-	LandFacts(ctx context.Context, repo, runID string) (LandFacts, error)
+	// not be read; it is never an answer about the pull request. Without tasks the
+	// rigor is not known.
+	LandFacts(ctx context.Context, repo, runID string, tasks ...TaskPin) (LandFacts, error)
 	// LandStanding reads the published policy afresh, and what stops every landing
 	// of repo: a kill switch, a hold, or the orchestrator turned off. "" is nothing.
 	LandStanding(ctx context.Context, repo string) (policy projectpolicy.LandingPolicy, stopped string, err error)
@@ -75,6 +76,24 @@ type LandHost interface {
 	// Merge merges at exactly m's head. ErrMergeRefused is the host's own word that
 	// it will not; any other error leaves the outcome unknown.
 	Merge(ctx context.Context, m LandMerge) (gitprov.MergeOutcome, error)
+}
+
+// TaskPin is a run and the digest of the task that the daemon gave it.
+type TaskPin struct {
+	RunID  string
+	Digest Digest
+}
+
+// TaskPins are the tasks that say which rigor the item's pull request was asked
+// for: its newest run's, and that of the run that opened it.
+func TaskPins(s State, itemID string) []TaskPin {
+	run := landRun(s, itemID)
+	pins := []TaskPin{{run.RunID, run.TaskDigest}}
+	if run.PR != 0 {
+		opener := openerOf(s, run)
+		pins = append(pins, TaskPin{opener.RunID, opener.TaskDigest})
+	}
+	return pins
 }
 
 // LandSeams is what one cycle lands through. With no Host nothing lands.
@@ -158,16 +177,24 @@ func landRun(s State, itemID string) Intent {
 
 // openedOn is the base of the pull request that it works on. A follow-up's own
 // is from the record of the run before it, which that run can rewrite, so the
-// run that opened the pull request says.
-func openedOn(s State, it Intent) string {
-	base, newest := it.Base, 0
+// run that opened the pull request says. Without one there is no base, and the
+// gate asks a person.
+func openedOn(s State, it Intent) string { return openerOf(s, it).Base }
+
+// openerOf is the run that opened the pull request that it works on, zero for none.
+func openerOf(s State, it Intent) Intent {
+	if it.PR == 0 {
+		return it
+	}
+	var opener Intent
+	newest := 0
 	for _, o := range s.Intents {
-		if it.PR > 0 && o.PR == 0 && o.Base != "" && !o.Judges() && o.Kind != IntentLand && IntentItem(o.ID) == IntentItem(it.ID) &&
+		if o.PR == 0 && o.Base != "" && !o.Judges() && o.Kind != IntentLand && IntentItem(o.ID) == IntentItem(it.ID) &&
 			IntentAttempt(o.ID) < IntentAttempt(it.ID) && IntentAttempt(o.ID) > newest {
-			base, newest = o.Base, IntentAttempt(o.ID)
+			opener, newest = o, IntentAttempt(o.ID)
 		}
 	}
-	return base
+	return opener
 }
 
 // landingOf is where the item's landing stands, zero for none. One from before
@@ -391,7 +418,7 @@ func (c *cycle) landFacts(ctx context.Context, w WorkItem) (LandFacts, error) {
 	if read == "" {
 		read = w.RunID
 	}
-	f, err := c.tick.Land.Host.LandFacts(ctx, w.Repo, read)
+	f, err := c.tick.Land.Host.LandFacts(ctx, w.Repo, read, TaskPins(c.state, w.ID)...)
 	f.Now, f.Running, f.State, f.ItemID, f.Cross, f.RunID = c.now, true, c.state, w.ID, c.cross, run
 	return f, err
 }

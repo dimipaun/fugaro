@@ -79,9 +79,6 @@ cmd	engines list
 cmd	engines rm
 cmd	engines set
 cmd	engines use
-cmd	escalation
-cmd	escalation ls
-cmd	escalation show
 cmd	estimate
 cmd	followups
 cmd	graph
@@ -735,22 +732,6 @@ flag	engines use	value		--config
 flag	engines use	value		--name
 flag	engines use	value		--project
 flag	engines use	value		--repo
-flag	escalation	bool	-h	--help
-flag	escalation	bool	-v	--verbose
-flag	escalation ls	bool		--json
-flag	escalation ls	bool	-h	--help
-flag	escalation ls	value		--config
-flag	escalation ls	value		--gcp-project
-flag	escalation ls	value		--name
-flag	escalation ls	value		--project
-flag	escalation ls	value		--region
-flag	escalation show	bool		--json
-flag	escalation show	bool	-h	--help
-flag	escalation show	value		--config
-flag	escalation show	value		--gcp-project
-flag	escalation show	value		--name
-flag	escalation show	value		--project
-flag	escalation show	value		--region
 flag	estimate	bool		--json
 flag	estimate	bool	-h	--help
 flag	estimate	value		--config

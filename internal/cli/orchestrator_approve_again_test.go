@@ -283,6 +283,7 @@ func TestASessionsApprovalSaysTheRunsLeft(t *testing.T) {
 		}
 	}
 	// A document that does more than approve is a session's, at a terminal too.
+	t.Setenv("CLAUDECODE", "")
 	s := seedV10(t, f, state, orchestratorTestID, item)
 	goal := orchestrator.Op{Op: orchestrator.OpGoalSet, Goal: &orchestrator.GoalOp{Goal: "ship"}}
 	if out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", doc(t, s, goal)); err != nil || !strings.HasSuffix(out, "\nruns left: wi-1 2\n") {

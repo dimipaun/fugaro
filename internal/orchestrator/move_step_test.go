@@ -15,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -905,6 +906,27 @@ func TestStalledItemMovesOfferNoLandingOfAPersonsFile(t *testing.T) {
 		if h.asks(path, "It changes "+path); h.starts() != 1 || len(h.host.merges) != 0 {
 			t.Errorf("%s: %d runs, %d merges", path, h.starts(), len(h.host.merges))
 		}
+	}
+}
+
+// The judge is not paid to land a critical task, and a pick made before the level
+// rose marks no draft ready: a person is asked.
+func TestStalledItemMovesOfferNoLandingOfACriticalTask(t *testing.T) {
+	critical := func(f *orchestrator.LandFacts) { f.Rigor = rigor.Critical }
+	h := stopped(t, 4)
+	h.reads(landRunA, critical)
+	h.turn(time.Minute)
+	h.going(orchestrator.IntentJudge)
+	if got := fmt.Sprint(h.brief(0).Offered); strings.Contains(got, "land") || !strings.Contains(got, "rework") {
+		t.Errorf("offered %s", got)
+	}
+	h = ready(t)
+	h.reads(landRunA, critical)
+	for range 3 {
+		h.turn(11 * time.Minute)
+	}
+	if h.asks("a ready one", "Its rigor is critical"); h.starts() != 1 || len(h.host.merges) != 0 {
+		t.Errorf("%d runs, %d merges", h.starts(), len(h.host.merges))
 	}
 }
 

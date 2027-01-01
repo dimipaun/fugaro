@@ -54,6 +54,8 @@ type StalledAsk struct {
 	// Runs are the item's own runs, newest first, and TaskDigest is the newest one's.
 	Runs       []string
 	TaskDigest Digest
+	// Tasks are LandFacts'.
+	Tasks []TaskPin
 }
 
 // StalledFacts is what the state does not know. A zero member is unknown.
@@ -338,7 +340,7 @@ func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, Mov
 		return StalledFacts{}, now, err
 	}
 	last := landRun(c.state, w.ID)
-	ask := StalledAsk{Item: w, PR: last.PR, TaskDigest: last.TaskDigest}
+	ask := StalledAsk{Item: w, PR: last.PR, TaskDigest: last.TaskDigest, Tasks: TaskPins(c.state, w.ID)}
 	own := ownRuns(c.state, w.ID)
 	for _, it := range slices.Backward(own) {
 		ask.Runs = append(ask.Runs, it.RunID)
@@ -406,7 +408,7 @@ func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, Mov
 	checks, _ := landChecks(f.Land)
 	now.TestsPassed = checks == "" && f.Land.TestsPassed
 	now.NoOpenBlocker = f.Land.HeadReviewed && f.Land.NoOpenMajor && !now.ReviewRefused
-	// What only a person may land (D5461) is never offered to the judge.
+	// What only a person may land (D2037, D5461) is never offered to the judge.
 	_, person := personReads(f.Land)
 	now.NoSecurityPath = !person && !touchesSecurity(f.Land)
 	return f, now, nil

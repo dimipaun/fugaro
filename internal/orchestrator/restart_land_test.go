@@ -67,8 +67,8 @@ type calledHost struct {
 
 var _ orchestrator.LandHost = calledHost{}
 
-func (h calledHost) LandFacts(ctx context.Context, repo, run string) (f orchestrator.LandFacts, err error) {
-	err = h.p.call("LandFacts", func() (err error) { f, err = h.w.host.LandFacts(ctx, repo, run); return err })
+func (h calledHost) LandFacts(ctx context.Context, repo, run string, tasks ...orchestrator.TaskPin) (f orchestrator.LandFacts, err error) {
+	err = h.p.call("LandFacts", func() (err error) { f, err = h.w.host.LandFacts(ctx, repo, run, tasks...); return err })
 	return f, err
 }
 

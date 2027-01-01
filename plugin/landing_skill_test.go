@@ -79,7 +79,7 @@ func TestLandingSkillClassifiesThreeWays(t *testing.T) {
 		{"the security path the person must rule on", "credentials, auth, policy or a write guard — where landing by hand needs their explicit word"},
 		{"that the daemon lands by itself", "lands the ready pull requests of its own tasks without you"},
 		{"the default policy", "`signed-sensitive` (the default)"},
-		{"what always waits for the person", "Under every value, one that changes agent instructions, `fugaro.yaml`, `.fugaro/`, CI files, `CODEOWNERS` or `SECURITY.md` waits for the person's word"},
+		{"what always waits for the person", "Under every value, one that changes agent instructions, `fugaro.yaml`, `.fugaro/`, CI files, `CODEOWNERS` or `SECURITY.md`, or whose rigor is `critical`, waits for the person's word"},
 		{"what a signature is worth", "not that the reviewer was right"},
 		{"that the security list is the repository's own", "`fugaro security paths` prints the list"},
 		{"that a path is checked rather than guessed", "not one you guess at from a file's name"},

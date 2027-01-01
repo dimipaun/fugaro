@@ -346,14 +346,12 @@ func checkFenceRefusal(t *testing.T, err error, path string) {
 }
 
 // exemptCommandsMayWrite are the exempt paths whose own exemption says the
-// command writes: D2219's in-run commands (escalation's two readers included,
-// because the ledger they read is the run's own record) and D3160's
+// command writes: D2219's in-run commands and D3160's
 // `fugaro user offboard`. The rule this arm of the fence is pinned to is zero
 // writes *apart from what those name*, so a write is tolerated for these and
 // for nothing else; a path that gains an exemption here without gaining a
 // reason that says it writes is exactly the hole the run below refuses.
 var exemptCommandsMayWrite = map[string]bool{
-	"escalation ls": true, "escalation show": true,
 	"followups": true, "mailbox": true, "tell": true,
 	"user offboard": true,
 }

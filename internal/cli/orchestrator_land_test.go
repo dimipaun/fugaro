@@ -3,6 +3,7 @@ package cli
 //fugaro:labels orchestrator
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -159,6 +161,61 @@ func TestLandFactsAreReadFromTheRunAndTheHost(t *testing.T) {
 	}
 }
 
+// The rigor is the base branch's and the project's word for the files that
+// changed. The run's own record may only raise it.
+func TestLandFactsReadTheRigor(t *testing.T) {
+	const file = minimalAnchored
+	area := "  rigor:\n    areas:\n      - name: money\n        match: 'pay/**'\n        level: critical\n"
+	for name, tc := range map[string]struct {
+		file, defaults string
+		fileErr        error
+		record, task   rigor.Rigor
+		pin            orchestrator.Digest
+		path           string
+		want           rigor.Rigor
+	}{
+		"nothing says":                                         {file: file, want: rigor.Pro},
+		"the project":                                          {file: file, defaults: "  rigor:\n    default: critical\n", want: rigor.Critical},
+		"the project, and no file":                             {fileErr: github.ErrFileNotFound, defaults: "  rigor:\n    default: critical\n", want: rigor.Critical},
+		"the project, for the repository":                      {file: file, defaults: "  rigor:\n    repos:\n      acme/app: critical\n", want: rigor.Critical},
+		"an area that it touches":                              {file: file, defaults: area, path: "pay/a.go", want: rigor.Critical},
+		"an area that it does not":                             {file: file, defaults: area, path: "src/a.go", want: rigor.Pro},
+		"a critical area, and a lower level of the repository": {file: file, defaults: "  rigor:\n    repos:\n      acme/app: pro\n" + strings.TrimPrefix(area, "  rigor:\n"), path: "pay/a.go", want: rigor.Critical},
+		"no file on Bitbucket":                                 {fileErr: bitbucket.ErrFileNotFound, want: rigor.Pro},
+		"the task alone":                                       {file: file, task: rigor.Critical, want: rigor.Critical},
+		"a task that was changed":                              {file: file, pin: "sha256:0", want: ""},
+		"the record alone":                                     {file: file, record: rigor.Critical, want: rigor.Critical},
+		"a record that says less":                              {file: file, defaults: "  rigor:\n    default: critical\n", record: rigor.POC, want: rigor.Critical},
+		"a file nobody can read":                               {file: "version: [", want: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLandFixture(t)
+			publishedLayer(t, f.cloudFixture, strings.Replace(testProjectLayer, "defaults:\n", "defaults:\n"+tc.defaults, 1))
+			f.l.lc.RunsBucket = "fugaro-runs-proj-1234"
+			f.file, f.fileErr = tc.file, tc.fileErr
+			if tc.path == "" {
+				tc.path = "src/a.go"
+			}
+			f.prov.State.LandReads = map[string]gitprov.LandRead{triageHeadSHA: {BaseSHA: "base-tip", Paths: []string{tc.path}, PathsComplete: true}}
+			f.run(t, triageRunID, func(s *task.Spec) { s.Rigor = tc.task }, func(r *runstore.Record) {
+				r.Outcome, r.PushedHead, r.Rigor = runstore.OutcomeReady, triageHeadSHA, nil
+				if tc.record != "" {
+					r.Rigor = &runstore.RigorRecord{Level: tc.record}
+				}
+			})
+			_, digest, err := runstore.Open(f.d.env.bucket.Bucket, appSlug, triageRunID).ReadTaskDigest(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The second pin is the opener's.
+			pins := []orchestrator.TaskPin{{RunID: triageRunID, Digest: orchestrator.Digest(digest)}, {RunID: triageRunID, Digest: cmp.Or(tc.pin, orchestrator.Digest(digest))}}
+			if got, err := f.l.LandFacts(context.Background(), "acme/app", triageRunID, pins...); err != nil || got.Rigor != tc.want {
+				t.Errorf("the rigor is %q, want %q: %v", got.Rigor, tc.want, err)
+			}
+		})
+	}
+}
+
 func TestLandStandingStopsEveryLanding(t *testing.T) {
 	ctx := context.Background()
 	f := newLandFixture(t)
@@ -235,7 +292,8 @@ func TestLandMergesThroughTheHostItIsOn(t *testing.T) {
 
 // What a person reads of a refused GitHub merge names what to change.
 func TestLandMergeRefusalNamesTheCause(t *testing.T) {
-	for reason, want := range map[string]string{creds.MergeReasonNotGranted: "Administration", creds.MergeReasonMayBypass: "bypass"} {
+	for reason, want := range map[string]string{creds.MergeReasonNotGranted: "Administration", creds.MergeReasonMayBypass: "bypass",
+		creds.MergeReasonBypassUnknown: "does not say", creds.MergeReasonRulesForbidden: "free plan", "no-app-key": "no GitHub App key", "bad-app-key": "GitHub App key"} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = fmt.Fprintf(w, `{"error":%q,"reason":%q}`, creds.MergeRefusedCode, reason)
@@ -247,8 +305,12 @@ func TestLandMergeRefusalNamesTheCause(t *testing.T) {
 		if k := orchestrator.ErrKind(err).Kind; k != orchestrator.FailureWork {
 			t.Errorf("%s counts as %s", reason, k)
 		}
-		if got := landMergeError(err); !errors.Is(got, gitprov.ErrMergeRefused) || !strings.Contains(got.Error(), want) {
+		got := landMergeError(err)
+		if !errors.Is(got, gitprov.ErrMergeRefused) || !strings.Contains(got.Error(), want) {
 			t.Errorf("%s: %v", reason, got)
+		}
+		if says := strings.TrimPrefix(got.Error(), gitprov.ErrMergeRefused.Error()+": "); len(says) > 90 { // what the question has room for
+			t.Errorf("%s: %d characters", reason, len(says))
 		}
 	}
 }

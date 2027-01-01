@@ -439,7 +439,7 @@ func newOrchestratorLandCmd() *cobra.Command {
 		Long: "Give your word to land one item's pull request, in any node: where the landing\n" +
 			"policy is `manual`, or the pull request waits for you. Under every policy, one that\n" +
 			"changes agent instructions, fugaro.yaml, .fugaro/, CI files, CODEOWNERS or\n" +
-			"SECURITY.md does. The word is for the commit the pull request is at now, and a\n" +
+			"SECURITY.md does, and so does one whose rigor is critical. The word is for the commit the pull request is at now, and a\n" +
 			"later commit voids it. Every other gate still applies: the orchestrator merges\n" +
 			"once they pass, and this prints what it waits for.\n\n" +
 			"Only a person gives it: a coding agent's session is refused, here and in\n" +
@@ -486,7 +486,7 @@ func runOrchestratorLand(cmd *cobra.Command, o *orchestratorPatchOptions, name s
 		},
 	}
 	run := orchestrator.LandRunID(s, w)
-	facts, factsErr := host.LandFacts(ctx, w.Repo, run)
+	facts, factsErr := host.LandFacts(ctx, w.Repo, run, orchestrator.TaskPins(s, w.ID)...)
 	pr := facts.Read.PR
 	switch {
 	case pr.Number <= 0 || pr.State == gitprov.PROpen && pr.HeadSHA == "":

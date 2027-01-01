@@ -33,6 +33,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
@@ -139,15 +140,22 @@ var ghRoutes = []ghRoute{
 		}},
 	// "the bypass_actors property is only returned if the user making the API
 	// request has write access to the ruleset": the same docs, /rest/repos/rules.
-	{"GET", ghAt(ghRepo + "/rulesets/5"), "", []string{"metadata:read"}, []string{"gate"},
-		func(*strictGitHub, []string, map[string]any) (int, any) {
-			return 200, map[string]any{"id": 5, "target": "branch", "enforcement": "active", "current_user_can_bypass": "never",
+	{"GET", ghAt(ghRepo + "/rulesets/5"), "", []string{"metadata:read"}, []string{"gate", "merge"},
+		func(g *strictGitHub, _ []string, _ map[string]any) (int, any) {
+			out := map[string]any{"id": 5, "target": "branch", "enforcement": "active",
 				"conditions": map[string]any{"ref_name": map[string]any{"include": []any{"~DEFAULT_BRANCH"}, "exclude": []any{}}}}
+			if g.bypass != "" {
+				out["current_user_can_bypass"] = g.bypass
+			}
+			return 200, out
 		}},
 	// 404 is GitHub's answer for a branch with no protection.
 	{"GET", ghAt(ghRepo + "/branches/main/protection"), "", []string{"administration:read"}, []string{"gate"},
-		func(*strictGitHub, []string, map[string]any) (int, any) {
-			return 404, map[string]any{"message": "Branch not protected"}
+		func(g *strictGitHub, _ []string, _ map[string]any) (int, any) {
+			if g.protection != 0 {
+				return g.protection, ghSays("Upgrade to GitHub Pro or make this repository public to enable this feature.")
+			}
+			return 404, ghSays("Branch not protected")
 		}},
 	{"PUT", ghAt(ghRepo + "/pulls/7/merge"), "", []string{"contents:write"}, []string{"merge"},
 		func(g *strictGitHub, _ []string, body map[string]any) (int, any) {
@@ -156,6 +164,8 @@ var ghRoutes = []ghRoute{
 			}
 			if sha, _ := body["sha"].(string); len(body) != 1 {
 				return 422, map[string]any{"message": "unexpected body"}
+			} else if sha != g.w.head {
+				return 409, ghSays("Head branch was modified. Review and try the merge again.")
 			} else if err := g.w.prov.Merge(context.Background(), signedPR, sha); err != nil {
 				return 405, map[string]any{"message": err.Error()}
 			}
@@ -163,7 +173,14 @@ var ghRoutes = []ghRoute{
 		}},
 	// The label calls: labels are an issue's, and either permission writes them.
 	{"POST", ghAt(ghRepo + "/labels"), "", []string{"issues:write", "pull_requests:write"}, []string{"label"},
-		func(*strictGitHub, []string, map[string]any) (int, any) { return 201, map[string]any{} }},
+		func(g *strictGitHub, _ []string, body map[string]any) (int, any) {
+			name := fmt.Sprint(body["name"])
+			if g.defined[name] {
+				return 422, map[string]any{"message": "Validation Failed", "errors": []any{map[string]any{"resource": "Label", "code": "already_exists", "field": "name"}}}
+			}
+			g.defined[name] = true
+			return 201, map[string]any{"name": name}
+		}},
 	{"POST", ghAt(ghRepo + "/issues/7/labels"), "", []string{"issues:write", "pull_requests:write"}, []string{"label"},
 		func(g *strictGitHub, _ []string, body map[string]any) (int, any) {
 			names, _ := body["labels"].([]any)
@@ -191,6 +208,8 @@ type strictGitHub struct {
 	tokens map[string]map[string]string
 	calls  []string
 	labels map[string]bool
+	// defined are the labels that the repository has.
+	defined map[string]bool
 	// failing is a commit whose check fails, and refuses why a merge is.
 	failing, refuses string
 	// withheld is a permission the App was not granted.
@@ -199,6 +218,10 @@ type strictGitHub struct {
 	job int
 	// ruled has a ruleset cover the base branch.
 	ruled bool
+	// bypass is what that ruleset says of who asks, and protection the status of
+	// the base's classic protection, zero for a base that has none.
+	bypass     string
+	protection int
 }
 
 func newStrictGitHub(t *testing.T) *strictGitHub {
@@ -207,7 +230,7 @@ func newStrictGitHub(t *testing.T) *strictGitHub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &strictGitHub{t: t, key: key, tokens: map[string]map[string]string{}, labels: map[string]bool{}}
+	g := &strictGitHub{t: t, key: key, tokens: map[string]map[string]string{}, labels: map[string]bool{}, defined: map[string]bool{}, bypass: "never"}
 	g.srv = httptest.NewServer(g)
 	t.Cleanup(g.srv.Close)
 	return g
@@ -522,6 +545,38 @@ func TestGitHubLandsAReadyPullRequest(t *testing.T) {
 	}
 }
 
+// A lower level for some files hides no critical one from the landing, nor does a
+// record that names none.
+func TestGitHubLandsNoCriticalPullRequest(t *testing.T) {
+	named := "    areas:\n      - name: docs\n        members:\n          - repo: acme/app\n            paths: ['docs/**']\n        level: poc\n"
+	const docs = "    areas:\n      - name: docs\n        match: 'docs/**'\n        level: poc\n"
+	critical := &runstore.RigorRecord{Level: rigor.Critical, From: rigor.FromRequest, At: runstore.RigorAtBootstrap}
+	for name, tc := range map[string]struct {
+		rigor string
+		code  func(*signedWorld)
+	}{
+		"the repository's level, and a file of a lower area": {"    repos:\n      acme/app: critical\n" + named, (*signedWorld).code},
+		"the project's level, and a file of a lower area":    {"    default: critical\n" + docs, (*signedWorld).code},
+		// As `fugaro run --pr 7 --mode critical` leaves it before the next run.
+		"a level that an earlier run was given": {"    default: pro\n", func(w *signedWorld) {
+			if w.followed(func(rec *runstore.Record) { rec.Rigor = critical }) == "" {
+				w.t.Fatalf("no follow-up started\n%s", w.out)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, g := newGitHubWorld(t, projectpolicy.LandingInJob)
+			publishedLayer(t, w.df.cloudFixture, strings.Replace(pauseLayer(), "defaults:\n", "defaults:\n  rigor:\n"+tc.rigor, 1))
+			w.also = map[string]string{"docs/a.md": "a\n"}
+			tc.code(w)
+			w.ticks(4)
+			if it := w.df.item(t, "wi-1"); len(g.wrote()) != 0 || it.Landing == nil || it.Landing.Step != orchestrator.LandStepPerson || !strings.Contains(w.out.String(), "Its rigor is critical") {
+				t.Errorf("wrote %v, %+v\n%s", g.wrote(), it.Landing, w.out)
+			}
+		})
+	}
+}
+
 // A repository whose App lacks a permission that the mint asks for is a person's.
 func TestGitHubLandsNothingWithoutThePermission(t *testing.T) {
 	w, g := newGitHubWorld(t, projectpolicy.LandingInJob)
@@ -533,16 +588,75 @@ func TestGitHubLandsNothingWithoutThePermission(t *testing.T) {
 	}
 }
 
-// GitHub shows who may bypass a ruleset only to those who may change it, and the
-// gate's token may not: the service will not say that the App is bound by it.
-func TestGitHubLandsNothingUnderARuleset(t *testing.T) {
+// GitHub shows who may bypass a ruleset only to those who may change it, and its
+// own word about the merge's token is enough.
+func TestGitHubLandsUnderARuleset(t *testing.T) {
 	w, g := newGitHubWorld(t, projectpolicy.LandingInJob)
 	g.ruled = true
 	w.code()
-	w.ticks(8)
-	if got := g.wrote(); len(got) != 0 || w.df.item(t, "wi-1").Phase != orchestrator.PhaseReview {
-		t.Errorf("it wrote %v\n%s", got, w.out)
+	w.ticks(4)
+	if it := w.df.item(t, "wi-1"); it.Phase != orchestrator.PhaseDone || !slices.Equal(g.wrote(), []string{ghMerges}) || !slices.Contains(g.calls, "merge GET /rulesets/5") {
+		t.Errorf("the item is %s after %v\n%s", it.Phase, g.calls, w.out)
 	}
+}
+
+// What only a person can settle is asked once, with its cause, and holds no other
+// item's launch.
+func TestGitHubAsksOnceAboutRulesItCannotRead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  func(*strictGitHub)
+		says string
+	}{
+		"no word about the App": {func(g *strictGitHub) { g.ruled, g.bypass = true, "" }, "GitHub does not say"},
+		"a plan without rules":  {func(g *strictGitHub) { g.protection = 403 }, "GitHub hides the base's rules"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, g := newGitHubWorld(t, projectpolicy.LandingInJob)
+			tc.set(g)
+			w.code()
+			w.ticks(3)
+			s := w.df.state(t)
+			s.WorkItems = append(s.WorkItems, signedItem("wi-2", "Then log it", "Log each retry.", w.now))
+			w.df.putState(t, s)
+			w.ticks(3)
+			it := w.df.item(t, "wi-1")
+			if len(g.wrote()) != 0 || it.Landing == nil || it.Landing.Step != orchestrator.LandStepRefused || !strings.Contains(w.out.String(), tc.says) {
+				t.Errorf("wrote %v, %+v\n%s", g.wrote(), it.Landing, w.out)
+			}
+			asked := 0
+			for _, d := range w.df.state(t).Decisions {
+				if strings.Contains(fmt.Sprintf("%+v", d), tc.says) {
+					asked++
+				}
+			}
+			if asked != 1 {
+				t.Errorf("a person was asked %d times: %+v", asked, w.df.state(t).Decisions)
+			}
+			if open := w.openBreakers(); len(open) != 0 || w.df.item(t, "wi-2").RunID == "" {
+				t.Errorf("open breakers %v, and wi-2 is %+v\n%s", open, w.df.item(t, "wi-2"), w.out)
+			}
+		})
+	}
+}
+
+// An outage of GitHub behind the same mint asks nobody, and opens the breaker.
+func TestGitHubOutageOpensTheBreaker(t *testing.T) {
+	w, g := newGitHubWorld(t, projectpolicy.LandingInJob)
+	g.protection = 502
+	w.code()
+	w.ticks(3)
+	if it := w.df.item(t, "wi-1"); len(w.openBreakers()) == 0 || len(g.wrote()) != 0 || it.Landing != nil && it.Landing.Step == orchestrator.LandStepRefused {
+		t.Errorf("no breaker opened: %+v\n%s", it.Landing, w.out)
+	}
+}
+
+func (w *signedWorld) openBreakers() (out []string) {
+	for name, b := range w.d.breakers.Snapshot() {
+		if b.State == string(orchestrator.DepOpen) {
+			out = append(out, fmt.Sprint(name))
+		}
+	}
+	return out
 }
 
 func TestGitHubLandsAfterASignedReview(t *testing.T) {

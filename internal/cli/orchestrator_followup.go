@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -344,6 +345,11 @@ func followUpFields(ts *task.Spec, spec orchestrator.Spec, c *prChain) error {
 	ts.Branch, ts.PR, ts.PreviousRun = c.Branch, spec.PR, c.Previous.RunID
 	ts.PreviousRunNewest = c.PreviousNewest
 	ts.BaseBranch = specBaseBranch(c.Ref)
+	// A person may have asked for it on this pull request (D2037). A carried level
+	// only raises.
+	if c.Rigor == rigor.Critical {
+		ts.Rigor = c.Rigor
+	}
 	for _, b := range spec.ReleaseBump {
 		ts.ReleaseBump = append(ts.ReleaseBump, task.ReleaseBump{Name: b.Name})
 	}

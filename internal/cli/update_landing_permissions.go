@@ -43,7 +43,7 @@ func (e *initEngine) nameLandingPermissions(ctx context.Context) {
 			repos[in] = append(repos[in], name)
 		}
 	}
-	var gaps, unread []string
+	var gaps, unread, todo []string
 	for in, names := range repos {
 		slices.Sort(names)
 		gap, problem := "", ""
@@ -65,19 +65,22 @@ func (e *initEngine) nameLandingPermissions(ctx context.Context) {
 			gaps = append(gaps, gap)
 		} else if problem != "" {
 			// The command comes first, so a cut takes the reason and not the fix.
-			unread = append(unread, fmt.Sprintf("GitHub App %s on %s: landing not confirmed, run `%s doctor %s`: %s",
-				in.app, pluginwire.Printable(in.owner), selfCommand(), checkGitHubAppFlag, problem))
+			act := fmt.Sprintf("GitHub App %s on %s: landing not confirmed, run `%s doctor %s`",
+				in.app, pluginwire.Printable(in.owner), selfCommand(), checkGitHubAppFlag)
+			todo, unread = append(todo, act), append(unread, act+": "+problem)
 		}
 	}
 	slices.Sort(gaps)
 	slices.Sort(unread)
+	slices.Sort(todo)
 	if !e.drawsSummary() {
 		for _, line := range append(gaps, unread...) {
 			fmt.Fprintln(r.screen(), cappedLine(line))
 		}
 		return
 	}
-	for _, line := range gaps {
+	// A tail step's own lines go to the log alone, so an act of the owner is owed.
+	for _, line := range append(slices.Clone(gaps), todo...) {
 		r.owe(line)
 	}
 	for _, line := range append(gaps, unread...) {

@@ -529,7 +529,6 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro resume":           {args: []string{"run-1"}},
 	"fugaro review show":      {args: []string{"run-1"}},
 	"fugaro run":              {args: []string{"do something"}},
-	"fugaro escalation show":  {args: []string{"wi-1"}},
 	"fugaro runs show":        {args: []string{"run-1"}},
 	"fugaro secrets rm":       {args: []string{"NAME"}},
 	"fugaro secrets set":      {args: []string{"NAME"}},
@@ -726,13 +725,6 @@ var closedStdinNoFixture = map[string]string{
 	// environment, which the installation module sets on the container and
 	// this world leaves unset (P5.1c).
 	"fugaro orchestrator serve": "refuses without FUGARO_PROJECT in its own environment",
-	// The escalation family reads that same node for the ladder's ledger (E13).
-	// ls takes no argument, and its bare run is the whole command: the fixture's
-	// database holds no work item, so what it says is that no pull request has
-	// entered the ladder. show needs the item it is about, so it is fixtured
-	// below with one this world does not hold — the read's own refusal rather
-	// than cobra's usage error — and the closed stdin asks it nothing either way.
-	"fugaro escalation ls": "reads project aurora's state node out of the fixture's database, which holds no work item, and says no pull request has entered the ladder",
 	// The login unit's three commands read this machine's own home and nothing
 	// else, and this world's home has no unit: install writes one (asking
 	// nothing, D1540) and prints the one line naming the file and its undo, and

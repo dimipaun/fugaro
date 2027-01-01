@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -92,6 +93,22 @@ func TestResidentFenceRefusesFollowUpWithoutIntent(t *testing.T) {
 	wantFollowUpFenced(t, "a release bump", func(_ *orchestrator.Spec, ts *task.Spec) {
 		ts.ReleaseBump = []task.ReleaseBump{{Name: "sdk"}}
 	})
+}
+
+// A follow-up carries the critical level of its chain, and no other.
+func TestResidentFenceComparesTheRigor(t *testing.T) {
+	wantFollowUpFenced(t, "a requested rigor mode", func(_ *orchestrator.Spec, ts *task.Spec) { ts.Rigor = rigor.Critical })
+	spec, ts := boundFollowUp()
+	ts.RunID, ts.Repo, ts.Rigor = fuID, spec.Repo, rigor.Critical
+	chain := &prChain{Branch: "fugaro/" + rootID, Ref: "main", Rigor: rigor.Critical}
+	chain.Previous.RunID = rootID
+	if err := residentRunIsTheItems(spec, "acme-app", ts, "", chain); err != nil {
+		t.Error(err)
+	}
+	ts.Rigor = rigor.POC
+	if err := residentRunIsTheItems(spec, "acme-app", ts, "", chain); err == nil {
+		t.Error("a lower level than the chain's passes")
+	}
 }
 
 func TestResidentFenceComparesReleaseBump(t *testing.T) {

@@ -437,9 +437,9 @@ type gatedLand struct {
 	b *Breakers
 }
 
-func (g gatedLand) LandFacts(ctx context.Context, repo, runID string) (f LandFacts, err error) {
+func (g gatedLand) LandFacts(ctx context.Context, repo, runID string, tasks ...TaskPin) (f LandFacts, err error) {
 	held := g.b.Call(func() error {
-		f, err = g.LandHost.LandFacts(ctx, repo, runID)
+		f, err = g.LandHost.LandFacts(ctx, repo, runID, tasks...)
 		forge := g.b.forge(repo)
 		err, f.ReadErr = tagHost(forge, err), tagHost(forge, f.ReadErr)
 		if err != nil {
