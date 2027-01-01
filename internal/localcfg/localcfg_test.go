@@ -548,6 +548,11 @@ func TestBatchSectionReadsEveryField(t *testing.T) {
 	if d := plain.BatchTaskTimeout(); d != backend.MaxRunTime {
 		t.Errorf("BatchTaskTimeout() with no block = %v, want backend.MaxRunTime (%v)", d, backend.MaxRunTime)
 	}
+	// The image is the credentials service's to read off the deployed job, so a
+	// block without one parses.
+	if _, err := Parse([]byte(sample + strings.Replace(batchSample, "  image: us-central1-docker.pkg.dev/my-project/fugaro/fugaro:1.2\n", "", 1))); err != nil {
+		t.Errorf("a batch block with no image was refused: %v", err)
+	}
 	// Leaving the key out is how a config takes the default; writing 0 is not
 	// (TestBatchSectionValidation below).
 	if c, err := Parse([]byte(sample + strings.Replace(batchSample, "  task_timeout: 1h30m\n", "", 1))); err != nil {
@@ -581,7 +586,6 @@ func TestBatchSectionValidation(t *testing.T) {
 		return sample + s
 	}
 	for name, tc := range map[string]struct{ yaml, msg string }{
-		"no image":         {sample + strings.Replace(batchSample, "  image: us-central1-docker.pkg.dev/my-project/fugaro/fugaro:1.2\n", "", 1), "batch.image"},
 		"untagged image":   {replace("fugaro:1.2", "fugaro"), "batch.image"},
 		"spaced image":     {replace("fugaro:1.2", "fugaro 1.2"), "batch.image"},
 		"cloud build type": {replace("e2-standard-4", "E2_HIGHCPU_8"), "batch.machine_type"},

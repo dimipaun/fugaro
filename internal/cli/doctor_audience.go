@@ -28,7 +28,7 @@ var doctorAudiences = map[string]string{
 		dynamic-secret-name hold
 		bundle-bitbucket-token
 		batch-block batch-apis batch-opt-in batch-link-grant batch-budget-seal
-		batch-job-definition batch-image-family batch-network batch-subnetwork batch-job-image
+		batch-job-definition batch-image-family batch-network batch-subnetwork
 		batch-launcher-iam firebase-people batch-run-accounts batch-run-account-roles
 		workspace-service workspace-node workspace-pool workspace-route workspace-firebase
 		routing-table`,

@@ -56,7 +56,7 @@ The opt-in fact is one field of the published block, and publishing never drops 
 
 ## The batch block
 
-The `batch:` block is the installation's own facts about a Cloud Batch run — the machine type, the boot image, the network and subnetwork its VMs are placed in, the account they act as, the job image, the socket gid and the task timeout (`localcfg.Batch`, design §4.4). `fugaro setup --provision-batch` **writes it from the compute root's own outputs** in the same step that applies the root, into the machine's project config, through the writer the other converge stages use (re-read, parse, marshal, diff, backup, atomic replace), and publishes it in the shared config (the block is the installation's, not one machine's, so every machine reads it back).
+The `batch:` block is the installation's own facts about a Cloud Batch run — the machine type, the boot image, the network and subnetwork its VMs are placed in, the account they act as, the socket gid and the task timeout (`localcfg.Batch`, design §4.4). `fugaro setup --provision-batch` **writes it from the compute root's own outputs** in the same step that applies the root, into the machine's project config, through the writer the other converge stages use (re-read, parse, marshal, diff, backup, atomic replace), and publishes it in the shared config (the block is the installation's, not one machine's, so every machine reads it back).
 
 What it writes, and where each field comes from:
 
@@ -64,13 +64,12 @@ What it writes, and where each field comes from:
 | --- | --- |
 | `boot_image` | the root's `preload_image` output — `projects/<project>/global/images/family/<family>` |
 | `network`, `subnetwork` | the root's outputs of the same names |
-| `service_account` | the project's own Fugaro run accounts (`infra.JobRunAccounts`), and **only** when there is exactly one: the block carries one account for every workflow of the installation, and a pick among several would put one job shape's run under another job shape's reach |
-| `image` | the config's own base image, when this installation's Artifact Registry serves it (see below) |
+| `service_account` | `fugaro-batch-job`, the one account every Batch run's VM runs as |
 | `machine_type`, `socket_gid`, `task_timeout`, `secrets` | not written: empty means the backend's own default or its refusal, and the gid's value is a fact about the boot image's build, which no root output carries (`infra.ComputeOutputs`). Set them by hand where you want them |
 
-A field you have already written **wins**: the merge is field by field, over the effective block (the local file's or the published one), and a block already equal to what the stage would write is not written at all. So a re-run changes nothing, and a hand-edited `machine_type`, `image` or `socket_gid` is kept.
+A field you have already written **wins**: the merge is field by field, over the effective block (the local file's or the published one), and a block already equal to what the stage would write is not written at all. So a re-run changes nothing, and a hand-edited `machine_type` or `socket_gid` is kept.
 
-`image` is the one field no root output answers, and the one with a condition on it: a Batch job may execute only an image of the installation's own **STANDARD** repository (`doctor`'s `batch-job-image`, the published block's reader, and design §4.4's own reading). A base image the release pins is served through the installation's **remote** (pull-through) repository since the remote-repository migration, and every one of those readers refuses such a path — so the stage records the block only when your config's `base_images.base` is an image of your own registry (`--base-image base=<ref>`, or the copy in `fugaro-base` that releases before the migration pushed), and otherwise writes nothing and prints one line saying what to do: build the base (`sh images/build-base.sh base`), push it into `<region>-docker.pkg.dev/<project>/fugaro-base`, record it with `fugaro setup --base-image base=<ref>`, then run `fugaro setup --provision-batch` again. That is a deliberate refusal and not a gap in the command: writing the pin instead would produce a block the shared config refuses to publish, or one the first run's pull fails on. Until the per-workflow image task resolves that field (`localcfg.Batch.Image` says as much), this is the one place where enabling the Batch backend still asks the owner for an image of their own.
+The block names no image: the credentials service takes a run's image from the deployed Cloud Run job ([design](design/cloud-batch-launch.md)). An `image` an earlier release wrote still parses, and nothing reads it.
 
 ## The conformance suite
 

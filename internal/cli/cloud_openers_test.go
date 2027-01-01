@@ -175,7 +175,6 @@ func TestBatchOptionsAreTheProjectConfigs(t *testing.T) {
 		{"GCPProject", o.GCPProject, "proj-1234"},
 		{"Region", o.Region, "us-east5"},
 		{"FugaroProject", o.FugaroProject, "aurora"},
-		{"Image", o.Image, "us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:1"},
 		{"MachineType", o.MachineType, "e2-standard-4"},
 		{"BootImage", o.BootImage, "projects/proj-1234/global/images/family/fugaro-base"},
 		{"Network", o.Network, "projects/proj-1234/global/networks/fugaro"},

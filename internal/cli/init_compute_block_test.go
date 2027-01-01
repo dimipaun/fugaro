@@ -46,14 +46,10 @@ import (
 // The other half -- the selection -- is `fugaro backends use`, and the one line
 // this stage ends with (backends_use_test.go).
 
-// computeOwnPin is the base image of an installation that may run on Batch: an
-// image of the installation's own Artifact Registry. The rig's own computePin is
-// the release pin through the remote repository, which the block's readers
-// refuse, so the cases that expect a block recorded need this one.
+// computeOwnPin is a base image in the installation's own Artifact Registry.
 const computeOwnPin = "us-east5-docker.pkg.dev/" + initProject + "/" + infra.BaseRegistry + "/fugaro-base:1.2.3"
 
-// computePinDigest is a release pin with the digest its shape requires, for the
-// case that pins the refusal's own wording.
+// computePinDigest is a release pin with the digest its shape requires.
 var computePinDigest = "us-east5-docker.pkg.dev/" + initProject + "/" + infra.GhcrRegistry +
 	"/acme/fugaro-base:1.2.3@" + cdg([]byte("the release pin"))
 
@@ -227,9 +223,8 @@ func TestComputeStageRecordsTheBatchBlock(t *testing.T) {
 	for _, f := range []struct {
 		key, got, want string
 	}{
-		// The image is the config's own base, which is the one field no root
-		// output answers.
-		{"image", b.Image, computeOwnPin},
+		// The credentials service takes the image from the deployed job.
+		{"image", b.Image, ""},
 		// The family the preload publishes, as the resource name a run's
 		// bootDisk.image takes: the root's own output, which the module
 		// derives from the same pin.
@@ -434,76 +429,39 @@ func TestComputeStageRerunRecordsNothing(t *testing.T) {
 	}
 }
 
-// TestComputeStageRecordsNoBlockItCannotFillHonestly: the block is written or
-// nothing is, and the line on the terminal says which field stopped it. A block
-// naming an image the installation's own registry does not serve is one doctor
-// passes and the first run's pull fails on (a pull-through path is a stranger's
-// code), so the stage refuses rather than guesses -- and the case a fresh
-// installation forgives, the selection line, is not printed at all: the
-// selection would be refused for the block that is not there.
-//
-// The last case fails EARLIER than the block is formed -- a root with no base
-// image to build its preload from is refused by the stage's own plan -- which
-// is the same answer one step further back: the run stops with a line naming
-// what is missing, and no block follows it either.
-func TestComputeStageRecordsNoBlockItCannotFillHonestly(t *testing.T) {
-	for _, c := range []struct {
-		name, pin, extra, want string
-		stops                  bool
-	}{
-		{
-			name: "the tag under the remote repository",
-			pin:  computePin,
-			want: "without being a base this tool pinned for base",
-		},
-		{
-			name:  "the release pin",
-			pin:   computePinDigest,
-			extra: "image_source: ghcr.io/acme\n",
-			want:  "sh images/build-base.sh base",
-		},
-		{
-			name: "a base outside this project's registry",
-			pin:  "eu.gcr.io/other/fugaro-base:1.2.3",
-			want: "is not an image of this installation's own Artifact Registry",
-		},
-		{
-			name:  "no base image at all",
-			pin:   "",
-			want:  "needs the installation's pinned base image",
-			stops: true,
-		},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := newInitRig(t)
-			computeReadyWith(t, r, c.pin)
-			if c.extra != "" {
-				r.appendConfig(t, c.extra)
-			}
-			out, err := provisionBatch(t, r)
-			if !c.stops {
-				if err != nil {
-					t.Fatalf("%v\n%s", err, out)
-				}
-				if !strings.Contains(out, "the batch block was not recorded") {
-					t.Errorf("the terminal does not say why no block was recorded:\n%s", out)
-				}
-			} else if err == nil {
-				t.Fatalf("the run was not stopped before the block:\n%s", out)
-			}
-			if !strings.Contains(out, c.want) {
-				t.Errorf("the terminal does not say what stopped the block (want %q):\n%s", c.want, out)
-			}
-			if b := localBatchBlock(t, r); b != nil {
-				t.Fatalf("a block was recorded from %q: %+v", c.pin, b)
-			}
-			if strings.Contains(readFileString(t, r.cfg), "batch:") {
-				t.Errorf("a batch block was written for %q:\n%s", c.pin, readFileString(t, r.cfg))
-			}
-			if strings.Contains(out, "select the backend with fugaro backends use") {
-				t.Errorf("the stage named the selection command for an installation with no block:\n%s", out)
-			}
-		})
+// TestComputeStageRecordsTheBlockOfAReleasePin: an ordinary installation's base
+// is the release pin, and its block is recorded like any other's, with no image.
+func TestComputeStageRecordsTheBlockOfAReleasePin(t *testing.T) {
+	r := newInitRig(t)
+	computeReadyWith(t, r, computePinDigest)
+	r.appendConfig(t, "image_source: ghcr.io/acme\n")
+	out, err := provisionBatch(t, r)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	b := localBatchBlock(t, r)
+	if b == nil {
+		t.Fatalf("no block was recorded:\n%s", out)
+	}
+	if b.Image != "" || !strings.HasSuffix(b.BootImage, "/"+infra.PreloadedImage(computePinDigest)) || b.Network == "" || b.Subnetwork == "" {
+		t.Errorf("the block is not the one the service needs: %+v", b)
+	}
+	if !strings.Contains(out, "select the backend with fugaro backends use") {
+		t.Errorf("the stage did not name the selection command:\n%s", out)
+	}
+}
+
+// TestComputeStageRecordsNoBlockWithNoBaseImage: with no base to build the
+// preload from, the stage's own plan refuses and nothing is written.
+func TestComputeStageRecordsNoBlockWithNoBaseImage(t *testing.T) {
+	r := newInitRig(t)
+	computeReadyWith(t, r, "")
+	out, err := provisionBatch(t, r)
+	if err == nil || !strings.Contains(out, "needs the installation's pinned base image") {
+		t.Fatalf("err %v\n%s", err, out)
+	}
+	if strings.Contains(readFileString(t, r.cfg), "batch:") {
+		t.Errorf("a batch block was written:\n%s", readFileString(t, r.cfg))
 	}
 }
 

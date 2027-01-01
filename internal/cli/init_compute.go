@@ -18,7 +18,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -877,7 +876,7 @@ func (s *computeStage) prepare(ctx context.Context) error {
 // recordBatchBlock writes the `batch:` block this provisioning answers for into
 // this machine's project config: the block names the boot image family the
 // preload publishes, the network and subnetwork a run's VMs are placed in, the
-// batch job account they run as, and the installation's own job image. Before this,
+// and the batch job account they run as. Before this,
 // the block was written by hand -- the stage applied the root and left the
 // config alone -- so an installation that had provisioned still could not run
 // on the backend until someone typed four lines out of `terraform output`.
@@ -1016,20 +1015,11 @@ func namesRetiredBlockFact(src []byte) bool {
 // batchBlock is the block this provisioning answers for, and the line saying
 // why there is none when one of its fields cannot be formed.
 //
-// Every field but the image comes from the apply: the family from the root's
-// own outputs (with the values the root was given as the fallback for a state
-// an older release wrote), and the account the root creates.
-// The image is the one field no output answers -- localcfg.Batch says so in as
-// many words, and it is a per-workflow fact on the design's own reading -- so
-// it is formed from the installation's base image (batchJobImage), and an
-// installation with no base image gets no block rather than one the parser
-// refuses: localcfg refuses a batch block with an empty image, and that
-// refusal is not this stage's to drop.
+// Every field comes from the apply: the family from the root's own outputs (with
+// the values the root was given as the fallback for a state an older release
+// wrote), and the account the root creates. The image a run's job runs is not
+// one of them: the credentials service takes it from the deployed Cloud Run job.
 func (s *computeStage) batchBlock() (*localcfg.Batch, string) {
-	image, why := s.batchJobImage()
-	if image == "" {
-		return nil, why
-	}
 	network, subnetwork := s.outs.Network, s.outs.Subnetwork
 	if network == "" {
 		network = s.spec.Network
@@ -1053,7 +1043,6 @@ func (s *computeStage) batchBlock() (*localcfg.Batch, string) {
 		return nil, "the batch block was not recorded: neither the compute root's state nor this installation's base image names the preloaded boot image family a run's VM boots (batch.boot_image), so the root's state holds no outputs and the base pin is empty"
 	}
 	return &localcfg.Batch{
-		Image: image,
 		// The family resource name and not the family's own name: a run's
 		// bootDisk.image takes the resource (doctor's batch-image-family reads
 		// the same shape, infra.ComputeOutputs.PreloadImage is where the bare
@@ -1063,79 +1052,6 @@ func (s *computeStage) batchBlock() (*localcfg.Batch, string) {
 		Subnetwork:     subnetwork,
 		ServiceAccount: identitywire.BatchJobAccount(s.spec.Project),
 	}, ""
-}
-
-// batchJobImage is the container image the block records, and the line saying
-// why no image can be recorded when there is none.
-//
-// What is recorded is the installation's base image AS THIS INSTALLATION'S OWN
-// REGISTRY SERVES IT, named by the config's own base_images entry: either a
-// copy in the installation's own base repository (the shape every release
-// before the remote-repository migration put there) or an image the operator
-// built and pushed into that repository themselves (docs/backends.md, "The
-// batch block"). Anything else is refused, with the reason, rather than written
-// into a block:
-//
-//   - the release pin is a path through the installation's REMOTE repository
-//     (fugaro-ghcr, a pull-through to ghcr.io) since the remote-repository
-//     migration, and an image served from there is refused by the block's own
-//     grammar in localcfg (baseImageRE takes a tag OR a digest, and a pin
-//     carries both), by the shared config's reader (ParseShared refuses that
-//     repository outright, sharedcfg.go) and by doctor's batch-job-image (a
-//     repository that is not a STANDARD_REPOSITORY is refused there, and the
-//     design's §4.4 says the same in as many words). The design's §2.1 wants
-//     "fugaro-base at the installation's pinned version" and this is the one
-//     place the two disagree: the pin changed shape under the block, and a
-//     stage that wrote it would write a block nothing can read.
-//   - another project's registry is refused for a reason of the same kind and
-//     one more: ParseShared holds batch.image to the anchor's own project, so a
-//     value from elsewhere cannot be published at all -- it would be a local
-//     block the runs bucket's reader then refuses.
-//
-// So an installation whose base is the release pin gets NO block from this
-// stage and one line saying what to do: build the base and push it into this
-// installation's own registry, and point the config at it with --base-image
-// (the images stage's own documented path for a base this tool does not
-// publish), after which this stage records the whole block. That is a
-// deliberate refusal rather than a guess: the alternative is a block naming an
-// image nothing has pushed, which doctor passes (the repository is there and is
-// standard) and the first run's pull fails on.
-func (s *computeStage) batchJobImage() (image, why string) {
-	lc := s.e.lc
-	const field = "batch.image"
-	pin := lc.BaseImage(config.BaseKind)
-	if pin == "" {
-		return "", "the batch block was not recorded: this installation's config names no base image (base_images." + config.BaseKind + "), and the image a run's job runs is the one field of the block no root output answers; record the installation's base first (fugaro setup's images stage pins it, or fugaro setup --base-image " + config.BaseKind + "=IMAGE records one of your own), then run fugaro setup --provision-batch again"
-	}
-	// The registry host is the installation's own, from the config or from the
-	// region and project this run already holds: whether the pin is this tool's
-	// is a question asked OF that host, so the comparison is with the same
-	// string the images stage compares with.
-	host, err := infra.RegistryHost(lc)
-	if err != nil {
-		return "", "the batch block was not recorded: this installation's registry host cannot be read (" + err.Error() + "), and " + field + " has to be an image of this installation's own Artifact Registry for a run's VMs to execute it"
-	}
-	owner := baseOwner(lc)
-	// Anything under REMOTE repository that is not a base this tool put there:
-	// the proxy serves all of ghcr.io, so a path there belongs to whoever wrote
-	// it, and the images stage refuses one outright for that reason
-	// (foreignProxyRef). A job image is the worse place to carry it -- it is
-	// what the run's VMs execute, as the run account -- so no block is written
-	// from it either.
-	if foreignProxyRef(pin, host, config.BaseKind, owner) {
-		return "", "the batch block was not recorded: this installation's base image " + pluginwire.Printable(pin) + " is under the remote repository " + host + "/" + infra.GhcrRegistry + " without being a base this tool pinned for " + config.BaseKind + ", so what it holds is not your own image; remove the entry (fugaro image refresh writes the pin), then run fugaro setup --provision-batch again"
-	}
-	if _, ok := pinnedVersion(pin, host, config.BaseKind, owner); ok {
-		return "", "the batch block was not recorded: this installation's base image is the release PIN " + pluginwire.Printable(pin) + ", which this installation's registry serves through the remote repository (a pull-through to ghcr.io), and a Batch job may execute only an image of this installation's own STANDARD repository -- localcfg's batch.image grammar, the published block's reader and doctor's batch-job-image all refuse a pull-through path (design compute-backend.md §4.4; §2.1's \"fugaro-base at the installation's pinned version\" is the one reading this disagrees with). Build this installation's own base, push it into " + host + "/" + infra.BaseRegistry + " (sh images/build-base.sh " + config.BaseKind + " tags it locally; the push is yours), record it with fugaro setup --base-image " + config.BaseKind + "=<the ref you pushed>, then run fugaro setup --provision-batch again -- docs/backends.md, \"The batch block\", walks the whole path"
-	}
-	// The host is <region>-docker.pkg.dev/<project> and is the WHOLE prefix of
-	// every image of this installation's registries (infra.RegistryHost,
-	// which refuses a host naming another project), so what follows it is a
-	// repository of this project's own and never another project's.
-	if strings.HasPrefix(pin, host+"/") && localcfg.ValidBatchImage(pin) {
-		return pin, ""
-	}
-	return "", "the batch block was not recorded: this installation's base image " + pluginwire.Printable(pin) + " is not an image of this installation's own Artifact Registry (" + host + "/...), and " + field + " has to be one -- the published block's reader holds it to the installation's own project, and doctor reads the repository it is served from (design compute-backend.md §4.4); point the base at an image of your own in this project (fugaro setup --base-image " + config.BaseKind + "=IMAGE), then run fugaro setup --provision-batch again"
 }
 
 // mergeBatch is the block that gets written: what this stage formed, with every

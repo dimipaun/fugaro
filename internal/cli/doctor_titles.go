@@ -178,7 +178,6 @@ var doctorShorts = map[string]doctorShort{
 	"batch-cost":                     {"the Batch machine type and region are not in the price table, so their cost is not counted.", ""},
 	"batch-image-family":             {"the image family a Batch VM boots from is not found, or could not be read.", ""},
 	"batch-job-definition":           {"the Batch job definition names a network or subnetwork it cannot use.", ""},
-	"batch-job-image":                {"the image a Batch run starts on is not the one this installation resolves.", ""},
 	"batch-link-grant":               {"the credentials service cannot start or read a Batch job, or the grant was unread.", ""},
 	"batch-log-exclusion":            {"the log exclusion that keeps Batch logs out of the default sink is not as Fugaro writes it.", ""},
 	"batch-log-sink":                 {"the Batch log sink is not as Fugaro writes it, or could not be read.", ""},

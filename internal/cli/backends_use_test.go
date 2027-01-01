@@ -62,22 +62,21 @@ func TestBackendsUseRefusesAnInstallationWithNoBlock(t *testing.T) {
 }
 
 // TestBackendsUseRefusesAnInstallationDoctorRefuses: the second fence. The
-// block is there and one of the checks it needs is not -- the job image's
-// repository -- so the selection is refused, in doctor's own words with
+// block is there and one of the checks it needs is not -- the network -- so the selection is refused, in doctor's own words with
 // doctor's own fix, and nothing is written. (The check's own test is what says
 // it is reported; here it is the GATE that is asserted, and the case is one
 // check rather than a dozen so the assertion is about the gate and not about
 // every check's text.)
 func TestBackendsUseRefusesAnInstallationDoctorRefuses(t *testing.T) {
 	r, f := newDoctorRig(t), newBatchFakes(t)
-	batchProvisionedWithout(t, r, f, batchStepRepo)
+	batchProvisionedWithout(t, r, f, batchStepNetwork)
 	r.withBatch(t, f, batchLists)
 	before := readFileString(t, r.cfgPath)
 	out, err := useBackend(t, r, backend.CloudBatch)
 	if err == nil {
 		t.Fatalf("an installation that fails a Batch check selected the backend:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "batch-job-image") || !strings.Contains(err.Error(), "fugaro doctor") {
+	if !strings.Contains(err.Error(), "batch-network") || !strings.Contains(err.Error(), "fugaro doctor") {
 		t.Errorf("the refusal does not name the failing check and the command that reports them all: %v", err)
 	}
 	if after := readFileString(t, r.cfgPath); after != before {

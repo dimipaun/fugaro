@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	artifactregistry "google.golang.org/api/artifactregistry/v1"
 	crm "google.golang.org/api/cloudresourcemanager/v1"
 	scheduler "google.golang.org/api/cloudscheduler/v1"
 	compute "google.golang.org/api/compute/v1"
@@ -152,7 +151,6 @@ func doctorBatchChecks(ctx context.Context, sel localcfg.Selection, lc *localcfg
 	out = append(out, doctorBatchImageFamily(ctx, lc))
 	out = append(out, doctorBatchNetwork(ctx, lc)...)
 	out = append(out, doctorBatchLogSink(ctx, lc)...)
-	out = append(out, doctorBatchJobImage(ctx, lc))
 	out = append(out, doctorBatchRunAccounts(ctx, lc, c)...)
 	out = append(out, doctorBatchLinkGrant(ctx, lc, c)...)
 	out = append(out, doctorBatchLauncherIAM(ctx, sel, lc, c)...)
@@ -500,7 +498,7 @@ const (
 // make, checked by the backend that would send it: the network and the
 // subnetwork are named, they are full resource names, the subnetwork is in the
 // backend's region, the run account is not the default Compute Engine account,
-// and the image and the recorded socket gid are answers a job can be built
+// and the recorded socket gid is an answer a job can be built
 // from (batch.CheckOptions, which is batch.New's own validation). Every one of
 // them is a refusal at launch, which is what a check here is for: the operator
 // reads it now rather than out of a failed create.
@@ -1085,86 +1083,6 @@ func iamPolicyHasRole(p *iam.Policy, role, member string) bool {
 // batchActAsRole is what the module grants the credentials service on the batch job
 // account, never on the project.
 const batchActAsRole = "roles/iam.serviceAccountUser"
-
-// doctorBatchJobImage reads the repository the batch block's image is served
-// from (Task 10 step 5, fifth entry). A pull-through repository of the project
-// serves whatever its upstream's owner published under the name it caches, so
-// a job image resolved through one is a stranger's code running as this
-// installation's own run account -- with the run account's grants on the
-// project and its reader grant on the pinned repository.
-//
-// The rule is the repository's MODE and not a name: `fugaro-ghcr` was the
-// pull-through repository the installation's pin used to name, and a rule
-// written against that one name would pass every other pull-through repository
-// an installation could add -- and would also pass a standard repository that
-// later became one. A REMOTE_REPOSITORY serves its upstream's content and a
-// VIRTUAL_REPOSITORY resolves against a priority list that may include one;
-// only a STANDARD_REPOSITORY holds bytes this project's own builds pushed.
-//
-// What this does NOT read is the image's provenance: whether the tag's digest
-// is the one the installation's own build published is Check 57b's and the
-// pin's, not a fact this API answers.
-func doctorBatchJobImage(ctx context.Context, lc *localcfg.Config) doctorCheck {
-	const id = "batch-job-image"
-	project, location, repo, ok := dockerPkgRepo(lc.Batch.Image)
-	if !ok {
-		// An image that is not an Artifact Registry path at all -- a Docker
-		// Hub reference, say -- is refused by the shared-config anchor check
-		// when the block is written and by the job-definition check here; it
-		// is not a repository this check can read, and saying so would be a
-		// warning about a config that never reaches a launch.
-		return doctorCheck{ID: id, OK: true}
-	}
-	if lc.Endpoints.NoAuth && lc.Endpoints.ArtifactRegistry == "" {
-		return batchSkipped(id, "the repository the job image is served from", "artifact_registry")
-	}
-	svc, err := artifactregistry.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.ArtifactRegistry)...)
-	if err != nil {
-		return batchUnchecked(id, "the repository "+repo+" in "+project, batchReadFix, err, lc)
-	}
-	r, err := svc.Projects.Locations.Repositories.Get("projects/" + project + "/locations/" + location + "/repositories/" + repo).Context(ctx).Do()
-	switch {
-	case isNotFound(err):
-		return batchProblem(lc, id,
-			fmt.Sprintf("the repository projects/%s/locations/%s/repositories/%s that the batch block's image is served from is not in %s: the runs' job image is what the VMs run, so an image whose repository is not there is a launch that fails at pull", project, location, repo, project),
-			"check batch.image in the local config, or build and push the installation's image (fugaro update builds it in this project)")
-	case err != nil:
-		return batchUnchecked(id, "the repository "+repo+" in "+project, batchReadFix, err, lc)
-	}
-	// The mode's own strings, as the API answers them: an empty one is a
-	// repository that never set the field, which the API documents as the
-	// standard mode. Only STANDARD_REPOSITORY is what this project's own
-	// builds pushed into.
-	switch r.Mode {
-	case "", "STANDARD_REPOSITORY":
-		return doctorCheck{ID: id, OK: true}
-	}
-	return batchProblem(lc, id,
-		fmt.Sprintf("the batch block's image %s is served from %s, whose mode is %s: a repository that is not a STANDARD_REPOSITORY serves content this project's own builds did not push -- a REMOTE_REPOSITORY is a pull-through cache of another registry, and a VIRTUAL_REPOSITORY resolves through a priority list that may name one -- so the job's VMs would run whatever its upstream's owner published, as this installation's own run account, with that account's grants on the project (design compute-backend.md §3.2, §4.4)", lc.Batch.Image, repo, oneLineCLI(r.Mode)),
-		"push the installation's image into a STANDARD_REPOSITORY of this project and point batch.image at it (the installation's own fugaro-base repository is the one fugaro update builds into, and the one fugaro setup --provision-batch records); a pull-through repository is for pulling other people's images, never for the image a run executes")
-}
-
-// dockerPkgRepo parses a Docker image reference served by Artifact Registry
-// into the repository's project, location and id. ok is false for a reference
-// that is not one (no -docker.pkg.dev host, or a path too short to name a
-// repository), which the caller answers rather than guessing at.
-//
-// Every Artifact Registry Docker host is <location>-docker.pkg.dev, and the
-// path is <project>/<repository>/<image>, so the three fields are the host's
-// prefix and the first two path elements. A reference that also carries a host
-// of some other registry is not this function's to parse.
-func dockerPkgRepo(image string) (project, location, repo string, ok bool) {
-	const suffix = "-docker.pkg.dev"
-	parts := strings.Split(image, "/")
-	if len(parts) < 3 || !strings.HasSuffix(parts[0], suffix) {
-		return "", "", "", false
-	}
-	location = strings.TrimSuffix(parts[0], suffix)
-	if location == "" || parts[1] == "" || parts[2] == "" {
-		return "", "", "", false
-	}
-	return parts[1], location, parts[2], true
-}
 
 // doctorBatchReaper reads the reaper's invocation (Task 10 step 2, design §3.4
 // and §8.1 Task 11): the account, the five permissions of its custom role, the

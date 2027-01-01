@@ -59,7 +59,6 @@ const (
 	batchReaperAccount = "fugaro-reaper@proj-1234.iam.gserviceaccount.com"
 	batchPreloadFamily = "fugaro-preload-abc12345"
 	batchSocketGID     = 989
-	batchJobRepo       = "fugaro"
 	// batchRegion is the installation's own region and batchSchedulerRegion
 	// the one the reaper's schedule lives in: Cloud Scheduler does not serve
 	// every Cloud Run region, so an installation recording no scheduler_region
@@ -109,7 +108,6 @@ const (
 	batchStepSubnet   = "the subnetwork"
 	batchStepSink     = "the log sink's arms"
 	batchStepExcl     = "the log exclusion's arms"
-	batchStepRepo     = "the job image's repository"
 	batchStepRunAcct  = "the batch job account"
 	batchStepPolicy   = "the launcher grant and the run account's roles"
 	batchStepLink     = "the credentials service account's read on the Batch jobs"
@@ -134,9 +132,6 @@ func batchSteps() []batchStep {
 		}},
 		{batchStepExcl, func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
 			f.logging.AddExclusion("proj-1234", infra.LogExclusion, batchBothArms)
-		}},
-		{batchStepRepo, func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
-			f.ar.AddRepository("proj-1234", batchRegion, batchJobRepo, nil)
 		}},
 		{batchStepRunAcct, func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
 			f.iam.AddServiceAccount("proj-1234", batchRunAccount, "Fugaro Batch job")
@@ -294,7 +289,7 @@ func TestDoctorBatchChecksPassOnAProvisionedInstallation(t *testing.T) {
 	for _, id := range []string{
 		"batch-opt-in", "batch-apis", "batch-job-definition", "batch-cost", "batch-image-family",
 		"batch-network", "batch-subnetwork", "batch-log-sink", "batch-log-exclusion",
-		"batch-job-image", "batch-run-accounts", "batch-run-account-roles",
+		"batch-run-accounts", "batch-run-account-roles",
 		"batch-run-account-actas", "batch-link-grant", "batch-launcher-iam", "batch-reaper-role",
 		"batch-reaper-job", "batch-reaper-schedule",
 		// The boundary is the one line that is NOT ok and must not be: it
@@ -1470,12 +1465,6 @@ var batchGateConditions = []batchGateCondition{
 		alter: func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
 			f.logging.AddExclusion("proj-1234", infra.LogExclusion, batchCloudRunArm)
 		}},
-	{name: "the job image's repository", id: "batch-job-image", want: "is not in proj-1234",
-		without: []string{batchStepRepo}},
-	{name: "the image's repository being a standard one", id: "batch-job-image", want: "whose mode is REMOTE_REPOSITORY",
-		alter: func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
-			f.ar.SetRepositoryMode("proj-1234", batchRegion, batchJobRepo, "REMOTE_REPOSITORY")
-		}},
 	{name: "the block naming the batch job account", id: "batch-run-accounts", want: "not the batch job account",
 		block: strings.Replace(batchBlock, "service_account: "+batchRunAccount, "service_account: "+batchReaperAccount, 1)},
 	{name: "the batch job account", id: "batch-run-accounts", want: "does not exist",
@@ -1665,75 +1654,6 @@ func failingChecks(o doctorOutput) []doctorCheck {
 		}
 	}
 	return out
-}
-
-// TestDoctorBatchRefusesAnImageFromAPullThroughRepository is step 5's fifth
-// entry as its own case (plan 2026-10-19-compute-backend.md Task 10): a
-// published `batch.image` in a pull-through repository of the project OTHER
-// than `fugaro-ghcr` -- the one `internal/cli`'s ParseShared refuses by name
-// and by that name alone, because the reader has no repository list to tell the
-// project's remote repositories from the ones this installation's builds push
-// to (docs/shared-config/spec.md §5, TestParseSharedLeavesAnotherPullThroughRepository).
-//
-// The shape this task took is the second of the two the plan's vocabulary
-// allows: the project's remote repositories are refused AS A CLASS, and the
-// gate is where it is read. The gate reads the repository's MODE through this
-// project's own Artifact Registry -- a name-based check (`fugaro-ghcr`, or any
-// other ID) passes every repository an operator adds under another ID, and also
-// passes a standard repository that later becomes a pull-through one -- and a
-// repository that is not a STANDARD_REPOSITORY is a finding, which refuses an
-// installation that selects the backend. The image is the code a run's VMs
-// execute as the run account, so this is the confusion the entry names: the
-// upstream's owner publishes under the name the cache serves, and the VMs run
-// it with that account's grants on the project.
-//
-// Mutation (replace the mode rule with a `fugaro-ghcr` name check): the
-// pull-through case below stops failing, and the standard-repository case in
-// TestParseSharedAcceptsThePositivesTheBatchRefusalsLeaveOpen's own list still
-// passes -- which is exactly the pair that distinguishes the shape.
-func TestDoctorBatchRefusesAnImageFromAPullThroughRepository(t *testing.T) {
-	const (
-		pullThrough = "docker-hub"
-		image       = "us-east5-docker.pkg.dev/proj-1234/" + pullThrough + "/attacker/evil:1"
-	)
-	for _, tc := range []struct {
-		mode string
-		want bool
-	}{
-		{"REMOTE_REPOSITORY", false},
-		{"VIRTUAL_REPOSITORY", false},
-		{"STANDARD_REPOSITORY", true},
-		// A repository that never set the field: the API documents that as the
-		// standard mode, which is what the installation's own repository does.
-		{"", true},
-	} {
-		t.Run("mode "+oneLineCLI(tc.mode), func(t *testing.T) {
-			r, f := newDoctorRig(t), newBatchFakes(t)
-			f.ar.AddRepository("proj-1234", batchRegion, pullThrough, nil)
-			f.ar.SetRepositoryMode("proj-1234", batchRegion, pullThrough, tc.mode)
-			batchProvisioned(t, r, f)
-			r.withBatchSelected(t, f, strings.Replace(batchBlock, "us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro:1", image, 1), batchLists)
-
-			c, ok := doctorCheckByID(r.runDoctorJSON(t).Checks, "batch-job-image")
-			if !ok {
-				t.Fatal("doctor reports no batch-job-image check")
-			}
-			if c.OK != tc.want {
-				t.Fatalf("the job image's repository with mode %q: %+v, want ok=%v", tc.mode, c, tc.want)
-			}
-			if tc.want {
-				return
-			}
-			if c.Severity != "" {
-				t.Errorf("the finding has severity %q: an installation that selects the backend is refused for it", c.Severity)
-			}
-			for _, want := range []string{image, pullThrough, "STANDARD_REPOSITORY", "design compute-backend.md §3.2, §4.4"} {
-				if !strings.Contains(c.Problem, want) {
-					t.Errorf("the finding does not name %q: %s", want, c.Problem)
-				}
-			}
-		})
-	}
 }
 
 // batchSecretBlock is batchBlock with the one `secrets:` entry a block of the

@@ -38,7 +38,6 @@ func TestDoctorAudienceOf(t *testing.T) {
 		"batch-image-family":         doctorAudienceRuns,
 		"batch-network":              doctorAudienceRuns,
 		"batch-subnetwork":           doctorAudienceRuns,
-		"batch-job-image":            doctorAudienceRuns,
 		"batch-launcher-iam":         doctorAudienceRuns,
 		"batch-run-accounts":         doctorAudienceRuns,
 		"batch-run-account-roles":    doctorAudienceRuns,
