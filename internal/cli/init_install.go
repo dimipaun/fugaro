@@ -2946,6 +2946,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 		if cur, moved, err := configMoved(path, old); err == nil && moved {
 			if fresh, err := localcfg.ParseJoined(cur); err == nil && fresh.GCPProject == lc.GCPProject {
 				fresh.FillLike(lc) // the later stages plan from it
+				r.keepInstalledLists(fresh, lc)
 				if r.agentPub != nil {
 					fresh = r.agentViewOf(fresh)
 				}
@@ -3339,6 +3340,14 @@ func keepNewerGeneration(next *localcfg.Config, old []byte) {
 	}
 }
 
+// keepInstalledLists gives fresh, a new read of the file, the installation's lists
+// lc holds while the roster is unread: writeLocalConfig leaves them out of the file.
+func (r *initRun) keepInstalledLists(fresh, lc *localcfg.Config) {
+	if r.rosterUnread {
+		fresh.Terraform.Operators, fresh.Terraform.Admins = lc.Terraform.Operators, lc.Terraform.Admins
+	}
+}
+
 // writeLocalConfig writes next to path, showing the diff first and backing
 // up the file it replaces. A diff is confirmed by an apply's confirmation
 // (confirmed), else it asks on its own. An unchanged file isn't written, and a
@@ -3372,7 +3381,22 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 		old = cur
 	}
 	keepNewerGeneration(next, old)
-	data, err := next.Marshal()
+	file := *next
+	if r.rosterUnread && old != nil {
+		// The installation's lists are this run's alone: in the file they would read
+		// as this machine's edit, and the next publish would send them.
+		cur, err := localcfg.ParseJoined(old)
+		if err != nil {
+			return userErr("re-reading %s before writing it: %v", path, err)
+		}
+		if !r.o.operatorsChanged {
+			file.Terraform.Operators = cur.Terraform.Operators
+		}
+		if !r.o.adminsChanged {
+			file.Terraform.Admins = cur.Terraform.Admins
+		}
+	}
+	data, err := file.Marshal()
 	if err != nil {
 		return err
 	}

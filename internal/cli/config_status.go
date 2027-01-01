@@ -685,6 +685,9 @@ func accessList(doc []byte, path []string) *yaml.Node {
 // rosterKeys are the accessKeys a converge derives from the roster.
 var rosterKeys = []string{"terraform.operators", "terraform.admins"}
 
+// allRosterKeys is rosterKeys as withRosterLists reads them.
+var allRosterKeys = map[string]bool{rosterKeys[0]: true, rosterKeys[1]: true}
+
 // withRosterLists is the published theirs with the lists ours holds from the
 // roster, where read says this run derived them: a merge against it then meets no
 // conflict there and keeps them.

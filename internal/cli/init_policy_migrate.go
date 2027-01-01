@@ -2495,7 +2495,7 @@ type policyMigrateStage struct {
 func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 	if !s.docChecked {
 		s.docChecked = true
-		res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{DryRun: true, ConvergeRead: s.e.r.convergeRead})
+		res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{DryRun: true, ConvergeRead: s.e.r.convergeRead, RosterUnread: s.e.r.rosterUnread})
 		s.docPending = res.Pending || err == nil && s.plannedOnMerge && mergedEnginesDoc(s.e.lc, res.Merged) != nil
 		// An address this machine does not hold yet is the installation stage's to
 		// write first, so only one it holds says how the publish will end.
@@ -2510,7 +2510,7 @@ func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 // and says in one line when a coding agent's session cannot (D4103).
 func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) {
 	before, _ := s.e.lc.Marshal()
-	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{Warn: s.e.r.warn, Out: s.e.r.w, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
+	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{Warn: s.e.r.warn, Out: s.e.r.w, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead, RosterUnread: s.e.r.rosterUnread})
 	if err != nil {
 		return false, err
 	}
@@ -2693,7 +2693,7 @@ func (s *policyMigrateStage) mergedBeforePublish(ctx context.Context) []byte {
 // publish will return none: a conflict or a failed read is not that answer.
 func (s *policyMigrateStage) dryPublish(ctx context.Context) (merged []byte, none bool) {
 	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{
-		DryRun: true, Out: io.Discard, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
+		DryRun: true, Out: io.Discard, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead, RosterUnread: s.e.r.rosterUnread})
 	if err != nil {
 		return nil, false
 	}

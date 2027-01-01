@@ -580,7 +580,7 @@ func (e *initEngine) enginesRemovedNow(ctx context.Context, db *rtdb.Client) []s
 func (e *initEngine) holdRemovals(ctx context.Context, fresh bool) {
 	if fresh || !e.removalChecked {
 		var why string
-		e.removalHold, why = takenBackRemovals(withConfigPin(ctx, e.r.pin), e.lc, projectPublishOptions{Resolve: e.r.o.layerMerge, ConvergeRead: e.r.convergeRead})
+		e.removalHold, why = takenBackRemovals(withConfigPin(ctx, e.r.pin), e.lc, projectPublishOptions{Resolve: e.r.o.layerMerge, ConvergeRead: e.r.convergeRead, RosterUnread: e.r.rosterUnread})
 		if why != "" && !e.removalUnchecked {
 			e.removalUnchecked = true
 			e.r.warn(why)

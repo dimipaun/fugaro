@@ -517,10 +517,15 @@ func (r *initRun) settleAccess(ctx context.Context, lc *localcfg.Config, path st
 		}
 	}
 	from := *lc
+	var resolve configmerge.Resolution
 	if r.o.doorName() == updateDoor.name {
 		from.Build.ServiceAccount = "" // update clears it, and it would stop the take
+		if rosterDecides(lc) {
+			// A clash the pin let pass: the roster has the last word.
+			resolve.Keys = map[string]configmerge.Side{rosterKeys[0]: configmerge.SideTheirs, rosterKeys[1]: configmerge.SideTheirs}
+		}
 	}
-	fresh, err := settlePublishedAccess(ctx, &from, path, configmerge.Resolution{}, r.w, own...)
+	fresh, err := settlePublishedAccess(ctx, &from, path, resolve, r.w, own...)
 	if err != nil || fresh == &from {
 		return old, err
 	}

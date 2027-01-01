@@ -58,6 +58,9 @@ type projectPublishOptions struct {
 	// ConvergeRead names the keys a converge read from the cloud in this run;
 	// a conflict under one resolves to ours (R5). One of rosterKeys is ours always.
 	ConvergeRead map[string]bool
+	// RosterUnread is a converge that could not read the roster: it holds the
+	// installation's lists, which may be older than the published ones, so those stay.
+	RosterUnread bool
 	// DryRun judges the publish and writes nothing, here or there.
 	DryRun bool
 	// Warn and Out receive what the publish set aside and the lines it prints.
@@ -128,6 +131,10 @@ func publishProjectConfig(ctx context.Context, lc *localcfg.Config, o projectPub
 	}
 	defer b.Close()
 	ctx = publishContext(ctx, lc)
+	if o.RosterUnread {
+		// The record takes the published lists; the run still applies the installation's.
+		defer func(t localcfg.Terraform) { lc.Terraform.Operators, lc.Terraform.Admins = t.Operators, t.Admins }(lc.Terraform)
+	}
 	pin := configPinFrom(ctx)
 	if pin != nil && o.AtGeneration == 0 {
 		o.AtGeneration = pin.projectGen
@@ -247,6 +254,12 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 			return res, gen, false, userErr("nothing was published: %v", err)
 		}
 	}
+	stated := ours // what lc holds, before the published access lists go in
+	if exists && o.RosterUnread {
+		if ours, err = withRosterLists(theirs, ours, allRosterKeys); err != nil {
+			return res, gen, false, userErr("nothing was published: %v", err)
+		}
+	}
 	// A lost base is harmless only where this machine has nothing of its own to
 	// send; otherwise nothing says whose value is newer.
 	if lost {
@@ -255,7 +268,6 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		}
 		res.LostBase = gen
 	}
-	stated := ours // what lc holds, before the published access lists go in
 	if baseGen > 0 && !lost {
 		theirs = guardMovedKeys(ctx, b, baseGen, base, ours, theirs, warn)
 		// apply settles this before its first step; a write since is settled here.

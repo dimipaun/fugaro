@@ -438,3 +438,27 @@ func TestSettleAccessLeavesTheseRunsAlone(t *testing.T) {
 		t.Errorf("an agent's run = %v, the file:\n%s", err, b.fileText())
 	}
 }
+
+// A publish that could not read the roster sends none of this run's lists and
+// takes them out of the file, and the run goes on with its own.
+func TestAPublishWithAnUnreadRosterKeepsTheRunsLists(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.setBlock("terraform", accessYAML("terraform.operators", "kept"))
+	a.mustPublish()
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	b.use()
+	lc := b.r.lc()
+	mine := people("gone", "installed")
+	lc.Terraform.Operators = mine
+	if _, err := publishProjectConfig(t.Context(), lc, projectPublishOptions{RosterUnread: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(lc.Terraform.Operators, mine) {
+		t.Errorf("the run goes on with %v, want %v", lc.Terraform.Operators, mine)
+	}
+	if got := b.r.lc().Terraform.Operators; !slices.Equal(got, people("kept")) {
+		t.Errorf("the file holds %v, want the published list", got)
+	}
+}
