@@ -237,6 +237,15 @@ func TestBitbucketMergeRateLimited(t *testing.T) {
 	if e := refusal(t, resp.StatusCode, body); e.Reason != string(reasonRateLimited) || up.count() != before {
 		t.Errorf("reason %q, and Bitbucket saw %d more calls", e.Reason, up.count()-before)
 	}
+	// A draft change is counted with the merges.
+	sent, err := json.Marshal(bitbucketDraftCall("draft"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body = s.callPerson(t, BitbucketDraftPath, string(sent), s.orchestratorToken())
+	if e := refusal(t, resp.StatusCode, body); e.Reason != string(reasonRateLimited) || up.count() != before {
+		t.Errorf("draft: reason %q, and Bitbucket saw %d more calls", e.Reason, up.count()-before)
+	}
 }
 
 func TestBitbucketMergeUnauditedMergesNothing(t *testing.T) {
