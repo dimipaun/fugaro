@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testreg"
 )
 
@@ -224,5 +225,95 @@ func TestKnownFailuresDaemonReadsOncePerCycle(t *testing.T) {
 	}
 	if reads != 2 {
 		t.Fatalf("%d reads after a second cycle that fails, want 2", reads)
+	}
+}
+
+// A re-issue never starts a stored task whose list CI has since changed: a test
+// fixed meanwhile would be excused.
+func TestKnownFailuresReissueOfAStoredTask(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		now        []string
+		readErr    error
+		justStored bool
+		stale      bool
+	}{
+		"fixed since":                      {now: nil, stale: true},
+		"another test":                     {now: []string{"b"}, stale: true},
+		"the same tests at a new commit":   {now: []string{"a"}},
+		"CI unreadable":                    {readErr: errors.New("no CI")},
+		"changed right after it is stored": {now: []string{"b"}, justStored: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := daemonKnownFailures(t)
+			read, readErr := testreg.Failures{Commit: "abc1234", RanAt: time.Unix(1, 0).UTC(), Tests: []string{"a"}}, error(nil)
+			was := readKnownFailures
+			readKnownFailures = func(context.Context, *cloudEnv, string, string, string) (testreg.Failures, error) {
+				return read, readErr
+			}
+			t.Cleanup(func() { readKnownFailures = was })
+			spec := orchestrator.Spec{ItemID: "wi-1", Title: "land it", Repo: "acme/app", Recipe: "standard", Brief: "Do it.", Kind: orchestrator.IntentRun}
+			stored, err := f.launcher(t).PrepareTask(ctx, spec, fuID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := rawTask(t, f.launcherFixture, fuID)
+			spec.Base, spec.TaskDigest, spec.JustStored = stored.Base, stored.Digest, tc.justStored
+			read, readErr = testreg.Failures{Commit: "def5678", RanAt: time.Unix(2, 0).UTC(), Tests: tc.now}, tc.readErr
+
+			_, err = f.launcher(t).Launch(ctx, spec, fuID)
+			starts := 1
+			if tc.stale {
+				starts = 0
+			}
+			var held *orchestrator.LaunchHeld
+			if errors.Is(err, orchestrator.ErrStaleTask) != tc.stale || (err == nil) == tc.stale || tc.stale && !errors.As(err, &held) || len(f.run.Executions()) != starts {
+				t.Fatalf("err = %v, %d executions", err, len(f.run.Executions()))
+			}
+			if string(rawTask(t, f.launcherFixture, fuID)) != string(before) {
+				t.Error("the stored task was rewritten")
+			}
+		})
+	}
+	if err := followUpAttemptErr(fmt.Errorf("run x: %w", orchestrator.ErrStaleTask)); errors.Is(err, orchestrator.ErrFollowUpBusy) {
+		t.Errorf("a stale follow-up ends after 24h: %v", err)
+	}
+}
+
+// The daemon's whole turn: one attempt, a new run, the list as CI has it now.
+func TestKnownFailuresDaemonReplacesAStaleTask(t *testing.T) {
+	pf := daemonKnownFailures(t)
+	tests := []string{"a"}
+	daemonCIRead(t, &tests)
+	ctx := context.Background()
+	f := &daemonFixture{launcherFixture: pf.launcherFixture, ctx: ctx, cancel: func() {}}
+	d, _ := f.daemon(t, "")
+	tick := f.tickFor(t, d)
+	now := f.serverNow(t)
+	w := approvedItem("wi-1", now.Add(-time.Hour))
+	stored, err := f.launcher(t).PrepareTask(ctx, orchestrator.SpecOf(w), fuID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Phase, w.RunID, w.Attempts = orchestrator.PhaseRunning, fuID, 1
+	f.putState(t, orchestrator.State{
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
+		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{w},
+		Intents: []orchestrator.Intent{{ID: "wi-1:1", RunID: fuID, SpecDigest: specDigest(w), ApprovalAt: w.Approved.At, At: now.Add(-time.Hour),
+			Kind: orchestrator.IntentRun, Base: stored.Base, TaskDigest: stored.Digest}},
+	})
+	tests = []string{"b"}
+	if _, err := tick.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	it := f.intent(t, "wi-1:1")
+	if it.RunID == fuID || string(it.TaskDigest) != task.Digest(rawTask(t, f.launcherFixture, it.RunID)) || len(f.run.Executions()) != 1 {
+		t.Fatalf("intent %+v, %d executions", it, len(f.run.Executions()))
+	}
+	if k := readSpec(t, f.cloudFixture, it.RunID).KnownFailures; k == nil || !slices.Equal(k.Tests, []string{"b"}) {
+		t.Errorf("known_failures = %+v", k)
+	}
+	if gone, err := f.runStore(t, fuID).CancelRequested(ctx); err != nil || !gone {
+		t.Errorf("the old run may still start: %v, %v", gone, err)
 	}
 }

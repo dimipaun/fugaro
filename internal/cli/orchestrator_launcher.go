@@ -1004,7 +1004,8 @@ func taskStored(ctx context.Context, s *runstore.Store, ts *task.Spec) (orchestr
 
 // startStored starts the stored task the attempt's intent names, as it stands:
 // building one anew could differ from it. A re-issue passes the gates again, over
-// a copy.
+// a copy, and answers ErrStaleTask when CI's failing tests are no longer the
+// stored ones: the run would excuse a test that was fixed since.
 func (l *orchestratorLauncher) startStored(ctx context.Context, spec orchestrator.Spec, runID string) error {
 	beside := (orchestrator.Intent{Kind: spec.Kind}).Judges() || spec.Kind == orchestrator.IntentRebase
 	if !spec.JustStored && !beside {
@@ -1049,6 +1050,10 @@ func (l *orchestratorLauncher) startStored(ctx context.Context, spec orchestrato
 		l.shareCI(o)
 		if err := knownFailuresGate(ctx, l.env, o, slug, &gate, l.stderr); err != nil {
 			return holdForCI(err)
+		}
+		if !o.ciUnread && !sameKnownFailures(ts.KnownFailures, gate.KnownFailures) {
+			return &orchestrator.LaunchHeld{By: "its stored task", CycleGoesOn: true,
+				Err: fmt.Errorf("run %s: %w: CI's failing tests changed", task.ShortRun(runID), orchestrator.ErrStaleTask)}
 		}
 	}
 	_, err = launchRun(ctx, l.env, slug, ts, time.Now())

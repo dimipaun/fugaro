@@ -2253,8 +2253,15 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				skipped = true
 				continue
 			}
+			start := func() (State, error) {
+				next, err := starter.Start(ctx, c.state, a, c.now)
+				if errors.Is(err, ErrStaleTask) {
+					return c.renew(ctx, starter, next, a, err)
+				}
+				return next, err
+			}
 			if err == nil {
-				next, err = starter.Start(ctx, c.state, a, c.now)
+				next, err = start()
 			}
 			if errors.Is(err, ErrItemClaimed) || errors.Is(err, ErrContextPin) {
 				ticket.Done(err)
@@ -2298,7 +2305,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 					return cerr
 				}
 				if moved {
-					next, err = starter.Start(ctx, c.state, a, c.now)
+					next, err = start()
 				}
 				if errors.Is(err, ErrTooLarge) {
 					ticket.Release()

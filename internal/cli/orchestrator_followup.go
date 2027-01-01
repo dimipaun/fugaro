@@ -120,7 +120,8 @@ func followUpAttemptErr(err error) error {
 	if errors.Is(err, errDifferentTask) {
 		err = staleRunID{err}
 	}
-	if err != nil && !errors.Is(err, orchestrator.ErrFollowUpRefused) {
+	// A stale task is the daemon's to replace, so its 24h limit does not end it.
+	if err != nil && !errors.Is(err, orchestrator.ErrFollowUpRefused) && !errors.Is(err, orchestrator.ErrStaleTask) {
 		return followUpBusy(err)
 	}
 	return err

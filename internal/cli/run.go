@@ -511,6 +511,8 @@ type runOptions struct {
 	ciReads map[string]ciRead
 	// ciLeft, when set, is the time those reads have left between them.
 	ciLeft *time.Duration
+	// ciUnread is whether knownFailuresGate could not read the list.
+	ciUnread bool
 }
 
 func newRunCmd() *cobra.Command {

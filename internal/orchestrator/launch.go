@@ -155,6 +155,11 @@ type LaunchChecker interface {
 	CheckLaunch(ctx context.Context, spec Spec) error
 }
 
+// ErrStaleTask is a re-issue refused because what its stored task took from CI
+// has changed. Nothing was started; the run ID gets no other task, so the attempt
+// needs a new one (renew).
+var ErrStaleTask = errors.New("its stored task is out of date")
+
 // StoredTask is the task a launcher stored for a run: its base branch, and the
 // digest of its exact bytes (task.Digest).
 type StoredTask struct {
@@ -777,6 +782,46 @@ func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (S
 		return d.abandon(ctx, s, a, now)
 	}
 	return s, fmt.Errorf("%w: %q is not an action this release carries out", ErrInvalid, safetext.OneLine(string(a.Kind)))
+}
+
+// renew gives an open attempt whose stored task is stale a new task under a new
+// run ID, in the same intent: it stays one attempt of the approval's. The start
+// that follows checks nothing again, so a list that always changes holds nothing.
+// An attempt that may have started keeps its task, and stale is answered.
+func (c *cycle) renew(ctx context.Context, d Starter, s State, a Action, stale error) (State, error) {
+	w, _, err := openAttempt(s, a.ItemID, a.IntentID, a.RunID)
+	if err != nil {
+		return s, err
+	}
+	if !c.neverStarted(ctx, w.ID, a.RunID) {
+		return s, stale
+	}
+	runID, err := d.Mint(c.now)
+	if err != nil {
+		return s, err
+	}
+	spec := attemptSpec(s, w, a.RunID)
+	spec.Base, spec.TaskDigest = "", ""
+	stored, err := d.prepare(ctx, s, spec, runID, a.IntentID)
+	if err != nil {
+		return d.unprepared(ctx, s, spec, a.IntentID, c.now, err)
+	}
+	// Last before the write: it keeps the old run from ever starting.
+	if stored.Digest == "" || !c.neverStarts(ctx, w, a.RunID) {
+		return s, stale
+	}
+	op := WorkItemOp{ID: w.ID, Intent: &IntentOp{ID: a.IntentID, RunID: &runID, Base: stored.Base, TaskDigest: stored.Digest}}
+	next, err := Apply(s, Patch{BaseRev: s.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: &op}}}, Actor{Class: Daemon, Now: c.now})
+	if err != nil {
+		return s, err
+	}
+	if err := d.Commit(ctx, next); err != nil {
+		return s, err
+	}
+	w, _ = next.Item(w.ID)
+	spec = attemptSpec(next, w, runID)
+	spec.JustStored = true
+	return d.launch(ctx, next, spec, runID, a.IntentID, c.now)
 }
 
 // pinsNothing reports whether spec lacks the pins the item's entries need. A
