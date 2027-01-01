@@ -188,8 +188,10 @@ cmd	project job-shape ls
 cmd	project job-shape rm
 cmd	project job-shape set
 cmd	project job-shape show
+cmd	project join
 cmd	project lease
 cmd	project lease break
+cmd	project leave
 cmd	project orchestrator
 cmd	project orchestrator off
 cmd	project orchestrator on
@@ -301,6 +303,7 @@ cmd	user add
 cmd	user grant
 cmd	user ls
 cmd	user offboard
+cmd	user onboarding-instructions
 cmd	user revoke
 cmd	user rm
 cmd	validate
@@ -352,6 +355,7 @@ flag	accounts add	bool		--claude
 flag	accounts add	bool		--shared
 flag	accounts add	bool	-h	--help
 flag	accounts add	value		--pool
+flag	accounts add	value		--project
 flag	accounts add	value		--type
 flag	accounts cascade	bool	-h	--help
 flag	accounts cascade	bool	-v	--verbose
@@ -1274,6 +1278,7 @@ flag	project job-shape rm	bool	-h	--help
 flag	project job-shape set	bool	-h	--help
 flag	project job-shape show	bool		--json
 flag	project job-shape show	bool	-h	--help
+flag	project join	bool	-h	--help
 flag	project lease	bool		--json
 flag	project lease	bool	-h	--help
 flag	project lease	bool	-v	--verbose
@@ -1286,6 +1291,7 @@ flag	project lease break	value		--config
 flag	project lease break	value		--gcp-project
 flag	project lease break	value		--project
 flag	project lease break	value		--region
+flag	project leave	bool	-h	--help
 flag	project orchestrator	bool	-h	--help
 flag	project orchestrator	bool	-v	--verbose
 flag	project orchestrator off	bool	-h	--help
@@ -2016,6 +2022,11 @@ flag	user offboard	value		--config
 flag	user offboard	value		--gcp-project
 flag	user offboard	value		--project
 flag	user offboard	value		--region
+flag	user onboarding-instructions	bool	-h	--help
+flag	user onboarding-instructions	value		--config
+flag	user onboarding-instructions	value		--gcp-project
+flag	user onboarding-instructions	value		--project
+flag	user onboarding-instructions	value		--region
 flag	user revoke	bool	-h	--help
 flag	user revoke	value		--config
 flag	user revoke	value		--gcp-project

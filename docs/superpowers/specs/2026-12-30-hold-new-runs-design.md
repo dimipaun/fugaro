@@ -15,7 +15,6 @@ An admin who upgrades a project, changes credentials, moves a repository or rebu
 
 ## Non-goals
 
-- `fugaro update` never sets or lifts a hold (the owner's choice, 2026-12-30).
 - No workspace scope, no list of people exempt from a hold, no scheduled start.
 - No better error for renamed `fugaro.yaml` keys: that is a separate change.
 
@@ -88,6 +87,20 @@ A long reason is cut to keep the line short; `budget show` has it whole.
 ## Where it shows
 
 `watch`, `runs ls`, `budget show`, `doctor` and the console show the hold, its scope, who, when, the reason and the end. JSON output gains a `hold` field; no existing field changes. `doctor` reports a held launch probe as a hold, not as a broken service.
+
+## The hold `fugaro update` sets
+
+The owner's choice of 2026-12-31, which replaces "`fugaro update` never sets or lifts a hold".
+
+- **Set** on the project, after the count of runs in flight and before the first stage. `--plan-only` and `--print-vars` set none. Reason `fugaro update`, end one hour later, so a killed update cannot block a team for longer.
+- **Lifted** when the stages end: done, failed or interrupted. Only the hold this update wrote is lifted; one that replaced it stays.
+- **A project hold already in force is left alone** and not lifted. The one exception is a hold whose reason is `fugaro update`: the update lease lets one update run at a time, so it is a dead update's, and this update takes it over.
+- **It never fails or delays the update.** A hold that cannot be written or lifted is one warning line.
+- A resume that falls due meanwhile waits for the lift. Runs in progress never read it.
+
+Approaches: around every stage (chosen); around the policy and service stages only, which lets a launch meet a half-applied Terraform or image change; no automatic hold, which leaves the step to a person.
+
+Limits: an update longer than an hour outlives its hold. The first update to a release with holds is held for its own CLIs only. A release that needs `fugaro.yaml` edits still needs a person's own hold, because this one ends with the stages.
 
 `fugaro update` prints one suggestion when it leaves repositories to change and no hold is in force, and one reminder with the lift command when a hold is in force and none is left.
 

@@ -57,7 +57,9 @@
 //      the repository the endpoint points at is held equal to `site.yaml`'s own — the page says
 //      "this repository's public release list", and a tool checking somebody else's releases
 //      would make that sentence false (`updateCheckFailures`).
-//   5. **The project operates no host the software talks to, the licence service excepted.**
+//   5. **The project operates no host the software talks to, the licence service and the
+//      computer sign-in excepted.** The sign-in's two hosts, and the files that may name each,
+//      are `SIGN_IN_HOSTS`: a file there may name its own host and no other of ours.
 //      Every production source under `cmd/`, `internal/`, `console/src/`, `mobile/src/`,
 //      `shared/` and — since S7.3, the task that restated the sentence — `ee/` is scanned for
 //      the site's canonical host: the hosts this project operates are the site's and the licence
@@ -67,11 +69,11 @@
 //      Tests are not scanned — a Go test that spells the host in a fixture is testing a rule
 //      rather than reaching anywhere — and the files in the tree that name it today are recorded
 //      below, one by one, so that every exception is written down rather than inferred: the Go
-//      test, and the five files that hold a link a reader may follow — the console's
+//      test, and the four files that hold a link a reader may follow — the console's
 //      `onboarding.ts`, which holds the project's own link, and `window.ts`, which carries only
 //      the host in `ALLOWED_EXTERNAL_HOSTS` so that link may open, and the phone app's
-//      `mobile/src/telemetry/notice.js`, which holds the privacy page's URL, and the mobile
-//      contract and the app's `mobile/src/pairing/link.js`, which hold the address invitation
+//      `mobile/src/telemetry/notice.js`, which holds the privacy page's URL, and the
+//      app's `mobile/src/pairing/link.js`, which holds the address invitation
 //      links open — none of them a
 //      service the software reports to (the note below `HOST_NAMING_LINKS` gives each reason and
 //      the ruling, and the case that plants another file proves the rule still holds for every
@@ -642,10 +644,11 @@ export function mobileFailures({ page, secretSource, accountSource, storageSourc
 }
 
 /**
- * What the page says of the two other parties the app reaches, each held to the thing in the app
- * that makes it owed: the scanner package, and the identity service's address.
+ * What the page says of the other parties the app and the CLI reach, each held to the thing in the
+ * tree that makes it owed: the scanner package, the identity service's address, and the page
+ * `fugaro login` opens.
  */
-export const REACHED_BY_PHONE = Object.freeze([
+export const REACHED_PARTIES = Object.freeze([
   {
     section: 'The phone app',
     owedBy: ({ packageJSON }) => dependencyNames(packageJSON).includes('expo-camera'),
@@ -658,12 +661,18 @@ export const REACHED_BY_PHONE = Object.freeze([
     because: 'mobile/src/identity/config.js names a service the Fugaro project runs',
     says: ['the Fugaro project runs', 'email address', 'a hash of the password', 'an account identifier', 'encrypted list of the projects you paired', 'user agent and IP address', 'in the United States', 'within 180 days', 'which a browser does not send'],
   },
+  {
+    section: 'Signing in on a computer',
+    owedBy: ({ loginSource }) => loginSource.includes('InviteLinkBase + "computer/"'),
+    because: 'internal/cli/login.go opens the sign-in page the Fugaro project runs',
+    says: ['at join.fugaro.dev', 'for a few months', 'nothing until you press Sign in with Google', 'email address and identifier', 'name and picture', 'the address of the project', 'two-minute proof', 'keeps no copy', 'hold your IP address', "your computer's name", 'The console starts no sign-in'],
+  },
 ])
 
-/** Every part of `REACHED_BY_PHONE` the page leaves out, or []. */
-export function reachedByPhoneFailures({ page, packageJSON, identitySource }) {
+/** Every part of `REACHED_PARTIES` the page leaves out, or []. */
+export function reachedPartyFailures({ page, packageJSON, identitySource, loginSource }) {
   const main = mainOf(page)
-  return REACHED_BY_PHONE.filter((one) => one.owedBy({ packageJSON, identitySource })).flatMap((one) => {
+  return REACHED_PARTIES.filter((one) => one.owedBy({ packageJSON, identitySource, loginSource })).flatMap((one) => {
     const text = sectionTextOf(main, one.section) ?? ''
     return one.says.filter((words) => !text.includes(words)).map(
       (words) => `the privacy page's ${JSON.stringify(one.section)} section does not say ${JSON.stringify(words)}: ${one.because}`,
@@ -760,8 +769,8 @@ export function updateCheckFailures({ page, updatecheckSource, updatewarnSource,
 // mistaken for it. The production files that name it are `HOST_NAMING_LINKS`, below.
 export const HOST_NAMING_TEST = 'internal/cli/docs_website_boundary_test.go'
 
-// The five production files in the tree that name the site's canonical host and are NOT a
-// finding, and the reason the rule above does not reach them. All five name the site's canonical
+// The four production files in the tree that name the site's canonical host and are NOT a
+// finding, and the reason the rule above does not reach them. All four name the site's canonical
 // host, the one `site.yaml`'s `canonical_url` states and the owner ruled canonical on 2026-10-17
 // (`docs/website/implementation-plan.md` Task W2.2, D92), as a link a reader may follow:
 //
@@ -774,24 +783,20 @@ export const HOST_NAMING_TEST = 'internal/cli/docs_website_boundary_test.go'
 //     `shared/url`'s validator before anything may open it (D124). The host list that validator
 //     consults ships empty until the owner answers D124, so the app draws the URL **as text** and
 //     opens nothing at all today;
-//   - the mobile contract's invitation link (`internal/mobilesession/contract.go`, the owner's
-//     ruling of 2026-12-28): `InviteLinkBase` is the page an invited person opens in their own
-//     browser. The CLI prints the link and requests nothing, and the invitation is after the `#`,
-//     which a browser never sends;
-//   - the app's reader of that link (`mobile/src/pairing/link.js`): it compares a link the person
+//   - the app's reader of an invitation link (`mobile/src/pairing/link.js`): it compares a link the person
 //     opened with the one address, and requests nothing. It also holds the address of the page a
 //     person deletes their account on, which the accounts screen draws as text.
 //
 // This rule exists for the page's sentence "They talk to your own Google Cloud project, ... and to
 // nothing the Fugaro project operates. Nothing is reported anywhere": a source that names the
-// host has found a service to *report to*. None of these five reports anywhere, and none makes a
+// host has found a service to *report to*. None of these four reports anywhere, and none makes a
 // request: what the reader loads after one of these links is the project's own website, which the
 // page's part one describes rather than a host the software reaches. The sentence's subject is the
 // software's own traffic, and a link the reader chooses to follow is not that; a console that could
 // not link to its own site would be a page the onboarding ruling could not be written about, and an
 // app whose statement could not carry the page it is quoting would be quoting nothing.
 //
-// They are named one by one, with their full paths, so the exemption is exactly these five files
+// They are named one by one, with their full paths, so the exemption is exactly these four files
 // and nothing else: the rule stays in force for every other source, and the case below plants
 // another file under the console's own directory and watches it refused. What is exempt is the
 // link and not the file: the scan cannot see the host inside an allow-listed file, so the gate also
@@ -800,10 +805,24 @@ export const HOST_NAMING_TEST = 'internal/cli/docs_website_boundary_test.go'
 export const HOST_NAMING_LINKS = Object.freeze([
   'console/src/main/onboarding.ts',
   'console/src/main/window.ts',
-  'internal/mobilesession/contract.go',
   'mobile/src/pairing/link.js',
   'mobile/src/telemetry/notice.js',
 ])
+
+/** Where the identity service answers, as `internal/assertion/pinned.go` pins it. */
+export const IDENTITY_HOST = 'fugaro-identity-nbpo4min6a-ul.a.run.app'
+
+/** The files that name a host `fugaro login` or an invitation uses, and the one host each may
+ * name. Unlike `HOST_NAMING_LINKS` these are still scanned: any other host of ours in them is
+ * refused. */
+export const SIGN_IN_HOSTS = Object.freeze({
+  // The address the browser opens, and the contract's recorded example of it.
+  'internal/mobilesession/contract.go': 'join.fugaro.dev',
+  'internal/computersession/testdata/page.json': 'join.fugaro.dev',
+  // The keys a project checks the service's proofs with, and the app's own sign-in.
+  'internal/assertion/pinned.go': IDENTITY_HOST,
+  'mobile/src/identity/config.js': IDENTITY_HOST,
+})
 
 /** The design the console's reporting sentence comes from. `website/test/console.mjs` holds the
  * downloads page's property to the same section, so the two pages state one fact between them
@@ -1041,16 +1060,20 @@ export function allowListedReachFailures(files) {
   return out
 }
 
-/** Every production source that names `host`, or []. */
+/** Every production source that names `host` or `IDENTITY_HOST`, or []. */
 export function reachFailures(files, host) {
   // A host ends where a name does: the app's secure-store key prefix only begins with the same
   // letters as the host, so a bare substring match refused it.
-  const named = new RegExp(`${host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9-])`)
+  const named = new RegExp(`(?:${escaped(host)}|${escaped(IDENTITY_HOST)})(?![A-Za-z0-9-])`)
+  const beyondItsOwn = ({ rel, text }) => {
+    const own = Object.hasOwn(SIGN_IN_HOSTS, rel) && SIGN_IN_HOSTS[rel]
+    return own ? text.replace(new RegExp(`(?<![\\w.-])${escaped(own)}(?![\\w-]|\\.\\w)`, 'g'), '') : text
+  }
   return files
-    .filter((file) => named.test(file.text))
+    .filter((file) => named.test(beyondItsOwn(file)))
     .map(
       (file) =>
-        `${file.rel} names ${host}: that is a host this project operates, and the privacy page states that the CLI and the console talk "to nothing the Fugaro project operates" except the licence service — a source that names it is a source that has found a service to reach, and either the sentence moves with it or the source is one of the two kinds recorded above (a service's own code, or the licence client the sentence names)`,
+        `${file.rel} names ${host} or ${IDENTITY_HOST}: that is a host this project operates, and the privacy page states that the CLI and the console talk "to nothing the Fugaro project operates" except the licence service and the computer sign-in — a source that names it is a source that has found a service to reach, and either the sentence moves with it or the source is one of the kinds recorded above (a service's own code, the licence client, or a sign-in file naming its own host)`,
     )
 }
 
@@ -1447,14 +1470,19 @@ test("the phone's credentials, and where they live, are D111's two and the page'
   assert.deepEqual(failures, [], failures.join('\n'))
 })
 
-test('the page accounts for the scanner and for the identity service the phone reaches', () => {
+test('the page accounts for the scanner, the identity service and the computer sign-in', () => {
   const page = privacyPage().html
   const packageJSON = repoFile('mobile/package.json')
   const identitySource = repoFile('mobile/src/identity/config.js')
-  assert.deepEqual(reachedByPhoneFailures({ page, packageJSON, identitySource }), [])
-  assert.equal(reachedByPhoneFailures({ page: page.replaceAll('Google ML Kit', 'a library'), packageJSON, identitySource }).length, 1)
+  const loginSource = repoFile('internal/cli/login.go')
+  const sources = { packageJSON, identitySource, loginSource }
+  assert.ok(REACHED_PARTIES.every((one) => one.owedBy(sources)), 'a source no longer carries what makes one of these sections owed, so the page is held to nothing there')
+  assert.deepEqual(reachedPartyFailures({ page, ...sources }), [])
+  assert.equal(reachedPartyFailures({ page: page.replaceAll('Google ML Kit', 'a library'), ...sources }).length, 1)
+  const noLogin = page.replace('Signing in on a computer</h3>', 'Something else</h3>')
+  assert.equal(reachedPartyFailures({ page: noLogin, ...sources }).length, REACHED_PARTIES[2].says.length)
   const noCard = page.replace("The phone app's sign-in</h3>", 'Something else</h3>').replace('The phone app&#39;s sign-in</h3>', 'Something else</h3>')
-  assert.equal(reachedByPhoneFailures({ page: noCard, packageJSON, identitySource }).length, REACHED_BY_PHONE[1].says.length)
+  assert.equal(reachedPartyFailures({ page: noCard, ...sources }).length, REACHED_PARTIES[1].says.length)
 })
 
 test('the update check the page describes is the one internal/updatecheck and internal/cli implement', () => {
@@ -1529,9 +1557,13 @@ test('no production source names the host this project operates', () => {
   }
   assert.match(
     privacyPage().html,
-    /nothing the Fugaro project operates except the licence service/,
-    `the privacy page no longer says "nothing the Fugaro project operates except the licence service": ${REACHED_SOURCES.join(', ')} reaches ${FACTS.canonicalHost} (the licence service, ee/register/licence.go's licenceServerURL), so a page claiming the software reaches nothing of the project's is a page the tree contradicts`,
+    /nothing the Fugaro project operates except the licence service and the computer sign-in/,
+    `the privacy page no longer says "nothing the Fugaro project operates except the licence service and the computer sign-in": ${REACHED_SOURCES.join(', ')} reaches ${FACTS.canonicalHost} (the licence service, ee/register/licence.go's licenceServerURL), so a page claiming the software reaches nothing of the project's is a page the tree contradicts`,
   )
+  // Each sign-in file is read by the scan and still names its host, or its entry hides nothing.
+  for (const [rel, own] of Object.entries(SIGN_IN_HOSTS)) {
+    assert.ok(files.some((file) => file.rel === rel && file.text.includes(own)), `${rel} is gone, is not scanned or no longer names ${own}: delete it from SIGN_IN_HOSTS`)
+  }
   // The exemption is the file's own link and not a licence to reach: the scan cannot see the
   // host inside an allow-listed file, so a request grown there would be invisible to the rule
   // this file exists for. All five are read for the ways a source reaches a service.
@@ -1969,6 +2001,20 @@ test('the recorded exceptions are exactly those files, and one beside them that 
       [],
       `a source under ${prefix} other than the recorded exceptions names ${host}: the allow-list is those files, and nothing about the directories they sit in`,
     )
+  }
+})
+
+test('a sign-in file may name its own host, and no other file or host passes', () => {
+  const host = FACTS.canonicalHost
+  const refused = (rel, text) => reachFailures([{ rel, text }], host).length
+  for (const [rel, own] of Object.entries(SIGN_IN_HOSTS)) {
+    const other = own === IDENTITY_HOST ? `join.${host}` : IDENTITY_HOST
+    assert.equal(refused(rel, `"https://${own}/"`), 0, `${rel} may name ${own}`)
+    // The real file, with one more address of ours planted in it.
+    for (const planted of [other, host, `api.${host}`, `x.${own}`]) {
+      assert.equal(refused(rel, `${repoFile(rel)}\n"https://${planted}/"`), 1, `${rel} naming ${planted} was not refused`)
+    }
+    assert.equal(refused('internal/cli/login.go', `"https://${own}/"`), 1, `another file naming ${own} was not refused`)
   }
 })
 

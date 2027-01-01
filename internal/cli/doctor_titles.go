@@ -70,8 +70,14 @@ var doctorShorts = map[string]doctorShort{
 	"policy-rules-skew": {"the deployed budget rules are older than the generation this Fugaro deploys.", ""},
 	"policy-vs-jobs":    {"the jobs run an image older than this Fugaro, so they do not read a published policy.", ""},
 	holdCheckID:         {"new runs are on hold.", ""},
+<<<<<<< eb06d414ea
 	"installation":      {"no Fugaro installation is configured.", "run `fugaro login` with the link an admin sent you (a new project: fugaro setup)"},
 	doctorSignInID:      {"whether this computer is signed in to the project.", ""},
+||||||| b37e84d50f
+	"installation":      {"no Fugaro installation is configured.", "run `fugaro setup`"},
+=======
+	"installation":      {"no Fugaro installation is configured; join one with `fugaro project join`.", "run `fugaro setup`"},
+>>>>>>> 5a9cae4bb141e6c5ca42289bcd869a3902f49c05
 	"fugaro-yaml":       {"this checkout's fugaro.yaml is not valid.", "run `fugaro validate`"},
 	"gcp-project-line":  {"this checkout's fugaro.yaml has no gcp_project: line, so a run cannot tell its project.", ""},
 	// The node is newer than this binary: the release that understands it is not
@@ -236,6 +242,7 @@ var doctorShorts = map[string]doctorShort{
 	"policy-published":               {"no project policy is published, or it could not be read.", "run `fugaro project policy publish`"},
 	"pools-legacy-open":              {"a pool with no owner is served to everyone the roster admits.", ""},
 	"project-layer":                  {"which project layer applies to this checkout, or that it could not be read.", ""},
+	"project-layer-copy":             {"this machine's project config has no entry for the repository.", ""},
 	"project-layer-drift":            {"the last run ran without the project layer.", ""},
 	"provider-price-catalog":         {"the provider price catalog is old or unreadable.", ""},
 	"provider-zdr-unverified":        {"require_zdr prices provider models at ZDR-eligible endpoints; the account setting is unread.", ""},

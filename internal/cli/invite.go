@@ -331,7 +331,7 @@ func runInvite(cmd *cobra.Command, o *inviteOptions, typed string) error {
 		if o.asJSON {
 			notes = cmd.ErrOrStderr()
 		}
-		if err := userPairWrite(ctx, notes, lc, db, "user:"+email, want, accesslib.Scope{Kind: accesslib.ScopeProject}, true); err != nil {
+		if err := userPairWrite(ctx, notes, lc, db, "user:"+email, want, accesslib.Scope{Kind: accesslib.ScopeProject}, true, selectionArg(cmd, o.cloudOptions)); err != nil {
 			return err
 		}
 		added = !known
@@ -545,7 +545,7 @@ func runInviteCancel(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	if err := installationMemberRefusal(ctx, lc, "removed", installationMemberDoor("revoke")); err != nil {
 		return inviteStays(email, accesslib.RoleNone, err)
 	}
-	if err := userPairWrite(ctx, out, lc, db, "user:"+email, role, accesslib.Scope{Kind: accesslib.ScopeProject}, false); err != nil {
+	if err := userPairWrite(ctx, out, lc, db, "user:"+email, role, accesslib.Scope{Kind: accesslib.ScopeProject}, false, ""); err != nil {
 		remove := inviteRemove(email, role)
 		if strings.HasSuffix(err.Error(), userMobileRevokeAgain) {
 			// They are off the roster, so a revoke would find nothing to take away.

@@ -54,7 +54,8 @@ that finished long ago and has aged out of that archive is filed again by a much
 later update, queued and unapproved like the first.
 
 It is also how a second machine, yours or a teammate's, gets its local config:
-on a machine with no config for the installation, fugaro update --gcp-project
+for a project joined there it needs no flag. Otherwise, on a machine with no
+config for the installation, fugaro update --gcp-project
 <id> --region <region> takes the project's name from the installation (at a
 terminal; a run that cannot ask also passes --name <its name>), writes
 the local config from the installation's outputs (its launchers, operators and
@@ -64,9 +65,11 @@ is the ordinary re-converge.
 
 For a caller who is not an admin and cannot write the Terraform state bucket,
 update changes this machine only: the plugin, and the orchestrator daemon's login
-unit if one is installed (none is added). It prints one line saying the project
-was not updated and makes no cloud write. Rewriting a unit that served one
-project also writes orchestrator_daemon: true into that project's local config.
+unit. The unit is added only for an operator who joined the project (fugaro
+project join); otherwise an installed one is re-rendered. It prints one line
+saying the project was not updated and makes no cloud write. Rewriting a unit
+that served one project also writes orchestrator_daemon: true into that
+project's local config.
 This applies with no flags beyond --project, --config, --json and --verbose, and
 needs no local config. If the role cannot be read, update runs as usual.
 
@@ -202,8 +205,16 @@ func runUpdateMachineOnly(r *initRun) (done bool, err error) {
 	if err != nil || lc == nil {
 		return o.onSession != nil, err
 	}
-	// The door's fence reads a local config only.
+	joined := false
 	if sel.From == "shared config" {
+		names, _, err := localcfg.ReadJoined(os.Getenv)
+		if err != nil {
+			return true, userErr("%w", err)
+		}
+		joined = names[lc.Name] == lc.GCPProject
+	}
+	// The door's fence reads a local config or a joined project's.
+	if sel.From == "shared config" && !joined {
 		if err := refuseBelowStampOf(cmd, lc); err != nil {
 			return true, err
 		}
@@ -232,13 +243,21 @@ func runUpdateMachineOnly(r *initRun) (done bool, err error) {
 		return true, err
 	}
 
-	e := &initEngine{r: r, lc: lc}
-	pluginErr := updatePlugin(ctx, e)
-	unitErr := rerenderInstalledUnit(ctx, e, sel.Path)
-	if err := errors.Join(pluginErr, unitErr); err != nil {
+	// A joined project is in the daemon's list, and one known only from a
+	// checkout is not.
+	installUnit := joined && who.runsAQueue()
+	if err := setUpThisMachine(ctx, &initEngine{r: r, lc: lc}, sel.Path, installUnit); err != nil {
 		return true, userErr("%v", err)
 	}
 	return true, r.printResult()
+}
+
+// setUpThisMachine is the machine's half of an update, which `project join`
+// runs too: the plugin, and the login unit, installed where there is none only
+// with installUnit. Both are tried. config is the local config's path, "" for
+// the shared one.
+func setUpThisMachine(ctx context.Context, e *initEngine, config string, installUnit bool) error {
+	return errors.Join(updatePlugin(ctx, e), rerenderInstalledUnit(ctx, e, config, installUnit))
 }
 
 func updatePlugin(ctx context.Context, e *initEngine) error {
@@ -263,9 +282,8 @@ func updatePlugin(ctx context.Context, e *initEngine) error {
 }
 
 // rerenderInstalledUnit re-renders the login unit a machine already has (D5306);
-// a machine without one stays without. config is the local config's path, "" for
-// the shared one.
-func rerenderInstalledUnit(ctx context.Context, e *initEngine, config string) error {
+// a machine without one stays without, unless install says to add it.
+func rerenderInstalledUnit(ctx context.Context, e *initEngine, config string, install bool) error {
 	u, err := orchestratorUnit()
 	var unsupported *service.UnsupportedError
 	if errors.As(err, &unsupported) {
@@ -278,12 +296,18 @@ func rerenderInstalledUnit(ctx context.Context, e *initEngine, config string) er
 	if err != nil {
 		return fmt.Errorf("unit: %w", err)
 	}
-	if !installed || was == u.Text {
+	if !installed && !install {
+		return nil
+	}
+	if installed && was == u.Text {
+		if install {
+			return loadCurrentUnit(ctx, e, u)
+		}
 		return nil
 	}
 	// A one-project unit becomes `run --all`, which serves only opted-in
 	// configs (D5309). No other rewrite touches the config.
-	old := !unitServesEveryProject(was)
+	old := installed && !unitServesEveryProject(was)
 	var served string
 	if old {
 		e.path = config
@@ -331,6 +355,30 @@ func rerenderInstalledUnit(ctx context.Context, e *initEngine, config string) er
 		return fmt.Errorf("unit: %w", err)
 	}
 	printStep(e.r.w, stepResult{name: "unit", state: stepDone, reason: out.Detail})
+	return nil
+}
+
+// loadCurrentUnit loads a unit whose file is this release's and which the login
+// service does not have: an earlier run wrote the file and the load failed.
+func loadCurrentUnit(ctx context.Context, e *initEngine, u service.Unit) error {
+	if !initflow.PersonAtTheTerminal(e.r.conditions()) {
+		return nil
+	}
+	m, err := orchestratorService()
+	if err != nil {
+		return fmt.Errorf("unit: %w", err)
+	}
+	if status, err := m.Status(ctx, u); err != nil || status.Loaded {
+		return nil // unread is not unloaded
+	}
+	if why := unitAbsentDetail(ctx); why != "" {
+		printStep(e.r.w, stepResult{name: "unit", state: stepState(initflow.Skipped), reason: why})
+		return nil
+	}
+	if err := installUnit(ctx, m, u, ""); err != nil {
+		return fmt.Errorf("unit: %w", err)
+	}
+	printStep(e.r.w, stepResult{name: "unit", state: stepDone, reason: "loaded " + safetext.Field(u.Path)})
 	return nil
 }
 

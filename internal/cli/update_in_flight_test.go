@@ -208,6 +208,9 @@ func updateLeavesARunInFlightRunning(t *testing.T, oldLayout bool) {
 	// PR6), and the count's own sentence is untouched by that: the paused figure
 	// is one of the lines under it.
 	line := inFlightLine(t, out)
+	if h, _ := r.db.Value(budget.PathHoldGlobal).(map[string]any); h == nil || h["on"] == true {
+		t.Errorf("the hold on new runs after the update is %v, want one set and lifted", h)
+	}
 	if !strings.Contains(line, "2 runs in flight: update waits for none and changes nothing they hold") {
 		t.Errorf("the update's note does not count the running run and the paused one in its own sentence: %q", line)
 	}

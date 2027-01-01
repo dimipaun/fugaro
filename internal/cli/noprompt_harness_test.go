@@ -491,6 +491,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro invite cancel":         {args: []string{"someone@example.com"}},
 	"fugaro pair revoke":           {args: []string{"--uid", "uid-1"}},
 	"fugaro project issue-sync on": {args: []string{"acme/app"}},
+	"fugaro project join":          {args: []string{"nope"}},
+	"fugaro project leave":         {args: []string{"nope"}},
 	"fugaro project job-shape add": {args: []string{"standard", "--cpu", "2", "--memory", "4Gi"}},
 	"fugaro project job-shape rm":  {args: []string{"standard"}},
 	// The world's config defines no profiles, so this fixture stops at the
@@ -620,6 +622,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro workspace user grant":        {args: []string{"someone@example.com", "acme", "viewer"}},
 	"fugaro workspace user revoke":       {args: []string{"someone@example.com", "acme", "viewer"}},
 	"fugaro workspace user rm":           {args: []string{"someone@example.com", "--workspace", "ws"}},
+
+	"fugaro user onboarding-instructions": {args: []string{"someone@example.com"}},
 }
 
 // closedStdinNoFixture is the other half of the classification, and the reason

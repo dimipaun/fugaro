@@ -20,6 +20,11 @@ window of days. A run in flight when the update runs keeps its records, its
 ledger and its counters, and the daemon adopts it: an adopted run is folded and
 counted like any other (D2702).
 
+A teammate needs no local config: `fugaro project join <gcp-project>` installs
+the unit for an operator or an admin, and the daemon serves every joined project
+with no `orchestrator_daemon` key. A local config of the same project wins, key
+included.
+
 Every machine runs the update, and one of them holds the project's daemon lease
 and drives the runs while the others stand by and take it over when it is free.
 `fugaro orchestrator status` says what this machine has: whether that login unit

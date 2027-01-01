@@ -74,7 +74,7 @@ var mcpPlainCitationRE = regexp.MustCompile("[A-Za-z0-9_][A-Za-z0-9_./-]*\\.(?:g
 var mcpAnyCitationRE = regexp.MustCompile("`?([A-Za-z0-9_][A-Za-z0-9_./-]*\\.(?:go|md|json|ts|tf|tmpl|yaml|yml)):(\\d+(?:-\\d+)?)`?")
 
 // mcpShortCitationRE finds the shortened reference: a line with no path beside
-// it, backticked. `internal/budget/rules/rules.go:552`, read at `:573` is one
+// it, backticked. `internal/budget/rules/rules.go:555`, read at `:625` is one
 // citation written in two halves, and the second half is a number that moved
 // with the first one's file.
 var mcpShortCitationRE = regexp.MustCompile("`:(\\d+(?:-\\d+)?)`")
@@ -101,26 +101,26 @@ type mcpRulesCitation struct {
 // without an entry fails, and an entry no citation is left for fails too.
 //
 // None of these carries the shape csrCitationRE knows. A range
-// (`rules.go:505-506`) ends in a number the pattern does not accept, and the
-// shortened half of a citation (`:573`) carries no path at all -- and
+// (`rules.go:508-509`) ends in a number the pattern does not accept, and the
+// shortened half of a citation (`:625`) carries no path at all -- and
 // csrCensusRE, which is the floor the older check is measured against, misses
 // both for the same reason. So these citations resolved to nothing and were
-// checked by nothing while their numbers moved: `rules.go:517` had been
+// checked by nothing while their numbers moved: `rules.go:520` had been
 // `userClaim`, and the twelve lines the workspaces work merged into
 // Generate() made it a comment. The anchors are what makes the number and the
 // claim the same fact again.
 var mcpRulesCitations = []mcpRulesCitation{
-	{mcpSpec, "the `mu` claim binds nothing against a minter, which is §8's residual risk in the rules' own words", "505-506", "binds nothing"},
-	{mcpSpec, "`USER` is what `coordinator/` still grants and `mcpauth` deliberately does not", "529", "const userClaim"},
-	{mcpSpec, "the residual risk's own words again, quoted in §8", "505-506", "binds nothing"},
-	{mcpReconciled, "`USER` defined as a signed-in, device-allow-listed person", "529", "const userClaim"},
-	{mcpReconciled, "the `mu` claim binds nothing against a minter", "505-506", "binds nothing"},
-	{mcpReconciled, "the pairing session's own claim is `PAIRING`", "552", "const pairingClaim"},
-	{mcpReconciled, "the `PAIRING` case that reads it", "573", `case "PAIRING":`},
-	{mcpReconciled, "the device allowlist `PathDevices`", "470", "const PathDevices"},
-	{mcpReconciled, "the `USER` claim that requires the allowlist", "529", "const userClaim"},
-	{mcpReconciled, "whoever can sign for the project chooses the uid and every claim in it", "494-499", "chooses both the uid"},
-	{mcpPlan, "the claim M7's coordinator subtree is fenced by", "529", "const userClaim"},
+	{mcpSpec, "the `mu` claim binds nothing against a minter, which is §8's residual risk in the rules' own words", "508-509", "binds nothing"},
+	{mcpSpec, "`USER` is what `coordinator/` still grants and `mcpauth` deliberately does not", "532", "const userClaim"},
+	{mcpSpec, "the residual risk's own words again, quoted in §8", "508-509", "binds nothing"},
+	{mcpReconciled, "`USER` defined as a signed-in, device-allow-listed person", "532", "const userClaim"},
+	{mcpReconciled, "the `mu` claim binds nothing against a minter", "508-509", "binds nothing"},
+	{mcpReconciled, "the pairing session's own claim is `PAIRING`", "555", "const pairingClaim"},
+	{mcpReconciled, "the `PAIRING` case that reads it", "625", `case "PAIRING":`},
+	{mcpReconciled, "the device allowlist `PathDevices`", "473", "const PathDevices"},
+	{mcpReconciled, "the `USER` claim that requires the allowlist", "532", "const userClaim"},
+	{mcpReconciled, "whoever can sign for the project chooses the uid and every claim in it", "497-502", "chooses both the uid"},
+	{mcpPlan, "the claim M7's coordinator subtree is fenced by", "532", "const userClaim"},
 	{mcpPlan, "`config/admin` is readable by no client token, the fact the exposure argument rests on", "57-59", "config/admin by nobody with a"},
 }
 
@@ -789,7 +789,7 @@ func mcpCitedRange(t *testing.T, c mcpRulesCitation) (int, int) {
 // the shortened `:line` that continues the last path named before it -- which
 // is how the folder writes a second citation of one file, and how a reader
 // takes it. A shortened reference is attributed to the file named nearest above
-// it, so a `:573` after a `rules.json.tmpl:10-13` belongs to the template and
+// it, so a `:625` after a `rules.json.tmpl:10-13` belongs to the template and
 // not to the rules.
 func mcpRulesCitationsIn(text string) []string {
 	var out []string

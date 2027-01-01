@@ -1509,26 +1509,10 @@ func servingCredentialsRelease(ctx context.Context, lc *localcfg.Config) (rel, i
 // any of the installation's services (the intake's own image is read through
 // it too). Its deployed and why answers are that function's.
 func servingImages(ctx context.Context, lc *localcfg.Config, service string) (images []string, deployed bool, why string) {
-	opts, err := gcp.RetryReads(ctx, lc.Endpoints.NoAuth, doctorAPIOpts(lc, "")...)
-	if err != nil {
-		return nil, false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
+	svc, s, revs, deployed, why := servingService(ctx, lc, service)
+	if why != "" || !deployed {
+		return nil, deployed, why
 	}
-	svc, err := runapi.NewService(ctx, append(opts, option.WithEndpoint(lc.Endpoints.Run))...)
-	if err != nil {
-		return nil, false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
-	}
-	name := fmt.Sprintf("projects/%s/locations/%s/services/%s", lc.GCPProject, lc.Region, service)
-	s, err := svc.Projects.Locations.Services.Get(name).Context(ctx).Do()
-	if err != nil {
-		var ge *googleapi.Error
-		if errors.As(err, &ge) && ge.Code == http.StatusNotFound {
-			// No service deployed: the installation's own pin is judged
-			// instead, and "no service" is not "unknown".
-			return nil, false, ""
-		}
-		return nil, false, "the read of the service that serves this bundle failed (" + oneLineCLI(err.Error()) + ")"
-	}
-	revs := servingRevisions(s)
 	if len(revs) == 0 {
 		return nil, true, "the service reports no revision serving traffic, so the release that reads the bundle cannot be shown"
 	}
@@ -1543,6 +1527,31 @@ func servingImages(ctx context.Context, lc *localcfg.Config, service string) (im
 		images = append(images, taggedAsTemplate(r.Containers[0].Image, s))
 	}
 	return images, true, ""
+}
+
+// servingService is the named service and every revision of it that serves traffic.
+// Its deployed and why answers are servingCredentialsRelease's.
+func servingService(ctx context.Context, lc *localcfg.Config, service string) (svc *runapi.Service, s *runapi.GoogleCloudRunV2Service, revs []string, deployed bool, why string) {
+	opts, err := gcp.RetryReads(ctx, lc.Endpoints.NoAuth, doctorAPIOpts(lc, "")...)
+	if err != nil {
+		return nil, nil, nil, false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
+	}
+	svc, err = runapi.NewService(ctx, append(opts, option.WithEndpoint(lc.Endpoints.Run))...)
+	if err != nil {
+		return nil, nil, nil, false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
+	}
+	name := fmt.Sprintf("projects/%s/locations/%s/services/%s", lc.GCPProject, lc.Region, service)
+	s, err = svc.Projects.Locations.Services.Get(name).Context(ctx).Do()
+	if err != nil {
+		var ge *googleapi.Error
+		if errors.As(err, &ge) && ge.Code == http.StatusNotFound {
+			// No service deployed: the installation's own pin is judged
+			// instead, and "no service" is not "unknown".
+			return nil, nil, nil, false, ""
+		}
+		return nil, nil, nil, false, "the read of the service that serves this bundle failed (" + oneLineCLI(err.Error()) + ")"
+	}
+	return svc, s, servingRevisions(s), true, ""
 }
 
 // taggedAsTemplate answers the image of a serving revision with its release

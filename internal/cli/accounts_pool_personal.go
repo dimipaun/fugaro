@@ -206,7 +206,7 @@ func runAccountsPoolRmPersonal(cmd *cobra.Command, name string) error {
 	if msg := config.ValidCredentialRef(name); msg != "" {
 		return userErr("accounts pool rm needs a pool's name: %s", msg)
 	}
-	lc, err := personalPoolConfig(cmd)
+	lc, err := personalPoolConfig(cmd, "")
 	if err != nil {
 		return err
 	}
@@ -340,8 +340,8 @@ func exitCodeFor(status int) int {
 // before a person's token is sent to it, but only where the caller can read the
 // installation's own service: elsewhere it prints a note and goes on. Callers run
 // their own refusals first and never select another way.
-func personalPoolConfig(cmd *cobra.Command) (*localcfg.Config, error) {
-	_, lc, err := selectProject(cmd.Context(), cloudOptions{stderr: cmd.ErrOrStderr})
+func personalPoolConfig(cmd *cobra.Command, project string) (*localcfg.Config, error) {
+	_, lc, err := selectProject(cmd.Context(), cloudOptions{project: project, stderr: cmd.ErrOrStderr})
 	return lc, err
 }
 
@@ -392,7 +392,7 @@ func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []strin
 			return userErr("%s", msg)
 		}
 	}
-	lc, err := personalPoolConfig(cmd)
+	lc, err := personalPoolConfig(cmd, "")
 	if err != nil {
 		return err
 	}
@@ -446,7 +446,7 @@ func runAccountsAddPersonal(cmd *cobra.Command, name string, o accountsAddOption
 	if msg := config.ValidCredentialRef(pool); msg != "" {
 		return userErr("--pool needs a pool's name: %s", msg)
 	}
-	lc, err := personalPoolConfig(cmd)
+	lc, err := personalPoolConfig(cmd, o.project)
 	if err != nil {
 		return err
 	}
@@ -485,11 +485,20 @@ func runAccountsAddPersonal(cmd *cobra.Command, name string, o accountsAddOption
 	}
 	edited, err := accountsPoolPersonalEditDo(ctx, serviceURL, credsvc.PersonalPoolEditRequest{Op: "add", Pool: pool, Members: []string{name}})
 	if err != nil {
-		return fmt.Errorf("%w; %s is stored, then `fugaro accounts pool add %s %s`", err, pluginwire.Printable(name), quoteWord(pool), quoteWord(name))
+		retry := fmt.Sprintf("fugaro accounts pool add %s %s", quoteWord(pool), quoteWord(name))
+		// `pool add` takes no --project, so a named project's retry is `add` again.
+		if o.project != "" {
+			retry = "fugaro accounts add " + quoteWord(name)
+			if o.pool != "" {
+				retry += " --pool " + quoteWord(o.pool)
+			}
+			retry += projectArg(cmd)
+		}
+		return fmt.Errorf("%w; %s is stored, then `%s`", err, pluginwire.Printable(name), retry)
 	}
 	rec, ok := personalPoolNamed(edited.Pools, pool)
 	if !ok {
-		return remote(fmt.Errorf("the credentials service's answer does not name pool %s: check `fugaro accounts pool ls`", pluginwire.Printable(pool)))
+		return remote(fmt.Errorf("the credentials service's answer does not name pool %s: check `fugaro accounts pool ls%s`", pluginwire.Printable(pool), projectArg(cmd)))
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "stored %s in %s and added it to your pool %s, which walks %s\n",
 		pluginwire.Printable(name), dash(answer.ID), pluginwire.Printable(pool), personalPoolMembersText(rec.Members))

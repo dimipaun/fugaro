@@ -219,16 +219,13 @@ func parseInviteLink(raw string) (mobilesession.InviteLink, error) {
 }
 
 // loginEndpointRE admits the addresses a browser's URL and mobilesession.AudienceOf
-// spell alike. A last label that starts with a digit is an IP address to a browser.
-var loginEndpointRE = regexp.MustCompile(`^https://([a-z0-9-]+\.)*[a-z][a-z0-9-]*(:[1-9][0-9]{0,4})?(/[A-Za-z0-9_-][A-Za-z0-9._~-]*)*$`)
+// spell alike. A last label that starts with a digit is an IP address to a browser,
+// and a path part that starts with a dot, escaped or not, may be one it resolves.
+var loginEndpointRE = regexp.MustCompile(`^https://([a-z0-9-]+\.)*[a-z][a-z0-9-]*(:[1-9][0-9]{0,4})?(/([A-Za-z0-9_-]|%[013-9A-Fa-f][0-9A-Fa-f]|%2[0-9A-DFa-df])([A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})*)*$`)
 
 // loginEndpoint is the address in the form the assertion's audience has.
 func loginEndpoint(raw string) (string, error) {
 	endpoint, ok := mobilesession.AudienceOf(raw)
-	// A browser drops the default port.
-	if u, err := url.Parse(endpoint); ok && err == nil && u.Port() == "443" {
-		endpoint = u.Scheme + "://" + u.Hostname() + u.EscapedPath()
-	}
 	if !ok || !loginEndpointRE.MatchString(endpoint) {
 		return "", userErr("the sign-in service's address is not a plain https URL: ask an admin for a new link")
 	}
@@ -286,6 +283,8 @@ func loginAssertion(q url.Values) (string, error) {
 		return "", userErr("the sign-in was cancelled: run fugaro login to try again")
 	case "refused":
 		return "", userErr("the sign-in page refused that account: run fugaro login again with your Google account")
+	case "other_sign_in":
+		return "", userErr("this address has another Fugaro sign-in: have another address invited, or delete it and its project list at join.fugaro.dev/delete-account/")
 	case "unavailable":
 		return "", remote(errors.New("signing in is not available right now: try again in a few minutes"))
 	default:

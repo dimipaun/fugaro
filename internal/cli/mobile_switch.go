@@ -55,6 +55,7 @@ func readMobileSwitch(ctx context.Context, db *rtdb.Client) (mobileSwitch, error
 		Config     string   `json:"config"`
 		Services   []string `json:"services"`
 		GCPProject string   `json:"gcp_project"`
+		Unproven   bool     `json:"signer_unproven"`
 	}{}
 	found, err := db.Get(ctx, mobileDeploymentPath, &node)
 	if err != nil {
@@ -62,7 +63,7 @@ func readMobileSwitch(ctx context.Context, db *rtdb.Client) (mobileSwitch, error
 	}
 	s.older = found && node.Serving == nil
 	s.serving = s.older || found && *node.Serving
-	s.signIn = node.Config != "" && len(node.Services) > 0
+	s.signIn = node.Config != "" && len(node.Services) > 0 && !node.Unproven
 	s.everywhere = node.GCPProject != ""
 	var raw json.RawMessage
 	if s.etag, found, err = db.GetETag(ctx, mobilesession.EnabledPath, &raw); err != nil || !found {

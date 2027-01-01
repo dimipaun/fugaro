@@ -71,7 +71,7 @@ func newProjectCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newProjectPolicyCmd(), newProjectShowCmd(), newProjectReposCmd(), newProjectSyncCmd(), newProjectCloneURLCmd(),
-		newProjectJobShapeCmd(), newRetiredProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectTrustedCmd(), newProjectVerifiersCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectIssueSyncCmd(), newProjectUseCmd(), newProjectDestroyCmd(), newProjectHoldCmd())
+		newProjectJobShapeCmd(), newRetiredProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectTrustedCmd(), newProjectVerifiersCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectIssueSyncCmd(), newProjectUseCmd(), newProjectJoinCmd(), newProjectLeaveCmd(), newProjectDestroyCmd(), newProjectHoldCmd())
 	return cmd
 }
 
@@ -733,9 +733,13 @@ const rulesSignatureGeneration = 11
 const rulesBriefGeneration = 12
 
 // rulesLiveRunsGeneration is the rules generation that let a paired phone list
-// the live runs. It is the one below this binary's: what the deploy adds over it
-// is the phone-access switch.
+// the live runs.
 const rulesLiveRunsGeneration = 13
+
+// rulesPhoneSwitchGeneration is the rules generation that admits a phone only while
+// phone access is on. It is the one below this binary's: what the deploy adds over
+// it is the public sign-in service's own identity.
+const rulesPhoneSwitchGeneration = 14
 
 // rulesMarkerOlderText is the sentence for the state between the two
 // generations: at or above PolicyRulesVersion and below RulesVersion. Nothing
@@ -768,8 +772,13 @@ const rulesLiveRunsGeneration = 13
 // already has those shapes and only the shaped task a launch may carry is new
 // to it (mobile plan task P5.4.3), and one at rulesBriefGeneration lacks the
 // phone's read of the live runs and what one at rulesLiveRunsGeneration lacks,
-// the phone-access switch.
+// the phone-access switch. One at rulesPhoneSwitchGeneration lacks only the public
+// sign-in service's own identity.
 func rulesMarkerOlderText(gen int) string {
+	if gen >= rulesPhoneSwitchGeneration {
+		return fmt.Sprintf("the policy marker %s records generation %d, below the generation %d this Fugaro deploys: the public sign-in service keeps its role on the whole database until 'fugaro update' runs from a Fugaro that deploys generation %d or newer; nothing else is affected",
+			projectpolicy.PathRulesMarker(), gen, projectpolicy.RulesVersion, projectpolicy.RulesVersion)
+	}
 	if gen >= rulesLiveRunsGeneration {
 		return fmt.Sprintf("the policy marker %s records generation %d, below the generation %d this Fugaro deploys: turning phone access off does not close the database to an altered phone app until 'fugaro update' runs from a Fugaro that deploys generation %d or newer; nothing else is affected",
 			projectpolicy.PathRulesMarker(), gen, projectpolicy.RulesVersion, projectpolicy.RulesVersion)

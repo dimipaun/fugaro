@@ -355,7 +355,7 @@ variable "enable_mobile_service" {
   nullable = false
 }
 
-# Two records of the same service, all written by `fugaro update` and
+# Three records of the same service, all written by `fugaro update` and
 # described in the module's variables.tf.
 variable "mobile_service_held" {
   type    = list(string)
@@ -373,9 +373,17 @@ variable "mobile_service_config" {
       repo     = string
       workflow = string
     }))
-    implicit_admins = optional(list(string), [])
+    implicit_admins  = optional(list(string), [])
+    firebase_api_key = optional(string)
+    attempt          = optional(number)
   })
   default = null
+}
+
+variable "mobile_database_kept" {
+  type     = bool
+  default  = false
+  nullable = false
 }
 
 variable "credentials_service" {

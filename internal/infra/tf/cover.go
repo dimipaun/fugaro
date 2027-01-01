@@ -198,11 +198,10 @@ const (
 	// amended by F31, O8), appended rather than inserted for the reports job's
 	// reason. MobileAccountID says why it is a kind of its own.
 	//
-	// It carries exactly two rows, and both are narrower than the bit: the
-	// unchanged database role fugaroCredentialsDatabase — on the FIREBASE
-	// project, under no condition (O1, whole instance, rules bypassed) — and
-	// iam.serviceAccounts.signJwt on the device-only signer of that project,
-	// which mobileMinterGrant holds to this run's own signer account. The
+	// It carries exactly two rows, and both are on an account and never on a
+	// project (mobileProjectGrant): the token creator on the two shared person
+	// accounts, and iam.serviceAccounts.signJwt on the device-only signer of the
+	// Firebase project, which mobileMinterGrant holds to this run's own. The
 	// account's remaining reach is its PUBLIC invoker binding, whose member is
 	// allUsers: that is deliberately not a kind here, for the hop's own reason
 	// (toVoice) — a plan that grants to everybody is a plan with a principal
@@ -300,13 +299,12 @@ var grantRules = map[string]map[string]who{
 		// or any other Cloud Asset role, is refused, because viewer carries
 		// cloudasset.assets.listResource and the read makes no ListAssets call.
 		customKey + CloudAssetRole: toPeople,
-		// The credentials service's own database role: the credentials account
-		// and, since mobile plan task P5, the public mobile service's account,
-		// each in a binding of its own in credentials.tf (O1: the role is
-		// unchanged — whole instance, rules bypassed — and the mobile binding is
-		// the one project-level binding the task adds). Granting it to a job
-		// account or to a person is not a grant the installation makes.
-		customKey + CredentialsDatabaseRole: toCredentials | toMobile,
+		// The credentials service's own database role, in a binding of its own in
+		// credentials.tf: whole instance, rules bypassed. The public mobile
+		// service's account held it before rules generation 15, and a plan that
+		// gives it back is refused. Granting it to a job account or to a person is
+		// not a grant the installation makes.
+		customKey + CredentialsDatabaseRole: toCredentials,
 		// The service's Vertex role (CS11, D3174): the installation project's
 		// own role, holding aiplatform.endpoints.predict and nothing else,
 		// bound to the service's own account in credentials.tf and to nothing
@@ -1191,10 +1189,9 @@ const VoiceAccountID = "fugaro-voice"
 // have accepted it, and this account runs the tree's other service anyone on
 // the internet may call — holding, unlike the hop, iam.serviceAccounts.signJwt
 // on a signer account, which mints an identity for any uid. It is a kind of its
-// own (toMobile), and its two grants are the row's own role and the signJwt
-// mobileMinterGrant narrows: the custom database role bound to it in
-// credentials.tf, and iam.serviceAccounts.signJwt on the Firebase project's
-// device-only signer.
+// own (toMobile), and it holds no role on any project (mobileProjectGrant): the
+// signJwt mobileMinterGrant narrows to the Firebase project's device-only signer,
+// and the token creator on the two person accounts.
 //
 // The ID is a LITERAL in the module (mobile_service.tf's account_id) — the
 // service's name and the account's are the same word there, so that a reader of
@@ -1762,18 +1759,26 @@ func (c Cover) isVoiceMember(m string) bool {
 // bound on the Firebase root's device signer: the account itself is this
 // module's (var.project), and the project a binding names is not the principal.
 //
-// It classifies the account's two grants, and the two are held to different
-// rules on purpose. The database role is the row's own, checked here exactly as
-// far as the credentials account's own binding is (the row's role and kind,
-// with the source pinned by deploy/terraform's
-// TestCredentialsDatabaseRoleIsTheTwoDataPermissions, which holds both
-// bindings to the Firebase project). The signJwt is not: it is
-// mobileMinterGrant's, because what makes that grant the devices' is the
-// account it is on. The service's remaining reach is its PUBLIC invoker
+// The signJwt is mobileMinterGrant's, because what makes that grant the devices'
+// is the account it is on. The service's remaining reach is its PUBLIC invoker
 // binding, whose member is allUsers, which no kind here carries (toMobile).
 func (c Cover) isMobileMember(m string) bool {
 	p := c.installationProject()
 	return p != "" && m == "serviceAccount:"+MobileAccountID+"@"+p+".iam.gserviceaccount.com"
+}
+
+// mobileProjectGrant refuses a project role given to the public mobile service's
+// account, as integrity and not as a warning: the service faces the internet, and
+// the database role it once held bypasses the rules, so a break-in could write the
+// roster. Taking a role away is not its business.
+func (c Cover) mobileProjectGrant(rc ResourceChange) string {
+	if rc.Type != "google_project_iam_member" || !slices.ContainsFunc(rc.Change.Actions, func(a string) bool { return a == "create" || a == "update" }) {
+		return ""
+	}
+	if c.isMobileMember(str(rc.Change.After["member"])) || strings.HasSuffix(rc.Address, "google_project_iam_member.mobile_database[0]") {
+		return "a project role for the public mobile service, which reaches the database with its own token and under the rules"
+	}
+	return ""
 }
 
 // voiceStateReadGrant is mcpauthStateReadGrant's rule for the hop's own
@@ -2531,6 +2536,9 @@ var (
 		// The project's owners, whom the roster names nowhere: rendered only
 		// where there are any, as on the private service.
 		"FUGARO_IMPLICIT_ADMINS",
+		// The Firebase web API key, which is no credential: every client of the
+		// project carries it.
+		"FUGARO_FIREBASE_API_KEY",
 	}
 )
 
@@ -3190,8 +3198,7 @@ func (c Cover) grant(rc ResourceChange, creates, createdSAIDs, heldSAIDs map[str
 	// ... and the public mobile service's same row, one account over and on the
 	// devices' signer rather than the runs': the bit opens the minter cell by
 	// member and by role, and this closes it again to the account of THIS run's
-	// Firebase project (mobileMinterGrant). Its other grant — the database role
-	// — is the project row's, covered by the row itself.
+	// Firebase project (mobileMinterGrant).
 	if why == "" && t == "google_service_account_iam_member" && c.isMobileMember(str(rc.Change.After["member"])) {
 		why = c.mobileMinterGrant(rc.Change)
 	}
@@ -3508,11 +3515,10 @@ func (c Cover) checkGrant(typ string, ch Change, hasSA, createsRole, createsDepl
 			kind = toVoice
 		case c.isMobileMember(m):
 			// ... and the public mobile service's own account (mobile plan
-			// task P5): its own kind, whose two grants are the custom database
-			// role — the row's, checked here exactly as the private service's
-			// own binding is — and the signJwt on the Firebase project's
-			// device-only signer, which mobileMinterGrant narrows to that
-			// account. Every other grant it is given is refused and the update
+			// task P5): its own kind, whose grants are the signJwt on the
+			// Firebase project's device-only signer, which mobileMinterGrant
+			// narrows to that account, and the token creator on the two person
+			// accounts. Every other grant it is given is refused and the update
 			// that carries one asks its owner. Read here, before the review
 			// screen's list, for the deployer's reason, and with this account
 			// most of all: it runs the tree's other service anyone on the
@@ -5126,6 +5132,9 @@ func (c Cover) attributes(rc ResourceChange, creates, createdSAIDs, heldSAIDs ma
 	}
 	if p := str(a["project"]); p != "" && !slices.Contains(c.Projects, p) {
 		return "in project " + p + ", which is not this run's"
+	}
+	if why := c.mobileProjectGrant(rc); why != "" {
+		return why
 	}
 	if rc.Type == "google_storage_bucket_object" || (strings.HasPrefix(rc.Type, "google_storage_bucket_") && strings.HasSuffix(rc.Type, "_iam_member")) {
 		switch b := str(a["bucket"]); {

@@ -277,6 +277,7 @@ Flags:
 | `--claude` | bool | `false` | no | run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt |
 | `-h`, `--help` | bool | `false` | no | help for add |
 | `--pool` | string | "" | no | put the token in the named pool (your own, default mine; with --shared, the project's): declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
+| `--project` | string | "" | no | the Fugaro project that gets the token (default: as fugaro run selects it; with --shared, as other settings writes do) |
 | `--shared` | bool | `false` | no | declare the account in the project's config, served to every admitted run, instead of keeping the token in a pool of your own. --type, --ask and --yes need it |
 | `--type` | string | "" | no | declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, a name no credential holds is declared claude-oauth) |
 
@@ -2514,6 +2515,9 @@ fugaro.yaml no longer names this project and this repository is reported
 with "valid": false and a reason, and is never silently dropped. The
 paths are local state: they are never published to the runs bucket, to
 the shared config or to any log.
+
+A project this machine only joined is listed too ("joined": true), with
+what its cached published config says.
 
 This is a local read: it opens no bucket and needs no project selected, so it
 works outside a checkout and with no config at all (an empty list).
@@ -7305,10 +7309,10 @@ One process drives one orchestrator: your own unless --name
 names one of its named ones, whose id is `<project>~<name>`.
 
 --all drives the same id for every project of this machine that opts in
-(orchestrator_daemon in the project config), one loop each: it is what the
-login unit runs, so adding or removing a project is a config edit and never
-a unit, and one project's bad config or panic is a line rather than this
-process's exit.
+(orchestrator_daemon in the project config) or is joined (fugaro project
+join), one loop each: it is what the login unit runs, so adding or removing
+a project is never a unit, and one project's bad config or panic is a line
+rather than this process's exit.
 
 Usage: `fugaro orchestrator run`
 
@@ -7316,7 +7320,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--all` | bool | `false` | no | serve every project of this machine that opts in (its project config's orchestrator_daemon), one loop each, instead of the one project the flags select: this is what the login unit runs |
+| `--all` | bool | `false` | no | serve every project of this machine that opts in (its project config's orchestrator_daemon) or is joined, one loop each, instead of the one project the flags select: this is what the login unit runs |
 | `--binary` | string | "" | no | the stable path of the fugaro binary the login unit names: the daemon exits cleanly when the version there differs from this process |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--decide` | bool | `false` | no | wake the decision agent on the judgement cases code cannot decide (a run out of retries, an attempt that never started, a result no phase reads): each judgement is a model call on your own Claude login |
@@ -7444,8 +7448,8 @@ unit takes away code that runs at every login rather than adding it, and
 `fugaro orchestrator install` writes it back, asking nothing too.
 
 One unit per name, so --name removes the named one's unit and no --name
-your own; a unit of another name is left running. The daemon a
-unit starts serves every project this machine opts in, so removing one
+your own; a unit of another name is left running. The daemon a unit starts
+serves every project this machine opts in or joined, so removing one
 stops that daemon for all of them.
 
 Nothing else is touched: the project's orchestrator state, its lease and
@@ -7866,7 +7870,9 @@ Subcommands:
 - `fugaro project hold` -- Stop new runs from starting; runs in progress finish (budget admins)
 - `fugaro project issue-sync` -- Feed the project's backlog from its repositories' GitHub issues
 - `fugaro project job-shape` -- The project's job shapes: the shapes its jobs are deployed as
+- `fugaro project join` -- Work in a project from any directory, with no local config
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
+- `fugaro project leave` -- Undo a join on this machine
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
 - `fugaro project repos` -- The project's repositories: what is enrolled, and what each one is missing
@@ -8426,6 +8432,31 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro project join`
+
+Work in a project from any directory, with no local config
+
+Save the project installed in GCP_PROJECT on this machine, so commands like
+fugaro run and fugaro watch work in it from any directory, with no local config
+and no checkout. It needs access to the project, and changes nothing in it.
+It then sets this machine up as fugaro update does: the Claude Code plugin and,
+for an operator or an admin, the login unit of your orchestrator.
+
+It becomes the default project if it is the only one here. If another one was
+the only one, that one becomes the default. Joining again repairs what is missing.
+
+Usage: `fugaro project join GCP_PROJECT`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for join |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro project lease`
 
 Show the update lease: who holds it, how old it is, what it pinned
@@ -8468,6 +8499,27 @@ Flags:
 | `-h`, `--help` | bool | `false` | no | help for break |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project leave`
+
+Undo a join on this machine
+
+Forget project NAME, joined with fugaro project join: the join, the default
+project if it is this one, its caches and its entry among the projects this
+machine sends your Google login to. Your role and stored token stay in the
+project. A project with a local config here is refused.
+
+Usage: `fugaro project leave NAME`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for leave |
 
 Subcommands:
 
@@ -12968,7 +13020,8 @@ that finished long ago and has aged out of that archive is filed again by a much
 later update, queued and unapproved like the first.
 
 It is also how a second machine, yours or a teammate's, gets its local config:
-on a machine with no config for the installation, fugaro update --gcp-project
+for a project joined there it needs no flag. Otherwise, on a machine with no
+config for the installation, fugaro update --gcp-project
 <id> --region <region> takes the project's name from the installation (at a
 terminal; a run that cannot ask also passes --name <its name>), writes
 the local config from the installation's outputs (its launchers, operators and
@@ -12978,9 +13031,11 @@ is the ordinary re-converge.
 
 For a caller who is not an admin and cannot write the Terraform state bucket,
 update changes this machine only: the plugin, and the orchestrator daemon's login
-unit if one is installed (none is added). It prints one line saying the project
-was not updated and makes no cloud write. Rewriting a unit that served one
-project also writes orchestrator_daemon: true into that project's local config.
+unit. The unit is added only for an operator who joined the project (fugaro
+project join); otherwise an installed one is re-rendered. It prints one line
+saying the project was not updated and makes no cloud write. Rewriting a unit
+that served one project also writes orchestrator_daemon: true into that
+project's local config.
 This applies with no flags beyond --project, --config, --json and --verbose, and
 needs no local config. If the role cannot be read, update runs as usual.
 
@@ -13171,6 +13226,7 @@ Subcommands:
 - `fugaro user grant` -- Give a person a role at a scope
 - `fugaro user ls` -- List the installation's grants, and the role held in a repository
 - `fugaro user offboard` -- Take a member off the installation: their roster grants, and the secrets they stored
+- `fugaro user onboarding-instructions` -- Print the setup steps to send to a new operator or admin
 - `fugaro user revoke` -- Take a role and scope pair away from a person
 - `fugaro user rm` -- Remove a person from the installation's operators or admins
 
@@ -13194,9 +13250,8 @@ that differs and the command that settles it (fugaro update).
 With a Firebase budget, updates read the roster instead of these lists: use
 fugaro user grant and fugaro user revoke there.
 
-Where these lists decide, it prints an invite naming the project, the install line and the fact that the
-repository's fugaro.yaml names the project, to paste wherever the person will
-read it: no email is sent.
+Where these lists decide, it names the next steps: fugaro update, then fugaro
+user onboarding-instructions, which prints what to send the person.
 
 Run it in your own terminal, with your own credentials. A coding agent's
 session is refused.
@@ -13378,6 +13433,38 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for offboard |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro user onboarding-instructions`
+
+Print the setup steps to send to a new operator or admin
+
+Print the steps a new operator or admin follows on their own machine, ready to
+paste into a message: the installs, the Google sign-in, fugaro project join and,
+where runs use each person's own pool, their Claude token. MEMBER is an address,
+with or without user: in front.
+
+Only the message goes to stdout; notes for you go to stderr. It refuses a person
+whose role gives no cloud access, because the steps would fail for them, and says
+when fugaro update has to run first.
+
+It only reads and sends nothing, so an agent's session may run it. It needs this
+machine's own project config, as fugaro user grant does.
+
+Usage: `fugaro user onboarding-instructions MEMBER`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for onboarding-instructions |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 

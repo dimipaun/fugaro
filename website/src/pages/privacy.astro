@@ -52,7 +52,8 @@
  * off the tree, not asserted: the scan refuses the platform's advertising-identifier APIs
  * anywhere under `mobile/`, and the Android permission Play reads is blocked in the resolved
  * config rather than sworn to in prose. The CLI and the console reach nothing the Fugaro project operates
- * except the licence service. The app reaches two projects of ours: the identity service, which
+ * except the licence service and, when a person runs `fugaro login`, the sign-in page and the
+ * identity service, which have a card of their own. The app reaches two projects of ours: the identity service, which
  * has a card of its own, and the one its reports go to, whose paragraph says what turns them off: the project's own published switch, which the owner's
  * ruling of 2026-10-30 (D731) answers with, superseding the always-on answer of 2026-10-19.
  * The clause that
@@ -121,6 +122,12 @@
  * scan's own case holds it to. The plan's line for this task expected a service "the software
  * never calls": the tree does call it, on a licence command and on the renewal job's schedule, so
  * the sentence states both rather than a claim the sources refuse.
+ *
+ * **Signing in on a computer is the second exception.** `fugaro login` opens our page
+ * (`join/site/computer/`) in the person's browser, and that page calls the identity service
+ * (`ee/identitysvc/`): the tool itself only waits on the computer's own loopback address. The
+ * console starts no sign-in. `SIGN_IN_HOSTS` in `website/test/privacy.mjs` names the files that
+ * may hold those two hosts.
  *
  * **It is measured like every other page**, and D188's ceiling is no longer 250 words: the
  * privacy statement is the one page that is not the site's pitch — it carries what a reader
@@ -369,10 +376,11 @@ const DELETE_ACCOUNT_PAGE = 'https://join.fugaro.dev/delete-account/'
         <p>
           The command line tool and the desktop console run on your own machine. They talk to
           your own Google Cloud project, your own git provider and the model provider you
-          configured, and to nothing the Fugaro project operates except the licence service: a
-          licence command you run asks it about your key, and a paid installation's own renewal
-          job asks it on the schedule the key carries. Nothing else of ours is reached, and a run
-          asks it nothing — a key is checked offline, so nothing of yours goes anywhere while you
+          configured, and to nothing the Fugaro project operates except the licence service and the
+          computer sign-in below. A licence command you run asks the licence service about your
+          key, and a paid installation's own renewal job asks it on the schedule the key carries.
+          The sign-in happens only when you run <code>fugaro login</code>. Nothing else of ours is
+          reached, and a run asks neither anything — a key is checked offline, so nothing of yours goes anywhere while you
           work. The command line tool reports nothing. The console reports nothing by default
           either — no telemetry, no usage
           statistics, no identifier — with one exception it asks you about: <strong>Send Crash
@@ -389,11 +397,33 @@ const DELETE_ACCOUNT_PAGE = 'https://join.fugaro.dev/delete-account/'
       <div class="card privacy-card">
         <h3>The update check</h3>
         <p>
-          The one thing the tool asks outside your own accounts is whether a newer release
+          The one thing the tool asks by itself outside your own accounts is whether a newer release
           exists. It asks GitHub, at most once a day: one request to this repository's public
           release list, carrying nothing about you, with the answer kept on your machine.
           <code>FUGARO_NO_UPDATE_CHECK=1</code> or <code>update_check: false</code> turns it off;
           <code>fugaro doctor</code>, which you run yourself, still reports your version.
+        </p>
+      </div>
+
+      <div class="card privacy-card">
+        <h3>Signing in on a computer</h3>
+        <p>
+          <code>fugaro login</code> opens a page of ours, at join.fugaro.dev, in your browser.
+          Google hosts it and keeps the IP addresses of its visitors for a few months. The page
+          sends nothing until you press Sign in with Google. Google's Firebase Authentication then
+          keeps an account for the Fugaro project, as it does for the phone app: your Google
+          account's email address and identifier, its name and picture if Google passes them on,
+          and when the account was created and last used. It gets your browser's user agent and IP
+          address too, in the United States, and keeps them as the phone app card below says.
+        </p>
+        <p>
+          The page sends our identity service that sign-in and the address of the project you are
+          signing in to. The service returns a two-minute proof, which holds your email address,
+          your Google account's identifier and when you signed in, and keeps no copy. Google's logs
+          of the request hold your IP address. The page hands the proof to the tool on your
+          computer, and the tool gives it to the project, which records your address, that
+          identifier, your role, your computer's name and public key, and when you signed in. The
+          console starts no sign-in.
         </p>
       </div>
 
@@ -461,7 +491,7 @@ const DELETE_ACCOUNT_PAGE = 'https://join.fugaro.dev/delete-account/'
           the projects you paired — each one's identifier, address and key fingerprint, and which
           of your accounts paired it — so a new phone can bring them back. No run, message or
           repository reaches it. Google's logs of these requests hold the phone's IP address. A
-          project whose mobile service is on reads the service's public keys.
+          project that checks a proof reads the service's public keys.
         </p>
         <p>
           An invitation link opens the app, or without it a static page of ours. The invitation
@@ -524,7 +554,8 @@ const DELETE_ACCOUNT_PAGE = 'https://join.fugaro.dev/delete-account/'
           Google's hands. Your sign-in account and its list of projects: deleting the app does not
           remove them either. Delete account in the app does, and so does{' '}
           <a href={DELETE_ACCOUNT_PAGE} rel="noopener">join.fugaro.dev/delete-account</a>, which
-          needs no app. Each project keeps what it recorded about you until its admin removes
+          needs no app. An account you made with <code>fugaro login</code> has no password: ask that
+          page for a reset mail first. Each project keeps what it recorded about you until its admin removes
           you. And what you give the licence service when you ask for a key: that is the
           service's own, and the key sign-up card above says what it collects. The issue tracker is
           where to ask about a report already sent, or about

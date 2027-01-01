@@ -502,7 +502,7 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 			if o.gcpProject != "" && fromCheckout != "" && o.gcpProject != fromCheckout {
 				return nil, "", userErr("--gcp-project %s contradicts this checkout's gcp_project %s in fugaro.yaml", o.gcpProject, fromCheckout)
 			}
-			if o.gcpProject == "" && fromCheckout == "" && gcpProject != "" {
+			if o.gcpProject == "" && fromCheckout == "" && in.GCPProject != "" {
 				ctx = withJobBootstrap(ctx)
 			}
 			if o.launch {

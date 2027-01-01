@@ -133,6 +133,9 @@ func queuePerson(ctx context.Context, lc *localcfg.Config) (string, error) {
 			return me, nil
 		}
 	}
+	if lc.Published() {
+		return "", userErr("cannot tell whose queue to use: run `git config --global user.email <address>`")
+	}
 	file := "the local config"
 	if p := policyConfigPath(lc); p != "" {
 		file = localcfg.LocalHalfPath(p)

@@ -141,6 +141,8 @@ var fenceExemptions = map[string]fenceExemption{
 	"fugaro update-skills":    {why: "the plugin pin is part of the upgrade, so it may not be the thing that stops one"},
 	"fugaro budget kill":      {why: "stopping spend must always work, in every form and --workspace included (D3270)"},
 	"fugaro init":             {why: "the retired tombstone only says where init went and applies nothing"},
+	"fugaro project join":     {why: "it acts on the project it names, so neither a checkout's nor another project's stamp is about it"},
+	"fugaro project leave":    {why: "it undoes a join on this machine only, so no project's stamp is about it"},
 	"fugaro orchestrator run": {why: "the daemon reads the stamp itself at every tick and holds for an update rather than refusing (R7)"},
 	"fugaro login":            {why: "it comes before the credential the stamp is read with"},
 	"fugaro logout":           {why: "ending a sign-in must always work"},

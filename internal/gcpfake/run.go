@@ -56,6 +56,8 @@ type Run struct {
 	// read, which is what doctor's launch-route-jobs check degrades on. Set it
 	// before the fake serves.
 	FailPolicyOf map[string]int
+	// FailServiceOf makes services get of the services it names answer that status.
+	FailServiceOf map[string]int
 	// FailGetOf makes jobs get of the jobs it names answer that HTTP status.
 	// Set it before the fake serves.
 	FailGetOf map[string]int
@@ -770,6 +772,10 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		// deployed none.
 		rest := p[strings.LastIndex(p, "/services/")+len("/services/"):]
 		name, rev, isRev := strings.Cut(rest, "/revisions/")
+		if code := f.FailServiceOf[name]; code != 0 {
+			writeError(w, code, http.StatusText(code), "injected failure")
+			return
+		}
 		images := f.serviceImages[name]
 		if isRev {
 			i, err := strconv.Atoi(strings.TrimPrefix(rev, "rev-"))

@@ -23,11 +23,16 @@
     {
       "state": "synthetic_state",
       "error": "unavailable"
+    },
+    {
+      "state": "synthetic_state",
+      "error": "other_sign_in"
     }
   ],
   "endpoints": [
     "https://fugaro-mobile-synthetic.a.run.app",
     "https://service.example:8443",
-    "https://service.example/Path/to_it"
+    "https://service.example/Path/to_it",
+    "https://service.example/caf%C3%A9"
   ]
 }

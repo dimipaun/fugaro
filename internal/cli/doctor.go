@@ -178,7 +178,7 @@ func doctorProjectDefaultCheck(getenv func(string) string, terminal bool) *docto
 	if err != nil || name == "" {
 		return nil
 	}
-	if names, err := localcfg.Projects(getenv); err == nil && !slices.Contains(names, name) {
+	if names, err := localcfg.KnownProjects(getenv); err == nil && !slices.Contains(names, name) {
 		return &doctorCheck{ID: "project-default", Severity: "warning",
 			Problem: fmt.Sprintf("the default project %q has no project config", name),
 			Fix:     "run fugaro project use <name>"}
@@ -488,10 +488,16 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	if co, err := checkoutProject(ctx, ""); err == nil && co != nil && co.GCPProject != "" {
 		namesGCP = true
 	}
-	if names, err := localcfg.Projects(os.Getenv); err == nil && len(names) == 0 && !namesGCP {
+	if names, err := localcfg.KnownProjects(os.Getenv); err == nil && len(names) == 0 && !namesGCP {
 		o.Checks = append(o.Checks, doctorCheck{ID: "installation", OK: false,
 			Problem: "no Fugaro installation is configured",
+<<<<<<< eb06d414ea
 			Fix:     "run fugaro setup, or fugaro login with the link an admin sent you"})
+||||||| b37e84d50f
+			Fix:     "run fugaro setup"})
+=======
+			Fix:     "run fugaro project join <gcp-project>, or fugaro setup for a new project"})
+>>>>>>> 5a9cae4bb141e6c5ca42289bcd869a3902f49c05
 		o.OK = !checksFail(o.Checks, strict)
 		return emitDoctor(cmd, o, asJSON, view)
 	}
@@ -3065,10 +3071,12 @@ func doctorRulesSkew(ctx context.Context, db *rtdb.Client, lc *localcfg.Config) 
 		// it (mobile identity-pairing task J5r), and a signature-generation
 		// marker already has those shapes and only the shaped task a launch may
 		// carry is new to it (mobile plan task P5.4.3); a brief-generation marker
-		// lacks the phone's read of the live runs, and a live-runs-generation one
-		// only the phone-access switch.
+		// lacks the phone's read of the live runs, a live-runs-generation one the
+		// phone-access switch, and the one after it only the public service's identity.
 		adds := "the mailbox, the device binding and the coordinator's read grant"
 		switch {
+		case gen >= rulesPhoneSwitchGeneration:
+			adds = "the public sign-in service's own identity"
 		case gen >= rulesLiveRunsGeneration:
 			adds = "the phone-access switch"
 		case gen >= rulesBriefGeneration:
