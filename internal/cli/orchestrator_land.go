@@ -105,10 +105,11 @@ func recordFacts(ctx context.Context, store *runstore.Store, rec *runstore.Recor
 		found := triageFindingsRead(ctx, store, rec.RunID)
 		runnerSeverities(found.List)
 		f.NoOpenMajor = found.NoMajor()
-		// A round with no verdict leaves the findings empty, as a clean one does.
+		// A round with no verdict leaves the findings empty, as a clean one does. A
+		// first-line round is the coder's own model: the senior review never came.
 		if n := len(rec.Reviews); n > 0 && rec.PushedHead != "" {
 			last := rec.Reviews[n-1]
-			f.HeadReviewed = last.Head == rec.PushedHead && (last.Verdict == runstore.VerdictShip || last.Verdict == "changes")
+			f.HeadReviewed = last.Head == rec.PushedHead && last.Tier != runstore.TierFirst && (last.Verdict == runstore.VerdictShip || last.Verdict == "changes")
 		}
 	}
 }

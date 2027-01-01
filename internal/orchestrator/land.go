@@ -30,6 +30,9 @@ const (
 	// have been marked ready, and then it was seen ready.
 	LandStepReadying = "readying"
 	LandStepReady    = "ready"
+	// A called-off landing that another daemon may still have been marking ready:
+	// its draft is looked at once more.
+	LandStepCalledOff = "called-off"
 )
 
 const (
@@ -194,6 +197,13 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 		return nil
 	}
 	if _, ok := c.tick.Land.memory().readied[sweepKey(c.state.AgentID, w)]; ok && !open {
+		return c.takeBackDraft(ctx, w)
+	}
+	if last := landingOf(c.state, w); last.Step == LandStepCalledOff && !open {
+		// By then a call that was under way has been answered.
+		if c.now.Before(last.At.Add(landRetry)) {
+			return nil
+		}
 		return c.takeBackDraft(ctx, w)
 	}
 	ours := c.landsItself(w)
@@ -522,7 +532,8 @@ func (c *cycle) landed(ctx context.Context, w WorkItem, it Intent, f LandFacts) 
 	outcome, said := OutcomeSucceeded, "merged at "+f.PushedHead
 	if f.PushedHead == "" || !gitprov.SameCommit(f.Read.PR.HeadSHA, f.PushedHead) {
 		outcome, said = OutcomeCancelled, "somebody else merged it, at another commit"
-	} else if filed, err := c.fileFollowUps(ctx, w, it, f); err != nil || !filed {
+	}
+	if filed, err := c.fileFollowUps(ctx, w, it, f); err != nil || !filed {
 		return err
 	}
 	return c.endLanding(ctx, w, it, outcome, true, &Landing{}, said)
