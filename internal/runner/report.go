@@ -46,6 +46,8 @@ type FollowUpSection struct {
 	UntrustedAuthors     []string
 	UntrustedAuthorCount int
 	UntrustedComments    int
+	// TrustNotes say who could not be asked about and why, already redacted.
+	TrustNotes []string
 	// MarkersFromAnyone is set when the provider couldn't tell Fugaro's
 	// own comments apart, so markers from every author were honoured.
 	MarkersFromAnyone bool
@@ -1291,6 +1293,9 @@ func followUpSection(fu *FollowUpSection, reason string) string {
 			b.WriteString(")")
 		}
 		b.WriteString("\n- Once someone counts, ask them to comment again: earlier conversation comments are not read later.\n")
+	}
+	for _, note := range fu.TrustNotes[:min(len(fu.TrustNotes), runstore.MaxTrustNotes)] {
+		fmt.Fprintf(&b, "- **Note:** %s\n", reasonText(note))
 	}
 	if fu.MarkersFromAnyone {
 		b.WriteString("- **Note:** the provider could not tell Fugaro's own comments apart, so Fugaro's markers were honoured from every author\n")

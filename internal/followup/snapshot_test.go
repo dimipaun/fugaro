@@ -59,9 +59,14 @@ func TestSnapshotReasons(t *testing.T) {
 	sel := Select([]gitprov.Comment{
 		general("1", t0.Add(time.Minute), "one"), general("2", t0.Add(2*time.Minute), "two"), other, stranger,
 	}, t0, tr, DefaultLimits, keep)
-	b, err := json.Marshal(NewSnapshot(7, sel, t0))
+	snap := NewSnapshot(7, sel, t0)
+	snap.TrustNotes = []string{"a note"}
+	b, err := json.Marshal(snap)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if want := `"trust_notes":["a note"]`; !strings.Contains(string(b), want) {
+		t.Fatalf("comments.json lacks %s: %s", want, b)
 	}
 	if want := `"author_reasons":{"Alice":["listed","fugaro_role"]}`; !strings.Contains(string(b), want) {
 		t.Fatalf("comments.json lacks %s: %s", want, b)
