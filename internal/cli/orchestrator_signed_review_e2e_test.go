@@ -114,6 +114,7 @@ func newSignedWorldOn(t *testing.T, gh *strictGitHub) *signedWorld {
 	orchestratorIDToken = func(_ context.Context, id orchestratorIdentity) (string, error) {
 		return w.tokenFor(joinOrchestSA, id.url), nil
 	}
+	w.d.breakers = &orchestrator.Breakers{Log: func(line string) { _, _ = fmt.Fprintln(w.out, line) }}
 	// No config file can hold the harness's http address, so a launch reads none.
 	w.d.env.ofLaunch = true
 	// Nothing ends an execution here, so each one that ran still counts as running.

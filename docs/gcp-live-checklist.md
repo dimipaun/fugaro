@@ -1305,6 +1305,7 @@ probe account carries predefined grants only).
 | 1730 | **An engine set on 0.44.0 to 0.48.0 reaches the node with its models** ([`docs/engines-one-home/`](engines-one-home/implementation-plan.md), its **Check 1730** and task **CK1**, U1; #6790): after the release carrying it, `fugaro update` on project `fugaro` ends with no policy error and names each engine it moved, `fugaro engines list` shows every moved engine that had a model or `extends`, and a second `fugaro update` moves nothing and publishes no policy beyond a held craft effort | See "Check 1730" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: two updates and one read. **OWNER-RUN, PASSED 2026-12-27.** |
 | 1750 | **`engines use --none` clears the default, and a removed engine leaves the published policy** ([`docs/engines-default/`](engines-default/implementation-plan.md), its **Check 1750** and task **CK1**): after 0.50.0 and `fugaro update` on project `fugaro`, `fugaro engines rm` is refused while the default names the engine, `fugaro engines use --none` clears it, the next `fugaro update` names the removal, and a second one publishes no policy | See "Check 1750" below; **you** run it, at your own terminal, on project `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | No paid run: four updates on one engine made for the check. **OWNER-RUN, PASSED 2026-12-27.** |
 | 1760 | **A run picks the cheaper model of a coder's list, and its follow-up keeps it** ([`docs/craft-model-lists/`](craft-model-lists/implementation-plan.md), its **Check 1760**, U1): after `brew upgrade` to the release carrying it, the record's `model_choices.coder` names the cheaper model with both estimates, then `kept` | See "Check 1760" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | Two small paid runs, $5 each at most. **OWNER-RUN, PASSED 2026-12-27.** |
+| 1880 | **GitHub tells the App's own token whether it may bypass a ruleset** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), **LD14**): `current_user_can_bypass` reads `never` off the bypass list, and `always` or `pull_requests_only` on it | See "Check 1880" below; **you** run it, at your own terminal, on `dimipaun/fugarosandbox2`, **never `belong`**; **no script**, and **no agent runs any step of it** | Nothing: nine GitHub calls; one ruleset created, edited and deleted. **OWNER-RUN, BEFORE THE RELEASE, NOT RUN.** |
 | 1870 | **A person with no gcloud signs in, runs, and is refused once removed** ([sign-in spec](superpowers/specs/2026-12-31-login-without-gcloud-design.md)): after the release carrying it and `fugaro update`, with the computer page and the identity service deployed | See "Check 1870" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**: `bash scripts/live-checks/check1870.sh`; **no agent runs any step of it** | One paid run, cancelled after about 15 minutes. **OWNER-RUN, NOT RUN.** |
 | 1860 | **A plain `env:` value reaches a run's build command** ([plain env spec](superpowers/specs/2026-12-30-plain-env-design.md), #7549): after the release carrying it, `fugaro update` and the job image's rebuild | See "Check 1860" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small paid run. **OWNER-RUN, NOT RUN.** |
 | 1840 | **A senior review loads the skill its craft lists** ([`docs/craft-skills/`](craft-skills/implementation-plan.md), its **Check 1840**, task **O1**; U1 to U3): with `edge-review` listed on `senior-review`, the `review` stage loads it, changes no file and returns a verdict | See "Check 1840" below; **you** run it, at your own terminal, on EdgeServer, which is on **`belong`**: the one exception to "never `belong`", by plan **O1**; **no script**, and **no agent runs any step of it** | One paid run, capped by the project's per-run cap: check it with `fugaro budget show` first. **OWNER-RUN, NOT RUN.** |
@@ -31953,3 +31954,48 @@ rm -f ~/check1860-run.txt
 **Restore.** The script cancels the run and signs the computer out. Step 3 removes the person. If the script stops before that, they stay on the project and an unused link stays open: run its `undo` lines on your own machine. Close the run's draft pull request by hand.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Its own proof is `scripts/live-checks/check1870_test.sh`, run by `go test ./scripts`.
+
+## Check 1880: GitHub tells the App's own token whether it may bypass a ruleset (repository `dimipaun/fugarosandbox2`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) task **LD14**. **Owner-run**, BEFORE the release and before Check 1621: landing is on by default, and a wrong `never` would give out a token that bypasses the ruleset. The merge mint admits a base with a ruleset only on `current_user_can_bypass: never`, because GitHub hides the bypass list from the App. Its docs do not say what an installation token is told.
+
+It needs the sandbox App's `.pem` file (App ID 5180817) and no release. It creates, edits and deletes one ruleset on the sandbox, for a branch that does not exist, `check-1880`. It does not cover an organization's rulesets. It prints no token.
+
+```bash
+printf 'path of the .pem file: '; read -r K; K="$K" bash <<'SH'
+set -euo pipefail
+[ -z "${CLAUDECODE:-}" ] || { echo "the owner runs this check" >&2; exit 1; }
+APP=5180817; R=repos/dimipaun/fugarosandbox2
+b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+now=$(date +%s)
+body="$(printf '{"alg":"RS256","typ":"JWT"}' | b64).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 300)) "$APP" | b64)"
+jwt="$body.$(printf %s "$body" | openssl dgst -sha256 -sign "$K" -binary | b64)"
+app() { printf 'header = "Authorization: Bearer %s"\n' "$jwt" | curl -sSf -K - "$@"; }
+inst=$(app "https://api.github.com/$R/installation" | jq .id)
+token=$(app -d '{"repositories":["fugarosandbox2"],"permissions":{"contents":"write","pull_requests":"write","metadata":"read"}}' "https://api.github.com/app/installations/$inst/access_tokens" | jq -r .token)
+rules() { jq -n --argjson by "$1" '{name: "check-1880", target: "branch", enforcement: "active", bypass_actors: $by, conditions: {ref_name: {include: ["refs/heads/check-1880"], exclude: []}}, rules: [{type: "deletion"}]}'; }
+asked() { printf '%s: ' "$1"; GH_TOKEN="$token" gh api "$R/rulesets/$id" --jq '"list shown \(has("bypass_actors")), current_user_can_bypass \(.current_user_can_bypass)"'; }
+id=$(rules '[]' | gh api -X POST "$R/rulesets" --input - --jq .id)
+trap 'gh api -X DELETE "$R/rulesets/$id" && echo "ruleset deleted"' EXIT
+asked "off the list"
+for mode in always pull_request; do
+  rules "[{\"actor_id\": $APP, \"actor_type\": \"Integration\", \"bypass_mode\": \"$mode\"}]" | gh api -X PUT "$R/rulesets/$id" --input - --silent
+  asked "on the list, $mode"
+done
+SH
+```
+
+**Passes when** it prints, in this order:
+
+```
+off the list: list shown false, current_user_can_bypass never
+on the list, always: list shown false, current_user_can_bypass always
+on the list, pull_request: list shown false, current_user_can_bypass pull_requests_only
+ruleset deleted
+```
+
+**Fails when** `current_user_can_bypass` reads `null` off the list (no repository with a ruleset can land: each asks a person), or `never` on the list (the mint would hand out a token that bypasses the ruleset: turn landing off with `fugaro settings set landing_policy manual --project sandbox` and tell the agent).
+
+**Record** the four lines. **Restore.** The ruleset is deleted at the end. If that line is missing, delete `check-1880` under Settings, Rules, Rulesets.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
