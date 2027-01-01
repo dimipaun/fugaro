@@ -149,6 +149,9 @@ type Tick struct {
 	// last read them, and when that was: they count against max_running
 	// (ladderCount).
 	ladderGoing map[string]time.Time
+	// ladderSeen is the items the ladder has read since their last ladder run
+	// ended. A restart forgets it, and the ladder then reads each one again.
+	ladderSeen map[string]bool
 	// Stalled is what this cycle does about an item whose pull request is
 	// stalled (SF4 of docs/stalled-pr-follow-up): the reading its runs and paths
 	// are gathered through, the launcher its follow-up is started by, and the

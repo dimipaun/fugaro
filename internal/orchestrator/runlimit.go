@@ -174,7 +174,7 @@ func (c *cycle) blockSpent(ctx context.Context) error {
 			if !c.fresh || OverCap(c.state) {
 				break
 			}
-			if !limitReached(c.state, w, c.now) || c.tick.Caps.notMine(w) != "" {
+			if !limitReached(c.state, w, c.now) || c.tick.Caps.notMine(w) != "" || c.ladderUnread(w) {
 				continue
 			}
 			note := fmt.Sprintf("its approval has no runs left (%d used): approve it again to give it more", runsUsed(c.state, w))

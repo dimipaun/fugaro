@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rigor"
 )
 
 const (
@@ -495,4 +496,36 @@ func TestOldApprovalKeepsTwoWithARunBeside(t *testing.T) {
 			t.Errorf("after a %s: %+v, told %+v", kind, w, h.sink.got)
 		}
 	}
+}
+
+// The old ladder takes the last run: the item is blocked only once the ladder
+// has read how that run ended, a restart included.
+func TestApprovalLimitWaitsForTheLaddersLastRun(t *testing.T) {
+	now := kindNow.Add(time.Minute)
+	s := mustDeclare(t, limitedState(t, 10, 2), "wi-1", orchestrator.IntentRun)
+	s = mustDeclare(t, s, "wi-1", orchestrator.IntentRun)
+	s.WorkItems[0].RunsLeft = new(int)
+	s.WorkItems[0].Escalation = rebased(now, headA, 1)
+	h, l := ladderTick(t, s, now)
+	running := reading(rigor.Pro, time.Hour, headA)
+	running.Running = pieceRunA
+	phase := func(want orchestrator.Phase, when string) {
+		t.Helper()
+		h.step()
+		if w := h.state().WorkItems[0]; w.Phase != want {
+			t.Fatalf("%s: the item is %s (%s)", when, w.Phase, w.Note)
+		}
+	}
+	l.reads["wi-1"] = running
+	phase(orchestrator.PhaseFailed, "a restarted daemon")
+	phase(orchestrator.PhaseFailed, "the run goes")
+	l.readErr = errors.New("no answer")
+	phase(orchestrator.PhaseFailed, "the run is unread")
+	l.readErr, l.reads["wi-1"] = nil, reading(rigor.Pro, time.Hour, headA)
+	phase(orchestrator.PhaseFailed, "the run ended")
+	phase(orchestrator.PhaseBlocked, "the run was read")
+
+	h, _ = ladderTick(t, s, now)
+	h.tick.Ladder.Enabled = func() (bool, error) { return false, nil }
+	phase(orchestrator.PhaseBlocked, "the ladder is off")
 }
