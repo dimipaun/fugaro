@@ -522,6 +522,13 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	if exists {
 		w = s.WorkItems[i]
 	}
+	if !exists {
+		for _, a := range s.Archived {
+			if a.ID == w.ID {
+				w.RunsKept = a.RunsKept
+			}
+		}
+	}
 	before := SpecDigest(w)
 
 	if op.Title != nil {
@@ -951,7 +958,8 @@ func Approvable(s State, w WorkItem) error {
 // one (D1225 as amended 2026-11-29). The op carries the digest the approver
 // was shown and it must be the item's digest now: the approval binds the spec
 // that was read, not whatever the item has become since, so editing the spec
-// revokes it and the next approver sees what changed.
+// revokes it and the next approver sees what changed. Once the runs of an
+// approval are used up, only a person gives the next one (owner, 2027-01-01).
 func applyApprove(s *State, op ApproveOp, a Actor) error {
 	if !mayActForAPerson(a.Class) {
 		return fmt.Errorf("%w: a %s may not approve a work item", ErrActorNotAllowed, a.Class)
@@ -966,6 +974,11 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	if err := Approvable(*s, s.WorkItems[i]); err != nil {
 		return err
 	}
+	if a.Class != Person {
+		if refused := needsOwner(*s, s.WorkItems[i]); refused != nil {
+			return refused
+		}
+	}
 	if got := SpecDigest(s.WorkItems[i]); got != op.SpecDigest {
 		return fmt.Errorf("%w: the item's spec digest is %s and the approval carries %s: read the item again and approve what it says now", ErrDigestMismatch, got, op.SpecDigest)
 	}
@@ -976,10 +989,13 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 // approve puts a's approval on w as it stands now. The spent marker belongs to
 // the approval it was spent on, so a new one clears it. What a new approval gets
 // is a fresh allowance: the two attempts read off the intents stamped with its
-// own At (AttemptsUnder), and the project's limit as it is now. At version 9
+// own At (AttemptsUnder), and, from a person or for the first time, the project's
+// limit as it is now. A session's goes on with the count there was. At version 9
 // there is no room for the limit, so the approval keeps two runs, also after the
 // node is raised.
 func approve(s *State, w *WorkItem, a Actor) {
+	left, goesOn := countLeft(*s, *w)
+	shared := onParentsCount(*w)
 	s.endPieces(w, pieceEnded)
 	w.Approved = &Approval{
 		By:         cleanLine(a.Name, MaxActorNameRunes),
@@ -987,9 +1003,12 @@ func approve(s *State, w *WorkItem, a Actor) {
 		SpecDigest: SpecDigest(*w),
 		Attempts:   ApprovalAttempts,
 	}
-	w.SpentApprovalAt, w.SpentApprovalBy, w.RunsLeft = nil, "", nil
-	if s.SchemaVersion >= 10 {
+	w.SpentApprovalAt, w.SpentApprovalBy, w.RunsLeft, w.RunsKept = nil, "", nil, nil
+	if s.SchemaVersion >= 10 && (a.Class == Person || !shared) {
 		n := int(a.RunsPerTask.Effective())
+		if a.Class != Person && goesOn {
+			n = min(n, left)
+		}
 		w.RunsLeft = &n
 	}
 	reopenBump(w)
@@ -1110,7 +1129,7 @@ func applyArchive(s *State, op ArchiveOp, a Actor) error {
 	if err := archivable(s.WorkItems, s.Intents, w); err != nil {
 		return err
 	}
-	s.Archived = append(s.Archived, Archived{ID: w.ID, Outcome: outcome, At: stamp(a.Now)})
+	s.Archived = append(s.Archived, s.archivedLine(w, outcome, stamp(a.Now)))
 	s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
 	dropHold(s, w.ID)
 	return nil
@@ -1280,7 +1299,8 @@ func applyGoalSet(s *State, op GoalOp, a Actor) error {
 
 // mayActForAPerson reports whether a class lands the ops a person's own word
 // carries: a person, and a session acting for the person whose credentials it
-// holds (D1225 as amended 2026-11-29). The daemon and the decision agent act
+// holds (D1225 as amended 2026-11-29), but for an item whose runs are used up
+// (RunsSpentError). The daemon and the decision agent act
 // with nobody watching, so neither approves work, sets the goal, or closes a
 // question a person has to answer — the daemon's own cycle never approves what
 // it filed (D1226), and the decision agent proposes rather than decides.

@@ -91,7 +91,7 @@ All answered by the owner on 2026-12-23.
 | D4974 | The CI gate where the host reports no checks | The job's own recorded test pass on that commit counts. A failing check blocks; a pending one waits. As recommended. **Made precise after review**: this applies when the host answers "none", never when the checks cannot be read (F24), and only where the base branch has no checks either: just after a push, "none" can mean "not started" |
 | D4975 | Ready pull requests on security paths | Land with no person. **Amended by D4980** after F12 was found |
 | D4976 | State store | The Realtime Database stays. As recommended |
-| D4977 | What one approval covers | Up to a per-task limit, 5 runs by default, split pieces included, inside the project's caps. As recommended |
+| D4977 | What one approval covers | Up to a per-task limit, 5 runs by default, split pieces included, inside the project's caps. As recommended. **Amended 2027-01-01 by the owner:** only a person's approval starts a new count. An agent's session gives the first approval of an item; its later ones go on with the runs left, and once those are used up only the owner approves it again. This narrows D1225 as amended 2026-11-29, which let a session give both ([state-v10.md](state-v10.md)) |
 | D4978 | No engines defined | The default engine is used. Where engines exist, `strength` ranks them; "higher" is the next strength, and a run with no engine counts as below the lowest (D4573) |
 | D4979 | Split pieces | Inherit the original approval, within its scope and what is left of its limit |
 | D4980 | How far to trust a ready pull request | A project setting, the **landing policy** (below). The owner's proposal. **Amended on 2027-01-01**: some paths always wait for a person (below) |

@@ -537,3 +537,20 @@ func TestSplitOnceIsPickedOnly(t *testing.T) {
 		t.Errorf("revision %d became %d: %+v", s.Rev, got.Rev, got.WorkItems)
 	}
 }
+
+// A new approval is for the whole task, so nothing of the split it ends starts.
+func TestApprovingASplitTaskAgainEndsItsPieces(t *testing.T) {
+	h, ids := splitTick(t, bigItem(t, 5), 2)
+	if err := h.apply(orchestrator.Person, approveOp("wi-1", orchestrator.SpecDigest(itemNow(t, h.state(), "wi-1")))); err != nil {
+		t.Fatal(err)
+	}
+	s := h.state()
+	if w := itemNow(t, s, "wi-1"); w.Approved == nil || left(w) != "5" {
+		t.Errorf("the task is %+v", w)
+	}
+	for _, id := range ids {
+		if w := itemNow(t, s, id); w.Phase != orchestrator.PhaseCancelled || w.Approved != nil || left(w) != "0" {
+			t.Errorf("the piece is %+v", w)
+		}
+	}
+}
