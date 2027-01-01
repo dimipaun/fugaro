@@ -1116,6 +1116,16 @@ func (r *initRun) noFlagBudgetDatabase(ctx context.Context, c *infra.Clients, t 
 	if has {
 		return r.adoptBudgetDatabase(ctx, c, t, wd, bin, lc, spec, path, old, fp)
 	}
+	// Terraform would refuse the lock and stop the whole update, each time.
+	lock, err := infra.StateLock(ctx, c, spec.StateBucket, infra.StatePrefixFirebase)
+	if err != nil {
+		return false, initErr(err)
+	}
+	if lock != "" {
+		r.warn(staleLockFix(spec.StateBucket, lock))
+		r.declined = "no budget database was created: its Terraform state is locked"
+		return true, nil
+	}
 	// R2: whether the person can make the project's IAM changes.
 	if ok, err := infra.CanMakeIAMChanges(ctx, c, fp); err != nil {
 		return false, initErr(err)

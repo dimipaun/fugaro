@@ -1119,6 +1119,7 @@ func (r *initRun) gateApplied(ctx context.Context) error {
 // A step the gate did not admit has nothing to record, which is what
 // recorded() answers with no document.
 func (r *initRun) applyAndRecord(ctx context.Context, t *tf.TF) error {
+	r.reachedApply = true
 	if err := t.Apply(ctx, infra.PlanFile); err != nil {
 		if rerr := r.gateApplied(ctx); rerr != nil {
 			return rerr

@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -1021,5 +1022,21 @@ func TestGrantRefusesASelectionWithNoFile(t *testing.T) {
 	}
 	if accessNode(t, db).Found {
 		t.Errorf("the refused grant created the node:\n%s", all)
+	}
+}
+
+// The update the refusal names finds a joined project by its name alone, and any other
+// only with its GCP project and region.
+func TestNoLocalConfigNamesAnUpdateThatWorks(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: "us-east5"}
+	if got := noLocalConfigErr("aurora", lc).Error(); !strings.Contains(got, "fugaro update --project aurora --gcp-project proj-1234 --region us-east5 to") {
+		t.Errorf("not joined: %q", got)
+	}
+	if err := localcfg.SaveJoined(os.Getenv, "aurora", "proj-1234"); err != nil {
+		t.Fatal(err)
+	}
+	if got := noLocalConfigErr("aurora", lc).Error(); !strings.Contains(got, "fugaro update --project aurora to") {
+		t.Errorf("joined: %q", got)
 	}
 }

@@ -76,10 +76,9 @@ func userOnboarding(cmd *cobra.Command, o cloudOptions, arg string) error {
 		return err
 	}
 	same := selectionArg(cmd, o)
-	group := ""
+	var groups []string
 	if !held && policyNodeUnreachable(lc) {
-		group = listedGroup(lc)
-		if group != "" {
+		if groups = listedGroups(lc); len(groups) > 0 {
 			held, role = true, accesslib.RoleOperator
 		}
 	}
@@ -104,14 +103,26 @@ func userOnboarding(cmd *cobra.Command, o cloudOptions, arg string) error {
 	if !role.AtLeast(accesslib.RoleOperator) {
 		return userErr("%s's role gives no cloud access yet, so these steps would fail: only a project-wide operator or admin has it", address)
 	}
-	ready, unread := runsBucketHolds(ctx, lc, member)
+	holders, unread := runsBucketMembers(ctx, lc)
+	// Their own role is granted to them by name, whatever their domain holds.
+	names := sameUserMemberFold
+	if policyNodeUnreachable(lc) {
+		names = coversPerson
+	}
+	ready := slices.ContainsFunc(holders, func(m string) bool { return names(m, member) })
+	if len(groups) > 0 {
+		ready = !slices.ContainsFunc(groups, func(g string) bool {
+			return !slices.ContainsFunc(holders, func(m string) bool { return strings.EqualFold(m, g) })
+		})
+	}
 	notes := cmd.ErrOrStderr()
 	if signInErr != nil {
 		fmt.Fprintf(notes, "these are the gcloud steps: whether fugaro login works could not be read: %s\n", oneLineCLI(signInErr.Error()))
 	}
+	if len(groups) > 0 {
+		fmt.Fprintf(notes, "%s is on neither list: the steps work only for a member of %s\n", address, safetext.FieldListLine(groups))
+	}
 	switch {
-	case group != "":
-		fmt.Fprintf(notes, "%s is on neither list: the steps work only for a member of %s\n", address, safetext.Field(group))
 	case unread != nil:
 		fmt.Fprintf(notes, "could not check whether %s has access yet: run fugaro update%s first if you just granted the role\n", address, same)
 	case !ready:
@@ -133,7 +144,7 @@ func signInOnboarding(cmd *cobra.Command, o cloudOptions, lc *localcfg.Config, a
 	notes := cmd.ErrOrStderr()
 	// A viewer launches nothing, so no token of theirs is used.
 	token := role == accesslib.RoleOperator && tokenStep(cmd.Context(), notes, lc)
-	made, _, err := makeInvite(cmd, invite, address)
+	made, admits, err := makeInvite(cmd, invite, address)
 	if err != nil {
 		return err
 	}
@@ -141,7 +152,7 @@ func signInOnboarding(cmd *cobra.Command, o cloudOptions, lc *localcfg.Config, a
 		fmt.Fprintln(notes, inviteReplacedText)
 	}
 	fmt.Fprintf(notes, "Send these instructions to %s:\n\n", made.Email)
-	_, err = fmt.Fprint(cmd.OutOrStdout(), SignInText(made.Email, lc.Name, made.Link, made.ExpiresAt, token))
+	_, err = fmt.Fprint(cmd.OutOrStdout(), SignInText(made.Email, lc.Name, made.Link, made.ExpiresAt, token, admits == inviteAdmitsBoth))
 	return err
 }
 
@@ -191,12 +202,16 @@ const (
 )
 
 // SignInText is OnboardingText for a person who signs in with link, which lasts
-// until expires.
-func SignInText(address, project, link string, expires time.Time, token bool) string {
+// until expires. phone is whether the link pairs a phone too.
+func SignInText(address, project, link string, expires time.Time, token, phone bool) string {
+	on := "one computer"
+	if phone {
+		on = inviteAdmitsBoth
+	}
 	return onboardingSteps(project, token,
 		stepInstall,
 		stepClaude,
-		"Sign in with Google as "+address+". This also installs the Claude Code plugin.\n   The link works on one computer, until "+
+		"Sign in with Google as "+address+". This also installs the Claude Code plugin.\n   The link works on "+on+", until "+
 			expires.UTC().Format("2 January 2006")+":\n   fugaro login "+shellword.Quote(link),
 		stepReload,
 	)
@@ -277,37 +292,35 @@ func coversPerson(m, member string) bool {
 	return sameUserMemberFold(m, member)
 }
 
-// listedGroup is the first group on the config's two lists, "" for none: who is
-// in it cannot be read here.
-func listedGroup(lc *localcfg.Config) string {
-	for _, m := range slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins) {
-		if strings.HasPrefix(m, "group:") {
-			return m
-		}
-	}
-	return ""
+// listedGroups are the groups on the config's two lists: who is in one cannot be
+// read here.
+func listedGroups(lc *localcfg.Config) []string {
+	groups := slices.DeleteFunc(slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins), func(m string) bool {
+		return !strings.HasPrefix(m, "group:")
+	})
+	slices.Sort(groups)
+	return slices.Compact(groups)
 }
 
-// runsBucketHolds is whether the runs bucket's IAM policy names member, which
-// the fugaro update after a grant sees to.
-func runsBucketHolds(ctx context.Context, lc *localcfg.Config, member string) (bool, error) {
+// runsBucketMembers are the members the runs bucket's IAM policy names, which the
+// fugaro update after a grant sees to.
+func runsBucketMembers(ctx context.Context, lc *localcfg.Config) ([]string, error) {
 	if lc.Endpoints.NoAuth && lc.Endpoints.Storage == "" {
-		return false, errors.New("no storage endpoint") // never a real bucket from a test configuration
+		return nil, errors.New("no storage endpoint") // never a real bucket from a test configuration
 	}
 	svc, err := storage.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Storage)...)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	p, err := svc.Buckets.GetIamPolicy(lc.RunsBucketName()).OptionsRequestedPolicyVersion(3).Context(ctx).Do()
 	if err != nil {
-		return false, err
+		return nil, err
 	}
+	var members []string
 	for _, b := range p.Bindings {
-		if slices.ContainsFunc(b.Members, func(m string) bool { return coversPerson(m, member) }) {
-			return true, nil
-		}
+		members = append(members, b.Members...)
 	}
-	return false, nil
+	return members, nil
 }
 
 // routingNamesLauncherPool is whether a chain of the project's routing is

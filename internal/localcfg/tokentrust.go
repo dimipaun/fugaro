@@ -75,6 +75,40 @@ func ForgetLoginWritten(getenv func(string) string, gcp string) error {
 	return errors.Join(forgetProject(getenv, linkProjectsDir, gcp), forgetProject(getenv, loginProjectsDir, gcp))
 }
 
+// ForgetGoneLogins drops both records of every GCP project no config here names. A
+// config that does not load may be any project's, so it keeps them all.
+func ForgetGoneLogins(getenv func(string) string) error {
+	names, err := Projects(getenv)
+	if err != nil {
+		return err
+	}
+	kept := map[string]bool{}
+	for _, name := range names {
+		c, _, err := LoadProject(getenv, name)
+		if err != nil {
+			return nil
+		}
+		kept[c.GCPProject] = true
+	}
+	var errs []error
+	for _, dir := range []string{linkProjectsDir, loginProjectsDir} {
+		d, err := stateDir(getenv, dir)
+		if err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(d)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+		for _, e := range entries {
+			if gcp := e.Name(); config.GCPProjectRE.MatchString(gcp) && !kept[gcp] {
+				errs = append(errs, forgetProject(getenv, dir, gcp))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func projectRecorded(getenv func(string) string, dir, gcp string) (bool, error) {
 	if !config.GCPProjectRE.MatchString(gcp) {
 		return false, nil
