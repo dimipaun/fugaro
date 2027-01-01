@@ -133,12 +133,16 @@ func (p *Provider) checkRuns(ctx context.Context, number int, sha string) ([]git
 		}
 		var out struct {
 			CheckRuns []struct {
+				ID         int64  `json:"id"`
 				Status     string `json:"status"`
 				Conclusion string `json:"conclusion"`
 				Name       string `json:"name"`
 				Output     struct {
 					Title, Summary, Text string
 				} `json:"output"`
+				App struct {
+					Slug string `json:"slug"`
+				} `json:"app"`
 			} `json:"check_runs"`
 		}
 		next, err := p.api.DoPage(ctx, "GET", path, nil, &out)
@@ -152,8 +156,12 @@ func (p *Provider) checkRuns(ctx context.Context, number int, sha string) ([]git
 			// Conclusion is null while a run has not completed; GitHub's
 			// answer decodes it to "", which ChecksState holds as unknown
 			// rather than as a pass.
-			runs = append(runs, gitprov.CheckRun{Status: r.Status, Conclusion: r.Conclusion, Name: r.Name,
-				Output: strings.TrimSpace(strings.Join([]string{r.Output.Title, r.Output.Summary, r.Output.Text}, "\n"))})
+			run := gitprov.CheckRun{Status: r.Status, Conclusion: r.Conclusion, Name: r.Name,
+				Output: strings.TrimSpace(strings.Join([]string{r.Output.Title, r.Output.Summary, r.Output.Text}, "\n"))}
+			if r.App.Slug == "github-actions" {
+				run.Job = r.ID
+			}
+			runs = append(runs, run)
 		}
 		if next == "" {
 			return runs, nil

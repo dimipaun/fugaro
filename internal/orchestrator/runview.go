@@ -248,8 +248,9 @@ func viewOf(reports []RunReport) RunView {
 // counts the attempts, which a draft bump's question makes fewer than the ops.
 //
 // A run that succeeded and names no pull request found nothing to do, or hides
-// what it did: its record is its own word (F12). So where waited says that other
-// work waits for the item, a person looks first.
+// what it did, and one that was cancelled did not finish: the record is its own
+// word (F12). So where waited says that other work waits for the item, a person
+// looks first.
 func foldOps(s State, reports []RunReport, now time.Time, waited func(WorkItem) bool) (ops []Op, folded int, notes []Notification, err error) {
 	byRun := make(map[string]RunReport, len(reports))
 	for _, r := range reports {
@@ -291,8 +292,16 @@ func foldOps(s State, reports []RunReport, now time.Time, waited func(WorkItem) 
 			if w.Phase.Done() || !w.Phase.CanMoveTo(phase) {
 				break
 			}
-			if op.Phase = &phase; phase == PhaseDone && waited(w) {
+			if op.Phase = &phase; phase.Done() && waited(w) {
+				if !w.Phase.CanMoveTo(PhaseBlocked) {
+					// A failed item holds its dependents as it is.
+					op.Phase = nil
+					break
+				}
 				blocked, off, note := PhaseBlocked, true, noPRNote
+				if phase == PhaseCancelled {
+					note = cancelledNote
+				}
 				op.Phase, op.Note, op.ClearApproval = &blocked, &note, &off
 				told = append(told, Notification{Kind: NotifyDecisionNeeded, Subject: it.RunID, Text: w.ID + ": " + note})
 			}
@@ -334,7 +343,10 @@ func foldOps(s State, reports []RunReport, now time.Time, waited func(WorkItem) 
 }
 
 // A cancelled item holds nothing that only depends on it (dependenciesMet).
-const noPRNote = "its run names no pull request: cancel it to go on, or approve it again"
+const (
+	noPRNote      = "its run names no pull request: cancel it to go on, or approve it again"
+	cancelledNote = "its run was cancelled: cancel the item to go on, or approve it again"
+)
 
 // waitedOn reports whether an unfinished item of this orchestrator depends on w,
 // of the node the cycle has bound, or on the task w is a piece of.

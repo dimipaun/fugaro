@@ -226,9 +226,10 @@ func reviewRefused(f LandFacts) bool {
 }
 
 const (
-	// maxFailedChecks and maxCheckOutput bound what a brief quotes of the checks.
+	// maxFailedChecks and maxCheckOutput, which they share, bound what a brief
+	// quotes of the checks, within MaxMoveFailure.
 	maxFailedChecks = 10
-	maxCheckOutput  = 1000
+	maxCheckOutput  = 3000
 )
 
 // landFailure is what the host's checks and the signed review say against the
@@ -259,7 +260,7 @@ func landFailure(f LandFacts) string {
 		}
 		name := safetext.Clip(redact.Text(safetext.OneLine(r.Name), nil), 120)
 		out = append(out, fmt.Sprintf("The check %q failed.", cmp.Or(name, "with no name")))
-		if said := clean(r.Output, maxCheckOutput); said != "" {
+		if said := clean(r.Output, maxCheckOutput/min(len(f.Read.Failed), maxFailedChecks)); said != "" {
 			out = append(out, said)
 		}
 	}

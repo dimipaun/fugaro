@@ -180,14 +180,20 @@ func TestRunThatNamesNoPullRequest(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		dep  string
+		from orchestrator.Phase
+		how  orchestrator.Outcome
 		want orchestrator.Phase
 	}{
-		"waited for":              {"wi-a", orchestrator.PhaseBlocked},
-		"waited for by reference": {tickState(t, now, nil, nil).AgentID + "/wi-a", orchestrator.PhaseBlocked},
-		"nothing waits for it":    {"", orchestrator.PhaseDone},
+		"waited for":                   {"wi-a", orchestrator.PhaseRunning, orchestrator.OutcomeSucceeded, orchestrator.PhaseBlocked},
+		"waited for by reference":      {tickState(t, now, nil, nil).AgentID + "/wi-a", orchestrator.PhaseRunning, orchestrator.OutcomeSucceeded, orchestrator.PhaseBlocked},
+		"nothing waits for it":         {"", orchestrator.PhaseRunning, orchestrator.OutcomeSucceeded, orchestrator.PhaseDone},
+		"cancelled and waited for":     {"wi-a", orchestrator.PhaseRunning, orchestrator.OutcomeCancelled, orchestrator.PhaseBlocked},
+		"already failed":               {"wi-a", orchestrator.PhaseFailed, orchestrator.OutcomeCancelled, orchestrator.PhaseFailed},
+		"cancelled, and nothing waits": {"", orchestrator.PhaseRunning, orchestrator.OutcomeCancelled, orchestrator.PhaseCancelled},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, it := running("wi-a")
+			a.Phase = tc.from
 			deps := []string{}
 			if tc.dep != "" {
 				deps = []string{tc.dep}
@@ -198,7 +204,9 @@ func TestRunThatNamesNoPullRequest(t *testing.T) {
 			}
 			h := newMergeWaitHarness(t, tickState(t, now, []orchestrator.WorkItem{a, b}, []orchestrator.Intent{it}), now, mergeRunC)
 			h.tick.Cross = orchestrator.CrossShards{DB: rtdbClient(t, h.db), Role: orchestrator.RoleOrchestrator}
-			h.reader.reports = []orchestrator.RunReport{mergeReport(mergeRunA, 0)}
+			report := mergeReport(mergeRunA, 0)
+			report.Outcome = tc.how
+			h.reader.reports = []orchestrator.RunReport{report}
 			for range 2 {
 				h.step()
 				h.clock.at = h.clock.at.Add(time.Minute)
@@ -207,7 +215,7 @@ func TestRunThatNamesNoPullRequest(t *testing.T) {
 			if w.Phase != tc.want || len(h.launcher.asked) != 0 {
 				t.Fatalf("the item is %+v, launched %v", w, h.launcher.asked)
 			}
-			if tc.want == orchestrator.PhaseDone {
+			if tc.want != orchestrator.PhaseBlocked {
 				return
 			}
 			told := 0
@@ -219,7 +227,7 @@ func TestRunThatNamesNoPullRequest(t *testing.T) {
 					}
 				}
 			}
-			if told != 1 || w.Approved != nil || !strings.Contains(w.Note, "names no pull request") {
+			if told != 1 || w.Approved != nil || !strings.Contains(w.Note, map[orchestrator.Outcome]string{orchestrator.OutcomeSucceeded: "names no pull request", orchestrator.OutcomeCancelled: "was cancelled"}[tc.how]) {
 				t.Errorf("told %d times, item %+v", told, w)
 			}
 			// Cancelled, as the note says, it lets its dependent start.

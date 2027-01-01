@@ -120,7 +120,7 @@ Issues is the one Fugaro needs at write because it is not a run that reads and o
 These four are all a run needs. One more is optional, for [test selection](test-selector/spec.md) and [known-failing tests](known-failing-tests/spec.md):
 - **Actions: Read**
 
-With it, a run reads its own repository's Actions runs, logs and artifacts, through a token of its own that can write nothing. Without it a run says so in one line and carries on, and `fugaro doctor --check-github-app` names it. `known_failures` needs it too, to read CI at launch.
+With it, a run reads its own repository's Actions runs, logs and artifacts, through a token of its own that can write nothing. Without it a run says so in one line and carries on, and `fugaro doctor --check-github-app` names it. `known_failures` needs it too, to read CI at launch, and so does the orchestrator, to show its judge the log of a failed check.
 
 Three more are optional, for [landing](orchestrator-reliability/spec.md):
 - **Checks: Read**

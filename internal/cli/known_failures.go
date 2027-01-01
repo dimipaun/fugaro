@@ -29,17 +29,27 @@ const knownFailuresTimeout = time.Minute
 
 // readKnownFailures reads CI through a person's minted token; a test swaps it.
 var readKnownFailures = func(ctx context.Context, env *cloudEnv, repo, workflow, branch string) (testreg.Failures, error) {
+	ci, clean, err := actionsReader(env, repo)
+	if err != nil {
+		return testreg.Failures{}, err
+	}
+	f, err := testreg.Latest(ctx, ci, repo, workflow, branch)
+	return f, clean(err)
+}
+
+// actionsReader reads repo's GitHub Actions, and clean takes its token out of an error.
+func actionsReader(env *cloudEnv, repo string) (ci *github.Actions, clean func(error) error, err error) {
 	serviceURL := configuredCredentialsServiceURL(env.lc)
 	// A resident container knows the service from its published record alone.
 	if serviceURL == "" && env.launchService != nil {
 		serviceURL = configuredCredentialsServiceURL(env.launchService)
 	}
 	if serviceURL == "" {
-		return testreg.Failures{}, errors.New("this installation has no credentials service")
+		return nil, nil, errors.New("this installation has no credentials service")
 	}
 	owner, name, ok := gitprov.SplitRepo(repo)
 	if !ok {
-		return testreg.Failures{}, errors.New("the repository is not owner/name")
+		return nil, nil, errors.New("the repository is not owner/name")
 	}
 	appID := ""
 	if r, ok := env.localRepo(repo); ok {
@@ -58,15 +68,16 @@ var readKnownFailures = func(ctx context.Context, env *cloudEnv, repo, workflow,
 		alternate = nil
 	}
 	tokens := &github.PersonActionsTokens{URL: serviceURL, Repository: repo, AppID: appID, IDToken: present, AlternateIDToken: alternate}
-	ci, err := github.NewActions(github.ActionsOptions{Owner: owner, Repo: name, Token: tokens, BaseURL: serviceReadGitHubAPIURL})
+	ci, err = github.NewActions(github.ActionsOptions{Owner: owner, Repo: name, Token: tokens, BaseURL: serviceReadGitHubAPIURL})
 	if err != nil {
-		return testreg.Failures{}, err
+		return nil, nil, err
 	}
-	f, err := testreg.Latest(ctx, ci, repo, workflow, branch)
-	if tok := tokens.HeldToken(); err != nil && tok != "" && strings.Contains(err.Error(), tok) {
-		err = errors.New(strings.ReplaceAll(err.Error(), tok, "[redacted]"))
-	}
-	return f, err
+	return ci, func(err error) error {
+		if tok := tokens.HeldToken(); err != nil && tok != "" && strings.Contains(err.Error(), tok) {
+			return errors.New(strings.ReplaceAll(err.Error(), tok, "[redacted]"))
+		}
+		return err
+	}, nil
 }
 
 // knownFailuresOver is the gate's refusal; the daemon holds on it (D5416).

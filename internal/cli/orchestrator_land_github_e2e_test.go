@@ -110,7 +110,7 @@ var ghRoutes = []ghRoute{
 		}},
 	{"GET", ghAt(ghRepo + `/commits/(\w{40})/check-runs`), "per_page=100", []string{"checks:read"}, []string{"read"},
 		func(g *strictGitHub, m []string, _ map[string]any) (int, any) {
-			run := map[string]any{"name": "unit", "status": "completed", "conclusion": "success", "output": map[string]any{}}
+			run := map[string]any{"id": g.job, "app": map[string]any{"slug": "github-actions"}, "name": "unit", "status": "completed", "conclusion": "success", "output": map[string]any{}}
 			if g.failing == m[1] {
 				run["conclusion"], run["output"] = "failure", map[string]any{"title": "TestFetch failed"}
 			}
@@ -195,6 +195,8 @@ type strictGitHub struct {
 	failing, refuses string
 	// withheld is a permission the App was not granted.
 	withheld string
+	// job is the Actions job behind the check, where its log can be read.
+	job int
 	// ruled has a ruleset cover the base branch.
 	ruled bool
 }
