@@ -67,6 +67,8 @@ var (
 	// errNotAdmin is a caller that is not on the derived admin list asking for
 	// the project-shared prefix (D1935, D1940).
 	errNotAdmin = errors.New("the caller is not on the derived admin list")
+	// errComputerNotAdmin is an admin's act asked for from a signed-in computer.
+	errComputerNotAdmin = errors.New("a signed-in computer holds no admin's rights")
 	// errAdminListMissing is the list object not being there at all, which
 	// the caller can fix with `fugaro update`; any other read error stays opaque.
 	errAdminListMissing = errors.New("the derived admin list is missing")
@@ -454,6 +456,9 @@ func memberOf(id string, got Secret) owner {
 // removes a member's containers, goes through it — and a list this intake
 // cannot read is a refusal, not a leniency.
 func (s *Server) adminOnly(ctx context.Context, caller credsvc.LauncherCaller) error {
+	if caller.Computer {
+		return errComputerNotAdmin
+	}
 	admin, err := s.isAdmin(ctx, caller)
 	if err != nil {
 		return err

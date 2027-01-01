@@ -17,6 +17,7 @@ import (
 	htransport "google.golang.org/api/transport/http"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 // ErrManifestUnknown means the registry has no such tag or digest.
@@ -47,9 +48,11 @@ var (
 type Registry struct {
 	// HTTP reads the anonymous registries; nil is a plain client.
 	HTTP *http.Client
-	// Google reads Artifact Registry; nil is an ADC client, made on first
-	// use.
+	// Google reads Artifact Registry; nil is a client on Project's credential,
+	// made on first use.
 	Google *http.Client
+	// Project is the GCP project whose sign-in reads Artifact Registry; "" is ADC.
+	Project string
 	// Endpoint is a registry host's base URL; nil is https://<host>.
 	Endpoint func(host string) string
 
@@ -315,7 +318,8 @@ func (r *Registry) googleClient(ctx context.Context) (*http.Client, error) {
 	}
 	r.once.Do(func() {
 		// The client outlives ctx: it serves every later read.
-		r.Google, _, r.googleErr = htransport.NewClient(context.WithoutCancel(ctx), option.WithScopes(cloudScopes...))
+		r.Google, _, r.googleErr = htransport.NewClient(context.WithoutCancel(ctx),
+			append(googlecred.ClientOptions(r.Project), option.WithScopes(cloudScopes...))...)
 	})
 	if r.googleErr != nil {
 		return nil, fmt.Errorf("Google credentials for Artifact Registry: %w", r.googleErr)

@@ -91,6 +91,8 @@ func routeAct(path string) (purpose, credential string) {
 		return PurposeRunProjects, config.BitbucketSecret
 	case PersonProjectsPath:
 		return PurposePersonProjects, config.BitbucketSecret
+	case PersonVerifyPath:
+		return PurposePersonVerify, ""
 	case MintPath:
 		return PurposeMint, config.GitHubAppKeySecret
 	case ContextTokenPath:
@@ -324,7 +326,7 @@ func servedRoute(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case MessagesPath, CountTokensPath, CredentialReadyPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath, GitHubReadPath, PersonActionsTokenPath, MergeMintPath, BitbucketMergePath, LabelPath, LadderCommentPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath, RunProjectsPath, PersonProjectsPath:
+	case MessagesPath, CountTokensPath, CredentialReadyPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath, GitHubReadPath, PersonActionsTokenPath, MergeMintPath, BitbucketMergePath, LabelPath, LadderCommentPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath, RunProjectsPath, PersonProjectsPath, PersonVerifyPath:
 		return true
 	// The six identity routes (C1, R2): a run's identity is issued here, with
 	// every one of them answered ahead of the shared parse below. The
@@ -1009,7 +1011,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// "no admin endpoint" is kept by there being nothing to reach rather
 		// than by a check inside a handler.
 		s.refuse(w, http.StatusNotFound, "not_found",
-			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+CredentialReadyPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+ActionsTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+PersonActionsTokenPath+", "+MergeMintPath+", "+BitbucketMergePath+", "+LabelPath+", "+LadderCommentPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+PersonalPoolEditPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+RunProjectsPath+", "+PersonProjectsPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.JobPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
+			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+CredentialReadyPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+ActionsTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+PersonActionsTokenPath+", "+MergeMintPath+", "+BitbucketMergePath+", "+LabelPath+", "+LadderCommentPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+PersonalPoolEditPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+RunProjectsPath+", "+PersonProjectsPath+", "+PersonVerifyPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.JobPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
 		return
 	}
 	// The scope this call is served under (R1, C1), asked once and before any
@@ -1141,6 +1143,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == PersonProjectsPath {
 		// A person's question, answered ahead of the shared parse (R12).
 		s.personProjects(ctx, w, r)
+		return
+	}
+	if r.URL.Path == PersonVerifyPath {
+		// The intake's question, answered ahead of the shared parse: it holds no
+		// run identity.
+		s.personVerify(ctx, w, r)
 		return
 	}
 	if r.URL.Path == RunProjectsPath && r.Header.Get(HeaderRunIdentity) == "" {

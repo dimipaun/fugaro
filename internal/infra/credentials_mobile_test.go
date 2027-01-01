@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -184,7 +185,7 @@ func TestCredentialsMobileIsASecondPublicService(t *testing.T) {
 		t.Errorf("%s runs the image %q, want the credentials service's own pin %q: the mobile routes are the released binary's, one image and one review", svcAddr, got, want)
 	}
 	if got := afterStr(acct, "email"); got != mobileAccountID+"@"+p.project+".iam.gserviceaccount.com" {
-		t.Errorf("%s is %q, want the account of the installation's own project: it holds a project-level database role and signJwt on a signer of the Firebase project, and both bindings name the address this value carries", acctAddr, got)
+		t.Errorf("%s is %q, want the account of the installation's own project: it holds signJwt on a signer of the Firebase project, and both bindings name the address this value carries", acctAddr, got)
 	}
 	if got := mobileServiceAccount(t, svc); got != mobileAccountID+"@"+p.project+".iam.gserviceaccount.com" {
 		t.Errorf("%s runs as %q, want the account this module creates for it (%s)", svcAddr, got, acctAddr)
@@ -337,63 +338,39 @@ func TestCredentialsMobileSignerIsInTheFirebaseProject(t *testing.T) {
 	}
 }
 
-// The runtime account's project-level reach: the unchanged custom role
-// fugaroCredentialsDatabase, on the Firebase project the database lives in
-// (O1). That is the whole of it — no second project role, on no other project,
-// and no other kind of grant that is not the signJwt above.
-func TestCredentialsMobileAccountHoldsTheDatabaseRoleOnly(t *testing.T) {
+// The runtime account holds no role on any project: what the installation plan
+// grants it is the token creator on the two accounts signed-in people act as. The
+// signJwt on the device-only signer is the Firebase root's
+// (TestCredentialsMobileSignerIsInTheFirebaseProject).
+func TestCredentialsMobileAccountHoldsNoProjectRole(t *testing.T) {
 	p := credentialsMobilePlanOf(t)
 	var grants []string
 	for addr, row := range p.rows {
-		if !strings.HasSuffix(row.Type, "_iam_member") {
-			continue
-		}
-		if afterStr(row, "member") == p.mobileMember() {
+		if strings.HasSuffix(row.Type, "_iam_member") && afterStr(row, "member") == p.mobileMember() {
 			grants = append(grants, addr)
 		}
 	}
 	slices.Sort(grants)
-	const dbAddr = "module.installation.google_project_iam_member.mobile_database[0]"
-	// The installation plan's WHOLE reach for this account, and it is one row:
-	// the database binding below. The signJwt on the device-only signer is in
-	// the Firebase root's plan (TestCredentialsMobileSignerIsInTheFirebaseProject
-	// above), because that root is where the signer is created and `fugaro
-	// update` applies this one first — a row here would name an account the
-	// Firebase stage had not created yet. testdata/golden/firebase-mobile.plan.json
-	// is the other half, and the two plans' one shared string is the member.
-	want := []string{dbAddr}
+	want := []string{
+		"module.installation.google_service_account_iam_member.person_operator_token_creator[0]",
+		"module.installation.google_service_account_iam_member.person_viewer_token_creator[0]"}
 	if !slices.Equal(grants, want) {
-		t.Fatalf("the installation plan grants the mobile account %v, want exactly %v: its reach is the database role O1 announced and, in the Firebase root's own plan, the signJwt on the device-only signer — and a further grant here, a project role, a bucket, a secret or an invoker on either service, is reach nobody priced for the one endpoint anyone on the internet may call", grants, want)
+		t.Errorf("the installation plan grants the mobile account %v, want exactly %v: a project role here is one a break-in on a public endpoint holds", grants, want)
 	}
-	db, ok := p.rows[dbAddr]
-	if !ok {
-		t.Fatalf("the plan grants the mobile account no %s: the service writes the device nodes under the rules' floor and reads the kill switches, so without this binding it answers a refusal to every pairing (O1)", dbAddr)
-	}
-	if got, wantRole := afterStr(db, "role"), "projects/"+p.firebaseProject+"/roles/"+credentialsDatabaseRoleID; got != wantRole {
-		t.Errorf("%s grants the role %q, want %q: the database role is declared in the Firebase project and the binding spells it literally, so the plan says which role it is", dbAddr, got, wantRole)
-	}
-	if got := afterStr(db, "project"); got != p.firebaseProject {
-		t.Errorf("%s is in project %q, want the Firebase project %q, where the database and the role both live", dbAddr, got, p.firebaseProject)
-	}
-	// The private service's binding is not what was read: this account's role is
-	// a SECOND binding of the same role, and both members are the two services'
-	// own accounts. The count is the fact that tells "a second service, holding
-	// what the first holds" apart from "the first service, granted twice".
-	var members []string
-	for addr, row := range p.rows {
-		if row.Type != "google_project_iam_member" || afterStr(row, "role") != "projects/"+p.firebaseProject+"/roles/"+credentialsDatabaseRoleID {
-			continue
+}
+
+// An earlier release's database role stays only where the update says so.
+func TestMobileDatabaseRoleIsKeptOnlyOnItsOwnWord(t *testing.T) {
+	spec := credentialsMobileSpecOf(t)
+	for _, kept := range []bool{true, false} {
+		_, rows := installationPlanWith(t, spec, map[string]any{enableMobileServiceVar: true, mobileDatabaseKept: kept})
+		row, ok := rows[MobileDatabaseAddress]
+		if ok != kept {
+			t.Errorf("kept %v: the plan holds the role: %v", kept, ok)
 		}
-		members = append(members, addr+" = "+afterStr(row, "member"))
-	}
-	slices.Sort(members)
-	wantMembers := []string{
-		"module.installation.google_project_iam_member.credentials_database[0] = serviceAccount:fugaro-credentials@" + p.project + ".iam.gserviceaccount.com",
-		dbAddr + " = " + p.mobileMember(),
-	}
-	slices.Sort(wantMembers)
-	if !slices.Equal(members, wantMembers) {
-		t.Errorf("the plan's %s bindings are %v, want the two services' own accounts (%v): the role is unchanged and the mobile account is a second holder of it, never a second role", credentialsDatabaseRoleID, members, wantMembers)
+		if ok && !strings.HasSuffix(afterStr(row, "role"), "/roles/"+credentialsDatabaseRoleID) {
+			t.Errorf("the kept role is %q", afterStr(row, "role"))
+		}
 	}
 }
 
@@ -476,7 +453,7 @@ func TestMobileServiceIsOffUntilTheSwitchIsOn(t *testing.T) {
 	_, rows := installationPlan(t, spec)
 	for _, rc := range rows {
 		if strings.Contains(rc.Address, ".mobile") || strings.Contains(rc.json(), mobileAccountID) {
-			t.Errorf("the plan of an installation that wrote no enable_mobile_service holds %s: the mobile service, its account, its public binding and its database binding are four resources an installation acquires only by asking for them, and the first update after this change must plan exactly what it planned before", rc.Address)
+			t.Errorf("the plan of an installation that wrote no enable_mobile_service holds %s: the mobile service, its account and its public binding are three resources an installation acquires only by asking for them, and the first update after this change must plan exactly what it planned before", rc.Address)
 		}
 	}
 
@@ -517,11 +494,56 @@ func TestHeldMobilePartsAreThePlansOnlyOnes(t *testing.T) {
 			}
 		})
 	}
-	frozen := map[string]any{"image": "us-east5-docker.pkg.dev/p/r/credentials@sha256:" + strings.Repeat("0", 64),
+	frozen := map[string]any{"image": "us-east5-docker.pkg.dev/p/r/credentials@sha256:" + strings.Repeat("0", 64), "firebase_api_key": "a-web-key",
 		"firebase_project": spec.CredentialsService.FirebaseProject, "rtdb_url": spec.CredentialsService.RTDBURL, "job_accounts": []any{}}
 	_, rows := installationPlanWith(t, spec, map[string]any{mobileServiceConfig: frozen, mobileServiceHeld: slices.Sorted(maps.Keys(mobileParts))})
 	if got := mobileContainerImage(t, rows[mobileParts["service"]]); got != frozen["image"] {
 		t.Errorf("the held service runs %s, want the image it was last given", got)
+	}
+	if env, _ := json.Marshal(tplContainer(t, rows[mobileParts["service"]])["env"]); !strings.Contains(string(env), `"name":"FUGARO_FIREBASE_API_KEY","value":"a-web-key"`) {
+		t.Errorf("the held service's environment is %s, want the web API key it was last given", env)
+	}
+}
+
+// Another attempt changes one label of the running service's template, in place, and a
+// config with none leaves the service as an update before attempts made it.
+func TestMobileAttemptMovesOneLabel(t *testing.T) {
+	spec := credentialsMobileSpecOf(t)
+	addr := mobileParts["service"]
+	config := map[string]any{"image": spec.CredentialsService.Image, "firebase_project": spec.CredentialsService.FirebaseProject,
+		"rtdb_url": spec.CredentialsService.RTDBURL, "url": spec.CredentialsService.URL, "job_accounts": []any{}}
+	_, rows := installationPlanWith(t, spec, map[string]any{enableMobileServiceVar: true, mobileServiceConfig: config})
+	attrs := rows[addr].After
+	attrs["id"] = "projects/" + spec.Project + "/locations/" + spec.Region + "/services/" + mobileServiceName
+	state := func(map[string]any) map[string]any {
+		return map[string]any{"version": 4, "serial": 1, "lineage": "00000000-0000-0000-0000-000000000000", "outputs": map[string]any{},
+			"resources": []any{priorResource(t, "google_cloud_run_v2_service", "mobile", spec.Project, 0, attrs)}}
+	}
+	labels := func(r plannedResource) any {
+		return r.After["template"].([]any)[0].(map[string]any)["labels"]
+	}
+	first := labels(rows[addr]).(map[string]any)
+	if first[mobileAttemptLabel] != nil {
+		t.Errorf("a first try has the labels %v", first)
+	}
+	// What only Cloud Run answers is unknown to a create, and a state has it: the
+	// provider's defaults from the plan after it, and the service's own reports empty.
+	_, rows = installationPlanAgainst(t, spec, map[string]any{enableMobileServiceVar: true, mobileServiceConfig: config}, state)
+	attrs = rows[addr].After
+	attrs["effective_annotations"] = map[string]any{}
+	for _, k := range []string{"conditions", "terminal_condition", "traffic_statuses", "urls"} {
+		attrs[k] = []any{}
+	}
+	_, rows = installationPlanAgainst(t, spec, map[string]any{enableMobileServiceVar: true, mobileServiceConfig: config}, state)
+	if got := rows[addr]; !slices.Equal(got.Actions, []string{"no-op"}) {
+		t.Errorf("a config with no attempt plans %v", got.Actions)
+	}
+	config[mobileAttempt] = 1
+	_, rows = installationPlanAgainst(t, spec, map[string]any{enableMobileServiceVar: true, mobileServiceConfig: config}, state)
+	want := maps.Clone(first)
+	want[mobileAttemptLabel] = "1"
+	if got := rows[addr]; !slices.Equal(got.Actions, []string{"update"}) || !reflect.DeepEqual(labels(got), any(want)) {
+		t.Errorf("another attempt plans %v with the labels %v, want an update to %v", got.Actions, labels(got), want)
 	}
 }
 

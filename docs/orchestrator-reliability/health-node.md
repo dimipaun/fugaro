@@ -34,6 +34,7 @@ The subtree's read rule covers both. Clients cannot write either.
 - `refused_reissues` counts the re-issues the item itself was refused, per run. An outage, a cap, a full project and a claim count for nothing. At three, past the ready deadline, the attempt ends and the item is `failed`; `cause` is what refused it before the run was first told to stop.
 - An overdue item asks one `overdue-*` question on the state node, 20 at a time; the daemon closes it once the item moves on. An overdue `review` item is only shown.
 - An item in `upstream` waits because its upstream's runs, or the run index, cannot be looked up. After 30 minutes one question asks for all such items.
+- An item in `judge` is stopped and has no next move yet: `reason` says why, and `held_by` names an old job image, a cap or an outage.
 - Answering the question about a run nothing can read marks its item `failed`.
 - A cycle that did not read every node leaves the counts and the list as they were.
 - Nothing is written without the lease.

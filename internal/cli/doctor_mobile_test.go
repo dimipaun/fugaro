@@ -95,8 +95,8 @@ func TestDoctorReportsThePhoneAccessSwitch(t *testing.T) {
 		"nobody chose":               {},
 		"off, and removed":           {chosen: false, node: serving(false)},
 		"on, not started":            {chosen: true, want: "phone access is on, but its public mobile service is not running", fix: "run fugaro update"},
-		"off, still running":         {chosen: false, node: serving(true), want: "phone access is off, but its public mobile service still runs", fix: "run fugaro update"},
-		"off, an older node":         {chosen: false, node: map[string]any{"endpoint": "https://m.example.com"}, want: "still runs", fix: "run fugaro update"},
+		"off, for computers alone":   {chosen: false, node: serving(true)},
+		"off, an older node":         {chosen: false, node: map[string]any{"endpoint": "https://m.example.com"}, want: "an older one that does not read the switch", fix: "run fugaro update"},
 		"a value that is not a bool": {chosen: "maybe", want: "could not be read, so no new phone can join", fix: "fugaro settings set mobile.enabled true"},
 	} {
 		t.Run(name, func(t *testing.T) {

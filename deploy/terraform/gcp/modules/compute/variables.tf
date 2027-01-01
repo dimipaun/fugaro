@@ -155,9 +155,15 @@ variable "launchers" {
   # may launch a run" means. The installation module accepts domain: launchers
   # because its grant is the runs bucket's objectUser; this one is not that
   # grant, so it refuses rather than widening.
+  #
+  # The one service account admitted is this installation's own shared account
+  # for signed-in operators, by its whole address.
   validation {
-    condition     = alltrue([for m in var.launchers : can(regex("^(user|group):[^@[:space:]]+@[^@[:space:]]+$", m))])
-    error_message = "launchers must be people: user:<email>, or group:<email> for a managed set of them. A domain: member (or a wildcard, or allUsers) would give Batch Job Editor on every Fugaro-shaped job -- and actAs on every run-class account -- to every account it covers."
+    condition = alltrue([for m in var.launchers :
+      can(regex("^(user|group):[^@[:space:]]+@[^@[:space:]]+$", m)) ||
+      m == "serviceAccount:fugaro-person-operator@${var.project}.iam.gserviceaccount.com"
+    ])
+    error_message = "launchers must be people: user:<email>, or group:<email> for a managed set of them, or this project's own fugaro-person-operator account. A domain: member (or a wildcard, or allUsers) would give Batch Job Editor on every Fugaro-shaped job -- and actAs on every run-class account -- to every account it covers."
   }
 }
 

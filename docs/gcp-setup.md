@@ -8,7 +8,7 @@
 - **Personal Google accounts work as they are.** An organization (Workspace) account may be blocked: you need permission to create projects and to link a billing account. If you cannot, ask your IT admin for **Project Creator** (`roles/resourcemanager.projectCreator` on the organization or folder) and **Billing Account User** (`roles/billing.user` on a billing account).
 - **A billing account you can link to the new project.** <https://console.cloud.google.com/billing> shows yours. Billing is required: Cloud Run, Cloud Build, Artifact Registry and Secret Manager are not free.
 - **Terraform 1.9 or newer, before 2.0** (`terraform version`), on your `PATH`: `fugaro setup` applies every plan through it. [Install](https://developer.hashicorp.com/terraform/install).
-- **gcloud** (`gcloud version`), signed in with Application Default Credentials. [Install](https://cloud.google.com/sdk/docs/install).
+- **gcloud** (`gcloud version`), signed in with Application Default Credentials. Only an admin needs it: operators and viewers [run `fugaro login`](how-to/teammates.md). [Install](https://cloud.google.com/sdk/docs/install).
 
   ```bash
   gcloud auth application-default login
@@ -42,7 +42,7 @@ Seven things an installation needs sooner or later, one page each:
 - [Registry cleanup](how-to/registry-cleanup.md) — audit the dry run, then let Artifact Registry delete old image versions.
 - [Offboarding a repository](how-to/offboarding.md) — lower the jobs' deletion protection, keep the secrets, destroy the rest.
 - [Retiring a workflow or an account](how-to/retiring-a-workflow.md) — plain `fugaro update` on a managed project, else `--repo --retire`.
-- [Teammates: no setup](how-to/teammates.md) — a launcher or an operator runs the CLI with no local config. [Phone access](how-to/phone-access.md) is one switch, off by default.
+- [Teammates: no setup](how-to/teammates.md) — invite a person; they sign in with `fugaro login` and need no gcloud. [Phone access](how-to/phone-access.md) is one switch, off by default.
 - [Cutting over to the orchestrator daemon](how-to/orchestrator-cutover.md) — `fugaro update` installs the login unit, and the switch hands orchestration back. [Merge rules](how-to/merge-rules.md) let it merge stalled pull requests.
 - [Model A/B testing](how-to/model-ab-testing.md) — turn sampling on in the repo settings, and read the pairs `fugaro ab` reports.
 - [Project skills](how-to/project-skills.md) and [graph refresh](how-to/graph-refresh.md) — one skill set every cloud run loads; a scheduled run that alone rewrites a generated file.

@@ -588,14 +588,14 @@ var mobileAuthProviderSymbols = map[string][]string{
 	// carry, mobile plan task P5.4.3), which is
 	// the point of citing the constant rather than a number: the sentence this
 	// holds is about the *bump*, not about which generation it currently is.
-	"internal/projectpolicy/version.go": {"const RulesVersion = 14"},
+	"internal/projectpolicy/version.go": {"const RulesVersion = 15"},
 	// The proof vehicles of section 6: the denial table, the synthetic token
 	// builder it drives, and the node's own gate.
 	"internal/budget/rules/emulator_test.go":         {"func TestDenialTable("},
 	"internal/budget/rules/harness_test.go":          {"func unsignedToken("},
 	"internal/budget/rules/emulator_pairing_test.go": {"func TestDeviceNodeGatesEverythingUserReaches("},
 	// What a client meets on the device node, either way.
-	"internal/budget/rules/rules.json.tmpl": {"\"$uid\": { \".read\": false, \".write\": false }"},
+	"internal/budget/rules/rules.json.tmpl": {"\".write\": \"SERVICE && SESSIONUID"},
 	// The app's half of D221: two items, an identity `app.json` does not
 	// carry, and the config resolver that holds it.
 	"mobile/src/accounts/secret.js": {"export const SECRET_ITEMS = Object.freeze(['idToken', 'macKey']);"},

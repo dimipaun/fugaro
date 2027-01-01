@@ -123,7 +123,11 @@ func NewLaunchers(cfg LauncherConfig) (*Launchers, error) {
 // Authenticator.VerifyLauncher does: the same calls, in the same order, over
 // this construction's own key set, list and audience.
 func (l *Launchers) VerifyLauncher(ctx context.Context, tok string) (LauncherCaller, error) {
-	return verifyLauncherCaller(ctx, l.keys, l.accounts, l.audience, l.now(), tok)
+	listed := func(_ context.Context, folded string) (string, bool, error) {
+		account, ok := l.accounts[folded]
+		return account, ok, nil
+	}
+	return verifyLauncherCaller(ctx, l.keys, listed, l.audience, l.now(), tok)
 }
 
 // VerifyServiceAccountLauncher admits a caller of the roster's service-account
@@ -203,12 +207,15 @@ func foldLauncherServiceAccounts(emails []string) (map[string]string, error) {
 // they hold and not in what they check. It answers the account and the account
 // id the token names, or the zero value with an error — never a partially
 // verified caller.
-func verifyLauncherCaller(ctx context.Context, keys KeySource, accounts map[string]string, audience string, now time.Time, tok string) (LauncherCaller, error) {
+func verifyLauncherCaller(ctx context.Context, keys KeySource, launcher func(ctx context.Context, folded string) (string, bool, error), audience string, now time.Time, tok string) (LauncherCaller, error) {
 	claims, folded, err := callerClaimsFrom(ctx, keys, tok)
 	if err != nil {
 		return LauncherCaller{}, err
 	}
-	account, ok := accounts[folded]
+	account, ok, err := launcher(ctx, folded)
+	if err != nil {
+		return LauncherCaller{}, err
+	}
 	if !ok {
 		// The reason names the class and never the address: it is the caller's
 		// own claim set, and the package doc's no-echo rule is that no refusal
@@ -287,6 +294,31 @@ func verifyServiceAccountCaller(ctx context.Context, keys KeySource, accounts ma
 	}
 	return LauncherCaller{Account: account, Sub: sub}, nil
 }
+
+// VerifyServiceAccountToken checks that tok is Google's own ID token of one service
+// account for one audience. keys is Google's ID-token set (GoogleOAuthCertsURL).
+func VerifyServiceAccountToken(ctx context.Context, keys KeySource, tok, account, audience string, now time.Time) error {
+	claims, email, err := callerClaimsFrom(ctx, keys, tok)
+	if err != nil {
+		return err
+	}
+	if email != account {
+		return fmt.Errorf("%w: the ID token names another account", ErrUnverifiedJob)
+	}
+	if err := checkCallerAudience(claims, audience); err != nil {
+		return err
+	}
+	if verified, _ := claims["email_verified"].(bool); !verified {
+		return fmt.Errorf("%w: the ID token's email is not verified", ErrUnverifiedJob)
+	}
+	if err := checkCallerToken(claims, now); err != nil {
+		return fmt.Errorf("%w: %w", ErrTokenTime, err)
+	}
+	return nil
+}
+
+// ErrTokenTime is an ID token that has expired or is not valid yet by this clock.
+var ErrTokenTime = errors.New("the ID token is not valid now")
 
 // callerClaimsFrom is the caller's ID token's check: the signature, the
 // issuer, and the fold of the address claim, over a key set this function is

@@ -67,7 +67,7 @@ A plan whose footprints would take its node over 24 KB is imported without them.
 | --- | --- | --- | --- | --- | --- |
 | `run`, `follow-up` | the item's | queued | yes | yes | yes |
 | `follow-up` with `release_bump` | the item's | review | no | yes | only as a bump's does |
-| `rebase` | `rebase` | review | no | yes | no |
+| `rebase` | `rebase` | review | no | yes | back to failed, unless it succeeded or the run before it did |
 | `review` | `review-only` | review | no | yes | no |
 | `judge` | `merge-judge` | review, failed or blocked | no | yes | no |
 | `land` | none, it starts no run | review | no | no | no |

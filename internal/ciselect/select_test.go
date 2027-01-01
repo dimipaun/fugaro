@@ -363,8 +363,8 @@ func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
 			anyN++
 		}
 	}
-	if anyN != 55 {
-		t.Errorf("the map marks %d of its %d packages any, want 55: a walker's entry is what the answer to a change no list names costs", anyN, len(m.Packages))
+	if anyN != 56 {
+		t.Errorf("the map marks %d of its %d packages any, want 56: a walker's entry is what the answer to a change no list names costs", anyN, len(m.Packages))
 	}
 	// Every package the map keeps `any` is named in the README with the site
 	// that keeps it open: the count is not what a person reads before accepting
@@ -394,8 +394,9 @@ func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
 		// `internal/gcloudexec` and `internal/localrelay` (local runs) three more. `internal/testreg`
 		// (the test registry), which reads `internal/verify`, is one more.
 		// `internal/modelprice` (the run cost estimate), which `internal/runner` imports and which imports `internal/config`, is one more.
-		{"internal/policy/policy.go", 153},
-		{"internal/cli/creds.go", 153},
+		// `internal/computersession` and `internal/personsession` (`fugaro login`) are two more.
+		{"internal/policy/policy.go", 155},
+		{"internal/cli/creds.go", 155},
 		// A document: the readers alone (R7), which is the map and nothing
 		// else. 17 since the leak-scan allowance (issue #5146): its over-broad
 		// patterns ("*", "**", ".*") stand in internal/backend/gcp's catalog
@@ -404,7 +405,7 @@ func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
 		// now — internal/cli and internal/config already did, through "**".
 		{"docs/design/v1.md", 17},
 		// A script no Go file names: the map's walkers, narrowed from 141.
-		{"scripts/retry.sh", 58},
+		{"scripts/retry.sh", 59},
 	}
 	for _, r := range rows {
 		if got := len(choose([]string{r.file}, m, g, module)); got != r.want {
@@ -490,7 +491,7 @@ func TestReads(t *testing.T) { _, _ = os.ReadFile("../../docs/` + doc + `.md") }
 // change its own list does not name — unless every changed path is one its walk
 // states it steps out of, which is the only way such a package stands down.
 // That is the direction the selector may not fail in (the plan's first global
-// constraint), and the committed map still marks 55 of its 159 packages `any`, so
+// constraint), and the committed map still marks 56 of its 169 packages `any`, so
 // a rule that stopped holding would silently run fewer tests than a full run
 // would have failed on.
 func TestSelectAnAnyEntryRunsUnlessEveryChangedPathIsIgnored(t *testing.T) {

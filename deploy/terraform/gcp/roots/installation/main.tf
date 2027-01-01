@@ -58,6 +58,7 @@ module "installation" {
   enable_mobile_service     = var.enable_mobile_service
   mobile_service_held       = var.mobile_service_held
   mobile_service_config     = var.mobile_service_config
+  mobile_database_kept      = var.mobile_database_kept
   intake                    = var.intake
   voice_service             = var.voice_service
   project_secrets           = var.project_secrets

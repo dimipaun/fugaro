@@ -18,14 +18,19 @@ type MobileRestoreClosures interface {
 	Open(ctx context.Context, address, tag string) error
 }
 
-type rtdbRestoreClosures struct{ db creds.DB }
+type rtdbRestoreClosures struct {
+	db   creds.DB
+	path func(address string) (string, error)
+}
 
 // NewMobileRestoreClosures is the store a deployment wires, over the installation's
 // database.
-func NewMobileRestoreClosures(db creds.DB) MobileRestoreClosures { return rtdbRestoreClosures{db: db} }
+func NewMobileRestoreClosures(db creds.DB) MobileRestoreClosures {
+	return rtdbRestoreClosures{db: db, path: mobilesession.RestoreClosedPath}
+}
 
 func (c rtdbRestoreClosures) Closed(ctx context.Context, address string) (string, bool, error) {
-	path, err := mobilesession.RestoreClosedPath(address)
+	path, err := c.path(address)
 	if err != nil {
 		return "", false, err
 	}
@@ -37,7 +42,7 @@ func (c rtdbRestoreClosures) Closed(ctx context.Context, address string) (string
 }
 
 func (c rtdbRestoreClosures) Open(ctx context.Context, address, tag string) error {
-	path, err := mobilesession.RestoreClosedPath(address)
+	path, err := c.path(address)
 	if err != nil {
 		return err
 	}

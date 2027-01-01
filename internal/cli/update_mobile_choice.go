@@ -25,10 +25,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
-// Whether the project runs the public mobile service is its phone-access switch
-// (mobile_switch.go). This machine's tfvars only carry what the switch says to the
-// apply. Until 0.53.0 the choice was the tfvars', with a separate off in the
-// published policy: the first update that finds no switch turns those into one.
+// The phone-access switch (mobile_switch.go) says whether phones are admitted, and
+// nothing about the public service, which runs either way. Until 0.53.0 the choice
+// was this machine's tfvars', with a separate off in the published policy: the first
+// update that finds no switch turns those into one.
 
 // The two places an older release kept an off, deleted once the switch is written.
 const (
@@ -40,26 +40,21 @@ const (
 // again before the service's own step.
 type mobileChoice struct {
 	settled bool
-	// unread is why the switch could not be read: the run then neither creates
-	// nor removes the service.
+	// unread is why the switch could not be read.
 	unread error
 	// wanted is nil where nobody has chosen.
 	wanted *bool
 	// publish is a wanted taken from an older release, which no switch holds yet.
 	publish bool
 	etag    string
-	// dropped is a true in this machine's tfvars that the switch does not hold.
-	dropped bool
 	// local is what this machine's tfvars said before the run changed them.
 	local *bool
 	// running is a public service this run read in the state.
 	running bool
-	// late is an off that came after the shared plan, which removed nothing.
-	late bool
+	// everywhere is a service an update deployed for computers too, so that it runs says
+	// nothing about phones.
+	everywhere bool
 }
-
-// off reports a service the project is known to want off.
-func (c mobileChoice) off() bool { return c.unread == nil && c.wanted != nil && !*c.wanted }
 
 // importedMobileChoice is an older release's choice: any off anyone wrote wins, and
 // an on counts only where the public service already runs, so an update never opens
@@ -76,10 +71,10 @@ func importedMobileChoice(running bool, choices ...*bool) *bool {
 	return nil
 }
 
-// settleMobileChoice puts the switch in the root's tfvars before anything is
-// planned from them. An installation with no database of its own has no switch and
-// goes by its tfvars. running is a public service this run read in the state, and
-// never what the tfvars say of one: anyone can write those.
+// settleMobileChoice reads the switch once, before anything is planned. An
+// installation with no database of its own has none. running is a public service
+// this run read in the state, and never what the tfvars say of one: anyone can write
+// those.
 func (r *initRun) settleMobileChoice(ctx context.Context, wd *infra.Workdir, lc *localcfg.Config, running bool) error {
 	fail := func(err error) error {
 		return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
@@ -93,42 +88,21 @@ func (r *initRun) settleMobileChoice(ctx context.Context, wd *infra.Workdir, lc 
 		return fail(err)
 	}
 	c := &r.mobileChoice
-	if !c.settled {
-		c.local = local
-		if lc == nil || rulesUnavailable(lc) != "" {
-			return nil
-		}
-		c.settled = true
-		if c.unread = r.readMobileChoice(ctx, lc, local, running); c.unread != nil {
-			return nil
-		}
-	}
-	if c.unread != nil {
+	if c.settled {
 		return nil
 	}
-	next, err := infra.SetMobileServiceSwitch(doc, c.wanted)
-	if err != nil || bytes.Equal(next, doc) {
-		if err != nil {
-			return fail(err)
-		}
+	c.local = local
+	if lc == nil || rulesUnavailable(lc) != "" {
 		return nil
 	}
-	if local != nil && *local {
-		if c.wanted == nil {
-			c.dropped = true
-		} else {
-			fmt.Fprintln(r.w, "phone access is off, so this update deletes the public mobile service")
-		}
-	}
-	if err := wd.WriteVars(next); err != nil {
-		return fail(err)
-	}
+	c.settled = true
+	c.unread = r.readMobileChoice(ctx, lc, local, running)
 	return nil
 }
 
 // readMobileChoice reads the switch, or what an older release left where the
 // project has none. Any of it that cannot be read fails the whole reading: a missed
-// off would leave the service running.
+// off would admit phones.
 func (r *initRun) readMobileChoice(ctx context.Context, lc *localcfg.Config, local *bool, running bool) error {
 	db, err := r.ownMobileDatabase(ctx, lc)
 	if err != nil {
@@ -139,7 +113,7 @@ func (r *initRun) readMobileChoice(ctx context.Context, lc *localcfg.Config, loc
 	if err != nil {
 		return err
 	}
-	c.etag, c.wanted = s.etag, s.chosen
+	c.etag, c.wanted, c.everywhere = s.etag, s.chosen, s.everywhere
 	if c.wanted != nil {
 		return nil
 	}
@@ -149,7 +123,7 @@ func (r *initRun) readMobileChoice(ctx context.Context, lc *localcfg.Config, loc
 			return err
 		}
 	}
-	c.wanted = importedMobileChoice(running, older...)
+	c.wanted = importedMobileChoice(running && !s.everywhere, older...)
 	c.publish = c.wanted != nil
 	return nil
 }
@@ -204,20 +178,20 @@ func (r *initRun) mobileSwitchBeforeRules(ctx context.Context, lc *localcfg.Conf
 	return nil
 }
 
-// finishMobileChoice deletes what older releases kept beside the switch, and
-// records a service the update removed. It runs after the applies: a mobile service
-// of 0.52.0 still obeys the policy's own off until it is gone.
+// finishMobileChoice deletes what older releases kept beside the switch, once no
+// mobile service of 0.52.0 is left: that one obeys the policy's own off and not the
+// switch.
 func (e *initEngine) finishMobileChoice(ctx context.Context) {
 	c := e.r.mobileChoice
 	if e.mobileTailHeld() || e.r.declined != "" || !c.settled || c.unread != nil || c.publish {
 		return
 	}
-	if c.dropped && c.wanted == nil {
-		fmt.Fprintf(e.r.w, "%s no longer starts the mobile service: fugaro settings set %s true\n", infra.MobileServiceKey, mobileEnabledKey)
-	}
 	err := func() error {
 		db, err := e.r.ownMobileDatabase(ctx, e.lc)
 		if err != nil {
+			return err
+		}
+		if s, err := readMobileSwitch(ctx, db); s.older || err != nil && !errors.Is(err, errMobileSwitchValue) {
 			return err
 		}
 		for _, path := range []string{oldMobileWantedPath, oldMobilePolicyPath} {
@@ -230,10 +204,7 @@ func (e *initEngine) finishMobileChoice(ctx context.Context) {
 				return err
 			}
 		}
-		if !c.off() || c.late {
-			return nil
-		}
-		return setMobileServing(ctx, db, false)
+		return nil
 	}()
 	if err != nil {
 		e.r.warn(oneLineCLI("the records of an older phone-access choice were not deleted: " + err.Error()))
@@ -244,12 +215,20 @@ func (e *initEngine) finishMobileChoice(ctx context.Context) {
 // reader that compares it with the switch. An installation that never deployed it
 // has no node, and gets none.
 func setMobileServing(ctx context.Context, db *rtdb.Client, on bool) error {
+	return setDeploymentMember(ctx, db, "serving", on)
+}
+
+// mobileSignerUnproven marks a deployment whose signer's grant the last update could
+// not make or check. The rest of the node stays: computers already signed in read it.
+const mobileSignerUnproven = "signer_unproven"
+
+func setDeploymentMember(ctx context.Context, db *rtdb.Client, key string, on bool) error {
 	node := map[string]any{}
 	etag, found, err := db.GetETag(ctx, mobileDeploymentPath, &node)
-	if err != nil || !found || node["serving"] == on {
+	if err != nil || !found || node[key] == on {
 		return err
 	}
-	node["serving"] = on
+	node[key] = on
 	return db.PutIfMatch(ctx, mobileDeploymentPath, etag, node)
 }
 
@@ -378,7 +357,7 @@ func (r *initRun) adoptMailboxKey(ctx context.Context, st *tf.State, wd *infra.W
 		// looks at it again. Only the service's own step waits.
 		return remote(fmt.Errorf("reading the phones' signing key: %w", err))
 	}
-	if why := r.mailboxKeyUnusable(k); why != "" {
+	if why := mailboxKeyUnusable(k); why != "" {
 		return &mailboxKeyWrong{why}
 	}
 	if err := r.checkMailboxGrants(ctx, wd, lc, k.grants); err != nil {
@@ -394,9 +373,9 @@ func (r *initRun) adoptMailboxKey(ctx context.Context, st *tf.State, wd *infra.W
 }
 
 // mailboxKeyUnusable is why the key can never be the consumer's, "" where it can.
-// What cannot be changed on a key, whose name is not used again either, leaves one
-// way out: to run without phones.
-func (r *initRun) mailboxKeyUnusable(k cloudMailboxKey) string {
+// What cannot be changed on a key, whose name is not used again either, leaves the
+// project without the service.
+func mailboxKeyUnusable(k cloudMailboxKey) string {
 	if k.key == "" {
 		return ""
 	}
@@ -425,7 +404,7 @@ func (r *initRun) mailboxKeyUnusable(k cloudMailboxKey) string {
 	default:
 		return ""
 	}
-	return fmt.Sprintf("%s %s: %s settings set %s false%s", name, has, selfCommand(), mobileEnabledKey, r.projectWords())
+	return fmt.Sprintf("%s %s and cannot be replaced: no phone or computer can sign in", name, has)
 }
 
 // checkMailboxGrants refuses a key that anyone but Fugaro's own signers may use. A

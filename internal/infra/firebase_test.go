@@ -553,6 +553,34 @@ func TestSharedAPIsAreTheOverlap(t *testing.T) {
 	}
 }
 
+// The shared accounts reach the Firebase root from the installation's outputs
+// alone: until those exist the root names neither.
+func TestFirebaseTakesThePersonAccountsFromTheOutputs(t *testing.T) {
+	vars := func(in FirebaseInputs) string {
+		in.FP = "aurora-fp"
+		in.HistoryAccount = "fugaro-history@proj-1234.iam.gserviceaccount.com"
+		fs, err := Firebase(installationSpec(t), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := FirebaseVars(fs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if got := vars(FirebaseInputs{}); strings.Contains(got, "person_") {
+		t.Errorf("no outputs, and the root names a shared account:\n%s", got)
+	}
+	operator, viewer := tf.PersonAccount(tf.PersonOperatorAccountID, "proj-1234"), tf.PersonAccount(tf.PersonViewerAccountID, "proj-1234")
+	got := vars(FirebaseInputs{PersonOperatorAccount: operator, PersonViewerAccount: viewer})
+	for _, want := range []string{`"person_operator_account": "` + operator + `"`, `"person_viewer_account": "` + viewer + `"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the tfvars lack %s:\n%s", want, got)
+		}
+	}
+}
+
 func TestDecodeFirebaseOutputs(t *testing.T) {
 	good := map[string]json.RawMessage{"rtdb_url": json.RawMessage(`"https://x.firebaseio.com"`), "firebase_api_key": json.RawMessage(`"AIzaKey"`),
 		"token_signer": json.RawMessage(`"s@x.iam.gserviceaccount.com"`), "firebase_project": json.RawMessage(`"aurora-fp"`)}
@@ -1510,8 +1538,10 @@ func TestNoJobAccountHoldsTheDatabase(t *testing.T) {
 			"local.people is the launchers and the operators, the two member lists internal/infra's CheckFirebaseMembers refuses a Fugaro account in"},
 		{`(?m)^\s*admins\s*=\s*toset\(concat\(var\.admins,\s*var\.budget_admins\)\)\s*$`,
 			"local.admins is the admins and the budget admins, for the same reason"},
-		{`(?m)^\s*readers\s*=\s*setunion\(local\.people,\s*toset\(var\.viewers\)\)\s*$`,
-			"local.readers is the people with the viewer list and nothing else, the third member list the same check refuses a Fugaro account in"},
+		{`(?m)^\s*readers\s*=\s*setunion\(local\.people,\s*toset\(var\.viewers\),\s*local\.shared_accounts\)\s*$`,
+			"local.readers is the people with the viewer list and the two shared accounts signed-in people act as, and nothing else"},
+		{`(?m)^\s*shared_accounts\s*=\s*toset\(\[for a in \[var\.person_operator_account, var\.person_viewer_account\] : "serviceAccount:\$\{a\}" if a != ""\]\)\s*$`,
+			"local.shared_accounts is the installation's two person accounts, each held to its name by its variable's validation"},
 	} {
 		if !regexp.MustCompile(want.re).MatchString(src) {
 			t.Errorf("the Firebase module's members are not exactly what the grants assume: %s", want.why)

@@ -68,6 +68,19 @@ func readNoopWorld(t *testing.T, r *convergeRig) noopWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The update sets and lifts its own hold on new runs, so the time moves (#7676).
+	var tree map[string]any
+	if err := json.Unmarshal(raw, &tree); err != nil {
+		t.Fatal(err)
+	}
+	config, _ := tree["config"].(map[string]any)
+	hold, _ := config["hold"].(map[string]any)
+	if global, ok := hold["global"].(map[string]any); ok {
+		delete(global, "at")
+	}
+	if raw, err = json.Marshal(tree); err != nil {
+		t.Fatal(err)
+	}
 	w.rtdb = string(raw)
 	w.rules = string(r.db.Rules())
 	w.index = fmt.Sprint(r.fs.Value(runindex.SummaryCollection, runindex.SummaryDocument))

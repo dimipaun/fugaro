@@ -705,6 +705,48 @@ run "a_group_launcher_is_accepted" {
   }
 }
 
+# The one service account a launchers list may carry: this project's shared
+# account for signed-in operators.
+run "the_signed_in_operators_account_is_accepted" {
+  command = plan
+
+  module {
+    source = "../../modules/compute"
+  }
+
+  variables {
+    launchers = ["user:launcher@example.com", "serviceAccount:fugaro-person-operator@proj-1234.iam.gserviceaccount.com"]
+  }
+}
+
+run "another_service_account_launcher_is_refused" {
+  command = plan
+
+  module {
+    source = "../../modules/compute"
+  }
+
+  variables {
+    launchers = ["serviceAccount:fugaro-person-viewer@proj-1234.iam.gserviceaccount.com"]
+  }
+
+  expect_failures = [var.launchers]
+}
+
+run "another_projects_operator_account_is_refused" {
+  command = plan
+
+  module {
+    source = "../../modules/compute"
+  }
+
+  variables {
+    launchers = ["serviceAccount:fugaro-person-operator@other-5678.iam.gserviceaccount.com"]
+  }
+
+  expect_failures = [var.launchers]
+}
+
 # The reaper's invocation (design compute-backend §8.1 Task 11): the Cloud Run
 # job that runs `fugaro reaper`, the invoker grant it is started with, and the
 # Scheduler job that starts it every ReapMargin.

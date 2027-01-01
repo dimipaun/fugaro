@@ -92,7 +92,7 @@ export const ENVIRONMENT_CREDENTIALS_HELD_CLASS = 'installation-credentials-held
  * console's own words: the credentials the CLI uses are **the distribution's
  * own**, and the login that produces them has to happen inside it. */
 export const ENVIRONMENT_CREDENTIALS_IN_DISTRO =
-  'the CLI runs inside the distribution, so the credentials it uses are the distribution’s own: sign in inside the distribution (`gcloud auth application-default login`), not on Windows, where the same command writes a different file'
+  'the CLI runs inside the distribution, so the credentials it uses are the distribution’s own: sign in inside the distribution (`fugaro login`, or for an admin `gcloud auth application-default login`), not on Windows, where neither reaches it'
 
 /** ENVIRONMENT_CREDENTIALS_HELD_BY_CONSOLE is the other half: the console holds
  * no credential and reads none, so `doctor` -- and not this window -- is what

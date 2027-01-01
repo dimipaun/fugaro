@@ -17,7 +17,7 @@ CI runs the whole suite on every dispatch: 27 shards, about 175 runner-minutes, 
 
 **The one exception to the 2026-11-07 ruling, and the read-map's refresh.** CI is dispatch-only by the owner's ruling of 2026-11-07 (no run per push, no run per pull request), and D3041's nightly full run is the one exception to it: a `schedule:` trigger is neither a push nor a pull request, so what the ruling protected — a run for every push — stays out, and the nightly is what a selected run measures itself against and weighs its shards with. `ci.yml`'s `run-name` and its selector branch on `github.event_name == 'schedule'`, so the nightly names itself `ci (full)` and takes no input (R11). The committed read-map, `read-map.json`, is refreshed from that run's artifacts by a **normal pull request and never by a push from CI** (R10): download the run's `reads-*` artifacts and merge them in with `go run ./scripts/ci-readmap --from-artifact <dir>`.
 
-**What the map still marks `any`, and why.** The scan answers a helper's file, directory or import path from its call sites, so a package is `any` only where nothing finite can be named: 55 of the 159 packages. Every one of them is named here with the site that keeps it open.
+**What the map still marks `any`, and why.** The scan answers a helper's file, directory or import path from its call sites, so a package is `any` only where nothing finite can be named: 56 of the 169 packages. Every one of them is named here with the site that keeps it open.
 
 | `any` package | why the scan can name no finite list |
 | --- | --- |
@@ -56,6 +56,7 @@ CI runs the whole suite on every dispatch: 27 shards, about 175 runner-minutes, 
 | `./internal/mailbox` | Reads a file under `shared/` named at run time. |
 | `./internal/orchestrator` | Runs `go list` with an argument list built by `append`, which the scan reads as naming no package. |
 | `./internal/orchestrator/sensitivity` | Reads `filepath.Join("..", "..", "..", rel)`, a path a table names. |
+| `./internal/personsession` | Lists a directory under a `t.TempDir()` (`os.ReadDir(cache + "/fugaro/sessions")`). |
 | `./internal/plan` | Reads `filepath.Join("..", "..", ArtifactPath(plan))`, a plan the document names at run time. |
 | `./internal/pluginwire` | Lists or walks a directory named at run time. |
 | `./internal/policy` | Walks the repository through a helper handed `testutil.ModuleRoot()`. |

@@ -774,7 +774,13 @@ const PolicyRulesVersion = 1
 // claim it narrows, so no run's read or write moves, and the update writes the
 // switch an older release's choice became before it deploys this document
 // (TestUpdateKeepsAPhoneConnectedAcrossTheSwitchRule).
-const RulesVersion = 14
+//
+// Generation 15 gives the public service an identity of its own, which reads the
+// roster and the policy and writes only its session nodes, so its account needs
+// no database role. It bumps because an older binary under an equal marker would
+// redeploy its own document and stop every sign-in. Nobody else's read or write
+// moves, a run's included (TestUpdateTakesTheDatabaseRoleFromThePublicService).
+const RulesVersion = 15
 
 // VersionError is the refusal of a node written in a version this Fugaro does
 // not understand. It carries both versions, so each side prints its own

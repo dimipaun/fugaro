@@ -1,6 +1,7 @@
 package orchestrator_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"reflect"
@@ -22,6 +23,7 @@ type preparing struct {
 	specs   []orchestrator.Spec
 	refuse  error // what a prepare answers
 	started error // what a launch answers
+	base    string
 }
 
 func (p *preparing) prepare(spec orchestrator.Spec, runID string) (orchestrator.StoredTask, error) {
@@ -30,7 +32,7 @@ func (p *preparing) prepare(spec orchestrator.Spec, runID string) (orchestrator.
 	if p.refuse != nil {
 		return orchestrator.StoredTask{}, p.refuse
 	}
-	return orchestrator.StoredTask{Base: "release/1.2", Digest: v10Digest}, nil
+	return orchestrator.StoredTask{Base: cmp.Or(p.base, "release/1.2"), Digest: v10Digest}, nil
 }
 
 func (p *preparing) start(spec orchestrator.Spec, runID string) error {

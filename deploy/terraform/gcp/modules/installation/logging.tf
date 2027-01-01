@@ -126,7 +126,7 @@ resource "google_logging_log_view" "runs" {
 # A viewer who is also a launcher or an operator is one member of this set, so
 # no one holds the grant twice.
 resource "google_logging_log_view_iam_member" "runs" {
-  for_each = var.log_isolation ? toset(concat(var.launchers, var.operators, var.viewers)) : toset([])
+  for_each = var.log_isolation ? setunion(local.launcher_grantees, toset(var.operators), local.viewer_grantees) : toset([])
 
   parent   = "projects/${var.project}"
   location = var.log_bucket_location
@@ -135,5 +135,5 @@ resource "google_logging_log_view_iam_member" "runs" {
   role     = "roles/logging.viewAccessor"
   member   = each.value
 
-  depends_on = [google_logging_project_bucket_config.fugaro]
+  depends_on = [google_logging_project_bucket_config.fugaro, google_service_account.person_operator, google_service_account.person_viewer]
 }
