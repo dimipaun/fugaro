@@ -38,6 +38,7 @@ func TestLandReadRouteServesTheAdaptersRead(t *testing.T) {
 			repoPath + "/file-conflicts/" + landSpec: `{"values":[]}`,
 			repoPath + "/commit/" + landHead + "/statuses": `{"values":[]}`,
 			repoPath + "/commits/" + landBase:              `{"values":[{"hash":"` + landBase + `"}]}`,
+			repoPath + "/commits/" + landHead:              `{"values":[{"hash":"` + landHead + `","parents":[{"hash":"` + landBase + `"}]}]}`,
 			repoPath + "/commit/" + landBase + "/statuses": `{"values":[{"state":"SUCCESSFUL"}]}`,
 			yaml: "version: 1\n",
 		}[r.URL.Path]
@@ -93,10 +94,11 @@ func TestLandReadRouteServesTheAdaptersRead(t *testing.T) {
 // landOnlyReads are the calls no other caller had before, or has now.
 func landOnlyReads() map[string]string {
 	return map[string]string{
-		"the changed files": proxyRESTPath("/diffstat/" + landSpec + "?topic=true&pagelen=100"),
-		"the conflicts":     proxyRESTPath("/file-conflicts/" + landSpec),
-		"the checks":        proxyRESTPath("/commit/" + landHead + "/statuses?pagelen=100"),
-		"the commits":       proxyRESTPath("/commits/" + landBase + "?pagelen=10"),
+		"the changed files":    proxyRESTPath("/diffstat/" + landSpec + "?topic=true&pagelen=100"),
+		"the conflicts":        proxyRESTPath("/file-conflicts/" + landSpec),
+		"the checks":           proxyRESTPath("/commit/" + landHead + "/statuses?pagelen=100"),
+		"the commits":          proxyRESTPath("/commits/" + landBase + "?pagelen=10"),
+		"the branch's commits": proxyRESTPath("/commits/" + landHead + "?pagelen=100"),
 	}
 }
 

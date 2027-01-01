@@ -56,11 +56,16 @@ type LandRead struct {
 	BaseSHA string
 	// Paths are the changed paths from BaseSHA to the head, a rename's old one too.
 	Paths []string
-	// PathsComplete is false when the host may have left paths out.
+	// PathsComplete is false when the host may have left paths out. A merge
+	// commit between the base and the head counts as that: with several merge
+	// bases the host compares with one, and a path that undoes another is missing.
 	PathsComplete bool
 	Conflict      LandConflict
 	Reviews       LandReviews
 	Checks        LandChecks
+	// ChecksMoving is set only with LandChecksPending: a check is still queued
+	// or running. Without it the answer will not change by itself.
+	ChecksMoving bool
 	// BaseWithoutChecks is set only with LandChecksNone: none of the base's
 	// latest LandBaseCommits commits has a check either.
 	BaseWithoutChecks bool
