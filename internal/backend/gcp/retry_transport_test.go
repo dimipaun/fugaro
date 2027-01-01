@@ -81,13 +81,20 @@ func TestRetryTransportStopsWhenCancelled(t *testing.T) {
 }
 
 // A server that accepts and never answers, or stops inside its answer, ends the read
-// at its deadline and is named. A write is left alone.
+// at its deadline and is named, with which of the two it was. A write is left alone.
 func TestRetryTransportEndsAReadNobodyAnswers(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/body":
 			_, _ = w.Write([]byte("{"))
 			w.(http.Flusher).Flush()
+		case "/moving":
+			for r.Context().Err() == nil {
+				_, _ = w.Write([]byte(" "))
+				w.(http.Flusher).Flush()
+				time.Sleep(5 * time.Millisecond)
+			}
+			return
 		case "/write":
 			time.Sleep(100 * time.Millisecond)
 			return
@@ -96,8 +103,15 @@ func TestRetryTransportEndsAReadNobodyAnswers(t *testing.T) {
 	}))
 	defer srv.Close()
 	hc := &http.Client{Transport: &RetryTransport{Timeout: 50 * time.Millisecond}}
-	for _, c := range []struct{ method, path string }{
-		{http.MethodGet, "/silent"}, {http.MethodGet, "/body"}, {http.MethodPost, "/v1/projects/p:getIamPolicy"}, {http.MethodPost, "/write"},
+	const silent, unfinished = " did not answer in 50ms", " started to answer but did not finish in 50ms"
+	for _, c := range []struct{ method, path, want string }{
+		{http.MethodGet, "/silent", silent},
+		{http.MethodGet, "/body", unfinished},
+		{http.MethodGet, "/moving", unfinished},
+		{http.MethodPost, "/v1/projects/p:getIamPolicy", silent},
+		{http.MethodPost, "/v1/projects/p:testIamPermissions", silent},
+		{http.MethodPost, "/v2/entries:list", silent},
+		{http.MethodPost, "/write", ""},
 	} {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		req, _ := http.NewRequestWithContext(ctx, c.method, srv.URL+c.path, nil)
@@ -107,12 +121,12 @@ func TestRetryTransportEndsAReadNobodyAnswers(t *testing.T) {
 			resp.Body.Close()
 		}
 		cancel()
-		if c.path == "/write" {
+		if c.want == "" {
 			if err != nil {
 				t.Errorf("a write has the reads' deadline: %v", err)
 			}
-		} else if err == nil || !strings.HasSuffix(err.Error(), req.URL.Host+" did not answer in 50ms") {
-			t.Errorf("%s %s: err = %v, want who did not answer", c.method, c.path, err)
+		} else if err == nil || !strings.HasSuffix(err.Error(), req.URL.Host+c.want) {
+			t.Errorf("%s %s: err = %v, want the host and %q", c.method, c.path, err, c.want)
 		}
 	}
 }

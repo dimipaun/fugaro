@@ -110,6 +110,7 @@ init_images.go	then fugaro update
 init_images_catalog.go	run in flight uses its images; run fugaro update
 init_install.go	run deploys nothing and the plan changes %s: run fugaro update
 init_install.go	run fugaro update
+init_new_machine.go	run this, then fugaro update
 init_plugin_stage.go	then fugaro update
 init_policy_publish.go	fugaro update publishes it
 init_policy_publish.go	next publish of one (fugaro project policy publish

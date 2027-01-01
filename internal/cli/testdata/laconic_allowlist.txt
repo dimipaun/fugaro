@@ -278,7 +278,6 @@
 "--link-billing is for a first run of fugaro setup, which creates the project: this run creates no project, and fugaro links billing only to the project it creates. To link billing yourself: gcloud billing projects link <project> --billing-account=<account>"
 "heads-up: you may not be able to link billing; setup will create the project and pause at billing, and say what to forward to whoever administers billing in your organization (docs/gcp-setup.md#not-an-owner)\n"
 "a budget needs --billing-account: this run creates the project, so there is no installation whose state records the account its alert was created with. Pass --billing-account <id> with --budget and --budget-currency"
-"Whether this is a managed project could not be read, so this refusal names no way past it: nothing was applied — rerun once the read answers."
 "this checkout's repository is not onboarded; the converge in a checkout also onboards its repository. To set up only the installation, run fugaro setup from outside the checkout."
 "  the origin URL is rewritten by git config: the checkout says %s, git resolves it to %s. A checkout can ship its own .git/config: prefer a fresh clone of the real remote.\n"
 "  Wiring and onboarding it writes to the checkout and creates cloud resources in this project, and the repository's fugaro.yaml can start a Cloud Build. Do it only for a repository you trust and mean to onboard."

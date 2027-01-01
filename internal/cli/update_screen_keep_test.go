@@ -20,7 +20,7 @@ func TestScreenLineKeepsWhatAPersonMustRead(t *testing.T) {
 		"⚠ RETIRE (project aurora, GCP project proj-1234, repo api): 3 Cloud Run jobs",
 		"⚠ This change retires 3 Cloud Run jobs of api: 3 go away; the lists are in /tmp/x",
 		"the run stopped after the state removal, so 2 jobs are alive in GCP with nothing managing them:",
-		"This is a managed project: deleting or replacing fugaro's own resources in it is its owner's decision, and nothing was applied.",
+		"This is a managed project: deleting or replacing fugaro's own resources in it is its owner's decision, and this plan was not applied.",
 		"Warning: the project layer still writes defaults.agent.auth",
 		"This release is always a budget. Before this update changes anything, what will stop:",
 		"This update moves the runs' identity to the credentials service. Before it changes anything:",

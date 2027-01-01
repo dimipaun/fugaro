@@ -47,8 +47,7 @@ type RetryTransport struct {
 const readTimeout = time.Minute
 
 func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	// Some of Google's APIs read a policy with a POST.
-	if t.Timeout == 0 || req.Method != http.MethodGet && !strings.HasSuffix(req.URL.Path, ":getIamPolicy") {
+	if t.Timeout == 0 || req.Method != http.MethodGet && !postRead(req.URL.Path) {
 		return t.repeat(req)
 	}
 	silent := fmt.Errorf("%s did not answer in %s", req.URL.Host, t.Timeout)
@@ -61,22 +60,30 @@ func (t *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		cancel()
 		return nil, err
 	}
-	resp.Body = &timedBody{ReadCloser: resp.Body, ctx: ctx, cancel: cancel, silent: silent}
+	resp.Body = &timedBody{ReadCloser: resp.Body, ctx: ctx, cancel: cancel, silent: silent,
+		unfinished: fmt.Errorf("%s started to answer but did not finish in %s", req.URL.Host, t.Timeout)}
 	return resp, nil
+}
+
+// postRead reports whether a POST to path is one of the reads Google takes as a
+// POST. Any other POST may be a write.
+func postRead(path string) bool {
+	return strings.HasSuffix(path, ":getIamPolicy") || strings.HasSuffix(path, ":testIamPermissions") || strings.HasSuffix(path, "/entries:list")
 }
 
 // timedBody keeps a read's deadline until its body is closed.
 type timedBody struct {
 	io.ReadCloser
-	ctx    context.Context
-	cancel context.CancelFunc
-	silent error
+	ctx        context.Context
+	cancel     context.CancelFunc
+	silent     error // the deadline's cause
+	unfinished error // what a read past it reports: the server did answer
 }
 
 func (b *timedBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if err != nil && err != io.EOF && context.Cause(b.ctx) == b.silent {
-		err = b.silent
+		err = b.unfinished
 	}
 	return n, err
 }
