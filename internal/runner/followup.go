@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
@@ -372,15 +373,21 @@ func (r *run) prepareFollowUp(ctx context.Context) error {
 	if r.follow.pr.AuthorID == "" {
 		r.d.Log.Warn("the provider did not name the pull request's author, so no comment can be told apart from Fugaro's own; trusting none")
 	}
+	who, err := r.askWhoCounts(ctx, all, since)
+	if err != nil {
+		return err
+	}
 	redact := r.redactor()
-	sel := followup.Select(all, since, followup.NewTrust(r.cfg.Followup, r.follow.pr), followup.DefaultLimits, redact)
+	sel := followup.Select(all, since, who.trust, followup.DefaultLimits, redact)
 	if sel.MarkersFromAnyone {
 		r.d.Log.Warn("the provider could not tell Fugaro's own comments apart; honouring Fugaro markers from every author")
 	}
 	r.follow.sel, r.follow.nonce = sel, followup.NewNonce()
 	r.d.Log.Info("pull request comments selected", "comments", len(sel.Comments), "omitted", sel.Omitted,
 		"authors", len(sel.Authors), "untrusted_authors", sel.UntrustedAuthorCount, "since", since)
-	if data, err := json.MarshalIndent(followup.NewSnapshot(n, sel, fetched), "", "  "); err != nil {
+	snap := followup.NewSnapshot(n, sel, fetched)
+	snap.TrustNotes = who.notes
+	if data, err := json.MarshalIndent(snap, "", "  "); err != nil {
 		r.d.Log.Warn("encoding comments.json failed", "err", err)
 	} else if err := r.d.Store.PutFile(ctx, "comments.json", data, "application/json"); err != nil {
 		r.d.Log.Warn("storing comments.json failed", "err", r.redact(err.Error()))
@@ -392,6 +399,7 @@ func (r *run) prepareFollowUp(ctx context.Context) error {
 	fu := r.rec.FollowUp
 	fu.Comments, fu.Authors, fu.UntrustedAuthors, fu.Omitted = len(sel.Comments), sel.Authors, sel.UntrustedAuthors, sel.Omitted
 	fu.AuthorReasons, fu.UntrustedAuthorCount = sel.AuthorReasons, sel.UntrustedAuthorCount
+	fu.AuthorLinks, fu.TrustNotes = r.authorLinks(ctx, sel, who), who.notes
 
 	r.follow.restored = r.restoreSession(ctx, prev, r.follow.startSHA)
 	if r.follow.restored.Resumed {
@@ -660,19 +668,26 @@ func (r *run) adoptOpenedPR(ctx context.Context, pr gitprov.PR) {
 // as ensurePR does: a passing provider error must not throw the run's
 // work away.
 func (r *run) readPRRetrying(ctx context.Context) (gitprov.PRInfo, error) {
+	return retrying(ctx, r, "reading the pull request", func() (gitprov.PRInfo, error) {
+		return r.provider.PullRequest(ctx, r.spec.PR)
+	})
+}
+
+// retrying asks up to prAttempts times; what names the question in the log.
+func retrying[T any](ctx context.Context, r *run, what string, ask func() (T, error)) (T, error) {
 	delay := r.d.RetryDelay
 	if delay == 0 {
 		delay = 3 * time.Second
 	}
 	for attempt := 1; ; attempt++ {
-		pr, err := r.provider.PullRequest(ctx, r.spec.PR)
+		answer, err := ask()
 		if err == nil || attempt == prAttempts {
-			return pr, err
+			return answer, err
 		}
-		r.d.Log.Warn("reading the pull request failed; retrying", "attempt", attempt, "err", r.redact(err.Error()))
+		r.d.Log.Warn(what+" failed; retrying", "attempt", attempt, "err", safetext.Field(r.redact(err.Error())))
 		select {
 		case <-ctx.Done():
-			return pr, err
+			return answer, err
 		case <-time.After(delay):
 		}
 	}
@@ -781,7 +796,7 @@ func (r *run) followUpSection() *FollowUpSection {
 		HandBack: r.handBackPart(),
 	}
 	if rf := r.rec.FollowUp; rf != nil {
-		fu.Session, fu.SessionNote = rf.Session, rf.SessionNote
+		fu.Session, fu.SessionNote, fu.TrustNotes = rf.Session, rf.SessionNote, rf.TrustNotes
 	}
 	return fu
 }

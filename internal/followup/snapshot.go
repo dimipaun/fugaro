@@ -19,8 +19,10 @@ type Snapshot struct {
 	Comments []SnapshotComment `json:"comments"`
 	Authors  map[string]int    `json:"authors"`
 	// AuthorReasons is why each author of Authors counts.
-	AuthorReasons    map[string][]string `json:"author_reasons,omitempty"`
-	UntrustedAuthors []string            `json:"untrusted_authors,omitempty"`
+	AuthorReasons map[string][]string `json:"author_reasons,omitempty"`
+	// TrustNotes say who could not be asked about and why, already redacted.
+	TrustNotes       []string `json:"trust_notes,omitempty"`
+	UntrustedAuthors []string `json:"untrusted_authors,omitempty"`
 	// UntrustedAuthorCount counts every distinct untrusted author, named or not.
 	UntrustedAuthorCount int            `json:"untrusted_author_count,omitempty"`
 	Omitted              map[string]int `json:"omitted"`

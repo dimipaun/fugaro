@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -129,6 +130,8 @@ type State struct {
 	// (gitprov.PRChangesReader). A commit this map does not name is a read
 	// that fails, never a pull request that changes nothing.
 	Changes map[string]gitprov.PRChanges `json:"changes,omitempty"`
+	// HostTrust is what the host says of comment authors (gitprov.TrustReader).
+	HostTrust gitprov.HostTrust `json:"host_trust,omitzero"`
 }
 
 // Provider is a fake git host.
@@ -168,6 +171,10 @@ type Provider struct {
 	FailComments    int
 	FailPullRequest int
 	FailRepository  int
+	// FailHostTrust makes that many HostTrust calls fail; HostTrustAsks holds
+	// the author IDs each call was asked about, failed ones included.
+	FailHostTrust int
+	HostTrustAsks [][]string
 	// FailPullRequestByBranch makes that many PullRequestByBranch calls fail.
 	FailPullRequestByBranch int
 	// FailUpdatePR and FailApplyReady make that many calls fail without
@@ -269,6 +276,7 @@ func (p *Provider) Snapshot() State {
 			st.Changes[sha] = c
 		}
 	}
+	st.HostTrust.Reasons = maps.Clone(p.State.HostTrust.Reasons)
 	return st
 }
 
@@ -681,6 +689,31 @@ func (p *Provider) Comments(_ context.Context, number int) ([]gitprov.Comment, e
 		out = append(out, c)
 	}
 	slices.SortStableFunc(out, func(a, b gitprov.Comment) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return out, nil
+}
+
+// HostTrust implements gitprov.TrustReader from State.HostTrust, for the
+// asked authors who are no bot.
+func (p *Provider) HostTrust(_ context.Context, comments []gitprov.Comment) (gitprov.HostTrust, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.load(); err != nil {
+		return gitprov.HostTrust{}, err
+	}
+	out := p.State.HostTrust
+	out.Reasons = map[string]string{}
+	asked := make([]string, 0, len(comments))
+	for _, c := range comments {
+		asked = append(asked, c.AuthorID)
+		if why := p.State.HostTrust.Reasons[c.AuthorID]; why != "" && !c.Bot {
+			out.Reasons[c.AuthorID] = why
+		}
+	}
+	p.HostTrustAsks = append(p.HostTrustAsks, asked)
+	if p.FailHostTrust > 0 {
+		p.FailHostTrust--
+		return gitprov.HostTrust{}, errors.New("fake provider: injected HostTrust failure")
+	}
 	return out, nil
 }
 
