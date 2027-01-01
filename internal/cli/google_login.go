@@ -84,20 +84,20 @@ func googleLoginCheck(ctx context.Context, lc *localcfg.Config, refusal func() s
 		return nil
 	}
 	if googleLoginOK.Load() {
-		return checkLoginTrust(ctx, lc)
+		return checkLinkedProject(lc)
 	}
 	tctx, cancel := context.WithTimeout(ctx, googleLoginTimeout)
 	defer cancel()
 	err := googleToken(tctx)
 	if err == nil {
 		googleLoginOK.Store(true)
-		return checkLoginTrust(ctx, lc)
+		return checkLinkedProject(lc)
 	}
 	if ctx.Err() != nil {
 		return remote(fmt.Errorf("the Google login was not checked: %w", ctx.Err()))
 	}
 	if !googleLoginRefused(err) {
-		return checkLoginTrust(ctx, lc)
+		return checkLinkedProject(lc)
 	}
 	return userErr("%s", refusal())
 }

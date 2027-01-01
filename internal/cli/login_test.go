@@ -617,8 +617,8 @@ func TestASessionNeedsNoTrustInItsOwnProject(t *testing.T) {
 	}
 	googleLoginOK.Store(true)
 	t.Cleanup(func() { googleLoginOK.Store(false) })
-	if err := checkGoogleLogin(t.Context(), lc); err != nil {
-		t.Errorf("the login check: %v", err)
+	if err := checkGoogleLogin(t.Context(), lc); err == nil || !strings.Contains(err.Error(), "only a sign-in link names") {
+		t.Errorf("a session vouched for gcloud's login: %v", err)
 	}
 	if err := checkTokenTrust(t.Context(), lc.GCPProject); err != nil {
 		t.Errorf("a secret's write: %v", err)

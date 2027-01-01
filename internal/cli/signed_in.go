@@ -199,14 +199,6 @@ func checkTokenTrust(ctx context.Context, service string) error {
 	return checkTokenProjects()
 }
 
-// checkLoginTrust is checkLinkedProject, which is about gcloud's login alone.
-func checkLoginTrust(ctx context.Context, lc *localcfg.Config) error {
-	if sessionFor(ctx, lc.GCPProject) != nil {
-		return nil
-	}
-	return checkLinkedProject(lc)
-}
-
 // sessionMint is the person's token of a session. The front door's is fetched
 // here, where its failure can be told, and presented by googlecred.Authorize.
 func sessionMint(ctx context.Context, s googlecred.Provider, service, what string) (personMint, error) {
