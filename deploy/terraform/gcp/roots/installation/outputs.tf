@@ -45,6 +45,10 @@ output "operators" {
   value = module.installation.operators
 }
 
+output "viewers" {
+  value = module.installation.viewers
+}
+
 output "log_view" {
   value = module.installation.log_view
 }

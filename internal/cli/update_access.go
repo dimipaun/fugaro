@@ -157,6 +157,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		}
 		e.warnLeftOut(operators, admins)
 		e.spec.Launchers, e.spec.Operators = sortedMembers(operators), sortedMembers(admins)
+		e.spec.Viewers = e.installedViewers()
 		// The credentials service's roster is read from the config's two lists.
 		e.lc.Terraform.Operators, e.lc.Terraform.Admins = slices.Clone(e.spec.Launchers), slices.Clone(e.spec.Operators)
 		return nil
@@ -415,6 +416,7 @@ func (e *initEngine) holdLists(outs infra.InstallationOutputs) {
 	// installation root derives again for its own apply, off a node it reads
 	// itself, and takes the announcement again with those lists (announceHeld).
 	e.r.accessHeldOperators, e.r.accessHeldAdmins = operators, admins
+	e.r.accessHeldViewers = slices.Concat(operators, outs.Viewers)
 }
 
 // announceHeld is the announcement the review screen and its cover are made of
@@ -442,8 +444,9 @@ func (e *initEngine) announceHeld() []string {
 	added := sortedMembers(slices.Concat(
 		addedTo(e.spec.Launchers, e.r.accessHeldOperators),
 		addedTo(e.spec.Operators, e.r.accessHeldAdmins),
+		addedTo(e.spec.Viewers, e.r.accessHeldViewers),
 	))
-	held := sortedMembers(slices.Concat(e.r.accessHeldOperators, e.r.accessHeldAdmins))
+	held := sortedMembers(slices.Concat(e.r.accessHeldViewers, e.r.accessHeldAdmins))
 	e.r.accessHeld = withoutMembers(held, added)
 	return added
 }
@@ -1141,13 +1144,15 @@ func grantKeys(grants []accesslib.Grant) []string {
 // door RS3 leaves writing those keys, `fugaro user add`, which RS5 moves onto
 // the node — would otherwise lose the role in this run's plan with nothing said.
 //
-// An operator the installation holds no grant for gets none where `fugaro login`
-// serves them (signInServes).
+// An operator or a viewer the installation holds no grant for gets none where
+// `fugaro login` serves them (signInServes). An installed viewer stays one at any
+// role: an update refuses to remove a person's grant that nobody recorded.
 func (e *initEngine) deriveAccess(ctx context.Context, node accesslib.Node) {
 	ranOperators, ranAdmins := e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin)
 	operators, admins := e.carriedMembers()
-	spellings := installedSpellings(ranOperators, ranAdmins)
-	var signIn []string
+	installedViewers := e.installedViewers()
+	spellings := installedSpellings(ranOperators, ranAdmins, installedViewers)
+	var signIn, viewers []string
 	for _, g := range node.Grants {
 		if g.Scope.Kind != accesslib.ScopeProject || !g.Role.Valid() {
 			continue
@@ -1163,6 +1168,10 @@ func (e *initEngine) deriveAccess(ctx context.Context, node accesslib.Node) {
 		if spelled, ok := spellings[g.User]; ok {
 			user = spelled
 		}
+		if slices.Contains(installedViewers, user) ||
+			g.Role == accesslib.RoleViewer && !(e.newToInstallation(user) && e.signInServes(ctx)) {
+			viewers = append(viewers, user)
+		}
 		switch {
 		case g.Role == accesslib.RoleAdmin:
 			admins = append(admins, user)
@@ -1175,6 +1184,7 @@ func (e *initEngine) deriveAccess(ctx context.Context, node accesslib.Node) {
 	}
 	e.spec.Launchers = sortedMembers(operators)
 	e.spec.Operators = sortedMembers(admins)
+	e.spec.Viewers = sortedMembers(viewers)
 	e.warnLeftOut(slices.Concat(e.spec.Launchers, signIn), e.spec.Operators)
 	if len(signIn) > 0 && !e.signInTold {
 		e.signInTold = true
@@ -1190,9 +1200,17 @@ func (e *initEngine) newToInstallation(member string) bool {
 	if e.accessInstalled == nil || e.accessInstalled.Launchers == nil {
 		return false
 	}
-	return !slices.ContainsFunc(slices.Concat(e.accessInstalled.Launchers, e.accessInstalled.Operators), func(m string) bool {
+	return !slices.ContainsFunc(slices.Concat(e.accessInstalled.Launchers, e.accessInstalled.Operators, e.accessInstalled.Viewers), func(m string) bool {
 		return strings.EqualFold(m, member)
 	})
+}
+
+// installedViewers is the viewers the installation's outputs hold.
+func (e *initEngine) installedViewers() []string {
+	if e.accessInstalled == nil {
+		return nil
+	}
+	return e.accessInstalled.Viewers
 }
 
 // signInServes reports whether people can sign in through the public service, so
@@ -1334,13 +1352,13 @@ func projectMembers(node accesslib.Node, role accesslib.Role) []string {
 // (landSeed and foldFlagLists, both called from the root's own apply path), and
 // a read that wrote the node here could overwrite a grant another machine made
 // while this run planned.
-func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins []string, ok bool, err error) {
+func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins, viewers []string, ok bool, err error) {
 	if e.accessDB == nil {
-		return nil, nil, false, nil
+		return nil, nil, nil, false, nil
 	}
 	node, err := accesslib.Read(ctx, e.accessDB)
 	if err != nil {
-		return nil, nil, false, remote(err)
+		return nil, nil, nil, false, remote(err)
 	}
 	e.recordedAdmins = projectMembers(node, accesslib.RoleAdmin)
 	if !node.Found {
@@ -1348,10 +1366,10 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 		// of an earlier read would grant again what was revoked since.
 		migrated, err := accesslib.Migrated(ctx, e.accessDB)
 		if err != nil {
-			return nil, nil, false, remote(err)
+			return nil, nil, nil, false, remote(err)
 		}
 		if !migrated && !e.accessMark || e.accessRoster == nil {
-			return nil, nil, false, nil
+			return nil, nil, nil, false, nil
 		}
 	}
 	read := node
@@ -1366,7 +1384,7 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 		// named as one this run drops, which is the opposite of what the run
 		// does, and the apply would not carry it at all.
 		if node, err = e.foldedNode(node); err != nil {
-			return nil, nil, false, err
+			return nil, nil, nil, false, err
 		}
 	}
 	e.deriveAccess(ctx, node)
@@ -1376,7 +1394,7 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 		// and the plan below is the one that would carry the raised role's IAM.
 		e.announceHeld()
 	}
-	return e.spec.Launchers, e.spec.Operators, true, nil
+	return e.spec.Launchers, e.spec.Operators, e.spec.Viewers, true, nil
 }
 
 // accessDropped is the warning a converge prints when a machine's own list
@@ -1390,9 +1408,9 @@ const accessDropped = "the roster lacks %s as %s, so they lose that role; if the
 // accessSignsIn is an operator who gets no cloud access of their own.
 const accessSignsIn = "no cloud access for %s: they use fugaro login, and fugaro invite sends the link"
 
-// accessSignInUnread is a run that gave a new operator cloud access for want of an
+// accessSignInUnread is a run that gave a new person cloud access for want of an
 // answer.
-const accessSignInUnread = "new operators get cloud access: whether fugaro login works could not be read: "
+const accessSignInUnread = "new people get cloud access: whether fugaro login works could not be read: "
 
 // accessListsRecorded is the one line that says a named list was written, which
 // the installation stage's "unchanged" does not.

@@ -82,6 +82,10 @@ run "root_passes_inputs" {
     error_message = "the root must pass launchers and operators to the module"
   }
   assert {
+    condition     = output.viewers == tolist(["user:viewer@example.com"])
+    error_message = "the root must pass viewers to the module"
+  }
+  assert {
     condition     = output.registry_cleanup_dry_run == false
     error_message = "the root must pass registry_cleanup to the module"
   }
@@ -553,6 +557,25 @@ run "roles" {
       google_project_iam_custom_role.build_submitter.role_id == "fugaroBuildSubmitter" &&
     google_project_iam_custom_role.tag_mover.role_id == "fugaroTagMover")
     error_message = "the role IDs must be the inputs"
+  }
+}
+
+# A removed grant of a person stops an update, so a viewer made an admin keeps the
+# viewer's rows.
+run "a_viewer_made_an_operator_keeps_the_read" {
+  command = plan
+
+  module {
+    source = "../../modules/installation"
+  }
+
+  variables {
+    viewers = ["user:operator@example.com", "user:viewer@example.com"]
+  }
+
+  assert {
+    condition     = contains(keys(google_storage_bucket_iam_member.runs_reader), "user:operator@example.com")
+    error_message = "a viewer on the operators' list keeps the runs bucket read"
   }
 }
 

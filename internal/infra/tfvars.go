@@ -1989,10 +1989,10 @@ func SetVoiceService(vars []byte, spec VoiceServiceSpec) ([]byte, error) {
 	return setVarsKey(vars, "voice_service", raw)
 }
 
-// SetRoster returns the installation root's tfvars vars with the two lists, and
+// SetRoster returns the installation root's tfvars vars with the three lists, and
 // the class made of them, as InstallationVars writes them, and every other entry
 // what it was.
-func SetRoster(vars []byte, launchers, operators []string) ([]byte, error) {
+func SetRoster(vars []byte, launchers, operators, viewers []string) ([]byte, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
 		return nil, err
@@ -2002,6 +2002,10 @@ func SetRoster(vars []byte, launchers, operators []string) ([]byte, error) {
 	delete(doc, "launcher_accounts")
 	if accounts := launcherAccounts(launchers); len(accounts) > 0 {
 		doc["launcher_accounts"] = accounts
+	}
+	delete(doc, "viewers")
+	if viewers = sortedUnique(viewers); len(viewers) > 0 {
+		doc["viewers"] = viewers
 	}
 	return sortedJSON(doc)
 }
