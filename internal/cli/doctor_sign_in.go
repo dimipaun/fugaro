@@ -22,7 +22,13 @@ func doctorSignInCheck(ctx context.Context, lc *localcfg.Config) *doctorCheck {
 		if !needsSignIn(lc) || findGoogleLogin(ctx) == nil {
 			return nil
 		}
-		return &doctorCheck{ID: doctorSignInID, Problem: "this computer is not signed in to " + project, Fix: "run `fugaro login`"}
+		c := &doctorCheck{ID: doctorSignInID, Problem: "this computer is not signed in to " + project,
+			Fix: "run `fugaro login` (an admin: gcloud auth application-default login)", fixCommand: "fugaro login"}
+		if lc.Terraform.StateBucket != "" {
+			// Only a computer that has set up or updated the installation records this.
+			c.Fix, c.fixCommand = "run `gcloud auth application-default login`", "gcloud auth application-default login"
+		}
+		return c
 	}
 	_, err := s.TokenSource(ctx).Token()
 	switch {

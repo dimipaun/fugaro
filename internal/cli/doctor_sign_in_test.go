@@ -22,16 +22,17 @@ func noGoogleLoginHere(t *testing.T) {
 
 func TestDoctorSignIn(t *testing.T) {
 	for name, tc := range map[string]struct {
-		signedIn, gcloud, refused, down bool
-		ok                              bool
-		problem, command                string
+		signedIn, gcloud, refused, down, admin bool
+		ok                                     bool
+		problem, command                       string
 	}{
-		"signed in":                {signedIn: true, ok: true, problem: "signed in to belong as ana@example.com (operator) with fugaro login"},
-		"signed in, and gcloud":    {signedIn: true, gcloud: true, ok: true, problem: "signed in to belong as ana@example.com (operator) with fugaro login"},
-		"the session is over":      {signedIn: true, refused: true, problem: "your sign-in to belong has ended", command: "run `fugaro login`"},
-		"the service is not there": {signedIn: true, down: true, problem: "your sign-in to belong could not be renewed"},
-		"neither":                  {problem: "this computer is not signed in to belong", command: "run `fugaro login`"},
-		"gcloud alone":             {gcloud: true},
+		"signed in":                       {signedIn: true, ok: true, problem: "signed in to belong as ana@example.com (operator) with fugaro login"},
+		"signed in, and gcloud":           {signedIn: true, gcloud: true, ok: true, problem: "signed in to belong as ana@example.com (operator) with fugaro login"},
+		"the session is over":             {signedIn: true, refused: true, problem: "your sign-in to belong has ended", command: "run `fugaro login`"},
+		"the service is not there":        {signedIn: true, down: true, problem: "your sign-in to belong could not be renewed"},
+		"neither":                         {problem: "this computer is not signed in to belong", command: "run `fugaro login`"},
+		"neither, on an admin's computer": {admin: true, problem: "this computer is not signed in to belong", command: "run `gcloud auth application-default login`"},
+		"gcloud alone":                    {gcloud: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			lc, svc, _ := seamWorld(t)
@@ -52,6 +53,9 @@ func TestDoctorSignIn(t *testing.T) {
 				cancel(errors.New("down"))
 				ctx = c
 			}
+			if tc.admin {
+				lc.Terraform.StateBucket = "fugaro-tfstate-" + lc.GCPProject
+			}
 			registerSession(lc)
 			c := doctorSignInCheck(ctx, lc)
 			if tc.problem == "" {
@@ -63,7 +67,7 @@ func TestDoctorSignIn(t *testing.T) {
 			if c == nil || c.OK != tc.ok || !strings.HasPrefix(c.Problem, tc.problem) || doctorShortFix(*c) != tc.command {
 				t.Errorf("doctor says %+v with command %q", c, doctorShortFix(*c))
 			}
-			if strings.Contains(c.Problem+c.Fix, "gcloud") {
+			if tc.signedIn && strings.Contains(c.Problem+c.Fix, "gcloud") {
 				t.Errorf("doctor asks for gcloud: %+v", c)
 			}
 			if got := doctorShortProblem(*c); got != firstSentence(c.Problem) {
@@ -98,7 +102,7 @@ func TestDoctorStopsWithNoSignIn(t *testing.T) {
 	if !ok || c.OK || c.Command != "run `fugaro login`" || c.Audience != doctorAudienceEveryone || o.OK {
 		t.Errorf("the finding is %+v", c)
 	}
-	if strings.Contains(out, "gcloud") {
-		t.Errorf("doctor asks for gcloud: %s", out)
+	if o.Project == nil || o.Project.GCPProject != seamProject {
+		t.Errorf("the document names project %+v", o.Project)
 	}
 }

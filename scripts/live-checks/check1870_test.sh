@@ -21,7 +21,16 @@ expect_row() { # key state what
 }
 expect_text() { case "$out" in *"$1"*) ;; *) fail "$2: expected '$1' in: $out" ;; esac; }
 called() { grep -q "^fugaro $1" "$dir/log"; }
-link=https://join.fugaro.dev/#an-invitation
+link_to() { # project, and the address of its sign-in service
+  python3 - "$1" "$2" <<'PY'
+import base64, json, sys
+doc = {"v": 1, "project_id": sys.argv[1], "endpoint": sys.argv[2], "email": "ana@example.com", "nonce": "n", "consumer_key_fingerprint": "f"}
+print("https://join.fugaro.dev/#" + base64.urlsafe_b64encode(json.dumps(doc).encode()).decode().rstrip("="))
+PY
+}
+link=$(link_to sandbox https://fugaro-mobile.example.run.app)
+cancel_line='fugaro invite cancel ana@example.com --project sandbox'
+revoke_line='fugaro user revoke user:ana@example.com --role operator --scope project --project sandbox'
 
 mkdir -p "$work/bin"
 cat >"$work/bin/fugaro" <<'FAKE'
@@ -32,8 +41,14 @@ cd "${FAKE_DIR:?}"
 printf 'fugaro %s\n' "$*" >>log
 strict_fugaro_verify "$@" || exit $?
 case "$1" in
-login) [ ! -e login-fails ] && [ "$2" = "https://join.fugaro.dev/#an-invitation" ] ;;
-logout) ;;
+login)
+  [ ! -e login-fails ] && [ "$2" = "$FAKE_LINK" ] || exit 1
+  echo sandbox >signed-in # the one project this computer now has
+  ;;
+logout) # the real one fails for a project not here, and when the service was not told
+  [ -e signed-in ] && [ "$*" = "logout --project $(cat signed-in)" ] || { echo "no such project on this computer" >&2; exit 2; }
+  [ ! -e logout-untold ] || { echo "signed out on this computer, but sandbox was not told" >&2; exit 1; }
+  ;;
 doctor) cat doctor.json; exit 1 ;;
 run) cp "$3" brief; echo '{"run":"slug/run-1"}' ;;
 watch)
@@ -101,7 +116,7 @@ new_case() {
 exec_case() {
   rc=0
   out=$(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE -u CURSOR_AGENT -u AI_AGENT \
-    -u GOOGLE_APPLICATION_CREDENTIALS -u CLOUDSDK_CONFIG $case_env FAKE_DIR="$dir" HOME="$dir/home" PATH="$work/bin" \
+    -u GOOGLE_APPLICATION_CREDENTIALS -u CLOUDSDK_CONFIG $case_env FAKE_DIR="$dir" FAKE_LINK="$link" HOME="$dir/home" PATH="$work/bin" \
     CHECK_WAIT_SECONDS=4 CHECK_POLL_SECONDS=1 CHECK_TOKEN_SECONDS=2 \
     bash "$script" --checkout "$dir/repo" --link "$link" "$@" 2>"$dir/err") || rc=$?
 }
@@ -113,9 +128,10 @@ test_pass() {
   local row
   for row in target deployed sign-in no-gcloud launch watch cancel removed; do expect_row "$row" PASS pass; done
   expect_text "refused: not signed in: run fugaro login" pass
-  grep -q 'fugaro user revoke user:ana@example.com --role operator --scope project --gcp-project fugaro-sandbox' "$dir/err" || fail "pass: the admin's command is not printed"
+  grep -qF "$revoke_line" "$dir/err" || fail "pass: the admin's command is not printed"
   grep -q '^# Task: check1870 ' "$dir/brief" || fail "pass: the brief has no title"
-  called logout || fail "pass: it did not sign out"
+  called 'logout --project sandbox' || fail "pass: it did not sign out"
+  case "$out" in *undo* | *cleanup*) fail "pass: it left something to undo: $out" ;; esac
   ! called 'user ' || fail "pass: the check ran the admin's command"
 }
 test_dry_run() {
@@ -126,7 +142,7 @@ test_dry_run() {
 }
 test_refusals() { # each stops before the sign-in
   local name
-  for name in agent gcloud adc key belong page identity link; do
+  for name in agent gcloud adc key belong page identity link broken-link other-project belong-link belong-service; do
     new_case "no-$name" "$([ "$name" != belong ] || echo fugaro-belong)"
     case "$name" in
     agent) case_env=CLAUDECODE=1 ;;
@@ -136,10 +152,22 @@ test_refusals() { # each stops before the sign-in
     page) printf 'HTTP/2 404\r\n' >"$dir/page" ;;
     identity) printf 'HTTP/2 403\r\n' >"$dir/preflight" ;;
     esac
-    if [ "$name" = link ]; then exec_case --link https://example.com/#x; else exec_case; fi
+    case "$name" in
+    link) exec_case --link https://example.com/#x ;;
+    broken-link) exec_case --link "${link%????}" ;;
+    other-project) exec_case --link "$(link_to other https://fugaro-mobile.example.run.app)" ;;
+    belong-link) exec_case --link "$(link_to belong https://fugaro-mobile.example.run.app)" ;;
+    belong-service) exec_case --link "$(link_to sandbox https://fugaro-mobile.belong.run.app)" ;;
+    *) exec_case ;;
+    esac
     rm -f "$work/bin/gcloud"
     expect_status "$rc" 2 "no-$name"
     ! called login || fail "no-$name: it signed in"
+    case "$name" in
+    belong*) expect_text "is not a sandbox" "no-$name" ;;
+    other-project) expect_text "the link is for other" "no-$name" ;;
+    page) expect_text "$cancel_line" "no-$name"; expect_text "$revoke_line" "no-$name" ;;
+    esac
   done
 }
 test_login_fails() {
@@ -148,6 +176,9 @@ test_login_fails() {
   exec_case
   expect_status "$rc" 2 login-fails
   ! called run || fail "login-fails: a run was launched"
+  ! called logout || fail "login-fails: it signed out of nothing"
+  expect_text "$cancel_line" login-fails
+  expect_text "$revoke_line" login-fails
 }
 test_not_an_operator() {
   new_case viewer
@@ -156,6 +187,8 @@ test_not_an_operator() {
   expect_status "$rc" 2 viewer
   ! called 'run ' || fail "viewer: a run was launched"
   called logout || fail "viewer: it did not sign out"
+  expect_text "${revoke_line/operator/viewer}" viewer
+  case "$out" in *"invite cancel"*) fail "viewer: the link is used, and it says to cancel it" ;; esac
 }
 test_doctor_asks_for_gcloud() {
   new_case asks
@@ -187,11 +220,19 @@ test_never_refused() {
   exec_case
   expect_status "$rc" 2 never
   expect_text "was not refused" never
+  expect_text "$revoke_line" never
+}
+test_logout_untold() {
+  new_case untold
+  : >"$dir/logout-untold"
+  exec_case
+  expect_status "$rc" 1 untold
+  expect_row cleanup FAIL untold
 }
 
 # CHECK_TEST_SHARD="i/n" runs every n-th test starting at i, CHECK_TEST_ONLY=name that one alone.
 t_i=0
-for c in test_pass test_refusals test_watch test_dry_run test_login_fails test_not_an_operator test_doctor_asks_for_gcloud test_never_refused; do
+for c in test_pass test_refusals test_watch test_dry_run test_login_fails test_not_an_operator test_doctor_asks_for_gcloud test_never_refused test_logout_untold; do
   if [ -n "${CHECK_TEST_ONLY:-}" ]; then
     [ "$c" = "$CHECK_TEST_ONLY" ] || continue
   elif [ -n "${CHECK_TEST_SHARD:-}" ]; then

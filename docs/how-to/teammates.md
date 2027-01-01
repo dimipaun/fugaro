@@ -7,7 +7,7 @@ An operator or a viewer needs the CLI, a browser and a Google account: no gcloud
 1. An admin runs `fugaro invite <email> --role operator`, or `--role viewer`, and sends the link it prints.
 2. The person runs `fugaro login "<link>"` at their own terminal and signs in with Google in the browser.
 
-The link works for that address only, for 7 days, on one computer and one phone. The session ends after 30 days without use, or with `fugaro logout`; plain `fugaro login` then signs in again. Another computer needs a new link. `fugaro doctor` says who is signed in. An admin keeps gcloud, for `fugaro setup` and `fugaro update`.
+The link works for that address only, for 7 days, on one computer and one phone. The session ends after 30 days without use, or with `fugaro logout`; plain `fugaro login` then signs in again. For another computer, ask for a new link. `fugaro doctor` says who is signed in. An admin keeps gcloud, for `fugaro setup` and `fugaro update`.
 
 Only a Google account can sign in. **These still need gcloud** (`gcloud auth application-default login`):
 

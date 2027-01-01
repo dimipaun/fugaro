@@ -31940,6 +31940,6 @@ rm -f ~/check1860-run.txt
 
 **Record** the run ID and the two times. It ends `CHECK 1870 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED.
 
-**Restore** is the script's own: it cancels the run and signs the computer out. Close the run's draft pull request by hand.
+**Restore.** The script cancels the run and signs the computer out. Step 3 removes the person. If the script stops before that, they stay on the project and an unused link stays open: run its `undo` lines on your own machine. Close the run's draft pull request by hand.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.** Its own proof is `scripts/live-checks/check1870_test.sh`, run by `go test ./scripts`.

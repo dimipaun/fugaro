@@ -251,6 +251,10 @@ type doctorProject struct {
 	BaseImages   map[string]string `json:"base_images,omitempty"`
 }
 
+func doctorProjectOf(lc *localcfg.Config) *doctorProject {
+	return &doctorProject{Name: lc.Name, GCPProject: lc.GCPProject, Region: lc.Region, RegistryHost: lc.RegistryHost, BaseImages: lc.BaseImages}
+}
+
 // doctorFugaroYAML is the validity of a checkout's fugaro.yaml.
 type doctorFugaroYAML struct {
 	Path     string           `json:"path"`
@@ -513,6 +517,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 		o.Checks = append(o.Checks, *c)
 		if !c.OK {
 			// Every check below reads the project as the person.
+			o.Project = doctorProjectOf(lc)
 			return emitDoctor(cmd, o, asJSON, view)
 		}
 	}
@@ -656,7 +661,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	if co != nil {
 		o.Secrets = shared.repoSecrets
 	}
-	o.Project = &doctorProject{Name: lc.Name, GCPProject: lc.GCPProject, Region: lc.Region, RegistryHost: lc.RegistryHost, BaseImages: lc.BaseImages}
+	o.Project = doctorProjectOf(lc)
 	for _, out := range outs {
 		o.Checks = append(o.Checks, out.checks...)
 		o.Notes = append(o.Notes, out.notes...)

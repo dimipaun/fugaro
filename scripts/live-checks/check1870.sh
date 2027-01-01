@@ -29,14 +29,16 @@ PLAN="[read]      curl: join.fugaro.dev/computer/ and the identity service's /as
 [write]     fugaro cancel of that run
 [ask]       an admin removes the person, on their own machine
 [read]      fugaro runs ls until it is refused
-[cleanup]   fugaro logout"
+[cleanup]   fugaro logout; stopped early, it prints the commands that undo the invitation"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib/test-selector.sh"
 
-LINK="" WATCHER="" SIGNED_IN="" GOING="" EMAIL=""
+LINK="" WATCHER="" SIGNED_IN="" GOING="" EMAIL="" PROJECT="" INVITED="" ROLE=operator REMOVED=""
 TOKEN_SECONDS=${CHECK_TOKEN_SECONDS:-660}
 JOIN_PAGE=https://join.fugaro.dev
 ASSERTION=https://fugaro-identity-nbpo4min6a-ul.a.run.app/assertion
+
+revoke_line() { printf 'fugaro user revoke %q --role %s --scope project --project %s' "user:$INVITED" "$ROLE" "$PROJECT"; }
 
 on_exit() {
   local status=$?
@@ -46,7 +48,12 @@ on_exit() {
     (cd "$CHECKOUT" && fugaro cancel "${RUN##*/}") >&2 || fact cleanup FAIL "still going: fugaro cancel ${RUN##*/}"
   fi
   if [ -n "$SIGNED_IN" ]; then
-    (cd "$CHECKOUT" && fugaro logout) >&2 || fact cleanup FAIL "still signed in: fugaro logout"
+    fugaro logout --project "$PROJECT" >&2 || fact cleanup FAIL "the sign-out did not finish: fugaro logout --project $PROJECT"
+  fi
+  if [ -n "$INVITED" ] && [ -z "$REMOVED" ]; then
+    say "the invitation and the role are still there. To undo them, run the undo lines on the ADMIN's machine"
+    [ -n "$SIGNED_IN" ] || fact undo INFO "fugaro invite cancel $(printf '%q' "$INVITED") --project $PROJECT"
+    fact undo INFO "$(revoke_line)"
   fi
   (exit "$status")
   finish
@@ -77,8 +84,19 @@ case "$WAIT_SECONDS:$POLL_SECONDS:$TOKEN_SECONDS" in
 esac
 [ -n "$CHECKOUT" ] && [ -n "$LINK" ] || stop "--checkout and --link are needed. $USAGE"
 [ -d "$CHECKOUT" ] || stop "--checkout names $CHECKOUT, and that is not a directory"
-case "$LINK" in "$JOIN_PAGE/"*) ;; *) stop "--link must be the $JOIN_PAGE link that fugaro invite printed" ;; esac
 for t in mktemp git curl python3 fugaro; do command -v "$t" >/dev/null 2>&1 || stop "Check 1870 needs '$t' on PATH"; done
+link=$(python3 - "$LINK" "$JOIN_PAGE/#" 2>/dev/null <<'PY'
+import base64, json, re, sys
+raw, base = sys.argv[1].strip(), sys.argv[2]
+assert raw.startswith(base)
+raw = raw[len(base):]
+doc = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+project, email, endpoint = doc["project_id"], doc["email"], doc["endpoint"]
+assert re.fullmatch(r"[a-z0-9-]+", project) and re.fullmatch(r"[^\s|@]+@[^\s|@]+", email) and re.fullmatch(r"https://\S+", endpoint)
+print(project, email, endpoint)
+PY
+) || stop "--link must be the whole $JOIN_PAGE link that fugaro invite printed"
+read -r PROJECT INVITED endpoint <<<"$link"
 # With any Google login here the check would prove nothing.
 ! command -v gcloud >/dev/null 2>&1 || stop "gcloud is on PATH: run this on a computer, or an account, that has none"
 [ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] || stop "GOOGLE_APPLICATION_CREDENTIALS is set: unset it"
@@ -90,10 +108,12 @@ origin=$(git -C "$CHECKOUT" remote get-url origin) || stop "$CHECKOUT has no ori
 git -C "$CHECKOUT" show "origin/$BASE_REF:fugaro.yaml" >"$SCRATCH/fugaro.yaml" 2>/dev/null || stop "origin/$BASE_REF of $CHECKOUT has no fugaro.yaml"
 GCP=$(sed -n 's/^gcp_project: *["'"'"']\{0,1\}\([a-z0-9-]*\).*/\1/p' "$SCRATCH/fugaro.yaml")
 [ -n "$GCP" ] || stop "origin/$BASE_REF's fugaro.yaml names no gcp_project"
-case "$(tr '[:upper:]' '[:lower:]' <<<"$GCP $origin")" in
-*belong* | *edge-devel-dimi* | *edgeappinc*) stop "$GCP ($origin) is not a sandbox: Check 1870 never runs there" ;;
+named=$(sed -n 's/^project: *["'"'"']\{0,1\}\([a-z0-9-]*\).*/\1/p' "$SCRATCH/fugaro.yaml")
+case "$(tr '[:upper:]' '[:lower:]' <<<"$named $GCP $origin $PROJECT $endpoint")" in
+*belong* | *edge-devel-dimi* | *edgeappinc*) stop "$PROJECT ($GCP, $origin) is not a sandbox: Check 1870 never runs there" ;;
 esac
-fact target PASS "$GCP, $origin, and no gcloud here"
+[ "$named" = "$PROJECT" ] || stop "the link is for $PROJECT, and $CHECKOUT's project is ${named:-not named}: nothing was signed in"
+fact target PASS "$PROJECT ($GCP), $origin, and no gcloud here"
 
 curl -sS --max-time 20 -D "$SCRATCH/page" -o /dev/null "$JOIN_PAGE/computer/" || stop "$JOIN_PAGE/computer/ did not answer"
 page=$(tr -d '\r' <"$SCRATCH/page")
@@ -110,7 +130,7 @@ grep -qix "access-control-allow-origin: $JOIN_PAGE" <<<"$(tr -d '\r' <"$SCRATCH/
 fact deployed PASS "the computer page and the identity service"
 
 say "your browser opens: sign in as the invited person"
-# Not in the checkout: the link names the project, and the next step compares the two.
+# Not in the checkout: a link names its own project.
 fugaro login "$LINK" >&2 || stop "fugaro login did not finish: read what it printed above"
 SIGNED_IN=yes
 (cd "$CHECKOUT" && fugaro doctor --json) >"$SCRATCH/doctor.json" 2>/dev/null || [ $? = 1 ] || stop "\`fugaro doctor --json\` did not answer"
@@ -126,6 +146,8 @@ print(", ".join(c["id"] for c in checks if not c.get("ok") and "gcloud" in (c.ge
 PY
 { read -r ok; read -r who; read -r asks || :; } <"$SCRATCH/sign-in"
 EMAIL=$(sed -n 's/^signed in to .* as \([^ ]*\) (operator).*/\1/p' <<<"$who")
+role=$(sed -n 's/^signed in to .* as [^ ]* (\([a-z]*\)).*/\1/p' <<<"$who")
+ROLE=${role:-$ROLE}
 if [ "$ok" = yes ] && [ -n "$EMAIL" ]; then fact sign-in PASS "$who"; else fact sign-in FAIL "doctor says: ${who:-nothing about the sign-in}"; fi
 if [ -z "$asks" ]; then fact no-gcloud PASS "doctor asks for no gcloud"; else fact no-gcloud FAIL "doctor asks for gcloud in: $asks"; fi
 [ -n "$EMAIL" ] || stop "the person is not signed in as an operator: invite them with --role operator"
@@ -169,7 +191,7 @@ else
   fact cancel FAIL "fugaro cancel did not finish"
 fi
 
-say "now, on the ADMIN's machine: fugaro user revoke $(printf '%q' "user:$EMAIL") --role operator --scope project --gcp-project $GCP"
+say "now, on the ADMIN's machine: $(revoke_line)"
 say "waiting for the refusal here, at most ${WAIT_SECONDS}s: it comes within 10 minutes of that command"
 waited=0
 while (cd "$CHECKOUT" && fugaro runs ls --limit 1) >/dev/null 2>"$SCRATCH/refused" || ! grep -q 'fugaro login' "$SCRATCH/refused"; do
@@ -177,5 +199,6 @@ while (cd "$CHECKOUT" && fugaro runs ls --limit 1) >/dev/null 2>"$SCRATCH/refuse
   sleep "$POLL_SECONDS"
   waited=$((waited + POLL_SECONDS))
 done
+REMOVED=yes
 fact removed PASS "refused: $(head -n 1 "$SCRATCH/refused" | head -c 200)"
 fact record INFO "compare the admin's revoke time with $(date -u +%H:%M:%SZ): at most 10 minutes, and one poll"

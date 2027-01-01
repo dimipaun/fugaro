@@ -5152,14 +5152,15 @@ Flags:
 
 Subcommands:
 
-- `fugaro invite cancel` -- Void a person's unused invitation
+- `fugaro invite cancel` -- Void a person's invitation
 - `fugaro invite ls` -- List the open invitations
 
 ## `fugaro invite cancel`
 
-Void a person's unused invitation
+Void a person's invitation
 
-Void the invitation an admin issued to a person. It also takes their role at
+Void the invitation an admin issued to a person, or what is left of it once their
+phone or their computer has used it. It also takes their role at
 project scope away if the invitation is what added them and no phone or computer
 of theirs has ever joined. To remove a person who has, run `fugaro user revoke`.
 
@@ -5185,8 +5186,8 @@ This command has no subcommands.
 
 List the open invitations
 
-List the invitations an admin issued that nobody has used and that have not
-expired: the address, their role now, the expiry and who issued it. A link is
+List the invitations an admin issued that still admit a phone or a computer and
+have not expired: the address, their role now, the expiry and who issued it. A link is
 never shown again: invite the person again for a new one.
 
 Usage: `fugaro invite ls`
