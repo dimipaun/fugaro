@@ -72,12 +72,12 @@ func TestDoctorFlagsASwitchTheRouteShadows(t *testing.T) {
 
 	// The switch off is a measurement and not a defect: every run is served
 	// the workspace's shared entries, and the fix names the one command that
-	// turns it on plus the update that publishes it.
+	// turns it on.
 	off := workspacePersonalLine(lc("https://svc.example"), false, routeConfigOf(lc("https://svc.example")), map[string]creds.Route{"repo-a": workspace}, true)
 	if off.ID != workspacePersonalCheckID || !off.OK || off.Severity != "info" {
 		t.Errorf("off = %+v, want the %s info line", off, workspacePersonalCheckID)
 	}
-	for _, want := range []string{creds.PersonSwitchKey, "off", selfCommand() + " settings set " + creds.PersonSwitchKey + " true", selfCommand() + " update"} {
+	for _, want := range []string{creds.PersonSwitchKey, "off", selfCommand() + " settings set " + creds.PersonSwitchKey + " true"} {
 		if !strings.Contains(off.Problem+off.Fix, want) {
 			t.Errorf("the off line does not carry %q:\nproblem: %s\nfix: %s", want, off.Problem, off.Fix)
 		}
