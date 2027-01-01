@@ -141,6 +141,9 @@ func (p *Provider) checkRuns(ctx context.Context, number int, sha string) ([]git
 		if err != nil {
 			return nil, fmt.Errorf("reading the checks of pull request #%d at %s: %w", number, sha, err)
 		}
+		if out.CheckRuns == nil {
+			return nil, fmt.Errorf("reading the checks of pull request #%d at %s: the reply carries no check runs", number, sha)
+		}
 		for _, r := range out.CheckRuns {
 			// Conclusion is null while a run has not completed; GitHub's
 			// answer decodes it to "", which ChecksState holds as unknown
@@ -185,6 +188,9 @@ func (p *Provider) commitStatuses(ctx context.Context, number int, sha string) (
 		next, err := p.api.DoPage(ctx, "GET", path, nil, &out)
 		if err != nil {
 			return nil, fmt.Errorf("reading the commit statuses of pull request #%d at %s: %w", number, sha, err)
+		}
+		if out.Statuses == nil {
+			return nil, fmt.Errorf("reading the commit statuses of pull request #%d at %s: the reply carries no statuses", number, sha)
 		}
 		for _, s := range out.Statuses {
 			runs = append(runs, statusRun(s.State))
