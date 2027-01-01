@@ -45,10 +45,10 @@ func ReadDefaultProject(getenv func(string) string) (string, error) {
 	return d.Project, nil
 }
 
-// WriteDefaultProject saves name as the default; it refuses a name with no
-// project config.
+// WriteDefaultProject saves name as the default; it refuses a project this
+// machine does not know.
 func WriteDefaultProject(getenv func(string) string, name string) error {
-	names, err := Projects(getenv)
+	names, err := KnownProjects(getenv)
 	if err != nil {
 		return err
 	}

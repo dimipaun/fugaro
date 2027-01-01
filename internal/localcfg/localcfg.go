@@ -1569,25 +1569,9 @@ type CredentialsService struct {
 	// answers to.
 	URL string `yaml:"url"`
 
-	// RepoClaimDeployedAt is when this machine's `fugaro update` first found
-	// the installation served by a release whose service signs the repository
-	// claim (the claim the launcher sends and the service re-checks, T2 of
-	// docs/credentials-identity-repo), as an RFC3339 UTC instant. The release
-	// that drops the repository table reads it as the age of the claim: it
-	// refuses to deploy until this time is older than the longest an identity
-	// minted without the claim can live (169 h 5 min), so a run in flight at
-	// the upgrade keeps resolving through the table (R1, F5).
-	//
-	// It is written once and never moves: the run that finds it set leaves it
-	// alone, on this release and every later one, because a value that moved
-	// forward would hold the table back for as long as the installation is
-	// updated. An absent value is "no such deploy is recorded here" — the state
-	// of a machine that has not run an update of this release or a later one,
-	// in which the gate counts every run in flight rather than guess at their
-	// dates (U6) — and it is
-	// never published: it is a fact of the machine that deployed, not of the
-	// installation's service, whose age every other machine's own record dates
-	// from its own first update.
+	// RepoClaimDeployedAt is a record releases 0.36.0 to 0.54.x wrote. Nothing
+	// reads it now; the key stays known so that a file carrying it still loads,
+	// and the next write of the block drops it.
 	RepoClaimDeployedAt string `yaml:"repo_claim_deployed_at,omitempty"`
 }
 
@@ -1615,16 +1599,8 @@ type IntakeService struct {
 // fact of it that is a machine's own: the time this machine first deployed a
 // service that signs the repository claim (RepoClaimDeployedAt).
 //
-// The published copy of the block carries the service's address and nothing
-// else, and this is why: the record dates one machine's `fugaro update` and not
-// the installation's service — every machine's own first update writes its own,
-// and the release above refuses a machine that has none rather than reading
-// another machine's date as its own (U6 of docs/credentials-identity-repo) —
-// and a published document carrying a field a teammate's older Fugaro does not
-// know stops that teammate with a refusal of the whole shared config, which is
-// the lockout Shared's own version exists to prevent (Shared's
-// withoutRepoLocalKeys and withoutCacheSpellings are the same rule one block
-// over, and TestAnOlderSharedConfigStillDecodes is the test of it).
+// The record is one machine's, and an older Fugaro refuses a shared config that
+// carries a key it does not know.
 //
 // A fresh block rather than the receiver's, so the caller's own is not
 // modified: what this is for is marshalling.

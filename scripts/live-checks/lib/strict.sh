@@ -4,7 +4,7 @@
 # A check's test writes fake `fugaro`, `gcloud` and `gh` programs on PATH that
 # answer the reads the check makes. Written once by an agent, those fakes
 # accepted anything: a check that called `fugaro accounts add --project` (a flag
-# the CLI does not have) or `gcloud builds list` without a region passed its own
+# the CLI did not have then) or `gcloud builds list` without a region passed its own
 # test and failed on the owner's terminal. So every fake calls one of these
 # verifiers FIRST, and one that says no makes the fake exit 1 with the real
 # tool's own wording -- the check case then fails here, in the test, not at the

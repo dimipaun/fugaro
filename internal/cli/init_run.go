@@ -302,7 +302,7 @@ type initRun struct {
 	pending *localcfg.Config
 
 	// projectFromCheckout is whether this run's project came from the
-	// checkout's fugaro.yaml alone (takeCheckoutInstallation): no local config
+	// checkout's fugaro.yaml or a join alone (takeCheckoutInstallation): no local config
 	// and no flag named it, so nothing confirmed it. The installation stage
 	// refuses such a run where the installation does not exist — a file in a
 	// checkout must not steer a whole first installation into the project it

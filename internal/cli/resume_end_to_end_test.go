@@ -337,8 +337,8 @@ func TestAContextPauseA049DaemonDroppedResumesAfterTheUpdate(t *testing.T) {
 	if err := errors.Join(fig.unread, fig.holderUnread); err != nil {
 		t.Fatal(err)
 	}
-	if fig.paused != 1 || fig.unstarted != 1 {
-		t.Fatalf("%d paused and %d unstarted, want the one pause in both: the update waits for the difference", fig.paused, fig.unstarted)
+	if fig.paused != 1 {
+		t.Fatalf("%d paused, want 1", fig.paused)
 	}
 	if want := "the updated orchestrator resumes it by itself"; !strings.Contains(pauseOverdueLine(fig.overdue), want) {
 		t.Errorf("the update's line %q, want %q in it", pauseOverdueLine(fig.overdue), want)

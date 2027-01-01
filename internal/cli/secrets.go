@@ -649,7 +649,7 @@ func accountTokenFence(ctx context.Context, lc *localcfg.Config, marker, name st
 	if name == config.ClaudeOAuthToken {
 		account = config.DefaultClaudeAccount
 	}
-	return accountsAddAgentRefusal(account)
+	return accountsAddAgentRefusal(account, "")
 }
 
 // isClaudeOAuthSecret reports whether name is the bare default Claude OAuth

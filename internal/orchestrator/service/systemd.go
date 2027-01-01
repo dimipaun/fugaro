@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -163,6 +164,32 @@ func (systemd) Reload(ctx context.Context, u Unit) error {
 		}
 	}
 	return nil
+}
+
+// Absent asks the user manager for one property of its own, which answers
+// wherever there is a manager.
+func (systemd) Absent(ctx context.Context) string {
+	err := runManager(ctx, "systemctl", "--user", "show", "--property=Version")
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, exec.ErrNotFound) {
+		return "systemctl is not installed"
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "not been booted with systemd") {
+		return "systemd is not running here"
+	}
+	if !strings.Contains(msg, "Failed to connect to") {
+		return ""
+	}
+	// A bus that is there and refuses this user is a fault, not an absence.
+	for _, gone := range []string{"No medium found", "No such file or directory", "not defined", "Connection refused", "Host is down"} {
+		if strings.Contains(msg, gone) {
+			return "this login has no systemd user session"
+		}
+	}
+	return ""
 }
 
 // Status asks systemd for the unit's active state and the exit status of its

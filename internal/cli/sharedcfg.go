@@ -1187,26 +1187,53 @@ func fillFromLayer(c *localcfg.Config) {
 // markerMaxBytes, version 1, a project name, and name and GCP project equal
 // to the anchor's).
 func checkMarker(ctx context.Context, b *blobx.Bucket, url string, a SharedAnchor) error {
-	data, _, err := b.ReadMaxStrict(ctx, infra.ProjectMarkerObject, markerMaxBytes)
+	m, err := readMarker(ctx, b, url)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
 		return gone(userErr("no Fugaro installation at %s (it has no %s): check gcp_project in the checkout's fugaro.yaml", url, infra.ProjectMarkerObject))
-	case errors.Is(err, blobx.ErrTooLarge):
-		data = nil // not a marker
 	case err != nil:
-		return bucketErr(url, "reading "+infra.ProjectMarkerObject, err)
-	}
-	var m infra.ProjectMarker
-	if data == nil || json.Unmarshal(data, &m) != nil || m.Version != 1 || !config.ProjectNameRE.MatchString(m.Name) {
-		return gone(userErr("%s in %s is not a version 1 project marker; ask an operator to run fugaro update", infra.ProjectMarkerObject, url))
-	}
-	switch {
+		return err
 	case m.Name != a.Name:
 		return gone(userErr("the installation at %s is project %s, not %s (%s says so): check project and gcp_project in the checkout's fugaro.yaml", url, m.Name, a.Name, infra.ProjectMarkerObject))
 	case m.GCPProject != a.GCPProject:
 		return gone(userErr("%s in %s says gcp_project %q, not %s; ask an operator to run fugaro update", infra.ProjectMarkerObject, url, m.GCPProject, a.GCPProject))
 	}
 	return nil
+}
+
+// readMarker is the project marker in b, whose URL is url; a missing one is
+// blobx.ErrNotExist, for the caller to say where the project was named.
+func readMarker(ctx context.Context, b *blobx.Bucket, url string) (infra.ProjectMarker, error) {
+	var m infra.ProjectMarker
+	data, _, err := b.ReadMaxStrict(ctx, infra.ProjectMarkerObject, markerMaxBytes)
+	switch {
+	case errors.Is(err, blobx.ErrNotExist):
+		return m, err
+	case errors.Is(err, blobx.ErrTooLarge):
+		data = nil // not a marker
+	case err != nil:
+		return m, bucketErr(url, "reading "+infra.ProjectMarkerObject, err)
+	}
+	if data == nil || json.Unmarshal(data, &m) != nil || m.Version != 1 || !config.ProjectNameRE.MatchString(m.Name) {
+		return m, gone(userErr("%s in %s is not a version 1 project marker; ask an operator to run fugaro update", infra.ProjectMarkerObject, url))
+	}
+	return m, nil
+}
+
+// readMarkerName is the name of the Fugaro project installed in gcp, a GCP
+// project the person named.
+func readMarkerName(ctx context.Context, gcp string) (string, error) {
+	url := "gs://fugaro-runs-" + gcp
+	b, err := sharedBucketOpener(ctx, url)
+	if err != nil {
+		return "", bucketErr(url, "opening the bucket", err)
+	}
+	defer b.Close()
+	m, err := readMarker(ctx, b, url)
+	if errors.Is(err, blobx.ErrNotExist) {
+		return "", userErr("no Fugaro installation in GCP project %s: check the ID", gcp)
+	}
+	return m.Name, err
 }
 
 // bucketErr is a failed read of the runs bucket: a refusal names access

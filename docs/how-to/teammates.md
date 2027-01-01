@@ -1,6 +1,20 @@
 # Teammates: no setup
 
-A launcher or an operator in a checkout of an onboarded repository can run `fugaro run`, `fugaro runs ls`, `fugaro diagnose`, `fugaro logs` and `fugaro watch` on a fresh machine with no local config and no `fugaro setup`. So can `fugaro accounts add`, `fugaro accounts pool add` and `fugaro accounts pool rm` without `--shared`: `fugaro accounts add <name> --claude` stores your own Claude token. Design: [shared-config/spec.md](../shared-config/spec.md).
+Admin: after you grant a teammate the operator or admin role at project scope, run `fugaro update`, then `fugaro user onboarding-instructions <email>` and send them what it prints.
+
+A launcher or an operator who joined the project (`fugaro project join <gcp-project>`), or is in a checkout of an onboarded repository, can run `fugaro run`, `fugaro runs ls`, `fugaro diagnose`, `fugaro logs` and `fugaro watch` on a fresh machine with no local config and no `fugaro setup`. So can `fugaro accounts add`, `fugaro accounts pool add` and `fugaro accounts pool rm` without `--shared`: `fugaro accounts add <name> --claude` stores your own Claude token. Design: [shared-config/spec.md](../shared-config/spec.md).
+
+## Join a project (**per installation**, on each machine)
+
+```bash
+fugaro project join <gcp-project>
+```
+
+It reads the project's name and published config, saves the name and the GCP project on this machine, and changes nothing in the cloud. It then sets this machine up: the Claude Code plugin and, for an operator or an admin, the login unit of your orchestrator, whose daemon starts what you queue in every joined project. If that part fails the join stands, and `fugaro update` finishes it. A Linux login with no systemd user session gets no unit: `fugaro orchestrator run` drives the queue there. After it, those commands work from any directory. With no access, it says to ask an admin to run `fugaro update`.
+
+The first project here becomes the default. If you already had one project, that one stays the default: pass `--project <name>`, or run `fugaro project use <name>`. With a second project here, a coding agent's session outside a checkout needs `--project`. A coding agent's session cannot join.
+
+`fugaro project leave <name>` undoes the join on this machine: the join, the default if it names that project, its caches, and its entry among the projects your Google login goes to. Your role and stored token stay in the project. It refuses a project with a local config here, and a coding agent's session.
 
 ## The shared file (**per installation**)
 
@@ -10,13 +24,13 @@ It is `fugaro/config.yaml` in `gs://fugaro-runs-<gcp-project>`. It holds the pro
 
 ## The `gcp_project:` line (**per repository**)
 
-The checkout's `fugaro.yaml` carries `gcp_project: <id>` next to `project:`. It is the trust anchor: the GCP project is never guessed. Without it a command refuses and says which line to add, and `fugaro project repos add <owner/name>`, run in the checkout, writes it.
+The checkout's `fugaro.yaml` carries `gcp_project: <id>` next to `project:`. It is the trust anchor: the GCP project is never guessed. In a checkout of a project you have not joined, a command without the line refuses and says which line to add, and `fugaro project repos add <owner/name>`, run in the checkout, writes it.
 
-The first project your machine sends your Google login to needs nothing more. For another one, name it once, in its checkout: `fugaro runs ls --gcp-project <gcp-project>`. Until then, commands that send your login there refuse and print that line.
+The first project your machine sends your Google login to needs nothing more. For another one, join it, or name it once in its checkout: `fugaro runs ls --gcp-project <gcp-project>`. Until then, commands that send your login there refuse and print that line.
 
 ## A local config on another machine (**per installation**)
 
-An owner or operator who wants the whole local config on a second machine — for `fugaro update`, `fugaro budget` and the other owner commands — runs it there, in their own terminal:
+If you joined the project there, an admin's `fugaro update` needs no flags. Otherwise, an owner or operator who wants the whole local config on a second machine — for `fugaro update`, `fugaro budget` and the other owner commands — runs it there, in their own terminal:
 
 ```bash
 fugaro update --gcp-project <gcp-project> --region <region>
@@ -30,7 +44,7 @@ A caller whose role is not `admin` and who cannot write the Terraform state buck
 
 - `fugaro doctor` does not check Terraform. An admin's findings are not shown and do not fail. A problem only an admin can fix that would stop your runs is listed under `Ask an admin`, and an error there still makes `doctor` exit 1. An admin's checks, and those listed there, that could not be read are counted on one line and do not fail.
 - `fugaro doctor --all` shows everything.
-- `fugaro update` updates this machine only: the plugin, and the orchestrator login unit if one is installed (none is added). It does not update the project and makes no cloud write. Rewriting a unit that served one project also writes `orchestrator_daemon: true` into that project's local config. With any flag other than `--project`, `--config`, `--json` or `--verbose`, `update` runs as usual.
+- `fugaro update` updates this machine only: the plugin, and the orchestrator login unit. The unit is added only for an operator who joined the project; otherwise an installed one is re-rendered. It does not update the project and makes no cloud write. Rewriting a unit that served one project also writes `orchestrator_daemon: true` into that project's local config. With any flag other than `--project`, `--config`, `--json` or `--verbose`, `update` runs as usual.
 
 If the role cannot be read, both commands behave as for an admin.
 

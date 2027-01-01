@@ -417,6 +417,8 @@ var managedExemptCommands = map[string]string{
 	"project routing set":        "it writes this machine's project config, and nothing in the project",
 	"project routing show":       "it only reads: the route this project's Claude calls take",
 	"project routing unset":      "it writes this machine's project config, and nothing in the project",
+	"project join":               "it writes this machine's own state, and nothing in the project",
+	"project leave":              "it writes this machine's own state, and nothing in the project",
 	"project use":                "it writes this machine's default project, and nothing in the project",
 	"project show":               "it only reads: the effective project, its caps, policy and allow-list",
 	"recipes ls":                 "it only reads: a listing of the recipes and which one wins for each name",
@@ -489,6 +491,8 @@ var managedExemptCommands = map[string]string{
 	"workspace show":             "it only reads: one workspace from this machine's own files",
 	"workspace unshare":          "it writes the workspace owner's own project config, and nothing in the project",
 	"workspace user ls":          "it only reads: the workspace's members and the grants they hold",
+
+	"user onboarding-instructions": "it only reads: the setup steps for a new operator, and whether their role works yet",
 }
 
 // annotateManaged applies the classification to the tree as cobra annotations:

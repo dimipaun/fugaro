@@ -29,13 +29,15 @@ package service
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 )
 
 // runManager runs one service manager command and returns its combined output.
 // It is the whole of how this package reaches launchctl and systemctl: no
-// shell, no sudo, no other tool, and no environment of its own.
+// shell, no sudo, no other tool, and one setting of its own: the C locale,
+// since Absent reads the messages.
 //
 // It is a variable so the launchd Reload's wait and retry are testable without
 // a launchd: a test replaces it and answers bootout, print and bootstrap from
@@ -50,7 +52,9 @@ var runManager = func(ctx context.Context, name string, args ...string) error {
 // one read that needs it: Status reads the unit back out of the manager's own
 // report.
 func managerOutput(ctx context.Context, name string, args ...string) (string, error) {
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return string(out), nil
 	}
@@ -147,6 +151,10 @@ type Manager interface {
 	// It is a read and changes nothing: `fugaro doctor` is its one caller, and
 	// a unit it cannot find is Loaded false with no error rather than a fault.
 	Status(ctx context.Context, u Unit) (Status, error)
+	// Absent says in a few words why this login has no manager to load a unit,
+	// "" where it has one or that is not known: only a known absence may be
+	// skipped, and every other fault is Reload's to report.
+	Absent(ctx context.Context) string
 }
 
 // UnsupportedError is For's refusal on a platform that carries no login unit

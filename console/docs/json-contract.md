@@ -1359,7 +1359,10 @@ checkout and with no config at all (an empty list).
 one the installation picker waits on. It enumerates
 `internal/localcfg/localcfg.go`'s `Projects(getenv)` and reads each one with
 `LoadProject`, so the list is the CLI's own enumeration and the app still never
-opens `~/.config/fugaro` (§3.4 rule 7).
+opens `~/.config/fugaro` (§3.4 rule 7). It also lists each project the machine
+only joined (`fugaro project join`), read from the join and the cached published
+config; a local config of the same name wins. A joined row has no config file:
+the console drives it by `--project` alone.
 
 **Who reads it.** Since the owner's design ruling of 2026-10-25 it is the
 installation rail's read: the dashboard's `installation.list` operation (one of
@@ -1381,7 +1384,7 @@ The document:
 
 | Key | Type | Absent | Null | Notes |
 | --- | --- | --- | --- | --- |
-| `installations` | array | never | never | every project config, in the order `Projects` returns them; `[]` when there are none |
+| `installations` | array | never | never | every project config and joined project, sorted by name; `[]` when there are none |
 | `warnings` | array | never | never | one line per installation that could not be read; `[]` when there are none |
 
 and one entry of `installations`:
@@ -1390,7 +1393,8 @@ and one entry of `installations`:
 | --- | --- | --- | --- | --- |
 | `name` | string | never | never | the project name, i.e. the config file's own name |
 | `gcp_project` | string | never | never | `""` when the config could not be read (the warning says why) |
-| `region` | string | never | never | `""` when the config could not be read |
+| `region` | string | never | never | `""` when the config could not be read, or a joined project has no cached one |
+| `joined` | bool | **yes** | never | `true` for a project the machine only joined; absent otherwise |
 | `shared_merged` | bool | never | never | whether this machine holds the installation's published shared config |
 | `shared_checked_at` | string | never | **yes** | RFC 3339 UTC; null exactly when `shared_merged` is false |
 | `base_branch` | string | **yes** (an older CLI) | never | the installation's own recorded base branch — its project config's top-level `base_branch`; `""` when it records none |
