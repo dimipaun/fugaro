@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -88,6 +89,11 @@ func LocalFile(getenv func(string) string, name string) (string, error) {
 // from c where pub holds none of it (R17: a document an older release wrote
 // lacks the keys this release made shared).
 func (c *Config) WithPublished(pub *Config, keep func(key string) bool) *Config {
+	return c.withProjectKeys(pub, func(key string, v reflect.Value) bool { return keep != nil && keep(key) && v.IsZero() })
+}
+
+// withProjectKeys is c with every project key from pub but those skip accepts.
+func (c *Config) withProjectKeys(pub *Config, skip func(key string, v reflect.Value) bool) *Config {
 	out := *c
 	v, from := reflect.ValueOf(&out).Elem(), reflect.ValueOf(pub).Elem()
 	t := v.Type()
@@ -97,7 +103,7 @@ func (c *Config) WithPublished(pub *Config, keep func(key string) bool) *Config 
 		if home, ok := KeyHome(key); f.PkgPath != "" || !ok || home != HomeProject || NeverWritten(key) {
 			continue
 		}
-		if keep != nil && keep(key) && from.Field(i).IsZero() {
+		if skip(key, from.Field(i)) {
 			continue
 		}
 		v.Field(i).Set(cloneRef(from.Field(i)))
@@ -111,6 +117,12 @@ func (c *Config) WithPublished(pub *Config, keep func(key string) bool) *Config 
 		out.FillRepoDefaults(c.layerProvider)
 	}
 	return &out
+}
+
+// TakeProjectKeys sets c's named project keys to what from holds, and leaves
+// every other key, and a local sub-field of a taken one, as c has it.
+func (c *Config) TakeProjectKeys(from *Config, keys []string) {
+	*c = *c.withProjectKeys(from, func(key string, _ reflect.Value) bool { return !slices.Contains(keys, key) })
 }
 
 // yamlKeyOf is the key a field of Config is written as.

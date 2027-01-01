@@ -2509,6 +2509,7 @@ func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 // publishDocument publishes the project document ahead of the node (R14),
 // and says in one line when a coding agent's session cannot (D4103).
 func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) {
+	before, _ := s.e.lc.Marshal()
 	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{Warn: s.e.r.warn, Out: s.e.r.w, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
 	if err != nil {
 		return false, err
@@ -2523,6 +2524,9 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) 
 		fmt.Fprintf(s.e.r.stageDetail(), "published the project config to %s/%s\n", s.e.lc.BucketURL(), infra.ProjectConfigObject)
 	}
 	s.docChecked = false
+	if after, _ := s.e.lc.Marshal(); projectKeysMoved(before, after) {
+		s.forget()
+	}
 	s.takeMergedEngines(res.Merged)
 	// A plan that read another answer from the dry run is made again.
 	if noMerge := res.Merged == nil && res.AgentMarker == ""; noMerge != s.noMerge {

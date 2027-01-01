@@ -122,8 +122,8 @@ func mergeImageKeys(lc *localcfg.Config, node *projectpolicy.Policy, base, now p
 		for _, c := range []config.Catalog{theirs, *lc.ImageCatalog} {
 			for _, e := range c.Entries {
 				if v, ok := entries[e.Name]; ok {
-					if _, stated := mine[e.Name]; !stated && ownDefault {
-						v.Default = false
+					if ownDefault { // one default only, whichever side each entry is from
+						v.Default = mine[e.Name].Default
 					}
 					cat.Entries = append(cat.Entries, v)
 					delete(entries, e.Name)
