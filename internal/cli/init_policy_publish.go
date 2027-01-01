@@ -596,6 +596,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	}
 	add("orchestrator_deadlines", lc.OrchestratorDeadlinesEffective(p.OrchestratorDeadlines), p.OrchestratorDeadlines, false)
 	add("landing_policy", lc.LandingPolicyEffective(p.LandingPolicy), p.LandingPolicy, true)
+	add("orchestrator_runs_per_task", lc.RunsPerTaskEffective(p.RunsPerTask), p.RunsPerTask, true)
 	// The triage switch reaches a run off this node too (D1854), so a config
 	// that states it where the node states the other answer is a difference a
 	// publish closes, and it is compared the bake switch's way: the node's value
@@ -1501,7 +1502,7 @@ type policyCeiling struct {
 var policyCeilingMembers = func() []string {
 	out := []string{
 		"budget.mode", "budget.per_run_usd", "budget.max_run_tokens", "budget.allowed_models",
-		"local_runs.mode", "landing_policy",
+		"local_runs.mode", "landing_policy", "orchestrator_runs_per_task",
 		"orchestrator.max_running", "orchestrator.batch_size", "orchestrator.spawn_per_minute",
 		"orchestrator.spawn_per_hour", "orchestrator.spawn_per_day",
 	}
@@ -1560,6 +1561,7 @@ func policyCeilingValues(p *projectpolicy.Policy) map[string]string {
 	if p.LandingPolicy != "" {
 		out["landing_policy"] = string(p.LandingPolicy)
 	}
+	out["orchestrator_runs_per_task"] = strconv.Itoa(int(p.RunsPerTask.Effective()))
 	out["budget.mode"] = p.Budget.Mode
 	out["budget.per_run_usd"] = formatFloat(p.Budget.PerRunUSD)
 	out["budget.max_run_tokens"] = strconv.FormatInt(p.Budget.MaxRunTokens, 10)
@@ -2428,7 +2430,7 @@ func unreadPools(pools, other []config.Pool) []config.Pool {
 func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
 	c := *p
 	c.Budget = projectpolicy.Budget{}
-	c.LandingPolicy = ""
+	c.LandingPolicy, c.RunsPerTask = "", 0
 	c.ImageEgress = nil
 	// Which repository an image is for moves on most updates (D4850).
 	c.ImageCatalog, c.ImageMap, c.RepoImages, c.WorkflowImages = nil, nil, nil, nil
@@ -3455,6 +3457,35 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 			})
 		case "landing_policy":
 			set(member, []string{"landing_policy"}, string(p.LandingPolicy), func() { lc.LandingPolicy = p.LandingPolicy })
+		case "orchestrator_runs_per_task":
+			value := ""
+			if p.RunsPerTask != 0 {
+				// The file takes only what a person may write.
+				value = strconv.Itoa(int(p.RunsPerTask.Effective()))
+			}
+			set(member, []string{member}, value, func() { lc.RunsPerTask = p.RunsPerTask.Effective() })
+		case "orchestrator_deadlines":
+			if lc.OrchestratorDeadlines == nil {
+				continue
+			}
+			var node projectpolicy.OrchestratorDeadlines
+			if p.OrchestratorDeadlines != nil {
+				node = *p.OrchestratorDeadlines
+			}
+			file := *lc.OrchestratorDeadlines
+			lc.OrchestratorDeadlines = &file
+			for _, d := range []struct {
+				name string
+				file *string
+				node string
+			}{
+				{"ready", &file.Ready, node.Ready}, {"running", &file.Running, node.Running},
+				{"review", &file.Review, node.Review}, {"landing", &file.Landing, node.Landing},
+			} {
+				if *d.file != "" && *d.file != d.node {
+					set(member, []string{member, d.name}, d.node, func() { *d.file = d.node })
+				}
+			}
 		case "local_runs":
 			// The node wins: splice what it states, and name what a splice
 			// cannot take out of the file.
@@ -3515,6 +3546,41 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 		}
 	}
 	return out, written, hand
+}
+
+// nodeSetting is a member a machine behind the node adds to it: the value to
+// write and how the decoded node takes it.
+type nodeSetting struct {
+	key string
+	v   any
+	set func()
+}
+
+// settingsTheNodeLacks is what the file states of the settings every publish
+// keeps, where the node states nothing. No machine can have dropped one of them
+// from the node, so nobody has published it yet. The node's value wins, field
+// by field.
+func settingsTheNodeLacks(lc *localcfg.Config, node *projectpolicy.Policy) []nodeSetting {
+	// The publisher's own overlays, with the two sides exchanged.
+	held := &localcfg.Config{LandingPolicy: node.LandingPolicy, RunsPerTask: node.RunsPerTask, OrchestratorDeadlines: node.OrchestratorDeadlines}
+	if node.LocalRuns != nil {
+		held.LocalRuns = localcfg.LocalRuns{Mode: node.LocalRuns.Mode, Repos: node.LocalRuns.Repos}
+	}
+	landing := held.LandingPolicyEffective(lc.LandingPolicy)
+	runs := held.RunsPerTaskEffective(lc.RunsPerTask)
+	deadlines := held.OrchestratorDeadlinesEffective(lc.OrchestratorDeadlines)
+	local := localRunsForPublish(held, &projectpolicy.LocalRuns{Mode: lc.LocalRuns.Mode, Repos: lc.LocalRuns.Repos})
+	var out []nodeSetting
+	add := func(key string, v, was any, set func()) {
+		if jsonText(v) != jsonText(was) {
+			out = append(out, nodeSetting{key, v, set})
+		}
+	}
+	add("landing_policy", landing, node.LandingPolicy, func() { node.LandingPolicy = landing })
+	add("orchestrator_runs_per_task", runs, node.RunsPerTask, func() { node.RunsPerTask = runs })
+	add("orchestrator_deadlines", deadlines, node.OrchestratorDeadlines, func() { node.OrchestratorDeadlines = deadlines })
+	add("local_runs", local, node.LocalRuns, func() { node.LocalRuns = local })
+	return out
 }
 
 // priceLeaf is one scalar of a model_prices entry, addressable by its path

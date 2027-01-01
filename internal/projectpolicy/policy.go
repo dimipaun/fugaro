@@ -999,6 +999,10 @@ type Policy struct {
 	// (D4980); "" is DefaultLandingPolicy. Ask through Effective.
 	LandingPolicy LandingPolicy `json:"landing_policy,omitempty"`
 
+	// RunsPerTask is how many runs one approval of a task covers (D4977); 0 is
+	// DefaultRunsPerTask. Ask through Effective.
+	RunsPerTask RunsPerTask `json:"orchestrator_runs_per_task,omitempty"`
+
 	// UnknownKeys lists the top-level keys of the node this Fugaro does not
 	// know, sorted. Decode fills it in and never writes it back (json:"-"):
 	// the keys are tolerated so that a policy a newer Fugaro wrote does not
@@ -1114,8 +1118,9 @@ var KnownTopLevelKeys = map[string]bool{
 	"pause":      true,
 	"local_runs": true,
 	// The orchestrator's deadlines: top-level for the reason pause is.
-	"orchestrator_deadlines": true,
-	"landing_policy":         true,
+	"orchestrator_deadlines":     true,
+	"landing_policy":             true,
+	"orchestrator_runs_per_task": true,
 }
 
 // Budget is the ceiling a run is held to. An absent field is zero and means
@@ -2357,6 +2362,10 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 
 	if lraw, ok := doc["landing_policy"]; ok && !IsNull(lraw) && keys["landing_policy"] {
 		p.LandingPolicy = decodeLandingPolicy(lraw)
+	}
+
+	if rraw, ok := doc["orchestrator_runs_per_task"]; ok && !IsNull(rraw) && keys["orchestrator_runs_per_task"] {
+		p.RunsPerTask = decodeRunsPerTask(rraw)
 	}
 
 	if draw, ok := doc["orchestrator_deadlines"]; ok && !IsNull(draw) {

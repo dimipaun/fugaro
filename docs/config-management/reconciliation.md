@@ -19,9 +19,9 @@ project config** — a sentence it prints and exits on — so the figures below
 are counted from the registry in this tree through the same predicate the write path uses, which is
 what the guard at the end of this section re-runs.
 
-- **F1 — the registry is 638 rows and the generic writer carries 272 of them.** 145 by name,
+- **F1 — the registry is 639 rows and the generic writer carries 273 of them.** 146 by name,
   without the eight `stages` account keys listed below, which #7640 retired
-  (`internal/cli/settings_set.go:117`), the six `crafts.<craft>.max_output_tokens` and `landing_policy` among them, made of the thirteen §4.4 names (the four budget scalars,
+  (`internal/cli/settings_set.go:117`), the six `crafts.<craft>.max_output_tokens`, `landing_policy` and `orchestrator_runs_per_task` among them, made of the thirteen §4.4 names (the four budget scalars,
   `base_branch`, `max_parallel`, `update_check`, `commit_name`, `commit_email`, `layer.default_profile`,
   and D873's three account keys — `default_claude_account`, `claude_account_auto` and the wildcard
   `stages.*.claude_account`), the seven concrete spellings of `stages.*.claude_account` beside them

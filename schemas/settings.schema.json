@@ -1773,6 +1773,9 @@
         "landing_policy": {
           "default": "unset = manual: a person lands every pull request"
         },
+        "orchestrator_runs_per_task": {
+          "default": "unset = 5: the runs one approval of a task covers, split pieces included (projectpolicy.DefaultRunsPerTask)"
+        },
         "local_runs.max_jobs": {
           "default": "unset = 0: every launch goes to the cloud"
         },

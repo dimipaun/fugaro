@@ -194,6 +194,7 @@ var settingsGenericKeys = map[string]bool{
 	"orchestrator_deadlines.review":  true,
 	"orchestrator_deadlines.landing": true,
 	"landing_policy":                 true,
+	"orchestrator_runs_per_task":     true,
 	// The pattern above is the registry's shape and this is every stage of the
 	// closed set beside it, one spelling per config.RunStages name: the registry
 	// carries a row for each (internal/settings' stageAccountRows), and a row no
@@ -2008,7 +2009,7 @@ var settingsCeilingAgentKeys = []string{"agent.max_budget_usd", "agent.max_run_t
 // branches start — which is what D846 guards.
 func settingsCeilingKey(key string) bool {
 	key = strings.TrimPrefix(key, "layer.")
-	if settingsLocalRunsModeKey(key) || key == "landing_policy" {
+	if settingsLocalRunsModeKey(key) || orchestratorPolicyKey(key) {
 		return true
 	}
 	if strings.HasPrefix(key, "budget.") || strings.HasPrefix(key, "governance.") || strings.HasPrefix(key, "orchestrator.") {
@@ -2117,6 +2118,31 @@ func settingsCeilingBase(ctx context.Context, row settings.Row, raw string) stri
 	}
 }
 
+// settingsPublishedCeiling is the published node's value of a ceiling key, or
+// the key's default where no node states it.
+func settingsPublishedCeiling(ctx context.Context, lc *localcfg.Config, key string) (string, error) {
+	if lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return settingsCeilingBuiltIn(key), nil
+	}
+	p, _, err := projectPolicyRead(ctx, lc)
+	if err != nil {
+		return "", err
+	}
+	if v := policyCeilingValues(p)[key]; v != "" {
+		return v, nil
+	}
+	return settingsCeilingBuiltIn(key), nil
+}
+
+// settingsStrictest is what a write is measured against where the published
+// value cannot be read: only the strictest value is then sure to loosen nothing.
+func settingsStrictest(key string) string {
+	if key == "orchestrator_runs_per_task" {
+		return "1"
+	}
+	return string(projectpolicy.LandingManual)
+}
+
 // settingsCeilingBuiltIn is what a run gets for an agent cap no layer resolves a
 // value for. `agent.max_budget_usd`'s default is a number and not a state: a
 // repository that writes no budget of its own starts under
@@ -2148,6 +2174,9 @@ func settingsCeilingBuiltIn(key string) string {
 	}
 	if key == "landing_policy" {
 		return string(projectpolicy.DefaultLandingPolicy)
+	}
+	if key == "orchestrator_runs_per_task" {
+		return strconv.Itoa(int(projectpolicy.DefaultRunsPerTask))
 	}
 	if strings.TrimPrefix(key, "defaults.") == "agent.max_budget_usd" {
 		return strconv.Itoa(config.DefaultMaxBudgetUSD)
@@ -2293,6 +2322,12 @@ func settingsLoosens(key, oldValue, newValue string) bool {
 	if key == "landing_policy" {
 		// An unstated value is compared as the default, a first node's included.
 		return projectpolicy.LandingPolicy(newValue).Looser(projectpolicy.LandingPolicy(oldValue))
+	}
+	if key == "orchestrator_runs_per_task" {
+		// What is no number is 0 here, which is compared as the default too.
+		was, _ := strconv.Atoi(oldValue)
+		now, _ := strconv.Atoi(newValue)
+		return projectpolicy.RunsPerTask(now).Looser(projectpolicy.RunsPerTask(was))
 	}
 	if key == "budget.mode" {
 		if oldValue == "" {
@@ -2827,6 +2862,12 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 		}
 		return ""
 	}
+	if key == "orchestrator_runs_per_task" {
+		if mode == "unset" || settingsLoosens(key, oldValue, newValue) {
+			return fmt.Sprintf("refusing %s: what one approval of a task covers is the owner's to raise", key)
+		}
+		return ""
+	}
 	if settingsLocalRunsModeKey(key) {
 		if mode == "unset" || settingsLoosens(key, oldValue, newValue) {
 			return fmt.Sprintf("refusing %s: this widens what a laptop may hold, and that is the owner's to decide", safetext.Field(key))
@@ -3305,6 +3346,15 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if settingsEscalationFigureKey(checked.Key) {
 		base = settingsEscalationBase(old, checked.Key, checkedOld)
 	}
+	// What the file leaves unstated is the node's to say, and a session is held
+	// to that: offline, a tightening of a published value reads as a loosening
+	// of the default.
+	var unread bool
+	if changed && orchestratorPolicyKey(checked.Key) && checkedOld == "" && settingsGateMarker(settingsWriteOwnTerminal(cmd)) != "" {
+		if base, err = settingsPublishedCeiling(cmd.Context(), lc, checked.Key); err != nil {
+			unread, base = true, settingsStrictest(checked.Key)
+		}
+	}
 	typed, why := settingsTypedWrite(checked, base, checkedNew, mode)
 	if !changed {
 		// An edit that writes nothing asks for nothing: the real write prints
@@ -3332,6 +3382,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// one is. An edit that writes nothing raises nothing, for the reason the
 	// typed form is cleared above.
 	keep := settingsAgentKeepRefusal(checked.Key, base, checkedNew, mode)
+	if keep != "" && unread {
+		keep = fmt.Sprintf("refusing %s: the published value cannot be read, so this write cannot be judged", safetext.Field(key))
+	}
 	if keep == "" {
 		keep = settingsFollowupAgentRefusal(cmd.Context(), lc, target, row.Key, old, newData, settingsAimedAtTheProject(sel, lc), settingsWriteOwnTerminal(cmd))
 	}

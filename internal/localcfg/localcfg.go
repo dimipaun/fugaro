@@ -385,6 +385,8 @@ type Config struct {
 	OrchestratorDeadlines *projectpolicy.OrchestratorDeadlines `yaml:"orchestrator_deadlines,omitempty"`
 	// LandingPolicy is the node member `landing_policy`, carried the same way.
 	LandingPolicy projectpolicy.LandingPolicy `yaml:"landing_policy,omitempty"`
+	// RunsPerTask is the node member `orchestrator_runs_per_task`, the same way.
+	RunsPerTask projectpolicy.RunsPerTask `yaml:"orchestrator_runs_per_task,omitempty"`
 	// Engines is the project's engines catalog as this file states it
 	// (docs/engines, D4120), and Engine is its pick of one for the project's
 	// repositories (D4124). They are config.Engines and config.LayerEngine, the
@@ -3489,6 +3491,11 @@ func (c *Config) OrchestratorDeadlinesEffective(published *projectpolicy.Orchest
 // published one where the file states none.
 func (c *Config) LandingPolicyEffective(published projectpolicy.LandingPolicy) projectpolicy.LandingPolicy {
 	return cmp.Or(c.LandingPolicy, published)
+}
+
+// RunsPerTaskEffective is LandingPolicyEffective's rule for the runs per task.
+func (c *Config) RunsPerTaskEffective(published projectpolicy.RunsPerTask) projectpolicy.RunsPerTask {
+	return cmp.Or(c.RunsPerTask, published)
 }
 
 // ConfigMirrorEffective is ReportsCommitEffective's rule for the mirror.

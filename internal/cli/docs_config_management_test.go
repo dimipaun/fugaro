@@ -533,8 +533,8 @@ const (
 // #7640 retires `stages.*.claude_account`, so its eight named rows leave the
 // allowlist for the accounts family.
 const (
-	cfmRegistryRows   = 638
-	cfmAllowlistNamed = 145
+	cfmRegistryRows   = 639
+	cfmAllowlistNamed = 146
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
