@@ -263,7 +263,7 @@ func workspaceLinkPast(link bool) string {
 func workspaceLinkMember(sel localcfg.Selection, lc *localcfg.Config, what string) (workspaceLinkMemberRef, error) {
 	var ref workspaceLinkMemberRef
 	if sel.Path == "" {
-		return ref, userErr("no local project config file is selected: %s reads the MEMBER's own config, which is where the membership and the pin are written, and this machine has none for %s — the shared config carries neither (spec §2). Run `fugaro setup` on this machine first, or pass --config", what, oneLine(sel.Name))
+		return ref, noLocalConfigErr(sel.Name)
 	}
 	if lc == nil {
 		return ref, userErr("no project config was read: %s needs the selected project's own config", what)

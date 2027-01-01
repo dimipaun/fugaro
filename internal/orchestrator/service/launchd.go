@@ -158,8 +158,15 @@ func xmlText(s string) string {
 	return r.Replace(s)
 }
 
-// Absent is never known here: every macOS has launchd.
-func (launchd) Absent(context.Context) string { return "" }
+// Absent is whether launchd has no domain to load a login agent into: it makes
+// one when the person logs in at the desktop, and an ssh login has none.
+func (launchd) Absent(ctx context.Context) string {
+	err := runManager(ctx, "launchctl", "print", launchdDomain())
+	if err != nil && strings.Contains(err.Error(), "Could not find domain") {
+		return "you are not logged in at this Mac's desktop"
+	}
+	return ""
+}
 
 // Status asks launchctl to print the label's service. A print that fails means
 // the label is not loaded — the same ordinary case Reload's bootout ignores —
