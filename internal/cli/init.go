@@ -483,12 +483,12 @@ func budgetFlagHelp(d convergeDoor) string {
 	return help + ". On an installation that is already there, the amount replaces the one the creation fact records — the run prints the figure it recorded and the one it records afterwards, and --budget-currency defaults to the currency that fact records. An installation that is not managed is refused: `fugaro managed flag`, run by its owner at their own terminal, is the command that flags it"
 }
 
-func adminFlagHelp(d convergeDoor) string {
-	help := "an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the current list, and for a new config you, the authenticated user)"
+// adminFlagPeople is what only `fugaro update` holds --admin to.
+func adminFlagPeople(d convergeDoor) string {
 	if d.name != updateDoor.name {
-		return help
+		return ""
 	}
-	return help + "; a new admin must be a person, user:<email>"
+	return "; a new admin must be a person, user:<email>"
 }
 
 func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
@@ -688,7 +688,7 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 	// a project's own.
 	f.BoolVar(&o.bakeRepos, "bake-repos", false, "answer the bake question without a terminal: whether a repository the build can read is baked into the image its job runs (the default is yes, and an absent key means the same). --bake-repos says yes, --bake-repos=false says no, and either one writes the value into the local config this run writes, which the same run publishes. Passing neither asks the question where it can be asked — on a run that creates the installation, and nowhere else: a run with a project config keeps the answer the project's own (the published policy's) and is never asked, which is the rule for a managed project. Either way the answer takes effect in the images built from then on: the build is what bakes a repository in, so the images already built keep what they have until they are rebuilt")
 	f.StringArrayVar(&o.operators, "operator", nil, "an IAM member who may start and watch runs (the operator role; repeatable: replaces the whole list, so name every operator; default: the current list, and for a new config you, the authenticated user)")
-	f.StringArrayVar(&o.admins, "admin", nil, adminFlagHelp(d))
+	f.StringArrayVar(&o.admins, "admin", nil, "an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the current list, and for a new config you, the authenticated user)"+adminFlagPeople(d))
 	f.Int64Var(&o.budget, "budget", 0, budgetFlagHelp(d))
 	f.StringVar(&o.budgetCurrency, "budget-currency", "", "the budget's currency, such as USD")
 	f.StringVar(&o.billingAccount, "billing-account", "", "the billing account the budget is on")
