@@ -43,6 +43,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/cli/update_catalog_armhalf.go":           "an ARM half is built from GitHub sources only: the read mint is GitHub's, any other kind is skipped",
 	"internal/cli/settings_read.go":                    "the provider a repository with none configured is read as (github), for its local_runs policy key",
 	"internal/cli/bbprojects.go":                       "the Bitbucket workspaces a launch asks project keys of: only Bitbucket has projects",
+	"internal/cli/user_link.go":                        "the flag, the ID form and the printed name of each host a person is linked on: a third host needs its own",
 	"internal/cli/update_keys.go":                      "the key copy's project questions, asked for Bitbucket repositories only",
 	"internal/cli/validate.go":                         "the validation of a Bitbucket project entry, which only a Bitbucket repository can match",
 	"internal/cli/repo_images_migrate.go":              "the image-map keys a Bitbucket project pattern decides",
