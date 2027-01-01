@@ -595,7 +595,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		// The person approved the spec they read. An edit makes this another
 		// spec, so the approval is off — one digest covers every declarative
 		// field, and this is the only place that has to remember it.
-		w.revoke()
+		s.revoke(&w)
 	}
 
 	if op.Phase != nil {
@@ -606,7 +606,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		if w.Phase.Done() {
 			// A standing approval never outlives the item it approves: a
 			// finished item left with one is one a later tick could relaunch.
-			w.revoke()
+			s.revoke(&w)
 		}
 	}
 	if op.Note != nil {
@@ -642,13 +642,16 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		// not taken the approval off, and a stop that left it standing is one
 		// nextAttempt would launch the follow-up from. What opens another
 		// attempt is a person's new approval.
-		w.revoke()
+		s.revoke(&w)
 	}
 	if op.Bump != nil {
 		b := *op.Bump
 		w.Bump = &b
 	}
 	if op.Footprint != nil {
+		if a.Class != Person && s.split(w) && !slices.Equal(*op.Footprint, w.Footprint) {
+			return fmt.Errorf("%w: %q is split, and its footprint is what its pieces may touch", ErrActorNotAllowed, safetext.OneLine(w.ID))
+		}
 		w.Footprint = slices.Clone(*op.Footprint)
 	}
 	if op.Landing != nil {
@@ -933,6 +936,14 @@ func Approvable(s State, w WorkItem) error {
 	if twin, ok := twinRunning(s, w); ok {
 		return &ItemRunningError{ID: w.ID, Twin: twin.ID}
 	}
+	for _, p := range s.piecesOf(w.ID) {
+		if _, open := openIntentOf(s, p.ID); open || p.Phase == PhaseRunning {
+			return &ItemRunningError{ID: w.ID, Twin: p.ID}
+		}
+	}
+	if parent, _ := s.Item(w.SplitFrom); w.SplitFrom != "" && !s.split(parent) {
+		return fmt.Errorf("%w: %s is a piece of %s, which is no longer split: approve that one", ErrInvalid, safetext.OneLine(w.ID), safetext.OneLine(w.SplitFrom))
+	}
 	return nil
 }
 
@@ -958,7 +969,7 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	if got := SpecDigest(s.WorkItems[i]); got != op.SpecDigest {
 		return fmt.Errorf("%w: the item's spec digest is %s and the approval carries %s: read the item again and approve what it says now", ErrDigestMismatch, got, op.SpecDigest)
 	}
-	approve(*s, &s.WorkItems[i], a)
+	approve(s, &s.WorkItems[i], a)
 	return nil
 }
 
@@ -968,7 +979,8 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 // own At (AttemptsUnder), and the project's limit as it is now. At version 9
 // there is no room for the limit, so the approval keeps two runs, also after the
 // node is raised.
-func approve(s State, w *WorkItem, a Actor) {
+func approve(s *State, w *WorkItem, a Actor) {
+	s.endPieces(w, pieceEnded)
 	w.Approved = &Approval{
 		By:         cleanLine(a.Name, MaxActorNameRunes),
 		At:         stamp(a.Now),
@@ -1057,7 +1069,7 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 	// nextAttempt could still launch under: the same clearing the daemon's own
 	// phase write to a Done phase does (applyUpsert).
 	w.Phase = PhaseCancelled
-	w.revoke()
+	s.revoke(&w)
 	w.Note = reason
 	s.WorkItems[i] = w
 	// The item is stopped for good, so a pause on it has nothing left to hold.

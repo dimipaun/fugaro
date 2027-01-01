@@ -261,6 +261,8 @@ func (c *cycle) notJudged(w WorkItem) string {
 		return "it is " + string(w.Phase)
 	case c.tick.Caps.notMine(w) != "":
 		return "it is a teammate's"
+	case c.state.split(w):
+		return "its pieces do its work"
 	case w.Phase == PhaseBlocked && strings.HasPrefix(w.Note, blockNoteMark), stalledAsked(c.state, w):
 		return "it waits for a person"
 	case landingOf(c.state, w).Step != "":
@@ -547,9 +549,14 @@ func (c *cycle) moveBrief(w WorkItem, f StalledFacts, now MoveFacts, offers []ru
 			facts.Blocks = append(facts.Blocks, o.ID)
 		}
 	}
-	return runstore.NewMoveBrief(runstore.MoveBrief{Offered: offers, Facts: facts, Untrusted: text.Untrusted,
-		// The node holds a summary of a long brief, and of an issue's text.
-		Task: runstore.MoveTask{Title: w.Title, Brief: w.Brief, Truncated: w.BriefSHA256 != "" || w.BodySHA256 != ""}})
+	// The node holds a summary of a long brief, and of an issue's text.
+	task := runstore.MoveTask{Title: w.Title, Brief: w.Brief, Truncated: w.BriefSHA256 != "" || w.BodySHA256 != ""}
+	if parent, ok := c.state.Item(w.SplitFrom); ok {
+		// What a person approved is the parent's brief; the piece's own text says it is not.
+		task.Brief = parent.Brief + "\n\n" + w.Brief
+		task.Truncated = task.Truncated || parent.BriefSHA256 != "" || parent.BodySHA256 != ""
+	}
+	return runstore.NewMoveBrief(runstore.MoveBrief{Offered: offers, Facts: facts, Untrusted: text.Untrusted, Task: task})
 }
 
 // acceptJudge writes the verified move down, once, and hands it on.

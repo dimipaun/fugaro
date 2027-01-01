@@ -85,6 +85,10 @@ type Spec struct {
 	// Findings is a move's, and only the launch that stores the task has it: no
 	// intent records it, so a re-issue starts the stored task.
 	Findings MoveFindings
+	// SplitFrom is the item this one is a piece of, and Parent that item: what a
+	// person approved is its brief, and the piece's own text is a model's.
+	SplitFrom string
+	Parent    *Spec
 	// Reviews is the run whose work a review judges. Only the launch that stores
 	// the review's task has it.
 	Reviews string
@@ -108,16 +112,22 @@ func SpecOf(w WorkItem) Spec {
 		External:    w.External,
 		BodySHA256:  w.BodySHA256,
 		Publish:     w.Publish,
+		SplitFrom:   w.SplitFrom,
 	}
 }
 
 // attemptSpec is the spec of the attempt runID records: the item's, with what
 // that attempt's intent pinned.
 func attemptSpec(s State, w WorkItem, runID string) Spec {
+	spec := SpecOf(w)
 	if it, ok := attemptOf(s, runID); ok && IntentItem(it.ID) == w.ID {
-		return intentSpec(w, it)
+		spec = intentSpec(w, it)
 	}
-	return SpecOf(w)
+	if p, ok := s.Item(w.SplitFrom); ok {
+		parent := SpecOf(p)
+		spec.Parent = &parent
+	}
+	return spec
 }
 
 // kindRecipes is the recipe of a kind that does not run the item's own.

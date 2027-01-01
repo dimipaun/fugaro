@@ -603,6 +603,7 @@ func (c *cycle) ready(w WorkItem) bool {
 	if s.Holds(w.ID) {
 		s = s.Clone()
 		delete(s.Facts, HoldFactKey(w.ID))
+		delete(s.Facts, HoldFactKey(w.SplitFrom))
 	}
 	_, ok := nextAttempt(s, c.nodeCross[c.at], w)
 	return ok

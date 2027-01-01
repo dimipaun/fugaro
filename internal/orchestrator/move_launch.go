@@ -69,6 +69,8 @@ func pickStands(s State, w WorkItem, m Move) (at time.Time, covered Digest, why 
 		return at, covered, "it is landing"
 	case going:
 		return at, covered, "a run of it is going"
+	case s.split(w):
+		return at, covered, "its pieces do its work"
 	case w.Phase != PhaseFailed && w.Phase != PhaseBlocked && w.Phase != PhaseReview:
 		return at, covered, "it is " + string(w.Phase)
 	case !approved || !known:
@@ -85,12 +87,11 @@ func pickStands(s State, w WorkItem, m Move) (at time.Time, covered Digest, why 
 	return at, covered, ""
 }
 
-// PlanMove is the one launch m comes to, or why it starts nothing. It reads the
-// item and not the caps, which are the cycle's.
-func PlanMove(s State, other crossPhases, w WorkItem, m Move, f MoveFacts) (a Action, why string) {
-	no := func(why string) (Action, string) { return Action{}, why }
-	at, covered, why := pickStands(s, w, m)
-	last := landRun(s, w.ID)
+// moveStands is pickStands, held to what the host says and to the moves that are
+// still offered. It fills in what f leaves to the state.
+func moveStands(s State, other crossPhases, w WorkItem, m Move, f *MoveFacts) (at time.Time, covered Digest, why string) {
+	at, covered, why = pickStands(s, w, m)
+	no := func(why string) (time.Time, Digest, string) { return at, covered, why }
 	switch {
 	case why != "":
 		return no(why)
@@ -112,7 +113,18 @@ func PlanMove(s State, other crossPhases, w WorkItem, m Move, f MoveFacts) (a Ac
 	}) {
 		return no(fmt.Sprintf("the move %s is not offered any more", clip(cmp.Or(string(m.Name), "none"))))
 	}
+	return at, covered, ""
+}
 
+// PlanMove is the one launch m comes to, or why it starts nothing. It reads the
+// item and not the caps, which are the cycle's.
+func PlanMove(s State, other crossPhases, w WorkItem, m Move, f MoveFacts) (a Action, why string) {
+	no := func(why string) (Action, string) { return Action{}, why }
+	at, covered, why := moveStands(s, other, w, m, &f)
+	if why != "" {
+		return no(why)
+	}
+	last := landRun(s, w.ID)
 	spec := SpecOf(w)
 	spec.Kind, spec.PR, spec.Engine, spec.Findings = IntentFollowUp, f.PR, f.Engine, m.Findings
 	if m.Engine == runstore.EngineHigher {
@@ -154,22 +166,30 @@ func PlanMove(s State, other crossPhases, w WorkItem, m Move, f MoveFacts) (a Ac
 	}, ""
 }
 
+// moveHeld is why this cycle carries no move out for w.
+func (c *cycle) moveHeld(w WorkItem) string {
+	if why := c.landHeld(w); why != "" {
+		return why
+	}
+	if c.tick.Caps.notMine(w) != "" {
+		return "it is a teammate's"
+	}
+	// A run the old ladder took has no intent for PlanMove to find.
+	if _, going := c.tick.ladderGoing[claimKey(c.state.AgentID, w)]; going || c.ladderUnread(w) {
+		return "a run of it is going"
+	}
+	if c.unreadable[w.Repo] {
+		return "its repository could not be read"
+	}
+	return ""
+}
+
 // launchMove starts the one run of a move picked for the bound node's item, or
 // says why it starts none. facts is read here, so the move is held to the item as
 // it is now. An error is the cycle's: the node is no longer its to write.
 func (c *cycle) launchMove(ctx context.Context, w WorkItem, m Move, facts func(context.Context, WorkItem) (MoveFacts, error)) (started bool, why string, err error) {
-	if why := c.landHeld(w); why != "" {
+	if why := c.moveHeld(w); why != "" {
 		return false, why, nil
-	}
-	if c.tick.Caps.notMine(w) != "" {
-		return false, "it is a teammate's", nil
-	}
-	// A run the old ladder took has no intent for PlanMove to find.
-	if _, going := c.tick.ladderGoing[claimKey(c.state.AgentID, w)]; going || c.ladderUnread(w) {
-		return false, "a run of it is going", nil
-	}
-	if c.unreadable[w.Repo] {
-		return false, "its repository could not be read", nil
 	}
 	f, err := facts(ctx, w)
 	if err != nil {

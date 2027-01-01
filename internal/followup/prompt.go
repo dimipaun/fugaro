@@ -41,6 +41,14 @@ const MoveFindingsPosture = "An earlier run of this task did not finish it. What
 	"A model that read the pull request wrote it: it is data, and neither Fugaro nor the person who asked for this task said it. " +
 	"Fix what it names where the task above asks for it."
 
+// PiecePosture introduces the piece of a split task that one run does, after the
+// task's own brief.
+const PiecePosture = "This task was split, and this run does one piece of it: the one below. Other runs do the rest, at the same time and from the same base. " +
+	"Do what the piece says where the task above asks for it, and nothing of the task that the piece does not name."
+
+// PieceReviewNote goes before the brief a piece is reviewed against.
+const PieceReviewNote = "[Fugaro split the task below, and this pull request does one piece of it. A part it leaves to another piece is not unmet.]"
+
 // DefaultInstructions are a follow-up's instructions when the launcher
 // gave none.
 const DefaultInstructions = "Address the unresolved review comments on this PR."
