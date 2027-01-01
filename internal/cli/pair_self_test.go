@@ -293,6 +293,7 @@ func TestPairSelfCodeSendsOneWithoutGcloudToAnAdmin(t *testing.T) {
 	pairIdentity = func(context.Context, string) (personMint, error) {
 		return personMint{Token: idToken("other@example.com")}, nil
 	}
+	googlecred.Reset() // an earlier test may have registered the project
 	t.Cleanup(googlecred.Reset)
 	googlecred.Register("proj-1234", func() googlecred.Provider { return adminSession{} })
 	if got := reason(); !strings.Contains(got, "someone else") {
