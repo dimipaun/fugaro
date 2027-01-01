@@ -2811,9 +2811,15 @@ func (s *Store) WriteTask(ctx context.Context, spec *task.Spec) error {
 
 // ReadTask loads and validates task.json.
 func (s *Store) ReadTask(ctx context.Context) (*task.Spec, error) {
+	spec, _, err := s.ReadTaskDigest(ctx)
+	return spec, err
+}
+
+// ReadTaskDigest is ReadTask with the digest of the very bytes it parsed.
+func (s *Store) ReadTaskDigest(ctx context.Context) (*task.Spec, string, error) {
 	data, err := s.readRecordObject(ctx, "task.json")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	spec, err := task.Parse(data)
 	if err != nil {
@@ -2822,9 +2828,9 @@ func (s *Store) ReadTask(ctx context.Context) (*task.Spec, error) {
 		// that could not use it draws that reader's own conclusion from
 		// it rather than failing. task.Parse's error is kept in the chain,
 		// so a caller matching the decoder's own types goes on working.
-		return nil, fmt.Errorf("reading task.json: %w: %w", ErrCorrupt, err)
+		return nil, "", fmt.Errorf("reading task.json: %w: %w", ErrCorrupt, err)
 	}
-	return spec, nil
+	return spec, task.Digest(data), nil
 }
 
 // WriteRecord stores result.json.

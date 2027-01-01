@@ -255,6 +255,15 @@ func restampKnownFailures(ctx context.Context, env *cloudEnv, s *runstore.Store,
 	if err := errors.Join(err1, err2); err != nil || string(a) == string(b) {
 		return err
 	}
+	// A launch may be going before its launch.json is written, and a run is held
+	// to the task it was launched with, so its task is never rewritten.
+	started, err := startedOrStarting(ctx, env, s)
+	if err != nil || started {
+		return err
+	}
+	if err := heldByClaimedLaunch(ctx, env, s, s.RunID()); err != nil {
+		return err
+	}
 	have.KnownFailures = spec.KnownFailures
 	if have.KnownFailures != nil {
 		// The runner upgrades to this release, which reads the field.

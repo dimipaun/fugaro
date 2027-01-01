@@ -68,6 +68,10 @@ const (
 	ReviewArtifactName = "review.json"
 	ReviewSignName     = "review.json.sig"
 	ReviewMarkdownName = "review.md"
+	// ReviewTaskSignName is the signature that also covers the digest of the
+	// task the run was launched with. It is an object of its own because every
+	// release reads review.json strictly and the first sidecar as one line.
+	ReviewTaskSignName = "review.json.task.sig"
 )
 
 // ReviewArtifactVersion is the shape's version (spec §3): a new field is
@@ -223,7 +227,15 @@ type reviewAnswer struct {
 // (C3.9e, D892(a)). It is an interface so a test satisfies it without a
 // service — this task needs no credentials service running.
 type ReviewSigner interface {
-	Sign(ctx context.Context, digest string) (string, error)
+	Sign(ctx context.Context, digest string) (ReviewSignatures, error)
+}
+
+// ReviewSignatures is what one sign call answers.
+type ReviewSignatures struct {
+	Artifact string
+	// Task also covers the run's task digest; empty where the run's identity
+	// states none, or the service is a release behind.
+	Task string
 }
 
 // SignatureVerifier is the credentials service's verify route as the
@@ -287,8 +299,9 @@ const maxReviewArtifactBytes = 1 << 20
 // algorithm is read and checked rather than assumed: a service that answered
 // under a weaker one would be a signature this build must not store.
 type reviewSignAnswer struct {
-	Alg       string `json:"alg"`
-	Signature string `json:"signature"`
+	Alg           string `json:"alg"`
+	Signature     string `json:"signature"`
+	TaskSignature string `json:"task_signature"`
 }
 
 // reviewSignatureRE is the shape of a signature this code stores: lowercase
@@ -330,43 +343,44 @@ var _ ReviewSigner = ServiceSigner{}
 // and the algorithm alone. The message beside that code is the service's text
 // -- written for an operator's log and not for a run -- so it is dropped
 // rather than relayed, exactly as the mint's refusals are.
-func (s ServiceSigner) Sign(ctx context.Context, digest string) (string, error) {
+func (s ServiceSigner) Sign(ctx context.Context, digest string) (ReviewSignatures, error) {
+	var none ReviewSignatures
 	if s.URL == "" || s.IDToken == nil || s.RunIDToken == nil {
-		return "", fmt.Errorf("%w: this run has no credentials service to sign at", ErrReviewSignature)
+		return none, fmt.Errorf("%w: this run has no credentials service to sign at", ErrReviewSignature)
 	}
 	// The URL is checked before anything is sent to it, and for the reason the
 	// mint checks its own: this call presents the run's Firebase ID token,
 	// which is a bearer credential for the whole run.
 	if err := checkReviewServiceURL(s.URL); err != nil {
-		return "", err
+		return none, err
 	}
 	run := s.RunIDToken()
 	if run == "" {
-		return "", fmt.Errorf("%w: the run's own identity token is not available, and a call under the job's identity alone is not one the service verifies", ErrReviewSignature)
+		return none, fmt.Errorf("%w: the run's own identity token is not available, and a call under the job's identity alone is not one the service verifies", ErrReviewSignature)
 	}
 	id, err := s.IDToken(ctx)
 	if err != nil {
-		return "", fmt.Errorf("%w: the job's identity token could not be minted: %v", ErrReviewSignature, err)
+		return none, fmt.Errorf("%w: the job's identity token could not be minted: %v", ErrReviewSignature, err)
 	}
 	if id == "" {
-		return "", fmt.Errorf("%w: the metadata server answered with no identity token", ErrReviewSignature)
+		return none, fmt.Errorf("%w: the metadata server answered with no identity token", ErrReviewSignature)
 	}
 	for _, v := range []string{run, id} {
 		if !printableToken(v) {
-			return "", fmt.Errorf("%w: an identity token is not one header value", ErrReviewSignature)
+			return none, fmt.Errorf("%w: an identity token is not one header value", ErrReviewSignature)
 		}
 	}
 	if !reviewDigestRE.MatchString(digest) {
-		return "", fmt.Errorf("%w: the digest is not the 64 lowercase hex characters of a SHA-256", ErrReviewSignature)
+		return none, fmt.Errorf("%w: the digest is not the 64 lowercase hex characters of a SHA-256", ErrReviewSignature)
 	}
 	body, err := json.Marshal(map[string]string{"digest": digest})
 	if err != nil {
-		return "", fmt.Errorf("%w: the sign call's request could not be built", ErrReviewSignature)
+		return none, fmt.Errorf("%w: the sign call's request could not be built", ErrReviewSignature)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		strings.TrimSuffix(s.URL, "/")+credsvc.SignPath, bytes.NewReader(body))
 	if err != nil {
-		return "", fmt.Errorf("%w: the sign call's request could not be built", ErrReviewSignature)
+		return none, fmt.Errorf("%w: the sign call's request could not be built", ErrReviewSignature)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -375,37 +389,37 @@ func (s ServiceSigner) Sign(ctx context.Context, digest string) (string, error) 
 	req.Header.Set(credsvc.HeaderRunJob, s.Job)
 	resp, err := reviewSignClient(s.HTTP).Do(req)
 	if err != nil {
-		return "", fmt.Errorf("%w: the credentials service could not be reached", ErrReviewSignature)
+		return none, fmt.Errorf("%w: the credentials service could not be reached", ErrReviewSignature)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReviewSignAnswerBytes+1))
 	if err != nil {
-		return "", fmt.Errorf("%w: the service's answer could not be read", ErrReviewSignature)
+		return none, fmt.Errorf("%w: the service's answer could not be read", ErrReviewSignature)
 	}
 	if len(data) > maxReviewSignAnswerBytes {
-		return "", fmt.Errorf("%w: the service's answer is larger than a sign call's", ErrReviewSignature)
+		return none, fmt.Errorf("%w: the service's answer is larger than a sign call's", ErrReviewSignature)
 	}
 	if resp.StatusCode != http.StatusOK {
 		// The service's REASON is its own, and O4 is what makes it the run's:
 		// the sentence below carries the code and the status, and the run's
 		// failure arm records it as the reason the review did not happen.
-		return "", fmt.Errorf("%w: the service answered %d%s", ErrReviewSignature, resp.StatusCode, reviewRefusalCode(data))
+		return none, fmt.Errorf("%w: the service answered %d%s", ErrReviewSignature, resp.StatusCode, reviewRefusalCode(data))
 	}
 	var ans reviewSignAnswer
 	if err := json.Unmarshal(data, &ans); err != nil {
-		return "", fmt.Errorf("%w: the service's answer is not a sign call's", ErrReviewSignature)
+		return none, fmt.Errorf("%w: the service's answer is not a sign call's", ErrReviewSignature)
 	}
 	// The algorithm is checked by NAME before the signature is stored: an
 	// answer naming something else is a signature this build cannot honor, and
 	// storing it would be storing an artifact whose integrity claim is a word
 	// nobody verified.
 	if ans.Alg != reviewSignAlgorithm {
-		return "", fmt.Errorf("%w: the service signed under %q, and this code stores %s only", ErrReviewSignature, ans.Alg, reviewSignAlgorithm)
+		return none, fmt.Errorf("%w: the service signed under %q, and this code stores %s only", ErrReviewSignature, ans.Alg, reviewSignAlgorithm)
 	}
-	if !reviewSignatureRE.MatchString(ans.Signature) {
-		return "", fmt.Errorf("%w: the service's answer carries no signature of the shape this code stores", ErrReviewSignature)
+	if !reviewSignatureRE.MatchString(ans.Signature) || ans.TaskSignature != "" && !reviewSignatureRE.MatchString(ans.TaskSignature) {
+		return none, fmt.Errorf("%w: the service's answer carries no signature of the shape this code stores", ErrReviewSignature)
 	}
-	return ans.Signature, nil
+	return ReviewSignatures{Artifact: ans.Signature, Task: ans.TaskSignature}, nil
 }
 
 // ServiceVerifier is the credentials service as the coordinator's verifier:
@@ -442,6 +456,9 @@ type ServiceVerifier struct {
 	// They are the review run the caller launched and the repository it is for.
 	Run        string
 	Repository string
+	// TaskDigest, when set, asks about a ReviewTaskSignName signature: whether
+	// the run was launched with this task.
+	TaskDigest string
 }
 
 var _ SignatureVerifier = ServiceVerifier{}
@@ -504,7 +521,7 @@ func (v ServiceVerifier) Verify(ctx context.Context, digest, signature string) (
 	}
 	body, err := json.Marshal(credsvc.VerifyRequest{
 		Account: v.Account, Digest: digest, Signature: signature,
-		Run: v.Run, Repository: v.Repository,
+		Run: v.Run, Repository: v.Repository, TaskDigest: v.TaskDigest,
 	})
 	if err != nil {
 		return fmt.Errorf("%w: the verify call's request could not be built", ErrReviewSignature)
@@ -1080,11 +1097,15 @@ func (r *run) writeReviewArtifact(ctx context.Context, res agent.Result) error {
 	if err != nil {
 		return err
 	}
-	if !reviewSignatureRE.MatchString(sig) {
+	if !reviewSignatureRE.MatchString(sig.Artifact) {
 		return fmt.Errorf("%w: the service's answer carries no signature of the shape this code stores", ErrReviewSignature)
 	}
 
-	set, err := r.stageReviewObjects([][]byte{data, []byte(sig + "\n"), []byte(md)})
+	objects := [][]byte{data, []byte(sig.Artifact + "\n"), []byte(md)}
+	if sig.Task != "" {
+		objects = append(objects, []byte(sig.Task+"\n"))
+	}
+	set, err := r.stageReviewObjects(objects)
 	if err != nil {
 		return err
 	}
@@ -1171,7 +1192,7 @@ func (r *run) reviewJobHead() (reviewHead, error) {
 	return r.reviewHeads[0], nil
 }
 
-// stageReviewObjects writes the three objects into the run's own staging
+// stageReviewObjects writes the review's objects into the run's own staging
 // directory, in the order they are recorded, with the discipline every staged
 // artifact is written with: private, exclusive, and never through a symlink.
 func (r *run) stageReviewObjects(objects [][]byte) (artifactSet, error) {
@@ -1179,7 +1200,7 @@ func (r *run) stageReviewObjects(objects [][]byte) (artifactSet, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return artifactSet{}, fmt.Errorf("%w: %v", ErrReviewArtifact, err)
 	}
-	names := []string{ReviewArtifactName, ReviewSignName, ReviewMarkdownName}
+	names := []string{ReviewArtifactName, ReviewSignName, ReviewMarkdownName, ReviewTaskSignName}
 	set := artifactSet{dir: dir, files: make([]staged, 0, len(objects))}
 	for i, data := range objects {
 		path := filepath.Join(dir, names[i])

@@ -76,6 +76,8 @@ type launchedAsk struct {
 	Account   string
 	// Generation is the task.json generation every check was made from.
 	Generation int64
+	// TaskDigest is the digest of the task.json bytes every check was made from.
+	TaskDigest string
 	// ContextRepos is the list the run's identity is signed.
 	ContextRepos []string
 	Caller       grantCaller
@@ -267,7 +269,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		return
 	}
 	s.startLaunch(ctx, w, launchedAsk{
-		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: account, Generation: gen,
+		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: account, Generation: gen, TaskDigest: task.Digest(raw),
 		ContextRepos: contextRepos, Caller: caller,
 	})
 }

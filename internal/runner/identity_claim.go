@@ -167,7 +167,7 @@ func (r *run) claimBudgetIdentity(ctx context.Context, ticket string) (string, e
 // on travel from the launcher's ask, through the service's record, into the
 // identity the run runs on — and this is the end of that journey.
 //
-// Two of them are held, and the reason is the same for both: this run's whole
+// Three things are held, and the reason is the same for each: this run's whole
 // authority is this one token, so what it claims about the run is read off it
 // and never assumed.
 //
@@ -182,6 +182,9 @@ func (r *run) claimBudgetIdentity(ctx context.Context, ticket string) (string, e
 //     an identity that implements another workflow is not this run's identity at
 //     all. An identity that names NO workflow is one a launcher or a service of
 //     an earlier release minted, and the run carries on: unknown is not older.
+//
+// The task digest is held the same way: a task.json rewritten since the service
+// checked it is not the task this run was launched with.
 //
 // The profile job the identity names is read back with the rest and held to
 // nothing here. It is the launcher's word and not this service's observation
@@ -200,6 +203,10 @@ func (r *run) holdClaimedIdentity(custom string) error {
 	if err := c.ValidateAt(time.Now()); err != nil {
 		return r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run",
 			"the identity the credentials service signed for this run is not one a run may hold: "+r.redact(err.Error())+", so this run does not adopt it. Run fugaro update for this repository, then "+claimAgain)
+	}
+	if c.TaskDigest != "" && r.spec != nil && c.TaskDigest != r.taskDigest {
+		return r.bootstrapHalt(runstore.HaltBudgetUnavailable, "run",
+			"task.json was rewritten after this run was launched, so nothing ran; start a new run (fugaro run with the same task)")
 	}
 	if c.Workflow != "" && r.spec != nil && c.Workflow != r.spec.Workflow {
 		// OpenRunBucket claims before the task is read, so it holds no spec yet and
