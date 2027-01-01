@@ -390,7 +390,8 @@ func TestKnownFailuresReplacedRunStartsNowhere(t *testing.T) {
 func TestKnownFailuresUnusedReplacementBlocksNoFollowUp(t *testing.T) {
 	ctx := context.Background()
 	f := newLauncherFixture(t)
-	seedRoot(t, f.cloudFixture, rootID, time.Now().Add(-time.Hour))
+	// Older than every run below, whatever the hour: rows are ordered by start.
+	seedRoot(t, f.cloudFixture, rootID, time.Now().Add(-48*time.Hour))
 	spec := residentFieldSpec()
 	spec.Kind, spec.PR, spec.External = orchestrator.IntentFollowUp, kindPR, ""
 	l := &orchestratorFollowUpLauncher{base: f.launcher(t)}
