@@ -1538,6 +1538,10 @@ func serviceInWords(service string) string {
 		return "the public service"
 	case infra.IntakeServiceName:
 		return "the secrets intake"
+	case infra.VoiceServiceName:
+		return "the voice service"
+	case infra.OrchestratorServiceName:
+		return "the resident orchestrator"
 	}
 	return "the service that serves this bundle"
 }

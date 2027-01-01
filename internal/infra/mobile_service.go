@@ -22,7 +22,7 @@ const (
 	mobileServiceConfig = "mobile_service_config"
 	mobileDatabaseKept  = "mobile_database_kept"
 	// mobileAttempt is the config's count of tries beyond the first, and the label of
-	// the service's template that holds it. The credentials service's block has the same.
+	// the service's template that holds it. The blocks of attemptServices have the same.
 	mobileAttempt      = "attempt"
 	mobileAttemptLabel = "fugaro_attempt"
 )
@@ -202,32 +202,49 @@ func runningAttempt(template map[string]any) int64 {
 	return n
 }
 
-// SettleCredentialsAttempt returns vars with the credentials service at the attempt
-// the state's own service is at, so that no machine's older tfvars move its revision.
-// again is one try more, where the state already holds the image vars name: a plan is
-// then empty though that image never started. Any other image makes a revision itself,
-// and is move.
-func SettleCredentialsAttempt(vars []byte, state *tf.State, again bool) (next []byte, move bool, err error) {
+// attemptServices are the variables of the services that record an attempt beside the
+// image, each with the state's address of its service.
+var attemptServices = map[string]string{
+	"credentials_service": credentialsServiceAddress,
+	"intake":              "module.installation.google_cloud_run_v2_service.intake[0]",
+	"voice_service":       "module.installation.google_cloud_run_v2_service.voice[0]",
+	OrchestratorKey:       "module.installation.google_cloud_run_v2_service.orchestrator[0]",
+}
+
+// SettleAttempts returns vars with each of attemptServices at the attempt the state's
+// own service is at, so that no machine's older tfvars move its revision. again names
+// those that get one try more, where the state already holds the image vars name: a
+// plan is then empty though that image never started. Any other image makes a revision
+// itself, and its service is in moved.
+func SettleAttempts(vars []byte, state *tf.State, again []string) (next []byte, moved []string, err error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
-	svc, _ := doc["credentials_service"].(map[string]any)
-	template, container := runningTemplate(state, credentialsServiceAddress)
-	if svc == nil || template == nil {
-		return vars, false, nil
+	settled := false
+	for key, addr := range attemptServices {
+		svc, _ := doc[key].(map[string]any)
+		template, container := runningTemplate(state, addr)
+		if svc == nil || template == nil {
+			continue
+		}
+		settled = true
+		n := runningAttempt(template)
+		if container["image"] != svc["image"] {
+			moved = append(moved, key)
+		} else if slices.Contains(again, key) {
+			n++
+		}
+		delete(svc, mobileAttempt)
+		if n > 0 {
+			svc[mobileAttempt] = n
+		}
 	}
-	n := runningAttempt(template)
-	move = container["image"] != svc["image"]
-	if again && !move {
-		n++
-	}
-	delete(svc, mobileAttempt)
-	if n > 0 {
-		svc[mobileAttempt] = n
+	if !settled {
+		return vars, nil, nil
 	}
 	next, err = sortedJSON(doc)
-	return next, move, err
+	return next, moved, err
 }
 
 // RunningMobileConfig is mobile_service_config as the state's own service has it,

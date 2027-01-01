@@ -2069,6 +2069,49 @@ func TestAnotherAttemptIsCovered(t *testing.T) {
 	}
 }
 
+// The same holds of the other three services of that image, as an update of a service
+// whose account already stands.
+func TestAnotherAttemptOfTheOtherServicesIsCovered(t *testing.T) {
+	const pin = "us-east5-docker.pkg.dev/proj-1/fugaro-ghcr/dimipaun/fugaro-credentials:1.2.3@sha256:"
+	img, other := pin+strings.Repeat("a", 64), "us-east5-docker.pkg.dev/proj-1/fugaro-base/x:1@sha256:"+strings.Repeat("a", 64)
+	golden := goldenPlan(t, "installation-voice")
+	voice, voiceAccount := resource(t, golden, "module.installation.google_cloud_run_v2_service.voice[0]"), resource(t, golden, "module.installation.google_service_account.voice[0]")
+	c := Cover{Projects: []string{"proj-1"}, Registry: "us-east5-docker.pkg.dev", Region: "us-east5",
+		Buckets: []string{"aurora-runs", "fugaro-runs-proj-1"}, Ghcr: "fugaro-ghcr", Owner: "dimipaun"}
+	for name, tc := range map[string]struct {
+		cover     Cover
+		svc, acct ResourceChange
+	}{
+		"intake":       {c, intakeService(img), intakeAccount("no-op")},
+		"voice":        {goldenCover(), voice, voiceAccount},
+		"orchestrator": {c, orchestratorService(img), orchestratorAccount("no-op")},
+	} {
+		for what, image := range map[string]string{"the installation's own image": "", "another image beside it": other} {
+			t.Run(name+", "+what, func(t *testing.T) {
+				svc, acct := tc.svc, tc.acct
+				acct.Change.Actions = []string{"no-op"}
+				svc.Change.Actions, svc.Change.Before = []string{"update"}, maps.Clone(svc.Change.After)
+				template := maps.Clone(svc.Change.After["template"].([]any)[0].(map[string]any))
+				template["labels"] = map[string]any{"fugaro": "managed", "fugaro_role": name, "fugaro_attempt": "1"}
+				if image != "" {
+					c := maps.Clone(template["containers"].([]any)[0].(map[string]any))
+					c["image"] = image
+					template["containers"] = []any{c}
+				}
+				svc.Change.After = maps.Clone(svc.Change.After)
+				svc.Change.After["template"] = []any{template}
+				p := &Plan{ResourceChanges: []ResourceChange{svc, acct}}
+				if got := tc.cover.NotCovered(p, nil); (len(got) == 0) != (image == "") {
+					t.Errorf("NotCovered = %q", got)
+				}
+				if got := ManagedCostRefusals(p); len(got) != 0 {
+					t.Errorf("the managed cost gate refuses %q", got)
+				}
+			})
+		}
+	}
+}
+
 // --- The resident orchestrator's service and its tick (P5.1c, design §4.1) -
 
 const orchestratorAccountEmail = OrchestratorAccountID + "@proj-1.iam.gserviceaccount.com"

@@ -3783,7 +3783,9 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			}
 			if st.skip() != "" {
 				// Only a revision that never started brought the run here.
-				if started, err := e.retryCredentials(ctx); err != nil || !started {
+				e.r.servicesMoved = nil
+				if started, err := e.retryServices(ctx); err != nil || !started {
+					e.r.credentialsStuck = true
 					return err
 				}
 				e.serviceMoves()
@@ -3843,14 +3845,13 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					fmt.Fprintf(e.r.screen(), "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
-			e.r.credentialsMove = false
+			e.r.servicesMoved = nil
 			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
 			if err := e.orchestratorApplied(wrote, err); err != nil {
 				return err
 			}
-			// A move of the image is its own first try; its failure was returned above.
-			if !e.r.credentialsMove && !e.r.rootDeferred {
-				if _, err := e.retryCredentials(ctx); err != nil {
+			if !e.r.rootDeferred {
+				if _, err := e.retryServices(ctx); err != nil {
 					return err
 				}
 			}
@@ -3870,7 +3871,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),
 	}
 	st.check = func(ctx context.Context) (initflow.Status, error) {
-		if why := st.skip(); why != "" && !e.credentialsBehind(ctx) {
+		if why := st.skip(); why != "" && len(e.servicesBehind(ctx)) == 0 {
 			return initflow.Status{State: initflow.Skipped, Detail: why, Idle: true}, nil
 		}
 		return initflow.Status{State: initflow.Todo, Detail: "plans when applied"}, nil
@@ -3878,66 +3879,102 @@ func newCredentialsStage(e *initEngine) *engineStage {
 	return st
 }
 
-// credentialsBehind reports whether the credentials service certainly serves another
-// image than this release's, which the tfvars already name: a revision that never
-// started is in the state as if it had, so only another attempt moves it. What cannot
-// be read moves nothing, and is said.
-func (e *initEngine) credentialsBehind(ctx context.Context) bool {
+// releaseService is one of the services that run the release's one image: its variable
+// of the installation root, its name in words and in Cloud Run, and its recorded image.
+type releaseService struct{ key, what, service, image string }
+
+// servicesBehind are the services that certainly serve another image than this
+// release's, which the tfvars already name: a revision that never started is in the
+// state as if it had, so only another attempt moves it. What cannot be read moves
+// nothing, and is said.
+//
+// shortcut: an intake with no credentials service beside it is not tried again; settle
+// its attempt too (keepStateHeldBlocks) if such installations matter.
+func (e *initEngine) servicesBehind(ctx context.Context) []releaseService {
 	if agentMarker(os.Getenv, e.r.stdinTerminal()) != "" || releaseVersion() == "" {
-		return false
+		return nil
 	}
 	doc, image, err := e.recordedCredentialsImage()
-	if err != nil || doc == nil || credentialsImageStale(releaseVersion(), image) {
-		return false
+	if err != nil || doc == nil {
+		return nil
 	}
-	behind, err := e.serviceServes(ctx, infra.CredentialsServiceName, "credentials service", image)
-	if err != nil && !behind && !errors.Is(err, errNoService) {
-		if w := oneLineCLI("the credentials service's running image was not checked: " + err.Error()); !slices.Contains(e.r.res.Warnings, w) {
-			e.r.warn(w)
+	services := []releaseService{{"credentials_service", "credentials service", infra.CredentialsServiceName, image}}
+	if s, ok, err := infra.IntakeOf(doc); err == nil && ok {
+		services = append(services, releaseService{"intake", "secrets intake", s.Service, s.Image})
+	}
+	if s, ok, err := infra.VoiceServiceOf(doc); err == nil && ok {
+		services = append(services, releaseService{"voice_service", "voice service", s.Service, s.Image})
+	}
+	if s, ok, err := infra.OrchestratorOf(doc); err == nil && ok {
+		services = append(services, releaseService{infra.OrchestratorKey, "resident orchestrator", s.Service, s.Image})
+	}
+	return slices.DeleteFunc(services, func(s releaseService) bool {
+		if credentialsImageStale(releaseVersion(), s.image) {
+			return true
 		}
-	}
-	return behind
+		behind, err := e.serviceServes(ctx, s.service, s.what, s.image)
+		if err != nil && !behind && !errors.Is(err, errNoService) {
+			if w := oneLineCLI("the " + s.what + "'s running image was not checked: " + err.Error()); !slices.Contains(e.r.res.Warnings, w) {
+				e.r.warn(w)
+			}
+		}
+		return !behind
+	})
 }
 
-// retryCredentials tries the revision of the credentials service that never started
-// once more, in an apply of its own, and reports whether it serves now. The service
-// has run its earlier image since an update before this one, so a failure is one
-// warning and stops no later stage; only a cancelled run is an error.
-func (e *initEngine) retryCredentials(ctx context.Context) (started bool, err error) {
+// retryServices tries the revision of each service that never started once more, in
+// one apply of their own, and reports whether the credentials service was one and
+// serves now. Each has run its earlier image since an update before this one, so a
+// failure is a warning and stops no later stage; only a cancelled run is an error. An
+// image this run moved had its first try then.
+func (e *initEngine) retryServices(ctx context.Context) (started bool, err error) {
 	r := e.r
-	if !e.credentialsBehind(ctx) {
+	tried := slices.DeleteFunc(e.servicesBehind(ctx), func(s releaseService) bool { return slices.Contains(r.servicesMoved, s.key) })
+	if len(tried) == 0 {
 		return false, nil
 	}
 	before, err := e.wd.Vars()
 	if err != nil {
 		return false, userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
+	var keys, names []string
+	for _, s := range tried {
+		keys, names = append(keys, s.key), append(names, "the "+s.what)
+	}
+	isCredentials := func(s releaseService) bool { return s.service == infra.CredentialsServiceName }
+	credentials := slices.ContainsFunc(tried, isCredentials)
 	changes := r.res.Changes
-	r.credentialsStuck = true
-	r.credentialsRetry, r.installLabel = true, " (the credentials service, tried again)"
+	r.credentialsStuck = credentials
+	r.servicesRetry, r.installLabel = keys, " ("+strings.Join(names, " and ")+", tried again)"
 	_, _, err = r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
-	r.credentialsRetry = false
+	r.servicesRetry = nil
+	why := ", the new one did not start: run `fugaro update` again"
 	if err != nil {
 		r.res.Changes = changes
 		err = errors.Join(err, e.wd.WriteVars(before))
 		if ctx.Err() != nil {
 			return false, err
 		}
-		r.warn(oneLineCLI("the credentials service still runs its earlier image: " + mobileCause(err)))
-		return false, nil
+		why = ": " + mobileCause(err)
+	} else {
+		if changes != nil {
+			r.countExtra(*changes)
+		}
+		if r.o.planOnly || r.rootDeferred {
+			return false, nil
+		}
 	}
-	if changes != nil {
-		r.countExtra(*changes)
+	// One service's failure leaves the others' new revisions serving.
+	behind := slices.DeleteFunc(e.servicesBehind(ctx), func(s releaseService) bool { return !slices.Contains(keys, s.key) })
+	if err != nil && len(behind) == 0 {
+		behind = tried
 	}
-	if r.o.planOnly || r.rootDeferred {
-		return false, nil
+	for _, s := range behind {
+		r.warn(oneLineCLI("the " + s.what + " still runs its earlier image" + why))
 	}
-	if e.credentialsBehind(ctx) {
-		r.warn("the credentials service still runs its earlier image, the new one did not start: run `fugaro update` again")
-		return false, nil
-	}
-	r.credentialsStuck = false
-	return true, nil
+	started = credentials && !slices.ContainsFunc(behind, isCredentials)
+	r.credentialsStuck = credentials && !started
+	return started, nil
 }
 
 // finishServices is what a run that just deployed the services still owes in
