@@ -22,7 +22,6 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
-	batchpkg "github.com/dimipaun/fugaro/internal/backend/batch"
 	"github.com/dimipaun/fugaro/internal/backend/docker"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget/token"
@@ -454,11 +453,6 @@ func TestAContextRunResumesOnBatchAndLocally(t *testing.T) {
 		w.paused(t)
 
 		openers := cloudOpeners(w.env.lc, gcp.Options{})
-		openers[backend.CloudBatch] = func(ctx context.Context) (backend.Backend, error) {
-			o := batchOptions(w.env.lc)
-			o.JobAccounts = map[string]string{gcp.ProfileJobName("standard", joinEntry): credsvc.ProfileJobAccount("proj-1234")}
-			return batchpkg.New(ctx, o)
-		}
 		be, err := backend.Open(ctx, backend.CloudBatch, openers)
 		if err != nil {
 			t.Fatal(err)

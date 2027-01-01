@@ -328,7 +328,6 @@ func TestHoldRefusesTheTicket(t *testing.T) {
 func TestHoldLetsAGrantedResumeStart(t *testing.T) {
 	ticket := func(r *ticketRig) (int, []byte, int) {
 		a := r.resumeTicket()
-		a.Job = testJobName
 		before := r.audit.Len()
 		resp, body := r.identityE2E.post(t, identitywire.TicketPath, mustBody(t, a), r.launcherToken())
 		return resp.StatusCode, body, before

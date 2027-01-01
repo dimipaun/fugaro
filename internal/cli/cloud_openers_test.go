@@ -17,7 +17,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -76,13 +75,6 @@ func newBatchRig(t *testing.T, gid int) *batchRig {
 // entry pointed at the run fake (which the tests that open it need).
 func (r *batchRig) openers(runOpts gcp.Options) map[string]backend.Opener {
 	openers := cloudOpeners(r.lc, runOpts)
-	// Nothing fills the backend's job accounts yet (batch/account.go), so the rig
-	// records the account of the profile job every launch stands in for (J5d-a).
-	openers[backend.CloudBatch] = func(ctx context.Context) (backend.Backend, error) {
-		o := batchOptions(r.lc)
-		o.JobAccounts = map[string]string{backendtest.Job: identitywire.ProfileJobAccountID + "@" + r.lc.GCPProject + ".iam.gserviceaccount.com"}
-		return batch.New(ctx, o)
-	}
 	return openers
 }
 
@@ -188,7 +180,6 @@ func TestBatchOptionsAreTheProjectConfigs(t *testing.T) {
 		{"BootImage", o.BootImage, "projects/proj-1234/global/images/family/fugaro-base"},
 		{"Network", o.Network, "projects/proj-1234/global/networks/fugaro"},
 		{"Subnetwork", o.Subnetwork, "projects/proj-1234/regions/us-east5/subnetworks/fugaro"},
-		{"ServiceAccount", o.ServiceAccount, "fugaro-runs@proj-1234.iam.gserviceaccount.com"},
 		{"LogView", o.LogView, rig.lc.LogView},
 		{"Endpoints.Batch", o.Endpoints.Batch, rig.bf.URL + "/"},
 		{"Endpoints.Logging", o.Endpoints.Logging, rig.lf.URL + "/"},
@@ -217,7 +208,7 @@ func TestBatchOptionsAreTheProjectConfigs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := batchOptions(plain); o.Image != "" || o.ServiceAccount != "" || o.Network != "" || o.Docker.SocketGID != 0 {
+	if o := batchOptions(plain); o.Image != "" || o.Network != "" || o.Docker.SocketGID != 0 {
 		t.Errorf("an unprovisioned installation's options = %+v, want only its own identity", o)
 	}
 }
