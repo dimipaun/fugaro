@@ -165,7 +165,7 @@ func TestGrantWherePeopleSignIn(t *testing.T) {
 	for role, want := range map[string]string{
 		"operator": "new@example.com is now an operator of " + initProjectName + ".\nNext:\n" + instructions,
 		"viewer":   "new@example.com is now a viewer of " + initProjectName + ".\nNext:\n" + instructions,
-		"admin":    "new@example.com is now an admin of " + initProjectName + ".\nNext:\n  fugaro update\n" + instructions,
+		"admin":    "new@example.com is now an admin of " + initProjectName + ".\nNext:\n  fugaro update\n" + instructions + onboardWho,
 	} {
 		t.Run(role, func(t *testing.T) {
 			stubSelfCommand(t)

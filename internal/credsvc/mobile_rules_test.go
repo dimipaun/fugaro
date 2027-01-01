@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/budget/rules"
@@ -29,19 +28,21 @@ const (
 	rulesFirebase = "demo-fugaro"
 )
 
-var rulesNamespaces atomic.Int64
+// rulesShared is the one emulator database of this process: each keeps its own parsed
+// rules, and one per test runs the emulator out of memory. Every request replaces
+// what it holds, so rulesShared's lock is what keeps two tests apart.
+var rulesShared struct {
+	sync.Mutex
+	deployed bool
+}
 
 // newMobileDB is the public service's client of db.
 func newMobileDB(t *testing.T, db *gcpfake.RTDB) *rtdb.Client {
 	t.Helper()
 	var opts []rtdb.Option
 	if emulator := os.Getenv(rulesEmulatorEnv); emulator != "" {
-		j := &rulesJudge{t: t, db: db, url: emulator, ns: fmt.Sprintf("demo-fugaro-credsvc-%d-%d", os.Getpid(), rulesNamespaces.Add(1))}
-		doc, err := rules.Generate()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := j.send(http.MethodPut, "/.settings/rules.json", "", doc); err != nil {
+		j := &rulesJudge{t: t, db: db, url: emulator, ns: fmt.Sprintf("demo-fugaro-credsvc-%d", os.Getpid())}
+		if err := j.deploy(); err != nil {
 			t.Fatal(err)
 		}
 		opts = append(opts, rtdb.WithHTTPClient(&http.Client{Transport: j}))
@@ -60,12 +61,28 @@ type rulesJudge struct {
 	db  *gcpfake.RTDB
 	url string
 	ns  string
-	mu  sync.Mutex
+}
+
+func (j *rulesJudge) deploy() error {
+	rulesShared.Lock()
+	defer rulesShared.Unlock()
+	if rulesShared.deployed {
+		return nil
+	}
+	doc, err := rules.Generate()
+	if err != nil {
+		return err
+	}
+	if err := j.send(http.MethodPut, "/.settings/rules.json", "", doc); err != nil {
+		return err
+	}
+	rulesShared.deployed = true
+	return nil
 }
 
 func (j *rulesJudge) RoundTrip(r *http.Request) (*http.Response, error) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
+	rulesShared.Lock()
+	defer rulesShared.Unlock()
 	var body []byte
 	if r.Body != nil {
 		var err error
