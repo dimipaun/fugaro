@@ -5,12 +5,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
-// FindingKey is the key the triage stage writes for a finding of this file and
-// summary (findingKey).
-func FindingKey(file, summary string) string {
-	return findingKey(Finding{File: file, Summary: summary})
-}
-
 // VerifiedAt says whether the runner's own test records in rec prove that sha
 // passed. It is stricter than the run's readiness: it may stand in for CI, so
 // an excused or a scoped run never counts.

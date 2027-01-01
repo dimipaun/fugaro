@@ -22,7 +22,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // landBot is the fake host, with the account Fugaro opens pull requests as.
@@ -32,8 +34,53 @@ func (landBot) BotAccount(context.Context) (gitprov.BotAccount, error) {
 	return gitprov.BotAccount{ID: "42"}, nil
 }
 
+type runReadFixture struct {
+	*triageFixture
+	item orchestrator.WorkItem
+}
+
+// newRunReadFixture is one failed item whose run opened pull request 7 and left
+// it a draft. Nothing here writes a pull-request index.
+func newRunReadFixture(t *testing.T) *runReadFixture {
+	t.Helper()
+	tf := newTriageFixture(t, nil)
+	f := &runReadFixture{triageFixture: tf}
+	f.item = orchestrator.WorkItem{ID: "wi-1", Repo: "acme/app", RunID: triageRunID}
+	f.run(t, triageRunID, nil, func(r *runstore.Record) { r.Outcome = runstore.OutcomeDraft })
+	return f
+}
+
+// run writes one run on the pull request.
+func (f *runReadFixture) run(t *testing.T, id string, spec func(*task.Spec), rec func(*runstore.Record)) {
+	t.Helper()
+	s := &task.Spec{Version: 1, RunID: id, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "x", RequestedBy: "someone@example.com"}
+	if spec != nil {
+		spec(s)
+	}
+	r := &runstore.Record{
+		Version: 1, RunID: id, Repo: "acme/app", Workflow: "web", Status: runstore.StatusSucceeded, Stage: "finalize",
+		StartedAt: orchestratorTestNow.Add(-3 * time.Hour), CostUSD: 2,
+		Rigor: &runstore.RigorRecord{Level: rigor.Pro},
+		PR:    &runstore.PRRef{Number: triagePRNumber},
+	}
+	if rec != nil {
+		rec(r)
+	}
+	store := runstore.Open(f.d.env.bucket.Bucket, appSlug, id)
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutFile(context.Background(), "task.json", raw, "application/json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteRecord(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type landFixture struct {
-	*ladderReadFixture
+	*runReadFixture
 	l *orchestratorLand
 	// file is fugaro.yaml at the base's tip, and fileErr the read's own failure.
 	file    string
@@ -42,10 +89,10 @@ type landFixture struct {
 
 func newLandFixture(t *testing.T) *landFixture {
 	t.Helper()
-	rf := newLadderReadFixture(t)
+	rf := newRunReadFixture(t)
 	isolateCache(t)
 	publishedLayer(t, rf.cloudFixture, "")
-	f := &landFixture{ladderReadFixture: rf, fileErr: github.ErrFileNotFound}
+	f := &landFixture{runReadFixture: rf, fileErr: github.ErrFileNotFound}
 	prev := readRepoConfigAtRef
 	readRepoConfigAtRef = func(_ context.Context, _ *cloudEnv, repo, ref string) ([]byte, error) {
 		if repo != "acme/app" || ref != "base-tip" {

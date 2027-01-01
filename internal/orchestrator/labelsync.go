@@ -86,7 +86,7 @@ type LabelLog interface {
 
 // label is one cycle's turn at the labels. Left unset, the seams label nothing
 // at all; and a node this cycle no longer holds contributes nothing, for the
-// reason the triage and the ladder act on nothing from one: the phases the
+// reason no other step acts on one: the phases the
 // desired set is derived from are the state this cycle read.
 //
 // Every node's items are labelled in one pass, so that a repository in several
@@ -222,7 +222,7 @@ type labelRun struct {
 // when that run was the item's, and a syncer that walked only the item's own
 // run id would leave that label on it for good, never setting `fugaro:failed`
 // on a failed run's pull request and never clearing it when it closes (R4,
-// R8, F16). A ladder's attempt replaced by the next rung is the same case.
+// R8, F16). An attempt the next move replaced is the same case.
 //
 // Each attempt's label follows its own ending — foldPhase's reading of the
 // outcome, which is the same phase the failure moved the item to — so a run

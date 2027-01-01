@@ -15,6 +15,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/engine"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -58,7 +59,7 @@ func (l *orchestratorLauncher) storeJudge(ctx context.Context, spec orchestrator
 	ask := orchestrator.Spec{ItemID: spec.ItemID, Repo: spec.Repo, Recipe: spec.Recipe, Title: "Next move: " + spec.Title}
 	_, ts, err := base.prepare(ctx, ask, moveJudgeText(spec.PR, b.Facts.Head, spec.MoveBrief), runID)
 	if err != nil {
-		return none, ladderStartErr(err)
+		return none, reviewStartErr(err)
 	}
 	s := runstore.Open(l.env.bucket.Bucket, slug, runID)
 	if err := s.PutFile(ctx, runstore.MergeJudgeInputName, spec.MoveBrief, "application/json"); err != nil {
@@ -107,7 +108,7 @@ func (j orchestratorJudge) StalledFacts(ctx context.Context, ask orchestrator.St
 	if found && policy != nil {
 		out.Engines = slices.Sorted(maps.Keys(policy.Engines))
 	}
-	if out.Strengths, out.Engine, err = (orchestratorLadderReader{j.orchestratorTriage}).LadderEngines(ctx, ask.Item); err != nil {
+	if out.Strengths, out.Engine, err = j.engines(ctx, ask.Item); err != nil {
 		return out, fmt.Errorf("the engines could not be read: %w", err)
 	}
 
@@ -359,4 +360,44 @@ func (j orchestratorJudge) JudgeAnswer(ctx context.Context, ask orchestrator.Rev
 		return none, err
 	}
 	return orchestrator.JudgeAnswer{MoveAnswer: answer, LastFailure: asked.Untrusted.LastFailure.Text}, nil
+}
+
+// engines answers the published catalog's strengths and the engine the
+// published policy gives the item's repository.
+func (j orchestratorJudge) engines(ctx context.Context, item orchestrator.WorkItem) (map[string]int, string, error) {
+	p, found, err := projectPolicyRead(ctx, j.env.lc)
+	if err != nil || !found || p == nil {
+		return nil, "", err
+	}
+	strengths := map[string]int{}
+	for name, e := range p.Engines {
+		if e.Strength != nil {
+			strengths[name] = *e.Strength
+		}
+	}
+	cfg := engine.Config{Catalog: p.Engines}
+	if p.Engine != nil {
+		cfg.Project, cfg.ProjectRepos, cfg.ProjectAreas = p.Engine.Default, p.Engine.Repos, p.Engine.Areas
+	}
+	res, _ := engine.Resolve(cfg, engine.Request{Repo: item.Repo})
+	return strengths, res.Name, nil
+}
+
+// changesText is a pull request's changes as one text diff.
+func changesText(ch gitprov.PRChanges) string {
+	var diff strings.Builder
+	for _, f := range ch.Files {
+		from := f.PreviousPath
+		if from == "" {
+			from = f.Path
+		}
+		fmt.Fprintf(&diff, "diff --git a/%s b/%s\n", from, f.Path)
+		if f.Patch == "" {
+			// GitHub counts no changes in a binary file, so a rename may hide one.
+			diff.WriteString("(no text diff: a rename, or a binary file whose content may have changed)\n")
+			continue
+		}
+		diff.WriteString(f.Patch + "\n")
+	}
+	return diff.String()
 }

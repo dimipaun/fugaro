@@ -606,9 +606,7 @@ func namesItself(name string, w WorkItem) bool {
 // G8's "every string is a name of a known shape" true of this block too.
 //
 // The bounds are the ledger's own (MaxEscalationTransitions, MaxOuterAttempts)
-// on top of the node's size target: the transitions are append-only, so
-// nothing else stops an item the ladder keeps acting on from growing a node
-// past the target every tick.
+// on top of the node's size target.
 func validateEscalation(itemID string, e Escalation) error {
 	if !escalation.KnownRung(e.Rung) {
 		return fmt.Errorf("%w: the escalation of %q is at rung %q, which is not a rung", ErrInvalid, safetext.OneLine(itemID), safetext.OneLine(string(e.Rung)))
@@ -1014,15 +1012,6 @@ func validateUpsert(op WorkItemOp) error {
 	if op.SpentApprovalAt != nil && op.SpentApprovalAt.IsZero() {
 		return fmt.Errorf("%w: the spent approval time is empty", ErrInvalid)
 	}
-	if op.Escalation != nil {
-		// The same check the state gets, asked of the patch: a ledger the
-		// validator would refuse is refused at the decode, before a daemon has
-		// read a node it would land on. Which class may send it, and whether it
-		// is an append to the item's own ledger, are Apply's and not a shape.
-		if err := validateEscalation(op.ID, *op.Escalation); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -1123,4 +1112,22 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// Fenced is a value out of a record as a block of a sentence this program
+// writes. safetext drops the controls, escape sequences, bidi and zero-width
+// characters — and never a backtick: a value that carried the fence's own three
+// would end the block and write the words after it as this program's, so the
+// fence is opened one backtick longer than any run of them inside.
+//
+// It is exported because more than one program writes such a block and the rule
+// is the same one: an item's brief as a person reads it, and the ticket an issue item
+// came from in the brief of the run a launcher starts (internal/cli, B9).
+func Fenced(text string, room int) string {
+	body := safetext.Clip(safetext.MultiLine(text), room)
+	fence := "```"
+	for strings.Contains(body, fence) {
+		fence += "`"
+	}
+	return fence + "\n" + body + "\n" + fence
 }

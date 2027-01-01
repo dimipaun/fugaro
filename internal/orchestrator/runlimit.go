@@ -300,7 +300,7 @@ func (c *cycle) blockSpent(ctx context.Context) error {
 			if !c.fresh || OverCap(c.state) {
 				break
 			}
-			if !limitReached(c.state, w, c.now) || c.tick.Caps.notMine(w) != "" || c.ladderUnread(w) {
+			if !limitReached(c.state, w, c.now) || c.tick.Caps.notMine(w) != "" || c.ladderGoing(ladderRun(w)) {
 				continue
 			}
 			if _, err := c.blockAtLimit(ctx, w); err != nil {
@@ -351,4 +351,15 @@ func (c *cycle) handToPerson(ctx context.Context, w WorkItem, note string, kind 
 	c.rep.Blocked++
 	c.say(ctx, Notification{Kind: kind, Subject: w.ID, Text: note})
 	return nil
+}
+
+// SpentMayRun reports whether a failed item whose approval is spent may still get
+// a run under it: the approval covers the work as it is, and has runs left.
+func SpentMayRun(s State, w WorkItem) bool {
+	if w.Phase != PhaseFailed || w.RunID == "" || s.Holds(w.ID) || w.Bump != nil && !w.Bump.Bumped {
+		return false
+	}
+	at, approved := ladderCoveredAt(w)
+	covered, known := ladderCoveredDigest(s, w, at)
+	return approved && known && covered == SpecDigest(w) && counted(w) && runsLeft(s, w) > 0
 }

@@ -97,7 +97,7 @@ func TestNotifyLogSinkWithoutAWriterRefuses(t *testing.T) {
 func TestNotifyKindsAreClosed(t *testing.T) {
 	want := []orchestrator.Kind{
 		orchestrator.NotifyRunFinished, orchestrator.NotifyDecisionNeeded,
-		orchestrator.NotifyMergedNeedsReview, orchestrator.NotifyCycleBlocked, orchestrator.NotifyRunsSpent,
+		orchestrator.NotifyCycleBlocked, orchestrator.NotifyRunsSpent,
 		orchestrator.NotifyRunPaused, orchestrator.NotifyPauseHalted,
 	}
 	if got := orchestrator.Kinds; !slices.Equal(got, want) {

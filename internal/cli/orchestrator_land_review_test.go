@@ -177,38 +177,6 @@ func TestLandReviewBriefChecksEveryRun(t *testing.T) {
 	}
 }
 
-// The ladder's review is held to the same digests, and a run with none is read as
-// it always was.
-func TestLadderReviewBriefIsTheDaemons(t *testing.T) {
-	for name, tc := range map[string]struct {
-		kind    orchestrator.IntentKind
-		rewrite bool
-	}{
-		"as the daemon wrote it": {orchestrator.IntentRun, false},
-		"rewritten":              {orchestrator.IntentRun, true},
-		"with no digest":         {"", true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f, l, _ := landReviewLauncher(t)
-			l.nodes = []orchestrator.Store{recordedNode(t, l, orchestrator.Intent{RunID: rootID, Kind: tc.kind})}
-			if tc.rewrite {
-				seedTaskText(t, l, rootID, "another text")
-			}
-			req := orchestrator.LadderRequest{Item: ladderItemOf(), RunID: fuID, Recipe: reviewOnlyRecipe}
-			err := (&orchestratorLadderLauncher{base: l}).LaunchLadder(context.Background(), req)
-			if tc.rewrite && tc.kind != "" {
-				if !errors.Is(err, orchestrator.ErrFollowUpRefused) || len(f.run.Executions()) != 0 {
-					t.Errorf("err = %v with %d executions, want a refusal", err, len(f.run.Executions()))
-				}
-				return
-			}
-			if err != nil || readSpec(t, f.cloudFixture, fuID).ReviewSpec.Run != rootID {
-				t.Errorf("err = %v, want a review against the run's task", err)
-			}
-		})
-	}
-}
-
 func TestLandReviewTaskIsTheIntents(t *testing.T) {
 	f, l, spec := landReviewLauncher(t)
 	ctx := context.Background()
@@ -360,5 +328,24 @@ func TestLandReviewIsVerified(t *testing.T) {
 	l.identity.url = "http://127.0.0.1:1"
 	if _, err := l.LandReview(context.Background(), ask); !errors.Is(err, orchestrator.ErrReviewUnread) {
 		t.Errorf("a service that is down: %v", err)
+	}
+}
+
+// Only an error that stays is a refusal; the rest passes by itself.
+func TestReviewErrorsAreSorted(t *testing.T) {
+	for name, tc := range map[string]struct{ err, want error }{
+		"user error":     {userErr("no such workflow"), orchestrator.ErrFollowUpRefused},
+		"different task": {userErr("run ID x %w", errDifferentTask), orchestrator.ErrFollowUpRefused},
+		"full project":   {userErr("%w", &orchestrator.LaunchHeld{By: "a full project", Err: errors.New("full")}), orchestrator.ErrFollowUpBusy},
+		"no pool":        {userErr("%w", &noPoolError{}), orchestrator.ErrFollowUpBusy},
+		"an outage":      {remote(errors.New("timeout")), orchestrator.ErrFollowUpBusy},
+	} {
+		if got := reviewPlanErr(tc.err); !errors.Is(got, tc.want) {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+	// A start's user errors include a spent budget, which passes by itself.
+	if got := reviewStartErr(userErr("the budget is spent")); !errors.Is(got, orchestrator.ErrFollowUpBusy) {
+		t.Errorf("start: %v, want busy", got)
 	}
 }

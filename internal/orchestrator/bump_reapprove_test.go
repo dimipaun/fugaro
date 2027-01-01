@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 )
 
@@ -56,29 +55,6 @@ func TestBumpReapproveReturnsToReview(t *testing.T) {
 				t.Fatalf("%s: %d follow-ups, items %v", name, len(f.got), h.launcher.asked)
 			}
 		}
-	}
-}
-
-// No rung starts a run on an item its bump blocked, spent approval or not.
-func TestLadderSkipsABumpBlockedItem(t *testing.T) {
-	s := bumpState(t, bumpNow, 2)
-	w := s.WorkItems[0]
-	w.Phase, w.PublicationsFrom, w.Context = orchestrator.PhaseBlocked, nil, nil
-	for i := range s.Intents {
-		s.Intents[i].SpecDigest = orchestrator.SpecDigest(w)
-	}
-	w.Escalation = &orchestrator.Escalation{Rung: escalation.R1}
-	s.WorkItems[0] = w
-	if !orchestrator.LadderLaunchable(s, w) {
-		t.Fatal("the ladder refuses the item without a bump, so this test shows nothing")
-	}
-	w.Bump = &orchestrator.BumpState{Tries: 8}
-	s.WorkItems[0] = w
-	if orchestrator.LadderLaunchable(s, w) {
-		t.Fatal("a rung may launch on a bump-blocked item")
-	}
-	if a, ok := orchestrator.LadderLaunch(s, w, orchestrator.RunView{}, orchestrator.Caps{MaxRunning: 4, MaxPerCycle: 4}, bumpNow); ok {
-		t.Fatalf("rung 1 launches: %+v", a)
 	}
 }
 

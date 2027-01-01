@@ -158,13 +158,10 @@ func TestItemLauncherRefusesPR(t *testing.T) {
 	}
 }
 
-func TestTickLeavesStalledUnset(t *testing.T) {
+func TestTickHasAFollowUpLauncher(t *testing.T) {
 	f := newLabelFixture(t)
 	d, _ := f.daemon(t)
 	f.open(t, d)
-	if d.tick.Stalled != (orchestrator.StalledSeams{}) || d.tick.Ladder.Set() {
-		t.Fatal("the daemon wires the stalled step or the ladder")
-	}
 	if d.tick.FollowUp == nil {
 		t.Fatal("the daemon has no follow-up launcher")
 	}

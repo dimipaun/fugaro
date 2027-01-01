@@ -17,9 +17,6 @@ const (
 	WindowDay    = windowDay
 )
 
-// LadderLaunchable is what rungs 0 and 2 are held to before a launch.
-func LadderLaunchable(s State, w WorkItem) bool { return ladderLaunchable(s, nil, w) }
-
 // LaunchMove is one cycle's launchMove of item id, over the nodes as they stand.
 // With no facts it reads the judge step's own.
 func LaunchMove(ctx context.Context, t *Tick, now time.Time, id string, m Move, facts func(context.Context, WorkItem) (MoveFacts, error)) (bool, string, Report, error) {
@@ -27,7 +24,14 @@ func LaunchMove(ctx context.Context, t *Tick, now time.Time, id string, m Move, 
 	if err := c.load(ctx); err != nil {
 		return false, "", c.rep, err
 	}
-	c.counts = CountsOfAll(t.Caps.own(c.states()), c.now)
+	c.counts, c.reports = CountsOfAll(t.Caps.own(c.states()), c.now), map[string]RunReport{}
+	reports, err := t.Runs.Runs(ctx, c.openRunIDs())
+	if err != nil {
+		return false, "", c.rep, err
+	}
+	for _, r := range reports {
+		c.reports[r.RunID] = r
+	}
 	w, _ := c.state.Item(id)
 	if facts == nil {
 		facts = c.moveFacts

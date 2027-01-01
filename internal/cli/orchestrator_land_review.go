@@ -45,7 +45,7 @@ func (l *orchestratorLand) LandReview(ctx context.Context, ask orchestrator.Revi
 }
 
 // reviewTask is the task of a review of o's one pull request, which publishes
-// nothing, for the landing step and the ladder alike. Its errors are sorted: what
+// nothing, for the landing step. Its errors are sorted: what
 // the setup or the recipe says is refused, the rest is busy.
 func (l *orchestratorLauncher) reviewTask(ctx context.Context, o *runOptions, slug string) (*task.Spec, error) {
 	if err := errors.Join(checkReviewService(l.env), checkReviewJobAdmitted()); err != nil {
@@ -53,14 +53,14 @@ func (l *orchestratorLauncher) reviewTask(ctx context.Context, o *runOptions, sl
 	}
 	rr, err := resolveLaunchRecipe(ctx, l.env, l.env.repoProvider(o.repo, checkoutOf(ctx, o.repo)()), o.repo, reviewOnlyRecipe, time.Now())
 	if err != nil {
-		return nil, ladderPlanErr(err)
+		return nil, reviewPlanErr(err)
 	}
 	if rr.Recipe.Mode != recipe.ModeReview {
 		return nil, followUpRefused(userErr("the recipe %s is shadowed by one that is not a review; rename that one", reviewOnlyRecipe))
 	}
 	_, ts, err := reviewSpec(ctx, l.env, o, rr, "", 0, l.stderr)
 	if err != nil {
-		return nil, ladderPlanErr(err)
+		return nil, reviewPlanErr(err)
 	}
 	ts.Mode = recipe.ModeReview
 	if err := ts.Validate(); err != nil {
@@ -85,7 +85,7 @@ func (l *orchestratorLauncher) storeReview(ctx context.Context, spec orchestrato
 	// With no title of its own it is named for its pull request.
 	o := &runOptions{repo: spec.Repo, pr: []int{spec.PR}, runID: runID, planTask: spec.PlanTask}
 	if o.reviewOf, err = l.recordedReviewSpec(ctx, spec, slug); err != nil {
-		return none, ladderPlanErr(err)
+		return none, reviewPlanErr(err)
 	}
 	ts, err := l.reviewTask(ctx, o, slug)
 	if err != nil {
@@ -94,7 +94,7 @@ func (l *orchestratorLauncher) storeReview(ctx context.Context, spec orchestrato
 	ts.ContextRepos = spec.Context
 	s, err := l.gateAndStore(ctx, o, slug, ts)
 	if err != nil {
-		return none, ladderStartErr(err)
+		return none, reviewStartErr(err)
 	}
 	return taskStored(ctx, s, ts)
 }
@@ -207,4 +207,29 @@ func (l *orchestratorLauncher) recordedReviewSpec(ctx context.Context, spec orch
 		rs.Followup = said
 	}
 	return rs, nil
+}
+
+// reviewPlanErr sorts an error met while a run is planned: what the setup or the
+// item says is refused at once, a hold or an outage is busy.
+func reviewPlanErr(err error) error {
+	var held *orchestrator.LaunchHeld
+	err = holdForPool(err)
+	if ExitCode(err) == ExitUserError && !errors.As(err, &held) && !errors.Is(err, errDifferentTask) {
+		return followUpRefused(err)
+	}
+	return reviewStartErr(err)
+}
+
+// reviewStartErr sorts an error met while a run is started. Only what is known
+// to last is refused: a start's user errors include a spent budget and a pull
+// request a run is going on.
+func reviewStartErr(err error) error {
+	var item *orchestrator.ItemRefused
+	switch {
+	case errors.Is(err, errDifferentTask):
+		return followUpRefused(err)
+	case errors.As(err, &item):
+		return followUpRefused(item)
+	}
+	return followUpBusy(holdForPool(tagLaunchError(err)))
 }
