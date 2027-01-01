@@ -168,3 +168,114 @@ func TestRecordPRIsNotBumped(t *testing.T) {
 		t.Fatalf("follow-ups %+v, said %v", f.got, rep.PinErr)
 	}
 }
+
+// A run that succeeded and names no pull request starts nothing that waits for its
+// item until a person has looked; an item nothing waits for is done at once.
+func TestRunThatNamesNoPullRequest(t *testing.T) {
+	now := o6Now()
+	running := func(id string) (orchestrator.WorkItem, orchestrator.Intent) {
+		w, it := mergeReviewItem(id, mergeRepo, mergeRunA, now.Add(-time.Hour))
+		w.Phase, it.Outcome = orchestrator.PhaseRunning, ""
+		return w, it
+	}
+	for name, tc := range map[string]struct {
+		dep  string
+		want orchestrator.Phase
+	}{
+		"waited for":              {"wi-a", orchestrator.PhaseBlocked},
+		"waited for by reference": {tickState(t, now, nil, nil).AgentID + "/wi-a", orchestrator.PhaseBlocked},
+		"nothing waits for it":    {"", orchestrator.PhaseDone},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, it := running("wi-a")
+			deps := []string{}
+			if tc.dep != "" {
+				deps = []string{tc.dep}
+			}
+			b := mergeDependent("wi-b", mergeRepo, deps, now.Add(-time.Hour))
+			if tc.dep == "" {
+				b.Approved = nil
+			}
+			h := newMergeWaitHarness(t, tickState(t, now, []orchestrator.WorkItem{a, b}, []orchestrator.Intent{it}), now, mergeRunC)
+			h.tick.Cross = orchestrator.CrossShards{DB: rtdbClient(t, h.db), Role: orchestrator.RoleOrchestrator}
+			h.reader.reports = []orchestrator.RunReport{mergeReport(mergeRunA, 0)}
+			for range 2 {
+				h.step()
+				h.clock.at = h.clock.at.Add(time.Minute)
+			}
+			w, _ := h.state().Item("wi-a")
+			if w.Phase != tc.want || len(h.launcher.asked) != 0 {
+				t.Fatalf("the item is %+v, launched %v", w, h.launcher.asked)
+			}
+			if tc.want == orchestrator.PhaseDone {
+				return
+			}
+			told := 0
+			for _, n := range h.sink.got {
+				if n.Kind == orchestrator.NotifyDecisionNeeded {
+					told++
+					if len(n.Text) > 140 {
+						t.Errorf("%d characters: %s", len(n.Text), n.Text)
+					}
+				}
+			}
+			if told != 1 || w.Approved != nil || !strings.Contains(w.Note, "names no pull request") {
+				t.Errorf("told %d times, item %+v", told, w)
+			}
+			// Cancelled, as the note says, it lets its dependent start.
+			if err := h.apply(orchestrator.Person, cancelOp("wi-a", "nothing to do")); err != nil {
+				t.Fatal(err)
+			}
+			if h.step(); len(h.launcher.asked) != 1 {
+				t.Errorf("after the cancel: launched %v", h.launcher.asked)
+			}
+		})
+	}
+}
+
+func TestWhoWaitsForARunWithNoPullRequest(t *testing.T) {
+	now := o6Now()
+	for name, tc := range map[string]struct {
+		change func(piece, parent, other *orchestrator.WorkItem)
+		want   orchestrator.Phase
+	}{
+		"a task its piece is part of": {func(_, _, other *orchestrator.WorkItem) { other.DependsOn = []string{"wi-p"} }, orchestrator.PhaseBlocked},
+		"nothing":                     {func(_, _, _ *orchestrator.WorkItem) {}, orchestrator.PhaseDone},
+		"an item that is over": {func(_, _, other *orchestrator.WorkItem) {
+			other.DependsOn, other.Phase, other.Approved = []string{"wi-a"}, orchestrator.PhaseCancelled, nil
+		}, orchestrator.PhaseDone},
+	} {
+		a, it := mergeReviewItem("wi-a", mergeRepo, mergeRunA, now.Add(-time.Hour))
+		a.Phase, a.SplitFrom, it.Outcome = orchestrator.PhaseRunning, "wi-p", ""
+		parent := mergeDependent("wi-p", mergeRepo, []string{}, now.Add(-time.Hour))
+		at := now.Add(-time.Hour)
+		parent.Phase, parent.Approved, parent.SpentApprovalAt = orchestrator.PhaseBlocked, nil, &at
+		parent.LastMove = &orchestrator.LastMove{Move: "split", At: at}
+		other := mergeDependent("wi-b", mergeRepo, []string{}, now.Add(-time.Hour))
+		other.Approved = nil
+		tc.change(&a, &parent, &other)
+		s := tickState(t, now, []orchestrator.WorkItem{a, parent, other}, []orchestrator.Intent{it})
+		s.SchemaVersion = 10
+		h := newMergeWaitHarness(t, s, now)
+		h.reader.reports = []orchestrator.RunReport{mergeReport(mergeRunA, 0)}
+		if h.step(); h.mergePhase("wi-a") != tc.want {
+			t.Errorf("%s: %s, want %s", name, h.mergePhase("wi-a"), tc.want)
+		}
+	}
+}
+
+// The item of another node with the same id is another item.
+func TestANodesBareDependencyIsItsOwn(t *testing.T) {
+	now := o6Now()
+	a, it := mergeReviewItem("wi-a", mergeRepo, mergeRunA, now.Add(-time.Hour))
+	a.Phase, it.Outcome = orchestrator.PhaseRunning, ""
+	h := newMergeWaitHarness(t, tickState(t, now, []orchestrator.WorkItem{a}, []orchestrator.Intent{it}), now)
+	same := mergeDependent("wi-a", mergeRepo, []string{}, now.Add(-time.Hour))
+	same.Approved = nil
+	waits := mergeDependent("wi-b", mergeRepo, []string{"wi-a"}, now.Add(-time.Hour))
+	h.withShard(t, orchestrator.ShardBacklog, tickState(t, now, []orchestrator.WorkItem{same, waits}, nil))
+	h.reader.reports = []orchestrator.RunReport{mergeReport(mergeRunA, 0)}
+	if h.step(); h.mergePhase("wi-a") != orchestrator.PhaseDone {
+		t.Errorf("the item is %s", h.mergePhase("wi-a"))
+	}
+}

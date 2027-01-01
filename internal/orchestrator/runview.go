@@ -139,8 +139,8 @@ type RunViewReader interface {
 //
 // leftPR is D2705's whole distinction: a succeeded run that left a pull
 // request leaves the item in `review`, where it waits for that pull request to
-// merge, and one that left none is `done` at once — there is nothing to wait
-// for, and an item held in `review` for a merge that will never come would
+// merge, and one that left none is `done` at once (foldOps asks a person first
+// where other work waits for it) — there is nothing to wait for, and an item held in `review` for a merge that will never come would
 // hold everything that depends on it for ever. What leaves `review` is the
 // merge read, the only reader that can say a pull request merged or closed.
 func foldPhase(o Outcome, leftPR bool) (Phase, bool) {
@@ -246,7 +246,11 @@ func viewOf(reports []RunReport) RunView {
 // A bump's end is foldBump's: its item waits in review throughout. What goes
 // beside the item's work (besides) records its outcome and no more. folded
 // counts the attempts, which a draft bump's question makes fewer than the ops.
-func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int, notes []Notification, err error) {
+//
+// A run that succeeded and names no pull request found nothing to do, or hides
+// what it did: its record is its own word (F12). So where waited says that other
+// work waits for the item, a person looks first.
+func foldOps(s State, reports []RunReport, now time.Time, waited func(WorkItem) bool) (ops []Op, folded int, notes []Notification, err error) {
 	byRun := make(map[string]RunReport, len(reports))
 	for _, r := range reports {
 		byRun[r.RunID] = r
@@ -275,6 +279,7 @@ func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int,
 		outcome := r.Outcome
 		op := WorkItemOp{ID: w.ID, Intent: &IntentOp{ID: it.ID, Outcome: &outcome}}
 		var question *DecisionOp
+		var told []Notification
 		switch {
 		case it.besides():
 			op.Phase = rebaseBack(s, w, it, outcome)
@@ -283,8 +288,13 @@ func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int,
 				op.Note = &note
 			}
 		case !it.isBump():
-			if !w.Phase.Done() && w.Phase.CanMoveTo(phase) {
-				op.Phase = &phase
+			if w.Phase.Done() || !w.Phase.CanMoveTo(phase) {
+				break
+			}
+			if op.Phase = &phase; phase == PhaseDone && waited(w) {
+				blocked, off, note := PhaseBlocked, true, noPRNote
+				op.Phase, op.Note, op.ClearApproval = &blocked, &note, &off
+				told = append(told, Notification{Kind: NotifyDecisionNeeded, Subject: w.ID, Text: w.ID + ": " + note})
 			}
 		case w.Phase == PhaseReview:
 			// An item whose pull request merged or closed meanwhile is past this.
@@ -305,7 +315,7 @@ func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int,
 		}
 		ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &op})
 		folded++
-		notes = append(notes, noticeForRun(it.RunID, w.Title, r, outcome))
+		notes = append(append(notes, noticeForRun(it.RunID, w.Title, r, outcome)), told...)
 		if question != nil {
 			asked = true
 			ops = append(ops, Op{Op: OpDecisionAdd, Decision: question})
@@ -321,6 +331,35 @@ func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int,
 		}
 	}
 	return ops, folded, notes, nil
+}
+
+// A cancelled item holds nothing that only depends on it (dependenciesMet).
+const noPRNote = "its run names no pull request: cancel it to let what depends on it start, or approve it to run again"
+
+// waitedOn reports whether an unfinished item of this orchestrator depends on w,
+// of the node the cycle has bound, or on the task w is a piece of.
+//
+// shortcut: another orchestrator's reference is not seen; read them when a
+// project links two.
+func (c *cycle) waitedOn(w WorkItem) bool {
+	if parent, ok := c.state.Item(w.SplitFrom); ok && w.SplitFrom != "" && c.waitedOn(parent) {
+		return true
+	}
+	for i, s := range c.states() {
+		for _, x := range s.WorkItems {
+			if x.Phase.Done() {
+				continue
+			}
+			for _, dep := range slices.Concat(x.DependsOn, x.Upstreams()) {
+				ref, cross, err := depRef(dep)
+				if err == nil && cross && (ref.Orchestrator == c.agentID() || ref.Orchestrator == projectOf(c.agentID())) && namesItself(ref.Item, w) ||
+					err == nil && !cross && i == c.at && dep == w.ID {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // bumpRetry and maxBumpTries are D4944's.

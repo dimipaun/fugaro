@@ -683,3 +683,21 @@ func TestACalledOffLandingEndsOverTheCap(t *testing.T) {
 		}
 	}
 }
+
+// A run that names no pull request stops its item over the cap too, or its end
+// would never be written.
+func TestANoPullRequestStopLandsOverTheCap(t *testing.T) {
+	now := o6Now()
+	s, _ := reviewOnlyState(t, now, 60)
+	it := &s.Intents[0]
+	// With no approval to take off, the note makes the node grow.
+	it.Outcome, s.WorkItems[0].Approved, s.WorkItems[0].SpentApprovalAt = "", nil, &now
+	for phase, lands := range map[orchestrator.Phase]bool{orchestrator.PhaseBlocked: true, orchestrator.PhaseDone: false} {
+		op := intentOutcomeOp(it.ID, orchestrator.OutcomeSucceeded)
+		off, note := true, "its run names no pull request"
+		op.WorkItem.Phase, op.WorkItem.Note, op.WorkItem.ClearApproval = &phase, &note, &off
+		if _, err := applyAs(t, s, orchestrator.Daemon, "d", now, op); lands != (err == nil) || !lands && !errors.Is(err, orchestrator.ErrTooLarge) {
+			t.Errorf("%s: %v", phase, err)
+		}
+	}
+}

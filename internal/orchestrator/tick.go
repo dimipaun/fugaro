@@ -1946,7 +1946,7 @@ func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 	// fold is the only way out of a corner the compaction alone cannot leave.
 	// A write that still will not land is named (Overflow) and the cycle
 	// carries on.
-	ops, folded, notes, err := foldOps(c.state, reports, c.now)
+	ops, folded, notes, err := foldOps(c.state, reports, c.now, c.waitedOn)
 	if err != nil {
 		return err
 	}
@@ -2002,7 +2002,7 @@ func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 // it does not already carry are refused and named (Overflow) rather than ending
 // the cycle (X4: a node over its cap stops that node alone).
 func (c *cycle) foldNode(ctx context.Context, reports []RunReport) error {
-	ops, folded, notes, err := foldOps(c.state, reports, c.now)
+	ops, folded, notes, err := foldOps(c.state, reports, c.now, c.waitedOn)
 	if err != nil {
 		return err
 	}
