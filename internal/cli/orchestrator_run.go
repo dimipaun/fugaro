@@ -1065,6 +1065,9 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		Notifier: d.desktop,
 		Triage:   triage,
 		Land:     orchestratorLandSeams(d, triage.Read.(*orchestratorTriage)),
+		// What happens to work that did not land. It takes over from the triage step,
+		// the ladder and the decision agent on every node of schema 10.
+		Judge: orchestratorJudgeSeams(d, triage.Read.(*orchestratorTriage)),
 		// Rungs 0 to 2, and nothing unless escalation.enabled is on.
 		Ladder: ladder,
 		// The labels of the pull requests the runs it launched opened (F25, T7):

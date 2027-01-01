@@ -63,7 +63,7 @@ func (p *Provider) LandRead(ctx context.Context, number int, sha string) (gitpro
 	if out.PR.Base != was {
 		return refuse(fmt.Errorf("its base changed from %s to %s while it was read", was, out.PR.Base))
 	}
-	out.BaseSHA, out.Paths, out.PathsComplete, out.Checks = base, paths, complete && linear, checks
+	out.BaseSHA, out.Paths, out.PathsComplete, out.Checks, out.Failed = base, paths, complete && linear, checks, gitprov.FailedChecks(runs)
 	out.ChecksMoving = checks == gitprov.LandChecksPending && gitprov.ChecksPending(runs)
 	out.BaseWithoutChecks = checks == gitprov.LandChecksNone && !baseHasChecks
 	out.Conflict = gitprov.LandConflictNone
@@ -155,7 +155,10 @@ func (p *Provider) diffPaths(ctx context.Context, spec string) ([]string, bool, 
 // refuses on this host: the ladder's gate is not what this read is for.
 func (p *Provider) statuses(ctx context.Context, sha string) ([]gitprov.CheckRun, error) {
 	list, more, err := landList[struct {
-		State string `json:"state"`
+		State       string `json:"state"`
+		Name        string `json:"name"`
+		Key         string `json:"key"`
+		Description string `json:"description"`
 	}](ctx, p, p.landPath("/commit/"+url.PathEscape(sha)+"/statuses?pagelen="+strconv.Itoa(listPageSize)))
 	if err == nil && more {
 		err = fmt.Errorf("more than %d pages", landMaxPages)
@@ -169,7 +172,7 @@ func (p *Provider) statuses(ctx context.Context, sha string) ([]gitprov.CheckRun
 		case "SUCCESSFUL":
 			runs = append(runs, gitprov.CheckRun{Status: "completed", Conclusion: "success"})
 		case "FAILED", "STOPPED":
-			runs = append(runs, gitprov.CheckRun{Status: "completed", Conclusion: "failure"})
+			runs = append(runs, gitprov.CheckRun{Status: "completed", Conclusion: "failure", Name: cmp.Or(s.Name, s.Key), Output: s.Description})
 		default:
 			runs = append(runs, gitprov.CheckRun{Status: "in_progress"})
 		}

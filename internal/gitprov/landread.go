@@ -66,6 +66,8 @@ type LandRead struct {
 	// ChecksMoving is set only with LandChecksPending: a check is still queued
 	// or running. Without it the answer will not change by itself.
 	ChecksMoving bool
+	// Failed are the checks that make Checks LandChecksFail.
+	Failed []CheckRun
 	// BaseWithoutChecks is set only with LandChecksNone: none of the base's
 	// latest LandBaseCommits commits has a check either.
 	BaseWithoutChecks bool
@@ -102,18 +104,29 @@ func LandChecksOf(runs []CheckRun) LandChecks {
 	if len(runs) == 0 {
 		return LandChecksNone
 	}
+	if len(FailedChecks(runs)) > 0 {
+		return LandChecksFail
+	}
+	if ChecksPassed(runs) {
+		return LandChecksPass
+	}
+	return LandChecksPending
+}
+
+// FailedChecks are the finished checks of runs that failed.
+func FailedChecks(runs []CheckRun) []CheckRun {
+	var out []CheckRun
 	for _, r := range runs {
 		if r.Status != checkCompleted {
 			continue
 		}
 		switch r.Conclusion {
 		case checkSuccess, checkSkipped, checkNeutral, "":
+		case "action_required", "stale":
+			// It waits for a person, or never ended: nothing failed.
 		default:
-			return LandChecksFail
+			out = append(out, r)
 		}
 	}
-	if ChecksPassed(runs) {
-		return LandChecksPass
-	}
-	return LandChecksPending
+	return out
 }

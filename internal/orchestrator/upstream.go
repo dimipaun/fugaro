@@ -378,6 +378,13 @@ func (c *cycle) upstream(ctx context.Context) error {
 			delete(c.cross, k)
 		}
 	}
+	delete(c.cross, movesKey)
+	if c.movesOn() {
+		if c.cross == nil {
+			c.cross = crossPhases{}
+		}
+		c.cross[movesKey] = ""
+	}
 	var through time.Time
 	// Read before any record, so a fold in between never makes a miss a fact.
 	c.indexErr = nil

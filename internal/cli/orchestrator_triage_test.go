@@ -76,7 +76,9 @@ func newTriageFixture(t *testing.T, checks []gitprov.CheckRun) *triageFixture {
 		open: gitprov.Static(prov), warn: out,
 		opened: map[string]gitprov.Provider{}, warned: map[string]bool{},
 	}
-	d.tick.Triage = tf.triage.seams()
+	// The next-move step turns the triage step and the ladder off; what tests them
+	// runs without it.
+	d.tick.Triage, d.tick.Judge = tf.triage.seams(), orchestrator.JudgeSeams{}
 	// The run the node records is one the platform reports as going: the fold
 	// and the plan have nothing to do with it, so what the cycle does here is
 	// the triage's alone.

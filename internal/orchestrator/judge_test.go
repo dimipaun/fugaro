@@ -27,10 +27,15 @@ type judgeHost struct {
 	answer   func(orchestrator.ReviewAsk) (orchestrator.JudgeAnswer, error)
 	answered []orchestrator.ReviewAsk
 	text     orchestrator.JudgeText
+	// byRun answers for the newest run asked about, in the place of facts.
+	byRun func(run string) orchestrator.StalledFacts
 }
 
 func (h *judgeHost) StalledFacts(_ context.Context, ask orchestrator.StalledAsk) (orchestrator.StalledFacts, error) {
 	h.asked = append(h.asked, ask)
+	if h.byRun != nil {
+		return h.byRun(ask.Runs[0]), nil
+	}
 	return h.facts, nil
 }
 
@@ -703,8 +708,8 @@ func TestJudgeAskedOncePerHeadWithWhatWasTried(t *testing.T) {
 	}
 }
 
-// With the host set and nothing calling the step, a daemon does what it did.
-func TestJudgeIsNotWiredIn(t *testing.T) {
+// Without the landing step nothing judges: its host and its policy are the facts.
+func TestJudgeNeedsTheLandingStep(t *testing.T) {
 	h := oneStalled(t)
 	h.tick.Land = orchestrator.LandSeams{}
 	before := h.state()

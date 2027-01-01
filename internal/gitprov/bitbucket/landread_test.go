@@ -115,6 +115,10 @@ func TestLandReadEachAnswer(t *testing.T) {
 			func(r gitprov.LandRead) bool { return r.Reviews == gitprov.LandReviewsChangesRequested }},
 		"a failure on the second page": {map[string][]string{statuses: {`{"values": [{"state": "SUCCESSFUL"}], "next": "NEXT"}`, `{"values": [{"state": "FAILED"}]}`}},
 			func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksFail }},
+		"what failed, in the host's words": {map[string][]string{statuses: {`{"values": [{"state": "SUCCESSFUL", "name": "lint"}, {"state": "FAILED", "key": "unit", "description": "1 failed"}]}`}},
+			func(r gitprov.LandRead) bool {
+				return len(r.Failed) == 1 && r.Failed[0].Name == "unit" && r.Failed[0].Output == "1 failed"
+			}},
 		"a stopped build": {map[string][]string{statuses: {`{"values": [{"state": "STOPPED"}]}`}},
 			func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksFail }},
 		"a running build": {map[string][]string{statuses: {`{"values": [{"state": "INPROGRESS"}]}`}},

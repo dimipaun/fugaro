@@ -34,8 +34,11 @@ type orchestratorLand struct {
 var _ orchestrator.LandHost = (*orchestratorLand)(nil)
 
 func orchestratorLandSeams(d *orchestratorDaemon, t *orchestratorTriage) orchestrator.LandSeams {
-	host := &orchestratorLand{orchestratorTriage: t, lc: d.lc, slugOf: d.repoSlug, bots: map[string]string{}}
-	return orchestrator.LandSeams{Host: d.breakers.Land(host), Policy: d.landing}
+	return orchestrator.LandSeams{Host: d.breakers.Land(newOrchestratorLand(d, t)), Policy: d.landing}
+}
+
+func newOrchestratorLand(d *orchestratorDaemon, t *orchestratorTriage) *orchestratorLand {
+	return &orchestratorLand{orchestratorTriage: t, lc: d.lc, slugOf: d.repoSlug, bots: map[string]string{}}
 }
 
 func (l *orchestratorLand) LandStanding(ctx context.Context, repo string) (projectpolicy.LandingPolicy, string, error) {
@@ -112,15 +115,15 @@ func recordFacts(ctx context.Context, store *runstore.Store, rec *runstore.Recor
 	}
 }
 
-// openFacts adds what the gates ask of a pull request that is open.
+// openFacts adds who opens Fugaro's pull requests, and what the gates ask of an open one.
 func (l *orchestratorLand) openFacts(ctx context.Context, repo string, prov gitprov.Provider, f orchestrator.LandFacts) (_ orchestrator.LandFacts, err error) {
-	if f.Read.PR.State != gitprov.PROpen {
+	if f.Read.PR.Number == 0 {
 		return f, nil
 	}
 	if f.Authors, err = l.authors(ctx, repo, prov); err != nil {
 		return f, fmt.Errorf("the account Fugaro opens pull requests as could not be read: %w", err)
 	}
-	if f.ReadErr != nil {
+	if f.ReadErr != nil || f.Read.PR.State != gitprov.PROpen {
 		return f, nil
 	}
 	f.RepoSecurity, f.Layer, f.SecurityRead, err = l.security(ctx, repo, f.Read.BaseSHA)

@@ -3,6 +3,7 @@ package cli
 //fugaro:labels orchestrator
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -27,6 +28,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -125,7 +127,6 @@ func newSignedWorld(t *testing.T) *signedWorld {
 	// The host is the one thing the daemon's own seams do not reach here.
 	triage := w.d.tick.Triage.Read.(*orchestratorTriage)
 	triage.open = gitprov.Static(landBot{w.prov})
-	w.d.tick.Land = orchestratorLandSeams(w.d, triage)
 	w.d.tick.Merge.Reader = &orchestratorMergeReader{hosts: &orchestratorLabelHosts{opened: map[string]gitprov.Labeler{"acme/app": w.prov}}}
 	return w
 }
@@ -199,6 +200,7 @@ func (w *signedWorld) works(run string, edit func(*runstore.Record)) {
 	rec.Status, rec.Outcome, rec.PushedHead, rec.FinishedAt = runstore.StatusSucceeded, runstore.OutcomeReady, testutil.Git(t, seed, "rev-parse", "HEAD"), &at
 	to := from
 	if ts.Branch == "" {
+		rec.Branch = cmp.Or(ts.RunBranch, rec.Branch)
 		to = rec.Branch
 		w.prov.State.PRs = []fake.PRState{{PR: gitprov.PR{Number: signedPR, URL: rec.PR.URL}, Spec: gitprov.PRSpec{Branch: to, Base: "main"}}}
 	}
@@ -222,7 +224,7 @@ func (w *signedWorld) followed(edit func(*runstore.Record)) string {
 	w.tick()
 	w.coding = w.runOf("wi-1")
 	w.works(w.coding, func(rec *runstore.Record) {
-		rec.Status, rec.Outcome = runstore.StatusFailed, runstore.OutcomeDraft
+		rec.Status, rec.Outcome, rec.FailureClass = runstore.StatusFailed, runstore.OutcomeDraft, failure.Crash
 		if edit != nil {
 			edit(rec)
 		}
@@ -537,6 +539,27 @@ func (h signedHost) LandRead(ctx context.Context, n int, sha string) (gitprov.La
 	return read, err
 }
 
+// A record that names a pull request opened from another item's branch gets no run
+// on it: the daemon finds a pull request by its run's own branch.
+func TestForgedRecordGetsNoRunOnAnothersPullRequest(t *testing.T) {
+	w := newSignedWorld(t)
+	w.beside()
+	w.tick()
+	w.coding = w.runOf("wi-1")
+	w.works(w.coding, func(rec *runstore.Record) {
+		rec.Status, rec.Outcome, rec.FailureClass = runstore.StatusFailed, runstore.OutcomeDraft, failure.Crash
+		rec.Branch = "fugaro/" + w.runOf("wi-2")
+		testutil.Git(t, w.remote, "branch", rec.Branch, w.head)
+		w.prov.State.PRs[0].Spec.Branch = rec.Branch
+	})
+	w.tick()
+	run := w.runOf("wi-1")
+	ts, err := w.store(run).ReadTask(context.Background())
+	if err != nil || run == w.coding || ts.PR != 0 || ts.Branch != "" {
+		t.Errorf("run %s, %+v, %v", run, ts, err)
+	}
+}
+
 func TestForgedReviewNeverLands(t *testing.T) {
 	for name, tc := range map[string]struct {
 		forge func(t *testing.T, w *signedWorld)
@@ -668,18 +691,6 @@ func TestForgedReviewNeverLands(t *testing.T) {
 				w.reviews()
 			}
 		}, "not the one its runs recorded"},
-
-		"a pull request opened from another item's branch": {func(t *testing.T, w *signedWorld) {
-			w.beside()
-			if w.followed(func(rec *runstore.Record) {
-				rec.Branch = "fugaro/" + w.runOf("wi-2")
-				testutil.Git(t, w.remote, "branch", rec.Branch, w.head)
-				w.prov.State.PRs[0].Spec.Branch = rec.Branch
-			}) == "" {
-				t.Fatalf("no follow-up started: %+v\n%s", w.df.state(t), w.out)
-			}
-			w.reviews()
-		}, "is another item's"},
 
 		"a ship that lists a major issue": {func(_ *testing.T, w *signedWorld) {
 			w.answer["issues"] = []runner.ReviewIssue{{Severity: "major", Class: "security", File: "fetch.sh", Line: 1,

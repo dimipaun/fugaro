@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -134,7 +135,7 @@ type StalledLander interface {
 // and so is the daemon's pause, over the whole project, for the reason the
 // resume reads it: a cycle that is stopped acts on nothing, whatever stopped it.
 func (c *cycle) stalled(ctx context.Context) error {
-	if !c.tick.Stalled.Set() || !c.fresh {
+	if !c.tick.Stalled.Set() || !c.fresh || c.movesOn() {
 		return nil
 	}
 	if c.tick.Caps.KillSwitch || OverCap(c.state) || BreakerOpen(c.state, c.now) || c.paused {
@@ -240,6 +241,18 @@ func stalledAsked(s State, w WorkItem) bool {
 		_, asked = s.Decision(stalledQuestionID(w.ID + "-" + strconv.Itoa(n)))
 	}
 	return asked
+}
+
+// stalledOpen reports whether the stop still waits for its answer. An answer, or
+// an approval after it, lets the next-move step go on.
+func stalledOpen(s State, w WorkItem) bool {
+	at, _ := ladderCoveredAt(w)
+	return slices.ContainsFunc(s.Decisions, func(d Decision) bool {
+		return !d.Resolved() && !at.After(d.At) && (d.ID == stalledQuestionID(w.ID) ||
+			slices.ContainsFunc(s.Intents, func(it Intent) bool {
+				return IntentItem(it.ID) == w.ID && d.ID == stalledQuestionID(w.ID+"-"+strconv.Itoa(IntentAttempt(it.ID)))
+			}))
+	})
 }
 
 // upstreamHolds is what holds w's landing, read off the node alone and never

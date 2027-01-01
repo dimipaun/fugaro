@@ -54,6 +54,9 @@ type MoveFacts struct {
 // moveNoRuns is PlanMove's answer at the task's limit.
 const moveNoRuns = "its approval has no runs left"
 
+// moveNoRoom is launchMove's answer while a cap is reached.
+const moveNoRoom = "the project runs as many as it may"
+
 // pickStands is why m may not act on w any more, as far as the state alone says,
 // and the approval it acts under.
 func pickStands(s State, w WorkItem, m Move) (at time.Time, covered Digest, why string) {
@@ -159,7 +162,13 @@ func PlanMove(s State, other crossPhases, w WorkItem, m Move, f MoveFacts) (a Ac
 		return no("it has no pull request")
 	}
 	attempt := attemptsCommitted(s, w.ID) + 1
+	note := ""
+	if m.Name == runstore.MoveRestart && f.PR > 0 {
+		// Nothing here may close a pull request, and a person may still want it.
+		note = fmt.Sprintf("it started over: close its old pull request %d unless you need it", f.PR)
+	}
 	return Action{
+		Note: note,
 		Kind: ActionMove, ItemID: w.ID, IntentID: IntentID(w.ID, attempt), Attempt: attempt,
 		Spec: spec, Digest: covered, ApprovalAt: at,
 		Move: &LastMove{Move: string(m.Name), HeadSHA: m.HeadSHA},
@@ -206,7 +215,7 @@ func (c *cycle) launchMove(ctx context.Context, w WorkItem, m Move, facts func(c
 		return false, why, nil
 	}
 	if !c.counts.Room(c.tick.Caps, c.planned) {
-		return false, "the project runs as many as it may", nil
+		return false, moveNoRoom, nil
 	}
 	ticket, ok := c.tick.Breakers.Admit(c.tick.Breakers.launchDeps(w.Repo)...)
 	if !ok {
@@ -258,6 +267,9 @@ func (c *cycle) launchMove(ctx context.Context, w WorkItem, m Move, facts func(c
 	if err == nil {
 		c.rep.Carried++
 		c.note(w.ID, errStarted)
+		if a.Note != "" {
+			c.say(ctx, Notification{Kind: NotifyDecisionNeeded, Subject: w.ID, Text: w.ID + ": " + a.Note})
+		}
 		return true, "", nil
 	}
 	c.note(w.ID, err)

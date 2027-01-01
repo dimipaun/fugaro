@@ -5,7 +5,7 @@
 
 You are reading what a project's orchestrator has done, or is doing, to a pull request that stopped converging, and reporting it without promising a merge.
 
-A run's own recipe loop is not the last word. The ladder is **off unless `escalation.enabled` is on** in the local config of the machine that runs the **orchestrator daemon**, and the daemon reads it when it starts (`fugaro orchestrator install` restarts it). With it on, the daemon walks stalled pull requests up a ladder of rungs. It walks the main list only, never an imported plan or the backlog, and it leaves alone a halted run and a pull request a person's run made ready. Each rung is one step:
+A run's own recipe loop is not the last word. On a state that `fugaro update` brought to this release, the daemon's next-move step decides instead and the ladder starts nothing. Elsewhere the ladder is **off unless `escalation.enabled` is on** in the local config of the machine that runs the **orchestrator daemon**, and the daemon reads it when it starts (`fugaro orchestrator install` restarts it). With it on, the daemon walks stalled pull requests up a ladder of rungs. It walks the main list only, never an imported plan or the backlog, and it leaves alone a halted run and a pull request a person's run made ready. Each rung is one step:
 
 - **R0 — the cheap first step.** The branch is put back on its base, the conflicts resolved and the tests re-run. It is spent once per head and at most twice per pull request, because a rebase run pushes a new head and without the cap an item could rebase forever.
 - **R1 — the floor, and today's behaviour rather than a step.** The item goes back to its own recipe loop. The ladder starts no run of its own for it.

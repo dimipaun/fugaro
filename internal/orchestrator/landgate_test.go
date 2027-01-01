@@ -443,6 +443,7 @@ func TestLandGateZeroInputNeverLands(t *testing.T) {
 		"Review":             "no security path", "SecurityRead": "reviewed",
 		"NoOpenMajor": "the run left it ready", "HeadReviewed": "the run left it ready", "Judged": "the run left it ready", "JudgeErr": "no error",
 		"Judged.FollowUps": "nothing left to do",
+		"Read.Failed":      "Read.Checks answers it", "Review.Issues": "the verdict answers it",
 	}
 	seen := map[string]bool{}
 	for _, base := range []func() orchestrator.LandFacts{landFacts, reviewedFacts, judgedFacts} {

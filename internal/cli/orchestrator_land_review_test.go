@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -333,7 +334,7 @@ func TestLandReviewIsVerified(t *testing.T) {
 	var slugErr error
 	l.slugOf = func(context.Context, string) (string, error) { return f.slug, slugErr }
 	got, err := l.LandReview(context.Background(), ask)
-	if want := (orchestrator.LandReview{RunID: f.run, HeadSHA: f.head, Base: f.base, Verdict: runstore.VerdictShip, Clean: true}); err != nil || got != want {
+	if want := (orchestrator.LandReview{RunID: f.run, HeadSHA: f.head, Base: f.base, Verdict: runstore.VerdictShip, Clean: true}); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v, %v; want %+v", got, err, want)
 	}
 	for name, tc := range map[string]struct {
@@ -351,7 +352,7 @@ func TestLandReviewIsVerified(t *testing.T) {
 		a := ask
 		tc.change(&a)
 		got, err := l.LandReview(context.Background(), a)
-		if err == nil || got != (orchestrator.LandReview{}) || errors.Is(err, orchestrator.ErrReviewMoved) != tc.moved || errors.Is(err, orchestrator.ErrReviewUnread) != tc.unread {
+		if err == nil || !reflect.DeepEqual(got, orchestrator.LandReview{}) || errors.Is(err, orchestrator.ErrReviewMoved) != tc.moved || errors.Is(err, orchestrator.ErrReviewUnread) != tc.unread {
 			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}

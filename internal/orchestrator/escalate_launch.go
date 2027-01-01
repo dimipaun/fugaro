@@ -281,6 +281,10 @@ func (c *cycle) escalate(ctx context.Context) error {
 	if !c.tick.Ladder.Set() || !c.fresh {
 		return nil
 	}
+	if c.movesOn() {
+		c.ladderDrain(ctx)
+		return nil
+	}
 	if c.tick.Caps.KillSwitch || OverCap(c.state) || BreakerOpen(c.state, c.now) {
 		return nil
 	}
@@ -316,6 +320,35 @@ func (c *cycle) escalate(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// ladderDrain looks for runs that the ladder started before the next-move step took
+// over, which waits for their end (ladderUnread). It starts nothing.
+func (c *cycle) ladderDrain(ctx context.Context) {
+	for _, w := range c.state.WorkItems {
+		key := claimKey(c.state.AgentID, w)
+		if !c.ladderUnread(w) {
+			delete(c.tick.ladderGoing, key)
+			continue
+		}
+		read, err := c.tick.Ladder.Read.LadderFacts(ctx, w)
+		switch {
+		case err != nil:
+			c.note(w.ID, err)
+		case read.Running != "":
+			if c.tick.ladderGoing == nil {
+				c.tick.ladderGoing = map[string]time.Time{}
+			}
+			c.tick.ladderGoing[key] = c.now
+			delete(c.tick.ladderUnreadAt, key)
+		case read.Read:
+			if c.tick.ladderSeen == nil {
+				c.tick.ladderSeen = map[string]bool{}
+			}
+			c.tick.ladderSeen[key] = true
+			delete(c.tick.ladderGoing, key)
+		}
+	}
 }
 
 // ladderTurn is one item's reading, and since when its launch has been busy.

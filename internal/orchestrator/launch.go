@@ -381,6 +381,8 @@ type Action struct {
 	Reason     string
 	// Move is an ActionMove's, recorded with its intent.
 	Move *LastMove
+	// Note is what the item says from its start on, "" for nothing new.
+	Note string
 }
 
 // Plan is one cycle's decision for one node: the launches and retries the
@@ -1089,6 +1091,9 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 			none := ""
 			op.Note = &none
 		}
+	}
+	if a.Note != "" {
+		op.Note = &a.Note
 	}
 	declare := func() (State, error) {
 		return Apply(s, Patch{BaseRev: s.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: &op}}}, Actor{Class: Daemon, Now: now})

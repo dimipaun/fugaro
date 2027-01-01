@@ -135,6 +135,10 @@ func (p *Provider) checkRuns(ctx context.Context, number int, sha string) ([]git
 			CheckRuns []struct {
 				Status     string `json:"status"`
 				Conclusion string `json:"conclusion"`
+				Name       string `json:"name"`
+				Output     struct {
+					Title, Summary, Text string
+				} `json:"output"`
 			} `json:"check_runs"`
 		}
 		next, err := p.api.DoPage(ctx, "GET", path, nil, &out)
@@ -148,7 +152,8 @@ func (p *Provider) checkRuns(ctx context.Context, number int, sha string) ([]git
 			// Conclusion is null while a run has not completed; GitHub's
 			// answer decodes it to "", which ChecksState holds as unknown
 			// rather than as a pass.
-			runs = append(runs, gitprov.CheckRun{Status: r.Status, Conclusion: r.Conclusion})
+			runs = append(runs, gitprov.CheckRun{Status: r.Status, Conclusion: r.Conclusion, Name: r.Name,
+				Output: strings.TrimSpace(strings.Join([]string{r.Output.Title, r.Output.Summary, r.Output.Text}, "\n"))})
 		}
 		if next == "" {
 			return runs, nil
@@ -182,7 +187,9 @@ func (p *Provider) commitStatuses(ctx context.Context, number int, sha string) (
 		}
 		var out struct {
 			Statuses []struct {
-				State string `json:"state"`
+				State       string `json:"state"`
+				Context     string `json:"context"`
+				Description string `json:"description"`
 			} `json:"statuses"`
 		}
 		next, err := p.api.DoPage(ctx, "GET", path, nil, &out)
@@ -193,7 +200,9 @@ func (p *Provider) commitStatuses(ctx context.Context, number int, sha string) (
 			return nil, fmt.Errorf("reading the commit statuses of pull request #%d at %s: the reply carries no statuses", number, sha)
 		}
 		for _, s := range out.Statuses {
-			runs = append(runs, statusRun(s.State))
+			r := statusRun(s.State)
+			r.Name, r.Output = s.Context, s.Description
+			runs = append(runs, r)
 		}
 		if next == "" {
 			return runs, nil

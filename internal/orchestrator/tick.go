@@ -1729,6 +1729,9 @@ func (c *cycle) run(ctx context.Context) error {
 	// D2022 (a)) — and a workspace's refusal folded above is one this same cycle
 	// has to stop on, which is why the reading is here and not at the load.
 	c.paused = c.anyNode(func(s State) bool { return BreakerOpen(s, c.now) })
+	if err := c.moves(ctx); err != nil {
+		return c.settled(err)
+	}
 	// Before the launches, so what waited for a landing starts in this cycle.
 	if err := c.land(ctx); err != nil {
 		return c.settled(err)
@@ -2770,7 +2773,7 @@ func TriageAfter(mode rigor.Rigor) time.Duration {
 // act on the world (a merge, a cancel) and file work, and one read from a node
 // this cycle cannot write is not a state to act from.
 func (c *cycle) triage(ctx context.Context) error {
-	if !c.tick.Triage.Set() || !c.fresh || OverCap(c.state) {
+	if !c.tick.Triage.Set() || !c.fresh || OverCap(c.state) || c.movesOn() {
 		return nil
 	}
 	for _, target := range triageDue(c.state, c.now, TriageAfter(rigor.Default)) {
@@ -3388,7 +3391,7 @@ func (c *cycle) decide(ctx context.Context, view RunView) error {
 		return nil
 	}
 	for _, k := range judgementCases(c.state, view, c.now) {
-		if w, ok := c.state.Item(k.ItemID); ok && c.landsItself(w) {
+		if w, ok := c.state.Item(k.ItemID); ok && (c.landsItself(w) || k.Reason == WakeRetriesExhausted && c.movesOn()) {
 			continue
 		}
 		judged, err := c.tick.Decide.Log.Judged(ctx, DecideAuditID(k))
