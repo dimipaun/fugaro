@@ -166,7 +166,7 @@ func TestRelayKeepsHeadersNamedInConnection(t *testing.T) {
 func TestRelayRefusesOtherRoutes(t *testing.T) {
 	u, front := relay(t)
 	for _, path := range []string{
-		"/", "/v1", credsvc.SignPath, credsvc.VerifyPath, credsvc.SlipPath, credsvc.GitHubReadPath, credsvc.MergeMintPath,
+		"/", "/v1", credsvc.SignPath, credsvc.VerifyPath, credsvc.SlipPath, credsvc.GitHubReadPath, credsvc.MergeMintPath, credsvc.BitbucketMergePath,
 		identitywire.TicketPath, credsvc.MintPath + "/", "/" + credsvc.MintPath, credsvc.MintPath + "/../sign",
 		credsvc.BitbucketProxyPrefix + "../../sign", credsvc.BitbucketProxyPrefix + "a/%2e%2e/b",
 		credsvc.BitbucketProxyPrefix + "a%2F..%2Fb", credsvc.BitbucketProxyPrefix + "./a",

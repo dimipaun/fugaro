@@ -66,7 +66,9 @@ func (p *Provider) MarkReady(ctx context.Context, number int, expectedHeadSHA st
 	return nil
 }
 
-// Merge implements gitprov.Provider by refusing: Bitbucket's merge endpoint
+// Merge implements gitprov.Provider by refusing, and MergeRechecked is not a way
+// around it: every caller of Merge was written for a host that holds the merge
+// to its head (G2), so here a person is asked. Bitbucket's merge endpoint
 // takes no expected head, so a merge there is a merge at whatever commit the
 // pull request is at when the call lands (F24). G2 forbids exactly that — the
 // merge would land on a head nobody reviewed — so the ladder refuses here and

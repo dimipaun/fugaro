@@ -15,3 +15,16 @@ type MethodMerger interface {
 	// "" leaves it to the host, as Merge does.
 	MergeBy(ctx context.Context, number int, expectedHeadSHA, method string) error
 }
+
+// MergeOutcome is what the one call of a host whose merge names no head came to.
+type MergeOutcome string
+
+const (
+	MergeDone    MergeOutcome = "merged"
+	MergeAlready MergeOutcome = "already-merged" // merged before this call, which wrote nothing
+	// MergeStarted is Bitbucket's 202: it goes on merging by itself.
+	MergeStarted MergeOutcome = "started"
+	// MergeUnknown is a call whose answer was lost or unreadable: it may have
+	// merged. It is never asked again here; the caller reads the pull request.
+	MergeUnknown MergeOutcome = "unknown"
+)

@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -2170,7 +2171,11 @@ func TestR3LaunchNeedsTheApprovalTheRungsBelowNeed(t *testing.T) {
 func TestR3BitbucketWithoutPreconditionWaits(t *testing.T) {
 	now := o6Now()
 	m := landable(t, now)
-	m.host.mergeErr = gitprov.ErrMergeNoHeadPrecondition
+	bb, err := bitbucket.New(bitbucket.Options{Workspace: "acme", Slug: "web", Token: "unused", BaseURL: "http://127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.host.mergeErr = bb.Merge(t.Context(), 7, headA)
 	m.act("wi-1", r3Step(escalation.CeilingAutoMerge), escalation.ReasonR2Clean, r3Read(headA))
 
 	refusedAt(t, m, headA, "ladder-r3-wait-"+headA[:8], string(orchestrator.GateMergeRefused))
