@@ -187,6 +187,17 @@ func (l *orchestratorLadderLauncher) review(ctx context.Context, req orchestrato
 		}
 	}()
 	o := &runOptions{repo: w.Repo, pr: []int{pr}, runID: req.RunID, title: launchTitle(w.Title), planTask: w.PlanTask, contextRepos: pins}
+	recorded, err := l.base.recordedRuns(ctx)
+	if err != nil {
+		return followUpBusy(err)
+	}
+	// A run whose intent names no digest reads as it always did.
+	o.reviewRead = func(ctx context.Context, slug, id string) (*task.Spec, error) {
+		if it, ok := recorded[id]; ok && it.TaskDigest != "" {
+			return l.base.recordedTask(ctx, slug, it)
+		}
+		return readTask(ctx, env, slug, id)
+	}
 	spec, err := l.base.reviewTask(ctx, o, slug)
 	if err != nil {
 		return err

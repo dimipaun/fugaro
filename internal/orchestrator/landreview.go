@@ -107,7 +107,7 @@ func (c *cycle) seekReview(ctx context.Context, w WorkItem, f LandFacts, refused
 		return nil
 	}
 	spec := SpecOf(w)
-	spec.Kind, spec.Recipe, spec.PR = IntentReview, RecipeReview, f.Read.PR.Number
+	spec.Kind, spec.Recipe, spec.PR, spec.Reviews = IntentReview, RecipeReview, f.Read.PR.Number, f.RunID
 	attempt := attemptsCommitted(c.state, w.ID) + 1
 	starter := Starter{Launcher: c.tick.Launcher, Commit: c.commit, Mint: c.tick.Mint, Claims: c.tick.Claims, Upstream: c.tick.Upstream, ClearSince: c.tick.ClearSince}
 	if len(w.Context) > 0 && starter.Upstream != nil {

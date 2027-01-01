@@ -813,11 +813,30 @@ func TestAPushThatLandedLateDoesNotStopTheRetry(t *testing.T) {
 	}
 }
 
+// A run's record names its branch, and the run can write another there.
+func TestFollowUpBranchIsTheHosts(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	on := func(branch string) {
+		l.base.pullRequest = func(context.Context, string, int) (gitprov.PRInfo, error) {
+			return gitprov.PRInfo{State: gitprov.PROpen, HeadSHA: pushedByRun, SourceBranch: branch}, nil
+		}
+	}
+	on("fugaro/" + fuID)
+	wantFollowUpRefused(t, f, l, req, "PR #7 is on branch fugaro/"+fuID)
+	if _, err := l.PrepareFollowUp(context.Background(), req); !errors.Is(err, orchestrator.ErrFollowUpRefused) {
+		t.Errorf("preparing it: %v, want a refusal", err)
+	}
+	on("")
+	wantFollowUpBusy(t, f, l, req, "named no branch")
+	on("fugaro/" + rootID)
+	wantRetried(t, f, l, req)
+}
+
 func TestAnUnreadHeadWaits(t *testing.T) {
 	f, l, req := retryFixture(t)
 	down := errors.New("the host is down: " + strings.Repeat("x", 200))
 	l.base.pullRequest = func(context.Context, string, int) (gitprov.PRInfo, error) { return gitprov.PRInfo{}, down }
-	wantFollowUpBusy(t, f, l, req, "the head of PR #7 could not be read: the host is down")
+	wantFollowUpBusy(t, f, l, req, "PR #7 could not be read: the host is down")
 	err := l.LaunchFollowUp(context.Background(), req)
 	// What the item's note says once it has waited 24 hours.
 	note := "the follow-up could not start for 24h: " + strings.TrimPrefix(err.Error(), orchestrator.ErrFollowUpBusy.Error()+": ")
