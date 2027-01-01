@@ -939,13 +939,13 @@ func TestLoginAgreesWithThePage(t *testing.T) {
 			seen[err.Error()] = true
 		}
 	}
-	// An older CLI meets a newer page's code the same way.
 	for why, shown := range map[string]bool{"INVALID_CONTINUE_URI": true, "call this number": false, "\x1b[2J": false} {
 		_, err := loginAssertion(url.Values{"error": {"refused"}, "reason": {why}})
 		if err == nil || strings.Contains(err.Error(), why) != shown {
 			t.Errorf("a refusal for %q: %v", why, err)
 		}
 	}
+	// An older CLI meets a newer page's code the same way.
 	if _, err := loginAssertion(url.Values{"error": {"a_later_code"}}); err == nil {
 		t.Error("an unknown code signs somebody in")
 	}

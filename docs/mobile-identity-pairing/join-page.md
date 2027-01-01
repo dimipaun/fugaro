@@ -22,7 +22,7 @@ A browser never sends the part of a link after the `#`, so Hosting's request log
 
    If the zone has `CAA` records, they must allow the authorities the console names. Wait until the console says **Connected**.
 
-**Moving it from `fugaro-prod`**, where it was until this change: do step 1 and [deploy](#deploy) first. Then remove `join.fugaro.dev` from the site `fugaro-join`, and do steps 2 and 3. The host may not answer until its new certificate is issued, which Firebase says can take up to 24 hours. Delete the site `fugaro-join` once [the checks](#check) pass.
+**Moving it from `fugaro-prod`**, where it was until this change: do step 1 and [deploy](#deploy) first, and check that `https://fugaro-identity-join.web.app/` answers `200`. Then remove `join.fugaro.dev` from the site `fugaro-join`, do step 2, and in step 3 change the `join` record instead of adding one. The host may not answer until its new certificate is issued, which Firebase says can take up to 24 hours. Delete the site `fugaro-join` once [the checks](#check) pass.
 
 ## The two values
 
@@ -106,7 +106,7 @@ Between the two halves it keeps the link's values and a session id in `sessionSt
 
 Its `Content-Security-Policy` lets its script reach Google's sign-in API and the identity service's `/assertion`. `upgrade-insecure-requests` stays: it changes no navigation to another host, so the loopback address still opens.
 
-When a sign-in fails after the click, the CLI gets `error` in place of `assertion`: `cancelled`, `refused`, `unavailable` or `other_sign_in`.
+When a sign-in fails after the click, the CLI gets `error` in place of `assertion`: `cancelled`, `refused`, `unavailable` or `other_sign_in`. A `refused` may come with `reason`, Google's code for it.
 
 `other_sign_in` means the address already has an account with another sign-in, such as the phone app's password. Accounts are never linked. The person has two ways on:
 

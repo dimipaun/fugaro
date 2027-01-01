@@ -18,7 +18,7 @@ const AUTH = 'https://accounts.google.com/o/oauth2/auth?client_id=synthetic'
 const BACK = `${PAGE}?state=google-state&code=synthetic%2Fcode&scope=email`
 const encode = (value) => `#${Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url')}`
 const NOT_JSON = Symbol('a page, not JSON')
-const refused = (status) => [status, { error: { message: 'NO' } }]
+const refused = (status) => [status, { error: { message: 'the sign-in was refused: try again' } }]
 
 /** A browser tab. `answers` maps `createAuthUri`, `signInWithIdp` and `assertion` to `[status, body]`, or to null for no answer. */
 function tab(answers = {}) {

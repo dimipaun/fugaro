@@ -290,8 +290,8 @@ func loginPageURL(endpoint, challenge, state string, port int) (string, error) {
 	return loginPage + "#" + base64.RawURLEncoding.EncodeToString(doc), nil
 }
 
-// loginReasonRE is a code such as INVALID_CONTINUE_URI: any page on this computer
-// can send the answer, so nothing else is printed.
+// loginReasonRE is a code such as INVALID_CONTINUE_URI. It comes through the
+// browser, so nothing else is printed.
 var loginReasonRE = regexp.MustCompile(`^[A-Za-z_]{3,60}$`)
 
 func loginAssertion(q url.Values) (string, error) {

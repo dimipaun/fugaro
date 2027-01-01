@@ -70,7 +70,7 @@ export function start(document, { apiKey, listUrl, fetch }) {
       })
       const body = await response.json().catch(() => null)
       // Firebase may add a sentence after its reason: "TOO_MANY_ATTEMPTS_TRY_LATER : ...".
-      return { status: response.status, body, reason: String(body?.error?.message ?? '').split(' ')[0] }
+      return { status: response.status, body, reason: String(body?.error?.message ?? '').split(' : ')[0] }
     } catch {
       return null
     }

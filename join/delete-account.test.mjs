@@ -234,6 +234,7 @@ test('a Google sign-in that cannot start stays on the page and keeps nothing', a
     [refused('OPERATION_NOT_ALLOWED'), 'GOOGLE_REFUSED', 'OPERATION_NOT_ALLOWED'],
     [refused('INVALID_CONTINUE_URI : The domain is elsewhere.'), 'GOOGLE_REFUSED', 'INVALID_CONTINUE_URI'],
     [refused('<b>'), 'GOOGLE_REFUSED'],
+    [refused('API key not valid. Please pass a valid API key.'), 'GOOGLE_REFUSED'],
     [[200, { authUri: AUTH }], 'GOOGLE_REFUSED'],
     [[200, { authUri: 'https://accounts.google.com.evil.example/', sessionId: 's' }], 'GOOGLE_REFUSED'],
     [[200, { authUri: 'javascript:alert(1)', sessionId: 's' }], 'GOOGLE_REFUSED'],

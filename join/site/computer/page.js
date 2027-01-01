@@ -70,8 +70,8 @@ export async function start(window, { apiKey, assertionUrl }) {
     if (response.status === 429 || response.status >= 500) throw 'UNAVAILABLE'
     if (response.status !== 200) {
       const body = await response.json().catch(() => null)
-      // Firebase may add a sentence after its code.
-      throw { reason: String(body?.error?.message ?? '').split(' ')[0] }
+      // Firebase may add a sentence after its code; the identity service sends only a sentence.
+      throw { reason: String(body?.error?.message ?? '').split(' : ')[0] }
     }
     try {
       return await response.json()
