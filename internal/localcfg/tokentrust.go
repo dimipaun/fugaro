@@ -19,6 +19,10 @@ const tokenTrustDir = "token-projects"
 // wrote here. Such a config is the link's word and not the person's.
 const linkProjectsDir = "link-projects"
 
+// loginProjectsDir holds one empty file per GCP project whose config `fugaro login`
+// wrote here, from a link or not, which `fugaro project leave` may take back.
+const loginProjectsDir = "login-projects"
+
 func tokenTrustPath(getenv func(string) string) (string, error) {
 	return stateDir(getenv, tokenTrustDir)
 }
@@ -53,12 +57,31 @@ func NoteLinkWritten(getenv func(string) string, gcp string) error {
 
 // LinkWritten reports whether a sign-in link wrote gcp's config here.
 func LinkWritten(getenv func(string) string, gcp string) (bool, error) {
+	return projectRecorded(getenv, linkProjectsDir, gcp)
+}
+
+// NoteLoginWritten records that a sign-in writes gcp's config here.
+func NoteLoginWritten(getenv func(string) string, gcp string) error {
+	return recordProject(getenv, loginProjectsDir, gcp)
+}
+
+// LoginWritten reports whether a sign-in wrote gcp's config here.
+func LoginWritten(getenv func(string) string, gcp string) (bool, error) {
+	return projectRecorded(getenv, loginProjectsDir, gcp)
+}
+
+// ForgetLoginWritten drops both records of gcp, whose config is gone.
+func ForgetLoginWritten(getenv func(string) string, gcp string) error {
+	return errors.Join(forgetProject(getenv, linkProjectsDir, gcp), forgetProject(getenv, loginProjectsDir, gcp))
+}
+
+func projectRecorded(getenv func(string) string, dir, gcp string) (bool, error) {
 	if !config.GCPProjectRE.MatchString(gcp) {
 		return false, nil
 	}
-	d, err := stateDir(getenv, linkProjectsDir)
+	d, err := stateDir(getenv, dir)
 	if err != nil {
-		return false, nil // no config directory, so no link wrote one there
+		return false, nil // no config directory, so nothing wrote one there
 	}
 	_, err = os.Stat(filepath.Join(d, gcp))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -137,14 +160,18 @@ func TokenProjectTrusted(getenv func(string) string, gcp string) (bool, error) {
 
 // ForgetTokenProject drops the record of gcp; with none there is nothing to do.
 func ForgetTokenProject(getenv func(string) string, gcp string) error {
+	return forgetProject(getenv, tokenTrustDir, gcp)
+}
+
+func forgetProject(getenv func(string) string, dir, gcp string) error {
 	if !config.GCPProjectRE.MatchString(gcp) {
 		return fmt.Errorf("%q is not a GCP project ID", gcp)
 	}
-	dir, err := tokenTrustPath(getenv)
+	d, err := stateDir(getenv, dir)
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(dir, gcp)); !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(filepath.Join(d, gcp)); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

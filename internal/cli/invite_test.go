@@ -260,6 +260,15 @@ func TestInviteWithPhonesOff(t *testing.T) {
 	}
 }
 
+// The link is the next step, so an invitation does not name the instructions, which
+// would void it.
+func TestInviteNamesNoOtherNextStep(t *testing.T) {
+	signInOnboardRig(t)
+	if out := inviteMust(t, inviteNew, "--role", "operator"); !strings.Contains(out, "is now an operator of aurora.\ninvited ") {
+		t.Errorf("the output is:\n%s", out)
+	}
+}
+
 // A link one of the two used still admits the other: it is listed and can be voided,
 // which keeps the person, and a new link replaces it and forgets that it added them.
 func TestInviteHalfUsed(t *testing.T) {

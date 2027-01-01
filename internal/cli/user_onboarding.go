@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	storage "google.golang.org/api/storage/v1"
@@ -23,18 +24,21 @@ func newUserOnboardingCmd() *cobra.Command {
 	var o cloudOptions
 	cmd := &cobra.Command{
 		Use:   "onboarding-instructions MEMBER",
-		Short: "Print the setup steps to send to a new operator or admin",
-		Long: `Print the steps a new operator or admin follows on their own machine, ready to
-paste into a message: the installs, the Google sign-in, fugaro project join and,
-where runs use each person's own pool, their Claude token. MEMBER is an address,
-with or without user: in front.
+		Short: "Print the setup steps to send to a new person",
+		Long: `Print the steps a new person follows on their own machine, ready to paste into a
+message: the installs, the sign-in and, where runs use each person's own pool,
+their Claude token. MEMBER is an address, with or without user: in front.
 
-Only the message goes to stdout; notes for you go to stderr. It refuses a person
-whose role gives no cloud access, because the steps would fail for them, and says
-when fugaro update has to run first.
+A project-wide operator or viewer signs in with fugaro login where it works. The
+message then carries a new link, issued as fugaro invite does: it is shown only
+now, an earlier link of theirs stops working, and an agent's session is refused.
 
-It only reads and sends nothing, so an agent's session may run it. It needs this
-machine's own project config, as fugaro user grant does.`,
+Anyone else signs in with gcloud and runs fugaro project join. Nothing is written
+then. It refuses a person whose role gives no cloud access, because the steps
+would fail for them, and says when fugaro update has to run first.
+
+Only the message goes to stdout; notes for you go to stderr. It sends nothing. It
+needs this machine's own project config, as fugaro user grant does.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return userOnboarding(cmd, o, args[0]) },
 	}
@@ -67,7 +71,7 @@ func userOnboarding(cmd *cobra.Command, o cloudOptions, arg string) error {
 	if want := "fugaro-runs-" + lc.GCPProject; lc.RunsBucketName() != want {
 		return userErr("teammates cannot join %s: its runs bucket is %s, not %s", lc.Name, lc.RunsBucketName(), want)
 	}
-	held, wide, err := onboardingRole(ctx, lc, member)
+	held, role, err := onboardingRole(ctx, lc, member)
 	if err != nil {
 		return err
 	}
@@ -79,24 +83,67 @@ func userOnboarding(cmd *cobra.Command, o cloudOptions, arg string) error {
 	if !held {
 		return userErr("%s has no role in %s: run fugaro user grant %s --role operator --scope project%s", address, lc.Name, shellword.Quote(member), same)
 	}
-	if !wide {
+	var signIn bool
+	var signInErr error
+	if (role == accesslib.RoleOperator || role == accesslib.RoleViewer) && !policyNodeUnreachable(lc) {
+		signIn, signInErr = signInWorks(ctx, lc)
+	}
+	if signIn {
+		return signInOnboarding(cmd, o, lc, address, role)
+	}
+	if role == accesslib.RoleViewer && signInErr != nil {
+		return remote(fmt.Errorf("could not check whether %s can use fugaro login: %w", address, signInErr))
+	}
+	if !role.AtLeast(accesslib.RoleOperator) {
 		return userErr("%s's role gives no cloud access yet, so these steps would fail: only a project-wide operator or admin has it", address)
 	}
 	ready, unread := runsBucketHolds(ctx, lc, member)
-	token, known := routingNamesLauncherPool(ctx, lc)
 	notes := cmd.ErrOrStderr()
+	if signInErr != nil {
+		fmt.Fprintf(notes, "these are the gcloud steps: whether fugaro login works could not be read: %s\n", oneLineCLI(signInErr.Error()))
+	}
 	switch {
 	case unread != nil:
 		fmt.Fprintf(notes, "could not check whether %s has access yet: run fugaro update%s first if you just granted the role\n", address, same)
 	case !ready:
 		fmt.Fprintf(notes, "%s has no access yet: run fugaro update%s before you send this\n", address, same)
 	}
+	token := tokenStep(ctx, notes, lc)
+	fmt.Fprintf(notes, "Send these instructions to %s:\n\n", address)
+	_, err = fmt.Fprint(cmd.OutOrStdout(), OnboardingText(address, lc.Name, lc.GCPProject, token))
+	return err
+}
+
+// signInOnboarding prints the steps of a person who signs in with `fugaro login`. A
+// stored invitation holds only a hash of its link, so it issues a new one.
+func signInOnboarding(cmd *cobra.Command, o cloudOptions, lc *localcfg.Config, address string, role accesslib.Role) error {
+	invite := &inviteOptions{cloudOptions: o}
+	if err := inviteAgentRefusal(cmd, invite, "user onboarding-instructions", address); err != nil {
+		return err
+	}
+	notes := cmd.ErrOrStderr()
+	// A viewer launches nothing, so no token of theirs is used.
+	token := role == accesslib.RoleOperator && tokenStep(cmd.Context(), notes, lc)
+	made, _, err := makeInvite(cmd, invite, address)
+	if err != nil {
+		return err
+	}
+	if made.Replaced {
+		fmt.Fprintln(notes, inviteReplacedText)
+	}
+	fmt.Fprintf(notes, "Send these instructions to %s:\n\n", made.Email)
+	_, err = fmt.Fprint(cmd.OutOrStdout(), SignInText(made.Email, lc.Name, made.Link, made.ExpiresAt, token))
+	return err
+}
+
+// tokenStep is whether the steps ask for the person's Claude token: also where the
+// routing is not known, which notes says.
+func tokenStep(ctx context.Context, notes io.Writer, lc *localcfg.Config) bool {
+	named, known := routingNamesLauncherPool(ctx, lc)
 	if !known {
 		fmt.Fprintf(notes, "%s's model routing is not known: drop the Claude token step if runs do not use each person's own pool\n", lc.Name)
 	}
-	fmt.Fprintf(notes, "Send these instructions to %s:\n\n", address)
-	_, err = fmt.Fprint(cmd.OutOrStdout(), OnboardingText(address, lc.Name, lc.GCPProject, token || !known))
-	return err
+	return named || !known
 }
 
 // selectionArg is the --project or --config this command was given, for the
@@ -117,17 +164,49 @@ func printOnboardingNext(w io.Writer, member, role, project, words string) {
 		selfCommand(), words, selfCommand(), shellword.Quote(address), words)
 }
 
-// OnboardingText is the message a new operator follows on a machine with no
-// Fugaro. token is whether it asks for their Claude token.
-func OnboardingText(address, project, gcp string, token bool) string {
-	steps := []string{
-		"Install the Fugaro CLI:\n   " + userInstallLine + "\n   If Homebrew isn't installed: https://brew.sh",
-		"Check that you have the gcloud CLI:\n   gcloud version\n   If it isn't installed: https://cloud.google.com/sdk/docs/install",
-		"Check that you have Claude Code:\n   claude --version\n   If it isn't installed: https://code.claude.com/docs/en/setup",
-		"Sign in to Google as " + address + ":\n   gcloud auth application-default login",
-		"Join the project. This also installs the Claude Code plugin and your orchestrator:\n   fugaro project join " + shellword.Quote(gcp),
-		"Load the plugin in Claude Code sessions that are already open:\n   /reload-plugins",
+// printSignInNext follows a role whose person signs in with `fugaro login`, which
+// waits for no update. invited is a caller that prints their link itself.
+func printSignInNext(w io.Writer, member, role, project, words string, invited bool) {
+	address := strings.TrimPrefix(member, "user:")
+	fmt.Fprintf(w, "%s is now %s of %s.\n", safetext.Field(address), userRole(role).phrase(), safetext.Field(project))
+	if !invited {
+		fmt.Fprintf(w, "Next:\n  %s user onboarding-instructions %s%s\n", selfCommand(), shellword.Quote(address), words)
 	}
+}
+
+const (
+	stepInstall = "Install the Fugaro CLI:\n   " + userInstallLine + "\n   If Homebrew isn't installed: https://brew.sh"
+	stepClaude  = "Check that you have Claude Code:\n   claude --version\n   If it isn't installed: https://code.claude.com/docs/en/setup"
+	stepReload  = "Load the plugin in Claude Code sessions that are already open:\n   /reload-plugins"
+)
+
+// SignInText is OnboardingText for a person who signs in with link, which lasts
+// until expires.
+func SignInText(address, project, link string, expires time.Time, token bool) string {
+	return onboardingSteps(project, token,
+		stepInstall,
+		stepClaude,
+		"Sign in with Google as "+address+". This also installs the Claude Code plugin.\n   The link works on one computer, until "+
+			expires.UTC().Format("2 January 2006")+":\n   fugaro login "+shellword.Quote(link),
+		stepReload,
+	)
+}
+
+// OnboardingText is the message a new admin or operator with a gcloud login follows
+// on a machine with no Fugaro. token is whether it asks for their Claude token.
+func OnboardingText(address, project, gcp string, token bool) string {
+	return onboardingSteps(project, token,
+		stepInstall,
+		"Check that you have the gcloud CLI:\n   gcloud version\n   If it isn't installed: https://cloud.google.com/sdk/docs/install",
+		stepClaude,
+		"Sign in to Google as "+address+":\n   gcloud auth application-default login",
+		"Join the project. This also installs the Claude Code plugin and your orchestrator:\n   fugaro project join "+shellword.Quote(gcp),
+		stepReload,
+	)
+}
+
+// onboardingSteps numbers the steps and adds the two that end every message.
+func onboardingSteps(project string, token bool, steps ...string) string {
 	if token {
 		steps = append(steps, "Store your Claude token:\n   fugaro accounts add my-claude-token --claude --project "+shellword.Quote(project))
 	}
@@ -140,34 +219,37 @@ func OnboardingText(address, project, gcp string, token bool) string {
 	return b.String()
 }
 
-// onboardingRole is whether member holds any role, and whether one of them is
-// project-wide operator or admin, the two that fugaro update turns into cloud
-// access.
-func onboardingRole(ctx context.Context, lc *localcfg.Config, member string) (held, wide bool, err error) {
+// onboardingRole is whether member holds any role, and the highest one they hold
+// project-wide, RoleNone for a person with repositories' roles alone.
+func onboardingRole(ctx context.Context, lc *localcfg.Config, member string) (held bool, role accesslib.Role, err error) {
 	if policyNodeUnreachable(lc) {
-		listed := slices.ContainsFunc(slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins), func(m string) bool {
+		if slices.ContainsFunc(slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins), func(m string) bool {
 			return sameUserMemberFold(m, member)
-		})
-		return listed, listed, nil
+		}) {
+			return true, accesslib.RoleOperator, nil
+		}
+		return false, accesslib.RoleNone, nil
 	}
 	_, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
-		return false, false, err
+		return false, accesslib.RoleNone, err
 	}
 	if err := checkDBProject(ctx, db, lc); err != nil {
-		return false, false, err
+		return false, accesslib.RoleNone, err
 	}
 	node, err := accesslib.Read(ctx, db)
 	if err != nil {
-		return false, false, dbErr(lc, err, false)
+		return false, accesslib.RoleNone, dbErr(lc, err, false)
 	}
 	for _, g := range node.Grants {
 		if sameUserMemberFold(g.User, member) {
 			held = true
-			wide = wide || g.Scope.Kind == accesslib.ScopeProject && g.Role.AtLeast(accesslib.RoleOperator)
+			if g.Scope.Kind == accesslib.ScopeProject && g.Role.Rank() > role.Rank() {
+				role = g.Role
+			}
 		}
 	}
-	return held, wide, nil
+	return held, role, nil
 }
 
 // runsBucketHolds is whether the runs bucket's IAM policy names member, which

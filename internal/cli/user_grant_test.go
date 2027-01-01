@@ -157,6 +157,29 @@ func TestGrantPointsToTheInstructions(t *testing.T) {
 	}
 }
 
+// Where people sign in with `fugaro login`, a new operator or viewer waits for no
+// update, and everyone else is told what they were.
+func TestGrantWherePeopleSignIn(t *testing.T) {
+	const me = "user:root@example.com"
+	const instructions = "  fugaro user onboarding-instructions new@example.com\n"
+	for role, want := range map[string]string{
+		"operator": "new@example.com is now an operator of " + initProjectName + ".\nNext:\n" + instructions,
+		"viewer":   "new@example.com is now a viewer of " + initProjectName + ".\nNext:\n" + instructions,
+		"admin":    "new@example.com is now an admin of " + initProjectName + ".\nNext:\n  fugaro update\n" + instructions,
+	} {
+		t.Run(role, func(t *testing.T) {
+			stubSelfCommand(t)
+			r, db := userPairRig(t, userPairLists{}, userStored(t, me, accesslib.RoleAdmin, "project"))
+			openSignIn(r, db)
+			userPairAs(t, me)
+			out, errOut, err := userCommand(t, "grant", "user:new@example.com", "--role", role, "--scope", "project")
+			if err != nil || out != want {
+				t.Errorf("%v\n%sgot:\n%swant:\n%s", err, errOut, out, want)
+			}
+		})
+	}
+}
+
 // TestGrantMustBeSubsetOfGrantorScope is RS5's red step at the command level: a
 // grant is a subset of the grantor's own scope at that role or higher (F17.1),
 // so a repository admin holding github/acme/api cannot grant github/acme/*
