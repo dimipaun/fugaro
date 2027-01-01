@@ -76,9 +76,7 @@ func TestOrchestratorBumpEndToEnd(t *testing.T) {
 	f.open(t, d)
 	f.service.hosts[labelRepo].State.PRs[0].Spec = gitprov.PRSpec{Branch: "fugaro/" + rootID, Base: "main"}
 	upstream.State.PRs[0].Spec = gitprov.PRSpec{Branch: "fugaro/" + upstreamRun, Base: "main"}
-	d.tick.Triage.Read.(*orchestratorTriage).open = func(_ context.Context, _, repo string) (gitprov.Provider, []string, error) {
-		return f.service.hosts[repo], nil, nil
-	}
+	landOnFixture(d, f)
 	d.launcher.pullRequest = func(context.Context, string, int) (gitprov.PRInfo, error) {
 		return gitprov.PRInfo{State: gitprov.PROpen, SourceBranch: "fugaro/" + rootID}, nil
 	}
@@ -177,4 +175,13 @@ func TestOrchestratorFollowUpFailedLaunchIsBusy(t *testing.T) {
 	f, l, req := followUpFixture(t)
 	req.Spec.Recipe = "no-such-recipe"
 	wantFollowUpBusy(t, f, l, req, "no-such-recipe")
+}
+
+// landOnFixture has the daemon read pull requests for landing from f's own hosts.
+func landOnFixture(d *orchestratorDaemon, f *labelFixture) {
+	reads := newOrchestratorTriage(d)
+	reads.open = func(_ context.Context, _, repo string) (gitprov.Provider, []string, error) {
+		return f.service.hosts[repo], nil, nil
+	}
+	d.tick.Land = orchestratorLandSeams(d, reads)
 }
