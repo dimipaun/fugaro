@@ -13,17 +13,23 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 
 	kms "cloud.google.com/go/kms/apiv1"
 	"cloud.google.com/go/kms/apiv1/kmspb"
+	"google.golang.org/api/googleapi"
+	runapi "google.golang.org/api/run/v2"
 
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -39,11 +45,6 @@ import (
 // applies of the root keep what the state holds of it and try no more of it
 // (infra.SettleMobileService). A run in flight calls none of it.
 
-// mobileServiceByDefault is whether an update creates the service on an
-// installation whose switch nobody has set (update_mobile_choice.go). It stays
-// false: phone access is off until an admin turns it on (R18).
-const mobileServiceByDefault = false
-
 // The tail steps, by the names the run prints.
 const (
 	mobileServiceStep = "Deploying the mobile service"
@@ -58,33 +59,18 @@ const (
 	mobileGrantAddress  = "module.firebase.google_service_account_iam_member.mobile_token_minter[0]"
 )
 
-// mobileWanted reports whether this installation runs the service. One that does
-// not hears nothing about it.
+// mobileWanted reports whether this installation runs the service: wherever it runs
+// the credentials service, whose people sign in through it. The phone-access switch
+// is not asked.
 func (e *initEngine) mobileWanted() bool {
 	doc, _, err := e.recordedCredentialsImage()
-	if err != nil || doc == nil {
-		return false
-	}
-	want, err := infra.MobileServiceWanted(doc, mobileServiceByDefault)
-	return err == nil && want
-}
-
-// mobileUnread reports a service whose switch this run could not read.
-func (e *initEngine) mobileUnread() bool {
-	if e.r.mobileChoice.unread == nil {
-		return false
-	}
-	doc, _, err := e.recordedCredentialsImage()
-	if err != nil || doc == nil {
-		return false
-	}
-	on, err := infra.MobileServiceSwitch(doc)
-	return err == nil && on != nil
+	return err == nil && doc != nil
 }
 
 // deployMobileService is the service's own step: the deployment node its
-// process starts from, then the switch and its apply, then the grant on its
-// signer.
+// process starts from, its account and the grant on its signer, which it signs in
+// to the database with, then the switch and its apply, and last the database role
+// an earlier release gave the account.
 func (e *initEngine) deployMobileService(ctx context.Context) {
 	r := e.r
 	// A fresh setup's own copy never saw the database block a later stage wrote.
@@ -111,24 +97,20 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		leftOff("the installation's state could not be read: " + err.Error())
 		return
 	}
-	// Read again: another machine may have turned the service off since this run
-	// began, and this is the one step that creates it.
-	r.mobileChoice = mobileChoice{dropped: r.mobileChoice.dropped}
+	// Read again: a fresh setup had no database at the first reading.
+	r.mobileChoice = mobileChoice{}
 	if err := r.settleMobileChoice(ctx, e.wd, e.lc, infra.MobileServicePublic(st)); err != nil {
 		leftOff(err.Error())
 		return
 	}
-	if err := r.mobileChoice.unread; err != nil {
-		r.warn(oneLineCLI("the mobile service was left as it is: its switch could not be read: " + err.Error()))
+	// A value that is not true or false admits no phone, so only a failed read waits.
+	if err := r.mobileChoice.unread; err != nil && !errors.Is(err, errMobileSwitchValue) {
+		r.warn(oneLineCLI("the mobile service was left as it is: the phone-access switch could not be read: " + err.Error()))
 		return
-	}
-	if r.mobileChoice.off() {
-		r.mobileChoice.late = true
-		fmt.Fprintln(r.w, "phone access was turned off, so the mobile service was not deployed")
-		return
-	}
-	if r.mobileChoice.wanted == nil && !mobileServiceByDefault {
-		return
+	} else if err == nil && r.mobileChoice.wanted == nil {
+		// Written before the service exists: an update reads a running service with
+		// no switch as one an older release's admin turned on.
+		r.mobileChoice.wanted, r.mobileChoice.publish = new(bool), true
 	}
 	r.landMobileChoice(ctx, e.lc)
 	if r.mobileChoice.publish {
@@ -147,7 +129,37 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		leftOff("its deployment node was not published: " + err.Error())
 		return
 	}
-	after, err := infra.SetMobileServiceOn(before)
+	db, err := r.ownMobileDatabase(ctx, e.lc)
+	if err != nil {
+		leftOff(err.Error())
+		return
+	}
+	// A revision of this release starts only under the rules that know its identity.
+	var generation int
+	if _, err := db.Get(ctx, projectpolicy.PathRulesMarker(), &generation); err != nil || generation < projectpolicy.RulesVersion {
+		leftOff("the database's rules are not this release's")
+		return
+	}
+	if !infra.MobileAccountInState(st) {
+		r.mobileAccount = true
+		outs, err = e.applyMobileAside(ctx, " (the mobile service's account)")
+		r.mobileAccount = false
+		if err == nil {
+			before, _, err = e.recordedCredentialsImage()
+		}
+		if err != nil {
+			leftOff("its account was not created: " + mobileCause(err))
+			return
+		}
+	}
+	if err := e.grantMobileSigner(ctx, outs); err != nil {
+		r.warn(oneLineCLI("the mobile service cannot sign anyone in yet: " + mobileCause(err)))
+		if err := setDeploymentMember(ctx, db, mobileSignerUnproven, true); err != nil {
+			r.warn(oneLineCLI("that was not recorded: " + err.Error()))
+		}
+		return
+	}
+	after, err := infra.SetMobileServiceOn(before, e.lc.Budget.FirebaseAPIKey)
 	if err != nil {
 		leftOff(err.Error())
 		return
@@ -165,6 +177,19 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 	if ahead {
 		fmt.Fprintln(r.w, "the mobile service runs a later release than this fugaro, so it stays there")
 	}
+	planned, err := infra.MobileServiceConfigOf(after)
+	if err != nil {
+		leftOff(err.Error())
+		return
+	}
+	// The state already holds this image, so a plan could be empty. What cannot be
+	// read moves nothing, and is said below.
+	if earlier, _ := e.mobileServes(ctx, after); earlier && infra.MobileConfigImage(config) == infra.MobileConfigImage(planned) {
+		if after, err = infra.NextMobileAttempt(after); err != nil {
+			leftOff(err.Error())
+			return
+		}
+	}
 	if !bytes.Equal(before, after) {
 		if outs, err = e.applyMobileService(ctx, before, after); err != nil {
 			var wrong *mailboxKeyWrong
@@ -172,20 +197,116 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 				r.warn(oneLineCLI("mobile service not deployed: " + wrong.why))
 				return
 			}
+			if public, readErr := mobileServicePublic(ctx, e.lc); readErr == nil && !public {
+				_ = setMobileServing(ctx, db, false)
+			}
+			e.dropMobileDatabaseRole(ctx, db, after)
+			if publicRefused(err) {
+				r.warn("your organisation's policy refuses the public sign-in service: people keep using gcloud, and no phone can join")
+				return
+			}
 			r.warn(oneLineCLI("mobile service not deployed: " + mobileCause(err)))
 			return
 		}
 	}
-	db, err := r.ownMobileDatabase(ctx, e.lc)
+	e.dropMobileDatabaseRole(ctx, db, after)
+	if err := setMobileServing(ctx, db, true); err != nil {
+		r.warn(oneLineCLI("the mobile service runs, but that was not recorded: " + err.Error()))
+		return
+	}
+	if _, err := e.mobileServes(ctx, after); err != nil {
+		r.warn(oneLineCLI("fugaro login may not work yet: " + err.Error()))
+		return
+	}
+	if err := e.publishComputerDeployment(ctx, db); err != nil {
+		r.warn(oneLineCLI("fugaro login may not work yet: " + err.Error()))
+	}
+}
+
+// mobileServes is an error unless the service's traffic is on the image vars names.
+// Terraform cannot say so: its state holds the new image of a revision that never
+// started, and its next plan is empty while the old one still serves. earlier is that
+// one image, read for certain.
+func (e *initEngine) mobileServes(ctx context.Context, vars []byte) (earlier bool, err error) {
+	config, err := infra.MobileServiceConfigOf(vars)
+	if err != nil {
+		return false, err
+	}
+	image, deployed, why := e.liveImage(ctx, tf.MobileServiceName)
+	switch {
+	case why != "":
+		return false, errors.New(why)
+	case !deployed:
+		return false, errors.New("Cloud Run has no service " + tf.MobileServiceName)
+	}
+	// Cloud Run names a revision's image by its digest alone.
+	_, serving, _ := strings.Cut(image, "@")
+	if _, want, _ := strings.Cut(infra.MobileConfigImage(config), "@"); want == "" || serving != want {
+		return want != "" && serving != "", errors.New("the public service still runs its earlier image, the new one did not start")
+	}
+	return false, nil
+}
+
+// dropMobileDatabaseRole takes away the database role an earlier release gave the
+// public service's account, once every revision that serves runs this release's
+// image and has reached the database with its own token. Until then the role stays.
+func (e *initEngine) dropMobileDatabaseRole(ctx context.Context, db *rtdb.Client, vars []byte) {
+	r := e.r
+	st, err := e.t.ShowState(ctx)
+	if err == nil && !slices.Contains(st.Addresses(), infra.MobileDatabaseAddress) {
+		return
+	}
 	if err == nil {
-		err = setMobileServing(ctx, db, true)
+		_, err = e.mobileServes(ctx, vars)
+	}
+	if err == nil {
+		err = mobileReached(ctx, e.lc, db)
+	}
+	if err == nil {
+		r.mobileReached = true
+		_, err = e.applyMobileAside(ctx, " (the mobile service's database role)")
+		r.mobileReached = false
+		if err == nil && !r.rootApplied {
+			err = errors.New("the plan that takes it away was empty")
+		}
 	}
 	if err != nil {
-		r.warn(oneLineCLI("the mobile service runs, but that was not recorded: " + err.Error()))
+		r.warn(oneLineCLI("the public service keeps its database role: " + mobileCause(err)))
+		return
 	}
-	if err := e.grantMobileSigner(ctx, outs); err != nil {
-		r.warn(oneLineCLI("the mobile service cannot sign for phones yet: " + mobileCause(err)))
+	fmt.Fprintln(r.w, "took the database role away from the mobile service")
+}
+
+// mobileReached is an error unless every revision that serves the public service has
+// left its mark (credsvc.RTDBClaimStore.RecordReach).
+func mobileReached(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) error {
+	_, _, revs, _, why := servingService(ctx, lc, tf.MobileServiceName)
+	if why == "" && len(revs) == 0 {
+		why = "no revision of it serves"
 	}
+	if why != "" {
+		return errors.New(why)
+	}
+	for _, rev := range revs {
+		if found, err := db.Get(ctx, credsvc.MobileReachPath(revisionShort(rev)), nil); err != nil {
+			return err
+		} else if !found {
+			return errors.New("revision " + safetext.Field(revisionShort(rev)) + " has not reached the database without it")
+		}
+	}
+	return nil
+}
+
+// applyMobileAside applies the installation root as every other step does, the
+// service left as it is, for one grant or account beside it.
+func (e *initEngine) applyMobileAside(ctx context.Context, label string) (infra.InstallationOutputs, error) {
+	r := e.r
+	r.installLabel = label
+	outs, stop, err := r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+	if err == nil && (stop || !r.rootApplied && !r.rootPlanEmpty) {
+		err = errors.New("its plan was not applied")
+	}
+	return outs, err
 }
 
 // applyMobileService applies the installation root with after for its tfvars,
@@ -205,7 +326,7 @@ func (e *initEngine) applyMobileService(ctx context.Context, before, after []byt
 		return outs, errors.Join(err, e.wd.WriteVars(before))
 	}
 	if r.rootApplied {
-		fmt.Fprintf(r.w, "deployed the mobile service %s, a public address that pairs phones\n", tf.MobileServiceName)
+		fmt.Fprintf(r.w, "deployed the mobile service %s, a public address people sign in to\n", tf.MobileServiceName)
 	}
 	return outs, nil
 }
@@ -225,68 +346,78 @@ func mobileCause(err error) string {
 // service's signer or the one grant on it.
 func (e *initEngine) grantMobileSigner(ctx context.Context, outs infra.InstallationOutputs) error {
 	if outs.MobileServiceAccount == "" {
-		return nil
+		return errors.New("the installation's outputs do not name its account")
 	}
-	changed, err := e.moveMobileSigner(ctx, outs, true)
-	if changed {
-		fmt.Fprintln(e.r.w, "granted the mobile service its signer")
-	}
-	return err
-}
-
-// revokeMobileSigner takes the grant back where the project turned the service
-// off. The installation root has already removed the service and its database
-// role; this is the rest of what its account could do.
-func (e *initEngine) revokeMobileSigner(ctx context.Context) {
-	r := e.r
-	if !r.mobileChoice.off() || e.mobileTailHeld() || r.declined != "" || e.wd == nil {
-		return
-	}
-	doc, err := e.wd.Vars()
-	if err != nil {
-		return
-	}
-	// No account, no grant: an installation that never ran the service reads
-	// nothing more.
-	if held, err := infra.MobileAccountHeld(doc); err != nil || !held {
-		return
-	}
-	changed := false
-	outs, err := r.readOutputs(ctx, e.c, e.t, e.wd, e.lc, e.spec)
-	if err == nil {
-		changed, err = e.moveMobileSigner(ctx, outs, false)
-	}
-	if err != nil {
-		r.warn(oneLineCLI("the mobile service is off, but its account can still sign for phones: " + mobileCause(err)))
-	} else if changed {
-		fmt.Fprintln(r.w, "removed the mobile service's signer grant")
-	}
-}
-
-// moveMobileSigner applies the Firebase root where its state's grant on the
-// signer is not what on says, and reports whether it did.
-func (e *initEngine) moveMobileSigner(ctx context.Context, outs infra.InstallationOutputs, on bool) (bool, error) {
 	fp := cmp.Or(e.r.o.firebaseProject(), e.lc.Budget.FirebaseProject, e.lc.GCPProject)
 	managed, ok := e.r.firebaseIndexesInState(ctx, e.c, e.bin, e.spec.StateBucket, fp)
 	if !ok {
-		return false, errors.New("the Firebase root's state could not be read")
+		return errors.New("the Firebase root's state could not be read")
 	}
-	if managed[mobileGrantAddress] == on {
-		return false, nil
+	if managed[mobileGrantAddress] {
+		return nil
 	}
 	if may, err := infra.CanMakeIAMChanges(ctx, e.c, fp); err != nil {
-		return false, err
+		return err
 	} else if !may {
-		return false, errors.New("its grant takes an account that may change the IAM of project " + fp)
+		return errors.New("its grant takes an account that may change the IAM of project " + fp)
 	}
 	issuer := ""
 	if outs.CredentialsService != nil {
 		issuer = outs.CredentialsService.Account
 	}
-	if err := e.applyFirebaseAgain(ctx, firebaseRootInputs{fp: fp, outs: outs, issuer: issuer, mobile: on}); err != nil {
+	if err := e.applyFirebaseAgain(ctx, firebaseRootInputs{fp: fp, outs: outs, issuer: issuer, mobile: true}); err != nil {
+		return err
+	}
+	fmt.Fprintln(e.r.w, "granted the mobile service its signer")
+	return nil
+}
+
+// publicRefused reports Google's refusal of an allUsers binding by a policy of the
+// organisation (constraints/iam.allowedPolicyMemberDomains and its successors), which
+// terraform may wrap over several lines.
+func publicRefused(err error) bool {
+	c := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(err.Error(), "│", " ")), " "))
+	return strings.Contains(c, "permitted customer") || strings.Contains(c, "organization policy") || strings.Contains(c, "org policy")
+}
+
+// signInWorks reports whether `fugaro login` can sign a person in now: anyone may call
+// the service, and an update completed its deployment. An error is no answer.
+func signInWorks(ctx context.Context, lc *localcfg.Config) (bool, error) {
+	if public, err := mobileServicePublic(ctx, lc); err != nil || !public {
 		return false, err
 	}
-	return true, nil
+	_, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return false, err
+	}
+	s, err := readMobileSwitch(ctx, db)
+	if err != nil && !errors.Is(err, errMobileSwitchValue) {
+		return false, err
+	}
+	return s.serving && s.signIn, nil
+}
+
+// mobileServicePublic reports whether anyone may call the public service now, as
+// Cloud Run's own policy says. An error is no answer, and never a refusal.
+func mobileServicePublic(ctx context.Context, lc *localcfg.Config) (bool, error) {
+	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
+		return false, errors.New("this configuration names no Cloud Run endpoint")
+	}
+	svc, err := runapi.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Run)...)
+	if err != nil {
+		return false, err
+	}
+	name := fmt.Sprintf("projects/%s/locations/%s/services/%s", lc.GCPProject, lc.Region, tf.MobileServiceName)
+	pol, err := svc.Projects.Locations.Services.GetIamPolicy(name).OptionsRequestedPolicyVersion(3).Context(ctx).Do()
+	var ge *googleapi.Error
+	if errors.As(err, &ge) && ge.Code == http.StatusNotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	public, _ := invokerGranted(bindingsOf(pol.Bindings, runBindingFields), "allUsers")
+	return public, nil
 }
 
 // mobileDeploymentFacts is the deployment node but for its challenge key, from
@@ -335,6 +466,45 @@ func (r *initRun) ownMobileDatabase(ctx context.Context, lc *localcfg.Config) (*
 	return db, nil
 }
 
+// computerDeployment puts in node what a computer's sign-in reads: the published
+// project config and the private services it names. `fugaro login` checks its tokens
+// against the addresses in that config, so both come from the one document.
+func (e *initEngine) computerDeployment(ctx context.Context, node map[string]any) error {
+	pub, _, config, found, err := readAgentView(ctx, e.lc)
+	if err != nil {
+		return fmt.Errorf("the published project config could not be read: %w", err)
+	}
+	if !found {
+		return errors.New("the project config is not published")
+	}
+	if named, err := pairMobileEndpoint(pub); err != nil || named != node["endpoint"] {
+		return errors.New("the published project config does not name this installation's credentials service")
+	}
+	services := []any{pub.CredentialsService.URL}
+	if pub.Intake != nil && pub.Intake.URL != "" {
+		services = append(services, pub.Intake.URL)
+	}
+	node["services"], node["config"] = services, string(config)
+	return nil
+}
+
+// publishComputerDeployment completes the node for `fugaro login`, which only a
+// service that runs and can sign may have: an operator nobody granted anything relies
+// on it (signInServes). A document that cannot be used leaves the pair already there.
+func (e *initEngine) publishComputerDeployment(ctx context.Context, db *rtdb.Client) error {
+	node := map[string]any{}
+	etag, _, err := db.GetETag(ctx, mobileDeploymentPath, &node)
+	if err != nil {
+		return err
+	}
+	next := maps.Clone(node)
+	delete(next, mobileSignerUnproven)
+	if err := e.computerDeployment(ctx, next); err != nil || reflect.DeepEqual(node, next) {
+		return err
+	}
+	return db.PutIfMatch(ctx, mobileDeploymentPath, etag, next)
+}
+
 // publishMobileDeployment writes the node the mobile service starts from. The
 // challenge key is drawn once and kept: a new one would refuse every restore
 // already under way. Keys this release does not know are kept too.
@@ -361,6 +531,12 @@ func (e *initEngine) publishMobileDeployment(ctx context.Context, doc []byte) er
 	}
 	next := maps.Clone(node)
 	next["endpoint"], next["api_key"], next["signer_account"] = facts.Endpoint, facts.APIKey, facts.SignerAccount
+	next["gcp_project"], next["region"] = e.lc.GCPProject, e.lc.Region
+	if node["endpoint"] != facts.Endpoint {
+		// They name the address that was.
+		delete(next, "services")
+		delete(next, "config")
+	}
 	key, _ := node["challenge_key"].(string)
 	if _, err := mobileChallengeKey(key); err != nil {
 		b := make([]byte, mobileChallengeKeyBytes)

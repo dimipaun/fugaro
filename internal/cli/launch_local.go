@@ -121,7 +121,7 @@ func ensureRelay(ctx context.Context, e *cloudEnv) (addr, person string, err err
 		argv = []string{self, "local", "relay", "--config", e.configFlag}
 	}
 	addr, err = localrelay.Ensure(ctx, o.Dir, o.Key, argv)
-	return addr, personTokenEmail(token), err
+	return addr, personEmailOf(o.Service.String(), token), err
 }
 
 // localLaunch is one launch this machine takes.
@@ -259,7 +259,7 @@ func (e *cloudEnv) prepareLocal(ctx context.Context, job *launchProjectJob, cpu 
 		if digest == "" {
 			return nil, "image " + entry + " has no build record"
 		}
-		digest, platform, err = image.ResolveLocal(ctx, checkRegistry(), ref, digest, localArch)
+		digest, platform, err = image.ResolveLocal(ctx, registryOf(e.lc), ref, digest, localArch)
 		if err != nil {
 			fmt.Fprintf(launchWarn, "warning: using the x86 image: %s\n", oneLine(err.Error()))
 		}

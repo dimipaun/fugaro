@@ -141,6 +141,11 @@ func (s *Server) identityProbe(ctx context.Context, w http.ResponseWriter, r *ht
 		s.refuseIdentityCaller(w, "this route admits a person on the installation's roster, verified by their own Google ID token: the probe proves the runs' signer for the operators that may run an update, so no other caller is served here. A service account and a run's job account probe nothing — the ticket route is the one that admits them", err)
 		return
 	}
+	if caller.Computer {
+		s.refuseIdentityCall(ctx, w, "", "", StatusUnverified, identitywire.RefusalCallerNotAdmitted,
+			"the probe takes an admin's own Google login, not a signed-in computer")
+		return
+	}
 	if !identityListed(s.cfg.Identity.Operators, caller.Account) {
 		// The implicit admins are the scope check's (LM23, F29) and not this
 		// route's: what the probe admits is the owner's operators list, which

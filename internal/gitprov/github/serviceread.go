@@ -51,6 +51,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 // ServiceReadPath is where the credentials service mints a read-only GitHub
@@ -360,8 +361,9 @@ func (s *ServiceReadTokens) ask(ctx context.Context, path string, body []byte, i
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+id)
-	req.Header.Set("X-Fugaro-Person-Identity", id)
+	if err := googlecred.Authorize(req, id); err != nil {
+		return 0, nil, fmt.Errorf("%w: %w", ErrServiceRead, err)
+	}
 	resp, err := serviceMintClient(s.HTTP).Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("%w: %w: run fugaro doctor", ErrServiceRead, httpjson.Unreachable(ctx))

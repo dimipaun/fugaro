@@ -393,7 +393,8 @@ func (e *signerEval) eval(account string, bs []signerBinding) []SignerFinding {
 
 // impersonationGrant says why a binding is the installation's own
 // impersonation grant, and "" for every other one. Fugaro's own Terraform
-// writes two besides the deployer's own, both to the operators the
+// writes the public service's, on the shared accounts of signed-in people, and
+// two besides the deployer's own, both to the operators the
 // installation names (Managed.Operators, the module's var.operators) and to
 // nobody else, and both of exactly one shape: the token-creator role, with no
 // condition, on the account built from the project the module writes.
@@ -413,10 +414,17 @@ func (e *signerEval) eval(account string, bs []signerBinding) []SignerFinding {
 // either binding in: it reads the Firebase project's accounts, so the two
 // coincide exactly where the Firebase project is the installation's own.
 func (e *signerEval) impersonationGrant(f SignerFinding) string {
-	if f.Kind != SignerSigns || f.Role != tf.DeployerTokenCreatorRole || f.Condition != nil || e.managed.Project == "" || !e.operator(f.Member) {
+	if f.Kind != SignerSigns || f.Role != tf.DeployerTokenCreatorRole || f.Condition != nil || e.managed.Project == "" {
 		return ""
 	}
 	at := "@" + e.managed.Project + ".iam.gserviceaccount.com"
+	if strings.EqualFold(f.Member, "serviceAccount:"+tf.MobileAccountID+at) &&
+		(strings.EqualFold(f.Account, tf.PersonOperatorAccountID+at) || strings.EqualFold(f.Account, tf.PersonViewerAccountID+at)) {
+		return "how the public service lends a signed-in person the shared account of their role (person_accounts.tf)"
+	}
+	if !e.operator(f.Member) {
+		return ""
+	}
 	switch {
 	case strings.EqualFold(f.Account, tf.OrchestratorAccountID+at):
 		return "the operators' impersonation of the resident orchestrator's account: how the daemon on an operator's own machine mints its ID token (orchestrator.tf)"

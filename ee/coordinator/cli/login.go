@@ -6,26 +6,23 @@ package cli
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/ee/coordinator/mcpauth"
+	"github.com/dimipaun/fugaro/internal/browserlogin"
 	fcli "github.com/dimipaun/fugaro/internal/cli"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -104,7 +101,7 @@ var coordinatorFrontDoorClient http.RoundTripper
 // replace it with the browser the flow needs — a caller that fetches the
 // authorize page and answers the loopback redirect — and every one of them
 // would otherwise open a window on the machine running the tests.
-var coordinatorOpenBrowser = openCoordinatorURL
+var coordinatorOpenBrowser = browserlogin.Open
 
 // coordinatorFrontDoorURL answers the front-door URL this installation's
 // outputs publish. It is the group's, not login's: the roadmap writes compare
@@ -367,7 +364,7 @@ func runCoordinatorLogin(cmd *cobra.Command, o *coordinatorLoginOptions) error {
 	// that ends in a browser's error page. It binds 127.0.0.1 literally and
 	// never `localhost`, because the name is resolved by whatever the machine's
 	// resolver says and the address is what the door's own rule is written in.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := browserlogin.Listen()
 	if err != nil {
 		return fcli.UserErr("no loopback port could be opened for the sign-in: %v", err)
 	}
@@ -378,7 +375,7 @@ func runCoordinatorLogin(cmd *cobra.Command, o *coordinatorLoginOptions) error {
 	if err != nil {
 		return fcli.RemoteErr(err)
 	}
-	state, err := coordinatorRandomState()
+	state, err := browserlogin.RandomState()
 	if err != nil {
 		return fcli.RemoteErr(err)
 	}
@@ -390,10 +387,8 @@ func runCoordinatorLogin(cmd *cobra.Command, o *coordinatorLoginOptions) error {
 	if err != nil {
 		return err
 	}
-	answer, err := coordinatorAwaitCallback(ctx, ln, state)
-	if err != nil {
-		return err
-	}
+	answer := browserlogin.Serve(ctx, ln, coordinatorCallbackPath, state, coordinatorCallbackPage, coordinatorReadCallback)
+	defer answer.Close()
 	// The browser is opened after the listener is up and after the flow is
 	// registered, so that a person who follows the URL immediately is not
 	// racing the process that is about to wait for them.
@@ -401,10 +396,14 @@ func runCoordinatorLogin(cmd *cobra.Command, o *coordinatorLoginOptions) error {
 	// A browser that could not be opened is not a failure: the URL above is
 	// what the person needs, and this command has just printed it.
 	_ = coordinatorOpenBrowser(authorize)
-	if err := answer.wait(); err != nil {
+	code, err := answer.Wait(coordinatorLoginWait)
+	if errors.Is(err, browserlogin.ErrNoAnswer) {
+		return fcli.UserErr("no answer reached the loopback listener within %s: the sign-in was not completed, and nothing was stored", coordinatorLoginWait)
+	}
+	if err != nil {
 		return err
 	}
-	tokens, err := coordinatorExchangeCode(ctx, client, issuer, registration.ClientID, redirect, verifier, answer.code)
+	tokens, err := coordinatorExchangeCode(ctx, client, issuer, registration.ClientID, redirect, verifier, code)
 	if err != nil {
 		return err
 	}
@@ -546,95 +545,16 @@ func coordinatorAuthorizeURL(issuer, clientID, redirect, state, challenge string
 // the URI is built from it once.
 const coordinatorCallbackPath = "/callback"
 
-// coordinatorCallback is the one answer the loopback listener waits for: the
-// code the door sent, or the refusal it sent instead.
-type coordinatorCallback struct {
-	done chan struct{}
-	// once is what makes the first answer the only one. The listener serves
-	// each request on its own goroutine and the context watcher answers too,
-	// so two of them reach finish at the same instant routinely — a browser
-	// that follows the redirect twice, a context cancelled while the handler
-	// runs — and a check followed by a close would close the signal twice and
-	// take the process down with it.
-	once sync.Once
-	code string
-	err  error
-}
-
-// coordinatorAwaitCallback serves the listener until the door's answer arrives
-// or ctx ends, and returns it unread: the caller opens the browser first, and
-// reading here would be this process waiting on a browser it has not started.
-//
-// The listener answers exactly one request. Every other request — a browser's
-// favicon, a second tab, a port scan — is answered with the same page and
-// ignored, because a state this process did not mint is not the flow's answer
-// and refusing it loudly would be a refusal a stranger could read.
-func coordinatorAwaitCallback(ctx context.Context, ln net.Listener, state string) (*coordinatorCallback, error) {
-	cb := &coordinatorCallback{done: make(chan struct{})}
-	mux := http.NewServeMux()
-	mux.HandleFunc(coordinatorCallbackPath, func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		select {
-		case <-cb.done:
-			// The flow is answered; this is a second request to the same
-			// listener, and it changes nothing.
-		default:
-			// A request whose state this login did not mint is not this
-			// flow's answer, and it ends nothing: it is answered with the
-			// page and otherwise ignored, because any local process — or any
-			// page the person opens while signing in — can reach a loopback
-			// port, and one of them must not be able to cancel a sign-in in
-			// progress. Only a request carrying the state ends the wait; the
-			// others are the favicon, the second tab and the port scan the
-			// note above names.
-			if q.Get("state") == state {
-				switch {
-				case q.Get("error") != "":
-					cb.finish("", fmt.Errorf("the front door refused the authorization: %s", coordinatorOAuthError(q)))
-				case q.Get("code") == "":
-					cb.finish("", errors.New("the front door answered the loopback redirect with neither a code nor an error"))
-				default:
-					cb.finish(q.Get("code"), nil)
-				}
-			}
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		io.WriteString(w, coordinatorCallbackPage)
-	})
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = srv.Serve(ln) }()
-	go func() {
-		select {
-		case <-ctx.Done():
-			cb.finish("", ctx.Err())
-		case <-cb.done:
-		}
-		_ = srv.Close()
-	}()
-	return cb, nil
-}
-
-// finish records the answer once and wakes whoever is waiting on it. The
-// first caller wins and the others wait for it and return: an answer that
-// arrived second is not a second answer, and the recording and the wake are
-// one step rather than a check and a close two goroutines can both pass.
-func (cb *coordinatorCallback) finish(code string, err error) {
-	cb.once.Do(func() {
-		cb.code, cb.err = code, err
-		close(cb.done)
-	})
-}
-
-// wait blocks until the answer arrives or the bound passes. The bound is
-// checked here rather than in the server so that the refusal a person reads
-// names the step they were in.
-func (cb *coordinatorCallback) wait() error {
-	select {
-	case <-cb.done:
-		return cb.err
-	case <-time.After(coordinatorLoginWait):
-		return fcli.UserErr("no answer reached the loopback listener within %s: the sign-in was not completed, and nothing was stored", coordinatorLoginWait)
+// coordinatorReadCallback is the door's answer: the code it sent, or the refusal
+// it sent instead.
+func coordinatorReadCallback(q url.Values) (string, error) {
+	switch {
+	case q.Get("error") != "":
+		return "", fmt.Errorf("the front door refused the authorization: %s", coordinatorOAuthError(q))
+	case q.Get("code") == "":
+		return "", errors.New("the front door answered the loopback redirect with neither a code nor an error")
 	}
+	return q.Get("code"), nil
 }
 
 // coordinatorCallbackPage is what the person's browser shows once the flow is
@@ -766,22 +686,12 @@ func coordinatorOAuthError(q url.Values) string {
 // door's own bound admits, and the challenge is that spelling's SHA-256 in the
 // same alphabet.
 func coordinatorPKCE() (verifier, challenge string, err error) {
-	verifier, err = coordinatorRandomState()
+	verifier, err = browserlogin.RandomState()
 	if err != nil {
 		return "", "", err
 	}
 	sum := sha256.Sum256([]byte(verifier))
 	return verifier, base64.RawURLEncoding.EncodeToString(sum[:]), nil
-}
-
-// coordinatorRandomState is 32 random bytes in unpadded base64url: the state
-// the flow is bound to and the PKCE verifier, which are the same shape.
-func coordinatorRandomState() (string, error) {
-	var b [32]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("no randomness for the sign-in's own value: %w", err)
-	}
-	return base64.RawURLEncoding.EncodeToString(b[:]), nil
 }
 
 // readCoordinatorFrontDoorURL answers the URL this installation's front door is
@@ -898,28 +808,4 @@ func readInstallationOutputs(ctx context.Context, lc *localcfg.Config) (map[stri
 		return nil, fcli.UserErr("the installation's state has no outputs: run `fugaro setup` first")
 	}
 	return raw, nil
-}
-
-// openCoordinatorURL hands a URL to this platform's opener, and returns at
-// once: the browser is the person's, and a login that waited for it to exit
-// would be a login that waits for a window to be closed. A platform with no
-// opener is not an error — the caller has already printed the URL — and the
-// process is reaped so that no zombie is left behind.
-func openCoordinatorURL(raw string) error {
-	var name string
-	var args []string
-	switch runtime.GOOS {
-	case "darwin":
-		name = "open"
-	case "windows":
-		name, args = "rundll32", []string{"url.dll,FileProtocolHandler"}
-	default:
-		name = "xdg-open"
-	}
-	cmd := exec.Command(name, append(args, raw)...)
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
 }

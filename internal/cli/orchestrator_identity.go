@@ -55,6 +55,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -238,15 +239,20 @@ var (
 // and it is the only error this distinguishes: everything else is the
 // impersonation's own refusal, which the caller writes its own sentence for.
 func orchestratorIDTokenSource(ctx context.Context, id orchestratorIdentity) (oauth2.TokenSource, error) {
+	if s := googlecred.For(orchestratorInstallationProject(id.account)); s != nil {
+		// No quota project: a session's account is the installation's own.
+		return orchestratorImpersonatedIDToken(ctx, orchestratorIDTokenConfig(id),
+			option.WithHTTPClient(orchestratorBaseClient(ctx, s.TokenSource(context.WithoutCancel(ctx)), "")))
+	}
 	creds, err := orchestratorDefaultCredentials(ctx, orchestratorADCScope)
 	if err != nil {
 		return nil, errOrchestratorNoADC
 	}
-	return orchestratorImpersonatedIDToken(ctx, impersonate.IDTokenConfig{
-		Audience:        id.url,
-		TargetPrincipal: id.account,
-		IncludeEmail:    true,
-	}, option.WithHTTPClient(orchestratorBaseClient(ctx, creds.TokenSource, orchestratorQuotaProject(id, creds))))
+	return orchestratorImpersonatedIDToken(ctx, orchestratorIDTokenConfig(id), option.WithHTTPClient(orchestratorBaseClient(ctx, creds.TokenSource, orchestratorQuotaProject(id, creds))))
+}
+
+func orchestratorIDTokenConfig(id orchestratorIdentity) impersonate.IDTokenConfig {
+	return impersonate.IDTokenConfig{Audience: id.url, TargetPrincipal: id.account, IncludeEmail: true}
 }
 
 // orchestratorQuotaProjectHeader is the header a Google API call carries to

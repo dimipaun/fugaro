@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	logging "google.golang.org/api/logging/v2"
 	"google.golang.org/api/option"
 	run "google.golang.org/api/run/v2"
@@ -74,7 +75,13 @@ func (o Options) client(endpoint string) []option.ClientOption {
 	if o.HTTPClient != nil {
 		opts = append(opts, option.WithHTTPClient(o.HTTPClient))
 	}
-	if !o.Endpoints.NoAuth && o.GCPProject != "" {
+	if o.Endpoints.NoAuth {
+		return opts
+	}
+	if session := googlecred.ClientOptions(o.GCPProject); session != nil && o.HTTPClient == nil {
+		return append(opts, session...)
+	}
+	if o.GCPProject != "" {
 		// User ADC has no project of its own, and some APIs refuse it
 		// without a quota project.
 		opts = append(opts, option.WithQuotaProject(o.GCPProject))

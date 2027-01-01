@@ -497,7 +497,7 @@ func runImageCheckLocal(cmd *cobra.Command, o imageCheckOptions) error {
 		return remote(err)
 	}
 	t := &checkTarget{
-		slug: rs.Slug, bucket: records, builder: builder, registry: checkRegistry(), tree: tree, cfg: cfg, rs: rs,
+		slug: rs.Slug, bucket: records, builder: builder, registry: registryOf(lc), tree: tree, cfg: cfg, rs: rs,
 		// The job's template salt is its base image's fugaro's, which
 		// this fugaro can't know; the salt is left out here.
 		bases: lc.BaseImages, force: o.force, now: time.Now().UTC(),

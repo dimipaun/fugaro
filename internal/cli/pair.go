@@ -24,6 +24,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
@@ -95,7 +96,7 @@ func newPairCmd() *cobra.Command {
 		Long: "Show a one-time code for your own phone: scan it in the mobile app, signed\n" +
 			"in with the same address. Any member of the project can, with no database\n" +
 			"access. An admin turns phone access on first, with\n" +
-			"`fugaro settings set mobile.enabled true` and then `fugaro update`.\n" +
+			"`fugaro settings set mobile.enabled true`.\n" +
 			"\n" +
 			"--email naming your own address pairs at the terminal instead, for a mobile\n" +
 			"app older than this release: the operator shows a QR code, the phone scans\n" +
@@ -207,7 +208,7 @@ func runPair(cmd *cobra.Command, o *pairOptions) error {
 		return pairRefuse(ev, o, pairRefusalCode(err, pairRefusedMismatch), err)
 	}
 
-	me, err := pairMeLookup(ctx)
+	me, err := callerOf(ctx, lc, pairMeLookup)
 	if err != nil {
 		return pairRefuse(ev, o, pairRefusalCode(err, pairRefusedIdentity), err)
 	}
@@ -1695,7 +1696,8 @@ func newPairLsCmd() *cobra.Command {
 		Short: "List the devices paired with this installation",
 		Long: "List the devices paired with this installation: one row per device node\n" +
 			"under config/admin/devices, with the uid (a key, and therefore printable),\n" +
-			"the name, the administered email, the role and the pairing time.\n" +
+			"the name, the administered email, the role and the pairing time. The\n" +
+			"computers signed in with `fugaro login` follow, in the same columns.\n" +
 			"\n" +
 			"It reads with roles/firebasedatabase.admin, and it prints no token, no key\n" +
 			"and no keychain item's value: the node holds none of them, and the item's\n" +
@@ -1727,13 +1729,18 @@ func runPairLs(cmd *cobra.Command, o *pairLsOptions) error {
 	if err != nil {
 		return pairRefuseIn(ev, o.asJSON, pairRefusalCode(err, pairRefusedUnreachable), err)
 	}
+	computers, err := pairListComputers(cmd.Context(), lc, db)
+	if err != nil {
+		return pairRefuseIn(ev, o.asJSON, pairRefusalCode(err, pairRefusedUnreachable), err)
+	}
 	if o.asJSON {
 		return ev.emit(pairEvent{Event: pairEventListed, List: &pairListDocument{
 			Project: lc.Name, At: pairNow().UTC().Format(time.RFC3339),
-			Devices: rows, Warnings: []string{},
+			Devices: rows, Computers: computers, Warnings: []string{},
 		}})
 	}
 	out := cmd.OutOrStdout()
+	rows = append(rows, computers...)
 	if len(rows) == 0 {
 		_, err := fmt.Fprintf(out, "no device is paired with %s\n", lc.Name)
 		return err
@@ -1786,6 +1793,23 @@ func pairListDevices(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) 
 	rows := make([]pairDeviceRow, 0, len(tree))
 	for uid, raw := range tree {
 		rows = append(rows, pairDeviceRowFrom(uid, raw))
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].UID < rows[j].UID })
+	return rows, nil
+}
+
+// pairListComputers is pairListDevices for the computers signed in with `fugaro login`.
+func pairListComputers(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) ([]pairDeviceRow, error) {
+	var tree map[string]json.RawMessage
+	if _, err := db.Get(ctx, computersession.ComputersRoot, &tree); err != nil {
+		return nil, dbErr(lc, err, false)
+	}
+	rows := make([]pairDeviceRow, 0, len(tree))
+	for uid, raw := range tree {
+		// One field of another type fails the decode, and the row keeps the rest.
+		var c computersession.Computer
+		_ = json.Unmarshal(raw, &c)
+		rows = append(rows, pairDeviceRow{UID: uid, Name: c.Label, Email: c.Email, Role: c.Role, At: c.At})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].UID < rows[j].UID })
 	return rows, nil

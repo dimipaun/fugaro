@@ -205,6 +205,7 @@ var planTaskReaders = map[string]string{
 	"internal/cli/orchestrator_launcher.go":      "passes the item's plan task into the command's own launch resolution, which records it in the task and in launch.json",
 	"internal/cli/orchestrator_followup.go":      "passes the item's plan task into the lookup of an earlier launch of the same follow-up, the task `fugaro run --pr` records",
 	"internal/cli/orchestrator_ladder_launch.go": "passes the item's plan task into the ladder's own launch and the lookup of an earlier one, as the follow-up launcher does",
+	"internal/cli/orchestrator_land_review.go":   "passes the item's plan task into the landing review's own launch, as the ladder's does",
 	// The import of a plan's graph (D2704): it writes the id as an item's
 	// plan_task, and matches on it so an item the daemon adopted for the same
 	// task is linked rather than duplicated (D2746). What the match decides is

@@ -236,7 +236,7 @@ EOF
   jobiam_doc yes
   job_doc fugaro-dev fugaro-runs-fugaro-dev acme-sandbox acme-web
   echo '[]' >"$state/executions.json"
-  executions_doc 2027-01-01T05:37:00Z True 2027-01-01T05:41:00Z
+  executions_doc 2099-01-01T05:37:00Z True 2099-01-01T05:41:00Z
   echo '[]' >"$state/executions-empty.json"
 }
 
@@ -435,7 +435,7 @@ test_the_wait_retries_and_finds_the_firing() {
 test_a_firing_still_running_is_waited_for() {
   reset_state
   cp "$state/executions.json" "$work/done.json"
-  executions_doc 2027-01-01T05:37:00Z Unknown
+  executions_doc 2099-01-01T05:37:00Z Unknown
   mv "$state/executions.json" "$state/executions-running.json"
   mv "$work/done.json" "$state/executions.json"
   EXTRA_ENV=(FAKE341_RUNNING_UNTIL=2 CHECK341_WAIT_MINUTES=0)
@@ -469,7 +469,7 @@ test_the_executions_read_refusing_is_unverified() {
 
 test_a_failed_execution_is_a_finding() {
   reset_state
-  executions_doc 2027-01-01T05:37:00Z False 2027-01-01T05:39:00Z
+  executions_doc 2099-01-01T05:37:00Z False 2099-01-01T05:39:00Z
   run_check
   expect_status "$status" 1 "a firing that failed stored nothing"
   expect_contains "$out" "FACT fired: FAIL" "the row fails"

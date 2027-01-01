@@ -743,6 +743,8 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro pair":                     "refuses from inside its body: the world's project has no budget.firebase_api_key for the phone to exchange the token with",
 	"fugaro invite ls":                "prints the no-project-config refusal",
 	"fugaro pair ls":                  "prints the no-project-config refusal",
+	"fugaro login":                    "refuses on a closed stdin before it opens a browser: a person signs in at a terminal",
+	"fugaro logout":                   "prints the no-project-config refusal",
 	"fugaro plan graph":               "refuses with no graph artifact under docs/plans",
 	"fugaro plan status":              "reads the repository's plan and stream files and reports what is missing",
 	"fugaro tests filter":             "reads the file FUGARO_TEST_SELECTION names, which this world does not set, and refuses naming it",

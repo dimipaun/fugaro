@@ -229,6 +229,7 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		if !lc.OrchestratorDaemon {
 			continue
 		}
+		registerSession(lc)
 		serve(name, "", func(context.Context) (*localcfg.Config, error) { return lc, nil })
 	}
 	for name, gcp := range joined {
@@ -268,6 +269,7 @@ func (s *orchestratorSupervisor) joinedConfig(ctx context.Context, name, gcp str
 	if err != nil {
 		return nil, err
 	}
+	registerSession(lc)
 	return lc, nil
 }
 

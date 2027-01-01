@@ -213,6 +213,10 @@ type initEngine struct {
 	accessRoster    *accesslib.Node
 	accessInstalled *infra.InstallationOutputs
 	accessTold      map[string]bool
+	// signIn is this run's one answer of signInServes, nil before it is asked, and
+	// signInTold that the new operators were named.
+	signIn     *bool
+	signInTold bool
 	// recordedAdmins is the project-scope admins the grants node itself held at
 	// its last read: no flag, local list or migration's own computation.
 	recordedAdmins []string
@@ -1159,13 +1163,10 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	e.tailStep("Checking the orchestrator state's size", func() { e.reportOrchestratorSize(ctx) })
 	// And D2795's three, once the credentials service this run deployed exists
 	// and has its address (update_mobile.go): none of them fails the upgrade.
-	if e.mobileWanted() || e.mobileUnread() {
+	if e.mobileWanted() {
 		e.tailStep(mobileServiceStep, func() { e.deployMobileService(ctx) })
-		if r.mobileChoice.unread == nil {
-			e.tailStep(consumerKeyStep, func() { e.publishConsumerKey(ctx) })
-		}
+		e.tailStep(consumerKeyStep, func() { e.publishConsumerKey(ctx) })
 	}
-	e.revokeMobileSigner(ctx)
 	e.finishMobileChoice(ctx)
 	e.tailStep(macSweepStep, func() { e.retireOrphanedMACKeys(ctx) })
 	// And D3325's: every workflow secret's project copy moves into the
@@ -3217,6 +3218,46 @@ func (e *initEngine) rosterOf(ctx context.Context) (*workspace.Roster, bool, err
 	return roster, true, nil
 }
 
+// completeBudget fills what a config that records the budget database's address lacks
+// of it, from the Firebase root's outputs; this stage's own write records it. The
+// Firebase stage leaves such a config alone (firebaseSkip), and without the web API key
+// no job signs in to the database and no public service starts.
+func (e *initEngine) completeBudget(ctx context.Context) {
+	r := e.r
+	if !e.budgetDatabaseKnown() || e.lc.Budget.FirebaseProject != "" && e.lc.Budget.FirebaseAPIKey != "" {
+		return
+	}
+	next, held := *e.lc, r.fb
+	ok, why, _ := r.budgetDatabaseFromState(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(next.Budget.FirebaseProject, r.o.firebaseProject(), next.GCPProject), &next)
+	// The outputs are this read's alone: r.fb is the mark of a run that deploys the backend.
+	r.fb = held
+	if ok && next.Budget.RTDBURL != e.lc.Budget.RTDBURL {
+		ok, why = false, "the Firebase root's outputs name another database than the project config"
+	}
+	if !ok {
+		fmt.Fprintln(r.stageDetail(), oneLineCLI("the project config's budget section stays incomplete: "+why))
+		return
+	}
+	e.lc.Budget = next.Budget
+	// The write builds on the file's own bytes where an earlier step moved it.
+	filled, before := *next.Budget, r.mutate
+	r.mutate = func(n *localcfg.Config) {
+		if before != nil {
+			before(n)
+		}
+		if n.Budget != nil && n.Budget.RTDBURL == filled.RTDBURL {
+			b := *n.Budget
+			b.FirebaseProject, b.FirebaseAPIKey, b.TokenSigner = filled.FirebaseProject, filled.FirebaseAPIKey, filled.TokenSigner
+			n.Budget = &b
+		}
+	}
+	// What the spec has of the database was composed before it was known.
+	if spec, err := installOptions(r.o, e.lc); err == nil {
+		e.spec.CatalogCheck, e.spec.Reports, e.spec.ProfileJobs = spec.CatalogCheck, spec.Reports, spec.ProfileJobs
+		e.spec.EnableBudget, e.spec.History, e.spec.Coordinator, e.spec.Licence = spec.EnableBudget, spec.History, spec.Coordinator, spec.Licence
+	}
+}
+
 // newInstallationStage is stage 3: init's installation engine. With
 // --firebase-project the installation is the Firebase engine's first apply, so the
 // stage is skipped.
@@ -3255,6 +3296,7 @@ func newInstallationStage(e *initEngine) *engineStage {
 				}
 				e.writeFirstApplyPending()
 			}
+			e.completeBudget(ctx)
 			e.copyHistoryFirst(ctx)
 			if err := e.ensureCredentialsService(ctx); err != nil {
 				return err
@@ -3529,8 +3571,8 @@ func (e *initEngine) firebaseSkip(ctx context.Context) string {
 		if err := e.setup(ctx); err != nil {
 			return known
 		}
-		issuer := e.r.issuerAccount(ctx, e.c, e.t, e.wd, e.lc, e.spec)
-		wait, why := e.r.firebaseRootWait(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(e.r.o.firebaseProject(), e.lc.GCPProject), e.lc, e.spec, issuer)
+		outs := e.r.outputsOrNil(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+		wait, why := e.r.firebaseRootWait(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(e.r.o.firebaseProject(), e.lc.GCPProject), e.lc, e.spec, outs)
 		if !wait {
 			return known + why
 		}

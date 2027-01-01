@@ -13,6 +13,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
@@ -166,11 +167,30 @@ type MobileDeviceNode struct {
 
 // rtdbInviteStore is C1's InviteStore over the installation's database. The
 // project is not read: an installation's database is one project's own.
-type rtdbInviteStore struct{ db creds.DB }
+type rtdbInviteStore struct {
+	db creds.DB
+	// computer is the store that marks a computer's use and not a phone's.
+	computer bool
+}
 
 // NewMobileInviteStore is the store a deployment wires into MobilePairDeps (I1),
 // over the same database client the service's other nodes are read with.
 func NewMobileInviteStore(db creds.DB) mobilesession.InviteStore { return rtdbInviteStore{db: db} }
+
+// usedBy is this store's own mark on an invitation, and usedByField its name on the wire.
+func (s rtdbInviteStore) usedBy(invite mobilesession.Invite) string {
+	if s.computer {
+		return invite.ComputerUsedBy
+	}
+	return invite.UsedBy
+}
+
+func (s rtdbInviteStore) usedByField() string {
+	if s.computer {
+		return "computer_used_by"
+	}
+	return "used_by"
+}
 
 // Find reads every invitation, because an invitation must be found whoever
 // presents it: a caller with another address is told so (R7), and only the nonce
@@ -210,7 +230,7 @@ func (s rtdbInviteStore) Mark(ctx context.Context, _ string, invite mobilesessio
 	var code mobilesession.Code
 	err := s.update(ctx, invite, func(cur mobilesession.Invite, found bool) (string, bool) {
 		code = ""
-		if found && cur.UsedBy == attempt {
+		if found && s.usedBy(cur) == attempt {
 			// This attempt's own earlier write landed although its answer was lost.
 			return "", false
 		}
@@ -222,7 +242,7 @@ func (s rtdbInviteStore) Mark(ctx context.Context, _ string, invite mobilesessio
 
 func (s rtdbInviteStore) PutBack(ctx context.Context, _ string, invite mobilesession.Invite, attempt string) error {
 	return s.update(ctx, invite, func(cur mobilesession.Invite, found bool) (string, bool) {
-		return "", found && cur.UsedBy == attempt
+		return "", found && s.usedBy(cur) == attempt
 	})
 }
 
@@ -267,9 +287,9 @@ func (s rtdbInviteStore) update(ctx context.Context, invite mobilesession.Invite
 		if err := json.Unmarshal(raw, &node); err != nil {
 			return &mobileStoreFault{Path: path, Err: err}
 		}
-		delete(node, mobileInviteUsedBy)
+		delete(node, s.usedByField())
 		if usedBy != "" {
-			node[mobileInviteUsedBy] = usedBy
+			node[s.usedByField()] = usedBy
 		}
 		if err := s.db.PutIfMatch(ctx, path, etag, node); err == nil {
 			return nil
@@ -279,9 +299,6 @@ func (s rtdbInviteStore) update(ctx context.Context, invite mobilesession.Invite
 	}
 	return &mobileStoreFault{Path: path, Err: last}
 }
-
-// mobileInviteUsedBy is the mark's own field, Invite.UsedBy's name on the wire.
-const mobileInviteUsedBy = "used_by"
 
 // mobileInvitePath is the node an invitation lives at.
 func mobileInvitePath(invite mobilesession.Invite) (string, error) {
@@ -312,9 +329,8 @@ func decodeMobileInvite(path string, raw json.RawMessage, hash string) (mobilese
 }
 
 // rtdbMobileDevices is the device node and the consumer key as the service reads
-// and writes them: two nodes under config/admin, both closed to every client
-// token by the deployed rules, so both are reached with the database admin this
-// service's account holds (D6).
+// and writes them: two nodes under config/admin, which the deployed rules close to
+// every client token but this service's own (rules.PublicServiceUID).
 type rtdbMobileDevices struct{ db creds.DB }
 
 // NewMobileDevices is the store a deployment wires into MobilePairDeps (I1).
@@ -605,17 +621,7 @@ func (s *Server) mobileInvitation(ctx context.Context, w http.ResponseWriter, de
 	}
 
 	judge := func(invite mobilesession.Invite, found bool) mobilesession.Code {
-		switch {
-		case !found:
-			return mobilesession.CodeInviteVoid
-		case !accesslib.SameAddress(invite.Email, email):
-			return mobilesession.CodeInviteWrongAccount
-		case invite.UsedBy != "":
-			return mobilesession.CodeInviteUsed
-		case !s.now().Before(invite.ExpiresAt):
-			return mobilesession.CodeInviteExpired
-		}
-		return ""
+		return judgeInvite(invite, found, email, invite.UsedBy, s.now())
 	}
 	invite, found, err := deps.Invites.Find(ctx, deps.Project.ProjectID, nonce)
 	if err != nil {
@@ -650,6 +656,22 @@ func (s *Server) mobileInvitation(ctx context.Context, w http.ResponseWriter, de
 		endpoint: endpoint, claims: claims, email: email, invite: invite, judge: judge,
 		verdict: verdict, consumerKey: consumerKey,
 	}, true
+}
+
+// judgeInvite is every check on an invitation itself, for the account email and the
+// mark of the caller's own kind.
+func judgeInvite(invite mobilesession.Invite, found bool, email, usedBy string, now time.Time) mobilesession.Code {
+	switch {
+	case !found:
+		return mobilesession.CodeInviteVoid
+	case !accesslib.SameAddress(invite.Email, email):
+		return mobilesession.CodeInviteWrongAccount
+	case usedBy != "":
+		return mobilesession.CodeInviteUsed
+	case !now.Before(invite.ExpiresAt):
+		return mobilesession.CodeInviteExpired
+	}
+	return ""
 }
 
 // mobileInviteLookup answers POST /mobile/v1/invite (C1's RouteInvite): what the
@@ -898,8 +920,9 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 // a body is read: a bearer token, a run identity and a job name are how the
 // service's OTHER caller classes present themselves, and a mobile route takes
 // none of them (F31's cross-class rule, which I1's mount pins for the whole route
-// set). The one exception is a person's token on the self-code route, whose caller
-// is a computer (pairing-rules.md). It answers the refusal itself and reports whether the call may go on.
+// set). The exceptions are a person's token on the self-code route, whose caller
+// is a computer (pairing-rules.md), and the person header on the computer's login,
+// where it is gcloud's proof. It answers the refusal itself and reports whether the call may go on.
 //
 // These refusals are the WIRE contract's and not the mobile contract's, and that
 // is the honest split: a run's gateway reads the wire's error types and halts on
@@ -908,8 +931,9 @@ func (s *Server) mobilePair(ctx context.Context, w http.ResponseWriter, r *http.
 // a run to show a phone screen. No audit line is written: nothing was verified,
 // so there is no caller to name.
 func (s *Server) mobileCallShape(w http.ResponseWriter, r *http.Request) bool {
-	person := r.Header.Get("Authorization") != "" || r.Header.Get(HeaderPersonIdentity) != ""
-	if person && r.URL.Path != mobilesession.RouteSelfCode {
+	bearer := r.Header.Get("Authorization") != ""
+	person := r.Header.Get(HeaderPersonIdentity) != "" && r.URL.Path != computersession.RouteLogin
+	if (bearer || person) && r.URL.Path != mobilesession.RouteSelfCode {
 		s.refuse(w, StatusUnverified, ErrorUnverifiedJobIdentity,
 			"this route takes no bearer token: a phone proves an identity project's assertion in the body and holds no service credential, and a job's ID token is a caller of another route")
 		return false

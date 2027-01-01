@@ -769,7 +769,7 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"**And a roster caller who learns a run id before its launcher has asked can ask first and take the record**",
 		"**The caller's token is a bearer (O5):**",
 		"**The issuance record, and who writes past the rules (R3).**",
-		"a database admin, the history account, the coordinator's writer and the public mobile service's account",
+		"a database admin, the history account and the coordinator's writer can read and write the record",
 		"**A roster service account is the one class the scope check does not judge (D3137):**",
 		"**The issuer is a single point of every launch (D3121, R1).**",
 		"**And `rb` is still the launcher's own word (R11):**",

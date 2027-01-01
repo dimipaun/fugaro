@@ -36,7 +36,7 @@
       },
       "policy": {
         "shared": {
-          ".read": "(auth != null && auth.token.fp != null && auth.token.fp == root.child('fugaro/project').val() && auth.token.fx > now)",
+          ".read": "(auth != null && auth.token.fp != null && auth.token.fp == root.child('fugaro/project').val() && auth.token.fx > now) || (auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
           ".write": false
         },
         "launch": {
@@ -95,10 +95,263 @@
       "admin": {
         ".read": false,
         ".write": false,
+        "access": {
+          ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+          ".write": false
+        },
+        "mailbox_key": {
+          ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+          ".write": false
+        },
         "devices": {
           "$uid": {
-            ".read": false,
+            ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+            ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val()) && ($uid.length == 24 && $uid.matches(/^m~[A-Za-z0-9_-]+$/)) && (!newData.exists() || root.child('config/admin/mobile/enabled').val() == true)",
+            ".validate": "newData.hasChildren(['email', 'role'])",
+            "email": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "role": {
+              ".validate": "(newData.val() == 'viewer' || newData.val() == 'operator' || newData.val() == 'admin')"
+            },
+            "public_key": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "at": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "$other": {
+              ".validate": "newData.val() == data.val()"
+            }
+          }
+        },
+        "members": {
+          "$address": {
+            ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+            ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+            ".validate": "newData.hasChildren(['v', 'email', 'provider', 'sub', 'at']) && (data.child('sub').val() == null || data.child('sub').val() == '' || (newData.child('sub').val() == data.child('sub').val() && newData.child('provider').val() == data.child('provider').val()))",
+            "v": {
+              ".validate": "newData.val() == 1"
+            },
+            "email": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "provider": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "sub": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "at": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "invites": {
+          ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+          "$address": {
+            "admin": {
+              ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val()) && data.exists() && newData.exists()",
+              ".validate": "(data.exists() && newData.child('v').val() == data.child('v').val() && newData.child('email').val() == data.child('email').val() && newData.child('nonce_hash').val() == data.child('nonce_hash').val() && newData.child('expires_at').val() == data.child('expires_at').val() && newData.child('issued_by').val() == data.child('issued_by').val() && newData.child('added').val() == data.child('added').val() && (newData.child('used_by').exists() || !data.child('used_by').exists() || !root.child('config/admin/devices').child(data.child('used_by').val()).exists()) && (newData.child('computer_used_by').exists() || !data.child('computer_used_by').exists() || !root.child('config/admin/computers').child(data.child('computer_used_by').val()).exists()))",
+              "v": {
+                ".validate": "newData.isNumber()"
+              },
+              "email": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+              },
+              "nonce_hash": {
+                ".validate": "newData.isString() && newData.val().length == 64 && newData.val().matches(/^[0-9a-f]+$/)"
+              },
+              "expires_at": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+              },
+              "used_by": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 128 && (!data.exists() || newData.val() == data.val()))"
+              },
+              "computer_used_by": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 128 && (!data.exists() || newData.val() == data.val()))"
+              },
+              "issued_by": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+              },
+              "added": {
+                ".validate": "newData.isBoolean()"
+              },
+              "$other": {
+                ".validate": "newData.val() == data.val()"
+              }
+            },
+            "self": {
+              ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val()) && newData.exists()",
+              ".validate": "(data.exists() && newData.child('v').val() == data.child('v').val() && newData.child('email').val() == data.child('email').val() && newData.child('nonce_hash').val() == data.child('nonce_hash').val() && newData.child('expires_at').val() == data.child('expires_at').val() && newData.child('issued_by').val() == data.child('issued_by').val() && newData.child('added').val() == data.child('added').val() && (newData.child('used_by').exists() || !data.child('used_by').exists() || !root.child('config/admin/devices').child(data.child('used_by').val()).exists()) && (newData.child('computer_used_by').exists() || !data.child('computer_used_by').exists() || !root.child('config/admin/computers').child(data.child('computer_used_by').val()).exists())) || (root.child('config/admin/mobile/enabled').val() == true && newData.child('v').val() == 2 && newData.hasChildren(['email', 'nonce_hash', 'expires_at']) && !newData.child('used_by').exists() && !newData.child('computer_used_by').exists())",
+              "v": {
+                ".validate": "newData.isNumber()"
+              },
+              "email": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+              },
+              "nonce_hash": {
+                ".validate": "newData.isString() && newData.val().length == 64 && newData.val().matches(/^[0-9a-f]+$/)"
+              },
+              "expires_at": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+              },
+              "used_by": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 128 && (!data.exists() || newData.val() == data.val()))"
+              },
+              "computer_used_by": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 128 && (!data.exists() || newData.val() == data.val()))"
+              },
+              "$other": {
+                ".validate": "newData.val() == data.val()"
+              }
+            }
+          }
+        },
+        "mobile": {
+          "enabled": {
+            ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
             ".write": false
+          },
+          "deployment": {
+            ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+            ".write": false
+          },
+          "keyset-seq": {
+            ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+            ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val()) && newData.exists()",
+            ".validate": "(newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0) && newData.val() >= (data.exists() ? data.val() : 0)"
+          },
+          "claims": {
+            "$namespace": {
+              "$hash": {
+                ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+                ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val()) && newData.exists()",
+                ".validate": "($namespace == 'jti' || $namespace == 'challenge') && $hash.length == 64 && newData.hasChildren(['expires'])",
+                "expires": {
+                  ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            }
+          },
+          "refresh": {
+            "$uid": {
+              ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+              ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val()) && ($uid.length == 24 && $uid.matches(/^m~[A-Za-z0-9_-]+$/))",
+              ".validate": "newData.hasChildren(['live', 'expires'])",
+              "live": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+              },
+              "prev": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+              },
+              "expires": {
+                ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+              },
+              "spent": {
+                "$hash": {
+                  ".validate": "(newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0)"
+                }
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "restore_closed": {
+            "$address": {
+              ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+              ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val()) && data.exists() && !newData.exists()"
+            }
+          }
+        },
+        "computers": {
+          "$uid": {
+            ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+            ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val()) && ($uid.length == 24 && $uid.matches(/^m~[A-Za-z0-9_-]+$/))",
+            ".validate": "newData.hasChildren(['email', 'sub', 'role', 'public_key', 'at'])",
+            "email": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "sub": {
+              ".validate": "(newData.isString() && newData.val().length <= 21 && newData.val().matches(/^[0-9]+$/))"
+            },
+            "role": {
+              ".validate": "(newData.val() == 'viewer' || newData.val() == 'operator' || newData.val() == 'admin')"
+            },
+            "public_key": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "label": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "at": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "$other": {
+              ".validate": "newData.val() == data.val()"
+            }
+          }
+        },
+        "computer_members": {
+          "$address": {
+            ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+            ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+            ".validate": "newData.hasChildren(['v', 'email', 'provider', 'sub', 'at']) && (data.child('sub').val() == null || data.child('sub').val() == '' || (newData.child('sub').val() == data.child('sub').val() && newData.child('provider').val() == data.child('provider').val()))",
+            "v": {
+              ".validate": "newData.val() == 1"
+            },
+            "email": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "provider": {
+              ".validate": "newData.val() == 'google.com'"
+            },
+            "sub": {
+              ".validate": "(newData.isString() && newData.val().length <= 21 && newData.val().matches(/^[0-9]+$/))"
+            },
+            "at": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "computer_refresh": {
+          "$uid": {
+            ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+            ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val()) && ($uid.length == 24 && $uid.matches(/^m~[A-Za-z0-9_-]+$/))",
+            ".validate": "newData.hasChildren(['live', 'expires'])",
+            "live": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "prev": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "expires": {
+              ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length <= 512)"
+            },
+            "spent": {
+              "$hash": {
+                ".validate": "(newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0)"
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "computer_closed": {
+          "$address": {
+            ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
+            ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val()) && data.exists() && !newData.exists()"
           }
         }
       }

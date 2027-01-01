@@ -347,15 +347,15 @@ variable "voice_service" {
 # The public mobile service's switch (mobile plan task P5; D2782 as amended by
 # F31, O8). The default is off, and `fugaro update` writes true once the
 # installation can carry the service (internal/cli/update_mobile.go), then hands
-# the account to the Firebase root. The value follows the project's phone-access
-# switch (`fugaro settings set mobile.enabled`): an edit here is overwritten.
+# the account to the Firebase root. It is not the phone-access switch, and an edit
+# here is overwritten.
 variable "enable_mobile_service" {
   type     = bool
   default  = false
   nullable = false
 }
 
-# Two records of the same service, all written by `fugaro update` and
+# Three records of the same service, all written by `fugaro update` and
 # described in the module's variables.tf.
 variable "mobile_service_held" {
   type    = list(string)
@@ -373,9 +373,17 @@ variable "mobile_service_config" {
       repo     = string
       workflow = string
     }))
-    implicit_admins = optional(list(string), [])
+    implicit_admins  = optional(list(string), [])
+    firebase_api_key = optional(string)
+    attempt          = optional(number)
   })
   default = null
+}
+
+variable "mobile_database_kept" {
+  type     = bool
+  default  = false
+  nullable = false
 }
 
 variable "credentials_service" {

@@ -56,6 +56,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/intake"
@@ -581,9 +582,9 @@ func secretsIntakeOver(ctx context.Context, serviceURL string, c secretsIntakeCa
 			return nil, userErr("the installation's intake address is not one a call can be made to")
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+token)
-		// A front end replaces Authorization; the person's own token also travels here.
-		req.Header.Set(credsvc.HeaderPersonIdentity, token)
+		if err := googlecred.Authorize(req, token); err != nil {
+			return nil, err
+		}
 		return secretsIntakeClient().Do(req)
 	})
 	if err != nil {

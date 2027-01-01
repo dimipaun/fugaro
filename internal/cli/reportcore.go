@@ -19,10 +19,10 @@ import (
 	"strings"
 
 	"golang.org/x/oauth2"
-	"golang.org/x/oauth2/google"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/firestore"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -68,7 +68,7 @@ func newReportFirestore(ctx context.Context, lc *localcfg.Config) (*firestore.Cl
 		}
 		src = oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "test"})
 	} else {
-		ts, err := google.DefaultTokenSource(ctx, cloudPlatform)
+		ts, err := googlecred.TokenSource(ctx, lc.GCPProject, cloudPlatform)
 		if err != nil {
 			return nil, userErr("no Google credentials to reach the spend history: run gcloud auth application-default login (%v)", err)
 		}

@@ -1494,19 +1494,19 @@ func TestDocsCheck81GrantListNamesTheTemplatesOwnPredicates(t *testing.T) {
 		pred string
 	}{
 		{16, `"TOKEN || USER"`}, {17, `"TOKEN || USER"`},
-		{40, `"TOKEN || USER"`}, {114, `"TOKEN || USER"`},
+		{40, `"TOKEN || USER"`}, {254, `"TOKEN || USER"`},
 		{18, `(TOKEN && auth.token.fs == $slug) || USER`},
 		{41, `(TOKEN && auth.token.fs == $slug) || USER`},
-		{143, `(TOKEN && auth.token.fs == $slug) || USER`},
-		{215, `"RUN || USER"`},
-		{70, `"RUN"`}, {246, `"RUN"`},
-		{360, `"MAILBOX"`}, {425, `"MAILBOX"`},
-		{62, `"PAIRING"`},
+		{283, `(TOKEN && auth.token.fs == $slug) || USER`},
+		{355, `"RUN || USER"`},
+		{210, `"RUN"`}, {386, `"RUN"`},
+		{500, `"MAILBOX"`}, {565, `"MAILBOX"`},
+		{202, `"PAIRING"`},
 		{11, `".read": "USER"`},
 		{23, `".read": "USER"`},
 		{25, `".read": "USER && $uid == auth.uid"`},
-		{243, `".read": "USER"`},
-		{287, `".read": "USER"`},
+		{383, `".read": "USER"`},
+		{427, `".read": "USER"`},
 	} {
 		if want.n < 1 || want.n > len(lines) {
 			t.Fatalf("rules.json.tmpl has %d lines and the paragraph cites line %d", len(lines), want.n)
@@ -1921,7 +1921,7 @@ func TestDocsGeneratorSizeAndMailboxCountAreTheGoldens(t *testing.T) {
 	}{
 		{"## Check 81:", `generator's own \*\*(\d+)\*\* bytes`, "the generated document's size", len(golden)},
 		{"## Check 82:", `\*\*(\d+) is the generator's own size\*\*`, "the generated document's size", len(golden)},
-		{"## Check 82:", "its `mailbox` count \\(\\*\\*(\\d+)\\*\\*", "the mailbox subtree's count", strings.Count(string(golden), "mailbox")},
+		{"## Check 82:", "its `mailbox` count \\(\\*\\*(\\d+)\\*\\*", "the mailbox subtree's count", strings.Count(string(golden), `"mailbox"`)},
 		{"## Check 82:", "its `config/admin/devices` count \\(\\*\\*(\\d+)\\*\\*", "D166's device conjunct, one per expansion of the `USER` predicate", strings.Count(string(golden), "config/admin/devices")},
 		{"## Check 82:", "its `pairing` count \\(\\*\\*(\\d+)\\*\\*", "D165's pairing subtree", strings.Count(string(golden), `"pairing"`)},
 	} {

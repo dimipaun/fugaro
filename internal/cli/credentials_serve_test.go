@@ -668,6 +668,10 @@ func TestCredentialsServeReadsTheIdentityEnv(t *testing.T) {
 	if !slices.Equal(cfg.Identity.ImplicitAdmins, []string{admin}) {
 		t.Errorf("the configuration's implicit admins are %q, want %q: %s is what the machine's own configuration names", cfg.Identity.ImplicitAdmins, []string{admin}, envImplicitAdmins)
 	}
+	// A signed-in computer is judged by the live roster, on the call.
+	if _, err := cfg.Auth.(*credsvc.Authenticator).VerifyComputer(context.Background(), "x"); err == nil || !strings.Contains(err.Error(), "is not a JWT") {
+		t.Errorf("the service does not read a signed-in computer's token: %v", err)
+	}
 	if _, err := credsvc.NewServer(cfg); err != nil {
 		t.Fatalf("NewServer with the identity half configured: %v (an installation whose module renders the three must be a service that starts)", err)
 	}
