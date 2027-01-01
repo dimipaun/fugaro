@@ -14,6 +14,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -127,6 +128,13 @@ func TestDoctorNamesMissingPermissions(t *testing.T) {
 	if !maps.Equal(lines, want) {
 		t.Errorf("%q", lines)
 	}
+	long := "acme/" + strings.Repeat("r", 100)
+	lc.Repos = map[string]localcfg.Repo{long: {Provider: gitprov.KindGitHub, GitHubAppID: "12345"}}
+	for _, c := range doctorGitHubApps(t.Context(), lc) {
+		if c.ID == "github-app-landing:"+long && (len(c.Problem) > 140 || !strings.Contains(c.Problem, " on acme/r")) {
+			t.Errorf("%d characters: %s", len(c.Problem), c.Problem)
+		}
+	}
 	g.status = http.StatusServiceUnavailable
 	for _, c := range doctorGitHubApps(t.Context(), lc) {
 		if c.OK || !c.unread || strings.Contains(c.Problem, "lacks") {
@@ -152,7 +160,7 @@ func TestUpdateNamesMissingLandingPermissions(t *testing.T) {
 		"missing":      {in: &creds.PersonCheckInstallation{Installed: true, Optional: append([]string{"Actions: Read"}, gaps...)}, want: "GitHub App 12345 on acme: to land, add read of Administration, Checks, Commit statuses and accept it\n", asked: 1},
 		"one missing":  {in: &creds.PersonCheckInstallation{Installed: true, Optional: gaps[1:2]}, want: "GitHub App 12345 on acme: to land, add read of Checks and accept it\n", asked: 1},
 		"all granted":  {in: &creds.PersonCheckInstallation{Installed: true}, asked: 1},
-		"unread":       {status: http.StatusServiceUnavailable, want: "was not checked", asked: 2},
+		"unread":       {status: http.StatusServiceUnavailable, want: "landing not confirmed, run `", asked: 2},
 		"another door": {in: &creds.PersonCheckInstallation{Installed: true, Optional: gaps}, door: "setup"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -169,11 +177,45 @@ func TestUpdateNamesMissingLandingPermissions(t *testing.T) {
 					}}}
 			e.nameLandingPermissions(t.Context())
 			got := out.String()
-			if len(g.asked) != tc.asked || (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) || strings.Count(got, "\n") > 1 || len(got) > 160 {
+			if len(g.asked) != tc.asked || (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) || strings.Count(got, "\n") > 1 || len(got) > 141 {
 				t.Errorf("asked %d times, said %q", len(g.asked), got)
 			}
 			if tc.status != 0 && strings.Contains(got, "to land") {
 				t.Errorf("an unread answer names a permission: %q", got)
+			}
+		})
+	}
+}
+
+// The owner sees a gap on the update's screen, as a To do; an unread answer is
+// the log's alone. Both run through the step that draws the tick.
+func TestUpdateShowsMissingLandingPermissions(t *testing.T) {
+	const gap = "GitHub App 12345 on acme: to land, add read of Checks and accept it"
+	for name, tc := range map[string]struct {
+		status  int
+		onPaper string
+		shown   bool
+	}{
+		"missing": {status: http.StatusOK, onPaper: gap, shown: true},
+		"unread":  {status: http.StatusServiceUnavailable, onPaper: "landing not confirmed, run `" + selfCommand() + " doctor --check-github-app`: the GitHub App's installation on acme/app was not checked: the credentials service is stopped"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newAppCheckerRig(t, &creds.PersonCheckInstallation{Installed: true, Optional: []string{"Checks: Read"}})
+			g.status = tc.status
+			clearAgentEnv(t)
+			e, out, sink := owingEngine(t)
+			e.lc = &localcfg.Config{Name: "aurora", GCPProject: initProject, CredentialsService: &localcfg.CredentialsService{URL: "https://creds.example.com"},
+				Repos: map[string]localcfg.Repo{"acme/app": {Provider: gitprov.KindGitHub, GitHubAppID: "12345"}}}
+			e.tailStep(landingPermissionsStep, func() { e.nameLandingPermissions(t.Context()) })
+			e.endScreen(nil)
+			if !strings.Contains(sink.String(), tc.onPaper) {
+				t.Errorf("the log:\n%s", sink)
+			}
+			if strings.Contains(out.String(), tc.onPaper) != tc.shown {
+				t.Errorf("the screen:\n%s", out)
+			}
+			if len(e.tailResults) != 1 || e.tailResults[0].State != initflow.Done || e.tailResults[0].Warned {
+				t.Errorf("tail results = %+v, want one unchanged step", e.tailResults)
 			}
 		})
 	}

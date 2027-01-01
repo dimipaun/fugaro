@@ -41,31 +41,45 @@ func (e *initEngine) nameLandingPermissions(ctx context.Context) {
 			repos[in] = append(repos[in], name)
 		}
 	}
-	var lines []string
+	var gaps, unread []string
 	for in, names := range repos {
 		slices.Sort(names)
-		line := ""
+		gap, problem := "", ""
 		for _, name := range names {
 			c := checkGitHubApp(ctx, e.lc, name, in.app)
 			if len(c.LandingGaps) > 0 {
-				line = landingPermissionsLine(in.app, in.owner, c.LandingGaps)
+				gap = landingPermissionsLine(in.app, in.owner, c.LandingGaps)
 				break
 			}
 			if c.Verdict == appFine {
-				line = ""
+				problem = ""
 				break
 			}
-			if line == "" {
-				line = cappedLine(c.Problem)
+			if problem == "" {
+				problem = c.Problem
 			}
 		}
-		if line != "" {
-			lines = append(lines, line)
+		if gap != "" {
+			gaps = append(gaps, gap)
+		} else if problem != "" {
+			// The command comes first, so a cut takes the reason and not the fix.
+			unread = append(unread, fmt.Sprintf("GitHub App %s on %s: landing not confirmed, run `%s doctor %s`: %s",
+				in.app, pluginwire.Printable(in.owner), selfCommand(), checkGitHubAppFlag, problem))
 		}
 	}
-	slices.Sort(lines)
-	for _, line := range lines {
-		r.noteShown(line)
+	slices.Sort(gaps)
+	slices.Sort(unread)
+	if !e.drawsSummary() {
+		for _, line := range append(gaps, unread...) {
+			fmt.Fprintln(r.screen(), cappedLine(line))
+		}
+		return
+	}
+	for _, line := range gaps {
+		r.owe(line)
+	}
+	for _, line := range append(gaps, unread...) {
+		fmt.Fprintln(r.stageDetail(), line)
 	}
 }
 
