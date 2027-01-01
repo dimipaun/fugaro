@@ -223,7 +223,27 @@ func TestLandGateRetargetedBaseGoesToAPerson(t *testing.T) {
 func TestLandGateMigratedIntentGoesToAPerson(t *testing.T) {
 	f := landFacts()
 	f.State.Intents[0].Base, f.State.Intents[0].Kind = "", ""
-	wantGate(t, "no stored base", f, person, "recorded the base")
+	wantGate(t, "no stored base", f, person, "no record of the base")
+}
+
+// A follow-up's own base is from a record that the run before it can write, so
+// the base is the one of the run that opened the pull request.
+func TestLandGateFollowUpsDoNotNameTheBase(t *testing.T) {
+	facts := func(opener, first string) orchestrator.LandFacts {
+		f := landFacts()
+		f.State.Intents = []orchestrator.Intent{
+			{ID: "wi-1:1", RunID: "20260101-120000-ffff", Outcome: orchestrator.OutcomeSucceeded, Kind: orchestrator.IntentRun, Base: opener},
+			{ID: "wi-1:2", RunID: "20260101-130000-eeee", Outcome: orchestrator.OutcomeSucceeded, Kind: orchestrator.IntentRun, Base: first, PR: 7},
+			{ID: "wi-1:3", RunID: gateRun, Outcome: orchestrator.OutcomeSucceeded, Kind: orchestrator.IntentRun, Base: "main", PR: 7},
+		}
+		return f
+	}
+	wantGate(t, "the opener's base", facts("main", "release"), land, "")
+	wantGate(t, "a forged follow-up, retargeted to match", facts("release", "main"), person, "not release")
+	wantGate(t, "an opener with no base, and a forged follow-up", facts("", "main"), person, "no record of the base")
+	f := facts("main", "main")
+	f.State.Intents = f.State.Intents[1:]
+	wantGate(t, "no opener on record", f, person, "no record of the base")
 }
 
 func TestLandGateStrangersPRGoesToAPerson(t *testing.T) {
@@ -237,9 +257,10 @@ func TestLandGateStrangersPRGoesToAPerson(t *testing.T) {
 		{"a branch of no run", func(f *F) { f.Read.PR.SourceBranch = "feature" }, person, "branch"},
 		{"another run's branch", func(f *F) { f.Read.PR.SourceBranch = "fugaro/20270101-120000-ffff" }, person, "branch"},
 		{"another pull request than the intent's", func(f *F) { f.State.Intents[0].PR = 8 }, person, "branch"},
+		// The branch is right, but the base is only the follow-up's own word.
 		{"an earlier run's branch, which the intent follows", func(f *F) {
 			f.State.Intents[0].PR, f.Read.PR.SourceBranch = 7, "fugaro/20260101-120000-ffff"
-		}, land, ""},
+		}, person, "no record of the base"},
 		{"a run nobody launched", func(f *F) { f.RunID = "20270101-120000-ffff" }, person, "did not start"},
 		{"another item's run", func(f *F) { f.State.Intents[0].ID = "wi-2:1" }, person, "did not start"},
 		{"a review run", func(f *F) { f.RunID = gateReview }, person, "did not start"},

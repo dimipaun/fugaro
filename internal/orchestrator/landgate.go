@@ -286,7 +286,7 @@ func notTheItems(f LandFacts, item WorkItem, it Intent) string {
 		!named || it.PR != pr.Number && !slices.Contains(runIDsOf(f.State, item), made):
 		return "The pull request is not from this item's branch: check it and merge it by hand."
 	case it.Base == "":
-		return "Its run is from before Fugaro recorded the base branch: check the base and merge it by hand."
+		return "Fugaro has no record of the base branch it was opened on: check the base and merge it by hand."
 	case it.Base != pr.Base:
 		return "It now targets " + clip(pr.Base) + ", not " + clip(it.Base) + ": move it back, or merge it by hand."
 	}

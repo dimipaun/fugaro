@@ -233,14 +233,18 @@ func landMergeError(err error) error {
 		return err
 	}
 	says := map[string]string{
-		creds.MergeReasonNotGranted: "the GitHub App lacks a permission, probably Administration: Read-only; `fugaro doctor` names it",
-		creds.MergeReasonMayBypass:  "the GitHub App may bypass the base branch's rules: take it off their bypass lists",
-		bitbucket.MergeNotPermitted: "the Bitbucket token may not merge: give it write access to pull requests",
-		bitbucket.MergeHostRefused:  "Bitbucket refused: look at the merge checks on the pull request",
-		bitbucket.MergeDraftRefused: "Bitbucket would not change the draft: change it by hand",
-		bitbucket.MergeQueued:       "the base branch has a merge queue: merge it there",
-		bitbucket.MergeOtherAuthor:  "no account known as Fugaro's own opened it: merge it by hand",
-		bitbucket.MergeDraft:        "it is a draft: mark it ready",
+		creds.MergeReasonNotGranted:     "the GitHub App lacks a permission, probably Administration: Read-only: run `fugaro doctor`",
+		creds.MergeReasonMayBypass:      "the GitHub App may bypass the base branch's rules: take it off their bypass lists",
+		creds.MergeReasonBypassUnknown:  "GitHub does not say if its App may bypass the base's rules: merge it by hand",
+		creds.MergeReasonRulesForbidden: "GitHub hides the base's rules, as for a free plan's private repository: merge it by hand",
+		"no-app-key":                    "the service has no GitHub App key: run `fugaro creds set github-app-key < KEY-FILE`",
+		"bad-app-key":                   "the stored GitHub App key is bad: run `fugaro creds set github-app-key < KEY-FILE`",
+		bitbucket.MergeNotPermitted:     "the Bitbucket token may not merge: give it write access to pull requests",
+		bitbucket.MergeHostRefused:      "Bitbucket refused: look at the merge checks on the pull request",
+		bitbucket.MergeDraftRefused:     "Bitbucket would not change the draft: change it by hand",
+		bitbucket.MergeQueued:           "the base branch has a merge queue: merge it there",
+		bitbucket.MergeOtherAuthor:      "no account known as Fugaro's own opened it: merge it by hand",
+		bitbucket.MergeDraft:            "it is a draft: mark it ready",
 	}[a.Reason]
 	if says == "" {
 		return err
