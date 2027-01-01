@@ -97,7 +97,12 @@ func TestEscalationSettingsRetiredByUpdate(t *testing.T) {
 				t.Setenv("CLAUDECODE", "1")
 			}
 
-			said := p.update(t)
+			// executeStdin adds the log: what the owner sees is the screen alone.
+			out, errOut, err := executeScreen(t, "", "update")
+			if err != nil {
+				t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
+			}
+			said := out + errOut
 			var lines []string
 			for _, l := range strings.Split(said, "\n") {
 				if strings.Contains(l, "escalation") {

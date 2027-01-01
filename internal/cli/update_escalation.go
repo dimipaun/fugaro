@@ -59,9 +59,9 @@ func (e *initEngine) removeLocalEscalation() {
 		return
 	}
 	e.reloadOld()
-	fmt.Fprintf(r.w, escalationLine+"\n", filepath.Base(backup))
+	fmt.Fprintf(r.screen(), escalationLine+"\n", filepath.Base(backup))
 	for _, line := range endedEscalationLimits(projectKeyNodes(old)[localcfg.RetiredEscalationKey]) {
-		fmt.Fprintln(r.w, line)
+		fmt.Fprintln(r.screen(), line)
 	}
 }
 
