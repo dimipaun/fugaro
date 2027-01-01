@@ -115,7 +115,7 @@ func (s *updateUnitStage) Apply(ctx context.Context, _ initflow.Env) (initflow.O
 		return initflow.Outcome{}, userErr("%v", err)
 	}
 	// The load runs before the opt-in is written, always: the config must not
-	// name a daemon the manager never loaded. A changed file is loaded here as
+	// name a daemon the manager failed to load. A changed file is loaded here as
 	// before; a file already this release's is loaded too when the manager does
 	// not run the unit — a previous run wrote the file and the load failed, or
 	// a unit booted out by hand — so the re-run the last failure's line sends the
@@ -131,7 +131,18 @@ func (s *updateUnitStage) Apply(ctx context.Context, _ initflow.Env) (initflow.O
 		load = status.NeedsLoad()
 	}
 	fmt.Fprintf(s.e.r.w, "%s\n", st.Detail)
+	// A login with no manager, such as ssh to a Mac, loads nothing: the next login
+	// that has one reads the file, so this is no failure of the update.
+	absent := ""
 	if load {
+		absent = m.Absent(ctx)
+	}
+	if absent != "" {
+		if err := writeUnit(u); err != nil {
+			return initflow.Outcome{}, err
+		}
+		s.e.r.warn("the login unit was written but not loaded: " + absent + "; it loads at your next login")
+	} else if load {
 		// The unit's file only. No name: `fugaro update` writes the project's own
 		// orchestrator's unit and never touches a named one's (D3206).
 		if err := installUnit(ctx, m, u, ""); err != nil {
@@ -152,7 +163,9 @@ func (s *updateUnitStage) Apply(ctx context.Context, _ initflow.Env) (initflow.O
 	}
 	fmt.Fprintf(s.e.r.w, "  no confirmation of its own: %s stays a file of your own under your home\n", planned)
 	detail := unitStepAppliedDetail(u, action, opted)
-	if load && action == "" {
+	if absent != "" {
+		detail = action + " " + safetext.Field(u.Path) + optInWords(opted)
+	} else if load && action == "" {
 		detail = "loaded " + safetext.Field(u.Path) + " with " + u.Platform + optInWords(opted)
 	}
 	return initflow.Outcome{Changed: load || opted, Detail: detail}, nil

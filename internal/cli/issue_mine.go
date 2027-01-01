@@ -68,6 +68,11 @@ var mineProject = func(ctx context.Context) (*localcfg.Config, error) {
 	}
 	_, lc, err := selectNamed(cloudOptions{}, co, false, "")
 	if err != nil {
+		// No issue command has --project.
+		if sel := (*localcfg.SelectError)(nil); errors.As(err, &sel) {
+			sel.Msg = strings.Replace(sel.Msg, localcfg.ProjectFlagHint, "", 1)
+			return nil, userErr("%w", sel)
+		}
 		return nil, err
 	}
 	if lc == nil {

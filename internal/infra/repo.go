@@ -199,14 +199,14 @@ func eachInstallationState(ctx context.Context, c *Clients, stateBucket string, 
 	return nil
 }
 
-// StateExists reports whether the state bucket holds any object under the
-// root's state prefix (StatePrefixInstallation, StatePrefixFirebase).
-// Read-only.
+// StateExists reports whether the state bucket holds a state object under the
+// root's state prefix (StatePrefixInstallation, StatePrefixFirebase); a lock an
+// apply left behind is not one (isState). Read-only.
 func StateExists(ctx context.Context, c *Clients, stateBucket, statePrefix string) (bool, error) {
 	found := false
 	prefix := statePrefix + "/"
 	err := c.Storage.Objects.List(stateBucket).Prefix(prefix).Pages(ctx, func(o *storage.Objects) error {
-		if len(o.Items) > 0 {
+		if slices.ContainsFunc(o.Items, func(it *storage.Object) bool { return isState(it.Name) }) {
 			found = true
 			return errFound
 		}

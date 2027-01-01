@@ -189,6 +189,15 @@ func writeUnit(u service.Unit) error {
 	return nil
 }
 
+// unitMaskedDetail is the one line for a unit its person masked, "" for any other.
+// Masking links the file to the null device, where a write would be lost.
+func unitMaskedDetail(u service.Unit) string {
+	if to, err := os.Readlink(u.Path); err != nil || to != os.DevNull {
+		return ""
+	}
+	return "warning: the login unit is masked and was left alone: run `systemctl --user unmask " + u.Name + "`, then `" + selfCommand() + " update`"
+}
+
 // installUnit is the one installer `fugaro orchestrator install` and the two
 // converge steps share: it writes the unit's file and reloads the login service
 // so the manager reads it. It confirms nothing and prints nothing — the

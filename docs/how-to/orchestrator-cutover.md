@@ -20,6 +20,10 @@ window of days. A run in flight when the update runs keeps its records, its
 ledger and its counters, and the daemon adopts it: an adopted run is folded and
 counted like any other (D2702).
 
+It also starts a unit you stopped or disabled. On Linux it leaves a masked one
+alone and says so. With no desktop login on a Mac, or no systemd user session,
+a re-rendered unit loads at your next login.
+
 A teammate needs no local config: `fugaro project join <gcp-project>` installs
 the unit for an operator or an admin, and the daemon serves every joined project
 with no `orchestrator_daemon` key. A local config of the same project wins, key

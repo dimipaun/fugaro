@@ -822,6 +822,48 @@ func TestLeaveAfterALogin(t *testing.T) {
 	}
 }
 
+// A leave that stopped once the config was gone is finished by the next one, and
+// another project's records stay.
+func TestLeaveAgainClearsWhatAStoppedLeaveLeft(t *testing.T) {
+	w := newLoginWorld(t)
+	if _, _, err := execute(t, "login", loginLink(t, loginEndpointURL)); err != nil {
+		t.Fatal(err)
+	}
+	writeProject(t, "borealis", "proj-5678")
+	if err := localcfg.NoteLoginWritten(os.Getenv, "proj-5678"); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.RemoveAll(w.configPath()), os.RemoveAll(localcfg.LocalHalfPath(w.configPath()))); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := execute(t, "project", "leave", "belong"); err != nil || out != "belong is not joined here\n" {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for gcp, want := range map[string]bool{"fugaro-belong": false, "proj-5678": true} {
+		if on, err := localcfg.LoginWritten(os.Getenv, gcp); err != nil || on != want {
+			t.Errorf("%s recorded: %v, %v, want %v", gcp, on, err, want)
+		}
+	}
+	if on, err := localcfg.LinkWritten(os.Getenv, "fugaro-belong"); err != nil || on {
+		t.Errorf("the link's record stays: %v, %v", on, err)
+	}
+}
+
+func TestLeaveWithAnUnreadableKeychain(t *testing.T) {
+	w := newLoginWorld(t)
+	if _, _, err := execute(t, "login", loginLink(t, loginEndpointURL)); err != nil {
+		t.Fatal(err)
+	}
+	w.store.Backend = keychain.ErrBackend
+	out, errOut, err := execute(t, "project", "leave", "belong")
+	if err != nil || !strings.HasPrefix(out, "left belong") || !strings.Contains(errOut, "belong's sign-in could not be cleared from the keychain: ") {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if _, err := os.Stat(w.configPath()); !os.IsNotExist(err) {
+		t.Errorf("the config stays: %v", err)
+	}
+}
+
 func TestLogoutEndsBothSides(t *testing.T) {
 	w := newLoginWorld(t)
 	if _, _, err := execute(t, "login", loginLink(t, loginEndpointURL)); err != nil {

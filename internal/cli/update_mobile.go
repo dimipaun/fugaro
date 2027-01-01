@@ -184,7 +184,7 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 	}
 	// The state already holds this image, so a plan could be empty. What cannot be
 	// read moves nothing, and is said below.
-	if earlier, _ := e.mobileServes(ctx, after); earlier && infra.MobileConfigImage(config) == infra.MobileConfigImage(planned) {
+	if earlier, _ := e.mobileStarted(ctx, after); earlier && infra.MobileConfigImage(config) == infra.MobileConfigImage(planned) {
 		if after, err = infra.NextMobileAttempt(after); err != nil {
 			leftOff(err.Error())
 			return
@@ -214,7 +214,7 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		r.warn(oneLineCLI("the mobile service runs, but that was not recorded: " + err.Error()))
 		return
 	}
-	if _, err := e.mobileServes(ctx, after); err != nil {
+	if _, err := e.mobileStarted(ctx, after); err != nil {
 		r.warn(oneLineCLI("fugaro login may not work yet: " + err.Error()))
 		return
 	}
@@ -275,6 +275,23 @@ func (e *initEngine) dropMobileDatabaseRole(ctx context.Context, db *rtdb.Client
 		return
 	}
 	fmt.Fprintln(r.w, "took the database role away from the mobile service")
+}
+
+// mobileStarted is mobileServes, and an error too where the newest revision never
+// started: one that changed only settings has the image that still serves.
+func (e *initEngine) mobileStarted(ctx context.Context, vars []byte) (earlier bool, err error) {
+	if earlier, err = e.mobileServes(ctx, vars); err != nil {
+		return earlier, err
+	}
+	_, s, _, _, why := servingService(ctx, e.lc, tf.MobileServiceName)
+	if why != "" {
+		return false, errors.New(why)
+	}
+	// Reconciling is a roll-out still under way, which may yet start.
+	if s != nil && !s.Reconciling && s.LatestCreatedRevision != "" && s.LatestCreatedRevision != s.LatestReadyRevision {
+		return true, errors.New("the public service still runs its earlier settings, the new ones did not start")
+	}
+	return false, nil
 }
 
 // mobileReached is an error unless every revision that serves the public service has
@@ -373,11 +390,12 @@ func (e *initEngine) grantMobileSigner(ctx context.Context, outs infra.Installat
 }
 
 // publicRefused reports Google's refusal of an allUsers binding by a policy of the
-// organisation (constraints/iam.allowedPolicyMemberDomains and its successors), which
-// terraform may wrap over several lines.
+// organisation (constraints/iam.allowedPolicyMemberDomains, and
+// iam.managed.allowedPolicyMembers after it), which terraform may wrap over several
+// lines. Another constraint's refusal is not one.
 func publicRefused(err error) bool {
 	c := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(err.Error(), "│", " ")), " "))
-	return strings.Contains(c, "permitted customer") || strings.Contains(c, "organization policy") || strings.Contains(c, "org policy")
+	return strings.Contains(c, "permitted customer") || strings.Contains(c, "allowedpolicymember")
 }
 
 // signInWorks reports whether `fugaro login` can sign a person in now: anyone may call

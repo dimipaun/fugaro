@@ -11,11 +11,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/personsession"
 )
 
-// newProjectLeaveCmd is `fugaro project leave`: the undo of join, on this
-// machine only, so it needs no sign-in.
+// newProjectLeaveCmd is `fugaro project leave`: the undo of a join or a sign-in, on
+// this machine only. It ends the session it finds and never asks for one.
 func newProjectLeaveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "leave NAME",
@@ -56,6 +57,10 @@ func newProjectLeaveCmd() *cobra.Command {
 			if signedIn != "" {
 				gcp, ok = signedIn, true
 			}
+			// A leave that stopped after the config went left the sign-in's records.
+			if err := localcfg.ForgetGoneLogins(os.Getenv); err != nil {
+				return userErr("%w", err)
+			}
 			if !ok {
 				fmt.Fprintf(out, "%s is not joined here\n", name)
 				return nil
@@ -95,12 +100,17 @@ func loginConfigOf(name string) string {
 	return lc.GCPProject
 }
 
-// leaveSession signs this computer out of gcp, if it ever signed in.
+// leaveSession signs this computer out of gcp, if it ever signed in. A keychain that
+// cannot be used stops no leave.
 func leaveSession(ctx context.Context, cmd *cobra.Command, name, gcp string) error {
 	if !signedInHere(gcp) {
 		return nil
 	}
 	had, told, err := personsession.Logout(ctx, gcp)
+	if errors.Is(err, keychain.ErrBackend) {
+		fmt.Fprintf(cmd.ErrOrStderr(), "%s's sign-in could not be cleared from the keychain: %s\n", name, oneLine(err.Error()))
+		return nil
+	}
 	if err != nil {
 		return remote(fmt.Errorf("signing out of %s: %w", name, err))
 	}
