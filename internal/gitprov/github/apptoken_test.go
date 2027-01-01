@@ -732,7 +732,7 @@ func TestContextTokenOnePerInstallation(t *testing.T) {
 }
 
 func TestOrchestratorReadTokenPermissionsAreReadOnly(t *testing.T) {
-	want := map[string]string{"pull_requests": "read", "metadata": "read", "checks": "read", "statuses": "read"}
+	want := map[string]string{"pull_requests": "read", "metadata": "read", "checks": "read", "statuses": "read", "contents": "read"}
 	got := OrchestratorReadTokenPermissions()
 	if !maps.Equal(got, want) {
 		t.Fatalf("OrchestratorReadTokenPermissions() = %v, want %v", got, want)

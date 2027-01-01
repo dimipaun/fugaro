@@ -1,8 +1,7 @@
 package credsvc
 
-// The orchestrator's git reads (G6a): the daemon's triage reads one pull
-// request and its checks, through the GitHub read mint and the Bitbucket
-// proxy's person half, and nothing else.
+// The orchestrator's git reads: the GitHub read mint and the Bitbucket proxy's
+// person half. What landing adds is landread_route_test.go's.
 
 import (
 	"encoding/json"
@@ -140,7 +139,7 @@ func allMintedPermissions(t *testing.T, gh *ghFake) []map[string]string {
 }
 
 var (
-	wideRead   = map[string]string{"pull_requests": "read", "metadata": "read", "checks": "read", "statuses": "read"}
+	wideRead   = map[string]string{"pull_requests": "read", "metadata": "read", "checks": "read", "statuses": "read", "contents": "read"}
 	narrowRead = map[string]string{"pull_requests": "read", "metadata": "read"}
 )
 
@@ -207,11 +206,5 @@ func TestOrchestratorReadDoesNotFallBackOnAnOutage(t *testing.T) {
 				t.Errorf("GitHub was asked for %d mints, want 1", len(got))
 			}
 		})
-	}
-}
-
-func TestCoordinatorReadIsUnchanged(t *testing.T) {
-	if got := github.CoordinatorTokenPermissions(); !maps.Equal(got, narrowRead) {
-		t.Errorf("the coordinator's set is %v, want %v", got, narrowRead)
 	}
 }

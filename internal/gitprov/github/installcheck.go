@@ -42,23 +42,23 @@ func RequiredPermissions() map[string]string {
 	return need
 }
 
-// ladderPermissions are what the escalation ladder's reads ask for: CI results,
-// and the rulesets the merge gate reads.
-var ladderPermissions = map[string]string{"checks": "read", "statuses": "read", "administration": "read"}
+// landingPermissions are what landing, and the escalation ladder, ask for beside
+// the required ones: CI results, and the rulesets the merge mint reads.
+var landingPermissions = map[string]string{"checks": "read", "statuses": "read", "administration": "read"}
 
 // optionalPermissions are what a feature that is off by default asks for (the
-// Actions token, D5001, and the ladder): an installation without one is not
+// Actions token, D5001, and landing): an installation without one is not
 // failing, and one that holds it holds nothing extra.
 var optionalPermissions = func() map[string]string {
 	all := maps.Clone(actionsTokenPermissions)
-	maps.Copy(all, ladderPermissions)
+	maps.Copy(all, landingPermissions)
 	return all
 }()
 
-// IsLadderPermission reports whether display (PermissionGap.Display's spelling,
-// which is what the credentials service sends) is one the ladder needs.
-func IsLadderPermission(display string) bool {
-	for name, level := range ladderPermissions {
+// IsLandingPermission reports whether display (PermissionGap.Display's spelling,
+// which is what the credentials service sends) is one landing needs.
+func IsLandingPermission(display string) bool {
+	for name, level := range landingPermissions {
 		if (PermissionGap{Name: name, Want: level}).Display() == display {
 			return true
 		}
@@ -210,6 +210,11 @@ func CheckInstallation(ctx context.Context, o Options) (InstallationReport, erro
 	}
 	if inst.ID == 0 {
 		return InstallationReport{}, fmt.Errorf("github returned no installation id for %s/%s", o.Owner, o.Repo)
+	}
+	// Every installation holds metadata, so none at all is an answer nobody can
+	// read and never an App that lacks them all.
+	if len(inst.Permissions) == 0 {
+		return InstallationReport{}, fmt.Errorf("github reported no permissions for the installation on %s/%s", o.Owner, o.Repo)
 	}
 	rep := InstallationReport{InstallationID: inst.ID}
 	need := RequiredPermissions()

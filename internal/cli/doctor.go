@@ -1134,8 +1134,8 @@ func doctorGitHubApps(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		if c.Optional != "" {
 			out = append(out, doctorCheck{ID: "github-app-optional:" + repo, Severity: "info", Problem: c.Optional, Fix: c.OptionalFix})
 		}
-		if c.Ladder != "" {
-			out = append(out, doctorCheck{ID: "github-app-ladder:" + repo, Severity: "info", Problem: c.Ladder, Fix: c.LadderFix})
+		if c.Landing != "" {
+			out = append(out, doctorCheck{ID: "github-app-landing:" + repo, Severity: "info", Problem: c.Landing, Fix: c.LandingFix})
 		}
 		for i, w := range c.Warnings {
 			out = append(out, doctorCheck{ID: fmt.Sprintf("github-app-permissions-%d:%s", i+1, repo), OK: false, Severity: "warning", Problem: w,
