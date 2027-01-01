@@ -92,6 +92,10 @@ prints them. With no reference it visits every `pending` issue and skips the
 ones already filed or set aside. Without `--ask` it files nothing and uploads
 nothing: a plain run is a preview.
 
+The post hides the selected project's names, so on a machine that knows projects
+a run that selects none is refused, the preview too. Select one with
+`export FUGARO_PROJECT=<name>`, outside another project's checkout.
+
 `--ask` uploads this machine's own pending issues first, exactly as `issue sync`
 does, shows the preview, and files exactly those bytes after a yes at your own
 terminal. It is the only thing that files: a pipe and a coding agent's session

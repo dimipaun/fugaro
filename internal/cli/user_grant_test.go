@@ -141,7 +141,7 @@ func TestGrantPointsToTheInstructions(t *testing.T) {
 		for _, words := range []string{"", " --project " + initProjectName} {
 			t.Run(role+words, func(t *testing.T) {
 				want := "new@example.com is now " + phrase + " of " + initProjectName + ".\nNext:\n  fugaro update" + words +
-					"\n  fugaro user onboarding-instructions new@example.com" + words + "\n"
+					"\n  fugaro user onboarding-instructions new@example.com" + words + "\n" + onboardWho
 				if out := grant(t, role, "project", strings.Fields(words)...); out != want {
 					t.Errorf("got:\n%swant:\n%s", out, want)
 				}
@@ -1014,7 +1014,7 @@ func TestGrantRefusesASelectionWithNoFile(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a grant written from a machine with no config of its own created the installation's node:\n%s", all)
 	}
-	for _, w := range []string{"fugaro setup", "shared config", userListSource} {
+	for _, w := range []string{"fugaro update --project " + initProjectName, "shared config", "no local config on this machine"} {
 		if !strings.Contains(all, w) {
 			t.Errorf("the refusal does not say %q:\n%s", w, all)
 		}

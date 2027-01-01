@@ -76,6 +76,13 @@ func userOnboarding(cmd *cobra.Command, o cloudOptions, arg string) error {
 		return err
 	}
 	same := selectionArg(cmd, o)
+	group := ""
+	if !held && policyNodeUnreachable(lc) {
+		group = listedGroup(lc)
+		if group != "" {
+			held, role = true, accesslib.RoleOperator
+		}
+	}
 	if !held && policyNodeUnreachable(lc) {
 		// With no roster, `user grant` refuses.
 		return userErr("%s has no role in %s: run fugaro user add %s --role operator%s", address, lc.Name, shellword.Quote(member), same)
@@ -103,6 +110,8 @@ func userOnboarding(cmd *cobra.Command, o cloudOptions, arg string) error {
 		fmt.Fprintf(notes, "these are the gcloud steps: whether fugaro login works could not be read: %s\n", oneLineCLI(signInErr.Error()))
 	}
 	switch {
+	case group != "":
+		fmt.Fprintf(notes, "%s is on neither list: the steps work only for a member of %s\n", address, safetext.Field(group))
 	case unread != nil:
 		fmt.Fprintf(notes, "could not check whether %s has access yet: run fugaro update%s first if you just granted the role\n", address, same)
 	case !ready:
@@ -110,7 +119,7 @@ func userOnboarding(cmd *cobra.Command, o cloudOptions, arg string) error {
 	}
 	token := tokenStep(ctx, notes, lc)
 	fmt.Fprintf(notes, "Send these instructions to %s:\n\n", address)
-	_, err = fmt.Fprint(cmd.OutOrStdout(), OnboardingText(address, lc.Name, lc.GCPProject, token))
+	_, err = fmt.Fprint(cmd.OutOrStdout(), OnboardingText(address, lc.Name, lc.GCPProject, token, !policyNodeUnreachable(lc)))
 	return err
 }
 
@@ -162,6 +171,7 @@ func printOnboardingNext(w io.Writer, member, role, project, words string) {
 	fmt.Fprintf(w, "%s is now %s of %s.\nNext:\n  %s update%s\n  %s user onboarding-instructions %s%s\n",
 		safetext.Field(address), userRole(role).phrase(), safetext.Field(project),
 		selfCommand(), words, selfCommand(), shellword.Quote(address), words)
+	fmt.Fprintln(w, "Only a project owner, or an admin an earlier update gave access, can run the update.")
 }
 
 // printSignInNext follows a role whose person signs in with `fugaro login`, which
@@ -193,14 +203,19 @@ func SignInText(address, project, link string, expires time.Time, token bool) st
 }
 
 // OnboardingText is the message a new admin or operator with a gcloud login follows
-// on a machine with no Fugaro. token is whether it asks for their Claude token.
-func OnboardingText(address, project, gcp string, token bool) string {
+// on a machine with no Fugaro. token is whether it asks for their Claude token, queue
+// whether the project has the database an orchestrator keeps its queue in.
+func OnboardingText(address, project, gcp string, token, queue bool) string {
+	installs := "the Claude Code plugin"
+	if queue {
+		installs += " and your orchestrator"
+	}
 	return onboardingSteps(project, token,
 		stepInstall,
 		"Check that you have the gcloud CLI:\n   gcloud version\n   If it isn't installed: https://cloud.google.com/sdk/docs/install",
 		stepClaude,
 		"Sign in to Google as "+address+":\n   gcloud auth application-default login",
-		"Join the project. This also installs the Claude Code plugin and your orchestrator:\n   fugaro project join "+shellword.Quote(gcp),
+		"Join the project. This also installs "+installs+":\n   fugaro project join "+shellword.Quote(gcp),
 		stepReload,
 	)
 }
@@ -224,7 +239,7 @@ func onboardingSteps(project string, token bool, steps ...string) string {
 func onboardingRole(ctx context.Context, lc *localcfg.Config, member string) (held bool, role accesslib.Role, err error) {
 	if policyNodeUnreachable(lc) {
 		if slices.ContainsFunc(slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins), func(m string) bool {
-			return sameUserMemberFold(m, member)
+			return coversPerson(m, member)
 		}) {
 			return true, accesslib.RoleOperator, nil
 		}
@@ -252,6 +267,27 @@ func onboardingRole(ctx context.Context, lc *localcfg.Config, member string) (he
 	return held, role, nil
 }
 
+// coversPerson is whether an IAM member is the person member, or a domain with
+// their address in it.
+func coversPerson(m, member string) bool {
+	if domain, ok := strings.CutPrefix(m, "domain:"); ok {
+		_, at, _ := strings.Cut(member, "@")
+		return strings.EqualFold(at, domain)
+	}
+	return sameUserMemberFold(m, member)
+}
+
+// listedGroup is the first group on the config's two lists, "" for none: who is
+// in it cannot be read here.
+func listedGroup(lc *localcfg.Config) string {
+	for _, m := range slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins) {
+		if strings.HasPrefix(m, "group:") {
+			return m
+		}
+	}
+	return ""
+}
+
 // runsBucketHolds is whether the runs bucket's IAM policy names member, which
 // the fugaro update after a grant sees to.
 func runsBucketHolds(ctx context.Context, lc *localcfg.Config, member string) (bool, error) {
@@ -267,7 +303,7 @@ func runsBucketHolds(ctx context.Context, lc *localcfg.Config, member string) (b
 		return false, err
 	}
 	for _, b := range p.Bindings {
-		if slices.ContainsFunc(b.Members, func(m string) bool { return sameUserMemberFold(m, member) }) {
+		if slices.ContainsFunc(b.Members, func(m string) bool { return coversPerson(m, member) }) {
 			return true, nil
 		}
 	}

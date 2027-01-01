@@ -281,11 +281,11 @@ func TestInitPromptStatesTheReachOfAProjectWorkflowSecret(t *testing.T) {
 		t.Fatalf("%d value(s) stored, want the one this test piped in", n)
 	}
 	shown := r.errOut.String()
-	const reach = "only the repositories its allow_data_to lists can mount it (acme/app), whatever a published policy admits"
+	const reach = "only the repositories its allow_data_to lists can read it (acme/app), whatever a published policy admits"
 	if !strings.Contains(shown, reach) {
 		t.Errorf("the prompt does not state the entry's reach: want %q in\n%s", reach, shown)
 	}
-	if strings.Contains(shown, "no repository can mount it") {
+	if strings.Contains(shown, "no repository can read it") {
 		t.Errorf("the prompt says nobody can mount a value the entry allows this repository:\n%s", shown)
 	}
 	noLeak(t, tokenValue, shown, r.out.String())

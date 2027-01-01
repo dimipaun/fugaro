@@ -996,22 +996,21 @@ type tailResult struct {
 // tailSummaries is the summary of every tail step that can change something,
 // at most 60 characters. A step that only warns or owes has none.
 var tailSummaries = map[string]string{
-	"Raising the budget mode":                          "raised the budget mode",
-	mobileServiceStep:                                  "mobile service deployed",
-	consumerKeyStep:                                    "published the phones' reply key",
-	macSweepStep:                                       "retired unused phone keys",
-	jobShapeKeysStep:                                   "removed retired policy keys",
-	"Converging the creation fact":                     "recorded the creation fact",
-	"Publishing the project's admins":                  "published the project's admins",
-	"Copying workflow secrets":                         "copied workflow secrets",
-	"Writing the installation's locations":             "data locations recorded",
-	"Recording the credentials service's first deploy": "recorded the first service deploy",
-	"Backfilling run summaries":                        "backfilled run summaries",
-	"Folding the checkout's backlog":                   "folded the checkout's backlog",
-	"Moving the orchestrator queue":                    "moved the orchestrator queue",
-	"Rebuilding the run index":                         "rebuilt the run index",
-	"Moving repository jobs":                           "moved repository jobs",
-	"Filing resolved issues":                           "filed resolved issues",
+	"Raising the budget mode":              "raised the budget mode",
+	mobileServiceStep:                      "mobile service deployed",
+	consumerKeyStep:                        "published the phones' reply key",
+	macSweepStep:                           "retired unused phone keys",
+	jobShapeKeysStep:                       "removed retired policy keys",
+	"Converging the creation fact":         "recorded the creation fact",
+	"Publishing the project's admins":      "published the project's admins",
+	"Copying workflow secrets":             "copied workflow secrets",
+	"Writing the installation's locations": "data locations recorded",
+	"Backfilling run summaries":            "backfilled run summaries",
+	"Folding the checkout's backlog":       "folded the checkout's backlog",
+	"Moving the orchestrator queue":        "moved the orchestrator queue",
+	"Rebuilding the run index":             "rebuilt the run index",
+	"Moving repository jobs":               "moved repository jobs",
+	"Filing resolved issues":               "filed resolved issues",
 }
 
 // printedLines is what a tail step wrote on the run's writer, as the lines a
@@ -3213,7 +3212,7 @@ func (e *initEngine) completeBudget(ctx context.Context) {
 		return
 	}
 	next, held := *e.lc, r.fb
-	ok, why := r.budgetDatabaseFromState(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(next.Budget.FirebaseProject, r.o.firebaseProject(), next.GCPProject), &next)
+	ok, why, _ := r.budgetDatabaseFromState(ctx, e.c, e.bin, e.spec.StateBucket, cmp.Or(next.Budget.FirebaseProject, r.o.firebaseProject(), next.GCPProject), &next)
 	// The outputs are this read's alone: r.fb is the mark of a run that deploys the backend.
 	r.fb = held
 	if ok && next.Budget.RTDBURL != e.lc.Budget.RTDBURL {

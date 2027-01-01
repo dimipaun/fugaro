@@ -517,8 +517,8 @@ func TestAPersonFindingScoredWorseStaysListed(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := deferredOf(rec)[findingKeyOf("b.txt", scopeSummary)]; !ok {
-				t.Error("the record has no entry for it")
+			if d := deferredOf(rec)[findingKeyOf("b.txt", scopeSummary)]; d.Source != runstore.TriageSourceTable {
+				t.Errorf("deferred = %+v, want an entry work is filed for", rec.Deferred)
 			}
 			if !strings.Contains(h.state(t).PRs[0].Body, scopeSummary) || !strings.Contains(h.report(t), scopeSummary) {
 				t.Error("the pull request or the report does not list it")

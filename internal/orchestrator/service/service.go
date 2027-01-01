@@ -122,7 +122,13 @@ type Status struct {
 	// run has none, so 0 and "no exit yet" are two different answers.
 	LastExit  int
 	ExitKnown bool
+	// Stopped is whether the manager knows the unit and is not keeping it
+	// running: nothing starts it again but a load.
+	Stopped bool
 }
+
+// NeedsLoad is whether the unit runs only after the manager loads it.
+func (s Status) NeedsLoad() bool { return !s.Loaded || s.Stopped }
 
 // Manager is one platform's login service manager. The two implementations
 // here run launchctl and systemctl; every test fakes the interface rather than

@@ -44,7 +44,10 @@ func newProjectLeaveCmd() *cobra.Command {
 					return userErr("refusing to leave %s: it is set up here, and leave only undoes a join or a sign-in: %s", name, path)
 				}
 			}
-			joined, err := localcfg.Joined(os.Getenv)
+			joined, bad, err := localcfg.ReadJoined(os.Getenv)
+			if err == nil {
+				err = bad[name]
+			}
 			if err != nil {
 				return userErr("%w", err)
 			}

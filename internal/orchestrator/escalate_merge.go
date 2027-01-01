@@ -450,6 +450,9 @@ const (
 	// GateUnscoped is rung 4 with no blocker to scope a split to, which is a
 	// person's question rather than an invented scope (G5).
 	GateUnscoped GateReason = "unscoped"
+	// GateFindingsUnnamed is a landing that filed nothing for some open findings,
+	// as the record dropped them past its cap (toFile).
+	GateFindingsUnnamed GateReason = "findings_unnamed"
 )
 
 // MergeOutcome is what the gate reached, and everything the acting needs to
@@ -501,6 +504,9 @@ type MergeOutcome struct {
 	// FollowUps is the work a landing files: one entry per finding the merge
 	// did not block.
 	FollowUps []MergeFollowUp
+	// Unnamed is how many open findings it does not file because the record
+	// dropped their entries, so any may be on a person's commit.
+	Unnamed int
 }
 
 // MergeFollowUp is one finding a landing left open, as the work it files.
@@ -601,11 +607,13 @@ func mergeGate(in MergeInput) MergeOutcome {
 		// still waits for nobody because the merge is the host's fact, not the
 		// ladder's.
 		if in.Landed && !in.Said && findingsReadable(in.Read) {
+			file, unnamed := toFile(in.Read.Record, headFindings(in.Read))
 			return MergeOutcome{
 				Kind:      MergeAlready,
 				Replay:    true,
 				Verdict:   in.Read.Verdict,
-				FollowUps: mergeFollowUps(toFile(in.Read.Record, headFindings(in.Read)), in.Read.Verdict),
+				FollowUps: mergeFollowUps(file, in.Read.Verdict),
+				Unnamed:   unnamed,
 			}
 		}
 		return MergeOutcome{Kind: MergeAlready}
@@ -748,11 +756,13 @@ func mergeGate(in MergeInput) MergeOutcome {
 	if in.PR.Draft {
 		return MergeOutcome{Kind: MergeReady, Reasons: reasons, Verdict: in.Read.Verdict}
 	}
+	file, unnamed := toFile(in.Read.Record, findings)
 	return MergeOutcome{
 		Kind:      MergeLand,
 		Reasons:   reasons,
 		Verdict:   in.Read.Verdict,
-		FollowUps: mergeFollowUps(toFile(in.Read.Record, findings), in.Read.Verdict),
+		FollowUps: mergeFollowUps(file, in.Read.Verdict),
+		Unnamed:   unnamed,
 	}
 }
 
@@ -1597,7 +1607,7 @@ func mergeSaid(item WorkItem, out MergeOutcome) string {
 	case n > 1:
 		text += ", leaving " + strconv.Itoa(n) + " findings for follow-ups"
 	}
-	return text + "."
+	return text + "." + unnamedSaid(out)
 }
 
 // mergeAlreadySaid is what a Pro or Hotfix cycle tells a person about a landing
@@ -1613,7 +1623,15 @@ func mergeAlreadySaid(item WorkItem, out MergeOutcome) string {
 	case n > 1:
 		text += "; " + strconv.Itoa(n) + " findings the landing did not block are filed as follow-ups"
 	}
-	return text + "."
+	return text + "." + unnamedSaid(out)
+}
+
+// unnamedSaid is the sentence on the findings no work was filed for.
+func unnamedSaid(out MergeOutcome) string {
+	if out.Unnamed == 0 {
+		return ""
+	}
+	return " Not filed, as the run's record has no room for them: " + strconv.Itoa(out.Unnamed) + " more; see the run's findings.json."
 }
 
 // mergeLine is one outcome as one line of closed codes: the outcome, the clauses
@@ -1627,6 +1645,9 @@ func mergeLine(out MergeOutcome) string {
 	}
 	for _, f := range out.Facts {
 		codes = append(codes, string(f))
+	}
+	if out.Unnamed > 0 {
+		codes = append(codes, string(GateFindingsUnnamed))
 	}
 	if out.Refusal != "" {
 		codes = append(codes, out.Refusal)
@@ -1688,21 +1709,29 @@ func mergePhase(rung escalation.Rung, kind MergeKind) string {
 // toFile is the open findings a landing files work for: not the ones rec set
 // aside for a person's commit, which `fugaro followups` skips too, because the
 // work would be to replace what the person did (docs/persons-commits, R7).
-func toFile(rec *runstore.Record, open []Finding) []Finding {
+// unnamed is how many it leaves out because rec does not say whose they are.
+func toFile(rec *runstore.Record, open []Finding) (file []Finding, unnamed int) {
 	if rec == nil {
-		return open
+		return open, 0
 	}
 	others, person := rec.Deferred.Split()
 	if person == nil {
-		return open
+		return open, 0
 	}
 	in := func(d *runstore.DeferredFindings, f Finding) bool {
 		return d != nil && slices.ContainsFunc(d.Findings, func(d runstore.DeferredFinding) bool { return d.Key == f.Key })
 	}
 	dropped := person.Total > len(person.Findings) // so one the record does not name may be a person's
-	return slices.DeleteFunc(slices.Clone(open), func(f Finding) bool {
-		return in(person, f) || dropped && !in(others, f)
-	})
+	for _, f := range open {
+		switch {
+		case in(person, f):
+		case dropped && !in(others, f):
+			unnamed++
+		default:
+			file = append(file, f)
+		}
+	}
+	return file, unnamed
 }
 
 // mergeFollowUps is the list a landing files: every finding the merge did not

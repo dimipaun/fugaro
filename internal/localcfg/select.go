@@ -90,6 +90,9 @@ type SelectError struct {
 	// Projects are the projects this machine knows, joined ones too, when the
 	// refusal leaves the choice to another selector.
 	Projects []string
+	// Joined says the project is known and only joined here, unlike a run that
+	// names no project at all.
+	Joined bool
 }
 
 func (e *SelectError) Error() string { return e.Msg }
@@ -408,7 +411,7 @@ func (s *selector) agreesWithJoin(name, gcp string) error {
 	if err != nil {
 		return err
 	}
-	return s.refuse("%s is joined as %s, but FUGARO_CONFIG says %s: unset it, or remove %s", name, was, gcp, filepath.Join(dir, name))
+	return &SelectError{Joined: true, Msg: fmt.Sprintf("%s is joined as %s, but FUGARO_CONFIG says %s: unset it, or remove %s", name, was, gcp, filepath.Join(dir, name))}
 }
 
 // shared fetches the project's published config when the caller allows it
@@ -438,7 +441,7 @@ func (s *selector) shared(name, from string) (sel Selection, c *Config, ok bool,
 		if err != nil {
 			return Selection{}, nil, true, err
 		}
-		return Selection{}, nil, true, &SelectError{Projects: names, Msg: fmt.Sprintf("project %s is joined here, not set up: this command needs its local config", name)}
+		return Selection{}, nil, true, &SelectError{Projects: names, Joined: true, Msg: fmt.Sprintf("project %s is joined here, not set up: this command needs its local config", name)}
 	}
 	if in.Shared == nil || gcp == "" {
 		return Selection{}, nil, false, nil

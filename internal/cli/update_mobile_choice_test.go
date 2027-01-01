@@ -636,7 +636,7 @@ func TestAdoptMailboxKeyChecksIt(t *testing.T) {
 		signer  = "projects/" + initProject + "/roles/" + tf.MailboxSignerRole
 		onKey   = "key fugaro-mailbox-consumer"
 		onRing  = "key ring fugaro-mailbox"
-		off     = ": fugaro settings set mobile.enabled false"
+		off     = " and cannot be replaced: no phone or computer can sign in"
 		removal = ": remove it, then update"
 	)
 	grant := func(on, role, member string) func(*cloudMailboxKey) {
@@ -768,8 +768,8 @@ func TestAdoptMailboxKeyChecksIt(t *testing.T) {
 	}
 }
 
-// A key that is refused costs the service alone, and turning phones off, as the
-// line says, ends it.
+// A key that is refused costs the service alone, and the update says so with phones
+// off too: computers sign in with it.
 func TestUpdateGoesOnPastAWrongMailboxKey(t *testing.T) {
 	r := mobileRig(t)
 	k := soundMailboxKey()
@@ -780,15 +780,15 @@ func TestUpdateGoesOnPastAWrongMailboxKey(t *testing.T) {
 	setCredentialsMember(t, r, "image", oldCredentialsRef(convergePrev))
 
 	out := mobileUpdate(t)
-	if !strings.Contains(out, "mobile service not deployed: key fugaro-mailbox-consumer has purpose ENCRYPT_DECRYPT: ") {
+	if !strings.Contains(out, "mobile service not deployed: key fugaro-mailbox-consumer has purpose ENCRYPT_DECRYPT and cannot be replaced: ") {
 		t.Errorf("the update does not name the fault:\n%s", out)
 	}
 	if !strings.Contains(out, "credentials service updated") {
 		t.Errorf("the refusal stopped the rest of the update:\n%s", out)
 	}
 	r.db.Set(mobilesession.EnabledPath, false)
-	if out := mobileUpdate(t); strings.Contains(out, "fugaro-mailbox-consumer") {
-		t.Errorf("the update still speaks of the key with phones off:\n%s", out)
+	if out := mobileUpdate(t); !strings.Contains(out, "fugaro-mailbox-consumer") {
+		t.Errorf("the update does not name the key with phones off:\n%s", out)
 	}
 }
 

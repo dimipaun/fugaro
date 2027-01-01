@@ -169,7 +169,7 @@ func TestJoinThenWatchFromAnyDirectory(t *testing.T) {
 	if names, err := localcfg.Projects(os.Getenv); err != nil || len(names) != 0 {
 		t.Errorf("a local config was written: %v, %v", names, err)
 	}
-	if joined, err := localcfg.Joined(os.Getenv); err != nil || !maps.Equal(joined, map[string]string{"aurora": "proj-1234"}) {
+	if joined, _, err := localcfg.ReadJoined(os.Getenv); err != nil || !maps.Equal(joined, map[string]string{"aurora": "proj-1234"}) {
 		t.Errorf("joined = %v, %v", joined, err)
 	}
 	wantDefault(t, "aurora")
@@ -229,6 +229,51 @@ func TestJoinAgainFinishesAHalfDoneJoin(t *testing.T) {
 	wantDefault(t, "aurora")
 }
 
+// Another project's unreadable join stops neither a join nor a leave.
+func TestJoinAndLeaveBesideAnUnreadableJoin(t *testing.T) {
+	joinRig(t)
+	bad := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "state", "joined-projects", "zeta")
+	if err := os.MkdirAll(filepath.Dir(bad), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bad, []byte("Not An ID"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	joinAurora(t)
+	wantDefault(t, "aurora")
+	leaveAurora(t)
+	if _, _, err := execute(t, "project", "leave", "zeta"); err == nil || !strings.Contains(err.Error(), bad) {
+		t.Errorf("leaving the unreadable one: %v, want %s named", err, bad)
+	}
+}
+
+// A refused join leaves the default alone, and a project with its own config is
+// still the default beside a join of it that cannot be read.
+func TestJoinDefaultBesideABadJoin(t *testing.T) {
+	joinRig(t)
+	writeProject(t, "beta", "beta-proj")
+	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "state", "joined-projects")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("Not An ID"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("aurora")
+	if _, _, err := execute(t, "project", "join", "proj-1234"); err == nil || !strings.Contains(err.Error(), filepath.Join(dir, "aurora")) {
+		t.Errorf("joining over an unreadable join: %v, want its file named", err)
+	}
+	wantDefault(t, "")
+	if err := os.Remove(filepath.Join(dir, "aurora")); err != nil {
+		t.Fatal(err)
+	}
+	write("beta")
+	joinAurora(t)
+	wantDefault(t, "beta")
+}
+
 func TestJoinRefusedInAnAgentSession(t *testing.T) {
 	joinRig(t)
 	t.Setenv("CLAUDECODE", "1")
@@ -276,7 +321,7 @@ func TestJoinReadsTheBucketNotTheCache(t *testing.T) {
 	}
 	joinForbiddenDocument(t)
 	joinRefusal(t, "ask an admin")
-	if joined, err := localcfg.Joined(os.Getenv); err != nil || len(joined) != 0 {
+	if joined, _, err := localcfg.ReadJoined(os.Getenv); err != nil || len(joined) != 0 {
 		t.Errorf("joined = %v, %v", joined, err)
 	}
 }
@@ -362,7 +407,7 @@ func TestJoinStandsWhenTheSetupFails(t *testing.T) {
 		if !strings.HasPrefix(out, "joined aurora") {
 			t.Errorf("out = %q", out)
 		}
-		if joined, err := localcfg.Joined(os.Getenv); err != nil || joined["aurora"] != "proj-1234" {
+		if joined, _, err := localcfg.ReadJoined(os.Getenv); err != nil || joined["aurora"] != "proj-1234" {
 			t.Errorf("joined = %v, %v", joined, err)
 		}
 		return err

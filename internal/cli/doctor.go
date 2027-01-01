@@ -1450,6 +1450,9 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 		if infra.OptionalSecret(name) && !facts.keyNeeded {
 			continue
 		}
+		if name == config.ClaudeOAuthToken && !lc.NeedsDefaultClaudeToken() {
+			continue
+		}
 		names = append(names, name)
 	}
 	if len(names) == 0 {
@@ -1513,6 +1516,9 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 		set := selfCommand() + " secrets set " + quoteWord(name)
 		both := []string{set, set + " --repo " + quoteWord(facts.repo)}
 		if fix := infra.GitCredFix(selfCommand(), name, quoteWord); fix != "" {
+			both = []string{fix}
+		}
+		if fix := infra.ClaudeTokenFix(selfCommand(), name, quoteWord); fix != "" {
 			both = []string{fix}
 		}
 		if infra.OptionalSecret(name) {
@@ -1737,9 +1743,9 @@ func doctorProjectSecretAccessorChecks(ctx context.Context, lc *localcfg.Config,
 
 // doctorAccountsAdd is the fix for a named account with no stored token: the
 // one command that declares the account, stores its token project-wide and
-// converges the installation.
+// converges the installation. Without --shared it would store a personal token.
 func doctorAccountsAdd(account string) string {
-	return strings.Join([]string{selfCommand(), "accounts", "add", quoteWord(account)}, " ")
+	return strings.Join([]string{selfCommand(), "accounts", "add", quoteWord(account), "--shared"}, " ")
 }
 
 // claudeAccountsStoredCheck is doctor's "claude-accounts-stored" check
@@ -1760,7 +1766,7 @@ func doctorAccountsAdd(account string) string {
 // and its Fix -- `secrets set <secret> --repo <repo>` -- then stored a
 // repository copy that won over the project copy, the footgun the
 // project-secret checks already name. A missing token's Fix is
-// therefore `fugaro accounts add <name>` (spec accounts-add §8), the one
+// therefore `fugaro accounts add <name> --shared` (spec accounts-add §8), the one
 // command that declares the account, stores its token where D2's default
 // puts it -- the project copy, reaching the repositories the project's
 // allow_repos admits -- and converges the installation. It is
@@ -2109,9 +2115,13 @@ func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, retired []stri
 		// The state of every installation that has not run update --firebase-project:
 		// there is no node to read, and the runs take their ceiling from the
 		// job environment, exactly as they did before this model (P3).
+		fix := "fugaro update --firebase-project " + firebaseProjectIDWord(lc.GCPProject) + " --name " + lc.Name + " adds the backend the policy is published to."
+		if _, foreign := foreignFirebaseState(ctx, lc); foreign != "" {
+			fix = foreign
+		}
 		checks := []doctorCheck{{ID: "policy-published", Severity: "info",
 			Problem: fmt.Sprintf("project %s has no Firebase budget backend, so it cannot publish a project policy: runs take their ceiling from the job environment", lc.Name),
-			Fix:     "fugaro update --firebase-project " + firebaseProjectIDWord(lc.GCPProject) + " --name " + lc.Name + " adds the backend the policy is published to." + adoptOwnFirebaseProject(lc)}}
+			Fix:     fix}}
 		return append(checks, doctorRoutingChecks(lc, nil,
 			fmt.Sprintf("project %s has no Firebase budget backend, so there is no policy node to read a switch from", lc.Name), layer)...)
 	}
@@ -2922,8 +2932,12 @@ func doctorPolicyVsJobs(lc *localcfg.Config) *doctorCheck {
 // rules are the states reported here — to a refusal and no repair. The two
 // values to drop are the config's own (budget.firebase_project and the
 // budget.rtdb_url beside it, which is that project's database), and with them
-// gone the same command adopts the installation's own project.
+// gone the same command adopts the installation's own project. Without a
+// database URL nothing is refused, so there is nothing to say.
 func adoptOwnFirebaseProject(lc *localcfg.Config) string {
+	if lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return ""
+	}
 	return fmt.Sprintf(" If the config records another project in budget.firebase_project, that command is refused while it does: drop it and budget.rtdb_url beside it first, and `fugaro update --firebase-project %s` then adopts this installation's own project (which is the case the sentence above is about).", firebaseProjectIDWord(lc.GCPProject))
 }
 

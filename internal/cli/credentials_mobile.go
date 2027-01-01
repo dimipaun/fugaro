@@ -38,7 +38,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/assertion"
-	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -292,11 +291,10 @@ func mobileDatabase(url, project, firebaseProject, apiKey string, iam oauth2.Tok
 	if credentialsTest != nil && credentialsTest.mobile != nil {
 		opts = credentialsTest.mobile(&cfg, &url)
 	}
-	signer, err := token.NewIAMSigner(tf.DeviceSignerAccountID+"@"+firebaseProject+".iam.gserviceaccount.com", iam, opts...)
+	session, err := credsvc.NewPublicServiceSession(cfg, tf.DeviceSignerAccountID+"@"+firebaseProject+".iam.gserviceaccount.com", project, iam, opts...)
 	if err != nil {
 		return nil, nil, err
 	}
-	session := token.NewServiceSession(cfg, signer, rules.PublicServiceUID, rules.PublicServiceClaim, project)
 	db, err := rtdb.New(url, rtdb.Auth{IDToken: session.Token})
 	return db, session, err
 }

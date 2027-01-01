@@ -3,11 +3,16 @@ package cli
 //fugaro:labels accounts,update
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/workspace"
 )
 
@@ -233,5 +238,22 @@ func TestUpdateStillDeletes(t *testing.T) {
 	}
 	if r.installationCalls(t, "apply") == 0 {
 		t.Errorf("update did not apply the deleting plan:\n%s\n%s", out, errOut)
+	}
+}
+
+// TestAccountsAddEndsOnTheLineThatStoresTheToken: with the bundle write failed
+// and the converge held, `fugaro update` alone would leave the old token in the
+// bundle, so `creds set` is the last line and the update is before it.
+func TestAccountsAddEndsOnTheLineThatStoresTheToken(t *testing.T) {
+	cmd := &cobra.Command{}
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	accountsAddReport(cmd, &localcfg.Config{}, nil, "team-c", "", "1", "none", accountsListDoc{}, "", errors.New("the bundle was not written"), true)
+	if last := lastLine(out.String()); !strings.Contains(last, "fugaro creds set claude-oauth-token-team-c") {
+		t.Errorf("the last line is %q, want the creds set line:\n%s", last, out.String())
+	}
+	if !strings.Contains(out.String(), accountsUpdateLeftLine) {
+		t.Errorf("the update is not named:\n%s", out.String())
 	}
 }

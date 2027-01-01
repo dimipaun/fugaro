@@ -1672,7 +1672,7 @@ func TestRunViewTellsNoPauseItCouldNotRead(t *testing.T) {
 			seed: func(_ *testing.T, _ *daemonFixture, _ string) {},
 			// The absent-node line is the one of the three that says what
 			// follows from it, and that is the fact a person acts on.
-			wants: "recorded no pause",
+			wants: "no pause recorded, so the orchestrator won't resume it",
 		},
 		{
 			// A known member with a bad value: the node is refused rather than

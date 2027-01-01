@@ -91,6 +91,8 @@ type Change struct {
 	Path       []string
 	Kind       ChangeKind
 	Base, Ours string
+	// Gained and Lost are the items of a list only Ours and only Base hold.
+	Gained, Lost []string
 }
 
 // Key is the change's path, as Conflict.Key spells it.

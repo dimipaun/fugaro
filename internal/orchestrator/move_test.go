@@ -1049,6 +1049,7 @@ func TestAnUnstartedAttemptOfAnEndedTaskIsClosed(t *testing.T) {
 	for name, edit := range map[string]func(string) string{
 		"the daemon's note":                   nil,
 		"a person's note":                     func(string) string { return "ask Ann first" },
+		"a person's note marked twice":        func(string) string { return "daemon: daemon: ask Ann first" },
 		"a person's words after the daemon's": func(note string) string { return note + " (asked Ann)" },
 	} {
 		t.Run(name, func(t *testing.T) { unstartedAttemptOfAnEndedTask(t, edit) })
@@ -1084,7 +1085,7 @@ func unstartedAttemptOfAnEndedTask(t *testing.T, edit func(string) string) {
 	if edit != nil {
 		s := d.planState()
 		w, _ := s.Item(open.ID)
-		want = strings.TrimPrefix(edit(w.Note), "daemon: ")
+		want = strings.ReplaceAll(edit(w.Note), "daemon: ", "")
 		s = mustApply(t, s, orchestrator.Session, "session", later, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert,
 			WorkItem: &orchestrator.WorkItemOp{ID: open.ID, Note: ptr(edit(w.Note))}})
 		r.put(moveTo, orchestrator.PlanShard("demo"), s.WorkItems, s.Intents...)
@@ -1124,7 +1125,7 @@ func TestAnAttemptThatMayBeStartingStaysOpen(t *testing.T) {
 		"started since the read": {func(d *cg4Orchestrator) { d.tick.Runs = &startedSince{tickReader: d.reader, run: moveLiveRun} }, false},
 		"an execution is going":  {func(d *cg4Orchestrator) { d.tick.Executions = executions{going: true} }, false},
 		"the fence says it may run": {func(d *cg4Orchestrator) {
-			d.tick.Fence = func(context.Context, string, string) error { return errors.New("starting") }
+			d.tick.Fence = func(context.Context, string, string) (bool, error) { return false, errors.New("starting") }
 		}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1161,7 +1162,7 @@ func TestAnAttemptLeftOpenAsksForNoApproval(t *testing.T) {
 	w.Approved.SpecDigest = it.SpecDigest
 	ended := orchestrator.Intent{ID: orchestrator.IntentID(twin.ID, 1), RunID: moveNewRun, SpecDigest: orchestrator.SpecDigest(twin), ApprovalAt: it.ApprovalAt, At: now, Outcome: orchestrator.OutcomeSucceeded}
 	h := newSweep(t, newHarness(t, tickState(t, now, []orchestrator.WorkItem{w, twin}, []orchestrator.Intent{it, ended}), now), now)
-	h.tick.Fence = func(context.Context, string, string) error { return errors.New("the run is starting") }
+	h.tick.Fence = func(context.Context, string, string) (bool, error) { return false, errors.New("the run is starting") }
 	h.clock.at = h.clock.at.Add(time.Minute)
 	rep, err := h.tick.Step(t.Context())
 	if err != nil {

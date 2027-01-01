@@ -359,7 +359,7 @@ func rerenderInstalledUnit(ctx context.Context, e *initEngine, config string, in
 }
 
 // loadCurrentUnit loads a unit whose file is this release's and which the login
-// service does not have: an earlier run wrote the file and the load failed.
+// service does not run: an earlier run wrote the file and the load failed.
 func loadCurrentUnit(ctx context.Context, e *initEngine, u service.Unit) error {
 	if !initflow.PersonAtTheTerminal(e.r.conditions()) {
 		return nil
@@ -368,7 +368,7 @@ func loadCurrentUnit(ctx context.Context, e *initEngine, u service.Unit) error {
 	if err != nil {
 		return fmt.Errorf("unit: %w", err)
 	}
-	if status, err := m.Status(ctx, u); err != nil || status.Loaded {
+	if status, err := m.Status(ctx, u); err != nil || !status.NeedsLoad() {
 		return nil // unread is not unloaded
 	}
 	if why := unitAbsentDetail(ctx); why != "" {

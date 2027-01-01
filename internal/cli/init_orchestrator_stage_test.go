@@ -116,6 +116,11 @@ func TestSetupNeverInstallsUnderAnAgentMarker(t *testing.T) {
 	if d := res.Stages[0].Detail; !strings.Contains(d, "nobody at it") || !strings.Contains(d, "orchestrator install") {
 		t.Errorf("the skip is not the line a run nobody is at leaves: %q", d)
 	}
+	for _, door := range []unitDoor{unitDoorSetup, unitDoorUpdate} {
+		if line := strings.ReplaceAll(unitStepNoPerson(door), selfCommand(), "fugaro"); len(line) > maxMessageChars {
+			t.Errorf("the line is %d characters, want at most %d: %q", len(line), maxMessageChars, line)
+		}
+	}
 	if askedSomething(out) {
 		t.Errorf("an agent's run asked a question:\n%s", out)
 	}

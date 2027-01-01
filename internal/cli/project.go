@@ -254,8 +254,8 @@ func providerForHost(host string) string {
 // fugaro validate, the writers) are not on this list and record as before.
 type consoleReadCtxKey struct{}
 
-// withConsoleRead marks ctx as a console read; NewRootCmd's PersistentPreRun
-// is the only caller.
+// withConsoleRead marks ctx as a console read: NewRootCmd's PersistentPreRun
+// for the commands below, and userOnboarding, which also writes nothing.
 func withConsoleRead(ctx context.Context) context.Context {
 	return context.WithValue(ctx, consoleReadCtxKey{}, true)
 }

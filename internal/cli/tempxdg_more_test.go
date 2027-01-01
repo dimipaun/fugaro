@@ -65,3 +65,26 @@ func TestSecondProjectNote(t *testing.T) {
 		t.Fatalf("a rewrite repeated the note: %d", n)
 	}
 }
+
+// A joined project counts as another one, and the saved default is named.
+func TestSecondProjectNoteCountsAJoinedDefault(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	if err := localcfg.SaveJoined(os.Getenv, "borealis", "proj-5678"); err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteDefaultProject(os.Getenv, "borealis"); err != nil {
+		t.Fatal(err)
+	}
+	e, out := stageEngine(t, "", &initOptions{yes: true})
+	lc, err := newProjectConfig("aurora", "proj-1234", "us-east5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, _ := localcfg.ProjectPath(os.Getenv, "aurora")
+	if err := e.r.writeLocalConfig(lc, path, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if want := "use your default project borealis; pass --project <name> for another"; !strings.Contains(out.String(), want) {
+		t.Errorf("want %q in:\n%s", want, out.String())
+	}
+}

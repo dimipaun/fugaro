@@ -1099,6 +1099,21 @@ func TestProbeOnA401MarksBroken(t *testing.T) {
 	}
 }
 
+// TestProbeOnAReplacedTokenMarksNothing: a probe sent on a cached token an
+// operator has since replaced says nothing about the stored one.
+func TestProbeOnAReplacedTokenMarksNothing(t *testing.T) {
+	s, _ := probeSvc(t, nil)
+	s.src.docs = rotatedDefaultDocs(t)
+	s.backedOff("default", s.now.Add(-time.Hour), creds.DefaultBackoffInitial)
+	s.up.Script = []anthropicfake.Reply{
+		anthropicfake.Error(http.StatusUnauthorized, "authentication_error", "this token is not accepted"),
+	}
+	s.call(t, callBody("real-work"))
+	if m, _ := s.state.mark("default"); m.State == creds.StateBroken {
+		t.Error("a 401 on a replaced token marked the account broken")
+	}
+}
+
 // TestNoProbeOnAnUnreadableMark: a mark carrying a state this release does not
 // read is a hold it will not take off (C1.9's Known), and a probe is not its
 // question — NeedsProbe is false for it. The credential is not asked, nothing

@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"gocloud.dev/blob"
+	"gocloud.dev/blob/driver"
+
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/plan"
@@ -1039,6 +1042,49 @@ func TestFenceLeavesAStartingRunAlone(t *testing.T) {
 	}
 	if told, err := s.CancelRequested(context.Background()); err != nil || told {
 		t.Errorf("a starting run was told to stop: %v, %v", told, err)
+	}
+}
+
+// raceBucket runs atCancel as the cancel marker is written.
+type raceBucket struct {
+	*lsWidthDriver
+	atCancel func()
+}
+
+func (b *raceBucket) NewTypedWriter(ctx context.Context, key, contentType string, o *driver.WriterOptions) (driver.Writer, error) {
+	if strings.HasSuffix(key, "/cancel") {
+		b.atCancel()
+	}
+	return b.lsWidthDriver.NewTypedWriter(ctx, key, contentType, o)
+}
+
+// TestFenceRefusesALaunchThatBeganSinceItsRead: a launch that takes its claim
+// after the fence's first read may be past its own check of the marker.
+func TestFenceRefusesALaunchThatBeganSinceItsRead(t *testing.T) {
+	const id = "20261225-000000-abcd"
+	ctx := context.Background()
+	d := &raceBucket{lsWidthDriver: &lsWidthDriver{objects: map[string][]byte{}, width: make(chan struct{})}}
+	b := blob.NewBucket(d)
+	t.Cleanup(func() { _ = b.Close() })
+	s := runstore.Open(b, appSlug, id)
+	claimed := false
+	d.atCancel = func() {
+		ok, _, err := s.Claim(ctx, "a launcher", time.Now())
+		if err != nil {
+			t.Error(err)
+		}
+		claimed = ok
+	}
+	_, err := fenceUnstarted(ctx, s, id)
+	if !claimed {
+		t.Fatal("no launch began inside the fence, so this raced nothing")
+	}
+	if err == nil || !strings.Contains(err.Error(), "was told to stop") {
+		t.Errorf("a launch that began since the read was missed: %v", err)
+	}
+	// Met again, it is refused at the first read, over the marker already there.
+	if _, err := fenceUnstarted(ctx, s, id); err == nil || strings.Contains(err.Error(), "left alone") {
+		t.Errorf("the refusal denies the stop that stands: %v", err)
 	}
 }
 

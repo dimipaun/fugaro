@@ -143,7 +143,7 @@ func TestDoctorFirebasePeopleWithoutADatabaseURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Budget: &localcfg.Budget{FirebaseProject: "fire-1234"}}
+	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Budget: &localcfg.Budget{FirebaseProject: "fire-1234"}, Endpoints: localcfg.Endpoints{NoAuth: true}}
 	got := doctorFirebasePeople(t.Context(), lc, c)
 	if len(got) != 1 || got[0].OK || got[0].Severity != "info" || !strings.Contains(got[0].Problem, "budget.rtdb_url") || !strings.HasSuffix(got[0].Fix, " fugaro update") {
 		t.Errorf("a Firebase project with no database URL: %+v", got)

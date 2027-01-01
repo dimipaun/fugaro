@@ -45,7 +45,7 @@ Then, in the repository's checkout:
 1. Run `fugaro setup` in your own terminal. It sets up the cloud side behind confirmations you type, asks for secrets at hidden prompts, and installs the Fugaro plugin in your own Claude Code.
 2. Open Claude Code and run `/fugaro:setup`. It writes `fugaro.yaml` with you and opens a pull request; merge it, then run `fugaro setup` again to add the repository's job and first image build.
 
-The plugin is your machine's, not the repository's, so there is nothing to commit. A teammate whose Claude Code does not list the `/fugaro:` skills runs `fugaro update` (it installs the plugin through the `claude` CLI) and restarts the session. An operator — a person allowed to start runs (an admin runs `fugaro invite <email> --role operator`) — needs only the CLI and `fugaro login "<link>"`: no gcloud, no `fugaro setup` ([teammates](docs/how-to/teammates.md)). Then hand it work:
+The plugin is your machine's, not the repository's, so there is nothing to commit. A teammate whose Claude Code does not list the `/fugaro:` skills runs `fugaro update` (it installs the plugin through the `claude` CLI) and restarts the session. An operator — a person allowed to start runs (an admin runs `fugaro invite`) — needs only the CLI and `fugaro login "<link>"`: no gcloud, no `fugaro setup` ([teammates](docs/how-to/teammates.md)). Then hand it work:
 
 ```sh
 fugaro run "add a --verbose flag to the export command"

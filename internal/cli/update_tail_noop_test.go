@@ -68,6 +68,17 @@ func readNoopWorld(t *testing.T, r *convergeRig) noopWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The update's hold on new runs is its own write, as its lease is (#7676).
+	var tree map[string]any
+	if err := json.Unmarshal(raw, &tree); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := tree["config"].(map[string]any); ok {
+		delete(c, "hold")
+	}
+	if raw, err = json.Marshal(tree); err != nil {
+		t.Fatal(err)
+	}
 	w.rtdb = string(raw)
 	w.rules = string(r.db.Rules())
 	w.index = fmt.Sprint(r.fs.Value(runindex.SummaryCollection, runindex.SummaryDocument))

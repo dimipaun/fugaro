@@ -946,7 +946,7 @@ func TestUserAddPointsToTheInstructions(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
-			want := "new@example.com is now " + phrase + " of " + initProjectName + ".\nNext:\n  fugaro update\n  fugaro user onboarding-instructions new@example.com\n"
+			want := "new@example.com is now " + phrase + " of " + initProjectName + ".\nNext:\n  fugaro update\n  fugaro user onboarding-instructions new@example.com\n" + onboardWho
 			if !strings.HasSuffix(out, want) || strings.Contains(out, "invite for") || strings.Contains(out, "no setup is needed") {
 				t.Errorf("got:\n%swant it to end:\n%s", out, want)
 			}
@@ -993,7 +993,7 @@ func TestUserRefusesASelectionWithNoFile(t *testing.T) {
 	if err == nil {
 		t.Fatal("a selection with no file was answered for")
 	}
-	if !strings.Contains(err.Error(), "fugaro setup") {
+	if !strings.Contains(err.Error(), "fugaro update --project "+initProjectName) {
 		t.Errorf("the refusal does not name the door that writes one: %v", err)
 	}
 }

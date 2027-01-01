@@ -10,7 +10,7 @@ import (
 )
 
 func TestOnboardingTextNamesOnlyRealCommandsAndFlags(t *testing.T) {
-	onlyRealCommands(t, cli.OnboardingText("new@example.com", "acme", "acme-fugaro", true), "fugaro project join", "fugaro accounts add", "fugaro watch")
+	onlyRealCommands(t, cli.OnboardingText("new@example.com", "acme", "acme-fugaro", true, true), "fugaro project join", "fugaro accounts add", "fugaro watch")
 	onlyRealCommands(t, cli.SignInText("new@example.com", "acme", "https://join.fugaro.dev/#e30", time.Now(), true), "fugaro login", "fugaro accounts add", "fugaro watch")
 }
 

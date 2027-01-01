@@ -567,8 +567,12 @@ func newHandle(envName, what, value, account string, own bool) (Handle, error) {
 // environment, a secret nothing was stored under, and a command with no reader
 // at all.
 func noCredentials(name, secret, reason string) error {
-	return fmt.Errorf("no Claude credential is available for this diagnosis: neither %s nor %s is set in this environment, and the project's Claude account %s has none to fall back on — %s. Set one of the two variables (a local Claude login writes %s), or store the project's token with `fugaro secrets set %s`. Nothing is sent, and nothing is asked, without a credential",
-		ownCredentialEnv[0], ownCredentialEnv[1], pluginwire.Printable(name), reason, ownCredentialEnv[0], secret)
+	store := ""
+	if name != config.DefaultClaudeAccount {
+		store = fmt.Sprintf(", or store the account's token with `fugaro accounts add %s --shared`", pluginwire.Printable(name))
+	}
+	return fmt.Errorf("no Claude credential is available for this diagnosis: neither %s nor %s is set in this environment, and the project's Claude account %s has none to fall back on — %s. Set one of the two variables (a local Claude login writes %s)%s. Nothing is sent, and nothing is asked, without a credential",
+		ownCredentialEnv[0], ownCredentialEnv[1], pluginwire.Printable(name), reason, ownCredentialEnv[0], store)
 }
 
 // envValue is name's value in env, the first match winning as os.Getenv reads

@@ -211,7 +211,10 @@ says `mac` it is describing P6.3's field, which is one of the two the rules now 
   ".read": false,
   ".write": false,
   "devices": {
-    "$uid": { ".read": false, ".write": false }
+    "$uid": {
+      ".read": "SERVICE",
+      ".write": "SERVICE && SESSIONUID && (!newData.exists() || root.child('config/admin/mobile/enabled').val() == true)",
+    }
   }
 "pairing": {
   "$uid": {
@@ -239,7 +242,7 @@ says `mac` it is describing P6.3's field, which is one of the two the rules now 
 | the outbox `acked` | `.write` is `MAILBOX` — **the phone's** receipt, one boolean, `true` only, on an existing parent | C2: the consumer never writes it |
 | the heartbeat `.write` | `CONSUMER && newData.exists()` — **the only replaceable node the consumer holds**, and the only one with no create-only clause | C3/M1: the heartbeat is where the lease lives |
 | the heartbeat `.validate` | `['at','boot','mac']` — the holder identity, a timestamp and the tag | M1: `boot` is the holder; M4b: the heartbeat is signed |
-| `config/admin` and `config/admin/devices/$uid` | `.read` and `.write` are **false** for every client — only an IAM credential (the operator's) reaches them, and `rules.go`'s `userClaim` now requires `config/admin/devices/<uid>` to exist before a user claim passes at all | C0: this is why the phone's claim is device-gated, and why the consumer's credential cannot be a phone token |
+| `config/admin` and `config/admin/devices/$uid` | `.read` and `.write` are **false** for every phone and for the consumer — only an IAM credential (the operator's) reaches them, and for a device's row the public service (`SERVICE`); and `rules.go`'s `userClaim` now requires `config/admin/devices/<uid>` to exist before a user claim passes at all | C0: this is why the phone's claim is device-gated, and why the consumer's credential cannot be a phone token |
 | the `pairing` subtree | the `p~` uid may write its own request once and read its own delivery; nothing else | P6.6's; this command reads and writes **no** pairing node |
 
 `MAILBOX` = `userClaim && $mb == auth.uid`, where `userClaim` = `auth.token.mu == auth.uid` **and**
