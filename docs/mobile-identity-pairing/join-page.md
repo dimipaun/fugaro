@@ -111,7 +111,7 @@ Only a person who has just signed in to Google as that address is told.
 
 ## Still to do
 
-- **Accounts from Google, Microsoft or Apple** (task S5) need their own sign-in on the account page, at `signIn` in `join/site/delete-account/page.js`, and in the app, at `deletable` in `mobile/src/accounts-screen/controller.js`. Apple also requires its token to be revoked.
+- **Accounts from Google, Microsoft or Apple** (task S5) need their own sign-in on the account page, at `signIn` in `join/site/delete-account/page.js`, and in the app, at `deletable` in `mobile/src/accounts-screen/controller.js`. Apple also requires its token to be revoked. The sign-in sheets need separate messages for a cancel, a duplicate account and a different person.
 
 - **Store links.** The page says the app is in neither store. When it is, replace that sentence in `join/site/index.html` with the two links. They must carry nothing from the invitation.
 - **The app's builds.** The next iOS build needs the Associated Domains capability on the app's identifier. EAS adds it when it manages the credentials; otherwise turn it on at developer.apple.com and make a new provisioning profile.

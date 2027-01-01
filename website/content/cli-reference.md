@@ -262,8 +262,8 @@ leaves you the prompt.
 
 Run it at your own terminal. This command stores the token itself, so in a
 project whose marks say it is managed the token is written for YOU and nobody
-else: before the token prompt it says that a job on any admitted repository can
-read it. Nothing is asked — the terminal is what makes a run yours, and no flag
+else: before the token prompt it says that runs on any admitted repository are
+served it. Nothing is asked — the terminal is what makes a run yours, and no flag
 stands in for one — so a pipe and a run with no terminal are refused before a
 byte is written. A coding agent's session is refused on a managed project.
 
@@ -6518,8 +6518,8 @@ search rates default from them. On an entry the file already carries, any one
 of the six leaves can be changed on its own.
 
 Only the model_prices block is written: a model a provider route does not
-serve yet is claimed by `fugaro models add`. `fugaro update` publishes the
-policy node, which is what a run reads prices from.
+serve yet is claimed by `fugaro models add`. The price is published too, so
+the next run reads it.
 
 Usage: `fugaro models price set <id>`
 

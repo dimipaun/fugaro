@@ -516,8 +516,8 @@ func newModelsPriceSetCmd() *cobra.Command {
 			"search rates default from them. On an entry the file already carries, any one\n" +
 			"of the six leaves can be changed on its own.\n\n" +
 			"Only the model_prices block is written: a model a provider route does not\n" +
-			"serve yet is claimed by `fugaro models add`. `fugaro update` publishes the\n" +
-			"policy node, which is what a run reads prices from.",
+			"serve yet is claimed by `fugaro models add`. The price is published too, so\n" +
+			"the next run reads it.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runModelsPriceSet(cmd, args[0], &o) },
 	}
