@@ -78,7 +78,7 @@ func TestOnboardingTextIsTheSpecs(t *testing.T) {
 
 func TestOnboardingReadiness(t *testing.T) {
 	const (
-		noCloud = "new@example.com's role gives no cloud access yet, so these steps would fail: only a project-wide operator or admin has it"
+		noCloud = "new@example.com's role gives no cloud access: only a project-wide role does"
 		noRole  = "new@example.com has no role in aurora: run fugaro user grant user:new@example.com --role operator --scope project"
 	)
 	member := "user:" + onboardNew
@@ -98,7 +98,7 @@ func TestOnboardingReadiness(t *testing.T) {
 		{name: "no role", refused: noRole},
 		{name: "no role, with --project", args: []string{onboardNew, "--project", initProjectName},
 			refused: "new@example.com has no role in aurora: run fugaro user grant user:new@example.com --role operator --scope project --project aurora"},
-		{name: "a viewer", grants: []accesslib.Grant{userStored(t, member, accesslib.RoleViewer, "project")}, refused: noCloud},
+		{name: "a repository's viewer", grants: []accesslib.Grant{userStored(t, member, accesslib.RoleViewer, "github/acme/*")}, refused: noCloud},
 		{name: "a repository's admin", grants: []accesslib.Grant{userStored(t, member, accesslib.RoleAdmin, "github/acme/*")}, refused: noCloud},
 		{name: "every repository's operator", grants: []accesslib.Grant{userStored(t, member, accesslib.RoleOperator, "all-repos")}, refused: noCloud},
 		{name: "no bucket access yet", grants: []accesslib.Grant{onboardOperator(t)},
@@ -290,6 +290,19 @@ func signInOnboardRig(t *testing.T, grants ...accesslib.Grant) (*pairFixture, *g
 	return f, run
 }
 
+// A viewer where nobody can sign in gets the gcloud steps, and no step for what a
+// viewer does not have: a token to launch with, or a queue.
+func TestOnboardingAViewerWithGcloud(t *testing.T) {
+	onboardRig(t, userStored(t, "user:"+onboardNew, accesslib.RoleViewer, "project"))
+	out, errOut, err := onboard(t, onboardNew)
+	if err != nil || out != OnboardingText(onboardNew, "aurora", "proj-1234", false, false) {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if errOut != onboardProj+onboardSend {
+		t.Errorf("stderr %q", errOut)
+	}
+}
+
 func TestOnboardingWithASignInLink(t *testing.T) {
 	for role, token := range map[accesslib.Role]bool{accesslib.RoleOperator: true, accesslib.RoleViewer: false} {
 		t.Run(string(role), func(t *testing.T) {
@@ -355,7 +368,7 @@ func TestOnboardingIssuesNoLinkInAnAgentSession(t *testing.T) {
 // An admin and a person with repositories' roles keep what they had where others
 // sign in, and where it is not known whether they can, no link is made.
 func TestOnboardingKeepsTheGcloudSteps(t *testing.T) {
-	const noCloud = "'s role gives no cloud access yet"
+	const noCloud = "'s role gives no cloud access: only a project-wide role does"
 	for name, tc := range map[string]struct {
 		role    accesslib.Role
 		scope   string

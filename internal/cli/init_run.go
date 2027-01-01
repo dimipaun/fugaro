@@ -374,7 +374,7 @@ type initRun struct {
 	// (update_access.go, deriveAccessAgain); this struct cannot read the node
 	// itself, the database client being the engine's, and it is nil in every run
 	// whose roles step found no node.
-	accessDerive func(ctx context.Context) (operators, admins []string, ok bool, err error)
+	accessDerive func(ctx context.Context) (operators, admins, viewers []string, ok bool, err error)
 
 	// accessHeld are the IAM members the installation's own outputs held AT THE
 	// ROLE THIS RUN'S OWN LISTS PLACE THEM AT, plus the ones this run named on
@@ -406,6 +406,7 @@ type initRun struct {
 	// applies a revocation, and nothing announces or admits a removal by it.
 	accessHeldOperators []string
 	accessHeldAdmins    []string
+	accessHeldViewers   []string
 
 	// landFlags writes the roles step's two nodes into the cloud — the
 	// migration's, and this run's own --operator/--admin folded into it — and it

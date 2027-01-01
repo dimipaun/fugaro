@@ -66,6 +66,11 @@ output "operators" {
   value       = var.operators
 }
 
+output "viewers" {
+  description = "The members who read and nothing else."
+  value       = var.viewers
+}
+
 output "log_view" {
   description = "The log view Fugaro's job logs are read through, or null without log isolation."
   value       = var.log_isolation ? "${local.log_bucket_path}/views/${google_logging_log_view.runs[0].name}" : null

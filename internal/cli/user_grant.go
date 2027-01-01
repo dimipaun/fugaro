@@ -212,7 +212,7 @@ granted by hand stays.
 `
 	}
 	return `
-Revoking operator or admin at project scope, or a person's last pair, also takes
+Revoking a role at project scope, or a person's last pair, also takes
 their IAM roles on the installation's project at once, which needs a project
 Owner. Only roles Fugaro grants are taken: one granted by hand, such as
 roles/owner, stays and is named, and a role held through a group stays.
@@ -485,7 +485,7 @@ func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *
 			// The change's own line first, then the mobile act: the write has
 			// landed, and a removal that could not complete is a second fact
 			// about a revoke that happened rather than a reason to print nothing.
-			if err := userPairDone(ctx, out, lc, member, role, scope, grant, words, invited); err != nil {
+			if err := userPairDone(ctx, out, lc, next, member, role, scope, grant, words, invited); err != nil {
 				return err
 			}
 			if grant {
@@ -509,14 +509,13 @@ func userPairWrite(ctx context.Context, out io.Writer, lc *localcfg.Config, db *
 
 // userPairTakesIAM reports whether this change takes a role away from the
 // member, which is the change whose reachable IAM the command revokes itself
-// (DG5, D3454): a revoke of a role that carries IAM, which is operator or admin
-// at project scope (deriveAccess), or of the member's last grant, or a grant that
+// (DG5, D3454): a revoke of a role at project scope, the ones an update
+// derives IAM from (deriveAccess), or of the member's last grant, or a grant that
 // LOWERS the role they hold at project scope. A grant that raises a role, fills a
 // scope they held nothing at, or lowers a repository role takes no IAM away.
 func userPairTakesIAM(held, next []accesslib.Grant, member string, role accesslib.Role, scope accesslib.Scope, grant bool) bool {
 	if !grant {
-		carriesIAM := scope.Kind == accesslib.ScopeProject && role.AtLeast(accesslib.RoleOperator)
-		return carriesIAM || len(userGrantsOf(next, member)) == 0
+		return scope.Kind == accesslib.ScopeProject || len(userGrantsOf(next, member)) == 0
 	}
 	old, replacing := userGrantAt(held, member, scope)
 	return replacing && scope.Kind == accesslib.ScopeProject && !role.AtLeast(old.Role)
@@ -865,7 +864,7 @@ func userPairNoSuchPair(grants []accesslib.Grant, member string, role accesslib.
 // writes: the scope as ParseScope stores it, so a person who typed a ".git"
 // suffix or an upper-case owner sees the spelling the resolver reads back
 // (F17.4).
-func userPairDone(ctx context.Context, out io.Writer, lc *localcfg.Config, member string, role accesslib.Role, scope accesslib.Scope, grant bool, words string, invited bool) error {
+func userPairDone(ctx context.Context, out io.Writer, lc *localcfg.Config, next []accesslib.Grant, member string, role accesslib.Role, scope accesslib.Scope, grant bool, words string, invited bool) error {
 	if !grant {
 		fmt.Fprintf(out, "%s no longer holds %s at %s in project %s's grants node. The installation's IAM lists are derived from the node: run fugaro update (an implicit admin's task) for the change to reach them\n",
 			safetext.Field(member), role, safetext.Field(scope.String()), safetext.Field(lc.Name))
@@ -878,12 +877,14 @@ func userPairDone(ctx context.Context, out io.Writer, lc *localcfg.Config, membe
 			return nil
 		}
 	}
-	if scope.Kind == accesslib.ScopeProject && role.AtLeast(accesslib.RoleOperator) {
+	if scope.Kind == accesslib.ScopeProject {
 		printOnboardingNext(out, member, string(role), lc.Name, words)
 		return nil
 	}
-	fmt.Fprintf(out, "%s now holds %s at %q in project %s's grants node. The installation's IAM lists are derived from the node: run fugaro update (an implicit admin's task) for the change to reach them\n",
-		safetext.Field(member), role, scope.String(), safetext.Field(lc.Name))
+	fmt.Fprintf(out, "%s now holds %s at %q in project %s.\n", safetext.Field(member), role, scope.String(), safetext.Field(lc.Name))
+	if len(projectRoles(userGrantsOf(next, member))) == 0 {
+		fmt.Fprintln(out, "This role gives no cloud access: only a project-wide role does.")
+	}
 	return nil
 }
 

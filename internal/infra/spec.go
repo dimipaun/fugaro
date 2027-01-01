@@ -236,8 +236,11 @@ type InstallationOutputs struct {
 	RoleIDs                 RoleIDs  `json:"role_ids"`
 	Launchers               []string `json:"launchers"`
 	Operators               []string `json:"operators"`
-	LogView                 string   `json:"log_view"`
-	RegistryCleanupDryRun   *bool    `json:"registry_cleanup_dry_run"`
+	// Viewers is nil in the outputs of an installation applied before the
+	// root named them.
+	Viewers               []string `json:"viewers"`
+	LogView               string   `json:"log_view"`
+	RegistryCleanupDryRun *bool    `json:"registry_cleanup_dry_run"`
 	// HistoryServiceAccount and HistoryJob are null without a budget
 	// backend: the sweeper's account (which the Firebase root grants its
 	// roles) and its Cloud Run job.

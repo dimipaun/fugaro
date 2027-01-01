@@ -385,25 +385,25 @@ func TestIntakeClassIsTheLaunchersAndThePeoplesListAsOne(t *testing.T) {
 // TestSetRosterWritesWhatInstallationVarsDoes: a retry's document with the lists
 // replaced is the one a fresh render of those lists gives.
 func TestSetRosterWritesWhatInstallationVarsDoes(t *testing.T) {
-	render := func(launchers, operators []string) []byte {
+	render := func(launchers, operators, viewers []string) []byte {
 		t.Helper()
-		vars, err := InstallationVars(InstallationSpec{Launchers: launchers, Operators: operators})
+		vars, err := InstallationVars(InstallationSpec{Launchers: launchers, Operators: operators, Viewers: viewers})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return vars
 	}
-	before := render([]string{"user:ops@example.com"}, []string{"user:root@example.com"})
-	for _, l := range []struct{ launchers, operators []string }{
-		{[]string{"group:eng@example.com"}, []string{"user:root@example.com"}},
-		{nil, nil},
+	before := render([]string{"user:ops@example.com"}, []string{"user:root@example.com"}, []string{"user:eye@example.com"})
+	for _, l := range []struct{ launchers, operators, viewers []string }{
+		{[]string{"group:eng@example.com"}, []string{"user:root@example.com"}, []string{"user:new@example.com", "user:eye@example.com"}},
+		{nil, nil, nil},
 	} {
-		got, err := SetRoster(before, l.launchers, l.operators)
+		got, err := SetRoster(before, l.launchers, l.operators, l.viewers)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := render(l.launchers, l.operators); string(got) != string(want) {
-			t.Errorf("SetRoster(%v, %v) = %s, want %s", l.launchers, l.operators, got, want)
+		if want := render(l.launchers, l.operators, l.viewers); string(got) != string(want) {
+			t.Errorf("SetRoster(%v, %v, %v) = %s, want %s", l.launchers, l.operators, l.viewers, got, want)
 		}
 	}
 }

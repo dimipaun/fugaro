@@ -138,7 +138,7 @@ func TestGrantPointsToTheInstructions(t *testing.T) {
 		}
 		return out
 	}
-	for role, phrase := range map[string]string{"operator": "an operator", "admin": "an admin"} {
+	for role, phrase := range map[string]string{"viewer": "a viewer", "operator": "an operator", "admin": "an admin"} {
 		for _, words := range []string{"", " --project " + initProjectName} {
 			t.Run(role+words, func(t *testing.T) {
 				want := "new@example.com is now " + phrase + " of " + initProjectName + ".\nNext:\n  fugaro update" + words +
@@ -149,7 +149,7 @@ func TestGrantPointsToTheInstructions(t *testing.T) {
 			})
 		}
 	}
-	for role, scope := range map[string]string{"viewer": "project", "operator": "github/acme/*", "admin": "all-repos"} {
+	for role, scope := range map[string]string{"viewer": "github/acme/api", "operator": "github/acme/*", "admin": "all-repos"} {
 		t.Run(role+" at "+scope, func(t *testing.T) {
 			if out := grant(t, role, scope); strings.Contains(out, "onboarding-instructions") {
 				t.Errorf("these steps would fail for them:\n%s", out)
@@ -176,6 +176,31 @@ func TestGrantWherePeopleSignIn(t *testing.T) {
 			out, errOut, err := userCommand(t, "grant", "user:new@example.com", "--role", role, "--scope", "project")
 			if err != nil || out != want {
 				t.Errorf("%v\n%sgot:\n%swant:\n%s", err, errOut, out, want)
+			}
+		})
+	}
+}
+
+// A role on some repositories gives no cloud access, which is said only of a person
+// with no project-wide one.
+func TestGrantSaysWhatAccessItGives(t *testing.T) {
+	const me, them = "user:root@example.com", "user:new@example.com"
+	const none = "This role gives no cloud access: only a project-wide role does.\n"
+	held := them + " now holds operator at \"github/acme/api\" in project " + initProjectName + ".\n"
+	for name, tc := range map[string]struct {
+		role, scope, want string
+		has               []accesslib.Grant
+	}{
+		"a repository":                     {role: "operator", scope: "github/acme/api", want: held + none},
+		"a repository beside project-wide": {role: "operator", scope: "github/acme/api", want: held, has: []accesslib.Grant{userStored(t, them, accesslib.RoleViewer, "project")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stubSelfCommand(t)
+			userPairRig(t, userPairLists{}, append(tc.has, userStored(t, me, accesslib.RoleAdmin, "project"))...)
+			userPairAs(t, me)
+			out, errOut, err := userCommand(t, "grant", them, "--role", tc.role, "--scope", tc.scope)
+			if err != nil || out != tc.want {
+				t.Errorf("%v\n%sgot:\n%swant:\n%s", err, errOut, out, tc.want)
 			}
 		})
 	}
