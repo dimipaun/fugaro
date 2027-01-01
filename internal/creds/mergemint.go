@@ -75,6 +75,11 @@ var (
 const (
 	MergeReasonMayBypass  = "may-bypass"
 	MergeReasonNotGranted = "not-granted"
+	// MergeReasonBypassUnknown is GitHub's answer saying nothing of whether the
+	// App may bypass the base's rules, and MergeReasonRulesForbidden is GitHub
+	// refusing to show them, as it does on a private repository of a free plan.
+	MergeReasonBypassUnknown  = "bypass-unknown"
+	MergeReasonRulesForbidden = "rules-forbidden"
 )
 
 // MergeMintRequest is the mint's body: the one repository and pull request the

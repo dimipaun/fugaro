@@ -235,7 +235,8 @@ func TestLandMergesThroughTheHostItIsOn(t *testing.T) {
 
 // What a person reads of a refused GitHub merge names what to change.
 func TestLandMergeRefusalNamesTheCause(t *testing.T) {
-	for reason, want := range map[string]string{creds.MergeReasonNotGranted: "Administration", creds.MergeReasonMayBypass: "bypass"} {
+	for reason, want := range map[string]string{creds.MergeReasonNotGranted: "Administration", creds.MergeReasonMayBypass: "bypass",
+		creds.MergeReasonBypassUnknown: "does not say", creds.MergeReasonRulesForbidden: "free plan", "no-app-key": "no GitHub App key", "bad-app-key": "GitHub App key"} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = fmt.Fprintf(w, `{"error":%q,"reason":%q}`, creds.MergeRefusedCode, reason)
@@ -247,8 +248,12 @@ func TestLandMergeRefusalNamesTheCause(t *testing.T) {
 		if k := orchestrator.ErrKind(err).Kind; k != orchestrator.FailureWork {
 			t.Errorf("%s counts as %s", reason, k)
 		}
-		if got := landMergeError(err); !errors.Is(got, gitprov.ErrMergeRefused) || !strings.Contains(got.Error(), want) {
+		got := landMergeError(err)
+		if !errors.Is(got, gitprov.ErrMergeRefused) || !strings.Contains(got.Error(), want) {
 			t.Errorf("%s: %v", reason, got)
+		}
+		if says := strings.TrimPrefix(got.Error(), gitprov.ErrMergeRefused.Error()+": "); len(says) > 90 { // what the question has room for
+			t.Errorf("%s: %d characters", reason, len(says))
 		}
 	}
 }
