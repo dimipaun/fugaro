@@ -172,6 +172,7 @@ func the0383Installation(t *testing.T, behind bool) *converging {
 	r.save(t)
 	// The config names the database and no web API key, which the root's outputs have.
 	holdSigner(t, r.imagesRig)
+	reached(r.imagesRig)
 	signInDocument(t, r.imagesRig, nil)
 	r.run.SetServiceImages(tf.MobileServiceName, r.credentialsRef())
 	return &converging{anywhereRig: a, bundle: bundle, key: key, minted: minted}
@@ -200,6 +201,9 @@ func (c *converging) converges(t *testing.T) {
 		if strings.Contains(out, bad) {
 			t.Errorf("the update's output still says %q after one update:\n%s", bad, out)
 		}
+	}
+	if !signerDropped(r.imagesRig) {
+		t.Errorf("one update did not take the public service's signing right away:\n%s", out)
 	}
 	if c.minted() == 0 {
 		t.Error("no GitHub read mint succeeded: the service still holds no App key")
