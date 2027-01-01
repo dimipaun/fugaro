@@ -929,6 +929,9 @@ func userMobileRemoval(ctx context.Context, out io.Writer, lc *localcfg.Config, 
 	if n := len(removal.Devices); n > 0 {
 		gone = append(gone, fmt.Sprintf("%d paired device(s) (%s) with their refresh families", n, safetext.FieldListLine(removal.Devices)))
 	}
+	if n := len(removal.Computers); n > 0 {
+		gone = append(gone, fmt.Sprintf("%d signed-in computer(s)", n))
+	}
 	if removal.Invited {
 		gone = append(gone, "their invitations")
 	}

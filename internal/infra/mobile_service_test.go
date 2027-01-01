@@ -25,7 +25,6 @@ func TestSettleMobileService(t *testing.T) {
 		vars           string
 		state, tainted []string
 		orchestrator   bool
-		undecided      bool
 		held           any // nil for no key at all
 		drops          []string
 	}{
@@ -35,17 +34,17 @@ func TestSettleMobileService(t *testing.T) {
 		"on and whole":                    {vars: `{"enable_mobile_service": true, "mobile_service_held": ["key"]}`, state: all},
 		"on, half created": {vars: `{"enable_mobile_service": true}`, state: at("account", "service", "key"), tainted: at("service"),
 			held: []any{"account", "key"}, drops: at("service")},
-		"turned off": {vars: `{"enable_mobile_service": false}`, state: all,
-			held: []any{"account", "key", "ring", "role"}, drops: at("database", "service", "public")},
-		"off here, the project's record unread": {vars: `{"enable_mobile_service": false}`, state: all, undecided: true,
+		"off, as an older release recorded phones": {vars: `{"enable_mobile_service": false}`, state: all,
 			held: []any{"account", "database", "key", "public", "ring", "role", "service"}},
+		"on, its public binding gone from the cloud": {vars: `{"enable_mobile_service": true}`, state: WithoutMobilePublic(all),
+			held: []any{"account", "database", "key", "ring", "role", "service"}},
 		"another machine's": {vars: `{}`, state: all,
 			held: []any{"account", "database", "key", "public", "ring", "role", "service"}},
 		"the key of a retiring orchestrator": {vars: `{}`, state: at("ring", "key", "role")},
 		"the key is the orchestrator's":      {vars: `{"enable_mobile_service": false}`, state: at("ring", "key", "role"), orchestrator: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			out, drops, err := SettleMobileService([]byte(tc.vars), MobileFacts{State: tc.state, Tainted: tc.tainted, OrchestratorStays: tc.orchestrator, Undecided: tc.undecided})
+			out, drops, err := SettleMobileService([]byte(tc.vars), MobileFacts{State: tc.state, Tainted: tc.tainted, OrchestratorStays: tc.orchestrator})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -83,24 +82,6 @@ func TestCarriedMobileServiceTakesTheLastDocument(t *testing.T) {
 	}
 	if s := string(vars); strings.Contains(s, mobileServiceHeld) || !strings.Contains(s, MobileServiceKey) {
 		t.Errorf("carried %s", s)
-	}
-}
-
-// The switch decides, whatever the state holds; only a document that records
-// none goes by the state. An off holds on every machine because the update first
-// sets the switch to the project's shared record (settleMobileChoice in
-// internal/cli), not because the state lost its public service.
-func TestMobileServiceWanted(t *testing.T) {
-	for vars, want := range map[string]bool{
-		`{}`: false,
-		`{"enable_mobile_service": true, "mobile_service_held": []}`:              true,
-		`{"enable_mobile_service": false, "mobile_service_held": ["public"]}`:     false,
-		`{"mobile_service_held": ["account", "public", "service"]}`:               true,
-		`{"mobile_service_held": ["account", "database", "key", "ring", "role"]}`: false,
-	} {
-		if got, err := MobileServiceWanted([]byte(vars), false); err != nil || got != want {
-			t.Errorf("%s: %v, %v, want %v", vars, got, err, want)
-		}
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
@@ -64,6 +65,10 @@ func newPairRevokeCmd() *cobra.Command {
 			"\n" +
 			"The person cannot restore the project on any phone until they pair again\n" +
 			"with an invitation or a code. Their other paired phones keep working.\n" +
+			"\n" +
+			"It also signs out every computer of theirs and voids the invitation an admin\n" +
+			"sent them, so a computer needs a new `fugaro invite`. A uid or a name of a\n" +
+			"computer does that alone and leaves their phones paired.\n" +
 			"\n" +
 			"The member record is not deleted here. Revoking a DEVICE must not hand the\n" +
 			"address back to whoever signs in with it next (F34), so the record stays and\n" +
@@ -120,9 +125,16 @@ func runPairRevoke(cmd *cobra.Command, o *pairRevokeOptions) error {
 	if err != nil {
 		return pairRefuseIn(ev, o.asJSON, pairRefusalCode(err, pairRefusedUnreachable), err)
 	}
-	device, code, err := pairSelectDevice(rows, o, lc)
+	computers, err := pairListComputers(ctx, lc, db)
+	if err != nil {
+		return pairRefuseIn(ev, o.asJSON, pairRefusalCode(err, pairRefusedUnreachable), err)
+	}
+	device, code, err := pairSelectDevice(slices.Concat(rows, computers), o, lc)
 	if err != nil {
 		return pairRefuseIn(ev, o.asJSON, code, err)
+	}
+	if slices.Contains(computers, device) {
+		return pairRevokeComputer(cmd, o, ev, lc, db, device)
 	}
 
 	fp := pairDeleteDeviceFootprint(ctx, lc, db, pairDatabaseRefreshStore{db: db}, device.UID, device.Email)
@@ -137,6 +149,11 @@ func runPairRevoke(cmd *cobra.Command, o *pairRevokeOptions) error {
 					rules.PathDevices+"/"+device.UID, lc.Name, fp.NodeErr))
 		}
 		return pairRefuseIn(ev, o.asJSON, pairRefusalCode(fp.NodeErr, pairRefusedUnreachable), dbErr(lc, fp.NodeErr, true))
+	}
+
+	if fp.ComputersErr != nil {
+		return pairRefuseIn(ev, o.asJSON, pairRefusalCode(fp.ComputersErr, pairRefusedUnreachable),
+			fmt.Errorf("the phone is disconnected, but not all of it finished: %s; %s", strings.Join(pairFootprintFailures(fp), "; "), pairComputersFinish))
 	}
 
 	// The keychain item's name is read after the nodes are gone, exactly as it
@@ -242,6 +259,9 @@ func runPairRevoke(cmd *cobra.Command, o *pairRevokeOptions) error {
 	if fp.Closed {
 		fmt.Fprintf(out, "%s needs a new code or invitation before another phone can restore this project\n", pairCell(device.Email))
 	}
+	if n := len(fp.Computers); n > 0 {
+		fmt.Fprintf(out, "signed out %d computer(s) of theirs\n", n)
+	}
 	if fp.Destroyed > 0 {
 		fmt.Fprintf(out, "destroyed the installation's own cloud copy of the pairing's key at %s, so the pairing's messages stop verifying in the cloud as well as on this laptop\n", pairCloudCopyName(lc))
 	}
@@ -306,6 +326,91 @@ func pairSelectDevice(rows []pairDeviceRow, o *pairRevokeOptions, lc *localcfg.C
 	}
 }
 
+// pairComputersFinish is how a disconnect that left a computer signed in is finished.
+const pairComputersFinish = "`fugaro pair ls` lists a computer that is left, and `fugaro pair revoke --uid` ends it"
+
+// pairRevokeComputer disconnects a person who is named by a computer: all of their
+// computers and an admin's link, and no phone.
+func pairRevokeComputer(cmd *cobra.Command, o *pairRevokeOptions, ev *pairEventWriter, lc *localcfg.Config, db *rtdb.Client, computer pairDeviceRow) error {
+	ctx := cmd.Context()
+	updates := map[string]any{}
+	voided, err := pairCloseComputers(ctx, db, computer.Email, updates)
+	if err == nil {
+		err = db.Patch(ctx, "config/admin", updates)
+	}
+	if err != nil {
+		return pairRefuseIn(ev, o.asJSON, pairRefusalCode(err, pairRefusedUnreachable), dbErr(lc, err, true))
+	}
+	ended, wrote, err := pairEndComputers(ctx, lc, db, computer.Email)
+	if err != nil {
+		return pairRefuseIn(ev, o.asJSON, pairRefusalCode(err, pairRefusedUnreachable),
+			fmt.Errorf("their computers could not be signed out: %w; %s", err, pairComputersFinish))
+	}
+	if o.asJSON {
+		return ev.emit(pairEvent{Event: pairEventRevoked, Revoke: &pairRevokeDocument{
+			Project: lc.Name, At: pairNow().UTC().Format(time.RFC3339),
+			Device: pairDevice{UID: computer.UID, Name: computer.Name, Email: computer.Email, Role: computer.Role},
+			Wrote:  append(voided, wrote...), Retired: []string{}, Refused: []string{}, Warnings: []string{},
+		}})
+	}
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "signed out %d computer(s) of %s: they need a new `fugaro invite` to sign in again\n", len(ended), pairCell(computer.Email))
+	return err
+}
+
+// pairCloseComputers adds to updates, which the caller writes at config/admin, the
+// mark that keeps a person's computers out until a new admin's link, and the end of
+// the one they hold. voided is the links that were there.
+func pairCloseComputers(ctx context.Context, db *rtdb.Client, email string, updates map[string]any) (voided []string, err error) {
+	closed, err := computersession.ClosedPath(email)
+	if err != nil {
+		return nil, err
+	}
+	key, err := pairAddressNodeKey(email)
+	if err != nil {
+		return nil, err
+	}
+	_, there, err := pairAddressKeys(ctx, db, mobilesession.InviteRoot, key, email)
+	if err != nil {
+		return nil, err
+	}
+	updates[strings.TrimPrefix(closed, "config/admin/")] = map[string]any{"at": pairNow().UTC()}
+	for _, k := range there {
+		path := mobilesession.InvitePath(k, mobilesession.InviteSlotAdmin)
+		updates[strings.TrimPrefix(path, "config/admin/")] = nil
+		voided = append(voided, path)
+	}
+	return voided, nil
+}
+
+// pairEndComputers deletes every computer of an address, its refresh family and the
+// Google account recorded for it, in one write. ended is the computers' uids.
+func pairEndComputers(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, email string) (ended, wrote []string, err error) {
+	member, err := computersession.MemberPath(email)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := pairListComputers(ctx, lc, db)
+	if err != nil {
+		return nil, nil, err
+	}
+	updates := map[string]any{strings.TrimPrefix(member, "config/admin/"): nil}
+	for _, r := range rows {
+		if !accesslib.SameAddress(r.Email, email) {
+			continue
+		}
+		ended = append(ended, r.UID)
+		for _, root := range []string{computersession.ComputersRoot, computersession.RefreshRoot} {
+			path := root + "/" + r.UID
+			updates[strings.TrimPrefix(path, "config/admin/")] = nil
+			wrote = append(wrote, path)
+		}
+	}
+	if err := db.Patch(ctx, "config/admin", updates); err != nil {
+		return nil, nil, err
+	}
+	return ended, wrote, nil
+}
+
 // pairDatabaseRefreshStore is C1's RefreshStore over this installation's own
 // database (mobilesession.RefreshStore), and it is the half an admin act needs:
 // it ends a family. It is the CLI's own store because the two callers that
@@ -368,15 +473,19 @@ type pairDeviceFootprint struct {
 	Destroyed int
 	// Closed is whether the act also closed the person's restores.
 	Closed bool
+	// Computers are the uids of the person's computers it signed out.
+	Computers []string
 	// Wrote is every path deleted, in the order it was deleted: the same order
 	// the document reports (M4).
-	Wrote     []string
-	NodeErr   error
-	FamilyErr error
-	PushErr   error
-	CopyErr   error
-	ItemErr   error
-	KeyErr    error
+	Wrote   []string
+	NodeErr error
+	// ComputersErr is a computer of theirs that may still be signed in.
+	ComputersErr error
+	FamilyErr    error
+	PushErr      error
+	CopyErr      error
+	ItemErr      error
+	KeyErr       error
 }
 
 // pairDeleteDeviceFootprint deletes one device's whole footprint, in the order
@@ -389,8 +498,9 @@ type pairDeviceFootprint struct {
 // removal (P7's pairRemoveMember) for every device of an address. A second copy
 // of the order would be a second place it could drift.
 //
-// closeFor is the person whose restores the act closes until they pair again, and
-// empty for a member's removal, which deletes the record a restore needs.
+// closeFor is the person the act disconnects until they join again: it closes their
+// restores, signs out their computers and voids an admin's link. It is empty for a
+// member's removal, which does its own.
 func pairDeleteDeviceFootprint(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, refresh mobilesession.RefreshStore, deviceUID, closeFor string) pairDeviceFootprint {
 	fp := pairDeviceFootprint{UID: deviceUID}
 
@@ -400,10 +510,14 @@ func pairDeleteDeviceFootprint(ctx context.Context, lc *localcfg.Config, db *rtd
 	// the phone's session, the sender's registration, the cloud's copy of the
 	// key and this laptop's own item.
 	updates := map[string]any{"devices/" + deviceUID: nil}
+	var voided []string
 	if path, err := mobilesession.RestoreClosedPath(closeFor); err == nil {
 		// One write with the deletion, so no phone is disconnected and restored in
 		// between. A node with no usable address names nobody to close.
 		updates[strings.TrimPrefix(path, "config/admin/")] = mobilesession.RestoreClosed{At: pairNow().UTC()}
+		if voided, fp.NodeErr = pairCloseComputers(ctx, db, closeFor, updates); fp.NodeErr != nil {
+			return fp
+		}
 		fp.Closed = true
 	}
 	if err := db.Patch(ctx, "config/admin", updates); err != nil {
@@ -411,7 +525,12 @@ func pairDeleteDeviceFootprint(ctx context.Context, lc *localcfg.Config, db *rtd
 		return fp
 	}
 	fp.Node = rules.PathDevices + "/" + deviceUID
-	fp.Wrote = append(fp.Wrote, fp.Node)
+	fp.Wrote = append(append(fp.Wrote, fp.Node), voided...)
+	if fp.Closed {
+		var wrote []string
+		fp.Computers, wrote, fp.ComputersErr = pairEndComputers(ctx, lc, db, closeFor)
+		fp.Wrote = append(fp.Wrote, wrote...)
+	}
 
 	// The device's session, ended beside the node that admits it: the node's
 	// deletion ends the database reads, and the family is what a refresh token
@@ -488,13 +607,15 @@ type pairMemberRemoval struct {
 	Invited bool
 	Member  string
 	Devices []string
-	Wrote   []string
-	Failed  []string
+	// Computers are the ones signed in with `fugaro login`.
+	Computers []string
+	Wrote     []string
+	Failed    []string
 }
 
 // pairRemoveMember is the removal O14 gives P9's `fugaro user revoke` when a
 // person's last roster grant goes: it deletes both of the address's invitations,
-// the member record, every device node of the address, and with each device its
+// the member records, every computer and device node of the address, and with each its
 // refresh family — the record,
 // the devices and the families O14 names, so that the address holds no phone
 // that can reach the project and the next pairing of it starts from nothing.
@@ -561,6 +682,14 @@ func pairRemoveMember(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 		out.Failed = append(out.Failed, pairFootprintFailures(fp)...)
 	}
 
+	// After the grant, as the devices: a sign-in in flight reads the roster again once
+	// its computer is written, and undoes itself.
+	computers, wrote, err := pairEndComputers(ctx, lc, db, email)
+	out.Computers, out.Wrote = computers, append(out.Wrote, wrote...)
+	if err != nil {
+		out.Failed = append(out.Failed, fmt.Sprintf("their computers could not be signed out: %s", oneLine(err.Error())))
+	}
+
 	// The record last, and by its own key: the devices above are found by the
 	// address the record carries, so a record deleted first would leave the
 	// devices it named unreadable to this function. The key is the address's own
@@ -614,6 +743,9 @@ func pairFootprintFailures(fp pairDeviceFootprint) []string {
 	var failed []string
 	if fp.NodeErr != nil {
 		failed = append(failed, fmt.Sprintf("the device node %s could not be deleted: %s", rules.PathDevices+"/"+fp.UID, oneLine(fp.NodeErr.Error())))
+	}
+	if fp.ComputersErr != nil {
+		failed = append(failed, fmt.Sprintf("their computers could not be signed out: %s", oneLine(fp.ComputersErr.Error())))
 	}
 	if fp.FamilyErr != nil {
 		failed = append(failed, fmt.Sprintf("the refresh family %s could not be ended: %s", mobilesession.RefreshFamilyPath(fp.UID), oneLine(fp.FamilyErr.Error())))

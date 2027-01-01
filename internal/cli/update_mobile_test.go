@@ -364,47 +364,135 @@ func TestUpdateMobileAppliesTheMissingSignerGrant(t *testing.T) {
 	}
 }
 
-// Nothing of the service reaches an installation that recorded no choice, or an
-// off, and nothing is said about it. The second update plans nothing new.
-func TestUpdateMobileCreatesNothingUnasked(t *testing.T) {
+// Every installation gets the public service, with phones left off: one that never had
+// it and one whose admin turned phones off under an older release. The second update
+// changes nothing.
+func TestUpdateStartsThePublicServiceWithPhonesOff(t *testing.T) {
 	for name, off := range map[string]bool{"no recorded choice": false, "recorded off": true} {
 		t.Run(name, func(t *testing.T) {
-			r := orchestratorRig(t)
-			rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget.FirebaseAPIKey = fpAPIKey })
+			r := mobileRig(t)
+			r.db.Set(mobilesession.EnabledPath, nil)
 			if off {
 				recordMobileService(t, r, false)
 			}
-			applies := r.captureApplies(t)
-			var first map[string]any
-			for i := range 2 {
-				out := mobileUpdate(t)
-				if strings.Contains(out, "mobile service") || strings.Contains(out, "reply key") {
-					t.Errorf("update %d speaks of the service:\n%s", i+1, out)
-				}
-				// The fake answers every plan the same, so what makes the second
-				// update's plan empty is a document that did not move.
-				if i == 0 {
-					first = r.tfvars(t)
-				} else if got := r.tfvars(t); !reflect.DeepEqual(got, first) {
-					t.Errorf("the second update moved the tfvars from\n%v\nto\n%v", first, got)
-				}
+			out := mobileUpdate(t)
+			first := r.tfvars(t)
+			node, _ := r.db.Value(mobileDeploymentPath).(map[string]any)
+			if !runsMobile(first) || node["serving"] != true || node["gcp_project"] != initProject || node["region"] != "us-east5" {
+				t.Fatalf("the service was not started: %v\n%s", node, out)
 			}
-			for _, doc := range capturedApplies(t, applies, "installation") {
-				if on, _ := doc[infra.MobileServiceKey].(bool); on || doc["mobile_service_config"] != nil || doc["mobile_service_held"] != nil {
-					t.Errorf("an apply ran with the service: %v", doc)
-				}
+			if got := r.db.Value(mobilesession.EnabledPath); got != false {
+				t.Fatalf("the switch is %v, want an explicit off", got)
 			}
-			if r.db.Value(mobileDeploymentPath) != nil || r.db.Value(mailbox.ConsumerKeyNodePath) != nil {
-				t.Error("a node was published for a service that is off")
+
+			mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+			servePublicly(r)
+			if out := mobileUpdate(t); !reflect.DeepEqual(r.tfvars(t), first) || !reflect.DeepEqual(r.db.Value(mobileDeploymentPath), any(node)) {
+				t.Errorf("the second update moved something:\n%v\n%v\n%s", first, r.tfvars(t), out)
 			}
-			var want any
-			if off {
-				want = false
-			}
-			if got := r.db.Value(mobilesession.EnabledPath); got != want {
-				t.Errorf("the project's record is %v, want %v", got, want)
+			if got := r.db.Value(mobilesession.EnabledPath); got != false {
+				t.Errorf("the second update turned phones to %v", got)
 			}
 		})
+	}
+}
+
+// An installation at the previous release, phones never turned on, a run in flight:
+// one plain update starts the service and admits no phone.
+func TestUpdateFromThePreviousVersionKeepsPhonesOff(t *testing.T) {
+	r := mobileConvergeRig(t)
+	run := startRunInFlight(t, r)
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	if node, _ := r.db.Value(mobileDeploymentPath).(map[string]any); node["serving"] != true {
+		t.Errorf("the deployment node is %v, want it serving", node)
+	}
+	if got := r.db.Value(mobilesession.EnabledPath); got != false {
+		t.Errorf("the switch is %v, want an explicit off", got)
+	}
+	rec, err := run.store.ReadRecord(context.Background())
+	if err != nil || rec.Status != runstore.StatusRunning {
+		t.Errorf("the run in flight reads %+v, %v", rec, err)
+	}
+	run.laterWrites(t, r)
+}
+
+// What the service hands a computer agrees with itself: `fugaro login` checks its
+// front-door token against the credentials service's address in the config, spelled as
+// there, and finds the public service's own address from the same config.
+func TestTheDeploymentNodeAgreesWithItsConfig(t *testing.T) {
+	r := mobileRig(t)
+	e := rigEngine(t, r.initRig, &initOptions{door: updateDoor.name})
+	published := *e.lc
+	budget := *e.lc.Budget
+	budget.RTDBURL = "https://" + initProject + "-default-rtdb.firebaseio.com"
+	budget.TokenSigner = "fugaro-token-signer@" + initProject + ".iam.gserviceaccount.com"
+	published.Budget = &budget
+	published.Build.ServiceAccount = ""
+	published.RegistryHost = "us-east5-docker.pkg.dev/" + initProject
+	published.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
+	published.Intake = &localcfg.IntakeService{URL: intakeServiceURL}
+	putProjectDocument(t, r, &published)
+	e.lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
+
+	if err := e.publishMobileDeployment(t.Context(), []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	node, _ := r.db.Value(mobileDeploymentPath).(map[string]any)
+	config, _ := node["config"].(string)
+	got, err := parseProjectDoc([]byte(config), SharedAnchor{Name: e.lc.Name, GCPProject: e.lc.GCPProject, Bucket: "fugaro-runs-" + e.lc.GCPProject, ImageSource: e.lc.ImageSource})
+	if err != nil {
+		t.Fatalf("the CLI cannot read the published config: %v; warnings %q\n%s", err, e.r.res.Warnings, config)
+	}
+	services, _ := node["services"].([]any)
+	if !reflect.DeepEqual(services, []any{got.CredentialsService.URL, got.Intake.URL}) {
+		t.Errorf("services = %v, want the addresses of the config: %s, %s", services, got.CredentialsService.URL, got.Intake.URL)
+	}
+	if endpoint, err := pairMobileEndpoint(got); err != nil || endpoint != node["endpoint"] {
+		t.Errorf("the config leads to %q (%v), the node says %v", endpoint, err, node["endpoint"])
+	}
+
+	// A document that names another service is not handed out, and what was there stays.
+	published.CredentialsService = &localcfg.CredentialsService{URL: strings.Replace(credentialsServiceURL, "123456789012", "999999999999", 1)}
+	putProjectDocument(t, r, &published)
+	if err := e.publishMobileDeployment(t.Context(), []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := r.db.Value(mobileDeploymentPath).(map[string]any); !reflect.DeepEqual(again, node) || !strings.Contains(strings.Join(e.r.res.Warnings, "\n"), "does not name this installation's credentials service") {
+		t.Errorf("the node moved to %v; warnings %q", again, e.r.res.Warnings)
+	}
+}
+
+// putProjectDocument publishes lc as the project config of the rig's runs bucket.
+func putProjectDocument(t *testing.T, r *imagesRig, lc *localcfg.Config) {
+	t.Helper()
+	if err := r.gcs.Bucket(t, initRunsBucket).Put(t.Context(), infra.ProjectConfigObject, projectDocOf(t, lc), "application/yaml"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An organisation policy that refuses the public binding costs one short line, and the
+// next update tries again.
+func TestUpdateSaysAPolicyRefusesTheService(t *testing.T) {
+	r := mobileRig(t)
+	refuseMobileApply(t, r)
+	path := filepath.Join(r.dir, "bin", "terraform")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = bytes.Replace(b, []byte("the organisation policy refuses allUsers"), []byte("googleapi: Error 400: One or more users named in the policy do not belong to a\n│ permitted customer."), 1)
+	if err := os.WriteFile(path, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		out := mobileUpdate(t)
+		if !strings.Contains(out, "policy refuses the public sign-in service") {
+			t.Fatalf("the run does not say so:\n%s", out)
+		}
+		if node, _ := r.db.Value(mobileDeploymentPath).(map[string]any); node["serving"] != false {
+			t.Errorf("the node says the service runs: %v", node)
+		}
 	}
 }
 
@@ -421,7 +509,7 @@ func TestUpdateMobileSaysWhyItWasNotDeployed(t *testing.T) {
 		"a database that is not this installation's": {func(t *testing.T, r *imagesRig) {
 			r.db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": "borealis", "gcp_project": "proj-9999", "version": 1})
 			recordMobileService(t, r, true)
-		}, "its switch could not be read"},
+		}, "the phone-access switch could not be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := mobileRig(t)
@@ -435,7 +523,7 @@ func TestUpdateMobileSaysWhyItWasNotDeployed(t *testing.T) {
 				t.Errorf("the run does not say %q:\n%s%s", tc.says, out, errOut)
 			}
 			for _, doc := range capturedApplies(t, applies, "installation") {
-				if doc["mobile_service_held"] == nil {
+				if runsMobile(doc) {
 					t.Error("an apply ran with the service switched on")
 				}
 			}
@@ -495,8 +583,8 @@ func TestUpdateMobileFailureCostsOnlyTheService(t *testing.T) {
 		if r.db.Value(mailbox.ConsumerKeyNodePath) != nil {
 			t.Error("the reply key was published with no service deployed")
 		}
-		if got := r.tfvars(t)[infra.MobileServiceKey]; got != true {
-			t.Fatalf("the owner's switch reads %v after the failure", got)
+		if runsMobile(r.tfvars(t)) {
+			t.Fatal("this machine records a service that was not deployed")
 		}
 	}
 	var held []any
@@ -517,6 +605,7 @@ func TestUpdateMobileFailureCostsOnlyTheService(t *testing.T) {
 		t.Fatalf("the third update did not deploy the service: %v\n%s", doc["mobile_service_held"], out)
 	}
 	mobileState(t, r, "", mobileWhole...)
+	servePublicly(r)
 	out = mobileUpdate(t)
 	if got := r.tfvars(t); !reflect.DeepEqual(got, doc) || strings.Contains(out, "(the mobile service)") {
 		t.Errorf("an update with nothing to change moved the service:\n%v\n%v\n%s", doc, got, out)
@@ -563,7 +652,7 @@ func TestUpdateMobileInTheRunThatFirstDeploysTheCredentialsService(t *testing.T)
 	}
 	own := 0
 	for _, doc := range capturedApplies(t, applies, "installation") {
-		if doc["mobile_service_held"] == nil {
+		if runsMobile(doc) {
 			own++
 			if doc["credentials_service"] == nil {
 				t.Error("the mobile service was applied before the credentials service")

@@ -25,7 +25,7 @@ func TestSettingsSetMobileEnabled(t *testing.T) {
 		"on":            {args: []string{"true"}, want: true, out: on},
 		"on, no policy": {noPolicy: true, args: []string{"true"}, want: true, out: on + "no phone can join until the project has a policy: run `fugaro project policy publish`\n"},
 		"on again":      {was: true, args: []string{"true"}, want: true, out: strings.Replace(on, "is on", "is already on", 1)},
-		"off, deployed": {was: true, node: map[string]any{"serving": true}, args: []string{"false"}, want: false, out: mobileOffOut + "nothing of theirs is deleted; run `fugaro update` to remove the public mobile service\n"},
+		"off, deployed": {was: true, node: map[string]any{"serving": true}, args: []string{"false"}, want: false, out: mobileOffOut + "nothing of theirs is deleted, and people still sign in on their computers\n"},
 		"off, a service of an older release": {was: true, node: map[string]any{"endpoint": "https://m.example.com"}, args: []string{"false"}, want: false,
 			out: "the switch is off, but phones of aurora connect until you run `fugaro update`: an older release's service ignores it\nnothing of the paired phones is deleted\n"},
 		"off, never run": {args: []string{"false"}, want: false, out: mobileOffOut},
@@ -96,7 +96,8 @@ func TestSettingsReadsMobileEnabled(t *testing.T) {
 		"nobody chose":          {value: "", wins: "default", state: "ok"},
 		"on, not applied":       {chosen: true, value: "true", wins: "caps", state: "ok", pending: applies},
 		"on, applied":           {chosen: true, node: map[string]any{"serving": true}, value: "true", wins: "caps", state: "ok"},
-		"off, not applied":      {chosen: false, node: map[string]any{"serving": true}, value: "false", wins: "caps", state: "ok", pending: applies},
+		"off, the service runs": {chosen: false, node: map[string]any{"serving": true}, value: "false", wins: "caps", state: "ok"},
+		"off, not applied":      {chosen: false, node: map[string]any{"endpoint": "https://m.example.com"}, value: "false", wins: "caps", state: "ok", pending: applies},
 		"a value it can't read": {chosen: "maybe", wins: "default", state: "unread: " + mobilesession.EnabledPath + " is not true or false"},
 	} {
 		t.Run(name, func(t *testing.T) {

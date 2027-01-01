@@ -312,7 +312,7 @@ var singleMeta = map[string]Meta{
 	},
 	"mobile.enabled": {
 		Label:       "Phone access",
-		Description: "Whether phones may join this project and connect, which the next fugaro update applies by starting or removing its public service.",
+		Description: "Whether phones may join this project and connect.",
 		Group:       GroupMachine,
 		Type:        TypeBool,
 	},

@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
@@ -67,10 +68,11 @@ func newInviteCmd() *cobra.Command {
 	o := &inviteOptions{}
 	cmd := &cobra.Command{
 		Use:   "invite EMAIL",
-		Short: "Invite a person to the project from their phone",
-		Long: `Add a person to the project and print a link to send them. They open it on their
-phone, sign in as that address and accept. The link pairs one phone and lasts 7
-days. It is printed once: Fugaro keeps only a hash of it and sends no mail.
+		Short: "Invite a person to the project",
+		Long: `Add a person to the project and print a link to send them. It signs in one
+computer, with ` + "`fugaro login`" + `, and pairs one phone where phone access is on. It
+works for that address only, for 7 days. It is printed once: Fugaro keeps only a
+hash of it and sends no mail.
 
 --role is required for a person who is not on the project yet. A person who is
 keeps their role unless --role names another. The change is the one
@@ -113,8 +115,8 @@ func newInviteCancelCmd() *cobra.Command {
 		Use:   "cancel EMAIL",
 		Short: "Void a person's unused invitation",
 		Long: `Void the invitation an admin issued to a person. It also takes their role at
-project scope away if the invitation is what added them and no phone of theirs
-has ever paired. To remove a person who has paired, run ` + "`fugaro user revoke`" + `.
+project scope away if the invitation is what added them and no phone or computer
+of theirs has ever joined. To remove a person who has, run ` + "`fugaro user revoke`" + `.
 
 An agent session is refused: a person runs it at their own terminal.`,
 		Args: cobra.ExactArgs(1),
@@ -171,14 +173,40 @@ func inviteMobileOn(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) e
 	if !s.on() {
 		return errMobileOff(lc)
 	}
+	return inviteServed(ctx, lc, db, s)
+}
+
+// inviteServed refuses while the service is not running or has no policy to judge by.
+func inviteServed(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, s mobileSwitch) error {
 	if !s.serving {
 		return errMobileNotRunning(lc)
 	}
 	_, published, _, err := readPolicyNode(ctx, db, lc)
 	if err == nil && !published {
-		err = userErr("%s has no published policy, so no phone can join: run `fugaro project policy publish`", safetext.Field(lc.Name))
+		err = userErr("%s has no published policy, so nobody can join: run `fugaro project policy publish`", safetext.Field(lc.Name))
 	}
 	return err
+}
+
+// inviteAdmits refuses while the link would admit neither a phone nor a computer, and
+// says which it admits.
+func inviteAdmits(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) (admits string, err error) {
+	s, err := readMobileSwitch(ctx, db)
+	if err != nil {
+		return "", dbErr(lc, err, false)
+	}
+	switch {
+	case s.on() && s.signIn:
+		admits = "one computer and one phone"
+	case s.on():
+		// A service no update has published for computers yet.
+		admits = "one phone"
+	case s.signIn:
+		admits = "one computer (phone access is off)"
+	default:
+		return "", errMobileNotRunning(lc)
+	}
+	return admits, inviteServed(ctx, lc, db, s)
 }
 
 func errMobileNotRunning(lc *localcfg.Config) error {
@@ -186,7 +214,7 @@ func errMobileNotRunning(lc *localcfg.Config) error {
 }
 
 func errMobileOff(lc *localcfg.Config) error {
-	return userErr("phone access is off for %s: run `fugaro settings set %s true`, then `fugaro update`", safetext.Field(lc.Name), mobileEnabledKey)
+	return userErr("phone access is off for %s: run `fugaro settings set %s true`", safetext.Field(lc.Name), mobileEnabledKey)
 }
 
 // inviteCaller is who is running this and the roster they are judged against.
@@ -250,7 +278,8 @@ func runInvite(cmd *cobra.Command, o *inviteOptions, typed string) error {
 
 	// Everything the link needs comes before the first write, so a project that
 	// cannot be paired with adds nobody.
-	if err := inviteMobileOn(ctx, lc, db); err != nil {
+	admits, err := inviteAdmits(ctx, lc, db)
+	if err != nil {
 		return err
 	}
 	endpoint, err := pairMobileEndpoint(lc)
@@ -337,7 +366,7 @@ func runInvite(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	if replaced {
 		fmt.Fprintln(out, inviteReplacedText)
 	}
-	_, err = fmt.Fprintf(out, "send them this link, shown only now; it pairs one phone signed in as %s:\n%s\n", email, link)
+	_, err = fmt.Fprintf(out, "send them this link, shown only now; it signs in %s as %s:\n%s\n", admits, email, link)
 	return err
 }
 
@@ -363,9 +392,9 @@ func inviteIssue(ctx context.Context, db *rtdb.Client, key string, invite mobile
 			return false, err
 		}
 		next := invite
-		// A used invitation is the proof that a phone has paired, and it goes with
+		// A used invitation is the proof that the person has joined, and it goes with
 		// this write, so what it would have undone goes too.
-		next.Added = invite.Added || held.Added && held.UsedBy == ""
+		next.Added = invite.Added || held.Added && !inviteUsed(held)
 		err = db.PutIfMatch(ctx, path, etag, next)
 		if errors.Is(err, rtdb.ErrPrecondition) {
 			continue
@@ -391,8 +420,11 @@ func inviteDecode(raw json.RawMessage) mobilesession.Invite {
 	return held
 }
 
+// inviteUsed is an invitation a phone or a computer of the person has used.
+func inviteUsed(i mobilesession.Invite) bool { return i.UsedBy != "" || i.ComputerUsedBy != "" }
+
 func inviteIsOpen(i mobilesession.Invite, now time.Time) bool {
-	return i.V == mobilesession.InviteVersion && i.UsedBy == "" && now.Before(i.ExpiresAt)
+	return i.V == mobilesession.InviteVersion && !inviteUsed(i) && now.Before(i.ExpiresAt)
 }
 
 func runInviteLs(cmd *cobra.Command, o *inviteOptions) error {
@@ -482,8 +514,8 @@ func runInviteCancel(cmd *cobra.Command, o *inviteOptions, typed string) error {
 		return nil
 	}
 
-	// The link is void before anybody asks whether a phone has paired, so no
-	// phone can pair with it after the answer.
+	// The link is void before anybody asks whether the person has joined, so nothing
+	// can join with it after the answer.
 	node, err := accesslib.Read(ctx, db)
 	if err != nil {
 		return inviteStays(email, role, dbErr(lc, err, false))
@@ -500,7 +532,7 @@ func runInviteCancel(cmd *cobra.Command, o *inviteOptions, typed string) error {
 		return inviteStays(email, role, err)
 	}
 	if paired {
-		_, err := fmt.Fprintf(out, "%s may have paired a phone, so they stay on the project%s\n", email, inviteRemove(email, role))
+		_, err := fmt.Fprintf(out, "%s may have joined already, so they stay on the project%s\n", email, inviteRemove(email, role))
 		return err
 	}
 	if err := installationMemberRefusal(ctx, lc, "removed", installationMemberDoor("revoke")); err != nil {
@@ -542,8 +574,12 @@ func inviteVoid(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, 
 			return held, dbErr(lc, err, false)
 		case held.V == 0:
 			return held, userErr("nothing was cancelled: %s has no invitation; `%s invite ls` lists the open ones", email, selfCommand())
-		case held.UsedBy != "":
-			return held, userErr("nothing was cancelled: a phone of %s has already used it%s", email, inviteRemove(email, role))
+		case inviteUsed(held):
+			by := "phone"
+			if held.UsedBy == "" {
+				by = "computer"
+			}
+			return held, userErr("nothing was cancelled: a %s of %s has already used it%s", by, email, inviteRemove(email, role))
 		}
 		err = db.PutIfMatch(ctx, path, etag, nil)
 		if errors.Is(err, rtdb.ErrPrecondition) {
@@ -557,10 +593,11 @@ func inviteVoid(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, 
 	return mobilesession.Invite{}, userErr("nothing was cancelled: the invitation of %s kept changing; run this again", email)
 }
 
-// inviteEverPaired reports whether a phone of this person has paired, from their
-// devices, the mark on their own code and the sign-in on their member record; the
-// admin's slot was judged when it was voided. The record outlives a phone that was
-// disconnected and a code that was replaced. A pairing that failed can leave it too,
+// inviteEverPaired reports whether a phone or a computer of this person has joined,
+// from their devices and computers, the mark on their own code, the sign-in on their
+// member records and an admin's disconnect; the admin's slot was judged when it was
+// voided. A record outlives a phone that was disconnected and a code that was
+// replaced. A pairing that failed can leave it too,
 // and that person stays. Anything unreadable counts as paired, because the answer
 // decides whether the person is removed.
 func inviteEverPaired(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, key, email string) (bool, error) {
@@ -569,7 +606,7 @@ func inviteEverPaired(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 	if err != nil {
 		return false, dbErr(lc, err, false)
 	}
-	if own := inviteDecode(self); found && (own.V == 0 || own.UsedBy != "") {
+	if own := inviteDecode(self); found && (own.V == 0 || inviteUsed(own)) {
 		return true, nil
 	}
 	var record struct{ Provider, Sub string }
@@ -579,10 +616,27 @@ func inviteEverPaired(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 	if record.Provider != "" || record.Sub != "" {
 		return true, nil
 	}
+	for _, pathOf := range []func(string) (string, error){computersession.MemberPath, computersession.ClosedPath, mobilesession.RestoreClosedPath} {
+		path, err := pathOf(email)
+		if err != nil {
+			return false, err
+		}
+		var node json.RawMessage
+		if found, err := db.Get(ctx, path, &node); err != nil {
+			return false, dbErr(lc, err, false)
+		} else if found {
+			return true, nil
+		}
+	}
 	rows, err := pairListDevices(ctx, lc, db)
 	if err != nil {
 		return false, err
 	}
+	computers, err := pairListComputers(ctx, lc, db)
+	if err != nil {
+		return false, err
+	}
+	rows = append(rows, computers...)
 	return slices.ContainsFunc(rows, func(r pairDeviceRow) bool {
 		address, err := mobileauth.NormalizeEmail(r.Email)
 		return err != nil || accesslib.SameAddress(address, email)

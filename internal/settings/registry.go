@@ -2023,7 +2023,7 @@ var cloudRows = []Row{
 	{Key: "kill.global.on", Layers: []string{LayerCaps}, Merge: Replace, Default: unset("false: no run is stopped"), Owner: "budget", Doc: docSetup},
 	// The phone-access switch is no cap: it is in the same database because the mobile
 	// service reads it on every call.
-	{Key: "mobile.enabled", Layers: []string{LayerCaps}, Merge: Replace, Default: unset("false: no phone can join or connect, and no public mobile service runs"), Owner: "settings set", Doc: docPhones},
+	{Key: "mobile.enabled", Layers: []string{LayerCaps}, Merge: Replace, Default: unset("false: no phone can join or connect"), Owner: "settings set", Doc: docPhones},
 }
 
 // policyRows are the published policy node's own keys (spec §2.1, §2.2): the
