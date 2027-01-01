@@ -5,12 +5,14 @@ package orchestrator_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/runstore"
 
 	"google.golang.org/api/googleapi"
 )
@@ -130,6 +132,28 @@ func TestSweepAbandonsAfterThreeReissues(t *testing.T) {
 	}
 	if len(h.launcher.asked) != 3 || len(h.node().Refused) != 0 {
 		t.Errorf("asked %v, counts left %+v", h.launcher.asked, h.node().Refused)
+	}
+}
+
+// A cancelled run never starts, so its first refusal ends it, and the cycle goes on.
+func TestSweepAbandonsACancelledRunAtOnce(t *testing.T) {
+	now := o6Now()
+	w, it := o6OpenItem("wi-1", sweepRun, now.Add(-time.Hour), now.Add(-time.Hour))
+	other := workItemOf("wi-2")
+	other.Repo = "acme/other"
+	other = o6ApprovedBy(other, now.Add(-time.Hour))
+	h := newSweep(t, newHarness(t, tickState(t, now, []orchestrator.WorkItem{w, other}, []orchestrator.Intent{it}), now, "20261107-100000-bbbb"), now)
+	h.launcher.refuseRepos = map[string]error{w.Repo: fmt.Errorf("run abcd: %w", runstore.ErrCancelled)}
+	if err := h.cycle(time.Minute); err != nil {
+		t.Fatalf("the refusal ended the cycle: %v", err)
+	}
+	s := h.state()
+	w, _ = s.Item("wi-1")
+	if w.Phase != orchestrator.PhaseFailed || !strings.Contains(w.Note, "it was cancelled") || s.Intents[0].Outcome != orchestrator.OutcomeAbandoned {
+		t.Errorf("the item is %s (%q), its attempt %q", w.Phase, w.Note, s.Intents[0].Outcome)
+	}
+	if next, _ := s.Item("wi-2"); next.Phase != orchestrator.PhaseRunning {
+		t.Errorf("the next approved item is %s", next.Phase)
 	}
 }
 

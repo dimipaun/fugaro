@@ -128,6 +128,8 @@ func TestLandGateInputs(t *testing.T) {
 	type F = orchestrator.LandFacts
 	runGate(t, landFacts, []landCase{
 		{"passing checks", func(f *F) { f.Read.Checks, f.TestsPassed, f.PushedAt = gitprov.LandChecksPass, false, time.Time{} }, land, ""},
+		{"passing checks, just pushed", func(f *F) { f.Read.Checks, f.PushedAt = gitprov.LandChecksPass, gateNow.Add(-9*time.Minute) }, wait, "another check"},
+		{"passing checks, settled", func(f *F) { f.Read.Checks, f.PushedAt = gitprov.LandChecksPass, gateNow.Add(-10*time.Minute) }, land, ""},
 		{"a failing check", func(f *F) { f.Read.Checks = gitprov.LandChecksFail }, person, "fails"},
 		{"running checks", func(f *F) { f.Read.Checks, f.Read.ChecksMoving = gitprov.LandChecksPending, true }, wait, "running"},
 		{"checks all skipped", func(f *F) { f.Read.Checks = gitprov.LandChecksPending }, person, "skipped"},
