@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -167,6 +168,10 @@ func (s *Server) projectAdmin(ctx context.Context, caller string) (bool, error) 
 	return err == nil && role.AtLeast(accesslib.RoleAdmin), nil
 }
 
+// addressInName is wider than an address on purpose: it catches one written
+// inside brackets, or misspelled.
+var addressInName = regexp.MustCompile(`\S@\S`)
+
 // checkAccounts is a host's list as the route answers it. People type their own
 // names, and some type their address: that one is left out.
 func checkAccounts[P ~struct{ ID, Handle, Name string }](list []P) []creds.PersonCheckAccount {
@@ -174,7 +179,7 @@ func checkAccounts[P ~struct{ ID, Handle, Name string }](list []P) []creds.Perso
 	for _, p := range list {
 		a := creds.PersonCheckAccount(p)
 		for _, s := range []*string{&a.Handle, &a.Name} {
-			if slices.ContainsFunc(strings.Fields(*s), func(w string) bool { _, err := accesslib.Member(w); return err == nil }) {
+			if addressInName.MatchString(*s) {
 				*s = ""
 			}
 		}

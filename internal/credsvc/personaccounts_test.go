@@ -292,6 +292,25 @@ func TestGitAccountsNamesNoAddress(t *testing.T) {
 	}
 }
 
+// People type their own names, so an address comes in any shape.
+func TestCheckAccountsDropsAnyAddress(t *testing.T) {
+	type person struct{ ID, Handle, Name string }
+	for name, want := range map[string]string{
+		"Ana <ana@example.com>":         "",
+		"Müller<mueller@example.com>":   "",
+		"«ana@example.com»":             "",
+		"ana@example.com/b@example.com": "",
+		"ana@@example.com":              "",
+		"Ana @ Acme":                    "Ana @ Acme",
+		"@ana":                          "@ana",
+	} {
+		got := checkAccounts([]person{{ID: "1", Handle: name, Name: name}})[0]
+		if got.ID != "1" || got.Handle != want || got.Name != want {
+			t.Errorf("checkAccounts(%q) = %+v, want %q", name, got, want)
+		}
+	}
+}
+
 func TestGitAccountsBounds(t *testing.T) {
 	selector := func(class bbtokens.RefusalClass) func(*svc, *Config) {
 		return func(s *svc, cfg *Config) {
