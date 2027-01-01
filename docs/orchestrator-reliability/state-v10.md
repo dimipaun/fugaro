@@ -4,7 +4,7 @@ What landing and the next-move step store. The plan calls it version 8; the code
 
 ## Who raises it
 
-- `fugaro update` writes `10` to `config/policy/orchestrator_state_version` once every deployed service is at its release. It writes no state node, and the number is never lowered.
+- `fugaro update` writes `10` to `config/policy/orchestrator_state_version` once the same run has applied this release's image to the credentials service and the services that share its image (the intake, the voice service, the resident orchestrator), or found it applied. A recorded image alone is no proof. Otherwise it warns with the cause, and the next update tries again. The coordinator's front door reads the state too, and its image names no release, so an installation that has one is held; no flag deploys it yet. It writes no state node, and the number is never lowered.
 - Until then every writer reads and writes version 9. A version 10 field in a version 9 node is refused before it is written, because the older service refuses the whole node.
 - After it, each node goes to 10 on its next write. A new plan or queue starts at 10.
 - A number that cannot be read counts as not raised; the next read asks again.
@@ -27,7 +27,7 @@ None is part of what a person approves, so none moves the approval digest.
 
 `step` and `move` are checked as names only. LD7 and MV0 own their vocabularies.
 
-A plan whose footprints would take its node over 24 KB is imported without them. An item already launched keeps what it has.
+A plan whose footprints would take its node over 24 KB is imported without them. A re-import that leaves a footprint out clears the old one; an item already launched keeps what it has.
 
 ## On an intent
 

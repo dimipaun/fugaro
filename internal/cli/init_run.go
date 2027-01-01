@@ -505,6 +505,10 @@ type initRun struct {
 	// unsetOrchestratorBlock).
 	rootPlanEmpty bool
 	rootApplied   bool
+	// servicesApplied is whether a call of this run left the installation
+	// matching the service images its tfvars name. The stage that moves an image
+	// clears it, and a later call that applies nothing does not.
+	servicesApplied bool
 	// beforeFirstApply runs once, after the confirmation and before the
 	// installation root's first apply: a creating first run records its
 	// members there, so a failed apply resumes (writeFirstApplyPending).

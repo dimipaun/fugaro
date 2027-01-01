@@ -288,9 +288,14 @@ func PlanImportPatch(s State, in PlanImportInput) (Patch, []string, error) {
 		if !slices.Equal(w.DependsOn, deps) {
 			op.DependsOn = &deps
 		}
-		if s.SchemaVersion >= 10 && n.Footprint != nil && validFootprint(n.Footprint) && !slices.Equal(w.Footprint, n.Footprint) {
-			op.Footprint = &n.Footprint
-			feet = true
+		foot := n.Footprint
+		if !validFootprint(foot) {
+			foot = nil
+		}
+		if s.SchemaVersion >= 10 && !slices.Equal(w.Footprint, foot) {
+			// An empty one clears what an earlier import wrote: absent is unknown.
+			op.Footprint = &foot
+			feet = feet || len(foot) > 0
 		}
 		if !planOpCarries(op) {
 			// Nothing about this item changed, so nothing is written: a

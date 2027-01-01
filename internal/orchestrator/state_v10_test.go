@@ -269,6 +269,19 @@ func TestStateV10ImportKeepsTheFootprint(t *testing.T) {
 	if big.Nodes[0].Footprint == nil {
 		t.Fatal("the import changed its caller's graph")
 	}
+	// A re-import that leaves a footprint out clears the old one: absent is
+	// unknown, and the old globs are not this graph's.
+	bad := planImportInput()
+	bad.Nodes[0].Footprint = []string{"a\nb"}
+	for name, in := range map[string]orchestrator.PlanImportInput{"too large": big, "invalid": bad, "none": planImportInput()} {
+		s, n := run(raised, in)
+		if w, _ := s.Item("A"); n != 1 || w.Footprint != nil {
+			t.Errorf("%s: %d ops, and the item keeps %d old paths", name, n, len(w.Footprint))
+		}
+		if _, n := run(s, in); n != 0 {
+			t.Errorf("%s: a second import wrote %d ops", name, n)
+		}
+	}
 	feet := []string{"**"}
 	if _, err := applyAs(t, raised, orchestrator.DecisionAgent, "agent", now, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert,
 		WorkItem: &orchestrator.WorkItemOp{ID: "A", Footprint: &feet}}); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
