@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -274,5 +276,96 @@ func TestCrashBeforeTheIntentStartsOneRun(t *testing.T) {
 	}
 	if _, err := f.runStore(t, orphan).ReadLaunch(context.Background()); !errors.Is(err, runstore.ErrNotFound) {
 		t.Errorf("the run of no intent was launched: %v", err)
+	}
+}
+
+// A launch refused for good writes its item itself. Before the intent is
+// committed that write would move the node under the commit, every cycle.
+func TestIntentKindRefusedBriefLeavesTheQueueGoing(t *testing.T) {
+	ticket := func(t *testing.T, _ *issueFixture) orchestrator.WorkItem { return issueItem(t, 7, issueBody) }
+	for name, tc := range map[string]struct {
+		bad   func(*testing.T, *issueFixture) orchestrator.WorkItem
+		phase orchestrator.Phase
+		note  string
+	}{
+		"issue gone": {ticket, orchestrator.PhaseBlocked, "no longer in its repository"},
+		"issue edited": {func(t *testing.T, f *issueFixture) orchestrator.WorkItem {
+			f.service.put(7, issueTitle, "other text")
+			return ticket(t, f)
+		}, orchestrator.PhaseQueued, issueBodyChangedNote},
+		"brief gone": {func(t *testing.T, f *issueFixture) orchestrator.WorkItem {
+			w := longBriefItem(t, f)
+			if err := os.Remove(filepath.Join(strings.TrimPrefix(f.bucket, "file://"), "briefs", w.BriefSHA256)); err != nil {
+				t.Fatal(err)
+			}
+			return w
+		}, orchestrator.PhaseBlocked, briefGoneNote},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newIssueFixture(t)
+			d := f.running(t)
+			bad := tc.bad(t, f)
+			good := approvedItem("wi-2", time.Now().UTC().Add(-time.Hour))
+			f.putState(t, orchestrator.State{
+				SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
+				Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{bad, good},
+			})
+			if _, err := d.tick.Step(context.Background()); err == nil || errors.Is(err, orchestrator.ErrStateMoved) {
+				t.Errorf("the refusal reached nobody: %v", err)
+			}
+			for range 2 {
+				if _, err := d.tick.Step(context.Background()); err != nil {
+					t.Errorf("a later cycle: %v", err)
+				}
+			}
+			w, it := f.item(t, bad.ID), f.intent(t, "wi-1:1")
+			if w.Phase != tc.phase || !strings.Contains(w.Note, tc.note) || it.Outcome != orchestrator.OutcomeAbandoned || it.TaskDigest != "" {
+				t.Errorf("the bad item is %s (%q), its attempt %+v", w.Phase, w.Note, it)
+			}
+			if tc.phase == orchestrator.PhaseQueued && w.Approved != nil {
+				t.Error("the edited issue is still approved")
+			}
+			if g := f.item(t, good.ID); g.Phase != orchestrator.PhaseRunning || len(f.run.Executions()) != 1 {
+				t.Errorf("the item behind it is %s, %d executions", g.Phase, len(f.run.Executions()))
+			}
+		})
+	}
+}
+
+// The launcher that stored a task passes every check again when it starts it
+// later: only the start right after the commit is JustStored.
+func TestIntentKindReissueChecksAgain(t *testing.T) {
+	ctx := context.Background()
+	f := newLauncherFixture(t)
+	seedRoot(t, f.cloudFixture, rootID, time.Now().Add(-time.Hour))
+	spec := residentFieldSpec()
+	spec.Kind, spec.PR, spec.External = orchestrator.IntentFollowUp, kindPR, ""
+	l := &orchestratorFollowUpLauncher{base: f.launcher(t)}
+	stored, err := l.PrepareFollowUp(ctx, orchestrator.FollowUpRequest{RunID: fuID, Spec: spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.Base, spec.TaskDigest = stored.Base, stored.Digest
+	holdBranch(t, f, wallRunIDAt(0, "000100", "bbbb"))
+	if err := l.LaunchFollowUp(ctx, orchestrator.FollowUpRequest{RunID: fuID, Spec: spec}); err == nil || !strings.Contains(err.Error(), "branch busy") || len(f.run.Executions()) != 0 {
+		t.Fatalf("err = %v, %d executions", err, len(f.run.Executions()))
+	}
+
+	f = newLauncherFixture(t)
+	item := f.launcher(t)
+	spec = residentFieldSpec()
+	spec.Kind, spec.External, spec.Brief, spec.BriefSHA256 = orchestrator.IntentRun, "", newItemBrief(longBrief).brief, newItemBrief(longBrief).sha256
+	if err := storeBriefs(ctx, item.env.bucket, []itemBrief{newItemBrief(longBrief)}); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err = item.PrepareTask(ctx, spec, fuID); err != nil {
+		t.Fatal(err)
+	}
+	spec.Base, spec.TaskDigest = stored.Base, stored.Digest
+	if err := os.Remove(filepath.Join(strings.TrimPrefix(f.bucket, "file://"), "briefs", spec.BriefSHA256)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := item.Launch(ctx, spec, fuID); !errors.Is(err, errBriefGone) || len(f.run.Executions()) != 0 {
+		t.Fatalf("err = %v, %d executions", err, len(f.run.Executions()))
 	}
 }

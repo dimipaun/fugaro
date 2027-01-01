@@ -29,7 +29,7 @@ var (
 )
 
 func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req orchestrator.FollowUpRequest) error {
-	if req.Spec.TaskDigest != "" && f.base.prepared == req.RunID {
+	if req.Spec.JustStored {
 		// Its task was stored a moment ago, over every check below.
 		_, err := f.base.attempt(ctx, req.Spec, req.RunID, true)
 		return followUpAttemptErr(err)
@@ -40,11 +40,7 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 
 // PrepareFollowUp is every step of LaunchFollowUp but the start.
 func (f *orchestratorFollowUpLauncher) PrepareFollowUp(ctx context.Context, req orchestrator.FollowUpRequest) (orchestrator.StoredTask, error) {
-	named, err := f.follow(ctx, req, false)
-	if err == nil {
-		f.base.prepared = req.RunID
-	}
-	return named, err
+	return f.follow(ctx, req, false)
 }
 
 func (f *orchestratorFollowUpLauncher) follow(ctx context.Context, req orchestrator.FollowUpRequest, start bool) (named orchestrator.StoredTask, err error) {

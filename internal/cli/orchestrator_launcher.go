@@ -747,9 +747,9 @@ type orchestratorLauncher struct {
 	ladderRuns func(ctx context.Context, item string) ([]string, error)
 	// engine is set on the copy the ladder's escalate launches with.
 	engine string
-	// prepared is the run whose task PrepareTask stored last: a start that follows
-	// at once repeats none of the checks just made.
-	prepared string
+	// deferred is set while a task is prepared, and takes the write of the item a
+	// refusal needs (writeItem): no intent is committed yet.
+	deferred *func(context.Context) error
 	// ciReads and ciLeft are one cycle's (newCycle), shared by its follow-ups.
 	ciReads map[string]ciRead
 	ciLeft  *time.Duration
@@ -894,9 +894,17 @@ func (l *orchestratorLauncher) PrepareTask(ctx context.Context, spec orchestrato
 	if spec.PR != 0 && l.chain == nil {
 		return orchestrator.StoredTask{}, userErr("item %s follows up PR #%d; the item launcher starts no follow-up", oneLine(spec.ItemID), spec.PR)
 	}
+	var write func(context.Context) error
+	l.deferred = &write
+	defer func() { l.deferred = nil }()
 	stored, err := l.attempt(ctx, spec, runID, false)
-	if err == nil {
-		l.prepared = runID
+	if err != nil && write != nil {
+		return stored, &orchestrator.DeferredRefusal{Err: err, Settle: func(ctx context.Context) error {
+			if werr := write(ctx); werr != nil {
+				return fmt.Errorf("%w: writing the item did not land: %w", werr, err)
+			}
+			return err
+		}}
 	}
 	return stored, err
 }
@@ -921,9 +929,6 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 
 // attempt stores the task of one attempt and, where start is set, starts it.
 func (l *orchestratorLauncher) attempt(ctx context.Context, spec orchestrator.Spec, runID string, start bool) (stored orchestrator.StoredTask, err error) {
-	checked := l.prepared == runID
-	// Once only: a later re-issue passes every check again.
-	l.prepared = ""
 	l.started.begin()
 	defer l.started.done()
 	// The launch reads no checkout, and never the one the daemon happens to run
@@ -969,7 +974,7 @@ func (l *orchestratorLauncher) attempt(ctx context.Context, spec orchestrator.Sp
 		return stored, repoLaunchRefusal(spec, tagLaunchError(err))
 	}
 	if start && spec.TaskDigest != "" {
-		if err := l.startStored(ctx, spec, runID, checked); err != nil {
+		if err := l.startStored(ctx, spec, runID); err != nil {
 			return stored, holdForPool(repoLaunchRefusal(spec, tagLaunchError(err)))
 		}
 		return stored, nil
@@ -1031,11 +1036,11 @@ func taskBase(ts *task.Spec) string {
 }
 
 // startStored starts the stored task the attempt's intent names, as it stands:
-// building one anew could differ from it. checked says its gates were just
-// passed; a re-issue passes them again, over a copy.
-func (l *orchestratorLauncher) startStored(ctx context.Context, spec orchestrator.Spec, runID string, checked bool) error {
+// building one anew could differ from it. A re-issue passes the gates again, over
+// a copy.
+func (l *orchestratorLauncher) startStored(ctx context.Context, spec orchestrator.Spec, runID string) error {
 	beside := (orchestrator.Intent{Kind: spec.Kind}).Judges() || spec.Kind == orchestrator.IntentRebase
-	if !checked && !beside {
+	if !spec.JustStored && !beside {
 		// For an issue edited since the approval, which stops the attempt.
 		if _, err := l.briefForAttempt(ctx, spec, runID); errors.Is(err, errRunLaunched) {
 			return nil
@@ -1067,7 +1072,7 @@ func (l *orchestratorLauncher) startStored(ctx context.Context, spec orchestrato
 	if ts.TitleLine() == "" {
 		return &orchestrator.ItemRefused{Err: userErr("run %s: its stored task has no title", task.ShortRun(runID))}
 	}
-	if !checked {
+	if !spec.JustStored {
 		gate := *ts
 		o := &runOptions{repo: ts.Repo, recipe: spec.Recipe, tier: string(ts.Tier), runID: runID, title: ts.Title, planTask: ts.PlanTask, engine: ts.Engine}
 		compression, _ := compressionRequested(ctx, l.env, &gate)

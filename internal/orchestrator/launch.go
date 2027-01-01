@@ -78,6 +78,9 @@ type Spec struct {
 	Engine     string
 	Base       string
 	TaskDigest Digest
+	// JustStored is set on the start that follows the commit of a task stored in
+	// the same step: its checks were just passed. A re-issue never carries it.
+	JustStored bool
 }
 
 // SpecOf is the launch spec of a work item. It reads the item's own fields and
@@ -162,10 +165,23 @@ type StoredTask struct {
 // TaskPreparer is a Launcher that can store an attempt's task without starting
 // it, so that the intent names the very task the run starts on. It answers the
 // zero StoredTask for a run that already went. Preparing again under one run id
-// before its intent names a task is safe: nothing has started on it.
+// before its intent names a task is safe: nothing has started on it. It never
+// writes the node, which would move under the commit that follows: a refusal
+// that has to is a DeferredRefusal.
 type TaskPreparer interface {
 	PrepareTask(ctx context.Context, spec Spec, runID string) (StoredTask, error)
 }
+
+// DeferredRefusal is a refusal to store a task whose launcher writes the item
+// itself. Settle makes that write, once the intent is committed, and answers what
+// the launch came to.
+type DeferredRefusal struct {
+	Err    error
+	Settle func(context.Context) error
+}
+
+func (e *DeferredRefusal) Error() string { return e.Err.Error() }
+func (e *DeferredRefusal) Unwrap() error { return e.Err }
 
 // Run is what a tick's read-only view of the runs knows about one run id.
 type Run struct {
@@ -741,7 +757,7 @@ func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (S
 		if spec.TaskDigest == "" && d.Commit != nil && d.preparer(s, spec) != nil {
 			stored, err := d.prepare(ctx, s, spec, a.RunID, a.IntentID)
 			if err != nil {
-				return d.settle(ctx, s, spec, a.IntentID, now, err)
+				return d.unprepared(ctx, s, spec, a.IntentID, now, err)
 			}
 			if stored.Digest != "" {
 				op := WorkItemOp{ID: w.ID, Intent: &IntentOp{ID: a.IntentID, Base: stored.Base, TaskDigest: stored.Digest}}
@@ -753,6 +769,7 @@ func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (S
 					return s, err
 				}
 				s, spec = next, attemptSpec(next, w, a.RunID)
+				spec.JustStored = true
 			}
 		}
 		return d.launch(ctx, s, spec, a.RunID, a.IntentID, now)
@@ -1009,9 +1026,20 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		return next, fmt.Errorf("%w: the attempt of %q was committed for no item the state carries, and a start whose spec cannot be read is one it must not make", ErrInvalid, safetext.OneLine(a.ItemID))
 	}
 	if unstored != nil {
-		return d.settle(ctx, next, attemptSpec(next, w, runID), a.IntentID, now, unstored)
+		return d.unprepared(ctx, next, attemptSpec(next, w, runID), a.IntentID, now, unstored)
 	}
-	return d.launch(ctx, next, attemptSpec(next, w, runID), runID, a.IntentID, now)
+	spec := attemptSpec(next, w, runID)
+	spec.JustStored = spec.TaskDigest != ""
+	return d.launch(ctx, next, spec, runID, a.IntentID, now)
+}
+
+// unprepared settles a committed attempt whose task could not be stored.
+func (d Starter) unprepared(ctx context.Context, s State, spec Spec, intentID string, now time.Time, err error) (State, error) {
+	var deferred *DeferredRefusal
+	if errors.As(err, &deferred) {
+		err = deferred.Settle(ctx)
+	}
+	return d.settle(ctx, s, spec, intentID, now, err)
 }
 
 // preparer is the launcher of spec's run where its task is stored before its

@@ -337,9 +337,17 @@ func (l *orchestratorLauncher) blockUnreadableTicket(ctx context.Context, spec o
 // The stamp is the database server's clock (D1230) and never the daemon's own:
 // this is a write under the state's subtree like any other, and a local clock
 // is exactly what no stamp there may come from.
+//
+// While a task is prepared the write waits for the intent (deferred).
 func (l *orchestratorLauncher) writeItem(ctx context.Context, itemID string, patch func(s orchestrator.State, w orchestrator.WorkItem, now time.Time) (orchestrator.State, error)) error {
 	if l.now == nil {
 		return orchestrator.ErrNoServerTime
+	}
+	if l.deferred != nil {
+		later := *l
+		later.deferred = nil
+		*l.deferred = func(ctx context.Context) error { return later.writeItem(ctx, itemID, patch) }
+		return nil
 	}
 	now, ok := l.now()
 	if !ok {

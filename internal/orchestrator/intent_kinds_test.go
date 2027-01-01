@@ -193,7 +193,7 @@ func TestIntentKindStartsTheStoredTask(t *testing.T) {
 		if it.Kind != kind || it.Base != "release/1.2" || it.TaskDigest != v10Digest {
 			t.Errorf("%s: intent %+v", name, it)
 		}
-		if spec.Kind != kind || spec.TaskDigest != v10Digest || spec.Base != it.Base || spec.Engine != it.Engine || spec.PR != it.PR || spec.Recipe != recipe || spec.Title == "" {
+		if spec.Kind != kind || spec.TaskDigest != v10Digest || spec.Base != it.Base || spec.Engine != it.Engine || spec.PR != it.PR || spec.Recipe != recipe || spec.Title == "" || !spec.JustStored {
 			t.Errorf("%s: spec %+v", name, spec)
 		}
 		if p.specs[0].TaskDigest != "" || p.specs[0].Recipe != recipe {
@@ -252,8 +252,21 @@ func TestCrashBeforeTheIntentStartsNothing(t *testing.T) {
 			t.Errorf("%s: %v, steps %q", a.Kind, err, p.steps)
 		}
 	}
-	// An intent the patch layer refuses leaves no task behind.
+	// The commit landed and its answer was lost: the re-issue passes every check.
 	p := &preparing{}
+	var landed orchestrator.State
+	d := p.starter(t, nil)
+	d.Commit = func(_ context.Context, s orchestrator.State) error { landed = s; return gone }
+	if _, err := d.Start(context.Background(), s, bumpAction(s, kindNow), kindNow); !errors.Is(err, gone) {
+		t.Fatal(err)
+	}
+	p.specs = nil
+	reissue := orchestrator.Action{Kind: orchestrator.ActionReissue, ItemID: "wi-1", IntentID: "wi-1:2", RunID: bumpRun, Digest: landed.Intents[1].SpecDigest}
+	if _, err := d.Start(context.Background(), landed, reissue, kindNow); err != nil || len(p.specs) != 1 || p.specs[0].JustStored || p.specs[0].TaskDigest == "" {
+		t.Errorf("re-issue after a lost answer: %v, %+v", err, p.specs)
+	}
+	// An intent the patch layer refuses leaves no task behind.
+	p = &preparing{}
 	a := besideAction(s, orchestrator.IntentReview)
 	a.ApprovalAt = kindNow.Add(time.Hour)
 	if _, err := p.starter(t, nil).Start(context.Background(), s, a, kindNow); err == nil || len(p.steps) != 0 {
