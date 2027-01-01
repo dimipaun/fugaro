@@ -42,6 +42,12 @@ A landing that ends in `readying` or `ready` without a merge names a person, or 
 
 One case stays open: with two daemons running, one that stops right after it marked a draft ready, while the other ended that landing, leaves the pull request ready and tells nobody.
 
+One landing at a time goes into a base. The next one goes once the first is settled, or once a person has it: a question asked since it began is open, or it is past the landing deadline under a person's hold. Two daemons that begin at the same moment, for items of different nodes, can still land two: each reads the other nodes only at the start of its cycle.
+
+A person's cancel of an item with an open `land` intent leaves the intent open. The daemon merges nothing more and asks the host: merged is `done`, and anything else stays cancelled. After a merge that may still be under way it waits first, for the landing deadline from when it saw the cancel. Until it has asked, the item can read cancelled with its pull request merged, and it cannot be archived.
+
+An answer to a landing's question starts its deadline again: one that then still only waits asks once more after it.
+
 A `land` intent needs a run ID like every other, so the daemon mints one. No run, task or record exists under it and it takes no run slot: it names the landing in the audit log.
 
 A plan whose footprints would take its node over 24 KB is imported without them. A re-import that leaves a footprint out clears the old one; an item already launched keeps what it has.
@@ -74,10 +80,16 @@ Where the gates answer needs-review, the daemon starts one `review` of the pull 
 
 | How the review ended | What follows |
 | --- | --- |
-| it ships | the gates are asked again |
-| it asks for changes, was halted or stopped, or cannot be verified | a person, once |
+| it ships, with no blocker and no major issue | the gates are asked again |
+| it ships and lists one, asks for changes, was halted or stopped, or cannot be verified | a person, once |
 | it failed, never started, or is of another commit or base | one more review, then a person |
 | it cannot be checked now | nothing lands; it is checked again, and a person is asked after the review deadline |
+
+It judges against the tasks of the pull request's runs as the daemon wrote them: every one must still have its intent's `task_digest`, and the run that opened the pull request must be one the daemon started for the same item. Otherwise no review starts, and a person is asked. The newest run's own text is shown beside the first one's wherever the two differ. So a pull request with a run from before version 10, which has no digest, goes to a person. The ladder's review checks the same digests, and reads a run with none as before.
+
+Which run opened the pull request is read from its branch. The runs' records name that branch, and a run can rewrite its record, so a follow-up starts only while the host names the same branch.
+
+Under `manual`, a person's word for this commit lands it whatever a review says: that policy asks for the word and for no review (D4980). Every other gate still applies.
 
 A review from before the item's newest run is not read. An answer or a new approval starts a new round. Committing a review clears `landing`.
 
@@ -101,7 +113,7 @@ A refusal carries one of the `intent-…` words of `internal/identitywire/launch
 
 ## Moves between phases
 
-From version 10, `State.CanMove` also allows failed or blocked to review, review to queued, and blocked to done. `Phase.CanMoveTo` does not, so the report of a late run never reopens a stopped item.
+From version 10, `State.CanMove` also allows failed or blocked to review, review to queued, blocked to done, and cancelled to done, which only a landing that had merged makes. `Phase.CanMoveTo` does not, so the report of a late run never reopens a stopped item.
 
 ## How many runs an approval covers
 

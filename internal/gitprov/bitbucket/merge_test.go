@@ -179,6 +179,7 @@ func TestBitbucketMergeAsksOnce(t *testing.T) {
 		"a failed host":         {host: func(h *mergeHost) { h.status = 502 }, want: gitprov.MergeUnknown, merges: 1},
 		"a conflict":            {host: func(h *mergeHost) { h.status = 400 }, reason: MergeHostRefused, merges: 1},
 		"a ref that changed":    {host: func(h *mergeHost) { h.status = 409 }, reason: MergeHostRefused, merges: 1},
+		"a passing limit":       {host: func(h *mergeHost) { h.status = 429 }, reason: MergeRateLimited, merges: 1},
 		"a token without merge": {host: func(h *mergeHost) { h.status = 403 }, reason: MergeNotPermitted, merges: 1},
 	} {
 		t.Run(name, func(t *testing.T) {

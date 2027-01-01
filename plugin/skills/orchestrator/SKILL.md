@@ -39,25 +39,28 @@ If the command refuses because there is no cached brief yet, say so in one sente
 
 ## Who launches the runs
 
-Ask for the orchestrator's health before you launch a run or hand work over:
+Before you launch a run or hand work over, read the project's switch, then the orchestrator's health:
 
 ```bash
+fugaro settings orchestrator_enabled --json
 fugaro orchestrator health --json
 ```
 
-It exits 0 whenever it could read, and `state` decides what you do:
+**The switch is `false`:** a daemon launches nothing, even one that reads `healthy`, and a submitted task would only wait. Tell the user, submit nothing and drive the runs as before. Leave alone an item whose run is still going, and one that is queued and approved: `fugaro orchestrator unapprove <id>` it before you launch its work by hand, or it starts again when the switch returns. `fugaro project orchestrator off|on` writes the switch when the person asks.
+
+**Otherwise** `state` decides. Health exits 0 whenever it could read:
 
 | `state` | What it means | What you do |
 |---|---|---|
 | `healthy` | A daemon works the queue. | Hand the work over, as below. |
-| `degraded` | A daemon is there, but a breaker is open or no cycle finished lately. | Tell the user at once: `detail`, and the line that helps. For an entry of `breakers` that is `fugaro orchestrator breaker reset <dependency>`; with none, `fugaro orchestrator install` on the daemon's machine, which restarts it. Launch nothing: work handed over waits in the queue. |
-| `down` | No daemon beats the lease, but there is a report of one or an open item. | Tell the user at once: `detail`, and `fugaro orchestrator install` on the daemon's machine, which starts it again. Launch nothing and take over none of its items: how to go on is the user's choice. |
+| `degraded` | A daemon is there, but a breaker is open or no cycle finished lately. | Tell the user at once: `detail`, and the line that helps. For an entry of `breakers` that is `fugaro orchestrator breaker reset <dependency>`; with none, `fugaro orchestrator install` on the daemon's machine, which restarts it. A daemon just started reads `degraded` until its first cycle ends, so wait a few minutes before you offer `install` again. Launch nothing; you may still submit, and the task waits in the queue. |
+| `down` | No daemon beats this person's lease, but there is a report of one or an open item. They may never have had a daemon, and a teammate's may be working the backlog. | Tell the user at once: `detail`, and what `fugaro orchestrator ls` shows driving the project. Then offer `fugaro orchestrator install` on the machine that is to run their daemon. Launch nothing and take over no queued item: how to go on is the user's choice. |
 | `absent` | No daemon, no report and no open item. | Tell the user, then launch the runs yourself. |
-| the command fails | The health is unknown, which is not `absent`. | Tell the user at once what it printed, with the fix it names. Launch nothing. |
+| a read fails | The switch or the health is unknown, which is not `absent`. | Tell the user at once what it printed, with the fix it names. Launch nothing. |
 
 `items` lists what needs a person or is blocked: tell the user each one's `reason` and `action`.
 
-**While a daemon is there, healthy or not, the daemon is the launcher: never launch, sweep or watch a run yourself — never `fugaro run`, never `fugaro watch`, and never `fugaro orchestrator run`, which is the login unit's job — and never take over a task it holds.** A run beside it is a second paid run of the same work. What goes over instead:
+**While the switch is on and a daemon is there, healthy or not, the daemon is the launcher: never launch, sweep or watch a run yourself — never `fugaro run`, never `fugaro watch`, and never `fugaro orchestrator run`, which is the login unit's job — and never take over a task it holds.** A run beside it is a second paid run of the same work. What goes over instead:
 
 - **A task** the user gave or approved: `fugaro orchestrator submit <brief-file> --json` files it in the backlog, approves it in the user's name and returns its ID as `item` at once. The brief's first line is `# Task: <title>`; `--repo owner/name` names another repository than this checkout's. The same brief again is the same item (`changed` is `false`); never submit a finished one again unless the user asks.
 - **An item that needs its own recipe, tier or dependencies** is the `work_item_upsert` op of the section below. One that builds on another's unmerged work carries `context` (`owner/name@item:<id>`), and `publications_from` (`<item>:<name>`) for a version that item's `publish` list builds; both let it start once that item is in `review`, not merged. With `publications_from` and no `@item:`, it may start while that item still runs, once its run has published every name: each needs `publish_at: on_request` in that repository's `fugaro.yaml`, and the brief of that item must say when to publish. A brief over 2,000 characters goes in a file, up to 64 KB: `brief_file` in the op instead of `brief`, or `--brief-file` on `fugaro backlog add`.
@@ -69,11 +72,9 @@ A `plan_in_flight_<plan>` fact in the brief asks the session to import that plan
 
 **Approve only what the user asked to have run.** An import leaves its items queued and unapproved. Once the user wants the plan run, send one `plan_approve` op with `fugaro orchestrator patch`, naming the plan's node and the `{id, digest}` pairs the import printed, and say which plan you approved. A digest that is not the item's now is refused.
 
-For single items, `fugaro orchestrator approve` lists what waits, in every node, with the command for each, and `fugaro orchestrator approve <id>` approves an item as it stands now and prints what it approved (`--plan <plan>` or `--backlog` for an item of that node, `--dry-run` for its whole brief and no approval). An item that is already running is refused, and with several ids none is approved then. An approval covers a limited number of runs. An item whose runs are used up, or whose spec changed, waits for approval again: tell the user, and approve it again only when they ask. `fugaro orchestrator unapprove <id>` takes an approval back before the item starts; when it says the approval is spent and a run may still start, patch the item with the op it names.
+For single items, `fugaro orchestrator approve` lists what waits, in every node, with the command for each, and `fugaro orchestrator approve <id>` approves an item as it stands now and prints what it approved (`--plan <plan>` or `--backlog` for an item of that node, `--dry-run` for its whole brief and no approval). An item that is already running is refused, and with several ids none is approved then. An approval covers a limited number of runs. An item whose spec changed waits for approval again: tell the user, and approve it only when they ask. **Once an item's runs are used up, only the user approves it again:** never give that approval, in a patch either, and hand the user the exact `approve` line the list prints for it. `fugaro orchestrator unapprove <id>` takes an approval back before the item starts; when it says the approval is spent and a run may still start, patch the item with the op it names.
 
 **The word to land is the user's own.** Never give it: for an item in `review`, hand the user the exact line for their own terminal, `fugaro orchestrator land <item>` with the item's real ID.
-
-`fugaro settings orchestrator_enabled --json` reads the project's switch, and `fugaro project orchestrator off|on` writes it when the person asks. With the switch `false` a daemon launches nothing, so drive the runs as before, but leave alone an item whose run is still going.
 
 `fugaro orchestrator ls` shows every orchestrator of the project and who holds its lease, on whichever machine. `fugaro orchestrator status` says only whether *this* machine is in the rotation for one: with no unit here, another machine's daemon may still drive it, so health decides and never the unit. `fugaro orchestrator install --name night` writes a named one's unit; an installation's own update writes only the person's own.
 
@@ -105,7 +106,7 @@ PATCH
 
 Keep the ops small and honest: a fact is one thing the loop learned, with the value the user gave, and a question is one thing a person has to decide, with the alternatives the session already weighed. The document is read at the start of every session, so a fact that is not worth the next session's attention does not belong in it.
 
-Retiring work is a patch too. An item nothing is running — `queued`, `failed` or `blocked` — is stopped with a `work_item_cancel` op carrying its `id` and, in one line, why it was stopped, and a later `work_item_archive` takes the stopped item out of the work list like any other finished one. A `running` item is refused by name rather than cancelled under the run — `fugaro cancel` is what stops a run — a `review` item ends when its pull request is merged or closed, and an item already done or cancelled is refused too; a `running` item whose run ended or never started is cancelled like the rest. `fugaro orchestrator pause <item>` keeps the daemon from starting or landing anything for one item, in any node, and a run that is going goes on. `fugaro orchestrator resume <item>` releases it, only on the user's word: its approval still stands, and so does a word to land already given.
+Retiring work is a patch too. An item nothing is running — `queued`, `failed` or `blocked` — is stopped with a `work_item_cancel` op carrying its `id` and, in one line, why it was stopped, and a later `work_item_archive` takes the stopped item out of the work list like any other finished one. A `running` item is refused by name rather than cancelled under the run — `fugaro cancel` is what stops a run — a `review` item ends when its pull request is merged or closed, or is cancelled while the daemon is landing it (it reads `done` if the merge was faster), and an item already done or cancelled is refused too; a `running` item whose run ended or never started is cancelled like the rest. `fugaro orchestrator pause <item>` keeps the daemon from starting or landing anything for one item, in any node, and a run that is going goes on. `fugaro orchestrator resume <item>` releases it, only on the user's word: its approval still stands, and so does a word to land already given.
 
 To stop an item of a plan or of the backlog, read its node with `fugaro orchestrator state --plan <plan> --json` (or `--backlog`) and send the document with the same flag on `fugaro orchestrator patch`, which then takes a cancel or an archive only. Do it when a plan's work merged by another route: a failed item whose `approved` is true may be started again.
 
@@ -130,7 +131,7 @@ Every row below is a refusal of `fugaro orchestrator patch`. The commands that t
 |---|---|
 | the patch was built from another revision | Nothing was written. Read the state again (`fugaro orchestrator state --json`), rebuild the patch from the `rev` it prints, and send it again. |
 | the approval carries a digest the item no longer has | Nothing was written. Read the item again (`fugaro orchestrator state --json`) and approve the digest it prints now if the user still wants what the item says. |
-| the item is already running | Nothing was written: a `work_item_approve` of a running item refuses the whole patch, while a `plan_approve` skips that item, warns (`skipped_running` in `--json`) and approves the rest. Take the approval out and send the patch again; if the run fails, approve the item again only when the user asks. `hold` and every other edit still land on a running item. |
+| the item is already running | Nothing was written: a `work_item_approve` of a running item refuses the whole patch, while a `plan_approve` skips that item, warns (`skipped_running` in `--json`) and approves the rest. Take the approval out and send the patch again; if the run fails and its runs are used up, the next approval is the user's own. `hold` and every other edit still land on a running item. |
 | a session may not write a phase, a run id, an attempt count or an intent | Those are the daemon's. A session that needs one of them changes the item's own fields instead, or tells the user. Stopping an item is `work_item_cancel`, which is a session's. |
 | a work item is running, so it is not cancelled | Nothing was written. A run is in flight for it: `fugaro cancel` stops the run, and the item can be cancelled once the run has reported. |
 | a work item is in review, so it is not cancelled | Nothing was written. Merge or close its pull request, and the daemon settles it. |
