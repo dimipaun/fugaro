@@ -993,7 +993,7 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 	if cur, ok := st.Item(item.ID); ok {
 		item = cur
 	}
-	if st.Holds(item.ID) {
+	if st.Holds(item.ID) || item.SplitFrom != "" {
 		// The gate reads the hold nowhere, and it has to: a landing is the one
 		// act the ladder takes that nobody can take back, and a launch it may not
 		// make is not the refusal that covers it — the judge a held item had

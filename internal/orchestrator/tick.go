@@ -1693,6 +1693,11 @@ func (c *cycle) run(ctx context.Context) error {
 	if err := c.syncIssues(ctx); err != nil {
 		return c.settled(err)
 	}
+	// Before the references are read, so what waits for a split task starts in the
+	// cycle that finishes it.
+	if err := c.settleSplits(ctx); err != nil {
+		return c.settled(err)
+	}
 	// The cross-orchestrator references follow: the items of the other
 	// orchestrators this cycle's own items name (D3208), read once each, and the
 	// cycles among them, which are what D3220 blocks. It lands after the fold and
