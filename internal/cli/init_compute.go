@@ -152,6 +152,9 @@ func (s *computeStage) Check(ctx context.Context) (initflow.Status, error) {
 // update converges what exists and never does that (D3110, R2). A root that is
 // there and needs tightening goes on to Apply.
 func (s *computeStage) updateSkip(ctx context.Context) (string, error) {
+	if _, why := s.e.batchOptIn(); why != "" {
+		return cappedLine("skipped, the Batch opt-in is unread: " + why), nil
+	}
 	caller, err := accessCallerLookup(ctx)
 	if err != nil || !slices.ContainsFunc(s.e.spec.Operators, func(m string) bool { return strings.EqualFold(m, caller) }) {
 		// Failing closed and saying the same thing: a credential that could not
@@ -885,7 +888,7 @@ func (s *computeStage) prepare(ctx context.Context) error {
 	// modules/compute/iam.tf). It is the update door's rule and no other's:
 	// `--provision-batch` is the first provisioning, the one the owner asks for by
 	// its own flag, and the fact's other two states apply the full root.
-	if s.underUpdate && e.lc.Batch.OptInWithdrawn() {
+	if b, _ := e.batchOptIn(); s.underUpdate && b.OptInWithdrawn() {
 		spec.SkipBatchGrants = true
 	}
 	if outs.PersonOperatorAccount != "" {
@@ -980,6 +983,15 @@ func (s *computeStage) recordBatchBlock(ctx context.Context) error {
 	// published block into this file would make this machine's copy shadow the
 	// installation's for good.
 	owner := s.e.lc.Batch
+	if pub, why := s.e.batchOptIn(); s.underUpdate && why == "" && pub != nil {
+		if owner == nil {
+			owner = pub
+		} else {
+			b := *owner
+			b.OptIn = pub.OptIn
+			owner = &b
+		}
+	}
 	merged := mergeBatch(owner, block)
 	if sameBatch(merged, owner) && !namesRetiredBlockFact(old) {
 		if why != "" {

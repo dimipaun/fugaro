@@ -1241,10 +1241,8 @@ func TestDocsSecurityMdStatesTheBatchRunsIdentity(t *testing.T) {
 // that launches, and the answer is three steps — provision, select (which is
 // what opts the installation in, and only for an operator), update — followed
 // by the state of the tree they are read on: the selection's write, the
-// withdrawal and its publish all landed, the link is unbuilt, so a launch
-// passes only on an installation whose operator has selected, one whose
-// operator has withdrawn is refused, and no launch passes without the link
-// (D3110, D3112, R2, R14, R16, R17; BR3, BR18, BR20). The withdrawal's own
+// withdrawal, its publish and the service's link all landed, and no launch
+// passes until the backend knows the account of a launch's job (D3110, D3112, R2, R14, R16, R17; BR3, BR18, BR20). The withdrawal's own
 // subsection and order are pinned too: it is the operator's explicit command
 // and never a side effect of selecting cloud-run, it asks nothing, it is
 // refused while a Batch run is in flight, and a machine with a local config
@@ -1282,14 +1280,14 @@ func TestDocsBackendsMdSaysHowToReachALaunchingInstallation(t *testing.T) {
 		"with opting in again as the fix: `fugaro backends use cloud-batch`",
 		"which its next `fugaro update` does; the credentials service is what refuses a stale copy's ticket in the meantime (O19, R17)",
 		// The state of the tree, not the shape of the design: the three steps
-		// landed and the link has not, so a launch passes only after an
-		// operator has selected and none passes without the claim. An operator
+		// landed and the service's link has, but the backend still knows no
+		// account for a launch's job, so none passes. An operator
 		// reading this is deciding whether to select the backend, and the
 		// answer has to be the real one.
-		"**All three steps are here, and the claim is not served yet.**",
+		"**All three steps are here, and no Batch launch passes yet.**",
 		"an operator's selection writes the block's opt-in fact and publishes it",
 		"an operator's `fugaro backends opt-out` withdraws it again",
-		"**The claim is not served either:** the service's link from a claiming VM to the job a record names is deliberately absent until its reader is built",
+		"**What is missing is the launch:** the backend records no account for the deployed job a run stands in for, so the launch is refused before a job is created",
 		"which is the state in which `fugaro update` skips the compute stage with one line saying so and `fugaro run` refuses a Batch launch",
 		"asks the credentials service for a one-time ticket naming the job it is about to create",
 		"the run claims its identity from the VM of that job and from no other",

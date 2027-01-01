@@ -26,11 +26,14 @@ package credsvc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"google.golang.org/api/googleapi"
 
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
@@ -659,5 +662,28 @@ func TestNoAuditLineCarriesTheTicketOrTheAttestation(t *testing.T) {
 	}
 	if !strings.Contains(f.audit.String(), f.run) {
 		t.Error("the audit lines do not name the run they refused, so this test would pass on a service that wrote nothing")
+	}
+}
+
+type deniedJobs struct{}
+
+func (deniedJobs) Job(context.Context, identitywire.JobName) (BatchJob, bool, error) {
+	return BatchJob{}, false, fmt.Errorf("reading it: %w", &googleapi.Error{Code: http.StatusForbidden, Message: "denied"})
+}
+
+// A missing grant must read as one on the operator's line, and serve nobody.
+func TestALinkThatIsRefusedItsReadSaysWhichOneAndWhy(t *testing.T) {
+	f, _ := newAttestedClaimFixture(t)
+	lf := newLinkFixture(t)
+	lf.link.Jobs = deniedJobs{}
+	f.server.cfg.Identity.VMIdentity = lf.link
+	ticket, _ := f.batch(t, linkJobName, linkJobUID)
+	resp, body := f.claimCall(t, attestedClaimBody(t, ticket, lf.token(), testNonce))
+	wantRefusal(t, resp, body, StatusUnavailable, ErrorStateUnavailable)
+	f.wantNothingSigned(t)
+	for _, want := range []string{"read=batch_job", "google_status=403"} {
+		if !strings.Contains(f.logs.String(), want) {
+			t.Errorf("the service's line does not carry %s: %s", want, f.logs.String())
+		}
 	}
 }

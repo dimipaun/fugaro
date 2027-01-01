@@ -169,7 +169,7 @@ func (l *VMJobLink) VMsJob(ctx context.Context, attestation identitywire.Attesta
 	batchJob, found, err := l.Jobs.Job(ctx, job)
 	switch {
 	case err != nil:
-		return false, fmt.Errorf("reading the Batch job the record names: %w", err)
+		return false, labelRead("batch_job", fmt.Errorf("reading the Batch job the record names: %w", err))
 	case !found:
 		return false, nil
 	case batchJob.Job != jobName:
@@ -193,7 +193,7 @@ func (l *VMJobLink) VMsJob(ctx context.Context, attestation identitywire.Attesta
 	inst, found, err := l.Instances.Instance(ctx, l.Project, vm.zone, vm.name)
 	switch {
 	case err != nil:
-		return false, fmt.Errorf("reading the VM the attestation names: %w", err)
+		return false, labelRead("vm_instance", fmt.Errorf("reading the VM the attestation names: %w", err))
 	case !found:
 		return false, nil
 	case inst.Name != vm.name || inst.ID != vm.id:

@@ -21,6 +21,8 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
+	batch "google.golang.org/api/batch/v1"
+	compute "google.golang.org/api/compute/v1"
 	secretmanager "google.golang.org/api/secretmanager/v1"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
@@ -31,6 +33,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -488,6 +491,41 @@ func openLaunchBackend(ctx context.Context, project, region string, errw io.Writ
 	return be
 }
 
+// openVMLinkClients is a seam: the default reads Batch and Compute Engine as the
+// service's own account, which a hermetic test has none of.
+var openVMLinkClients = func(ctx context.Context) (*batch.Service, *compute.Service, error) {
+	opts, err := gcp.RetryReads(ctx, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	bs, err := batch.NewService(ctx, opts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	cs, err := compute.NewService(ctx, opts...)
+	return bs, cs, err
+}
+
+// openVMLink is nil when it cannot be built, and a claim that names a Batch job
+// is then answered not_served rather than the service failing to start.
+func openVMLink(ctx context.Context, project, region string, errw io.Writer) identitywire.VMIdentity {
+	if project == "" || region == "" {
+		fmt.Fprintf(errw, "batch: no Batch run is served: %s and %s are both required\n", envGCPProject, envRegion)
+		return nil
+	}
+	bs, cs, err := openVMLinkClients(ctx)
+	if err != nil {
+		fmt.Fprintln(errw, "batch: no Batch run is served, the Batch and Compute clients did not open:", err)
+		return nil
+	}
+	return &credsvc.VMJobLink{
+		Project: project, Region: region,
+		Keys:      credsvc.NewGoogleKeys(credsvc.WithKeysEndpoint(credsvc.GoogleOAuthCertsURL)),
+		Jobs:      credsvc.BatchJobs{Service: bs},
+		Instances: credsvc.ComputeInstances{Service: cs},
+	}
+}
+
 // credentialsServiceConfig builds the service's configuration out of the
 // deployment's environment, and it is the whole of this task's wiring.
 //
@@ -732,6 +770,10 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		return credsvc.Config{}, remote(fmt.Errorf("no Secret Manager client for the bundle container: %w", err))
 	}
 
+	var vmIdentity identitywire.VMIdentity
+	if workspace == "" && batchEnabled {
+		vmIdentity = openVMLink(ctx, env[envGCPProject], env[envRegion], errw)
+	}
 	log := runner.NewLogger(errw)
 	loader := &credsvc.BundleLoader{Source: credsvc.SecretManagerSource{
 		Project: env[envGCPProject],
@@ -954,14 +996,9 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// release signs a run's identity locally across, as long as the people's
 		// minter row is still there.
 		//
-		// VMIdentity is deliberately left nil, and it is the one field of this
-		// configuration a deployment cannot yet fill: it is the link from a
-		// claiming VM to the Batch job the record names (BR3 of
-		// docs/batch-run-identity), whose reader that plan builds. Nil is the
-		// state C1 states for it and not an oversight — a Cloud Run launch
-		// names no job at all and claims exactly as it did (R18), and a claim
-		// on a record that DOES name a job is answered the contract's "not
-		// served" rather than served on the account check alone (D3114).
+		// VMIdentity is nil where the installation has not opted in to Batch: a
+		// claim on a record that names a job is then answered "not served",
+		// never served on the account check alone.
 		Identity: credsvc.IdentityConfig{
 			Signer:          signer,
 			ServiceAccounts: rosterAccounts,
@@ -997,6 +1034,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 			// or anything but the one value it is on for, so a service deployed
 			// without the input serves no Batch run.
 			BatchEnabled: batchEnabled,
+			VMIdentity:   vmIdentity,
 		},
 	}, nil
 }

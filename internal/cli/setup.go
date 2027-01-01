@@ -1071,12 +1071,8 @@ func (e *initEngine) firstRun() bool {
 // the `fugaro apply` that runs a step the machine owes -- and a block whose fact
 // says this installation is on Batch.
 //
-// What is read is the run's effective local config, which is this machine's own
-// file wherever it has one and the published copy of the block only where it has
-// none (localcfg's selection, F33). A machine whose own file states no `batch:`
-// block therefore converges nothing, and R15/R16 leave that file alone until a
-// run writes the fact onto it (BR16); a machine's copy follows the published one
-// at every publish in the meantime (refreshLocalOptIn, R15).
+// What is read is the published fact the update pinned, and this machine's own
+// config where none is published (batchOptIn).
 //
 // A machine's own `backend:` is not read either way: a machine that has selected
 // nothing, or one that has selected cloud-run, converges the same root as one
@@ -1087,7 +1083,14 @@ func (e *initEngine) firstRun() bool {
 // reaches. What the stage does with the fact is its own (computeStage.prepare,
 // updateApply).
 func (e *initEngine) updatesComputeRoot() bool {
-	if e.lc == nil || (!e.lc.Batch.OptedIn() && !e.lc.Batch.OptInWithdrawn()) {
+	if e.lc == nil {
+		return false
+	}
+	b, why := e.batchOptIn()
+	if why != "" {
+		b = e.lc.Batch // registered, so that the stage says why it is skipped
+	}
+	if !b.OptedIn() && !b.OptInWithdrawn() {
 		return false
 	}
 	switch e.r.o.door {

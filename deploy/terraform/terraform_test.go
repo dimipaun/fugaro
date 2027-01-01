@@ -8180,3 +8180,29 @@ func TestNoRootCallsTheDeletedProjectModule(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestRootDeclaresTheModulesCredentialsServiceType: Terraform drops, in silence, a
+// member of credentials_service that only the module declares, and the module's own
+// tests never pass through the root.
+func TestRootDeclaresTheModulesCredentialsServiceType(t *testing.T) {
+	members := func(path string) []string {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, rest, ok := strings.Cut(stripComments(string(src)), `variable "credentials_service" {`)
+		typ := terraformAttrExpr(rest, "type")
+		if !ok || typ == "" {
+			t.Fatalf("%s declares no credentials_service type", path)
+		}
+		var lines []string
+		for l := range strings.Lines(typ) {
+			lines = append(lines, squash(l))
+		}
+		return sortedStrings(lines)
+	}
+	root, module := members("gcp/roots/installation/variables.tf"), members("gcp/modules/installation/variables.tf")
+	if !slices.Equal(root, module) {
+		t.Errorf("the root and the module declare credentials_service differently:\nroot   %q\nmodule %q", root, module)
+	}
+}

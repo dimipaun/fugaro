@@ -1360,7 +1360,7 @@ func RefreshCredentialsServiceIdentity(vars []byte, lc *localcfg.Config) ([]byte
 }
 
 // RefreshCredentialsServiceBatchSwitch rewrites the block's opt-in switch from
-// the config's own fact (R17, D3112, BR22): true where the published block says
+// the installation's fact (R17, D3112, BR22): true where the published block says
 // the installation opted in (`in`), and the key DELETED where the fact is absent
 // or withdrawn.
 //
@@ -1378,7 +1378,7 @@ func RefreshCredentialsServiceIdentity(vars []byte, lc *localcfg.Config) ([]byte
 // written by a release that does not know it is an installation with the input
 // off: that is the acceptance's "an installation at the previous version
 // converges with the input off", and it needs no migration.
-func RefreshCredentialsServiceBatchSwitch(vars []byte, lc *localcfg.Config) ([]byte, error) {
+func RefreshCredentialsServiceBatchSwitch(vars []byte, on bool) ([]byte, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
 		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
@@ -1387,7 +1387,7 @@ func RefreshCredentialsServiceBatchSwitch(vars []byte, lc *localcfg.Config) ([]b
 	if svc == nil {
 		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no credentials_service to refresh the Batch switch of")
 	}
-	if lc.Batch.OptedIn() {
+	if on {
 		svc["batch_on"] = true
 	} else {
 		delete(svc, "batch_on")

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -2002,14 +2003,14 @@ func (e *initEngine) writeCarriedCredentials(ctx context.Context, doc []byte) ([
 		} else {
 			next = named
 		}
-		// And the Batch opt-in switch (R17, D3112, BR22), from the same config
-		// fact the launcher's own gate reads: an installation that opted in
+		// And the Batch opt-in switch (R17, D3112, BR22), from the published
+		// fact the update pinned (batchOptIn): an installation that opted in
 		// gains the input on this update, and one that withdrew it has the
 		// input taken off — which is the only way the service of an
 		// installation that opted out stops admitting an ask that names a job,
 		// since no run rewrites this member but this one and the deploy.
 		// Refreshed from `next`, for the reason the identity names are.
-		if switched, err := infra.RefreshCredentialsServiceBatchSwitch(next, e.lc); err != nil {
+		if switched, err := e.carriedBatchSwitch(ctx, next); err != nil {
 			fmt.Fprintf(e.r.w, "the credentials service's Batch switch was not refreshed: %v\n", err)
 		} else {
 			next = switched
@@ -2061,6 +2062,39 @@ func (e *initEngine) writeCarriedCredentials(ctx context.Context, doc []byte) ([
 		return nil, userErr("writing the installation's %s: %v", infra.VarsFile, err)
 	}
 	return next, nil
+}
+
+// carriedBatchSwitch is doc with the Batch switch the installation's opt-in says.
+// A withdrawal leaves it on while a Batch run is in flight, as the compute root's
+// grants stay (updateApply): the run claims its identity through it. An opt-in
+// that could not be read leaves it as it is.
+func (e *initEngine) carriedBatchSwitch(ctx context.Context, doc []byte) ([]byte, error) {
+	var was struct {
+		Service struct {
+			BatchOn bool `json:"batch_on"`
+		} `json:"credentials_service"`
+	}
+	if err := json.Unmarshal(doc, &was); err != nil {
+		return nil, err
+	}
+	b, why := e.batchOptIn()
+	if why != "" {
+		if was.Service.BatchOn || e.lc.Batch.OptedIn() {
+			fmt.Fprintln(e.r.w, cappedLine("the service's Batch switch stays as it is: "+why))
+		}
+		return doc, nil
+	}
+	if was.Service.BatchOn && !b.OptedIn() {
+		switch n, answered, unread := batchRunsInFlight(ctx, e.lc); {
+		case n > 0:
+			fmt.Fprintf(e.r.w, "%s in flight: the service's Batch switch stays on; run `fugaro update` once none is\n", runsPhrase(n))
+			return doc, nil
+		case !answered:
+			fmt.Fprintf(e.r.w, "the runs in flight could not be read (%s), so the service's Batch switch stays on; run `fugaro update` again\n", unread)
+			return doc, nil
+		}
+	}
+	return infra.RefreshCredentialsServiceBatchSwitch(doc, b.OptedIn())
 }
 
 // carriedIntake is doc with the secrets intake's block added when it holds
@@ -2631,6 +2665,11 @@ func (e *initEngine) writeCredentialsBlock(pinned string) error {
 	svc, err := infra.Credentials(optedIn, pinned, nil)
 	if err != nil {
 		return e.notDeployed("the credentials service", e.credentialsServiceRecorded(), err.Error())
+	}
+	b, why := e.batchOptIn()
+	svc.BatchOn = b.OptedIn()
+	if why != "" && e.lc.Batch.OptedIn() {
+		fmt.Fprintln(e.r.w, cappedLine("the service is deployed with Batch off: "+why))
 	}
 	// The address a previous run recorded, when this machine's config carries
 	// one: a second machine of one installation holds no tfvars for the service

@@ -433,17 +433,6 @@ func TestAPersonCannotTakeOverTheOrchestratorsAttempt(t *testing.T) {
 	}
 }
 
-// joinVMLink answers for the one VM a test names, as the service's own link does
-// from the platform's two reads.
-type joinVMLink struct {
-	att identitywire.Attestation
-	id  string
-}
-
-func (l *joinVMLink) VMsJob(_ context.Context, att identitywire.Attestation, _ identitywire.JobName, jobID string, _ time.Time) (bool, error) {
-	return att == l.att && jobID == l.id, nil
-}
-
 // TestAContextRunResumesOnBatchAndLocally: the ticket route, where the grant
 // comes before the ticket. The daemon resumes on Batch; the person resumes on
 // their own machine.
@@ -454,8 +443,14 @@ func TestAContextRunResumesOnBatchAndLocally(t *testing.T) {
 		bf.Project, bf.Region = "proj-1234", "us-east5"
 		f := newCloudFixture(t, "batch: "+bf.URL+"/")
 		f.appendConfig(t, batchBlockOptedIn)
-		link := &joinVMLink{att: identitywire.Attestation("aa.bb.cc")}
-		w := newResumeWorld(t, f, func(c *credsvc.Config) { c.Identity.BatchEnabled, c.Identity.VMIdentity = true, link })
+		t.Setenv(envBatchEnabled, credsvc.BatchOnValue)
+		cf := fakeVMLinkClients(t, bf)
+		var link *credsvc.VMJobLink
+		w := newResumeWorld(t, f, func(c *credsvc.Config) { link, _ = c.Identity.VMIdentity.(*credsvc.VMJobLink) })
+		if link == nil {
+			t.Fatal("the service was built with no link from a VM to its Batch job")
+		}
+		link.Keys = w.google.jobs
 		w.paused(t)
 
 		openers := cloudOpeners(w.env.lc, gcp.Options{})
@@ -478,9 +473,27 @@ func TestAContextRunResumesOnBatchAndLocally(t *testing.T) {
 		}
 		w.continues(t, run)
 		rec := w.record(t, &task.Spec{RunID: run})
-		link.id = rec.JobID
+		const zone = "us-east5-b"
+		cf.AddInstance(zone, "run-vm", map[string]string{"batch-job-uid": rec.JobID})
+		cf.AddInstance(zone, "other-vm", map[string]string{"batch-job-uid": "another-job"})
+		attest := func(vm string) identitywire.Attestation {
+			return identitywire.Attestation(w.google.jobs.sign(t, map[string]any{
+				"iss": "https://accounts.google.com", "iat": w.now.Unix(), "exp": w.now.Add(time.Hour).Unix(),
+				"google": map[string]any{"compute_engine": map[string]any{"instance_id": cf.InstanceID(zone, vm), "instance_name": vm,
+					"project_id": "proj-1234", "zone": "projects/1/zones/" + zone}},
+			}))
+		}
 		ticket, _ := jobObject(t, bf.Creates()[0].Job, "taskGroups", 0, "taskSpec", "environment", "variables")[identitywire.TicketEnv].(string)
-		code, reads := w.claim(t, w.jobToken(), identitywire.ClaimRequest{Ticket: ticket, Attestation: link.att})
+		if code, _ := w.claim(t, w.jobToken(), identitywire.ClaimRequest{Ticket: ticket, Attestation: attest("other-vm")}); code != credsvc.StatusUnverified {
+			t.Errorf("another job's VM claimed the run: %d, want %d", code, credsvc.StatusUnverified)
+		}
+		job := bf.Creates()[0].JobID
+		bf.SetUID(job, "another-job")
+		if code, _ := w.claim(t, w.jobToken(), identitywire.ClaimRequest{Ticket: ticket, Attestation: attest("other-vm")}); code != credsvc.StatusUnverified {
+			t.Errorf("a VM of a job created again under the run's name claimed it: %d, want %d", code, credsvc.StatusUnverified)
+		}
+		bf.SetUID(job, rec.JobID)
+		code, reads := w.claim(t, w.jobToken(), identitywire.ClaimRequest{Ticket: ticket, Attestation: attest("run-vm")})
 		onlyContext(t, code, reads)
 	})
 	t.Run("the person on this machine", func(t *testing.T) {
