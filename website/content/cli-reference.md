@@ -5885,7 +5885,8 @@ you are with your gcloud login if you have one.
 
 It also installs the Claude Code plugin, which `fugaro update` keeps up to date.
 
-The session is kept in the operating system's keychain and never in a file. It
+The session is kept in the operating system's keychain and never in a file. On
+Windows Fugaro has no keychain store yet: use a gcloud login there. The session
 ends after 30 days without use, or with `fugaro logout`.
 
 An agent session is refused: a person runs it at their own terminal.
