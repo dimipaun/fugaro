@@ -581,3 +581,31 @@ func TestCredentialsMobileCarriesThePrivateServicesAdmins(t *testing.T) {
 // the tfvars key, the variable name and the local's name are one word, and this
 // test is about the key the binary writes.
 const enableMobileServiceVar = "enable_mobile_service"
+
+// The Batch opt-in reaches the service through the root, and an installation that has
+// not opted in plans the service it has.
+func TestCredentialsBatchOptInReachesTheService(t *testing.T) {
+	spec := credentialsMobileSpecOf(t)
+	plan := func(on bool) map[string]any {
+		t.Helper()
+		cs := *spec.CredentialsService
+		cs.BatchOn = on
+		s := spec
+		s.CredentialsService = &cs
+		_, rows := installationPlanWith(t, s, nil)
+		return rows["module.installation.google_cloud_run_v2_service.credentials[0]"].After
+	}
+	env := func(after map[string]any) string {
+		b, err := json.Marshal(tplContainer(t, plannedResource{After: after})["env"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if got := env(plan(false)); strings.Contains(got, "FUGARO_BATCH_ON") {
+		t.Errorf("an installation that has not opted in gets the entry: %s", got)
+	}
+	if got := env(plan(true)); !strings.Contains(got, `"name":"FUGARO_BATCH_ON","value":"1"`) {
+		t.Errorf("the opt-in does not reach the service: %s", got)
+	}
+}
