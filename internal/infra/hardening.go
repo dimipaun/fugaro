@@ -652,6 +652,37 @@ func HardeningAllowDelete(p *tf.Plan, launchers, operators []string) []string {
 	return out
 }
 
+// PromotionAllowDelete is the allow-list of a launcher made an operator: the
+// deletes of their runs_reader and runs_launcher rows, where p leaves them
+// runs["<m>"], objectAdmin on the same bucket, which holds all both gave. No
+// command records a promotion as a removal, so the guard would refuse them.
+func PromotionAllowDelete(p *tf.Plan, operators []string) []string {
+	if p == nil {
+		return nil
+	}
+	admin := map[string]bool{}
+	for _, rc := range p.ResourceChanges {
+		m, ok := grantMember(rc.Address, "runs")
+		// no-op: a retry after the apply that made the grant stopped part way.
+		kept := slices.Equal(rc.Change.Actions, []string{"create"}) || slices.Equal(rc.Change.Actions, []string{"no-op"})
+		if ok && kept && rc.Change.After["role"] == "roles/storage.objectAdmin" && slices.Contains(operators, m) {
+			admin[m] = true
+		}
+	}
+	var out []string
+	for _, rc := range p.ResourceChanges {
+		m, ok := grantMember(rc.Address, "runs_reader")
+		if !ok {
+			m, ok = grantMember(rc.Address, "runs_launcher")
+		}
+		if ok && admin[m] && slices.Equal(rc.Change.Actions, []string{"delete"}) {
+			out = append(out, rc.Address)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // LauncherGrantUpgrade is the upgrade's allow-list for p
 // (docs/bucket-iam/spec.md H5): each replace of a launcher's
 // runs_launcher["<m>"] grant on bucket whose before is one of the earlier

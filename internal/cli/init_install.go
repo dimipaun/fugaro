@@ -2252,6 +2252,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// infra.CatalogCheckRecordsRowsAllowDelete).
 		identity = append(identity, infra.BuildIdentityRecordsRowsAllowDelete(plan)...)
 		identity = append(identity, infra.CatalogCheckRecordsRowsAllowDelete(plan)...)
+		// An operator made an admin trades two bucket rows for a wider one.
+		identity = append(identity, infra.PromotionAllowDelete(plan, spec.Operators)...)
 		// The resident orchestrator retired from an installation its never-list
 		// covers: the account, its grants, the service and the tick go.
 		if orchestratorRetiring {

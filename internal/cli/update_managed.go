@@ -1292,7 +1292,7 @@ func admittedRules(upgrade, identity, retired []string, warned bool) []string {
 		rules = append(rules, "the replaces this binary's own upgrade makes were matched out of this plan, both halves of each change compared before it was named (infra.LauncherGrantUpgrade): "+safetext.FieldListLine(upgrade))
 	}
 	if len(identity) > 0 {
-		rules = append(rules, "the rows this binary's own update removes were named out of this plan (infra.IdentityAllowDelete's minter rows, infra.BuildIdentityAccessorAllowDelete's catalog build identity accessors, infra.BuildIdentityRecordsRowsAllowDelete's and infra.CatalogCheckRecordsRowsAllowDelete's per-repository records grants): "+safetext.FieldListLine(identity))
+		rules = append(rules, "the rows this binary's own update removes were named out of this plan (infra.IdentityAllowDelete's minter rows, infra.BuildIdentityAccessorAllowDelete's catalog build identity accessors, infra.BuildIdentityRecordsRowsAllowDelete's and infra.CatalogCheckRecordsRowsAllowDelete's per-repository records grants, infra.PromotionAllowDelete's bucket rows of an operator made an admin): "+safetext.FieldListLine(identity))
 	}
 	if len(retired) > 0 {
 		rules = append(rules, "the addresses of the project jobs this run retired are its own removals: the instances left Terraform's state before this plan, the jobs themselves were deleted through the Cloud Run API (a job with a run in flight is never destroyed), and what is left here is what they owned beside them (infra.ProjectJobRetirements): "+safetext.FieldListLine(retired))
