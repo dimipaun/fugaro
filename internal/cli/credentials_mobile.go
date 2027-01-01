@@ -141,7 +141,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	if err != nil {
 		return credsvc.Config{}, remote(fmt.Errorf("no credentials to mint a session with: %w", err))
 	}
-	db, signedIn, err := mobileDatabase(env[envRTDBURL], env[envFirebaseFP], apiKey, iam)
+	db, signedIn, err := mobileDatabase(env[envRTDBURL], env[envProject], env[envFirebaseFP], apiKey, iam)
 	if err != nil {
 		return credsvc.Config{}, userErr("the public service cannot sign in to the database: %v", err)
 	}
@@ -283,8 +283,10 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	}, nil
 }
 
-// mobileDatabase is the database as the public service's own identity reaches it.
-func mobileDatabase(url, firebaseProject, apiKey string, iam oauth2.TokenSource) (*rtdb.Client, *token.ServiceSession, error) {
+// mobileDatabase is the database as the public service's own identity reaches it. Its
+// claim names project, which the rules compare with /fugaro/project; firebaseProject
+// only says where the signer lives.
+func mobileDatabase(url, project, firebaseProject, apiKey string, iam oauth2.TokenSource) (*rtdb.Client, *token.ServiceSession, error) {
 	cfg := token.Config{APIKey: apiKey}
 	var opts []token.IAMOption
 	if credentialsTest != nil && credentialsTest.mobile != nil {
@@ -294,7 +296,7 @@ func mobileDatabase(url, firebaseProject, apiKey string, iam oauth2.TokenSource)
 	if err != nil {
 		return nil, nil, err
 	}
-	session := token.NewServiceSession(cfg, signer, rules.PublicServiceUID, rules.PublicServiceClaim, firebaseProject)
+	session := token.NewServiceSession(cfg, signer, rules.PublicServiceUID, rules.PublicServiceClaim, project)
 	db, err := rtdb.New(url, rtdb.Auth{IDToken: session.Token})
 	return db, session, err
 }

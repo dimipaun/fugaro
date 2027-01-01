@@ -102,6 +102,7 @@ func TestNoForgedTokenWritesTheRosterThePolicyOrTheBudget(t *testing.T) {
 			budget.PathCapsGlobal:             map[string]any{"daily_usd": 1},
 			"config/caps/repos/aurora":        map[string]any{"daily_usd": 1},
 			budget.PathKillGlobal:             true,
+			budget.PathHoldGlobal:             map[string]any{"on": true},
 			"config/budget/mode":              "off",
 			"config/prices/a-model":           map[string]any{"in": 0},
 			"fugaro/project":                  "another",
@@ -121,7 +122,8 @@ func TestNoForgedTokenWritesTheRosterThePolicyOrTheBudget(t *testing.T) {
 	for name, claims := range map[string]map[string]any{
 		"the uid alone":             {"uid": PublicServiceUID},
 		"the claim alone":           {"uid": "s~other", PublicServiceClaim: projectID},
-		"another project's service": {"uid": PublicServiceUID, PublicServiceClaim: "another-fp"},
+		"another project's service": {"uid": PublicServiceUID, PublicServiceClaim: "another"},
+		"its Firebase project's ID": {"uid": PublicServiceUID, PublicServiceClaim: project},
 	} {
 		c := h.bearer(claims)
 		h.mustDeny(c, name, map[string]any{svcAdmin + "mobile/keyset-seq": 9})
@@ -207,9 +209,14 @@ func TestPublicServiceWorksUnderItsOwnRules(t *testing.T) {
 	if emuSkip != "" {
 		t.Skip("no Realtime Database emulator: " + emuSkip)
 	}
-	cmd := exec.CommandContext(context.Background(), "go", "test", "../../credsvc", "-count=1", "-run", "^Test(Mobile|Computer)")
-	cmd.Env = append(os.Environ(), "FUGARO_RULES_EMULATOR_URL="+emuURL)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Errorf("the rules refuse a call of the public service: %v\n%s", err, out)
+	for pkg, run := range map[string]string{
+		"../../credsvc": "^Test(Mobile|Computer)",
+		"../../cli":     "^TestCredentialsMobileStartsUnderTheDeployedRules$",
+	} {
+		cmd := exec.CommandContext(context.Background(), "go", "test", pkg, "-v", "-count=1", "-run", run)
+		cmd.Env = append(os.Environ(), "RULES_EMULATOR_URL="+emuURL)
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: ") {
+			t.Errorf("the rules refuse a call of the public service: %v\n%s", err, out)
+		}
 	}
 }

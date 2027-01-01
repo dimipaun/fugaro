@@ -3,10 +3,16 @@ package cli
 //fugaro:labels credentials
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"reflect"
 	"regexp"
@@ -17,6 +23,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/credsvc"
@@ -152,11 +159,18 @@ func TestCredentialsMobileReachesTheDatabaseAsItself(t *testing.T) {
 	if db.Value(mark) == nil {
 		t.Error("the revision left no mark that it reaches the database")
 	}
+	// The rules compare the claim with /fugaro/project, the project's name: its Firebase
+	// project's ID is another value.
+	if credentialsServeEnv[envProject] == credentialsServeEnv[envFirebaseFP] {
+		t.Fatal("the fixture's two names are one, so it cannot tell them apart")
+	}
 	for _, c := range db.Credentials() {
 		tok, ok := strings.CutPrefix(c, "auth:")
-		claims, err := token.ClaimsOf(tok)
-		if !ok || err != nil || claims.Slug != "" || !strings.Contains(decodedPayload(t, tok), `"`+rules.PublicServiceUID+`"`) {
-			t.Errorf("the database was asked with %.12s..., want the service's own token", c)
+		var claims map[string]any
+		if !ok || json.Unmarshal([]byte(decodedPayload(t, tok)), &claims) != nil || claims["user_id"] != rules.PublicServiceUID ||
+			claims[rules.PublicServiceClaim] != credentialsServeEnv[envProject] {
+			t.Errorf("the database was asked as %v with %s %v, want the service's own token naming %s", claims["user_id"], rules.PublicServiceClaim,
+				claims[rules.PublicServiceClaim], credentialsServeEnv[envProject])
 		}
 	}
 
@@ -173,6 +187,70 @@ func TestCredentialsMobileReachesTheDatabaseAsItself(t *testing.T) {
 	t.Setenv(envFirebaseAPIKey, "")
 	if _, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard); err == nil || !strings.Contains(err.Error(), envFirebaseAPIKey) {
 		t.Errorf("with no web API key: %v", err)
+	}
+}
+
+// The token the service really signs is what the rules a real update deploys admit, over
+// a database that names the project as an update does. The rules package's
+// TestPublicServiceWorksUnderItsOwnRules names the emulator and runs this.
+func TestCredentialsMobileStartsUnderTheDeployedRules(t *testing.T) {
+	emulator := os.Getenv("RULES_EMULATOR_URL")
+	if emulator == "" {
+		t.Skip("no Realtime Database emulator named")
+	}
+	target, err := url.Parse(emulator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns := fmt.Sprintf("demo-fugaro-cli-%d", os.Getpid())
+	db, _ := mobileServiceFakes(t)
+	// rtdb.New keeps no query, and the emulator takes its namespace from one.
+	proxy := httptest.NewServer(&httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(target)
+		q := r.Out.URL.Query()
+		q.Set("ns", ns)
+		r.Out.URL.RawQuery = q.Encode()
+	}})
+	t.Cleanup(proxy.Close)
+	owner := func(method, path string, body []byte) string {
+		t.Helper()
+		req, err := http.NewRequest(method, proxy.URL+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer owner")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		answer, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, answer)
+		}
+		return string(answer)
+	}
+	doc, err := rules.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner(http.MethodPut, "/.settings/rules.json", doc)
+	name, _ := json.Marshal(credentialsServeEnv[envProject])
+	owner(http.MethodPut, "/"+budget.PathProject+".json", name)
+	node, _ := json.Marshal(db.Value(mobileDeploymentPath))
+	owner(http.MethodPut, "/"+mobileDeploymentPath+".json", node)
+
+	faked := credentialsTest.mobile
+	credentialsTest.mobile = func(cfg *token.Config, databaseURL *string) []token.IAMOption {
+		opts := faked(cfg, databaseURL)
+		*databaseURL = proxy.URL
+		return opts
+	}
+	if _, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard); err != nil {
+		t.Fatalf("the rules refuse the service's own token: %v", err)
+	}
+	if owner(http.MethodGet, "/"+credsvc.MobileReachPath("fugaro-mobile-00002-abc")+".json", nil) == "null" {
+		t.Error("the revision left no mark")
 	}
 }
 

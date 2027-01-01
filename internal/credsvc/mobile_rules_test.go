@@ -20,7 +20,14 @@ import (
 // rulesEmulatorEnv names a running Realtime Database emulator. The rules package's
 // TestPublicServiceWorksUnderItsOwnRules sets it and runs this package's tests, so
 // every call they make is also judged by the rules, as the public service.
-const rulesEmulatorEnv = "FUGARO_RULES_EMULATOR_URL"
+const rulesEmulatorEnv = "RULES_EMULATOR_URL"
+
+// The project's name, which the rules compare the claim with, and its Firebase
+// project's ID, which is another value.
+const (
+	rulesProject  = "e2e"
+	rulesFirebase = "demo-fugaro"
+)
 
 var rulesNamespaces atomic.Int64
 
@@ -68,7 +75,7 @@ func (j *rulesJudge) RoundTrip(r *http.Request) (*http.Response, error) {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 	}
 	tree, _ := j.db.Value("").(map[string]any)
-	with := map[string]any{"fugaro": map[string]any{"project": "e2e"}}
+	with := map[string]any{"fugaro": map[string]any{"project": rulesProject}}
 	for k, v := range tree {
 		with[k] = v
 	}
@@ -80,7 +87,7 @@ func (j *rulesJudge) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	claims, _ := json.Marshal(map[string]any{"sub": rules.PublicServiceUID, "user_id": rules.PublicServiceUID, "uid": rules.PublicServiceUID,
-		rules.PublicServiceClaim: "e2e", "iat": 1, "exp": 1 << 40, "aud": "demo-fugaro", "iss": "https://securetoken.google.com/demo-fugaro"})
+		rules.PublicServiceClaim: rulesProject, "iat": 1, "exp": 1 << 40, "aud": rulesFirebase, "iss": "https://securetoken.google.com/" + rulesFirebase})
 	token := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`)) + "." + base64.RawURLEncoding.EncodeToString(claims) + "."
 	verdict := j.send(r.Method, r.URL.EscapedPath(), token, body)
 	resp, err := http.DefaultTransport.RoundTrip(r)
