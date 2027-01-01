@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -54,7 +55,7 @@ func newBatchFakes(t *testing.T) batchRigFakes {
 // The installation's own names, as the block records them and as the fakes
 // above are given them.
 const (
-	batchRunAccount    = "fugaro-runs@proj-1234.iam.gserviceaccount.com"
+	batchRunAccount    = identitywire.BatchJobAccountID + "@proj-1234.iam.gserviceaccount.com"
 	batchReaperAccount = "fugaro-reaper@proj-1234.iam.gserviceaccount.com"
 	batchPreloadFamily = "fugaro-preload-abc12345"
 	batchSocketGID     = 989
@@ -81,7 +82,7 @@ const batchBlock = `batch:
   boot_image: projects/proj-1234/global/images/family/fugaro-preload-abc12345
   network: projects/proj-1234/global/networks/fugaro
   subnetwork: projects/proj-1234/regions/us-east5/subnetworks/fugaro
-  service_account: fugaro-runs@proj-1234.iam.gserviceaccount.com
+  service_account: fugaro-batch-job@proj-1234.iam.gserviceaccount.com
   socket_gid: 989
   opt_in: in
 `
@@ -109,10 +110,10 @@ const (
 	batchStepSink     = "the log sink's arms"
 	batchStepExcl     = "the log exclusion's arms"
 	batchStepRepo     = "the job image's repository"
-	batchStepRunAcct  = "the run account and its display name"
+	batchStepRunAcct  = "the batch job account"
 	batchStepPolicy   = "the launcher grant and the run account's roles"
 	batchStepLink     = "the credentials service account's read on the Batch jobs"
-	batchStepActAs    = "the launchers' actAs on the run account"
+	batchStepActAs    = "the credentials service's actAs on the batch job account"
 	batchStepReaperAC = "the reaper's account"
 	batchStepReaperRR = "the reaper's role and its five permissions"
 	batchStepReaperJo = "the reaper's Cloud Run job"
@@ -138,18 +139,18 @@ func batchSteps() []batchStep {
 			f.ar.AddRepository("proj-1234", batchRegion, batchJobRepo, nil)
 		}},
 		{batchStepRunAcct, func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
-			f.iam.AddServiceAccount("proj-1234", batchRunAccount, "Fugaro job app")
+			f.iam.AddServiceAccount("proj-1234", batchRunAccount, "Fugaro Batch job")
 		}},
 		{batchStepPolicy, func(_ *testing.T, r *doctorRig, _ batchRigFakes) {
 			r.crm.SetPolicy("proj-1234", batchProvisionedPolicy()...)
 		}},
 		{batchStepLink, func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
 			f.iam.AddRole("proj-1234", batchLinkRole, "Fugaro Batch link", false)
-			f.iam.SetRolePermissions("projects/proj-1234/roles/"+batchLinkRole, batchJobsGetPermission, "batch.jobs.list")
+			f.iam.SetRolePermissions("projects/proj-1234/roles/"+batchLinkRole, batchJobsGetPermission, batchJobsCreatePermission)
 		}},
 		{batchStepActAs, func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
 			f.iam.SetServiceAccountPolicy("proj-1234", batchRunAccount,
-				gcpfake.Binding{Role: batchActAsRole, Members: []string{batchLauncher}})
+				gcpfake.Binding{Role: batchActAsRole, Members: []string{"serviceAccount:" + batchCredsAccount}})
 		}},
 		{batchStepReaperAC, func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
 			f.iam.AddServiceAccount("proj-1234", batchReaperAccount, "Fugaro reaper")
@@ -269,10 +270,10 @@ func (r *doctorRig) withBatchSelected(t *testing.T, f batchRigFakes, block, extr
 }
 
 // batchListerPolicy is the launchers' conditioned grant, as the compute module
-// writes it: roles/batch.jobsEditor, on the launcher members, with the project
+// writes it: their custom role, on the launcher members, with the project
 // and region condition.
 func batchListerPolicy(launchers ...string) gcpfake.Binding {
-	return gcpfake.Binding{Role: "roles/batch.jobsEditor", Members: launchers,
+	return gcpfake.Binding{Role: batchLauncherRole("proj-1234"), Members: launchers,
 		Condition: &gcpfake.IAMCondition{
 			Title:       gcp.LauncherJobsConditionTitle,
 			Description: gcp.LauncherJobsConditionDescription,
@@ -362,15 +363,14 @@ func TestDoctorBatchReportsADisabledAPI(t *testing.T) {
 	}
 }
 
-// TestDoctorBatchKeepsAFindingALaterReadWouldDrop: two of these checks read one
-// resource per iteration -- the two APIs, and each run account's own policy --
-// and a read that fails later in the loop must not take the finding already
+// TestDoctorBatchKeepsAFindingALaterReadWouldDrop: the API check reads one
+// resource per iteration, and a read that fails later in the loop must not take the finding already
 // held with it. The finding and the failed read are two states with two
 // different fixes (an apply, a credential), so reporting only the read hides a
 // real one behind a line about a question nobody answered.
 //
-// Mutation (return the unchecked finding alone, as these two checks did): the
-// held finding is dropped in both cases.
+// Mutation (return the unchecked finding alone, as this check did): the
+// held finding is dropped.
 func TestDoctorBatchKeepsAFindingALaterReadWouldDrop(t *testing.T) {
 	t.Run("an API disabled before the second read is refused", func(t *testing.T) {
 		r, f := newDoctorRig(t), newBatchFakes(t)
@@ -391,31 +391,6 @@ func TestDoctorBatchKeepsAFindingALaterReadWouldDrop(t *testing.T) {
 			t.Errorf("the disabled API was dropped for the read that failed after it:\n%s", problems)
 		}
 		if !strings.Contains(problems, batchServiceBatch) || !strings.Contains(problems, "could not check") {
-			t.Errorf("the refused read is not reported:\n%s", problems)
-		}
-	})
-
-	t.Run("a missing actAs before a later account's read is refused", func(t *testing.T) {
-		// A second run-class account of this installation, sorted before the
-		// one the block names: its own policy is readable and holds no actAs
-		// for the launcher, and the read that fails is the block's account.
-		const other = "fugaro-runs-b@proj-1234.iam.gserviceaccount.com"
-		r, f := newDoctorRig(t), newBatchFakes(t)
-		batchProvisioned(t, r, f)
-		f.iam.AddServiceAccount("proj-1234", other, "Fugaro job b")
-		r.withBatch(t, f, batchLists)
-		f.iam.HidePolicy("projects/proj-1234/serviceAccounts/" + batchRunAccount)
-
-		o := r.runDoctorJSON(t)
-		cs := checksByID(o, "batch-run-account-actas")
-		if len(cs) != 2 {
-			t.Fatalf("batch-run-account-actas = %+v, want the missing actAs and the refused read", cs)
-		}
-		problems := batchProblems(cs)
-		if !strings.Contains(problems, batchLauncher+" on "+other) {
-			t.Errorf("the launcher that cannot act as the account was dropped for the read that failed after it:\n%s", problems)
-		}
-		if !strings.Contains(problems, batchRunAccount) || !strings.Contains(problems, "could not check") {
 			t.Errorf("the refused read is not reported:\n%s", problems)
 		}
 	})
@@ -602,7 +577,7 @@ func TestDoctorBatchSaysPropagatingForAPolicyItCannotRead(t *testing.T) {
 					t.Errorf("%s does not say %q: %s", tc.id, want, c.Problem)
 				}
 			}
-			for _, missing := range []string{"do not hold", "without the compute module's condition", "not one of this installation's run accounts"} {
+			for _, missing := range []string{"do not hold", "without the compute module's condition", "not the batch job account"} {
 				if strings.Contains(c.Problem, missing) {
 					t.Errorf("%s reports a missing grant for a policy it could not read (%q): %s", tc.id, missing, c.Problem)
 				}
@@ -760,11 +735,11 @@ func TestDoctorReadsTheLogBucketWhereItIs(t *testing.T) {
 	}
 }
 
-// TestDoctorBatchReportsTheLauncherGrant: the launchers' roles/batch.jobsEditor
+// TestDoctorBatchReportsTheLauncherGrant: the launchers' Batch role
 // grant is conditioned on Fugaro-shaped job names (gcp.LauncherJobsCondition),
-// and both directions are findings: a launcher without a grant cannot start a
-// run, and a launcher with an unconditioned one may start any job in the
-// project.
+// and both directions are findings: a launcher without a grant cannot watch
+// or cancel a run, and a launcher with an unconditioned one may end any job in
+// the project.
 //
 // Mutation (drop the condition comparison, or report a refused read as a
 // missing grant): the unconditioned case stops warning, or the denied case
@@ -777,8 +752,8 @@ func TestDoctorBatchReportsTheLauncherGrant(t *testing.T) {
 		deny     bool
 		wantInMs string
 	}{
-		{"unconditioned", []gcpfake.Binding{{Role: "roles/batch.jobsEditor", Members: []string{launcher}}}, false, "without the compute module's condition"},
-		{"missing", []gcpfake.Binding{{Role: "roles/owner", Members: []string{launcher}}}, false, "do not hold a roles/batch.jobsEditor grant"},
+		{"unconditioned", []gcpfake.Binding{{Role: batchLauncherRole("proj-1234"), Members: []string{launcher}}}, false, "without the compute module's condition"},
+		{"missing", []gcpfake.Binding{{Role: "roles/owner", Members: []string{launcher}}}, false, "do not hold "},
 		{"denied read", nil, true, "could not read the IAM policy"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -860,7 +835,7 @@ func TestDoctorBatchReportsBothLauncherConditions(t *testing.T) {
 	batchProvisioned(t, r, f)
 	r.withBatch(t, f, "terraform: { launchers: [\""+excess+"\", \""+absent+"\"] }\n")
 	r.crm.SetPolicy("proj-1234",
-		gcpfake.Binding{Role: "roles/batch.jobsEditor", Members: []string{excess}},
+		gcpfake.Binding{Role: batchLauncherRole("proj-1234"), Members: []string{excess}},
 		gcpfake.Binding{Role: "roles/owner", Members: []string{absent}},
 	)
 
@@ -871,7 +846,7 @@ func TestDoctorBatchReportsBothLauncherConditions(t *testing.T) {
 	if !strings.Contains(c.Problem, "without the compute module's condition") || !strings.Contains(c.Problem, excess) {
 		t.Errorf("the warning does not report the unconditioned grant: %s", c.Problem)
 	}
-	if !strings.Contains(c.Problem, "do not hold a roles/batch.jobsEditor grant") || !strings.Contains(c.Problem, absent) {
+	if !strings.Contains(c.Problem, "do not hold that role") || !strings.Contains(c.Problem, absent) {
 		t.Errorf("the warning drops the launcher that holds no grant at all: %s", c.Problem)
 	}
 }
@@ -902,7 +877,7 @@ func TestDoctorBatchDoesNotRequireTheGrantOfOperators(t *testing.T) {
 		t.Fatal("doctor reports no batch-launcher-iam check")
 	}
 	if !c.OK {
-		t.Fatalf("check = %+v, want it ok: an operator holds no roles/batch.jobsEditor and the compute module never grants one (modules/compute/iam.tf)", c)
+		t.Fatalf("check = %+v, want it ok: an operator does not hold the launchers' role and the compute module never grants one (modules/compute/iam.tf)", c)
 	}
 	if strings.Contains(c.Problem, operator) {
 		t.Errorf("the check names the operator: %s", c.Problem)
@@ -1354,9 +1329,8 @@ func TestNoCheckMentionsAKey(t *testing.T) {
 // is a selection that waits for work only the update does.
 //
 // Two worlds, because one check's failure precludes another's: a project with
-// no run account at all reports batch-run-accounts and cannot report the two
-// checks that read a grant ON an account (doctorBatchRunAccountRoles and
-// doctorBatchActAs return nothing when the list is empty). The worlds' marks
+// no batch job account reports batch-run-accounts and cannot report the two
+// checks that read a grant on it. The worlds' marks
 // are unioned, and every mark has to be on the list -- batch-launcher-iam
 // fails in both and is deliberately not marked: the widening it reports is an
 // operator's grant and not the root's.
@@ -1502,26 +1476,26 @@ var batchGateConditions = []batchGateCondition{
 		alter: func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
 			f.ar.SetRepositoryMode("proj-1234", batchRegion, batchJobRepo, "REMOTE_REPOSITORY")
 		}},
-	{name: "the block naming one of the installation's run accounts", id: "batch-run-accounts", want: "confused deputy",
+	{name: "the block naming the batch job account", id: "batch-run-accounts", want: "not the batch job account",
 		block: strings.Replace(batchBlock, "service_account: "+batchRunAccount, "service_account: "+batchReaperAccount, 1)},
-	{name: "the installation's run accounts", id: "batch-run-accounts", want: "no Fugaro run account at all",
+	{name: "the batch job account", id: "batch-run-accounts", want: "does not exist",
 		without: []string{batchStepRunAcct}},
-	{name: "the run accounts' two project roles", id: "batch-run-account-roles", want: "roles/batch.agentReporter",
+	{name: "the batch job account's two project roles", id: "batch-run-account-roles", want: "roles/batch.agentReporter",
 		alter: func(_ *testing.T, r *doctorRig, _ batchRigFakes) {
 			r.crm.SetPolicy("proj-1234", batchListerPolicy(batchLauncher))
 		}},
 	{name: "the block's opt-in fact", id: "batch-opt-in", want: "opt-in fact is absent",
 		block: batchBlockWithoutOptIn},
-	{name: "the link's read for the credentials service account", id: "batch-link-grant", want: "carry batch.jobs.get",
+	{name: "the link's read for the credentials service account", id: "batch-link-grant", want: "no role with batch.jobs.create or batch.jobs.get",
 		alter: func(_ *testing.T, r *doctorRig, _ batchRigFakes) {
 			r.crm.SetPolicy("proj-1234", batchProvisionedPolicyWithoutLink()...)
 		}},
-	{name: "the launchers' conditioned jobsEditor grant", id: "batch-launcher-iam", want: "without the compute module's condition",
+	{name: "the launchers' conditioned grant", id: "batch-launcher-iam", want: "without the compute module's condition",
 		alter: func(_ *testing.T, r *doctorRig, _ batchRigFakes) {
 			r.crm.SetPolicy("proj-1234", append([]gcpfake.Binding{
-				{Role: batchLauncherRole, Members: []string{batchLauncher}}}, batchProvisionedPolicy()[1:]...)...)
+				{Role: batchLauncherRole("proj-1234"), Members: []string{batchLauncher}}}, batchProvisionedPolicy()[1:]...)...)
 		}},
-	{name: "the launchers' actAs on the run account", id: "batch-run-account-actas", want: "cannot act as the run account",
+	{name: "the service's actAs on the batch job account", id: "batch-run-account-actas", want: "cannot act as the batch job account",
 		alter: func(_ *testing.T, _ *doctorRig, f batchRigFakes) {
 			f.iam.SetServiceAccountPolicy("proj-1234", batchRunAccount)
 		}},

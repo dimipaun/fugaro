@@ -13,7 +13,7 @@ import (
 // computeGrantPlan is the compute module's grants as a first apply plans them
 // (modules/compute/iam.tf): the members and roles computed from the accounts
 // and custom roles the same apply creates are unknown, everything else is the
-// spec's. jobsCond is the launchers' Batch Job Editor condition.
+// spec's. jobsCond is the Batch roles' job-name condition.
 func computeGrantPlan(spec ComputeSpec, jobsCond map[string]any) *tf.Plan {
 	const m = "module.compute."
 	unk := map[string]any{"member": true}
@@ -23,7 +23,11 @@ func computeGrantPlan(spec ComputeSpec, jobsCond map[string]any) *tf.Plan {
 		return tf.ResourceChange{Address: m + typ + "." + addr, Type: typ,
 			Change: tf.Change{Actions: []string{"create"}, After: after, AfterUnknown: afterUnknown}}
 	}
-	run, launcher := spec.RunAccounts[0], spec.Launchers[0]
+	launcher := spec.Launchers[0]
+	sa := func(id string) string {
+		return "serviceAccount:" + id + "@" + spec.Project + ".iam.gserviceaccount.com"
+	}
+	run, service := sa(tf.BatchJobAccountID), sa(CredentialsAccountID)
 	agents := ComputeServiceAgents(spec.ProjectNumber)
 	p := &tf.Plan{ResourceChanges: []tf.ResourceChange{
 		rc("reaper", "google_service_account", map[string]any{"project": spec.Project, "account_id": ReaperAccountID}, nil),
@@ -40,14 +44,23 @@ func computeGrantPlan(spec ComputeSpec, jobsCond map[string]any) *tf.Plan {
 			"condition": []any{jobsCond}}, nil),
 		rc("link_instance", "google_project_iam_member", map[string]any{"project": spec.Project,
 			"role": "projects/" + spec.Project + "/roles/" + LinkInstanceRoleID, "member": "serviceAccount:" + CredentialsAccountID + "@" + spec.Project + ".iam.gserviceaccount.com"}, nil),
-		rc(`run_agent_reporter["k"]`, "google_project_iam_member", map[string]any{"project": spec.Project, "role": "roles/batch.agentReporter", "member": run}, nil),
-		rc(`run_log_writer["k"]`, "google_project_iam_member", map[string]any{"project": spec.Project, "role": "roles/logging.logWriter", "member": run}, nil),
-		rc(`run_registry_reader["k"]`, "google_artifact_registry_repository_iam_member", map[string]any{"project": spec.Project, "location": spec.Region,
+		rc("batch_job", "google_service_account", map[string]any{"project": spec.Project, "account_id": tf.BatchJobAccountID}, nil),
+		rc("launcher_jobs", "google_project_iam_custom_role", map[string]any{"project": spec.Project, "role_id": tf.BatchLauncherRole}, nil),
+		rc("service_jobs", "google_project_iam_custom_role", map[string]any{"project": spec.Project, "role_id": tf.BatchServiceRole}, nil),
+		rc("batch_job_agent_reporter[0]", "google_project_iam_member", map[string]any{"project": spec.Project, "role": "roles/batch.agentReporter", "member": run}, nil),
+		rc("batch_job_log_writer[0]", "google_project_iam_member", map[string]any{"project": spec.Project, "role": "roles/logging.logWriter", "member": run}, nil),
+		rc("batch_job_base_reader[0]", "google_artifact_registry_repository_iam_member", map[string]any{"project": spec.Project, "location": spec.Region,
 			"repository": spec.RegistryRepository, "role": "roles/artifactregistry.reader", "member": run}, nil),
-		rc(`launcher_jobs_editor["k"]`, "google_project_iam_member", map[string]any{"project": spec.Project, "role": "roles/batch.jobsEditor", "member": launcher,
-			"condition": []any{jobsCond}}, nil),
-		rc(`launcher_user["k"]`, "google_service_account_iam_member", map[string]any{"service_account_id": "projects/" + spec.Project + "/serviceAccounts/" + strings.TrimPrefix(run, "serviceAccount:"),
-			"role": "roles/iam.serviceAccountUser", "member": launcher}, nil),
+		rc("batch_job_shared_reader[0]", "google_artifact_registry_repository_iam_member", map[string]any{"project": spec.Project, "location": spec.Region,
+			"repository": spec.SharedRegistryRepository, "role": "roles/artifactregistry.reader", "member": run}, nil),
+		rc("batch_job_invoker[0]", "google_cloud_run_v2_service_iam_member", map[string]any{"project": spec.Project, "location": spec.Region,
+			"name": CredentialsServiceName, "role": "roles/run.invoker", "member": run}, nil),
+		rc(`launcher_jobs["k"]`, "google_project_iam_member", map[string]any{"project": spec.Project, "role": "projects/" + spec.Project + "/roles/" + tf.BatchLauncherRole,
+			"member": launcher, "condition": []any{jobsCond}}, nil),
+		rc("service_jobs[0]", "google_project_iam_member", map[string]any{"project": spec.Project, "role": "projects/" + spec.Project + "/roles/" + tf.BatchServiceRole,
+			"member": service, "condition": []any{jobsCond}}, nil),
+		rc("service_batch_job_user[0]", "google_service_account_iam_member", map[string]any{"service_account_id": "projects/" + spec.Project + "/serviceAccounts/" + strings.TrimPrefix(run, "serviceAccount:"),
+			"role": "roles/iam.serviceAccountUser", "member": service}, nil),
 		rc("reaper", "google_project_iam_member", map[string]any{"project": spec.Project}, unkRole),
 		rc("preload_builder", "google_project_iam_member", map[string]any{"project": spec.Project}, unkRole),
 		rc("preload_build_submitter", "google_project_iam_member", map[string]any{"project": spec.Project, "role": spec.BuildSubmitterRole}, unk),
@@ -55,8 +68,8 @@ func computeGrantPlan(spec ComputeSpec, jobsCond map[string]any) *tf.Plan {
 		rc("preload_scheduler_agent", "google_service_account_iam_member", map[string]any{"role": "roles/iam.serviceAccountUser", "member": agents[1]}, preloadName),
 		rc("preload_cloud_build_agent", "google_service_account_iam_member", map[string]any{"role": "roles/iam.serviceAccountUser", "member": agents[0]}, preloadName),
 		rc("preload_self_user", "google_service_account_iam_member", map[string]any{"role": "roles/iam.serviceAccountUser"}, map[string]any{"service_account_id": true, "member": true}),
-		rc(`preload_run_account_user["k"]`, "google_service_account_iam_member", map[string]any{"service_account_id": "projects/" + spec.Project + "/serviceAccounts/" + strings.TrimPrefix(run, "serviceAccount:"),
-			"role": "roles/iam.serviceAccountUser"}, unk),
+		rc("preload_base_reader", "google_artifact_registry_repository_iam_member", map[string]any{"project": spec.Project, "location": spec.Region,
+			"repository": spec.RegistryRepository, "role": "roles/artifactregistry.reader"}, unk),
 		// Not grants: the cover leaves them to the stage's confirmation.
 		rc("preload_rebuild", "google_cloud_scheduler_job", map[string]any{"project": spec.Project,
 			"http_target": []any{map[string]any{"uri": "https://cloudbuild.googleapis.com/v1/projects/" + spec.Project + "/builds"}}}, nil),
@@ -90,17 +103,22 @@ func TestComputeCoverIsTheComputeRoots(t *testing.T) {
 	}
 	for name, mut := range map[string]func(p *tf.Plan){
 		"the launchers' condition for another region": func(p *tf.Plan) {
-			setAfter(p, "launcher_jobs_editor", "condition", []any{moduleJobsCond(spec.Project, "us-east5")})
+			setAfter(p, "google_project_iam_member.launcher_jobs", "condition", []any{moduleJobsCond(spec.Project, "us-east5")})
 		},
-		"an unconditioned jobsEditor": func(p *tf.Plan) { setAfter(p, "launcher_jobs_editor", "condition", []any{}) },
-		"jobsEditor to the reaper": func(p *tf.Plan) {
-			setAfter(p, "launcher_jobs_editor", "member", "serviceAccount:"+ReaperAccountID+"@"+spec.Project+".iam.gserviceaccount.com")
+		"an unconditioned launcher role": func(p *tf.Plan) {
+			setAfter(p, "google_project_iam_member.launcher_jobs", "condition", []any{})
+		},
+		"the service's role to a launcher": func(p *tf.Plan) {
+			setAfter(p, "google_project_iam_member.service_jobs", "member", spec.Launchers[0])
+		},
+		"the launcher role to the reaper": func(p *tf.Plan) {
+			setAfter(p, "google_project_iam_member.launcher_jobs", "member", "serviceAccount:"+ReaperAccountID+"@"+spec.Project+".iam.gserviceaccount.com")
 		},
 		"an operator who is a whole domain": func(p *tf.Plan) {
 			setAfter(p, "preload_operator", "member", "domain:example.com")
 		},
-		"a run account the stage did not read": func(p *tf.Plan) {
-			setAfter(p, "run_agent_reporter", "member", "serviceAccount:someone@"+spec.Project+".iam.gserviceaccount.com")
+		"agentReporter to another account": func(p *tf.Plan) {
+			setAfter(p, "batch_job_agent_reporter", "member", "serviceAccount:someone@"+spec.Project+".iam.gserviceaccount.com")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

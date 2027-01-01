@@ -1537,9 +1537,10 @@ resource "google_project_iam_member" "catalog_check_viewer" {
 // Reviewing them and moving them into runAccountGrants is a decision for a
 // later release, and this list is what that decision deletes.
 var knownComputeRefusals = []string{
-	"run_agent_reporter", "run_log_writer", "run_registry_reader", "launcher_user",
+	"batch_job_agent_reporter", "batch_job_log_writer", "batch_job_base_reader", "batch_job_shared_reader", "batch_job_invoker",
+	"launcher_jobs", "service_jobs", "service_batch_job_user", "preload_base_reader",
 	"reaper", "preload_builder", "preload_build_submitter", "preload_log_writer",
-	"preload_scheduler_agent", "preload_cloud_build_agent", "preload_self_user", "preload_run_account_user",
+	"preload_scheduler_agent", "preload_cloud_build_agent", "preload_self_user",
 	// The reaper's invocation (Task 11, reaper.tf): the job-scoped
 	// roles/run.invoker held by the reaper account itself (the Scheduler job
 	// starts the job with that account's OAuth token) and the actAs the
@@ -1913,8 +1914,7 @@ var runAccountGrants = setOf(
 	// credentials service's own account, on the compute module's two
 	// one-permission read roles — the whole of what the Batch link reads, and
 	// the reason the account is granted anything in that module at all. The
-	// job role is batch.jobs.get ALONE (roles/batch.jobEditor, which the
-	// launchers hold, also creates, cancels and deletes jobs), and it is
+	// job role is batch.jobs.get ALONE (the launchers' role also lists and deletes jobs), and it is
 	// conditioned on the Fugaro job-name prefix, the same condition the
 	// launchers' row carries: the link reads no job this backend did not
 	// launch. The instance role is compute.instances.get ALONE — the
@@ -2452,6 +2452,9 @@ var runAccountGrants = setOf(
 	// nothing of the runs bucket's root. The role is a literal path, which is
 	// why the scan cannot resolve its permissions.
 	`google_cloud_run_v2_job_iam_member | "projects/${var.project}/roles/fugaroJobRunner" | name=google_cloud_run_v2_job.this.name | var.launch_member | for_each= | perms=?`,
+	// Its read of the same job, where the installation opted in to Cloud Batch:
+	// run.jobs.get alone, which writes nothing.
+	`google_cloud_run_v2_job_iam_member | "projects/${var.project}/roles/fugaroJobReader" | name=google_cloud_run_v2_job.this.name | var.read_member | for_each= | perms=run.jobs.get`,
 
 	// The deployer account's (D75, Task 1.5): the identity an agent-authored
 	// root is applied as, and the only project-level grant of a storage write

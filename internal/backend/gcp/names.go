@@ -1175,12 +1175,12 @@ func LauncherBucketCondition(bucket string) string {
 }
 
 // BatchJobPrefix is the prefix every Fugaro Batch job's name starts with
-// (infra.JobPrefix reads it): the launchers' Batch Job Editor grant is
+// (infra.JobPrefix reads it): the launchers' Batch role is
 // narrowed to it, and the reaper's sweep is defined over it.
 const BatchJobPrefix = "fugaro-"
 
 // LauncherJobsConditionTitle and LauncherJobsConditionDescription are the
-// title and description of the launchers' roles/batch.jobsEditor grant, as
+// title and description of the condition on the Batch roles' bindings, as
 // the compute module (modules/compute/iam.tf) sets them.
 const (
 	LauncherJobsConditionTitle       = "fugaro-jobs-only"
@@ -1192,7 +1192,7 @@ var (
 	jobsRegionRE  = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+$`)
 )
 
-// LauncherJobsCondition narrows the launchers' roles/batch.jobsEditor grant
+// LauncherJobsCondition narrows the launchers' and the service's Batch roles
 // to Fugaro-shaped job names in project and region (design compute-backend
 // §3.7, Check 57a step 9). The compute module renders it, and the compute
 // stage's grant check (tf.Cover.GrantsNotCovered over the compute root's plan,

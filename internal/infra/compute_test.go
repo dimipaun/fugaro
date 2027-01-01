@@ -18,6 +18,7 @@ import (
 
 	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 )
 
 // The compute root's contract (design compute-backend §8.1 task 6). The root
@@ -27,26 +28,26 @@ import (
 // computeSpec is a complete spec: every input the root requires.
 func computeSpec() ComputeSpec {
 	return ComputeSpec{
-		Project:            "proj-1234",
-		ProjectNumber:      "123456789",
-		Region:             "us-east5",
-		SchedulerRegion:    "us-east4",
-		Network:            DefaultNetwork("proj-1234"),
-		Subnetwork:         DefaultSubnetwork("proj-1234", "us-east5"),
-		Names:              ComputeNamesFor(),
-		ManageAPIs:         true,
-		Launchers:          []string{"user:owner@example.com"},
-		Operators:          []string{},
-		RunAccounts:        []string{"serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com"},
-		RegistryRepository: GhcrRegistry,
-		BaseImage:          "us-east5-docker.pkg.dev/proj-1234/fugaro-ghcr/dimipaun/fugaro-base:1.2.3",
-		BaseProject:        "batch-custom-image",
-		BaseFamily:         "batch-cos-stable-official",
-		PreloadZone:        "us-east5-a",
-		PreloadSchedule:    "0 3 * * 1",
-		PreloadRefreshDays: PreloadRefreshDaysDefault,
-		BuilderMachineType: "e2-medium",
-		BuildSubmitterRole: "projects/proj-1234/roles/fugaroBuildSubmitter",
+		Project:                  "proj-1234",
+		ProjectNumber:            "123456789",
+		Region:                   "us-east5",
+		SchedulerRegion:          "us-east4",
+		Network:                  DefaultNetwork("proj-1234"),
+		Subnetwork:               DefaultSubnetwork("proj-1234", "us-east5"),
+		Names:                    ComputeNamesFor(),
+		ManageAPIs:               true,
+		Launchers:                []string{"user:owner@example.com"},
+		Operators:                []string{},
+		RegistryRepository:       GhcrRegistry,
+		SharedRegistryRepository: gcp.SharedRegistryRepoID(),
+		BaseImage:                "us-east5-docker.pkg.dev/proj-1234/fugaro-ghcr/dimipaun/fugaro-base:1.2.3",
+		BaseProject:              "batch-custom-image",
+		BaseFamily:               "batch-cos-stable-official",
+		PreloadZone:              "us-east5-a",
+		PreloadSchedule:          "0 3 * * 1",
+		PreloadRefreshDays:       PreloadRefreshDaysDefault,
+		BuilderMachineType:       "e2-medium",
+		BuildSubmitterRole:       "projects/proj-1234/roles/fugaroBuildSubmitter",
 	}
 }
 
@@ -115,8 +116,8 @@ func TestComputeVarsRefuseWhatTheModuleRefuses(t *testing.T) {
 		{"a scheduler region that is not a region", func(s *ComputeSpec) { s.SchedulerRegion = "us-east5-abc" }, "scheduler region"},
 		{"no network", func(s *ComputeSpec) { s.Network = "" }, "network"},
 		{"no subnetwork", func(s *ComputeSpec) { s.Subnetwork = "" }, "subnetwork"},
-		{"no run accounts", func(s *ComputeSpec) { s.RunAccounts = nil }, "run account"},
 		{"no repository", func(s *ComputeSpec) { s.RegistryRepository = "" }, "repository"},
+		{"no shared repository", func(s *ComputeSpec) { s.SharedRegistryRepository = "" }, "catalog"},
 		{"no base image", func(s *ComputeSpec) { s.BaseImage = "" }, "base image"},
 		{"no build-submitter role", func(s *ComputeSpec) { s.BuildSubmitterRole = "" }, "build-submitter"},
 		// The never-touch list is the reaper's, and it is a list of PROJECT
@@ -178,20 +179,6 @@ func TestComputeVarsWriteTheNeverTouchList(t *testing.T) {
 				t.Errorf("reaper_refuse_projects = %q, want %q", got, c.want)
 			}
 		})
-	}
-}
-
-// The run accounts the module is given must not be the default Compute Engine
-// account: the design forbids it (§3.2), and an empty set is refused above, so
-// what is left to check here is that the spec's own default is no account at
-// all — a caller has to say which identities run.
-func TestComputeSpecRunsAsNamedAccountsOnly(t *testing.T) {
-	if s := computeSpec(); len(s.RunAccounts) == 0 {
-		t.Fatal("the fixture names no run account")
-	}
-	var zero ComputeSpec
-	if len(zero.RunAccounts) != 0 || zero.Names.ReaperAccountID != "" {
-		t.Error("an unset spec names identities")
 	}
 }
 
@@ -350,7 +337,7 @@ func TestTheComputeModulesCredentialsAccount(t *testing.T) {
 		if !member.MatchString(blk[1]) {
 			t.Errorf("the link's %s binding no longer names local.credentials_account: the read would go to another account", name)
 		}
-		if !strings.Contains(blk[1], "var.credentials_account_id == \"\"") {
+		if !regexp.MustCompile(`(?m)^\s*count\s*=\s*local\.service_grants$`).MatchString(blk[1]) {
 			t.Errorf("the link's %s binding is planned even where the installation deploys no credentials service: its member would not exist, and IAM refuses that binding", name)
 		}
 	}
@@ -360,8 +347,11 @@ func TestTheComputeModulesCredentialsAccount(t *testing.T) {
 			n++
 		}
 	}
-	if n != 2 {
-		t.Errorf("local.credentials_account is the member of %d grants of the compute module, want the link's two", n)
+	if !regexp.MustCompile(`(?m)^\s*service_grants\s*=.*var\.credentials_account_id == ""`).MatchString(src) {
+		t.Error("local.service_grants no longer reads whether the installation deploys the credentials service")
+	}
+	if n != 4 {
+		t.Errorf("local.credentials_account is the member of %d grants of the compute module, want the link's two, the Batch role and the actAs", n)
 	}
 }
 
@@ -521,119 +511,28 @@ func TestRunSchedulerJobRetriesPropagation(t *testing.T) {
 	}
 }
 
-// JobRunAccounts finds the installation's run-class accounts by their
-// display-name mark and nothing else: they are what a job's VM runs as, and
-// an account left out is a run that can never report its state. Another
-// account in the project, however it is named, is never one.
-func TestJobRunAccountsReadsTheJobMark(t *testing.T) {
-	f := newCloud(t)
-	f.crm.AddProject("proj-1234", testProjectNumber)
-	f.iam.AddServiceAccount("proj-1234", "fugaro-acme-web@proj-1234.iam.gserviceaccount.com", "Fugaro job acme/sandbox web")
-	f.iam.AddServiceAccount("proj-1234", "fugaro-acme-web-m4@proj-1234.iam.gserviceaccount.com", "Fugaro M4 job acme/sandbox web")
-	f.iam.AddServiceAccount("proj-1234", "fugaro-reaper@proj-1234.iam.gserviceaccount.com", "Fugaro reaper")
-	f.iam.AddServiceAccount("proj-1234", "123456789012-compute@developer.gserviceaccount.com", "Compute Engine default service account")
-
-	got, err := JobRunAccounts(context.Background(), f.c, "proj-1234")
-	if err != nil {
-		t.Fatal(err)
+// ComputeRemovals names what an earlier release's root gives back and what a
+// withdrawal does, and nothing else a plan removes or replaces.
+func TestComputeRemovals(t *testing.T) {
+	change := func(addr string, actions ...string) tf.ResourceChange {
+		return tf.ResourceChange{Address: "module.compute." + addr, Change: tf.Change{Actions: actions}}
 	}
-	want := []string{
-		"serviceAccount:fugaro-acme-web-m4@proj-1234.iam.gserviceaccount.com",
-		"serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("JobRunAccounts = %q, want %q", got, want)
-	}
-	// The reaper is not a run account: the design's §3.7 gives it exactly five
-	// permissions over jobs and instances (Task 9), and a VM running as it
-	// could do neither of the things a run must.
-	if slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, ReaperAccountID) }) {
-		t.Errorf("the reaper's own account was returned as a run account: %q", got)
-	}
-}
-
-// TestTheRootIsFedTheProjectJobAccounts: the compute root's run_accounts is
-// what gives a launcher actAs on the accounts it is fed, so a shared project
-// job's account has to be one of them — the identity a project job's workflow
-// runs as on Batch is that job's own account (D3103), and a launch naming an
-// account the root never saw is refused by IAM before anything starts (D3105).
-//
-// The two classes are listed APART and fed TOGETHER. Apart, because the block's
-// single account is picked from the per-repository ones alone (internal/cli's
-// batchBlockAccount): a listing that answered with both would make the block
-// carry whichever account sorted first, and a project job's account is not a
-// repository's to run under.
-//
-// The display names come from the gcp functions that write them rather than
-// being spelled out here, so a mark that moves in that package fails this test
-// instead of leaving every project job account unfound in a live project.
-func TestTheRootIsFedTheProjectJobAccounts(t *testing.T) {
-	f := newCloud(t)
-	f.crm.AddProject("proj-1234", testProjectNumber)
-	repo := "fugaro-acme-web@proj-1234.iam.gserviceaccount.com"
-	repoM4 := "fugaro-acme-web-m4@proj-1234.iam.gserviceaccount.com"
-	projectJob := "fugaro-acme-shared@proj-1234.iam.gserviceaccount.com"
-	f.iam.AddServiceAccount("proj-1234", repo, gcp.JobSADisplayName("acme/web", "sandbox"))
-	f.iam.AddServiceAccount("proj-1234", repoM4, gcp.LegacyJobSADisplayName("acme/web", "sandbox"))
-	f.iam.AddServiceAccount("proj-1234", projectJob, gcp.ProjectSADisplayName("acme", "github", "sandbox"))
-	f.iam.AddServiceAccount("proj-1234", "fugaro-reaper@proj-1234.iam.gserviceaccount.com", "Fugaro reaper")
-	f.iam.AddServiceAccount("proj-1234", "123456789012-compute@developer.gserviceaccount.com", "Compute Engine default service account")
-
-	ctx := context.Background()
-	perRepo, err := JobRunAccounts(ctx, f.c, "proj-1234")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := []string{"serviceAccount:" + repoM4, "serviceAccount:" + repo}
-	if !slices.Equal(perRepo, got) {
-		t.Errorf("JobRunAccounts = %q, want the two per-repository accounts %q: the block's single account is picked from this list, so a shared project job's account among them is a block that names the wrong identity", perRepo, got)
-	}
-	projectJobs, err := ProjectJobRunAccounts(ctx, f.c, "proj-1234")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"serviceAccount:" + projectJob}
-	if !slices.Equal(projectJobs, want) {
-		t.Errorf("ProjectJobRunAccounts = %q, want %q", projectJobs, want)
-	}
-
-	// Fed together, and what the root is fed is what reaches its tfvars: the
-	// apply's grant loop (modules/compute/iam.tf) is over var.run_accounts.
-	fed := RunAccounts(perRepo, projectJobs)
-	want = []string{"serviceAccount:" + projectJob, "serviceAccount:" + repoM4, "serviceAccount:" + repo}
-	if !slices.Equal(fed, want) {
-		t.Errorf("RunAccounts = %q, want the per-repository accounts beside the project job's %q", fed, want)
-	}
+	const launcher = `google_project_iam_member.launcher_jobs["user:owner@example.com"]`
+	plan := &tf.Plan{ResourceChanges: []tf.ResourceChange{
+		change(`google_project_iam_member.launcher_jobs_editor["user:owner@example.com"]`, "delete"),
+		change(`google_service_account_iam_member.launcher_user["a b"]`, "delete"),
+		change(`google_service_account_iam_member.launcher_user["a c"]`, "delete", "create"),
+		change(launcher, "delete"),
+		change(`google_service_account_iam_member.preload_operator["user:op@example.com"]`, "delete"),
+	}}
+	retired := []string{plan.ResourceChanges[0].Address, plan.ResourceChanges[1].Address}
 	spec := computeSpec()
-	spec.RunAccounts = fed
-	b, err := ComputeVars(spec)
-	if err != nil {
-		t.Fatal(err)
+	if got := ComputeRemovals(spec, plan); !slices.Equal(got, retired) {
+		t.Errorf("ComputeRemovals = %q, want %q", got, retired)
 	}
-	var vars map[string]any
-	if err := json.Unmarshal(b, &vars); err != nil {
-		t.Fatalf("the compute root's tfvars: %v", err)
-	}
-	raw, ok := vars["run_accounts"].([]any)
-	if !ok {
-		t.Fatalf("the compute root's tfvars carry no run_accounts list: %v", vars["run_accounts"])
-	}
-	var tfvars []string
-	for _, v := range raw {
-		s, ok := v.(string)
-		if !ok {
-			t.Fatalf("run_accounts carries %T, want a member string", v)
-		}
-		tfvars = append(tfvars, s)
-	}
-	if !slices.Equal(tfvars, want) {
-		t.Errorf("the root is fed run_accounts = %q, want %q", tfvars, want)
-	}
-	// A union with a duplicate is not a wider grant, and the order is the
-	// listing's rather than the caller's: two callers that pass the same
-	// account (a project job that is also a repository's) feed it once.
-	if got := RunAccounts([]string{"serviceAccount:b", "serviceAccount:a"}, []string{"serviceAccount:a"}); !slices.Equal(got, []string{"serviceAccount:a", "serviceAccount:b"}) {
-		t.Errorf("RunAccounts did not sort and dedupe its two halves: %q", got)
+	spec.SkipBatchGrants = true
+	if got, want := ComputeRemovals(spec, plan), append(retired, "module.compute."+launcher); !slices.Equal(got, want) {
+		t.Errorf("ComputeRemovals on a withdrawal = %q, want %q", got, want)
 	}
 }
 

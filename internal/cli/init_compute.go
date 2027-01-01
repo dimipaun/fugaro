@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -52,8 +53,8 @@ import (
 // Its plan is never covered by the run's one confirmation, but its GRANTS are
 // held to the compute module's rules all the same: Plan and Apply run
 // infra.ComputeCover's GrantsNotCovered over it (the compute root's own
-// project and region), so a Batch Job Editor grant that is not under the
-// launchers' Fugaro job-name condition, a grant to someone who is neither a
+// project and region), so a Batch role that is not under the Fugaro job-name
+// condition, a grant to someone who is neither a
 // launcher, an operator nor one of the root's accounts, or a role the module
 // does not grant is refused before anything is confirmed.
 type computeStage struct {
@@ -91,14 +92,6 @@ type computeStage struct {
 	// both paths that reach the block, since a run that applies nothing still
 	// has a state to read the family out of.
 	outs infra.ComputeOutputs
-	// repoAccounts are the PER-REPOSITORY job accounts the project holds
-	// (infra.JobRunAccounts), which is the list the block's single account is
-	// picked from -- and only when there is exactly one. The root is fed these
-	// BESIDE the shared project job accounts (spec.RunAccounts,
-	// infra.RunAccounts, D3105), and the two are kept apart here because what
-	// the root is fed is a union while the block may carry one account only
-	// (batchBlockAccount).
-	repoAccounts []string
 }
 
 func newComputeStage(e *initEngine) *computeStage { return &computeStage{e: e} }
@@ -218,7 +211,7 @@ func (s *computeStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan,
 		return s.e.planned(s.changes), nil
 	}
 	s.e.r.planBlock(plan)
-	if err := s.e.r.guard(ctx, s.e.c, plan, nil); err != nil {
+	if err := s.e.r.guard(ctx, s.e.c, plan, infra.ComputeRemovals(s.spec, plan)); err != nil {
 		if line, deferred := s.e.r.guardDeferred(err); deferred {
 			// D3450: a job this plan removes has a run executing on it, so the
 			// root's apply is left for a later update and this step changes
@@ -267,7 +260,7 @@ func (s *computeStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outc
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
 	r.planBlock(plan)
-	if err := r.guard(ctx, e.c, plan, nil); err != nil {
+	if err := r.guard(ctx, e.c, plan, infra.ComputeRemovals(s.spec, plan)); err != nil {
 		if line, deferred := r.guardDeferred(err); deferred {
 			return initflow.Outcome{Detail: line}, nil
 		}
@@ -281,7 +274,7 @@ func (s *computeStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outc
 
 	// The confirmation, which is the owner's own session: --yes never covers
 	// this stage, and a run that cannot confirm leaves it for the owner.
-	what := fmt.Sprintf("provisions the Batch compute backend in GCP project %s: the Compute and Batch APIs, the run accounts' IAM, the launcher's, reaper's and preload accounts and roles, a Cloud NAT and router (billable while they exist), and a preloaded boot image built by a scheduled Cloud Build (%s)", e.lc.GCPProject, counts.String())
+	what := fmt.Sprintf("provisions the Batch compute backend in GCP project %s: the Compute and Batch APIs, the batch job, reaper and preload accounts, the Batch roles, a Cloud NAT and router (billable while they exist), and a preloaded boot image built by a scheduled Cloud Build (%s)", e.lc.GCPProject, counts.String())
 	confirmed, reachable, err := r.askTyped(what)
 	if err != nil {
 		return initflow.Outcome{}, err
@@ -388,7 +381,7 @@ func (s *computeStage) updateApply(ctx context.Context) (initflow.Outcome, error
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
 	r.planBlock(plan)
-	if err := r.guard(ctx, s.e.c, plan, nil); err != nil {
+	if err := r.guard(ctx, s.e.c, plan, infra.ComputeRemovals(s.spec, plan)); err != nil {
 		if line, deferred := r.guardDeferred(err); deferred {
 			return initflow.Outcome{Detail: line}, nil
 		}
@@ -429,7 +422,7 @@ func (s *computeStage) updateApply(ctx context.Context) (initflow.Outcome, error
 			}
 			return initflow.Outcome{Detail: "an opt-out waits for the " + runsPhrase(n)}, nil
 		}
-		fmt.Fprintln(r.w, "opted out: the Batch grants come off (the credentials service's bindings, the shared job accounts' roles and actAs); the custom role stays")
+		fmt.Fprintln(r.w, "opted out: the Batch grants come off (the credentials service's, the launchers' and the batch job account's); the custom roles stay")
 	} else if n, _, _ := s.batchRunsInFlight(ctx); n > 0 {
 		fmt.Fprintf(r.w, "%s in flight: this step changes nothing it holds\n", runsPhrase(n))
 	}
@@ -676,7 +669,7 @@ func (s *computeStage) apply(ctx context.Context, confirmed *tf.Plan) error {
 			if err != nil {
 				return nil, remote(err)
 			}
-			if err := r.guard(ctx, s.e.c, next, nil); err != nil {
+			if err := r.guard(ctx, s.e.c, next, infra.ComputeRemovals(s.spec, next)); err != nil {
 				return next, err
 			}
 			if err := s.grants(next); err != nil {
@@ -750,8 +743,7 @@ func (s *computeStage) readOutputs(ctx context.Context) error {
 // prepare writes the compute workdir's tfvars and backend and inits it: the
 // installation's outputs (its project, region, role ids, the launcher and
 // operator members and the repository the pin names), the project's number,
-// the run accounts the repository roots created, and the installation's
-// pinned base image.
+// and the installation's pinned base image.
 func (s *computeStage) prepare(ctx context.Context) error {
 	e := s.e
 	// Memoized for one pass: under update the stage's own Check prepares the
@@ -775,22 +767,6 @@ func (s *computeStage) prepare(ctx context.Context) error {
 	if err != nil {
 		return initErr(err)
 	}
-	// The run-class accounts, from the project itself: they are what the
-	// repository roots created, and an account missing here is a run whose
-	// VM cannot report its state (see infra.JobRunAccounts). Beside them go
-	// the shared project job accounts (D3105): a project job's workflow runs
-	// on Batch under that job's account, and the root is what gives a launcher
-	// actAs on the accounts it is fed -- so a root fed the per-repository
-	// accounts alone refuses every launch of a project job's workflow.
-	runAccounts, err := infra.JobRunAccounts(ctx, e.c, e.spec.Project)
-	if err != nil {
-		return initErr(err)
-	}
-	projectAccounts, err := infra.ProjectJobRunAccounts(ctx, e.c, e.spec.Project)
-	if err != nil {
-		return initErr(err)
-	}
-	s.repoAccounts = runAccounts
 	pin := e.lc.BaseImage(config.BaseKind)
 	// The installation's never-touch list, read from the same variable the
 	// reaper command reads (reaperRefuseProjects): it goes into this root's
@@ -834,58 +810,36 @@ func (s *computeStage) prepare(ctx context.Context) error {
 		Names:           infra.ComputeNamesFor(),
 		ManageAPIs:      e.spec.ManageAPIs,
 		// The launchers, and beside them the admins: this root's var.launchers
-		// is what roles/batch.jobsEditor and serviceAccountUser on the run
-		// accounts are for, and its var.operators hold actAs on the preload
-		// account and nothing else (modules/compute/iam.tf, design
-		// compute-backend §8.1 task 6). spec.Launchers is the list this run
-		// treats as launchers — the operators the derive builds, the people
-		// who are admins included, because an admin operates too — and
-		// batchLaunchers adds the admin groups, as the installation and
-		// repository roots do themselves (infra.tfvars.go's
+		// is who may watch and end a Batch job, and its var.operators hold actAs
+		// on the preload account and nothing else (modules/compute/iam.tf).
+		// spec.Launchers already holds the admins who are people, because an
+		// admin operates too, and batchLaunchers adds the admin groups, as the
+		// installation and repository roots do themselves (infra.tfvars.go's
 		// launchersWithOperators).
-		//
-		// The admins are NOT subtracted back out of it. A member on both lists
-		// — what defaultMembers writes for a one-person installation, and
-		// where the migration's collapse to the highest role leaves every
-		// launcher who was also an operator — would lose roles/batch.jobsEditor
-		// relative to the shape before the rename, and an installation whose
-		// two lists hold the same person would provision a launcher list of
-		// nobody. The widening the other way (an admin who was not a launcher
-		// gaining the grant) is what the roles' own rank says, and this stage
-		// never applies it on --yes: it prints the plan and asks for the
-		// project's name typed at a real terminal.
-		Launchers:   batchLaunchers(e.spec.Launchers, e.spec.Operators),
-		Operators:   e.spec.Operators,
-		RunAccounts: infra.RunAccounts(runAccounts, projectAccounts),
-		// Which of those are the SHARED project job accounts (D3105): the ones
-		// the withdrawal R16 takes Batch back from, while a per-repository
-		// account keeps its own. It is one of the two lists RunAccounts unions.
-		ProjectJobAccounts: projectAccounts,
-		RegistryRepository: registryRepository(e.lc, outs),
-		BaseImage:          pin,
-		BaseProject:        "batch-custom-image",
-		BaseFamily:         "batch-cos-stable-official",
-		PreloadZone:        e.spec.Region + "-a",
-		PreloadSchedule:    "0 3 * * 1",
-		PreloadRefreshDays: infra.PreloadRefreshDaysDefault,
-		BuilderMachineType: "e2-medium",
-		BuildSubmitterRole: outs.RoleIDs.BuildSubmitter,
+		Launchers:                batchLaunchers(e.spec.Launchers, e.spec.Operators),
+		Operators:                e.spec.Operators,
+		RegistryRepository:       registryRepository(e.lc, outs),
+		SharedRegistryRepository: gcp.SharedRegistryRepoID(),
+		BaseImage:                pin,
+		BaseProject:              "batch-custom-image",
+		BaseFamily:               "batch-cos-stable-official",
+		PreloadZone:              e.spec.Region + "-a",
+		PreloadSchedule:          "0 3 * * 1",
+		PreloadRefreshDays:       infra.PreloadRefreshDaysDefault,
+		BuilderMachineType:       "e2-medium",
+		BuildSubmitterRole:       outs.RoleIDs.BuildSubmitter,
 
-		// The account the link's two reads are bound to, which is this
-		// installation's only where it deploys the credentials service: the
-		// installation module creates the account with that block, and a
-		// binding to an account that does not exist is refused by IAM, so an
-		// installation without the block plans the roles and no binding.
+		// The installation module creates this account only with the
+		// credentials_service block, and IAM refuses a binding to one that does
+		// not exist.
 		CredentialsAccountID: credentialsAccountID(e.lc),
 
 		ReaperRefuseProjects: refuse,
 	}
 	// The withdrawal (R16, BR21, D3111): an installation whose fact is the
-	// WRITTEN withdrawal has the root applied with every Batch grant OFF — the
-	// service's two bindings and the shared project job accounts' Batch role and
-	// the launchers' actAs on them go, while the custom roles and everything else
-	// this root provisions stay as they are (SkipBatchGrants' own comment,
-	// modules/compute/iam.tf). It is the update door's rule and no other's:
+	// WRITTEN withdrawal has the root applied with every Batch grant OFF, while
+	// the account and the custom roles stay
+	// (SkipBatchGrants' own comment). It is the update door's rule and no other's:
 	// `--provision-batch` is the first provisioning, the one the owner asks for by
 	// its own flag, and the fact's other two states apply the full root.
 	if b, _ := e.batchOptIn(); s.underUpdate && b.OptInWithdrawn() {
@@ -923,7 +877,7 @@ func (s *computeStage) prepare(ctx context.Context) error {
 // recordBatchBlock writes the `batch:` block this provisioning answers for into
 // this machine's project config: the block names the boot image family the
 // preload publishes, the network and subnetwork a run's VMs are placed in, the
-// run account they act as, and the installation's own job image. Before this,
+// batch job account they run as, and the installation's own job image. Before this,
 // the block was written by hand -- the stage applied the root and left the
 // config alone -- so an installation that had provisioned still could not run
 // on the backend until someone typed four lines out of `terraform output`.
@@ -994,9 +948,6 @@ func (s *computeStage) recordBatchBlock(ctx context.Context) error {
 	}
 	merged := mergeBatch(owner, block)
 	if sameBatch(merged, owner) && !namesRetiredBlockFact(old) {
-		if why != "" {
-			fmt.Fprintln(r.w, why)
-		}
 		return nil
 	}
 	cur.FillLike(s.e.lc) // the later stages plan from it
@@ -1015,9 +966,6 @@ func (s *computeStage) recordBatchBlock(ctx context.Context) error {
 	}
 	if !r.o.planOnly {
 		r.publishSharedConfig(ctx, &next)
-	}
-	if why != "" {
-		fmt.Fprintln(r.w, why)
 	}
 	return nil
 }
@@ -1070,7 +1018,7 @@ func namesRetiredBlockFact(src []byte) bool {
 //
 // Every field but the image comes from the apply: the family from the root's
 // own outputs (with the values the root was given as the fallback for a state
-// an older release wrote), and the account from the project's run accounts.
+// an older release wrote), and the account the root creates.
 // The image is the one field no output answers -- localcfg.Batch says so in as
 // many words, and it is a per-workflow fact on the design's own reading -- so
 // it is formed from the installation's base image (batchJobImage), and an
@@ -1104,7 +1052,6 @@ func (s *computeStage) batchBlock() (*localcfg.Batch, string) {
 	if family == "" {
 		return nil, "the batch block was not recorded: neither the compute root's state nor this installation's base image names the preloaded boot image family a run's VM boots (batch.boot_image), so the root's state holds no outputs and the base pin is empty"
 	}
-	account, why := batchBlockAccount(s.repoAccounts)
 	return &localcfg.Batch{
 		Image: image,
 		// The family resource name and not the family's own name: a run's
@@ -1114,8 +1061,8 @@ func (s *computeStage) batchBlock() (*localcfg.Batch, string) {
 		BootImage:      "projects/" + s.spec.Project + "/global/images/family/" + family,
 		Network:        network,
 		Subnetwork:     subnetwork,
-		ServiceAccount: account,
-	}, why
+		ServiceAccount: identitywire.BatchJobAccount(s.spec.Project),
+	}, ""
 }
 
 // batchJobImage is the container image the block records, and the line saying
@@ -1191,30 +1138,6 @@ func (s *computeStage) batchJobImage() (image, why string) {
 	return "", "the batch block was not recorded: this installation's base image " + pluginwire.Printable(pin) + " is not an image of this installation's own Artifact Registry (" + host + "/...), and " + field + " has to be one -- the published block's reader holds it to the installation's own project, and doctor reads the repository it is served from (design compute-backend.md §4.4); point the base at an image of your own in this project (fugaro setup --base-image " + config.BaseKind + "=IMAGE), then run fugaro setup --provision-batch again"
 }
 
-// batchBlockAccount is the account the block records as the one a job's VMs run
-// as, and the line saying why it records none.
-//
-// One account is written, and never a choice among several: the run accounts
-// are per (profile, account) pair (infra.JobRunAccounts), the block carries ONE
-// for every workflow of the installation, and a pick among them would put a
-// run of one profile under another profile's reach -- which SECURITY.md's "The
-// IAM boundary is unchanged" accepts only because Cloud Run's shared job
-// already runs every repository on one account, and does not accept across
-// profiles. So an installation with more than one gets a block without the
-// field and the reason beside it, and the owner writes the one their runs may
-// use; infra.JobRunAccounts sorts its answer, so a single account is written
-// the same way on every run.
-func batchBlockAccount(members []string) (email, why string) {
-	switch len(members) {
-	case 0:
-		return "", ""
-	case 1:
-		_, e, _ := strings.Cut(members[0], ":")
-		return e, ""
-	}
-	return "", fmt.Sprintf("the batch block records no service_account: this project holds %d Fugaro run accounts (%s), one per (job shape, account) pair, and the block carries one account for every workflow of the installation; set batch.service_account to the account your runs may act as", len(members), strings.Join(members, ", "))
-}
-
 // mergeBatch is the block that gets written: what this stage formed, with every
 // field the owner has already written left alone. The owner's value wins field
 // by field -- a hand-set machine type, a network they placed the VMs in, an
@@ -1224,6 +1147,10 @@ func batchBlockAccount(members []string) (email, why string) {
 // carried the same way and is the reason the rule matters most: this stage forms
 // its block out of the root's outputs and has no answer for it, so a block
 // written without it would delete what an operator wrote (R2, R15).
+//
+// The account is the one field where this stage wins: every Batch job runs as
+// the batch job account, and a block written by an earlier release names a run
+// account nobody may act as any more.
 //
 // Two of the block's fields are NOT carried, and that is the whole of what this
 // stage does to them: the key fact and `secrets` are facts the block no longer
@@ -1251,9 +1178,6 @@ func mergeBatch(owner, want *localcfg.Batch) *localcfg.Batch {
 	}
 	if owner.Subnetwork != "" {
 		out.Subnetwork = owner.Subnetwork
-	}
-	if owner.ServiceAccount != "" {
-		out.ServiceAccount = owner.ServiceAccount
 	}
 	if owner.SocketGID != 0 {
 		out.SocketGID = owner.SocketGID

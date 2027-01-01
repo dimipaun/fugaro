@@ -235,6 +235,9 @@ const (
 	// role's rows and never the other's.
 	toPersonOperator
 	toPersonViewer
+	// The one account every Batch job's VM runs as: a kind of its own for
+	// toProfileJob's reason, so no toAccounts row accepts it.
+	toBatchJob
 )
 
 // customKey is how grantRules names a custom role of the installation (by its
@@ -269,11 +272,15 @@ var grantRules = map[string]map[string]who{
 		// The link's two reads (BR5, D3102 as amended; modules/compute/iam.tf):
 		// the credentials service's account and nothing else, one row each. The
 		// job's binding carries the Fugaro job-name condition, which
-		// linkJobCondition reads (grantRules cannot see a condition), and the
+		// jobNameCondition reads (grantRules cannot see a condition), and the
 		// instance's has none; both are withdrawn by R16, and the row is what
 		// refuses either of them to a job account or to a person.
 		customKey + BatchLinkJobRole:      toCredentials,
 		customKey + BatchLinkInstanceRole: toCredentials,
+		// Who ends a Batch job and who starts one
+		// (docs/design/cloud-batch-launch.md), both under the same condition.
+		customKey + BatchLauncherRole: toPeople | toPersonOperator,
+		customKey + BatchServiceRole:  toCredentials,
 		// The deployer's eight roles, bound to the deployer account and to
 		// nothing else (deployer.tf's eight bindings; deployerGrant below is
 		// what checks their member, project and conditions, which grantRules
@@ -342,8 +349,7 @@ var grantRules = map[string]map[string]who{
 		// credentials account alone — a job account holding a project-wide
 		// secretAccessor is precisely what DS2.2 exists to stop.
 		"roles/secretmanager.secretAccessor": toCredentials,
-		"roles/batch.agentReporter":          toAccounts,
-		"roles/batch.jobsEditor":             toPeople | toPersonOperator, // only under the Fugaro job-name condition (jobsCondition); never a job's account
+		"roles/batch.agentReporter":          toBatchJob,
 		"roles/datastore.user":               toAccounts,
 		"roles/datastore.viewer":             toPeople | toPersonOperator | toPersonViewer,
 		"roles/firebaseauth.admin":           toAccounts,
@@ -354,7 +360,7 @@ var grantRules = map[string]map[string]who{
 		// account is written to Cloud Logging as that account, and the role
 		// is project-wide because Cloud Logging offers the write no narrower
 		// — appending entries, and nothing else.
-		"roles/logging.logWriter":                 toAccounts | toBuildIdentity,
+		"roles/logging.logWriter":                 toAccounts | toBuildIdentity | toBatchJob,
 		"roles/serviceusage.serviceUsageConsumer": toPeople | toAccounts | toPersonOperator | toPersonViewer,
 	},
 	"google_service_account_iam_member": {
@@ -389,8 +395,10 @@ var grantRules = map[string]map[string]who{
 		// operator_build_identity, on the literal account path). People acting
 		// as an account of the installation's own is this row's kind; the
 		// account the role is on is what the module's literal spelling pins,
-		// since this table sees only the member.
-		"roles/iam.serviceAccountUser": toPeople | toAccounts | toPersonOperator,
+		// since this table sees only the member. toCredentials is actAs on the
+		// batch job account, which creating a Batch job needs; batchActAsGrant
+		// holds it to that account.
+		"roles/iam.serviceAccountUser": toPeople | toAccounts | toCredentials,
 		// The build identity's own OpenID token minting, on ITSELF: Cloud Build
 		// serves a build's ID token from its metadata server only to a
 		// user-specified account that holds iam.serviceAccounts.getOpenIdToken
@@ -536,7 +544,7 @@ var grantRules = map[string]map[string]who{
 		// repository's own registry through no grant, which is B6's "nothing
 		// wider".
 		customKey + "fugaroTagMover":    toAccounts | toBuildIdentity,
-		"roles/artifactregistry.reader": toPeople | toAccounts | toBuildIdentity | toPersonOperator,
+		"roles/artifactregistry.reader": toPeople | toAccounts | toBuildIdentity | toPersonOperator | toBatchJob,
 		"roles/artifactregistry.writer": toPeople | toAccounts | toBuildIdentity,
 	},
 	"google_secret_manager_secret_iam_member": {
@@ -604,7 +612,9 @@ var grantRules = map[string]map[string]who{
 		// starts the jobs. No person and not the orchestrator holds the row any
 		// more; a binding of either is a hand grant.
 		customKey + "fugaroJobRunner": toCredentials | toAccounts,
-		"roles/run.invoker":           toAccounts,
+		// What a Batch launch reads the job's image and environment with.
+		customKey + JobReaderRole: toCredentials,
+		"roles/run.invoker":       toAccounts,
 	},
 	// The credentials service (C1.18): each job account may invoke it, and —
 	// since BB4 — the installation's operators, whose person caller class the
@@ -664,7 +674,7 @@ var grantRules = map[string]map[string]who{
 		// the account a run claims its identity with (RS1). It is the whole of
 		// that account's reach, and its own kind rather than toAccounts, so a
 		// plan that gave it a second role is refused.
-		"roles/run.invoker": toAccounts | toPeople | toCoordinator | toVerifier | toBuildIdentity | toOrchestrator | toProfileJob | toIntake | toPersonOperator | toMobile,
+		"roles/run.invoker": toAccounts | toPeople | toCoordinator | toVerifier | toBuildIdentity | toOrchestrator | toProfileJob | toIntake | toPersonOperator | toMobile | toBatchJob,
 	},
 	"google_logging_log_view_iam_member": {
 		"roles/logging.viewAccessor": toPeople | toPersonOperator | toPersonViewer,
@@ -837,14 +847,13 @@ const (
 // service reads to answer whether the VM that presented an identity token is a
 // VM of the job a launcher registered. The compute module declares them
 // (modules/compute/iam.tf) and RolePermissions pins one permission each — the
-// job's read under the Fugaro job-name condition the launchers' Batch Job
-// Editor carries (jobNameCondition), and the instance's read, which Check 830
+// job's read under the Fugaro job-name condition the launchers' role carries
+// (jobNameCondition), and the instance's read, which Check 830
 // named as the cross-check on the token's signed claims and which no condition
 // can narrow (a Batch job's instance is Batch's own name, O1).
 //
-// They are the ONLY roles of this tree the credentials account holds outside
-// the installation. Nothing else of the account's reaches Batch or Compute,
-// and neither role is roles/batch.viewer or roles/compute.viewer: each of
+// Beside BatchServiceRole they are all of the account's reach into Batch and
+// Compute, and neither role is roles/batch.viewer or roles/compute.viewer: each of
 // those reaches every job, task and VM of the project.
 //
 // The IDs are literals in the module and here, like the viewer's and the Cloud
@@ -856,6 +865,20 @@ const (
 	BatchLinkJobRole      = "fugaroBatchLinkJob"
 	BatchLinkInstanceRole = "fugaroBatchLinkInstance"
 )
+
+// BatchLauncherRole is what a launcher does with a Batch job, for watch and
+// cancel; BatchServiceRole is how the credentials service starts one. Both are
+// bound under the Fugaro job-name condition. JobReaderRole is the service's read
+// of a job-shape Cloud Run job, which a Batch launch copies.
+const (
+	BatchLauncherRole = "fugaroBatchLauncher"
+	BatchServiceRole  = "fugaroBatchService"
+	JobReaderRole     = "fugaroJobReader"
+)
+
+// BatchJobAccountID is the one account every Batch job's VM runs as:
+// identitywire.BatchJobAccountID, which the service admits a Batch claim by.
+const BatchJobAccountID = "fugaro-batch-job"
 
 // ProfileJobAccountID is the one account every profile job runs as (design
 // docs/job-model/spec.md item 5; plan task J2a). It is identitywire's spelling
@@ -1299,7 +1322,7 @@ const (
 // The history account IS among FugaroAccounts (fugaro-history) and is also a
 // kind of its own (toHistory): HistoryAccountID says why both are needed.
 var (
-	FugaroRoles    = []string{"fugaroLauncher", ViewerRole, "fugaroJobRunner", "fugaroBuildSubmitter", "fugaroTagMover", "fugaroTokenMinter", "fugaroHistory", "fugaroReaper", "fugaroPreloadBuilder", BatchLinkJobRole, BatchLinkInstanceRole, CloudAssetRole, CredentialsDatabaseRole, CredentialsVertexRole, CatalogLeaseRole, WorkspaceReadRole, IntakeSecretsRole, SecretListerRole, DeployerRole, DeployerStorageRole, DeployerSecretRole, DeployerAccountRole, DeployerAPIKeyRole, DeployerRepositoryRole, DeployerRunJobRole, DeployerSchedulerRole, MCPStateReadRole, LicenceRenewalRole, MailboxSignerRole, PushSignerRole}
+	FugaroRoles    = []string{"fugaroLauncher", ViewerRole, "fugaroJobRunner", "fugaroBuildSubmitter", "fugaroTagMover", "fugaroTokenMinter", "fugaroHistory", "fugaroReaper", "fugaroPreloadBuilder", BatchLinkJobRole, BatchLinkInstanceRole, BatchLauncherRole, BatchServiceRole, JobReaderRole, CloudAssetRole, CredentialsDatabaseRole, CredentialsVertexRole, CatalogLeaseRole, WorkspaceReadRole, IntakeSecretsRole, SecretListerRole, DeployerRole, DeployerStorageRole, DeployerSecretRole, DeployerAccountRole, DeployerAPIKeyRole, DeployerRepositoryRole, DeployerRunJobRole, DeployerSchedulerRole, MCPStateReadRole, LicenceRenewalRole, MailboxSignerRole, PushSignerRole}
 	FugaroAccounts = []string{"fugaro-scheduler", "fugaro-history", "fugaro-token-signer", "fugaro-reaper", "fugaro-preload"}
 )
 
@@ -1616,15 +1639,19 @@ func (c Cover) isCredentialsMember(m string) bool {
 	return p != "" && m == "serviceAccount:"+CredentialsAccountID+"@"+p+".iam.gserviceaccount.com"
 }
 
-// isBatchLinkJobRole is whether a grant's role is the link's job-read role of
-// one of this run's projects (projects/<project>/roles/BatchLinkJobRole, the
-// literal spelling the compute module writes): what is left to check about
-// such a grant is its condition, which linkJobCondition holds. The role KEY is
-// read rather than the string, so a role in a project that is not this run's
-// is not this role at all.
-func (c Cover) isBatchLinkJobRole(role string) bool {
+// batchConditionRoles are the roles the compute module binds only under the
+// Fugaro job-name condition (jobNameCondition). A Batch role cannot be granted on
+// one job, so the condition is the whole of each one's narrowing.
+var batchConditionRoles = []string{BatchLinkJobRole, BatchLauncherRole, BatchServiceRole}
+
+// batchConditionRole is the role among them a grant names, "" for another role
+// or one of a project that is not this run's.
+func (c Cover) batchConditionRole(role string) string {
 	key, ok := c.roleKey(role)
-	return ok && key == customKey+BatchLinkJobRole
+	if id := strings.TrimPrefix(key, customKey); ok && id != key && slices.Contains(batchConditionRoles, id) {
+		return id
+	}
+	return ""
 }
 
 // isCoordinatorMember is whether m is exactly the coordinator's writer
@@ -1684,6 +1711,12 @@ func (c Cover) isBuildIdentityMember(m string) bool {
 func (c Cover) isProfileJobMember(m string) bool {
 	p := c.installationProject()
 	return p != "" && m == "serviceAccount:"+ProfileJobAccountID+"@"+p+".iam.gserviceaccount.com"
+}
+
+// isBatchJobMember is whether m is exactly the installation's batch job account.
+func (c Cover) isBatchJobMember(m string) bool {
+	p := c.installationProject()
+	return p != "" && m == "serviceAccount:"+BatchJobAccountID+"@"+p+".iam.gserviceaccount.com"
 }
 
 // isMCPMember is whether m is exactly the front door's own account as an IAM
@@ -2194,6 +2227,11 @@ var RolePermissions = map[string][]string{
 	// one line.
 	BatchLinkJobRole:      {"batch.jobs.get"},
 	BatchLinkInstanceRole: {"compute.instances.get"},
+	// No create for a launcher: a launcher who could create a job could run any
+	// image as the batch job account.
+	BatchLauncherRole: {"batch.jobs.delete", "batch.jobs.get", "batch.jobs.list"},
+	BatchServiceRole:  {"batch.jobs.create", "batch.jobs.delete"},
+	JobReaderRole:     {"run.jobs.get"},
 	// The whole-project inventory's read role (Task 4.1a, the owner's ruling
 	// of 2026-10-17): the one permission SearchAllResources needs, and nothing
 	// else — no write, and no cloudasset.assets.listResource, which belongs to
@@ -3162,20 +3200,12 @@ func (c Cover) grant(rc ResourceChange, creates, createdSAIDs, heldSAIDs map[str
 	if why == "" && t == "google_secret_manager_secret_iam_member" && c.isVoiceMember(str(rc.Change.After["member"])) {
 		why = c.voiceProviderKeyGrant(rc)
 	}
-	if why == "" && t == "google_project_iam_member" && !unknown(rc.Change, "role") && str(rc.Change.After["role"]) == "roles/batch.jobsEditor" {
-		why = c.jobsCondition(rc.Change)
-	}
-	// ... and the link's read of a registered job is the other grant of that
-	// condition (BR5, D3102 as amended): the row holds it to the credentials
-	// service's account and to BatchLinkJobRole, and what is left is the
-	// condition — the same Fugaro job-name condition the launchers' Batch Job
-	// Editor above carries, so the service reads the jobs this backend launched
-	// and no others. The role is spelled out here rather than read off the key,
-	// because a plan that granted another custom role to this account must be
-	// refused by the row and never reach a condition check.
-	if why == "" && t == "google_project_iam_member" && c.isCredentialsMember(str(rc.Change.After["member"])) &&
-		c.isBatchLinkJobRole(str(rc.Change.After["role"])) {
-		why = c.linkJobCondition(rc.Change)
+	// The row holds each Batch role to its principal; the condition is what the
+	// row cannot see.
+	if why == "" && t == "google_project_iam_member" && !unknown(rc.Change, "role") {
+		if role := c.batchConditionRole(str(rc.Change.After["role"])); role != "" {
+			why = c.jobNameCondition(rc.Change, role)
+		}
 	}
 	// The resident orchestrator's token-minter row is the one row of its table
 	// whose TARGET is part of what makes it section 4.3's: the bit opens the
@@ -3196,9 +3226,6 @@ func (c Cover) grant(rc ResourceChange, creates, createdSAIDs, heldSAIDs map[str
 	if why == "" && t == "google_cloud_run_v2_service_iam_member" {
 		why = c.namedInvokerGrant(rc.Change)
 	}
-	if why == "" && t == "google_service_account_iam_member" && c.isPersonMember(str(rc.Change.After["member"]), PersonOperatorAccountID) {
-		why = c.personActAsGrant(rc.Change)
-	}
 	// ... and the credentials service's own row on that same signer (LM13):
 	// the design's one NEW grant, and the only one of the three whose member is
 	// a literal of a DIFFERENT root's apply — isCredentialsMember has already
@@ -3206,6 +3233,9 @@ func (c Cover) grant(rc ResourceChange, creates, createdSAIDs, heldSAIDs map[str
 	// left to hold is the account the row is ON.
 	if why == "" && t == "google_service_account_iam_member" && c.isCredentialsMember(str(rc.Change.After["member"])) {
 		why = c.issuerMinterGrant(rc.Change)
+	}
+	if why == "" && t == "google_service_account_iam_member" {
+		why = c.batchActAsGrant(rc.Change)
 	}
 	// The consumer's signing grant (mobile-identity-pairing plan task J6; O17)
 	// and the project's admins' are the rows of that class in the tree: the
@@ -3234,7 +3264,7 @@ func (c Cover) grant(rc ResourceChange, creates, createdSAIDs, heldSAIDs map[str
 // confirmation) but whose grants must still be the module's. Every
 // *_iam_member a plan creates or updates is checked exactly as NotCovered
 // checks it — the type's grant rules, its project and target, and the
-// launchers' Batch Job Editor condition (jobsCondition) for the cover's own
+// Batch roles' job-name condition (jobNameCondition) for the cover's own
 // project and region — and an authoritative IAM resource or a service account
 // key is refused. A resource that is not a grant is not this function's to
 // judge, and neither is a delete (tf.Guard refuses those). A nil plan is not
@@ -3544,6 +3574,9 @@ func (c Cover) checkGrant(typ string, ch Change, hasSA, createsRole, createsDepl
 			// address would otherwise be able to grant it any toAccounts
 			// row's role, which is exactly what item 5 forbids it.
 			kind = toProfileJob
+		case c.isBatchJobMember(m):
+			// Its own kind and read before the list, for the profile job's reason.
+			kind = toBatchJob
 		case slices.Contains(c.Listed, m):
 			if !strings.HasPrefix(m, "user:") && !strings.HasPrefix(m, "group:") && !strings.HasPrefix(m, "serviceAccount:") {
 				return fmt.Sprintf("grants to %s, which is not a user, group or service account", m)
@@ -3581,6 +3614,9 @@ func (c Cover) checkGrant(typ string, ch Change, hasSA, createsRole, createsDepl
 			// bound on the container the plan names, under the ordinary
 			// confirmation.
 			return "a computed role to the installation's licence renewal job: it holds its own custom role, named (projects/<project>/roles/" + LicenceRenewalRole + "), on the one renewal container, and licenceSecretGrant compares that binding's target (plan K4.2)"
+		}
+		if kind == toBatchJob {
+			return "a computed role to the batch job account: the compute module writes every role it holds as a literal"
 		}
 		if kind == toCredentials {
 			return "a computed role to the credentials service's account: it holds the bundle's accessor, the dynamic class's prefix accessor and the shared lister, named, and the prefix condition is what narrows the second (D1931, Q6)"
@@ -3681,19 +3717,9 @@ func grantConditions(ch Change, what string) ([]map[string]any, string) {
 // gcp.LauncherJobsCondition for the grant's own project and this run's region,
 // with the module's own title and description. No condition, a different one,
 // and one that merely contains or prefixes it are all refused, as is a cover
-// with no region to check it against. what names the grant in a refusal about
-// the condition block itself, role the role whose grant it is.
-//
-// TWO bindings carry this condition and both are read here, so neither can
-// drift from the module or from the other: the launchers'
-// roles/batch.jobsEditor (jobsCondition), which lets its holder create a Batch
-// job with any image, command and secrets as any account it has actAs on, and
-// the link's read of a registered job (linkJobCondition, BR5). The condition is
-// the whole of the narrowing — an IAM grant of a Batch role cannot be scoped to
-// one job — so a plan that dropped it would hand the credentials service the
-// name, state and creation time of every Batch job its owner runs.
-func (c Cover) jobNameCondition(ch Change, what, role string) string {
-	conds, why := grantConditions(ch, what)
+// with no region to check it against. role is one of batchConditionRoles.
+func (c Cover) jobNameCondition(ch Change, role string) string {
+	conds, why := grantConditions(ch, "a "+role+" grant")
 	if why != "" {
 		return why
 	}
@@ -3710,21 +3736,6 @@ func (c Cover) jobNameCondition(ch Change, what, role string) string {
 		return "grants " + role + " under a condition that is not the compute module's Fugaro job-name condition"
 	}
 	return ""
-}
-
-// jobsCondition is jobNameCondition for the launchers' roles/batch.jobsEditor.
-func (c Cover) jobsCondition(ch Change) string {
-	return c.jobNameCondition(ch, "a Batch Job Editor grant", "roles/batch.jobsEditor")
-}
-
-// linkJobCondition is jobNameCondition for the link's read of a registered job:
-// the credentials service's binding to BatchLinkJobRole. It is the one grant of
-// the compute root's whose condition the row alone cannot hold, and it is read
-// on the credentials account's own binding — so a plan that moved the read off
-// that condition, or granted the role to any other principal, is refused here
-// or by the row.
-func (c Cover) linkJobCondition(ch Change) string {
-	return c.jobNameCondition(ch, "the link's Batch job read", "the link's "+BatchLinkJobRole)
 }
 
 // deployerGrant says why a grant that is about the deployer account is not the
@@ -3925,14 +3936,14 @@ func (c Cover) deployerTokenCreator(ch Change) string {
 }
 
 // namedInvokerGrant says why an invoker grant to the intake's account, the public
-// service's or the signed-in operators' is on a service it does not call. The names are
+// service's, the batch job account's or the signed-in operators' is on a service it does not call. The names are
 // internal/infra's CredentialsServiceName and IntakeServiceName, which no
 // installation chooses.
 func (c Cover) namedInvokerGrant(ch Change) string {
 	m := str(ch.After["member"])
 	var services []string
 	switch {
-	case c.isIntakeMember(m), c.isMobileMember(m):
+	case c.isIntakeMember(m), c.isMobileMember(m), c.isBatchJobMember(m):
 		services = []string{"fugaro-credentials"}
 	case c.isPersonMember(m, PersonOperatorAccountID):
 		services = []string{"fugaro-credentials", "fugaro-intake"}
@@ -3945,18 +3956,26 @@ func (c Cover) namedInvokerGrant(ch Change) string {
 	return ""
 }
 
-// personActAsGrant says why the signed-in operators' actAs is not the compute
-// module's: it is on a job account of this run, never on the preload account.
-func (c Cover) personActAsGrant(ch Change) string {
-	if unknown(ch, "service_account_id") {
-		return "actAs to the signed-in operators' account on an account that is not known"
+// batchActAsGrant says why a grant on a service account breaks the rule that the
+// credentials service, and it alone, may act as the batch job account. Whoever
+// else could boot a VM as that account could forge a Batch job's label on it. So
+// no other member is granted any role on the account, and the service's own actAs
+// is on no other account.
+func (c Cover) batchActAsGrant(ch Change) string {
+	id, p := str(ch.After["service_account_id"]), c.installationProject()
+	service := c.isCredentialsMember(str(ch.After["member"]))
+	actAs := str(ch.After["role"]) == "roles/iam.serviceAccountUser"
+	m := saName.FindStringSubmatch(id)
+	onBatchJob := m != nil && m[2] == BatchJobAccountID
+	switch {
+	case service && actAs && unknown(ch, "service_account_id"):
+		return "actAs to the credentials service on an account that is not known"
+	case service && actAs && (!onBatchJob || p == "" || m[1] != p || m[3] != p):
+		return fmt.Sprintf("grants the credentials service actAs on %s, which is not the batch job account of this run", id)
+	case onBatchJob && !(service && actAs):
+		return "grants a role on the batch job account, which the credentials service alone may act as"
 	}
-	id := str(ch.After["service_account_id"])
-	if m := saName.FindStringSubmatch(id); m != nil && !fixedAccountID(m[2]) && m[1] == m[3] && m[1] == c.installationProject() &&
-		c.fugaroAccount("serviceAccount:"+m[2]+"@"+m[3]+".iam.gserviceaccount.com") {
-		return ""
-	}
-	return fmt.Sprintf("grants the signed-in operators' account actAs on %s, which is not a job account of this run", id)
+	return ""
 }
 
 // orchestratorMinterGrant says why a token-minter grant to the resident
@@ -6535,7 +6554,7 @@ var fugaroGrantAccountIDs = []string{
 	PersonOperatorAccountID, PersonViewerAccountID,
 	DeviceSignerAccountID, DeployerAccountID,
 	WorkspaceServiceAccountID, WorkspaceIAMAccountID,
-	ProfileJobAccountID,
+	ProfileJobAccountID, BatchJobAccountID,
 }
 
 // fugaroAccountMember reports whether member is a grant to a service account
@@ -6581,50 +6600,12 @@ func RemovalClass(rc ResourceChange, people []string) Class {
 	}
 	before := rc.Change.Before
 	if strings.HasSuffix(rc.Type, "_iam_member") {
-		if actAsOnAFugaroJobAccount(before) {
-			return ClassRecreatable
-		}
 		return memberGrantClass(str(before["member"]), people)
 	}
 	if rc.Type == "google_service_account" && str(before["account_id"]) == WorkspaceIAMAccountID {
 		return ClassIrreplaceable
 	}
 	return removalClass(rc.Type)
-}
-
-// actAsOnAFugaroJobAccount is whether a planned removal is the one binding of
-// this class the member rule would refuse and R16's withdrawal takes away: a
-// launcher's actAs (roles/iam.serviceAccountUser) on a service account Fugaro
-// made for a job — a per-repository run account or a shared project job
-// account, whose IDs are the one fugaro-<readable>-<8 hex> shape (jobAccountID).
-//
-// It is a rule of its own rather than an entry of the member half because the
-// MEMBER of that binding is a launcher, a person, whom the member rule makes
-// membership and irreplaceable (D3454) — right for every grant a person holds,
-// and wrong for this one. The compute module writes it as the cross product of
-// var.launchers and var.run_accounts (modules/compute/iam.tf's launcher_user),
-// so it is a binding Fugaro made from two lists of its own; R16 (BR5, BR21)
-// removes exactly the rows naming the SHARED project job accounts, while the
-// launcher stays on the list and keeps actAs on every per-repository account.
-// Leaving it irreplaceable would refuse the withdrawal, and the whole of
-// opting out would be unreachable.
-//
-// What keeps it narrow. The role must be actAs and the account the row is on
-// must be a Fugaro JOB account: the preload account is a fixed FugaroAccounts
-// ID and not a job-shaped one, so an operator's or a service agent's actAs on
-// it keeps refusing. The target is read OUT OF the grant and not from a list
-// the caller carries, so a plan cannot widen it by naming a different one. And
-// a person taken off a list still refuses on the rows beside this one: a
-// launcher off var.launchers removes launcher_jobs_editor too (a project
-// binding to a person, membership), and an operator off the installation's list
-// removes operator_build beside the repository's registry and secret grants to
-// them, which are membership as well.
-func actAsOnAFugaroJobAccount(before map[string]any) bool {
-	if str(before["role"]) != "roles/iam.serviceAccountUser" {
-		return false
-	}
-	m := saName.FindStringSubmatch(str(before["service_account_id"]))
-	return m != nil && jobAccountID(m[2])
 }
 
 // memberGrantClass is the member half of RemovalClass: the class of one IAM

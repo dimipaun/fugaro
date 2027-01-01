@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -27,6 +28,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/workspace"
+
+	runapi "google.golang.org/api/run/v2"
 )
 
 // The converge (internal/initflow) over the engines the converge already
@@ -1820,7 +1823,7 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 				if err := e.ensureIntakeBlock(ctx, image); err != nil {
 					return err
 				}
-				return e.writeCredentialsBlock(image)
+				return e.writeCredentialsBlock(ctx, image)
 			}
 		}
 		// The intake first, and whatever the service's own facts answer below:
@@ -1859,7 +1862,7 @@ func (e *initEngine) carryLiveBlocks(ctx context.Context) error {
 			if err := infra.CredentialsInstallationFacts(e.lc); err != nil {
 				return e.notDeployed("the credentials service", true, err.Error())
 			}
-			if err := e.writeCredentialsBlock(image); err != nil {
+			if err := e.writeCredentialsBlock(ctx, image); err != nil {
 				return err
 			}
 			carried = true
@@ -2010,7 +2013,11 @@ func (e *initEngine) writeCarriedCredentials(ctx context.Context, doc []byte) ([
 		// installation that opted out stops admitting an ask that names a job,
 		// since no run rewrites this member but this one and the deploy.
 		// Refreshed from `next`, for the reason the identity names are.
-		if switched, err := e.carriedBatchSwitch(ctx, next); err != nil {
+		on, unread := e.batchSwitch(ctx, batchSwitchRecorded(next))
+		if unread != "" {
+			return nil, e.notDeployed("the credentials service", true, unread)
+		}
+		if switched, err := infra.RefreshCredentialsServiceBatchSwitch(next, on); err != nil {
 			fmt.Fprintf(e.r.w, "the credentials service's Batch switch was not refreshed: %v\n", err)
 		} else {
 			next = switched
@@ -2064,37 +2071,58 @@ func (e *initEngine) writeCarriedCredentials(ctx context.Context, doc []byte) ([
 	return next, nil
 }
 
-// carriedBatchSwitch is doc with the Batch switch the installation's opt-in says.
-// A withdrawal leaves it on while a Batch run is in flight, as the compute root's
-// grants stay (updateApply): the run claims its identity through it. An opt-in
-// that could not be read leaves it as it is.
-func (e *initEngine) carriedBatchSwitch(ctx context.Context, doc []byte) ([]byte, error) {
+// batchSwitch is whether the credentials service is deployed with its Batch switch
+// on, for both writers of its block. A published opt-in turns it on. Anything else
+// is judged from the live service and never from this machine's tfvars, which may
+// be old or missing: an unread opt-in leaves the switch as it is, and a withdrawn
+// one leaves it on while a Batch run is in flight, as the compute root's grants
+// stay (updateApply), because the run claims its identity through it. recorded is
+// whether the tfvars say on. unread is a live service that could not be read.
+func (e *initEngine) batchSwitch(ctx context.Context, recorded bool) (on bool, unread string) {
+	b, why := e.batchOptIn()
+	if why == "" && b.OptedIn() {
+		return true, ""
+	}
+	if why == "" && !b.OptInWithdrawn() && !recorded {
+		return false, ""
+	}
+	_, s, _, _, unread := servingService(ctx, e.lc, infra.CredentialsServiceName)
+	if unread != "" {
+		return false, unread
+	}
+	live := s != nil && s.Template != nil && slices.ContainsFunc(s.Template.Containers, func(c *runapi.GoogleCloudRunV2Container) bool {
+		return slices.ContainsFunc(c.Env, func(v *runapi.GoogleCloudRunV2EnvVar) bool {
+			return v.Name == credsvc.BatchEnabledEnv && v.Value == credsvc.BatchOnValue
+		})
+	})
+	if why != "" {
+		if live || e.lc.Batch.OptedIn() {
+			fmt.Fprintln(e.r.w, cappedLine("the service's Batch switch stays as it is: "+why))
+		}
+		return live, ""
+	}
+	if !live {
+		return false, ""
+	}
+	switch n, answered, cause := batchRunsInFlight(ctx, e.lc); {
+	case n > 0:
+		fmt.Fprintf(e.r.w, "%s in flight: the service's Batch switch stays on; run `fugaro update` once none is\n", runsPhrase(n))
+		return true, ""
+	case !answered:
+		fmt.Fprintf(e.r.w, "the runs in flight could not be read (%s), so the service's Batch switch stays on; run `fugaro update` again\n", cause)
+		return true, ""
+	}
+	return false, ""
+}
+
+// batchSwitchRecorded is what the installation's tfvars say of the switch.
+func batchSwitchRecorded(doc []byte) bool {
 	var was struct {
 		Service struct {
 			BatchOn bool `json:"batch_on"`
 		} `json:"credentials_service"`
 	}
-	if err := json.Unmarshal(doc, &was); err != nil {
-		return nil, err
-	}
-	b, why := e.batchOptIn()
-	if why != "" {
-		if was.Service.BatchOn || e.lc.Batch.OptedIn() {
-			fmt.Fprintln(e.r.w, cappedLine("the service's Batch switch stays as it is: "+why))
-		}
-		return doc, nil
-	}
-	if was.Service.BatchOn && !b.OptedIn() {
-		switch n, answered, unread := batchRunsInFlight(ctx, e.lc); {
-		case n > 0:
-			fmt.Fprintf(e.r.w, "%s in flight: the service's Batch switch stays on; run `fugaro update` once none is\n", runsPhrase(n))
-			return doc, nil
-		case !answered:
-			fmt.Fprintf(e.r.w, "the runs in flight could not be read (%s), so the service's Batch switch stays on; run `fugaro update` again\n", unread)
-			return doc, nil
-		}
-	}
-	return infra.RefreshCredentialsServiceBatchSwitch(doc, b.OptedIn())
+	return json.Unmarshal(doc, &was) == nil && was.Service.BatchOn
 }
 
 // carriedIntake is doc with the secrets intake's block added when it holds
@@ -2644,12 +2672,12 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	if err != nil {
 		return e.notDeployed("the credentials service", e.credentialsServiceRecorded(), err.Error())
 	}
-	return e.writeCredentialsBlock(pinned)
+	return e.writeCredentialsBlock(ctx, pinned)
 }
 
 // writeCredentialsBlock composes the block an installation with none gets, at
 // the given image, and writes it.
-func (e *initEngine) writeCredentialsBlock(pinned string) error {
+func (e *initEngine) writeCredentialsBlock(ctx context.Context, pinned string) error {
 	// The installation this run is turning into one that HAS the service, which
 	// the local config does not say yet: it records the block from this run's
 	// own outputs, at the end of the run (init.go's writeConfig). Both writers
@@ -2666,11 +2694,11 @@ func (e *initEngine) writeCredentialsBlock(pinned string) error {
 	if err != nil {
 		return e.notDeployed("the credentials service", e.credentialsServiceRecorded(), err.Error())
 	}
-	b, why := e.batchOptIn()
-	svc.BatchOn = b.OptedIn()
-	if why != "" && e.lc.Batch.OptedIn() {
-		fmt.Fprintln(e.r.w, cappedLine("the service is deployed with Batch off: "+why))
+	on, unread := e.batchSwitch(ctx, false)
+	if unread != "" {
+		return e.notDeployed("the credentials service", e.credentialsServiceRecorded(), unread)
 	}
+	svc.BatchOn = on
 	// The address a previous run recorded, when this machine's config carries
 	// one: a second machine of one installation holds no tfvars for the service
 	// at all, and the block would otherwise name the module's unassigned

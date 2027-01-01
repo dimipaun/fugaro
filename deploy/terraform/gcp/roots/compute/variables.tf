@@ -42,6 +42,10 @@ variable "names" {
     preload_scheduler_job = string
     link_job_role_id      = string
     link_instance_role_id = string
+    batch_job_account_id  = string
+    launcher_jobs_role_id = string
+    service_jobs_role_id  = string
+    credentials_service   = string
   })
 }
 
@@ -58,11 +62,11 @@ variable "operators" {
   type = set(string)
 }
 
-variable "run_accounts" {
-  type = set(string)
+variable "registry_repository" {
+  type = string
 }
 
-variable "registry_repository" {
+variable "shared_registry_repository" {
   type = string
 }
 
@@ -105,11 +109,6 @@ variable "build_submitter_role" {
 
 variable "reaper_refuse_projects" {
   type    = list(string)
-  default = []
-}
-
-variable "project_job_accounts" {
-  type    = set(string)
   default = []
 }
 

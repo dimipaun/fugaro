@@ -62,7 +62,7 @@
 set -euo pipefail
 
 : "${PROJECT:?}" "${ZONE:?}" "${IMAGE_FAMILY:?}" "${BASE_IMAGE:?}" "${BASE_PROJECT:?}" "${BASE_FAMILY:?}"
-: "${REGISTRY_HOST:?}" "${RUN_ACCOUNT:?}" "${MACHINE_TYPE:?}" "${IMAGE_PREFIX:?}"
+: "${REGISTRY_HOST:?}" "${BUILDER_ACCOUNT:?}" "${MACHINE_TYPE:?}" "${IMAGE_PREFIX:?}"
 : "${NETWORK:?}" "${SUBNETWORK:?}" "${REFRESH_DAYS:?}" "${SOCKET_GID_LABEL:?}"
 
 BUILDER="fugaro-preload-build"
@@ -181,7 +181,7 @@ if [ -n "$BUILD" ]; then
     --image="projects/$BASE_PROJECT/global/images/$BASE_RELEASE" \
     --machine-type="$MACHINE_TYPE" --no-address \
     --network="$NETWORK" --subnet="$SUBNETWORK" \
-    --service-account="$RUN_ACCOUNT" --scopes=cloud-platform \
+    --service-account="$BUILDER_ACCOUNT" --scopes=cloud-platform \
     --labels=fugaro=managed \
     --metadata=startup-script="$(printf '%s\n' \
         '#!/bin/bash' 'set -e' \

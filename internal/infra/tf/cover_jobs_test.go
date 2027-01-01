@@ -16,10 +16,10 @@ const (
 
 func jobsGrant(member, project string, conds []any) *Plan {
 	return &Plan{ResourceChanges: []ResourceChange{{
-		Address: `module.compute.google_project_iam_member.launcher_jobs_editor["k"]`,
+		Address: `module.compute.google_project_iam_member.launcher_jobs["k"]`,
 		Type:    "google_project_iam_member",
 		Change: Change{Actions: []string{"create"}, After: map[string]any{
-			"project": project, "member": member, "role": "roles/batch.jobsEditor", "condition": conds,
+			"project": project, "member": member, "role": "projects/" + project + "/roles/" + BatchLauncherRole, "condition": conds,
 		}, AfterUnknown: map[string]any{"condition": []any{map[string]any{}}}},
 	}}}
 }
@@ -28,10 +28,9 @@ func jobsCond(title, desc, expr string) map[string]any {
 	return map[string]any{"title": title, "expression": expr, "description": desc}
 }
 
-// The launchers' roles/batch.jobsEditor is covered only under exactly the
-// compute module's Fugaro-job-name condition: an unconditioned grant is
-// project-wide job creation with any image, command and account.
-func TestCoverBatchJobsEditorCondition(t *testing.T) {
+// The launchers' role is covered only under exactly the compute module's
+// Fugaro-job-name condition: an unconditioned grant ends any Batch job.
+func TestCoverBatchLauncherCondition(t *testing.T) {
 	c := Cover{Projects: []string{cjProject}, Region: cjRegion, Listed: []string{cbPerson}}
 	good := gcp.LauncherJobsCondition(cjProject, cjRegion)
 	right := jobsCond(gcp.LauncherJobsConditionTitle, gcp.LauncherJobsConditionDescription, good)
@@ -78,7 +77,7 @@ func TestCoverBatchJobsEditorCondition(t *testing.T) {
 	}
 }
 
-func TestCoverBatchJobsEditorConditionFailsClosed(t *testing.T) {
+func TestCoverBatchLauncherConditionFailsClosed(t *testing.T) {
 	right := jobsCond(gcp.LauncherJobsConditionTitle, gcp.LauncherJobsConditionDescription, gcp.LauncherJobsCondition(cjProject, cjRegion))
 	t.Run("no region in the cover", func(t *testing.T) {
 		c := Cover{Projects: []string{cjProject}, Listed: []string{cbPerson}}

@@ -4,13 +4,19 @@ package cli
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -59,7 +65,8 @@ func publishedRig(t *testing.T, r *initRig) *pinRig {
 }
 
 // batchSwitchRig is an installation with the credentials service deployed, its
-// Batch switch recorded as on, and this machine's own copy of the opt-in.
+// Batch switch on or off both live and in the tfvars, and this machine's own copy
+// of the opt-in.
 func batchSwitchRig(t *testing.T, local string, on bool) *imagesRig {
 	t.Helper()
 	r := credentialsRig(t)
@@ -72,7 +79,125 @@ func batchSwitchRig(t *testing.T, local string, on bool) *imagesRig {
 		writeCredentialsBlock(t, r, block)
 	}
 	r.appendConfig(t, strings.Replace(batchBlock, "opt_in: in", "opt_in: "+local, 1))
+	liveServices(t, r, false)
+	r.run.SetServiceImages(infra.CredentialsServiceName, oldCredentialsRef("1.2.2"))
+	liveBatchSwitch(r, on)
 	return r
+}
+
+// liveBatchSwitch is the deployed service's own switch.
+func liveBatchSwitch(r *imagesRig, on bool) {
+	env := map[string]string{}
+	if on {
+		env[credsvc.BatchEnabledEnv] = credsvc.BatchOnValue
+	}
+	r.run.SetServiceEnv(infra.CredentialsServiceName, env)
+}
+
+// The live service says what the switch is, whatever this machine's tfvars say: an
+// old workdir, or none, must not turn it off under a run that has not claimed, nor
+// on an opt-in nobody could read.
+func TestTheServiceSwitchIsReadFromTheLiveService(t *testing.T) {
+	const unreadable, inFlight = "an unreadable published config", "a withdrawal with a run in flight"
+	for _, tc := range []struct {
+		name, workdir, state string
+		live, want           bool
+	}{
+		{"old workdir", "off", inFlight, true, true},
+		{"old workdir", "off", unreadable, true, true},
+		{"no workdir", "", inFlight, true, true},
+		{"no workdir", "", unreadable, true, true},
+		{"old workdir that says on", "on", unreadable, false, false},
+		{"no workdir, off live", "", unreadable, false, false},
+	} {
+		t.Run(tc.name+", "+tc.state, func(t *testing.T) {
+			r := batchSwitchRig(t, localcfg.BatchOptInWithdrawn, tc.workdir == "on")
+			liveBatchSwitch(r, tc.live)
+			if tc.workdir == "" {
+				r.appendConfig(t, "credentials_service:\n  url: "+credentialsServiceURL+"\n")
+				if err := os.Remove(filepath.Join(r.root(), infra.VarsFile)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.state == inFlight {
+				launchedBatchRun(t, r.initRig, "")
+			} else {
+				publishedRig(t, r.initRig).moveProject(t, []byte("batch: [\n"))
+			}
+			out, errOut, err := executeStdin(t, "", "update")
+			if got := credentialsServiceEntry(t, r)["batch_on"] == true; got != tc.want {
+				t.Errorf("the service's switch is %v live and the update writes %v, want %v (%v)\n%s", tc.live, got, tc.want, err, out+errOut)
+			}
+		})
+	}
+}
+
+// A service that is there and cannot be read stops the update before its tfvars
+// turn the switch off.
+func TestAnUnreadableServiceStopsTheSwitch(t *testing.T) {
+	r := batchSwitchRig(t, localcfg.BatchOptInWithdrawn, true)
+	liveServices(t, r, true)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err == nil || !strings.Contains(err.Error(), "cannot update the credentials service") {
+		t.Errorf("err = %v, want the update stopped\n%s", err, out+errOut)
+	}
+	if credentialsServiceEntry(t, r)["batch_on"] != true {
+		t.Error("the switch moved on a service the update could not read")
+	}
+}
+
+// The config pulled last, kept because the published one is newer than this CLI,
+// may hold an opt-in that has since been withdrawn.
+func TestAnOlderCLITakesNoOptInFromThePulledConfig(t *testing.T) {
+	b := readPublishedBatch(&cfgDoc{theirs: []byte("version: 99\n")}, &configPin{projectPulled: true, project: []byte(batchBlock)}, SharedAnchor{})
+	if b.why == "" || b.block != nil {
+		t.Errorf("readPublishedBatch = %+v, want a reason and no opt-in", b)
+	}
+}
+
+// setup and apply act on the published opt-in as update does, whatever this
+// machine's own file says.
+func TestSetupAndApplyFollowThePublishedOptIn(t *testing.T) {
+	for _, door := range [][]string{{"setup"}, {"apply"}} {
+		for _, tc := range []struct {
+			local, published string
+			want             bool
+		}{
+			{localcfg.BatchOptInOn, localcfg.BatchOptInWithdrawn, false},
+			{localcfg.BatchOptInWithdrawn, localcfg.BatchOptInOn, true},
+		} {
+			t.Run(door[0]+", published "+tc.published, func(t *testing.T) {
+				r := batchSwitchRig(t, tc.local, !tc.want)
+				openRecords := openRecordBucket
+				openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return blobx.Open(ctx, "mem://") }
+				t.Cleanup(func() { openRecordBucket = openRecords })
+				staleBatchMachine(t, r.initRig, tc.published)
+				if door[0] == "apply" {
+					// apply checks the file it takes the access lists into, which
+					// names a real database address and never a fake's.
+					base, err := url.Parse(r.db.URL)
+					if err != nil {
+						t.Fatal(err)
+					}
+					budgetTransport = carryToFake{base: base, rt: http.DefaultTransport}
+					t.Cleanup(func() { budgetTransport = nil })
+					raw, err := os.ReadFile(r.cfg)
+					if err != nil {
+						t.Fatal(err)
+					}
+					raw = []byte(strings.Replace(string(raw), r.db.URL, "https://"+fpID+"-default-rtdb.firebaseio.com", 1))
+					if err := os.WriteFile(r.cfg, raw, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					owed(t, initflow.CredentialsService, apply.Change{Kind: apply.Setting, Key: "batch.opt_in"})
+				}
+				out, errOut, err := executeStdin(t, "", door...)
+				if got := credentialsServiceEntry(t, r)["batch_on"] == true; got != tc.want {
+					t.Errorf("this machine says %s, the published config %s: the switch is %v, want %v (%v)\n%s", tc.local, tc.published, got, tc.want, err, out+errOut)
+				}
+			})
+		}
+	}
 }
 
 func TestTheServiceSwitchFollowsThePublishedOptIn(t *testing.T) {

@@ -108,10 +108,9 @@ locals {
         # region's, and a base_image pinned from another region's host is
         # refused there rather than pulled here.
         "REGISTRY_HOST=${var.region}-docker.pkg.dev",
-        # The builder VM's own identity: a run-class account, whose reader
-        # grant lets the pull happen. It is passed as the EMAIL a VM's
-        # --service-account takes; run_accounts holds IAM members.
-        "RUN_ACCOUNT=${trimprefix(sort(tolist(var.run_accounts))[0], "serviceAccount:")}",
+        # The builder VM's own identity: the preload account itself, whose reader
+        # grant lets the pull happen (iam.tf's preload_base_reader).
+        "BUILDER_ACCOUNT=${local.preload_email}",
         "MACHINE_TYPE=${var.builder_machine_type}",
         # The label the image is labelled with, from the substitution above.
         # preload.sh refuses to run without it and never spells it itself.

@@ -18,6 +18,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -235,9 +236,7 @@ func TestComputeStageRecordsTheBatchBlock(t *testing.T) {
 		{"boot_image", b.BootImage, "projects/" + initProject + "/global/images/family/" + infra.PreloadedImage(computeOwnPin)},
 		{"network", b.Network, infra.DefaultNetwork(initProject)},
 		{"subnetwork", b.Subnetwork, infra.DefaultSubnetwork(initProject, "us-east5")},
-		// The project's one run account: the block carries one account for
-		// every workflow, so it is written only when there is exactly one.
-		{"service_account", b.ServiceAccount, "fugaro-acme-web@proj-1234.iam.gserviceaccount.com"},
+		{"service_account", b.ServiceAccount, identitywire.BatchJobAccount(initProject)},
 	} {
 		if f.got != f.want {
 			t.Errorf("batch.%s = %q, want %q", f.key, f.got, f.want)

@@ -106,17 +106,49 @@ func computePlans(t *testing.T, r *initRig, changes ...planChange) {
 	r.setPlanAt(t, "compute", changes...)
 }
 
-// launcherGrantChange is the launchers' Batch Job Editor grant as the compute
+// launcherGrantChange is the launchers' Batch role as the compute
 // root's plan carries it: the compute module's own row, under the Fugaro
-// job-name condition jobsCondition holds it to. It is the one grant a plan of
+// job-name condition jobNameCondition holds it to. It is the one grant a plan of
 // this root may hold, and R12's "an apply that changes only a role or a grant"
 // is exactly this change.
 func launcherGrantChange(member string) planChange {
-	return jobsEditorChange(member, []any{map[string]any{
+	return launcherJobsChange(member, []any{map[string]any{
 		"title":       gcp.LauncherJobsConditionTitle,
 		"description": gcp.LauncherJobsConditionDescription,
 		"expression":  gcp.LauncherJobsCondition(initProject, updateBatchRegion),
 	}})
+}
+
+// grantDelete is a grant's change turned into its removal.
+func grantDelete(c planChange) planChange {
+	change := c["change"].(map[string]any)
+	change["actions"], change["before"], change["after"] = []string{"delete"}, change["after"], nil
+	return c
+}
+
+// A compute root an earlier release applied holds the launchers' jobsEditor and
+// their actAs on the run accounts. Both name a person, whose grant `update` takes
+// from nobody else, and the one command still converges the root.
+func TestUpdateConvergesAComputeRootOfAnEarlierRelease(t *testing.T) {
+	r := updateBatchRig(t)
+	computeProvisioned(t, r)
+	editor := launcherGrantChange(updateBatchOperator)
+	editor["address"] = `module.compute.google_project_iam_member.launcher_jobs_editor["x"]`
+	editor["change"].(map[string]any)["after"].(map[string]any)["role"] = "roles/batch.jobsEditor"
+	actAs := planChange{"address": `module.compute.google_service_account_iam_member.launcher_user["x"]`, "type": "google_service_account_iam_member",
+		"change": map[string]any{"actions": []string{"create"}, "before": nil, "after": map[string]any{
+			"service_account_id": "projects/" + initProject + "/serviceAccounts/fugaro-acme-web@" + initProject + ".iam.gserviceaccount.com",
+			"role":               "roles/iam.serviceAccountUser", "member": updateBatchOperator}}}
+	computePlans(t, r, grantDelete(editor), grantDelete(actAs), launcherGrantChange(updateBatchOperator))
+	fakeTerminal(t)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("the update did not converge an earlier release's compute root: %v\n%s", err, out+errOut)
+	}
+	if calls := subcommands(computeCalls(t, r)); !slicesContains(calls, "apply") {
+		t.Errorf("the compute root was not applied: %q\n%s", calls, out+errOut)
+	}
 }
 
 // TestUpdateAppliesTheComputeRootWhereTheInstallationOptedIn is BR6's red step

@@ -1071,7 +1071,7 @@ func (e *initEngine) firstRun() bool {
 // the `fugaro apply` that runs a step the machine owes -- and a block whose fact
 // says this installation is on Batch.
 //
-// What is read is the published fact the update pinned, and this machine's own
+// What is read is the published fact, and this machine's own
 // config where none is published (batchOptIn).
 //
 // A machine's own `backend:` is not read either way: a machine that has selected

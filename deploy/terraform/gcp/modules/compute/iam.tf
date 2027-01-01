@@ -1,16 +1,17 @@
-# The backend's IAM (design §3.2, §3.7). Four parties, kept apart:
+# The backend's IAM (docs/design/cloud-batch-launch.md, "Grants"). Four parties,
+# kept apart:
 #
-#   - the RUN accounts (run_accounts): what a job's VM runs as. They hold the
-#     two roles Batch's own documentation requires of a job's service account
-#     (agentReporter, without which the VM cannot report task state and the
-#     job never reaches a terminal state, and logWriter) plus a reader grant
-#     on the ONE repository the installation's pin names. They hold nothing
-#     else here: that narrowness is the control §3.2 says matters, not the VM
-#     boundary.
-#   - the LAUNCHERS: Batch Job Editor, narrowed by 57a-9's Condition to
-#     Fugaro-shaped job names, and actAs on the run accounts only. This is
-#     the coarsest grant in the design (§3.7) and the Condition is what
-#     narrows it — measured accepted by GCP on 2026-10-15.
+#   - the BATCH JOB ACCOUNT (fugaro-batch-job): the one account every job's VM
+#     runs as. It holds the two roles Batch requires of a job's service account
+#     (agentReporter, logWriter), a reader grant on the two repositories a run's
+#     image can come from, and run.invoker on the credentials service. A run
+#     reads no secret and no bucket as it.
+#   - the LAUNCHERS: read, list and delete Fugaro-named Batch jobs, for watch
+#     and cancel. They create no job and act as no run account.
+#   - the CREDENTIALS SERVICE: creates and deletes Fugaro-named Batch jobs, acts
+#     as the batch job account, and holds the link's two reads (D3102 as
+#     amended): batch.jobs.get, and compute.instances.get as the cross-check on
+#     the token's claims.
 #   - the REAPER: five permissions in a custom role of its own, and nothing
 #     else. NOT roles/batch.jobsEditor and NOT roles/compute.instanceAdmin.v1:
 #     both are far wider than the five, and a reaper account that can create
@@ -19,20 +20,12 @@
 #     not define (the Batch API lists jobs.create, delete, get and list), so
 #     the role could never be created and --provision-batch was refused until
 #     it was fixed. The queue deadline deletes now: see the role below.
-#   - the LINK: the credentials service's account, in the installation project
-#     this root is applied to. It is not of this backend's three above: it holds
-#     the two reads that answer whether a VM is a VM of the job a launcher
-#     registered (D3102 as amended, BR5) -- batch.jobs.get under the launcher's
-#     own job-name condition, and compute.instances.get as the cross-check on
-#     the token's claims -- and nothing of the runs, the launchers or the
-#     reaper's sweep.
 #
 # No account here is the default Compute Engine service account, and none is
 # the installation's history account.
 #
-# THE FOUR CUSTOM ROLES (the reaper's, the preload builder's and the link's
-# two) have a teardown property this module cannot express and an operator has
-# to know:
+# THE CUSTOM ROLES have a teardown property this module cannot express and an
+# operator has to know:
 # `terraform destroy` (or dropping this root) deletes them, and a deleted
 # custom role is NOT gone — "You have 7 days to undelete the custom role.
 # After 7 days ... The custom role is permanently deleted and cannot be
@@ -100,77 +93,113 @@ locals {
   # is applied on every update of an opted-in installation, and the IAM API
   # refuses a binding whose member does not exist.
   credentials_account = var.credentials_account_id == "" ? "" : "serviceAccount:${var.credentials_account_id}@${var.project}.iam.gserviceaccount.com"
-  # The accounts the Batch grants are made for: every run-class account, or
-  # -- with the grants off -- the per-repository ones alone. The withdrawal
-  # R16 takes back the shared project job accounts' Batch role and the
-  # launchers' actAs on them, and leaves every per-repository account its
-  # own; the log writer, the registry reader and the preload's actAs are on
-  # ALL of them either way, because the per-repository path keeps running.
-  batch_grant_accounts = var.skip_batch_grants ? setsubtract(var.run_accounts, var.project_job_accounts) : var.run_accounts
+  # Written out and not read off the account resource: a computed member is one
+  # the plan's grant rules cannot read (internal/infra/tf's checkGrant).
+  batch_job_email   = "${var.names.batch_job_account_id}@${var.project}.iam.gserviceaccount.com"
+  batch_job_account = "serviceAccount:${local.batch_job_email}"
+  # The withdrawal takes back every Batch grant. The account and the custom roles
+  # stay: bound to nobody, they grant nothing.
+  batch_grants = var.skip_batch_grants ? 0 : 1
+  # The grants that name the credentials service, where it is deployed.
+  service_grants = var.skip_batch_grants || var.credentials_account_id == "" ? 0 : 1
 }
 
-# --- the run accounts -------------------------------------------------------
+# --- the batch job account --------------------------------------------------
 
-# "Batch Agent Reporter (roles/batch.agentReporter) on the project" and "Logs
-# Writer (roles/logging.logWriter) on the project", both from
-# cloud.google.com/batch/docs/get-started (checked 2026-10-15). A job whose
-# account lacks agentReporter never reports task state, so every run would sit
-# until the queue deadline fired.
-#
-# for_each is batch_grant_accounts and not run_accounts: the reporting role is
-# the Batch role the withdrawal R16 takes back from the shared project job
-# accounts, and only from them.
-resource "google_project_iam_member" "run_agent_reporter" {
-  for_each = local.batch_grant_accounts
+resource "google_service_account" "batch_job" {
+  project      = var.project
+  account_id   = var.names.batch_job_account_id
+  display_name = "Fugaro Batch job"
+
+  depends_on = [google_project_service.this]
+}
+
+# Both roles are what cloud.google.com/batch/docs/get-started asks of a job's
+# account (checked 2026-10-15). Without agentReporter a job never reports task
+# state, and every run would sit until the queue deadline fired.
+resource "google_project_iam_member" "batch_job_agent_reporter" {
+  count = local.batch_grants
 
   project = var.project
   role    = "roles/batch.agentReporter"
-  member  = each.value
+  member  = local.batch_job_account
+
+  depends_on = [google_service_account.batch_job]
 }
 
-resource "google_project_iam_member" "run_log_writer" {
-  for_each = var.run_accounts
+resource "google_project_iam_member" "batch_job_log_writer" {
+  count = local.batch_grants
 
   project = var.project
   role    = "roles/logging.logWriter"
-  member  = each.value
+  member  = local.batch_job_account
+
+  depends_on = [google_service_account.batch_job]
 }
 
-# The reader grant goes on the repository the PIN names, never on a constant:
-# on 2026-10-15 the installation's pin named the remote fugaro-ghcr, and a
-# grant aimed at fugaro-base would have left every agent unable to pull
-# (§7.2's setup findings).
-#
-# The holder is the run accounts and only the run accounts, and that is what
-# the preload's own pull uses: the builder VM boots as a run-class account
-# (preload.sh's --service-account=$RUN_ACCOUNT) and the docker pull runs in
-# its startup script, so the credential that reads this repository is the run
-# account's. The preload account pulls nothing from it -- the build step's own
-# image comes from gcr.io -- so a grant naming it would have no reader at all.
-resource "google_artifact_registry_repository_iam_member" "run_registry_reader" {
-  for_each = var.run_accounts
+# The repository the PIN names, never a constant: it may be the remote
+# fugaro-ghcr.
+resource "google_artifact_registry_repository_iam_member" "batch_job_base_reader" {
+  count = local.batch_grants
 
   project    = var.project
   location   = var.region
   repository = var.registry_repository
   role       = "roles/artifactregistry.reader"
-  member     = each.value
+  member     = local.batch_job_account
+
+  depends_on = [google_service_account.batch_job]
+}
+
+# The repository the catalog's images live in, which the installation module
+# creates (registry.tf).
+resource "google_artifact_registry_repository_iam_member" "batch_job_shared_reader" {
+  count = local.batch_grants
+
+  project    = var.project
+  location   = var.region
+  repository = var.shared_registry_repository
+  role       = "roles/artifactregistry.reader"
+  member     = local.batch_job_account
+
+  depends_on = [google_service_account.batch_job]
+}
+
+# A run claims its identity from the credentials service, and Cloud Run serves
+# that call only to an invoker.
+resource "google_cloud_run_v2_service_iam_member" "batch_job_invoker" {
+  count = local.service_grants
+
+  project  = var.project
+  location = var.region
+  name     = var.names.credentials_service
+  role     = "roles/run.invoker"
+  member   = local.batch_job_account
+
+  depends_on = [google_service_account.batch_job]
 }
 
 # --- the launchers ----------------------------------------------------------
 
-# Creating a job that names a custom service account needs Batch Job Editor on
-# the project AND Service Account User on that account
-# (cloud.google.com/batch/docs/create-run-job-custom-service-account, checked
-# 2026-10-15). The Condition is 57a-9's, read back as written on 2026-10-15:
-# it removes the power to create, read, cancel or delete a job whose name is
-# not Fugaro-shaped, and it does NOT constrain what a Fugaro-shaped job may
-# contain (§3.7 says both, plainly).
-resource "google_project_iam_member" "launcher_jobs_editor" {
-  for_each = var.launchers
+# What watch and cancel need, and no create: a launch goes through the
+# credentials service. batch.jobs.cancel is not a permission Google defines, and
+# which one the jobs.cancel call checks is not documented: delete is the nearest.
+# UNVERIFIED until Check 831, as is what the condition does to list, whose
+# resource is the location and not a job.
+resource "google_project_iam_custom_role" "launcher_jobs" {
+  project     = var.project
+  role_id     = var.names.launcher_jobs_role_id
+  title       = "Fugaro Batch launcher"
+  description = "What a launcher does with the Batch jobs the credentials service started: read, list and end them."
+
+  permissions = ["batch.jobs.delete", "batch.jobs.get", "batch.jobs.list"]
+}
+
+resource "google_project_iam_member" "launcher_jobs" {
+  for_each = var.skip_batch_grants ? [] : var.launchers
 
   project = var.project
-  role    = "roles/batch.jobsEditor"
+  role    = "projects/${var.project}/roles/${var.names.launcher_jobs_role_id}"
   member  = each.value
 
   condition {
@@ -178,28 +207,52 @@ resource "google_project_iam_member" "launcher_jobs_editor" {
     description = "Batch jobs whose name starts with the Fugaro job prefix, in this region."
     expression  = "resource.name.startsWith(\"${local.job_name_prefix}\")"
   }
+
+  depends_on = [google_project_iam_custom_role.launcher_jobs]
 }
 
-# actAs, as the cross product of the launchers and the run-class accounts:
-# a launcher holds Service Account User on the accounts this installation
-# named and on no others. It is what creating a job that runs as one of them
-# needs (cloud.google.com/batch/docs/create-run-job-custom-service-account,
-# checked 2026-10-15), and it is deliberately not actAs on the project.
-#
-# The accounts are batch_grant_accounts, so the withdrawal R16 takes back the
-# launchers' actAs on the shared project job accounts and leaves it on every
-# per-repository one.
-resource "google_service_account_iam_member" "launcher_user" {
-  # The pair is an object rather than a tuple: the member expression then
-  # reads each.value.member, the reviewed shape every other grant here uses.
-  for_each = {
-    for p in setproduct(var.launchers, local.batch_grant_accounts) :
-    "${p[0]}|${p[1]}" => { member = p[0], run_account = p[1] }
+# --- the credentials service's launch ---------------------------------------
+
+# Create starts a run; delete ends a job whose ID could not be recorded. The
+# read is the link's role below. Google's documentation does not list Batch
+# among the services whose resource names a condition can read, so whether this
+# one admits the create is UNVERIFIED until Check 831.
+resource "google_project_iam_custom_role" "service_jobs" {
+  project     = var.project
+  role_id     = var.names.service_jobs_role_id
+  title       = "Fugaro Batch launch"
+  description = "How the credentials service starts a run's Batch job, and deletes one it could not record."
+
+  permissions = ["batch.jobs.create", "batch.jobs.delete"]
+}
+
+resource "google_project_iam_member" "service_jobs" {
+  count = local.service_grants
+
+  project = var.project
+  role    = "projects/${var.project}/roles/${var.names.service_jobs_role_id}"
+  member  = local.credentials_account
+
+  condition {
+    title       = "fugaro-jobs-only"
+    description = "Batch jobs whose name starts with the Fugaro job prefix, in this region."
+    expression  = "resource.name.startsWith(\"${local.job_name_prefix}\")"
   }
 
-  service_account_id = "projects/${var.project}/serviceAccounts/${trimprefix(each.value.run_account, "serviceAccount:")}"
+  depends_on = [google_project_iam_custom_role.service_jobs]
+}
+
+# Creating a job that names an account needs actAs on it
+# (cloud.google.com/batch/docs/create-run-job-custom-service-account, checked
+# 2026-10-15): on this one account, never on the project.
+resource "google_service_account_iam_member" "service_batch_job_user" {
+  count = local.service_grants
+
+  service_account_id = "projects/${var.project}/serviceAccounts/${local.batch_job_email}"
   role               = "roles/iam.serviceAccountUser"
-  member             = each.value.member
+  member             = local.credentials_account
+
+  depends_on = [google_service_account.batch_job]
 }
 
 # --- the link ---------------------------------------------------------------
@@ -243,7 +296,7 @@ resource "google_project_iam_custom_role" "link_instance" {
 }
 
 # The job's read is conditioned on the Fugaro job-name prefix, the same
-# condition the launchers' Batch Job Editor carries above: the link never
+# condition the launchers' role carries above: the link never
 # needs to read a job this backend did not launch, and a condition that
 # admitted every job of the project would hand the credentials service the
 # names, states and creation times of every Batch job its owner runs.
@@ -253,7 +306,7 @@ resource "google_project_iam_member" "link_job" {
   # account would not exist, and the IAM API refuses the member. The ROLE
   # above is planned either way -- it grants nothing bound to nobody -- and
   # so is everything else this root provisions.
-  count = var.skip_batch_grants || var.credentials_account_id == "" ? 0 : 1
+  count = local.service_grants
 
   project = var.project
   # The role is a literal and NOT google_project_iam_custom_role.link_job.name:
@@ -284,7 +337,7 @@ resource "google_project_iam_member" "link_job" {
 # token's claims rather than on the resource's fields (the comment on the role
 # above says why there is no prefix to fence it with).
 resource "google_project_iam_member" "link_instance" {
-  count = var.skip_batch_grants || var.credentials_account_id == "" ? 0 : 1
+  count = local.service_grants
 
   project = var.project
   role    = "projects/${var.project}/roles/${var.names.link_instance_role_id}"
@@ -368,7 +421,7 @@ resource "google_service_account" "preload" {
 # arguments separately, so a boot disk (compute.disks.create), a network
 # interface on the named subnetwork (compute.subnetworks.use), a startup
 # script (compute.instances.setMetadata), labels
-# (compute.instances.setLabels), the run account the VM runs as
+# (compute.instances.setLabels), the account the VM runs as
 # (compute.instances.setServiceAccount) and the image it boots from
 # (compute.images.useReadOnly) are each their own permission. Imaging the
 # stopped VM reads its disk (compute.disks.useReadOnly), labels the image
@@ -489,39 +542,26 @@ resource "google_service_account_iam_member" "preload_cloud_build_agent" {
 # default. Without it both the weekly rebuild and the first build the stage
 # starts fail with PERMISSION_DENIED before any step runs.
 #
+# The builder VM boots as the account as well, which needs the same grant.
+#
 # Narrow by construction: it is actAs on this one account, held by that same
-# account, so it grants no one anything they did not already have. It is not
-# the actAs-through-the-agent chain the run-account comment below states;
-# this is the account's own.
+# account, so it grants no one anything they did not already have.
 resource "google_service_account_iam_member" "preload_self_user" {
   service_account_id = google_service_account.preload.name
   role               = "roles/iam.serviceAccountUser"
   member             = google_service_account.preload.member
 }
 
-# The builder VM the build boots runs as a run-class account: that is the
-# account whose reader grant lets it pull the base image. Creating an instance
-# that names an account needs actAs on it, and the caller here is the BUILD
-# STEP — which runs as the preload account, not as Cloud Build's own agent —
-# so the preload account is who holds it. actAs on each named account, never a
-# role on the project, and never on the Cloud Build agent.
-#
-# The "never on the Cloud Build agent" above is about THIS grant, not a claim
-# that no build path reaches a run account: naming the preload account as a
-# build's `serviceAccount` takes actAs on that account — which the operators
-# hold (preload_operator) and the account holds on itself (preload_self_user)
-# — and such a build boots a builder VM as a run account. So an operator can
-# run code as a run account through one build and one VM, which is the chain
-# §3.7's separation of launcher and operator is about and why that grant is
-# actAs on the preload account and never a role on the project. What this
-# binding refuses is the shorter path: the agent acting on a run account
-# directly, with no build step and no operator in between.
-resource "google_service_account_iam_member" "preload_run_account_user" {
-  for_each = var.run_accounts
-
-  service_account_id = "projects/${var.project}/serviceAccounts/${trimprefix(each.value, "serviceAccount:")}"
-  role               = "roles/iam.serviceAccountUser"
-  member             = google_service_account.preload.member
+# The builder VM the build boots runs as the preload account too, so its pull of
+# the base image needs a reader here. It must never run as the batch job account:
+# whoever can boot a VM as that account can forge a Batch job's label on it, so
+# the credentials service alone holds actAs there (service_batch_job_user).
+resource "google_artifact_registry_repository_iam_member" "preload_base_reader" {
+  project    = var.project
+  location   = var.region
+  repository = var.registry_repository
+  role       = "roles/artifactregistry.reader"
+  member     = google_service_account.preload.member
 }
 
 # The installation's operators, who apply this root. Creating the Scheduler job

@@ -15,7 +15,9 @@ import (
 	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -79,8 +81,7 @@ func computeReadyWith(t *testing.T, r *initRig, pin string) {
 	if pin != "" {
 		r.appendConfig(t, "base_images:\n  "+config.BaseKind+": "+pin+"\n")
 	}
-	// The run-class account a repository root would have created: the only
-	// kind of account the compute root accepts as a run account.
+	// The account a repository root would have created.
 	r.iam.AddServiceAccount(initProject, "fugaro-acme-web@proj-1234.iam.gserviceaccount.com", "Fugaro job acme/sandbox web")
 	// The rebuild job the compute root creates; the stage starts it once the
 	// apply is done. It lives in the SCHEDULER region and not in the
@@ -245,18 +246,18 @@ func TestComputeStageProvisionsAfterATypedConfirmation(t *testing.T) {
 		t.Errorf("the socket gid's label was not reported:\n%s", out)
 	}
 	// The tfvars are the installation's own readings, not the defaults: the
-	// run accounts come from the project, the repository and the roles from
+	// project's number comes from the project, the repository and the roles from
 	// the installation's outputs, and the COS family from Google's project.
 	vars := computeTfvars(t, r)
 	for k, want := range map[string]any{
-		"project":              initProject,
-		"region":               "us-east5",
-		"run_accounts":         []any{"serviceAccount:fugaro-acme-web@proj-1234.iam.gserviceaccount.com"},
-		"registry_repository":  infra.GhcrRegistry,
-		"base_image":           computePin,
-		"base_project":         "batch-custom-image",
-		"base_family":          "batch-cos-stable-official",
-		"build_submitter_role": "projects/" + initProject + "/roles/fugaroBuildSubmitter",
+		"project":                    initProject,
+		"region":                     "us-east5",
+		"registry_repository":        infra.GhcrRegistry,
+		"shared_registry_repository": gcp.SharedRegistryRepoID(),
+		"base_image":                 computePin,
+		"base_project":               "batch-custom-image",
+		"base_family":                "batch-cos-stable-official",
+		"build_submitter_role":       "projects/" + initProject + "/roles/fugaroBuildSubmitter",
 		// The window the scheduled rebuild replaces a stale image inside.
 		"preload_refresh_days": infra.PreloadRefreshDaysDefault,
 		"network":              "projects/" + initProject + "/global/networks/default",
@@ -283,7 +284,7 @@ func TestComputeStageProvisionsAfterATypedConfirmation(t *testing.T) {
 // root apart, and its var.operators hold actAs on the preload account and
 // nothing else (modules/compute/iam.tf, design compute-backend §8.1 task 6), but
 // the admins are NOT subtracted back out of var.launchers: a member on both
-// lists would lose roles/batch.jobsEditor relative to the shape before the
+// lists would lose the Batch role relative to the shape before the
 // rename, and an installation whose two lists hold the same person -- the roster
 // defaultMembers writes for a one-person installation, and where the migration's
 // collapse to the highest role leaves every launcher who was also an operator
@@ -329,7 +330,7 @@ func TestComputeRootTakesTheLaunchersTheModuleGrants(t *testing.T) {
 		// where the module expects the operators.
 		vars := computeTfvars(t, r)
 		if got := members(vars["launchers"]); !slices.Equal(got, []string{admin, launcher}) {
-			t.Errorf("the compute root's launchers are %v, want %v: the module grants roles/batch.jobsEditor and serviceAccountUser on the run accounts to this list, and an admin operates too\n%s",
+			t.Errorf("the compute root's launchers are %v, want %v: the module grants the launchers' Batch role to this list, and an admin operates too\n%s",
 				got, []string{admin, launcher}, out)
 		}
 		if got := members(vars["operators"]); !slices.Equal(got, []string{admin}) {
@@ -784,18 +785,17 @@ func TestRegistryRepositoryFollowsThePin(t *testing.T) {
 	}
 }
 
-// jobsEditorChange is the launchers' Batch Job Editor grant as the compute
-// root's plan would carry it, with conds as its condition blocks.
-func jobsEditorChange(member string, conds []any) planChange {
-	return planChange{"address": `module.compute.google_project_iam_member.launcher_jobs_editor["x"]`, "type": "google_project_iam_member",
+// launcherJobsChange is the launchers' Batch role as the compute root's plan
+// would carry it, with conds as its condition blocks.
+func launcherJobsChange(member string, conds []any) planChange {
+	return planChange{"address": `module.compute.google_project_iam_member.launcher_jobs["x"]`, "type": "google_project_iam_member",
 		"change": map[string]any{"actions": []string{"create"}, "before": nil, "after": map[string]any{
-			"project": initProject, "role": "roles/batch.jobsEditor", "member": member, "condition": conds}}}
+			"project": initProject, "role": "projects/" + initProject + "/roles/" + infra.LauncherJobsRoleID, "member": member, "condition": conds}}}
 }
 
 // The compute root's grants are held to the compute module's rules
-// (infra.ComputeCover's GrantsNotCovered): an unconditioned Batch Job Editor
-// -- every Batch job in the project, with any image and any account -- is
-// refused before anything is confirmed or applied, in the plan view and in
+// (infra.ComputeCover's GrantsNotCovered): an unconditioned launchers'
+// role -- every Batch job in the project -- is refused before anything is confirmed or applied, in the plan view and in
 // the apply alike. The change is the COMPUTE root's alone, so the refusal can
 // only be this stage's: deleting the check from either method fails here.
 func TestComputeStageHoldsItsGrantsToTheCover(t *testing.T) {
@@ -813,11 +813,11 @@ func TestComputeStageHoldsItsGrantsToTheCover(t *testing.T) {
 			// reason: the plan has to reach the compute stage.
 			optTheRigIn(t, r)
 			r.setPlanAt(t, "installation")
-			r.setPlanAt(t, "compute", jobsEditorChange("serviceAccount:"+infra.ReaperAccountID+"@"+initProject+".iam.gserviceaccount.com", []any{}))
+			r.setPlanAt(t, "compute", launcherJobsChange("serviceAccount:"+infra.ReaperAccountID+"@"+initProject+".iam.gserviceaccount.com", []any{}))
 			fakeTerminal(t)
 			out, _, err := executeStdin(t, initProjectName+"\n", tc.args...)
 			if err == nil || !strings.Contains(err.Error(), "the compute root's plan grants what the compute module does not") ||
-				!strings.Contains(err.Error(), "launcher_jobs_editor") {
+				!strings.Contains(err.Error(), "launcher_jobs") {
 				t.Fatalf("err = %v, want the compute stage's grant refusal:\n%s", err, out)
 			}
 			if calls := subcommands(computeCalls(t, r)); slices.Contains(calls, "apply") {
@@ -910,8 +910,8 @@ func TestComputeStageRetriesOnlyPropagation(t *testing.T) {
 	t.Run("a re-plan with a grant member outside the cover", func(t *testing.T) {
 		noPropagationWaits(t)
 		r := computeRig(t)
-		// The first plan is the gap's own AND one of the module's grants to a
-		// run account the stage read, which the compute cover accepts. The
+		// The first plan is the gap's own AND one of the module's grants to the
+		// batch job account, which the compute cover accepts. The
 		// re-plan holds the SAME address with the same action and another
 		// member: unconfirmed compares addresses and actions and cannot see
 		// that, so the grant rules are the whole of what keeps a re-plan's
@@ -919,11 +919,11 @@ func TestComputeStageRetriesOnlyPropagation(t *testing.T) {
 		reaper := created("module.compute.google_service_account.reaper", "google_service_account",
 			map[string]any{"account_id": infra.ReaperAccountID, "email": infra.ReaperAccountID + "@" + initProject + ".iam.gserviceaccount.com"})
 		grant := func(member string) planChange {
-			return planChange{"address": "module.compute.google_project_iam_member.run_log_writer", "type": "google_project_iam_member",
+			return planChange{"address": "module.compute.google_project_iam_member.batch_job_log_writer", "type": "google_project_iam_member",
 				"change": map[string]any{"actions": []string{"create"}, "before": map[string]any{},
 					"after": map[string]any{"project": initProject, "role": "roles/logging.logWriter", "member": member}}}
 		}
-		run := "serviceAccount:fugaro-acme-web@" + initProject + ".iam.gserviceaccount.com"
+		run := "serviceAccount:" + identitywire.BatchJobAccount(initProject)
 		r.script["show@compute"] = []any{
 			map[string]any{"stdout": planJSON(t, reaper, grant(run))},
 			map[string]any{"stdout": planJSON(t, reaper, grant("serviceAccount:stranger@"+initProject+".iam.gserviceaccount.com"))},
@@ -933,7 +933,7 @@ func TestComputeStageRetriesOnlyPropagation(t *testing.T) {
 		fakeTerminal(t)
 		out, _, err := executeStdin(t, initProjectName+"\n", "setup", "--provision-batch")
 		if err == nil || !strings.Contains(err.Error(), "the compute root's plan grants what the compute module does not") ||
-			!strings.Contains(err.Error(), "run_log_writer") {
+			!strings.Contains(err.Error(), "batch_job_log_writer") {
 			t.Fatalf("err = %v, want the compute stage's grant refusal for the re-plan's member:\n%s", err, out)
 		}
 		if n := strings.Count(strings.Join(subcommands(computeCalls(t, r)), " "), "apply"); n != 1 {

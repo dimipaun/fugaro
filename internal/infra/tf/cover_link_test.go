@@ -85,23 +85,13 @@ func TestTheComputeRootsNewTypesAreCovered(t *testing.T) {
 	}
 }
 
-// R16's withdrawal is the compute root applied with skip_batch_grants on: the
-// plan removes the link's two bindings, everything the root was fed for the
-// SHARED project job accounts — their own Batch grant and the launchers' actAs
-// on them — and nothing else. Every one of those removals is ClassRecreatable,
-// so the guard admits the plan; a destroy of a data-bearing object beside them
-// is still refused, as is a person's own project grant and an actAs on an
-// account Fugaro did not make for a job.
+// The withdrawal is the compute root applied with skip_batch_grants on: what it
+// takes from Fugaro's own accounts is ClassRecreatable, so the guard admits it.
+// The launchers' rows are a person's grants, which the caller names as its own
+// (infra.ComputeRemovals) and this rule keeps refusing.
 func TestALinkGrantRemovalIsAllowed(t *testing.T) {
 	const credentials = "serviceAccount:" + CredentialsAccountID + "@" + cjProject + ".iam.gserviceaccount.com"
-	// A SHARED project job account: the ID is the one the installation derives
-	// for a project job (gcp.ProjectServiceAccountID), the shape the module's
-	// own job account regex reads.
 	const projectJob = "fugaro-p-standard-github-1a2b3c4d"
-	const shared = "serviceAccount:" + projectJob + "@" + cjProject + ".iam.gserviceaccount.com"
-	// actAs on an account, as the provider's state carries it: the account's own
-	// resource name, which is the form the modules write and the form a fixture
-	// state holds (internal/infra/tf/testdata/golden/repo-scope-move.plan.json).
 	actAs := func(member, account string) map[string]any {
 		return map[string]any{"role": "roles/iam.serviceAccountUser", "member": member,
 			"service_account_id": "projects/" + cjProject + "/serviceAccounts/" + account + "@" + cjProject + ".iam.gserviceaccount.com"}
@@ -111,33 +101,17 @@ func TestALinkGrantRemovalIsAllowed(t *testing.T) {
 			"role": "projects/" + cjProject + "/roles/" + BatchLinkJobRole, "condition": []any{ccRight()}}),
 		removal("google_project_iam_member", map[string]any{"project": cjProject, "member": credentials,
 			"role": "projects/" + cjProject + "/roles/" + BatchLinkInstanceRole}),
-		removal("google_project_iam_member", map[string]any{"project": cjProject, "role": "roles/batch.agentReporter", "member": shared}),
-		removal("google_service_account_iam_member", actAs(cbPerson, projectJob)),
+		removal("google_project_iam_member", map[string]any{"project": cjProject, "role": "roles/batch.agentReporter", "member": ccBatchJob}),
+		removal("google_service_account_iam_member", actAs(credentials, BatchJobAccountID)),
 	}}
 	for _, rc := range withdrawal.ResourceChanges {
 		if got := RemovalClass(rc, nil); got != ClassRecreatable {
-			t.Errorf("RemovalClass(%s) = %s, want %s: R16's withdrawal removes it, so leaving it irreplaceable would make opting out unreachable",
+			t.Errorf("RemovalClass(%s) = %s, want %s: the withdrawal removes it, so leaving it irreplaceable would make opting out unreachable",
 				rc.Address, got, ClassRecreatable)
 		}
 	}
 	if RefusesAnIrreplaceableRemoval(withdrawal, RemovalFacts{}) {
-		t.Error("the withdrawal R16 applies this root with is refused")
-	}
-
-	// The rule reads the ACCOUNT and not the list, so the same row on a
-	// per-repository account is admitted too: which rows the withdrawal removes
-	// is the module's decision (project_job_accounts), never this file's.
-	if got := RemovalClass(removal("google_service_account_iam_member", actAs(cbPerson, "fugaro-acme-web-7f3a1b20")), nil); got != ClassRecreatable {
-		t.Errorf("RemovalClass of a launcher's actAs on a per-repository job account = %s, want %s: the rule is the account's shape", got, ClassRecreatable)
-	}
-	// Nor is the MEMBER this row's business: the module writes it as the cross
-	// product of var.launchers and var.run_accounts, so a launcher list holding
-	// a group or a domain writes these rows too and the withdrawal removes them
-	// the same way. A record of the launcher's removal changes nothing either.
-	for _, member := range []string{cbPerson, "group:launchers@example.com", "domain:example.com"} {
-		if got := RemovalClass(removal("google_service_account_iam_member", actAs(member, projectJob)), []string{cbPerson}); got != ClassRecreatable {
-			t.Errorf("RemovalClass of %s's actAs on a shared project job account = %s, want %s: the row is the module's own cross product, and the member is not what decides it", member, got, ClassRecreatable)
-		}
+		t.Error("the withdrawal this root is applied with is refused")
 	}
 
 	// What still refuses. A data-bearing object beside the withdrawal's grants is
@@ -154,18 +128,11 @@ func TestALinkGrantRemovalIsAllowed(t *testing.T) {
 	}{
 		// A launcher taken off var.launchers loses this row too, and it is a
 		// project grant naming a person: membership (D3454).
-		{"a de-listed launcher's Batch Job Editor", removal("google_project_iam_member", map[string]any{"project": cjProject, "role": "roles/batch.jobsEditor", "member": cbPerson})},
+		{"a de-listed launcher's Batch role", removal("google_project_iam_member", map[string]any{"project": cjProject, "role": "projects/" + cjProject + "/roles/" + BatchLauncherRole, "member": cbPerson})},
+		{"a launcher's actAs on a job account", removal("google_service_account_iam_member", actAs(cbPerson, projectJob))},
 		// The preload account is a fixed FugaroAccounts ID, not a job account, so
 		// an operator's actAs on it keeps refusing.
 		{"an operator's actAs on the preload account", removal("google_service_account_iam_member", actAs(cbPerson, "fugaro-preload"))},
-		// The role half is actAs and nothing else: a launcher's token creator on
-		// the same account is a person's grant on it and keeps refusing.
-		{"a token creator on a job account", removal("google_service_account_iam_member", map[string]any{"role": "roles/iam.serviceAccountTokenCreator",
-			"member": cbPerson, "service_account_id": "projects/" + cjProject + "/serviceAccounts/" + projectJob + "@" + cjProject + ".iam.gserviceaccount.com"})},
-		// A service_account_id that is not the account's own resource name names
-		// no account this rule can read, so it is refused rather than guessed at.
-		{"an actAs whose account is written in another form", removal("google_service_account_iam_member", map[string]any{"role": "roles/iam.serviceAccountUser",
-			"member": cbPerson, "service_account_id": "projects/" + cjProject + "/serviceAccounts/" + projectJob})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := RemovalClass(tc.rc, nil); got != ClassIrreplaceable {

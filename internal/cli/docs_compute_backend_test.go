@@ -236,7 +236,7 @@ var computeBackendSymbols = map[string][]string{
 	},
 	"internal/infra/compute.go": {
 		"ComputeNames", "ComputeSpec", "ComputeVars", "ComputeServiceAgents",
-		"ComputeCover", "ComputeWorkdir", "ComputeOutputs", "JobRunAccounts",
+		"ComputeCover", "ComputeWorkdir", "ComputeOutputs", "ComputeRemovals",
 		"RunSchedulerJob", "PreloadedImage", "propagating",
 	},
 	"deploy/terraform/gcp/modules/compute/iam.tf": {

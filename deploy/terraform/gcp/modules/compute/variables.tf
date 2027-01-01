@@ -83,8 +83,8 @@ variable "subnetwork" {
 variable "names" {
   description = "The Batch backend's singleton names. The module creates these and only these."
   type = object({
-    # The prefix every job this backend launches carries. The launcher's
-    # jobsEditor Condition is narrowed to it (§3.7).
+    # The prefix every job this backend launches carries. The conditions on the
+    # launchers' and the credentials service's roles are narrowed to it.
     job_prefix = string
     # The reaper: the account the scheduled sweeper runs as, and the custom
     # role carrying its five permissions (Task 9: never six -- batch.jobs.cancel
@@ -101,16 +101,23 @@ variable "names" {
     # custom roles holding batch.jobs.get and compute.instances.get.
     link_job_role_id      = string
     link_instance_role_id = string
+    # The one account every job's VM runs as, the launchers' role (read, list,
+    # delete), and the credentials service's (create, delete).
+    batch_job_account_id  = string
+    launcher_jobs_role_id = string
+    service_jobs_role_id  = string
+    # The credentials service's Cloud Run name, as the installation creates it.
+    credentials_service = string
   })
 
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.names.reaper_account_id)) && can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.names.preload_account_id))
+    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.names.reaper_account_id)) && can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.names.preload_account_id)) && can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.names.batch_job_account_id))
     error_message = "the account ids must be service account ids: 6-30 characters of a-z, 0-9 and -."
   }
 
   validation {
     condition = alltrue([
-      for id in [var.names.reaper_role_id, var.names.preload_role_id, var.names.link_job_role_id, var.names.link_instance_role_id] :
+      for id in [var.names.reaper_role_id, var.names.preload_role_id, var.names.link_job_role_id, var.names.link_instance_role_id, var.names.launcher_jobs_role_id, var.names.service_jobs_role_id] :
       can(regex("^[a-zA-Z][a-zA-Z0-9_]{2,63}$", id))
     ])
     error_message = "the role ids must be custom role ids: 3-64 characters of letters, digits and _, starting with a letter."
@@ -139,22 +146,13 @@ variable "manage_apis" {
 }
 
 variable "launchers" {
-  description = "The IAM members who may launch a run on this backend: they get Batch Job Editor on Fugaro-shaped jobs only, and actAs on the run-class accounts."
+  description = "The IAM members who may launch a run on this backend: they may read, list and delete Fugaro-named Batch jobs. The credentials service creates them."
   type        = set(string)
 
-  # People, or the groups that stand for them -- never a whole domain, and
-  # never a wildcard. What a launcher is given here is much wider than what a
-  # launcher holds on the Cloud Run backend (one job's runWithOverrides, with
-  # the image, command and environment fixed by the job): Batch Job Editor on
-  # Fugaro-shaped jobs is the power to create a job with ANY image, command
-  # and secretVariables, on any machine type, running as any account it holds
-  # actAs on, and the condition narrows the job's NAME only (§3.7). So a
-  # `domain:example.com` member -- every account in that domain, including
-  # ones created after this apply, with no membership list to review -- would
-  # hand all of that to the whole domain, which is not what "the people who
-  # may launch a run" means. The installation module accepts domain: launchers
-  # because its grant is the runs bucket's objectUser; this one is not that
-  # grant, so it refuses rather than widening.
+  # People, or the groups that stand for them -- never a whole domain, and never
+  # a wildcard: a `domain:example.com` member would let every account of it,
+  # including ones created after this apply, end every run. The installation
+  # module accepts domain: launchers; this grant refuses rather than widening.
   #
   # The one service account admitted is this installation's own shared account
   # for signed-in operators, by its whole address.
@@ -163,7 +161,7 @@ variable "launchers" {
       can(regex("^(user|group):[^@[:space:]]+@[^@[:space:]]+$", m)) ||
       m == "serviceAccount:fugaro-person-operator@${var.project}.iam.gserviceaccount.com"
     ])
-    error_message = "launchers must be people: user:<email>, or group:<email> for a managed set of them, or this project's own fugaro-person-operator account. A domain: member (or a wildcard, or allUsers) would give Batch Job Editor on every Fugaro-shaped job -- and actAs on every run-class account -- to every account it covers."
+    error_message = "launchers must be people: user:<email>, or group:<email> for a managed set of them, or this project's own fugaro-person-operator account. A domain: member (or a wildcard, or allUsers) would let every account it covers delete every Fugaro-named job."
   }
 }
 
@@ -174,8 +172,8 @@ variable "operators" {
   # One principal with an address each: a user, a group or a service account,
   # NEVER a domain: member, allUsers or allAuthenticatedUsers. Each value gets
   # actAs on the preload account (iam.tf's preload_operator), and the preload
-  # account can act as every run account and create instances, so an operator
-  # can run code as a run account through one build and one VM. A domain:
+  # account creates instances, so an operator can run code as it through one
+  # build and one VM. A domain:
   # member would hand that to every account in the domain -- including ones
   # created after this apply, with no membership list to review -- which is
   # why this is narrower than the installation module's operators (whose
@@ -185,32 +183,27 @@ variable "operators" {
   # is refused here rather than accepted at plan time and rejected at apply.
   validation {
     condition     = alltrue([for m in var.operators : can(regex("^(user|group|serviceAccount):[^@[:space:]]+@[^@[:space:]]+$", m))])
-    error_message = "operators must be single principals: user:<email>, group:<email> or serviceAccount:<email>. A domain: member (or allUsers, or allAuthenticatedUsers) would give actAs on the preload account -- which acts as every run-class account and creates instances -- to every account it covers."
-  }
-}
-
-variable "run_accounts" {
-  description = "The run-class service accounts, as IAM members (serviceAccount:<email>): the accounts a job's VMs run as (§3.2). They get the run-class project roles and the base registry reader grant, and the launchers get actAs on them -- on these accounts and no others, since the grant is the cross product of this set with the launchers."
-  type        = set(string)
-
-  validation {
-    condition     = length(var.run_accounts) > 0
-    error_message = "run_accounts must name at least one run-class account: the design forbids the default Compute Engine service account, and with no account here nothing a job runs as could report its state."
-  }
-
-  validation {
-    condition     = alltrue([for a in var.run_accounts : can(regex("^serviceAccount:[^@[:space:]]+@[^@[:space:]]+$", a))])
-    error_message = "run_accounts must be IAM members: serviceAccount:<email> (the email is what a VM's --service-account takes, and the member is what a project role takes)."
+    error_message = "operators must be single principals: user:<email>, group:<email> or serviceAccount:<email>. A domain: member (or allUsers, or allAuthenticatedUsers) would give actAs on the preload account -- which creates instances -- to every account it covers."
   }
 }
 
 variable "registry_repository" {
-  description = "The Artifact Registry repository the run accounts read the base image from. WHICH repository is the installation's own answer and is read out of the image pin: on 2026-10-15 it was the remote fugaro-ghcr, not the fugaro-base constant (§7.2)."
+  description = "The Artifact Registry repository the batch job account reads the base image from. WHICH repository is the installation's own answer and is read out of the image pin: on 2026-10-15 it was the remote fugaro-ghcr, not the fugaro-base constant (§7.2)."
   type        = string
 
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{2,62}$", var.registry_repository))
     error_message = "registry_repository must be a repository id."
+  }
+}
+
+variable "shared_registry_repository" {
+  description = "The Artifact Registry repository the catalog's shared images live in (modules/installation/registry.tf's shared). A run's image comes from it or from registry_repository."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{2,62}$", var.shared_registry_repository))
+    error_message = "shared_registry_repository must be a repository id."
   }
 }
 
@@ -221,7 +214,7 @@ variable "base_image" {
   # The path's last part is an alphabet, not `.+`: this string is interpolated
   # into the builder's startup script inside single quotes (preload.sh's
   # `docker pull '${BASE_IMAGE}'`), and a quote or a `$(...)` in it would end
-  # that word and run whatever followed -- on a VM that runs as a run-class
+  # that word and run whatever followed -- on a VM that runs as the preload
   # account with --scopes=cloud-platform. What an image reference may contain
   # is narrow (lower-case path components, a tag or a digest), so the alphabet
   # below is the whole of it: letters, digits, `.`, `_`, `/`, `@`, `:` and `-`.
@@ -231,9 +224,9 @@ variable "base_image" {
   }
 
   # The image the preload pulls must be one a run could pull, which is what
-  # makes the three parts of the path this installation's own: the run
-  # accounts' reader grant is on registry_repository, in region, in project
-  # (iam.tf's run_registry_reader), and the builder VM's
+  # makes the three parts of the path this installation's own: the batch job
+  # account's reader grant is on registry_repository, in region, in project
+  # (iam.tf's batch_job_base_reader, and the preload account's beside it), and the builder VM's
   # docker-credential-gcr is configured for "<region>-docker.pkg.dev" and no
   # other host (preload.tf's REGISTRY_HOST, which was built from var.region
   # before this check existed). A pin whose host, project or repository
@@ -242,7 +235,7 @@ variable "base_image" {
   # regex.
   validation {
     condition     = can(regex("^${var.region}-docker\\.pkg\\.dev/${var.project}/${var.registry_repository}/", var.base_image))
-    error_message = "base_image must be in this installation's own registry: its host must be <region>-docker.pkg.dev for this root's region, its project must be this root's project, and its repository must be registry_repository. The run accounts' reader grant is on that one repository, in that region, in that project (iam.tf), so an image pinned from anywhere else is one no run could pull."
+    error_message = "base_image must be in this installation's own registry: its host must be <region>-docker.pkg.dev for this root's region, its project must be this root's project, and its repository must be registry_repository. The batch job account's reader grant is on that repository (iam.tf), so an image pinned from anywhere else is one no run could pull."
   }
 }
 
@@ -314,29 +307,8 @@ variable "reaper_refuse_projects" {
   }
 }
 
-variable "project_job_accounts" {
-  description = "The SHARED project job accounts among run_accounts (D3105), as IAM members: the accounts a project job's workflow runs as, beside the per-repository ones. They are the accounts the withdrawal of the Batch grants takes back (R16): with the grants off, these lose their Batch role and the launchers' actAs on them, while every per-repository account keeps its own. Empty is the ordinary state for an installation that deploys no project job, and then the switch takes back nothing but the link's bindings."
-  type        = set(string)
-  default     = []
-
-  validation {
-    condition     = alltrue([for a in var.project_job_accounts : can(regex("^serviceAccount:[^@[:space:]]+@[^@[:space:]]+$", a))])
-    error_message = "project_job_accounts must be IAM members: serviceAccount:<email>, the same shape run_accounts takes."
-  }
-
-  # A subset of run_accounts and never a set of its own: the accounts below
-  # are a MARK on accounts the root is fed, and the grants they take back are
-  # only ever granted through run_accounts. An entry run_accounts does not
-  # carry would subtract nothing from the grants and read as a list of
-  # accounts a reader would expect to be marked.
-  validation {
-    condition     = length(setsubtract(var.project_job_accounts, var.run_accounts)) == 0
-    error_message = "project_job_accounts must be a subset of run_accounts: the shared project job accounts are run-class accounts the root is fed, and marking one it was not fed would take back nothing."
-  }
-}
-
 variable "credentials_account_id" {
-  description = "The credentials service's own account id in this project, as the installation module creates it (internal/infra's CredentialsAccountID), or empty on an installation that deploys no credentials service. The link's two reads are bound to that account and to nobody else, and the installation creates it only where its credentials_service block is set, while `fugaro update` applies this root on every opted-in installation: with the id empty the two bindings are not planned, because the IAM API refuses a binding whose member does not exist. The roles stay planned either way."
+  description = "The credentials service's own account id in this project, as the installation module creates it (internal/infra's CredentialsAccountID), or empty on an installation that deploys no credentials service. The link's two reads, the launch role and actAs on the batch job account are bound to it. With the id empty none of those bindings is planned, nor the batch job account's invoker grant: the IAM API refuses a member, and Cloud Run a service, that does not exist. The roles stay planned either way."
   type        = string
   default     = ""
 
@@ -347,7 +319,7 @@ variable "credentials_account_id" {
 }
 
 variable "skip_batch_grants" {
-  description = "Whether the Batch grants are left out of this plan. On, the root plans no binding of the link's two reads (the credentials service's account bound to the batch.jobs.get and compute.instances.get roles) and no Batch role or launcher actAs on the shared project job accounts (R16) -- the state `fugaro update` applies once Batch is withdrawn from an installation. The custom roles stay planned as they are, because a deleted role keeps its id for seven days, and a role bound to nobody grants nothing. Off by default: an input nobody set plans every grant the backend needs."
+  description = "Whether the Batch grants are left out of this plan: the batch job account's reporter, log writer, catalog reader and invoker, the launchers' role, and everything bound to the credentials service's account. `fugaro update` sets it once Batch is withdrawn from an installation. The account and the custom roles stay."
   type        = bool
   default     = false
 }
