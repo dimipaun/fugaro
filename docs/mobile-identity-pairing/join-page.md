@@ -1,6 +1,6 @@
 # The pages of `join.fugaro.dev`
 
-**Status: live since 2026-12-29.** Every step below is the owner's. The page is [`join/`](../../join/): one HTML file with no script, on its own Firebase Hosting site in `fugaro-prod`, apart from the website's. The same site serves [the page that deletes an account](#the-account-page) and [the page that signs a computer in](#the-computer-page), which is **not deployed yet**.
+**Status: live since 2026-12-29.** Every step below is the owner's. The page is [`join/`](../../join/): one HTML file with no script, on its own Firebase Hosting site in `fugaro-prod`, apart from the website's. The same site serves [the page that deletes an account](#the-account-page) and [the page that signs a computer in](#the-computer-page), live since 2027-01-01.
 
 A browser never sends the part of a link after the `#`, so Hosting's request logs cannot hold an invitation. With no script, nothing on the page can read it either. The page's button only opens the app: the invitation reaches the app when the person opens the link again.
 
@@ -61,13 +61,13 @@ curl -sSi https://join.fugaro.dev/computer/
 
 `https://join.fugaro.dev/delete-account/` signs a person in with Google, or with their email address and password, asks once, then deletes their saved project list and their account ([R17](pairing-rules.md#rules)). It keeps the session in memory only. Its own `Content-Security-Policy` lets its script reach two addresses: Google's sign-in API, and the identity service's `/paired-list`. The invitation page keeps its policy, which allows no script. The app opens only `/` on this host, so the page opens in a browser on a phone too.
 
-**Sign in with Google** is for an account made by `fugaro login`, which has no password. It goes to Google and back as [the computer page](#the-computer-page) does, and keeps only the session id in `sessionStorage`, until the page next opens in that tab. Coming back deletes nothing: the person still presses **Delete account**. The page asks Firebase to make no account (`autoCreate: false`, described only in Google's reference of the method's older version). If one is made all the same, the page deletes it at once and says there was none. An address whose account has a password is told to use it.
+**Sign in with Google** is for an account made by `fugaro login`, which has no password. It goes to Google and back as [the computer page](#the-computer-page) does, and keeps only the session id in `sessionStorage`, until the page next opens in that tab. Coming back deletes nothing: the person still presses **Delete account**. The page asks Firebase to make no account (`autoCreate: false`, described only in Google's reference of the method's older version). If one is made all the same, the page deletes it at once and says there was none. An address whose account has a password is told to use it. For an address Google itself runs, such as `@gmail.com`, signing in with Google can replace a password that was never confirmed, even if the person then cancels.
 
 **Before the next deploy**, which adds **Sign in with Google**:
 
 1. In the Google Cloud console, project `fugaro-identity`, **Google Auth Platform → Clients**, open the **Web** client whose id is `google_client_id` in `identity.tfvars`. Under **Authorized redirect URIs**, add exactly `https://join.fugaro.dev/delete-account/`, with the last slash. Keep the others. Google says a change can take from five minutes to a few hours.
 2. Check that steps 2 to 5 of [the computer page](#the-computer-page) are done: both pages need them.
-3. Export the two values and [deploy](#deploy).
+3. Export the two values and [deploy](#deploy). Do it before the website is next promoted: its privacy page names this button.
 
 **Before the first deploy of it**, in this order:
 
@@ -82,6 +82,7 @@ curl -sSi https://join.fugaro.dev/computer/
 - A wrong password, and an address with no account, get the same sentence.
 - **Sign in with Google**, with an account made by `fugaro login`, comes back to the question naming it. If Google shows `redirect_uri_mismatch`, the redirect URI is wrong.
 - **Sign in with Google**, with an address that has no account, says so, and the Firebase console shows no new account.
+- **Sign in with Google**, with a throwaway `@gmail.com` account made in the app with a confirmed password, then **Cancel** on the page: the account is still in the Firebase console.
 - **Cancel** at Google, and Back from Google, each give one sentence and the sign-in form.
 - Delete the account. In the Firebase console it is gone from **Authentication**, and `paired/<its uid>` is gone from the Realtime Database.
 
