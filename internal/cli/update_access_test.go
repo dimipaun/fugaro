@@ -1081,7 +1081,7 @@ func TestAFailedApplySaysToNameTheListsAgain(t *testing.T) {
 	r.script["apply@installation"] = map[string]any{"exit": 1, "stderr": "Error: quota exceeded"}
 	r.save(t)
 	fakeTerminal(t)
-	out, errOut, err := executeStdin(t, askYes, "update", "--admin", root, "--admin", "group:new@example.com")
+	out, errOut, err := executeStdin(t, askYes, "update", "--admin", root, "--admin", "user:new@example.com")
 	all := accessOut(out, errOut, err)
 	if err == nil || !strings.Contains(all, "quota exceeded") {
 		t.Fatalf("the apply did not fail:\n%s", all)
@@ -2747,6 +2747,63 @@ func TestUpdatePolicyRefusalKeepsPersonalGrants(t *testing.T) {
 			}
 			if got := strings.Contains(out, accessSignInUnread); got != tc.says {
 				t.Errorf("the run says the wrong thing:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestUpdateAdminAddsPeopleOnly: --admin takes a group or a service account the
+// installation already has as an admin, and no new one, whatever this machine's own list
+// says. A refused run applies nothing and writes no role.
+func TestUpdateAdminAddsPeopleOnly(t *testing.T) {
+	const root, person = "user:root@example.com", "user:new@example.com"
+	const held, heldSA = "group:eng@example.com", "serviceAccount:ci@proj-1234.iam.gserviceaccount.com"
+	const group, sa, operator = "group:new@example.com", "serviceAccount:new@proj-1234.iam.gserviceaccount.com", "group:ops@example.com"
+	for name, tc := range map[string]struct {
+		named   []string
+		unread  bool
+		refused string
+	}{
+		"a new group":                     {named: []string{root, group}, refused: fmt.Sprintf(accessAdminNotAPerson, "group new@example.com")},
+		"a new service account":           {named: []string{root, sa}, refused: fmt.Sprintf(accessAdminNotAPerson, "serviceAccount new@proj-1234.iam.gserviceaccount.com")},
+		"an operator group":               {named: []string{root, operator}, refused: fmt.Sprintf(accessAdminNotAPerson, "group ops@example.com")},
+		"a new group beside a held one":   {named: []string{root, held, group}, refused: fmt.Sprintf(accessAdminNotAPerson, "group new@example.com")},
+		"a group, the state unread":       {named: []string{root, held}, unread: true, refused: "the installation's admins are unreadable (terraform"},
+		"a held group and account":        {named: []string{root, held, heldSA}},
+		"a new person beside a held list": {named: []string{root, held, heldSA, person}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			admins := []string{root, held, heldSA}
+			r, db := accessRig(t, []string{root, operator}, append(slices.Clone(admins), group, sa), append(slices.Clone(admins), operator), admins)
+			db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(root, accesslib.RoleAdmin)))
+			happyInstallation(t, r)
+			if tc.unread {
+				r.script["output"] = map[string]any{"exit": 1, "stderr": "no outputs"}
+				r.save(t)
+			}
+			fakeTerminal(t)
+			args := []string{"update"}
+			for _, m := range tc.named {
+				args = append(args, "--admin", m)
+			}
+			out, errOut, err := executeStdin(t, askYes, args...)
+			all := accessOut(out, errOut, err)
+			if tc.refused == "" {
+				var applied []string
+				for _, m := range r.tfvars(t)["operators"].([]any) {
+					applied = append(applied, m.(string))
+				}
+				if err != nil || !slices.Equal(applied, sortedMembers(tc.named)) {
+					t.Errorf("err %v, applied the admins %v, want %v:\n%s", err, applied, sortedMembers(tc.named), all)
+				}
+				return
+			}
+			if ExitCode(err) != ExitUserError || !strings.Contains(ErrorText(err), tc.refused) {
+				t.Fatalf("exit %d, want %q:\n%s", ExitCode(err), tc.refused, all)
+			}
+			if got := grantLines(accessGrants(t, db)); len(r.ran(t, "apply")) != 0 || !slices.Equal(got, []string{root + " (admin)"}) {
+				t.Errorf("the refused run applied %d times and left the roles %v", len(r.ran(t, "apply")), got)
 			}
 		})
 	}
