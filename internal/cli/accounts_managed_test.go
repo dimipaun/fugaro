@@ -722,7 +722,7 @@ func TestAccountsAddManagedOwnerTerminalIsShownWhatTheTokenMayBeUsedBy(t *testin
 	}
 	// The list is printed whole, and it is the list the file carries: the
 	// sentence beside it is what the list means, and the two are one statement.
-	wantList := "claude_accounts.team-a serves every repository this project admits.\nA job on any of them can read this token."
+	wantList := "claude_accounts.team-a serves every repository this project admits.\nRuns on any of them are served this token."
 	if !strings.Contains(out, wantList) {
 		t.Errorf("the owner's own run does not print the repositories and the sentence:\n%s", out)
 	}

@@ -413,21 +413,27 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 	if err != nil {
 		return nil, err
 	}
-	if pull && out != nil {
-		if err := printKept(out, theirs, merged); err != nil {
-			return nil, err
-		}
+	return withoutEmptyImages(merged)
+}
+
+// withoutEmptyImages cuts a workflow_images that holds no entry.
+func withoutEmptyImages(doc []byte) ([]byte, error) {
+	const images = "workflow_images"
+	if n := projectKeyNodes(doc)[images]; n == nil || n.Tag != "!!null" && (n.Kind != yaml.MappingNode || len(n.Content) > 0) {
+		return doc, nil
 	}
-	if n := projectKeyNodes(merged)[images]; n != nil && n.Kind == yaml.MappingNode && len(n.Content) == 0 {
-		merged, _, err = withoutTopLevel(merged, func(k string) bool { return k == images })
-	}
-	return merged, err
+	doc, _, err := withoutTopLevel(doc, func(k string) bool { return k == images })
+	return doc, err
 }
 
 // printKept lists where a pulled document still differs from the published one:
 // the next publish meets no conflict there, so nothing later says it. A
 // list shows each item it adds or drops, which one capped line could hide.
 func printKept(out io.Writer, theirs, merged []byte) error {
+	theirs, err := withoutEmptyImages(theirs)
+	if err != nil {
+		return userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
+	}
 	_, theirs = matchCacheSpellings(theirs, merged, theirs)
 	changes, err := configmerge.Diff(theirs, merged)
 	if err != nil {

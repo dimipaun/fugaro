@@ -132,6 +132,7 @@ func TestEveryConfigWriteIsAllowlisted(t *testing.T) {
 var loaderReadAllow = map[string]string{
 	"cloud.go:readConfig":                                 "reads the config again for one launch or poll, as the command's first read did, and refuses one of another installation; not an update stage",
 	"update_orchestrator_queue.go:settleQueuePerson":      "reads only user, a personal key, and writes it back",
+	"apply.go:settlePublishedAccess":                      "reads back the file it just wrote the published access lists to, at a person's terminal only",
 	"update_mobile.go:deployMobileService":                "reads back only the budget block an earlier stage of this command wrote; applies nothing else from the file",
 	"init_stages.go:recordServices":                       "re-reads the file to set only the services this run deployed and write it back; steers nothing",
 	"init_install.go:flushShared":                         "publishes the file as it is on disk, never the engine's view (R28)",

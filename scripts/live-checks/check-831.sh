@@ -500,7 +500,7 @@ read_const() { # read_const FILE CONSTNAME
   # The declaration may be its own `const Name = "value"` line or a line inside a
   # `const (...)` block, and the two shapes are both used by the tree this reads:
   # the prefix is allowed rather than the two files being read differently.
-  sed -n "s/^[[:space:]]*\(const[[:space:]][[:space:]]*\)\?$2[[:space:]]*=[[:space:]]*\"\([^\"]*\)\".*/\2/p" "$1" 2>/dev/null | head -n 1
+  sed -n "s/^[[:space:]]*\(const[[:space:]][[:space:]]*\)\{0,1\}$2[[:space:]]*=[[:space:]]*\"\([^\"]*\)\".*/\2/p" "$1" 2>/dev/null | head -n 1
 }
 
 # guard_tree: the checkout this script lives in, read for the things the live
