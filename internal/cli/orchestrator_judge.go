@@ -150,7 +150,7 @@ func (j orchestratorJudge) StalledFacts(ctx context.Context, ask orchestrator.St
 	} else if info.State != gitprov.PROpen && out.Land.ReadErr != nil {
 		return out, out.Land.ReadErr
 	}
-	out.Land, err = j.openFacts(ctx, repo, prov, out.Land)
+	out.Land, err = j.openFacts(ctx, repo, prov, out.Land, ask.Tasks)
 	return out, err
 }
 

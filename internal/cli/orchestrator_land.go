@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // orchestratorLand is the landing step's side of the host, the runs bucket and
@@ -71,7 +72,7 @@ func (l *orchestratorLand) LandStanding(ctx context.Context, repo string) (proje
 	return published.Landing(), "", nil
 }
 
-func (l *orchestratorLand) LandFacts(ctx context.Context, repo, runID string) (orchestrator.LandFacts, error) {
+func (l *orchestratorLand) LandFacts(ctx context.Context, repo, runID string, tasks ...orchestrator.TaskPin) (orchestrator.LandFacts, error) {
 	var f orchestrator.LandFacts
 	store, _, err := l.storeOf(ctx, runID)
 	if errors.Is(err, runstore.ErrNotFound) {
@@ -94,7 +95,7 @@ func (l *orchestratorLand) LandFacts(ctx context.Context, repo, runID string) (o
 		return f, err
 	}
 	f.Read, f.ReadErr = prov.LandRead(ctx, rec.PR.Number, rec.PushedHead)
-	return l.openFacts(ctx, repo, prov, f)
+	return l.openFacts(ctx, repo, prov, f, tasks)
 }
 
 // recordFacts adds what the run itself says of its work.
@@ -121,7 +122,7 @@ func recordFacts(ctx context.Context, store *runstore.Store, rec *runstore.Recor
 }
 
 // openFacts adds who opens Fugaro's pull requests, and what the gates ask of an open one.
-func (l *orchestratorLand) openFacts(ctx context.Context, repo string, prov gitprov.Provider, f orchestrator.LandFacts) (_ orchestrator.LandFacts, err error) {
+func (l *orchestratorLand) openFacts(ctx context.Context, repo string, prov gitprov.Provider, f orchestrator.LandFacts, tasks []orchestrator.TaskPin) (_ orchestrator.LandFacts, err error) {
 	if f.Read.PR.Number == 0 {
 		return f, nil
 	}
@@ -136,20 +137,52 @@ func (l *orchestratorLand) openFacts(ctx context.Context, repo string, prov gitp
 		return f, err
 	}
 	f.Layer, f.SecurityRead = layer, read
-	if read {
-		f.RepoSecurity = cfg.Security
-		if f.Rigor == "" {
-			f.Rigor = landRigor(cfg.RigorConfig(), repo, f.Read.Paths)
-		}
+	if !read {
+		return f, nil
 	}
+	f.RepoSecurity = cfg.Security
+	asked, known, err := l.askedRigor(ctx, tasks)
+	if err != nil || !known {
+		return f, err
+	}
+	f.Rigor = rigor.Strictest(f.Rigor, asked, landRigor(cfg.RigorConfig(), repo, f.Read.Paths))
 	return f, nil
 }
 
-// landRigor is the level of a change to paths. A run resolves its own without the
-// repository's name, which skips what the project says of that repository, so the
-// stricter of the two readings holds.
+// landRigor is the strictest level of a change to paths. An area's lower level
+// replaces the one around it, so the level a run starts at counts too, and each
+// path by itself. A run resolves its own without the repository's name, which
+// skips what the project says of that repository, so both readings count.
 func landRigor(cfg rigor.Config, repo string, paths []string) rigor.Rigor {
-	return rigor.Strictest(rigor.Resolve(cfg, rigor.Request{Paths: paths}).Level, rigor.Resolve(cfg, rigor.Request{Repo: repo, Paths: paths}).Level)
+	level := rigor.Strictest(rigor.Resolve(cfg, rigor.Request{}).Level, rigor.Resolve(cfg, rigor.Request{Paths: paths}).Level)
+	for _, p := range paths {
+		level = rigor.Strictest(level, rigor.Resolve(cfg, rigor.Request{Repo: repo, Paths: []string{p}}).Level)
+	}
+	return level
+}
+
+// askedRigor is the strictest level that tasks ask for. known is false where one of
+// them is gone or is not the one the daemon gave; an error is a read to try again.
+func (l *orchestratorLand) askedRigor(ctx context.Context, tasks []orchestrator.TaskPin) (level rigor.Rigor, known bool, err error) {
+	for _, pin := range tasks {
+		if pin.RunID == "" || pin.Digest == "" {
+			return "", false, nil
+		}
+		store, _, err := l.storeOf(ctx, pin.RunID)
+		var ts *task.Spec
+		var digest string
+		if err == nil {
+			ts, digest, err = store.ReadTaskDigest(ctx)
+		}
+		switch {
+		case err != nil && !lastingRead(err):
+			return "", false, fmt.Errorf("the task of run %s could not be read: %w", task.ShortRun(pin.RunID), err)
+		case err != nil || digest != string(pin.Digest):
+			return "", false, nil
+		}
+		level = rigor.Strictest(level, ts.Rigor)
+	}
+	return level, len(tasks) > 0, nil
 }
 
 // authors are the host accounts Fugaro opens repo's pull requests as.
@@ -182,8 +215,8 @@ func (l *orchestratorLand) authors(ctx context.Context, repo string, prov gitpro
 }
 
 // security is repo's fugaro.yaml at base over the project's published layer, which
-// answers alone where there is no file, and that layer. read is false where one of them cannot be known; an
-// error is a read to try again.
+// answers alone where there is no file, and that layer. read is false where one of
+// them cannot be known; an error is a read to try again.
 func (l *orchestratorLand) security(ctx context.Context, repo, base string) (own *config.Config, layer *config.ProjectRepos, read bool, err error) {
 	found, err := freshLayer(ctx, l.lc)
 	if err != nil {
@@ -191,11 +224,8 @@ func (l *orchestratorLand) security(ctx context.Context, repo, base string) (own
 	}
 	data, err := readRepoConfigAtRef(ctx, l.env, repo, base)
 	switch {
-	case errors.Is(err, github.ErrFileNotFound):
+	case errors.Is(err, github.ErrFileNotFound), errors.Is(err, bitbucket.ErrFileNotFound):
 		return &config.Config{Layer: found.Layer}, found.Layer, true, nil
-	case errors.Is(err, bitbucket.ErrFileNotFound):
-		// Bitbucket answers so for a file it will not show, too.
-		return nil, found.Layer, false, nil
 	case err != nil:
 		return nil, nil, false, fmt.Errorf("fugaro.yaml of %s: %w", repo, serviceReadShort(err))
 	}

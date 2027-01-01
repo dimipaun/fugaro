@@ -486,7 +486,7 @@ func runOrchestratorLand(cmd *cobra.Command, o *orchestratorPatchOptions, name s
 		},
 	}
 	run := orchestrator.LandRunID(s, w)
-	facts, factsErr := host.LandFacts(ctx, w.Repo, run)
+	facts, factsErr := host.LandFacts(ctx, w.Repo, run, orchestrator.TaskPins(s, w.ID)...)
 	pr := facts.Read.PR
 	switch {
 	case pr.Number <= 0 || pr.State == gitprov.PROpen && pr.HeadSHA == "":

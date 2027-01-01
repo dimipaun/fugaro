@@ -70,14 +70,13 @@ type LandFacts struct {
 
 	// RepoSecurity is the security: block of fugaro.yaml at Read.BaseSHA, and
 	// Layer the project's published layer; nil is "writes none". SecurityRead
-	// says both were read. A fugaro.yaml the host cannot confirm is missing, as
-	// on Bitbucket, was not read.
+	// says both were read.
 	RepoSecurity *config.Security
 	Layer        *config.ProjectRepos
 	SecurityRead bool
 	// Rigor is the level of the change: what fugaro.yaml at Read.BaseSHA and the
-	// project's layer say for Read.Paths, which the run's record may only raise.
-	// Empty where one of the two could not be read.
+	// project's layer say for Read.Paths, which the tasks of TaskPins and the run's
+	// record may only raise. Empty where the files or a task could not be read.
 	Rigor rigor.Rigor
 
 	// Review is the signed review, nil for none.
@@ -355,7 +354,7 @@ func personReads(f LandFacts) (what string, asks bool) {
 	case rigor.Critical:
 		return "Its rigor is critical", true
 	case "":
-		return "Its rigor could not be read", true
+		return "Its rigor could not be read, or its task was changed", true
 	}
 	if !f.Read.PathsComplete || len(f.Read.Paths) == 0 {
 		return "The host may not have listed every changed file", true

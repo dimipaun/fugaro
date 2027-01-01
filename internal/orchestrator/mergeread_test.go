@@ -86,7 +86,7 @@ type ownHost struct {
 	other int
 }
 
-func (o ownHost) LandFacts(_ context.Context, _, runID string) (orchestrator.LandFacts, error) {
+func (o ownHost) LandFacts(_ context.Context, _, runID string, _ ...orchestrator.TaskPin) (orchestrator.LandFacts, error) {
 	for _, r := range o.h.reader.reports {
 		if r.RunID == runID && r.PRNumber > 0 {
 			f := landPR(runID, r.PRNumber)

@@ -530,3 +530,24 @@ func TestLandGateZeroInputNeverLands(t *testing.T) {
 		}
 	}
 }
+
+// A later run's task names no level that the run that opened the pull request had,
+// so both are read, each by the digest the daemon recorded.
+func TestTaskPinsNameTheOpenerAndTheNewestRun(t *testing.T) {
+	run := func(n int, kind orchestrator.IntentKind, pr int) orchestrator.Intent {
+		return orchestrator.Intent{ID: fmt.Sprintf("wi-1:%d", n), RunID: fmt.Sprintf("r%d", n), Kind: kind, PR: pr, Base: "main", TaskDigest: orchestrator.Digest(fmt.Sprintf("d%d", n))}
+	}
+	s := orchestrator.State{Intents: []orchestrator.Intent{run(1, orchestrator.IntentRun, 0)}}
+	if got := orchestrator.TaskPins(s, "wi-1"); !slices.Equal(got, []orchestrator.TaskPin{{RunID: "r1", Digest: "d1"}}) {
+		t.Errorf("one run: %v", got)
+	}
+	s.Intents = append(s.Intents, run(2, orchestrator.IntentFollowUp, 7), run(3, orchestrator.IntentRebase, 7), run(4, orchestrator.IntentJudge, 7))
+	if got := orchestrator.TaskPins(s, "wi-1"); !slices.Equal(got, []orchestrator.TaskPin{{RunID: "r3", Digest: "d3"}, {RunID: "r1", Digest: "d1"}}) {
+		t.Errorf("after a follow-up, a rebase and a judge: %v", got)
+	}
+	// Without the run that opened it, nothing says what it was asked for.
+	s.Intents = s.Intents[1:]
+	if got := orchestrator.TaskPins(s, "wi-1"); !slices.Contains(got, orchestrator.TaskPin{}) {
+		t.Errorf("with no opener: %v", got)
+	}
+}

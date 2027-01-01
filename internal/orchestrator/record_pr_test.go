@@ -87,7 +87,7 @@ type partialFacts struct {
 	err error
 }
 
-func (h *partialFacts) LandFacts(context.Context, string, string) (orchestrator.LandFacts, error) {
+func (h *partialFacts) LandFacts(context.Context, string, string, ...orchestrator.TaskPin) (orchestrator.LandFacts, error) {
 	return h.f, h.err
 }
 

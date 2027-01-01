@@ -94,7 +94,7 @@ func (h *landHost) LandReview(_ context.Context, ask orchestrator.ReviewAsk) (or
 	return orchestrator.LandReview{RunID: ask.RunID, HeadSHA: ask.HeadSHA, Base: ask.Base, Verdict: runstore.VerdictShip, Clean: true}, nil
 }
 
-func (h *landHost) LandFacts(_ context.Context, _, runID string) (orchestrator.LandFacts, error) {
+func (h *landHost) LandFacts(_ context.Context, _, runID string, _ ...orchestrator.TaskPin) (orchestrator.LandFacts, error) {
 	h.reads = append(h.reads, runID)
 	if h.before != nil {
 		h.before(len(h.reads))

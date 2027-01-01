@@ -3,6 +3,7 @@ package cli
 //fugaro:labels orchestrator
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -167,19 +169,24 @@ func TestLandFactsReadTheRigor(t *testing.T) {
 	for name, tc := range map[string]struct {
 		file, defaults string
 		fileErr        error
-		record         rigor.Rigor
+		record, task   rigor.Rigor
+		pin            orchestrator.Digest
 		path           string
 		want           rigor.Rigor
 	}{
-		"nothing says":                    {file: file, want: rigor.Pro},
-		"the project":                     {file: file, defaults: "  rigor:\n    default: critical\n", want: rigor.Critical},
-		"the project, and no file":        {fileErr: github.ErrFileNotFound, defaults: "  rigor:\n    default: critical\n", want: rigor.Critical},
-		"the project, for the repository": {file: file, defaults: "  rigor:\n    repos:\n      acme/app: critical\n", want: rigor.Critical},
-		"an area that it touches":         {file: file, defaults: area, path: "pay/a.go", want: rigor.Critical},
-		"an area that it does not":        {file: file, defaults: area, path: "src/a.go", want: rigor.Pro},
-		"the record alone":                {file: file, record: rigor.Critical, want: rigor.Critical},
-		"a record that says less":         {file: file, defaults: "  rigor:\n    default: critical\n", record: rigor.POC, want: rigor.Critical},
-		"a file nobody can read":          {file: "version: [", want: ""},
+		"nothing says":                                         {file: file, want: rigor.Pro},
+		"the project":                                          {file: file, defaults: "  rigor:\n    default: critical\n", want: rigor.Critical},
+		"the project, and no file":                             {fileErr: github.ErrFileNotFound, defaults: "  rigor:\n    default: critical\n", want: rigor.Critical},
+		"the project, for the repository":                      {file: file, defaults: "  rigor:\n    repos:\n      acme/app: critical\n", want: rigor.Critical},
+		"an area that it touches":                              {file: file, defaults: area, path: "pay/a.go", want: rigor.Critical},
+		"an area that it does not":                             {file: file, defaults: area, path: "src/a.go", want: rigor.Pro},
+		"a critical area, and a lower level of the repository": {file: file, defaults: "  rigor:\n    repos:\n      acme/app: pro\n" + strings.TrimPrefix(area, "  rigor:\n"), path: "pay/a.go", want: rigor.Critical},
+		"no file on Bitbucket":                                 {fileErr: bitbucket.ErrFileNotFound, want: rigor.Pro},
+		"the task alone":                                       {file: file, task: rigor.Critical, want: rigor.Critical},
+		"a task that was changed":                              {file: file, pin: "sha256:0", want: ""},
+		"the record alone":                                     {file: file, record: rigor.Critical, want: rigor.Critical},
+		"a record that says less":                              {file: file, defaults: "  rigor:\n    default: critical\n", record: rigor.POC, want: rigor.Critical},
+		"a file nobody can read":                               {file: "version: [", want: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLandFixture(t)
@@ -190,13 +197,19 @@ func TestLandFactsReadTheRigor(t *testing.T) {
 				tc.path = "src/a.go"
 			}
 			f.prov.State.LandReads = map[string]gitprov.LandRead{triageHeadSHA: {BaseSHA: "base-tip", Paths: []string{tc.path}, PathsComplete: true}}
-			f.run(t, triageRunID, nil, func(r *runstore.Record) {
+			f.run(t, triageRunID, func(s *task.Spec) { s.Rigor = tc.task }, func(r *runstore.Record) {
 				r.Outcome, r.PushedHead, r.Rigor = runstore.OutcomeReady, triageHeadSHA, nil
 				if tc.record != "" {
 					r.Rigor = &runstore.RigorRecord{Level: tc.record}
 				}
 			})
-			if got, err := f.l.LandFacts(context.Background(), "acme/app", triageRunID); err != nil || got.Rigor != tc.want {
+			_, digest, err := runstore.Open(f.d.env.bucket.Bucket, appSlug, triageRunID).ReadTaskDigest(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The second pin is the opener's.
+			pins := []orchestrator.TaskPin{{RunID: triageRunID, Digest: orchestrator.Digest(digest)}, {RunID: triageRunID, Digest: cmp.Or(tc.pin, orchestrator.Digest(digest))}}
+			if got, err := f.l.LandFacts(context.Background(), "acme/app", triageRunID, pins...); err != nil || got.Rigor != tc.want {
 				t.Errorf("the rigor is %q, want %q: %v", got.Rigor, tc.want, err)
 			}
 		})
