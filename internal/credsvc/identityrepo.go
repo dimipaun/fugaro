@@ -75,7 +75,7 @@ func ValidateRepoClaim(slug, name string) error {
 // is gone, so a repository covered only by an allow_repos glob — one the table
 // never held — is served exactly as one it did, and an identity that carries no
 // name names no repository this service can act on. Only a release before
-// 0.36.0 minted one, and no identity lives longer than 169 h 5 min.
+// 0.37.0 minted one, and no identity lives longer than 169 h 5 min.
 //
 // table is the only table left, and fence says what it is: a workspace
 // member's, which holds only the repositories the workspace owner declared for

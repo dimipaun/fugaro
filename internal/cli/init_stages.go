@@ -1804,7 +1804,10 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 			// Another machine may have moved the live service past this binary, and
 			// a fresh workdir has no recorded image to say so: never roll it back.
 			image, deployed, why := e.liveImage(ctx, infra.CredentialsServiceName)
-			if why == "" && deployed && newer(infra.CredentialsServiceImageRelease(image), releaseVersion()) {
+			if why != "" {
+				return e.notDeployed("the credentials service", true, why)
+			}
+			if deployed && newer(infra.CredentialsServiceImageRelease(image), releaseVersion()) {
 				return e.writeCredentialsBlock(image)
 			}
 		}

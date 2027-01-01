@@ -324,9 +324,9 @@ way a running run does, on either release.
 never reads one. A paused run cannot resume under a hold; it resumes after the lift.
 
 **The credentials service's image moves whatever is in flight or paused.** The service resolves a
-repository from the name signed into a run's identity. Every service since 0.36.0 signs it, an
+repository from the name signed into a run's identity. Every service since 0.37.0 signs it, an
 identity lives 169 h 5 min at most, and a resume is a new run with a new identity. A project still on
-a service before 0.36.0 loses the runs it has in flight.
+a service before 0.37.0 loses the runs it has in flight.
 
 ## The rename of 0.53.0: what each side meets
 

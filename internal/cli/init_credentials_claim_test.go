@@ -3,7 +3,6 @@ package cli
 //fugaro:labels init
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -60,29 +58,31 @@ func TestUpdateMovesTheServiceWithRunsInFlight(t *testing.T) {
 	}
 }
 
-// TestUpdateOnAFreshWorkdirDeploysThisReleaseWithRunsInFlight: an older live
-// image, an unreadable one and a split roll-out all end on this release's.
+// TestUpdateOnAFreshWorkdirDeploysThisReleaseWithRunsInFlight: a service behind
+// this release moves onto it.
 func TestUpdateOnAFreshWorkdirDeploysThisReleaseWithRunsInFlight(t *testing.T) {
-	for name, tc := range map[string]struct {
-		denied bool
-		live   []string
-	}{
-		"older":      {false, []string{credentialsImage("1.2.3")}},
-		"unreadable": {true, []string{credentialsImage("1.2.3")}},
-		"split":      {false, []string{credentialsImage("1.2.3"), credentialsImage("1.2.4")}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r, _, _ := freshWorkdirOnAnOlderService(t, "update", tc.denied)
-			r.run.SetServiceImages(infra.CredentialsServiceName, tc.live...)
-			out, errOut, err := executeStdin(t, "", "update")
-			if err != nil {
-				t.Fatalf("update: %v\n%s", err, out+errOut)
-			}
-			if got := credentialsServiceEntry(t, r)["image"]; got != r.credentialsRefAt("1.2.4") {
-				t.Errorf("credentials_service.image = %v, want %s", got, r.credentialsRefAt("1.2.4"))
-			}
-		})
+	r, _, _ := freshWorkdirOnAnOlderService(t, "update", false)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s", err, out+errOut)
 	}
+	if got := credentialsServiceEntry(t, r)["image"]; got != r.credentialsRefAt("1.2.4") {
+		t.Errorf("credentials_service.image = %v, want %s", got, r.credentialsRefAt("1.2.4"))
+	}
+}
+
+// A live image that cannot be read, or is two, may be newer than this binary:
+// the run stops rather than roll it back.
+func TestUpdateOnAFreshWorkdirStopsOnAnUnknownLiveImage(t *testing.T) {
+	t.Run("unreadable", func(t *testing.T) {
+		r, _, _ := freshWorkdirOnAnOlderService(t, "update", true)
+		assertFreshWorkdirStops(t, r, "cannot update the credentials service: the read of the service that serves this bundle failed")
+	})
+	t.Run("split", func(t *testing.T) {
+		r, live, _ := freshWorkdirOnAnOlderService(t, "update", false)
+		r.run.SetServiceImages(infra.CredentialsServiceName, live, credentialsImage("1.2.5"))
+		assertFreshWorkdirStops(t, r, "cannot update the credentials service: its traffic is split between images")
+	})
 }
 
 // seedRunsInFlight plants the runs in flight as the registry holds them: one
@@ -314,46 +314,6 @@ func TestAStrandedPausesLinesAreShort(t *testing.T) {
 	if len(line) > 140 {
 		t.Errorf("%d characters: %s", len(line), line)
 	}
-}
-
-// blockRunsBucketReads takes the rig's runs bucket away for the rest of the
-// test: every read of it fails, the way an installation whose bucket this
-// machine cannot reach fails it.
-func blockRunsBucketReads(t *testing.T) {
-	t.Helper()
-	prev := openRecordBucket
-	openRecordBucket = func(context.Context, string) (*blobx.Bucket, error) {
-		return nil, errors.New("the runs bucket could not be opened")
-	}
-	t.Cleanup(func() { openRecordBucket = prev })
-}
-
-// seedLaunchedRun plants a run as the runs bucket holds it: the launch.json a
-// launching CLI writes at LAUNCH, and — when the run has ended — the record
-// whose status says so. It is what the gate dates a run by that the registry
-// has no entry for, its bootstrap not having run yet.
-func seedLaunchedRun(t *testing.T, slug, runID string, at time.Time, status runstore.Status) {
-	t.Helper()
-	launch, err := json.Marshal(runstore.Launch{
-		Version: 1, RunID: runID, Backend: "cloud-run",
-		Execution: runID, Job: "fugaro-run", LaunchedAt: at,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := runstore.Open(nil, slug, runID)
-	if records == nil {
-		records = map[string]string{}
-	}
-	records[store.Prefix()+"launch.json"] = string(launch)
-	if status == "" {
-		return
-	}
-	rec, err := json.Marshal(runstore.Record{Version: 1, RunID: runID, Repo: "acme/sandbox", Status: status})
-	if err != nil {
-		t.Fatal(err)
-	}
-	records[store.Prefix()+"result.json"] = string(rec)
 }
 
 // fakeRunsBucket serves the runs bucket from the fixture's own records map, the
