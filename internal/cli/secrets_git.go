@@ -14,6 +14,9 @@ func secretsGitName(name string) bool {
 // secretsClaudeRefusal: runs are served an account's token from the credentials
 // bundle, which this command does not write. It runs before any value is read.
 func secretsClaudeRefusal(name string) error {
+	if name == config.ClaudeOAuthToken {
+		return secretsGitRefusal(name)
+	}
 	return userErr("%s is stored with `%s`, not secrets set",
 		pluginwire.Printable(name), infra.ClaudeTokenFix(selfCommand(), pluginwire.Printable(name), quoteWord))
 }

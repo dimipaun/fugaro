@@ -636,6 +636,20 @@ func TestReposStatusBrokerRowAccountAbsent(t *testing.T) {
 	}
 }
 
+// A named account's stored token settles a missing default one, so the row passes.
+func TestReposStatusBrokerRowWithoutTheDefaultToken(t *testing.T) {
+	_, sm := statusFixture(t)
+	t.Setenv("CLAUDECODE", "")
+	appendConfig(t, "claude_accounts:\n  team-a: {}\n")
+	appendConfig(t, "credentials_service: { url: https://credentials.example.com }\n")
+	bundleFixtureFor(t, sm, "aurora", []byte(config.ClaudeOAuthTokenPrefix+"team-a: not-a-secret-shaped-literal\n"))
+
+	out, _, _ := execute(t, "project", "repos", "status", "github/acme/app", "--json")
+	if row := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowBroker); !row.OK {
+		t.Errorf("the broker row = %+v, want it to pass", row)
+	}
+}
+
 // TestReposStatusBrokerRowBundleUnread: an unread bundle is unknown, never
 // "serves" (R2). An agent's session reads no bundle, and a row that answered
 // "the credentials service serves <repo>" from a read that did not happen would

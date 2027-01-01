@@ -72,6 +72,19 @@ func TestDoctorAccountInBundlePresentPasses(t *testing.T) {
 	}
 }
 
+// A missing default token is no finding once named accounts are declared: update
+// asks for none either.
+func TestDoctorAccountInBundleWithoutTheDefaultToken(t *testing.T) {
+	r := doctorRoutingRig(t, doctorAccountsLines)
+	bundleFixtureFor(t, r.sm, "aurora", []byte(config.ClaudeOAuthTokenPrefix+"alice: "+credsValue(t, "a")+"\n"+
+		config.ClaudeOAuthTokenPrefix+"bob: "+credsValue(t, "b")+"\n"))
+
+	o, out := doctorRoutingOutput(t)
+	if cs := checksByID(o, doctorAccountInBundleID); len(cs) != 1 || !cs[0].OK {
+		t.Fatalf("account-in-bundle = %+v, want one passing check:\n%s", cs, out)
+	}
+}
+
 func TestDoctorAccountInBundleUnread(t *testing.T) {
 	r := doctorRoutingRig(t, doctorAccountsLines)
 	id := bundleFixtureFor(t, r.sm, "aurora", nil)

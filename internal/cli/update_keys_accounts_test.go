@@ -291,7 +291,7 @@ func TestCopyAccountTokenDisabledLatestIsAbsent(t *testing.T) {
 		t.Errorf("the bundle holds an entry under %s though the container's latest version is disabled", ac.entry)
 	}
 	warned := strings.Join(h.s.e.r.res.Warnings, "\n")
-	for _, want := range []string{ac.account, "not in the credentials bundle", "doctor"} {
+	for _, want := range []string{ac.account, "has no stored token", "accounts add team-a --shared"} {
 		if !strings.Contains(warned, want) {
 			t.Errorf("the warning does not say %q: %s", want, warned)
 		}
@@ -306,6 +306,26 @@ func TestCopyAccountTokenDisabledLatestIsAbsent(t *testing.T) {
 		" --project " + h.s.e.lc.GCPProject + " | fugaro creds set " + ac.entry
 	if !strings.Contains(warned, wantFix) {
 		t.Errorf("the run's log carries no %q line, which is the whole of what a person does about the account:\n%s", wantFix, warned)
+	}
+}
+
+// A missing default token is no step once a named account is declared: that
+// account's own token is the one asked for.
+func TestCopyAccountsLeaveOutAnUnneededDefault(t *testing.T) {
+	for _, declared := range []bool{false, true} {
+		h := newCopyRig(t, copyBundleSeed(t), credsValue(t, "checked"))
+		withCopySources(t)
+		if declared {
+			h.s.e.lc.ClaudeAccounts = map[string]config.ClaudeAccount{"team-a": {}}
+		}
+		if _, _, err := h.apply(t); err != nil {
+			t.Fatal(err)
+		}
+		warned := strings.Join(h.s.e.r.res.Warnings, "\n")
+		if strings.Contains(warned, "creds set claude-oauth-token`") == declared ||
+			strings.Contains(warned, "accounts add team-a --shared`") != declared {
+			t.Errorf("declared %v: the apply warns:\n%s", declared, warned)
+		}
 	}
 }
 
@@ -343,7 +363,7 @@ func TestCopyAccountTokenAbsentIsCheckedNotDone(t *testing.T) {
 		t.Errorf("the apply added %d version(s) of the bundle, want none: nothing was copied", n)
 	}
 	warned := strings.Join(h.s.e.r.res.Warnings, "\n")
-	for _, want := range []string{ac.account, "not in the credentials bundle", "doctor"} {
+	for _, want := range []string{ac.account, "has no stored token", "accounts add team-a --shared"} {
 		if !strings.Contains(warned, want) {
 			t.Errorf("the apply does not say %q about the account it found nothing to copy for, which is the whole of what this run owes it (R4): %s", want, warned)
 		}

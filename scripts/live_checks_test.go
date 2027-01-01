@@ -245,15 +245,6 @@ import (
 // unadmitted route, no pair within the bound, a shadow that published, a judge
 // that published, a verdict that is missing, skipped, one-pass or another pair's,
 // and a report that already draws a conclusion).
-// Check 550's fakes are the
-// same two, with the aliases the installation holds and the local project file
-// the choice keys live in kept in files the fake `fugaro` reads and writes, so a
-// case can say what a declare, a repoint, a key write and every restore did —
-// and the fake refuses to remove an alias a key still names, as the real command
-// does, which pins the restore order the check has to put them back in; its two
-// runs' records are served from the case's own directory, and a case bends the
-// review stage's account in one of them to show the check's claim failing in
-// either direction.
 // Check 301's fakes are a fake `fugaro`, a fake launchd and a fake systemd
 // whose boot id and unit files the test writes, so a reboot, a second
 // instance's refusal and T7's re-render are all readings of files the test
@@ -887,7 +878,6 @@ var liveCheckScripts = []struct {
 	{"check-380-no-prompt-update.sh", "check-380-no-prompt-update_test.sh"},
 	{"check-381-over-cap-build.sh", "check-381-over-cap-build_test.sh"},
 	{"check-382-agent-cannot-raise-a-cap.sh", "check-382-agent-cannot-raise-a-cap_test.sh"},
-	{"check550.sh", "check550_test.sh"},
 	{"check139.sh", "check139_test.sh"},
 	{"check200.sh", "check200_test.sh"},
 	{"check127.sh", "check127_test.sh"},

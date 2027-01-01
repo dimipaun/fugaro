@@ -123,6 +123,19 @@ func TestPublishOursKeepsThePublishedAccessList(t *testing.T) {
 	}
 }
 
+// apply takes the lists before its publish, where a list copied back from the
+// backup needs --ours=KEY to stay.
+func TestApplySaysHowToKeepAList(t *testing.T) {
+	doc := func(people ...string) []byte { return []byte(accessYAML(oursAccessKey, people...)) }
+	var out strings.Builder
+	if _, err := withPublishedAccess(doc("kept", "gone"), doc("kept", "gone", "new"), doc("kept"), configmergeOurs(), true, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "copy it from the backup and run fugaro apply --ours="+oursAccessKey+"\n") || len(out.String()) > 141 {
+		t.Errorf("apply says %q", out.String())
+	}
+}
+
 // A list only the bucket changed has no conflict to settle, and the steps read
 // this machine's copy of it all the same.
 func TestApplyOursTakesAListOnlyTheBucketChanged(t *testing.T) {

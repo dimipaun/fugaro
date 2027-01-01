@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -35,6 +36,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/issues"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
 // issueGH is the person's own `gh`, as the three questions submitting asks it
@@ -142,7 +144,7 @@ func runIssueSubmit(cmd *cobra.Command, ref string, ask bool) error {
 		if known, err := localcfg.KnownProjects(os.Getenv); err != nil {
 			return userErr("nothing was filed: %w", err)
 		} else if len(known) > 0 {
-			return userErr("nothing was filed: no project is selected to hide the names of; run `export FUGARO_PROJECT=<name>` outside another project's checkout")
+			return issueNoProjectRefusal(ctx)
 		}
 		lc = nil
 	}
@@ -199,6 +201,29 @@ func runIssueSubmit(cmd *cobra.Command, ref string, ask bool) error {
 		return err
 	}
 	return nil
+}
+
+// issueNoProjectRefusal is why no project this machine knows is selected, with
+// the step that selects one.
+func issueNoProjectRefusal(ctx context.Context) error {
+	here, err := localcfg.Projects(os.Getenv)
+	if err != nil {
+		return userErr("nothing was filed: %w", err)
+	}
+	if len(here) == 0 {
+		return userErr("nothing was filed: no project is set up here, only joined; run `fugaro setup --config-only --gcp-project <id>`")
+	}
+	co, err := checkoutProject(ctx, "")
+	if err != nil {
+		return userErr("nothing was filed: %w", err)
+	}
+	if co != nil && co.Project == "" {
+		return userErr("nothing was filed: no project is selected: this checkout's fugaro.yaml has no `project:` line; add it")
+	}
+	if env := os.Getenv("FUGARO_PROJECT"); co == nil && env != "" {
+		return userErr("nothing was filed: FUGARO_PROJECT names %s, which has no config here; the projects are: %s", pluginwire.Printable(env), strings.Join(here, ", "))
+	}
+	return userErr("nothing was filed: no project is selected to hide the names of; run `export FUGARO_PROJECT=<name>` outside another project's checkout")
 }
 
 // issueTarget is one issue a run is about to file, as the two records this
