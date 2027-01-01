@@ -3,6 +3,7 @@ package cli
 //fugaro:labels update
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -55,6 +56,7 @@ func planDeletesTheRole(t *testing.T, r *imagesRig) {
 	wrap := `if [ "$(basename "$(pwd)")" = installation ] && [ ! -f '` + r.dir + `/dropped' ] && [ -f ` + infra.VarsFile + ` ] && ! grep -q mobile_database_kept ` + infra.VarsFile + `; then
 for last; do :; done
 if [ "$1" = show ] && [ "${last#-}" = "$last" ]; then cat '` + plan + `'; exit 0; fi
+if [ "$1" = plan ]; then for a; do case "$a" in -out=*) echo fake > "${a#-out=}";; esac; done; exit 2; fi
 if [ "$1" = apply ]; then touch '` + r.dir + `/dropped'; fi
 fi
 `
@@ -97,9 +99,9 @@ func TestUpdateTakesTheDatabaseRoleFromThePublicService(t *testing.T) {
 	if kept != len(docs)-1 {
 		t.Errorf("apply %d of %d was the first without the role, want the last", kept+1, len(docs))
 	}
-	config, _ := r.tfvars(t)["mobile_service_config"].(map[string]any)
-	if config["firebase_api_key"] != fpAPIKey {
-		t.Errorf("the service runs with %v", config)
+	config, _ := docs[max(0, len(docs)-2)]["mobile_service_config"].(map[string]any)
+	if config["firebase_api_key"] != fpAPIKey || config["image"] != r.credentialsRef() {
+		t.Errorf("the apply before it runs the service with %v", config)
 	}
 	if r.db.Value(rules.PathDevices+"/m~phone") == nil {
 		t.Error("the update removed a paired phone")
@@ -116,7 +118,15 @@ func TestUpdateKeepsTheDatabaseRoleUntilTheNewRevisionIsProven(t *testing.T) {
 	r.run.SetServiceImages(tf.MobileServiceName, oldCredentialsRef(convergePrev))
 	// The old revision cannot have left one; a mark is no proof for another image.
 	reached(r)
-	lift := refuseMobileApply(t, r)
+	path := filepath.Join(r.dir, "bin", "terraform")
+	working, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := "\nif [ \"$1\" = apply ] && grep -q firebase_api_key " + infra.VarsFile + " 2>/dev/null; then echo 'Error: the revision did not start' >&2; exit 1; fi\n"
+	if err := os.WriteFile(path, []byte(strings.Replace(string(working), "\n", stop, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	keeps := func(why string) {
 		t.Helper()
 		out := mobileUpdate(t)
@@ -125,7 +135,9 @@ func TestUpdateKeepsTheDatabaseRoleUntilTheNewRevisionIsProven(t *testing.T) {
 		}
 	}
 	keeps("the public service still runs its earlier image")
-	lift()
+	if err := os.WriteFile(path, working, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	keeps("the public service still runs its earlier image")
 	if r.tfvars(t)["mobile_database_kept"] != true {
 		t.Error("this machine's tfvars do not keep the role")
@@ -134,14 +146,27 @@ func TestUpdateKeepsTheDatabaseRoleUntilTheNewRevisionIsProven(t *testing.T) {
 	r.db.Set(credsvc.MobileReachPath("rev-0"), nil)
 	keeps("revision rev-0 has not reached the database")
 
+	// What that update applied is what the state holds from here on.
+	attempt := ""
+	if n, ok := r.tfvars(t)["mobile_service_config"].(map[string]any)["attempt"]; ok {
+		attempt = fmt.Sprint(n)
+	}
+	mobileRunningAsWritten(t, r, attempt)
+	whole := r.script["show -json@installation"].(map[string]any)["stdout"].(string)
+	r.script["show -json@installation"] = map[string]any{"stdout": strings.Replace(whole, `"resources":[`, `"resources":[{"address":"`+infra.MobileDatabaseAddress+`"},`, 1)}
+	r.save(t)
+
 	reached(r)
 	if out := mobileUpdate(t); !roleDropped(t, r) {
 		t.Fatalf("the proven revision kept the role:\n%s", out)
 	}
-	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
-	doc, n := r.tfvars(t), len(r.applies(t))
-	if out := mobileUpdate(t); !reflect.DeepEqual(r.tfvars(t), doc) || strings.Contains(out, "the mobile service") {
-		t.Errorf("the next update changed something (%d applies before):\n%s", n, out)
+	mobileRunningAsWritten(t, r, attempt)
+	doc := r.tfvars(t)
+	if doc["mobile_database_kept"] != nil {
+		t.Error("this machine's tfvars still keep the role")
+	}
+	if out := mobileUpdate(t); !reflect.DeepEqual(r.tfvars(t), doc) || strings.Contains(out, "(the mobile service") {
+		t.Errorf("the next update changed something:\n%v\n%v\n%s", doc, r.tfvars(t), out)
 	}
 }
 

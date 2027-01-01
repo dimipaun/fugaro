@@ -799,6 +799,7 @@ variable "mobile_service_config" {
     }))
     implicit_admins  = optional(list(string), [])
     firebase_api_key = optional(string)
+    attempt          = optional(number)
   })
   default = null
 }

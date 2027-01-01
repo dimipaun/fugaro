@@ -2035,7 +2035,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 
 	// Before the fingerprint, so that a switch another machine moved is a
 	// document that moved.
-	if !r.mobileStep && !r.mobileAccount && !r.mobileReached {
+	aside := r.mobileAccount || r.mobileReached
+	if !r.mobileStep && !aside {
 		if err := r.settleMobileChoice(ctx, wd, lc, false); err != nil {
 			return outs, false, err
 		}
@@ -2048,8 +2049,9 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// converged run planned with exactly these bytes, so this one has nothing
 	// to find; the outputs it was written with are what the steps after the
 	// plan read (F29), and the run says "unchanged" rather than "No changes"
-	// because it truly planned nothing.
-	if stored, ok := r.rootUnchanged(ctx, c, spec.StateBucket, wd); ok {
+	// because it truly planned nothing. What an apply aside changes is settled
+	// below this, so its inputs look unmoved.
+	if stored, ok := r.rootUnchanged(ctx, c, spec.StateBucket, wd); ok && !aside {
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(stored.Outputs, &raw); err != nil {
 			return outs, false, remote(fmt.Errorf("reading the cached installation outputs: %w", err))

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -501,6 +502,48 @@ func TestHeldMobilePartsAreThePlansOnlyOnes(t *testing.T) {
 	}
 	if env, _ := json.Marshal(tplContainer(t, rows[mobileParts["service"]])["env"]); !strings.Contains(string(env), `"name":"FUGARO_FIREBASE_API_KEY","value":"a-web-key"`) {
 		t.Errorf("the held service's environment is %s, want the web API key it was last given", env)
+	}
+}
+
+// Another attempt changes one label of the running service's template, in place, and a
+// config with none leaves the service as an update before attempts made it.
+func TestMobileAttemptMovesOneLabel(t *testing.T) {
+	spec := credentialsMobileSpecOf(t)
+	addr := mobileParts["service"]
+	config := map[string]any{"image": spec.CredentialsService.Image, "firebase_project": spec.CredentialsService.FirebaseProject,
+		"rtdb_url": spec.CredentialsService.RTDBURL, "url": spec.CredentialsService.URL, "job_accounts": []any{}}
+	_, rows := installationPlanWith(t, spec, map[string]any{enableMobileServiceVar: true, mobileServiceConfig: config})
+	attrs := rows[addr].After
+	attrs["id"] = "projects/" + spec.Project + "/locations/" + spec.Region + "/services/" + mobileServiceName
+	state := func(map[string]any) map[string]any {
+		return map[string]any{"version": 4, "serial": 1, "lineage": "00000000-0000-0000-0000-000000000000", "outputs": map[string]any{},
+			"resources": []any{priorResource(t, "google_cloud_run_v2_service", "mobile", spec.Project, 0, attrs)}}
+	}
+	labels := func(r plannedResource) any {
+		return r.After["template"].([]any)[0].(map[string]any)["labels"]
+	}
+	first := labels(rows[addr]).(map[string]any)
+	if first[mobileAttemptLabel] != nil {
+		t.Errorf("a first try has the labels %v", first)
+	}
+	// What only Cloud Run answers is unknown to a create, and a state has it: the
+	// provider's defaults from the plan after it, and the service's own reports empty.
+	_, rows = installationPlanAgainst(t, spec, map[string]any{enableMobileServiceVar: true, mobileServiceConfig: config}, state)
+	attrs = rows[addr].After
+	attrs["effective_annotations"] = map[string]any{}
+	for _, k := range []string{"conditions", "terminal_condition", "traffic_statuses", "urls"} {
+		attrs[k] = []any{}
+	}
+	_, rows = installationPlanAgainst(t, spec, map[string]any{enableMobileServiceVar: true, mobileServiceConfig: config}, state)
+	if got := rows[addr]; !slices.Equal(got.Actions, []string{"no-op"}) {
+		t.Errorf("a config with no attempt plans %v", got.Actions)
+	}
+	config[mobileAttempt] = 1
+	_, rows = installationPlanAgainst(t, spec, map[string]any{enableMobileServiceVar: true, mobileServiceConfig: config}, state)
+	want := maps.Clone(first)
+	want[mobileAttemptLabel] = "1"
+	if got := rows[addr]; !slices.Equal(got.Actions, []string{"update"}) || !reflect.DeepEqual(labels(got), any(want)) {
+		t.Errorf("another attempt plans %v with the labels %v, want an update to %v", got.Actions, labels(got), want)
 	}
 }
 

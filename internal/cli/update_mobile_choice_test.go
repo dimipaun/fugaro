@@ -34,15 +34,36 @@ import (
 // mobileRunning is a state holding the whole service, running image.
 func mobileRunning(t *testing.T, r *imagesRig, image string, parts ...string) {
 	t.Helper()
+	mobileRunningAs(t, r, image, "", "[]", parts...)
+}
+
+// mobileRunningAsWritten is a state holding the whole service as r's own tfvars have
+// it, at attempt, "" for none.
+func mobileRunningAsWritten(t *testing.T, r *imagesRig, attempt string) {
+	t.Helper()
+	cs, _ := r.tfvars(t)["credentials_service"].(map[string]any)
+	accounts, err := json.Marshal(cs["job_accounts"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	mobileRunningAs(t, r, r.credentialsRef(), attempt, string(accounts), mobileWhole...)
+}
+
+func mobileRunningAs(t *testing.T, r *imagesRig, image, attempt, accounts string, parts ...string) {
+	t.Helper()
+	labels := map[string]any{"fugaro": "managed", "fugaro_role": "mobile"}
+	if attempt != "" {
+		labels["fugaro_attempt"] = attempt
+	}
 	container := map[string]any{"image": image, "env": []any{
 		map[string]any{"name": "FUGARO_FIREBASE_PROJECT", "value": fpID}, map[string]any{"name": "FUGARO_RTDB_URL", "value": r.db.URL},
 		map[string]any{"name": envFirebaseAPIKey, "value": fpAPIKey},
-		map[string]any{"name": "FUGARO_CREDENTIALS_SERVICE_URL", "value": credentialsServiceURL}, map[string]any{"name": "FUGARO_JOB_ACCOUNTS", "value": "[]"}}}
+		map[string]any{"name": "FUGARO_CREDENTIALS_SERVICE_URL", "value": credentialsServiceURL}, map[string]any{"name": "FUGARO_JOB_ACCOUNTS", "value": accounts}}}
 	var res []any
 	for _, a := range parts {
 		row := map[string]any{"address": "module.installation." + a + "[0]"}
 		if a == "google_cloud_run_v2_service.mobile" {
-			row["values"] = map[string]any{"template": []any{map[string]any{"containers": []any{container}}}}
+			row["values"] = map[string]any{"template": []any{map[string]any{"labels": labels, "containers": []any{container}}}}
 		}
 		res = append(res, row)
 	}
