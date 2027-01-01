@@ -184,7 +184,7 @@ func (s *Server) bitbucketMerge(ctx context.Context, w http.ResponseWriter, r *h
 		we := upstreamWireError(err, "nothing was merged: "+reason)
 		we.Reason = reason
 		switch reason {
-		case bitbucket.MergeUnread, bitbucket.MergeUnrecorded, bitbucket.MergeHostRefused, string(reasonInternal):
+		case bitbucket.MergeUnread, bitbucket.MergeUnrecorded, bitbucket.MergeHostRefused, bitbucket.MergeRateLimited, string(reasonInternal):
 			refuse(StatusUnavailable, we)
 		case bitbucket.MergeNotPermitted:
 			we.Error = ErrorMergeRefused

@@ -1008,7 +1008,7 @@ func reopenBump(w *WorkItem) {
 }
 
 // applyCancel stops an item nothing is running: queued, failed, blocked, or
-// running under an attempt the caller read as over (Actor.EndedRuns) —
+// landing, or running under an attempt the caller read as over (Actor.EndedRuns) —
 // the moves CanMoveTo already allows into cancelled — land as cancelled with
 // the reason they were stopped for, recorded where an archive's outcome goes,
 // and a later work_item_archive takes the item out of the work list.
@@ -1041,6 +1041,11 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 	switch w.Phase {
 	case PhaseQueued, PhaseFailed, PhaseBlocked:
 	case PhaseRunning, PhaseReview:
+		if it, open := openIntentOf(*s, w.ID); open && it.Kind == IntentLand {
+			// It may have merged. The landing stays open, so the daemon asks the
+			// host, merges nothing more and says done where it did.
+			break
+		}
 		// The attempt stays open: the daemon records how it ended, or abandons
 		// one that never started, and never starts a finished item's again.
 		if _, it, ok := s.RunningAttempt(w.ID); ok && slices.Contains(a.EndedRuns, it.RunID) {
