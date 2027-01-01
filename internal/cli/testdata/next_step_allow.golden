@@ -169,6 +169,7 @@ orchestrator_identity.go	run fugaro update
 orchestrator_install.go	fugaro update writes your
 orchestrator_ladder_wire.go	run fugaro update
 orchestrator_run.go	run fugaro update
+orchestrator_tasks.go	run fugaro update
 pair.go	run fugaro update
 pair.go	then fugaro update
 pair_invite.go	fugaro update, which writes it

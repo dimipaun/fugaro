@@ -222,6 +222,10 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro orchestrator answer":        {args: []string{"breaker-tripped-nope"}},
 	"fugaro orchestrator approve":       {args: []string{"nope"}},
 	"fugaro orchestrator unapprove":     {args: []string{"nope"}},
+	"fugaro orchestrator submit":        {args: []string{"nope.md"}},
+	"fugaro orchestrator pause":         {args: []string{"nope"}},
+	"fugaro orchestrator resume":        {args: []string{"nope"}},
+	"fugaro orchestrator land":          {args: []string{"nope"}},
 	"fugaro orchestrator breaker reset": {args: []string{"github"}},
 	"fugaro orchestrator patch": {
 		doc:     `{"base_rev":0,"ops":[{"op":"goal_set","goal":{"goal":"ship slice one"}}]}`,

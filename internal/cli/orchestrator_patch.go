@@ -63,7 +63,8 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"document is validated and applied by the state model's own code, and the write\n" +
 			"is conditional on the revision this run read, so a patch built from a state\n" +
 			"somebody else has since changed is refused rather than landed on top of it.\n\n" +
-			"A session lands every op of the vocabulary — approving a work item or a plan's\n" +
+			"A session lands every op but work_item_land, which is a person's own\n" +
+			"(fugaro orchestrator land) — approving a work item or a plan's\n" +
 			"items, setting the goal, closing a decision — on the person's behalf, whose\n" +
 			"name an approval is recorded with. Stopping an item nothing is running is\n" +
 			"yours too: a work_item_cancel moves a queued, failed or blocked item to\n" +

@@ -6714,8 +6714,9 @@ that summary, and --brief --offline prints the brief the daemon cached at
 session start instead, reaching no network at all. health says whether
 the daemon is healthy, degraded, down or absent. events reads the audit
 log. approve approves queued items and lists the ones waiting, and unapprove
-takes an approval back. patch applies one document from -f: a session lands every op of the
-vocabulary — approving a work item or a plan's items, setting the goal,
+takes an approval back. submit hands it a brief, pause and resume hold one item, and
+land is a person's word to merge one. patch applies one document from -f: a session
+lands every op but that word — approving a work item or a plan's items, setting the goal,
 closing a decision — on the person's behalf, and it asks nothing.
 import loads one of two documents: a plan's graph, which becomes the
 work items of the plan's own node, or the one-time session dump,
@@ -6751,12 +6752,16 @@ Subcommands:
 - `fugaro orchestrator health` -- Say whether the orchestrator is healthy
 - `fugaro orchestrator import` -- Load a plan's graph, or the one-time session dump, into the orchestrator
 - `fugaro orchestrator install` -- Install or re-render the login unit that runs the daemon
+- `fugaro orchestrator land` -- Say that an item's pull request may land
 - `fugaro orchestrator ls` -- List the installation's orchestrators
 - `fugaro orchestrator map` -- Print the project's active orchestrators
 - `fugaro orchestrator patch` -- Apply one typed patch document to the orchestrator's state
+- `fugaro orchestrator pause` -- Start nothing more for one item until it is resumed
+- `fugaro orchestrator resume` -- Let a paused item go on
 - `fugaro orchestrator run` -- Run the project's orchestrator daemon in the foreground
 - `fugaro orchestrator state` -- Print the orchestrator's state: the generated summary of its live node
 - `fugaro orchestrator status` -- Report the login unit that runs the daemon
+- `fugaro orchestrator submit` -- Hand a task to the orchestrator
 - `fugaro orchestrator unapprove` -- Take back the approval of items that have not started
 - `fugaro orchestrator uninstall` -- Remove the login unit that runs the daemon
 
@@ -7078,6 +7083,39 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro orchestrator land`
+
+Say that an item's pull request may land
+
+Give your word to land one item's pull request, in any node: where the landing
+policy is `manual`, or the pull request waits for you. The word is for the commit
+the pull request is at now, and a later commit voids it. Every other gate still
+applies: the orchestrator merges once they pass, and this prints what it waits
+for.
+
+Only a person gives it: a coding agent's session is refused, here and in
+`fugaro orchestrator patch`. `fugaro orchestrator pause` holds the landing.
+
+Usage: `fugaro orchestrator land <item>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | act on items of the standing backlog |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for land |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
+| `--plan` | string | "" | no | act on items of one imported plan, named by the plan's folder under `docs/` |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro orchestrator ls`
 
 List the installation's orchestrators
@@ -7175,7 +7213,8 @@ document is validated and applied by the state model's own code, and the write
 is conditional on the revision this run read, so a patch built from a state
 somebody else has since changed is refused rather than landed on top of it.
 
-A session lands every op of the vocabulary — approving a work item or a plan's
+A session lands every op but work_item_land, which is a person's own
+(fugaro orchestrator land) — approving a work item or a plan's
 items, setting the goal, closing a decision — on the person's behalf, whose
 name an approval is recorded with. Stopping an item nothing is running is
 yours too: a work_item_cancel moves a queued, failed or blocked item to
@@ -7218,6 +7257,61 @@ Flags:
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
 | `--plan` | string | "" | no | cancel or archive items of one imported plan's node, named by the plan's folder under `docs/` |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator pause`
+
+Start nothing more for one item until it is resumed
+
+Pause one item, in any node: the orchestrator starts no run for it and does not
+land its pull request, even where a person said to land it. Its approval stands.
+A run that is going goes on: `fugaro cancel` stops it.
+
+Usage: `fugaro orchestrator pause <item>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | act on items of the standing backlog |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for pause |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
+| `--plan` | string | "" | no | act on items of one imported plan, named by the plan's folder under `docs/` |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator resume`
+
+Let a paused item go on
+
+Release one paused item, in any node. The approval it had still stands, and a
+landing a person already gave the word for goes on.
+
+Usage: `fugaro orchestrator resume <item>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | act on items of the standing backlog |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for resume |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
+| `--plan` | string | "" | no | act on items of one imported plan, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -7341,6 +7435,38 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for status |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is your own |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator submit`
+
+Hand a task to the orchestrator
+
+File a brief in the project's backlog and approve it in your name, so a running
+orchestrator starts it. It waits for nothing: the item's id is what the other
+commands take.
+
+The brief's first line is `# Task: <title>`. One brief for one repository is one
+item while the backlog still remembers it: submitting it again, from any machine,
+starts nothing and prints where the first one stands. A full backlog can forget a
+finished item after a day, and the same brief then runs again. Change the brief to
+run a finished task again.
+
+Usage: `fugaro orchestrator submit <brief-file>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for submit |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--repo` | string | "" | no | the repository the task is for, as owner/name (default: this checkout's origin) |
 
 Subcommands:
 

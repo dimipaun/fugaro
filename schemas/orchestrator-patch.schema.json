@@ -80,6 +80,15 @@
         },
         {
           "type": "object",
+          "required": ["op", "land"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "work_item_land", "description": "A person's word to land the item's pull request, which `fugaro orchestrator land` writes. Refused from every other class, a session included, so `fugaro orchestrator patch` cannot carry it." },
+            "land": { "$ref": "#/$defs/land_op" }
+          }
+        },
+        {
+          "type": "object",
           "required": ["op", "decision"],
           "additionalProperties": false,
           "properties": {
@@ -387,6 +396,15 @@
       "properties": {
         "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "The new piece." },
         "from": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "The item it is a piece of." }
+      }
+    },
+    "land_op": {
+      "type": "object",
+      "required": ["id", "head_sha"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "The item in review whose pull request lands." },
+        "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$", "description": "The only head the word is good for. Needs schema version 10." }
       }
     },
     "cancel_op": {
