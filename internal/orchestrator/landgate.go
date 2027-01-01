@@ -231,6 +231,7 @@ func landIsTheRuns(f LandFacts, item WorkItem) (LandVerdict, string) {
 		return LandNeedsPerson, "The orchestrator did not start the run behind this pull request: merge it by hand."
 	}
 	it := f.State.Intents[i]
+	it.Base = openedOn(f.State, it)
 	if why := notTheItems(f, item, it); why != "" {
 		return LandNeedsPerson, why
 	}

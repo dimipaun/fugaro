@@ -62,11 +62,20 @@ type signedWorld struct {
 	// answer is what the reviewing model says, and prompt what it was asked.
 	answer map[string]any
 	prompt string
+	// base is the branch the runs' pull requests go to.
+	base string
 	// ahead is how far the database's clock runs before this machine's.
 	ahead time.Duration
 }
 
 func newSignedWorld(t *testing.T) *signedWorld {
+	t.Helper()
+	return newSignedWorldOn(t, nil)
+}
+
+// newSignedWorldOn is newSignedWorld with the daemon's own opener, token sources
+// and readers on gh, where it is given, in place of the fake provider.
+func newSignedWorldOn(t *testing.T, gh *strictGitHub) *signedWorld {
 	t.Helper()
 	df := newDaemonFixture(t)
 	testutil.IsolateGit(t)
@@ -88,7 +97,7 @@ func newSignedWorld(t *testing.T) *signedWorld {
 	credsvc.IdentitySignerFor = func(_ context.Context, email string) (token.Signer, error) {
 		return token.NewIAMSigner(email, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "fixture"}), token.WithIAMEndpoint(df.iam.URL))
 	}
-	w := &signedWorld{df: df, answer: map[string]any{
+	w := &signedWorld{df: df, base: "main", answer: map[string]any{
 		"verdict": "ship", "overview": "It does what the task asks.", "strengths": []string{}, "issues": []any{},
 		"security": "No concern.", "performance": "No concern.", "test_coverage": "Covered."}}
 	w.d, w.out = df.daemon(t, "")
@@ -96,6 +105,9 @@ func newSignedWorld(t *testing.T) *signedWorld {
 	key := sha256.Sum256([]byte(t.Name()))
 	w.joinWorld = newJoinWorldOn(t, df.cloudFixture, func(*testing.T, *cloudFixture) *cloudEnv { return w.d.env }, func(cfg *credsvc.Config) {
 		doc := config.ReviewSigningKeySecret(config.DefaultClaudeAccount) + ": " + hex.EncodeToString(key[:]) + "\n"
+		if gh != nil {
+			doc += gh.serves(cfg)
+		}
 		cfg.Bundles = &credsvc.BundleLoader{Source: e2eBundle{[]byte(config.AnthropicSecret + ": fixture\n" + doc)}}
 	})
 	accessRunAs(t, "user:"+joinLauncher)
@@ -115,6 +127,9 @@ func newSignedWorld(t *testing.T) *signedWorld {
 	w.remote = testutil.NewRemote(t, map[string]string{"fugaro.yaml": string(file), "build.sh": "echo build\n", "test.sh": "echo test\n"})
 	urlRewrite(t, map[string]string{"https://github.com/acme/app.git": w.remote})
 	w.prov = &fake.Provider{Repo: "acme/app", SelfID: "42", Remote: w.remote}
+	if gh != nil {
+		gh.attach(w)
+	}
 
 	item := signedItem("wi-1", "Retry the fetch", "Retry the fetch, and keep the auth check.", w.now)
 	df.putState(t, orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
@@ -122,8 +137,17 @@ func newSignedWorld(t *testing.T) *signedWorld {
 	if state, err := w.d.lease.Acquire(context.Background()); err != nil || !state.Held {
 		t.Fatalf("taking the lease: %+v, %v", state, err)
 	}
+	if gh != nil {
+		// The backlog, where what a judge leaves to do is filed.
+		if err := w.d.refreshNodes(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if w.d.tick, err = w.d.newTick(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	if gh != nil {
+		return w
 	}
 	// The host is the one thing the daemon's own seams do not reach here.
 	w.host = newOrchestratorTriage(w.d)
@@ -195,6 +219,7 @@ func (w *signedWorld) works(run string, edit func(*runstore.Record)) {
 		t.Fatalf("%v\n%s\n%s", err, w.out, w.audit.buf.String())
 	}
 	rec, from := prRecord(run, "", signedPR, 1), "main"
+	rec.BaseBranch = w.base
 	if ts.Branch != "" {
 		from = w.prov.State.PRs[0].Spec.Branch
 		rec.Branch, rec.FollowUp = ts.Branch, &runstore.FollowUp{PR: signedPR, PreviousRun: ts.PreviousRun, StartSHA: w.head}
@@ -211,11 +236,11 @@ func (w *signedWorld) works(run string, edit func(*runstore.Record)) {
 	if ts.Branch == "" {
 		rec.Branch = cmp.Or(ts.RunBranch, rec.Branch)
 		to = rec.Branch
-		w.prov.State.PRs = []fake.PRState{{PR: gitprov.PR{Number: signedPR, URL: rec.PR.URL}, Spec: gitprov.PRSpec{Branch: to, Base: "main"}}}
+		w.prov.State.PRs = []fake.PRState{{PR: gitprov.PR{Number: signedPR, URL: rec.PR.URL}, Spec: gitprov.PRSpec{Branch: to, Base: w.base}}}
 	}
 	testutil.Git(t, seed, "push", "--quiet", "origin", "HEAD:refs/heads/"+to)
 	w.head = rec.PushedHead
-	w.prov.State.LandReads = map[string]gitprov.LandRead{w.head: {BaseSHA: testutil.Git(t, seed, "rev-parse", "origin/main"),
+	w.prov.State.LandReads = map[string]gitprov.LandRead{w.head: {BaseSHA: testutil.Git(t, seed, "rev-parse", "origin/"+w.base),
 		Checks: gitprov.LandChecksPass, Conflict: gitprov.LandConflictNone, Reviews: gitprov.LandReviewsNoneMissing, PathsComplete: true, Paths: []string{"fetch.sh"}}}
 	if edit != nil {
 		edit(rec)

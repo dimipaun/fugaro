@@ -404,8 +404,7 @@ func (c *cycle) ownPR(ctx context.Context, s State, w WorkItem, run string, numb
 		f.Authors = []string{f.Read.PR.AuthorID}
 	}
 	it := landRun(s, w.ID)
-	// A person may merge it into another base, and the intent's own misses one that
-	// only the repository's fugaro.yaml names. Landing still holds it to the base.
+	// A person may merge it into another base. Landing still holds it to the base.
 	it.Base = pr.Base
 	if why := notTheItems(f, w, it); why != "" {
 		return &otherPR{number, why}

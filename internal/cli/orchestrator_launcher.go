@@ -1326,6 +1326,13 @@ func (l *orchestratorLauncher) gateAndStore(ctx context.Context, o *runOptions, 
 	if _, err := embedProjectLayer(ctx, l.env, ts, l.stderr); err != nil {
 		return nil, err
 	}
+	// The daemon has no checkout, so a base that only the repository's own
+	// fugaro.yaml names is read at its host, before the run that could change it.
+	if ts.PR == 0 && len(ts.ReviewPRs) == 0 {
+		if cfg := forgeRefConfig(ctx, l.env, ts); cfg != nil && cfg.Git.BaseBranch != orchestrator.TaskBase(ts) {
+			ts.BaseBranch = cfg.Git.BaseBranch
+		}
+	}
 	if ts.Mode == recipe.ModeReview {
 		// A review counts in its pull request's chain.
 		if err := chainInherit(ctx, l.env, o, slug, ts, false, l.stderr); err != nil {

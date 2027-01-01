@@ -84,13 +84,15 @@ func (l *orchestratorLauncher) storeReview(ctx context.Context, spec orchestrato
 	}
 	// With no title of its own it is named for its pull request.
 	o := &runOptions{repo: spec.Repo, pr: []int{spec.PR}, runID: runID, planTask: spec.PlanTask}
-	if o.reviewOf, err = l.recordedReviewSpec(ctx, spec, slug); err != nil {
+	if o.reviewOf, o.ref, err = l.recordedReviewSpec(ctx, spec, slug); err != nil {
 		return none, reviewPlanErr(err)
 	}
 	ts, err := l.reviewTask(ctx, o, slug)
 	if err != nil {
 		return none, err
 	}
+	// For a file that names no base: the run holds its ref to the resolved one.
+	ts.BaseBranch = specBaseBranch(ts.Ref)
 	ts.ContextRepos = spec.Context
 	s, err := l.gateAndStore(ctx, o, slug, ts)
 	if err != nil {
@@ -160,11 +162,12 @@ func (l *orchestratorLauncher) recordedTask(ctx context.Context, slug string, it
 
 // recordedReviewSpec is what the landing step's review judges against: the tasks
 // of the pull request's runs as the daemon wrote them. Which runs those are is
-// read from the daemon's state and from those tasks, never from a run's record.
-func (l *orchestratorLauncher) recordedReviewSpec(ctx context.Context, spec orchestrator.Spec, slug string) (*task.ReviewSpec, error) {
+// read from the daemon's state and from those tasks, never from a run's record. The
+// branch is the base that the daemon recorded for the run that opened it.
+func (l *orchestratorLauncher) recordedReviewSpec(ctx context.Context, spec orchestrator.Spec, slug string) (*task.ReviewSpec, string, error) {
 	runs, err := l.recordedRuns(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	read := func(id string) (*task.Spec, error) {
 		it, ok := runs[id]
@@ -178,17 +181,17 @@ func (l *orchestratorLauncher) recordedReviewSpec(ctx context.Context, spec orch
 	}
 	last, err := read(spec.Reviews)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	root, rootID := last, spec.Reviews
 	if runs[spec.Reviews].PR != 0 {
 		rootID, _ = task.BranchRunID(last.Branch)
 		if root, err = read(rootID); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		// The branch came from a run's record when the follow-up was launched.
 		if !runs[rootID].sameItem(runs[spec.Reviews]) {
-			return nil, userErr("run %s is another item's: review the pull request by hand", task.ShortRun(rootID))
+			return nil, "", userErr("run %s is another item's: review the pull request by hand", task.ShortRun(rootID))
 		}
 	}
 	for id, it := range runs {
@@ -198,7 +201,7 @@ func (l *orchestratorLauncher) recordedReviewSpec(ctx context.Context, spec orch
 			continue
 		}
 		if _, err := read(id); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	}
 	rs := runReviewSpec(rootID, root)
@@ -206,7 +209,7 @@ func (l *orchestratorLauncher) recordedReviewSpec(ctx context.Context, spec orch
 	if said := clipReviewSpecText(redact.Text(last.PersonText(), nil)); rs.Source == task.ReviewSpecRun && said != rs.Text {
 		rs.Followup = said
 	}
-	return rs, nil
+	return rs, runs[rootID].Base, nil
 }
 
 // reviewPlanErr sorts an error met while a run is planned: what the setup or the

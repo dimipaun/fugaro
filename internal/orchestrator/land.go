@@ -152,7 +152,22 @@ func landRun(s State, itemID string) Intent {
 			run = it
 		}
 	}
+	run.Base = openedOn(s, run)
 	return run
+}
+
+// openedOn is the base of the pull request that it works on. A follow-up's own
+// is from the record of the run before it, which that run can rewrite, so the
+// run that opened the pull request says.
+func openedOn(s State, it Intent) string {
+	base, newest := it.Base, 0
+	for _, o := range s.Intents {
+		if it.PR > 0 && o.PR == 0 && o.Base != "" && !o.Judges() && o.Kind != IntentLand && IntentItem(o.ID) == IntentItem(it.ID) &&
+			IntentAttempt(o.ID) < IntentAttempt(it.ID) && IntentAttempt(o.ID) > newest {
+			base, newest = o.Base, IntentAttempt(o.ID)
+		}
+	}
+	return base
 }
 
 // landingOf is where the item's landing stands, zero for none. One from before
