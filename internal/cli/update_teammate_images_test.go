@@ -62,6 +62,29 @@ func TestUpdateKeepsATeammatesImagePublishedMidRun(t *testing.T) {
 	}
 }
 
+// A lost race over a node whose version this run was to raise stays an error:
+// this release cannot read the node that is left.
+func TestUpdateThatLostTheVersionRaiseFails(t *testing.T) {
+	w := newImageWorld(t, mineCatalog+mineImages, func(node map[string]any) { node["version"] = newestRefusedVersion(t) })
+	w.shareDocument(t)
+	w.record(t, nodeEtagOf(t, w.convergeRig))
+	old := projectPublishRace
+	t.Cleanup(func() { projectPublishRace = old })
+	raced := false
+	projectPublishRace = func(context.Context, *blobx.Bucket) {
+		if !raced {
+			raced = true
+			node := maps.Clone(w.db.Value(projectpolicy.PathShared()).(map[string]any))
+			node["repo_images"] = policyMapBlockOn(t, projectpolicy.RepoImages{"github/acme/other": "mine"})
+			w.db.Set(projectpolicy.PathShared(), node)
+		}
+	}
+	out, errOut, err := executeStdin(t, "", "update")
+	if !raced || err == nil || !strings.Contains(err.Error(), "the published policy is still version") {
+		t.Errorf("raced %v, update: %v\n%s%s", raced, err, out, errOut)
+	}
+}
+
 // What the images stage's own publish merges reaches the config the later
 // stages write from, which would else put the old values back (#7813).
 func TestImagesStageKeepsTheRunOnOneConfig(t *testing.T) {
