@@ -130,7 +130,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 
 | Spec | State |
 | --- | --- |
-| followup-trust | 0/11 merged; planned 2026-12-30, picking an account added 2027-01-01, no task approved; D5530–D5534 answered; owner-run Check 1850 before T3, 1851 and 1852 after its release; docs/followup-trust |
+| followup-trust | 7/11 merged on `integration/followup-trust` (C1, T1, T2, T4, T5, T6, T8), not on `main`; planned 2026-12-30, picking an account added 2027-01-01, all tasks approved 2027-01-01; D5530–D5534 answered; owner-run Check 1850 before T3, 1851 and 1852 after its release; docs/followup-trust |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
