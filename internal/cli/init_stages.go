@@ -3224,6 +3224,18 @@ func (e *initEngine) completeBudget(ctx context.Context) {
 		return
 	}
 	e.lc.Budget = next.Budget
+	// The write builds on the file's own bytes where an earlier step moved it.
+	filled, before := *next.Budget, r.mutate
+	r.mutate = func(n *localcfg.Config) {
+		if before != nil {
+			before(n)
+		}
+		if n.Budget != nil && n.Budget.RTDBURL == filled.RTDBURL {
+			b := *n.Budget
+			b.FirebaseProject, b.FirebaseAPIKey, b.TokenSigner = filled.FirebaseProject, filled.FirebaseAPIKey, filled.TokenSigner
+			n.Budget = &b
+		}
+	}
 	// What the spec has of the database was composed before it was known.
 	if spec, err := installOptions(r.o, e.lc); err == nil {
 		e.spec.CatalogCheck, e.spec.Reports, e.spec.ProfileJobs = spec.CatalogCheck, spec.Reports, spec.ProfileJobs

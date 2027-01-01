@@ -825,6 +825,42 @@ func TestUpdateCompletesAnOlderConfigForTheMobileService(t *testing.T) {
 	}
 }
 
+// A config that moves under the update keeps both the other edit and the fill.
+func TestUpdateCompletesAConfigThatMoves(t *testing.T) {
+	r := mobileRig(t)
+	holdSigner(t, r)
+	signInDocument(t, r, nil)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget.FirebaseAPIKey = "" })
+	moved := false
+	serve := r.gcs.Config.Handler
+	r.gcs.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasPrefix(req.URL.Query().Get("prefix"), infra.StatePrefixFirebase) {
+			moved = true
+			data, err := os.ReadFile(r.cfg)
+			if err == nil {
+				err = os.WriteFile(r.cfg, append(data, "\n# moved\n"...), 0o600)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		}
+		serve.ServeHTTP(w, req)
+	})
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if !moved {
+		t.Fatal("the config never moved")
+	}
+	if got := localConfigOf(t, r).Budget.FirebaseAPIKey; got != fpAPIKey {
+		t.Errorf("the config holds the key %q", got)
+	}
+	if deploymentNode(r)["api_key"] != fpAPIKey {
+		t.Errorf("the service was left out:\n%s%s", out, errOut)
+	}
+}
+
 // Another database's Firebase root completes nothing: the key would sign phones in there.
 func TestUpdateTakesNoKeyOfAnotherDatabase(t *testing.T) {
 	r := mobileRig(t)
