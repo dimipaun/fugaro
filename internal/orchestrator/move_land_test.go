@@ -169,7 +169,6 @@ func TestMoveLandPassesTheGatesForItsOwnItemOnly(t *testing.T) {
 		"a move for another head":     func(f *orchestrator.LandFacts) { f.State.WorkItems[0].LastMove.HeadSHA = gateOther },
 		"a ready run, made a draft":   func(f *orchestrator.LandFacts) { f.Outcome = runstore.OutcomeReady },
 		"a run later than the answer": later(orchestrator.IntentFollowUp, orchestrator.OutcomeFailed),
-		"a draft on a host with none": func(f *orchestrator.LandFacts) { f.DraftsByHand = true },
 		"made a draft again":          later(orchestrator.IntentLand, orchestrator.OutcomeCancelled),
 	} {
 		f := judgedFacts()
@@ -180,7 +179,7 @@ func TestMoveLandPassesTheGatesForItsOwnItemOnly(t *testing.T) {
 	f.HeadReviewed = false
 	wantGate(t, "no review read it", f, person, "No review read this commit")
 	f = judgedFacts()
-	f.DraftsByHand, f.Read.PR.Draft = true, false
+	f.Read.PR.Draft = false
 	wantGate(t, "marked ready by a person", f, land, "passed")
 }
 

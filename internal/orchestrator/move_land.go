@@ -144,7 +144,7 @@ func landJudgedGates(f LandFacts, item WorkItem) (LandVerdict, string) {
 		return LandNeedsPerson, "No review read this commit: review it and merge it by hand."
 	case !f.NoOpenMajor:
 		return LandNeedsPerson, "A serious finding is open, or the findings could not be read: settle it, then merge it by hand."
-	case f.Read.PR.Draft && (f.DraftsByHand || draftAgain(f.State, item)):
+	case f.Read.PR.Draft && draftAgain(f.State, item):
 		return LandNeedsPerson, "It is a draft: mark it ready and it lands by itself, or merge it by hand."
 	}
 	return "", ""

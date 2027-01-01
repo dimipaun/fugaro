@@ -83,8 +83,6 @@ type LandFacts struct {
 	// one that was picked does not count.
 	Judged   *LandJudged
 	JudgeErr error
-	// DraftsByHand is a host where Fugaro may not mark a draft ready.
-	DraftsByHand bool
 }
 
 // LandReview is a separate review whose signature was verified for the run, the

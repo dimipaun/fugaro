@@ -1180,6 +1180,7 @@ func TestWorkspaceModeRefusesEveryOtherRoute(t *testing.T) {
 		{PersonActionsTokenPath, false},
 		{MergeMintPath, false},
 		{BitbucketMergePath, false},
+		{BitbucketDraftPath, false},
 		{LabelPath, false},
 		{IssuePath, false},
 		{SlipPath, false},

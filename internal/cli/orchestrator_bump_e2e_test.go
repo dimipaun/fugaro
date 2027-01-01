@@ -74,6 +74,9 @@ func TestOrchestratorBumpEndToEnd(t *testing.T) {
 	d, out := f.daemon(t)
 	d.env.lc.Repos["acme/lib"] = localcfg.Repo{Provider: "github", GitHubAppID: labelAppID}
 	f.open(t, d)
+	d.launcher.pullRequest = func(context.Context, string, int) (gitprov.PRInfo, error) {
+		return gitprov.PRInfo{State: gitprov.PROpen, SourceBranch: "fugaro/" + rootID}, nil
+	}
 	// The clock moves past the lease, which the daemon's beat would renew.
 	step := func() {
 		if _, err := d.lease.Acquire(ctx); err != nil {

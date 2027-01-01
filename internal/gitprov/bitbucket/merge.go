@@ -35,6 +35,7 @@ const (
 	MergeRateLimited  = "rate-limited"  // Bitbucket's own limit, which passes; the service's word for its own
 	MergeNotPermitted = "not-permitted" // the token may not merge
 	MergeUnrecorded   = "unaudited"     // MergeWant.Record failed
+	MergeDraftRefused = "draft-refused" // Bitbucket answered a draft change with a refusal
 )
 
 func (e *MergeRefusal) Error() string {
@@ -50,8 +51,8 @@ func (e *MergeRefusal) Unwrap() error { return e.Err }
 type MergeWant struct {
 	Number             int
 	Head, Base, Branch string
-	// Record runs once every check has passed, right before the merge; its
-	// error merges nothing.
+	// Record runs once every check has passed, right before the write; its
+	// error writes nothing.
 	Record func() error
 }
 
@@ -63,14 +64,104 @@ func (p *Provider) MergeRechecked(ctx context.Context, w MergeWant) (gitprov.Mer
 	refuse := func(reason string, err error) (gitprov.MergeOutcome, error) {
 		return "", &MergeRefusal{Reason: reason, Err: err}
 	}
-	if w.Number <= 0 || w.Base == "" || w.Branch == "" || len(w.Head) != 40 || strings.Trim(w.Head, "0123456789abcdef") != "" || w.Record == nil {
+	if !w.full() {
 		return refuse(MergeBadCall, nil)
 	}
-	self, _, err := p.selfUser(ctx)
+	queued, err := p.mergeQueue(ctx, w.Base)
 	if err != nil {
 		return refuse(MergeUnread, err)
 	}
-	queued, err := p.mergeQueue(ctx, w.Base)
+	merged := false
+	if _, err := p.recheck(ctx, w, func(info gitprov.PRInfo) string {
+		switch {
+		case info.State == gitprov.PRMerged:
+			merged = true
+			return MergeNotOpen
+		case info.State == gitprov.PROpen && info.Draft:
+			return MergeDraft
+		case info.State == gitprov.PROpen && queued:
+			return MergeQueued
+		}
+		return ""
+	}); merged {
+		return gitprov.MergeAlready, nil
+	} else if err != nil {
+		return "", err
+	}
+	if err := w.Record(); err != nil {
+		return refuse(MergeUnrecorded, err)
+	}
+	var answer struct {
+		ID    int    `json:"id"`
+		State string `json:"state"`
+	}
+	status, err := p.api.DoStatus(ctx, http.MethodPost, p.prPath(fmt.Sprintf("/%d/merge", w.Number)), nil, &answer)
+	var se *httpjson.StatusError
+	switch {
+	case status == http.StatusAccepted:
+		return gitprov.MergeStarted, nil
+	case err == nil && answer.ID == w.Number && answer.State == "MERGED":
+		return gitprov.MergeDone, nil
+	case !errors.As(err, &se) || se.Status < 400 || se.Status > 499 || se.Status == http.StatusRequestTimeout:
+		return gitprov.MergeUnknown, nil
+	}
+	return refuse(writeRefusal(se, MergeHostRefused), err)
+}
+
+// DraftRechecked marks one pull request ready, or makes it a draft again, if it
+// is still what w says. Like the merge it reads the head just before, and a push
+// landing in between is not caught. It writes nothing, and records nothing, when
+// the pull request is that already. An error is always a *MergeRefusal.
+func (p *Provider) DraftRechecked(ctx context.Context, w MergeWant, draft bool) error {
+	refuse := func(reason string, err error) error { return &MergeRefusal{Reason: reason, Err: err} }
+	if !w.full() {
+		return refuse(MergeBadCall, nil)
+	}
+	d, err := p.recheck(ctx, w, func(gitprov.PRInfo) string { return "" })
+	if err != nil {
+		return err
+	}
+	if d.isDraft() == draft {
+		return nil
+	}
+	if err := w.Record(); err != nil {
+		return refuse(MergeUnrecorded, err)
+	}
+	_, err = p.update(ctx, d.pullRequest, draft)
+	var se *httpjson.StatusError
+	switch {
+	case err == nil:
+		return nil
+	case !errors.As(err, &se) || se.Status < 400 || se.Status > 499 || se.Status == http.StatusRequestTimeout:
+		// It may be done: the caller reads the pull request again.
+		return refuse(MergeUnread, err)
+	}
+	return refuse(writeRefusal(se, MergeDraftRefused), err)
+}
+
+func (w MergeWant) full() bool {
+	return w.Number > 0 && w.Base != "" && w.Branch != "" && len(w.Head) == 40 && strings.Trim(w.Head, "0123456789abcdef") == "" && w.Record != nil
+}
+
+// writeRefusal is the word for a 4xx answer to a write; other is any but a
+// permission or a limit.
+func writeRefusal(se *httpjson.StatusError, other string) string {
+	switch se.Status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return MergeNotPermitted
+	case http.StatusTooManyRequests:
+		return MergeRateLimited
+	}
+	return other
+}
+
+// recheck reads the pull request and the tip of its branch, and refuses one that
+// is not what w says or that also names a reason against.
+func (p *Provider) recheck(ctx context.Context, w MergeWant, also func(gitprov.PRInfo) string) (pullDetail, error) {
+	refuse := func(reason string, err error) (pullDetail, error) {
+		return pullDetail{}, &MergeRefusal{Reason: reason, Err: err}
+	}
+	self, _, err := p.selfUser(ctx)
 	if err != nil {
 		return refuse(MergeUnread, err)
 	}
@@ -78,13 +169,10 @@ func (p *Provider) MergeRechecked(ctx context.Context, w MergeWant) (gitprov.Mer
 	if err != nil {
 		return refuse(MergeUnread, err)
 	}
+	why := also(info)
 	switch {
-	case info.State == gitprov.PRMerged:
-		return gitprov.MergeAlready, nil
 	case info.State != gitprov.PROpen:
 		return refuse(MergeNotOpen, nil)
-	case info.Draft:
-		return refuse(MergeDraft, nil)
 	case !strings.EqualFold(info.SourceRepo, p.o.Workspace+"/"+p.o.Slug):
 		return refuse(MergeFork, nil)
 	case info.SourceBranch != w.Branch:
@@ -95,8 +183,8 @@ func (p *Provider) MergeRechecked(ctx context.Context, w MergeWant) (gitprov.Mer
 		return refuse(MergeOtherAuthor, nil)
 	case !gitprov.SameCommit(info.HeadSHA, w.Head):
 		return refuse(MergeHeadMoved, nil)
-	case queued:
-		return refuse(MergeQueued, nil)
+	case why != "":
+		return refuse(why, nil)
 	}
 	// The pull request names its head by 12 digits, which two commits can share.
 	tip, err := p.branchHash(ctx, w.Branch)
@@ -106,28 +194,7 @@ func (p *Provider) MergeRechecked(ctx context.Context, w MergeWant) (gitprov.Mer
 	if tip != w.Head {
 		return refuse(MergeHeadMoved, nil)
 	}
-	if err := w.Record(); err != nil {
-		return refuse(MergeUnrecorded, err)
-	}
-	var merged struct {
-		ID    int    `json:"id"`
-		State string `json:"state"`
-	}
-	status, err := p.api.DoStatus(ctx, http.MethodPost, p.prPath(fmt.Sprintf("/%d/merge", w.Number)), nil, &merged)
-	var se *httpjson.StatusError
-	switch {
-	case status == http.StatusAccepted:
-		return gitprov.MergeStarted, nil
-	case err == nil && merged.ID == w.Number && merged.State == "MERGED":
-		return gitprov.MergeDone, nil
-	case !errors.As(err, &se) || se.Status < 400 || se.Status > 499 || se.Status == http.StatusRequestTimeout:
-		return gitprov.MergeUnknown, nil
-	case se.Status == http.StatusUnauthorized || se.Status == http.StatusForbidden:
-		return refuse(MergeNotPermitted, err)
-	case se.Status == http.StatusTooManyRequests:
-		return refuse(MergeRateLimited, err)
-	}
-	return refuse(MergeHostRefused, err)
+	return d, nil
 }
 
 // mergeQueue reports whether base has a merge queue in use. A queue merges the

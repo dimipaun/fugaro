@@ -1,7 +1,8 @@
 package creds
 
 // The Bitbucket merge client: the orchestrator daemon asks the credentials
-// service to merge one pull request, and no token comes back.
+// service to merge one pull request, or to change whether it is a draft, and no
+// token comes back.
 
 import (
 	"bytes"
@@ -21,6 +22,15 @@ import (
 // BitbucketMergePath is the route's path (credsvc.BitbucketMergePath).
 const BitbucketMergePath = "/v1/bitbucket/merge"
 
+// BitbucketDraftPath is the path of the route that changes a draft.
+const BitbucketDraftPath = "/v1/bitbucket/draft"
+
+// The states BitbucketDraftRequest asks for, and its answer's outcome.
+const (
+	BitbucketStateReady = "ready"
+	BitbucketStateDraft = "draft"
+)
+
 // bitbucketMergeTimeout outlasts Bitbucket's own wait for a merge, after which
 // it answers that the merge goes on.
 const bitbucketMergeTimeout = 3 * time.Minute
@@ -32,6 +42,8 @@ var (
 	// being made: read the pull request before anything else, and ask again only
 	// where it is still open.
 	ErrBitbucketMergeUnknown = errors.New("creds: whether the merge happened is unknown")
+	// ErrBitbucketDraft is a draft that was not changed, as far as is known.
+	ErrBitbucketDraft = errors.New("creds: the draft could not be changed")
 )
 
 // BitbucketMergeRequest is one call's body: one pull request, and what it must
@@ -44,14 +56,20 @@ type BitbucketMergeRequest struct {
 	Branch     string `json:"branch"`
 }
 
-// BitbucketMergeAnswer is the route's answer to a call it did not refuse.
+// BitbucketDraftRequest is the draft route's body. State is one of the two words.
+type BitbucketDraftRequest struct {
+	BitbucketMergeRequest
+	State string `json:"state"`
+}
+
+// BitbucketMergeAnswer is either route's answer to a call it did not refuse.
 type BitbucketMergeAnswer struct {
 	Repository string               `json:"repository"`
 	Number     int                  `json:"number"`
 	Outcome    gitprov.MergeOutcome `json:"outcome"`
 }
 
-// ServiceBitbucketMerge is the route reached at the installation's credentials
+// ServiceBitbucketMerge is the two routes reached at the installation's credentials
 // service. Every field but HTTP is required.
 type ServiceBitbucketMerge struct {
 	URL  string
@@ -61,31 +79,61 @@ type ServiceBitbucketMerge struct {
 }
 
 // Merge asks once for the merge and answers MergeDone or MergeAlready; anything
-// else is one of this file's two errors.
+// else is ErrBitbucketMerge or ErrBitbucketMergeUnknown.
 func (s *ServiceBitbucketMerge) Merge(ctx context.Context, call BitbucketMergeRequest) (gitprov.MergeOutcome, error) {
+	outcome, err := s.ask(ctx, BitbucketMergePath, call, call, ErrBitbucketMerge, ErrBitbucketMergeUnknown)
+	if err != nil {
+		return "", err
+	}
+	switch outcome {
+	case gitprov.MergeDone, gitprov.MergeAlready:
+		return outcome, nil
+	case gitprov.MergeStarted:
+		return "", fmt.Errorf("%w: Bitbucket is still merging it", ErrBitbucketMergeUnknown)
+	}
+	return "", fmt.Errorf("%w: Bitbucket's answer was lost", ErrBitbucketMergeUnknown)
+}
+
+// SetDraft makes the pull request ready or a draft. After any error, read it
+// again: the same call may be repeated.
+func (s *ServiceBitbucketMerge) SetDraft(ctx context.Context, call BitbucketMergeRequest, draft bool) error {
+	req := BitbucketDraftRequest{BitbucketMergeRequest: call, State: BitbucketStateReady}
+	if draft {
+		req.State = BitbucketStateDraft
+	}
+	outcome, err := s.ask(ctx, BitbucketDraftPath, call, req, ErrBitbucketDraft, ErrBitbucketDraft)
+	if err == nil && string(outcome) != req.State {
+		err = fmt.Errorf("%w: the service's answer is not this call's", ErrBitbucketDraft)
+	}
+	return err
+}
+
+// ask sends body, the whole request of call, to path. no is the error of a write
+// that was not made, unknown of one that may have been.
+func (s *ServiceBitbucketMerge) ask(ctx context.Context, path string, call BitbucketMergeRequest, request any, no, unknown error) (gitprov.MergeOutcome, error) {
 	switch {
 	case s.URL == "" || s.IDToken == nil:
-		return "", fmt.Errorf("%w: this daemon has no credentials service to ask", ErrBitbucketMerge)
+		return "", fmt.Errorf("%w: this daemon has no credentials service to ask", no)
 	case !repoShape(call.Repository) || call.Number < 1 || !headShape.MatchString(call.HeadSHA) || call.Base == "" || call.Branch == "":
-		return "", fmt.Errorf("%w: the call needs a repository, a pull request, its full head, its base and its branch", ErrBitbucketMerge)
+		return "", fmt.Errorf("%w: the call needs a repository, a pull request, its full head, its base and its branch", no)
 	}
-	if err := checkServiceURL(s.URL, ErrBitbucketMerge); err != nil {
+	if err := checkServiceURL(s.URL, no); err != nil {
 		return "", err
 	}
 	id, err := s.IDToken(ctx)
 	if err != nil {
-		return "", fmt.Errorf("%w: the daemon's identity token could not be minted: %v", ErrBitbucketMerge, err)
+		return "", fmt.Errorf("%w: the daemon's identity token could not be minted: %v", no, err)
 	}
 	if !printableValue(id) {
-		return "", fmt.Errorf("%w: the daemon's identity token is not one header value", ErrBitbucketMerge)
+		return "", fmt.Errorf("%w: the daemon's identity token is not one header value", no)
 	}
-	body, err := json.Marshal(call)
+	body, err := json.Marshal(request)
 	if err != nil {
-		return "", fmt.Errorf("%w: the request could not be built", ErrBitbucketMerge)
+		return "", fmt.Errorf("%w: the request could not be built", no)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(s.URL, "/")+BitbucketMergePath, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(s.URL, "/")+path, bytes.NewReader(body))
 	if err != nil {
-		return "", fmt.Errorf("%w: the request could not be built", ErrBitbucketMerge)
+		return "", fmt.Errorf("%w: the request could not be built", no)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+id)
@@ -95,30 +143,24 @@ func (s *ServiceBitbucketMerge) Merge(ctx context.Context, call BitbucketMergeRe
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("%w: the call to the credentials service failed", ErrBitbucketMergeUnknown)
+		return "", fmt.Errorf("%w: the call to the credentials service failed", unknown)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxMergeAnswerBytes))
 	if err != nil {
-		return "", fmt.Errorf("%w: the service's answer could not be read", ErrBitbucketMergeUnknown)
+		return "", fmt.Errorf("%w: the service's answer could not be read", unknown)
 	}
 	if resp.StatusCode != http.StatusOK {
-		// Only the service's own refusal says nothing was merged: a front end's
-		// 502 or 504 can hide a merge that went through.
+		// Only the service's own refusal says nothing was written: a front end's
+		// 502 or 504 can hide a write that went through.
 		if refusalError(data) == "" {
-			return "", fmt.Errorf("%w: HTTP %d with no refusal of the service's", ErrBitbucketMergeUnknown, resp.StatusCode)
+			return "", fmt.Errorf("%w: HTTP %d with no refusal of the service's", unknown, resp.StatusCode)
 		}
-		return "", fmt.Errorf("%w: the service answered %w%s%s", ErrBitbucketMerge, httpjson.NewServiceAnswer(resp.StatusCode, resp.Header, data), refusalCode(data), labelReason(data))
+		return "", fmt.Errorf("%w: the service answered %w%s%s", no, httpjson.NewServiceAnswer(resp.StatusCode, resp.Header, data), refusalCode(data), labelReason(data))
 	}
 	var ans BitbucketMergeAnswer
 	if json.Unmarshal(data, &ans) != nil || ans.Repository != call.Repository || ans.Number != call.Number {
-		return "", fmt.Errorf("%w: the service's answer is not this merge's", ErrBitbucketMergeUnknown)
+		return "", fmt.Errorf("%w: the service's answer is not this call's", unknown)
 	}
-	switch ans.Outcome {
-	case gitprov.MergeDone, gitprov.MergeAlready:
-		return ans.Outcome, nil
-	case gitprov.MergeStarted:
-		return "", fmt.Errorf("%w: Bitbucket is still merging it", ErrBitbucketMergeUnknown)
-	}
-	return "", fmt.Errorf("%w: Bitbucket's answer was lost", ErrBitbucketMergeUnknown)
+	return ans.Outcome, nil
 }

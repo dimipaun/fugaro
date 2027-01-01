@@ -172,7 +172,6 @@ func newLandWorld(t *testing.T, kind, where string) *landWorld {
 	case "judged draft":
 		w.landHarness, _ = oneJudged(t)
 		withFollowUps(w.landHarness)
-		w.host.set(landRunA, func(f *orchestrator.LandFacts) { f.DraftsByHand = where != "github" })
 		if why := w.pick(landPick()); why != "" {
 			t.Fatal(why)
 		}
@@ -203,15 +202,11 @@ func (w *landWorld) merge(m orchestrator.LandMerge) (gitprov.MergeOutcome, error
 	return gitprov.MergeDone, nil
 }
 
-// passes is what happens beside the daemons between two cycles: a merge ends, a
-// review ends and a person does what a question asked.
+// passes is what happens beside the daemons between two cycles: a merge ends and
+// a review ends.
 func (w *landWorld) passes() {
 	if w.merged > 0 {
 		w.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.PR.State = gitprov.PRMerged })
-	}
-	s := w.state()
-	if item, _ := s.Item("wi-1"); item.Landing != nil && item.Landing.Step == orchestrator.LandStepPerson {
-		w.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.PR.Draft = f.Read.PR.Draft && !f.DraftsByHand })
 	}
 	w.reader.reports = nil
 	for _, run := range w.reviewRuns() {

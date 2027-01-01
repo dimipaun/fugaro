@@ -73,3 +73,40 @@ func TestBitbucketMergeClient(t *testing.T) {
 		}
 	}
 }
+
+func TestBitbucketDraftClient(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	call := BitbucketMergeRequest{Repository: "acme/web", Number: 7, HeadSHA: head, Base: "main", Branch: "fugaro/x"}
+	for name, tc := range map[string]struct {
+		draft  bool
+		status int
+		body   string
+		ok     bool
+	}{
+		"made ready":             {false, 200, `{"repository":"acme/web","number":7,"outcome":"ready"}`, true},
+		"made a draft":           {true, 200, `{"repository":"acme/web","number":7,"outcome":"draft"}`, true},
+		"the other state":        {true, 200, `{"repository":"acme/web","number":7,"outcome":"ready"}`, false},
+		"a refusal":              {true, 400, `{"error":"request_refused","reason":"head-moved"}`, false},
+		"a front end's 504":      {false, 504, "upstream request timeout", false},
+		"a service with no such": {false, 404, `{"error":"not_found"}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sent := ""
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				sent = r.URL.Path + " " + string(b)
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer srv.Close()
+			c := &ServiceBitbucketMerge{URL: srv.URL, IDToken: func(context.Context) (string, error) { return "id-token", nil }}
+			if err := c.SetDraft(t.Context(), call, tc.draft); (err == nil) != tc.ok || (err != nil && !errors.Is(err, ErrBitbucketDraft)) {
+				t.Errorf("err = %v", err)
+			}
+			state := map[bool]string{true: "draft", false: "ready"}[tc.draft]
+			if want := BitbucketDraftPath + ` {"repository":"acme/web","number":7,"head_sha":"` + head + `","base":"main","branch":"fugaro/x","state":"` + state + `"}`; sent != want {
+				t.Errorf("sent %s", sent)
+			}
+		})
+	}
+}
