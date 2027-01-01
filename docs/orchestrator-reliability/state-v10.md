@@ -36,11 +36,14 @@ None is part of what a person approves, so none moves the approval digest.
 | `readying` | as `merge`, for a draft the judge lands: it may have been marked ready |
 | `ready` | that pull request was seen ready, and is merged once every gate passes again |
 | `person` | the gates need a person; the step still reads the pull request, and lands it once they pass |
+| `called-off` | no intent is open; another daemon may have been marking the draft ready |
 | `refused` | the host refused the merge; only a person's answer or a new word to land tries again |
 
 A landing that ends in `readying` or `ready` without a merge names a person, or makes the pull request a draft again first. On Bitbucket the credentials service changes the draft, for the daemon only.
 
-One case stays open: with two daemons running, one that stops right after it marked a draft ready, while the other ended that landing, leaves the pull request ready and tells nobody.
+With two daemons, one may mark a draft ready while the other ends that landing. So a landing called off while `readying` leaves the step `called-off`: at its first cycle after 10 minutes a daemon looks once more, makes the pull request a draft again if it is ready, and clears the step. A person who marks it ready before that look has to do it again.
+
+What the judge left to do is filed whoever merges the pull request, and at whatever commit. A merged item stays in review until it is filed.
 
 One landing at a time goes into a base. The next one goes once the first is settled, or once a person has it: a question asked since it began is open, or it is past the landing deadline under a person's hold. Two daemons that begin at the same moment, for items of different nodes, can still land two: each reads the other nodes only at the start of its cycle.
 

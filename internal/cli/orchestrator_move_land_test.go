@@ -213,6 +213,7 @@ func TestMoveLandFactsReadOpenFindings(t *testing.T) {
 		"one head, its last review unparsed": {reviews: []runstore.ReviewSummary{round("changes", head), round("none", head)}, noMajor: true},
 		"the only review unreadable":         {reviews: []runstore.ReviewSummary{round("none", head)}, noMajor: true},
 		"the review skipped":                 {reviews: []runstore.ReviewSummary{round("skipped", head)}, noMajor: true},
+		"a fix only the coder's model read":  {reviews: []runstore.ReviewSummary{round("changes", before), {Verdict: runstore.VerdictShip, Head: head, Tier: runstore.TierFirst}}, noMajor: true},
 		"no review":                          {noMajor: true},
 		"a fix pushed after the last review": {reviews: []runstore.ReviewSummary{round("ship", before)}, noMajor: true},
 		"a review that names no head":        {reviews: []runstore.ReviewSummary{round("ship", "")}, noMajor: true},
