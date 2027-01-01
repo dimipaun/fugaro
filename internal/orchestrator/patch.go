@@ -595,7 +595,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		// The person approved the spec they read. An edit makes this another
 		// spec, so the approval is off — one digest covers every declarative
 		// field, and this is the only place that has to remember it.
-		w.revoke()
+		s.revoke(&w)
 	}
 
 	if op.Phase != nil {
@@ -606,7 +606,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		if w.Phase.Done() {
 			// A standing approval never outlives the item it approves: a
 			// finished item left with one is one a later tick could relaunch.
-			w.revoke()
+			s.revoke(&w)
 		}
 	}
 	if op.Note != nil {
@@ -642,7 +642,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		// not taken the approval off, and a stop that left it standing is one
 		// nextAttempt would launch the follow-up from. What opens another
 		// attempt is a person's new approval.
-		w.revoke()
+		s.revoke(&w)
 	}
 	if op.Bump != nil {
 		b := *op.Bump
@@ -1052,7 +1052,7 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 	// nextAttempt could still launch under: the same clearing the daemon's own
 	// phase write to a Done phase does (applyUpsert).
 	w.Phase = PhaseCancelled
-	w.revoke()
+	s.revoke(&w)
 	w.Note = reason
 	s.WorkItems[i] = w
 	// The item is stopped for good, so a pause on it has nothing left to hold.

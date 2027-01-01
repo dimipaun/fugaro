@@ -73,11 +73,16 @@ func (w *WorkItem) spendApproval() {
 }
 
 // revoke takes the approval off, and with it the runs it had left, for the item
-// and for every piece on its count.
-func (w *WorkItem) revoke() {
+// and for every piece it was split into: a piece's approval is the parent's.
+func (s *State) revoke(w *WorkItem) {
 	w.Approved = nil
-	if w.RunsLeft != nil {
+	if counted(*w) {
 		w.RunsLeft = new(int)
+	}
+	for i := range s.WorkItems {
+		if p := &s.WorkItems[i]; p.SplitFrom == w.ID {
+			p.Approved, p.RunsLeft = nil, new(int)
+		}
 	}
 }
 
@@ -85,14 +90,16 @@ func (w *WorkItem) revoke() {
 func runsUsed(s State, w WorkItem) int {
 	at, _ := ladderCoveredAt(w)
 	root := w.ID
-	if w.RunsLeft == nil && w.SplitFrom != "" {
-		root = w.SplitFrom
+	if p, ok := s.Item(w.SplitFrom); ok {
+		if from, _ := ladderCoveredAt(p); from.Equal(at) {
+			root = p.ID
+		}
 	}
 	n := 0
 	for _, it := range s.Intents {
 		id := IntentItem(it.ID)
 		p, _ := s.Item(id)
-		if (id == root || p.SplitFrom == root && p.RunsLeft == nil) && it.ApprovalAt.Equal(at) && it.Kind != IntentLand {
+		if (id == root || p.SplitFrom == root) && it.ApprovalAt.Equal(at) && it.Kind != IntentLand {
 			n++
 		}
 	}
