@@ -335,6 +335,7 @@ func (c *cycle) giveUp(ctx context.Context, w WorkItem, it *Intent, outcome Outc
 	if it != nil && it.besides() {
 		// Its end is not the item's: the item keeps its phase and its note.
 		what, run, op.Note = fmt.Sprintf("the %s run of %s ended", it.Kind, w.ID), it.RunID, nil
+		op.Phase = rebaseBack(c.state, w, *it, outcome)
 		if it.Kind == IntentReview && w.Phase == PhaseReview {
 			why := reviewNote(*it, note)
 			op.Note = &why

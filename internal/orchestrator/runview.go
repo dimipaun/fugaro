@@ -276,6 +276,7 @@ func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int,
 		var question *DecisionOp
 		switch {
 		case it.besides():
+			op.Phase = rebaseBack(s, w, it, outcome)
 			if it.Kind == IntentReview && w.Phase == PhaseReview && r.Halt.Reason != "" {
 				note := reviewNote(it, safetext.OneLine(r.Halt.Reason))
 				op.Note = &note

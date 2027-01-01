@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -190,6 +191,12 @@ type DeferredRefusal struct {
 
 func (e *DeferredRefusal) Error() string { return e.Err.Error() }
 func (e *DeferredRefusal) Unwrap() error { return e.Err }
+
+// itemWritten is a move's deferred refusal, settled: the launcher wrote the item,
+// so the caller's state is behind the node and has to be read again.
+type itemWritten struct{ error }
+
+func (e *itemWritten) Unwrap() error { return e.error }
 
 // Run is what a tick's read-only view of the runs knows about one run id.
 type Run struct {
@@ -1101,8 +1108,7 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		}
 		var deferred *DeferredRefusal
 		if move && errors.As(unstored, &deferred) {
-			// It writes the item, so the caller's state is behind the node.
-			return s, fmt.Errorf("%w (%w)", deferred.Settle(ctx), ErrStateMoved)
+			return s, &itemWritten{cmp.Or(deferred.Settle(ctx), deferred.Err)}
 		}
 		if (beside || move) && unstored != nil {
 			return s, unstored
@@ -1383,6 +1389,9 @@ func (d Starter) abandon(ctx context.Context, s State, a Action, now time.Time) 
 	// What goes beside the item's work ends alone: a stopped item also keeps the
 	// note that says why it stopped.
 	beside := slices.ContainsFunc(s.Intents, func(it Intent) bool { return it.ID == a.IntentID && it.besides() })
+	if it, open := openIntentOf(s, a.ItemID); open && it.ID == a.IntentID {
+		op.Phase = rebaseBack(s, w, it, outcome)
+	}
 	if ok && !beside && !w.Phase.Done() && w.Phase != PhaseBlocked && w.Phase != PhaseFailed && a.Reason != abandonBumpReapproved {
 		blocked := PhaseBlocked
 		op.Phase = &blocked
