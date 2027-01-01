@@ -38,7 +38,7 @@ None is part of what a person approves, so none moves the approval digest.
 | `person` | the gates need a person; the step still reads the pull request, and lands it once they pass |
 | `refused` | the host refused the merge; only a person's answer or a new word to land tries again |
 
-A landing that ends in `readying` or `ready` without a merge names a person, or makes the pull request a draft again first. On Bitbucket the daemon may not change a draft, so a person marks it ready and the landing goes on.
+A landing that ends in `readying` or `ready` without a merge names a person, or makes the pull request a draft again first. On Bitbucket the credentials service changes the draft, for the daemon only.
 
 One case stays open: with two daemons running, one that stops right after it marked a draft ready, while the other ended that landing, leaves the pull request ready and tells nobody.
 
