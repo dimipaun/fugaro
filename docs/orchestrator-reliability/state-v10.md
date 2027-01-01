@@ -1,0 +1,49 @@
+# State version 10
+
+What landing and the next-move step store. The plan calls it version 8; the code was already at 9. Types: `internal/orchestrator/state.go`.
+
+## Who raises it
+
+- `fugaro update` writes `10` to `config/policy/orchestrator_state_version` once the same run has applied this release's image to the credentials service and the services that share its image (the intake, the voice service, the resident orchestrator), or found it applied. A recorded image alone is no proof. Otherwise it warns with the cause, and the next update tries again. The coordinator's front door reads the state too, and its image names no release, so an installation that has one is held; no flag deploys it yet. It writes no state node, and the number is never lowered.
+- Until then every writer reads and writes version 9. A version 10 field in a version 9 node is refused before it is written, because the older service refuses the whole node.
+- After it, each node goes to 10 on its next write. A new plan or queue starts at 10.
+- A number that cannot be read counts as not raised; the next read asks again.
+- A daemon of an older release stops at a version 10 node and says an update is due.
+
+Only the version changes: no approval, run or digest moves.
+
+## On an item
+
+None is part of what a person approves, so none moves the approval digest.
+
+| Field | Meaning | Written by | Read by |
+| --- | --- | --- | --- |
+| `landing` | `step`, and `at`, when it began | LD7, LD8 | LD7 after a restart |
+| `last_move` | `move`, `at`, and `head_sha`, the head it was picked for | MV4, MV5 | MV2 |
+| `runs_left` | what is left of the task's limit; 0 is spent, absent is unknown | MV3 | MV2, MV5, MV6 |
+| `split_from` | the item this one is a piece of | MV6 | MV3, MV6, the landing gate |
+| `land` | a person's word: `by`, `at`, and `head_sha`, the only head it is good for | AI2 | LD6 |
+| `footprint` | the plan's globs for the task; absent is unknown, never "nothing" | the plan import | MV6, the landing gate |
+
+`step` and `move` are checked as names only. LD7 and MV0 own their vocabularies.
+
+A plan whose footprints would take its node over 24 KB is imported without them. A re-import that leaves a footprint out clears the old one; an item already launched keeps what it has.
+
+## On an intent
+
+| Field | Meaning | Written by | Read by |
+| --- | --- | --- | --- |
+| `kind` | `run`, `follow-up`, `rebase`, `review`, `judge` or `land`; absent is from before version 10: a run, or a follow-up where `pr` is set | ST1 | ST2, LD7, LD8, MV3 |
+| `engine` | the engine's name; absent is the project's default | ST1, MV5 | ST2, MV2 |
+| `base` | the base branch | ST1 | ST2, LD6 |
+| `task_digest` | `sha256:` and the digest of the task the daemon wrote | ST1 | ST2, LD8 |
+
+`pr` was there already. The recipe is the item's; an intent does not store one.
+
+## Moves between phases
+
+From version 10, `State.CanMove` also allows failed or blocked to review, review to queued, and blocked to done. `Phase.CanMoveTo` does not, so the report of a late run never reopens a stopped item.
+
+## Not here yet
+
+An approval still covers exactly two attempts at both versions. MV3 changes that, for version 10 only.

@@ -20,8 +20,8 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": 9,
-      "$comment": "orchestrator.SchemaVersion. Migrate raises a document written by an earlier release (0 to 8) to this value, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason. 5 and 6 are the nodes from before context and publications (digests rewritten) and before the release bump's fields (stamp only), 7 the node from before spent_approval_by and 8 the node from before brief_sha256 (both stamp only)."
+      "enum": [9, 10],
+      "$comment": "orchestrator.SchemaVersion. A document is at 9 until `fugaro update` allows 10 (docs/orchestrator-reliability/state-v10.md), and one at 9 carries none of the fields 10 added. Migrate raises a document written by an earlier release, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason. 5 and 6 are the nodes from before context and publications (digests rewritten) and before the release bump's fields (stamp only), 7 the node from before spent_approval_by and 8 the node from before brief_sha256 (both stamp only), and 9 the node from before landing and the next move (stamp only)."
     },
     "rev": {
       "type": "integer",
@@ -211,7 +211,31 @@
         "escalation": {
           "$ref": "#/$defs/escalation",
           "description": "The ladder's ledger on this item, absent until the ladder first acts on it. The daemon's alone to write, and bookkeeping: a rung change leaves a standing approval where it is."
-        }
+        },
+        "landing": {
+          "type": "object",
+          "required": ["step", "at"],
+          "additionalProperties": false,
+          "description": "Schema 10. The step the item's landing has reached, and since when. Moves no digest, like the five below.",
+          "properties": { "step": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, "at": { "type": "string", "format": "date-time" } }
+        },
+        "last_move": {
+          "type": "object",
+          "required": ["move", "at"],
+          "additionalProperties": false,
+          "description": "Schema 10. The last move picked for the item, and the head it was picked for.",
+          "properties": { "move": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, "at": { "type": "string", "format": "date-time" }, "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" } }
+        },
+        "runs_left": { "type": "integer", "minimum": 0, "description": "Schema 10. What is left of the task's limit of runs: 0 is spent, absent is unknown." },
+        "split_from": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "Schema 10. The item this one is a piece of." },
+        "land": {
+          "type": "object",
+          "required": ["by", "at", "head_sha"],
+          "additionalProperties": false,
+          "description": "Schema 10. A person's word to land the pull request, good for head_sha and no other head.",
+          "properties": { "by": { "type": "string", "minLength": 1 }, "at": { "type": "string", "format": "date-time" }, "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" } }
+        },
+        "footprint": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 200 }, "description": "Schema 10. The paths the plan expects the task to touch, as globs. Absent is unknown, never nothing." }
       }
     },
     "escalation": {
@@ -384,6 +408,13 @@
             "properties": { "name": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" } }
           }
         },
+        "kind": {
+          "enum": ["run", "follow-up", "rebase", "review", "judge", "land"],
+          "description": "Schema 10. What the intent starts. Absent on one from before it: a run, or a follow-up where pr is set."
+        },
+        "engine": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,32}$", "description": "Schema 10. The engine the run is started on; absent is the project's default." },
+        "base": { "type": "string", "pattern": "^[A-Za-z0-9._][A-Za-z0-9._/-]*$", "description": "Schema 10. The base branch the run starts from." },
+        "task_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Schema 10. The digest of the task the daemon wrote for the run." },
         "outcome": {
           "enum": ["succeeded", "failed", "refused", "cancelled", "abandoned", "release_pending"],
           "description": "How the attempt ended, written by the fold that reads the run record. Absent while the attempt is in flight."

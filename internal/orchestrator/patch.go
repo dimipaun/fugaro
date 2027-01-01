@@ -151,6 +151,9 @@ type WorkItemOp struct {
 	// and an item that carries none is unchanged by it.
 	ClearApproval *bool      `json:"clear_approval,omitempty"`
 	Bump          *BumpState `json:"bump,omitempty"`
+	// Footprint is the plan import's. It moves no digest, so the decision agent
+	// may not write it: it would widen what an approval covers.
+	Footprint *[]string `json:"footprint,omitempty"`
 }
 
 // IntentOp declares the attempt a launch is for, or records how one ended.
@@ -279,7 +282,6 @@ func Apply(s State, p Patch, a Actor) (State, error) {
 		}
 	}
 	next.Rev = s.Rev + 1
-	next.SchemaVersion = SchemaVersion
 	next.Counters = DecisionCalls(next, a.Now)
 	if err := validateState(next, false); err != nil {
 		return State{}, err
@@ -370,7 +372,7 @@ func outcomesOnly(s State, w *WorkItemOp) bool {
 		w.BodySHA256 != nil || w.PlanTask != nil || w.Hold != nil || w.RunID != nil ||
 		w.SpentApprovalAt != nil || w.Attempts != nil || w.Escalation != nil ||
 		w.External != nil || w.Adopted != nil ||
-		w.Context != nil || w.Publish != nil || w.PublicationsFrom != nil {
+		w.Context != nil || w.Publish != nil || w.PublicationsFrom != nil || w.Footprint != nil {
 		return false
 	}
 	if _, ok := s.Item(w.ID); !ok {
@@ -471,6 +473,9 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	if op.ClearApproval != nil && a.Class != Daemon && !mayActForAPerson(a.Class) {
 		return fmt.Errorf("%w: a %s may not take back an approval", ErrActorNotAllowed, a.Class)
 	}
+	if op.Footprint != nil && a.Class == DecisionAgent {
+		return fmt.Errorf("%w: a %s may not write a footprint", ErrActorNotAllowed, a.Class)
+	}
 	i, exists := s.indexOf(op.ID)
 	w := WorkItem{ID: op.ID, Phase: PhaseQueued, DependsOn: []string{}}
 	if exists {
@@ -553,7 +558,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	}
 
 	if op.Phase != nil {
-		if exists && !w.Phase.CanMoveTo(*op.Phase) {
+		if exists && !s.CanMove(w.Phase, *op.Phase) {
 			return fmt.Errorf("%w: %s may not move to %s", ErrInvalid, w.Phase, *op.Phase)
 		}
 		w.Phase = *op.Phase
@@ -599,6 +604,9 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	if op.Bump != nil {
 		b := *op.Bump
 		w.Bump = &b
+	}
+	if op.Footprint != nil {
+		w.Footprint = slices.Clone(*op.Footprint)
 	}
 	if op.Intent != nil {
 		if err := commitIntent(s, &w, *op.Intent, a); err != nil {

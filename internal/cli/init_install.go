@@ -2057,7 +2057,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		if outs, err = infra.DecodeOutputs(raw); err != nil {
 			return outs, false, remote(err)
 		}
-		r.rootPlanEmpty, r.rootSkipped = true, true
+		r.rootPlanEmpty, r.rootSkipped, r.servicesApplied = true, true, true
 		r.res.Changes = &infra.PlanCounts{}
 		if r.o.planOnly {
 			return outs, false, nil
@@ -2351,6 +2351,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if stop {
 		return outs, true, nil
 	}
+	r.servicesApplied = true
 	raw, err := t.Output(ctx)
 	if err != nil {
 		return outs, false, remote(err)

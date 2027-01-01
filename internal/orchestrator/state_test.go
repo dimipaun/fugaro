@@ -323,8 +323,8 @@ func TestMigrateFromThePreviousSchemaVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a document from the previous schema version did not decode: %v", err)
 	}
-	if decoded.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the decoded document says version %d, want %d", decoded.SchemaVersion, orchestrator.SchemaVersion)
+	if decoded.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the decoded document says version %d, want %d", decoded.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 
 	// A version that is not a version is left where it is rather than stamped
@@ -421,8 +421,8 @@ func TestStateV2ApprovalStillLaunches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a version 2 node did not decode: %v", err)
 	}
-	if migrated.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the node came back at schema version %d, want %d", migrated.SchemaVersion, orchestrator.SchemaVersion)
+	if migrated.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the node came back at schema version %d, want %d", migrated.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 	readsAsTheItem(t, migrated)
 	if a := planOne(t, migrated); a.Kind != orchestrator.ActionReissue {
@@ -945,7 +945,7 @@ func TestStateSchemasAcceptItemRefs(t *testing.T) {
 
 // TestSpecDigestCoversEveryFieldButTheBookkeepingList is what makes an
 // approval mean one spec and not another. Every field that describes the work
-// moves the digest when it changes, the ten bookkeeping fields move it not at
+// moves the digest when it changes, the bookkeeping fields move it not at
 // all, and the two sets together are every field of the struct — so a field
 // added to a work item is digested by default and only leaves the digest on
 // purpose. That is what an edit to a brief, a repository or a dependency does:
@@ -955,7 +955,8 @@ func TestStateSchemasAcceptItemRefs(t *testing.T) {
 // digest stops moving for it; add one to bookkeepingFields by mistake and the
 // same assertion fails from the other side.
 func TestSpecDigestCoversEveryFieldButTheBookkeepingList(t *testing.T) {
-	want := []string{"adopted", "approved", "attempts", "bump", "escalation", "note", "phase", "run_id", "spent_approval_at", "spent_approval_by"}
+	want := []string{"adopted", "approved", "attempts", "bump", "escalation", "footprint", "land", "landing", "last_move", "note", "phase",
+		"run_id", "runs_left", "spent_approval_at", "spent_approval_by", "split_from"}
 	got := orchestrator.BookkeepingFields()
 	sort.Strings(got)
 	if !slices.Equal(got, want) {
@@ -1527,8 +1528,8 @@ func TestMigrateToCurrentRewritesOnlyOwnDigests(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a version 4 node did not decode: %v", err)
 	}
-	if raised.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.SchemaVersion)
+	if raised.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 	item, ok := raised.Item("wi-1")
 	if !ok {
@@ -1573,6 +1574,7 @@ func TestMigrateToCurrentRewritesOnlyOwnDigests(t *testing.T) {
 
 	// And a node this release already wrote is not touched again: the step is
 	// for the version it raises from, and running it twice is running it once.
+	raised, _ = orchestrator.Migrate(raised)
 	again, changed := orchestrator.Migrate(raised)
 	if changed || again.SchemaVersion != orchestrator.SchemaVersion {
 		t.Fatalf("Migrate touched a node already at this release's version: changed = %v, version = %d", changed, again.SchemaVersion)

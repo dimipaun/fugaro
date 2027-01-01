@@ -805,6 +805,10 @@ func (d *orchestratorDaemon) migrate(ctx context.Context) error {
 	if err != nil {
 		return dbErr(d.lc, err, false)
 	}
+	if s.SchemaVersion == v {
+		// `fugaro update` has not allowed the newest version yet.
+		return nil
+	}
 	if err := d.node.Save(ctx, s, etag); err != nil {
 		return dbErr(d.lc, err, false)
 	}

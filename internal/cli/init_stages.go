@@ -1005,6 +1005,7 @@ var tailSummaries = map[string]string{
 	"Backfilling run summaries":                        "backfilled run summaries",
 	"Folding the checkout's backlog":                   "folded the checkout's backlog",
 	"Moving the orchestrator queue":                    "moved the orchestrator queue",
+	"Raising the orchestrator state":                   "raised the orchestrator state",
 	"Rebuilding the run index":                         "rebuilt the run index",
 	"Moving repository jobs":                           "moved repository jobs",
 	"Filing resolved issues":                           "filed resolved issues",
@@ -1208,6 +1209,9 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	e.settleQueuePerson(ctx)
 	e.tailStep("Folding the checkout's backlog", func() { e.foldBacklog(ctx) })
 	e.tailStep("Moving the orchestrator queue", func() { e.moveOrchestratorQueue(ctx) })
+	// After the services are deployed: the ones of the release behind refuse the
+	// version this allows.
+	e.tailStep("Raising the orchestrator state", func() { e.raiseOrchestratorState(ctx) })
 	// And RI5's: the run index an installation of an earlier release has never
 	// built, marked for a rebuild and started once (update_runindex.go). It is
 	// here for the reason the six above are -- the converge has applied
@@ -2393,24 +2397,31 @@ func credentialsImageStale(ver, image string) bool {
 // different times do not flip the three services between their two releases on
 // every update.
 func servicesImageStale(ver string, doc []byte) (bool, error) {
+	behind, err := serviceBehind(ver, doc)
+	return behind != "", err
+}
+
+// serviceBehind names the first service servicesImageStale finds stale, "" for
+// none.
+func serviceBehind(ver string, doc []byte) (string, error) {
 	image, ok, err := infra.CredentialsServiceImageOf(doc)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if ok && credentialsImageStale(ver, image) {
-		return true, nil
+		return "the credentials service", nil
 	}
 	if spec, have, err := infra.IntakeOf(doc); err != nil {
-		return false, err
+		return "", err
 	} else if have && credentialsImageStale(ver, spec.Image) {
-		return true, nil
+		return "the secrets intake", nil
 	}
 	spec, have, err := infra.VoiceServiceOf(doc)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if have && credentialsImageStale(ver, spec.Image) {
-		return true, nil
+		return "the voice service", nil
 	}
 	// And the resident orchestrator, the fourth service of the same pin and the
 	// one the run writes only once: an installation that opted in keeps its
@@ -2420,9 +2431,12 @@ func servicesImageStale(ver string, doc []byte) (bool, error) {
 	// lag the hop's image is, on the service that holds signJwt.
 	ospec, haveOrch, err := infra.OrchestratorOf(doc)
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	return haveOrch && credentialsImageStale(ver, ospec.Image), nil
+	if haveOrch && credentialsImageStale(ver, ospec.Image) {
+		return "the resident orchestrator", nil
+	}
+	return "", nil
 }
 
 // installationVars is the newest installation-root document the workdir holds:
@@ -3747,6 +3761,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					return err // still nothing to apply, and the reason was said
 				}
 			}
+			e.r.servicesApplied = false
 			if err := e.moveCredentialsImage(ctx); err != nil {
 				return err
 			}

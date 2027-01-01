@@ -181,6 +181,7 @@
         },
         "context": { "type": "array", "maxItems": 5, "description": "Repositories the item's run reads: owner/name, owner/name@<ref>, or owner/name@item:<id> for another item of this document, whose repository it names. Part of the spec a person approves.", "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+(@(item:[A-Za-z0-9][A-Za-z0-9_-]{0,63}|[^\\s*?\\[\\\\:@-][^\\s*?\\[\\\\:@]{0,199}))?$" } },
         "publish": { "type": "array", "maxItems": 32, "description": "Publications the item's run publishes. Part of the spec a person approves.", "items": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" } },
+        "footprint": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 200 }, "description": "The paths the plan expects the task to touch. The plan import writes it once the node is at schema version 10; the decision agent may not. It moves no digest." },
         "publications_from": { "type": "array", "maxItems": 32, "description": "Upstream publications the run takes, each <item>:<name> of another item of this document. Part of the spec a person approves.", "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}:[a-z0-9-]{1,64}$" } },
         "depends_on": {
           "type": "array",

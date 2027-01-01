@@ -385,7 +385,8 @@ func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []Wor
 	if next.Goal == "" {
 		next.Goal = src.Goal
 	}
-	next.SchemaVersion = SchemaVersion
+	// A queue already raised carries fields the other version has no room for.
+	next.SchemaVersion = max(dst.SchemaVersion, src.SchemaVersion)
 	next.Rev++
 	return next, moved, kept
 }

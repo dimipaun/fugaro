@@ -163,8 +163,8 @@ func TestEveryTailStepHasAGroup(t *testing.T) {
 			t.Errorf("tail step %q has no group", name)
 		}
 	}
-	if len(tailSummaries) != 16 {
-		t.Errorf("%d tail summaries, want 16", len(tailSummaries))
+	if len(tailSummaries) != 17 {
+		t.Errorf("%d tail summaries, want 17", len(tailSummaries))
 	}
 	for name, sum := range tailSummaries {
 		if len(sum) > 60 {

@@ -307,7 +307,7 @@ func TestStoreFailsClosedOnAnUnreadableState(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the first load of an absent node: %v", err)
 		}
-		if s.SchemaVersion != orchestrator.SchemaVersion || s.AgentID != daemonID || s.Role != orchestrator.RoleOrchestrator || s.Rev != 0 {
+		if s.SchemaVersion != orchestrator.HeldSchemaVersion || s.AgentID != daemonID || s.Role != orchestrator.RoleOrchestrator || s.Rev != 0 {
 			t.Fatalf("an absent node loaded as %+v, not this orchestrator's empty state", s)
 		}
 		if etag == "" {
@@ -424,8 +424,8 @@ func TestLoadMigratesAnOlderSchemaVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loading the previous generation's node: %v", err)
 	}
-	if s.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the v0 node loaded as schema version %d, not %d", s.SchemaVersion, orchestrator.SchemaVersion)
+	if s.SchemaVersion != orchestrator.HeldSchemaVersion {
+		t.Fatalf("the v0 node loaded as schema version %d, not %d", s.SchemaVersion, orchestrator.HeldSchemaVersion)
 	}
 	if s.Rev != 12 || len(s.WorkItems) != 2 {
 		t.Errorf("the migration lost the node's own data: rev %d, %d work items", s.Rev, len(s.WorkItems))
@@ -438,9 +438,9 @@ func TestLoadMigratesAnOlderSchemaVersion(t *testing.T) {
 		t.Fatalf("saving the raised state: %v", err)
 	}
 	stored := nodeObject(t, f.Value(statePath), "the state")
-	if got := nodeInt(t, stored, "schema_version"); got != orchestrator.SchemaVersion {
+	if got := nodeInt(t, stored, "schema_version"); got != orchestrator.HeldSchemaVersion {
 		t.Errorf("the node was written back as schema version %d, not %d: the next daemon refuses it",
-			got, orchestrator.SchemaVersion)
+			got, orchestrator.HeldSchemaVersion)
 	}
 	if got := nodeInt(t, stored, "rev"); got != 12 {
 		t.Errorf("the migration moved the revision: %d", got)
