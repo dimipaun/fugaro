@@ -33,10 +33,10 @@ out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 
 # get PATH: the status, with the body in $out. The token goes over stdin, never
-# onto a command line.
+# onto a command line, and -q keeps a verbose ~/.curlrc from printing it.
 get() {
   printf 'header = "Authorization: Bearer %s"\n' "$token" |
-    curl -sS --max-time 30 -K - -o "$out" -w '%{http_code}' "https://api.bitbucket.org/2.0/$1" || echo " (no answer)"
+    curl -q -sS --max-time 30 -K - -o "$out" -w '%{http_code}' "https://api.bitbucket.org/2.0/$1" || echo " (no answer)"
 }
 facts() { jq -c "$1" "$out" 2>/dev/null || echo "not readable"; }
 
@@ -56,7 +56,7 @@ if [ "$reviewers" = 200 ]; then
     verdict=PASS why="both kinds of reviewer can be read"
   fi
 elif [ "$reviewers" != 403 ] && [ "$reviewers" != 404 ]; then
-  verdict=INCOMPLETE why="Bitbucket answered neither yes nor no: check the token and run it again"
+  verdict=INCOMPLETE why="Bitbucket answered neither yes nor no: check the token, or wait a minute, and run it again"
 fi
 
 members=$(get "workspaces/${repo%%/*}/members?pagelen=10")
@@ -66,6 +66,11 @@ echo "FACT members: status $members"
 people=$(get "repositories/$repo/pullrequests?state=OPEN&state=MERGED&state=DECLINED&pagelen=10&fields=%2Bvalues.participants,%2Bvalues.reviewers")
 echo "FACT people: status $people"
 [ "$people" != 200 ] || echo "FACT people: $(facts '{pull_requests: (.values|length), author_fields: ([.values[].author // {}|keys[]]|unique), participants: ([.values[].participants[]?]|length), reviewers: ([.values[].reviewers[]?]|length)}')"
+
+# A wrong name or token fails every read alike, and is not an answer about reviewers.
+if [ "$verdict" = FAIL ] && [ "$reviewers" != 200 ] && [ "$people" != 200 ]; then
+  verdict=INCOMPLETE why="the token cannot read this repository at all: check the name and the token"
+fi
 
 echo "Check 1850: $verdict -- $why"
 [ "$verdict" = PASS ]

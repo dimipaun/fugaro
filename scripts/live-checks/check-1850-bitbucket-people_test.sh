@@ -8,6 +8,7 @@ mkdir "$work/bin"
 cat >"$work/bin/curl" <<'F'
 #!/usr/bin/env bash
 echo "$*" >>"$FAKE/calls"
+[ "$1" = -q ] || exit 9
 cat >/dev/null
 while [ $# -gt 0 ]; do [ "$1" != -o ] || out=$2; url=$1; shift; done
 case $url in
@@ -20,7 +21,7 @@ chmod +x "$work/bin/curl"
 printf 'not-a-real-value' >"$work/token"
 
 failed=0
-# run_case NAME WANT-TEXT WANT-CODE REVIEWERS-STATUS REVIEWERS-JSON
+# run_case NAME WANT-TEXT WANT-CODE REVIEWERS-STATUS REVIEWERS-JSON [PEOPLE-STATUS]
 run_case() {
   local fake=$work/$1 got code=0
   mkdir "$fake"
@@ -28,7 +29,7 @@ run_case() {
   printf '%s' "$5" >"$fake/reviewers.json"
   printf 403 >"$fake/members.status"
   printf '{}' >"$fake/members.json"
-  printf 200 >"$fake/people.status"
+  printf '%s' "${6:-200}" >"$fake/people.status"
   printf '{"values":[{"author":{"account_id":"a","display_name":"Ana Secret"},"participants":[{}],"reviewers":[]}]}' >"$fake/people.json"
   got=$(env -u CLAUDECODE FAKE="$fake" BB_TOKEN_FILE="$work/token" PATH="$work/bin:$PATH" \
     bash "$here/check-1850-bitbucket-people.sh" acme/app 2>&1) || code=$?
@@ -47,6 +48,7 @@ run_case one-kind "INCOMPLETE -- only one kind" 1 200 "{\"values\":[$(r reposito
 run_case no-reviewer "INCOMPLETE -- the repository has no default reviewer" 1 200 '{"values":[]}'
 run_case no-uuid "FAIL -- a reviewer has no uuid" 1 200 '{"values":[{"reviewer_type":"project","user":{}}]}'
 run_case refused "Check 1850: FAIL" 1 403 '{}'
+run_case wrong-name "INCOMPLETE -- the token cannot read this repository" 1 404 '{}' 404
 run_case bad-token "INCOMPLETE -- Bitbucket answered neither" 1 401 '{}'
 
 if CLAUDECODE=1 BB_TOKEN_FILE="$work/token" bash "$here/check-1850-bitbucket-people.sh" acme/app >/dev/null 2>&1; then
