@@ -13236,11 +13236,13 @@ Subcommands:
 
 - `fugaro user add` -- Add a person to the installation's operators or admins
 - `fugaro user grant` -- Give a person a role at a scope
+- `fugaro user link` -- Link a person to their GitHub or Bitbucket account
 - `fugaro user ls` -- List the installation's grants, and the role held in a repository
 - `fugaro user offboard` -- Take a member off the installation: their roster grants, and the secrets they stored
 - `fugaro user onboarding-instructions` -- Print the setup steps to send to a new person
 - `fugaro user revoke` -- Take a role and scope pair away from a person
 - `fugaro user rm` -- Remove a person from the installation's operators or admins
+- `fugaro user unlink` -- Unlink a person from their git accounts
 
 ## `fugaro user add`
 
@@ -13344,6 +13346,38 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro user link`
+
+Link a person to their GitHub or Bitbucket account
+
+Link a person to their git accounts, so that a follow-up listens to their
+pull request comments wherever they are an operator or admin.
+
+Pass an account ID, not a login: GitHub's numeric user ID
+(gh api users/LOGIN --jq .id) or Bitbucket's account_id. Linking again replaces
+that host's account and keeps the other.
+
+A link gives no role: fugaro user grant does. Only a project admin links people,
+at their own terminal.
+
+Usage: `fugaro user link user:EMAIL`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--bitbucket` | string | "" | no | the person's Bitbucket account_id |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `--github` | string | "" | no | the person's GitHub account ID (a number) |
+| `-h`, `--help` | bool | `false` | no | help for link |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro user ls`
 
 List the installation's grants, and the role held in a repository
@@ -13368,6 +13402,8 @@ Legacy members are listed as legacy: the group:, domain: and serviceAccount:
 members in this machine's own config, which the last fugaro update here wrote.
 Their IAM grants are the installation's, and the resolver ranks none of them,
 because the CLI cannot read a caller's groups.
+
+Each person's linked git accounts are listed too: fugaro user link writes them.
 
 --me prints your own role and the scope it is held at, and nothing about anybody
 else. It reads the same grants node and the same resolver the commands gate on:
@@ -13590,6 +13626,30 @@ Flags:
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--role` | string | "" | no | which list to change: operator or admin (required) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro user unlink`
+
+Unlink a person from their git accounts
+
+Unlink a person from their GitHub and Bitbucket accounts. Their role stays:
+fugaro user revoke takes it away. Only a project admin unlinks people, at their
+own terminal.
+
+Usage: `fugaro user unlink user:EMAIL`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for unlink |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 

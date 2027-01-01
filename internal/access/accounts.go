@@ -42,17 +42,25 @@ func ReadAccounts(ctx context.Context, db *rtdb.Client) (Accounts, error) {
 	if err != nil {
 		return Accounts{}, fmt.Errorf("reading %s: %w", PathAccounts, err)
 	}
-	for i, a := range doc.Accounts {
+	if err := checkAccounts(doc.Accounts); err != nil {
+		return Accounts{}, fmt.Errorf("reading %s, %w", PathAccounts, err)
+	}
+	return Accounts{List: doc.Accounts, ETag: etag}, nil
+}
+
+// checkAccounts is the one rule the reader and the writer share.
+func checkAccounts(list []Account) error {
+	for i, a := range list {
 		if _, err := canonicalMember(a.User); err != nil {
-			return Accounts{}, fmt.Errorf("reading %s, account %d: %w", PathAccounts, i+1, err)
+			return fmt.Errorf("account %d: %w", i+1, err)
 		}
 		for _, provider := range gitprov.Kinds {
 			if id := a.id(provider); id != "" && len(followup.ForProvider([]string{id}, provider)) == 0 {
-				return Accounts{}, fmt.Errorf("reading %s, account %d: %q is not a %s account ID", PathAccounts, i+1, id, provider)
+				return fmt.Errorf("account %d: %q is not a %s account ID", i+1, id, provider)
 			}
 		}
 	}
-	return Accounts{List: doc.Accounts, ETag: etag}, nil
+	return nil
 }
 
 // Holder returns the one person linked to an account. An ID two people hold has

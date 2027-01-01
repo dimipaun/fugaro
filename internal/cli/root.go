@@ -240,6 +240,8 @@ var managedFencedCommands = map[string]string{
 	"secrets user set":            "nothing was stored: the value is a Secret Manager secret of the project",
 	"user grant":                  "nothing was granted: the grant is written into the project's own grants node",
 	"user revoke":                 "nothing was revoked: the grant is dropped from the project's own grants node",
+	"user link":                   "nothing was linked: the link is written into the project's own database",
+	"user unlink":                 "nothing was unlinked: the link is dropped from the project's own database",
 	"workspace domains add":       "nothing was written: the allowed domains are a node of the workspace's own project",
 	"workspace domains rm":        "nothing was written: the allowed domains are a node of the workspace's own project",
 	"workspace init":              "nothing was created: the folder, the owner binding and the roster are created in the workspace's own project",

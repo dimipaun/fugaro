@@ -3030,18 +3030,19 @@ export const NEVER_REACHABLE: readonly NeverReachable[] = Object.freeze([
   },
   // **The `user` group's writers, in the two shapes the models rows below are
   // drawn in.** `fugaro user ls --json` is the group's one reachable word
-  // (`members.list` above, the roles-and-scopes plan's RS7); the five commands
+  // (`members.list` above, the roles-and-scopes plan's RS7); the seven commands
   // here are the words beside it, and no one of them is a read: `grant` and
   // `revoke` write the installation's grants node -- one person, one role, one
   // scope, judged against the grantor's own scope and written conditionally on
   // an ETag (RS5) -- `add` and `rm` rewrite this machine's own copy of the
   // installation's two IAM lists (F42), and `offboard` takes the member off the
   // installation outright: the roster drops every grant naming them and the
-  // intake deletes the secrets stored under their prefix (DS2.4, D1935). Each
-  // changes who may do what, which is the one thing this surface reads and
+  // intake deletes the secrets stored under their prefix (DS2.4, D1935). `link`
+  // and `unlink` write which git accounts are a person's, which decides whose
+  // comments a follow-up listens to. Each changes who may do what, which is the one thing this surface reads and
   // never moves.
   //
-  // The `argv` rows under them refuse the five **words** wherever an operation
+  // The `argv` rows under them refuse the seven **words** wherever an operation
   // under `user` spells them, on the models rows' own reasoning: a command row
   // alone would not cover a future operation whose command is `user grant
   // <member>` rather than the command `user grant`. Each `command` row stays
@@ -3078,6 +3079,18 @@ export const NEVER_REACHABLE: readonly NeverReachable[] = Object.freeze([
     where: 'internal/cli/offboard.go:106',
   },
   {
+    shape: 'command',
+    value: 'user link',
+    why: 'a write: it links a person to a git account, whose comments a follow-up then listens to',
+    where: 'internal/cli/user_link.go (newUserLinkCmd)',
+  },
+  {
+    shape: 'command',
+    value: 'user unlink',
+    why: 'a write: it drops a person’s git accounts from that same map',
+    where: 'internal/cli/user_link.go (newUserUnlinkCmd)',
+  },
+  {
     shape: 'argv',
     command: 'user',
     value: 'grant',
@@ -3111,6 +3124,20 @@ export const NEVER_REACHABLE: readonly NeverReachable[] = Object.freeze([
     value: 'offboard',
     why: 'the write above, refused as a word of this command as well',
     where: 'internal/cli/offboard.go:106',
+  },
+  {
+    shape: 'argv',
+    command: 'user',
+    value: 'link',
+    why: 'the write above, refused as a word of this command as well',
+    where: 'internal/cli/user_link.go (newUserLinkCmd)',
+  },
+  {
+    shape: 'argv',
+    command: 'user',
+    value: 'unlink',
+    why: 'the write above, refused as a word of this command as well',
+    where: 'internal/cli/user_link.go (newUserUnlinkCmd)',
   },
   // **The models group's writers, and the two shapes its fence is drawn in.**
   // `fugaro models ls --json` is the group's one reachable word

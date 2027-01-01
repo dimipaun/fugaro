@@ -386,6 +386,8 @@ var exemptAnswers = map[string]string{
 	"user offboard":              "takes one member off the installation — their roster grants and the secrets they stored — and prints what it dropped",
 	"user grant":                 "grants one person a role at a scope in the installation's grants node, and prints the pair it stored",
 	"user revoke":                "takes one role and scope pair away from one person, and prints the pair it dropped",
+	"user link":                  "links one person to their git accounts, and prints what it linked",
+	"user unlink":                "unlinks one person from their git accounts, and prints who it unlinked",
 	"user rm":                    "removes one person from the installation's launchers or operators, and prints what it dropped",
 	"validate":                   "checks a fugaro.yaml against the schema and the repository, and prints what it found",
 	"verify":                     "runs and records the repository's build, test or lint command, which is the record itself",

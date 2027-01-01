@@ -301,11 +301,13 @@ cmd	update-skills
 cmd	user
 cmd	user add
 cmd	user grant
+cmd	user link
 cmd	user ls
 cmd	user offboard
 cmd	user onboarding-instructions
 cmd	user revoke
 cmd	user rm
+cmd	user unlink
 cmd	validate
 cmd	verify
 cmd	version
@@ -2009,6 +2011,13 @@ flag	user grant	value		--project
 flag	user grant	value		--region
 flag	user grant	value		--role
 flag	user grant	value		--scope
+flag	user link	bool	-h	--help
+flag	user link	value		--bitbucket
+flag	user link	value		--config
+flag	user link	value		--gcp-project
+flag	user link	value		--github
+flag	user link	value		--project
+flag	user link	value		--region
 flag	user ls	bool		--json
 flag	user ls	bool		--me
 flag	user ls	bool	-h	--help
@@ -2040,6 +2049,11 @@ flag	user rm	value		--gcp-project
 flag	user rm	value		--project
 flag	user rm	value		--region
 flag	user rm	value		--role
+flag	user unlink	bool	-h	--help
+flag	user unlink	value		--config
+flag	user unlink	value		--gcp-project
+flag	user unlink	value		--project
+flag	user unlink	value		--region
 flag	validate	bool		--json
 flag	validate	bool		--offline
 flag	validate	bool	-h	--help

@@ -134,6 +134,9 @@ type userLsDoc struct {
 	// (F25): they keep the IAM grant the installation derives, and the
 	// resolver ranks none of them.
 	Legacy []userLsLegacyMember `json:"legacy"`
+	// GitAccounts are the people linked to a git account, as stored. A link
+	// outlives its person's role.
+	GitAccounts []accesslib.Account `json:"git_accounts"`
 }
 
 // userLsGrant is one stored pair, with the repositories its scope matches among
@@ -197,6 +200,8 @@ members in this machine's own config, which the last fugaro update here wrote.
 Their IAM grants are the installation's, and the resolver ranks none of them,
 because the CLI cannot read a caller's groups.
 
+Each person's linked git accounts are listed too: fugaro user link writes them.
+
 --me prints your own role and the scope it is held at, and nothing about anybody
 else. It reads the same grants node and the same resolver the commands gate on:
 the role is the highest one a stored grant names you with, an implicit project
@@ -253,6 +258,10 @@ func userLs(cmd *cobra.Command, o *userLsOptions) error {
 	if err != nil {
 		return dbErr(lc, err, false)
 	}
+	accounts, err := accesslib.ReadAccounts(ctx, db)
+	if err != nil {
+		return dbErr(lc, err, false)
+	}
 	repo := ""
 	if o.repo != "" {
 		if repo, err = userLsRepo(lc, o.repo); err != nil {
@@ -278,6 +287,7 @@ func userLs(cmd *cobra.Command, o *userLsOptions) error {
 		Legacy:       userLsLegacy(lc),
 		RunOperators: userMembers(lc.Terraform.Operators),
 		Admins:       userMembers(lc.Terraform.Admins),
+		GitAccounts:  append([]accesslib.Account{}, accounts.List...),
 	}
 	admitted := false
 	if repo != "" {
@@ -463,6 +473,18 @@ func userLsPrint(w io.Writer, lc *localcfg.Config, node accesslib.Node, doc user
 			fmt.Fprintf(w, "  %s (%s)\n", m.Member, m.Role)
 		}
 	}
+	people := slices.Clone(doc.GitAccounts)
+	for _, g := range doc.Grants {
+		if !slices.ContainsFunc(people, func(a accesslib.Account) bool { return accesslib.SameAddress(a.User, g.User) }) {
+			people = append(people, accesslib.Account{User: g.User})
+		}
+	}
+	if len(people) > 0 {
+		fmt.Fprintln(w, "git accounts:")
+		for _, a := range people {
+			fmt.Fprintf(w, "  %s\n", accountLine(a))
+		}
+	}
 	if repo == "" {
 		return nil
 	}
@@ -508,6 +530,7 @@ func userLsNoBackend(cmd *cobra.Command, o *userLsOptions, sel localcfg.Selectio
 			Grants: []userLsGrant{}, Effective: []userLsEffective{},
 			Legacy:       userLsLegacy(lc),
 			RunOperators: userMembers(lc.Terraform.Operators), Admins: userMembers(lc.Terraform.Admins),
+			GitAccounts: []accesslib.Account{},
 		})
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "%s\n", accessNoBackend)

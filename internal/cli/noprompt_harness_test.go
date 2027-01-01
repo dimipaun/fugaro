@@ -590,6 +590,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro stats runs":   {args: []string{"--project", "proj-1234"}},
 	"fugaro user add":     {args: []string{"someone@example.com"}},
 	"fugaro user grant":   {args: []string{"someone@example.com", "--role", "operator", "--scope", "project"}},
+	"fugaro user link":    {args: []string{"user:someone@example.com", "--github", "1001"}},
+	"fugaro user unlink":  {args: []string{"user:someone@example.com"}},
 	"fugaro user revoke":  {args: []string{"someone@example.com", "--role", "operator", "--scope", "project"}},
 	// Offboarding takes the member's address as its argument, and the body it
 	// then reaches refuses here: this world selects no project, so there is no
