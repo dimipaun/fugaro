@@ -12,6 +12,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
@@ -19,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/redact"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -240,6 +242,46 @@ func (j orchestratorJudge) JudgeText(ctx context.Context, repo, run string, runs
 	}
 	u.Diff = runstore.MoveText{Text: judgedText(changesText(changes)), Truncated: changes.Truncated || changes.PatchTruncated}
 	return out, nil
+}
+
+// failedLogsTimeout bounds how long a cycle waits for logs, and maxFailedLogs how
+// many it reads.
+const (
+	failedLogsTimeout = 30 * time.Second
+	maxFailedLogs     = 10
+)
+
+// FailedLogs is orchestrator.JudgeHost's. A log that cannot be read is left out: the
+// App may not be granted Actions: Read.
+func (j orchestratorJudge) FailedLogs(ctx context.Context, repo string, failed []gitprov.CheckRun) []gitprov.CheckRun {
+	ctx, cancel := context.WithTimeout(ctx, failedLogsTimeout)
+	defer cancel()
+	out := slices.Clone(failed)
+	var ci *github.Actions
+	var clean func(error) error
+	for i := range out[:min(len(out), maxFailedLogs)] {
+		if out[i].Job == 0 {
+			continue
+		}
+		var err error
+		if ci == nil {
+			if ci, clean, err = actionsReader(j.env, repo); err != nil {
+				fmt.Fprintf(j.warn, "warning: the judge gets no CI log of %s: %v\n", repo, err)
+				return out
+			}
+		}
+		log, err := ci.JobLog(ctx, out[i].Job)
+		if errors.Is(err, gitprov.ErrBadArtifact) {
+			// This one is gone or too long; the next may not be.
+			continue
+		}
+		if err != nil {
+			fmt.Fprintf(j.warn, "warning: the judge gets no CI log of %s: %v\n", repo, serviceReadShort(clean(err)))
+			return out
+		}
+		out[i].Output = strings.TrimSpace(out[i].Output + "\n" + log)
+	}
+	return out
 }
 
 // judgedText is s with its secrets and every hidden or control character but the

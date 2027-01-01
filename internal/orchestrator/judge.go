@@ -36,6 +36,8 @@ type JudgeHost interface {
 	// JudgeText reads what the brief quotes of run and of pull request pr at head,
 	// and what runs, which are all of the item's, have spent.
 	JudgeText(ctx context.Context, repo, run string, runs []string, pr int, head string) (JudgeText, error)
+	// FailedLogs adds to each of failed the end of its log, where the host shows one.
+	FailedLogs(ctx context.Context, repo string, failed []gitprov.CheckRun) []gitprov.CheckRun
 	// JudgeRun says which head the judge run was asked about and why it ended.
 	JudgeRun(ctx context.Context, ask ReviewAsk) (JudgeRun, error)
 	// JudgeAnswer is the signed answer of ask's judge run, once verified for the
@@ -524,6 +526,9 @@ func (c *cycle) askJudge(ctx context.Context, w WorkItem, f StalledFacts, now Mo
 	text, err := c.tick.Judge.Host.JudgeText(ctx, w.Repo, landRun(c.state, w.ID).RunID, runs, now.PR, now.HeadSHA)
 	if err != nil {
 		return c.judgeError(w, err), nil
+	}
+	if failed := f.Land.Read.Failed; len(failed) > 0 {
+		f.Land.Read.Failed = c.tick.Judge.Host.FailedLogs(ctx, w.Repo, failed)
 	}
 	if said := landFailure(f.Land); said != "" {
 		text.Untrusted.LastFailure.Text = said + "\n" + text.Untrusted.LastFailure.Text

@@ -820,6 +820,7 @@ For the release notes:
 - A `security:` row may not take the name of one of Fugaro's seven new rows, such as `git-host-adapters` and `merge-judge`.
 - Once `orchestrator_runs_per_task` or `landing_policy` is set, a CLI of 0.54.0 or earlier on that machine refuses its local file.
 - A run that is cancelled, or succeeds and names no pull request, stops its item for a person when other items depend on it: cancel the item to let them start, or approve it to run again.
+- On GitHub the judge reads the log of a failed Actions check, where the App is granted the optional Actions: Read. Without it nothing else changes.
 - A release bump counts toward a task's runs.
 - A follow-up waits while its host cannot be read.
 - A check that reads `action_required` or `stale` is held, not failed.

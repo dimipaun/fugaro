@@ -52,6 +52,9 @@ type CheckRun struct {
 	// what the host lists beside the result, "" where it lists nothing.
 	Name   string
 	Output string
+	// Job is the GitHub Actions job that the check is, whose log can be read, and
+	// 0 for any other check.
+	Job int64
 }
 
 // The words ChecksState and ChecksPassed read: a check that has finished, the

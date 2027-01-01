@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -17,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -474,4 +478,47 @@ func TestChangesTextSaysWhatHasNoDiff(t *testing.T) {
 	if !strings.Contains(got, "diff --git a/internal/a.go b/docs/b.go\n(no text diff") || !strings.Contains(got, "diff --git a/c.go b/c.go\n@@ c\n") {
 		t.Errorf("the diff is %q", got)
 	}
+}
+
+// The judge gets the log of a failed Actions check, and only what there is where
+// the log or the permission is missing.
+func TestJudgeReadsTheLogOfAFailedCheck(t *testing.T) {
+	f := newLandFixture(t)
+	mint := startReadMintStandIn(t)
+	var asked []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		switch r.URL.Path {
+		case "/repos/acme/app/actions/jobs/5/logs":
+			http.Redirect(w, r, "/log", http.StatusFound)
+		case "/log":
+			io.WriteString(w, "--- FAIL: TestFetch\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(api.Close)
+	prev := serviceReadGitHubAPIURL
+	serviceReadGitHubAPIURL = api.URL
+	t.Cleanup(func() { serviceReadGitHubAPIURL = prev })
+	var warn strings.Builder
+	f.l.warn = &warn
+	f.l.env = reviewHeadEnv(t, mint.url)
+	f.l.env.ciIdentity = func(context.Context, string) (string, error) { return "the-daemon", nil }
+	failed := []gitprov.CheckRun{{Name: "other", Output: "said"}, {Name: "gone", Job: 4}, {Name: "unit", Output: "title", Job: 5}}
+
+	got := orchestratorJudge{f.l}.FailedLogs(t.Context(), "acme/app", failed)
+	if got[0].Output != "said" || got[1].Output != "" || got[2].Output != "title\n--- FAIL: TestFetch" || failed[2].Output != "title" || warn.Len() != 0 {
+		t.Errorf("the checks are %+v, warned %q", got, warn.String())
+	}
+	if mint.calls() != 1 || mint.paths[0] != github.ServicePersonActionsTokenPath || mint.auth[0] != "Bearer the-daemon" {
+		t.Errorf("the token was asked at %v as %v", mint.paths, mint.auth)
+	}
+
+	mint.status, asked = http.StatusForbidden, nil
+	got = orchestratorJudge{f.l}.FailedLogs(t.Context(), "acme/app", failed)
+	if !reflect.DeepEqual(got, failed) || len(asked) != 0 || strings.Count(warn.String(), "\n") != 1 {
+		t.Errorf("with no permission: %+v, asked %v, warned %q", got, asked, warn.String())
+	}
+	t.Log(warn.String())
 }

@@ -27,6 +27,7 @@ type judgeHost struct {
 	answer   func(orchestrator.ReviewAsk) (orchestrator.JudgeAnswer, error)
 	answered []orchestrator.ReviewAsk
 	text     orchestrator.JudgeText
+	logs     func([]gitprov.CheckRun) []gitprov.CheckRun
 	// byRun answers for the newest run asked about, in the place of facts.
 	byRun func(run string) orchestrator.StalledFacts
 }
@@ -41,6 +42,13 @@ func (h *judgeHost) StalledFacts(_ context.Context, ask orchestrator.StalledAsk)
 
 func (h *judgeHost) JudgeText(context.Context, string, string, []string, int, string) (orchestrator.JudgeText, error) {
 	return h.text, nil
+}
+
+func (h *judgeHost) FailedLogs(_ context.Context, _ string, failed []gitprov.CheckRun) []gitprov.CheckRun {
+	if h.logs != nil {
+		return h.logs(failed)
+	}
+	return failed
 }
 
 func (h *judgeHost) JudgeRun(_ context.Context, ask orchestrator.ReviewAsk) (orchestrator.JudgeRun, error) {

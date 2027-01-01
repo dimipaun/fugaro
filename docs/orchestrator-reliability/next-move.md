@@ -46,7 +46,7 @@ Code: `internal/orchestrator/move_step.go`, in each cycle before the landing ste
 - A conflict is rebased once under an approval. Where that run failed and the conflict stands, the judge picks another move, never `land`.
 - A merged or closed pull request that is not the item's own (author, branch, base) ends nothing: a person is asked.
 - A draft a person made of a ready pull request is theirs: no rebase, no judge.
-- A ready pull request whose checks fail, or whose signed review does not ship, may be offered `rework` only. The brief quotes up to 10 failing checks and the end of what the host lists for each (1000 characters), as untrusted text. One such rework for each approval, then a person: a flaky check or a broken base does not spend the other runs.
+- A ready pull request whose checks fail, or whose signed review does not ship, may be offered `rework` only. The brief quotes up to 10 failing checks and the end of what the host lists for each, as untrusted text: 3000 characters between them, and at least 1000 each. For a GitHub Actions check that is its log up to the last error, where the App is granted Actions: Read; without the permission the brief has no log. One such rework for each approval, then a person: a flaky check or a broken base does not spend the other runs.
 - Checks that run, wait for an approval or never started are not failures.
 - A passed check counts 10 minutes after the push. Until then the item waits: no judge, no question.
 - A `restart` and a `split` leave the old pull request open. A person is told once to close it: Fugaro closes no pull request.
