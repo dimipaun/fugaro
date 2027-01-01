@@ -251,7 +251,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `1403b3
 | project-workflow-secrets | none |
 | provider-price-catalog | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | provider-routes-onboarding | none (5/5; text-only tasks, no owner check) |
-| read-project-settings | none (#7657; ships in 0.54.1); docs/superpowers/specs/2026-12-31-read-project-settings-design.md |
+| read-project-settings | none (#7657; ships in 0.55.0); docs/superpowers/specs/2026-12-31-read-project-settings-design.md |
 | recipes | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | refuse-duplicate-task | none (#7585; ships in 0.54.0); docs/superpowers/specs/2026-12-30-refuse-duplicate-task-design.md |
 | registry-remote-repository | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
