@@ -51,7 +51,7 @@ func TestNextMoveRefuses(t *testing.T) {
 		{"unknown member", ask(`"reason":"r","merge":true`), "unknown field"},
 		{"version", `{"version":2,"move":"land","reason":"r"}`, "version"},
 		{"no move", `{"version":1,"reason":"r"}`, "not offered"},
-		{"unoffered", `{"version":1,"move":"rebase","reason":"r"}`, "not offered"},
+		{"rebase", `{"version":1,"move":"rebase","reason":"r"}`, "not offered"},
 		{"engine on land", `{"version":1,"move":"land","engine":"same","reason":"r"}`, "takes no engine"},
 		{"no engine on rework", `{"version":1,"move":"rework","reason":"r"}`, "engine"},
 		{"engine not offered", `{"version":1,"move":"restart","engine":"same","reason":"r"}`, "engine"},
@@ -98,6 +98,11 @@ func TestNextMoveRefuses(t *testing.T) {
 		case len(err.Error()) > 300:
 			t.Errorf("%s: the refusal echoes the answer: %d bytes", r.name, len(err.Error()))
 		}
+	}
+	noLand := nextMoveBrief()
+	noLand.Offered = noLand.Offered[1:]
+	if got, err := DecodeMove([]byte(`{"version":1,"move":"land","reason":"r"}`), noLand); err == nil || !strings.Contains(err.Error(), "not offered") {
+		t.Errorf("an unoffered landing: %+v, %v", got, err)
 	}
 	if _, err := DecodeMove([]byte(`{"version":1,"move":"`+long(5000)+`","reason":"r"}`), nextMoveBrief()); err == nil || len(err.Error()) > 300 {
 		t.Errorf("a huge move word: %v", err)

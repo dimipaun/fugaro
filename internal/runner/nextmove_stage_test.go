@@ -7,13 +7,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 func moveBrief() runstore.MoveBrief {
@@ -61,9 +65,14 @@ func (taskVerifier) Verify(_ context.Context, digest, signature string) error {
 // runMove runs the judge over a next-move brief, as a launch leaves it.
 func runMove(t *testing.T, g *gw, brief []byte, stage ...step) *runstore.Record {
 	t.Helper()
-	ctx := context.Background()
 	spec := judgeSpec(t)
 	spec.ReviewPRs = []int{42}
+	return runMoveOf(t, g, spec, brief, stage...)
+}
+
+func runMoveOf(t *testing.T, g *gw, spec *task.Spec, brief []byte, stage ...step) *runstore.Record {
+	t.Helper()
+	ctx := context.Background()
 	if err := g.store.WriteTask(ctx, g.taskWithLayer(spec)); err != nil {
 		t.Fatal(err)
 	}
@@ -278,6 +287,67 @@ func TestJudgeUnreadableNeverLands(t *testing.T) {
 	}
 }
 
+// A run the service would sign nothing for ends before the model is paid.
+func TestNextMoveStageRefusesWhatCannotBeSigned(t *testing.T) {
+	refused := func(t *testing.T, rec *runstore.Record, calls int) {
+		t.Helper()
+		if rec.Status != runstore.StatusFailed || rec.FailureClass != failure.InfraError || rec.NextMove != nil || calls != 0 {
+			t.Errorf("%s, class %q (%s), next move %+v, %d model calls", rec.Status, rec.FailureClass, rec.Reason, rec.NextMove, calls)
+		}
+	}
+	brief := moveBytes(t, moveBrief())
+	t.Run("no service URL", func(t *testing.T) {
+		g := newGWFiles(t, gwConfig(t, ""), "observe", "", nil)
+		rec := runMove(t, g, brief, answering(reworkAnswer))
+		refused(t, rec, len(g.agent.calls))
+	})
+	t.Run("no pull request in the task", func(t *testing.T) {
+		g := moveGW(t)
+		spec := judgeSpec(t)
+		spec.ReviewPRs = nil
+		rec := runMoveOf(t, g, spec, brief, answering(reworkAnswer))
+		refused(t, rec, len(g.agent.calls))
+	})
+	for name, named := range map[string]bool{"no task digest": false, "a task digest": true} {
+		t.Run(name, func(t *testing.T) {
+			b := newCascade(t, cascadeConfig(t), &cascadeService{})
+			runner.SetJudgeSignerOnly(t, testSign, signTask)
+			ctx := context.Background()
+			spec := judgeSpec(t)
+			spec.ReviewPRs = []int{42}
+			if err := b.store.WriteTask(ctx, b.taskWithLayer(spec)); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.store.PutFile(ctx, runstore.MergeJudgeInputName, brief, "application/json"); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := b.store.ReadFile(ctx, "task.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := claimedClaims(spec.Workflow)
+			if named {
+				c.TaskDigest = task.Digest(raw)
+			}
+			custom, err := mintClaimed(t, b, c, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			answerClaim(t, b, func(int, http.Header, []byte) anthropicfake.Reply { return claimAnswer(t, custom) })
+			claimed(t, b)
+			rec, err := b.run(t, answering(reworkAnswer))
+			if rec == nil {
+				t.Fatal(err)
+			}
+			if !named {
+				refused(t, rec, len(b.agent.calls))
+			} else if rec.NextMove == nil || rec.NextMove.Answer == nil || len(b.agent.calls) != 1 {
+				t.Errorf("record = %s (%s), %d model calls", rec.Status, rec.Reason, len(b.agent.calls))
+			}
+		})
+	}
+}
+
 func TestJudgeAnswerIsSigned(t *testing.T) {
 	ctx := context.Background()
 	g := moveGW(t)
@@ -323,6 +393,16 @@ func TestJudgeAnswerIsSigned(t *testing.T) {
 	} {
 		if _, err := runner.VerifyNextMove(ctx, c.data, c.sig, c.brief, want, c.v); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+
+	// Signed bytes another reader could read differently.
+	for name, pr := range map[string]string{"repeated": `"pr":43,"pr":42`, "cased": `"PR":43,"pr":42`} {
+		twice := bytes.Replace(data, []byte(`"pr":42`), []byte(pr), 1)
+		sum := sha256.Sum256(twice)
+		twiceSig, _ := signTask(hex.EncodeToString(sum[:]))
+		if _, err := runner.VerifyNextMove(ctx, twice, twiceSig, brief, want, taskVerifier{}); err == nil {
+			t.Errorf("a %s member is accepted", name)
 		}
 	}
 

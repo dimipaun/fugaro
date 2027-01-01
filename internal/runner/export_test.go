@@ -659,8 +659,16 @@ func SetSigner(t *testing.T, sign func(digest string) (string, error)) {
 }
 
 // SetJudgeSigner is SetSigner for a service that also signs the run's task, with
-// another signature.
+// another signature, and a run whose identity names that task.
 func SetJudgeSigner(t *testing.T, sign, signTask func(digest string) (string, error)) {
+	setReviewSigner(t, func(r *run) (ReviewSigner, error) {
+		r.claimedTask = r.taskDigest
+		return judgeSigner{sign, signTask}, nil
+	})
+}
+
+// SetJudgeSignerOnly is SetJudgeSigner with the identity as the run claimed it.
+func SetJudgeSignerOnly(t *testing.T, sign, signTask func(digest string) (string, error)) {
 	setReviewSigner(t, func(*run) (ReviewSigner, error) { return judgeSigner{sign, signTask}, nil })
 }
 
