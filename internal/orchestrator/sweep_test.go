@@ -716,3 +716,17 @@ func TestSweepAsksAPlatformThatIsDownOnce(t *testing.T) {
 		}
 	}
 }
+
+// heldElsewhere is a claims seam another orchestrator holds every item of: what
+// the plan's own actions and the step's follow-up are both refused by.
+type heldElsewhere struct{ err error }
+
+func (h heldElsewhere) Take(context.Context, orchestrator.ItemRef) (bool, error) {
+	return false, h.err
+}
+
+func (c heldElsewhere) TakeApproved(ctx context.Context, ref orchestrator.ItemRef, _ time.Time) (bool, error) {
+	return c.Take(ctx, ref)
+}
+
+func (heldElsewhere) Refresh(context.Context, []orchestrator.Held) error { return nil }

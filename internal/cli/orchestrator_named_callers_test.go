@@ -125,10 +125,6 @@ func sessionActor() orchestrator.Actor {
 	return orchestrator.Actor{Class: orchestrator.Session, Name: "session", Now: orchestratorTestNow}
 }
 
-func daemonActor() orchestrator.Actor {
-	return orchestrator.Actor{Class: orchestrator.Daemon, Name: "ladder", Now: orchestratorTestNow}
-}
-
 // seedNamedNode writes one node of the named orchestrator the way its own
 // writer would leave it: O0's Apply, so the document a command reads is held to
 // every rule a real one is.
@@ -407,15 +403,15 @@ func TestNamedCallersTouchOnlyTheirNode(t *testing.T) {
 	t.Run("escalation", func(t *testing.T) {
 		r := newNamedCallersRig(t)
 		escalationRun(t, r.f, escalationRunID, orchestratorTestNow.Add(-2*time.Hour), 1.25)
-		seedNamedNode(t, r.f, namedStatePath(t), daemonActor(),
-			escalationItemOp(namedCallersNamedItem, escalationRunID, escalationLedger(escalation.R2, 2,
+		seedEscalationNode(t, r.f, namedStatePath(t), namedOrchestratorID,
+			oldEscalated(namedCallersNamedItem, escalationRunID, escalationLedger(escalation.R2, 2,
 				orchestrator.Transition{To: escalation.R0, Reason: escalation.ReasonRebase, At: orchestratorTestNow.Add(-3 * time.Hour), HeadSHA: "0f1e2d3"},
 				orchestrator.Transition{From: escalation.R0, To: escalation.R2, Reason: escalation.ReasonAttempts, At: orchestratorTestNow.Add(-1 * time.Hour)},
 			)))
 		// The project's own orchestrator has an escalated item of its own, at a
 		// different rung: a read of the wrong node would list that one, and the
 		// rung it is at would say so.
-		seedEscalationState(t, r.f, escalationItemOp(namedCallersDefaultItem, escalationRunID, escalationLedger(escalation.R0, 0,
+		seedEscalationState(t, r.f, oldEscalated(namedCallersDefaultItem, escalationRunID, escalationLedger(escalation.R0, 0,
 			orchestrator.Transition{To: escalation.R0, Reason: escalation.ReasonRebase, At: orchestratorTestNow.Add(-4 * time.Hour)},
 		)))
 		r.saw(t)

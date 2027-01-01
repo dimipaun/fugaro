@@ -167,8 +167,7 @@ func (c *cycle) merge(ctx context.Context) error {
 		c.settle()
 	}
 	// The read reaches every node, so the cycle comes back to the node it was
-	// working on: the state node's own turn — the plan, then the ladder, the
-	// long-run rule and the decision — follows the merge.
+	// working on: the state node's own turn follows the merge.
 	c.bind(0)
 	return nil
 }

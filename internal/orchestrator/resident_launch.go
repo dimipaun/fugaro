@@ -35,7 +35,7 @@
 // for the resident service is the attempt that record already carries. That is
 // ActionReissue exactly — a launch whose run id is recorded and whose run never
 // started — which Starter.Start carries out without a commit, and every other
-// action a plan derives (a first launch, a retry, an abandon, a ladder rung) is
+// action a plan derives (a first launch, a retry, an abandon) is
 // a write this process does not have. ResidentRequests is that split, and a
 // caller that ignored it would meet Starter.begin's own refusal rather than
 // start a run nothing recorded ("a start it cannot record is one it must not
@@ -102,7 +102,7 @@ import (
 // with nothing to do).
 //
 // Left is the actions the plan derived that ARE a write's: a first launch, a
-// retry, an abandon, a ladder rung. They are not this pass's to carry out at
+// retry, an abandon. They are not this pass's to carry out at
 // all (the header), and they are counted so that a caller can say how many
 // steps it left and why.
 type ResidentOutcome struct {

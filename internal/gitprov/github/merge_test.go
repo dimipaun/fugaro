@@ -467,21 +467,3 @@ func (lostOnPut) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	return http.DefaultTransport.RoundTrip(r)
 }
-
-func TestMergeBySendsTheMethod(t *testing.T) {
-	var _ gitprov.MethodMerger = (*Provider)(nil)
-	for _, method := range []string{"merge", "squash", "rebase", ""} {
-		var sent map[string]any
-		p := mergeAnswers(t, 200, `{"merged":true}`, "", &sent)
-		if err := p.MergeBy(ctx, 12, mergeHead, method); err != nil {
-			t.Fatal(err)
-		}
-		want, keys := any(method), 2
-		if method == "" {
-			want, keys = nil, 1
-		}
-		if len(sent) != keys || sent["sha"] != mergeHead || sent["merge_method"] != want {
-			t.Errorf("MergeBy(%q) sent %v", method, sent)
-		}
-	}
-}

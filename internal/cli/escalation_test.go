@@ -28,16 +28,18 @@ const (
 	escalationGoneRun = "20261109-093000-0002"
 )
 
-// escalationItemOp is one work item as the ladder leaves it: the declaration,
-// the run it is on and its ledger. The ledger is the daemon's alone to write
-// (G12), so the actor seeding one is the daemon and an op carrying an
-// escalation from any other class would be refused.
-func escalationItemOp(id, runID string, e orchestrator.Escalation) orchestrator.Op {
-	return orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{
-		ID: id, Title: strPtr("work that stalled"), Repo: strPtr("acme/repo"), Recipe: strPtr("code"),
-		RigorTier: strPtr("small"), Brief: strPtr("make the change " + id),
-		RunID: strPtr(runID), Escalation: &e,
-	}}
+// oldEscalated is one work item as the old ladder left it: the declaration,
+// the run it is on and its ledger.
+func oldEscalated(id, runID string, e orchestrator.Escalation) orchestrator.WorkItem {
+	return orchestrator.WorkItem{ID: id, Title: "work that stalled", Repo: "acme/repo", Recipe: "code", RigorTier: "small",
+		Brief: "make the change " + id, Phase: orchestrator.PhaseQueued, RunID: runID, Escalation: &e}
+}
+
+// idleItem is one the ladder never touched.
+func idleItem() orchestrator.WorkItem {
+	w := oldEscalated(escalationIdleID, "", orchestrator.Escalation{})
+	w.Escalation = nil
+	return w
 }
 
 // escalationLedger is one item's ledger: the rung it is at, the ladder runs it
@@ -48,30 +50,21 @@ func escalationLedger(rung escalation.Rung, ran int, trs ...orchestrator.Transit
 	return orchestrator.Escalation{Rung: rung, EnteredAt: trs[len(trs)-1].At, OuterAttempts: ran, Transitions: trs}
 }
 
-// seedEscalationState writes the node the ladder's own write leaves: O0's Apply
-// as the daemon, so the ledger is held to every rule a real one is.
-func seedEscalationState(t *testing.T, f *budgetFixture, ops ...orchestrator.Op) orchestrator.State {
+// seedEscalationState writes the node as an earlier release left it, held to every
+// rule a stored ledger is.
+func seedEscalationState(t *testing.T, f *budgetFixture, items ...orchestrator.WorkItem) {
 	t.Helper()
-	s := orchestrator.State{
-		SchemaVersion: orchestrator.SchemaVersion,
-		AgentID:       orchestratorTestID,
-		Role:          orchestrator.RoleOrchestrator,
-	}
-	for len(ops) > 0 {
-		n := min(len(ops), orchestrator.MaxOps)
-		next, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: ops[:n]},
-			orchestrator.Actor{Class: orchestrator.Daemon, Name: "ladder", Now: orchestratorTestNow})
-		if err != nil {
-			t.Fatalf("seeding the ladder's ledger: %v", err)
-		}
-		s, ops = next, ops[n:]
-	}
-	raw, err := orchestrator.EncodeState(s)
+	seedEscalationNode(t, f, orchestratorPath(t, orchestrator.StateNode), orchestratorTestID, items...)
+}
+
+func seedEscalationNode(t *testing.T, f *budgetFixture, path, id string, items ...orchestrator.WorkItem) {
+	t.Helper()
+	raw, err := orchestrator.EncodeState(orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: id,
+		Role: orchestrator.RoleOrchestrator, WorkItems: items})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("seeding %s: %v", path, err)
 	}
-	f.db.Set(orchestratorPath(t, orchestrator.StateNode), json.RawMessage(raw))
-	return s
+	f.db.Set(path, json.RawMessage(raw))
 }
 
 // escalationRun writes one run of a work item's own recipe into the runs
@@ -114,7 +107,7 @@ func escalationRig(t *testing.T) *budgetFixture {
 	f := newOrchestratorFixture(t)
 	escalationRun(t, f, escalationRunID, orchestratorTestNow.Add(-2*time.Hour), 1.25)
 	seedEscalationState(t, f,
-		escalationItemOp(escalationItemID, escalationRunID, escalationLedger(escalation.R2, 2,
+		oldEscalated(escalationItemID, escalationRunID, escalationLedger(escalation.R2, 2,
 			orchestrator.Transition{To: escalation.R0, Reason: escalation.ReasonRebase, At: orchestratorTestNow.Add(-3 * time.Hour), HeadSHA: "0f1e2d3"},
 			orchestrator.Transition{From: escalation.R0, To: escalation.R2, Reason: escalation.ReasonAttempts, At: orchestratorTestNow.Add(-1 * time.Hour)},
 		)),
@@ -201,19 +194,16 @@ func TestEscalationLsJSONSchema(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	escalationRun(t, f, escalationRunID, orchestratorTestNow.Add(-2*time.Hour), 1.25)
 	seedEscalationState(t, f,
-		escalationItemOp(escalationItemID, escalationRunID, escalationLedger(escalation.R2, 2,
+		oldEscalated(escalationItemID, escalationRunID, escalationLedger(escalation.R2, 2,
 			orchestrator.Transition{To: escalation.R0, Reason: escalation.ReasonRebase, At: orchestratorTestNow.Add(-3 * time.Hour), HeadSHA: "0f1e2d3"},
 			orchestrator.Transition{From: escalation.R0, To: escalation.R2, Reason: escalation.ReasonAttempts, At: orchestratorTestNow.Add(-1 * time.Hour)},
 		)),
-		escalationItemOp(escalationOtherID, escalationGoneRun, escalationLedger(escalation.R1, 1,
+		oldEscalated(escalationOtherID, escalationGoneRun, escalationLedger(escalation.R1, 1,
 			orchestrator.Transition{To: escalation.R1, Reason: escalation.ReasonAge, At: orchestratorTestNow.Add(-30 * time.Minute)},
 		)),
 		// An item the ladder has never acted on: the listing is of the ladder,
 		// so it is not a row.
-		orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{
-			ID: escalationIdleID, Title: strPtr("work nobody escalated"), Repo: strPtr("acme/repo"),
-			Recipe: strPtr("code"), RigorTier: strPtr("small"), Brief: strPtr("make the change"),
-		}},
+		idleItem(),
 	)
 
 	out, _, err := runOrchestrator(t, "", "escalation", "ls", "--json")
@@ -294,7 +284,7 @@ func TestEscalationLsJSONSchema(t *testing.T) {
 func TestEscalationShowTransitions(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	seedEscalationState(t, f,
-		escalationItemOp(escalationItemID, escalationRunID, escalationLedger(escalation.R3, 3,
+		oldEscalated(escalationItemID, escalationRunID, escalationLedger(escalation.R3, 3,
 			orchestrator.Transition{To: escalation.R0, Reason: escalation.ReasonRebase, At: orchestratorTestNow.Add(-4 * time.Hour), HeadSHA: "0f1e2d3"},
 			orchestrator.Transition{From: escalation.R0, To: escalation.R2, Reason: escalation.ReasonAttempts, At: orchestratorTestNow.Add(-3 * time.Hour)},
 			orchestrator.Transition{From: escalation.R2, To: escalation.R3, Reason: escalation.ReasonR2Findings, At: orchestratorTestNow.Add(-2 * time.Hour)},
@@ -366,10 +356,7 @@ func TestEscalationShowTransitions(t *testing.T) {
 			if tc.id == escalationIdleID {
 				// The item the node holds and the ladder has not touched: named,
 				// so the refusal is about the ladder rather than about the id.
-				seedEscalationState(t, f, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{
-					ID: escalationIdleID, Title: strPtr("work nobody escalated"), Repo: strPtr("acme/repo"),
-					Recipe: strPtr("code"), RigorTier: strPtr("small"), Brief: strPtr("make the change"),
-				}})
+				seedEscalationState(t, f, idleItem())
 			}
 			out, _, err := runOrchestrator(t, "", "escalation", "show", tc.id)
 			if err == nil || ExitCode(err) != ExitUserError {
@@ -399,7 +386,7 @@ func TestEscalationReadsNoWrite(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	escalationRun(t, f, escalationRunID, orchestratorTestNow.Add(-2*time.Hour), 3.50)
 	seedEscalationState(t, f,
-		escalationItemOp(escalationItemID, escalationRunID, escalationLedger(escalation.R2, 2,
+		oldEscalated(escalationItemID, escalationRunID, escalationLedger(escalation.R2, 2,
 			orchestrator.Transition{To: escalation.R0, Reason: escalation.ReasonRebase, At: orchestratorTestNow.Add(-3 * time.Hour), HeadSHA: "0f1e2d3"},
 			orchestrator.Transition{From: escalation.R0, To: escalation.R2, Reason: escalation.ReasonAttempts, At: orchestratorTestNow.Add(-1 * time.Hour)},
 		)),

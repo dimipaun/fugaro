@@ -210,9 +210,6 @@ func TestBitbucketMergeIsNotTheProvidersMerge(t *testing.T) {
 	if err := prov.Merge(ctx, 12, head); !errors.Is(err, gitprov.ErrMergeNoHeadPrecondition) {
 		t.Errorf("Merge = %v, want ErrMergeNoHeadPrecondition", err)
 	}
-	if _, ok := prov.(gitprov.MethodMerger); ok {
-		t.Error("the Bitbucket provider can be merged by method, which the ladder would use")
-	}
 	if len(h.calls) != 0 {
 		t.Errorf("Bitbucket saw %q", h.calls)
 	}

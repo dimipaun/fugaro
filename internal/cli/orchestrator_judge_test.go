@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -291,6 +293,8 @@ func TestJudgeOldImageWaitsByItsRecord(t *testing.T) {
 	}
 }
 
+const otherPRRun = "20261108-110000-aaaa"
+
 // stalledAsk asks about the fixture's item and its runs, whose intent names no pull request.
 func (f *landFixture) stalledAsk(t *testing.T, runs ...string) orchestrator.StalledAsk {
 	t.Helper()
@@ -310,7 +314,7 @@ func TestJudgeForgedAnswerRefusedFromTheRecordsPullRequest(t *testing.T) {
 	f.db.Set(budget.PathProject, f.d.lc.Name)
 	f.db.Set(budget.PathMode, budget.ModeObserve)
 	other := f.prov.State.PRs[0]
-	other.PR.Number, other.Spec.Branch = 8, "fugaro/"+ladderReviewRun+"--other"
+	other.PR.Number, other.Spec.Branch = 8, "fugaro/"+otherPRRun+"--other"
 	f.prov.State.PRs = append(f.prov.State.PRs, other)
 	for name, pr := range map[string]*runstore.PRRef{"another's": {Number: 8}, "none": nil} {
 		f.run(t, triageRunID, nil, func(r *runstore.Record) { r.Outcome, r.PR = runstore.OutcomeDraft, pr })
@@ -405,11 +409,11 @@ func TestJudgeAskedOncePerHeadWithFactsOfTheHost(t *testing.T) {
 	f.policy(t, "in-job", `,`+engineCatalog)
 	f.db.Set(budget.PathProject, f.d.lc.Name)
 	f.db.Set(budget.PathMode, budget.ModeObserve)
-	ask := f.stalledAsk(t, triageRunID, ladderReviewRun)
+	ask := f.stalledAsk(t, triageRunID, otherPRRun)
 	f.run(t, triageRunID, nil, func(r *runstore.Record) {
 		r.Outcome, r.FailureClass, r.PushedHead, r.Reason = runstore.OutcomeDraft, failure.InfraError, "an-older-head", "no\u200b answer\r\nafter the push"
 	})
-	f.run(t, ladderReviewRun, nil, func(r *runstore.Record) { r.FailureClass = failure.TestsFailed })
+	f.run(t, otherPRRun, nil, func(r *runstore.Record) { r.FailureClass = failure.TestsFailed })
 	got, err := j.StalledFacts(ctx, ask)
 	if err != nil {
 		t.Fatal(err)
@@ -448,5 +452,26 @@ func TestJudgeAskedOncePerHeadWithNoRecordToRead(t *testing.T) {
 	got, err := orchestratorJudge{f.l}.StalledFacts(context.Background(), orchestrator.StalledAsk{Item: f.item, Runs: []string{"20261108-090000-ffff"}})
 	if err != nil || got.RunRead || len(got.Classes) != 0 || got.Land.Read.PR.Number != 0 || got.PRUnknown == "" {
 		t.Errorf("%+v, %v", got, err)
+	}
+}
+
+func TestJudgeEnginesReadThePolicy(t *testing.T) {
+	f := newLandFixture(t)
+	publishPolicy(t, f.launchBudgetFixture, fmt.Sprintf(`{"version":%d,`, projectpolicy.Version)+
+		`"engines":{"small":{"strength":1},"big":{"strength":3},"plain":{"description":"no strength"}},"engine":{"default":"small"}}`)
+	strengths, current, err := orchestratorJudge{f.l}.engines(context.Background(), f.item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(strengths) != 2 || strengths["small"] != 1 || strengths["big"] != 3 || current != "small" {
+		t.Errorf("strengths %v, current %q", strengths, current)
+	}
+}
+
+// A rename names both paths, and a change with no text diff says so.
+func TestChangesTextSaysWhatHasNoDiff(t *testing.T) {
+	got := changesText(gitprov.PRChanges{Files: []gitprov.PRChange{{Path: "docs/b.go", PreviousPath: "internal/a.go"}, {Path: "c.go", Patch: "@@ c"}}})
+	if !strings.Contains(got, "diff --git a/internal/a.go b/docs/b.go\n(no text diff") || !strings.Contains(got, "diff --git a/c.go b/c.go\n@@ c\n") {
+		t.Errorf("the diff is %q", got)
 	}
 }

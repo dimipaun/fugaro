@@ -168,7 +168,6 @@ offboard.go	the admin list the next %s update publishes from it
 operator_write.go	with fugaro update
 orchestrator_identity.go	run fugaro update
 orchestrator_install.go	fugaro update writes your
-orchestrator_ladder_wire.go	run fugaro update
 orchestrator_run.go	run fugaro update
 orchestrator_tasks.go	run fugaro update
 orchestrator_verify.go	run fugaro update

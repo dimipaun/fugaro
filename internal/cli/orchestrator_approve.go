@@ -142,7 +142,7 @@ func newOrchestratorUnapproveCmd() *cobra.Command {
 						return p, userErr("%s has started (%s), so nothing was written: `fugaro cancel` stops its run", safetext.Field(w.ID), w.Phase)
 					case w.Approved == nil && w.Phase.Startable() && !s.NeedsApproval(w):
 						// A split task: its pieces hold the approval, and clearing it ends them.
-					case w.Approved == nil && orchestrator.LadderMayRun(s, w):
+					case w.Approved == nil && orchestrator.SpentMayRun(s, w):
 						// --plan and --backlog take no hold (onlyStops).
 						stop := "`hold: true`"
 						if o.nodeName() != "" {
