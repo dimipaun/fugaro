@@ -5,8 +5,10 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,6 +21,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/lift"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -35,7 +38,7 @@ import (
 // refusal, and this release mints only once the bundle holds the App key. It
 // is the rig's own, because the shared stand-in cannot depend on the world's
 // state.
-func serviceByRelease(t *testing.T, r *anywhereRig, bundle, newImage string, behind bool) (*httptest.Server, func() int) {
+func serviceByRelease(t *testing.T, r *anywhereRig, bundle, newImage string, behind bool) func() int {
 	t.Helper()
 	var minted, refused atomic.Int32
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -62,12 +65,29 @@ func serviceByRelease(t *testing.T, r *anywhereRig, bundle, newImage string, beh
 	}))
 	t.Cleanup(srv.Close)
 	trustServer(t, srv)
+	// At its Cloud Run address, which the public service's own is read from.
+	host := strings.TrimPrefix(credentialsServiceURL, "https://")
+	tr := http.DefaultTransport.(*http.Transport)
+	proxy := tr.Proxy
+	tr.Proxy = func(req *http.Request) (*url.URL, error) {
+		if req.URL.Host == host {
+			return nil, nil
+		}
+		return proxy(req)
+	}
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == host+":443" {
+			addr = srv.Listener.Addr().String()
+		}
+		return new(net.Dialer).DialContext(ctx, network, addr)
+	}
+	tr.TLSClientConfig.ServerName = "example.com" // the test certificate's
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("read mint: %d minted, %d refused", minted.Load(), refused.Load())
 		}
 	})
-	return srv, func() int { return int(minted.Load()) }
+	return func() int { return int(minted.Load()) }
 }
 
 type converging struct {
@@ -119,13 +139,13 @@ func the0383Installation(t *testing.T, behind bool) *converging {
 			map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelSecret: config.GitHubAppKeySecret},
 			[]byte(key))
 	}
-	srv, minted := serviceByRelease(t, a, bundle, r.credentialsRef(), behind)
+	minted := serviceByRelease(t, a, bundle, r.credentialsRef(), behind)
 	if !behind {
 		// The converged root already carries the address the service answers at.
 		path := filepath.Join(r.imagesRig.root(), infra.VarsFile)
 		vars, err := os.ReadFile(path)
 		if err == nil {
-			vars, err = infra.SetCredentialsServiceURL(vars, srv.URL)
+			vars, err = infra.SetCredentialsServiceURL(vars, credentialsServiceURL)
 		}
 		if err == nil {
 			vars, err = infra.SetIntakeURL(vars, intakeServiceURL)
@@ -138,15 +158,22 @@ func the0383Installation(t *testing.T, behind bool) *converging {
 		}
 	}
 	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
-		lc.CredentialsService.URL = srv.URL
+		lc.CredentialsService.URL = credentialsServiceURL
 		lc.Repos[anywhereSandbox] = localcfg.Repo{Provider: gitprov.KindGitHub, BaseBranch: "main", Workflows: []string{"web"}, GitHubAppID: "12345"}
 	})
 	registerInstallation(t, r.initRig)
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
-		"credentials_service": map[string]any{"name": infra.CredentialsServiceName, "region": "us-east5", "url": srv.URL},
-		"intake":              intakeServiceOutput(),
+		"credentials_service":     map[string]any{"name": infra.CredentialsServiceName, "region": "us-east5", "url": credentialsServiceURL},
+		"intake":                  intakeServiceOutput(),
+		"mobile_service_account":  mobileTestAccount,
+		"history_service_account": historyAccount,
+		"history_job":             nil,
 	})}
 	r.save(t)
+	// The config names the database and no web API key, which the root's outputs have.
+	holdSigner(t, r.imagesRig)
+	signInDocument(t, r.imagesRig, nil)
+	r.run.SetServiceImages(tf.MobileServiceName, r.credentialsRef())
 	return &converging{anywhereRig: a, bundle: bundle, key: key, minted: minted}
 }
 
