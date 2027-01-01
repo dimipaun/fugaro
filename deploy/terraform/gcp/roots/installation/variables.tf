@@ -413,6 +413,7 @@ variable "credentials_service" {
     signer_account          = optional(string, "")
     roster_service_accounts = optional(list(string), [])
     implicit_admins         = optional(list(string), [])
+    attempt                 = optional(number)
   })
   # The credentials service (D146, D147): every `fugaro update` writes this
   # block (DON1, the owner's ruling of 2026-11-05), so the service is part of

@@ -670,6 +670,7 @@ variable "credentials_service" {
     roster_service_accounts = optional(list(string), [])
     implicit_admins         = optional(list(string), [])
     batch_on                = optional(bool, false)
+    attempt                 = optional(number)
   })
   default = null
 

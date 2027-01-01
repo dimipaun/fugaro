@@ -199,6 +199,9 @@ type initRun struct {
 	// the root may make of it (infra.SettleMobileService).
 	mobileStep  bool
 	mobileDrops []string
+	// credentialsRetry makes the apply under way start a new revision of the
+	// credentials service at the image its state already holds.
+	credentialsRetry bool
 	// mobileAccount is the apply that makes that service's account ahead of it, and
 	// mobileReached the one that takes its database role away.
 	mobileAccount    bool

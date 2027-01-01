@@ -169,6 +169,20 @@ func TestCoverNamesTheStateMembersOnAFirstRunOnly(t *testing.T) {
 	if c := e.cover(); len(c.StateMembers) != 0 || !slices.Equal(c.RecordedAdmins, e.recordedAdmins) {
 		t.Errorf("an update covers %v and %v, want the node's admins alone", c.StateMembers, c.RecordedAdmins)
 	}
+
+	// --admin adds the people it names, at a person's own terminal and nowhere else.
+	e.r.o.admins = []string{"user:new@example.com", "group:eng@example.com", "serviceAccount:x@proj-1.iam.gserviceaccount.com"}
+	if c := e.cover(); !slices.Equal(c.RecordedAdmins, e.recordedAdmins) {
+		t.Errorf("with no terminal --admin adds %v", c.RecordedAdmins)
+	}
+	fakeTerminal(t)
+	if c := e.cover(); !slices.Equal(c.RecordedAdmins, []string{"user:held@example.com", "user:new@example.com"}) {
+		t.Errorf("at a terminal --admin adds %v, want the person alone", c.RecordedAdmins)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	if c := e.cover(); !slices.Equal(c.RecordedAdmins, e.recordedAdmins) {
+		t.Errorf("in an agent's session --admin adds %v", c.RecordedAdmins)
+	}
 }
 
 // A setup that made the project and stops, at any stage, names the default

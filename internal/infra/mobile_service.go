@@ -22,7 +22,7 @@ const (
 	mobileServiceConfig = "mobile_service_config"
 	mobileDatabaseKept  = "mobile_database_kept"
 	// mobileAttempt is the config's count of tries beyond the first, and the label of
-	// the service's template that holds it.
+	// the service's template that holds it. The credentials service's block has the same.
 	mobileAttempt      = "attempt"
 	mobileAttemptLabel = "fugaro_attempt"
 )
@@ -32,6 +32,8 @@ var mobileServiceKeys = []string{MobileServiceKey, mobileServiceHeld, mobileServ
 // MobileDatabaseAddress is the database role an earlier release gave the public
 // service's account. It bypasses the rules, so nothing creates it again.
 const MobileDatabaseAddress = "module.installation.google_project_iam_member.mobile_database[0]"
+
+const credentialsServiceAddress = "module.installation.google_cloud_run_v2_service.credentials[0]"
 
 // mobileParts are the names of var.mobile_service_held and the resource each
 // one is.
@@ -177,10 +179,9 @@ func NextMobileAttempt(vars []byte) ([]byte, error) {
 	return sortedJSON(doc)
 }
 
-// RunningMobileConfig is mobile_service_config as the state's own service has it,
-// nil where the state holds none this release can read. The resource answers and
-// not the root's output: an apply that failed still records the output.
-func RunningMobileConfig(state *tf.State) json.RawMessage {
+// runningTemplate is the template the state's Cloud Run service at addr has, and its
+// container; both nil where the state holds none.
+func runningTemplate(state *tf.State, addr string) (template, container map[string]any) {
 	first := func(v any) map[string]any {
 		list, _ := v.([]any)
 		if len(list) == 0 {
@@ -189,8 +190,48 @@ func RunningMobileConfig(state *tf.State) json.RawMessage {
 		m, _ := list[0].(map[string]any)
 		return m
 	}
-	template := first(state.Attributes(mobileParts["service"])["template"])
-	container := first(template["containers"])
+	template = first(state.Attributes(addr)["template"])
+	return template, first(template["containers"])
+}
+
+// runningAttempt is the attempt template's label records, 0 for none.
+func runningAttempt(template map[string]any) int64 {
+	labels, _ := template["labels"].(map[string]any)
+	label, _ := labels[mobileAttemptLabel].(string)
+	n, _ := strconv.ParseInt(label, 10, 64)
+	return n
+}
+
+// SettleCredentialsAttempt returns vars with the credentials service at the attempt
+// the state's own service is at, so that no machine's older tfvars move its revision.
+// again is one try more, where the state already holds the image vars name: a plan is
+// then empty though that image never started. Any other image makes a revision itself.
+func SettleCredentialsAttempt(vars []byte, state *tf.State, again bool) ([]byte, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, err
+	}
+	svc, _ := doc["credentials_service"].(map[string]any)
+	template, container := runningTemplate(state, credentialsServiceAddress)
+	if svc == nil || template == nil {
+		return vars, nil
+	}
+	n := runningAttempt(template)
+	if again && container["image"] == svc["image"] {
+		n++
+	}
+	delete(svc, mobileAttempt)
+	if n > 0 {
+		svc[mobileAttempt] = n
+	}
+	return sortedJSON(doc)
+}
+
+// RunningMobileConfig is mobile_service_config as the state's own service has it,
+// nil where the state holds none this release can read. The resource answers and
+// not the root's output: an apply that failed still records the output.
+func RunningMobileConfig(state *tf.State) json.RawMessage {
+	template, container := runningTemplate(state, mobileParts["service"])
 	env := map[string]string{}
 	list, _ := container["env"].([]any)
 	for _, e := range list {
@@ -220,9 +261,7 @@ func RunningMobileConfig(state *tf.State) json.RawMessage {
 	if v := env["FUGARO_FIREBASE_API_KEY"]; v != "" {
 		config["firebase_api_key"] = v
 	}
-	labels, _ := template["labels"].(map[string]any)
-	label, _ := labels[mobileAttemptLabel].(string)
-	if n, err := strconv.ParseInt(label, 10, 64); err == nil {
+	if n := runningAttempt(template); n > 0 {
 		config[mobileAttempt] = n
 	}
 	b, err := json.Marshal(config)

@@ -730,7 +730,8 @@ type Cover struct {
 	// Empty covers none.
 	StateBucket  string
 	StateMembers []string
-	// RecordedAdmins are the project's admins as the grants node holds them: an
+	// RecordedAdmins are the project's admins as the grants node holds them, and the
+	// people --admin names at a person's own terminal: an
 	// update may create their grant on StateBucket, and it stays a content
 	// finding (stateBucketStep), so it is named and never silently covered.
 	RecordedAdmins []string
@@ -1968,6 +1969,9 @@ func (c Cover) stateBucketStep(rc ResourceChange) string {
 	m := str(rc.Change.After["member"])
 	if c.StateBucket == "" || str(rc.Change.After["bucket"]) != c.StateBucket || slices.Contains(c.StateMembers, m) {
 		return ""
+	}
+	if slices.Equal(rc.Change.Actions, []string{"delete"}) {
+		return "takes the state bucket away from " + m + ", which the review did not announce"
 	}
 	return "a grant on the state bucket to " + m + ", which the review did not announce"
 }

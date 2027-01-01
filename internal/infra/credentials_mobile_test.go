@@ -547,6 +547,40 @@ func TestMobileAttemptMovesOneLabel(t *testing.T) {
 	}
 }
 
+// The credentials service's attempt is the same one label, and none leaves the service
+// as an earlier release made it.
+func TestCredentialsAttemptMovesOneLabel(t *testing.T) {
+	spec := credentialsMobileSpecOf(t)
+	plan := func(attempt any) map[string]any {
+		t.Helper()
+		var block map[string]any
+		b, err := json.Marshal(spec.CredentialsService)
+		if err == nil {
+			err = json.Unmarshal(b, &block)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if attempt != nil {
+			block[mobileAttempt] = attempt
+		}
+		_, rows := installationPlanWith(t, spec, map[string]any{"credentials_service": block})
+		return rows[credentialsServiceAddress].After["template"].([]any)[0].(map[string]any)
+	}
+	first, again := plan(nil), plan(1)
+	if want := map[string]any{"fugaro": "managed", "fugaro_role": "credentials"}; !reflect.DeepEqual(first["labels"], any(want)) {
+		t.Errorf("a first try has the labels %v, want %v", first["labels"], want)
+	}
+	if want := map[string]any{"fugaro": "managed", "fugaro_role": "credentials", mobileAttemptLabel: "1"}; !reflect.DeepEqual(again["labels"], any(want)) {
+		t.Errorf("another attempt has the labels %v, want %v", again["labels"], want)
+	}
+	delete(first, "labels")
+	delete(again, "labels")
+	if !reflect.DeepEqual(first, again) {
+		t.Error("another attempt changes more of the template than its labels")
+	}
+}
+
 // The owners the roster names nowhere reach both services as one value, and a
 // flood of the public one stays bounded.
 func TestCredentialsMobileCarriesThePrivateServicesAdmins(t *testing.T) {
