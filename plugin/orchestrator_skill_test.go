@@ -405,6 +405,52 @@ var handoffRules = []struct{ what, text string }{
 	{"what a machine with no daemon does", "drive the runs as before"},
 }
 
+// TestSkillTellsAnAgentWhatEachHealthStateAsks: an agent is a client of the
+// daemon, so it asks for health first and launches itself only where no daemon
+// is. A failed read is not an absent daemon.
+func TestSkillTellsAnAgentWhatEachHealthStateAsks(t *testing.T) {
+	section := skillSection(t, orchestratorSkill(t), handoffAnchor)
+	health := strings.Index(section, "fugaro orchestrator health --json")
+	if submit := strings.Index(section, "fugaro orchestrator submit"); health < 0 || submit < health {
+		t.Errorf("the hand-off section does not ask for health before it hands work over:\n%s", section)
+	}
+	for state, want := range map[string][]string{
+		"`healthy`":         {"Hand the work over"},
+		"`degraded`":        {"Tell the user at once", "`fugaro orchestrator breaker reset <dependency>`", "`fugaro orchestrator install`", "Launch nothing"},
+		"`down`":            {"Tell the user at once", "`fugaro orchestrator install`", "Launch nothing", "take over none of its items"},
+		"`absent`":          {"launch the runs yourself"},
+		"the command fails": {"not `absent`", "Tell the user at once", "Launch nothing"},
+	} {
+		_, row, ok := strings.Cut(section, "\n| "+state+" |")
+		row, _, _ = strings.Cut(row, "\n")
+		if !ok {
+			t.Errorf("the hand-off section has no row for %s", state)
+		}
+		for _, w := range want {
+			if !strings.Contains(row, w) {
+				t.Errorf("the row for %s never says %q: %s", state, w, row)
+			}
+		}
+		if state != "`absent`" && strings.Contains(row, "launch the runs yourself") {
+			t.Errorf("the row for %s has an agent launch beside a daemon: %s", state, row)
+		}
+	}
+	for _, want := range []string{
+		"never take over a task it holds", "**Approve only what the user asked to have run.**",
+		"approve it again only when they ask", "**The word to land is the user's own.** Never give it",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("the hand-off section never says %q", want)
+		}
+	}
+	working := readRepoFile(t, "plugin/skills/working/SKILL.md")
+	for _, want := range []string{"Before a launch, run `fugaro orchestrator health --json`", "`fugaro orchestrator submit`", "tell the user at once"} {
+		if !strings.Contains(working, want) {
+			t.Errorf("the working skill never says %q", want)
+		}
+	}
+}
+
 // selfDriveRE is the class a session drives itself: the launcher, the watcher,
 // and the daemon's own loop — the login unit runs `fugaro orchestrator run`, so
 // a session that runs it in the foreground has taken the project's launcher
