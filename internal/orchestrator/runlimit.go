@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -188,12 +189,19 @@ func (c *cycle) blockSpent(ctx context.Context) error {
 }
 
 // blockAtLimit hands the bound node's item to a person, and answers the note it
-// then carries. An item that says so already is not said again.
+// then carries. An item the daemon has blocked already is with a person, for a
+// reason this one would hide.
 func (c *cycle) blockAtLimit(ctx context.Context, w WorkItem) (string, error) {
 	note := fmt.Sprintf("its approval has no runs left (%d used): approve it again to give it more", runsUsed(c.state, w))
-	if w.Phase == PhaseBlocked && w.Note == blockNoteMark+note {
+	if w.Phase == PhaseBlocked && strings.HasPrefix(w.Note, blockNoteMark) {
 		return note, nil
 	}
+	return note, c.handToPerson(ctx, w, note, NotifyRunsSpent)
+}
+
+// handToPerson blocks the bound node's item with note and takes its approval off,
+// so that nothing starts for it until a person approves it again.
+func (c *cycle) handToPerson(ctx context.Context, w WorkItem, note string, kind Kind) error {
 	off, queued, blocked := true, PhaseQueued, PhaseBlocked
 	op := WorkItemOp{ID: w.ID, Phase: &blocked, Note: &note, ClearApproval: &off}
 	var ops []Op
@@ -210,12 +218,12 @@ func (c *cycle) blockAtLimit(ctx context.Context, w WorkItem) (string, error) {
 	ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &op})
 	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
 	if err != nil || !ok {
-		return note, err
+		return err
 	}
 	if err := c.commit(ctx, next); err != nil {
-		return note, err
+		return err
 	}
 	c.rep.Blocked++
-	c.say(ctx, Notification{Kind: NotifyRunsSpent, Subject: w.ID, Text: note})
-	return note, nil
+	c.say(ctx, Notification{Kind: kind, Subject: w.ID, Text: note})
+	return nil
 }

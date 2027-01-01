@@ -16,6 +16,13 @@ const maxInfraRetries = 2
 // Anything else, unset and unreadable included, reads as manual (D4980).
 var landingByItself = []string{"in-job", "signed-sensitive", "signed-all"}
 
+// RunsAgain reports whether class is an infrastructure failure, which the same
+// run again may not meet.
+func RunsAgain(class failure.Class) bool {
+	return slices.Contains([]failure.Class{failure.StageErrorUnexplained, failure.TransportFailed, failure.StageNoResult, failure.Crash,
+		failure.PreflightFailed, failure.GitProviderError, failure.InfraError}, class)
+}
+
 // Situation is what the daemon knows about a stalled item. A nil or empty
 // member is unknown, and unknown never adds a move.
 type Situation struct {
@@ -73,8 +80,7 @@ func Moves(s Situation) (offers []runstore.MoveOffer, judge bool) {
 		return person()
 	// A stage timeout is the work's failure, so it is not in this list. An
 	// unexplained stage error may be a spent allowance, which no engine mends (R4).
-	case slices.Contains([]failure.Class{failure.StageErrorUnexplained, failure.TransportFailed, failure.StageNoResult, failure.Crash,
-		failure.PreflightFailed, failure.GitProviderError, failure.InfraError}, s.Class):
+	case RunsAgain(s.Class):
 		if canRun && s.InfraRetries != nil && *s.InfraRetries < maxInfraRetries {
 			return only(runstore.MoveRetry, runstore.EngineSame)
 		}

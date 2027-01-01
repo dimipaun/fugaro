@@ -323,9 +323,8 @@ func TestMoveLaunchByTwoDaemonsStartsOnce(t *testing.T) {
 // started later with no findings in it.
 func TestMoveLaunchStoresTheTaskFirst(t *testing.T) {
 	for name, refuse := range map[string]error{
-		"refused": fmt.Errorf("%w: a person pushed", orchestrator.ErrFollowUpRefused),
-		"busy":    fmt.Errorf("%w: a run is going", orchestrator.ErrFollowUpBusy),
-		"broken":  errors.New("the bucket did not answer"),
+		"busy":   fmt.Errorf("%w: a run is going", orchestrator.ErrFollowUpBusy),
+		"broken": errors.New("the bucket did not answer"),
 	} {
 		h, p := moveTick(t, stoppedItem(t, 5))
 		p.refuse = refuse
@@ -398,18 +397,100 @@ func TestMoveLaunchWaitsForALadderRun(t *testing.T) {
 	}
 }
 
-// A refusal that writes the item itself is settled, and ends the cycle: the node
-// is no longer the one it read.
+// A refusal that writes the item itself is settled once: the cycle reads the node
+// again and goes on, and says why.
 func TestMoveLaunchSettlesARefusalThatWritesTheItem(t *testing.T) {
 	h, p := moveTick(t, stoppedItem(t, 5))
 	settled := 0
-	p.refuse = &orchestrator.DeferredRefusal{Err: errors.New("the issue was edited"), Settle: func(context.Context) error {
+	p.refuse = &orchestrator.DeferredRefusal{Err: errors.New("the issue is gone"), Settle: func(ctx context.Context) error {
 		settled++
-		return errors.New("the issue was edited, and the item is queued")
+		s, etag, err := h.tick.Store.Load(ctx)
+		if err != nil {
+			return err
+		}
+		next := mustApply(t, s, orchestrator.Daemon, "d", moveNow,
+			orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{ID: "wi-1", Phase: ptr(orchestrator.PhaseQueued)}},
+			orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{ID: "wi-1", Phase: ptr(orchestrator.PhaseBlocked), Note: ptr("its issue is gone"), ClearApproval: ptr(true)}})
+		return errors.Join(h.tick.Store.Save(ctx, next, etag), errors.New("the issue is gone, and the item is blocked"))
 	}}
-	started, _, _, err := orchestrator.LaunchMove(context.Background(), h.tick, moveNow, "wi-1", picked(runstore.MoveRestart, runstore.EngineSame),
-		func(context.Context, orchestrator.WorkItem) (orchestrator.MoveFacts, error) { return judged(), nil })
-	if started || settled != 1 || !errors.Is(err, orchestrator.ErrStateMoved) || !strings.Contains(err.Error(), "the item is queued") {
-		t.Errorf("started %v, settled %d times, %v", started, settled, err)
+	for i := range 3 {
+		started, why, rep := launch(t, h, picked(runstore.MoveRestart, runstore.EngineSame), judged())
+		if started || i == 0 && (!strings.Contains(why, "the item is blocked") || rep.BusyErr == nil) {
+			t.Errorf("cycle %d: started %v (%s), %v", i, started, why, rep.BusyErr)
+		}
+	}
+	if w := h.state().WorkItems[0]; settled != 1 || w.Phase != orchestrator.PhaseBlocked || !strings.Contains(w.Note, "its issue is gone") {
+		t.Errorf("settled %d times, the item is %s: %s", settled, w.Phase, w.Note)
+	}
+}
+
+// What every try would meet again goes to a person, once, and is not tried again.
+func TestMoveLaunchRefusedForGoodGoesToAPerson(t *testing.T) {
+	for name, refuse := range map[string]error{
+		"a person pushed":  fmt.Errorf("%w: a person pushed", orchestrator.ErrFollowUpRefused),
+		"its task is gone": &orchestrator.ItemRefused{Err: errors.New("its task is gone")},
+	} {
+		for _, phase := range []orchestrator.Phase{orchestrator.PhaseFailed, orchestrator.PhaseBlocked, orchestrator.PhaseReview} {
+			s := stoppedItem(t, 5)
+			s.WorkItems[0].Phase = phase
+			h, p := moveTick(t, s)
+			p.refuse = refuse
+			for i := range 3 {
+				started, why, _ := launch(t, h, picked(runstore.MoveRework, runstore.EngineSame), judged())
+				if started || i == 0 && why != name {
+					t.Errorf("%s, %s: started %v (%s)", name, phase, started, why)
+				}
+			}
+			after := h.state()
+			w := after.WorkItems[0]
+			if w.Phase != orchestrator.PhaseBlocked || w.Note != "daemon: "+name || w.Approved != nil || *w.RunsLeft != 0 || len(after.Intents) != 2 {
+				t.Errorf("%s, %s: the item is %s (%s), %d left, %d intents", name, phase, w.Phase, w.Note, *w.RunsLeft, len(after.Intents))
+			}
+			if len(p.steps) != 1 || len(h.sink.got) != 1 || h.sink.got[0].Text != name {
+				t.Errorf("%s, %s: steps %v, told %+v", name, phase, p.steps, h.sink.got)
+			}
+		}
+	}
+}
+
+// A rebase takes a stopped item into review. One that did not work puts it back,
+// or nothing would look at it again.
+func TestMoveLaunchRebaseThatFailedPutsTheItemBack(t *testing.T) {
+	conflict := with(judged(), func(f *orchestrator.MoveFacts) { f.Conflict = true })
+	for _, tc := range []struct {
+		from orchestrator.Phase
+		last orchestrator.Outcome
+		end  orchestrator.Outcome
+		want orchestrator.Phase
+	}{
+		{orchestrator.PhaseFailed, orchestrator.OutcomeFailed, orchestrator.OutcomeFailed, orchestrator.PhaseFailed},
+		{orchestrator.PhaseBlocked, orchestrator.OutcomeFailed, orchestrator.OutcomeRefused, orchestrator.PhaseFailed},
+		{orchestrator.PhaseFailed, orchestrator.OutcomeFailed, orchestrator.OutcomeCancelled, orchestrator.PhaseFailed},
+		{orchestrator.PhaseFailed, orchestrator.OutcomeFailed, orchestrator.OutcomeSucceeded, orchestrator.PhaseReview},
+		{orchestrator.PhaseReview, orchestrator.OutcomeSucceeded, orchestrator.OutcomeFailed, orchestrator.PhaseReview},
+	} {
+		s := stoppedItem(t, 5)
+		s.WorkItems[0].Phase, s.Intents[1].Outcome = tc.from, tc.last
+		h, _ := moveTick(t, s)
+		if started, why, _ := launch(t, h, picked(runstore.MoveRebase, ""), conflict); !started {
+			t.Fatal(why)
+		}
+		if w := h.state().WorkItems[0]; w.Phase != orchestrator.PhaseReview {
+			t.Fatalf("while it runs the item is %s", w.Phase)
+		}
+		run := h.state().Intents[2].RunID
+		h.reader.reports = []orchestrator.RunReport{{RunID: run, Started: true, Finished: true, Outcome: tc.end, PRNumber: 12}}
+		h.step()
+		if w := h.state().WorkItems[0]; w.Phase != tc.want || h.state().Intents[2].Outcome != tc.end {
+			t.Errorf("from %s, ended %s: the item is %s, want %s", tc.from, tc.end, w.Phase, tc.want)
+		}
+	}
+
+	// Refused between its commit and its start.
+	h, p := moveTick(t, stoppedItem(t, 5))
+	p.started = fmt.Errorf("%w: it was marked", orchestrator.ErrFollowUpRefused)
+	launch(t, h, picked(runstore.MoveRebase, ""), conflict)
+	if s := h.state(); s.WorkItems[0].Phase != orchestrator.PhaseFailed || s.Intents[2].Outcome != orchestrator.OutcomeAbandoned {
+		t.Errorf("never started: %s, %s", s.WorkItems[0].Phase, s.Intents[2].Outcome)
 	}
 }

@@ -312,27 +312,34 @@ func TestMoveLaunchClipsTheOwnTextWithinItsBound(t *testing.T) {
 	}
 }
 
+// stoppedIssue is a daemon whose item wi-1, from issue 7, stopped after one run.
+func stoppedIssue(t *testing.T, f *issueFixture, phase orchestrator.Phase) *orchestratorDaemon {
+	t.Helper()
+	d := f.running(t)
+	f.now = f.serverNow(t)
+	w := issueItem(t, 7, issueBody)
+	at, left := f.now.Add(-time.Hour), 1
+	w.SpentApprovalAt, w.SpentApprovalBy, w.Approved = &at, w.Approved.By, nil
+	w.Phase, w.RunID, w.Attempts, w.RunsLeft = phase, rootID, 1, &left
+	f.putState(t, orchestrator.State{
+		SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
+		Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{w},
+		Intents: []orchestrator.Intent{{ID: "wi-1:1", RunID: rootID, SpecDigest: specDigest(w), ApprovalAt: at, At: at.Add(time.Minute),
+			Kind: orchestrator.IntentRun, Base: "main", TaskDigest: specDigest(w), Outcome: orchestrator.OutcomeFailed}},
+	})
+	return d
+}
+
 // An issue edited since the approval: the item is put back as the refusal says.
 func TestMoveLaunchPutsAnEditedIssueBack(t *testing.T) {
 	for _, phase := range []orchestrator.Phase{orchestrator.PhaseFailed, orchestrator.PhaseBlocked, orchestrator.PhaseReview} {
 		t.Run(string(phase), func(t *testing.T) {
 			f := newIssueFixture(t)
-			d := f.running(t)
-			f.now = f.serverNow(t)
+			d := stoppedIssue(t, f, phase)
 			const edited = issueBody + "\n\na line nobody approved"
 			f.service.put(7, issueTitle, edited)
-			w := issueItem(t, 7, issueBody)
-			at, left := f.now.Add(-time.Hour), 1
-			w.SpentApprovalAt, w.SpentApprovalBy, w.Approved = &at, w.Approved.By, nil
-			w.Phase, w.RunID, w.Attempts, w.RunsLeft = phase, rootID, 1, &left
-			f.putState(t, orchestrator.State{
-				SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
-				Goal: "keep the work moving", WorkItems: []orchestrator.WorkItem{w},
-				Intents: []orchestrator.Intent{{ID: "wi-1:1", RunID: rootID, SpecDigest: specDigest(w), ApprovalAt: at, At: at.Add(time.Minute),
-					Kind: orchestrator.IntentRun, Base: "main", TaskDigest: specDigest(w), Outcome: orchestrator.OutcomeFailed}},
-			})
 			err := f.startMove(context.Background(), d, moveFor(f.daemonFixture, runstore.MoveRestart, runstore.EngineSame))
-			if err == nil || !strings.Contains(err.Error(), "queued and unapproved again") || !errors.Is(err, orchestrator.ErrStateMoved) {
+			if err == nil || !strings.Contains(err.Error(), "queued and unapproved again") || errors.Is(err, orchestrator.ErrStateMoved) {
 				t.Fatalf("err = %v", err)
 			}
 			got := f.item(t, "wi-1")
@@ -343,5 +350,22 @@ func TestMoveLaunchPutsAnEditedIssueBack(t *testing.T) {
 				t.Errorf("%d intents, %d executions", len(f.state(t).Intents), len(f.run.Executions()))
 			}
 		})
+	}
+}
+
+// An issue that is gone: the item is blocked as the refusal says, with no approval
+// left that the next cycle would pick the same move under.
+func TestMoveLaunchBlocksAGoneIssue(t *testing.T) {
+	for _, phase := range []orchestrator.Phase{orchestrator.PhaseFailed, orchestrator.PhaseBlocked, orchestrator.PhaseReview} {
+		f := newIssueFixture(t)
+		d := stoppedIssue(t, f, phase)
+		err := f.startMove(context.Background(), d, moveFor(f.daemonFixture, runstore.MoveRestart, runstore.EngineSame))
+		if err == nil || !strings.Contains(err.Error(), "can never be read") {
+			t.Fatalf("%s: err = %v", phase, err)
+		}
+		got := f.item(t, "wi-1")
+		if got.Phase != orchestrator.PhaseBlocked || got.RunsLeft == nil || *got.RunsLeft != 0 || !strings.Contains(got.Note, "no longer in its repository") {
+			t.Errorf("%s: the item is %s, %v left: %s", phase, got.Phase, got.RunsLeft, got.Note)
+		}
 	}
 }
