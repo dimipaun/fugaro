@@ -334,12 +334,13 @@ func warnUnchecked(warn io.Writer, what string, err error) {
 // stands in the middle of the text.
 var missingPermission = regexp.MustCompile(`does not have [\w.]+ access|Permission '[\w.]+' denied`)
 
-// lineWithCause is head and err on one line of at most 140 characters. head is a
-// short fixed text. A long err keeps its start, and the permission it says is
+// lineWithCause is head and err on one line, of at most 140 characters while
+// head is under 100. A long err keeps its start, and the permission it says is
 // missing or else its end: its cause is in one of them.
 func lineWithCause(head string, err error) string {
 	text := oneLine(strings.TrimSpace(err.Error()))
-	msg, room := []rune(text), 140-len([]rune(head))
+	// A head that names this binary by a long path still leaves the cause room.
+	msg, room := []rune(text), max(140-len([]rune(head)), 40)
 	if len(msg) <= room {
 		return head + text
 	}

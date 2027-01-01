@@ -39,6 +39,8 @@ accounts_pool_rename.go	with fugaro update
 accounts_rm.go	run fugaro update
 accounts_rm.go	with fugaro update
 apply.go	Run fugaro update
+backends.go	queued job included): a later fugaro update applies the
+budget.go	mode yourself, so no later fugaro update raises it?
 catalog_copy.go	run fugaro image build
 config_env.go	run fugaro update
 config_env.go	then fugaro config publish
@@ -60,10 +62,15 @@ doctor.go	with fugaro image refresh
 doctor_batch.go	fugaro update writes it
 doctor_batch.go	run accounts (fugaro update
 doctor_batch.go	run fugaro update
+doctor_brokering.go	run for this: where fugaro update
+doctor_brokering.go	run fugaro update
+doctor_brokering.go	then run fugaro update
 doctor_budget_mode.go	next fugaro update
 doctor_budget_mode.go	run fugaro update
 doctor_catalog.go	then run fugaro image build
 doctor_imageenv.go	run fugaro update
+doctor_jobs.go	run fugaro update
+doctor_launcher.go	run fugaro update
 doctor_layer.go	fugaro config publish publishes this
 doctor_layer.go	now, run fugaro image build
 doctor_layer.go	run fugaro image build
@@ -71,12 +78,21 @@ doctor_layer.go	run fugaro update
 doctor_mobile.go	run fugaro update
 doctor_orchestrator_identity.go	run fugaro update
 doctor_render.go	Run fugaro update
+doctor_render.go	run %s, then fugaro update
 doctor_render.go	run fugaro update
 doctor_render.go	then fugaro update
 doctor_routing.go	run fugaro update
+doctor_routing.go	then fugaro update
+doctor_secret_readers.go	run fugaro update
+doctor_signers.go	run fugaro update
 doctor_titles.go	run fugaro project policy publish
 doctor_titles.go	run fugaro update
 doctor_workspace.go	fugaro update deploys it
+doctor_workspace.go	run for this: the route is published by fugaro update
+doctor_workspace.go	run fugaro update
+doctor_workspace.go	then run fugaro update
+engines_set.go	fugaro update, which publishes it
+engines_set.go	next fugaro update
 engines_set.go	next: fugaro update
 engines_use.go	next: fugaro update
 exec.go	run fugaro update
@@ -107,13 +123,19 @@ init_compute.go	run fugaro update
 init_firebase.go	next fugaro update
 init_firebase.go	then run fugaro update
 init_images.go	then fugaro update
+init_images_catalog.go	run fugaro update
 init_images_catalog.go	run in flight uses its images; run fugaro update
+init_images_catalog.go	then fugaro update
 init_install.go	run deploys nothing and the plan changes %s: run fugaro update
 init_install.go	run fugaro update
+init_layer_stage.go	run fugaro update
 init_new_machine.go	run this, then fugaro update
+init_orchestrator_stage.go	run fugaro update
 init_plugin_stage.go	then fugaro update
+init_policy_migrate.go	run fugaro update
 init_policy_publish.go	fugaro update publishes it
 init_policy_publish.go	next publish of one (fugaro project policy publish
+init_policy_publish.go	run fugaro update
 init_policy_publish.go	then fugaro update
 init_policy_publish.go	then publish it with fugaro project policy publish
 init_project.go	run fugaro update
@@ -135,9 +157,13 @@ issue_mine.go	run fugaro update
 launch_budget.go	run cannot use. Nothing is launched: run fugaro update
 launch_budget.go	run fugaro update
 launch_identity.go	run fugaro update
+layer_resolve.go	run fugaro update
 mailbox.go	run fugaro update
 mobile_switch.go	run fugaro project policy publish
 mobile_switch.go	run fugaro update
+models_provider.go	run through fugaro update
+offboard.go	next fugaro update
+offboard.go	the admin list the next %s update publishes from it
 operator_write.go	with fugaro update
 orchestrator_identity.go	run fugaro update
 orchestrator_install.go	fugaro update writes your
@@ -173,6 +199,7 @@ project_orchestrator.go	run fugaro project policy publish
 project_repos_rm.go	Run jobs are — fugaro update
 project_repos_set.go	run would ever read this selection: fugaro update
 project_routing.go	run through fugaro update
+project_status.go	now: fugaro image build
 recipes_resolve.go	then run fugaro update
 recipes_skew.go	Run fugaro update
 recipes_skew.go	then fugaro update
@@ -185,8 +212,10 @@ retired.go	run, fugaro update
 review.go	then run fugaro update
 reviewverify.go	run fugaro update
 rigor.go	next: fugaro update
+rigor_floor.go	next fugaro update
 rigor_floor.go	next: fugaro update
 rigor_security.go	next: fugaro update
+routing.go	fugaro update publishes it
 run.go	run fugaro update
 run_image_floor.go	run fugaro update
 run_verify_scope.go	run fugaro update
@@ -214,6 +243,9 @@ update_access.go	runs migration was not written, so the next fugaro update
 update_backlog.go	run fugaro update
 update_budget_mode.go	next fugaro update
 update_check.go	run fugaro update
+update_effort_publish_stage.go	run fugaro update
+update_git_copies.go	runs: run fugaro update
+update_job_model_migrate.go	run fugaro update
 update_layer_routing.go	run fugaro update
 update_marker_version.go	next fugaro update
 update_mobile_choice.go	run fugaro update
@@ -227,6 +259,7 @@ update_retire_copies.go	run fugaro update
 update_retire_jobs.go	run fugaro update
 update_retire_jobs.go	run in flight is on it, so it is not destroyed; run fugaro update
 update_retire_jobs.go	run is on it could not be read (%s); fix that and run fugaro update
+update_review_key.go	run fugaro update
 update_selfflag.go	Run fugaro update
 update_workflowsecrets.go	run fugaro update
 user.go	Run %s to keep those (a plain fugaro update

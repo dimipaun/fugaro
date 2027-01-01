@@ -595,4 +595,12 @@ func TestUnreadPolicySkipsTheMappingWithItsCause(t *testing.T) {
 			t.Errorf("the warning does not say %q: %q", want, out.String())
 		}
 	}
+	e = unreadKeyEngine(t, nil)
+	e.r.policy = policyReadOnce{done: true, err: errors.New(strings.Repeat("the database refused the read ", 10))}
+	e.r.w = &out
+	e.migrateJobModelImages(t.Context())
+	line := strings.ReplaceAll(e.r.res.Warnings[0], selfCommand(), "fugaro")
+	if n := len([]rune(line)); n > maxMessageChars {
+		t.Errorf("the warning is %d characters, want at most %d: %q", n, maxMessageChars, line)
+	}
 }

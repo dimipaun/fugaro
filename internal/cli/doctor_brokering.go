@@ -191,7 +191,7 @@ func credentialsServiceDeployedChecks(ctx context.Context, lc *localcfg.Config) 
 	unreadable := func(what string) []doctorCheck {
 		return []doctorCheck{{ID: id, Severity: "warning", unread: true,
 			Problem: fmt.Sprintf("the credentials service could not be read. The installation has opted into the credentials service (%s), and %s could not be read: whether it is deployed and whether its callers may invoke it could not be checked", infra.CredentialsServiceName, what),
-			Fix:     "rerun doctor with your credentials and the Cloud Run API available, or check by hand: " + selfCommand() + " update re-applies the installation and its service"}}
+			Fix:     "rerun doctor with your credentials and the Cloud Run API available"}}
 	}
 	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
 		return unreadable("the Cloud Run service " + infra.CredentialsServiceName + ", in a test configuration")
@@ -1119,7 +1119,7 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 	if !proxied {
 		return []doctorCheck{{ID: id, Severity: "info",
 			Problem: fmt.Sprintf("%s is a Bitbucket repository that is not proxied: its jobs mount their own %s, so a run of it holds a credential that reaches the repository itself (D462)", printable, config.BitbucketSecret),
-			Fix:     "to broker it instead, add it to the local config's project_secrets entry for " + config.BitbucketSecret + " (allow_data_to with " + printable + "), publish the policy, then re-apply the repository: run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout"}}
+			Fix:     "to broker it instead, add it to the local config's project_secrets entry for " + config.BitbucketSecret + " (allow_data_to with " + printable + "), then run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout"}}
 	}
 	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
 		return []doctorCheck{{ID: id, Severity: "warning", unread: true,

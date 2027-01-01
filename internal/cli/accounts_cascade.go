@@ -59,9 +59,8 @@ project allows.
 
 ` + "`fugaro accounts cascade set`" + ` writes it in this installation's own config, under
 ` + "`credential_cascade`" + `. Silence there keeps whatever the published node holds, and a
-member written here is what the next publish carries to it: nothing a member is
-set to reaches a run until the project's policy is published, which ` + "`fugaro update`" + `
-does.`,
+member written here is published to it by the same command, which says so when
+the publish could not be made.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
