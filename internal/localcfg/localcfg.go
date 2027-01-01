@@ -1453,6 +1453,24 @@ func (c *Config) RunsOnDefaultClaudeAccount() bool {
 	return false
 }
 
+// NeedsDefaultClaudeToken reports whether a missing claude-oauth-token is still
+// a step for the person. Its fix is adding a named account, so an installation
+// that declares one is done with it.
+func (c *Config) NeedsDefaultClaudeToken() bool {
+	if !c.RunsOnDefaultClaudeAccount() {
+		return false
+	}
+	if c == nil {
+		return true
+	}
+	for name := range c.ClaudeAccounts {
+		if cred, ok := config.CredentialNamed(c.Credentials, name); !ok || !config.KeyCredentialType(cred.Type) {
+			return false
+		}
+	}
+	return true
+}
+
 // Mailbox is the mailbox block: what the mailbox consumer needs from the
 // operator's own machine, one entry per pairing.
 type Mailbox struct {

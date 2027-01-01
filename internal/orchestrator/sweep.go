@@ -111,13 +111,17 @@ func (s *Sweep) refuse(item, run string) int {
 	return s.Refused[i].Count
 }
 
-// cause keeps the first why it is given for run, and answers it.
-func (s *Sweep) cause(run, why string) string {
+// cause is why run was refused: the why kept when it was first told to stop, else
+// this one, which is kept if it is told to stop now.
+func (s *Sweep) cause(run, why string, stopped bool) string {
 	i := slices.IndexFunc(s.Refused, func(r RefusedReissues) bool { return r.Run == run })
-	if s.Refused[i].Cause == "" {
+	if kept := s.Refused[i].Cause; kept != "" {
+		return kept
+	}
+	if stopped {
 		s.Refused[i].Cause = why
 	}
-	return s.Refused[i].Cause
+	return why
 }
 
 func (s *Sweep) refusals(run string) int {
@@ -246,8 +250,9 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 	if n < maxRefusedReissues || c.now.Sub(waitedSince(c.tick.ClearSince, it.At, w.Repo)) < c.tick.Deadlines.ReadyDeadline() {
 		return false, nil
 	}
-	cause := c.tick.sweep.cause(it.RunID, brief(err.Error()))
-	if !c.neverStarts(ctx, w, it.RunID) {
+	never, stopped := c.neverStarts(ctx, w, it.RunID)
+	cause := c.tick.sweep.cause(it.RunID, brief(err.Error()), stopped)
+	if !never {
 		return false, nil
 	}
 	return c.giveUp(ctx, w, &it, fmt.Sprintf("the run never started: %d re-issues were refused: %s", n, cause))
@@ -264,19 +269,20 @@ func (c *cycle) neverStarted(ctx context.Context, itemID, runID string) bool {
 }
 
 // neverStarts is neverStarted for an attempt about to be closed: the run is also
-// kept from starting later (Tick.Fence). It notes what stands in the way.
-func (c *cycle) neverStarts(ctx context.Context, w WorkItem, runID string) bool {
+// kept from starting later (Tick.Fence), which stopped is about. It notes what
+// stands in the way.
+func (c *cycle) neverStarts(ctx context.Context, w WorkItem, runID string) (never, stopped bool) {
 	if !c.neverStarted(ctx, w.ID, runID) {
-		return false
+		return false, false
 	}
 	if c.tick.Fence == nil {
-		return true
+		return true, false
 	}
-	err := c.tick.Fence(ctx, w.Repo, runID)
+	stopped, err := c.tick.Fence(ctx, w.Repo, runID)
 	if err != nil {
 		c.note(w.ID, notClosed{err})
 	}
-	return err == nil
+	return err == nil, stopped
 }
 
 // notClosed is why an attempt that is to be closed, and not started, is still open.

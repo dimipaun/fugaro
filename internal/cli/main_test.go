@@ -479,7 +479,7 @@ func TestATestNeverWritesTheDeveloperStateHome(t *testing.T) {
 	logs := filepath.Join(testStateRoot, "fugaro", "logs")
 	devLogs := developerStateLogDir(t)
 	before, devBefore := readDirNames(t, logs), readDirNames(t, devLogs)
-	if _, _, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "claude-oauth-token", "--repo", "acme/app"); err != nil {
+	if _, _, err := executeStdin(t, tokenValue+"\n", "secrets", "set", "anthropic-api-key", "--repo", "acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	// The harm this is about, and the half that cannot be read as a count of

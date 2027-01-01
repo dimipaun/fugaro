@@ -10,7 +10,7 @@ A launcher or an operator who joined the project (`fugaro project join <gcp-proj
 fugaro project join <gcp-project>
 ```
 
-It reads the project's name and published config, saves the name and the GCP project on this machine, and changes nothing in the cloud. It then sets this machine up: the Claude Code plugin and, for an operator or an admin, the login unit of your orchestrator, whose daemon starts what you queue in every joined project. If that part fails the join stands, and `fugaro update` finishes it. A Linux login with no systemd user session gets no unit: `fugaro orchestrator run` drives the queue there. After it, those commands work from any directory. With no access, it says to ask an admin to run `fugaro update`.
+It reads the project's name and published config, saves the name and the GCP project on this machine, and changes nothing in the cloud. It then sets this machine up: the Claude Code plugin and, for an operator or an admin, the login unit of your orchestrator, whose daemon starts what you queue in every joined project. If that part fails the join stands, and `fugaro update` finishes it. A Linux login with no systemd user session, or an ssh login to a Mac where you are not logged in at the desktop, gets no unit: `fugaro orchestrator run` drives the queue there. After it, those commands work from any directory. With no access, it says to ask an admin to run `fugaro update`.
 
 The first project here becomes the default. If you already had one project, that one stays the default: pass `--project <name>`, or run `fugaro project use <name>`. With a second project here, a coding agent's session outside a checkout needs `--project`. A coding agent's session cannot join.
 

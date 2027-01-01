@@ -309,13 +309,13 @@ func choiceRig(t *testing.T) *addRig {
 // Only the switch command is the hand that makes an account choice.
 func TestNoTerminalSettingsSetDoesNotPublishAnAccountChoice(t *testing.T) {
 	r := choiceRig(t)
-	out, errOut, _ := executeStdin(t, "", "settings", "set", "stages.review.claude_account", "team-b", "--layer", "local")
-	if !strings.Contains(readFileString(t, r.cfg), "claude_account: team-b") {
+	out, errOut, _ := executeStdin(t, "", "settings", "set", "default_claude_account", "team-b", "--layer", "local")
+	if !strings.Contains(readFileString(t, r.cfg), "default_claude_account: team-b") {
 		t.Fatalf("the setting was not written:\n%s%s", out, errOut)
 	}
 	got, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any)
-	if stages := jsonText(got["claude_account_stages"]); stages != `{"review":"team-a"}` {
-		t.Errorf("stages %s:\n%s%s", stages, out, errOut)
+	if got["default_claude_account"] != "team-a" {
+		t.Errorf("default_claude_account = %v:\n%s%s", got["default_claude_account"], out, errOut)
 	}
 }
 

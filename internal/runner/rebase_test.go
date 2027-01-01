@@ -459,3 +459,44 @@ func TestRebaseCancelDuringALandingPushRecordsIt(t *testing.T) {
 		t.Fatalf("tip = %s, pushed_head = %s, head_sha = %s, reason = %q", tip, rec.PushedHead, rec.HeadSHA, rec.Reason)
 	}
 }
+
+// TestRebaseRecordsItsEndingBeforeItSavesTheWork: also of a run that was
+// cancelled, whose reason says where the work is too.
+func TestRebaseRecordsItsEndingBeforeItSavesTheWork(t *testing.T) {
+	for name, want := range map[string]runstore.Status{"refused": runstore.StatusInfraError, "cancelled": runstore.StatusCancelled} {
+		t.Run(name, func(t *testing.T) {
+			h := followUpHarness(t, "", nil, commitOnly("feature"), review("ship", 0))
+			commitToRemote(t, h.harness, func(dir string) {
+				testutil.WriteFiles(t, dir, map[string]string{"feature.txt": "the base's side\n"})
+			})
+			h.followUpRecipe(t, followID, runID, "Put it back on main.", rebaseTask(t))
+			h.deps.CancelPoll = time.Hour
+			refuseAll(t, h.remote, "no thanks")
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			var first string
+			runner.SetWriteRecord(t, func(s *runstore.Store, wctx context.Context, rec *runstore.Record) error {
+				if name == "cancelled" && rec.PushingHead != "" && ctx.Err() == nil {
+					_ = h.store.RequestCancel(context.Background())
+					stop()
+				}
+				if rec.Status == want && first == "" {
+					first = rec.Reason
+				}
+				return s.WriteRecord(wctx, rec)
+			})
+			h.agent.steps = []step{resolveTheConflict}
+			rec, err := runner.Run(ctx, h.deps)
+			if err != nil || rec.Status != want || !strings.Contains(rec.Reason, "work.bundle") {
+				t.Fatalf("rec = %+v, err = %v; want %s and where the work is", rec, err, want)
+			}
+			if first == "" || strings.Contains(first, "work.bundle") {
+				t.Errorf("the first ending recorded is %q, want one from before the save", first)
+			}
+			if !strings.Contains(h.report(t), "work.bundle") {
+				t.Errorf("the report does not say where the work is:\n%s", h.report(t))
+			}
+			readWork(t, h.harness)
+		})
+	}
+}

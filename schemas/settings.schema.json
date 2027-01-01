@@ -1989,28 +1989,36 @@
           "default": "unset = none: setup ran to the end"
         },
         "stages.*.claude_account": {
-          "default": "unset = the project's default account"
+          "default": "unset = the project's default account",
+          "retired": "no run reads it: the routing table and the pools choose the account, and `fugaro update` removes the key, see docs/project-claude-accounts.md"
         },
         "stages.adversarial.claude_account": {
-          "default": "unset = the project's default account"
+          "default": "unset = the project's default account",
+          "retired": "no run reads it: the routing table and the pools choose the account, and `fugaro update` removes the key, see docs/project-claude-accounts.md"
         },
         "stages.fix.claude_account": {
-          "default": "unset = the project's default account"
+          "default": "unset = the project's default account",
+          "retired": "no run reads it: the routing table and the pools choose the account, and `fugaro update` removes the key, see docs/project-claude-accounts.md"
         },
         "stages.implement.claude_account": {
-          "default": "unset = the project's default account"
+          "default": "unset = the project's default account",
+          "retired": "no run reads it: the routing table and the pools choose the account, and `fugaro update` removes the key, see docs/project-claude-accounts.md"
         },
         "stages.plan.claude_account": {
-          "default": "unset = the project's default account"
+          "default": "unset = the project's default account",
+          "retired": "no run reads it: the routing table and the pools choose the account, and `fugaro update` removes the key, see docs/project-claude-accounts.md"
         },
         "stages.review.claude_account": {
-          "default": "unset = the project's default account"
+          "default": "unset = the project's default account",
+          "retired": "no run reads it: the routing table and the pools choose the account, and `fugaro update` removes the key, see docs/project-claude-accounts.md"
         },
         "stages.review_first.claude_account": {
-          "default": "unset = the project's default account"
+          "default": "unset = the project's default account",
+          "retired": "no run reads it: the routing table and the pools choose the account, and `fugaro update` removes the key, see docs/project-claude-accounts.md"
         },
         "stages.triage.claude_account": {
-          "default": "unset = the project's default account"
+          "default": "unset = the project's default account",
+          "retired": "no run reads it: the routing table and the pools choose the account, and `fugaro update` removes the key, see docs/project-claude-accounts.md"
         },
         "subscription_spread": {
           "default": "unset = false: a run spreads across one subscription at a time",

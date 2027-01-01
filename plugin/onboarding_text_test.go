@@ -12,7 +12,7 @@ func TestOnboardingTextNamesOnlyRealCommandsAndFlags(t *testing.T) {
 	ci := newCommandIndex()
 	f := &skillFile{path: "onboarding instructions"}
 	var named []string
-	for i, line := range strings.Split(cli.OnboardingText("new@example.com", "acme", "acme-fugaro", true), "\n") {
+	for i, line := range strings.Split(cli.OnboardingText("new@example.com", "acme", "acme-fugaro", true, true), "\n") {
 		// A command is indented alone; the prose and brew's formula name fugaro too.
 		if !strings.HasPrefix(line, "   fugaro ") {
 			continue

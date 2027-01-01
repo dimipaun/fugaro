@@ -611,14 +611,14 @@ func (s *secretsStage) fillTarget(tg *secretTarget, repo string, local localcfg.
 		// needsAnthropicKey (config.AnthropicKeyNeeded over the effective
 		// mode), the one validate and update ask too.
 		needsKey := needsAnthropicKey(lc, cfg, repo)
-		// Whether any run of this project holds the unsuffixed default
-		// account: when none does, the bare token is a name nothing of the
+		// Whether any run of this project needs the unsuffixed default
+		// account's token: when none does, the bare token is a name nothing of the
 		// owner's mounts, and asking for it here would store the one
 		// repository copy no project-wide copy can replace (the name is
 		// deliberately outside D2's sweep). Readiness drops the same mount and
 		// SecretCommands prints no step for it, so the three readers answer
 		// one way.
-		runsDefault := lc.RunsOnDefaultClaudeAccount()
+		runsDefault := lc.NeedsDefaultClaudeToken()
 		for _, name := range slices.Sorted(maps.Keys(cfg.Workflows)) {
 			// The default account only: Task 5 extends this to every name
 			// config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo) allows,
@@ -1441,6 +1441,13 @@ func (s *secretsStage) leftCommands(tg *secretTarget, needs []string, cmds []str
 			add(selfCommand() + " " + s.e.r.o.doorName())
 			continue
 		}
+		if fix := infra.ClaudeTokenFix(selfCommand(), name, quoteWord); fix != "" {
+			if name == config.ClaudeOAuthToken {
+				add("claude setup-token")
+			}
+			add(fix)
+			continue
+		}
 		set := selfCommand() + " secrets set " + quoteWord(name)
 		if s.scopeLocalIn(tg, name) && !projectScopeName(s.e.lc, name, tg.repo) {
 			// Only the repository's project admits it, which the bare command
@@ -1456,19 +1463,6 @@ func (s *secretsStage) leftCommands(tg *secretTarget, needs []string, cmds []str
 			set += " --repo " + quoteWord(tg.repo)
 		}
 		switch {
-		case name == config.ClaudeOAuthToken:
-			add("claude setup-token", set)
-		case strings.HasPrefix(name, config.ClaudeOAuthTokenPrefix):
-			// A named account's token is the one command that declares the
-			// account, stores the token where the shared job mounts it and
-			// converges the installation (spec accounts-add §8): the pair the
-			// default account above keeps is `claude setup-token` plus a
-			// `secrets set` the owner has to scope by hand, and for a named
-			// account both halves are `accounts add`'s own. "default" is
-			// reserved, so the command below is the only spelling and the
-			// default account has none.
-			account := strings.TrimPrefix(name, config.ClaudeOAuthTokenPrefix)
-			add(selfCommand() + " accounts add --shared " + quoteWord(account))
 		case name == multilineSecret:
 			add(set + " < PATH-TO-THE-KEY-FILE")
 		default:
@@ -1661,6 +1655,9 @@ func (s *secretsStage) take(ctx context.Context, st secretStore, f *os.File, w i
 		}
 		if fix := infra.GitCredFix(selfCommand(), name, quoteWord); fix != "" {
 			wayOut = "to store it in the credentials service instead, press Ctrl-C here and run '" + fix + "' in your own terminal, then start this again"
+		}
+		if fix := infra.ClaudeTokenFix(selfCommand(), name, quoteWord); fix != "" {
+			wayOut = "to add a named account instead, press Ctrl-C here and run '" + fix + "' in your own terminal, then start this again"
 		}
 		fmt.Fprintf(w, "%s for %s on %s (stored project-wide in project %s's Secret Manager, where %s; %s):\n",
 			name, pluginwire.Printable(s.origin.Repo), pluginwire.Printable(s.origin.Host), pluginwire.Printable(s.e.lc.GCPProject), projectReach(s.e.lc, name, s.node), wayOut)

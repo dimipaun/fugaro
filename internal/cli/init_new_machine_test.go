@@ -477,6 +477,10 @@ func TestAdoptRefusesForeignFirebaseOutputs(t *testing.T) {
 			if !strings.Contains(out, "left empty") {
 				t.Errorf("no reason given:\n%s", out)
 			}
+			// The other project's database may be in use: this machine joins it.
+			if strings.Contains(out, "storage mv") || name == "all" && !strings.Contains(out, "the budget section was left empty: the budget database is in project other-fp: copy the `budget:` block") {
+				t.Errorf("a new machine is not sent to the database in use:\n%s", out)
+			}
 		})
 	}
 }

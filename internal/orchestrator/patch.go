@@ -589,7 +589,9 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		}
 		w.Note = cleanText(note, MaxNoteRunes)
 		if a.Class != Daemon {
-			w.Note = strings.TrimPrefix(w.Note, blockNoteMark)
+			for strings.HasPrefix(w.Note, blockNoteMark) {
+				w.Note = strings.TrimPrefix(w.Note, blockNoteMark)
+			}
 		}
 	}
 	if op.RunID != nil {

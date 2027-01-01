@@ -105,8 +105,18 @@ func TestSweepFindsAnExecutionWithNoRecord(t *testing.T) {
 func TestDaemonFencesAnAttemptItCloses(t *testing.T) {
 	f, d, cs := crashDaemon(t, true, false)
 	s := f.runStore(t, cs.runID)
-	if err := d.tick.Fence(t.Context(), cs.item.Repo, cs.runID); err != nil {
-		t.Fatalf("a run nobody starts: %v", err)
+	claimed, _, err := s.Claim(t.Context(), "another launcher", time.Now())
+	if err != nil || !claimed {
+		t.Fatalf("taking the claim: %v %v", claimed, err)
+	}
+	if stopped, err := d.tick.Fence(t.Context(), cs.item.Repo, cs.runID); err == nil || stopped {
+		t.Errorf("a starting run with no marker: stopped %v, %v", stopped, err)
+	}
+	if err := d.env.bucket.Delete(t.Context(), s.ClaimKey()); err != nil {
+		t.Fatal(err)
+	}
+	if stopped, err := d.tick.Fence(t.Context(), cs.item.Repo, cs.runID); err != nil || !stopped {
+		t.Fatalf("a run nobody starts: stopped %v, %v", stopped, err)
 	}
 	if on, err := s.CancelRequested(t.Context()); err != nil || !on {
 		t.Errorf("the run was not told to stop: %v", err)
@@ -114,14 +124,14 @@ func TestDaemonFencesAnAttemptItCloses(t *testing.T) {
 	if ok, _, err := s.Claim(t.Context(), "another launcher", time.Now()); err != nil || !ok {
 		t.Fatalf("taking the claim: %v %v", ok, err)
 	}
-	if err := d.tick.Fence(t.Context(), cs.item.Repo, cs.runID); err == nil {
+	if stopped, err := d.tick.Fence(t.Context(), cs.item.Repo, cs.runID); err == nil || !stopped {
 		t.Error("a run that is starting was taken for one that never will")
 	}
 	// The repository has left the config: the run is where its task was stored.
-	if err := d.tick.Fence(t.Context(), "acme/gone", cs.runID); err == nil {
+	if _, err := d.tick.Fence(t.Context(), "acme/gone", cs.runID); err == nil {
 		t.Error("a run of an unlisted repository that is starting was taken for one that never will")
 	}
-	if err := d.tick.Fence(t.Context(), "acme/gone", "20261109-101500-abcd"); err != nil {
+	if _, err := d.tick.Fence(t.Context(), "acme/gone", "20261109-101500-abcd"); err != nil {
 		t.Errorf("a run with no task anywhere: %v", err)
 	}
 }

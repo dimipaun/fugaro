@@ -1688,6 +1688,12 @@ func (l *BundleLoader) Load(ctx context.Context) (*Bundle, error) {
 		return b, nil
 	}
 	l.mu.Unlock()
+	return l.Reload(ctx)
+}
+
+// Reload is Load past the cache: a 401 has to be judged against the document
+// stored now, and the cached one may be older than a rotation.
+func (l *BundleLoader) Reload(ctx context.Context) (*Bundle, error) {
 	if l.Source == nil {
 		return nil, fmt.Errorf("%w: the service has no bundle source", ErrBundleUnreadable)
 	}

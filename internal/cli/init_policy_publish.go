@@ -3837,7 +3837,7 @@ func applyPolicyReseed(cmd *cobra.Command, path string, lc *localcfg.Config, p *
 			if len(rest) > 0 {
 				publishing = "then, once this file states the node's own values for the members above, publish it with `fugaro project policy publish` at your own terminal — that command builds the node from this file, so run before those edits it would write this file's older values for them over the node's"
 			}
-			remedies = append(remedies, fmt.Sprintf("%s: an account choice is your own, and the local config is its only store — write the choice with `fugaro settings set default_claude_account <name>` or `fugaro settings set stages.<stage>.claude_account <name>`, %s (%s is the upgrade, and its policy stage refuses this file until that publish has landed)",
+			remedies = append(remedies, fmt.Sprintf("%s: an account choice is your own, and the local config is its only store — write the choice with `fugaro settings set default_claude_account <name>`, %s (%s is the upgrade, and its policy stage refuses this file until that publish has landed)",
 				strings.Join(accounts, ", "), publishing, selfCommand()+" update"))
 		}
 		left := fmt.Sprintf("the published policy node's %s cannot be re-seeded into %s by one edit", strings.Join(hand, ", "), path)

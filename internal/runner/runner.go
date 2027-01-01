@@ -8608,7 +8608,7 @@ func (r *run) finalize(ctx context.Context) error {
 		if r.follow != nil {
 			// The branch was pushed: the next follow-up quotes this run's
 			// answer, and diagnose shows its report.
-			r.storeUnposted(ctx, err, records)
+			err = r.storeUnposted(ctx, err, records)
 		}
 		return err
 	}

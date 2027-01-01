@@ -172,8 +172,8 @@ version's state), not the document, so it does not belong in the list.
 The sentence this gap objected to is gone: `SECURITY.md` was rewritten and now states the fact it was
 missing.
 
-**The sentence** (`SECURITY.md:36`, "Inside a shared job there is no IAM boundary between
-repositories — the profile is the boundary"):
+**The sentence** as it stood. `SECURITY.md:36` now says a job mounts no secret, and what separates
+repositories is each run's own identity:
 
 > A per-repository job today mounts a project secret only for a name the repository may use (a
 > reserved secret; a provider's key or a named Claude account's token per its own `allow_data_to`).
