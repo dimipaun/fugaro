@@ -62,7 +62,7 @@ func inviteLinkIn(t *testing.T, out string) mobilesession.InviteLink {
 	if !ok || strings.Contains(doc, mobilesession.InviteLinkBase) {
 		t.Fatalf("the output does not carry exactly one link:\n%s", out)
 	}
-	doc = strings.FieldsFunc(doc, func(r rune) bool { return r == '\n' || r == '"' })[0]
+	doc = strings.FieldsFunc(doc, func(r rune) bool { return strings.ContainsRune("\n\"'", r) })[0]
 	raw, err := base64.RawURLEncoding.DecodeString(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -257,6 +257,15 @@ func TestInviteWithPhonesOff(t *testing.T) {
 	f.db.Set(mobileDeploymentPath, map[string]any{"serving": true})
 	if _, _, err := inviteRun(t, inviteNew); err == nil || !strings.Contains(err.Error(), "is not running yet") {
 		t.Errorf("a service with no computers: %v", err)
+	}
+}
+
+// The link is the next step, so an invitation does not name the instructions, which
+// would void it.
+func TestInviteNamesNoOtherNextStep(t *testing.T) {
+	signInOnboardRig(t)
+	if out := inviteMust(t, inviteNew, "--role", "operator"); !strings.Contains(out, "is now an operator of aurora.\ninvited ") {
+		t.Errorf("the output is:\n%s", out)
 	}
 }
 

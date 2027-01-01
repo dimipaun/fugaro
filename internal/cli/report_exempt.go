@@ -407,7 +407,7 @@ var exemptAnswers = map[string]string{
 	"routing set":                "writes one entry of this machine's project config's routing table, and prints the entry it wrote",
 	"routing rm":                 "removes one entry from this machine's project config's routing table, and prints what it dropped",
 
-	"user onboarding-instructions": "prints the setup steps to paste to a new operator, which is the whole answer",
+	"user onboarding-instructions": "prints the setup steps to paste to a new person, which is the whole answer",
 }
 
 // noLogCommands never open an invocation log: each prints a secret, runs in a
@@ -438,6 +438,8 @@ var noLogCommands = map[string]string{
 	"voice":                "hidden; a bare call prints help, and its serve child runs forever",
 	"voice serve":          "hidden; the voice service runs forever",
 	"watch":                "draws a live screen of spend and running agents",
+
+	"user onboarding-instructions": "may print an invitation link, which nothing may keep",
 }
 
 // noLogFlags are commands that log, except when one of these flags streams

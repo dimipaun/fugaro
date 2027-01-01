@@ -252,6 +252,8 @@ var managedFencedCommands = map[string]string{
 	"workspace user grant":        "nothing was granted: the row is written into the member's own grants node",
 	"workspace user revoke":       "nothing was revoked: the row is dropped from the member's own grants node",
 	"workspace user rm":           "nothing was removed: the row is dropped from the workspace's own roster and the member's own mirror",
+
+	"user onboarding-instructions": "no instructions were made: a sign-in link is written into the project's own database",
 }
 
 // managedExemptCommands are the commands the fence does not apply to, keyed the
@@ -491,8 +493,6 @@ var managedExemptCommands = map[string]string{
 	"workspace show":             "it only reads: one workspace from this machine's own files",
 	"workspace unshare":          "it writes the workspace owner's own project config, and nothing in the project",
 	"workspace user ls":          "it only reads: the workspace's members and the grants they hold",
-
-	"user onboarding-instructions": "it only reads: the setup steps for a new operator, and whether their role works yet",
 }
 
 // annotateManaged applies the classification to the tree as cobra annotations:

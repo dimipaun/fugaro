@@ -58,6 +58,8 @@ The first time, pass the link an admin sent you (` + "`fugaro invite`" + ` print
 quotes. With no link it signs in to the project your config names, and proves who
 you are with your gcloud login if you have one.
 
+It also installs the Claude Code plugin, which ` + "`fugaro update`" + ` keeps up to date.
+
 The session is kept in the operating system's keychain and never in a file. It
 ends after 30 days without use, or with ` + "`fugaro logout`" + `.
 
@@ -81,8 +83,8 @@ func newLogoutCmd() *cobra.Command {
 		Use:   "logout",
 		Short: "End this computer's sign-in to a project",
 		Long: `End the session ` + "`fugaro login`" + ` started: remove it from the operating system's
-keychain and end it at the project's service. The project's config stays. A gcloud
-login is not touched.`,
+keychain and end it at the project's service. The project's config stays:
+` + "`fugaro project leave`" + ` takes that away too. A gcloud login is not touched.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runLogout(cmd, *o) },
 	}
@@ -135,9 +137,15 @@ func runLogin(cmd *cobra.Command, o cloudOptions, link string) error {
 		_ = login.Abandon(ctx, answer)
 		return loginErr(err)
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Signed in to %s (GCP project %s) as %s (%s)\n",
-		safetext.Field(answer.ProjectID), safetext.Field(answer.GCPProject), safetext.Field(answer.Email), answer.Role)
-	return err
+	if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Signed in to %s (GCP project %s) as %s (%s)\n",
+		safetext.Field(answer.ProjectID), safetext.Field(answer.GCPProject), safetext.Field(answer.Email), answer.Role); err != nil {
+		return err
+	}
+	// The sign-in stands whatever becomes of the plugin.
+	if err := installPluginFor(ctx, cmd, answer.ProjectID); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "the Claude Code plugin is not installed; `%s` installs it: %s\n", updateLineFor(answer.ProjectID), oneLine(err.Error()))
+	}
+	return nil
 }
 
 // loginErr is a person's to act on when the service refused, and a remote
@@ -326,6 +334,20 @@ func loginConfig(ctx context.Context, t loginTarget, a computersession.LoginResp
 	if err != nil {
 		return userErr("reading this computer's project configs: %w", err)
 	}
+	joined, badJoins, err := localcfg.ReadJoined(os.Getenv)
+	if err == nil {
+		err = badJoins[name]
+	}
+	if err != nil {
+		return userErr("reading the projects this computer joined: %w", err)
+	}
+	for n, g := range joined {
+		if (n == name) != (g == gcp) {
+			return userErr("this computer joined %s as %s, but the sign-in says %s is %s: if that is right, run `fugaro project leave %s` first", n, g, name, gcp, n)
+		}
+	}
+	// The person typed a joined project's ID, and its daemon serves it with no key.
+	isJoined := joined[name] == gcp
 	anchor := SharedAnchor{Name: name, GCPProject: gcp, Bucket: "fugaro-runs-" + gcp}
 	exists := false
 	for _, n := range names {
@@ -371,10 +393,24 @@ func loginConfig(ctx context.Context, t loginTarget, a computersession.LoginResp
 		return userErr("%w", err)
 	}
 	// Before the config, which would otherwise count as the person's own word.
-	if t.lc == nil {
+	if t.lc == nil && !isJoined {
 		if err := localcfg.NoteLinkWritten(os.Getenv, gcp); err != nil {
 			return userErr("recording that a link names GCP project %s: %w", gcp, err)
 		}
+	}
+	if err := localcfg.NoteLoginWritten(os.Getenv, gcp); err != nil {
+		return userErr("recording the sign-in to GCP project %s: %w", gcp, err)
+	}
+	// A project that was the only one here stays the one a bare command means.
+	known, err := localcfg.KnownProjects(os.Getenv)
+	if err != nil {
+		return userErr("%w", err)
+	}
+	if err := keepDefault(known, name); err != nil {
+		return userErr("saving the default project: %w", err)
+	}
+	if isJoined {
+		data = append(data, "\norchestrator_daemon: true\n"...)
 	}
 	// A local half with no project file is another life of this project's.
 	if err := backupStrayLocalHalf(path, time.Now()); err != nil {

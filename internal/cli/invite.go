@@ -258,81 +258,100 @@ func inviteRosterPerson(grants []accesslib.Grant, email string) (spelled string,
 }
 
 func runInvite(cmd *cobra.Command, o *inviteOptions, typed string) error {
-	ctx := cmd.Context()
 	if err := inviteAgentRefusal(cmd, o, "invite", typed); err != nil {
 		return err
 	}
-	email, err := inviteAddress(typed)
+	made, admits, err := makeInvite(cmd, o, typed)
 	if err != nil {
 		return err
+	}
+	out := cmd.OutOrStdout()
+	if o.asJSON {
+		return json.NewEncoder(out).Encode(made)
+	}
+	fmt.Fprintf(out, "invited %s as %s, until %s\n", made.Email, made.Role, made.ExpiresAt.Format(time.RFC3339))
+	if made.Replaced {
+		fmt.Fprintln(out, inviteReplacedText)
+	}
+	_, err = fmt.Fprintf(out, "send them this link, shown only now; it signs in %s as %s:\n%s\n", admits, made.Email, made.Link)
+	return err
+}
+
+// makeInvite writes an invitation and answers it with what its link admits. Its
+// caller has refused an agent's session, and is the only one to print the link.
+func makeInvite(cmd *cobra.Command, o *inviteOptions, typed string) (made inviteDocument, admits string, err error) {
+	ctx := cmd.Context()
+	email, err := inviteAddress(typed)
+	if err != nil {
+		return made, "", err
 	}
 	var want accesslib.Role
 	if cmd.Flags().Changed("role") {
 		if want, err = userPairRole(o.role); err != nil {
-			return err
+			return made, "", err
 		}
 	}
 	sel, lc, db, err := inviteOpen(cmd, o)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 
 	// Everything the link needs comes before the first write, so a project that
 	// cannot be paired with adds nobody.
-	admits, err := inviteAdmits(ctx, lc, db)
+	admits, err = inviteAdmits(ctx, lc, db)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	endpoint, err := pairMobileEndpoint(lc)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	consumerKey, err := pairConsumerKey(ctx, lc, db)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	caller, grants, err := inviteCaller(ctx, lc, db)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	email, role, known, err := inviteRosterPerson(grants, email)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	key, err := pairAddressNodeKey(email)
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	nonce, err := pairInviteNonce()
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	link, err := mobilesession.InviteLink{
 		ProjectID: lc.Name, Endpoint: endpoint, Email: email, Nonce: nonce,
 		ConsumerKeyFingerprint: pairConsumerKeyFingerprint(consumerKey),
 	}.URL()
 	if err != nil {
-		return err
+		return made, "", err
 	}
 	if want == accesslib.RoleNone && role == accesslib.RoleNone {
-		return userErr("nothing was written: %s has no role at project scope: add --role viewer, operator or admin", email)
+		return made, "", userErr("nothing was written: %s has no role at project scope: add --role viewer, operator or admin", email)
 	}
 	added, changed := false, want != accesslib.RoleNone && want != role
 	if changed {
 		// The two questions `user grant` asks before it writes: whether this
 		// machine can tell an unmigrated roster, and whether a workspace owns it.
 		if err := userLocalConfig(sel, lc); err != nil {
-			return err
+			return made, "", err
 		}
 		if err := installationMemberRefusal(ctx, lc, "written", installationMemberDoor("grant")); err != nil {
-			return err
+			return made, "", err
 		}
 		notes := cmd.OutOrStdout()
 		if o.asJSON {
 			notes = cmd.ErrOrStderr()
 		}
-		if err := userPairWrite(ctx, notes, lc, db, "user:"+email, want, accesslib.Scope{Kind: accesslib.ScopeProject}, true, selectionArg(cmd, o.cloudOptions)); err != nil {
-			return err
+		if err := userPairWrite(ctx, notes, lc, db, "user:"+email, want, accesslib.Scope{Kind: accesslib.ScopeProject}, true, selectionArg(cmd, o.cloudOptions), true); err != nil {
+			return made, "", err
 		}
 		added = !known
 		role = want
@@ -347,28 +366,19 @@ func runInvite(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	if err != nil {
 		again := fmt.Sprintf("`%s invite %s`", selfCommand(), shellword.Quote(email))
 		if !changed {
-			return remote(fmt.Errorf("no invitation was written for %s: %w; run %s again", email, err, again))
+			return made, "", remote(fmt.Errorf("no invitation was written for %s: %w; run %s again", email, err, again))
 		}
 		undo := ""
 		if added {
 			undo = fmt.Sprintf(", or %s to undo it", inviteRevokeLine("user:"+email, role))
 		}
-		return remote(fmt.Errorf("%s is on the project as %s but has no invitation: %w; run %s again%s", email, role, err, again, undo))
+		return made, "", remote(fmt.Errorf("%s is on the project as %s but has no invitation: %w; run %s again%s", email, role, err, again, undo))
 	}
 
-	if o.asJSON {
-		return json.NewEncoder(cmd.OutOrStdout()).Encode(inviteDocument{
-			Version: 1, Project: lc.Name, Email: email, Role: role, Link: link,
-			ExpiresAt: expires, Replaced: replaced, Added: added,
-		})
-	}
-	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "invited %s as %s, until %s\n", email, role, expires.Format(time.RFC3339))
-	if replaced {
-		fmt.Fprintln(out, inviteReplacedText)
-	}
-	_, err = fmt.Fprintf(out, "send them this link, shown only now; it signs in %s as %s:\n%s\n", admits, email, link)
-	return err
+	return inviteDocument{
+		Version: 1, Project: lc.Name, Email: email, Role: role, Link: link,
+		ExpiresAt: expires, Replaced: replaced, Added: added,
+	}, admits, nil
 }
 
 const inviteReplacedText = "their earlier invitation no longer works"
@@ -545,7 +555,7 @@ func runInviteCancel(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	if err := installationMemberRefusal(ctx, lc, "removed", installationMemberDoor("revoke")); err != nil {
 		return inviteStays(email, accesslib.RoleNone, err)
 	}
-	if err := userPairWrite(ctx, out, lc, db, "user:"+email, role, accesslib.Scope{Kind: accesslib.ScopeProject}, false, ""); err != nil {
+	if err := userPairWrite(ctx, out, lc, db, "user:"+email, role, accesslib.Scope{Kind: accesslib.ScopeProject}, false, "", false); err != nil {
 		remove := inviteRemove(email, role)
 		if strings.HasSuffix(err.Error(), userMobileRevokeAgain) {
 			// They are off the roster, so a revoke would find nothing to take away.

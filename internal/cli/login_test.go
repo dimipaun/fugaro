@@ -90,6 +90,8 @@ func newLoginWorld(t *testing.T) *loginWorld {
 	loginOpenBrowser = w.browse
 	(&personGcloudStub{lookPathErr: errors.New("no gcloud")}).use(t)
 	personADCDocumentStub(t, "")
+	// A sign-in installs the plugin: never the developer's.
+	noClaudeOnPath(t)
 	return w
 }
 
@@ -697,6 +699,126 @@ func TestLoginNeedsAKeychain(t *testing.T) {
 	_, _, err := execute(t, "login", loginLink(t, loginEndpointURL))
 	if err == nil || !strings.Contains(err.Error(), "keychain") || len(w.pages) != 0 {
 		t.Errorf("no keychain: %v", err)
+	}
+}
+
+// A new person's computer ends up as `project join` leaves it, but for the login unit.
+func TestLoginInstallsThePlugin(t *testing.T) {
+	w := newLoginWorld(t)
+	unit := fakeUnitService(t)
+	claude := testutil.NewClaudePluginFake(t, "[]", "[]")
+	releaseUpdate(t)
+	claude.On(t, "plugins", userInstall(Version), argsInstall...)
+	useFakeClaude(t, claude)
+	fakeTerminal(t)
+	out, errOut, err := execute(t, "login", loginLink(t, loginEndpointURL))
+	if err != nil || strings.Count(out, "\n") != 1 || !w.held() {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if len(claude.Changes(t)) == 0 || strings.Contains(errOut, "is not installed") {
+		t.Errorf("the plugin was not installed:\n%s", errOut)
+	}
+	if _, err := os.Stat(currentUnit(t).Path); !os.IsNotExist(err) || len(unit.reloads) != 0 {
+		t.Errorf("a login unit was installed: %v", err)
+	}
+}
+
+func TestLoginStandsWhenThePluginFails(t *testing.T) {
+	w := newLoginWorld(t)
+	releaseUpdate(t)
+	claudeLookPath = func(string) (string, error) { return "/nonexistent/claude", nil }
+	fakeTerminal(t)
+	_, errOut, err := execute(t, "login", loginLink(t, loginEndpointURL))
+	if err != nil || !w.held() || w.logouts != 0 {
+		t.Errorf("the sign-in did not stand: %v, %d ended", err, w.logouts)
+	}
+	if !strings.Contains(errOut, "the Claude Code plugin is not installed; `fugaro update` installs it: ") {
+		t.Errorf("nothing says what to run:\n%s", errOut)
+	}
+}
+
+func joinBelong(t *testing.T, name, gcp string) {
+	t.Helper()
+	if err := errors.Join(localcfg.SaveJoined(os.Getenv, name, gcp), localcfg.TrustTokenProject(os.Getenv, gcp)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The person's own word for the project stays, and so does the daemon's service.
+func TestLoginToAJoinedProject(t *testing.T) {
+	w := newLoginWorld(t)
+	joinBelong(t, "belong", "fugaro-belong")
+	if _, _, err := execute(t, "login", loginLink(t, loginEndpointURL)); err != nil {
+		t.Fatal(err)
+	}
+	lc, err := localcfg.Load(w.configPath())
+	if err != nil || !lc.OrchestratorDaemon {
+		t.Errorf("the daemon would stop serving it: %v", err)
+	}
+	if linked, err := localcfg.LinkWritten(os.Getenv, "fugaro-belong"); err != nil || linked {
+		t.Errorf("a joined project counts as a link's: %v, %v", linked, err)
+	}
+	if out, _, err := execute(t, "project", "leave", "belong"); err != nil || !strings.Contains(out, "signed out of belong\nleft belong") {
+		t.Fatalf("leave: %v\n%s", err, out)
+	}
+	known, err := localcfg.KnownProjects(os.Getenv)
+	if err != nil || len(known) != 0 || w.held() || w.logouts != 1 {
+		t.Errorf("after leaving: %v, %v, signed in %v, %d ended", known, err, w.held(), w.logouts)
+	}
+}
+
+func TestLoginRefusesAnotherProjectThanTheJoined(t *testing.T) {
+	for name, join := range map[string][2]string{"the name": {"belong", "other-project"}, "the GCP project": {"other", "fugaro-belong"}} {
+		w := newLoginWorld(t)
+		joinBelong(t, join[0], join[1])
+		_, _, err := execute(t, "login", loginLink(t, loginEndpointURL))
+		if err == nil || !strings.Contains(err.Error(), "`fugaro project leave "+join[0]+"`") || w.held() {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := os.Stat(w.configPath()); !os.IsNotExist(err) {
+			t.Errorf("%s: a config was written: %v", name, err)
+		}
+	}
+}
+
+func TestLoginToASecondProjectKeepsTheFirst(t *testing.T) {
+	newLoginWorld(t)
+	writeProject(t, "beta", "beta-proj")
+	if _, _, err := execute(t, "login", loginLink(t, loginEndpointURL)); err != nil {
+		t.Fatal(err)
+	}
+	wantDefault(t, "beta")
+}
+
+func TestLeaveAfterALogin(t *testing.T) {
+	w := newLoginWorld(t)
+	if _, _, err := execute(t, "login", loginLink(t, loginEndpointURL)); err != nil {
+		t.Fatal(err)
+	}
+	own, err := os.ReadFile(w.configPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An admin's update since makes it a project that is set up here.
+	w.writeConfig(string(own) + "terraform:\n    admins: [user:ana@example.com]\n")
+	if _, _, err := execute(t, "project", "leave", "belong"); err == nil || !strings.Contains(err.Error(), "it is set up here") || !w.held() {
+		t.Errorf("an admin's config: %v", err)
+	}
+	w.writeConfig(string(own))
+	out, _, err := execute(t, "project", "leave", "belong")
+	if err != nil || !strings.HasPrefix(out, "signed out of belong\nleft belong") || w.held() || w.logouts != 1 {
+		t.Fatalf("%v, %d ended\n%s", err, w.logouts, out)
+	}
+	for _, recorded := range []func(func(string) string, string) (bool, error){localcfg.LinkWritten, localcfg.LoginWritten} {
+		if on, err := recorded(os.Getenv, "fugaro-belong"); err != nil || on {
+			t.Errorf("a record of the config stays: %v, %v", on, err)
+		}
+	}
+	if _, err := os.Stat(w.configPath()); !os.IsNotExist(err) {
+		t.Errorf("the config stays: %v", err)
+	}
+	if kept, _ := filepath.Glob(w.configPath() + ".bak-*"); len(kept) != 1 {
+		t.Errorf("backups %v, want one", kept)
 	}
 }
 
