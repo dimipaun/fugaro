@@ -451,10 +451,10 @@ func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
 			{refund("r2", "txn-"+sub), "7000", false},
 			{refund("r3", "txn-seat"), "2000", true},
 		},
-		"a credit, then the rest": {
+		"a credit is not money returned": {
 			{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-" + sub}, "3000", false},
 			{refund("r1", "txn-"+sub), "9000", false},
-			{refund("r2", "txn-seat"), "2000", true},
+			{refund("r2", "txn-seat"), "2000", false},
 		},
 		"credits alone": {
 			{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-" + sub}, "12000", false},
@@ -488,8 +488,8 @@ func TestOnlyAFullRefundRevokesTheLicence(t *testing.T) {
 	}
 }
 
-// Paddle's own proration credit for a seat change is not a withdrawal: the
-// charge for the new seats follows it.
+// Paddle's own proration credit for a seat change is not money returned: the
+// charge for the new seats is stated after it, so counting it would count it twice.
 func TestAProrationCreditAfterAPartialRefundKeepsTheLicence(t *testing.T) {
 	const sub = "sub-acme.example"
 	f := newFixture(t)
@@ -503,6 +503,7 @@ func TestAProrationCreditAfterAPartialRefundKeepsTheLicence(t *testing.T) {
 		{Event{ID: "r1", Type: EventRefund, Subscription: sub, Transaction: "txn-" + sub}, "3000"},
 		{Event{ID: "a1", Type: "credit", Subscription: sub, Transaction: "txn-" + sub}, "9000"},
 		{charge, "5000"},
+		{Event{ID: "r2", Type: EventRefund, Subscription: sub, Transaction: "txn-seats"}, "5000"},
 	} {
 		f.advance(time.Hour)
 		if rec := f.money(t, step.event, step.amount, f.now, ends); rec.Code != http.StatusOK {
@@ -543,17 +544,17 @@ func TestARefundAfterAMovedBillingDateNeedsBothPeriodEnds(t *testing.T) {
 	}
 }
 
-// A credit Paddle undid is money the customer still paid.
-func TestAReversedCreditIsNotMoneyReturned(t *testing.T) {
+// A refund Paddle undid is money the customer still paid.
+func TestAReversedRefundIsNotMoneyReturned(t *testing.T) {
 	f := newFixture(t)
 	f.purchase("evt-1", "acme.example", 5, 30)
 	for _, status := range []string{paddleStatusApproved, paddleStatusReversed} {
 		f.advance(time.Hour)
 		body := strings.NewReplacer("12000", "3000", "adj-evt-"+status, "adj-1").Replace(string(unapprovedAdjustmentBody(t, Event{
-			ID: "evt-" + status, Type: paddleActionCredit, OccurredAt: f.now, Subscription: paidSubscription,
+			ID: "evt-" + status, Type: EventRefund, OccurredAt: f.now, Subscription: paidSubscription,
 		}, status)))
 		if rec := f.deliverRaw([]byte(body), signEvent(f.secret, f.now, []byte(body))); rec.Code != http.StatusOK {
-			t.Fatalf("the %s credit was answered %d: %s", status, rec.Code, rec.Body)
+			t.Fatalf("the %s refund was answered %d: %s", status, rec.Code, rec.Body)
 		}
 	}
 	f.advance(time.Hour)
