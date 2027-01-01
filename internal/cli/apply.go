@@ -64,8 +64,10 @@ again costs nothing. A step that fails leaves its change saved and the step
 owed: this command says so and exits non-zero, and running it again finishes
 the job.
 
-A bare --ours still takes the published list of who has access, such as
-terraform.budget_admins; --ours=KEY keeps yours.
+A published list of who has access, such as terraform.budget_admins, is taken
+before the first step where only it changed. Where yours changed too, nothing
+runs until you pick a side: a bare --ours or --theirs takes the published list,
+and --ours=KEY keeps yours.
 
 With --status it prints what is owed and changes nothing.
 `
@@ -356,10 +358,12 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 	if len(pending.Names()) == 0 {
 		return applyNothing(cmd, lc, path, pending, recorded, o)
 	}
-	if resolve.All == configmerge.SideOurs {
-		if lc, err = settlePublishedAccess(cmd.Context(), lc, path, resolve, cmd.ErrOrStderr()); err != nil {
-			return err
-		}
+	settled, err := settlePublishedAccess(cmd.Context(), lc, path, resolve, cmd.ErrOrStderr())
+	if err != nil {
+		return err
+	}
+	if settled != lc {
+		lc = settled
 		r.setProject(lc)
 	}
 	// The run's account is the reporter's, filed under this command's name
@@ -375,8 +379,10 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 }
 
 // settlePublishedAccess writes the published access lists into this machine's
-// config under a bare --ours and returns the config to run. It runs before the
-// first step, because the Terraform and policy steps read the lists too.
+// config and returns the config to run: a list only the bucket changed, and under
+// a bare --ours or --theirs one changed on both sides, which else stops the run.
+// It runs before the first step, because the Terraform and policy steps read the
+// lists too.
 func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string, resolve configmerge.Resolution, out io.Writer) (*localcfg.Config, error) {
 	// An agent's run already holds the published view, and writes no config.
 	if path == "" || fakeEndpointsOnGS(lc, lc.BucketURL()) || agentMarker(os.Getenv, stdinIsTerminal(os.Stdin)) != "" {
@@ -406,13 +412,13 @@ func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string
 	}
 	if !known {
 		base = []byte("{}\n")
+		if resolve.All == "" && d.baseGen == "" {
+			resolve.All = configmerge.SideTheirs // as the first publish settles it (R7)
+		}
 	}
 	ours, err := s.workingCopy(d, base)
 	if err != nil {
 		return nil, err
-	}
-	if hasAnchorsOrTags(ours) {
-		return lc, nil // the publish refuses it by name
 	}
 	var took bytes.Buffer
 	next, err := withPublishedAccess(base, ours, currentProject(d.theirs), resolve, true, &took)
@@ -422,6 +428,9 @@ func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string
 	if bytes.Equal(next, ours) {
 		return lc, nil
 	}
+	if hasAnchorsOrTags(ours) {
+		return nil, userErr("nothing was applied: the published access lists differ, and %s uses YAML anchors or tags; write the values out", path)
+	}
 	if err := checkProjectDocument(next, s.anchor); err != nil {
 		return nil, userErr("nothing was applied: the merged project config is invalid: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
@@ -429,7 +438,7 @@ func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string
 	// would keep the old ones.
 	own, ownErr := os.Stat(policyConfigPath(lc))
 	if run, err := os.Stat(path); ownErr != nil || err != nil || !os.SameFile(own, run) {
-		return nil, userErr("nothing was applied: --ours needs the published access lists, and --config names another file; run it without --config")
+		return nil, userErr("nothing was applied: the published access lists differ, and --config names another file; run it without --config")
 	}
 	_, _ = took.WriteTo(out)
 	// Generation 0: the base stays, as this machine's other changes are not published yet.

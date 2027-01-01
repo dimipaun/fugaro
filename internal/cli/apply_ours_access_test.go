@@ -12,7 +12,9 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 const oursAccessKey = "terraform.budget_admins"
@@ -44,6 +46,7 @@ func TestApplyOursSettlesAccessBeforeTheSteps(t *testing.T) {
 	}{
 		"bare":    {[]string{"--ours"}, false},
 		"named":   {[]string{"--ours", "--ours=" + oursAccessKey}, true},
+		"theirs":  {[]string{"--theirs"}, false},
 		"no flag": {nil, true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -59,7 +62,11 @@ func TestApplyOursSettlesAccessBeforeTheSteps(t *testing.T) {
 			if err := apply.SavePending(os.Getenv, lc.Name, p); err != nil {
 				t.Fatal(err)
 			}
-			out, _ := b.run(append([]string{"apply"}, tc.args...)...) // the rig has no budget backend, so the step may fail
+			out, err := b.run(append([]string{"apply"}, tc.args...)...) // the rig has no budget backend, so the step may fail
+			const stop = "nothing was applied: another publisher changed " + oursAccessKey + " too; settle with fugaro apply --ours or --theirs"
+			if stopped := err != nil && err.Error() == stop; stopped != (tc.args == nil) {
+				t.Errorf("apply = %v\n%s", err, out)
+			}
 			f := b.fileText()
 			if strings.Contains(f, "gone@example.com") != tc.gone || !strings.Contains(f, "max_parallel: 25") {
 				t.Errorf("the file after apply:\n%s\n%s", f, out)
@@ -138,7 +145,7 @@ func TestApplySaysHowToKeepAList(t *testing.T) {
 
 // A list only the bucket changed has no conflict to settle, and the steps read
 // this machine's copy of it all the same.
-func TestApplyOursTakesAListOnlyTheBucketChanged(t *testing.T) {
+func TestApplyTakesAListOnlyTheBucketChanged(t *testing.T) {
 	a, b := newCfgMachines(t)
 	a.setBlock("terraform", accessYAML(oursAccessKey, "kept", "gone"))
 	a.mustPublish()
@@ -148,13 +155,20 @@ func TestApplyOursTakesAListOnlyTheBucketChanged(t *testing.T) {
 	a.setBlock("terraform", accessYAML(oursAccessKey, "kept"))
 	a.mustPublish()
 	b.use()
-	var out strings.Builder
-	lc, err := settlePublishedAccess(context.Background(), b.r.lc(), b.cfg, configmergeOurs(), &out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(lc.Terraform.BudgetAdmins, " "); got != "user:kept@example.com" || !strings.Contains(out.String(), "took the published "+oursAccessKey) {
-		t.Errorf("the steps run over budget_admins %q, said %q", got, out.String())
+	before := b.r.lc()
+	file := b.fileText()
+	for name, resolve := range map[string]configmerge.Resolution{"no flag": {}, "--ours": configmergeOurs(), "--theirs": {All: configmerge.SideTheirs}} {
+		if err := localcfg.WriteConfigFile(b.cfg, []byte(file)); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		lc, err := settlePublishedAccess(context.Background(), before, b.cfg, resolve, &out)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := strings.Join(lc.Terraform.BudgetAdmins, " "); got != "user:kept@example.com" || !strings.Contains(out.String(), "took the published "+oursAccessKey) {
+			t.Errorf("%s: the steps run over budget_admins %q, said %q", name, got, out.String())
+		}
 	}
 }
 
@@ -188,5 +202,42 @@ func TestApplyOursWritesNoConfigInAnAgentSession(t *testing.T) {
 	got, err := settlePublishedAccess(context.Background(), lc, b.cfg, configmergeOurs(), io.Discard)
 	if err != nil || got != lc || b.fileText() != before {
 		t.Errorf("an agent's apply = %v, the file:\n%s", err, b.fileText())
+	}
+}
+
+// A file with an anchor is not rewritten, so a run over its old lists stops; one
+// whose lists are as published runs as before.
+func TestApplyStopsOnAnAnchoredFileWithAnOldList(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.setBlock("terraform", accessYAML(oursAccessKey, "kept", "gone"))
+	a.mustPublish()
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	b.edit("max_parallel: 20", "max_parallel: &n 20")
+	settle := func() error {
+		b.use()
+		_, err := settlePublishedAccess(context.Background(), b.r.lc(), b.cfg, configmerge.Resolution{}, io.Discard)
+		return err
+	}
+	if err := settle(); err != nil {
+		t.Fatalf("the lists are as published: %v", err)
+	}
+	a.setBlock("terraform", accessYAML(oursAccessKey, "kept"))
+	a.mustPublish()
+	if err := settle(); err == nil || !strings.Contains(err.Error(), "uses YAML anchors or tags; write the values out") {
+		t.Errorf("apply over the old list = %v", err)
+	}
+}
+
+// With no recorded generation the published lists win, as at a first publish.
+func TestApplyWithNoRecordedGenerationTakesThePublishedLists(t *testing.T) {
+	_, b := oursAccessMachines(t)
+	b.use()
+	lc := b.r.lc()
+	lc.ProjectConfigGeneration = ""
+	got, err := settlePublishedAccess(context.Background(), lc, b.cfg, configmerge.Resolution{}, io.Discard)
+	if err != nil || strings.Join(got.Terraform.BudgetAdmins, " ") != "user:kept@example.com" {
+		t.Errorf("settled = %+v, %v", got, err)
 	}
 }
