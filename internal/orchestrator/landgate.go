@@ -292,6 +292,9 @@ func notTheItems(f LandFacts, item WorkItem, it Intent) string {
 	return ""
 }
 
+// noCheckWait is how long after a push "no check reported" counts (D5462).
+const noCheckWait = 10 * time.Minute
+
 // landChecks answers "" where the host's checks, or the run's own recorded pass
 // where the repository has none (D4974), let the pull request land.
 func landChecks(f LandFacts) (LandVerdict, string) {

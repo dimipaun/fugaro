@@ -25,27 +25,6 @@ type Merge struct {
 	Method string   `yaml:"method,omitempty" json:"method,omitempty"`
 }
 
-// MergeRules is what one merge is judged and made by. No Rules: nothing merges.
-type MergeRules struct {
-	Rules    []string
-	RunTests bool
-	Method   string
-}
-
-// MergeRulesOf puts the shared rules before the repository's. repo may be nil,
-// for a base branch with no fugaro.yaml.
-func MergeRulesOf(repo *Config, shared []string) MergeRules {
-	var m Merge
-	if repo != nil && repo.Merge != nil {
-		m = *repo.Merge
-	}
-	out := MergeRules{Rules: slices.Concat(shared, m.Rules), RunTests: m.Tests == "run", Method: m.Method}
-	if out.Method == "" {
-		out.Method = MergeMethods[0]
-	}
-	return out
-}
-
 // CheckMergeRules holds the list at key to the bounds every merge rule has; nil
 // is no list.
 func CheckMergeRules(key string, rules []string) []Problem {

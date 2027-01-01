@@ -12,7 +12,7 @@
 // migration is needed, the state node's own document being untouched.
 //
 // What the split costs is what F44 settles: validate.go resolves an item's
-// `depends_on` inside the one state it validates and dependenciesDone reads one
+// `depends_on` inside the one state it validates and dependenciesMet reads one
 // state, so a dependency never crosses nodes **by a bare name**. An item's
 // dependencies live in the node the item does, and the validator refuses one
 // naming an item of another node for the same reason it refuses one naming

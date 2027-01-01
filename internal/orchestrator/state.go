@@ -134,11 +134,9 @@ const (
 
 	// MaxEscalationTransitions bounds the ladder's ledger on one item. The
 	// transitions are append-only, so the bound is what keeps the ledger from
-	// growing without end on an item the ladder keeps acting on: the rungs it
-	// may enter are a handful (D2042's list is six runs at most), and this is
-	// the ceiling a bug cannot walk past.
+	// growing without end, and a release that still writes one is held to it.
 	MaxEscalationTransitions = 16
-	// MaxOuterAttempts bounds the ladder runs one item may spend, counted
+	// MaxOuterAttempts bounds the ladder runs one ledger may count, counted
 	// apart from ApprovalAttempts (D2042, G15).
 	MaxOuterAttempts = 16
 
@@ -387,11 +385,9 @@ type Approval struct {
 // when it entered it, how many ladder runs it has spent, and every transition
 // that got it there (docs/outer-loop-escalation, E7).
 //
-// It is bookkeeping (bookkeepingFields), and that is what makes the ladder
-// usable: the ledger changes on every rung, and an approval that fell off at
-// each change would have the daemon asking a person for a go on work they
-// already approved (D2042). Only the daemon writes it, and the patch appends
-// to it rather than replacing it.
+// Nothing writes one any more: the next-move step replaced the ladder. An item of
+// an earlier release still carries its own, which is read and written back whole.
+// It is bookkeeping (bookkeepingFields), so it moves no approval (D2042).
 //
 // Nothing here is free text (G8). A rung, a reason code, a count, times, a
 // head, a repository name and a run id: every string is a value of a closed
@@ -405,12 +401,9 @@ type Escalation struct {
 	// (E12, F27): the reports job's grant covers this block and nothing above
 	// it, so a per-repository digest filters on Repo, and RunID is the join to
 	// the run record that carries the chain's pull request, hours and cost.
-	// Both are the daemon's: a patch that names neither writes a block without
-	// them, and only the daemon's own ladder writes these.
 	Repo  string `json:"repo,omitempty"`
 	RunID string `json:"run_id,omitempty"`
-	// Rung is the rung the item is at, and it is the highest it has entered:
-	// the ladder does not walk back down, and Apply refuses a patch that tries.
+	// Rung is the rung the item is at, and it is the highest it has entered.
 	Rung escalation.Rung `json:"rung"`
 	// EnteredAt is when the item entered that rung, on the server clock. It is
 	// the last transition's own time, so the two cannot disagree.
@@ -430,8 +423,7 @@ type Escalation struct {
 // entered, why, when, and the head it was looking at.
 type Transition struct {
 	// From is the rung the item was at. Absent on the first transition, which
-	// is an item entering the ladder: the zero Rung means "none" here as it
-	// does in escalation.Facts.Reached.
+	// is an item entering the ladder: the zero Rung means "none" here.
 	From escalation.Rung `json:"from,omitempty"`
 	// To is the rung it entered. It is never empty: a transition to nowhere
 	// records nothing.
@@ -442,9 +434,7 @@ type Transition struct {
 	// At is when it happened, on the server clock.
 	At time.Time `json:"at"`
 	// HeadSHA is the head the ladder was looking at, and it is what rung 0 is
-	// spent by: a head already in the ledger has had its rebase, so the ladder
-	// does not rebase it again (escalation.Facts.RebasedHeads). Absent when the
-	// rung has no head of its own.
+	// spent by. Absent when the rung has no head of its own.
 	HeadSHA string `json:"head_sha,omitempty"`
 }
 
@@ -522,16 +512,14 @@ type WorkItem struct {
 	Note     string `json:"note,omitempty"`
 	// Adopted marks an item the daemon wrote for a run already in flight when
 	// it took the id over (D2702): the run was started by something else, so
-	// the item is the daemon's record of it rather than a launch it planned,
-	// and the ladder skips every rung that merges until a person approves it.
+	// the item is the daemon's record of it rather than a launch it planned.
 	// It is the daemon's alone to write, and it is bookkeeping: an item marked
 	// adopted is still the work the same brief describes, and a mark that
 	// moved the digest would revoke an approval a person then has to give
 	// again for a run they did not start.
 	Adopted bool `json:"adopted,omitempty"`
-	// Escalation is the ladder's ledger, absent until the ladder first acts on
-	// the item. It is the daemon's alone to write (applyUpsert) and it is
-	// bookkeeping, so a rung change leaves a standing approval where it is.
+	// Escalation is the ledger the old ladder left on the item. No patch writes
+	// one, and it is bookkeeping.
 	Escalation *Escalation `json:"escalation,omitempty"`
 	// Bump is where the item's release bump stands. It is bookkeeping: the
 	// daemon moves it on each try, which must not revoke the approval.
@@ -645,8 +633,7 @@ func (it Intent) isBump() bool { return len(it.ReleaseBump) > 0 }
 // found is its record's to say, and nothing it reports is about the item's work.
 func (it Intent) Judges() bool { return it.Kind == IntentReview || it.Kind == IntentJudge }
 
-// besides reports whether the intent goes beside the item's own work, as the
-// ladder's runs do: however it ends the item stays in its phase, and it is none
+// besides reports whether the intent goes beside the item's own work: however it ends the item stays in its phase, and it is none
 // of the approval's attempts.
 func (it Intent) besides() bool {
 	return it.Judges() || it.Kind == IntentRebase || it.Kind == IntentLand
@@ -1008,11 +995,8 @@ func DecisionCalls(s State, now time.Time) Counters {
 // added to WorkItem later is digested without anyone remembering to add it
 // here (TestSpecDigestCoversEveryFieldButTheBookkeepingList pins the nine).
 //
-// The ledger is one of them, and it is the one whose absence would stop the
-// ladder: the daemon writes a transition every time it moves an item, and a
-// digested ledger would revoke the approval at each move, so an item would
-// have to be approved again for every rung it climbed (D2042, G12). The
-// adoption mark is one because it says how the item entered the node rather
+// The old ladder's ledger is one of them: an item approved with one keeps its
+// approval (D2042, G12). The adoption mark is one because it says how the item entered the node rather
 // than what the work is: the person approving an adopted item approves the
 // brief in front of them, and a digest that covered the mark would make "a
 // run the daemon took over" and "the work that was read" one question
@@ -1118,23 +1102,18 @@ var digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 //   - 0 is the node from before the schema carried a version, so the stamp is
 //     the whole step.
 //   - 1 is the node from before the ladder kept its ledger. The ledger is
-//     optional — an item the ladder has not acted on carries none, and a rung
-//     is what a ledger is for — so the stamp is the whole step here too, and
-//     the daemon's next tick writes the first transition of an item it acts on.
+//     optional, so the stamp is the whole step here too.
 //   - 2 is the node from before a work item carried a spec, which SpecDigest
 //     covers. This is one of the two steps that rewrite something a person
 //     wrote: the walk sees one field more, so every digest stored under the old
 //     walk is a digest the item no longer digests to, and a standing approval
 //     left that way is an approval that never launches again (nextAttempt
-//     refuses it, recovery abandons the intent as an edited spec, and the ladder
-//     has nothing to stand on). redigest rewrites exactly those and nothing else.
+//     refuses it, and recovery abandons the intent as an edited spec). redigest rewrites exactly those and nothing else.
 //   - 3 is the node from before the ladder's ledger named the item it is on.
 //     The block is what the reports job may read and the item beside it is what
 //     that reader is refused (E12, F27), so a ledger written before `repo` and
 //     `run_id` joined it is a ledger a per-repository digest cannot place. Both
-//     values are already on the item, so fillEscalationV3 copies them across;
-//     the ladder rewrites the whole block at the item's next move anyway, and
-//     this step is what covers an item that has stopped moving.
+//     values are already on the item, so fillEscalationV3 copies them across.
 //   - 4 is the node from before a work item carried the ticket it came from,
 //     that ticket's body hash and its plan task (X1, D2720, D2728). All three
 //     are digested — the person approving a ticket item approves the body they
@@ -1256,8 +1235,7 @@ func redigest(s *State, skip []string) {
 // the `at` of carries nothing finer to copy — which is the same value a block
 // written today carries when the rung that entered it launched nothing. An
 // item with no run keeps an empty RunID, which is the absence the reader
-// already handles; the ladder rewrites the whole block at the item's next move
-// anyway, and this step is what covers an item that has stopped moving.
+// already handles.
 //
 // A block that already names either one is left as it is: this release's own
 // ledger has them, and a guess never overwrites a value.
@@ -1826,16 +1804,15 @@ func lastMove(w WorkItem, age time.Time, hasAge bool) (time.Time, bool) {
 }
 
 // heldByAQuestion reports the refusal for the item a question on the node still
-// waits on a person's answer to: the stop the stalled rule recorded and the rung
-// the ladder asked about, each named after the item.
+// waits on a person's answer to: a stop on its pull request and the rung
+// the old ladder asked about, each named after the item.
 //
 // A question about an item the work list no longer holds is one nobody can
 // answer, and the item it names is the only thing that says which pull request
 // or which rung the question is about, so the item outlives its own grace and
 // its retention for as long as the question stands. The ladder's ledger is not
-// this rule's: an item the ladder is still walking is held by the ledger's own
-// age (agedOut's retentionElapsed), and one it walked days ago is the abandoned
-// tail the retention exists to clear.
+// this rule's: an item with one is held by the ledger's own age (agedOut's
+// retentionElapsed).
 func heldByAQuestion(decisions []Decision, w WorkItem) error {
 	ids := []string{stalledQuestionID(w.ID), ladderQuestionID(w.ID)}
 	// A later attempt's question carries the attempt in its name (foldOps).

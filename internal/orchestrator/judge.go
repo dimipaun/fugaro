@@ -272,7 +272,6 @@ func (c *cycle) notJudged(w WorkItem) string {
 	covered, known := ladderCoveredDigest(c.state, w, at)
 	last := landRun(c.state, w.ID)
 	_, open := openIntentOf(c.state, w.ID)
-	_, going := c.tick.ladderGoing[claimKey(c.state.AgentID, w)]
 	switch {
 	case c.tick.Judge.Host == nil || c.tick.Land.Host == nil:
 		return "nothing asks a judge"
@@ -281,7 +280,7 @@ func (c *cycle) notJudged(w WorkItem) string {
 	case !counted(w):
 		// Its approval is from before the limit, and covers its one retry.
 		return "it was approved before its runs were counted"
-	case open, going, c.ladderUnread(w):
+	case open, c.ladderGoing(ladderRun(w)):
 		return "a run of it is going"
 	case w.Phase != PhaseFailed && w.Phase != PhaseBlocked && w.Phase != PhaseReview:
 		return "it is " + string(w.Phase)

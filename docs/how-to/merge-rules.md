@@ -1,5 +1,7 @@
 # Letting the ladder merge
 
+**This page is for 0.54.0 and before.** A later daemon has no ladder: it lands by the project's `landing_policy` ([SECURITY.md](../../SECURITY.md)), and reads neither `merge:` nor `escalation.merge_rules`.
+
 The escalation ladder can merge a stalled GitHub pull request that your rules allow. It is off by default. A judge model reads the rules and can only block; code checks the rest.
 
 ## Turn it on (**per installation**)

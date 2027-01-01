@@ -10769,7 +10769,7 @@ Subcommands:
 - `fugaro runs show` -- Show a run's chain and what is left of its limits
 - `fugaro runs stats` -- Aggregate run records by the person who started each run
 - `fugaro runs summary` -- Count the window's runs and their spend, without reading a run object
-- `fugaro runs watch` -- Print the triage the daemon would decide about the window's long runs
+- `fugaro runs watch` -- Print what the triage rule says of the window's long runs
 
 ## `fugaro runs digest`
 
@@ -11358,24 +11358,20 @@ This command has no subcommands.
 
 ## `fugaro runs watch`
 
-Print the triage the daemon would decide about the window's long runs
+Print what the triage rule says of the window's long runs
 
-Print, for every run in the window, what the daemon's long-run triage would
-decide about it: the outcome, the closed codes behind it, the input nobody
-could read, and the threshold the decision is taken against.
+Print, for every run in the window, what the long-run triage rule says of it:
+the outcome, the closed codes behind it, the input nobody could read, and the
+threshold it is taken against. Nothing acts on the outcome.
 
 The window is runs ls's: the same --repo, --all, --mine, --since and --batch,
-and the same listing behind them. Each run of it is read the way the daemon
-reads one — its record from its own storage, its pull request and its checks
-from the host the run's repository is on, and the findings artifact it
-finalized with — and the outcome is the rule's own, so the print is what the
-daemon would decide and not a second opinion about it, with one exception:
-the daemon's triage reads CI as unknown, whatever the host answers here.
+and the same listing behind them. Each run is read from its record and its
+findings artifact in its own storage, and from its pull request and its checks
+on the host.
 
 This command changes nothing at all. It writes no record, no audit line, no
 cancel marker and no work item, it merges nothing, it cancels nothing, and it
-has no flag that acts on a run: everything the triage does is the daemon's,
-on its own evidence, and this is the reading a person takes before that.
+has no flag that acts on a run.
 
 An input that cannot be read is never an error: the rule answers
 recommend-only, which merges, cancels and restarts nothing, and the print
@@ -11383,10 +11379,7 @@ names the input — record, findings, changed paths or ci — beside the outcome
 A run under the threshold is printed as not-due: the rule read nothing about
 it, and that is not one of the four outcomes.
 
-The age is the run's own mint time against now. The daemon ages a run from
-the attempt it recorded in its own database, which this command does not
-read: the two agree to the minute for a run the daemon started, and a run
-somebody else started has no attempt for the daemon to age at all.
+The age is the run's own mint time against now.
 
 --json prints {version, project, threshold_seconds, runs[], warnings}; runs
 carries {run, repo, age_seconds, outcome, reasons[], unreadable,

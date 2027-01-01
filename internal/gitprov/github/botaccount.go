@@ -41,6 +41,9 @@ func (p *Provider) BotAccount(ctx context.Context) (gitprov.BotAccount, error) {
 	if !known {
 		// appSlug has already warned with the reason it could not read the
 		// App's identity, and the runner logs this error beside it.
+		if src, ok := p.tokens.(appSlugSource); ok && p.app == nil && src.AppSlug() == "" {
+			return gitprov.BotAccount{}, errors.New("the credentials service did not name the App: if it is of an older release, run `fugaro update`")
+		}
 		return gitprov.BotAccount{}, errors.New("reading the App's bot account: the App's identity could not be read")
 	}
 	route := "GET /users/" + slug + botSuffix

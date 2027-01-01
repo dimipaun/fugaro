@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -130,6 +129,13 @@ func attemptSpec(s State, w WorkItem, runID string) Spec {
 	return spec
 }
 
+// The catalog's recipes of the runs that do not run the item's own.
+const (
+	RecipeRebase     = "rebase"
+	RecipeReview     = "review-only"
+	RecipeMergeJudge = "merge-judge"
+)
+
 // kindRecipes is the recipe of a kind that does not run the item's own.
 var kindRecipes = map[IntentKind]string{
 	IntentRebase: RecipeRebase,
@@ -236,10 +242,6 @@ type RunView struct {
 	// all — a new work item filed from nothing — and is not one the launcher
 	// sorts by findings it never had.
 	FollowUps map[string]FollowUp
-	// Spend is what each item's own runs have cost and what they may cost, by
-	// item id. The ceiling is escalation.cost_ceiling (E3), one figure for the
-	// whole installation, and it travels per item because the spend does.
-	Spend map[string]LadderSpend
 }
 
 // FollowUp is what a plan reads about the follow-up an item was filed from
@@ -298,22 +300,6 @@ func importantFinding(s rigor.Score) bool {
 	return !s.Scored()
 }
 
-// LadderSpend is what one item's ladder runs have cost and what they may cost:
-// the sum of the item's own run records, the chain's figure where a chain
-// exists (D2038, G9), and escalation.cost_ceiling (E3). Zero for the ceiling is
-// no ceiling — a person who set none gets no cost bound — and the ladder's
-// counts are what bound it then (D2042).
-type LadderSpend struct {
-	USD     float64
-	Ceiling float64
-}
-
-// AtCeiling reports whether the item has spent its ceiling. It is D2042's
-// optional extra read at the launch and not only at the decision: a run that
-// lands the item at the ceiling stops the next one even where a tick decided
-// otherwise on an older read of the records.
-func (s LadderSpend) AtCeiling() bool { return s.Ceiling > 0 && s.USD >= s.Ceiling }
-
 // Run returns what the view knows about a run id.
 func (v RunView) Run(id string) Run {
 	for _, r := range v.Runs {
@@ -333,20 +319,6 @@ const (
 	// ActionRetry starts the one further attempt an approval whose attempt
 	// failed still covers.
 	ActionRetry ActionKind = "retry"
-	// ActionLadder starts a run the ladder asked for rather than one a person's
-	// approval was waiting on: rung 1's resume of the item's own recipe, which
-	// the approval covers whether it still stands or a retry has spent it
-	// (D2042, G15). LadderLaunch is what plans one, and the executor that walks
-	// the ladder asks for it (E10a): the launcher's own plan holds nothing for
-	// such an item, because a person's approval has no attempt left to give it.
-	//
-	// Nothing starts one in this release. An attempt is declared under a person's
-	// standing approval and nothing else (patch.go's commitIntent), which is
-	// exactly what a rung 1 resume does not have — a retry spent it, and the item
-	// carries the marker in its place — so Starter refuses this kind rather than
-	// hand a caller a launch no write can record (LadderLaunch,
-	// TestLadderResumeIsRefusedByTheWriteSide).
-	ActionLadder ActionKind = "ladder"
 	// ActionReissue starts an attempt whose run id is already recorded and
 	// whose run never started. It is the same launch, not a second one.
 	ActionReissue ActionKind = "reissue"
@@ -405,9 +377,7 @@ type Action struct {
 // item nobody approved,
 // nothing whose spec has changed since the approval, and nothing while a
 // dependency is unfinished. What is left is a first attempt under a person's
-// approval, or the one retry that approval still covers. None of it is what the
-// ladder launches on top (LadderLaunch): a rung's runs are the executor's to
-// ask for, and its own bound is not this plan's caps.
+// approval, or the one retry that approval still covers.
 func Plan(s State, view RunView, caps Caps, now time.Time) []Action {
 	counts := CountsOf(s, now)
 	counts.Running -= waitingBumps(view, s)
@@ -528,15 +498,10 @@ func importanceRank(view RunView, w WorkItem) int {
 // first. It is what a message to a person, or a list they read, is built from,
 // and it decides nothing: what comes back is an order to put in front of them.
 //
-// No item in it is one a plan of this package may start, and that is not the
-// same as saying no daemon may start it (G6, F21 still holds, and nothing here
-// is approved by being listed): an item whose approval is spent and which the
-// ladder has walked to rung 1 is one the ladder's executor resumes under the
-// approval that covered it (LadderLaunch). It is listed all the same, because
-// what a person decides about the ladder's floor — a new approval over the item
-// as it now stands, or a cancellation — is theirs to make, and a queue that
-// dropped the items the ladder is carrying would be a list that hides work from
-// the one reader who can call it off.
+// No item in it is one a plan of this package may start, and nothing here is
+// approved by being listed (G6, F21). An item whose approval is spent is one the
+// next-move step may still start a run for. It is listed all the same, because a
+// new approval or a cancellation is a person's to make.
 func Queue(s State, view RunView) []WorkItem {
 	var out []WorkItem
 	for _, w := range planOrder(s, view) {
@@ -545,158 +510,6 @@ func Queue(s State, view RunView) []WorkItem {
 		}
 	}
 	return out
-}
-
-// LadderRuns is how many launches the ladder has spent on one item, counted
-// apart from ApprovalAttempts (G15, D2042). The two records the daemon keeps
-// describe different runs, so the count is their sum: the ledger carries the
-// runs of another recipe the executor launched — rung 0's rebases, the one rung
-// 2, the judge, the review of a rebased head (Escalation.OuterAttempts, E7) —
-// and the intents carry rung 1's resumes, which are runs of the item's own
-// recipe and are the ladder's past the ones a person's approval covers.
-//
-// A run the executor writes into both records — an outer run recorded as an
-// intent under the approval beside the ledger's own count — is counted twice
-// here, and that is deliberate: the two records carry no key that joins them,
-// and a count that cannot place a run gives the answer that spends less (D4).
-// The executor that records them (E10a) writes a ladder run into one of the two
-// and not both, which is what makes the sum the count rather than a bound on it.
-func LadderRuns(s State, w WorkItem) int {
-	n := 0
-	if w.Escalation != nil {
-		n = w.Escalation.OuterAttempts
-	}
-	for _, at := range approvalAts(s, w.ID) {
-		attempts, covered, ok := approvalAttempts(s, w.ID, at)
-		if !ok {
-			continue
-		}
-		normal := 0
-		for _, it := range attempts {
-			if it.SpecDigest != covered {
-				n++
-				continue
-			}
-			normal++
-			if normal > ApprovalAttempts {
-				n++
-			}
-		}
-	}
-	return n
-}
-
-// LadderLaunch is the one launch the ladder may make for an item on top of what
-// a person's approval plans for it: rung 1's resume, a run of the item's own
-// recipe (D2042). Rung 1 is the ladder's floor and today's behaviour — the item
-// goes back to its normal recipe loop — and the approval covers it: the one
-// standing on the item, or the one a retry spent, whose At the spent marker
-// names. What bounds it is the ladder's own count (LadderRuns, G15) and, where
-// a person set one, escalation.cost_ceiling (E3).
-//
-// It is the ladder's executor that asks for this (E10a), for an item a plan
-// holds nothing for: wherever the person's own approval still has an attempt to
-// give, that attempt is the loop's — started, retried, or declining to be
-// retried — and this is what is left once the approval has no attempt left. It
-// answers false for an item whose own loop still holds work — an attempt under
-// the approval's allowance, or one committed and not reported — because a
-// launch beside either of those is the loop's and not the ladder's, and false
-// for an item the loop did not fail at: the resume runs the item's own recipe
-// again, and a refusal or a cancellation is an answer the second run would
-// reach again (failedUnder).
-//
-// The caps are read here the way Plan reads them, and what comes back approves
-// nothing: the approval covers the run, and the ladder has no approval of its
-// own (G6, F21). What it starts would be intent-first like any other launch —
-// the run id is minted and the intent committed before anything starts (D1231)
-// — and that is what does not exist yet: an intent is declared under a person's
-// standing approval and nothing else (patch.go's commitIntent), and the item a
-// rung 1 resume starts from is one whose approval a retry has already spent, so
-// the state would refuse the declaration, and nothing carries this action out
-// either (Starter.Start). The write side is E7's file and the rule is reported
-// rather than relaxed here, so what the ladder plans for such an item is a
-// launch nothing can start (TestLadderResumeIsRefusedByTheWriteSide) — the gap
-// that has to close before the executor can walk rung 1 (E10a).
-//
-// Nothing else on the ladder is this. Every other rung launches a run of
-// another recipe — a rebase, the one stronger pass, the judge, a merge, a split
-// — and a rung the item is past is a rung whose answer is not another normal
-// run of its recipe.
-func LadderLaunch(s State, w WorkItem, view RunView, caps Caps, now time.Time) (Action, bool) {
-	if caps.KillSwitch || OverCap(s) || BreakerOpen(s, now) {
-		// The three questions Plan asks before it launches anything. They are not
-		// the ladder's bound — that is LadderRuns and, where a person set one, the
-		// cost ceiling (D2042) — they are whether this node launches at all: a
-		// start while the budget switch holds spends what a person stopped, one on
-		// a node over its size cap acts on a record that may no longer be the whole
-		// one, and one while the breaker's question stands is the pause a restart
-		// may not lift. now is the server's clock, which is what the pause a
-		// workspace's refusal raised is read against (O19): a rung is a run into
-		// the same refusal the queue was stopped by, so it waits on the same
-		// question and lifts with it.
-		return Action{}, false
-	}
-	if w.Escalation == nil || w.Escalation.Rung != escalation.R1 || (w.Bump != nil && !w.Bump.Bumped) {
-		return Action{}, false
-	}
-	// Waits for `review`, unlike rungs 0 and 2: nothing starts a resume yet, so none can be shown to keep its pinned version.
-	if !startable(w.Phase) || !dependenciesDone(s, w) || caps.notMine(w) != "" {
-		return Action{}, false
-	}
-	if _, open := openIntentOf(s, w.ID); open {
-		// An attempt is in flight or never started, and the tick's business with
-		// it is its own recovery. A launch beside it would be that attempt's run
-		// id asked for twice.
-		return Action{}, false
-	}
-	if a := w.Approved; a != nil && normalRunsUnder(s, w, *a) < a.Attempts {
-		// The approval still has an attempt to give the item, and rung 1 is where
-		// the item goes back to its own recipe loop: what the loop does with that
-		// attempt is its own answer (nextAttempt), and the ladder launches nothing
-		// beside it. A run the loop will not retry — a refusal, a cancellation —
-		// is not one the ladder overrides either: the resume is the run past the
-		// two an approval covers, and a person's own attempt is not the ladder's
-		// to spend on work a run already declined.
-		return Action{}, false
-	}
-	at, ok := ladderCoveredAt(w)
-	if !ok {
-		return Action{}, false
-	}
-	covered, ok := ladderCoveredDigest(s, w, at)
-	if !ok || SpecDigest(w) != covered {
-		// The approval covers the spec it was given over, and an edit since is
-		// another spec: what the ladder resumes is the run the person approved,
-		// or nothing at all.
-		return Action{}, false
-	}
-	if !failedUnder(s, w.ID, at, covered) {
-		// A resume is the item's own recipe run again, so it is work the loop
-		// failed at and nothing else. What the loop answered instead is its
-		// answer to the same spec: a refusal is the run's own word on the work
-		// — the thing that already stops the retry (nextAttempt) — and a
-		// cancellation is a person stopping it. Neither is a run the ladder
-		// makes again, whoever paid for the attempt, and a run the ladder
-		// started over after a refusal is one it starts over after every
-		// further one, up to MaxOuterAttempts.
-		return Action{}, false
-	}
-	if LadderRuns(s, w) >= MaxOuterAttempts {
-		return Action{}, false
-	}
-	if view.Spend[w.ID].AtCeiling() {
-		return Action{}, false
-	}
-	attempt := attemptsCommitted(s, w.ID) + 1
-	return Action{
-		Kind:       ActionLadder,
-		ItemID:     w.ID,
-		IntentID:   IntentID(w.ID, attempt),
-		Attempt:    attempt,
-		Spec:       SpecOf(w),
-		Digest:     SpecDigest(w),
-		ApprovalAt: at,
-	}, true
 }
 
 // CommitFunc persists a state a tick has changed. It is the node's write and
@@ -742,9 +555,6 @@ type Starter struct {
 	Upstream UpstreamRead
 	// ClearSince is Tick.ClearSince.
 	ClearSince func(repo string) time.Time
-	// unpinned is the stalled step's: a follow-up's task carries no context,
-	// so there is nothing for its intent to record.
-	unpinned bool
 }
 
 // Start carries out one action and returns the state the node now holds. A
@@ -764,11 +574,6 @@ type Starter struct {
 // taken before the intent and not beside the launch, because what the claim
 // fences is the work: an orchestrator that committed an intent and found the
 // item claimed would leave an attempt the state records and no run may take.
-//
-// A ladder launch is not one of these (ActionLadder): the write that records an
-// attempt is a standing approval's to allow, and the run the ladder asks for is
-// one that approval has already spent. Refusing the kind here is what keeps the
-// starter from claiming a launch nothing recorded.
 func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (State, error) {
 	if w, ok := s.Item(a.ItemID); ok && a.Kind != ActionAbandon && d.Upstream == nil && len(w.Context)+len(w.PublicationsFrom) > 0 {
 		return s, fmt.Errorf("%w: the item %q carries context or publications_from, and this starter cannot read its upstream", ErrInvalid, safetext.OneLine(w.ID))
@@ -934,7 +739,7 @@ func (d Starter) claim(ctx context.Context, s State, itemID string) error {
 
 // twinRunning is another item of w's plan task that has a run going: a queue may
 // hold a launch's own item beside the plan's, or two after a move. They share one
-// claim, so it cannot tell them apart. shortcut: a ladder run is no attempt in the
+// claim, so it cannot tell them apart. shortcut: a run of the old ladder is no attempt in the
 // state, so neither this nor a queue's move sees one going, and an older CLI's
 // approve asks nothing here; the daemon still starts nothing beside a twin.
 func twinRunning(s State, w WorkItem) (WorkItem, bool) {
@@ -1045,7 +850,7 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 			return s, fmt.Errorf("%w: item %q: this starter starts no %q run", ErrInvalid, safetext.OneLine(a.ItemID), safetext.OneLine(string(a.Spec.Kind)))
 		}
 		pins, inputs, pr = a.Spec.Context, a.Spec.PublicationInputs, a.Spec.PR
-	} else if w, ok := s.Item(a.ItemID); ok && !d.unpinned {
+	} else if w, ok := s.Item(a.ItemID); ok {
 		if move && (a.Move == nil || d.preparer(s, a.Spec) == nil) {
 			return s, fmt.Errorf("%w: item %q: this starter starts no move", ErrInvalid, safetext.OneLine(w.ID))
 		}

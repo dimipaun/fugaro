@@ -7,29 +7,13 @@ import (
 	"testing"
 )
 
-func TestMergeRulesPutTheSharedFirst(t *testing.T) {
+func TestMergeRulesAreRead(t *testing.T) {
 	c, ps := Parse([]byte(minimalYAML + "merge:\n  rules:\n    - Docs may merge.\n  tests: run\n  method: squash\n"))
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
-	got := MergeRulesOf(c, []string{"Ask for auth changes."})
-	if !slices.Equal(got.Rules, []string{"Ask for auth changes.", "Docs may merge."}) || !got.RunTests || got.Method != "squash" {
-		t.Fatalf("MergeRulesOf = %+v", got)
-	}
-}
-
-func TestMergeRulesNoneIsEmpty(t *testing.T) {
-	c, ps := Parse([]byte(minimalYAML))
-	if len(ps) > 0 {
-		t.Fatal(ps)
-	}
-	for _, repo := range []*Config{c, nil} {
-		if got := MergeRulesOf(repo, nil); len(got.Rules) != 0 || got.RunTests || got.Method != "merge" {
-			t.Fatalf("MergeRulesOf = %+v", got)
-		}
-	}
-	if got := MergeRulesOf(nil, []string{"a"}); !slices.Equal(got.Rules, []string{"a"}) {
-		t.Fatalf("shared rules alone = %+v", got)
+	if m := c.Merge; m == nil || !slices.Equal(m.Rules, []string{"Docs may merge."}) || m.Tests != "run" || m.Method != "squash" {
+		t.Fatalf("merge = %+v", m)
 	}
 }
 

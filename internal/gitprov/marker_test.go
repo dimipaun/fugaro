@@ -51,9 +51,6 @@ func TestMarkerRoundTripEscalation(t *testing.T) {
 		t.Fatalf("TransitionMarker = %q", m)
 	}
 	body := "R1 → R2: churn_same at deadbeef.\n\n" + m + "\n"
-	if run, rung, ok := TransitionOf(body); !ok || run != id || rung != "R2" {
-		t.Fatalf("TransitionOf = %q, %q, %v", run, rung, ok)
-	}
 	if got, ok := FugaroRun(body); !ok || got != id {
 		t.Fatalf("FugaroRun(transition) = %q, %v; a transition comment is Fugaro's own", got, ok)
 	}
@@ -68,8 +65,8 @@ func TestMarkerRoundTripEscalation(t *testing.T) {
 		"<!-- fugaro:escalation run=../../x rung=R2 -->",
 		"<!-- fugaro:escalation run=" + id + " rung =R2 -->",
 	} {
-		if _, _, ok := TransitionOf(bad); ok {
-			t.Errorf("TransitionOf(%q) read a marker it should not", bad)
+		if _, ok := FugaroRun(bad); ok {
+			t.Errorf("FugaroRun(%q) read a marker it should not", bad)
 		}
 	}
 }
@@ -88,12 +85,6 @@ func TestFugaroRunLastMarkerWinsAcrossKinds(t *testing.T) {
 	body = "quoted: " + ReportMarker("20260101-000000-dead") + "\n\n" + TransitionMarker(mine, "R4") + "\n"
 	if got, ok := FugaroRun(body); !ok || got != mine {
 		t.Fatalf("FugaroRun = %q, %v; want the last marker's run", got, ok)
-	}
-	// A transition marker's rung is what TransitionOf reads, and it is the
-	// LAST one: an item that moved twice names where it ended.
-	body = TransitionMarker(mine, "R1") + "\n" + TransitionMarker(mine, "R3")
-	if _, rung, ok := TransitionOf(body); !ok || rung != "R3" {
-		t.Fatalf("TransitionOf = %q, %v; want R3", rung, ok)
 	}
 }
 

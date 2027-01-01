@@ -956,22 +956,21 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	if tok := orchestratorIdentityToken(orchestratorIdentityOf(d.lc)); tok != nil {
 		d.env.ciIdentity = func(ctx context.Context, _ string) (string, error) { return tok(ctx) }
 	}
-	triage := orchestratorTriageSeams(d)
+	triage := newOrchestratorTriage(d)
 	d.launcher = &orchestratorLauncher{
 		env: d.env, stderr: d.warn, started: d.launched,
 		pullRequest: func(ctx context.Context, repo string, pr int) (gitprov.PRInfo, error) {
-			prov, err := triage.Read.(*orchestratorTriage).provider(ctx, repo)
+			prov, err := triage.provider(ctx, repo)
 			if err != nil {
 				return gitprov.PRInfo{}, err
 			}
 			return prov.PullRequest(ctx, pr)
 		},
 		ladderRuns: func(ctx context.Context, item string) ([]string, error) {
-			log := orchestratorLadderReader{triage.Read.(*orchestratorTriage)}
 			var runs []string
 			// Line by line: the whole log has no bound.
 			for _, line := range orchestrator.LadderRunLines(item) {
-				run, err := log.LoggedRun(ctx, line)
+				run, err := triage.loggedRun(ctx, line)
 				if err != nil {
 					return nil, err
 				}
@@ -1013,7 +1012,6 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	labels.Labelers = d.breakers.Labelers(labels.Labelers)
 	pauses, resume := orchestratorPauseSeams(d, merge)
 	d.desktop = &orchestrator.DesktopSink{Next: orchestrator.LogSink{W: d.out}, GOOS: desktopGOOS, Title: "Fugaro " + d.id}
-	ladder := orchestratorLadderSeams(d)
 	upstream := &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: d.warn}
 	return &orchestrator.Tick{
 		Store: d.node,
@@ -1048,9 +1046,8 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		Executions: launchedExecutions{env: d.env},
 		Fence:      d.fence((*runstore.Store).RequestCancel),
 		Replace:    d.fence((*runstore.Store).MarkReplaced),
-		// A tick has six things to say — a run it folded ended, it committed
-		// a question (O7), it merged under a ceiling that tells somebody
-		// (D2030), it blocked an item on a cycle across orchestrators (D3220),
+		// A tick has five things to say — a run it folded ended, it committed
+		// a question (O7), it blocked an item on a cycle across orchestrators (D3220),
 		// and the two readings of a chain that ran out of models, a run that
 		// suspended itself until a time and one that halted for want of one
 		// (C3) — and the log sink is the channel slice 1 ships, one cleaned
@@ -1058,18 +1055,15 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// in the foreground reads what it did (and where the login unit collects
 		// it). Left unset, every say() in a cycle returns at its nil check: the
 		// daemon would stop a run nobody hears about, pause on a spend question
-		// nobody sees, land a merge nobody is told to read, block an item on
+		// nobody sees, block an item on
 		// a deadlock nobody can break, and leave a run that stopped on an
 		// exhausted chain with nobody told whether anything resumes it.
 		// On a Mac, what a person has to act on is a desktop notification too.
 		Notifier: d.desktop,
-		Triage:   triage,
-		Land:     orchestratorLandSeams(d, triage.Read.(*orchestratorTriage)),
-		// What happens to work that did not land. It takes over from the triage step,
-		// the ladder and the decision agent on every node of schema 10.
-		Judge: orchestratorJudgeSeams(d, triage.Read.(*orchestratorTriage)),
-		// Rungs 0 to 2, and nothing unless escalation.enabled is on.
-		Ladder: ladder,
+		Land:     orchestratorLandSeams(d, triage),
+		// What happens to work that did not land. It acts on every node of
+		// schema 10.
+		Judge: orchestratorJudgeSeams(d, triage),
 		// The labels of the pull requests the runs it launched opened (F25, T7):
 		// read back from the runs bucket by run id and written through the
 		// installation's credentials service, which is the one holder of the App
@@ -1118,9 +1112,9 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		Cross: orchestrator.CrossShards{DB: d.db, Role: orchestrator.RoleOrchestrator},
 		// The audit log the trip writes its refusal line to (O19): the daemon's
 		// own node, under the id the entry derives from the run, which is the
-		// same log the triage and the decision agent append to. It is wired
+		// same log the decision agent appends to. It is wired
 		// here rather than through a feature's seams because the trip is the
-		// breaker's and a daemon triages nothing at all when it has no host.
+		// breaker's.
 		Audit: log,
 		// The decision agent is the one step a daemon makes that a person has
 		// to ask for: the seam is empty unless --decide was given, and a tick
@@ -1171,7 +1165,7 @@ func (d *orchestratorDaemon) decideSeams(ctx context.Context) (orchestrator.Deci
 // orchestratorDecideLog is the fence O13 reads and O12 writes to: O3's audit
 // log, read by the derived id of one case and appended to under the same id.
 //
-// It is the same node the triage appends to, and the same log: what makes a
+// What makes a
 // judgement once-per-attempt is the id its subject and transition derive, so a
 // repeated cycle reads a line rather than making a second call, and a retry of
 // the append writes the same key rather than a second line.
@@ -1823,9 +1817,6 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	}
 	if rep.LandErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a landing: %s\n", safetext.Field(d.id), safetext.OneLine(rep.LandErr.Error()))
-	}
-	if rep.LadderErr != nil {
-		fmt.Fprintf(d.warn, "orchestrator %s: the ladder: %s\n", safetext.Field(d.id), safetext.OneLine(rep.LadderErr.Error()))
 	}
 	if rep.BusyErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a follow-up waits: %s\n", safetext.Field(d.id), safetext.OneLine(rep.BusyErr.Error()))

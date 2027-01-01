@@ -420,7 +420,7 @@ fugaro config env rm REGISTRY_USERNAME --template maven-library
 
 ### Merge rules
 
-`merge:` says what the orchestrator may merge. Put it in the repository's `fugaro.yaml`; it is read at the base branch, never from the pull request.
+`merge:` says what the orchestrator's escalation ladder may merge, on 0.54.0 and before. A later daemon lands by `landing_policy` and does not read it. Put it in the repository's `fugaro.yaml`; it is read at the base branch, never from the pull request.
 
 ```yaml
 merge:

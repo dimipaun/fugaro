@@ -446,6 +446,7 @@ func TestMergeReadFinishesACappedNodesReviewItemsAndTheNextCycleCompactsIt(t *te
 	}
 	tick.Merge = orchestrator.MergeWaitSeams{Reader: reads, Log: &mergeLines{}}
 	tick.Runs.(*tickReader).reports = reports
+	tick.Land.Host = ownHost{&landHost{}, &harness{reader: tick.Runs.(*tickReader)}, 0}
 
 	rep, err := tick.Step(context.Background())
 	if err != nil {

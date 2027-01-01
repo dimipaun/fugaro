@@ -102,7 +102,7 @@ const (
 // discoveredTransition is the transition of the line a refused addition leaves,
 // under the item whose declaration the edge would have changed — or the run, for
 // a fact. It is a name (audit.go) and its own, so a reader finds the fold's
-// refusals without reading the triage's or the ladder's lines.
+// refusals without reading any other step's lines.
 const discoveredTransition = "graph-refused"
 
 // The two fact families the fold writes. Both are the documented ones: state.go

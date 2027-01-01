@@ -11,12 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -503,19 +501,16 @@ func TestStalledItemMovesOnceWithTwoDaemons(t *testing.T) {
 	}
 }
 
-// Nothing else decides: a stopped item that waits for its next move gets no retry,
-// no triage and no ladder.
+// Nothing else decides: a stopped item that waits for its next move gets no retry.
 func TestStalledItemMovesDecideAlone(t *testing.T) {
 	h := stopped(t, 4)
-	stub := &triageStub{}
-	h.tick.Triage = orchestrator.TriageSeams{Read: stub, Act: stub, Log: stub}
 	// The facts cannot be read, so the step has no answer yet.
 	h.judge.facts.Land.ReadErr = errors.New("the host is down")
 	for range 3 {
 		h.turn(25 * time.Hour)
 	}
-	if h.starts() != 1 || len(stub.targets) != 0 {
-		t.Errorf("%d runs, triage asked %v", h.starts(), stub.targets)
+	if h.starts() != 1 {
+		t.Errorf("%d runs", h.starts())
 	}
 	// One more approval is the plan's to start, and only the plan's.
 	h.judge.facts.Land.ReadErr = nil
@@ -571,6 +566,9 @@ func TestStalledItemMovesAfterAnUpdate(t *testing.T) {
 	if w := itemNow(t, h.state(), "wi-4"); w.Phase != orchestrator.PhaseFailed || w.Note != "" || len(h.questions()) != 0 {
 		t.Errorf("an old failed item changed: %+v, asked %+v", w, h.questions())
 	}
+	if got := h.sweepHarness.waiting("wi-4"); got.State != orchestrator.WaitJudge || got.HeldBy != "a new approval" {
+		t.Errorf("it waits: %+v", got)
+	}
 	// Its one retry is still what its old approval covers.
 	w, it := readyItem("wi-1", landRunA)
 	w.Phase, it.Outcome = orchestrator.PhaseFailed, orchestrator.OutcomeFailed
@@ -581,7 +579,8 @@ func TestStalledItemMovesAfterAnUpdate(t *testing.T) {
 	}
 }
 
-// A node that waits for `fugaro update` keeps the deciders it had.
+// A node that waits for `fugaro update` gets its one retry, and then says what it
+// waits for.
 func TestStalledItemMovesNotBeforeTheUpdate(t *testing.T) {
 	w, it := readyItem("wi-1", landRunA)
 	w.Phase, it.Outcome, it.Kind, it.Base = orchestrator.PhaseFailed, orchestrator.OutcomeFailed, "", ""
@@ -591,6 +590,18 @@ func TestStalledItemMovesNotBeforeTheUpdate(t *testing.T) {
 	h.turn(time.Minute)
 	if h.starts() != 2 || len(h.judge.asked) != 0 {
 		t.Errorf("%d runs, %d reads", h.starts(), len(h.judge.asked))
+	}
+	h.reader.reports = append(h.reader.reports,
+		orchestrator.RunReport{RunID: h.state().Intents[1].RunID, Started: true, Finished: true, Outcome: orchestrator.OutcomeFailed})
+	for range 3 {
+		h.turn(25 * time.Hour)
+	}
+	got := h.sweepHarness.waiting("wi-1")
+	if got.State != orchestrator.WaitJudge || got.HeldBy != "fugaro update, then a new approval" || got.Overdue {
+		t.Errorf("%+v", got)
+	}
+	if h.starts() != 2 || len(h.judge.asked) != 0 || len(h.questions()) != 0 {
+		t.Errorf("%d runs, %d reads, asked %+v", h.starts(), len(h.judge.asked), h.questions())
 	}
 }
 
@@ -835,24 +846,19 @@ func TestStalledItemMovesAfterANewApproval(t *testing.T) {
 func TestStalledItemMovesWaitForALadderRun(t *testing.T) {
 	h := stopped(t, 4)
 	h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.Conflict = gitprov.LandConflictFound })
-	h.put("wi-1", func(w *orchestrator.WorkItem) {
-		w.Escalation = &orchestrator.Escalation{Repo: w.Repo, RunID: w.RunID, Rung: escalation.R0, EnteredAt: o6Now(), OuterAttempts: 1,
-			Transitions: []orchestrator.Transition{{To: escalation.R0, Reason: escalation.ReasonRebase, At: o6Now()}}}
-	})
-	l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{"wi-1": {Read: true, Running: "20261107-095000-abcd"}}}
-	h.tick.Ladder = l.seams(escalation.DefaultThresholds())
+	h.put("wi-1", func(w *orchestrator.WorkItem) { w.Escalation = oldRun(oldLadderRun, o6Now()) })
+	old := orchestrator.RunReport{RunID: oldLadderRun, Started: true, Deadline: o6Now().Add(time.Hour)}
+	h.reader.reports = []orchestrator.RunReport{old}
 	for range 3 {
 		h.turn(time.Minute)
 	}
-	if h.starts() != 1 || len(l.launched) != 0 {
-		t.Fatalf("%d runs beside it, %+v", h.starts(), l.launched)
+	if h.starts() != 1 {
+		t.Fatalf("%d runs beside it", h.starts())
 	}
-	l.reads["wi-1"] = orchestrator.LadderReading{Read: true}
+	old.Finished, old.Outcome = true, orchestrator.OutcomeFailed
+	h.reader.reports = []orchestrator.RunReport{old}
 	h.turn(time.Minute)
-	h.turn(time.Minute)
-	if h.going(orchestrator.IntentRebase); len(l.launched) != 0 || len(l.comments) != 0 {
-		t.Errorf("the ladder acted: %+v, %v", l.launched, l.comments)
-	}
+	h.going(orchestrator.IntentRebase)
 }
 
 // A ready run whose branch names no pull request, though its record does, is the
@@ -1209,24 +1215,5 @@ func TestStalledItemMovesRedactACheck(t *testing.T) {
 	h.turn(time.Minute)
 	if said := h.brief(0).Untrusted.LastFailure.Text; strings.Contains(said, secret) || !strings.Contains(said, "unit") {
 		t.Errorf("the brief says %q", said)
-	}
-}
-
-// The ladder climbs nothing beside the step, not even what the step leaves alone.
-func TestStalledItemMovesClimbNoLadder(t *testing.T) {
-	now := o6Now()
-	w, its := spentOn(t, "wi-1", now, nil)
-	for _, wired := range []bool{false, true} {
-		j := newJudge(t, stack(t, now, []orchestrator.WorkItem{w}, its))
-		l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{"wi-1": reading(rigor.Pro, time.Hour, headA)},
-			strengths: map[string]int{engineStrong: 10, engineStrongest: 20}}
-		j.tick.Ladder = l.seams(escalation.DefaultThresholds())
-		if !wired {
-			j.tick.Judge = orchestrator.JudgeSeams{}
-		}
-		j.turn(time.Minute)
-		if got := len(l.launched) > 0; got == wired {
-			t.Errorf("wired %v: the ladder launched %+v", wired, l.launched)
-		}
 	}
 }

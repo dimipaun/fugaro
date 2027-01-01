@@ -387,10 +387,9 @@ func TestMoveLaunchKeepsItsFindingsWhenItsTaskIsReplaced(t *testing.T) {
 // A run the old ladder took has no intent, and is one going all the same.
 func TestMoveLaunchWaitsForALadderRun(t *testing.T) {
 	s := stoppedItem(t, 5)
-	s.WorkItems[0].Escalation = rebased(moveNow, headA, 1)
-	h, _ := ladderTick(t, s, moveNow)
-	p := &preparing{}
-	h.tick.Launcher, h.tick.FollowUp = p, p
+	s.WorkItems[0].Escalation = oldRun(oldLadderRun, moveNow)
+	h, p := moveTick(t, s)
+	h.reader.reports = append(h.reader.reports, orchestrator.RunReport{RunID: oldLadderRun, Started: true, Deadline: moveNow.Add(time.Hour)})
 	started, why, _ := launch(t, h, picked(runstore.MoveRework, runstore.EngineSame), judged())
 	if started || why != "a run of it is going" || len(p.steps) != 0 {
 		t.Errorf("started %v (%s), %v", started, why, p.steps)

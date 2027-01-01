@@ -37,11 +37,11 @@ Code: `internal/orchestrator/judge.go`, called for each item by `move_step.go` (
 
 ## What the daemon does with it
 
-Code: `internal/orchestrator/move_step.go`, in each cycle before the landing step. It decides alone on a node of schema 10: the triage step, the ladder, the decision agent's case for spent retries and the plan's own retry are off there.
+Code: `internal/orchestrator/move_step.go`, in each cycle before the landing step. It decides alone on a node of schema 10: the plan's own retry is off there.
 
 - It starts at most one run or judge in a cycle. So an update with many stopped items takes them up one by one, inside the caps on runs.
 - An item approved before its runs were counted keeps what its approval covered: the plan's one retry, and the landing step. No judge is asked about it. Once that is spent it waits for an approval, as before.
-- A run that the ladder had going at the update is waited for, one day at most. The ladder starts nothing.
+- A run that the ladder had going at the update is waited for until its own time limit, or one day where its record cannot be read.
 - Code's own `land` means that the landing gates decide. They skip nothing. What they find comes back as a move where one answers it: a conflict, failed checks, or a signed review that does not ship.
 - A conflict is rebased once under an approval. Where that run failed and the conflict stands, the judge picks another move, never `land`.
 - A merged or closed pull request that is not the item's own (author, branch, base) ends nothing: a person is asked.
@@ -52,6 +52,7 @@ Code: `internal/orchestrator/move_step.go`, in each cycle before the landing ste
 - A `restart` and a `split` leave the old pull request open. A person is told once to close it: Fugaro closes no pull request.
 - A split's own pull request that somebody merges by hand ends the task, and its pieces are stopped.
 - A pull request closed without merging waits for a person: an approval starts over.
+- The pull request number in a run's record is the run's own word. Before it finishes, fails, retries or bumps an item, the host must show that pull request on the item's own branch. Another one finishes and starts nothing, and a merged or closed one blocks the item until a person approves it again or cancels it. Not covered: an adopted item, which a person launched on any pull request; and a run that says it succeeded and names no pull request, which ends its item `done`.
 - `fugaro orchestrator state` names the last move and why an item waits; `fugaro watch` lists the waits under `next move`.
 
 ## The answer

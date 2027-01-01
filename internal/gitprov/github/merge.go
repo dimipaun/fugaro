@@ -124,17 +124,12 @@ func (p *Provider) setDraft(ctx context.Context, number int, expectedHeadSHA str
 // merged at exactly expectedHeadSHA or not at all.
 //
 // The body carries the expected head and nothing else. GitHub's merge endpoint
-// also takes a merge_method, which only MergeBy sends, and a commit message,
-// which is never sent: a message Fugaro wrote would be a message about a
+// also takes a merge_method, which is the host's to choose, and a commit message:
+// neither is sent. A message Fugaro wrote would be a message about a
 // merge it is not making on anybody's behalf. What it must never carry is a
 // bypass: there is no admin flag, no `force`, no protection override, and no
 // `sha` other than the head the gate admitted.
 func (p *Provider) Merge(ctx context.Context, number int, expectedHeadSHA string) error {
-	return p.MergeBy(ctx, number, expectedHeadSHA, "")
-}
-
-// MergeBy implements gitprov.MethodMerger: Merge by the named method.
-func (p *Provider) MergeBy(ctx context.Context, number int, expectedHeadSHA, method string) error {
 	c, err := p.mergeToken(ctx, number, expectedHeadSHA)
 	if err != nil {
 		return err
@@ -160,9 +155,6 @@ func (p *Provider) MergeBy(ctx context.Context, number int, expectedHeadSHA, met
 		Message string `json:"message"`
 	}
 	body := map[string]any{"sha": expectedHeadSHA}
-	if method != "" {
-		body["merge_method"] = method
-	}
 	if err := c.Do(ctx, "PUT", p.repoPath(fmt.Sprintf("/pulls/%d/merge", number)), body, &out); err != nil {
 		return fmt.Errorf("merging pull request #%d: %w", number, mergeError(err))
 	}

@@ -247,3 +247,16 @@ func landMergeError(err error) error {
 	}
 	return fmt.Errorf("%w: %s", gitprov.ErrMergeRefused, says)
 }
+
+// runnerSeverities puts the two words only the runner writes in the gates' own.
+// Any other word is the gate's to refuse.
+func runnerSeverities(list []orchestrator.Finding) {
+	for i, f := range list {
+		switch f.Severity {
+		case "blocker":
+			list[i].Severity = orchestrator.SeverityCritical
+		case "nit":
+			list[i].Severity = orchestrator.SeverityLow
+		}
+	}
+}

@@ -50,6 +50,7 @@ import (
 const signedPR = 7
 
 type signedWorld struct {
+	host *orchestratorTriage
 	*joinWorld
 	df     *daemonFixture
 	d      *orchestratorDaemon
@@ -125,8 +126,16 @@ func newSignedWorld(t *testing.T) *signedWorld {
 		t.Fatal(err)
 	}
 	// The host is the one thing the daemon's own seams do not reach here.
-	triage := w.d.tick.Triage.Read.(*orchestratorTriage)
-	triage.open = gitprov.Static(landBot{w.prov})
+	w.host = newOrchestratorTriage(w.d)
+	w.host.open = gitprov.Static(landBot{w.prov})
+	w.d.launcher.pullRequest = func(ctx context.Context, repo string, pr int) (gitprov.PRInfo, error) {
+		prov, err := w.host.provider(ctx, repo)
+		if err != nil {
+			return gitprov.PRInfo{}, err
+		}
+		return prov.PullRequest(ctx, pr)
+	}
+	w.d.tick.Land, w.d.tick.Judge = orchestratorLandSeams(w.d, w.host), orchestratorJudgeSeams(w.d, w.host)
 	w.d.tick.Merge.Reader = &orchestratorMergeReader{hosts: &orchestratorLabelHosts{opened: map[string]gitprov.Labeler{"acme/app": w.prov}}}
 	return w
 }
@@ -280,8 +289,7 @@ func (w *signedWorld) identities() *httptest.Server {
 
 // hosted has the host answer a landing read with no word on the checks.
 func (w *signedWorld) hosted(err error) {
-	host := w.d.tick.Triage.Read.(*orchestratorTriage)
-	host.open, host.opened = gitprov.Static(signedHost{landBot{w.prov}, err}), map[string]gitprov.Provider{}
+	w.host.open, w.host.opened = gitprov.Static(signedHost{landBot{w.prov}, err}), map[string]gitprov.Provider{}
 }
 
 // runs runs the newest started execution in the runner, as its job would.

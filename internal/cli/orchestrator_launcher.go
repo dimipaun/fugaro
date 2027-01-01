@@ -717,15 +717,13 @@ type orchestratorLauncher struct {
 	chain *prChain
 	// pullRequest reads a pull request from its host. With none, a follow-up waits.
 	pullRequest func(ctx context.Context, repo string, pr int) (gitprov.PRInfo, error)
-	// ladderRuns is every rebase and escalate the ladder's log names for an item,
+	// ladderRuns is every rebase and escalate the old ladder's log names for an item,
 	// its other runs being reviews and evaluations: its state holds
 	// the last one alone. With none, an earlier one reads as somebody else's.
 	ladderRuns func(ctx context.Context, item string) ([]string, error)
 	// approved is set on one launch's copy where a picked move's findings follow
 	// the approved brief: the brief alone (attemptBrief).
 	approved *string
-	// engine is set on the copy the ladder's escalate launches with.
-	engine string
 	// deferred is set while a task is prepared, and takes the write of the item a
 	// refusal needs (writeItem): no intent is committed yet.
 	deferred *func(context.Context) error
@@ -1381,10 +1379,9 @@ func (l *orchestratorLauncher) gateAndStore(ctx context.Context, o *runOptions, 
 
 // attemptTask is the task of one attempt, built as `fugaro run` builds it.
 func (l *orchestratorLauncher) attemptTask(ctx context.Context, spec orchestrator.Spec, brief, runID string) (*runOptions, string, *task.Spec, error) {
-	engine := cmp.Or(spec.Engine, l.engine)
 	// The item's rigor_tier is the expectation tier (trivial to large) and not
 	// the rigor mode: a daemon declares no paths and asks for no mode.
-	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: launchTitle(spec.Title), planTask: spec.PlanTask, engine: engine}
+	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: launchTitle(spec.Title), planTask: spec.PlanTask, engine: spec.Engine}
 	// A follow-up keeps its chain's base branch and workflow.
 	if l.chain != nil {
 		o.ref, o.workflow = l.chain.Ref, l.chain.Workflow
@@ -1401,6 +1398,6 @@ func (l *orchestratorLauncher) attemptTask(ctx context.Context, spec orchestrato
 	if err != nil {
 		return nil, "", nil, &orchestrator.ItemRefused{Err: err}
 	}
-	ts.Engine = engine
+	ts.Engine = spec.Engine
 	return o, slug, ts, nil
 }

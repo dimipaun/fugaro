@@ -122,7 +122,7 @@ These four are all a run needs. One more is optional, for [test selection](test-
 
 With it, a run reads its own repository's Actions runs, logs and artifacts, through a token of its own that can write nothing. Without it a run says so in one line and carries on, and `fugaro doctor --check-github-app` names it. `known_failures` needs it too, to read CI at launch.
 
-Three more are optional, for [landing](orchestrator-reliability/spec.md) and the [escalation ladder](escalation-ladder-switch-on/spec.md):
+Three more are optional, for [landing](orchestrator-reliability/spec.md):
 - **Checks: Read**
 - **Commit statuses: Read**
 - **Administration: Read**

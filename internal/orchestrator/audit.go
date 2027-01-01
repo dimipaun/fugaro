@@ -75,7 +75,7 @@ type Entry struct {
 	Text       string    `json:"text,omitempty"`
 	// Actor is empty on a line an earlier release wrote.
 	Actor string `json:"actor,omitempty"`
-	// RunID is the run a ladder rung 0 or rung 2 line started.
+	// RunID is the run a line of the old ladder started (LadderRunLines).
 	RunID string `json:"run_id,omitempty"`
 }
 

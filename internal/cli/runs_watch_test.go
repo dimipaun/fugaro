@@ -186,14 +186,6 @@ func watchObjectDiff(before, after map[string]string) []string {
 	return out
 }
 
-// watchLine is an outcome as one line of text: the outcome and the codes
-// behind it, joined the way the daemon writes its own audit line. It is the
-// composition the print is held to, not a second definition of it — the tick's
-// line is compared against this, so the two have to agree on the words.
-func watchLine(outcome string, reasons []string) string {
-	return outcome + ": " + strings.Join(reasons, " ")
-}
-
 // TestRunsWatchPrintsTheTriageWithoutWriting: the print is a reading and
 // nothing else. Every write a triage could make fails the test — the
 // database's writes are refused and its whole tree is compared before and
@@ -399,27 +391,16 @@ func TestRunsWatchTriageReachesNoWriteSeam(t *testing.T) {
 	}
 }
 
-// TestRunsWatchPrintsTheSameOutcomeAsTheDaemon: the print is the daemon's own
-// decision, not a second reading of the same facts. The rule is run twice over
-// the one input — once through the reading the tick's own builder makes, once
-// by the command — and the two have to agree on the outcome, the codes, the
-// input neither could read and whether a person was asked. For the fail-closed
-// case the daemon is then stepped for real and its audit line compared with
-// the row, which is the same claim one layer out: the tick's line and the
-// print are the same words.
-func TestRunsWatchPrintsTheSameOutcomeAsTheDaemon(t *testing.T) {
+// TestRunsWatchPrintsTheRulesOutcome: the print is the triage rule's own answer
+// over the run's record, findings, pull request and checks, to the code.
+func TestRunsWatchPrintsTheRulesOutcome(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// findings are the runner's artifact: nil writes none, and an empty
 		// list is a run whose review left nothing open.
 		findings []string
-		// stepped is whether the daemon is run for real and its audit line
-		// compared with the row. A merge is not stepped: the tick's actor
-		// refuses every merge (O14b) and its line says so, which is a fact
-		// about the actor and not about the rule this print is.
-		stepped bool
 	}{
-		{name: "the findings are not there at all", stepped: true},
+		{name: "the findings are not there at all"},
 		{name: "the work is wholly routine and CI is green", findings: []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -427,15 +408,8 @@ func TestRunsWatchPrintsTheSameOutcomeAsTheDaemon(t *testing.T) {
 			if tc.findings != nil {
 				f.findings(t, tc.findings...)
 			}
-			// The daemon's own reading, through the tick's own builder, with
-			// the figures the cycle itself sets on it.
-			target := f.target(t)
 			in := f.input(t)
-			if !tc.stepped {
-				// The print reads CI; the daemon's own reader drops it (D5453).
-				in = f.readCI(t)
-			}
-			in.Elapsed, in.Threshold = target.Age, target.Threshold
+			in.Elapsed, in.Threshold = triageAge, orchestrator.TriageAfter(rigor.Default)
 			want := orchestrator.Triage(in)
 
 			doc := watchJSON(t)
@@ -447,29 +421,20 @@ func TestRunsWatchPrintsTheSameOutcomeAsTheDaemon(t *testing.T) {
 			for _, r := range want.Reasons {
 				reasons = append(reasons, string(r))
 				if !orchestrator.KnownTriageReason(r) {
-					t.Errorf("the daemon's outcome carries the code %q, which is outside the closed vocabulary", r)
+					t.Errorf("the outcome carries the code %q, which is outside the closed vocabulary", r)
 				}
 			}
 			if row.Outcome != watchOutcome(want) {
-				t.Errorf("the print says the run is %q, and the daemon's own reading of it is %q", row.Outcome, watchOutcome(want))
+				t.Errorf("the print says the run is %q, and the rule says %q", row.Outcome, watchOutcome(want))
 			}
 			if !slices.Equal(row.Reasons, reasons) {
-				t.Errorf("the print gives the codes %v, and the daemon's own reading gives %v", row.Reasons, reasons)
+				t.Errorf("the print gives the codes %v, and the rule gives %v", row.Reasons, reasons)
 			}
 			if row.Unreadable != string(want.Unreadable) {
-				t.Errorf("the print names %q as the input it could not read, and the daemon names %q", row.Unreadable, want.Unreadable)
+				t.Errorf("the print names %q as the input it could not read, and the rule names %q", row.Unreadable, want.Unreadable)
 			}
 			if row.WithoutAPerson != want.WithoutAPerson {
 				t.Errorf("the print says without_a_person is %v, and the rule says %v", row.WithoutAPerson, want.WithoutAPerson)
-			}
-			if !tc.stepped {
-				return
-			}
-			// The tick's own line, which is what fences the run for every
-			// cycle after this one.
-			f.step(t)
-			if got, want := f.line(t).Text, watchLine(row.Outcome, row.Reasons); got != want {
-				t.Errorf("the tick logged %q, and the print says %q: the two are one decision", got, want)
 			}
 		})
 	}
@@ -479,9 +444,8 @@ func TestRunsWatchPrintsTheSameOutcomeAsTheDaemon(t *testing.T) {
 // asks the forge about comes from the slug the run was found under and this
 // machine's own resolution of it — the launcher's task and this machine's
 // config — and never from the record the job wrote, so a job cannot point the
-// read at a repository the run never touched (F24, F30). The daemon's own pin of
-// the same rule is TestTriageAsksTheHostAboutTheRunsOwnRepository, and this is
-// its twin for the print: the three cases are the ones a hostile or merely
+// read at a repository the run never touched (F24, F30). The
+// three cases are the ones a hostile or merely
 // wrong record can make.
 //
 // Mutation (run, restore): resolve the repository out of rec.Repo instead of
