@@ -31,6 +31,10 @@ func landBranch(name, sha string) string {
 	return fmt.Sprintf(`{"values": [{"name": %q, "target": {"hash": %q}}]}`, name, sha)
 }
 
+func landCommitList(sha string, parents ...string) string {
+	return `{"values": [{"hash": "` + sha + `", "parents": [{"hash": "` + strings.Join(parents, `"}, {"hash": "`) + `"}]}], "next": "NEXT"}`
+}
+
 // landReplies are the answers of a pull request that could land, by path: in
 // turn, the last one for good. A reply that is a number is that HTTP status.
 func landReplies() map[string][]string {
@@ -41,6 +45,7 @@ func landReplies() map[string][]string {
 		"/diffstat/" + landSpec:              {`{"values": [{"status": "renamed", "old": {"path": "auth/a.go"}, "new": {"path": "docs/a.go"}}], "next": "NEXT"}`, `{"values": [{"status": "added", "old": null, "new": {"path": "b.go"}}, {"status": "removed", "old": {"path": "c.go"}, "new": null}]}`},
 		"/file-conflicts/" + landSpec:        {`{"values": []}`},
 		"/commit/" + head + "/statuses":      {`{"values": [{"state": "SUCCESSFUL"}]}`},
+		"/commits/" + head:                   {landCommitList(head, landOlder)},
 		"/commits/" + landBase:               {`{"values": [{"hash": "` + landBase + `"}, {"hash": "` + landOlder + `"}], "next": "NEXT"}`},
 		"/commit/" + landBase + "/statuses":  {`{"values": []}`},
 		"/commit/" + landOlder + "/statuses": {`{"values": []}`},
@@ -113,11 +118,15 @@ func TestLandReadEachAnswer(t *testing.T) {
 		"a stopped build": {map[string][]string{statuses: {`{"values": [{"state": "STOPPED"}]}`}},
 			func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksFail }},
 		"a running build": {map[string][]string{statuses: {`{"values": [{"state": "INPROGRESS"}]}`}},
-			func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksPending }},
+			func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksPending && r.ChecksMoving }},
 		"no checks, the base has none": {map[string][]string{statuses: {`{"values": []}`}},
 			func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksNone && r.BaseWithoutChecks }},
 		"no checks, an older base commit has one": {map[string][]string{statuses: {`{"values": []}`}, "/commit/" + landOlder + "/statuses": {`{"values": [{"state": "FAILED"}]}`}},
 			func(r gitprov.LandRead) bool { return r.Checks == gitprov.LandChecksNone && !r.BaseWithoutChecks }},
+		"a merge commit on the branch": {map[string][]string{"/commits/" + head: {landCommitList(head, landOlder, landBase)}},
+			func(r gitprov.LandRead) bool { return !r.PathsComplete && len(r.Paths) == 4 }},
+		"a branch cut from an older base": {map[string][]string{"/commits/" + head: {landCommitList(head, strings.Repeat("5", 40))}},
+			func(r gitprov.LandRead) bool { return !r.PathsComplete }},
 		"a list with no end": {map[string][]string{"/diffstat/" + landSpec: endless},
 			func(r gitprov.LandRead) bool { return !r.PathsComplete && len(r.Paths) == landMaxPages }},
 	} {
@@ -137,6 +146,8 @@ func TestLandReadNeverAnswersForAnUnreadPart(t *testing.T) {
 		"the files":                     {"/diffstat/" + landSpec: {"555"}},
 		"no file list":                  {"/diffstat/" + landSpec: {`{}`}},
 		"a rename without its old path": {"/diffstat/" + landSpec: {`{"values": [{"status": "renamed", "new": {"path": "a.go"}}]}`}},
+		"the branch's commits":          {"/commits/" + head: {"403"}},
+		"no commits of the branch":      {"/commits/" + head: {`{}`}},
 		"the conflicts":                 {"/file-conflicts/" + landSpec: {"403"}},
 		"no conflict list":              {"/file-conflicts/" + landSpec: {`{}`}},
 		"the checks":                    {statuses: {"403"}},
@@ -172,6 +183,17 @@ func TestLandReadShowsAnotherHead(t *testing.T) {
 		maps.Copy(replies, set)
 		if got, err := landReadOf(t, replies); !errors.Is(err, gitprov.ErrHeadMoved) || got.PR.HeadSHA == head || got.Checks != "" {
 			t.Errorf("%s: LandRead = %+v, %v; want ErrHeadMoved and the head it is at", name, got, err)
+		}
+	}
+}
+
+// The host's 12 digits are no head to compare a full commit with.
+func TestLandReadNamesNoHeadItDidNotRead(t *testing.T) {
+	for name, replies := range map[string][]string{"at once": {"502"}, "later": {landBranch("fugaro/x", head), "502"}} {
+		all := landReplies()
+		all["branch fugaro/x"] = replies
+		if got, err := landReadOf(t, all); err == nil || got.PR.HeadSHA != "" || got.PR.Number != 12 {
+			t.Errorf("%s: LandRead = %+v, %v; want an error and no head", name, got, err)
 		}
 	}
 }

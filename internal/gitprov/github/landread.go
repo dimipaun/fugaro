@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 )
@@ -12,6 +13,10 @@ import (
 // compareFilesLimit is the most files a comparison lists. It says nothing about
 // the rest and its later pages hold commits only.
 const compareFilesLimit = 300
+
+// compareCommits is how many commits a comparison is asked for. A longer branch
+// counts as one with a merge commit.
+const compareCommits = 100
 
 // landQuery reads the review decision and the base's latest checks: REST has no
 // call for the first without administration read, and needs two per commit for
@@ -72,6 +77,7 @@ func (p *Provider) LandRead(ctx context.Context, number int, sha string) (gitpro
 	}
 	out.BaseSHA, out.Paths, out.PathsComplete = base, paths, complete
 	out.Reviews, out.Checks = reviews, checks
+	out.ChecksMoving = checks == gitprov.LandChecksPending && gitprov.ChecksPending(runs)
 	out.BaseWithoutChecks = checks == gitprov.LandChecksNone && !baseHasChecks
 	switch {
 	case last.Mergeable == nil:
@@ -91,14 +97,18 @@ func (p *Provider) comparePaths(ctx context.Context, base, head string, changed 
 		BaseCommit struct {
 			SHA string `json:"sha"`
 		} `json:"base_commit"`
+		TotalCommits int `json:"total_commits"`
+		Commits      []struct {
+			Parents []struct{} `json:"parents"`
+		} `json:"commits"`
 		Files []struct {
 			Filename string `json:"filename"`
 			Previous string `json:"previous_filename"`
 			Status   string `json:"status"`
 		} `json:"files"`
 	}
-	// The files come whole with the first page; one commit keeps the reply small.
-	path := p.repoPath("/compare/" + url.PathEscape(base) + "..." + url.PathEscape(head) + "?per_page=1")
+	// The files come whole with the first page.
+	path := p.repoPath("/compare/" + url.PathEscape(base) + "..." + url.PathEscape(head) + "?per_page=" + strconv.Itoa(compareCommits))
 	if err := p.api.Do(ctx, "GET", path, nil, &out); err != nil {
 		return nil, false, fmt.Errorf("comparing %s with %s: %w", head, base, err)
 	}
@@ -115,7 +125,11 @@ func (p *Provider) comparePaths(ctx context.Context, base, head string, changed 
 			paths = append(paths, f.Previous)
 		}
 	}
-	return paths, len(out.Files) < compareFilesLimit && len(out.Files) >= changed, nil
+	linear := len(out.Commits) > 0 && len(out.Commits) == out.TotalCommits
+	for _, c := range out.Commits {
+		linear = linear && len(c.Parents) == 1
+	}
+	return paths, linear && len(out.Files) < compareFilesLimit && len(out.Files) >= changed, nil
 }
 
 // landReviews reads the host's review decision at head, and whether any of the
