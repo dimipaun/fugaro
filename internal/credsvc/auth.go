@@ -545,7 +545,8 @@ type AuthConfig struct {
 	LauncherServiceAccounts []string
 	// OrchestratorAccounts are the identities admitted as the orchestrator
 	// daemon class (E16, D2049): the accounts that may ask this service for a
-	// gated merge token, and nothing else. They are service accounts — the
+	// gated merge token, and for the other calls that admit the daemon
+	// (VerifyOrchestrator's callers). They are service accounts — the
 	// daemon's own identity and never a person's — and the class exists because
 	// the merge credential had no route at all: a run holds no App key (C2.2),
 	// and the one credential a local daemon could otherwise reach is the

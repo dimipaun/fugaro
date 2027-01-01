@@ -770,6 +770,10 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 			return err
 		}
 	}
+	// Its task is no item's, and it is judged as it is stored.
+	if spec.Kind == orchestrator.IntentReview {
+		return nil
+	}
 	quiet := *l
 	quiet.env, quiet.stderr = l.checkEnv, io.Discard
 	if spec.PR != 0 {
@@ -861,6 +865,9 @@ var _ orchestrator.TaskPreparer = (*orchestratorLauncher)(nil)
 
 // PrepareTask is orchestrator.TaskPreparer: every step of Launch but the start.
 func (l *orchestratorLauncher) PrepareTask(ctx context.Context, spec orchestrator.Spec, runID string) (orchestrator.StoredTask, error) {
+	if spec.Kind == orchestrator.IntentReview {
+		return l.attempt(ctx, spec, runID, false)
+	}
 	if (orchestrator.Intent{Kind: spec.Kind}).Judges() {
 		return orchestrator.StoredTask{}, userErr("item %s: this daemon builds no task for a %s run", oneLine(spec.ItemID), spec.Kind)
 	}
@@ -894,7 +901,11 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	if spec.PR != 0 && l.chain == nil && !(orchestrator.Intent{Kind: spec.Kind}).Judges() {
 		return "", userErr("item %s follows up PR #%d; the item launcher starts no follow-up", oneLine(spec.ItemID), spec.PR)
 	}
-	if _, err := l.attempt(ctx, spec, runID, true); err != nil {
+	_, err := l.attempt(ctx, spec, runID, true)
+	if spec.Kind == orchestrator.IntentReview {
+		err = followUpAttemptErr(err)
+	}
+	if err != nil {
 		return "", err
 	}
 	return runID, nil
@@ -951,6 +962,13 @@ func (l *orchestratorLauncher) attempt(ctx context.Context, spec orchestrator.Sp
 			return stored, holdForPool(repoLaunchRefusal(spec, tagLaunchError(err)))
 		}
 		return stored, nil
+	}
+	if spec.Kind == orchestrator.IntentReview {
+		if start {
+			return stored, userErr("item %s: a review starts from its stored task only", oneLine(spec.ItemID))
+		}
+		stored, err = l.storeReview(ctx, spec, runID)
+		return stored, repoLaunchRefusal(spec, tagLaunchError(err))
 	}
 	// The brief is built before anything else of the launch, and for an item
 	// that came from a GitHub issue that means the ticket is read back and
@@ -1043,6 +1061,14 @@ func (l *orchestratorLauncher) startStored(ctx context.Context, spec orchestrato
 	if !spec.JustStored {
 		if err := refuseMarked(ctx, s, runID); err != nil {
 			return err
+		}
+		if spec.Kind == orchestrator.IntentReview {
+			if err := l.pausedOn(ctx, slug, spec, runID); err != nil {
+				return err
+			}
+			if err := checkReviewLaunch(ctx, l.env, spec.Repo, slug, spec.PR, ts, l.stderr); err != nil {
+				return err
+			}
 		}
 		gate := *ts
 		o := &runOptions{repo: ts.Repo, recipe: spec.Recipe, tier: string(ts.Tier), runID: runID, title: ts.Title, planTask: ts.PlanTask, engine: ts.Engine}
@@ -1174,7 +1200,7 @@ func (l *orchestratorLauncher) briefForAttempt(ctx context.Context, spec orchest
 	s := runstore.Open(l.env.bucket.Bucket, slug, runID)
 	ts, taskErr := s.ReadTask(ctx)
 	if errors.Is(taskErr, runstore.ErrNotFound) {
-		return l.briefFor(ctx, spec)
+		return l.attemptBrief(ctx, spec, s)
 	}
 	if taskErr != nil && !errors.Is(taskErr, runstore.ErrCorrupt) {
 		return "", remote(taskErr)
@@ -1201,7 +1227,7 @@ func (l *orchestratorLauncher) briefForAttempt(ctx context.Context, spec orchest
 			return "", err
 		}
 	}
-	brief, err := l.briefFor(ctx, spec)
+	brief, err := l.attemptBrief(ctx, spec, s)
 	if err != nil {
 		return "", err
 	}
@@ -1273,13 +1299,28 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 			return "", nil, err
 		}
 	}
+	if _, err := l.gateAndStore(ctx, o, slug, ts); err != nil {
+		return "", nil, err
+	}
+	return slug, ts, nil
+}
+
+// gateAndStore is what a launch does between its finished task and its start:
+// the project layer, every gate, and the task in the bucket.
+func (l *orchestratorLauncher) gateAndStore(ctx context.Context, o *runOptions, slug string, ts *task.Spec) (*runstore.Store, error) {
 	// The project layer goes into the task's own copy, the way `fugaro run`
 	// puts it there: the runner resolves the run's configuration from the
 	// task and nowhere else, so a launch that skipped this would start a run
 	// without the project's shared defaults — the daemon's own project
 	// selection is not something a run can read back.
 	if _, err := embedProjectLayer(ctx, l.env, ts, l.stderr); err != nil {
-		return "", nil, err
+		return nil, err
+	}
+	if ts.Mode == recipe.ModeReview {
+		// A review counts in its pull request's chain.
+		if err := chainInherit(ctx, l.env, o, slug, ts, false, l.stderr); err != nil {
+			return nil, err
+		}
 	}
 	// The gates `fugaro run` passes before it writes anything of a launch, in
 	// its own order and from its own code (freshLaunchGates): the budget
@@ -1309,21 +1350,21 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// the report that it went, which launchRun makes below.
 	prior, err := existingLaunch(ctx, l.env, s, ts)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	if prior == nil {
 		if _, err := freshLaunchGates(ctx, l.env, o, slug, s, ts, compression || ts.CompressionOff, l.stderr, false); err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		l.shareCI(o)
 		if err := knownFailuresGate(ctx, l.env, o, slug, ts, l.stderr); err != nil {
-			return "", nil, holdForCI(err)
+			return nil, holdForCI(err)
 		}
 	}
 	if err := createTask(ctx, l.env, s, ts, l.stderr); err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	return slug, ts, nil
+	return s, nil
 }
 
 // attemptTask is the task of one attempt, built as `fugaro run` builds it.

@@ -75,8 +75,8 @@ type LandFacts struct {
 }
 
 // LandReview is a separate review whose signature was verified for the run, the
-// repository, the pull request and the task the daemon wrote. Never fill it from
-// a run record.
+// repository, the pull request and the digest of the task the daemon wrote
+// (ReviewAsk). Never fill it from a run record.
 type LandReview struct {
 	RunID   string
 	HeadSHA string

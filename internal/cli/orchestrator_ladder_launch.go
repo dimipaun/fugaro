@@ -9,7 +9,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
-	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -184,27 +183,10 @@ func (l *orchestratorLadderLauncher) review(ctx context.Context, req orchestrato
 			err = followUpBusy(held)
 		}
 	}()
-	if err := errors.Join(checkReviewService(env), checkReviewJobAdmitted()); err != nil {
-		return followUpRefused(err)
-	}
-	rr, err := resolveLaunchRecipe(ctx, env, env.repoProvider(w.Repo, checkoutOf(ctx, w.Repo)()), w.Repo, reviewOnlyRecipe, time.Now())
-	if err != nil {
-		return ladderPlanErr(err)
-	}
-	if rr.Recipe.Mode != recipe.ModeReview {
-		return followUpRefused(userErr("the recipe %s is shadowed by one that is not a review; rename that one", reviewOnlyRecipe))
-	}
 	o := &runOptions{repo: w.Repo, pr: []int{pr}, runID: req.RunID, title: launchTitle(w.Title), planTask: w.PlanTask, contextRepos: pins}
-	_, spec, err := reviewSpec(ctx, env, o, rr, "", 0, warn)
+	spec, err := l.base.reviewTask(ctx, o, slug)
 	if err != nil {
-		return ladderPlanErr(err)
-	}
-	spec.Mode = recipe.ModeReview
-	if err := spec.Validate(); err != nil {
-		return followUpRefused(userErr("%v", err))
-	}
-	if err := checkReviewLaunch(ctx, env, w.Repo, slug, pr, spec, warn); err != nil {
-		return followUpBusy(err)
+		return err
 	}
 	if _, err := finishLaunch(ctx, env, o, slug, spec, false, false, warn, false); err != nil {
 		return ladderStartErr(err)

@@ -281,6 +281,16 @@ type verifyOutage struct{ error }
 func (e verifyOutage) Unwrap() error        { return e.error }
 func (e verifyOutage) Is(target error) bool { return target == ErrReviewVerifyUnavailable }
 
+// ErrReviewMoved marks a review whose signature holds, made for another commit
+// or another base than the pull request's.
+var ErrReviewMoved = errors.New("the review is of another commit or base")
+
+// reviewMoved marks an error as ErrReviewMoved and leaves its words alone.
+type reviewMoved struct{ error }
+
+func (e reviewMoved) Unwrap() error        { return e.error }
+func (e reviewMoved) Is(target error) bool { return target == ErrReviewMoved }
+
 // reviewSignTimeout bounds one sign call, the mint's own figure for the same
 // reason: the service is one small call away and a run must not hang on it.
 const reviewSignTimeout = 15 * time.Second
@@ -761,7 +771,11 @@ func VerifyReviewArtifact(ctx context.Context, data []byte, signature string, wa
 		{Check: "head_sha", Want: want.HeadSHA, Got: art.HeadSHA},
 	} {
 		if c.Want != c.Got {
-			return ReviewArtifact{}, fmt.Errorf("%w: the artifact's %s is %q and this review's is %q: a signature over another review, another pull request or an earlier head is a valid signature over the wrong object", ErrReviewArtifact, c.Check, c.Got, c.Want)
+			err := fmt.Errorf("%w: the artifact's %s is %q and this review's is %q: a signature over another review, another pull request or an earlier head is a valid signature over the wrong object", ErrReviewArtifact, c.Check, c.Got, c.Want)
+			if c.Check == "head_sha" {
+				err = reviewMoved{err}
+			}
+			return ReviewArtifact{}, err
 		}
 	}
 	return art, nil

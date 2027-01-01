@@ -161,6 +161,8 @@ type WorkItemOp struct {
 	Footprint *[]string `json:"footprint,omitempty"`
 	// Landing is the landing step's. One with no step clears it.
 	Landing *Landing `json:"landing,omitempty"`
+	// LastMove is the next-move step's.
+	LastMove *LastMove `json:"last_move,omitempty"`
 }
 
 // IntentOp declares the attempt a launch is for, or records how one ended.
@@ -407,7 +409,7 @@ func outcomesOnly(s State, w *WorkItemOp) bool {
 		w.SpentApprovalAt != nil || w.Attempts != nil || w.Escalation != nil ||
 		w.External != nil || w.Adopted != nil ||
 		w.Context != nil || w.Publish != nil || w.PublicationsFrom != nil || w.Footprint != nil ||
-		w.Landing != nil && w.Landing.Step != "" {
+		w.LastMove != nil || w.Landing != nil && w.Landing.Step != "" {
 		return false
 	}
 	if _, ok := s.Item(w.ID); !ok {
@@ -505,9 +507,9 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		return fmt.Errorf("%w: a %s may not hold or release a work item, which is a person's or a session's", ErrActorNotAllowed, a.Class)
 	}
 	daemonOnly := op.Phase != nil || op.RunID != nil || op.SpentApprovalAt != nil || op.Attempts != nil ||
-		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.Bump != nil || op.Landing != nil
+		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.Bump != nil || op.Landing != nil || op.LastMove != nil
 	if daemonOnly && a.Class != Daemon {
-		return fmt.Errorf("%w: a %s may not write a work item's phase, run id, spent approval, attempts, intent, escalation, external id, adoption or landing", ErrActorNotAllowed, a.Class)
+		return fmt.Errorf("%w: a %s may not write a work item's phase, run id, spent approval, attempts, intent, escalation, external id, adoption, landing or last move", ErrActorNotAllowed, a.Class)
 	}
 	if op.ClearApproval != nil && a.Class != Daemon && !mayActForAPerson(a.Class) {
 		return fmt.Errorf("%w: a %s may not take back an approval", ErrActorNotAllowed, a.Class)
@@ -654,6 +656,9 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		if op.Landing.Step != "" {
 			w.Landing = &Landing{Step: op.Landing.Step, At: stamp(op.Landing.At)}
 		}
+	}
+	if m := op.LastMove; m != nil {
+		w.LastMove = &LastMove{Move: m.Move, At: stamp(m.At), HeadSHA: m.HeadSHA}
 	}
 	if op.Intent != nil {
 		if err := commitIntent(s, &w, *op.Intent, a); err != nil {
@@ -864,6 +869,10 @@ func commitBeside(s *State, w *WorkItem, op IntentOp, a Actor, what string, from
 	}
 	appendIntent(s, op, at, a)
 	w.Attempts = IntentAttempt(op.ID)
+	if op.Kind == IntentReview {
+		// What a person was asked before it is asked anew once it ends.
+		w.Landing = nil
+	}
 	if runs {
 		spendRun(s, w)
 	}
