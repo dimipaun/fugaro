@@ -195,8 +195,8 @@ an IdP name it does not know — are exactly the ones a careless narrowing drops
   plus a second authorisation input that has to be reconciled with the node the rules read.
 - **What would not change, stated so the list is not read as larger than it is.** No Fugaro component
   gains a credential; no run's identity moves; the budget caps and the `TOKEN` family are untouched;
-  `config/admin` stays client-denied (`config/admin/devices/$uid` carries `.read: false,
-  .write: false` in `internal/budget/rules/rules.json.tmpl`, and writing it is an IAM act behind
+  `config/admin` stays client-denied (`config/admin/devices/$uid` admits only the public service's own
+  identity, `SERVICE` in `internal/budget/rules/rules.json.tmpl`; any other write is an IAM act behind
   `roles/firebasedatabase.admin`).
 - **What the app already holds, said plainly, because the honest version of this section is not
   "the app has no Firebase".** The app **does** carry Firebase packages and does read the project's

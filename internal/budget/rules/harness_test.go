@@ -206,7 +206,8 @@ type harness struct {
 	hc    *http.Client
 }
 
-const projectID = "aurora-fp"
+// projectID is the Fugaro project's name, which is not its Firebase project's ID (project).
+const projectID = "aurora-project"
 
 // newHarness skips the test when there is no emulator. Near UTC midnight it
 // waits for the new day so a test never straddles it.

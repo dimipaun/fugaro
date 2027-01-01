@@ -28,14 +28,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/computersession"
-	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mailbox"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
-	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -72,8 +70,8 @@ func goldenMobileRows(t *testing.T, image string) []planChange {
 			rows = append(rows, rc)
 		}
 	}
-	if len(rows) != 7 {
-		t.Fatalf("the golden plan holds %d mobile rows, want 7", len(rows))
+	if len(rows) != 6 {
+		t.Fatalf("the golden plan holds %d mobile rows, want 6", len(rows))
 	}
 	return rows
 }
@@ -101,8 +99,9 @@ func mobileConvergeRig(t *testing.T) *convergeRig {
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
 		"credentials_service":    credentialsServiceOutput(),
 		"intake":                 intakeServiceOutput(),
-		"mobile_service_account": mobileTestAccount,
+		"mobile_service_account": mobileTestAccount, "history_service_account": historyAccount, "history_job": nil,
 	})}
+	holdSigner(t, r.imagesRig)
 	r.save(t)
 	return r
 }
@@ -194,6 +193,7 @@ func TestUpdateLetsTheAdminsSignOnThePreviousVersion(t *testing.T) {
 	})...)
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
 		"credentials_service": credentialsServiceOutput(), "intake": intakeServiceOutput(), "mobile_service_account": mobileTestAccount,
+		"history_service_account": historyAccount, "history_job": nil,
 		"launchers": []string{admin}, "operators": []string{admin},
 	})}
 	r.save(t)
@@ -258,7 +258,7 @@ func mobileState(t *testing.T, r *imagesRig, tainted string, parts ...string) {
 	r.save(t)
 }
 
-var mobileWhole = []string{"google_service_account.mobile", "google_project_iam_member.mobile_database", "google_cloud_run_v2_service.mobile",
+var mobileWhole = []string{"google_service_account.mobile", "google_cloud_run_v2_service.mobile",
 	"google_cloud_run_v2_service_iam_member.mobile_public", "google_kms_key_ring.mailbox", "google_kms_crypto_key.mailbox_consumer", "google_project_iam_custom_role.mailbox_signer"}
 
 // refuseMobileApply makes the installation root's apply fail wherever it would
@@ -303,6 +303,7 @@ func mobileRig(t *testing.T) *imagesRig {
 	mobileOutputs(t, r)
 	r.db.Set(mobilesession.EnabledPath, true)
 	r.run.SetServiceImages(tf.MobileServiceName, r.credentialsRef())
+	holdSigner(t, r)
 	return r
 }
 
@@ -448,6 +449,14 @@ func holdSigner(t *testing.T, r *imagesRig) {
 	r.save(t)
 }
 
+// loseSigner is a Firebase root without the service's signer, in a project whose IAM
+// this account may not change.
+func loseSigner(t *testing.T, r *imagesRig) {
+	t.Helper()
+	r.crm.SetHeldPermissions(fpID)
+	r.fbPlan(t, nil, nil, runIndexAddresses())
+}
+
 func deploymentNode(r *imagesRig) map[string]any {
 	node, _ := r.db.Value(mobileDeploymentPath).(map[string]any)
 	return node
@@ -536,7 +545,7 @@ func TestUpdateGrantsWhileNobodyCanSignIn(t *testing.T) {
 			holdSigner(t, r)
 			refuseMobileApply(t, r)
 		}, "mobile service not deployed"},
-		"its signer is not granted": {func(*testing.T, *imagesRig) {}, "the mobile service cannot sign anyone in yet"},
+		"its signer is not granted": {loseSigner, "the mobile service cannot sign anyone in yet"},
 		"its new revision never started": {func(t *testing.T, r *imagesRig) {
 			holdSigner(t, r)
 			mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
@@ -692,6 +701,7 @@ func TestUpdateGrantsWhileTheSignerIsUnproven(t *testing.T) {
 	r.db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(admin, accesslib.RoleAdmin), projectGrant(added, accesslib.RoleOperator)))
 	r.save(t)
 
+	loseSigner(t, r)
 	mobileUpdate(t)
 	out := mobileUpdate(t)
 	if got := members(r.tfvars(t)["launchers"]); !slices.Contains(got, added) {
@@ -749,6 +759,9 @@ func TestUpdateMobileSaysWhyItWasNotDeployed(t *testing.T) {
 	}{
 		"no API key recorded": {func(t *testing.T, r *imagesRig) {
 			rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget.FirebaseAPIKey = "" })
+			// Another database's root, which completes nothing.
+			r.script["output@firebase"] = map[string]any{"stdout": strings.ReplaceAll(r.firebaseOutputs(t), r.db.URL, "http://127.0.0.1:1")}
+			r.save(t)
 		}, "the project config records no budget.firebase_api_key"},
 		"a node that cannot be written": {func(t *testing.T, r *imagesRig) { r.db.Deny(mobileDeploymentPath) }, "its deployment node was not published"},
 		"a database that is not this installation's": {func(t *testing.T, r *imagesRig) {
@@ -992,6 +1005,7 @@ func TestUpdateMobileInTheRunThatFirstDeploysTheCredentialsService(t *testing.T)
 		return resolve(ctx, source, kind, version)
 	}
 	t.Cleanup(func() { resolvePinnedBase = resolve })
+	holdSigner(t, r)
 	applies := r.captureApplies(t)
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
@@ -1148,41 +1162,6 @@ func TestUpdateMobileReadsTheConsumerKeyFromPEM(t *testing.T) {
 		if _, err := consumerKeyFromPEM(in); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
-	}
-}
-
-// The service waits out a database grant that IAM has not caught up with, since
-// the apply that creates it grants it moments before.
-func TestUpdateMobileServiceWaitsForItsGrant(t *testing.T) {
-	wait, poll := mobileGrantWait, mobileGrantPoll
-	mobileGrantWait, mobileGrantPoll = 5*time.Second, time.Millisecond
-	t.Cleanup(func() { mobileGrantWait, mobileGrantPoll = wait, poll })
-	f := gcpfake.NewRTDB(t)
-	f.Set(mobileDeploymentPath, map[string]any{"endpoint": mobileTestURL, "api_key": fpAPIKey, "signer_account": "s@p.iam.gserviceaccount.com"})
-	db, err := newBudgetClient(context.Background(), f.URL, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.DenyRead(mobileDeploymentPath)
-	time.AfterFunc(50*time.Millisecond, func() { f.DenyRead("") })
-	if d, err := mobileDeploymentRead(context.Background(), db); err != nil || d.Endpoint != mobileTestURL {
-		t.Errorf("got %+v, %v", d, err)
-	}
-	// Any other error is answered at once: the container's restart is its retry.
-	mobileGrantWait, mobileGrantPoll = time.Hour, time.Hour
-	gone, err := newBudgetClient(context.Background(), "http://127.0.0.1:1", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if _, err := mobileDeploymentRead(ctx, gone); err == nil || ctx.Err() != nil {
-		t.Errorf("a database that does not answer was waited for: %v", err)
-	}
-	mobileGrantWait = 0
-	f.DenyRead(mobileDeploymentPath)
-	if _, err := mobileDeploymentRead(context.Background(), db); !errors.Is(err, rtdb.ErrPermission) {
-		t.Errorf("a grant that never comes answered %v", err)
 	}
 }
 

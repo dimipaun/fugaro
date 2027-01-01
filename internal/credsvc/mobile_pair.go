@@ -329,9 +329,8 @@ func decodeMobileInvite(path string, raw json.RawMessage, hash string) (mobilese
 }
 
 // rtdbMobileDevices is the device node and the consumer key as the service reads
-// and writes them: two nodes under config/admin, both closed to every client
-// token by the deployed rules, so both are reached with the database admin this
-// service's account holds (D6).
+// and writes them: two nodes under config/admin, which the deployed rules close to
+// every client token but this service's own (rules.PublicServiceUID).
 type rtdbMobileDevices struct{ db creds.DB }
 
 // NewMobileDevices is the store a deployment wires into MobilePairDeps (I1).

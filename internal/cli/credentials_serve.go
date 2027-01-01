@@ -27,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -410,6 +411,8 @@ type credentialsWiring struct {
 	// (credentialsWorkspaceService), so a test of that read has to reach a fake
 	// rather than a Firebase host.
 	database func(ctx context.Context, url string, ts oauth2.TokenSource) (*rtdb.Client, error)
+	// mobile points the public service's own sign-in, and its database, at fakes.
+	mobile func(cfg *token.Config, databaseURL *string) []token.IAMOption
 }
 
 // credentialsTest is nil in production: the three functions above are then

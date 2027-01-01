@@ -5608,10 +5608,10 @@ func TestCredentialsServiceGrantsAreTheOneBundle(t *testing.T) {
 	// boolean's own: mobile_service.tf declares each part as
 	// `local.credentials_service_on` AND the switch or the part held, so the one
 	// resource of this file that is the mobile service's — mobile_database, the
-	// database role bound to the second service's account — is created on a
+	// database role an earlier release bound to its account — is kept on a
 	// strictly narrower switch than credentials_service_on and never without it.
 	// It is written that way rather than as a repeat of the first boolean
-	// because it is THE gate the four mobile resources share (one spelling, the
+	// because it is THE gate the mobile resources share (one spelling, the
 	// account, the service, the public binding there and this row), and a plan
 	// whose switch is on while the credentials service is null must create
 	// nothing here at all — which a `credentials_service_on` row would, by
@@ -5632,7 +5632,7 @@ func TestCredentialsServiceGrantsAreTheOneBundle(t *testing.T) {
 			t.Fatalf("%s: unbalanced braces in %s.%s", path, code[m[2]:m[3]], code[m[4]:m[5]])
 		}
 		body := squash(code[m[1]:end])
-		if !strings.Contains(body, "count = local.credentials_service_on ? 1 : 0") && !strings.Contains(body, `count = local.mobile_on["database"] ? 1 : 0`) && !strings.Contains(body, "count = local.credentials_vertex_on ? 1 : 0") {
+		if !strings.Contains(body, "count = local.credentials_service_on ? 1 : 0") && !strings.Contains(body, `count = local.mobile_on["account"] && var.mobile_database_kept ? 1 : 0`) && !strings.Contains(body, "count = local.credentials_vertex_on ? 1 : 0") {
 			t.Errorf("%s: %s.%s is gated on none of local.credentials_service_on, local.mobile_on or local.credentials_vertex_on, so it is created in an installation that never opted in:\n%s", path, code[m[2]:m[3]], code[m[4]:m[5]], body)
 			continue
 		}
@@ -6327,14 +6327,10 @@ func TestCredentialsDatabaseRoleIsTheTwoDataPermissions(t *testing.T) {
 	}
 
 	// The two bindings: on that role, in that project, one to each service's
-	// own account, with no condition and no second member. TWO and not one
-	// since mobile plan task P5: the public mobile service reads the kill
-	// switches and the pairing policy and writes the device nodes, so it holds
-	// this unchanged role in a binding of its own (O1 — whole instance, rules
-	// bypassed; the task's one added project-level binding), and the two are
-	// rows rather than one row with two members because a plan has to be able
-	// to say whose principal a widening was for (internal/infra/tf's
-	// isCredentialsMember beside isMobileMember). The file's project grants are
+	// own account, with no condition and no second member. The public mobile
+	// service's is an earlier release's, which an update keeps
+	// (var.mobile_database_kept) until the service reaches the database with its
+	// own token, and which internal/infra/tf refuses to create. The file's project grants are
 	// split rather than counted: this test's subject is the database role's,
 	// selected by its role, and the OTHER three are D1931's two (the prefix
 	// accessor and the lister, TestServicePrefixAccessorIsConditioned) and
@@ -6361,15 +6357,14 @@ func TestCredentialsDatabaseRoleIsTheTwoDataPermissions(t *testing.T) {
 	for _, g := range database {
 		grant := squash(g.body)
 		// The two rows are gated on two expressions, and the mobile one's is the
-		// stricter (mobile_service.tf's local: credentials_service_on AND the
-		// mobile switch). Which row is which is read off its own member below —
+		// stricter (the service's account AND var.mobile_database_kept). Which row is which is read off its own member below —
 		// the private service's account or the mobile service's — so a row that
 		// carried the other's gate would be created for a service that is not
 		// there: an account no switch made, or a public endpoint with no
 		// database reach.
 		gate := "count = local.credentials_service_on ? 1 : 0"
 		if strings.Contains(firstAttr(g.body, "member"), "google_service_account.mobile") {
-			gate = `count = local.mobile_on["database"] ? 1 : 0`
+			gate = `count = local.mobile_on["account"] && var.mobile_database_kept ? 1 : 0`
 		}
 		for _, want := range []string{
 			"project = var.credentials_service.firebase_project",
@@ -6721,8 +6716,8 @@ func TestMobileServiceIsOffUntilTheImagesModeExists(t *testing.T) {
 		t.Errorf("%s declares google_service_account_iam_member.mobile_token_minter again: the grant belongs with the signer it is on and the role it names (gcp/modules/firebase/iam.tf), because the account it is bound to is created by that root and this one is applied first", path)
 	}
 
-	// The database binding, one file over: the same local, so the account's
-	// whole reach is created and removed with the service.
+	// The database binding, one file over, is what an earlier release left: the
+	// role bypasses the rules, so no switch may create it for this account.
 	cb, err := os.ReadFile(credentialsTF)
 	if err != nil {
 		t.Fatal(err)
@@ -6734,10 +6729,10 @@ func TestMobileServiceIsOffUntilTheImagesModeExists(t *testing.T) {
 		}
 	}
 	if db == "" {
-		t.Fatalf("%s declares no google_project_iam_member.mobile_database: the public service reads the kill switches and writes the device nodes under the rules' floor, and without this binding it answers a refusal to every pairing (O1)", credentialsTF)
+		t.Fatalf("%s declares no google_project_iam_member.mobile_database: an update from the release that bound it would take it away before the revision that needs none serves", credentialsTF)
 	}
-	if !gate.MatchString(db) {
-		t.Errorf("%s: google_project_iam_member.mobile_database does not hold %q, so a plan could bind a role to an account no switch created — which IAM accepts and the apply fails on", credentialsTF, gate)
+	if want := `count = local.mobile_on["account"] && var.mobile_database_kept ? 1 : 0`; !strings.Contains(db, want) {
+		t.Errorf("%s: google_project_iam_member.mobile_database does not hold %q, so the public service would hold the whole database", credentialsTF, want)
 	}
 
 	// The root's own two sides: the variable (a bool, off, never null) and the

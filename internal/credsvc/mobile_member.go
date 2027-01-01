@@ -29,9 +29,8 @@ import (
 // members the invitation does not write — provider and sub — are this file's.
 const (
 	// mobileMemberRoot is where the records live: under config/admin, which the
-	// deployed rules close to every client token (rules.json.tmpl), so the node
-	// is written with the database admin this service's account holds (D6) and
-	// no phone can read or edit its own record.
+	// deployed rules close to every client token but this service's own
+	// (rules.json.tmpl), so no phone can read or edit its own record.
 	mobileMemberRoot = "config/admin/members"
 
 	// mobileMemberVersion is the node's own version, the invitation's

@@ -3,24 +3,33 @@ package cli
 //fugaro:labels credentials
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/oauth2"
 
+	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/budget/rules"
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	infraTF "github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
-	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 // The public mobile service's argv is the one fact of the installation module
@@ -105,23 +114,165 @@ func TestCredentialsMobileNamesTheVariableNotItsValue(t *testing.T) {
 	}
 }
 
+// mobileServiceFakes is a deployment the public service starts on: its environment,
+// its signer, Firebase and a database that holds its deployment node.
+func mobileServiceFakes(t *testing.T) (*gcpfake.RTDB, *gcpfake.IAMCredentials) {
+	t.Helper()
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	t.Setenv(envFirebaseAPIKey, "a-web-key")
+	t.Setenv("K_REVISION", "fugaro-mobile-00002-abc")
+	signer := infraTF.DeviceSignerAccountID + "@" + credentialsServeEnv[envFirebaseFP] + ".iam.gserviceaccount.com"
+	iam, db := gcpfake.NewIAMCredentials(t), gcpfake.NewRTDB(t)
+	iam.AddSigner(signer)
+	firebase := gcpfake.NewIdentityToolkit(t, iam, "a-web-key", credentialsServeEnv[envFirebaseFP])
+	db.Set(mobileDeploymentPath, map[string]any{
+		"endpoint": "https://mobile.example.com", "api_key": "an-api-key", "signer_account": signer,
+		"challenge_key": base64.RawURLEncoding.EncodeToString(make([]byte, mobileChallengeKeyBytes)),
+	})
+	fakeCredentialsService(t)
+	credentialsTest.tokens = func(context.Context) (oauth2.TokenSource, error) {
+		return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "the-service-account"}), nil
+	}
+	credentialsTest.mobile = func(cfg *token.Config, url *string) []token.IAMOption {
+		cfg.IdentityURL, cfg.SecureTokenURL, *url = firebase.URL, firebase.URL, db.URL
+		return []token.IAMOption{token.WithIAMEndpoint(iam.URL)}
+	}
+	return db, iam
+}
+
+// The public service reaches the database with its own token and never as its
+// account, and leaves the mark `fugaro update` takes the database role away on. It
+// waits out a signer grant IAM does not show yet, and does not start without one.
+func TestCredentialsMobileReachesTheDatabaseAsItself(t *testing.T) {
+	wait, poll := mobileGrantWait, mobileGrantPoll
+	mobileGrantWait, mobileGrantPoll = 5*time.Second, time.Millisecond
+	t.Cleanup(func() { mobileGrantWait, mobileGrantPoll = wait, poll })
+	db, iam := mobileServiceFakes(t)
+	mark := credsvc.MobileReachPath("fugaro-mobile-00002-abc")
+	iam.Refuse(http.StatusForbidden, "PERMISSION_DENIED", "", "")
+	time.AfterFunc(50*time.Millisecond, func() { iam.Refuse(0, "", "", "") })
+	if _, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if db.Value(mark) == nil {
+		t.Error("the revision left no mark that it reaches the database")
+	}
+	// The rules compare the claim with /fugaro/project, the project's name: its Firebase
+	// project's ID is another value.
+	if credentialsServeEnv[envProject] == credentialsServeEnv[envFirebaseFP] {
+		t.Fatal("the fixture's two names are one, so it cannot tell them apart")
+	}
+	for _, c := range db.Credentials() {
+		tok, ok := strings.CutPrefix(c, "auth:")
+		var claims map[string]any
+		if !ok || json.Unmarshal([]byte(decodedPayload(t, tok)), &claims) != nil || claims["user_id"] != rules.PublicServiceUID ||
+			claims[rules.PublicServiceClaim] != credentialsServeEnv[envProject] {
+			t.Errorf("the database was asked as %v with %s %v, want the service's own token naming %s", claims["user_id"], rules.PublicServiceClaim,
+				claims[rules.PublicServiceClaim], credentialsServeEnv[envProject])
+		}
+	}
+
+	db.Set(mark, nil)
+	db.Deny(mark)
+	if _, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard); err == nil {
+		t.Error("started with no write to the database")
+	}
+	mobileGrantWait = 20 * time.Millisecond
+	iam.Refuse(http.StatusForbidden, "PERMISSION_DENIED", "", "")
+	if _, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard); err == nil || !strings.Contains(err.Error(), "could not sign in to the database") {
+		t.Errorf("with no signer: %v", err)
+	}
+	t.Setenv(envFirebaseAPIKey, "")
+	if _, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard); err == nil || !strings.Contains(err.Error(), envFirebaseAPIKey) {
+		t.Errorf("with no web API key: %v", err)
+	}
+}
+
+// The token the service really signs is what the rules a real update deploys admit, over
+// a database that names the project as an update does. The rules package's
+// TestPublicServiceWorksUnderItsOwnRules names the emulator and runs this.
+func TestCredentialsMobileStartsUnderTheDeployedRules(t *testing.T) {
+	emulator := os.Getenv("RULES_EMULATOR_URL")
+	if emulator == "" {
+		t.Skip("no Realtime Database emulator named")
+	}
+	target, err := url.Parse(emulator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns := fmt.Sprintf("demo-fugaro-cli-%d", os.Getpid())
+	db, _ := mobileServiceFakes(t)
+	// rtdb.New keeps no query, and the emulator takes its namespace from one.
+	proxy := httptest.NewServer(&httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(target)
+		q := r.Out.URL.Query()
+		q.Set("ns", ns)
+		r.Out.URL.RawQuery = q.Encode()
+	}})
+	t.Cleanup(proxy.Close)
+	owner := func(method, path string, body []byte) string {
+		t.Helper()
+		req, err := http.NewRequest(method, proxy.URL+path, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer owner")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		answer, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, answer)
+		}
+		return string(answer)
+	}
+	doc, err := rules.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner(http.MethodPut, "/.settings/rules.json", doc)
+	name, _ := json.Marshal(credentialsServeEnv[envProject])
+	owner(http.MethodPut, "/"+budget.PathProject+".json", name)
+	node, _ := json.Marshal(db.Value(mobileDeploymentPath))
+	owner(http.MethodPut, "/"+mobileDeploymentPath+".json", node)
+
+	faked := credentialsTest.mobile
+	credentialsTest.mobile = func(cfg *token.Config, databaseURL *string) []token.IAMOption {
+		opts := faked(cfg, databaseURL)
+		*databaseURL = proxy.URL
+		return opts
+	}
+	if _, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard); err != nil {
+		t.Fatalf("the rules refuse the service's own token: %v", err)
+	}
+	if owner(http.MethodGet, "/"+credsvc.MobileReachPath("fugaro-mobile-00002-abc")+".json", nil) == "null" {
+		t.Error("the revision left no mark")
+	}
+}
+
+func decodedPayload(t *testing.T, jwt string) string {
+	t.Helper()
+	parts := strings.Split(jwt, ".")
+	if len(parts) != 3 {
+		t.Fatal("not a JWT")
+	}
+	b, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 // TestCredentialsMobileReadsTheOwnerAndThePriorDevice: the mobile mode hands its
 // routes the implicit admins as the members a roster is matched by, and a verifier
 // for the phone a pairing replaces.
 func TestCredentialsMobileReadsTheOwnerAndThePriorDevice(t *testing.T) {
-	for _, n := range credentialsServiceEnvNames {
-		t.Setenv(n, credentialsServeEnv[n])
-	}
+	db, _ := mobileServiceFakes(t)
 	t.Setenv(envImplicitAdmins, `["owner@example.com"]`)
-	fakeCredentialsService(t)
-	db := gcpfake.NewRTDB(t)
-	db.Set(mobileDeploymentPath, map[string]any{
-		"endpoint": "https://mobile.example.com", "api_key": "an-api-key", "signer_account": "s@p.iam.gserviceaccount.com",
-		"challenge_key": base64.RawURLEncoding.EncodeToString(make([]byte, mobileChallengeKeyBytes)),
-	})
-	credentialsTest.database = func(ctx context.Context, _ string, _ oauth2.TokenSource) (*rtdb.Client, error) {
-		return newBudgetClient(ctx, db.URL, true)
-	}
 	cfg, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -146,39 +297,19 @@ func TestCredentialsMobileReadsTheOwnerAndThePriorDevice(t *testing.T) {
 }
 
 // TestCredentialsMobileMintsWithTheCloudPlatformScope: IAM Credentials refuses a token
-// of the database's scopes, so the database and the two minters have separate ones.
+// of any other scope.
 func TestCredentialsMobileMintsWithTheCloudPlatformScope(t *testing.T) {
-	for _, n := range credentialsServiceEnvNames {
-		t.Setenv(n, credentialsServeEnv[n])
-	}
-	db := gcpfake.NewRTDB(t)
-	db.Set(mobileDeploymentPath, map[string]any{
-		"endpoint": "https://mobile.example.com", "api_key": "an-api-key", "signer_account": "s@p.iam.gserviceaccount.com",
-		"challenge_key": base64.RawURLEncoding.EncodeToString(make([]byte, mobileChallengeKeyBytes)),
-	})
+	mobileServiceFakes(t)
 	oldSource, oldTransport := serviceTokenSource, http.DefaultTransport
-	t.Cleanup(func() {
-		credentialsTest, serviceTokenSource, http.DefaultTransport = nil, oldSource, oldTransport
-	})
+	t.Cleanup(func() { serviceTokenSource, http.DefaultTransport = oldSource, oldTransport })
 	// The token's text is its scopes, so whoever presents it says what it was built with.
 	serviceTokenSource = func(_ context.Context, scopes ...string) (oauth2.TokenSource, error) {
 		return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: strings.Join(scopes, ",")}), nil
 	}
-	var database string
-	credentialsTest = &credentialsWiring{database: func(ctx context.Context, _ string, ts oauth2.TokenSource) (*rtdb.Client, error) {
-		tok, err := ts.Token()
-		if err != nil {
-			return nil, err
-		}
-		database = tok.AccessToken
-		return newBudgetClient(ctx, db.URL, true)
-	}}
+	credentialsTest.tokens = nil
 	cfg, err := mobileServiceConfig(context.Background(), os.Getenv, io.Discard)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if want := strings.Join(budgetScopes, ","); database != want {
-		t.Errorf("the database is read with %q, want %q", database, want)
 	}
 
 	presented := map[string]string{}

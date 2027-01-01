@@ -97,3 +97,22 @@ func mobileClaimPath(namespace, key string) (string, error) {
 	sum := sha256.Sum256([]byte(namespace + "\x00" + key))
 	return mobileClaimRoot + "/" + namespace + "/" + hex.EncodeToString(sum[:]), nil
 }
+
+// mobileReachLife keeps a revision's mark past any update that was cut off.
+const mobileReachLife = 365 * 24 * time.Hour
+
+// RecordReach marks that this revision of the public service reads and writes the
+// database with its own token. `fugaro update` takes the account's old database role
+// away only once the revision that serves has left it (MobileReachPath).
+func (c RTDBClaimStore) RecordReach(ctx context.Context, revision string) error {
+	_, err := c.Claim(ctx, mobilesession.NamespaceJTI, mobileReachKey(revision), mobileReachLife)
+	return err
+}
+
+// MobileReachPath is where RecordReach leaves a revision's mark.
+func MobileReachPath(revision string) string {
+	path, _ := mobileClaimPath(mobilesession.NamespaceJTI, mobileReachKey(revision))
+	return path
+}
+
+func mobileReachKey(revision string) string { return "reach:" + revision }
