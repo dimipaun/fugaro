@@ -446,6 +446,10 @@ func issueUnreadableNote(err error, repo, external string) string {
 func requeueBodyChangedState(s orchestrator.State, w orchestrator.WorkItem, body string, now time.Time) (orchestrator.State, error) {
 	blocked, queued, note := orchestrator.PhaseBlocked, orchestrator.PhaseQueued, issueBodyChangedNote
 	op := orchestrator.WorkItemOp{ID: w.ID, BodySHA256: &body, Phase: &blocked, Note: &note}
+	if w.Phase == orchestrator.PhaseFailed {
+		// A picked move's item: failed reaches queued, and not blocked.
+		op.Phase = nil
+	}
 	if id := openAttempt(s, w.ID); id != "" {
 		abandoned := orchestrator.OutcomeAbandoned
 		op.Intent = &orchestrator.IntentOp{ID: id, Outcome: &abandoned}

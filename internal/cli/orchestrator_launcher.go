@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/redact"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -718,6 +719,9 @@ type orchestratorLauncher struct {
 	// its other runs being reviews and evaluations: its state holds
 	// the last one alone. With none, an earlier one reads as somebody else's.
 	ladderRuns func(ctx context.Context, item string) ([]string, error)
+	// approved is set on one launch's copy where a picked move's findings follow
+	// the approved brief: the brief alone (attemptBrief).
+	approved *string
 	// engine is set on the copy the ladder's escalate launches with.
 	engine string
 	// deferred is set while a task is prepared, and takes the write of the item a
@@ -1281,6 +1285,9 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// records `plan status` joins a daemon's run to its node by, and the ones
 	// the --plan-task duplicate refusal reads (F38, B7).
 	ts.External = spec.External
+	if l.approved != nil {
+		ts.FromFindings, ts.OwnText = true, clipReviewSpecText(redact.Text(*l.approved, nil))
+	}
 	// The judge's identity signs for this pull request (credsvc.ReviewOf). A
 	// recipe of that name in another mode would be a run that pushes.
 	if l.judgePR != 0 {
