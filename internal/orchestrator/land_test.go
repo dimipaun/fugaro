@@ -47,6 +47,43 @@ type landHost struct {
 	// review answers a verification, and asked is every review it was asked of.
 	review func(orchestrator.ReviewAsk) (orchestrator.LandReview, error)
 	asked  []orchestrator.ReviewAsk
+	// judged answers for the judge's word, and judges is every time it was asked.
+	judged func(orchestrator.ReviewAsk) (orchestrator.LandJudged, error)
+	judges []orchestrator.ReviewAsk
+	// drafts is every change of a draft that was asked for. drafting runs inside
+	// one, and its error is the answer; stuck answers and changes nothing.
+	drafts   []bool
+	drafting func(draft bool) error
+	stuck    bool
+}
+
+func (h *landHost) LandJudged(_ context.Context, ask orchestrator.ReviewAsk) (orchestrator.LandJudged, error) {
+	h.judges = append(h.judges, ask)
+	if h.judged != nil {
+		return h.judged(ask)
+	}
+	return orchestrator.LandJudged{RunID: ask.RunID, HeadSHA: ask.HeadSHA, Base: ask.Base}, nil
+}
+
+func (h *landHost) SetDraft(_ context.Context, m orchestrator.LandMerge, draft bool) error {
+	h.drafts = append(h.drafts, draft)
+	if h.drafting != nil {
+		if err := h.drafting(draft); err != nil {
+			return err
+		}
+	}
+	for run, f := range h.facts {
+		switch pr := f.Read.PR; {
+		case pr.Number != m.Number || h.stuck:
+		case pr.State != gitprov.PROpen:
+			return gitprov.ErrPRNotOpen
+		case pr.HeadSHA != m.HeadSHA:
+			return gitprov.ErrHeadMoved
+		default:
+			h.set(run, func(f *orchestrator.LandFacts) { f.Read.PR.Draft = draft })
+		}
+	}
+	return nil
 }
 
 func (h *landHost) LandReview(_ context.Context, ask orchestrator.ReviewAsk) (orchestrator.LandReview, error) {

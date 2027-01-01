@@ -42,6 +42,8 @@ The launch leaves the brief at `merge-judge/input.json` under the judge run's pr
 
 MV4 reads them with `VerifyNextMove`: its own run, repository slug, pull request and head, the exact brief bytes it wrote, and a verifier whose `TaskDigest` is the digest of the task it wrote. The record's `next_move` is for people, never for a decision.
 
+The landing step reads a `land` again at every try, so the judge's task must hold the line of `moveJudgeText`: the pull request, the head, and `sha256:` with the digest of the brief. Without it another run of the repository could have rewritten the brief, and the answer does not count.
+
 | The judge run ended | Means |
 | --- | --- |
 | `succeeded`, a `next_move.answer` | there is a signed answer |

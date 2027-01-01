@@ -19,7 +19,7 @@ None is part of what a person approves, so none moves the approval digest.
 | Field | Meaning | Written by | Read by |
 | --- | --- | --- | --- |
 | `landing` | `step`, and `at`, when it began | LD7 | LD7 after a restart |
-| `last_move` | `move`, `at`, and `head_sha`, the head it was picked for | MV4, MV5 | MV2 |
+| `last_move` | `move`, `at`, and `head_sha`, the head it was picked for | MV4, MV5, MV10 | MV2, the landing gate |
 | `runs_left` | what is left of the limit the approval stored; 0 is spent, absent is below | MV3 | MV2, MV5, MV6 |
 | `split_from` | the item this one is a piece of | `work_item_inherit`, sent by MV6 | MV3, MV6, the landing gate |
 | `land` | a person's word: `by`, `at`, and `head_sha`, the only head it is good for | AI2 | LD6 |
@@ -33,8 +33,14 @@ None is part of what a person approves, so none moves the approval digest.
 | --- | --- |
 | absent | the pull request is still at the gates |
 | `merge` | the intent is committed and the merge may have been asked for: after a restart the host is asked first |
+| `readying` | as `merge`, for a draft the judge lands: it may have been marked ready |
+| `ready` | that pull request was seen ready, and is merged once every gate passes again |
 | `person` | the gates need a person; the step still reads the pull request, and lands it once they pass |
 | `refused` | the host refused the merge; only a person's answer or a new word to land tries again |
+
+A landing that ends in `readying` or `ready` without a merge names a person, or makes the pull request a draft again first. On Bitbucket the daemon may not change a draft, so a person marks it ready and the landing goes on.
+
+One case stays open: with two daemons running, one that stops right after it marked a draft ready, while the other ended that landing, leaves the pull request ready and tells nobody.
 
 A `land` intent needs a run ID like every other, so the daemon mints one. No run, task or record exists under it and it takes no run slot: it names the landing in the audit log.
 
