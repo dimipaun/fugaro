@@ -138,7 +138,9 @@ func newOrchestratorUnapproveCmd() *cobra.Command {
 				var p orchestrator.Patch
 				for _, w := range items {
 					switch {
-					case w.Phase == orchestrator.PhaseRunning || w.Phase == orchestrator.PhaseReview:
+					case w.Phase == orchestrator.PhaseReview:
+						return p, userErr("%s is in review, so nothing was written: `fugaro orchestrator pause` keeps it from landing", safetext.Field(w.ID))
+					case w.Phase == orchestrator.PhaseRunning:
 						return p, userErr("%s has started (%s), so nothing was written: `fugaro cancel` stops its run", safetext.Field(w.ID), w.Phase)
 					case w.Approved == nil && w.Phase.Startable() && !s.NeedsApproval(w):
 						// A split task: its pieces hold the approval, and clearing it ends them.

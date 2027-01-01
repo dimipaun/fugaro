@@ -345,7 +345,10 @@ func personReads(f LandFacts) (what string, asks bool) {
 		return "The host may not have listed every changed file", true
 	}
 	for _, p := range f.Read.Paths {
-		if !sensitivity.CleanRelative(p) || len(sensitivity.Match([]string{p}, sensitivity.MergeFloor())) > 0 {
+		if !sensitivity.CleanRelative(p) {
+			return "No rule can be matched against the name of " + clipPath(p), true
+		}
+		if len(sensitivity.Match([]string{p}, sensitivity.MergeFloor())) > 0 {
 			return "It changes " + clipPath(p), true
 		}
 	}

@@ -7522,9 +7522,9 @@ orchestrator starts it. It waits for nothing: the item's id is what the other
 commands take.
 
 The brief's first line is `# Task: <title>`. One brief for one repository is one
-item: submitting it again, from any machine, starts nothing and prints where the
-first one stands. Change the brief to run a finished task again. It runs the
-recipe the repository's fugaro.yaml names.
+item: submitting it again starts nothing and prints where the first one stands.
+Change the brief to run a finished task again. It runs the recipe the
+repository's fugaro.yaml names.
 
 Usage: `fugaro orchestrator submit <brief-file>`
 

@@ -413,3 +413,46 @@ func TestAQueueMoveKeepsTheNewestArchivedCount(t *testing.T) {
 		})
 	}
 }
+
+// After a move of queues a run comes off both counts, so the lower one still ends first.
+func TestARunComesOffTheLowerCountToo(t *testing.T) {
+	s := limitedState(t, 10, 5)
+	two := 2
+	s.WorkItems[0].RunsKept = &two
+	s = mustDeclare(t, s, "wi-1", orchestrator.IntentRun)
+	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, upsertOp("wi-1", func(op *orchestrator.WorkItemOp) { op.ClearApproval = ptr(true) }))
+	if k := itemNow(t, s, "wi-1").RunsKept; k == nil || *k != 1 {
+		t.Errorf("kept %v, want 1", k)
+	}
+}
+
+// An item of the same plan task that is approved and never ran holds no other back.
+func TestALiveTwinThatNeverRanHoldsNothing(t *testing.T) {
+	s := planState(t, kindNow, "demo", "wi-1", "wi-2")
+	s.SchemaVersion = 10
+	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, approveOp("wi-1", orchestrator.SpecDigest(itemNow(t, s, "wi-1"))),
+		upsertOp("wi-2", func(op *orchestrator.WorkItemOp) { op.PlanTask = ptr("demo/wi-1") }))
+	if _, err := approveAs(t, s, orchestrator.Session, "wi-2"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestTheCountIsVersionTensAndNeverNegative(t *testing.T) {
+	s := limitedState(t, 10, 5)
+	if !s.RunsGoOn(s.WorkItems[0]) {
+		t.Error("an approved item has no count to go on with")
+	}
+	nine := limitedState(t, 9, 5)
+	if nine.RunsGoOn(nine.WorkItems[0]) {
+		t.Error("a version 9 node goes on with a count it cannot hold")
+	}
+	low := -1
+	item, line := s.Clone(), s.Clone()
+	item.WorkItems[0].RunsKept = &low
+	line.Archived = []orchestrator.Archived{{ID: "old", Outcome: "stopped", At: kindNow, RunsKept: &low}}
+	for name, s := range map[string]orchestrator.State{"item": item, "archived line": line} {
+		if err := orchestrator.ValidateState(s); !errors.Is(err, orchestrator.ErrInvalid) {
+			t.Errorf("a negative count on the %s: %v", name, err)
+		}
+	}
+}

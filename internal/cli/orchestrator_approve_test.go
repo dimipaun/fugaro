@@ -167,6 +167,17 @@ func TestUnapproveRefusesAStartedItem(t *testing.T) {
 	}
 }
 
+func TestUnapproveOfAnItemInReviewNamesThePause(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	w := shardItem("wi-1", "In review", "small")
+	w.Phase = orchestrator.PhaseReview
+	seedV10(t, f, orchestratorPath(t, orchestrator.StateNode), orchestratorTestID, w)
+	_, _, err := runOrchestrator(t, "", "orchestrator", "unapprove", "wi-1")
+	if err == nil || !strings.Contains(err.Error(), "orchestrator pause") || strings.Contains(err.Error(), "fugaro cancel") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 // A printed line approves in the project it was printed for: two projects may
 // hold the same backlog id, and here the environment selects the other one.
 func TestApproveLineKeepsTheProjectItWasPrintedFor(t *testing.T) {

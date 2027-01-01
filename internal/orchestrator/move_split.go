@@ -41,6 +41,10 @@ func (s State) split(w WorkItem) bool {
 		len(s.piecesOf(w.ID)) > 0
 }
 
+// IsSplit is split for a reader outside the package: a split task holds no
+// approval of its own, and approving it again stops its pieces.
+func (s State) IsSplit(w WorkItem) bool { return s.split(w) }
+
 // NeedsApproval reports whether nothing runs for w until a person approves it.
 func (s State) NeedsApproval(w WorkItem) bool {
 	return w.Approved == nil && w.Phase.Startable() && !s.split(w)

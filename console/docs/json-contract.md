@@ -2007,6 +2007,7 @@ here is authorised by an item's text, and no row is a URL a screen may link.
 | `repo` | string | no | the repository the item is about, `owner/name`, as the item carries it |
 | `node` | string | no | `"backlog"` or `"state"`: which node of the project's own subtree the row was read from (`orchestrator.BacklogNode` or `orchestrator.StateNode`). A screen may group by it, and it is the one fact that tells a row filed into the backlog from one a session queued in the main node |
 | `approved` | bool | no | whether a person has approved the item (D2717). **It is the person's own word and not a property of the text**: an unapproved item is one nothing will run, and a screen must not read this as "will run later" |
+| `split` | bool | yes | the item was split: its pieces run under the approval it had, so it waits for none, and approving it again stops them. Absent when it was not |
 
 **Flags** (`newBacklogListCmd`): `--json`, plus the cloud flags.
 

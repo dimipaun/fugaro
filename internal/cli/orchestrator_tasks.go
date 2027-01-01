@@ -165,9 +165,9 @@ func newOrchestratorSubmitCmd() *cobra.Command {
 			"orchestrator starts it. It waits for nothing: the item's id is what the other\n" +
 			"commands take.\n\n" +
 			"The brief's first line is `# Task: <title>`. One brief for one repository is one\n" +
-			"item: submitting it again, from any machine, starts nothing and prints where the\n" +
-			"first one stands. Change the brief to run a finished task again. It runs the\n" +
-			"recipe the repository's fugaro.yaml names.",
+			"item: submitting it again starts nothing and prints where the first one stands.\n" +
+			"Change the brief to run a finished task again. It runs the recipe the\n" +
+			"repository's fugaro.yaml names.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runOrchestratorSubmit(cmd, &o, repo, args[0]) },
 	}
@@ -391,6 +391,8 @@ func newOrchestratorHoldCmd(hold bool, cmd *cobra.Command) *cobra.Command {
 			text = safetext.Field(id) + " was already paused\n"
 		case !wrote:
 			text = safetext.Field(id) + " is not paused\n"
+		case !hold && s.Holds(id):
+			text = fmt.Sprintf("%s is still paused with %s, the task it is a piece of: resume that one too\n", safetext.Field(id), safetext.Field(w.SplitFrom))
 		}
 		if hold {
 			for _, it := range s.Intents {

@@ -144,10 +144,9 @@ func TestSubmitDoesNotApproveAUsedUpItemAgain(t *testing.T) {
 	}
 }
 
-// A split task's approval is its pieces', and taking it back ends them.
-func TestUnapproveEndsASplit(t *testing.T) {
-	f := newOrchestratorFixture(t)
-	path := orchestratorPath(t, orchestrator.StateNode)
+// seedSplit is wi-1, split into the approved piece wi-1-p1.
+func seedSplit(t *testing.T, f *budgetFixture, path string) {
+	t.Helper()
 	at, runs := orchestratorTestNow, 3
 	task, piece := shardItem("wi-1", "Split", "small"), shardItem("wi-1-p1", "A piece", "small")
 	task.Phase, task.RunsLeft, task.SpentApprovalAt, task.SpentApprovalBy = orchestrator.PhaseBlocked, &runs, &at, orchestratorPerson
@@ -155,6 +154,59 @@ func TestUnapproveEndsASplit(t *testing.T) {
 	piece.SplitFrom = "wi-1"
 	piece.Approved = &orchestrator.Approval{By: orchestratorPerson, At: at, SpecDigest: orchestrator.SpecDigest(piece), Attempts: orchestrator.ApprovalAttempts}
 	seedV10(t, f, path, orchestratorTestID, task, piece)
+}
+
+// A split task waits for no approval, and every reader says so.
+func TestASplitTaskDoesNotReadAsNotApproved(t *testing.T) {
+	isolateState(t)
+	f := newOrchestratorFixture(t)
+	seedSplit(t, f, orchestratorPath(t, orchestrator.StateNode))
+	out, _, err := execute(t, "backlog", "list")
+	if err != nil || strings.Contains(out, "waiting for a person") || !strings.Contains(out, "split") {
+		t.Errorf("backlog list: %v\n%s", err, out)
+	}
+	for args, want := range map[string]string{"--item wi-1": "split into pieces", "--brief": "split: its pieces run", "--json": `"split": true`, "--item wi-1 --json": `"split": true`} {
+		out, _, err := runOrchestrator(t, "", append([]string{"orchestrator", "state"}, strings.Fields(args)...)...)
+		if err != nil || !strings.Contains(out, want) || strings.Contains(out, "not approved") || strings.Contains(out, "needs a new one") {
+			t.Errorf("state %s: %v\n%s", args, err, out)
+		}
+		if strings.Contains(args, "--json") {
+			orchestratorDocMatchesSchema(t, out)
+		}
+	}
+	s := storedShard(t, f, orchestratorPath(t, orchestrator.StateNode))
+	if _, unapproved := planImportItems(s, []string{"wi-1", "wi-1-p1"}); unapproved != 0 {
+		t.Errorf("an import counts %d as not approved", unapproved)
+	}
+}
+
+// A document that files a used-up task again with its approval is refused whole,
+// so the refusal prints no line for an item that is not there.
+func TestRefusedFilingNamesNoApproveLine(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	t.Setenv("CLAUDECODE", "1")
+	path := orchestratorPath(t, orchestrator.StateNode)
+	used := usedUpItem("wi-1")
+	used.PlanTask, used.Attempts = "demo/T1", 1
+	s := seedV10(t, f, path, orchestratorTestID, used)
+	again := shardItem("again", "Again", "small")
+	again.Spec, again.PlanTask = "demo", "demo/T1"
+	file := &orchestrator.WorkItemOp{ID: again.ID, Title: &again.Title, Repo: &again.Repo, Recipe: &again.Recipe, RigorTier: &again.RigorTier,
+		Brief: &again.Brief, Spec: &again.Spec, PlanTask: &again.PlanTask}
+	_, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", patchFile(t, patchDoc(t, s.Rev,
+		orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: file},
+		orchestrator.Op{Op: orchestrator.OpWorkItemApprove, Approve: &orchestrator.ApproveOp{ID: again.ID, SpecDigest: orchestrator.SpecDigest(again)}})))
+	if err == nil || !strings.Contains(err.Error(), "file it without its approval") || len(err.Error()) > 140 {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// A split task's approval is its pieces', and taking it back ends them.
+func TestUnapproveEndsASplit(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	path := orchestratorPath(t, orchestrator.StateNode)
+	seedSplit(t, f, path)
 	if out, _, err := runOrchestrator(t, "", "orchestrator", "unapprove", "wi-1"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

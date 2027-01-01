@@ -69,7 +69,10 @@ func TestSplitPauseReachesThePieces(t *testing.T) {
 	if _, err := taskSays(t, "resume", "T1-p1"); err == nil || !strings.Contains(err.Error(), "is paused with T1") {
 		t.Errorf("a piece resumed alone: %v", err)
 	}
+	// A piece with a pause of its own too is not resumed by taking that one off.
+	taskRun(t, "pause", "T1-p1")
 	taskRun(t, "resume", "T1")
+	taskRun(t, "resume", "T1-p1")
 	if storedShard(t, f, demoPlanPath(t)).Holds("T1-p1") {
 		t.Error("the piece is still held")
 	}

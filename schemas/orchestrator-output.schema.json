@@ -142,6 +142,10 @@
                 "type": "boolean",
                 "description": "Whether an approval stands on the item: a failed one that has it may be started again. Absent when none does."
               },
+              "split": {
+                "type": "boolean",
+                "description": "Whether the item was split: its pieces run under the approval it had, and approving it again stops them. Absent when it was not."
+              },
               "note": {
                 "type": "string",
                 "maxLength": 600,
