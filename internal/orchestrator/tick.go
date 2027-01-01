@@ -2993,7 +2993,7 @@ func (c *cycle) smallerScopes(target TriageTarget, out TriageOutcome) []Op {
 // about them. A merge with nothing open leaves nothing to file, and a finding
 // about a person's commit is not filed (toFile).
 func (c *cycle) followUp(target TriageTarget, in TriageInput) (Op, bool) {
-	open := toFile(in.Record, in.Findings.List)
+	open, _ := toFile(in.Record, in.Findings.List)
 	if len(open) == 0 || in.Record == nil {
 		return Op{}, false
 	}

@@ -228,7 +228,7 @@ func (r *run) pushBranch(ctx context.Context, sha string) error {
 // refreshForPush refreshes the git credentials for a push, on a
 // bound of its own; a failure warns once and keeps the current ones.
 func (r *run) refreshForPush(ctx context.Context) {
-	actx, cancel := r.hurried(ctx, authRefreshTimeout)
+	actx, cancel := r.hurried(ctx, authRefreshTimeout, settleTimeout)
 	err := r.refreshGitAuth(actx, authValidity(max(r.wf.Timeouts.FinalizeReserve.Duration, bootstrapAuthMinValid)))
 	cancel()
 	if err != nil {
