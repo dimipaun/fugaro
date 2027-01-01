@@ -316,6 +316,9 @@ func (r *initRun) recordingCommand(ctx context.Context, member string) string {
 			top = g
 		}
 	}
+	if top.Role == accesslib.RoleViewer {
+		return "" // it would take the role they still have
+	}
 	return fmt.Sprintf("%s user revoke %s --role %s --scope project", selfCommand(), shellword.Quote(top.User), top.Role) + r.projectWords()
 }
 

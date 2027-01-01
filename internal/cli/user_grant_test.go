@@ -138,7 +138,7 @@ func TestGrantPointsToTheInstructions(t *testing.T) {
 		}
 		return out
 	}
-	for role, phrase := range map[string]string{"operator": "an operator", "admin": "an admin"} {
+	for role, phrase := range map[string]string{"viewer": "a viewer", "operator": "an operator", "admin": "an admin"} {
 		for _, words := range []string{"", " --project " + initProjectName} {
 			t.Run(role+words, func(t *testing.T) {
 				want := "new@example.com is now " + phrase + " of " + initProjectName + ".\nNext:\n  fugaro update" + words +
@@ -149,7 +149,7 @@ func TestGrantPointsToTheInstructions(t *testing.T) {
 			})
 		}
 	}
-	for role, scope := range map[string]string{"viewer": "project", "operator": "github/acme/*", "admin": "all-repos"} {
+	for role, scope := range map[string]string{"viewer": "github/acme/api", "operator": "github/acme/*", "admin": "all-repos"} {
 		t.Run(role+" at "+scope, func(t *testing.T) {
 			if out := grant(t, role, scope); strings.Contains(out, "onboarding-instructions") {
 				t.Errorf("these steps would fail for them:\n%s", out)
@@ -181,8 +181,8 @@ func TestGrantWherePeopleSignIn(t *testing.T) {
 	}
 }
 
-// Where nobody can sign in, a viewer's access comes from the next update. A role on
-// some repositories gives none, which is said only to who has no other.
+// A role on some repositories gives no cloud access, which is said only of a person
+// with no project-wide one.
 func TestGrantSaysWhatAccessItGives(t *testing.T) {
 	const me, them = "user:root@example.com", "user:new@example.com"
 	const none = "This role gives no cloud access: only a project-wide role does.\n"
@@ -191,8 +191,6 @@ func TestGrantSaysWhatAccessItGives(t *testing.T) {
 		role, scope, want string
 		has               []accesslib.Grant
 	}{
-		"a viewer": {role: "viewer", scope: "project", want: "new@example.com is now a viewer of " + initProjectName +
-			".\nNext:\n  fugaro update\n  fugaro user onboarding-instructions new@example.com\n" + onboardWho},
 		"a repository":                     {role: "operator", scope: "github/acme/api", want: held + none},
 		"a repository beside project-wide": {role: "operator", scope: "github/acme/api", want: held, has: []accesslib.Grant{userStored(t, them, accesslib.RoleViewer, "project")}},
 	} {
