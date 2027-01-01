@@ -798,6 +798,11 @@ step_installation() {
   if [ -n "$dirty" ]; then
     stop "${SANDBOX}/fugaro.yaml has uncommitted changes in this checkout (git status --porcelain -- fugaro.yaml reads '${dirty}'): this check writes that file — a routing-key probe — and puts it back from HEAD, which would discard the change and then report the file restored, because the empty diff that proves it is back is the same empty diff the discard leaves. Commit or stash it, or run this check from a clean checkout of the sandbox repository"
   fi
+  # An invalid fugaro.yaml launches no run: say so before anything is written.
+  run_bounded "$CLI_TIMEOUT" validate-clean "$SANDBOX" "$FUGARO_BIN" validate
+  if [ "$BOUNDED_STATUS" != 0 ]; then
+    stop "fugaro validate exited ${BOUNDED_STATUS} in ${SANDBOX}, so no run could launch and nothing was written: $(last_lines "$SCRATCH/validate-clean.out")"
+  fi
   CONFIG_PATH=$HOME/.config/fugaro/projects/${PROJECT}.yaml
   if [ ! -f "$CONFIG_PATH" ]; then
     unmeasured installation "the operator's project config ${CONFIG_PATH} is not a file: routing.claude is written in that file and in no other (D1a), and a project with no config of its own has no provider route and no model_prices to write. Run 'fugaro update' once from a checkout of this installation, or export CHECK50_CONFIG_PATH"
@@ -960,6 +965,10 @@ step_switch() {
   git -C "$SANDBOX" checkout -- fugaro.yaml 2>/dev/null || true
   if [ "$repo_status" = 0 ]; then
     fact switch FAIL "with routing.claude.via written into ${SANDBOX}/fugaro.yaml, fugaro validate exited 0: a repository config decodes with KnownFields(true) (internal/config/config.go), so a key the repository's file has no shape for must be REFUSED and not ignored — that refusal is the half of D1a a reader is most likely to assume. What it printed is in $SCRATCH/validate-repo.out"
+    return 0
+  fi
+  if ! grep -q routing "$SCRATCH/validate-repo.out" "$SCRATCH/validate-repo.err" 2>/dev/null; then
+    fact switch FAIL "fugaro validate exited ${repo_status} on the routing-key probe without naming routing, so it is not the refusal of that key: ${repo_out}"
     return 0
   fi
   say "reading the price half: fugaro update, then fugaro budget prices"

@@ -713,6 +713,10 @@ validate)
     printf 'fugaro: ok\n'
     exit 0
     ;;
+  repo-invalid)
+    printf 'workflows.web.job_profile (line 11): is now job_shape\n'
+    exit 1
+    ;;
   *)
     printf 'error: fugaro.yaml: unknown field "routing" (this is a repository config: the routing switch belongs to the operator project config, and a repository file is refused rather than ignored)\n'
     exit 1
@@ -880,7 +884,8 @@ JSON
 {"project":"fugaro","repo":"edgeappinc/fugarosandbox","run_id":"run-1-20261120","branch":"fugaro/20261120-160000-c001","status":"launched"}
 JSON
   printf 'direct routed restore\n' >"$json/launch-modes"
-  printf 'repo\n' >"$json/validate-modes"
+  # The clean checkout first, then the routing-key probe.
+  printf 'repo-accepts\nrepo\n' >"$json/validate-modes"
 }
 
 # job_doc: the repository's job as `gcloud run jobs list` carries it, with the
@@ -1298,12 +1303,35 @@ test_a_repository_config_that_accepts_a_routing_key_is_a_finding() {
   local dir=$work/repo-accepts
   prepare "$dir"
   save_config_before "$dir"
-  printf 'repo-accepts\n' >"$dir/json/validate-modes"
+  printf 'repo-accepts\nrepo-accepts\n' >"$dir/json/validate-modes"
   run_check "$dir"
   expect_status "$status" 1 "a repository config that tolerates a routing key"
   expect_contains "$out" "FACT switch: FAIL" "a repository config that tolerates it: the row"
   expect_contains "$out" "must be REFUSED and not ignored" "a repository config that tolerates it: why it is a finding"
   assert_config_restored "$dir" "a repository config that tolerates it"
+}
+
+test_an_invalid_repository_config_stops_before_anything_is_written() {
+  local dir=$work/repo-invalid
+  prepare "$dir"
+  save_config_before "$dir"
+  printf 'repo-invalid\n' >"$dir/json/validate-modes"
+  run_check "$dir"
+  expect_status "$status" 1 "an invalid repository config"
+  expect_contains "$out" "is now job_shape" "an invalid repository config: its own reason"
+  assert_config_restored "$dir" "an invalid repository config"
+}
+
+# A refusal for another reason is not the refusal of the routing key.
+test_a_probe_refused_for_another_reason_is_not_a_pass() {
+  local dir=$work/repo-other
+  prepare "$dir"
+  save_config_before "$dir"
+  printf 'repo-accepts\nrepo-invalid\n' >"$dir/json/validate-modes"
+  run_check "$dir"
+  expect_status "$status" 1 "a probe refused for another reason"
+  expect_contains "$out" "FACT switch: FAIL" "a probe refused for another reason: the row"
+  assert_config_restored "$dir" "a probe refused for another reason"
 }
 
 test_no_policy_installation_is_left_with_no_policy() {
@@ -1581,6 +1609,8 @@ cases=(
   test_a_switch_that_cannot_be_written_is_not_measured
   test_a_senior_no_route_claims_is_not_measured
   test_a_repository_config_that_accepts_a_routing_key_is_a_finding
+  test_an_invalid_repository_config_stops_before_anything_is_written
+  test_a_probe_refused_for_another_reason_is_not_a_pass
   test_no_policy_installation_is_left_with_no_policy
   test_no_policy_installation_refuses_the_delete_without_a_terminal
   test_a_policy_routing_installation_is_republished
