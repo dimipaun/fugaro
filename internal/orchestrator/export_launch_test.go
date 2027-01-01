@@ -29,3 +29,13 @@ func LaunchMove(ctx context.Context, t *Tick, now time.Time, id string, m Move, 
 	started, why, err := c.launchMove(ctx, w, m, facts)
 	return started, why, c.rep, err
 }
+
+// LandMove is one cycle's landMove of item id, over the nodes as they stand.
+func LandMove(ctx context.Context, t *Tick, now time.Time, id string, m Move) (bool, string, error) {
+	c := &cycle{tick: t, now: stamp(now)}
+	if err := c.load(ctx); err != nil {
+		return false, "", err
+	}
+	w, _ := c.state.Item(id)
+	return c.landMove(ctx, w, m)
+}
