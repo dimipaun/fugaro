@@ -143,7 +143,7 @@ func init() {
 	// The orchestrator skill tells a session where the revision a patch is
 	// built from comes from, so that field is held to the document it prints.
 	add("orchestrator state", orchestratorStateDoc{}, "rev")
-	add("orchestrator patch", orchestratorPatchDoc{}, "skipped_running")
+	add("orchestrator patch", orchestratorPatchDoc{}, "skipped_running", "skipped_runs_spent")
 	add("watch --once", watch.BuildJSON("p", watch.View{}), "project")
 	// The working skill's troubleshoot reference reads which tier answered a
 	// diagnosis, the cloud run it launched and the cost its record holds, so

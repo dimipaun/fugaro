@@ -294,7 +294,7 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	}
 	if unapproved > 0 {
 		fmt.Fprintf(w, "%d of the plan's %d %s unapproved: %s lists them\n",
-			unapproved, len(ids), plural(len(ids), "task", "tasks"), o.approveCommand(o.name, name, ""))
+			unapproved, len(ids), plural(len(ids), "task", "tasks"), o.approveCommand(o.name, name))
 	}
 	return nil
 }
@@ -375,12 +375,16 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		if err != nil {
 			return userErr("an approval is recorded with the name of the person whose credentials sent it, and this run could not read who they belong to: %v", err)
 		}
+		actor.Class = approver(cmd, p)
 		actor.Name, actor.RunsPerTask = name, publishedRunsPerTask(ctx, t.lc)
 	}
 	next, err := orchestrator.Apply(s, p, actor)
 	if err != nil {
 		if errors.Is(err, orchestrator.ErrStaleRev) {
 			return userErr("%v: the dump carries the revision it was built from, and it has to be the node's — read it with %s and write the dump again from the revision it prints", err, orchestratorStateCommand(o.name))
+		}
+		if refused := o.spentErr(err, s, p, o.name, ""); refused != nil {
+			return refused
 		}
 		return userErr("%v: nothing was written", err)
 	}
@@ -391,19 +395,19 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		return dbErr(t.lc, err, true)
 	}
 	logPersonWrite(cmd, t.db, t.id, t.node.Path(), s, next, p)
-	skipped := warnRunningNotApproved(cmd, s, p)
+	skipped, spent := warnRunningNotApproved(cmd, s, p), o.warnSpentNotApproved(cmd, s, p, actor.Class, o.name)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
 			Version: orchestratorOutputVersion, Kind: "patch", ID: t.id,
-			Rev: next.Rev, Actor: string(orchestrator.Session), Ops: len(p.Ops), SkippedRunning: skipped,
+			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops), SkippedRunning: skipped, SkippedRunsSpent: spent,
 		})
 	}
-	fmt.Fprintf(w, "imported %d %s as a session: orchestrator %s is at rev %d\n",
-		len(p.Ops), plural(len(p.Ops), "op", "ops"), safetext.Field(t.id), next.Rev)
+	fmt.Fprintf(w, "imported %d %s as a %s: orchestrator %s is at rev %d\n",
+		len(p.Ops), plural(len(p.Ops), "op", "ops"), actor.Class, safetext.Field(t.id), next.Rev)
 	if n := importedUnapproved(next, p); n > 0 {
 		fmt.Fprintf(w, "%d work %s arrived unapproved: %s lists them\n",
-			n, plural(n, "item", "items"), o.approveCommand(o.name, "", ""))
+			n, plural(n, "item", "items"), o.approveCommand(o.name, ""))
 	}
 	return nil
 }

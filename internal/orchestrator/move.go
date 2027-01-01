@@ -380,6 +380,14 @@ func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []Wor
 			next.Archived = append(next.Archived, a)
 		}
 	}
+	// Whichever copy of an item stands, runs used up in either queue were used up.
+	for _, q := range []State{dst, src} {
+		for _, w := range q.WorkItems {
+			if i, ok := next.indexOf(w.ID); ok && q.keepsSpent(w) {
+				next.WorkItems[i].RunsSpent = true
+			}
+		}
+	}
 	// History never keeps live work from moving.
 	slices.SortStableFunc(next.Archived, func(a, b Archived) int { return a.At.Compare(b.At) })
 	next.Archived = next.Archived[max(0, len(next.Archived)-MaxArchived):]

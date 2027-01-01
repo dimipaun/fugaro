@@ -249,6 +249,11 @@ var planTaskReaders = map[string]string{
 	// dependency the note points at. It is the text of one bounded line and
 	// nothing is matched, decided or reached by it.
 	"internal/orchestrator/tick.go": "writes the plan task an item stands for into the note of a cycle it blocked, so the note names the item a person would edit (D3220)",
+	// The approval rule matches the id in the refusing direction only: an item of
+	// the plan task of one whose runs are used up waits for a person's approval.
+	"internal/orchestrator/runlimit.go": "holds an unapproved item for a person where another item of its plan task used up its runs",
+	// A split reads the id as one input of the digest its pieces' names carry.
+	"internal/orchestrator/move_split.go": "names the pieces of a split task after its plan task, so two nodes give them one name",
 }
 
 // TestPlanTaskIsDisplayTextOnly walks every non-test Go file of the module

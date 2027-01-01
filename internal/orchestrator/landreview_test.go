@@ -465,7 +465,7 @@ func TestLandReviewCountsAgainstTheLimitOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		s, err = orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{approveOp("wi-1", orchestrator.SpecDigest(s.WorkItems[0]))}},
-			orchestrator.Actor{Class: orchestrator.Session, Name: "owner", Now: h.clock.at, RunsPerTask: 3})
+			orchestrator.Actor{Class: orchestrator.Person, Name: "owner", Now: h.clock.at, RunsPerTask: 3})
 		if err != nil {
 			t.Fatal(err)
 		}

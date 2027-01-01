@@ -19553,6 +19553,7 @@
         "**",
         ".github/workflows/ci.yml",
         "CLAUDE.md",
+        "README.md",
         "SECURITY.md",
         "cmd/fugaro/**",
         "deploy/terraform/**",

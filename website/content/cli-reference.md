@@ -6866,7 +6866,8 @@ Approve queued items, or list the ones waiting for approval
 
 Approve work items as they stand in the queue now, so the daemon may spend
 money on them, and print what was approved. It asks nothing. An item that is
-already running is refused.
+already running is refused. One whose approval has used up its runs is
+approved again by a person only: a coding agent's session is refused.
 
 With no item it approves nothing: it lists the items waiting for approval,
 in your queue, its plans and the backlog, with the command for each.
@@ -7291,7 +7292,9 @@ for it, and hold false releases it, with the approval already standing.
 Nothing here asks for a confirmation, and
 --json, a pipe and a coding agent's session work like any other command.
 An item that is already running takes no approval: a work_item_approve of one
-refuses the patch, and a plan_approve skips it.
+refuses the patch, and a plan_approve skips it. So it is, in a coding agent's
+session, with one whose approval has used up its runs: only a person approves
+it again.
 
 An approval carries the digest of the spec it approves, which
 `fugaro orchestrator state --json` prints for each item: an approval whose

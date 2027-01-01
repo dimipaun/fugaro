@@ -367,8 +367,13 @@ func validateState(s State, sizeCheck bool) error {
 // node for, or "".
 func firstV10Field(s State) string {
 	for _, w := range s.WorkItems {
-		if w.Landing != nil || w.LastMove != nil || w.RunsLeft != nil || w.SplitFrom != "" || w.Land != nil || len(w.Footprint) > 0 {
+		if w.Landing != nil || w.LastMove != nil || w.RunsLeft != nil || w.RunsSpent || w.SplitFrom != "" || w.Land != nil || len(w.Footprint) > 0 {
 			return fmt.Sprintf("a landing or move field of %q", safetext.OneLine(w.ID))
+		}
+	}
+	for _, a := range s.Archived {
+		if a.RunsSpent {
+			return fmt.Sprintf("the spent runs of %q", safetext.OneLine(a.ID))
 		}
 	}
 	for _, it := range s.Intents {

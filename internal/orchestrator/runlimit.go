@@ -58,9 +58,12 @@ func spendRun(s *State, w *WorkItem) {
 	}
 	w.spendApproval()
 	h.spendApproval()
+	w.RunsSpent, h.RunsSpent = true, true
 	for i := range s.WorkItems {
-		if p := &s.WorkItems[i]; p.SplitFrom == h.ID && p.RunsLeft == nil {
+		if p := &s.WorkItems[i]; p.SplitFrom == h.ID && (p.RunsLeft == nil || *p.RunsLeft == 0) {
+			// 0 is one that lost its approval, and so shared this count.
 			p.spendApproval()
+			p.RunsSpent = true
 		}
 	}
 }
@@ -77,11 +80,42 @@ func (w *WorkItem) spendApproval() {
 // revoke takes the approval off, and with it the runs it had left, for the item
 // and for every piece it was split into: a piece's approval is the parent's.
 func (s *State) revoke(w *WorkItem) {
+	w.RunsSpent = s.keepsSpent(*w)
 	w.Approved = nil
 	if counted(*w) {
 		w.RunsLeft = new(int)
 	}
 	s.endPieces(w, pieceEnded)
+}
+
+// RunsSpentError refuses an approval of an item whose approval's runs are used
+// up, from anyone but a person.
+type RunsSpentError struct{ ID string }
+
+func (e *RunsSpentError) Error() string {
+	return safetext.OneLine(e.ID) + " used up its runs: only a person approves it again"
+}
+
+func (e *RunsSpentError) Unwrap() error { return ErrActorNotAllowed }
+
+// usedUp reports whether the runs of w's last approval are all used. One from
+// before the limit says so with its spent approval.
+func usedUp(w WorkItem) bool { return w.RunsSpent || !counted(w) && w.SpentApprovalAt != nil }
+
+// keepsSpent is usedUp where the node has room for the mark.
+func (s State) keepsSpent(w WorkItem) bool { return s.SchemaVersion >= 10 && usedUp(w) }
+
+// runsSpent reports whether only a person may approve w: its runs are used up, or
+// it was never approved and another item of its plan task used up its own.
+func runsSpent(s State, w WorkItem) bool {
+	return usedUp(w) || !counted(w) && w.Approved == nil && slices.ContainsFunc(s.WorkItems, func(o WorkItem) bool {
+		return o.ID != w.ID && usedUp(o) && samePlanTask(o.PlanTask, w.PlanTask)
+	})
+}
+
+// NeedsOwner reports whether w could be approved now, and only by a person.
+func (s State) NeedsOwner(w WorkItem) bool {
+	return runsSpent(s, w) && !w.Phase.Done() && Approvable(s, w) == nil && (!s.split(w) || s.NeedsPerson(w))
 }
 
 // runsUsed is the runs recorded under w's approval, on every item that shares it.
