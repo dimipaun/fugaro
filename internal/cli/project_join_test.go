@@ -169,7 +169,7 @@ func TestJoinThenWatchFromAnyDirectory(t *testing.T) {
 	if names, err := localcfg.Projects(os.Getenv); err != nil || len(names) != 0 {
 		t.Errorf("a local config was written: %v, %v", names, err)
 	}
-	if joined, err := localcfg.Joined(os.Getenv); err != nil || !maps.Equal(joined, map[string]string{"aurora": "proj-1234"}) {
+	if joined, _, err := localcfg.ReadJoined(os.Getenv); err != nil || !maps.Equal(joined, map[string]string{"aurora": "proj-1234"}) {
 		t.Errorf("joined = %v, %v", joined, err)
 	}
 	wantDefault(t, "aurora")
@@ -229,6 +229,23 @@ func TestJoinAgainFinishesAHalfDoneJoin(t *testing.T) {
 	wantDefault(t, "aurora")
 }
 
+// Another project's unreadable join stops neither a join nor a leave.
+func TestJoinAndLeaveBesideAnUnreadableJoin(t *testing.T) {
+	joinRig(t)
+	bad := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "state", "joined-projects", "zeta")
+	if err := os.MkdirAll(filepath.Dir(bad), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bad, []byte("Not An ID"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	joinAurora(t)
+	leaveAurora(t)
+	if _, _, err := execute(t, "project", "leave", "zeta"); err == nil || !strings.Contains(err.Error(), bad) {
+		t.Errorf("leaving the unreadable one: %v, want %s named", err, bad)
+	}
+}
+
 func TestJoinRefusedInAnAgentSession(t *testing.T) {
 	joinRig(t)
 	t.Setenv("CLAUDECODE", "1")
@@ -276,7 +293,7 @@ func TestJoinReadsTheBucketNotTheCache(t *testing.T) {
 	}
 	joinForbiddenDocument(t)
 	joinRefusal(t, "ask an admin")
-	if joined, err := localcfg.Joined(os.Getenv); err != nil || len(joined) != 0 {
+	if joined, _, err := localcfg.ReadJoined(os.Getenv); err != nil || len(joined) != 0 {
 		t.Errorf("joined = %v, %v", joined, err)
 	}
 }
@@ -362,7 +379,7 @@ func TestJoinStandsWhenTheSetupFails(t *testing.T) {
 		if !strings.HasPrefix(out, "joined aurora") {
 			t.Errorf("out = %q", out)
 		}
-		if joined, err := localcfg.Joined(os.Getenv); err != nil || joined["aurora"] != "proj-1234" {
+		if joined, _, err := localcfg.ReadJoined(os.Getenv); err != nil || joined["aurora"] != "proj-1234" {
 			t.Errorf("joined = %v, %v", joined, err)
 		}
 		return err
