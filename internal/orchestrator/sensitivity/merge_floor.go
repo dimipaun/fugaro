@@ -15,6 +15,9 @@ var mergeFloor = []Pattern{
 	{Name: "claude-md", Match: "**/CLAUDE.md/**", Category: Prompts},
 	{Name: "claude-local-md", Match: "**/CLAUDE.local.md/**", Category: Prompts},
 	{Name: "agents-md", Match: "**/AGENTS.md/**", Category: Prompts},
+	{Name: "skill-md", Match: "**/SKILL.md/**", Category: Prompts},
+	// What a skill tells its agent to read beside it.
+	{Name: "skill-text", Match: "**/skills/**/*.md", Category: Prompts},
 	{Name: "mcp-config", Match: "**/.mcp.json/**", Category: Prompts},
 	{Name: "review-brief", Match: "**/.fugaro/**", Category: Prompts},
 	{Name: "repo-config", Match: "**/fugaro.yaml/**", Category: Prompts},

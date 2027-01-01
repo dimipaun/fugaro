@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -17,6 +19,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -218,6 +221,9 @@ func TestArtifactCarriesTaskDigestTheDaemonWrote(t *testing.T) {
 	}
 	if err := f.refuses(t, "which task"); errors.Is(err, runner.ErrReviewVerifyUnavailable) {
 		t.Errorf("an unstated task reads as an outage: %v", err)
+	} else if said := err.Error(); len(said) > 100 || !strings.Contains(said, "its job image is probably older") || !strings.Contains(said, "`fugaro update`") {
+		// A person reads the first 100 characters (orchestrator.reviewEnded).
+		t.Errorf("a review by an older image says %q", said)
 	}
 }
 
@@ -247,6 +253,40 @@ func TestDaemonTellsAnOutageFromARefusal(t *testing.T) {
 		_, err = verifyDaemonReview(context.Background(), lc, f.id, b, f.run, f.slug, f.pr, f.head, f.base, f.task)
 		if !errors.Is(err, runner.ErrReviewVerifyUnavailable) {
 			t.Errorf("a policy that cannot be read: %v", err)
+		}
+	})
+	t.Run("no access to the bucket", func(t *testing.T) {
+		f := newDaemonVerify(t)
+		g := gcpfake.NewGCS(t)
+		g.AddBucket("runs", 1, nil)
+		g.AnswerMissingAs403("runs", "runs/")
+		_, err := verifyDaemonReview(context.Background(), &localcfg.Config{}, f.id, g.Bucket(t, "runs").Bucket, f.run, f.slug, f.pr, f.head, f.base, f.task)
+		if err == nil || errors.Is(err, runner.ErrReviewVerifyUnavailable) {
+			t.Errorf("a refusal for good reads as an outage: %v", err)
+		}
+	})
+	t.Run("a service of the release behind", func(t *testing.T) {
+		f := newDaemonVerify(t)
+		now, err := url.Parse(f.id.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proxy := httputil.NewSingleHostReverseProxy(now)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if bytes.Contains(body, []byte("task_digest")) {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"error":"request_refused"}`)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			proxy.ServeHTTP(w, r)
+		}))
+		t.Cleanup(srv.Close)
+		f.id.url = srv.URL
+		err = f.refuses(t, "the credentials service is older than Fugaro and cannot check its task, run `fugaro update`")
+		if errors.Is(err, runner.ErrReviewVerifyUnavailable) {
+			t.Errorf("a refusal for good reads as an outage: %v", err)
 		}
 	})
 	t.Run("missing", func(t *testing.T) {

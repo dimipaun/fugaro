@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/redact"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -53,7 +52,7 @@ func (c *cycle) landMove(ctx context.Context, w WorkItem, m Move) (moved bool, w
 		return false, "the move is not a landing", nil
 	case m.HeadSHA == "":
 		return false, "it has no pull request", nil
-	case c.tick.Land.Host == nil || c.tick.Land.Policy.Effective() == projectpolicy.LandingManual:
+	case c.tick.Land.Host == nil || landsByHand(c.tick.Land.Policy):
 		return false, "the landing policy is manual", nil
 	case c.tick.Caps.notMine(w) != "":
 		return false, "it is a teammate's", nil
@@ -134,7 +133,7 @@ func landJudgedGates(f LandFacts, item WorkItem) (LandVerdict, string) {
 	switch {
 	case !landsOnJudge(f, item):
 		return LandNeedsPerson, "The pull request was not left ready: finish it, or merge it by hand."
-	case !slices.Contains(landingByItself, string(f.Policy)):
+	case landsByHand(f.Policy):
 		return LandNeedsPerson, "The landing policy is manual, and the run did not leave it ready: merge it by hand."
 	case touchesSecurity(f):
 		return LandNeedsPerson, "It may touch a security path and was not left ready: review it and merge it by hand."

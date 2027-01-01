@@ -41,8 +41,7 @@ type LandFacts struct {
 	ItemID string
 	Cross  crossPhases
 
-	// Policy is the landing_policy of the published policy node, its Effective
-	// value. Leave it empty where the node is missing or cannot be read: that is
+	// Policy is what the published policy node says (Policy.Landing). Empty is
 	// manual. The local file never counts.
 	Policy projectpolicy.LandingPolicy
 
@@ -165,9 +164,20 @@ func LandGate(f LandFacts) (LandVerdict, string) {
 		}
 	}
 
-	// Manual asks for a person's word and for no review, so a review that does not
-	// pass does not overrule the word (D4980).
-	said := f.Policy.Effective() == projectpolicy.LandingManual && item.Land != nil && item.Land.By != "" && item.Land.HeadSHA == pr.HeadSHA
+	word := item.Land != nil && item.Land.By != "" && item.Land.HeadSHA == pr.HeadSHA
+	// Under every policy, and before a review is paid for (D5461).
+	what, asks := personReads(f)
+	if asks && !word {
+		say := "fugaro orchestrator land"
+		// A cut name would make a command that fails.
+		if len(item.ID) <= 40 {
+			say += " " + item.ID
+		}
+		return LandNeedsPerson, what + ": read it, then run `" + say + "`."
+	}
+	// A person's word asks for no review, so one that does not pass does not
+	// overrule it (D4980).
+	said := word && (asks || landsByHand(f.Policy))
 	reviewed := !said && f.Review != nil && f.Review.HeadSHA == pr.HeadSHA && f.Review.Base == pr.Base && launchedReview(f.State, item.ID, f.Review.RunID)
 	if reviewed && f.Review.Verdict != runstore.VerdictShip {
 		return LandNeedsPerson, "The separate review asks for changes: read it, then fix or merge the pull request by hand."
@@ -176,19 +186,16 @@ func LandGate(f LandFacts) (LandVerdict, string) {
 		return LandNeedsPerson, "The separate review says ship but lists a blocker or major issue: read it, then fix or merge by hand."
 	}
 	signed := false
-	switch f.Policy {
-	case projectpolicy.LandingInJob:
-	case projectpolicy.LandingSignedSensitive:
+	switch {
+	case said, f.Policy == projectpolicy.LandingInJob:
+	case f.Policy == projectpolicy.LandingSignedSensitive:
 		signed = touchesSecurity(f)
-	case projectpolicy.LandingSignedAll:
+	case f.Policy == projectpolicy.LandingSignedAll:
 		signed = true
+	case item.Land == nil || item.Land.By == "":
+		return LandNeedsPerson, "Ready: the landing policy is manual, so a person says when it lands." + unreported
 	default:
-		switch {
-		case item.Land == nil || item.Land.By == "":
-			return LandNeedsPerson, "Ready: the landing policy is manual, so a person says when it lands." + unreported
-		case item.Land.HeadSHA != pr.HeadSHA:
-			return LandNeedsPerson, "The word to land was for an older commit: look at the new one and say it again."
-		}
+		return LandNeedsPerson, "The word to land was for an older commit: look at the new one and say it again."
 	}
 	if signed && !reviewed {
 		return LandNeedsReview, "It lands once a separate signed review of this commit passes." + unreported
@@ -324,6 +331,21 @@ func launchedReview(s State, itemID, runID string) bool {
 	})
 }
 
+// personReads is what in the change only a person may land (D5461), in words. A
+// path no row can be held against counts, and so does a list of paths that the
+// host may have cut.
+func personReads(f LandFacts) (what string, asks bool) {
+	if !f.Read.PathsComplete || len(f.Read.Paths) == 0 {
+		return "The host may not have listed every changed file", true
+	}
+	for _, p := range f.Read.Paths {
+		if !sensitivity.CleanRelative(p) || len(sensitivity.Match([]string{p}, sensitivity.MergeFloor())) > 0 {
+			return "It changes " + clipPath(p), true
+		}
+	}
+	return "", false
+}
+
 // touchesSecurity reports whether the change holds a security path, or may: a
 // path or a row that cannot be matched counts as one.
 func touchesSecurity(f LandFacts) bool {
@@ -353,6 +375,15 @@ func touchesSecurity(f LandFacts) bool {
 		})
 		return len(paths) == 0 || unplaced || len(sensitivity.Match(paths, rows)) > 0
 	})
+}
+
+// clipPath keeps the end of a path, which names the file.
+func clipPath(p string) string {
+	p = strings.TrimSpace(safetext.OneLine(p))
+	if r := []rune(p); len(r) > 40 {
+		return "…" + string(r[len(r)-39:])
+	}
+	return p
 }
 
 // clip keeps a name from the host short enough for a one-line reason.

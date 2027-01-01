@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 const landingPermissionsStep = "Checking the GitHub App's permissions"
@@ -87,4 +89,38 @@ func (e *initEngine) nameLandingPermissions(ctx context.Context) {
 func landingPermissionsLine(app, owner string, gaps []string) string {
 	return fmt.Sprintf("GitHub App %s on %s: to land, add read of %s and accept it", app, pluginwire.Printable(owner),
 		strings.ReplaceAll(strings.Join(gaps, ", "), ": Read", ""))
+}
+
+// nameLandingDefault says that the daemon lands by itself on an installation
+// that never said whether it may, and how to keep it off. It says so until the
+// node holds an answer, and only where the daemon can land: the state is at the
+// version that carries a landing.
+func (e *initEngine) nameLandingDefault(ctx context.Context) {
+	r, o := e.r, e.r.o
+	if o.doorName() != updateDoor.name || o.planOnly || e.lc == nil || e.lc.Budget == nil || e.lc.Budget.RTDBURL == "" {
+		return
+	}
+	db, err := newBudgetClient(ctx, e.lc.Budget.RTDBURL, e.lc.Endpoints.NoAuth)
+	if err != nil {
+		return
+	}
+	// The node as this run left it: what was read earlier is from before its publish.
+	p, _, err := projectpolicy.Read(ctx, db)
+	var raised int
+	if err != nil || p == nil || p.LandingPolicy != "" {
+		return
+	}
+	if _, err := db.Get(ctx, orchestrator.RaisedPath, &raised); err != nil || raised < 10 {
+		return
+	}
+	line := "Ready pull requests now land by themselves. To keep landing by hand: `" + selfCommand() + " settings set landing_policy manual`"
+	if mine := e.lc.LandingPolicy; mine != "" && projectpolicy.DefaultLandingPolicy.Looser(mine) {
+		line = fmt.Sprintf("landing_policy: %s is in your file only, so ready pull requests land by themselves: run `%s project policy publish`", mine, selfCommand())
+	}
+	if !e.drawsSummary() {
+		fmt.Fprintln(r.screen(), line)
+		return
+	}
+	r.owe(line)
+	fmt.Fprintln(r.stageDetail(), line)
 }

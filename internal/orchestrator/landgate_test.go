@@ -59,10 +59,11 @@ func landFacts() orchestrator.LandFacts {
 	}
 }
 
-// reviewedFacts lands on a signed review, which its security path needs.
+// reviewedFacts lands on a signed review, which its security path needs: a row
+// the repository wrote, for no person is asked about one.
 func reviewedFacts() orchestrator.LandFacts {
 	f := landFacts()
-	f.Read.Paths = []string{"SECURITY.md"}
+	f.RepoSecurity = &config.Security{Patterns: []sensitivity.Pattern{{Name: "auth", Match: "src/**", Category: sensitivity.Guards}}}
 	f.Review = &orchestrator.LandReview{RunID: gateReview, HeadSHA: gateHead, Base: "main", Verdict: runstore.VerdictShip, Clean: true}
 	return f
 }
@@ -331,6 +332,58 @@ func TestLandGateWordOverReview(t *testing.T) {
 	}
 }
 
+// What an agent is told to obey, and the files that decide what runs, wait for a
+// person under every policy, a signed review that ships included (D5461). A
+// person's word for the commit lands it, and skips no other gate.
+func TestLandGatePersonPaths(t *testing.T) {
+	type F = orchestrator.LandFacts
+	policies := []projectpolicy.LandingPolicy{"", "later", projectpolicy.LandingManual, projectpolicy.LandingSignedAll, projectpolicy.LandingSignedSensitive, projectpolicy.LandingInJob}
+	paths := func(p ...string) func(*F) { return func(f *F) { f.Read.Paths = p } }
+	for _, tc := range []struct {
+		name string
+		set  func(*F)
+		says string
+	}{
+		{"agent instructions", paths("src/a.go", "CLAUDE.md"), "changes CLAUDE.md"},
+		{"another folder's", paths("a/b/AGENTS.md"), "a/b/AGENTS.md"},
+		{"a skill", paths("tools/skills/deploy/SKILL.md"), "SKILL.md"},
+		{"what a skill reads", paths("tools/skills/deploy/reference/steps.md"), "steps.md"},
+		{"the configuration", paths("web/fugaro.yaml"), "web/fugaro.yaml"},
+		{"Fugaro's own folder", paths(".fugaro/recipes/a.yaml"), ".fugaro/recipes/a.yaml"},
+		{"a workflow", paths(".github/workflows/ci.yml"), ".github/workflows/ci.yml"},
+		{"another host's CI", paths("bitbucket-pipelines.yml"), "bitbucket-pipelines.yml"},
+		{"the security policy", paths("SECURITY.md"), "SECURITY.md"},
+		{"a file renamed away from a guarded name", paths("docs/old.md", "a/CLAUDE.md"), "a/CLAUDE.md"},
+		{"a path no row can be held against", paths("src/é.go"), "src/"},
+		{"a long path", paths(strings.Repeat("deep/", 60) + "CLAUDE.md"), "deep/CLAUDE.md"},
+		{"no path at all", paths(), "every changed file"},
+		{"a list cut short, or a merge commit on the branch", func(f *F) { f.Read.PathsComplete = false }, "every changed file"},
+	} {
+		for _, p := range policies {
+			for reviewed, base := range map[bool]func() orchestrator.LandFacts{false: landFacts, true: reviewedFacts} {
+				name := fmt.Sprintf("%s under %q, reviewed %v", tc.name, p, reviewed)
+				f := base()
+				tc.set(&f)
+				f.Policy = p
+				wantGate(t, name, f, person, tc.says)
+				f.State.WorkItems[0].Land = &orchestrator.LandWord{By: "dimi", At: gateNow, HeadSHA: gateOther}
+				wantGate(t, name+", a word for another commit", f, person, tc.says)
+				f.State.WorkItems[0].Land.HeadSHA = gateHead
+				wantGate(t, name+", a person's word", f, land, "")
+				f.Read.Checks = gitprov.LandChecksFail
+				wantGate(t, name+", a person's word and a failing check", f, person, "fails")
+			}
+		}
+	}
+	f := landFacts()
+	f.Read.Paths = []string{"SECURITY.md"}
+	wantGate(t, "the line to run", f, person, "`fugaro orchestrator land wi-1`")
+	long := strings.Repeat("i", 60)
+	f.State.WorkItems[0].ID, f.ItemID = long, long
+	f.State.Intents[0].ID = long + ":1"
+	wantGate(t, "a name too long for one line", f, person, "`fugaro orchestrator land`")
+}
+
 func TestLandGateReviewCountsOnlyForThisPullRequest(t *testing.T) {
 	type F = orchestrator.LandFacts
 	runGate(t, reviewedFacts, []landCase{
@@ -349,10 +402,6 @@ func TestLandGateSecurityPaths(t *testing.T) {
 		return []sensitivity.Pattern{{Name: name, Match: match, Category: sensitivity.Guards}}
 	}
 	cases := []landCase{
-		{"no path at all", paths(), review, ""},
-		{"a list cut short, or a merge commit on the branch", func(f *F) { f.Read.PathsComplete = false }, review, ""},
-		{"a path no row can be held against", paths("src/a.go", "internal/creds/é.go"), review, ""},
-		{"a path every repository guards", paths("a/b/CLAUDE.md"), review, ""},
 		{"a repository's row", func(f *F) { f.RepoSecurity = &config.Security{Patterns: rows("auth", "src/**")} }, review, ""},
 		{"a repository's other row", func(f *F) { f.RepoSecurity = &config.Security{Patterns: rows("auth", "auth/**")} }, land, ""},
 		{"a row with a name of Fugaro's own", func(f *F) { f.RepoSecurity = &config.Security{Patterns: rows("credentials", "src/**")} }, review, ""},
@@ -365,7 +414,7 @@ func TestLandGateSecurityPaths(t *testing.T) {
 		}, review, ""},
 	}
 	for _, p := range []string{
-		"bitbucket-pipelines.yml", "internal/gitprov/landread.go", "internal/projectpolicy/landing.go", "internal/identitywire/launch.go",
+		"internal/gitprov/landread.go", "internal/projectpolicy/landing.go", "internal/identitywire/launch.go",
 		"internal/cli/orchestrator_run.go", "internal/cli/orchestrator.go", "internal/runner/reviewartifact.go", "internal/runner/mergejudge.go",
 		"internal/runner/merge_reading.go", "internal/orchestrator/landgate.go", "internal/orchestrator/move_land.go",
 	} {
@@ -384,12 +433,12 @@ func TestLandGateUnreadableSecurityRowsNeedAReview(t *testing.T) {
 // value, one at a time. Those named here may land without it, and why.
 func TestLandGateZeroInputNeverLands(t *testing.T) {
 	harmless := map[string]string{
-		"ReadErr": "no error", "RepoSecurity": "SecurityRead says it was read", "Layer": "SecurityRead says it was read",
+		"ReadErr": "no error", "RepoSecurity": "SecurityRead says it was read", "RepoSecurity.Patterns": "no row", "RepoSecurity.AlwaysLevel3": "false already", "Layer": "SecurityRead says it was read",
 		"Read.Fork": "false already", "Read.ChecksMoving": "only beside pending",
 		"Read.AuthorUUID": "the other name matched", "Read.BaseSHA": "the caller reads it again before it merges",
 		"Read.PR.URL": "not a fact", "Read.PR.Title": "not a fact", "Read.PR.Body": "not a fact", "Read.PR.Draft": "false already",
 		"Read.PR.SourceRepo": "Read.Fork answers it",
-		"Review":             "no security path", "SecurityRead": "reviewed", "Read.Paths": "reviewed", "Read.PathsComplete": "reviewed",
+		"Review":             "no security path", "SecurityRead": "reviewed",
 		"NoOpenMajor": "the run left it ready", "HeadReviewed": "the run left it ready", "Judged": "the run left it ready", "JudgeErr": "no error", "DraftsByHand": "false already",
 		"Judged.FollowUps": "nothing left to do",
 	}

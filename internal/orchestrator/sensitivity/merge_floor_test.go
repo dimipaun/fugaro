@@ -21,7 +21,7 @@ func TestMergeFloorHoldsNoFolderOfFugaros(t *testing.T) {
 	}
 	for _, path := range []string{
 		"internal/creds/a.go", "internal/orchestrator/a.go", "ee/a.go", "mobile/a.ts",
-		"console/src/main/a.ts", "deploy/terraform/a.tf", "images/Dockerfile", "plugin/skills/a.md",
+		"console/src/main/a.ts", "deploy/terraform/a.tf", "images/Dockerfile", "plugin/hooks/a.md", "skills/a.ts",
 		"scripts/release.sh", "website/package.json", "docs/pending-workflows/a.yml",
 		"src/main.go", "README.md",
 	} {
@@ -35,6 +35,7 @@ func TestMergeFloorCoversNestedAgentInstructions(t *testing.T) {
 	for _, path := range []string{
 		"CLAUDE.md", "a/b/CLAUDE.md", "a/claude.md", "a/CLAUDE.local.md", "a/AGENTS.md",
 		"a/.claude/rules/x.md", "a/.claude", "a/.claude-plugin/p.json", "a/.mcp.json",
+		"SKILL.md", "a/b/SKILL.md", "a/skills/x/reference/y.md",
 		"a/.fugaro/x.yaml", "a/fugaro.yaml", ".gitignore", "a/.gitattributes", "a/.github/workflows/ci.yml",
 		"SECURITY.md", ".circleci/config.yml", ".buildkite/pipeline.yml", "Jenkinsfile", ".travis.yml",
 		"azure-pipelines.yml", ".gitlab-ci.yml", "bitbucket-pipelines.yml",

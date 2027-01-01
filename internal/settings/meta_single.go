@@ -114,14 +114,14 @@ var singleMeta = map[string]Meta{
 	},
 	"landing_policy": {
 		Label:       "Landing policy",
-		Description: "What a ready pull request will need before it may land; nothing acts on it yet.",
+		Description: "What a ready pull request needs before the orchestrator lands it by itself.",
 		Group:       GroupRuns,
 		Type:        TypeEnum,
 		Enum:        []string{"manual", "signed-all", "signed-sensitive", "in-job"},
 	},
 	"orchestrator_runs_per_task": {
 		Label:       "Runs per task",
-		Description: "How many runs one approval of a task will cover; nothing acts on it yet.",
+		Description: "How many runs one approval of a task covers.",
 		Group:       GroupRuns,
 		Type:        TypeInt,
 		Min:         "1",

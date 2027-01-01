@@ -1771,7 +1771,7 @@
           "default": "unset = 2 (policy.DefaultSpawnPerMinute)"
         },
         "landing_policy": {
-          "default": "unset = manual: a person lands every pull request"
+          "default": "unset = signed-sensitive: a ready pull request lands by itself, one on a security path after a signed review"
         },
         "orchestrator_runs_per_task": {
           "default": "unset = 5: the runs one approval of a task covers, split pieces included (projectpolicy.DefaultRunsPerTask)"

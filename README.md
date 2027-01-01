@@ -97,7 +97,7 @@ The model budget (below) can cap what one run spends on the model. A run halts w
 - **The network, without restriction.** Egress is not limited, so it reaches the model provider and the git host, but also package registries and any other host. A prompt injection in repository content or a dependency could send code or those tokens out.
 - The other runs of the same repository, which share its service account.
 - Whatever you run from its work. Its branches can carry scripts, hooks or a `.claude/` config: review a Fugaro pull request before you check it out and run it or open it in Claude Code. Its logs and PR text reach your own agent when it watches runs; the plugin treats that text as data, not instructions.
-- The repository's branches and pull requests, with its git token. **A run never merges**: the only merge is the orchestrator daemon's, under a deterministic gate (green CI, routine paths, no blocking finding, at the one commit it read), and that ladder is not switched on yet — but **protect the base branch** (required reviews): that is what stops a push or a merge into it.
+- The repository's branches and pull requests, with its git token. **A run never merges**: the only merge is the orchestrator daemon's, of its own tasks' ready pull requests, under the project's `landing_policy`. The run's token could still make one, so **protect the base branch** (required reviews): that is what stops a push or a merge into it.
 
 **The controls**
 - **One container per task:** a job execution with no retries and a task timeout, plus stage and total timeouts.
