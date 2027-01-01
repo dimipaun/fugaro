@@ -936,6 +936,25 @@ func TestReadMintAuditShapeRefusedUnderJobPurposes(t *testing.T) {
 	})
 }
 
+// TestAuditFollowUpTrustNamesItsRunAndNoCredential: a trust answer used no
+// credential, so its line is whole without one, and still names its run and job.
+func TestAuditFollowUpTrustNamesItsRunAndNoCredential(t *testing.T) {
+	id := newFixture(t).verifyOK()
+	a, buf := newAudit(t)
+	if err := a.Write(context.Background(), id.Audit(AuditEvent{Purpose: PurposeFollowUpTrust, Status: StatusOK})); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	line := auditLines(t, buf)[0]
+	checkAuditShape(t, line)
+	if line["purpose"] != "followup_trust" || line["run"] != id.Run || line["job"] != id.Job || line["repository"] != id.Slug {
+		t.Errorf("line = %v", line)
+	}
+	a, _ = newAudit(t)
+	if err := a.Write(context.Background(), id.Audit(AuditEvent{Purpose: PurposeRunProjects, Status: StatusOK})); err == nil {
+		t.Error("another purpose's answer was recorded with no credential")
+	}
+}
+
 // TestTicketRefusalAuditCarriesAReason: a refused ticket's line says why, as
 // the refusal's code and a bounded one-line sentence, and a line with no
 // reason keeps the field empty so every line has one shape.

@@ -99,6 +99,10 @@ const (
 	readKills = "kills"
 	// readPolicyShared is the project's published shared node (C1.2).
 	readPolicyShared = "policy_shared"
+	// readRoster and readGitAccounts are the two nodes the follow-up trust
+	// route judges by (access.PathNode, access.PathAccounts).
+	readRoster      = "roster"
+	readGitAccounts = "git_accounts"
 	// readPolicyPrices is the project's model prices, read out of the shared
 	// node into the table the request check bounds a call by (requestPriceTable,
 	// request.go): the one read of the policy's own block that is not the
