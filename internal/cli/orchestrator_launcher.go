@@ -694,8 +694,10 @@ type orchestratorLauncher struct {
 	// the one moment the binary check is skipped: a daemon that handed over
 	// mid-launch would abandon a start whose intent is already on the node.
 	started *launchInFlight
-	// judgePR is set on the ladder judge's own copy: the pull request its task names.
-	judgePR int
+	// judgePR is set on a judge's own copy: the pull request its task names, and
+	// judgeRef, where the daemon's next-move judge launches it, that one's base.
+	judgePR  int
+	judgeRef string
 	// issues is the route an item's ticket is read back through, or nil where
 	// this installation can reach no such route (issueReadSeam): an item whose
 	// ticket cannot be read is started on its own brief, which is the launch
@@ -775,7 +777,7 @@ func (l *orchestratorLauncher) CheckLaunch(ctx context.Context, spec orchestrato
 		}
 	}
 	// Its task is no item's, and it is judged as it is stored.
-	if spec.Kind == orchestrator.IntentReview {
+	if (orchestrator.Intent{Kind: spec.Kind}).Judges() {
 		return nil
 	}
 	quiet := *l
@@ -869,11 +871,8 @@ var _ orchestrator.TaskPreparer = (*orchestratorLauncher)(nil)
 
 // PrepareTask is orchestrator.TaskPreparer: every step of Launch but the start.
 func (l *orchestratorLauncher) PrepareTask(ctx context.Context, spec orchestrator.Spec, runID string) (orchestrator.StoredTask, error) {
-	if spec.Kind == orchestrator.IntentReview {
-		return l.attempt(ctx, spec, runID, false)
-	}
 	if (orchestrator.Intent{Kind: spec.Kind}).Judges() {
-		return orchestrator.StoredTask{}, userErr("item %s: this daemon builds no task for a %s run", oneLine(spec.ItemID), spec.Kind)
+		return l.attempt(ctx, spec, runID, false)
 	}
 	if spec.PR != 0 && l.chain == nil {
 		return orchestrator.StoredTask{}, userErr("item %s follows up PR #%d; the item launcher starts no follow-up", oneLine(spec.ItemID), spec.PR)
@@ -906,7 +905,7 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 		return "", userErr("item %s follows up PR #%d; the item launcher starts no follow-up", oneLine(spec.ItemID), spec.PR)
 	}
 	_, err := l.attempt(ctx, spec, runID, true)
-	if spec.Kind == orchestrator.IntentReview {
+	if (orchestrator.Intent{Kind: spec.Kind}).Judges() {
 		err = followUpAttemptErr(err)
 	}
 	if err != nil {
@@ -967,11 +966,15 @@ func (l *orchestratorLauncher) attempt(ctx context.Context, spec orchestrator.Sp
 		}
 		return stored, nil
 	}
-	if spec.Kind == orchestrator.IntentReview {
+	if (orchestrator.Intent{Kind: spec.Kind}).Judges() {
 		if start {
-			return stored, userErr("item %s: a review starts from its stored task only", oneLine(spec.ItemID))
+			return stored, userErr("item %s: a %s starts from its stored task only", oneLine(spec.ItemID), spec.Kind)
 		}
-		stored, err = l.storeReview(ctx, spec, runID)
+		if spec.Kind == orchestrator.IntentJudge {
+			stored, err = l.storeJudge(ctx, spec, runID)
+		} else {
+			stored, err = l.storeReview(ctx, spec, runID)
+		}
 		return stored, repoLaunchRefusal(spec, tagLaunchError(err))
 	}
 	// The brief is built before anything else of the launch, and for an item
@@ -1066,10 +1069,12 @@ func (l *orchestratorLauncher) startStored(ctx context.Context, spec orchestrato
 		if err := refuseMarked(ctx, s, runID); err != nil {
 			return err
 		}
-		if spec.Kind == orchestrator.IntentReview {
+		if beside && spec.Kind != orchestrator.IntentRebase {
 			if err := l.pausedOn(ctx, slug, spec, runID); err != nil {
 				return err
 			}
+		}
+		if spec.Kind == orchestrator.IntentReview {
 			if err := checkReviewLaunch(ctx, l.env, spec.Repo, slug, spec.PR, ts, l.stderr); err != nil {
 				return err
 			}
@@ -1383,6 +1388,9 @@ func (l *orchestratorLauncher) attemptTask(ctx context.Context, spec orchestrato
 	// A follow-up keeps its chain's base branch and workflow.
 	if l.chain != nil {
 		o.ref, o.workflow = l.chain.Ref, l.chain.Workflow
+	}
+	if l.judgeRef != "" {
+		o.ref = l.judgeRef
 	}
 	plan, err := resolveAttemptPlan(ctx, l.env, o, 0, l.stderr, false)
 	if err != nil {

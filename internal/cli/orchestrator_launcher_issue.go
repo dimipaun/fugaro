@@ -401,11 +401,22 @@ func blockUnreadableState(s orchestrator.State, w orchestrator.WorkItem, note st
 		blocked := orchestrator.PhaseBlocked
 		op.Phase = &blocked
 	}
+	var ops []orchestrator.Op
 	if id := openAttempt(s, w.ID); id != "" {
 		abandoned := orchestrator.OutcomeAbandoned
 		op.Intent = &orchestrator.IntentOp{ID: id, Outcome: &abandoned}
+	} else if !w.Phase.Done() {
+		// A picked move's item, with no attempt to close: with its approval left on,
+		// the same move would be picked and refused every cycle.
+		queued, blocked, off := orchestrator.PhaseQueued, orchestrator.PhaseBlocked, true
+		if w.Phase == orchestrator.PhaseFailed {
+			// failed reaches blocked only through queued.
+			ops = append(ops, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{ID: w.ID, Phase: &queued}})
+		}
+		op.Phase, op.ClearApproval = &blocked, &off
 	}
-	return orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{{Op: orchestrator.OpWorkItemUpsert, WorkItem: &op}}}, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
+	ops = append(ops, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &op})
+	return orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: ops}, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
 }
 
 // issueReadIsPermanent reports whether a refused read is a refusal that asking

@@ -221,9 +221,9 @@ func landIsTheRuns(f LandFacts, item WorkItem) (LandVerdict, string) {
 		return LandNeedsPerson, "The orchestrator did not start the run behind this pull request: merge it by hand."
 	}
 	it := f.State.Intents[i]
-	made, named := task.BranchRunID(pr.SourceBranch)
-	known := slices.Contains(f.Authors, pr.AuthorID) && pr.AuthorID != "" ||
-		slices.Contains(f.Authors, f.Read.AuthorUUID) && f.Read.AuthorUUID != ""
+	if why := notTheItems(f, item, it); why != "" {
+		return LandNeedsPerson, why
+	}
 	// A later run may have left a finding the named one knows nothing of. An
 	// abandoned one never started.
 	stale := slices.ContainsFunc(f.State.Intents, func(later Intent) bool {
@@ -234,15 +234,6 @@ func landIsTheRuns(f LandFacts, item WorkItem) (LandVerdict, string) {
 		return IntentItem(it.ID) == item.ID && it.Outcome == "" && !it.Judges() && it.Kind != IntentLand
 	})
 	switch {
-	case !known:
-		return LandNeedsPerson, "Fugaro did not open this pull request: review it and merge it by hand."
-	case it.PR > 0 && it.PR != pr.Number,
-		!named || it.PR != pr.Number && !slices.Contains(runIDsOf(f.State, item), made):
-		return LandNeedsPerson, "The pull request is not from this item's branch: check it and merge it by hand."
-	case it.Base == "":
-		return LandNeedsPerson, "Its run is from before Fugaro recorded the base branch: check the base and merge it by hand."
-	case it.Base != pr.Base:
-		return LandNeedsPerson, "It now targets " + clip(pr.Base) + ", not " + clip(it.Base) + ": move it back, or merge it by hand."
 	case moving:
 		return LandWait, "A run is still going on this pull request."
 	case stale:
@@ -266,6 +257,29 @@ func landIsTheRuns(f LandFacts, item WorkItem) (LandVerdict, string) {
 		return LandNeedsPerson, "The pull request is not at the commit its run pushed: review the new commits and merge it by hand."
 	}
 	return "", ""
+}
+
+// notTheItems is why the pull request is not the one that it, a run of item,
+// works on, and "" where it is.
+func notTheItems(f LandFacts, item WorkItem, it Intent) string {
+	pr := f.Read.PR
+	made, named := task.BranchRunID(pr.SourceBranch)
+	known := slices.Contains(f.Authors, pr.AuthorID) && pr.AuthorID != "" ||
+		slices.Contains(f.Authors, f.Read.AuthorUUID) && f.Read.AuthorUUID != ""
+	switch {
+	case f.Read.Fork:
+		return "The pull request comes from a fork: review it and merge it by hand."
+	case !known:
+		return "Fugaro did not open this pull request: review it and merge it by hand."
+	case it.PR > 0 && it.PR != pr.Number,
+		!named || it.PR != pr.Number && !slices.Contains(runIDsOf(f.State, item), made):
+		return "The pull request is not from this item's branch: check it and merge it by hand."
+	case it.Base == "":
+		return "Its run is from before Fugaro recorded the base branch: check the base and merge it by hand."
+	case it.Base != pr.Base:
+		return "It now targets " + clip(pr.Base) + ", not " + clip(it.Base) + ": move it back, or merge it by hand."
+	}
+	return ""
 }
 
 // landChecks answers "" where the host's checks, or the run's own recorded pass

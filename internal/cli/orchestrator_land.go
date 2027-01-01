@@ -83,6 +83,21 @@ func (l *orchestratorLand) LandFacts(ctx context.Context, repo, runID string) (o
 	} else if err != nil {
 		return f, err
 	}
+	recordFacts(ctx, store, rec, &f)
+	f.DraftsByHand = l.env.repoProvider(repo, nil) == gitprov.KindBitbucket
+	if rec.PR == nil || rec.PR.Number <= 0 {
+		return f, nil
+	}
+	prov, err := l.provider(ctx, repo)
+	if err != nil {
+		return f, err
+	}
+	f.Read, f.ReadErr = prov.LandRead(ctx, rec.PR.Number, rec.PushedHead)
+	return l.openFacts(ctx, repo, prov, f)
+}
+
+// recordFacts adds what the run itself says of its work.
+func recordFacts(ctx context.Context, store *runstore.Store, rec *runstore.Record, f *orchestrator.LandFacts) {
 	f.Outcome, f.PushedHead, f.TestsPassed = rec.Outcome, rec.PushedHead, runner.VerifiedAt(rec, rec.PushedHead)
 	if rec.FinishedAt != nil {
 		f.PushedAt = *rec.FinishedAt
@@ -97,15 +112,10 @@ func (l *orchestratorLand) LandFacts(ctx context.Context, repo, runID string) (o
 			f.HeadReviewed = last.Head == rec.PushedHead && (last.Verdict == runstore.VerdictShip || last.Verdict == "changes")
 		}
 	}
-	f.DraftsByHand = l.env.repoProvider(repo, nil) == gitprov.KindBitbucket
-	if rec.PR == nil || rec.PR.Number <= 0 {
-		return f, nil
-	}
-	prov, err := l.provider(ctx, repo)
-	if err != nil {
-		return f, err
-	}
-	f.Read, f.ReadErr = prov.LandRead(ctx, rec.PR.Number, rec.PushedHead)
+}
+
+// openFacts adds what the gates ask of a pull request that is open.
+func (l *orchestratorLand) openFacts(ctx context.Context, repo string, prov gitprov.Provider, f orchestrator.LandFacts) (_ orchestrator.LandFacts, err error) {
 	if f.Read.PR.State != gitprov.PROpen {
 		return f, nil
 	}

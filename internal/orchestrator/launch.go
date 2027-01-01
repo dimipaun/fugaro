@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -87,6 +88,8 @@ type Spec struct {
 	// Reviews is the run whose work a review judges. Only the launch that stores
 	// the review's task has it.
 	Reviews string
+	// MoveBrief is a judge run's brief, which is stored with its task in the same way.
+	MoveBrief []byte
 }
 
 // SpecOf is the launch spec of a work item. It reads the item's own fields and
@@ -193,6 +196,12 @@ type DeferredRefusal struct {
 
 func (e *DeferredRefusal) Error() string { return e.Err.Error() }
 func (e *DeferredRefusal) Unwrap() error { return e.Err }
+
+// itemWritten is a move's deferred refusal, settled: the launcher wrote the item,
+// so the caller's state is behind the node and has to be read again.
+type itemWritten struct{ error }
+
+func (e *itemWritten) Unwrap() error { return e.error }
 
 // Run is what a tick's read-only view of the runs knows about one run id.
 type Run struct {
@@ -1096,7 +1105,8 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		op.Intent.Base, op.Intent.TaskDigest = "", ""
 		w, _ := paper.Item(a.ItemID)
 		spec := attemptSpec(paper, w, runID)
-		spec.Base, spec.TaskDigest, spec.Findings, spec.Reviews = "", "", a.Spec.Findings, a.Spec.Reviews
+		spec.Base, spec.TaskDigest = "", ""
+		spec.Findings, spec.Reviews, spec.MoveBrief = a.Spec.Findings, a.Spec.Reviews, a.Spec.MoveBrief
 		var stored StoredTask
 		stored, unstored = d.prepare(ctx, paper, spec, runID, a.IntentID)
 		if (beside || move) && unstored == nil && stored.Digest == "" {
@@ -1104,8 +1114,7 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		}
 		var deferred *DeferredRefusal
 		if move && errors.As(unstored, &deferred) {
-			// It writes the item, so the caller's state is behind the node.
-			return s, fmt.Errorf("%w (%w)", deferred.Settle(ctx), ErrStateMoved)
+			return s, &itemWritten{cmp.Or(deferred.Settle(ctx), deferred.Err)}
 		}
 		if (beside || move) && unstored != nil {
 			return s, unstored
@@ -1386,6 +1395,9 @@ func (d Starter) abandon(ctx context.Context, s State, a Action, now time.Time) 
 	// What goes beside the item's work ends alone: a stopped item also keeps the
 	// note that says why it stopped.
 	beside := slices.ContainsFunc(s.Intents, func(it Intent) bool { return it.ID == a.IntentID && it.besides() })
+	if it, open := openIntentOf(s, a.ItemID); open && it.ID == a.IntentID {
+		op.Phase = rebaseBack(s, w, it, outcome)
+	}
 	if ok && !beside && !w.Phase.Done() && w.Phase != PhaseBlocked && w.Phase != PhaseFailed && a.Reason != abandonBumpReapproved {
 		blocked := PhaseBlocked
 		op.Phase = &blocked

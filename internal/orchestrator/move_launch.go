@@ -212,6 +212,15 @@ func (c *cycle) launchMove(ctx context.Context, w WorkItem, m Move, facts func(c
 			return false, brief(err.Error()), nil
 		}
 	}
+	if errors.As(err, new(*itemWritten)) {
+		back, etag, rerr := c.nodes[c.at].store.Load(ctx)
+		if rerr != nil {
+			ticket.Release()
+			c.fresh = false
+			return false, "", rerr
+		}
+		next, c.etag = back, etag
+	}
 	c.state = next
 	_, started = openIntentOf(next, w.ID)
 	if err == nil && !started {
@@ -232,11 +241,16 @@ func (c *cycle) launchMove(ctx context.Context, w WorkItem, m Move, facts func(c
 		return true, "", nil
 	}
 	c.note(w.ID, err)
+	var item *ItemRefused
 	switch {
 	case !c.fresh || ctx.Err() != nil || errors.Is(err, ErrLeaseLost) || errors.Is(err, ErrStateMoved) || errors.Is(err, ErrNoServerTime) || classify(err).Dependency == DepDatabase:
 		return started, "", err
 	case errors.Is(err, ErrItemClaimed):
 		return false, brief(err.Error()), c.skipClaimed(ctx, w.ID, err)
+	case errors.Is(err, ErrFollowUpRefused), errors.As(err, &item):
+		// Nothing was committed, and the same move would be refused every cycle.
+		why := reviewCause(err)
+		return false, why, c.handToPerson(ctx, w, why, NotifyDecisionNeeded)
 	case errors.Is(err, ErrContextPin):
 		c.rep.PinErr = errors.Join(c.rep.PinErr, err)
 	case c.skipUnreadableRepo(err), c.holdLaunch(err):
@@ -244,4 +258,21 @@ func (c *cycle) launchMove(ctx context.Context, w WorkItem, m Move, facts func(c
 		c.rep.BusyErr = errors.Join(c.rep.BusyErr, fmt.Errorf("%s: %w", w.ID, err))
 	}
 	return started, brief(err.Error()), nil
+}
+
+// rebaseBack is where the end of a rebase puts an item that it took out of
+// failed or blocked (Starter.begin): back to failed, unless the rebase did its
+// work. In review nothing would look at the item again. nil leaves it where it is.
+func rebaseBack(s State, w WorkItem, it Intent, outcome Outcome) *Phase {
+	if it.Kind != IntentRebase || w.Phase != PhaseReview || outcome == OutcomeSucceeded {
+		return nil
+	}
+	before := s
+	before.Intents = slices.DeleteFunc(slices.Clone(s.Intents), func(o Intent) bool { return IntentAttempt(o.ID) >= IntentAttempt(it.ID) })
+	switch landRun(before, w.ID).Outcome {
+	case OutcomeFailed, OutcomeRefused, OutcomeCancelled:
+		failed := PhaseFailed
+		return &failed
+	}
+	return nil
 }

@@ -154,6 +154,9 @@ type Tick struct {
 	ladderSeen map[string]bool
 	// ladderUnreadAt is since when an item waits for a ladder run nobody read.
 	ladderUnreadAt map[string]time.Time
+	// Judge is what this cycle asks the next-move judge through (judge.go). No
+	// production caller sets it yet: MV11 does, and calls the step.
+	Judge JudgeSeams
 	// Stalled is what this cycle does about an item whose pull request is
 	// stalled (SF4 of docs/stalled-pr-follow-up): the reading its runs and paths
 	// are gathered through, the launcher its follow-up is started by, and the
