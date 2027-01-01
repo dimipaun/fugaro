@@ -958,7 +958,7 @@ func TestStateSchemasAcceptItemRefs(t *testing.T) {
 // same assertion fails from the other side.
 func TestSpecDigestCoversEveryFieldButTheBookkeepingList(t *testing.T) {
 	want := []string{"adopted", "approved", "attempts", "bump", "escalation", "footprint", "land", "landing", "last_move", "note", "phase",
-		"run_id", "runs_left", "runs_spent", "spent_approval_at", "spent_approval_by", "split_from"}
+		"run_id", "runs_kept", "runs_left", "spent_approval_at", "spent_approval_by", "split_from"}
 	got := orchestrator.BookkeepingFields()
 	sort.Strings(got)
 	if !slices.Equal(got, want) {

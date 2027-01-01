@@ -37,7 +37,7 @@ func onlyAPerson(t *testing.T, s orchestrator.State, id string) {
 	for _, class := range orchestrator.Classes {
 		next, err := approveAs(t, s, class, id)
 		if class == orchestrator.Person {
-			if err != nil || itemNow(t, next, id).Approved == nil || itemNow(t, next, id).RunsSpent {
+			if err != nil || itemNow(t, next, id).Approved == nil || itemNow(t, next, id).RunsKept != nil || s.SchemaVersion >= 10 && left(itemNow(t, next, id)) != "5" {
 				t.Fatalf("a person's approval of %s: %v", id, err)
 			}
 			edited := mustApply(t, next, orchestrator.Session, "owner", kindNow.Add(time.Hour), upsertOp(id, func(op *orchestrator.WorkItemOp) { op.Brief = ptr("Another way.") }))
@@ -169,7 +169,7 @@ func TestAQueueMoveKeepsTheOwnersApproval(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if w := itemNow(t, got, "wi-1"); w.Attempts != 9 || !w.RunsSpent {
+		if w := itemNow(t, got, "wi-1"); w.Attempts != 9 || w.RunsKept == nil || *w.RunsKept != 0 {
 			t.Errorf("used up in %s, the moved item is %+v", spentIn, w)
 		}
 	}
@@ -218,7 +218,7 @@ func TestAnOldApprovalNeedsTheOwnerToo(t *testing.T) {
 	s = mustDeclare(t, mustDeclare(t, s, "wi-1", orchestrator.IntentRun), "wi-1", orchestrator.IntentRun)
 	edit := upsertOp("wi-1", func(op *orchestrator.WorkItemOp) { op.Brief = ptr("Another way.") })
 	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, edit)
-	if itemNow(t, s, "wi-1").RunsSpent {
+	if itemNow(t, s, "wi-1").RunsKept != nil {
 		t.Error("a version 9 node carries the mark")
 	}
 	onlyAPerson(t, s, "wi-1")
@@ -226,7 +226,127 @@ func TestAnOldApprovalNeedsTheOwnerToo(t *testing.T) {
 	onlyAPerson(t, s, "wi-1")
 	// A queue's move clears the spent approval, after it takes the approval off.
 	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, upsertOp("wi-1", func(op *orchestrator.WorkItemOp) { op.ClearApproval = ptr(true) }))
-	if !itemNow(t, s, "wi-1").RunsSpent {
+	if k := itemNow(t, s, "wi-1").RunsKept; k == nil || *k != 0 {
 		t.Error("the raised node does not carry the mark")
+	}
+}
+
+// runUnder commits id's next run under the approval it has at now, and fails it.
+func runUnder(t *testing.T, s orchestrator.State, id string, now time.Time) orchestrator.State {
+	t.Helper()
+	w := itemNow(t, s, id)
+	intent := orchestrator.IntentID(id, w.Attempts+1)
+	op := intentDeclareOp(intent, fmt.Sprintf("20261107-1%05d-%04x", w.Attempts, len(s.Intents)), orchestrator.SpecDigest(w), w.Approved.At)
+	op.WorkItem.Intent.Kind, op.WorkItem.Intent.Base, op.WorkItem.Intent.TaskDigest = orchestrator.IntentRun, "main", v10Digest
+	if w.Phase != orchestrator.PhaseQueued {
+		op.WorkItem.Phase = ptr(orchestrator.PhaseQueued)
+	}
+	end := intentOutcomeOp(intent, orchestrator.OutcomeFailed)
+	end.WorkItem.Phase = ptr(orchestrator.PhaseFailed)
+	return mustApply(t, mustApply(t, s, orchestrator.Daemon, "d", now, op), orchestrator.Daemon, "d", now, end)
+}
+
+// However often a session approves, the runs are the five of the first approval.
+func TestASessionsApprovalsShareOneCount(t *testing.T) {
+	approve := func(s orchestrator.State, t *testing.T, id string) orchestrator.Op {
+		return approveOp(id, orchestrator.SpecDigest(itemNow(t, s, id)))
+	}
+	byPlan := func(s orchestrator.State, t *testing.T, id string) orchestrator.Op {
+		return planApproveOp("demo", planItems(t, s, id)...)
+	}
+	for way, op := range map[string]func(orchestrator.State, *testing.T, string) orchestrator.Op{"approve": approve, "plan_approve": byPlan} {
+		for name, between := range map[string]func(*orchestrator.WorkItemOp, int){
+			"nothing": nil,
+			"an edit": func(op *orchestrator.WorkItemOp, i int) { op.Brief = ptr(fmt.Sprintf("Way %d.", i)) },
+			"a clear": func(op *orchestrator.WorkItemOp, _ int) { op.ClearApproval = ptr(true) },
+		} {
+			t.Run(way+" with "+name+" between", func(t *testing.T) {
+				s := planState(t, kindNow, "demo", "wi-1")
+				s.SchemaVersion = 10
+				now, runs := kindNow, 0
+				for i := range 9 {
+					now = now.Add(time.Minute)
+					next, err := applyAs(t, s, orchestrator.Session, "owner", now, op(s, t, "wi-1"))
+					if err != nil || itemNow(t, next, "wi-1").Approved == nil {
+						break
+					}
+					if got := left(itemNow(t, next, "wi-1")); got != fmt.Sprint(5-runs) {
+						t.Fatalf("%s left after %d runs", got, runs)
+					}
+					s, runs = runUnder(t, next, "wi-1", now), runs+1
+					if runs == 3 {
+						person := mustApply(t, s, orchestrator.Person, "owner", now, op(s, t, "wi-1"))
+						if got := left(itemNow(t, person, "wi-1")); got != "5" {
+							t.Errorf("a person's approval leaves %s", got)
+						}
+					}
+					if between != nil {
+						s = mustApply(t, s, orchestrator.Session, "owner", now, upsertOp("wi-1", func(op *orchestrator.WorkItemOp) { between(op, i) }))
+					}
+				}
+				if runs != 5 {
+					t.Errorf("%d runs in all", runs)
+				}
+				onlyAPerson(t, s, "wi-1")
+			})
+		}
+	}
+}
+
+// A piece a session approves again stays on its task's count, and so does the task.
+func TestASessionsApprovalsOfPiecesShareOneCount(t *testing.T) {
+	s, now, runs := splitState(t, 5), kindNow, 1
+	for i := range 9 {
+		now = now.Add(time.Minute)
+		id := []string{"a", "b"}[i%2]
+		s = mustApply(t, s, orchestrator.Session, "owner", now, upsertOp(id, func(op *orchestrator.WorkItemOp) { op.Brief = ptr(fmt.Sprintf("Way %d.", i)) }))
+		next, err := approveAs(t, s, orchestrator.Session, id)
+		if err != nil {
+			break
+		}
+		if w := itemNow(t, next, id); w.RunsLeft != nil || left(itemNow(t, next, "wi-1")) != fmt.Sprint(5-runs) {
+			t.Fatalf("after %d runs %s has %s of its own, the task %s", runs, id, left(w), left(itemNow(t, next, "wi-1")))
+		}
+		if runs == 3 {
+			task, err := approveAs(t, next, orchestrator.Session, "wi-1")
+			if err != nil || left(itemNow(t, task, "wi-1")) != "2" {
+				t.Errorf("the task approved by a session: %v, %s left", err, left(itemNow(t, task, "wi-1")))
+			}
+			piece, err := approveAs(t, next, orchestrator.Person, id)
+			if err != nil || left(itemNow(t, piece, id)) != "5" {
+				t.Errorf("the piece approved by a person: %v", err)
+			}
+		}
+		s, runs = runUnder(t, next, id, now.Add(time.Hour)), runs+1
+	}
+	if runs != 5 {
+		t.Errorf("%d runs in all", runs)
+	}
+	for _, id := range []string{"a", "b", "wi-1"} {
+		onlyAPerson(t, s, id)
+	}
+}
+
+// What was left goes with an item that is archived, and with its plan task.
+func TestTheCountOutlivesTheItem(t *testing.T) {
+	s := planState(t, kindNow, "demo", "wi-1")
+	s.SchemaVersion = 10
+	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, approveOp("wi-1", orchestrator.SpecDigest(itemNow(t, s, "wi-1"))))
+	s = runUnder(t, s, "wi-1", kindNow)
+	again := itemNow(t, s, "wi-1")
+	file := func(id string) orchestrator.Op {
+		return upsertOp(id, func(op *orchestrator.WorkItemOp) {
+			op.Title, op.Repo, op.Recipe, op.RigorTier, op.Brief = &again.Title, &again.Repo, &again.Recipe, &again.RigorTier, &again.Brief
+			op.Spec, op.PlanTask = &again.Spec, &again.PlanTask
+		})
+	}
+	twin := mustApply(t, s, orchestrator.Session, "owner", kindNow, file("again"))
+	onlyAPerson(t, twin, "again")
+	s = mustApply(t, s, orchestrator.Session, "owner", kindNow, cancelOp("wi-1", "not now"),
+		orchestrator.Op{Op: orchestrator.OpWorkItemArchive, Archive: &orchestrator.ArchiveOp{ID: "wi-1", Outcome: "stopped"}})
+	s.Intents = nil
+	s, err := approveAs(t, mustApply(t, s, orchestrator.Session, "owner", kindNow, file("wi-1")), orchestrator.Session, "wi-1")
+	if err != nil || left(itemNow(t, s, "wi-1")) != "4" {
+		t.Errorf("filed again: %v, %s left", err, left(itemNow(t, s, "wi-1")))
 	}
 }

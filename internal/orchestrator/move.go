@@ -380,11 +380,16 @@ func mergeQueue(dst, src State, copied map[string]bool) (next State, moved []Wor
 			next.Archived = append(next.Archived, a)
 		}
 	}
-	// Whichever copy of an item stands, runs used up in either queue were used up.
+	// Whichever copy of an item stands, a session goes on with the lower count.
 	for _, q := range []State{dst, src} {
 		for _, w := range q.WorkItems {
-			if i, ok := next.indexOf(w.ID); ok && q.keepsSpent(w) {
-				next.WorkItems[i].RunsSpent = true
+			i, ok := next.indexOf(w.ID)
+			if !ok || onParentsCount(w) {
+				continue
+			}
+			o := &next.WorkItems[i]
+			if n, had := countLeft(next, *o); q.keeps(w) != nil && (!had || *q.keeps(w) < n) {
+				o.RunsKept = q.keeps(w)
 			}
 		}
 	}

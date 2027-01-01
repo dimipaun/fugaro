@@ -60,7 +60,8 @@ func newOrchestratorApproveCmd() *cobra.Command {
 		Long: "Approve work items as they stand in the queue now, so the daemon may spend\n" +
 			"money on them, and print what was approved. It asks nothing. An item that is\n" +
 			"already running is refused. One whose approval has used up its runs is\n" +
-			"approved again by a person only: a coding agent's session is refused.\n\n" +
+			"approved again by a person only: a coding agent's session is refused,\n" +
+			"and before that its approval goes on with the runs left.\n\n" +
 			"With no item it approves nothing: it lists the items waiting for approval,\n" +
 			"in your queue, its plans and the backlog, with the command for each.\n\n" +
 			"--dry-run prints the named items with their whole briefs and approves\n" +

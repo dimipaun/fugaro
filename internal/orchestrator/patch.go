@@ -525,7 +525,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	if !exists {
 		for _, a := range s.Archived {
 			if a.ID == w.ID {
-				w.RunsSpent = a.RunsSpent
+				w.RunsKept = a.RunsKept
 			}
 		}
 	}
@@ -974,8 +974,10 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	if err := Approvable(*s, s.WorkItems[i]); err != nil {
 		return err
 	}
-	if a.Class != Person && runsSpent(*s, s.WorkItems[i]) {
-		return &RunsSpentError{ID: op.ID}
+	if a.Class != Person {
+		if refused := needsOwner(*s, s.WorkItems[i]); refused != nil {
+			return refused
+		}
 	}
 	if got := SpecDigest(s.WorkItems[i]); got != op.SpecDigest {
 		return fmt.Errorf("%w: the item's spec digest is %s and the approval carries %s: read the item again and approve what it says now", ErrDigestMismatch, got, op.SpecDigest)
@@ -987,10 +989,13 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 // approve puts a's approval on w as it stands now. The spent marker belongs to
 // the approval it was spent on, so a new one clears it. What a new approval gets
 // is a fresh allowance: the two attempts read off the intents stamped with its
-// own At (AttemptsUnder), and the project's limit as it is now. At version 9
+// own At (AttemptsUnder), and, from a person or for the first time, the project's
+// limit as it is now. A session's goes on with the count there was. At version 9
 // there is no room for the limit, so the approval keeps two runs, also after the
 // node is raised.
 func approve(s *State, w *WorkItem, a Actor) {
+	left, goesOn := countLeft(*s, *w)
+	shared := onParentsCount(*w)
 	s.endPieces(w, pieceEnded)
 	w.Approved = &Approval{
 		By:         cleanLine(a.Name, MaxActorNameRunes),
@@ -998,9 +1003,12 @@ func approve(s *State, w *WorkItem, a Actor) {
 		SpecDigest: SpecDigest(*w),
 		Attempts:   ApprovalAttempts,
 	}
-	w.SpentApprovalAt, w.SpentApprovalBy, w.RunsLeft, w.RunsSpent = nil, "", nil, false
-	if s.SchemaVersion >= 10 {
+	w.SpentApprovalAt, w.SpentApprovalBy, w.RunsLeft, w.RunsKept = nil, "", nil, nil
+	if s.SchemaVersion >= 10 && (a.Class == Person || !shared) {
 		n := int(a.RunsPerTask.Effective())
+		if a.Class != Person && goesOn {
+			n = min(n, left)
+		}
 		w.RunsLeft = &n
 	}
 	reopenBump(w)
@@ -1121,7 +1129,7 @@ func applyArchive(s *State, op ArchiveOp, a Actor) error {
 	if err := archivable(s.WorkItems, s.Intents, w); err != nil {
 		return err
 	}
-	s.Archived = append(s.Archived, Archived{ID: w.ID, Outcome: outcome, At: stamp(a.Now), RunsSpent: s.keepsSpent(w)})
+	s.Archived = append(s.Archived, Archived{ID: w.ID, Outcome: outcome, At: stamp(a.Now), RunsKept: s.keeps(w)})
 	s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
 	dropHold(s, w.ID)
 	return nil

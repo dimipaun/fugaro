@@ -227,7 +227,7 @@
           "properties": { "move": { "enum": ["land", "rework", "restart", "split", "ask_person", "rebase", "retry"] }, "at": { "type": "string", "format": "date-time" }, "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" } }
         },
         "runs_left": { "type": "integer", "minimum": 0, "description": "Schema 10. What is left of the limit of runs the approval stored: 0 is spent. Absent is an approval from before the limit (two runs), or a piece, whose count is its parent's." },
-        "runs_spent": { "type": "boolean", "description": "Schema 10. An approval's runs were all used, so only a person approves the item again. Their approval clears it; nothing else does." },
+        "runs_kept": { "type": "integer", "minimum": 0, "description": "Schema 10. What was left of the count when the approval came off, and 0 once the runs are used up. A session's approval goes on from it, and is refused at 0; only a person's starts a new count." },
         "split_from": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "Schema 10. The item this one is a piece of." },
         "land": {
           "type": "object",
@@ -363,7 +363,7 @@
         "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
         "outcome": { "type": "string", "minLength": 1, "maxLength": 80, "description": "How it ended, in a line." },
         "at": { "type": "string", "format": "date-time" },
-        "runs_spent": { "type": "boolean", "description": "Schema 10. The item's own runs_spent, taken over by one filed again under this id." }
+        "runs_kept": { "type": "integer", "minimum": 0, "description": "Schema 10. The item's own runs_kept, taken over by one filed again under this id." }
       }
     },
     "intent": {

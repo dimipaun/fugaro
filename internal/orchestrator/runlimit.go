@@ -53,17 +53,20 @@ func spendRun(s *State, w *WorkItem) {
 	}
 	n := max(0, *h.RunsLeft-1)
 	h.RunsLeft = &n
+	if h.RunsKept != nil {
+		k := max(0, *h.RunsKept-1)
+		h.RunsKept = &k
+	}
 	if n > 0 {
 		return
 	}
 	w.spendApproval()
 	h.spendApproval()
-	w.RunsSpent, h.RunsSpent = true, true
+	w.RunsKept, h.RunsKept = new(int), new(int)
 	for i := range s.WorkItems {
-		if p := &s.WorkItems[i]; p.SplitFrom == h.ID && (p.RunsLeft == nil || *p.RunsLeft == 0) {
-			// 0 is one that lost its approval, and so shared this count.
+		if p := &s.WorkItems[i]; p.SplitFrom == h.ID && onParentsCount(*p) {
 			p.spendApproval()
-			p.RunsSpent = true
+			p.RunsKept = new(int)
 		}
 	}
 }
@@ -80,7 +83,9 @@ func (w *WorkItem) spendApproval() {
 // revoke takes the approval off, and with it the runs it had left, for the item
 // and for every piece it was split into: a piece's approval is the parent's.
 func (s *State) revoke(w *WorkItem) {
-	w.RunsSpent = s.keepsSpent(*w)
+	if !onParentsCount(*w) {
+		w.RunsKept = s.keeps(*w)
+	}
 	w.Approved = nil
 	if counted(*w) {
 		w.RunsLeft = new(int)
@@ -88,34 +93,95 @@ func (s *State) revoke(w *WorkItem) {
 	s.endPieces(w, pieceEnded)
 }
 
-// RunsSpentError refuses an approval of an item whose approval's runs are used
-// up, from anyone but a person.
-type RunsSpentError struct{ ID string }
+// RunsSpentError refuses an approval only a person may give: of an item whose
+// runs are used up, or a first one of an item whose plan task Twin has run.
+type RunsSpentError struct{ ID, Twin string }
 
 func (e *RunsSpentError) Error() string {
+	if e.Twin != "" {
+		return safetext.OneLine(e.Twin) + " has run the task of " + safetext.OneLine(e.ID) + ": only a person approves it"
+	}
 	return safetext.OneLine(e.ID) + " used up its runs: only a person approves it again"
 }
 
 func (e *RunsSpentError) Unwrap() error { return ErrActorNotAllowed }
 
-// usedUp reports whether the runs of w's last approval are all used. One from
-// before the limit says so with its spent approval.
-func usedUp(w WorkItem) bool { return w.RunsSpent || !counted(w) && w.SpentApprovalAt != nil }
-
-// keepsSpent is usedUp where the node has room for the mark.
-func (s State) keepsSpent(w WorkItem) bool { return s.SchemaVersion >= 10 && usedUp(w) }
-
-// runsSpent reports whether only a person may approve w: its runs are used up, or
-// it was never approved and another item of its plan task used up its own.
-func runsSpent(s State, w WorkItem) bool {
-	return usedUp(w) || !counted(w) && w.Approved == nil && slices.ContainsFunc(s.WorkItems, func(o WorkItem) bool {
-		return o.ID != w.ID && usedUp(o) && samePlanTask(o.PlanTask, w.PlanTask)
-	})
+// onParentsCount reports whether w is a piece with no count of its own, also
+// after it lost its approval.
+func onParentsCount(w WorkItem) bool {
+	return w.SplitFrom != "" && w.RunsKept == nil && (w.RunsLeft == nil || *w.RunsLeft == 0)
 }
+
+// countLeft is what is left of the count w is on, or was on when it lost its
+// approval: what a session's approval goes on from. ok is false where no approval
+// ever started one.
+func countLeft(s State, w WorkItem) (n int, ok bool) {
+	switch {
+	case onParentsCount(w):
+		p, found := s.Item(w.SplitFrom)
+		if !found {
+			return 0, true
+		}
+		return countLeft(s, p)
+	case !counted(w) && w.SpentApprovalAt != nil:
+		// From before the limit: a spent one has used both its runs.
+		return 0, true
+	case w.RunsKept != nil && w.RunsLeft != nil && *w.RunsLeft > 0:
+		return min(*w.RunsKept, *w.RunsLeft), true
+	case w.RunsKept != nil:
+		return *w.RunsKept, true
+	case w.RunsLeft != nil:
+		return *w.RunsLeft, true
+	case w.Approved != nil:
+		return runsLeft(s, w), true
+	}
+	return 0, false
+}
+
+// keeps is countLeft as the node stores it, nil where it has no room. What a
+// piece leaves behind is no count of its own, so it is none.
+func (s State) keeps(w WorkItem) *int {
+	n, ok := countLeft(s, w)
+	if s.SchemaVersion < 10 || !ok {
+		return nil
+	}
+	if onParentsCount(w) {
+		n = 0
+	}
+	return &n
+}
+
+// needsOwner is why only a person may approve w, or nil. A first approval beside
+// a twin that used runs would be a second count for one task.
+func needsOwner(s State, w WorkItem) *RunsSpentError {
+	n, ok := countLeft(s, w)
+	if ok {
+		if n == 0 {
+			return &RunsSpentError{ID: w.ID}
+		}
+		return nil
+	}
+	for _, o := range s.WorkItems {
+		if _, ran := countLeft(s, o); ran && o.ID != w.ID && o.Attempts > 0 && samePlanTask(o.PlanTask, w.PlanTask) {
+			return &RunsSpentError{ID: w.ID, Twin: o.ID}
+		}
+	}
+	return nil
+}
+
+// RunsGoOn reports whether a session's approval of w goes on with a count that
+// was started before.
+func (s State) RunsGoOn(w WorkItem) bool {
+	_, ok := countLeft(s, w)
+	return s.SchemaVersion >= 10 && ok
+}
+
+// RunsLeft is how many runs w's approval still covers.
+func (s State) RunsLeft(w WorkItem) int { return runsLeft(s, w) }
 
 // NeedsOwner reports whether w could be approved now, and only by a person.
 func (s State) NeedsOwner(w WorkItem) bool {
-	return runsSpent(s, w) && !w.Phase.Done() && Approvable(s, w) == nil && (!s.split(w) || s.NeedsPerson(w))
+	return needsOwner(s, w) != nil && !w.Phase.Done() && Approvable(s, w) == nil && (!s.split(w) || s.NeedsPerson(w))
 }
 
 // runsUsed is the runs recorded under w's approval, on every item that shares it.

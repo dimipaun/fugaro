@@ -541,7 +541,7 @@ func TestSplitOnceIsPickedOnly(t *testing.T) {
 // A new approval is for the whole task, so nothing of the split it ends starts.
 func TestApprovingASplitTaskAgainEndsItsPieces(t *testing.T) {
 	h, ids := splitTick(t, bigItem(t, 5), 2)
-	if err := h.apply(orchestrator.Session, approveOp("wi-1", orchestrator.SpecDigest(itemNow(t, h.state(), "wi-1")))); err != nil {
+	if err := h.apply(orchestrator.Person, approveOp("wi-1", orchestrator.SpecDigest(itemNow(t, h.state(), "wi-1")))); err != nil {
 		t.Fatal(err)
 	}
 	s := h.state()

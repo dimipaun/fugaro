@@ -549,10 +549,10 @@ type WorkItem struct {
 	// whose count is its parent's. It is a field of its own, and not the
 	// approval's attempts, because every other reader takes only two there.
 	RunsLeft *int `json:"runs_left,omitempty"`
-	// RunsSpent is that an approval's runs were all used: only a person approves
-	// the item again. It is a mark of its own because RunsLeft is 0 after an edit
-	// too, and only a person's approval clears it.
-	RunsSpent bool `json:"runs_spent,omitempty"`
+	// RunsKept is what was left of the count when the approval came off, and 0 once
+	// the runs are used up: a session's approval goes on from it, and only a
+	// person's starts a new count. RunsLeft is 0 then, as nothing may start.
+	RunsKept *int `json:"runs_kept,omitempty"`
 	// SplitFrom is the item this one is a piece of.
 	SplitFrom string `json:"split_from,omitempty"`
 	// Land is a person's word to land the pull request at one head.
@@ -677,8 +677,8 @@ type Archived struct {
 	ID      string    `json:"id"`
 	Outcome string    `json:"outcome"`
 	At      time.Time `json:"at"`
-	// RunsSpent is the item's own mark (schema 10), for one filed again under its id.
-	RunsSpent bool `json:"runs_spent,omitempty"`
+	// RunsKept is the item's own (schema 10), for one filed again under its id.
+	RunsKept *int `json:"runs_kept,omitempty"`
 }
 
 // Decision is a question the loop could not answer itself. It waits on the
@@ -862,6 +862,10 @@ func (w WorkItem) clone() WorkItem {
 		n := *w.RunsLeft
 		w.RunsLeft = &n
 	}
+	if w.RunsKept != nil {
+		n := *w.RunsKept
+		w.RunsKept = &n
+	}
 	if w.Land != nil {
 		l := *w.Land
 		w.Land = &l
@@ -1011,7 +1015,7 @@ func DecisionCalls(s State, now time.Time) Counters {
 // run the daemon took over" and "the work that was read" one question
 // (D2702).
 var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "spent_approval_by", "attempts", "note", "approved", "escalation", "adopted", "bump",
-	"landing", "last_move", "runs_left", "runs_spent", "split_from", "land", "footprint"}
+	"landing", "last_move", "runs_left", "runs_kept", "split_from", "land", "footprint"}
 
 // SpecDigest is the digest of everything a person approves when they approve
 // a work item: every field but the bookkeeping list, hashed in declaration
@@ -1393,7 +1397,7 @@ func retainItems(s State, now time.Time) ([]WorkItem, []Archived, int) {
 		kept := make([]WorkItem, 0, len(work))
 		for _, w := range work {
 			if finished > keptTerminal && agedOut(work, s.Intents, s.Decisions, w, now) == nil && !awaitsRetry(s, w) {
-				archived = append(archived, Archived{ID: w.ID, Outcome: string(w.Phase), At: now, RunsSpent: s.keepsSpent(w)})
+				archived = append(archived, Archived{ID: w.ID, Outcome: string(w.Phase), At: now, RunsKept: s.keeps(w)})
 				finished--
 				dropped = true
 				continue

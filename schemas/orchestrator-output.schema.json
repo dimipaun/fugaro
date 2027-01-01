@@ -300,7 +300,13 @@
           "type": "array",
           "minItems": 1,
           "items": { "type": "string" },
-          "description": "The items an agent session's plan approval did not approve because their runs are used up: only a person approves them again. Absent when it skipped none."
+          "description": "The items an agent session's plan approval did not approve because their runs are used up: only a person approves them. Absent when it skipped none."
+        },
+        "runs_left": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "integer", "minimum": 0 },
+          "description": "By item id, the runs left after an agent session approved an item that had a count: its approval goes on with it. Absent when there is none."
         }
       }
     },

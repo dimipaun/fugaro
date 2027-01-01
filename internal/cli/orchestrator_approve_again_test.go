@@ -13,7 +13,7 @@ import (
 // usedUpItem is an item whose approval's runs are all used.
 func usedUpItem(id string) orchestrator.WorkItem {
 	w := shardItem(id, "Used up", "small")
-	w.Phase, w.RunsLeft, w.RunsSpent = orchestrator.PhaseBlocked, new(int), true
+	w.Phase, w.RunsLeft, w.RunsKept = orchestrator.PhaseBlocked, new(int), new(int)
 	return w
 }
 
@@ -119,7 +119,7 @@ func TestPatchPlanApprovalNamesTheUsedUpItemItSkips(t *testing.T) {
 			t.Errorf("marker %q: %+v", marker, storedShard(t, f, path).WorkItems)
 		}
 		named := strings.Contains(strings.Join(strings.Fields(out), ""), `"skipped_runs_spent":["t1"]`)
-		warned := strings.Contains(stderr, "The owner approves again: fugaro orchestrator approve t1 --plan demo\n")
+		warned := strings.Contains(stderr, "The owner approves: fugaro orchestrator approve t1 --plan demo\n")
 		if named != agent || warned != agent {
 			t.Errorf("marker %q: --json %s, stderr %q", marker, out, stderr)
 		}
@@ -167,5 +167,60 @@ func TestUnapproveEndsASplit(t *testing.T) {
 	}
 	if _, _, err := runOrchestrator(t, "", "orchestrator", "unapprove", "wi-1"); err == nil || !strings.Contains(err.Error(), "no approval to take back") {
 		t.Errorf("taking it back twice: %v", err)
+	}
+}
+
+// Before the runs are used up a session's approval goes on with the count, by
+// every command, and says what is left. The owner's starts a new one.
+func TestASessionsApprovalSaysTheRunsLeft(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	asPerson(t)
+	clearAgentMarkers(t)
+	state, plan := orchestratorPath(t, orchestrator.StateNode), demoPlanPath(t)
+	item := usedUpItem("wi-1")
+	two := 2
+	item.Spec, item.RunsKept = "demo", &two
+	doc := func(t *testing.T, s orchestrator.State, also ...orchestrator.Op) string {
+		w, _ := s.Item("wi-1")
+		return patchFile(t, patchDoc(t, s.Rev, append(also, orchestrator.Op{Op: orchestrator.OpWorkItemApprove,
+			Approve: &orchestrator.ApproveOp{ID: "wi-1", SpecDigest: orchestrator.SpecDigest(w)}})...))
+	}
+	stored := func(path string) int {
+		w, _ := storedShard(t, f, path).Item("wi-1")
+		if w.Approved == nil || w.RunsLeft == nil {
+			return -1
+		}
+		return *w.RunsLeft
+	}
+	for name, tc := range map[string]struct {
+		path string
+		args func(orchestrator.State) []string
+	}{
+		"approve": {state, func(orchestrator.State) []string { return []string{"approve", "wi-1"} }},
+		"patch":   {state, func(s orchestrator.State) []string { return []string{"patch", "-f", doc(t, s)} }},
+		"import":  {state, func(s orchestrator.State) []string { return []string{"import", "-f", doc(t, s)} }},
+		"plan_approve": {plan, func(s orchestrator.State) []string {
+			return []string{"patch", "-f", patchFile(t, patchDoc(t, s.Rev, planApprove(t, s, "demo", "wi-1")))}
+		}},
+	} {
+		for marker, want := range map[string]int{"1": 2, "": 5} {
+			args := tc.args(seedV10(t, f, tc.path, orchestratorTestID, item))
+			t.Setenv("CLAUDECODE", marker)
+			out, _, err := runOrchestrator(t, "", append(append([]string{"orchestrator"}, args...), "--json")...)
+			if err != nil || stored(tc.path) != want {
+				t.Errorf("%s with marker %q: %v, %d left", name, marker, err, stored(tc.path))
+				continue
+			}
+			orchestratorDocMatchesSchema(t, out)
+			if said := strings.Contains(strings.Join(strings.Fields(out), ""), `"runs_left":{"wi-1":2}`); said != (marker == "1") {
+				t.Errorf("%s with marker %q says %s", name, marker, out)
+			}
+		}
+	}
+	// A document that does more than approve is a session's, at a terminal too.
+	s := seedV10(t, f, state, orchestratorTestID, item)
+	goal := orchestrator.Op{Op: orchestrator.OpGoalSet, Goal: &orchestrator.GoalOp{Goal: "ship"}}
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", doc(t, s, goal)); err != nil || !strings.HasSuffix(out, "\nruns left: wi-1 2\n") {
+		t.Errorf("%v: %s", err, out)
 	}
 }

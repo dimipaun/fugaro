@@ -107,7 +107,7 @@ func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
 			// digest there is nothing here for the person to do.
 			continue
 		}
-		if a.Class != Person && runsSpent(*s, *w) {
+		if a.Class != Person && needsOwner(*s, *w) != nil {
 			continue
 		}
 		if SpecDigest(*w) != item.Digest {

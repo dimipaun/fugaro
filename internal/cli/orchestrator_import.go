@@ -396,15 +396,17 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	}
 	logPersonWrite(cmd, t.db, t.id, t.node.Path(), s, next, p)
 	skipped, spent := warnRunningNotApproved(cmd, s, p), o.warnSpentNotApproved(cmd, s, p, actor.Class, o.name)
+	left, goesOn := runsGoOn(s, next, p, actor.Class)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
 			Version: orchestratorOutputVersion, Kind: "patch", ID: t.id,
-			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops), SkippedRunning: skipped, SkippedRunsSpent: spent,
+			Rev: next.Rev, Actor: string(actor.Class), Ops: len(p.Ops), SkippedRunning: skipped, SkippedRunsSpent: spent, RunsLeft: left,
 		})
 	}
 	fmt.Fprintf(w, "imported %d %s as a %s: orchestrator %s is at rev %d\n",
 		len(p.Ops), plural(len(p.Ops), "op", "ops"), actor.Class, safetext.Field(t.id), next.Rev)
+	fmt.Fprint(w, goesOn)
 	if n := importedUnapproved(next, p); n > 0 {
 		fmt.Fprintf(w, "%d work %s arrived unapproved: %s lists them\n",
 			n, plural(n, "item", "items"), o.approveCommand(o.name, ""))
