@@ -296,9 +296,8 @@ project allows.
 
 `fugaro accounts cascade set` writes it in this installation's own config, under
 `credential_cascade`. Silence there keeps whatever the published node holds, and a
-member written here is what the next publish carries to it: nothing a member is
-set to reaches a run until the project's policy is published, which `fugaro update`
-does.
+member written here is published to it by the same command, which says so when
+the publish could not be made.
 
 Usage: `fugaro accounts cascade`
 
@@ -2563,7 +2562,7 @@ This command has no subcommands.
 
 Merge the published repo settings and project config into this machine's files
 
-Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. With no recorded generation the published repo settings replace the file, which is backed up. A key of this machine's own <project>.local.yaml is never touched.
+Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. A bare --ours still takes the published list of who has access, such as terraform.budget_admins; --ours=KEY keeps yours. With no recorded generation the published repo settings replace the file, which is backed up. A key of this machine's own <project>.local.yaml is never touched.
 
 Usage: `fugaro config pull`
 
@@ -5471,6 +5470,9 @@ Filing needs GitHub's own `gh` with an account on github.com. Where it
 is missing, or has no account there, the install command or `gh auth
 login` is printed with the new-issue link holding the same title and
 body; nothing is filed and the command exits non-zero.
+
+The post hides the selected project's names. On a machine that knows
+projects, a run that selects none is refused, the preview too.
 
 Usage: `fugaro issue submit [REF]`
 
@@ -11535,21 +11537,24 @@ run that starts in the second or two between two stores can still get a mix.
 Scope: with neither flag, a NAME that has a project-wide meaning is stored
 once for the whole Fugaro project, in the project's own Secret Manager --
 the API key, the GitHub App key, a model provider's own key, a reserved secret
-your local config's project_secrets block allow-lists, a named Claude account's
-token, or a secret a workflow declares that your local config's
+your local config's project_secrets block allow-lists, or a secret a workflow
+declares that your local config's
 workflow_secrets block lists at least one repository for. --project-wide is accepted as a synonym of that default, so existing
-scripts keep working. Inside a shared job there is no IAM boundary between
-repositories: the job shape is the boundary. What the project copy reaches is
+scripts keep working. A job mounts no secret: each run fetches it on its own
+identity, for a repository the entry admits. What the project copy reaches is
 the name's own entry, and the store says which: a reserved name with no
 project_secrets entry, and a model provider's key, reach every
 enrolled repository, while an entry that
 names repositories -- project_secrets' or workflow_secrets' -- reaches
 exactly those. A workflow's own secret is stored once
 for the project only through such an entry: with no workflow_secrets entry,
-or one with an empty allow_data_to (it would mount nowhere), nothing is
+or one with an empty allow_data_to (no run could read it), nothing is
 stored; in a checkout of a repository the entry does not list, only
 --project-wide stores it. Write the entry in the local config yourself;
 fugaro secrets allow NAME OWNER/NAME then adds repositories to it.
+
+A Claude account's token is not stored by this command: fugaro accounts add
+NAME --shared stores it where runs read it.
 
 bitbucket-token is not stored by this command: fugaro creds set
 bitbucket-token puts it in the credentials service's bundle. An operator
@@ -11568,7 +11573,7 @@ An allow_data_to entry may use * inside a segment, never across /: a
 workspace's whole list is written myworkspace/* (and myworkspace/api-* names
 a family), while the owner segment must be literal -- a bare * is not
 accepted, because one project secret is one owner's credential. A wildcard
-means every repository it matches, now and later: onboarding one mounts the
+means every repository it matches, now and later: onboarding one reads the
 project copy with nothing else to do.
 
 With --repo (owner/name, or with no value for this checkout's origin) the
@@ -11577,7 +11582,7 @@ secret: a repository's copy of one is disabled, so nothing is stored.
 Where the project also holds a copy, that is the one a run uses: a
 repository's own copy no longer wins over it.
 
-The policy flags write the entry that decides who may mount the value,
+The policy flags write the entry that decides who may read the value,
 instead of reading one:
 
   --allow-data-to OWNER/NAME   add a repository to
@@ -12158,15 +12163,9 @@ of that repository, so the change is the owner's own step exactly as it is for
 --layer project write that changes a template's commands, image steps or env
 needs it too. A dry run writes nothing and is answered rather than refused.
 
-A stage's Claude account is a key of its own — `stages.<stage>.claude_account`, one
-per stage name this binary runs (plan, implement, review_first, review,
-adversarial, triage, fix) — and it is how a stage is repointed from one account to
-another without editing the local config by hand. Its value is a name the local
-config's claude_accounts declares, or `default` for the unsuffixed account: an
-undeclared name is refused naming the declared ones, and an account whose
-reach does not cover every repository this project onboards is refused
-naming the repositories it misses. `unset stages.<stage>.claude_account` puts the key
-back to the project's default account.
+A stage's own account, `stages.<stage>.claude_account`, is retired and refused: the
+routing table (`fugaro routing set`) and the pools (`fugaro accounts pool`) decide which
+account serves a call. `unset` still removes the key, and so does `fugaro update`.
 
 Three classes a coding agent's session may not write, and they are the whole of
 what is refused it: a key that raises a budget — a ceiling key (budget.*,

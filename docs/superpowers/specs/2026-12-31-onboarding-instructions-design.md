@@ -117,6 +117,7 @@ Fugaro setup
 ```
 
 - Step 7 appears only where the project's routing names the launcher's own pool. If the routing cannot be read, it appears, with a note to the admin on stderr.
+- Without a Firebase budget there is no queue, so step 5 does not name the orchestrator.
 - Only the message goes to stdout. The first line above and every note for the admin go to stderr, so a pipe carries the message alone.
 - The admin running the command needs a local config, as `user grant` does. An agent's session may run it: it only reads.
 
@@ -127,6 +128,7 @@ Fugaro setup
 | No role | refuses, naming `fugaro user grant` |
 | Role, no bucket access yet | says first: run `fugaro update` before you send this; then the steps |
 | Bucket policy unreadable | says it could not check; then the steps |
+| No Firebase budget, and a group is on the config's lists | says it cannot tell whether the person is in it; then the steps |
 | Viewer, or a role on some repositories only | refuses: this role gives no cloud access, so the steps would fail |
 | A runs bucket with a name of its own | refuses: teammates cannot find its published config |
 
@@ -141,6 +143,7 @@ new@example.com is now an operator of acme.
 Next:
   fugaro update
   fugaro user onboarding-instructions new@example.com
+Only a project owner, or an admin an earlier update gave access, can run the update.
 ```
 
 Printed for a project-scoped operator or admin. Any other grant keeps today's line. `user add`'s invite goes.

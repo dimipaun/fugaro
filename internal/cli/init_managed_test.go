@@ -742,7 +742,7 @@ func TestManagedInitRefusalNamesNoFlag(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, out2)
 	}
-	want := "the plan would delete or replace 1 resource(s), or do something the guard doesn't know; nothing was applied. " +
+	want := "the plan would delete or replace 1 resource(s), or do something the guard doesn't know; this plan was not applied. " +
 		"update never deletes an irreplaceable resource:\n  " + address + " (delete): an irreplaceable removal: an apply cannot put it back"
 	if !strings.HasPrefix(err.Error(), want) {
 		t.Errorf("the unmanaged refusal is not Guard's own sentence and the change:\n%q\nwant it to start\n%q", err, want)

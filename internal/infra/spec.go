@@ -797,9 +797,9 @@ type RepoSpec struct {
 	// Terraform input names this list, so nothing about the plan reads it.
 	CopiedModelSecrets []string `json:"-"`
 
-	// DefaultAccountUnused says no run of this project's configuration holds
-	// the unsuffixed default Claude account (localcfg's
-	// RunsOnDefaultClaudeAccount): every account a launch picks is a named one,
+	// DefaultAccountUnused says no run of this project's configuration needs
+	// the unsuffixed default Claude account's token (localcfg's
+	// NeedsDefaultClaudeToken): every account a launch picks is a named one,
 	// so the bare claude-oauth-token is a token nothing mounts and its absence
 	// is not a repository's missing secret. Readiness drops the mount of that
 	// name from every job and SecretCommands prints no step for it, because a
@@ -1903,7 +1903,7 @@ func Repo(in Inputs) (RepoSpec, error) {
 		// answer: the budget block it names, whatever the repositories merged
 		// over it.
 		BudgetConfigured:     lc.Budget != nil,
-		DefaultAccountUnused: !lc.RunsOnDefaultClaudeAccount(),
+		DefaultAccountUnused: !lc.NeedsDefaultClaudeToken(),
 		ReachesVertex:        c.reachesVertex(),
 
 		GitHubAppID: c.appID,

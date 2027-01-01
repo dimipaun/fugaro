@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // projectSecretsOf reads the record out of the fixture's database through
@@ -833,22 +834,20 @@ func TestSecretsAllowKeepsOtherNames(t *testing.T) {
 
 // TestAgentSessionCannotStoreAnAccountToken: on a managed project only the
 // owner's terminal stores an account's token, since no list bounds it now
-// (D4205). The default and a named account are both refused, nothing is stored.
+// (D4205). The fence setup's intake asks refuses the default and a named
+// account alike.
 func TestAgentSessionCannotStoreAnAccountToken(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	writes := r.secretWrites(t)
-	t.Setenv(accountsAddAgent, "1")
-
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, want := range map[string]string{
 		"claude-oauth-token":        "an agent session can't add a Claude account here: run fugaro accounts add default --shared in your own terminal",
 		"claude-oauth-token-team-a": accountsAddRefusalAgent,
 	} {
-		_, _, err := executeStdin(t, addToken()+"\n", "secrets", "set", name, "--project-wide")
-		if err == nil || err.Error() != want {
+		if err := accountTokenFence(t.Context(), lc, accountsAddAgent, name); err == nil || err.Error() != want {
 			t.Errorf("%s: got %v, want %q", name, err, want)
 		}
-	}
-	if len(writes.created)+len(writes.added) != 0 {
-		t.Errorf("a token was stored: created %v, added %v", writes.created, writes.added)
 	}
 }

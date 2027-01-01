@@ -18,6 +18,7 @@ import (
 const (
 	onboardNew  = "new@example.com"
 	onboardProj = "project: aurora (GCP proj-1234)\n"
+	onboardWho  = "Only a project owner, or an admin an earlier update gave access, can run the update.\n"
 	onboardSend = "Send these instructions to new@example.com:\n\n"
 )
 
@@ -43,7 +44,7 @@ func onboardOperator(t *testing.T) accesslib.Grant {
 }
 
 func onboardText(token bool) string {
-	return OnboardingText(onboardNew, initProjectName, initProject, token)
+	return OnboardingText(onboardNew, initProjectName, initProject, token, true)
 }
 
 func onboard(t *testing.T, args ...string) (string, string, error) {
@@ -61,12 +62,15 @@ func TestOnboardingTextIsTheSpecs(t *testing.T) {
 	if !ok || !closed {
 		t.Fatal("the spec has no instructions block")
 	}
-	if got := OnboardingText(onboardNew, "acme", "acme-fugaro", true); got != want {
+	if got := OnboardingText(onboardNew, "acme", "acme-fugaro", true, true); got != want {
 		t.Errorf("the message is\n%s\nwant\n%s", got, want)
 	}
-	got := OnboardingText(onboardNew, "acme", "acme-fugaro", false)
+	got := OnboardingText(onboardNew, "acme", "acme-fugaro", false, true)
 	if strings.Contains(got, "accounts add") || !strings.HasSuffix(got, "7. Check that it works:\n   fugaro watch --project acme\n") {
 		t.Errorf("with no token step the message is\n%s", got)
+	}
+	if got := OnboardingText(onboardNew, "acme", "acme-fugaro", true, false); strings.Contains(got, "orchestrator") || !strings.Contains(got, "installs the Claude Code plugin:\n") {
+		t.Errorf("with no queue the message is\n%s", got)
 	}
 }
 
@@ -139,12 +143,42 @@ func TestOnboardingReadsTheListsWithNoBudget(t *testing.T) {
 	r := userRigFor(t, []string{"user:" + onboardNew}, []string{"user:boss@example.com"})
 	r.gcs.SetBucketPolicy(initRunsBucket, []gcpfake.Binding{{Role: "roles/storage.objectViewer", Members: []string{"user:" + onboardNew, "user:boss@example.com"}}})
 	for _, address := range []string{onboardNew, "boss@example.com"} {
-		if out, _, err := onboard(t, address); err != nil || !strings.Contains(out, "Sign in to Google as "+address) {
+		if out, _, err := onboard(t, address); err != nil || !strings.Contains(out, "Sign in to Google as "+address) || strings.Contains(out, "orchestrator") {
 			t.Errorf("%s: %v\n%s", address, err, out)
 		}
 	}
 	if out, _, err := onboard(t, "other@example.com"); out != "" || !strings.Contains(ErrorText(err), "run fugaro user add user:other@example.com --role operator") {
 		t.Errorf("a person on neither list: %v\n%s", err, out)
+	}
+}
+
+// A domain's people are known by their address, and a group's are not.
+func TestOnboardingReadsDomainsAndGroupsWithNoBudget(t *testing.T) {
+	const person = "new@corp.example"
+	for name, tc := range map[string]struct {
+		operators []string
+		refused   bool
+		note      string
+	}{
+		"their domain":           {operators: []string{"domain:corp.example"}},
+		"another domain":         {operators: []string{"domain:example"}, refused: true},
+		"a group":                {operators: []string{"group:team@corp.example"}, note: "is on neither list: the steps work only for a member of group:team@corp.example\n"},
+		"a group and the domain": {operators: []string{"group:team@corp.example", "domain:corp.example"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := userRigFor(t, tc.operators, nil)
+			r.gcs.SetBucketPolicy(initRunsBucket, []gcpfake.Binding{{Role: "roles/storage.objectViewer", Members: tc.operators}})
+			out, errOut, err := onboard(t, person)
+			if tc.refused {
+				if out != "" || !strings.Contains(ErrorText(err), "has no role in aurora") {
+					t.Errorf("error %v, stdout %q, want the refusal", err, out)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(out, "Sign in to Google as "+person) || !strings.Contains(errOut, tc.note) || strings.Contains(errOut, "access") {
+				t.Errorf("error %v, stdout\n%s\nstderr %q", err, out, errOut)
+			}
+		})
 	}
 }
 

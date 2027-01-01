@@ -728,6 +728,22 @@ func (s *Server) resolveEntry(ctx context.Context, b *Bundle, c creds.Credential
 	return e, ok, nil
 }
 
+// replacedSince answers the bundle as it is stored now when c's value is no
+// longer the one e carries, and nil otherwise. A 401 on a replaced value says
+// nothing about the stored one, so it must not mark the credential broken: only
+// an operator clears that mark. A read that fails answers nil and the 401 stands.
+func (s *Server) replacedSince(ctx context.Context, c creds.Credential, e Entry) *Bundle {
+	b, err := s.cfg.Bundles.Reload(ctx)
+	if err != nil {
+		return nil
+	}
+	stored, ok, err := s.resolveEntry(ctx, b, c)
+	if err != nil || !ok || stored.Value() == e.Value() {
+		return nil
+	}
+	return b
+}
+
 // perSecretSentence is what a run is told when resolveEntry answered the
 // failure class, and it is the only place the two sentences of that class are
 // told apart: a read that FAILED (ErrPerSecretUnreadable and everything else)
@@ -1120,6 +1136,12 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 			if fail := s.settleCall(ctx, cl, unchargedUsage()); fail != nil {
 				s.refuseMeter(ctx, w, id, PurposeForward, fail)
 				return
+			}
+			if fresh := s.replacedSince(ctx, c, e); fresh != nil {
+				// Not marked as sent: the credential is asked again on its new
+				// value, and each such retry needs another rotation.
+				b = fresh
+				continue
 			}
 			if _, err := sel.Broken(ctx, c.Name); err != nil {
 				s.refuseCallCause(ctx, w, id, PurposeForward, c.Name, wireTier(c.Tier), StatusUnavailable, ErrorStateUnavailable,

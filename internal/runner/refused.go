@@ -154,14 +154,14 @@ const originReadTime = time.Minute
 type originTimeKey struct{}
 
 // shareOriginTime gives every originRead under ctx one limit together: at most
-// a quarter of what ctx has left.
+// half of what ctx has left.
 func shareOriginTime(ctx context.Context) context.Context {
 	if ctx.Value(originTimeKey{}) != nil {
 		return ctx
 	}
 	left := originReadTime
 	if end, ok := ctx.Deadline(); ok {
-		left = min(left, time.Until(end)/4)
+		left = min(left, time.Until(end)/2)
 	}
 	return context.WithValue(ctx, originTimeKey{}, &left)
 }
@@ -175,7 +175,7 @@ func (r *run) originRead(ctx context.Context, read func(context.Context, *gitops
 	ctx = shareOriginTime(ctx)
 	left := ctx.Value(originTimeKey{}).(*time.Duration)
 	began := time.Now()
-	rctx, cancel := r.hurried(ctx, *left)
+	rctx, cancel := r.hurried(ctx, *left, settleTimeout)
 	defer cancel()
 	repo := *r.repo
 	repo.WaitDelay = readWaitDelay
@@ -187,16 +187,16 @@ func (r *run) originRead(ctx context.Context, read func(context.Context, *gitops
 	return err
 }
 
-// hurried is ctx for at most d, and for settleTimeout once the container is
-// being stopped.
-func (r *run) hurried(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+// hurried is ctx for at most d, and for stopped once the container is being
+// stopped.
+func (r *run) hurried(ctx context.Context, d, stopped time.Duration) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithTimeout(ctx, d)
 	if r.runCtx == nil {
 		return ctx, cancel
 	}
 	unhook := context.AfterFunc(r.runCtx, func() {
 		if r.stopped() {
-			time.AfterFunc(settleTimeout, cancel)
+			time.AfterFunc(stopped, cancel)
 		}
 	})
 	return ctx, func() { unhook(); cancel() }
@@ -218,6 +218,10 @@ func (r *run) silentAtStop(ctx context.Context) error {
 	return errors.New("not pushed: the container was stopped and origin did not answer")
 }
 
+// stoppedPushTime is a push's limit once the container is being stopped: its
+// settling and the run's ending have to fit in the 10 seconds too.
+const stoppedPushTime = 5 * time.Second
+
 // pushTime is how much of ctx a finalize gives its push, leaving the rest to
 // save the work of one that fails.
 func pushTime(ctx context.Context) time.Duration {
@@ -238,8 +242,10 @@ func (r *run) pushFinal(ctx context.Context, sha string, do func(context.Context
 	if err := r.silentAtStop(ctx); err != nil {
 		return err
 	}
-	pctx, cancel := context.WithTimeout(hctx, pushTime(hctx))
+	pctx, cancel := r.hurried(hctx, pushTime(hctx), stoppedPushTime)
 	defer cancel()
+	defer func(d time.Duration) { r.repo.WaitDelay = d }(r.repo.WaitDelay)
+	r.repo.WaitDelay = readWaitDelay
 	return r.push(pctx, sha, func() error { return do(pctx) })
 }
 
@@ -263,9 +269,14 @@ func (r *run) saveUnpushed(ctx context.Context, err error) error {
 	return err
 }
 
-// withSavedWork saves the work a push that failed with err left behind, and
-// adds where it is.
+// withSavedWork is err with what savedWork answers.
 func (r *run) withSavedWork(ctx context.Context, err error) error {
+	return fmt.Errorf("%w (%s)", err, r.savedWork(ctx, err))
+}
+
+// savedWork saves the work a push that failed with err left behind, and says
+// where it is.
+func (r *run) savedWork(ctx context.Context, err error) string {
 	var kind gitops.RejectKind
 	if rej := (*gitops.PushRejected)(nil); errors.As(err, &rej) {
 		kind = rej.Kind
@@ -274,7 +285,7 @@ func (r *run) withSavedWork(ctx context.Context, err error) error {
 	if errors.Is(err, gitops.ErrLFSUpload) {
 		saved += "; its LFS files are lost"
 	}
-	return fmt.Errorf("%w (%s)", err, saved)
+	return saved
 }
 
 // workBases are the branches the run's own work is read against, in the order

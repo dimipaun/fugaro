@@ -77,6 +77,9 @@ type followState struct {
 	personCommitsUnsure bool
 	// personFindings is what deferPersonFindings set aside, every round's.
 	personFindings []Finding
+	// unread is what was deferred while git could not say whose change it is
+	// about: recordUnfiled asks again.
+	unread []unreadFinding
 	// implemented is what the implement stage left, nil when it did not end or
 	// could not be read (noteImplemented).
 	implemented *implementedTree
@@ -586,14 +589,13 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 	n, branch := r.spec.PR, r.rec.Branch
 	var pr gitprov.PRInfo
 	if n > 0 {
-		rctx, cancel := r.hurried(ctx, pushTime(ctx))
+		rctx, cancel := r.hurried(ctx, pushTime(ctx), settleTimeout)
 		pr, err = r.readPRRetrying(rctx)
 		cancel()
 		if err != nil {
 			// Never push to a pull request whose state is unknown.
 			err = fmt.Errorf("reading PR #%d before the push: %w", n, err)
-			r.storeUnposted(ctx, err, records)
-			return false, err
+			return false, r.storeUnposted(ctx, err, records)
 		}
 		if pr.State != gitprov.PROpen {
 			r.endUnchanged(ctx, fmt.Sprintf("PR #%d was %s during the run; nothing was pushed", n, pr.State), records)
@@ -635,8 +637,7 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 		return true, nil
 	}
 	err = fmt.Errorf("pushing %s: %w", branch, err)
-	r.storeUnposted(ctx, err, records)
-	return false, err
+	return false, r.storeUnposted(ctx, err, records)
 }
 
 // noPRResume reports a resumed run whose pause had no pull request: it
@@ -679,8 +680,13 @@ func (r *run) readPRRetrying(ctx context.Context) (gitprov.PRInfo, error) {
 
 // storeUnposted stores the report of a follow-up that stops with err
 // before updating its pull request, as the infra_error Run then records,
-// so diagnose still shows what the agent did. Nothing is posted.
-func (r *run) storeUnposted(ctx context.Context, err error, records []verify.Record) {
+// so diagnose still shows what the agent did. Nothing is posted. It returns err,
+// which then says where the work it did not push is, as the report does.
+func (r *run) storeUnposted(ctx context.Context, err error, records []verify.Record) error {
+	err = r.saveUnpushed(ctx, err)
+	// The save may have used up finalize's time.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
+	defer cancel()
 	// Rule 5's last read, at this ending as at every other: a message written
 	// after the last poll is recorded here rather than lost, and the report
 	// below is written after it (F18, D2944).
@@ -694,6 +700,7 @@ func (r *run) storeUnposted(ctx context.Context, err error, records []verify.Rec
 	report := agent.Redact(reportWithMessages(&rec, r.d.Store.Prefix(), r.logTail(false, records), fu, nil,
 		r.reportMessages(r.prNumber())), r.secretList())
 	r.storeReport(ctx, report, fu)
+	return err
 }
 
 // giveUpNoteAllowed reports whether finalize may post its not-ready note

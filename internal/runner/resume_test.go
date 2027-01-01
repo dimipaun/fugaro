@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -461,5 +462,23 @@ func TestAResumedRunKeepsTheRestoredReadonlyPaths(t *testing.T) {
 	mustReady(t, rec, err)
 	if len(rec.ReadonlyRestored) != 1 || rec.ReadonlyRestored[0] != "graph/a.json" {
 		t.Fatalf("ReadonlyRestored = %q, want the paused run's", rec.ReadonlyRestored)
+	}
+}
+
+// The record of the run that resumes names what the paused run deferred: it is
+// the one the follow-ups are filed from.
+func TestAResumedRunKeepsTheDeferrals(t *testing.T) {
+	h := followUpHarness(t, "", nil, implement("feature"), review("ship", 0))
+	set := []runstore.DeferredFinding{
+		{Key: "0123456789abcdef", Summary: "doc drift", Reason: "later", Source: runstore.TriageSourceAgent},
+		{Key: "fedcba9876543210", Summary: "not asked for", Reason: "a person's commit", Source: runstore.TriageSourcePerson},
+	}
+	h.editRecord(t, runID, func(r *runstore.Record) { r.Deferred = runstore.NewDeferred(set) })
+	paused(t, h, "implement")
+	h.followUpSpec(t, resumeTask(h, "Carry the change on"))
+	rec, err := h.run(t, implement("resumed"), review("ship", 0))
+	mustReady(t, rec, err)
+	if rec.Deferred == nil || !slices.Equal(rec.Deferred.Findings, set) {
+		t.Fatalf("deferred = %+v, want the paused run's", rec.Deferred)
 	}
 }

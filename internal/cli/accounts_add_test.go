@@ -293,8 +293,8 @@ func TestAccountsAddConfirmsTheRotationItMakes(t *testing.T) {
 	}
 }
 
-// TestSettingsWritesTheAccountChoiceKeys is D873's three keys on the generic
-// write path (spec §11.1): each resolves, each is the local config's alone, a
+// TestSettingsWritesTheAccountChoiceKeys is D873's keys on the generic write
+// path (spec §11.1; a stage's own is retired, settings_stages_test.go): each resolves, each is the local config's alone, a
 // layer or a value a key refuses leaves the file byte-identical, and turning
 // `claude_account_auto` on is the account pick D3425 hands a coding agent's
 // session (AG3) — it names an account this config already declares and no
@@ -304,15 +304,9 @@ func TestSettingsWritesTheAccountChoiceKeys(t *testing.T) {
 	_, localPath := settingsWriteHomeWith(t, "\nclaude_accounts:\n  team-b:\n    allow_data_to: [acme/app]\n")
 	before := readFileString(t, localPath)
 
-	// The two scalars and the per-stage key all resolve: a write at
-	// --layer local lands, and the read prints each row.
-	for _, kv := range [][2]string{
-		{"default_claude_account", "team-b"},
-		{"stages.review.claude_account", "team-b"},
-	} {
-		if _, _, err := execute(t, "settings", "set", kv[0], kv[1], "--layer", "local"); err != nil {
-			t.Fatalf("settings set %s: %v", kv[0], err)
-		}
+	// A write at --layer local lands, and the read prints each row.
+	if _, _, err := execute(t, "settings", "set", "default_claude_account", "team-b", "--layer", "local"); err != nil {
+		t.Fatalf("settings set default_claude_account: %v", err)
 	}
 	for _, key := range []string{"default_claude_account", "stages.*.claude_account", "claude_account_auto"} {
 		out, _, err := execute(t, "settings", "get", key)
@@ -331,16 +325,12 @@ func TestSettingsWritesTheAccountChoiceKeys(t *testing.T) {
 	if lc.DefaultClaudeAccount != "team-b" {
 		t.Errorf("default_claude_account = %q, want team-b", lc.DefaultClaudeAccount)
 	}
-	if got := lc.ClaudeAccountStages["review"].ClaudeAccount; got != "team-b" {
-		t.Errorf("stages.review.claude_account = %q, want team-b", got)
-	}
 
 	// The local config is the only document that may name an account, so a
 	// write at any other layer is refused before the file is read.
 	written := readFileString(t, localPath)
 	for _, tc := range []struct{ key, value, layer string }{
 		{"default_claude_account", "team-b", "repo"},
-		{"stages.review.claude_account", "team-b", "project"},
 		{"claude_account_auto", "true", "repo"},
 	} {
 		_, _, err := execute(t, "settings", "set", tc.key, tc.value, "--layer", tc.layer)
@@ -362,7 +352,6 @@ func TestSettingsWritesTheAccountChoiceKeys(t *testing.T) {
 	// before the write: a name a profile may reference is what these keys take.
 	for _, tc := range []struct{ key, value string }{
 		{"default_claude_account", "Team-B"},
-		{"stages.review.claude_account", "bitbucket-token"},
 	} {
 		_, _, err := execute(t, "settings", "set", tc.key, tc.value, "--layer", "local")
 		if err == nil {
@@ -404,19 +393,15 @@ func TestSettingsWritesTheAccountChoiceKeys(t *testing.T) {
 	}
 }
 
-// TestSettingsRefusesAPerStageAccountTheProjectDoesNotAllow is D873's
-// per-stage override held to the floor every rung of the chain stands on: an
-// account a run may use is one this file's claude_accounts defines, so a
-// per-stage key naming anything else is refused — before any write, with the
-// file byte-identical and no backup taken. A key accepted here would name an
-// account no run can use, and the stage would silently keep the account the
-// key was meant to replace.
-func TestSettingsRefusesAPerStageAccountTheProjectDoesNotAllow(t *testing.T) {
+// TestSettingsRefusesADefaultAccountTheProjectDoesNotDefine: an account a run
+// may use is one this file's claude_accounts defines, so a choice naming
+// anything else is refused before any write, with the file byte-identical and
+// no backup taken.
+func TestSettingsRefusesADefaultAccountTheProjectDoesNotDefine(t *testing.T) {
 	_, localPath := settingsWriteHomeWith(t, "\nclaude_accounts:\n  team-b:\n    allow_data_to: [acme/app]\n")
 	before := readFileString(t, localPath)
 
 	for _, tc := range []struct{ key, value string }{
-		{"stages.review.claude_account", "team-z"},
 		{"default_claude_account", "team-z"},
 	} {
 		_, _, err := execute(t, "settings", "set", tc.key, tc.value, "--layer", "local")
@@ -441,15 +426,6 @@ func TestSettingsRefusesAPerStageAccountTheProjectDoesNotAllow(t *testing.T) {
 	}
 	if len(backups) != 0 {
 		t.Errorf("a refused account choice backed the file up: %v", backups)
-	}
-
-	// The same key with an account the file does define is written, so the
-	// refusal above is the account's and not the key's.
-	if _, _, err := execute(t, "settings", "set", "stages.review.claude_account", "team-b", "--layer", "local"); err != nil {
-		t.Fatalf("settings set stages.review.claude_account team-b: %v", err)
-	}
-	if readFileString(t, localPath) == before {
-		t.Error("a per-stage override naming a defined account was not written")
 	}
 }
 
@@ -489,25 +465,6 @@ func TestAccountsAddPrintsNoValueShape(t *testing.T) {
 	}
 	if secret := config.ClaudeAccountSecret("team-a"); !strings.Contains(out, secret) {
 		t.Errorf("the command stores a secret project-wide and never names it, so the person who confirmed it cannot see where it went (want %s):\n%s", secret, out)
-	}
-}
-
-// TestSettingsAcceptsAStageAccountAliasTheConfigDeclares: a stage key may hold
-// an alias (docs/account-aliases), and the allow-list is asked about the
-// account the alias resolves to, never about the alias.
-func TestSettingsAcceptsAStageAccountAliasTheConfigDeclares(t *testing.T) {
-	_, localPath := settingsWriteHomeWith(t, "\nclaude_accounts:\n  team-b:\n    allow_data_to: [acme/app]\nclaude_account_aliases:\n  chk: team-b\n  dflt: default\n")
-	if _, _, err := execute(t, "settings", "set", "stages.review.claude_account", "chk", "--layer", "local"); err != nil {
-		t.Fatalf("an alias the file declares was refused: %v", err)
-	}
-	if !strings.Contains(readFileString(t, localPath), "claude_account: chk") {
-		t.Errorf("the alias was not written as given:\n%s", readFileString(t, localPath))
-	}
-	if _, _, err := execute(t, "settings", "set", "stages.review.claude_account", "dflt", "--layer", "local"); err != nil {
-		t.Fatalf("an alias of default was refused: %v", err)
-	}
-	if _, _, err := execute(t, "settings", "set", "stages.review.claude_account", "nope", "--layer", "local"); err == nil {
-		t.Error("an undeclared name was accepted")
 	}
 }
 
