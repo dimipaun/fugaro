@@ -452,6 +452,10 @@ type pullDetail struct {
 	pullRequest
 	State  string `json:"state"`  // OPEN, MERGED, DECLINED or SUPERSEDED
 	Author *user  `json:"author"` // author.account_id is <digits>:<uuid>
+	// Participants are the reviewers and everyone else who took part.
+	Participants []struct {
+		State string `json:"state"` // approved, changes_requested or null
+	} `json:"participants"`
 	Source struct {
 		Branch struct {
 			Name string `json:"name"`
