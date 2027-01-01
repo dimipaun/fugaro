@@ -191,3 +191,40 @@ func TestApplyOursWritesNoConfigInAnAgentSession(t *testing.T) {
 		t.Errorf("an agent's apply = %v, the file:\n%s", err, b.fileText())
 	}
 }
+
+// A file with an anchor is not rewritten, so a run over its old lists stops; one
+// whose lists are as published runs as before.
+func TestApplyStopsOnAnAnchoredFileWithAnOldList(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.setBlock("terraform", accessYAML(oursAccessKey, "kept", "gone"))
+	a.mustPublish()
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	b.edit("max_parallel: 20", "max_parallel: &n 20")
+	settle := func() error {
+		b.use()
+		_, err := settlePublishedAccess(context.Background(), b.r.lc(), b.cfg, configmerge.Resolution{}, io.Discard)
+		return err
+	}
+	if err := settle(); err != nil {
+		t.Fatalf("the lists are as published: %v", err)
+	}
+	a.setBlock("terraform", accessYAML(oursAccessKey, "kept"))
+	a.mustPublish()
+	if err := settle(); err == nil || !strings.Contains(err.Error(), "uses YAML anchors or tags; write the values out") {
+		t.Errorf("apply over the old list = %v", err)
+	}
+}
+
+// With no recorded generation the published lists win, as at a first publish.
+func TestApplyWithNoRecordedGenerationTakesThePublishedLists(t *testing.T) {
+	_, b := oursAccessMachines(t)
+	b.use()
+	lc := b.r.lc()
+	lc.ProjectConfigGeneration = ""
+	got, err := settlePublishedAccess(context.Background(), lc, b.cfg, configmerge.Resolution{}, io.Discard)
+	if err != nil || strings.Join(got.Terraform.BudgetAdmins, " ") != "user:kept@example.com" {
+		t.Errorf("settled = %+v, %v", got, err)
+	}
+}

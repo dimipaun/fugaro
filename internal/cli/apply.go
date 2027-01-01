@@ -420,9 +420,6 @@ func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string
 	if err != nil {
 		return nil, err
 	}
-	if hasAnchorsOrTags(ours) {
-		return lc, nil // the publish refuses it by name
-	}
 	var took bytes.Buffer
 	next, err := withPublishedAccess(base, ours, currentProject(d.theirs), resolve, true, &took)
 	if err != nil {
@@ -430,6 +427,9 @@ func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string
 	}
 	if bytes.Equal(next, ours) {
 		return lc, nil
+	}
+	if hasAnchorsOrTags(ours) {
+		return nil, userErr("nothing was applied: the published access lists differ, and %s uses YAML anchors or tags; write the values out", path)
 	}
 	if err := checkProjectDocument(next, s.anchor); err != nil {
 		return nil, userErr("nothing was applied: the merged project config is invalid: %s", pluginwire.Printable(oneLineCLI(err.Error())))
