@@ -3300,6 +3300,9 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 	// — would read as drift and publish over the newer node the re-seed exists
 	// to protect.
 	set := func(member string, keyPath []string, value string, apply func()) {
+		if value == "" && publishOverlays(member) {
+			return // the file's value stays for a publish to carry (reseedKept)
+		}
 		if value == "" {
 			// A member the node leaves out is a key the file must drop, which
 			// one splice cannot state without the value it would have to know.
@@ -3455,6 +3458,28 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 			})
 		case "landing_policy":
 			set(member, []string{"landing_policy"}, string(p.LandingPolicy), func() { lc.LandingPolicy = p.LandingPolicy })
+		case "orchestrator_deadlines":
+			if lc.OrchestratorDeadlines == nil {
+				continue
+			}
+			var node projectpolicy.OrchestratorDeadlines
+			if p.OrchestratorDeadlines != nil {
+				node = *p.OrchestratorDeadlines
+			}
+			file := *lc.OrchestratorDeadlines
+			lc.OrchestratorDeadlines = &file
+			for _, d := range []struct {
+				name string
+				file *string
+				node string
+			}{
+				{"ready", &file.Ready, node.Ready}, {"running", &file.Running, node.Running},
+				{"review", &file.Review, node.Review}, {"landing", &file.Landing, node.Landing},
+			} {
+				if *d.file != "" && *d.file != d.node {
+					set(member, []string{member, d.name}, d.node, func() { *d.file = d.node })
+				}
+			}
 		case "local_runs":
 			// The node wins: splice what it states, and name what a splice
 			// cannot take out of the file.
@@ -3515,6 +3540,25 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 		}
 	}
 	return out, written, hand
+}
+
+// publishOverlays is whether a publish keeps the node's value of a setting its
+// file leaves out. No machine can then have dropped it from the node, so one the
+// node does not hold is one nobody has published yet, and the file's stays.
+func publishOverlays(member string) bool {
+	return member == "landing_policy" || member == "orchestrator_deadlines" || member == "local_runs"
+}
+
+// reseedKept is the settings a re-seeded config still states and the node does
+// not hold.
+func reseedKept(lc *localcfg.Config, p *projectpolicy.Policy) []string {
+	var out []string
+	for _, d := range policyConfigDrift(lc, p, nil) {
+		if publishOverlays(d.Member) {
+			out = append(out, d.Member)
+		}
+	}
+	return out
 }
 
 // priceLeaf is one scalar of a model_prices entry, addressable by its path

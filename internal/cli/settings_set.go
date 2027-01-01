@@ -2192,6 +2192,28 @@ func settingsCeilingBase(ctx context.Context, row settings.Row, raw string) stri
 	}
 }
 
+// settingsPublishedCeiling is the published node's value of a ceiling key, or
+// the key's default where no node states it.
+func settingsPublishedCeiling(ctx context.Context, lc *localcfg.Config, key string) (string, error) {
+	if lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return settingsCeilingBuiltIn(key), nil
+	}
+	p, _, err := projectPolicyRead(ctx, lc)
+	if err != nil {
+		return "", err
+	}
+	if v := policyCeilingValues(p)[key]; v != "" {
+		return v, nil
+	}
+	return settingsCeilingBuiltIn(key), nil
+}
+
+// settingsStrictest is what a write is measured against where the published
+// value cannot be read: only the strictest value is then sure to loosen nothing.
+func settingsStrictest(key string) string {
+	return string(projectpolicy.LandingManual)
+}
+
 // settingsCeilingBuiltIn is what a run gets for an agent cap no layer resolves a
 // value for. `agent.max_budget_usd`'s default is a number and not a state: a
 // repository that writes no budget of its own starts under
@@ -3387,6 +3409,15 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if settingsEscalationFigureKey(checked.Key) {
 		base = settingsEscalationBase(old, checked.Key, checkedOld)
 	}
+	// What the file leaves unstated is the node's to say, and a session is held
+	// to that: offline, a tightening of a published value reads as a loosening
+	// of the default.
+	var unread bool
+	if changed && checked.Key == "landing_policy" && checkedOld == "" && settingsGateMarker(settingsWriteOwnTerminal(cmd)) != "" {
+		if base, err = settingsPublishedCeiling(cmd.Context(), lc, checked.Key); err != nil {
+			unread, base = true, settingsStrictest(checked.Key)
+		}
+	}
 	typed, why := settingsTypedWrite(checked, base, checkedNew, mode)
 	if !changed {
 		// An edit that writes nothing asks for nothing: the real write prints
@@ -3414,6 +3445,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// one is. An edit that writes nothing raises nothing, for the reason the
 	// typed form is cleared above.
 	keep := settingsAgentKeepRefusal(checked.Key, base, checkedNew, mode)
+	if keep != "" && unread {
+		keep = fmt.Sprintf("refusing %s: the published value cannot be read, so this write cannot be judged", safetext.Field(key))
+	}
 	if keep == "" {
 		keep = settingsFollowupAgentRefusal(cmd.Context(), lc, target, row.Key, old, newData, settingsAimedAtTheProject(sel, lc), settingsWriteOwnTerminal(cmd))
 	}

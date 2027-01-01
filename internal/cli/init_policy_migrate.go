@@ -1139,7 +1139,7 @@ func publishPlanFor(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, m
 	if m.path == "" {
 		return nil
 	}
-	if lc.PolicyGeneration != "" && lc.PolicyGeneration != m.etag && !m.migratesTheNodesOwnMap() {
+	if lc.PolicyGeneration != "" && lc.PolicyGeneration != m.etag && !m.migratesTheNodesOwnMap() && !addsOnly(old, m.drift) {
 		m.generations = &policyGenerationState{recorded: lc.PolicyGeneration, published: m.etag}
 		return nil
 	}
@@ -1159,6 +1159,23 @@ func publishPlanFor(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, m
 	m.pub = &policyPublish{body: body, pol: pol, drift: drift, sources: sources,
 		adopted: lc.PolicyGeneration == "", warns: warns}
 	return nil
+}
+
+// addsOnly is whether the file differs from the node only in settings the node
+// holds nothing for: publishing them overwrites no newer value, so a machine
+// behind the node has nothing to re-seed first.
+func addsOnly(node *projectpolicy.Policy, drift []policyDrift) bool {
+	return len(drift) > 0 && !slices.ContainsFunc(drift, func(d policyDrift) bool {
+		switch d.Member {
+		case "landing_policy":
+			return node.LandingPolicy != ""
+		case "orchestrator_deadlines":
+			return node.OrchestratorDeadlines != nil
+		case "local_runs":
+			return node.LocalRuns != nil
+		}
+		return true
+	})
 }
 
 // publishWaits is a publish refused while the update holds a pool: what the
@@ -1844,7 +1861,13 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 	// member that write set is not the node's yet and the step it owed is owed:
 	// the caller reports it as such rather than as a policy the node carries.
 	m.keptOwnEdit = kept
-	fmt.Fprintf(w, "re-seeded %s from the published policy node: %s\n", m.path, strings.Join(written, ", "))
+	if len(written) > 0 {
+		fmt.Fprintf(w, "re-seeded %s from the published policy node: %s\n", m.path, strings.Join(written, ", "))
+	}
+	if left := reseedKept(m.lc, m.node); len(left) > 0 {
+		m.keptOwnEdit = true
+		fmt.Fprintf(w, "kept %s: the published policy holds no value for it; run %s again to publish it\n", strings.Join(left, ", "), selfCommand()+" update")
+	}
 	if !m.writesNode() {
 		// Nothing was written to the node, so the generation recorded is the one
 		// the file's policy keys now come from: the node as this run read it, and

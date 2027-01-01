@@ -21,13 +21,16 @@ const (
 
 // localKeys is every key that stays on this machine: personal settings,
 // merge-base bookkeeping, and the owed state that D4485 moves here. The rest
-// of Config is the project's, `intake` included (D4484).
+// of Config is the project's, `intake` included (D4484). landing_policy is here
+// because a CLI of a release before it refuses every edit of a file that holds
+// it, and the shared file reaches machines of every release; the policy node is
+// what carries it between them.
 var localKeys = map[string]bool{
 	"user": true, "commit_name": true, "commit_email": true, "endpoints": true,
 	"orchestrator_daemon": true, "update_check": true,
 	"policy_generation": true, "layer_generation": true, "project_config_generation": true,
 	"setup_pending": true, "rigor_pending": true, "budget_pending": true, "node_removals": true,
-	"local_runs": true,
+	"local_runs": true, "landing_policy": true,
 }
 
 // localSubFields are the local keys nested inside a project key.
