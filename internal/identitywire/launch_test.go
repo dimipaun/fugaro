@@ -62,7 +62,7 @@ func TestLaunchRequestFieldsAreBounded(t *testing.T) {
 			t.Errorf("field %s has the unbounded type %s", f.Name, f.Type)
 		}
 	}
-	want := []string{"slug", "run", "profile", "entry", "timeout_seconds", "services", "slip", "person_slip", "resumes", "attempt", "probe"}
+	want := []string{"slug", "run", "profile", "entry", "timeout_seconds", "services", "slip", "person_slip", "resumes", "attempt", "backend", "docker", "probe"}
 	sort.Strings(got)
 	sort.Strings(want)
 	if !slices.Equal(got, want) {

@@ -402,6 +402,9 @@ func launchShapeOK(req identitywire.LaunchRequest, class identitywire.CallerClas
 		return false
 	case req.TimeoutSeconds <= 0:
 		return false
+	// No Batch start is served yet, and it must never run on Cloud Run instead.
+	case req.Backend != "" || req.Docker:
+		return false
 	case req.Slip != "" && !creds.SlipIDUsable(req.Slip), req.PersonSlip != "" && !creds.SlipIDUsable(req.PersonSlip):
 		return false
 	case class != identitywire.ClassOrchestrator && (req.Attempt != "" || req.Resumes != ""):

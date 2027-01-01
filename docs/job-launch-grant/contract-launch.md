@@ -4,7 +4,7 @@
 person, service-account and orchestrator classes, and refuses a job, build, review or verifier caller (D4605).
 
 ## Request
-`LaunchRequest{slug, run, profile, entry, timeout_seconds, services, slip, person_slip, resumes, attempt, probe}`.
+`LaunchRequest{slug, run, profile, entry, timeout_seconds, services, slip, person_slip, resumes, attempt, backend, docker, probe}`.
 Every field is a name, a bound or a public handle: there is no command, `args`, env or job name (D4607).
 
 | Field | The service checks it against |
@@ -16,6 +16,8 @@ Every field is a name, a bound or a public handle: there is no command, `args`, 
 | `slip`, `person_slip` | the slip-id shape; `slip` must be one granted to this caller for this run and this profile-job account |
 | `attempt` | `AttemptID.Valid()`; the orchestrator sends exactly one of `attempt` and `resumes`, never both, and it must be a recorded, unstarted attempt; no other class sends either |
 | `resumes` | a valid run id, checked against the service's own pause record (`checkResume`); orchestrator only. The ask, the slip and the task must name one pause; a person's ask leaves it out |
+| `backend` | empty for Cloud Run, or `cloud-batch`, refused unless the published opt-in is `in` ([design](../design/cloud-batch-launch.md)) |
+| `docker` | `cloud-batch` only; asks for the VM's Docker daemon |
 | `probe` | answers `admitted`, starts nothing |
 
 ## Response

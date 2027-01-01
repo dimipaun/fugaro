@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/creds"
@@ -440,3 +441,15 @@ func TestLaunchAuthenticatorWithoutTheOverlapAnswerIsUnavailable(t *testing.T) {
 }
 
 const testBaseURL = "https://creds.example.invalid"
+
+func TestABatchAskIsRefusedUntilItIsServed(t *testing.T) {
+	if identitywire.LaunchBackendBatch != backend.CloudBatch {
+		t.Errorf("LaunchBackendBatch is %q, want %q", identitywire.LaunchBackendBatch, backend.CloudBatch)
+	}
+	r := newLaunchRig(t)
+	a := r.ask()
+	a.Backend = identitywire.LaunchBackendBatch
+	r.answered(t, r.launcherToken(), a, StatusRequestRefused, identitywire.LaunchBadAsk)
+	a.Backend, a.Docker = "", true
+	r.answered(t, r.launcherToken(), a, StatusRequestRefused, identitywire.LaunchBadAsk)
+}

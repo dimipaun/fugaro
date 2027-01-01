@@ -31,9 +31,18 @@ type LaunchRequest struct {
 	Resumes string `json:"resumes,omitempty"`
 	// Attempt names the orchestrator's recorded, unstarted attempt.
 	Attempt AttemptID `json:"attempt,omitempty"`
+	// Backend is LaunchBackendBatch for a Cloud Batch run, and empty for Cloud
+	// Run: a service behind this release then reads the ask it always did.
+	Backend string `json:"backend,omitempty"`
+	// Docker asks for the VM's Docker daemon. Only a Batch run may ask.
+	Docker bool `json:"docker,omitempty"`
 	// Probe asks only whether the caller would be admitted; nothing starts.
 	Probe bool `json:"probe,omitempty"`
 }
+
+// LaunchBackendBatch repeats backend.CloudBatch, which this package cannot
+// import; a test holds them equal.
+const LaunchBackendBatch = "cloud-batch"
 
 // LaunchResponse is the answer to a launch that started (or, for a probe,
 // would be admitted).
