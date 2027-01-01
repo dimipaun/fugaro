@@ -96,9 +96,9 @@ and `<token>` is the value you paste.
 - **The `default` account's token**, which `accounts add` will not define. Store it where the service
   reads it with `fugaro creds set claude-oauth-token`. Once the project has a routing table (§17) no
   run is served it: no source and no pool can name `default`.
-- **Storing a token with `fugaro secrets set claude-oauth-token-<name>`** writes the project-wide copy
-  alone. It is not a rotation (§8): an entry the bundle already holds is never replaced from it.
-- **A repository copy** (`fugaro secrets set claude-oauth-token-<name> --repo acme/webapp`).
+- **Storing a token with `fugaro secrets set claude-oauth-token-<name>`**, which is refused, naming this
+  command instead: no run reads the copy it used to store.
+- **A repository copy** an earlier release stored with `--repo`.
   **A repository copy does not reach a project job.** No run is served from it.
 - **Reading the names back** — per installation, names only, never a value: `fugaro creds ls` lists
   what the service holds, and the project-wide copies are
@@ -269,8 +269,8 @@ the bundle at `latest` and keeps it for at most 30 seconds (`BundleCacheTTL`,
 [`internal/credsvc/bundle.go`](../internal/credsvc/bundle.go)); a call already in flight finishes on
 the old token.
 
-**A minute later, check the mark** with `fugaro accounts ls`: a call that used the old token during
-that window can mark the account `broken` again. If it says `broken`, run
+**A minute later, check the mark** with `fugaro accounts ls`. A refused call on a token that is no
+longer stored marks nothing, but one answered during the replacement still can. If it says `broken`, run
 `fugaro accounts clear <name>`. Then revoke the old token at Anthropic: nothing here does that.
 
 **To replace the served token alone**, write the bundle entry (`claude-oauth-token` for the `default`
@@ -283,9 +283,8 @@ fugaro creds set claude-oauth-token-<name>
 It clears no mark, so make the same check a minute later. `fugaro accounts clear <name>` is only for
 an account `accounts ls` shows as `broken` or `exhausted`; with no mark it is an error.
 
-**`fugaro secrets set claude-oauth-token-<name>` does not rotate anything.** It stores a new
-project-wide version, which no run reads, and `fugaro update` never replaces an entry the bundle
-already holds (`readAccount`,
+**`fugaro secrets set claude-oauth-token-<name>` does not rotate anything.** It is refused, and
+`fugaro update` never replaces an entry the bundle already holds (`readAccount`,
 [`internal/cli/update_keys_accounts.go`](../internal/cli/update_keys_accounts.go)). For the same
 reason, disabling that secret's versions in Secret Manager revokes nothing.
 

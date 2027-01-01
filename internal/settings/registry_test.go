@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -94,8 +95,7 @@ func yamlFields(t reflect.Type) bool {
 // accepts. The rows are derived from config.RunStages (stageAccountRows), so
 // this is the pin on what that derivation produced: the wildcard row the local
 // config's own map yields, the concrete row beside it, and both local-only and
-// the generic path's — a stage's account is decided on the owner's own machine
-// and by nobody else (spec §11.1).
+// retired: no run reads the key, and no command writes it.
 func TestRegistryCarriesEveryRunStagesAccount(t *testing.T) {
 	if _, ok := Lookup("stages.*.claude_account"); !ok {
 		t.Error("stages.*.claude_account: no registry row, and the local config's stages: is a map — the walk TestRegistryCoversEveryConfigField makes of it yields that spelling and nothing else")
@@ -110,8 +110,8 @@ func TestRegistryCarriesEveryRunStagesAccount(t *testing.T) {
 		if !slices.Equal(r.Layers, []string{LayerLocal}) {
 			t.Errorf("%s: Layers = %v, want the local config alone: an account is decided on the owner's machine and never in a reviewed file or a published layer", key, r.Layers)
 		}
-		if r.Owner != "settings set" || r.Doc == "" {
-			t.Errorf("%s: Owner = %q and Doc = %q, and a row a reader can act on names both", key, r.Owner, r.Doc)
+		if r.Owner != "accounts" || r.RetiredWhy == "" {
+			t.Errorf("%s: Owner = %q and RetiredWhy = %q, want the retired row the accounts family replaced", key, r.Owner, r.RetiredWhy)
 		}
 		if r.Default.Unset == "" {
 			t.Errorf("%s: Default = %+v, want the sentence an unset stage account reads as", key, r.Default)
@@ -196,7 +196,7 @@ func TestRegistryCoversEveryConfigField(t *testing.T) {
 		if s, ok := config.ScopeOf(r.Key); ok && s.Retired != 0 {
 			continue
 		}
-		if slices.ContainsFunc(installationRetired, func(tc retiredKeyPin) bool { return tc.key == r.Key }) {
+		if slices.ContainsFunc(installationRetired, func(tc retiredKeyPin) bool { ok, _ := path.Match(tc.key, r.Key); return ok }) {
 			continue
 		}
 		t.Errorf("%s: the registry retires it (%q), and neither config.Scopes nor the installation's own list does", r.Key, r.RetiredWhy)
@@ -223,6 +223,7 @@ type retiredKeyPin struct {
 var installationRetired = []retiredKeyPin{
 	{"claude_account_aliases", []string{"removes the block"}, "docs/project-claude-accounts.md"},
 	{"claude_account_aliases.*", []string{"removes the block"}, "docs/project-claude-accounts.md"},
+	{"stages.*.claude_account", []string{"routing table", "pools"}, "docs/project-claude-accounts.md"},
 	{"routing.claude.via", []string{"routing table"}, "docs/model-credentials-routing"},
 	{"subscription_spread", []string{"pool"}, "docs/model-credentials-routing"},
 	{"claude_accounts.*.allow_data_to", []string{"every admitted repository"}, "docs/retire-allow-data-to"},

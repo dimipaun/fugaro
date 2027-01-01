@@ -1467,11 +1467,11 @@ func doctorLegacyOpenPoolChecks(ctx context.Context, lc *localcfg.Config) []doct
 		Fix:     "ask a project admin to name each one an owner in the published policy (pools.<name>.owner, and the people it may be served to as pools.<name>.allowed_users)"}}
 }
 
-// rotateFix omits the `secrets set` fallback for a git credential, which that
-// command refuses.
+// rotateFix omits the `secrets set` fallback for a git credential and a Claude
+// token, which that command refuses.
 func rotateFix(printable string) string {
 	fix := "rotate it at the provider and store the new value: " + selfCommand() + " creds set " + printable
-	if secretsGitName(printable) {
+	if secretsGitName(printable) || config.ClaudeOAuthSecret(printable) {
 		return fix
 	}
 	return fix + " (or " + selfCommand() + " secrets set " + printable + " --project-wide for a secret the service does not hold)"

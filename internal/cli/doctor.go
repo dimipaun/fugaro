@@ -1430,6 +1430,9 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 		if infra.OptionalSecret(name) && !facts.keyNeeded {
 			continue
 		}
+		if name == config.ClaudeOAuthToken && !lc.NeedsDefaultClaudeToken() {
+			continue
+		}
 		names = append(names, name)
 	}
 	if len(names) == 0 {
@@ -1493,6 +1496,9 @@ func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, f
 		set := selfCommand() + " secrets set " + quoteWord(name)
 		both := []string{set, set + " --repo " + quoteWord(facts.repo)}
 		if fix := infra.GitCredFix(selfCommand(), name, quoteWord); fix != "" {
+			both = []string{fix}
+		}
+		if fix := infra.ClaudeTokenFix(selfCommand(), name, quoteWord); fix != "" {
 			both = []string{fix}
 		}
 		if infra.OptionalSecret(name) {
@@ -1717,9 +1723,9 @@ func doctorProjectSecretAccessorChecks(ctx context.Context, lc *localcfg.Config,
 
 // doctorAccountsAdd is the fix for a named account with no stored token: the
 // one command that declares the account, stores its token project-wide and
-// converges the installation.
+// converges the installation. Without --shared it would store a personal token.
 func doctorAccountsAdd(account string) string {
-	return strings.Join([]string{selfCommand(), "accounts", "add", quoteWord(account)}, " ")
+	return strings.Join([]string{selfCommand(), "accounts", "add", quoteWord(account), "--shared"}, " ")
 }
 
 // claudeAccountsStoredCheck is doctor's "claude-accounts-stored" check
@@ -1740,7 +1746,7 @@ func doctorAccountsAdd(account string) string {
 // and its Fix -- `secrets set <secret> --repo <repo>` -- then stored a
 // repository copy that won over the project copy, the footgun the
 // project-secret checks already name. A missing token's Fix is
-// therefore `fugaro accounts add <name>` (spec accounts-add §8), the one
+// therefore `fugaro accounts add <name> --shared` (spec accounts-add §8), the one
 // command that declares the account, stores its token where D2's default
 // puts it -- the project copy, reaching the repositories the project's
 // allow_repos admits -- and converges the installation. It is
