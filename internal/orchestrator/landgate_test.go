@@ -366,7 +366,7 @@ func TestLandGateZeroInputNeverLands(t *testing.T) {
 		"Read.PR.URL": "not a fact", "Read.PR.Title": "not a fact", "Read.PR.Body": "not a fact", "Read.PR.Draft": "false already",
 		"Read.PR.SourceRepo": "Read.Fork answers it",
 		"Review":             "no security path", "SecurityRead": "reviewed", "Read.Paths": "reviewed", "Read.PathsComplete": "reviewed",
-		"NoOpenMajor": "the run left it ready", "Judged": "the run left it ready", "JudgeErr": "no error", "DraftsByHand": "false already",
+		"NoOpenMajor": "the run left it ready", "HeadReviewed": "the run left it ready", "Judged": "the run left it ready", "JudgeErr": "no error", "DraftsByHand": "false already",
 		"Judged.FollowUps": "nothing left to do",
 	}
 	seen := map[string]bool{}
@@ -403,7 +403,7 @@ func TestLandGateZeroInputNeverLands(t *testing.T) {
 	}
 	for _, path := range []string{"Now", "Running", "State", "ItemID", "Cross", "Policy", "RunID", "Outcome", "PushedHead", "PushedAt", "TestsPassed",
 		"Read", "Authors", "SecurityRead", "Review", "Review.RunID", "Read.Paths", "Read.PathsComplete", "Read.BaseWithoutChecks",
-		"NoOpenMajor", "Judged", "Judged.RunID", "Judged.HeadSHA", "Judged.Base"} {
+		"NoOpenMajor", "HeadReviewed", "Judged", "Judged.RunID", "Judged.HeadSHA", "Judged.Base"} {
 		if !seen[path] {
 			t.Errorf("%s at its zero value was never refused", path)
 		}

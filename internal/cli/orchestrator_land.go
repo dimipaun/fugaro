@@ -88,7 +88,14 @@ func (l *orchestratorLand) LandFacts(ctx context.Context, repo, runID string) (o
 		f.PushedAt = *rec.FinishedAt
 	}
 	if rec.Outcome != runstore.OutcomeReady {
-		f.NoOpenMajor = triageFindingsRead(ctx, store, rec.RunID).NoMajor()
+		found := triageFindingsRead(ctx, store, rec.RunID)
+		runnerSeverities(found.List)
+		f.NoOpenMajor = found.NoMajor()
+		// A round with no verdict leaves the findings empty, as a clean one does.
+		if n := len(rec.Reviews); n > 0 && rec.PushedHead != "" {
+			last := rec.Reviews[n-1]
+			f.HeadReviewed = last.Head == rec.PushedHead && (last.Verdict == runstore.VerdictShip || last.Verdict == "changes")
+		}
 	}
 	f.DraftsByHand = l.env.repoProvider(repo, nil) == gitprov.KindBitbucket
 	if rec.PR == nil || rec.PR.Number <= 0 {

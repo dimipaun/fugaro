@@ -58,6 +58,9 @@ type LandFacts struct {
 	// NoOpenMajor says the run's findings were read and none left open is critical
 	// or high. Only a landing the judge picked asks.
 	NoOpenMajor bool
+	// HeadReviewed says the run's last review round read PushedHead and answered: an
+	// unread round leaves no finding either. Only a landing the judge picked asks.
+	HeadReviewed bool
 
 	// Read and ReadErr are LandRead's answer, asked for at PushedHead.
 	Read    gitprov.LandRead

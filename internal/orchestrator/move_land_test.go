@@ -30,7 +30,7 @@ func oneJudged(t *testing.T) (*landHarness, *orchestrator.Node) {
 	judge.At, judge.Outcome, judge.TaskDigest = it.At.Add(time.Minute), orchestrator.OutcomeSucceeded, v10Digest
 	h := newLand(t, landState(t, []orchestrator.WorkItem{w}, []orchestrator.Intent{it, judge}))
 	h.host.set(landRunA, func(f *orchestrator.LandFacts) {
-		f.Outcome, f.NoOpenMajor, f.Read.PR.Draft = runstore.OutcomeDraft, true, true
+		f.Outcome, f.HeadReviewed, f.NoOpenMajor, f.Read.PR.Draft = runstore.OutcomeDraft, true, true, true
 	})
 	return h, h.withShard(t, orchestrator.ShardBacklog, landState(t, nil, nil))
 }
@@ -92,6 +92,7 @@ func TestMoveLandPassesTheGatesOnlyWhereEachHolds(t *testing.T) {
 		"failing checks":    {facts: func(f *orchestrator.LandFacts) { f.Read.Checks = gitprov.LandChecksFail }, step: "person"},
 		"tests not passed":  {facts: func(f *orchestrator.LandFacts) { f.TestsPassed, f.Read.Checks = false, gitprov.LandChecksPass }, step: "person"},
 		"an open major":     {facts: func(f *orchestrator.LandFacts) { f.NoOpenMajor = false }, step: "person"},
+		"no review of it":   {facts: func(f *orchestrator.LandFacts) { f.HeadReviewed = false }, step: "person"},
 		"a fork":            {facts: func(f *orchestrator.LandFacts) { f.Read.Fork = true }, step: "person"},
 		"a person's commit": {facts: func(f *orchestrator.LandFacts) { f.PushedHead = gateOther }, step: "person"},
 		"another base":      {facts: func(f *orchestrator.LandFacts) { f.Read.PR.Base = "release" }, step: "person"},
@@ -144,7 +145,7 @@ func TestMoveLandPassesTheGatesOfTheSignedReview(t *testing.T) {
 // judgedFacts lands on the judge's word alone.
 func judgedFacts() orchestrator.LandFacts {
 	f := landFacts()
-	f.Outcome, f.NoOpenMajor, f.Read.PR.Draft = runstore.OutcomeDraft, true, true
+	f.Outcome, f.HeadReviewed, f.NoOpenMajor, f.Read.PR.Draft = runstore.OutcomeDraft, true, true, true
 	judge := f.State.Intents[1]
 	judge.ID, judge.RunID, judge.Kind = "wi-1:3", landJudgeRun, orchestrator.IntentJudge
 	f.State.Intents = append(f.State.Intents, judge)
@@ -176,6 +177,9 @@ func TestMoveLandPassesTheGatesForItsOwnItemOnly(t *testing.T) {
 		wantGate(t, name, f, person, "")
 	}
 	f := judgedFacts()
+	f.HeadReviewed = false
+	wantGate(t, "no review read it", f, person, "No review read this commit")
+	f = judgedFacts()
 	f.DraftsByHand, f.Read.PR.Draft = true, false
 	wantGate(t, "marked ready by a person", f, land, "passed")
 }
@@ -338,6 +342,50 @@ func TestMoveLandDraftWithTwoDaemonsIsTakenBack(t *testing.T) {
 	h.drafted("after both", false, true)
 }
 
+// The same, where the daemon that marked it ready learns nothing more that turn.
+func TestMoveLandDraftWithTwoDaemonsIsTakenBackNextTurn(t *testing.T) {
+	h, _ := oneJudged(t)
+	h.pick(landPick())
+	other := *h.tick
+	other.Store = mustNode(t, rtdbClient(t, h.db), nil)
+	other.Land = orchestrator.LandSeams{Host: h.host, Policy: projectpolicy.LandingManual}
+	h.host.drafting = func(bool) error {
+		h.host.drafting = nil
+		if _, err := other.Step(context.Background()); err != nil {
+			t.Error(err)
+		}
+		h.host.factsErr = errors.New("no answer")
+		return nil
+	}
+	h.turn(0)
+	h.drafted("while the host is down", false)
+	h.turn(2 * time.Minute)
+	h.drafted("with the host still down", false)
+	h.host.factsErr = nil
+	h.turn(2 * time.Minute)
+	h.drafted("the next turn", false, true)
+	h.wants("the next turn", "wi-1", orchestrator.PhaseReview, "", 0)
+	h.tick.Land.Policy, h.host.policy = projectpolicy.LandingManual, projectpolicy.LandingManual
+	h.host.set(landRunA, notDraft)
+	h.turn(time.Hour)
+	h.drafted("once a person marks it ready", false, true)
+}
+
+// The daemon that ended the landing itself leaves the pull request to the person.
+func TestMoveLandDraftNamedToAPersonStaysReady(t *testing.T) {
+	h, _ := oneJudged(t)
+	h.pick(landPick())
+	h.host.drafting = func(bool) error {
+		h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.Checks = gitprov.LandChecksFail })
+		return nil
+	}
+	for range 5 {
+		h.turn(11 * time.Minute)
+	}
+	h.wants("after an hour", "wi-1", orchestrator.PhaseReview, orchestrator.LandStepPerson, 0)
+	h.drafted("after an hour", false)
+}
+
 // Whatever ends the landing of one marked ready asks a person or takes it back.
 func TestMoveLandDraftIsNeverLeftReadyInSilence(t *testing.T) {
 	marked := func(t *testing.T) *landHarness {
@@ -383,6 +431,10 @@ func TestMoveLandDraftIsNeverLeftReadyInSilence(t *testing.T) {
 		h.tick.Land.Policy, h.host.policy = projectpolicy.LandingManual, projectpolicy.LandingManual
 		h.turn(11 * time.Minute)
 		h.wants("not taken back yet", "wi-1", orchestrator.PhaseReview, orchestrator.LandStepReadying, 0)
+		for range 4 {
+			h.turn(2 * time.Minute)
+		}
+		h.drafted("within the retry", false, true)
 		h.turn(11 * time.Minute)
 		h.wants("taken back", "wi-1", orchestrator.PhaseReview, "", 0)
 		h.drafted("then", false, true, true)

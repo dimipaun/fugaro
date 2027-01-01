@@ -85,11 +85,12 @@ type LandSeams struct {
 
 // landMemory is when each item was last read and last merged. A restart forgets
 // it, which costs one read.
-type landMemory struct{ read, merged, readied map[string]time.Time }
+type landMemory struct{ read, merged, readied, redrafted map[string]time.Time }
 
 func (s *LandSeams) memory() *landMemory {
 	if s.kept == nil {
-		s.kept = &landMemory{read: map[string]time.Time{}, merged: map[string]time.Time{}, readied: map[string]time.Time{}}
+		s.kept = &landMemory{read: map[string]time.Time{}, merged: map[string]time.Time{},
+			readied: map[string]time.Time{}, redrafted: map[string]time.Time{}}
 	}
 	return s.kept
 }
@@ -191,6 +192,9 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 	if open && it.Kind != IntentLand || c.tick.Caps.notMine(w) != "" {
 		return nil
 	}
+	if _, ok := c.tick.Land.memory().readied[sweepKey(c.state.AgentID, w)]; ok && !open {
+		return c.takeBackDraft(ctx, w)
+	}
 	ours := c.landsItself(w)
 	if !open && !ours {
 		if w.Landing == nil {
@@ -229,7 +233,6 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 		c.noteWait(w, landNote{held: stopped})
 		return nil
 	}
-	readied := false // this turn marked the draft ready
 	for {
 		f, err := c.landFacts(ctx, w)
 		if err != nil {
@@ -276,11 +279,10 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 			if back.Rev != c.state.Rev {
 				c.state, c.etag = back, etag
 				delete(mem.read, key)
-				if now, _ := openIntentOf(back, w.ID); readied && now.ID != it.ID {
-					// Another daemon ended the landing, and may not know it is ready.
-					c.redraft(ctx, w, it, f)
+				if _, still := openIntentOf(back, w.ID); mem.readied[key].IsZero() || still {
+					return nil
 				}
-				return nil
+				return c.takeBackDraft(ctx, w)
 			}
 		}
 		verdict, why := c.landGate(f, w)
@@ -302,7 +304,6 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 			if err != nil || !on {
 				return err
 			}
-			readied = true
 			w, _ = c.state.Item(w.ID)
 			continue
 		}
@@ -531,6 +532,9 @@ func (c *cycle) endLanding(ctx context.Context, w WorkItem, it Intent, outcome O
 	ok, err := c.writeLanding(ctx, op)
 	if !ok {
 		return err
+	}
+	if err == nil {
+		delete(c.tick.Land.memory().readied, sweepKey(c.state.AgentID, w))
 	}
 	if op.Phase != nil {
 		c.rep.Landed++

@@ -40,6 +40,8 @@ None is part of what a person approves, so none moves the approval digest.
 
 A landing that ends in `readying` or `ready` without a merge names a person, or makes the pull request a draft again first. On Bitbucket the daemon may not change a draft, so a person marks it ready and the landing goes on.
 
+One case stays open: with two daemons running, one that stops right after it marked a draft ready, while the other ended that landing, leaves the pull request ready and tells nobody.
+
 A `land` intent needs a run ID like every other, so the daemon mints one. No run, task or record exists under it and it takes no run slot: it names the landing in the audit log.
 
 A plan whose footprints would take its node over 24 KB is imported without them. A re-import that leaves a footprint out clears the old one; an item already launched keeps what it has.

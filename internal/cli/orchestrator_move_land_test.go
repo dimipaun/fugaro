@@ -148,18 +148,47 @@ func TestMoveLandFactsAndDrafts(t *testing.T) {
 	}
 }
 
+// The record and the findings as the runner leaves them, read through LandFacts.
 func TestMoveLandFactsReadOpenFindings(t *testing.T) {
-	for severity, want := range map[orchestrator.Severity]bool{"": true, orchestrator.SeverityLow: true, orchestrator.SeverityMedium: true,
-		orchestrator.SeverityHigh: false, orchestrator.SeverityCritical: false, "unheard-of": false} {
-		f := orchestrator.Findings{Read: orchestrator.FindingsReadable}
-		if severity != "" {
-			f.List = []orchestrator.Finding{{Severity: severity}}
-		}
-		if f.NoMajor() != want {
-			t.Errorf("%q: %v", severity, !want)
-		}
+	head, before := triageHeadSHA, strings.Repeat("d", 40)
+	round := func(verdict, head string) runstore.ReviewSummary {
+		return runstore.ReviewSummary{Verdict: verdict, Head: head, Tier: runstore.TierSenior}
 	}
-	if (orchestrator.Findings{}).NoMajor() {
-		t.Error("findings nobody read count as none")
+	read := []runstore.ReviewSummary{round("changes", head)}
+	finding := func(severity string) string { return `{"severity":"` + severity + `","path":"a.go","key":"k"}` }
+	for name, tc := range map[string]struct {
+		reviews           []runstore.ReviewSummary
+		findings          []string
+		noFile            bool
+		reviewed, noMajor bool
+	}{
+		"nothing open":                       {reviews: read, reviewed: true, noMajor: true},
+		"approved":                           {reviews: []runstore.ReviewSummary{round("ship", head)}, reviewed: true, noMajor: true},
+		"a nit, a low and a medium":          {reviews: read, findings: []string{finding("nit"), finding("low"), finding("medium")}, reviewed: true, noMajor: true},
+		"a high":                             {reviews: read, findings: []string{finding("high")}, reviewed: true},
+		"a blocker":                          {reviews: read, findings: []string{finding("blocker")}, reviewed: true},
+		"an unknown word":                    {reviews: read, findings: []string{finding("odd")}, reviewed: true},
+		"no findings file":                   {reviews: read, noFile: true, reviewed: true},
+		"a fix, then a review nobody parsed": {reviews: []runstore.ReviewSummary{round("changes", before), round("none", head)}, noMajor: true},
+		"one head, its last review unparsed": {reviews: []runstore.ReviewSummary{round("changes", head), round("none", head)}, noMajor: true},
+		"the only review unreadable":         {reviews: []runstore.ReviewSummary{round("none", head)}, noMajor: true},
+		"the review skipped":                 {reviews: []runstore.ReviewSummary{round("skipped", head)}, noMajor: true},
+		"no review":                          {noMajor: true},
+		"a fix pushed after the last review": {reviews: []runstore.ReviewSummary{round("ship", before)}, noMajor: true},
+		"a review that names no head":        {reviews: []runstore.ReviewSummary{round("ship", "")}, noMajor: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLandFixture(t)
+			f.run(t, triageRunID, nil, func(r *runstore.Record) {
+				r.Outcome, r.PushedHead, r.Reviews = runstore.OutcomeDraft, head, tc.reviews
+			})
+			if !tc.noFile {
+				f.findings(t, tc.findings...)
+			}
+			got, err := f.l.LandFacts(context.Background(), "acme/app", triageRunID)
+			if err != nil || got.HeadReviewed != tc.reviewed || got.NoOpenMajor != tc.noMajor {
+				t.Errorf("reviewed %v, no major %v, %v", got.HeadReviewed, got.NoOpenMajor, err)
+			}
+		})
 	}
 }

@@ -5,6 +5,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -139,6 +140,8 @@ func landJudgedGates(f LandFacts, item WorkItem) (LandVerdict, string) {
 		return LandNeedsPerson, "It may touch a security path and was not left ready: review it and merge it by hand."
 	case !f.TestsPassed:
 		return LandNeedsPerson, "The run recorded no passing tests at this commit: test it and merge it by hand."
+	case !f.HeadReviewed:
+		return LandNeedsPerson, "No review read this commit: review it and merge it by hand."
 	case !f.NoOpenMajor:
 		return LandNeedsPerson, "A serious finding is open, or the findings could not be read: settle it, then merge it by hand."
 	case f.Read.PR.Draft && (f.DraftsByHand || draftAgain(f.State, item)):
@@ -200,28 +203,55 @@ func landMergeOf(w WorkItem, f LandFacts) LandMerge {
 
 // redraft makes a pull request this landing marked ready a draft again. It
 // reports whether it is one, or is no longer open.
-func (c *cycle) redraft(ctx context.Context, w WorkItem, it Intent, f LandFacts) bool {
+func (c *cycle) redraft(ctx context.Context, w WorkItem, subject string, f LandFacts) bool {
 	pr := f.Read.PR
 	if pr.State != gitprov.PROpen || pr.Draft {
 		return true
 	}
+	key, mem := sweepKey(c.state.AgentID, w), c.tick.Land.memory()
+	if last, ok := mem.redrafted[key]; ok && c.now.Before(last.Add(landRetry)) {
+		return false
+	}
+	mem.redrafted[key] = c.now
 	err := c.tick.Land.Host.SetDraft(ctx, landMergeOf(w, f), true)
 	if errors.Is(err, gitprov.ErrPRNotOpen) {
 		err = nil
+	}
+	if err == nil || errors.Is(err, ErrHeld) {
+		delete(mem.redrafted, key)
 	}
 	said := "made a draft again"
 	if err != nil {
 		said = "could not be made a draft again: " + brief(err.Error())
 		c.landError(w, fmt.Errorf("pull request %d was marked ready and could not be made a draft again: %w", pr.Number, err))
 	}
-	c.auditLanding(ctx, it.RunID, "land-draft", fmt.Sprintf("%s: pull request %d %s", w.ID, pr.Number, said))
+	c.auditLanding(ctx, subject, "land-draft", fmt.Sprintf("%s: pull request %d %s", w.ID, pr.Number, said))
 	return err == nil
+}
+
+// takeBackDraft is for a draft this daemon marked ready in a landing that
+// another daemon ended, which may not know it is ready.
+func (c *cycle) takeBackDraft(ctx context.Context, w WorkItem) error {
+	key, mem := sweepKey(c.state.AgentID, w), c.tick.Land.memory()
+	if last, ok := mem.read[key]; ok && c.now.Before(last.Add(landEvery)) {
+		return nil
+	}
+	mem.read[key] = c.now
+	f, err := c.landFacts(ctx, w)
+	if err != nil || f.Read.PR.Number <= 0 {
+		c.landError(w, cmp.Or(err, f.ReadErr, errors.New("its pull request could not be read from its host")))
+		return nil
+	}
+	if c.redraft(ctx, w, w.ID, f) {
+		delete(mem.readied, key)
+	}
+	return nil
 }
 
 // callOffLanding ends a landing that asks nobody. Its draft goes back first, so
 // that a crash in between does it again.
 func (c *cycle) callOffLanding(ctx context.Context, w WorkItem, it Intent, f LandFacts, said string) error {
-	if markedReady(landingOf(c.state, w)) && !c.redraft(ctx, w, it, f) {
+	if markedReady(landingOf(c.state, w)) && !c.redraft(ctx, w, it.RunID, f) {
 		return nil
 	}
 	return c.endLanding(ctx, w, it, OutcomeCancelled, false, &Landing{}, said)
