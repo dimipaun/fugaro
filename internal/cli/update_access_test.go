@@ -18,6 +18,7 @@ import (
 	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -2680,6 +2681,7 @@ func TestUpdateDerivesTheViewers(t *testing.T) {
 	canonical := "user:Eye@example.com"
 	for name, tc := range map[string]struct {
 		role      accesslib.Role
+		scope     string
 		installed []string
 		signIn    bool
 		viewers   []string
@@ -2692,10 +2694,15 @@ func TestUpdateDerivesTheViewers(t *testing.T) {
 		"granted, and made an operator":      {role: accesslib.RoleOperator, installed: []string{viewEye}, signIn: true, viewers: []string{viewEye}, launches: true},
 		"granted, and made an admin":         {role: accesslib.RoleAdmin, installed: []string{viewEye}, viewers: []string{viewEye}, launches: true},
 		"granted, and off the roster":        {installed: []string{viewEye}},
+		"a viewer of some repositories":      {scope: "github/acme/api", role: accesslib.RoleViewer, installed: []string{}},
+		"an admin of every repository":       {scope: "all-repos", role: accesslib.RoleAdmin, installed: []string{}},
 		"an operator who never was a viewer": {role: accesslib.RoleOperator, installed: []string{}, launches: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, db := viewerRig(t, tc.role, tc.installed)
+			if tc.scope != "" {
+				db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(signInAdmin, accesslib.RoleAdmin), userStored(t, "user:Eye@example.com", tc.role, tc.scope)))
+			}
 			if tc.signIn {
 				openSignIn(r, db)
 			}
@@ -2708,6 +2715,50 @@ func TestUpdateDerivesTheViewers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A promotion that spells the person another way keeps their rows, whose key is the
+// installed spelling.
+func TestAPromotedViewerKeepsTheInstalledSpelling(t *testing.T) {
+	e := &initEngine{r: &initRun{o: &initOptions{operators: []string{"user:Eye@EXAMPLE.com"}, operatorsChanged: true}}, lc: &localcfg.Config{}}
+	e.accessInstalled = &infra.InstallationOutputs{Launchers: []string{}, Operators: []string{}, Viewers: []string{viewEye}}
+	e.deriveAccess(t.Context(), accesslib.Node{Grants: []accesslib.Grant{projectGrant("user:Eye@example.com", accesslib.RoleOperator)}})
+	if !slices.Equal(e.spec.Viewers, []string{viewEye}) {
+		t.Errorf("the viewers are %v, want %s", e.spec.Viewers, viewEye)
+	}
+}
+
+// The commands that apply the installation without reading the roster plan no viewer
+// away: a plan that did would be refused until somebody revoked a role they still have.
+func TestApplyWithNoRosterKeepsTheViewers(t *testing.T) {
+	outs := func(r *initRig) {
+		r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"viewers": []string{viewEye}})}
+		r.script["output@installation"] = r.script["output"]
+		r.save(t)
+	}
+	check := func(t *testing.T, r *initRig, out string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := plannedViewers(t, r); !slices.Equal(got, []string{viewEye}) {
+			t.Errorf("the plan's viewers are %v, want the installation's:\n%s", got, out)
+		}
+	}
+	t.Run("apply", func(t *testing.T) {
+		r := updateManagedRig(t)
+		updating(t, r)
+		outs(r)
+		owed(t, initflow.Installation, apply.Change{Kind: apply.Setting, Key: "layer.defaults.agent.model"})
+		out, errOut, err := executeStdin(t, "", "apply")
+		check(t, r, out+errOut, err)
+	})
+	t.Run("project repos add", func(t *testing.T) {
+		r := enrolRig(t)
+		outs(r.initRig)
+		out, errOut, err := r.enrol(t, enrolRepo)
+		check(t, r.initRig, out+errOut, err)
+	})
 }
 
 // A roster out of reach takes no viewer's access away.

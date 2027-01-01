@@ -2120,6 +2120,14 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if err := r.keepVoiceHop(wd, prior, havePrior); err != nil {
 		return outs, false, err
 	}
+	// Only the roster and the outputs name the viewers, so a run that read no
+	// roster keeps the installation's.
+	if r.accessDerive == nil && len(prior.Viewers) > 0 {
+		spec.Viewers = prior.Viewers
+		if err := writeRoster(wd, spec); err != nil {
+			return outs, false, err
+		}
+	}
 	// Both blocks only exist beside a credentials service, so an installation
 	// without one has nothing to keep and the state read is skipped, unless the
 	// tfvars speak of the mobile service.
@@ -2395,6 +2403,11 @@ func (r *initRun) rosterForRetry(ctx context.Context, wd *infra.Workdir, spec *i
 	if err := r.rosterOfNow(ctx, spec); err != nil {
 		return err
 	}
+	return writeRoster(wd, *spec)
+}
+
+// writeRoster puts spec's lists in the installation's written tfvars.
+func writeRoster(wd *infra.Workdir, spec infra.InstallationSpec) error {
 	vars, err := wd.Vars()
 	if err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)

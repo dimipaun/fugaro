@@ -1168,8 +1168,9 @@ func (e *initEngine) deriveAccess(ctx context.Context, node accesslib.Node) {
 		if spelled, ok := spellings[g.User]; ok {
 			user = spelled
 		}
-		if slices.Contains(installedViewers, user) ||
-			g.Role == accesslib.RoleViewer && !(e.newToInstallation(user) && e.signInServes(ctx)) {
+		if i := slices.IndexFunc(installedViewers, func(m string) bool { return canonicalMember(m) == canonicalMember(g.User) }); i >= 0 {
+			viewers = append(viewers, installedViewers[i])
+		} else if g.Role == accesslib.RoleViewer && !(e.newToInstallation(user) && e.signInServes(ctx)) {
 			viewers = append(viewers, user)
 		}
 		switch {
