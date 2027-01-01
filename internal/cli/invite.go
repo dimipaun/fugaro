@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,6 +50,9 @@ type inviteDocument struct {
 	// Added whether this command put the person on the project.
 	Replaced bool `json:"replaced"`
 	Added    bool `json:"added"`
+	// GitAccounts is the person's row in the map of git accounts, if any. It is
+	// absent where linking failed or the map could not be read.
+	GitAccounts []accesslib.Account `json:"git_accounts,omitzero"`
 }
 
 type inviteListDocument struct {
@@ -78,6 +82,9 @@ hash of it and sends no mail.
 keeps their role unless --role names another. The change is the one
 ` + "`fugaro user grant`" + ` makes at project scope, with the same checks.
 
+--github and --bitbucket also link them to their git account, by ID, handle or
+display name, and --ask picks it from a list, as ` + "`fugaro user link`" + ` does.
+
 Inviting again replaces the link, and the old one stops working.
 ` + "`fugaro invite ls`" + ` lists the open invitations and ` + "`fugaro invite cancel`" + ` voids one.
 
@@ -89,6 +96,7 @@ refused: a person runs it at their own terminal.`,
 	addCloudFlags(cmd, &o.cloudOptions)
 	cmd.Flags().StringVar(&o.role, "role", "", "their role at project scope: viewer, operator or admin (required for a new person)")
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the invitation as JSON; its link field carries the link")
+	addAccountFlags(cmd)
 	cmd.AddCommand(newInviteLsCmd(), newInviteCancelCmd())
 	return cmd
 }
@@ -138,6 +146,7 @@ func inviteAgentRefusal(cmd *cobra.Command, o *inviteOptions, verb, email string
 	if o.role != "" {
 		line += " --role " + shellword.Quote(o.role)
 	}
+	line += accountWords(cmd)
 	if o.project != "" {
 		line += " --project " + shellword.Quote(o.project)
 	}
@@ -264,25 +273,78 @@ func runInvite(cmd *cobra.Command, o *inviteOptions, typed string) error {
 	if err := inviteAgentRefusal(cmd, o, "invite", typed); err != nil {
 		return err
 	}
-	made, admits, err := makeInvite(cmd, o, typed)
+	if err := accountFlagsRefusal(cmd); err != nil {
+		return err
+	}
+	var (
+		lc   *localcfg.Config
+		db   *rtdb.Client
+		pick accountPick
+	)
+	made, admits, err := makeInvite(cmd, o, typed, func(sel localcfg.Selection, project *localcfg.Config, client *rtdb.Client, member string) (err error) {
+		lc, db = project, client
+		if !accountsNamed(cmd) {
+			return nil
+		}
+		if err := userLocalConfig(sel, lc); err != nil {
+			return err
+		}
+		if pick, err = pickAccounts(cmd, o.cloudOptions, lc, member); err != nil || !pick.any() {
+			return err
+		}
+		return checkLink(cmd.Context(), lc, db, pick.Account)
+	})
 	if err != nil {
 		return err
 	}
 	out := cmd.OutOrStdout()
 	if o.asJSON {
-		return json.NewEncoder(out).Encode(made)
+		linked, linkErr := inviteLink(cmd, o, cmd.ErrOrStderr(), lc, db, pick, made.Email)
+		made.GitAccounts = linked
+		// The link is shown only now, so it is printed whatever linking did.
+		return cmp.Or(json.NewEncoder(out).Encode(made), linkErr)
 	}
 	fmt.Fprintf(out, "invited %s as %s, until %s\n", made.Email, made.Role, made.ExpiresAt.Format(time.RFC3339))
 	if made.Replaced {
 		fmt.Fprintln(out, inviteReplacedText)
 	}
-	_, err = fmt.Fprintf(out, "send them this link, shown only now; it signs in %s as %s:\n%s\n", admits, made.Email, made.Link)
+	if _, err := fmt.Fprintf(out, "send them this link, shown only now; it signs in %s as %s:\n%s\n", admits, made.Email, made.Link); err != nil {
+		return err
+	}
+	_, err = inviteLink(cmd, o, out, lc, db, pick, made.Email)
 	return err
+}
+
+// inviteLink links an invited person to the accounts that were picked, and
+// answers their row in the map: empty for none, nil where it is not known.
+func inviteLink(cmd *cobra.Command, o *inviteOptions, notes io.Writer, lc *localcfg.Config, db *rtdb.Client, pick accountPick, email string) ([]accesslib.Account, error) {
+	if pick.any() {
+		now, err := linkAccounts(cmd.Context(), notes, lc, db, pick)
+		if err != nil {
+			fmt.Fprintln(cmd.ErrOrStderr(), oneLineCLI(err.Error()))
+			return nil, &ExitError{Code: ExitCode(err), Err: fmt.Errorf("invited, but not linked to a git account: run %s user link %s%s%s",
+				selfCommand(), shellword.Quote(pick.User), pick.words(), selectionArg(cmd, o.cloudOptions))}
+		}
+		return []accesslib.Account{now}, nil
+	}
+	accounts, err := accesslib.ReadAccounts(cmd.Context(), db)
+	if err != nil {
+		fmt.Fprintln(notes, "Whether they are linked to a git account could not be read.")
+		return nil, nil
+	}
+	rows := slices.DeleteFunc(accounts.List, func(a accesslib.Account) bool {
+		return !accesslib.SameAddress(a.User, "user:"+email) || a.GitHub == "" && a.Bitbucket == ""
+	})
+	if len(rows) == 0 {
+		fmt.Fprintf(notes, "Not linked to a git account: %s user accounts\n", selfCommand())
+	}
+	return append([]accesslib.Account{}, rows...), nil
 }
 
 // makeInvite writes an invitation and answers it with what its link admits. Its
 // caller has refused an agent's session, and is the only one to print the link.
-func makeInvite(cmd *cobra.Command, o *inviteOptions, typed string) (made inviteDocument, admits string, err error) {
+// settle, if any, is the last thing that may refuse before the first write.
+func makeInvite(cmd *cobra.Command, o *inviteOptions, typed string, settle func(sel localcfg.Selection, lc *localcfg.Config, db *rtdb.Client, member string) error) (made inviteDocument, admits string, err error) {
 	ctx := cmd.Context()
 	email, err := inviteAddress(typed)
 	if err != nil {
@@ -349,6 +411,13 @@ func makeInvite(cmd *cobra.Command, o *inviteOptions, typed string) (made invite
 		if err := installationMemberRefusal(ctx, lc, "written", installationMemberDoor("grant")); err != nil {
 			return made, "", err
 		}
+	}
+	if settle != nil {
+		if err := settle(sel, lc, db, "user:"+email); err != nil {
+			return made, "", err
+		}
+	}
+	if changed {
 		notes := cmd.OutOrStdout()
 		if o.asJSON {
 			notes = cmd.ErrOrStderr()

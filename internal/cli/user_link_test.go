@@ -138,6 +138,15 @@ func TestUserLink(t *testing.T) {
 		}
 	})
 
+	t.Run("a budget admin in another case, with a lesser grant", func(t *testing.T) {
+		stubSelfCommand(t)
+		userPairRig(t, userPairLists{budgetAdmins: []string{"user:Root@example.com"}}, userStored(t, linkAdmin, accesslib.RoleViewer, "project"))
+		userPairAs(t, linkAdmin)
+		if out, errOut, err := userCommand(t, "link", linkAna, "--github", "1001"); err != nil {
+			t.Errorf("%v\n%s%s", err, out, errOut)
+		}
+	})
+
 	for name, tc := range map[string]struct {
 		other []accesslib.Account
 		want  []accesslib.Account
@@ -187,10 +196,8 @@ func TestUserLinkRefusals(t *testing.T) {
 		want   string
 	}{
 		"no account":              {args: []string{"link", linkAna}, want: "pass --github or --bitbucket"},
-		"an empty ID":             {args: []string{"link", linkAna, "--github", "", "--bitbucket", linkBBID2}, want: "not a GitHub account ID"},
-		"a login":                 {args: []string{"link", linkAna, "--github", "ana"}, want: "not a GitHub account ID"},
-		"the other host's ID":     {args: []string{"link", linkAna, "--bitbucket", "1001"}, want: "not a Bitbucket account_id"},
-		"no person":               {args: []string{"link", "ana@example.com", "--github", "1001"}, want: "user:<email>"},
+		"an empty ID":             {args: []string{"link", linkAna, "--github", " ", "--bitbucket", linkBBID2}, want: "--github is empty"},
+		"no person":               {args: []string{"link", "ana@example.com", "--github", "1001"}, want: "ana@example.com is not a person: write user:EMAIL"},
 		"another person's ID":     {args: []string{"link", linkAna, "--github", "1002"}, want: "already linked to " + linkBob},
 		"another's on Bitbucket":  {args: []string{"link", linkAna, "--github", "1001", "--bitbucket", linkBBID}, want: "already linked to " + linkBob},
 		"an ID two people hold":   {args: []string{"link", linkAna, "--github", "1005"}, want: "already linked to "},
@@ -212,7 +219,7 @@ func TestUserLinkRefusals(t *testing.T) {
 		})
 	}
 
-	for _, args := range [][]string{{"link", linkAna, "--github", "1001", "--bitbucket", linkBBID2, "--project", "p; rm"}, {"unlink", linkBob}} {
+	for _, args := range [][]string{{"link", linkAna, "--github", "1001", "--bitbucket", linkBBID2, "--repo", "acme/app", "--ask", "--project", "p; rm"}, {"unlink", linkBob}} {
 		t.Run("an agent's session, "+args[0], func(t *testing.T) {
 			db := linkRig(t, rows)
 			t.Setenv("CLAUDECODE", "1")
@@ -236,6 +243,9 @@ func TestUserLinkRefusals(t *testing.T) {
 			_, _, err := userCommand(t, "link", linkAna, "--github", "1001")
 			if denied != (err != nil) || denied && ExitCode(err) != ExitUserError {
 				t.Errorf("denied %v: %v", denied, err)
+			}
+			if denied && err.Error() != "no link was changed: only a project admin with roles/firebasedatabase.admin can link people" {
+				t.Errorf("the database's refusal reads: %v", err)
 			}
 		})
 	}

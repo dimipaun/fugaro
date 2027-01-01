@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // managed_ask.go is `--ask`, the symmetric half of `--yes` (the owner's rule of
@@ -119,9 +121,8 @@ func askConfirm(cmd *cobra.Command, question string) (bool, error) {
 // sentence is read by is initflow's in both cases — a prompt nobody can answer
 // is a refusal and never a silent proceed — and the read stays here either way.
 func askAtTerminal(cmd *cobra.Command, question string, refusal func(initflow.Conditions) string) (bool, error) {
-	c := askConditions(cmd, boolFlag(cmd, "json"), boolFlag(cmd, "non-interactive"))
-	if c.Agent != "" || c.NonInteractive || c.JSON || !c.Terminal {
-		return false, userErr("%s", refusal(c))
+	if err := askAllowed(cmd, refusal); err != nil {
+		return false, err
 	}
 	out := cmd.OutOrStdout()
 	fmt.Fprintf(out, "%s [y/N]: ", question)
@@ -139,6 +140,37 @@ func askAtTerminal(cmd *cobra.Command, question string, refusal func(initflow.Co
 	}
 	cmd.Annotations[answeredNo] = "true"
 	return false, nil
+}
+
+// askAllowed refuses a session nobody can answer a question in, without reading
+// stdin.
+func askAllowed(cmd *cobra.Command, refusal func(initflow.Conditions) string) error {
+	c := askConditions(cmd, boolFlag(cmd, "json"), boolFlag(cmd, "non-interactive"))
+	if c.Agent != "" || c.NonInteractive || c.JSON || !c.Terminal {
+		return userErr("%s", refusal(c))
+	}
+	return nil
+}
+
+// askNumber is --ask's read of one row of a list of n: 0 is an empty answer.
+// A number off the list is refused and not asked again.
+func askNumber(cmd *cobra.Command, question string, n int, refusal func(initflow.Conditions) string) (int, error) {
+	if err := askAllowed(cmd, refusal); err != nil {
+		return 0, err
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "%s: ", question)
+	line, err := readConfirmLine(cmd.InOrStdin())
+	if err != nil && !errors.Is(err, io.EOF) {
+		return 0, userErr("reading the number: %v", err)
+	}
+	if line = strings.TrimSpace(line); line == "" {
+		return 0, nil
+	}
+	i, err := strconv.Atoi(line)
+	if err != nil || i < 1 || i > n {
+		return 0, userErr("nothing was written: %s is not a number on the list", cutRunes(safetext.Field(line), 40))
+	}
+	return i, nil
 }
 
 // answeredNo marks a command one of whose --ask questions was answered no.

@@ -472,6 +472,7 @@ var managedExemptCommands = map[string]string{
 	"update-skills":              "it writes this machine's own Claude Code plugin, and nothing in the project",
 	"user add":                   "it writes the installation's operator and admin lists in this machine's config, which fugaro update applies",
 	"user ls":                    "it only reads: a listing of the installation's grants and the role held in a repository",
+	"user accounts":              "it only reads: a listing of the git hosts' accounts and who each is linked to",
 	"user offboard":              "taking access away never waits on marking a project first (D3160)",
 	"user rm":                    "it writes the installation's operator and admin lists in this machine's config, which fugaro update applies",
 	"validate":                   "it only reads: it checks a fugaro.yaml against the schema and the repository",
