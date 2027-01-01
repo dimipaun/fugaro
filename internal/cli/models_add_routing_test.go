@@ -3,11 +3,13 @@ package cli
 //fugaro:labels models
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/routing"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // modelsAddRoutingID is the model the routing tests add: a catalog-priced ID
@@ -125,6 +127,10 @@ func TestModelsUseSendsACatalogModelToModelsAdd(t *testing.T) {
 // is written and the refusal names the entry each pin needs.
 func TestModelsAddRefusesToPublishATableThatLeavesAPinUnrouted(t *testing.T) {
 	_, path := modelsWriteHome(t)
+	file := strings.ReplaceAll(readFileString(t, path), "aurora-gcp", testutil.PinsGCPProject)
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	modelsWriteCheckout(t, modelsWriteHomeDir(t, path), "owner/repo-b", modelsWriteRepoYAML)
 	before := readFileString(t, path)
 
