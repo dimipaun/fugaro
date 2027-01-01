@@ -25,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/failure"
+	"github.com/dimipaun/fugaro/internal/followup"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -1251,6 +1252,25 @@ func followUpOf(row runview.Row, rec *runstore.Record, red func(string) string) 
 		}
 		fu.Authors = authors
 	}
+	if fu.AuthorReasons != nil {
+		reasons := make(map[string][]string, len(fu.AuthorReasons))
+		for _, name := range slices.Sorted(maps.Keys(fu.AuthorReasons)) {
+			for _, why := range redactAll(fu.AuthorReasons[name], red) {
+				if !slices.Contains(reasons[red(name)], why) {
+					reasons[red(name)] = append(reasons[red(name)], why)
+				}
+			}
+		}
+		fu.AuthorReasons = reasons
+	}
+	if fu.AuthorLinks != nil {
+		links := make(map[string]string, len(fu.AuthorLinks))
+		for name, link := range fu.AuthorLinks {
+			links[red(name)] = runstore.MergeLinks(links[red(name)], red(link))
+		}
+		fu.AuthorLinks = links
+	}
+	fu.TrustNotes = redactAll(fu.TrustNotes[:min(len(fu.TrustNotes), runstore.MaxTrustNotes)], red)
 	fu.UntrustedAuthors = redactAll(fu.UntrustedAuthors, red)
 	if fu.Omitted != nil {
 		omitted := make(map[string]int, len(fu.Omitted))
@@ -1263,7 +1283,7 @@ func followUpOf(row runview.Row, rec *runstore.Record, red func(string) string) 
 }
 
 // followUpLine is diagnose's one line about a follow-up: the PR and the
-// run it continued, the session, and whose comments steered it.
+// run it continued, the session, and whose comments steered it and why.
 func followUpLine(fu *runstore.FollowUp) string {
 	line := fmt.Sprintf("follow-up of PR #%d after %s", fu.PR, fu.PreviousRun)
 	if fu.PR == 0 {
@@ -1284,7 +1304,18 @@ func followUpLine(fu *runstore.FollowUp) string {
 	if len(fu.Authors) > 0 {
 		names := slices.Sorted(maps.Keys(fu.Authors))
 		for i, name := range names {
-			names[i] = fmt.Sprintf("%s (%d)", name, fu.Authors[name])
+			about := []string{fmt.Sprint(fu.Authors[name])}
+			for _, why := range fu.AuthorReasons[name] {
+				about = append(about, followup.ReasonText(why))
+			}
+			switch link := fu.AuthorLinks[name]; link {
+			case "":
+			case runstore.LinkUnknown:
+				about = append(about, "link unknown")
+			default:
+				about = append(about, strings.ReplaceAll(link, "_", " "))
+			}
+			names[i] = fmt.Sprintf("%s (%s)", name, strings.Join(about, ", "))
 		}
 		line += " from " + strings.Join(names, ", ")
 	}
@@ -1845,6 +1876,9 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 	}
 	if d.FollowUp != nil {
 		fmt.Fprintf(&b, "%s\n", oneLine(followUpLine(d.FollowUp)))
+		for _, note := range d.FollowUp.TrustNotes {
+			fmt.Fprintf(&b, "Trust:    %s\n", oneLine(note))
+		}
 	}
 	if r.LogURL != "" {
 		fmt.Fprintf(&b, "Logs:     %s\n", oneLine(r.LogURL))

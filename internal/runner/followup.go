@@ -391,7 +391,7 @@ func (r *run) prepareFollowUp(ctx context.Context) error {
 	}
 	fu := r.rec.FollowUp
 	fu.Comments, fu.Authors, fu.UntrustedAuthors, fu.Omitted = len(sel.Comments), sel.Authors, sel.UntrustedAuthors, sel.Omitted
-	fu.UntrustedAuthorCount = sel.UntrustedAuthorCount
+	fu.AuthorReasons, fu.UntrustedAuthorCount = sel.AuthorReasons, sel.UntrustedAuthorCount
 
 	r.follow.restored = r.restoreSession(ctx, prev, r.follow.startSHA)
 	if r.follow.restored.Resumed {
@@ -775,7 +775,7 @@ func (r *run) storeEnded(ctx context.Context, records []verify.Record) {
 func (r *run) followUpSection() *FollowUpSection {
 	f, sel := r.follow, r.follow.sel
 	fu := &FollowUpSection{
-		PreviousRun: r.spec.PreviousRun, Authors: sel.Authors, UntrustedAuthors: sel.UntrustedAuthors,
+		PreviousRun: r.spec.PreviousRun, Authors: sel.Authors, AuthorReasons: sel.AuthorReasons, UntrustedAuthors: sel.UntrustedAuthors,
 		UntrustedAuthorCount: sel.UntrustedAuthorCount, UntrustedComments: sel.Omitted[followup.OmitUntrusted],
 		MarkersFromAnyone: sel.MarkersFromAnyone, AuthorUnknown: f.pr.AuthorID == "", NoNewCommits: r.rec.HeadSHA == f.startSHA, Answer: r.answer(),
 		HandBack: r.handBackPart(),

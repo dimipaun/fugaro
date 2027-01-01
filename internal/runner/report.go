@@ -42,6 +42,7 @@ type FollowUpSection struct {
 	// UntrustedAuthorCount (all of them) name those who were dropped,
 	// with UntrustedComments comments between them.
 	Authors              map[string]int
+	AuthorReasons        map[string][]string // why each of Authors counts
 	UntrustedAuthors     []string
 	UntrustedAuthorCount int
 	UntrustedComments    int
@@ -1265,7 +1266,11 @@ func followUpSection(fu *FollowUpSection, reason string) string {
 		total, names := 0, make([]string, 0, len(fu.Authors))
 		for _, name := range slices.Sorted(maps.Keys(fu.Authors)) {
 			total += fu.Authors[name]
-			names = append(names, fmt.Sprintf("%s (%d)", followup.MarkdownName(name), fu.Authors[name]))
+			about := []string{fmt.Sprint(fu.Authors[name])}
+			for _, why := range fu.AuthorReasons[name] {
+				about = append(about, followup.ReasonText(why))
+			}
+			names = append(names, fmt.Sprintf("%s (%s)", followup.MarkdownName(name), strings.Join(about, ", ")))
 		}
 		fmt.Fprintf(&b, "- **Comments used:** %d, by %s\n", total, strings.Join(names, ", "))
 	}
@@ -1277,7 +1282,7 @@ func followUpSection(fu *FollowUpSection, reason string) string {
 		for i, name := range fu.UntrustedAuthors {
 			names[i] = followup.MarkdownName(name)
 		}
-		fmt.Fprintf(&b, "- **Not used:** %s by %s outside the trusted list", Plural(fu.UntrustedComments, "comment"), Plural(n, "untrusted author"))
+		fmt.Fprintf(&b, "- **Not used:** %s by %s", Plural(fu.UntrustedComments, "comment"), Plural(n, "untrusted author"))
 		if len(names) > 0 {
 			fmt.Fprintf(&b, " (%s", strings.Join(names, ", "))
 			if n > len(names) {
@@ -1285,7 +1290,7 @@ func followUpSection(fu *FollowUpSection, reason string) string {
 			}
 			b.WriteString(")")
 		}
-		b.WriteString("\n")
+		b.WriteString("\n- Once someone counts, ask them to comment again: earlier conversation comments are not read later.\n")
 	}
 	if fu.MarkersFromAnyone {
 		b.WriteString("- **Note:** the provider could not tell Fugaro's own comments apart, so Fugaro's markers were honoured from every author\n")

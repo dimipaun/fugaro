@@ -33,8 +33,8 @@ const (
 	omitOverLimit  = "over_limit"
 )
 
-// OmitUntrusted is Selection.Omitted's key for comments by authors
-// outside the trusted list.
+// OmitUntrusted is Selection.Omitted's key for comments by authors Trust
+// does not allow.
 const OmitUntrusted = "untrusted_author"
 
 // Selection is what the agent gets. Omitted counts the drops by reason:
@@ -42,10 +42,11 @@ const OmitUntrusted = "untrusted_author"
 // "before_since", "empty", "over_limit".
 type Selection struct {
 	Since                time.Time
-	Comments             []gitprov.Comment // bodies redacted and clipped; rendered oldest first
-	Authors              map[string]int    // display name → comments kept
-	UntrustedAuthors     []string          // sorted, unique, at most 20
-	UntrustedAuthorCount int               // how many distinct untrusted authors were dropped, beyond the 20 named too
+	Comments             []gitprov.Comment   // bodies redacted and clipped; rendered oldest first
+	Authors              map[string]int      // display name → comments kept
+	AuthorReasons        map[string][]string // display name → why they count; accounts sharing a name keep each reason
+	UntrustedAuthors     []string            // sorted, unique, at most 20
+	UntrustedAuthorCount int                 // how many distinct untrusted authors were dropped, beyond the 20 named too
 	Omitted              map[string]int
 	// MarkersFromAnyone is set when no comment was SelfKnown: nothing says
 	// which comments are the run's own, so markers are honoured from every
@@ -76,31 +77,17 @@ func Select(all []gitprov.Comment, since time.Time, t Trust, l Limits, redact fu
 	sel := Selection{
 		Since:             since,
 		Authors:           map[string]int{},
+		AuthorReasons:     map[string][]string{},
 		Omitted:           map[string]int{},
 		MarkersFromAnyone: !anySelfKnown(all),
 	}
 	untrusted := map[string]bool{}
 	var threads, others []gitprov.Comment
 	for _, c := range all {
-		reason := ""
-		switch {
-		case c.Deleted:
-			reason = omitDeleted
-		case c.Kind == gitprov.CommentInline && c.Resolved:
-			reason = omitResolved
-		case isFugaros(c, sel.MarkersFromAnyone):
-			reason = omitFugaro
-		case t.isSelf(c):
-			reason = omitSelf
-		case c.Kind != gitprov.CommentInline && c.CreatedAt.Before(since):
-			reason = omitBeforeTime
-		case strings.TrimSpace(cleanText(c.Body)) == "":
-			reason = omitEmpty
-		case !t.Allows(c):
-			reason = omitUntrusted
-			untrusted[displayName(c)] = true
-		}
-		if reason != "" {
+		if reason := omitReason(c, since, t, sel.MarkersFromAnyone); reason != "" {
+			if reason == omitUntrusted {
+				untrusted[displayName(c)] = true
+			}
 			sel.Omitted[reason]++
 			continue
 		}
@@ -137,6 +124,9 @@ func Select(all []gitprov.Comment, since time.Time, t Trust, l Limits, redact fu
 	sel.Comments = kept
 	for _, c := range kept {
 		sel.Authors[c.Author]++
+		if why := t.Reason(c); !slices.Contains(sel.AuthorReasons[c.Author], why) {
+			sel.AuthorReasons[c.Author] = append(sel.AuthorReasons[c.Author], why)
+		}
 	}
 	if len(untrusted) > 0 {
 		names := make([]string, 0, len(untrusted))
@@ -148,6 +138,45 @@ func Select(all []gitprov.Comment, since time.Time, t Trust, l Limits, redact fu
 		sel.UntrustedAuthors = names[:min(len(names), maxUntrustedNames)]
 	}
 	return sel
+}
+
+// Undecided is the comments of all that Select would leave out for trust
+// alone, as the host gave them: unredacted. It is none when the pull
+// request's author is unknown, since nobody can then count.
+func Undecided(all []gitprov.Comment, since time.Time, t Trust) []gitprov.Comment {
+	if t.PRAuthorID == "" {
+		return nil
+	}
+	anyone := !anySelfKnown(all)
+	var out []gitprov.Comment
+	for _, c := range all {
+		if omitReason(c, since, t, anyone) == omitUntrusted {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// omitReason is why c is left out, "" when it is not. Trust comes last, so
+// omitUntrusted means nothing else was against the comment.
+func omitReason(c gitprov.Comment, since time.Time, t Trust, markersFromAnyone bool) string {
+	switch {
+	case c.Deleted:
+		return omitDeleted
+	case c.Kind == gitprov.CommentInline && c.Resolved:
+		return omitResolved
+	case isFugaros(c, markersFromAnyone):
+		return omitFugaro
+	case t.isSelf(c):
+		return omitSelf
+	case c.Kind != gitprov.CommentInline && c.CreatedAt.Before(since):
+		return omitBeforeTime
+	case strings.TrimSpace(cleanText(c.Body)) == "":
+		return omitEmpty
+	case !t.Allows(c):
+		return omitUntrusted
+	}
+	return ""
 }
 
 // newest keeps the last n of cs (sorted oldest first), counting the rest

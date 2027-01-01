@@ -477,3 +477,40 @@ func TestSelectNilRedactPanics(t *testing.T) {
 	}()
 	Select(nil, t0, trust(), DefaultLimits, nil)
 }
+
+func TestUndecided(t *testing.T) {
+	later := t0.Add(time.Minute)
+	stranger := func(c gitprov.Comment) gitprov.Comment {
+		c.AuthorID = unlistedID
+		return c
+	}
+	resolved := stranger(inline("resolved", later, "done"))
+	resolved.Resolved = true
+	deleted := stranger(general("deleted", later, "gone"))
+	deleted.Deleted = true
+	outsider := stranger(general("outsider", later, "me too"))
+	outsider.Collaborator = false
+	all := []gitprov.Comment{
+		resolved, deleted, outsider,
+		self("fugaro", later, gitprov.ReportMarker(runA)),
+		self("self", later, "an unmarked note"),
+		stranger(general("before", t0.Add(-time.Minute), "early")),
+		stranger(general("empty", later, " \n")),
+		general("listed", later, "counts already"),
+		stranger(general("asked", later, "please")),
+		stranger(inline("old thread", t0.Add(-time.Hour), "still open")),
+	}
+	if got, want := ids(Undecided(all, t0, trust())), []string{"outsider", "asked", "old thread"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Undecided = %v, want %v", got, want)
+	}
+	tr := trust()
+	tr.Host = map[string]string{unlistedID: "write_access"}
+	if got := Undecided(all, t0, tr); len(got) != 0 {
+		t.Fatalf("Undecided = %v once the host vouched, want none", ids(got))
+	}
+	tr = trust()
+	tr.PRAuthorID = ""
+	if got := Undecided(all, t0, tr); len(got) != 0 {
+		t.Fatalf("Undecided = %v with an unknown PR author, want none", ids(got))
+	}
+}

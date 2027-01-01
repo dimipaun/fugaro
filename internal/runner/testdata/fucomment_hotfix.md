@@ -26,7 +26,7 @@
 
 - **Previous run:** `abcd`
 - **Session:** fresh (the previous run saved no session)
-- **Comments used:** 1, by `alice` (1)
+- **Comments used:** 1, by `alice` (1, listed)
 
 **Hand-back** (`followup.md`)
 

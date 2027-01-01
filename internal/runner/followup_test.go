@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -500,7 +501,7 @@ func TestFollowUpReportNamesAuthors(t *testing.T) {
 	mustReady(t, rec, err)
 	posted := h.posted(t)
 	report := posted[len(posted)-1]
-	for _, want := range []string{"`alice` (2)", "`bob` (1)", followup.MarkdownName(evil), "1 untrusted author"} {
+	for _, want := range []string{"`alice` (2, listed)", "`bob` (1, listed)", followup.MarkdownName(evil), "1 untrusted author"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("report lacks %q:\n%s", want, report)
 		}
@@ -508,7 +509,8 @@ func TestFollowUpReportNamesAuthors(t *testing.T) {
 	if strings.Contains(report, "@team") || strings.Contains(report, "Ignore me.") {
 		t.Fatalf("report carries a live mention or an untrusted body:\n%s", report)
 	}
-	if fu := rec.FollowUp; fu.Authors["alice"] != 2 || fu.Authors["bob"] != 1 || fu.Comments != 3 || len(fu.UntrustedAuthors) != 1 || fu.UntrustedAuthorCount != 1 {
+	if fu := rec.FollowUp; fu.Authors["alice"] != 2 || fu.Authors["bob"] != 1 || fu.Comments != 3 || len(fu.UntrustedAuthors) != 1 || fu.UntrustedAuthorCount != 1 ||
+		!reflect.DeepEqual(fu.AuthorReasons, map[string][]string{"alice": {"listed"}, "bob": {"listed"}}) {
 		t.Fatalf("follow_up = %+v", fu)
 	}
 }
@@ -1453,7 +1455,7 @@ func TestFollowUpUnknownPRAuthor(t *testing.T) {
 	mustReady(t, rec, err)
 	posted := h.posted(t)
 	report := posted[len(posted)-1]
-	if !strings.Contains(report, "did not name the pull request's author, so no comment could be trusted") || strings.Contains(report, "outside the trusted list") {
+	if !strings.Contains(report, "did not name the pull request's author, so no comment could be trusted") || strings.Contains(report, "untrusted author") {
 		t.Fatalf("report:\n%s", report)
 	}
 	if !strings.Contains(logs.String(), "did not name the pull request's author") {
@@ -1711,5 +1713,54 @@ func TestFollowupNodeReadFailureStopsTheRun(t *testing.T) {
 	}
 	if got := h.remoteTip(t); got != tip {
 		t.Fatalf("the branch moved from %s to %s", tip, got)
+	}
+}
+
+// TestFollowUpReportNamesReasons: every author whose comments were used is
+// named with why, and a left-out author's comments come with what to do.
+func TestFollowUpReportNamesReasons(t *testing.T) {
+	render := func(fu runner.FollowUpSection) string {
+		fu.PreviousRun = runID
+		return runner.FollowUpReport(&runstore.Record{RunID: followID, Outcome: runstore.OutcomeReady}, "runs/a/b/", nil, &fu)
+	}
+	const again = "Once someone counts, ask them to comment again: earlier conversation comments are not read later."
+	got := render(runner.FollowUpSection{
+		Authors:          map[string]int{"Ana": 3, "Mia": 3, "Lee": 1, "Raj": 2},
+		AuthorReasons:    map[string][]string{"Ana": {"write_access"}, "Mia": {"fugaro_role"}, "Lee": {"listed", "default_reviewer"}},
+		UntrustedAuthors: []string{"eve"}, UntrustedAuthorCount: 1, UntrustedComments: 2,
+	})
+	for _, want := range []string{
+		"- **Comments used:** 9, by `Ana` (3, write access), `Lee` (1, listed, default reviewer), `Mia` (3, Fugaro role), `Raj` (2)\n",
+		"- **Not used:** 2 comments by 1 untrusted author (`eve`)\n- " + again + "\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report lacks %q:\n%s", want, got)
+		}
+	}
+	if got := render(runner.FollowUpSection{Authors: map[string]int{"Ana": 1}}); strings.Contains(got, again) {
+		t.Errorf("nothing was left out, yet the report says to comment again:\n%s", got)
+	}
+	if got := render(runner.FollowUpSection{AuthorUnknown: true, UntrustedComments: 1, UntrustedAuthorCount: 1}); strings.Contains(got, again) {
+		t.Errorf("nobody can count without a known author, yet the report says to comment again:\n%s", got)
+	}
+}
+
+// TestTheReportNamesNoLink: the record's link states never reach the pull
+// request.
+func TestTheReportNamesNoLink(t *testing.T) {
+	render := func(links map[string]string) string {
+		rec := &runstore.Record{RunID: followID, Outcome: runstore.OutcomeReady, FollowUp: &runstore.FollowUp{
+			PR: 7, PreviousRun: runID, Comments: 1, Authors: map[string]int{"Ana": 1},
+			AuthorReasons: map[string][]string{"Ana": {"listed"}}, AuthorLinks: links,
+		}}
+		return runner.FollowUpReport(rec, "runs/a/b/", nil, &runner.FollowUpSection{
+			PreviousRun: runID, Authors: rec.FollowUp.Authors, AuthorReasons: rec.FollowUp.AuthorReasons,
+		})
+	}
+	without := render(nil)
+	for _, link := range []string{runstore.LinkLinked, runstore.LinkNotLinked, runstore.LinkUnknown} {
+		if got := render(map[string]string{"Ana": link}); got != without {
+			t.Errorf("link state %q changed the report:\n%s", link, got)
+		}
 	}
 }

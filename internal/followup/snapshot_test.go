@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/gitprov"
 )
 
 func TestSnapshotRoundTrip(t *testing.T) {
@@ -42,5 +44,26 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	}
 	if strings.Contains(string(e), "null") {
 		t.Fatalf("empty snapshot has a null: %s", e)
+	}
+}
+
+// TestSnapshotReasons: two accounts with one display name keep both reasons,
+// each once, and an author whose comments were left out has none.
+func TestSnapshotReasons(t *testing.T) {
+	tr := trust()
+	tr.Roles = map[string]bool{"3003": true}
+	other := general("3", t0.Add(3*time.Minute), "a namesake")
+	other.AuthorID = "3003"
+	stranger := general("4", t0.Add(4*time.Minute), "me too")
+	stranger.Author, stranger.AuthorID = "Mallory", unlistedID
+	sel := Select([]gitprov.Comment{
+		general("1", t0.Add(time.Minute), "one"), general("2", t0.Add(2*time.Minute), "two"), other, stranger,
+	}, t0, tr, DefaultLimits, keep)
+	b, err := json.Marshal(NewSnapshot(7, sel, t0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"author_reasons":{"Alice":["listed","fugaro_role"]}`; !strings.Contains(string(b), want) {
+		t.Fatalf("comments.json lacks %s: %s", want, b)
 	}
 }
