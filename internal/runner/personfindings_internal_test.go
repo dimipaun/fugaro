@@ -210,6 +210,10 @@ func TestUnfiledReasons(t *testing.T) {
 	}{
 		{"nothing happened", nothing, nil, personUnfiledReason},
 		{"a rebase", rebase, nil, personUnfiledReason},
+		{"a commit with no author email", func(t *testing.T, g *roRig) {
+			g.commit(t, map[string]string{"late.txt": "late\n"})
+			git(t, g, "commit", "--quiet", "--amend", "--no-edit", "--author", "Ann <>")
+		}, nil, personUnfiledReason},
 		{"a rebase, then the run's edit", func(t *testing.T, g *roRig) {
 			rebase(t, g)
 			ours(t, g, map[string]string{"own.txt": own + "run\n"})

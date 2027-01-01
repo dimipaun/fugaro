@@ -212,7 +212,8 @@ func (r *run) changedSinceStart(ctx context.Context) (mine, late map[string]bool
 	if err != nil {
 		return nil, nil, err
 	}
-	args := []string{"log", "--no-show-signature", "--format=%x00%H %P%n%ce%n%ae%n%(trailers:key=" + gitops.TrailerRun + ",valueonly)"}
+	// The brackets keep an empty email's line when the output is trimmed.
+	args := []string{"log", "--no-show-signature", "--format=%x00%H %P%n<%ce>%n<%ae>%n%(trailers:key=" + gitops.TrailerRun + ",valueonly)"}
 	var carried map[string][]string
 	if on {
 		args = append(args, "--ancestry-path") // a merged base's commits do not descend from the start
@@ -230,7 +231,7 @@ func (r *run) changedSinceStart(ctx context.Context) (mine, late map[string]bool
 	}
 	for _, c := range strings.Split(out, "\x00")[1:] {
 		lines := strings.Split(c, "\n") // the commit and its parents, its two people, then its run
-		names, committer, by, run := strings.Fields(lines[0]), lines[1], lines[2], strings.Join(lines[3:], "")
+		names, committer, by, run := strings.Fields(lines[0]), strings.Trim(lines[1], "<>"), strings.Trim(lines[2], "<>"), strings.Join(lines[3:], "")
 		set := late
 		switch {
 		case run == r.rec.RunID && !on && by != author && by != identity["GIT_AUTHOR_EMAIL"]:
