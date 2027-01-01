@@ -59,18 +59,21 @@ func Moves(s Situation) (offers []runstore.MoveOffer, judge bool) {
 	switch {
 	case s.Class != "" && (!known || s.Class == failure.Unclassified):
 		return person()
-	// A budget, credential or policy stop: only a person lifts it.
+	// A budget, credential or policy stop, a person's cancel, or what only a change
+	// to the repository mends: only a person lifts it.
 	case props.Kind == failure.KindBudget,
 		slices.Contains([]failure.Class{failure.HaltedCredential, failure.NoCredential, failure.NoClaudeToken,
-			failure.HaltedKillSwitch, failure.ProviderAuthRefused}, s.Class):
+			failure.HaltedKillSwitch, failure.ProviderAuthRefused,
+			failure.Cancelled, failure.Environment, failure.ConfigInvalid}, s.Class):
 		return person()
 	case s.Conflict:
 		if hasPR && canRun {
 			return only(runstore.MoveRebase)
 		}
 		return person()
-	// A stage timeout is the work's failure, so it is not in this list.
-	case slices.Contains([]failure.Class{failure.TransportFailed, failure.StageNoResult, failure.Crash,
+	// A stage timeout is the work's failure, so it is not in this list. An
+	// unexplained stage error may be a spent allowance, which no engine mends (R4).
+	case slices.Contains([]failure.Class{failure.StageErrorUnexplained, failure.TransportFailed, failure.StageNoResult, failure.Crash,
 		failure.PreflightFailed, failure.GitProviderError, failure.InfraError}, s.Class):
 		if canRun && s.InfraRetries != nil && *s.InfraRetries < maxInfraRetries {
 			return only(runstore.MoveRetry, runstore.EngineSame)
@@ -108,7 +111,8 @@ func Moves(s Situation) (offers []runstore.MoveOffer, judge bool) {
 				offers = append(offers, runstore.MoveOffer{Move: m.move, Engines: engines})
 			}
 		}
-		if s.SplitFrom == "" && s.WasSplit != nil && !*s.WasSplit && len(s.Footprint) > 0 {
+		// Each piece needs a run of its own.
+		if *s.RunsLeft >= runstore.MinMovePieces && s.SplitFrom == "" && s.WasSplit != nil && !*s.WasSplit && len(s.Footprint) > 0 {
 			offers = append(offers, runstore.MoveOffer{Move: runstore.MoveSplit})
 		}
 	}
