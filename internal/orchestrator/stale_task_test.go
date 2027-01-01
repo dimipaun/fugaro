@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // staleLauncher finds every stored task stale but one stored a moment ago, as a
@@ -32,20 +34,22 @@ func staleSweep(t *testing.T) (*sweepHarness, *preparing) {
 	h := newSweep(t, newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now, bumpRun, "20261107-120000-bbbb"), now)
 	p := &preparing{}
 	h.tick.Launcher = staleLauncher{p}
+	h.tick.Replace = func(_ context.Context, _, runID string) error {
+		p.steps = append(p.steps, "replace "+runID)
+		return nil
+	}
 	return h, p
 }
 
 func TestStaleTaskIsReplacedInItsAttempt(t *testing.T) {
 	h, p := staleSweep(t)
-	var fenced []string
-	h.tick.Fence = func(_ context.Context, _, runID string) error { fenced = append(fenced, runID); return nil }
 	p.started = errors.New("the platform is down")
 	if err := h.cycle(0); err == nil {
 		t.Fatal("a failed start was not reported")
 	}
-	want := []string{"stale " + sweepRun, "prepare " + bumpRun, "start " + bumpRun}
-	if !slices.Equal(p.steps, want) || !slices.Equal(fenced, []string{sweepRun}) {
-		t.Fatalf("steps %q, fenced %q", p.steps, fenced)
+	replace := "replace " + sweepRun
+	if want := []string{"stale " + sweepRun, replace, "prepare " + bumpRun, replace, replace, "start " + bumpRun}; !slices.Equal(p.steps, want) {
+		t.Fatalf("steps %q", p.steps)
 	}
 	s := h.state()
 	w, it := s.WorkItems[0], s.Intents[0]
@@ -60,23 +64,26 @@ func TestStaleTaskIsReplacedInItsAttempt(t *testing.T) {
 	if err := h.cycle(time.Minute); err != nil || len(p.steps) != 0 {
 		t.Fatalf("inside the claim window: %v, %q", err, p.steps)
 	}
-	if err := h.cycle(orchestrator.ClaimTTL); err != nil || len(p.steps) != 3 || p.steps[2] != "start 20261107-120000-bbbb" {
+	if err := h.cycle(orchestrator.ClaimTTL); err != nil || len(p.steps) != 6 || p.steps[5] != "start 20261107-120000-bbbb" {
 		t.Fatalf("%v, steps %q", err, p.steps)
 	}
 }
 
 func TestStaleTaskIsKeptWhereARunMayHaveStarted(t *testing.T) {
-	for name, set := range map[string]func(*sweepHarness){
-		"a run recorded meanwhile":    func(h *sweepHarness) { h.tick.Runs = &lateRun{after: 1} },
-		"an execution with no record": func(h *sweepHarness) { h.tick.Executions = executions{going: true} },
-		"executions unreadable":       func(h *sweepHarness) { h.tick.Executions = executions{err: errors.New("no list")} },
-		"the fence says it may start": func(h *sweepHarness) {
-			h.tick.Fence = func(context.Context, string, string) error { return errors.New("starting") }
-		},
+	for name, tc := range map[string]struct {
+		set func(*sweepHarness)
+		why string
+	}{
+		"a run recorded meanwhile":    {func(h *sweepHarness) { h.tick.Runs = &lateRun{after: 1} }, "its run started meanwhile"},
+		"an execution with no record": {func(h *sweepHarness) { h.tick.Executions = executions{going: true} }, "no launch record"},
+		"executions unreadable":       {func(h *sweepHarness) { h.tick.Executions = executions{err: errors.New("no list")} }, "no list"},
+		"the fence says it may start": {func(h *sweepHarness) {
+			h.tick.Replace = func(context.Context, string, string) error { return errors.New("run x is starting") }
+		}, "run x is starting"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, p := staleSweep(t)
-			set(h)
+			tc.set(h)
 			before := h.state()
 			if err := h.cycle(0); err != nil {
 				t.Fatal(err)
@@ -85,10 +92,42 @@ func TestStaleTaskIsKeptWhereARunMayHaveStarted(t *testing.T) {
 			if s.Intents[0].RunID != sweepRun || s.Intents[0].Outcome != "" || !s.Intents[0].At.Equal(before.Intents[0].At) || s.WorkItems[0].RunID != sweepRun || s.WorkItems[0].Phase != orchestrator.PhaseRunning {
 				t.Errorf("intent %+v", s.Intents[0])
 			}
-			if slices.ContainsFunc(p.steps, func(s string) bool { return s == "start "+sweepRun || s == "start "+bumpRun }) {
-				t.Errorf("started: %q", p.steps)
+			if slices.ContainsFunc(p.steps, func(s string) bool { return strings.HasPrefix(s, "start ") || strings.HasPrefix(s, "prepare ") }) {
+				t.Errorf("stored or started: %q", p.steps)
+			}
+			if why := h.waiting("wi-1").Reason; !strings.Contains(why, tc.why) {
+				t.Errorf("the item waits for %q, want %q", why, tc.why)
 			}
 		})
+	}
+}
+
+// A person's cancel wins whenever it lands: the n-th time the fence is asked.
+func TestStaleTaskIsNotReplacedOverACancel(t *testing.T) {
+	for n := 1; n <= 3; n++ {
+		h, p := staleSweep(t)
+		asked, fenced := 0, ""
+		h.tick.Replace = func(context.Context, string, string) error {
+			if asked++; asked >= n {
+				return runstore.ErrCancelled
+			}
+			return nil
+		}
+		h.tick.Fence = func(_ context.Context, _, runID string) error { fenced = runID; return nil }
+		if err := h.cycle(0); !errors.Is(err, runstore.ErrCancelled) {
+			t.Errorf("ask %d: %v", n, err)
+		}
+		if slices.ContainsFunc(p.steps, func(s string) bool { return strings.HasPrefix(s, "start ") }) {
+			t.Errorf("ask %d: %q", n, p.steps)
+		}
+		run, cancelled := sweepRun, ""
+		if n == 3 {
+			// Committed already: the cancel is the new run's.
+			run, cancelled = bumpRun, bumpRun
+		}
+		if it := h.state().Intents[0]; it.RunID != run || fenced != cancelled {
+			t.Errorf("ask %d: intent %+v, fenced %q", n, it, fenced)
+		}
 	}
 }
 

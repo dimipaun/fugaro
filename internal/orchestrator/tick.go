@@ -118,6 +118,10 @@ type Tick struct {
 	// attempt is closed: the hosted tick may be launching it. An error is a run
 	// that may start all the same. Nil is a daemon with no runs bucket.
 	Fence func(ctx context.Context, repo, runID string) error
+	// Replace is Fence for a run another is about to take the place of. It may be
+	// asked again, and answers runstore.ErrCancelled once anyone cancelled the
+	// run. Without it no task is replaced.
+	Replace func(ctx context.Context, repo, runID string) error
 	// Notifier is where a finished run and a question for a person go, or nil
 	// for a daemon that tells nobody.
 	Notifier Notifier
