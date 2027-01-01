@@ -63,7 +63,7 @@ func unitStepNoPerson(door unitDoor) string {
 	if door == unitDoorUpdate {
 		by = "run " + selfCommand() + " update at your own terminal to install it"
 	}
-	return "the login unit is written by a run you are watching at your own terminal: this one has nobody at it, so nothing is written (" + by + ")"
+	return "the login unit was not written: this run has nobody at it (" + by + ")"
 }
 
 func (s *orchestratorUnitStage) Check(ctx context.Context) (initflow.Status, error) {
