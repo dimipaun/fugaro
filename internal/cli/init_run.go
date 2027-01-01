@@ -475,7 +475,10 @@ type initRun struct {
 	// parsed document with its generation and bytes, this machine's file as it
 	// was before the overlay, a failed read the door refuses, and whether the
 	// bucket holds no document yet.
-	pin          *configPin
+	pin *configPin
+	// pubBatch is the published project config's word on Batch, as an update
+	// pinned it; nil is a run that pinned none or a project with none published.
+	pubBatch     *publishedBatch
 	agentPub     *localcfg.Config
 	agentFile    *localcfg.Config
 	agentData    []byte

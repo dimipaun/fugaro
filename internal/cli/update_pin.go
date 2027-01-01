@@ -38,6 +38,35 @@ type configPin struct {
 
 type configPinKey struct{}
 
+// publishedBatch is the batch block of the project document an update pinned,
+// or why there is none to read.
+type publishedBatch struct {
+	block *localcfg.Batch
+	why   string
+}
+
+// batchOptIn is the block whose opt-in this run acts on: the published one the
+// update pinned, so that a machine with a stale file moves neither the service's
+// switch nor the compute root's grants, and this machine's own where none is
+// published. why is a published document that could not be read.
+func (e *initEngine) batchOptIn() (b *localcfg.Batch, why string) {
+	if p := e.r.pubBatch; p != nil {
+		return p.block, p.why
+	}
+	return e.lc.Batch, ""
+}
+
+func readPublishedBatch(d *cfgDoc, pin *configPin, a SharedAnchor) *publishedBatch {
+	if pin.projectGen == 0 {
+		return &publishedBatch{why: "the published project config" + publishedProjectWhy(checkProjectDocument(d.theirs, a))}
+	}
+	pub, err := parseProjectDoc(pin.project, a)
+	if err != nil {
+		return &publishedBatch{why: "the published project config" + publishedProjectWhy(err)}
+	}
+	return &publishedBatch{block: pub.Batch}
+}
+
 func withConfigPin(ctx context.Context, p *configPin) context.Context {
 	if p == nil {
 		return ctx
@@ -85,6 +114,7 @@ func (r *initRun) pinConfig(ctx context.Context) error {
 	}
 	s, err := cfgSessionFor(ctx, lc)
 	if err != nil {
+		r.pubBatch = &publishedBatch{why: oneLineCLI(err.Error())}
 		r.warn("config generations not pinned: " + cappedLine(oneLineCLI(err.Error())))
 		return nil
 	}
@@ -103,6 +133,9 @@ func (r *initRun) pinConfig(ctx context.Context) error {
 		if d.name == docProject && r.agentPub != nil {
 			d.theirs, d.exists, d.gen = r.agentData, true, r.agentGen
 		} else if err := s.read(ctx, d); err != nil {
+			if d.name == docProject {
+				r.pubBatch = &publishedBatch{why: oneLineCLI(err.Error())}
+			}
 			r.warn("config generations not pinned: " + cappedLine(oneLineCLI(err.Error())))
 			continue
 		}
@@ -111,6 +144,9 @@ func (r *initRun) pinConfig(ctx context.Context) error {
 		}
 		if err := r.pinDoc(ctx, s, d, pin); err != nil {
 			return err
+		}
+		if d.name == docProject {
+			r.pubBatch = readPublishedBatch(d, pin, s.anchor)
 		}
 		pins[d.name] = pinGen(pin, d.name)
 	}
