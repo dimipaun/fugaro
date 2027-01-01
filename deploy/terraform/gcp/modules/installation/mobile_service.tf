@@ -102,6 +102,7 @@ locals {
     url              = var.credentials_service.url
     job_accounts     = var.credentials_service.job_accounts
     implicit_admins  = var.credentials_service.implicit_admins
+    attempt          = null
   }, null)
 }
 
@@ -174,10 +175,12 @@ resource "google_cloud_run_v2_service" "mobile" {
   depends_on = [google_project_iam_member.mobile_database]
 
   template {
-    labels = {
+    # A revision that never started is in the state as if it had, so only a
+    # template that differs makes Cloud Run try again; the old one serves meanwhile.
+    labels = merge({
       fugaro      = "managed"
       fugaro_role = "mobile"
-    }
+    }, local.mobile_config.attempt == null ? {} : { fugaro_attempt = tostring(local.mobile_config.attempt) })
     service_account = google_service_account.mobile[0].email
     timeout         = "300s"
 

@@ -143,6 +143,19 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 	if ahead {
 		fmt.Fprintln(r.w, "the mobile service runs a later release than this fugaro, so it stays there")
 	}
+	planned, err := infra.MobileServiceConfigOf(after)
+	if err != nil {
+		leftOff(err.Error())
+		return
+	}
+	// The state already holds this image, so a plan could be empty. What cannot be
+	// read moves nothing, and is said below.
+	if earlier, _ := e.mobileServes(ctx, after); earlier && infra.MobileConfigImage(config) == infra.MobileConfigImage(planned) {
+		if after, err = infra.NextMobileAttempt(after); err != nil {
+			leftOff(err.Error())
+			return
+		}
+	}
 	if !bytes.Equal(before, after) {
 		if outs, err = e.applyMobileService(ctx, before, after); err != nil {
 			var wrong *mailboxKeyWrong
@@ -183,7 +196,7 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 	if !recorded {
 		return
 	}
-	if err := e.mobileServes(ctx, after); err != nil {
+	if _, err := e.mobileServes(ctx, after); err != nil {
 		r.warn(oneLineCLI("fugaro login may not work yet: " + err.Error()))
 		return
 	}
@@ -194,25 +207,26 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 
 // mobileServes is an error unless the service's traffic is on the image vars names.
 // Terraform cannot say so: its state holds the new image of a revision that never
-// started, and its next plan is empty while the old one still serves.
-func (e *initEngine) mobileServes(ctx context.Context, vars []byte) error {
+// started, and its next plan is empty while the old one still serves. earlier is that
+// one image, read for certain.
+func (e *initEngine) mobileServes(ctx context.Context, vars []byte) (earlier bool, err error) {
 	config, err := infra.MobileServiceConfigOf(vars)
 	if err != nil {
-		return err
+		return false, err
 	}
 	image, deployed, why := e.liveImage(ctx, tf.MobileServiceName)
 	switch {
 	case why != "":
-		return errors.New(why)
+		return false, errors.New(why)
 	case !deployed:
-		return errors.New("Cloud Run has no service " + tf.MobileServiceName)
+		return false, errors.New("Cloud Run has no service " + tf.MobileServiceName)
 	}
 	// Cloud Run names a revision's image by its digest alone.
 	_, serving, _ := strings.Cut(image, "@")
 	if _, want, _ := strings.Cut(infra.MobileConfigImage(config), "@"); want == "" || serving != want {
-		return errors.New("the public service still runs its earlier image, the new one did not start")
+		return want != "" && serving != "", errors.New("the public service still runs its earlier image, the new one did not start")
 	}
-	return nil
+	return false, nil
 }
 
 // applyMobileService applies the installation root with after for its tfvars,

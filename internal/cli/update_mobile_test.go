@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -570,6 +571,105 @@ func TestUpdateGrantsWhileNobodyCanSignIn(t *testing.T) {
 				if node := deploymentNode(r); node["config"] != nil || node["services"] != nil {
 					t.Errorf("update %d says a computer can sign in: %v", i+1, node)
 				}
+			}
+		})
+	}
+}
+
+// A revision that never started is tried once more by each update, until it serves; from
+// then on an update plans nothing of it.
+func TestUpdateTriesARevisionThatNeverStartedAgain(t *testing.T) {
+	r := mobileRig(t)
+	signInDocument(t, r, nil)
+	holdSigner(t, r)
+	servePublicly(r)
+	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+	r.run.SetServiceImages(tf.MobileServiceName, oldCredentialsRef(convergePrev))
+	attempt := func() any {
+		config, _ := r.tfvars(t)["mobile_service_config"].(map[string]any)
+		return config["attempt"]
+	}
+	for _, want := range []float64{1, 2} {
+		applies := r.captureApplies(t)
+		out := mobileUpdate(t)
+		tries := map[any]bool{}
+		for _, doc := range capturedApplies(t, applies, "installation") {
+			config, _ := doc["mobile_service_config"].(map[string]any)
+			tries[config["attempt"]] = true
+		}
+		if attempt() != want || !tries[want] || tries[want+1] || !strings.Contains(out, "the new one did not start") {
+			t.Fatalf("attempt %v, applied %v, want %v:\n%s", attempt(), tries, want, out)
+		}
+		if node := deploymentNode(r); node["config"] != nil || node["services"] != nil {
+			t.Errorf("a computer is said to sign in: %v", node)
+		}
+		mobileRunningAsWritten(t, r, fmt.Sprint(want))
+	}
+
+	// The try itself fails: the tfvars go back, the state keeps it, and the next update
+	// counts on from the state.
+	lift := refuseMobileApply(t, r)
+	path := filepath.Join(r.dir, "bin", "terraform")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = bytes.Replace(b, []byte("! grep -q mobile_service_held"), []byte(`grep -q '"attempt": *3'`), 1)
+	if err := os.WriteFile(path, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out := mobileUpdate(t); attempt() != float64(2) || !strings.Contains(out, "mobile service not deployed: the organisation policy") {
+		t.Fatalf("attempt %v after a failed try:\n%s", attempt(), out)
+	}
+	lift()
+	mobileRunningAsWritten(t, r, "3")
+	if out := mobileUpdate(t); attempt() != float64(4) {
+		t.Fatalf("attempt %v, want 4:\n%s", attempt(), out)
+	}
+	mobileRunningAsWritten(t, r, "4")
+
+	r.run.SetServiceImages(tf.MobileServiceName, r.credentialsRef())
+	for range 2 {
+		out := mobileUpdate(t)
+		if attempt() != float64(4) || strings.Contains(out, "deployed the mobile service") {
+			t.Errorf("a service that serves was moved to attempt %v:\n%s", attempt(), out)
+		}
+		if node := deploymentNode(r); node["config"] == nil || node["services"] == nil {
+			t.Errorf("a computer cannot sign in: %v\n%s", node, out)
+		}
+	}
+}
+
+// What Cloud Run does not say for certain moves no revision.
+func TestUpdateTriesNothingAgainOnADoubt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  func(*imagesRig)
+		says string
+	}{
+		"split traffic": {func(r *imagesRig) {
+			r.run.SetServiceImages(tf.MobileServiceName, oldCredentialsRef(convergePrev), r.credentialsRef())
+		}, "its traffic is split between images"},
+		"a failed read": {func(r *imagesRig) {
+			r.run.FailServiceOf = map[string]int{tf.MobileServiceName: http.StatusForbidden}
+		}, "fugaro login may not work yet: the read of the service"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mobileRig(t)
+			signInDocument(t, r, nil)
+			holdSigner(t, r)
+			servePublicly(r)
+			mobileUpdate(t)
+			mobileRunningAsWritten(t, r, "")
+			r.db.Set(mobileDeploymentPath+"/config", nil)
+			r.db.Set(mobileDeploymentPath+"/services", nil)
+			tc.set(r)
+			out := mobileUpdate(t)
+			config, _ := r.tfvars(t)["mobile_service_config"].(map[string]any)
+			if config["attempt"] != nil || strings.Contains(out, "deployed the mobile service") || !strings.Contains(out, tc.says) {
+				t.Errorf("attempt %v, want none and %q:\n%s", config["attempt"], tc.says, out)
+			}
+			if node := deploymentNode(r); node["config"] != nil || node["services"] != nil {
+				t.Errorf("a computer is said to sign in: %v", node)
 			}
 		})
 	}

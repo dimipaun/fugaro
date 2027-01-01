@@ -798,6 +798,7 @@ variable "mobile_service_config" {
       workflow = string
     }))
     implicit_admins = optional(list(string), [])
+    attempt         = optional(number)
   })
   default = null
 }

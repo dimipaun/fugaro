@@ -174,5 +174,15 @@ output "person_viewer_account" {
 
 output "mobile_service_config" {
   description = "What the public mobile service was last given (var.mobile_service_config), or null: the record another machine's update reads, since only one machine wrote it."
-  value       = var.mobile_service_config
+
+  # Without attempt, which the service's own label records: a member more would be a
+  # change of this output on every installation that has none.
+  value = var.mobile_service_config == null ? null : {
+    image            = var.mobile_service_config.image
+    firebase_project = var.mobile_service_config.firebase_project
+    rtdb_url         = var.mobile_service_config.rtdb_url
+    url              = var.mobile_service_config.url
+    job_accounts     = var.mobile_service_config.job_accounts
+    implicit_admins  = var.mobile_service_config.implicit_admins
+  }
 }

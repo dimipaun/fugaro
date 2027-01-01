@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -19,6 +20,10 @@ const (
 	MobileServiceKey    = "enable_mobile_service"
 	mobileServiceHeld   = "mobile_service_held"
 	mobileServiceConfig = "mobile_service_config"
+	// mobileAttempt is the config's count of tries beyond the first, and the label of
+	// the service's template that holds it.
+	mobileAttempt      = "attempt"
+	mobileAttemptLabel = "fugaro_attempt"
 )
 
 var mobileServiceKeys = []string{MobileServiceKey, mobileServiceHeld, mobileServiceConfig}
@@ -126,7 +131,7 @@ func WithoutMobilePublic(state []string) []string {
 }
 
 // SetMobileServiceOn returns vars with the mobile service switched on, running
-// what the credentials service's block now says.
+// what the credentials service's block now says, at the attempt it is at.
 func SetMobileServiceOn(vars []byte) ([]byte, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
@@ -142,8 +147,28 @@ func SetMobileServiceOn(vars []byte) ([]byte, error) {
 			config[k] = v
 		}
 	}
+	if was, _ := doc[mobileServiceConfig].(map[string]any); was[mobileAttempt] != nil {
+		config[mobileAttempt] = was[mobileAttempt]
+	}
 	doc[MobileServiceKey], doc[mobileServiceConfig] = true, config
 	delete(doc, mobileServiceHeld)
+	return sortedJSON(doc)
+}
+
+// NextMobileAttempt returns vars with a try more at the same config, which makes
+// Cloud Run start a new revision of it.
+func NextMobileAttempt(vars []byte) ([]byte, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, err
+	}
+	config, _ := doc[mobileServiceConfig].(map[string]any)
+	if config == nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no %s", mobileServiceConfig)
+	}
+	tried, _ := config[mobileAttempt].(json.Number)
+	n, _ := tried.Int64()
+	config[mobileAttempt] = n + 1
 	return sortedJSON(doc)
 }
 
@@ -159,7 +184,8 @@ func RunningMobileConfig(state *tf.State) json.RawMessage {
 		m, _ := list[0].(map[string]any)
 		return m
 	}
-	container := first(first(state.Attributes(mobileParts["service"])["template"])["containers"])
+	template := first(state.Attributes(mobileParts["service"])["template"])
+	container := first(template["containers"])
 	env := map[string]string{}
 	list, _ := container["env"].([]any)
 	for _, e := range list {
@@ -185,6 +211,11 @@ func RunningMobileConfig(state *tf.State) json.RawMessage {
 			return nil
 		}
 		config["implicit_admins"] = admins
+	}
+	labels, _ := template["labels"].(map[string]any)
+	label, _ := labels[mobileAttemptLabel].(string)
+	if n, err := strconv.ParseInt(label, 10, 64); err == nil {
+		config[mobileAttempt] = n
 	}
 	b, err := json.Marshal(config)
 	if err != nil {

@@ -89,6 +89,11 @@ func TestCarriedMobileServiceTakesTheLastDocument(t *testing.T) {
 // creates, its values edited by edit.
 func goldenMobileState(t *testing.T, edit func(container map[string]any)) *tf.State {
 	t.Helper()
+	return goldenMobileTemplate(t, func(template map[string]any) { edit(template["containers"].([]any)[0].(map[string]any)) })
+}
+
+func goldenMobileTemplate(t *testing.T, edit func(template map[string]any)) *tf.State {
+	t.Helper()
 	b, err := os.ReadFile(filepath.Join("tf", "testdata", "golden", "installation-mobile.plan.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +107,7 @@ func goldenMobileState(t *testing.T, edit func(container map[string]any)) *tf.St
 			continue
 		}
 		after := rc.Change.After
-		edit(after["template"].([]any)[0].(map[string]any)["containers"].([]any)[0].(map[string]any))
+		edit(after["template"].([]any)[0].(map[string]any))
 		raw, err := json.Marshal(map[string]any{"format_version": "1.0", "values": map[string]any{"root_module": map[string]any{"child_modules": []any{
 			map[string]any{"resources": []any{map[string]any{"address": rc.Address, "values": after}}}}}}})
 		if err != nil {
@@ -186,5 +191,42 @@ func TestMailboxKeyImports(t *testing.T) {
 	}
 	if got := MailboxKeyImports(&held, "ring", "key"); len(got) != 0 || !MailboxKeyInState(&held) {
 		t.Errorf("a key the state holds was imported again: %v", got)
+	}
+}
+
+// A try is counted from what the state's service says, and it outlives the next
+// update's own write of the config.
+func TestNextMobileAttempt(t *testing.T) {
+	st := goldenMobileState(t, func(map[string]any) {})
+	vars := `{"enable_mobile_service": true, "credentials_service": {"image": "i", "firebase_project": "f", "rtdb_url": "r"}, "mobile_service_config": `
+	attempt := func(doc []byte) string {
+		t.Helper()
+		config, err := MobileServiceConfigOf(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct{ Attempt json.Number }
+		if err := json.Unmarshal(config, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got.Attempt.String()
+	}
+	doc := []byte(vars + string(RunningMobileConfig(st)) + `}`)
+	if got := attempt(doc); got != "" {
+		t.Fatalf("a service on its first try reads attempt %s", got)
+	}
+	for _, want := range []string{"1", "2"} {
+		next, err := NextMobileAttempt(doc)
+		if err != nil || attempt(next) != want {
+			t.Fatalf("attempt %s, %v, want %s", attempt(next), err, want)
+		}
+		st := goldenMobileTemplate(t, func(template map[string]any) { template["labels"].(map[string]any)[mobileAttemptLabel] = want })
+		doc = []byte(vars + string(RunningMobileConfig(st)) + `}`)
+		if on, err := SetMobileServiceOn(doc); err != nil || attempt(on) != want {
+			t.Errorf("the next update has attempt %s, %v, want %s", attempt(on), err, want)
+		}
+	}
+	if _, err := NextMobileAttempt([]byte(`{}`)); err == nil {
+		t.Error("a document with no service has an attempt")
 	}
 }
