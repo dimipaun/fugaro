@@ -48,6 +48,7 @@ const (
 	WaitReview   = "review"
 	WaitUpstream = "upstream" // approved, and its upstream cannot be looked up
 	WaitLanding  = "landing"  // in review, and its landing is under way or with a person
+	WaitJudge    = "judge"    // stopped, and the judge of its next move is still to answer, or a person is
 )
 
 // Sweep is what the sweep keeps between cycles and across a restart. A daemon
@@ -160,14 +161,14 @@ func (x wait) questionID() string {
 
 // overdueShape is questionID's: an item may itself be named overdue-something,
 // and the questions other steps ask about it are not the sweep's.
-var overdueShape = regexp.MustCompile(`^overdue-(ready|starting|running|review|upstream|landing)-[0-9a-f]{12}-[0-9a-z]+(-lost)?$`)
+var overdueShape = regexp.MustCompile(`^overdue-(ready|starting|running|review|upstream|landing|judge)-[0-9a-f]{12}-[0-9a-z]+(-lost)?$`)
 
 // OverdueQuestion reports whether id is a question the sweep asked.
 func OverdueQuestion(id string) bool { return overdueShape.MatchString(id) }
 
 // asksAbout reports whether the sweep's question id is about w.
 func asksAbout(id, agentID string, w WorkItem) bool {
-	return OverdueQuestion(id) && slices.ContainsFunc([]string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitLanding},
+	return OverdueQuestion(id) && slices.ContainsFunc([]string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitLanding, WaitJudge},
 		func(state string) bool { return strings.HasPrefix(id, overdueID(agentID, w, state)+"-") })
 }
 
@@ -404,7 +405,7 @@ func (c *cycle) sweep(ctx context.Context) error {
 			// An item the cycle did not reach is judged only by what is known of
 			// it anyway: its run, or why it was not started.
 			if started := hasOpen && c.reports[it.RunID].Started; !c.fresh || !c.carried[i] && !started && c.why[sweepKey(c.state.AgentID, w)] == nil {
-				for _, state := range []string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitUpstream, WaitLanding} {
+				for _, state := range []string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitUpstream, WaitLanding, WaitJudge} {
 					key := overdueID(c.state.AgentID, w, state)
 					live[key] = true
 					if e, ok := was[key]; ok && e.Item == w.ID {
@@ -515,6 +516,8 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 	switch {
 	case open && it.Kind == IntentLand && c.tick.Caps.notMine(w) != "":
 		return x, false
+	case !open && c.judgeHas(w):
+		return c.judgeWait(w, was), true
 	case open && it.Kind == IntentLand, !open && c.landsItself(w) && (w.Landing != nil || !bumpOwed(w)):
 		return c.landWait(w, was), true
 	case open && it.isBump():

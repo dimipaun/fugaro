@@ -95,6 +95,11 @@ func (l *orchestratorLand) LandFacts(ctx context.Context, repo, runID string) (o
 		return f, err
 	}
 	f.Read, f.ReadErr = prov.LandRead(ctx, rec.PR.Number, rec.PushedHead)
+	return l.openFacts(ctx, repo, prov, f)
+}
+
+// openFacts adds what the gates ask of a pull request that is open.
+func (l *orchestratorLand) openFacts(ctx context.Context, repo string, prov gitprov.Provider, f orchestrator.LandFacts) (_ orchestrator.LandFacts, err error) {
 	if f.Read.PR.State != gitprov.PROpen {
 		return f, nil
 	}

@@ -85,6 +85,8 @@ type Spec struct {
 	// Findings is a move's, and only the launch that stores the task has it: no
 	// intent records it, so a re-issue starts the stored task.
 	Findings MoveFindings
+	// MoveBrief is a judge run's brief, which is stored with its task in the same way.
+	MoveBrief []byte
 }
 
 // SpecOf is the launch spec of a work item. It reads the item's own fields and
@@ -1100,7 +1102,7 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		op.Intent.Base, op.Intent.TaskDigest = "", ""
 		w, _ := paper.Item(a.ItemID)
 		spec := attemptSpec(paper, w, runID)
-		spec.Base, spec.TaskDigest, spec.Findings = "", "", a.Spec.Findings
+		spec.Base, spec.TaskDigest, spec.Findings, spec.MoveBrief = "", "", a.Spec.Findings, a.Spec.MoveBrief
 		var stored StoredTask
 		stored, unstored = d.prepare(ctx, paper, spec, runID, a.IntentID)
 		if (beside || move) && unstored == nil && stored.Digest == "" {

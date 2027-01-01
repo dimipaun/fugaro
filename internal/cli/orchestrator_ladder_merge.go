@@ -388,6 +388,17 @@ func changedPaths(ch gitprov.PRChanges) *runstore.ChangedFiles {
 // mergeBrief is the judge's brief, byte for byte: the launch stores it and the
 // reading compares its digest with the one the judge signed.
 func mergeBrief(rules []string, pr int, head string, ch gitprov.PRChanges, findings []runner.MergeJudgeFinding) ([]byte, error) {
+	if findings == nil {
+		findings = []runner.MergeJudgeFinding{}
+	}
+	return json.Marshal(runner.MergeJudgeInput{
+		Version: runner.MergeJudgeInputVersion, PR: pr, Head: head, Rules: rules,
+		Diff: changesText(ch), DiffTruncated: ch.Truncated || ch.PatchTruncated, Findings: findings,
+	})
+}
+
+// changesText is a pull request's changes as one text diff.
+func changesText(ch gitprov.PRChanges) string {
 	var diff strings.Builder
 	for _, f := range ch.Files {
 		from := f.PreviousPath
@@ -402,11 +413,5 @@ func mergeBrief(rules []string, pr int, head string, ch gitprov.PRChanges, findi
 		}
 		diff.WriteString(f.Patch + "\n")
 	}
-	if findings == nil {
-		findings = []runner.MergeJudgeFinding{}
-	}
-	return json.Marshal(runner.MergeJudgeInput{
-		Version: runner.MergeJudgeInputVersion, PR: pr, Head: head, Rules: rules,
-		Diff: diff.String(), DiffTruncated: ch.Truncated || ch.PatchTruncated, Findings: findings,
-	})
+	return diff.String()
 }
