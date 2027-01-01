@@ -79,7 +79,11 @@ Where the gates answer needs-review, the daemon starts one `review` of the pull 
 | it failed, never started, or is of another commit or base | one more review, then a person |
 | it cannot be checked now | nothing lands; it is checked again, and a person is asked after the review deadline |
 
-It judges against the tasks of the pull request's runs as the daemon wrote them: every one must still have its intent's `task_digest`, and the run that opened the pull request must be one the daemon started. Otherwise no review starts, and a person is asked. So a pull request with a run from before version 10, which has no digest, goes to a person. The ladder's review checks the same digests, and reads a run with none as before.
+It judges against the tasks of the pull request's runs as the daemon wrote them: every one must still have its intent's `task_digest`, and the run that opened the pull request must be one the daemon started for the same item. Otherwise no review starts, and a person is asked. The newest run's own text is shown beside the first one's wherever the two differ. So a pull request with a run from before version 10, which has no digest, goes to a person. The ladder's review checks the same digests, and reads a run with none as before.
+
+Which run opened the pull request is read from its branch. The runs' records name that branch, and a run can rewrite its record, so a follow-up starts only while the host names the same branch.
+
+Under `manual`, a person's word for this commit lands it whatever a review says: that policy asks for the word and for no review (D4980). Every other gate still applies.
 
 A review from before the item's newest run is not read. An answer or a new approval starts a new round. Committing a review clears `landing`.
 

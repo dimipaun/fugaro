@@ -114,12 +114,18 @@ func (e taskRewritten) Unwrap() error { return e.error }
 type recordedRun struct {
 	orchestrator.Intent
 	repo string
+	node int
+}
+
+// sameItem is false for two nodes' items of one ID: each node has its own.
+func (r recordedRun) sameItem(o recordedRun) bool {
+	return r.node == o.node && orchestrator.IntentItem(r.ID) == orchestrator.IntentItem(o.ID)
 }
 
 // recordedRuns is every run the daemon's nodes name that works on a pull request.
 func (l *orchestratorLauncher) recordedRuns(ctx context.Context) (map[string]recordedRun, error) {
 	runs := map[string]recordedRun{}
-	for _, node := range l.nodes {
+	for n, node := range l.nodes {
 		s, _, err := node.Load(ctx)
 		if err != nil {
 			return nil, remote(err)
@@ -129,7 +135,7 @@ func (l *orchestratorLauncher) recordedRuns(ctx context.Context) (map[string]rec
 				continue
 			}
 			w, _ := s.Item(orchestrator.IntentItem(it.ID))
-			runs[it.RunID] = recordedRun{it, w.Repo}
+			runs[it.RunID] = recordedRun{it, w.Repo, n}
 		}
 	}
 	return runs, nil
@@ -176,6 +182,10 @@ func (l *orchestratorLauncher) recordedReviewSpec(ctx context.Context, spec orch
 		if root, err = read(rootID); err != nil {
 			return nil, err
 		}
+		// The branch came from a run's record when the follow-up was launched.
+		if !runs[rootID].sameItem(runs[spec.Reviews]) {
+			return nil, userErr("run %s is another item's: review the pull request by hand", task.ShortRun(rootID))
+		}
 	}
 	for id, it := range runs {
 		// One that states a kind and no digest was refused before it started.
@@ -188,9 +198,9 @@ func (l *orchestratorLauncher) recordedReviewSpec(ctx context.Context, spec orch
 		}
 	}
 	rs := runReviewSpec(rootID, root)
-	// A later run of the same brief adds only what a model found in the pull request.
-	if said := last.PersonText(); rs.Source == task.ReviewSpecRun && !strings.HasPrefix(said, root.PersonText()) {
-		rs.Followup = clipReviewSpecText(redact.Text(said, nil))
+	// A later run of the same brief has nothing more to say; one that adds to it has.
+	if said := clipReviewSpecText(redact.Text(last.PersonText(), nil)); rs.Source == task.ReviewSpecRun && said != rs.Text {
+		rs.Followup = said
 	}
 	return rs, nil
 }

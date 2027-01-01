@@ -307,6 +307,30 @@ func TestLandGatePolicy(t *testing.T) {
 	}
 }
 
+// Under manual a person's word lands it over a review that does not pass, as over
+// none at all. It is a word for this commit, and under manual alone (D4980).
+func TestLandGateWordOverReview(t *testing.T) {
+	for name, edit := range map[string]func(*orchestrator.LandReview){
+		"a ship with a major issue": func(r *orchestrator.LandReview) { r.Clean = false },
+		"fix first":                 func(r *orchestrator.LandReview) { r.Verdict, r.Clean = "fix first", false },
+	} {
+		f := reviewedFacts()
+		edit(f.Review)
+		f.Policy = projectpolicy.LandingManual
+		wantGate(t, name+", no word", f, person, "The separate review")
+		f.State.WorkItems[0].Land = &orchestrator.LandWord{By: "dimi", HeadSHA: gateOther}
+		wantGate(t, name+", a word for another commit", f, person, "The separate review")
+		f.State.WorkItems[0].Land.HeadSHA = gateHead
+		wantGate(t, name+", a person's word", f, land, "")
+		f.Read.Checks = gitprov.LandChecksFail
+		if got, _ := orchestrator.LandGate(f); got == land {
+			t.Errorf("%s: the word skipped the checks", name)
+		}
+		f.Read.Checks, f.Policy = gitprov.LandChecksPass, projectpolicy.LandingSignedAll
+		wantGate(t, name+", signed-all", f, person, "The separate review")
+	}
+}
+
 func TestLandGateReviewCountsOnlyForThisPullRequest(t *testing.T) {
 	type F = orchestrator.LandFacts
 	runGate(t, reviewedFacts, []landCase{

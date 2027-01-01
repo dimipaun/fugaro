@@ -79,7 +79,7 @@ const pushedByRun = "1111111111111111111111111111111111111111"
 // hostHead is a host whose pull requests are all at head.
 func hostHead(head string) func(context.Context, string, int) (gitprov.PRInfo, error) {
 	return func(context.Context, string, int) (gitprov.PRInfo, error) {
-		return gitprov.PRInfo{State: gitprov.PROpen, HeadSHA: head}, nil
+		return gitprov.PRInfo{State: gitprov.PROpen, HeadSHA: head, SourceBranch: "fugaro/" + rootID}, nil
 	}
 }
 

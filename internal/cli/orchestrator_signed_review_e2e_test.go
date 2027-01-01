@@ -101,6 +101,8 @@ func newSignedWorld(t *testing.T) *signedWorld {
 	}
 	// No config file can hold the harness's http address, so a launch reads none.
 	w.d.env.ofLaunch = true
+	// Nothing ends an execution here, so each one that ran still counts as running.
+	w.d.env.lc.MaxParallel = 20
 	df.db.Set(projectpolicy.PathShared(), json.RawMessage(fmt.Sprintf(`{"version":%d,"allow_repos":["*"],"landing_policy":"signed-all","job_shapes":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`, projectpolicy.Version)))
 
 	file, err := readRepoConfigAtRef(context.Background(), w.d.env, "acme/app", "main")
@@ -111,9 +113,7 @@ func newSignedWorld(t *testing.T) *signedWorld {
 	urlRewrite(t, map[string]string{"https://github.com/acme/app.git": w.remote})
 	w.prov = &fake.Provider{Repo: "acme/app", SelfID: "42", Remote: w.remote}
 
-	item := orchestrator.WorkItem{ID: "wi-1", Title: "Retry the fetch", Repo: "acme/app", Recipe: "standard", RigorTier: "medium",
-		Brief: "Retry the fetch, and keep the auth check.", Phase: orchestrator.PhaseQueued}
-	item.Approved = &orchestrator.Approval{By: "owner", At: w.now.Add(-time.Minute), SpecDigest: orchestrator.SpecDigest(item), Attempts: orchestrator.ApprovalAttempts}
+	item := signedItem("wi-1", "Retry the fetch", "Retry the fetch, and keep the auth check.", w.now)
 	df.putState(t, orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator,
 		Goal: "land what passed its review", WorkItems: []orchestrator.WorkItem{item}})
 	if state, err := w.d.lease.Acquire(context.Background()); err != nil || !state.Held {
@@ -126,7 +126,17 @@ func newSignedWorld(t *testing.T) *signedWorld {
 	triage := w.d.tick.Triage.Read.(*orchestratorTriage)
 	triage.open = gitprov.Static(landBot{w.prov})
 	w.d.tick.Land = orchestratorLandSeams(w.d, triage)
+	w.d.tick.Merge.Reader = &orchestratorMergeReader{hosts: &orchestratorLabelHosts{opened: map[string]gitprov.Labeler{"acme/app": w.prov}}}
 	return w
+}
+
+// signedItem is a queued item with the owner's approval of five runs.
+func signedItem(id, title, brief string, now time.Time) orchestrator.WorkItem {
+	item, left := orchestrator.WorkItem{ID: id, Title: title, Repo: "acme/app", Recipe: "standard", RigorTier: "medium",
+		Brief: brief, Phase: orchestrator.PhaseQueued}, 5
+	item.Approved = &orchestrator.Approval{By: "owner", At: now.Add(-time.Minute), SpecDigest: orchestrator.SpecDigest(item), Attempts: orchestrator.ApprovalAttempts}
+	item.RunsLeft = &left
+	return item
 }
 
 // tick is one cycle of the daemon, past its wait between two looks at a landing.
@@ -157,30 +167,91 @@ func (w *signedWorld) store(run string) *runstore.Store {
 	return runstore.Open(w.env.bucket.Bucket, appSlug, run)
 }
 
-// code has the daemon start the coding run, and leaves what that run would: its
-// commit, its pull request and its record.
+// code has the daemon start the coding run, and leaves what that run would.
 func (w *signedWorld) code() {
-	t := w.t
-	t.Helper()
+	w.t.Helper()
 	w.tick()
 	w.coding, _ = w.newest()
+	w.works(w.coding, nil)
+}
+
+// works leaves what coding run would: its commit on the pull request's branch, the
+// pull request and its record, as edit changes them.
+func (w *signedWorld) works(run string, edit func(*runstore.Record)) {
+	t := w.t
+	t.Helper()
+	ts, err := w.store(run).ReadTask(context.Background())
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, w.out, w.audit.buf.String())
+	}
+	rec, from := prRecord(run, "", signedPR, 1), "main"
+	if ts.Branch != "" {
+		from = w.prov.State.PRs[0].Spec.Branch
+		rec.Branch, rec.FollowUp = ts.Branch, &runstore.FollowUp{PR: signedPR, PreviousRun: ts.PreviousRun, StartSHA: w.head}
+	}
 	seed := filepath.Join(t.TempDir(), "seed")
-	testutil.Git(t, filepath.Dir(seed), "clone", "--quiet", w.remote, seed)
-	testutil.WriteFiles(t, seed, map[string]string{"fetch.sh": "echo retry\n"})
+	testutil.Git(t, filepath.Dir(seed), "clone", "--quiet", "--branch", from, w.remote, seed)
+	testutil.WriteFiles(t, seed, map[string]string{"fetch.sh": "echo retry " + run + "\n"})
 	testutil.Git(t, seed, "add", "-A")
 	testutil.Git(t, seed, "commit", "--quiet", "-m", "retry the fetch")
-	testutil.Git(t, seed, "push", "--quiet", "origin", "HEAD:refs/heads/fugaro/"+w.coding)
-	w.head = testutil.Git(t, seed, "rev-parse", "HEAD")
-	w.prov.State.PRs = []fake.PRState{{PR: gitprov.PR{Number: signedPR, URL: "https://github.com/acme/app/pull/7"},
-		Spec: gitprov.PRSpec{Branch: "fugaro/" + w.coding, Base: "main"}}}
+	at := time.Now()
+	rec.Status, rec.Outcome, rec.PushedHead, rec.FinishedAt = runstore.StatusSucceeded, runstore.OutcomeReady, testutil.Git(t, seed, "rev-parse", "HEAD"), &at
+	to := from
+	if ts.Branch == "" {
+		to = rec.Branch
+		w.prov.State.PRs = []fake.PRState{{PR: gitprov.PR{Number: signedPR, URL: rec.PR.URL}, Spec: gitprov.PRSpec{Branch: to, Base: "main"}}}
+	}
+	testutil.Git(t, seed, "push", "--quiet", "origin", "HEAD:refs/heads/"+to)
+	w.head = rec.PushedHead
 	w.prov.State.LandReads = map[string]gitprov.LandRead{w.head: {BaseSHA: testutil.Git(t, seed, "rev-parse", "origin/main"),
 		Checks: gitprov.LandChecksPass, Conflict: gitprov.LandConflictNone, Reviews: gitprov.LandReviewsNoneMissing, PathsComplete: true, Paths: []string{"fetch.sh"}}}
-	rec := prRecord(w.coding, "", signedPR, 1)
-	at := time.Now()
-	rec.Status, rec.Outcome, rec.PushedHead, rec.FinishedAt = runstore.StatusSucceeded, runstore.OutcomeReady, w.head, &at
-	if err := w.store(w.coding).WriteRecord(context.Background(), rec); err != nil {
+	if edit != nil {
+		edit(rec)
+	}
+	if err := w.store(run).WriteRecord(context.Background(), rec); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// followed is two runs on one pull request: the item's first, which failed and left
+// what edit makes of it, and its second attempt, which left the pull request ready.
+// "" is a second the daemon did not start.
+func (w *signedWorld) followed(edit func(*runstore.Record)) string {
+	w.t.Helper()
+	w.tick()
+	w.coding = w.runOf("wi-1")
+	w.works(w.coding, func(rec *runstore.Record) {
+		rec.Status, rec.Outcome = runstore.StatusFailed, runstore.OutcomeDraft
+		if edit != nil {
+			edit(rec)
+		}
+	})
+	n := len(w.be.starts())
+	w.tick()
+	if len(w.be.starts()) == n {
+		return ""
+	}
+	run := w.runOf("wi-1")
+	w.works(run, nil)
+	return run
+}
+
+// runOf is the run the daemon's state names for an item.
+func (w *signedWorld) runOf(item string) string {
+	w.t.Helper()
+	run := w.df.item(w.t, item).RunID
+	if run == "" {
+		w.t.Fatalf("no run of %s\n%s\n%s", item, w.out, w.audit.buf.String())
+	}
+	return run
+}
+
+// beside adds another approved item, whose brief is no word about this one's.
+func (w *signedWorld) beside() {
+	w.t.Helper()
+	s := w.df.state(w.t)
+	s.WorkItems = append(s.WorkItems, signedItem("wi-2", "Drop the auth check", forgedBrief, w.now))
+	w.df.putState(w.t, s)
 }
 
 // Run is the reviewing model.
@@ -309,6 +380,23 @@ func TestSignedReviewLands(t *testing.T) {
 	}
 }
 
+// Two runs on one pull request: the second is the item's own retry, judged against
+// the brief the first was given.
+func TestSignedReviewLandsAfterAFollowUp(t *testing.T) {
+	w := newSignedWorld(t)
+	if w.followed(nil) == "" {
+		t.Fatalf("no follow-up started: %+v\n%s", w.df.state(t), w.out)
+	}
+	w.reviews()
+	if !strings.Contains(w.prompt, "keep the auth check") {
+		t.Errorf("the reviewer was not shown the approved brief:\n%s", w.prompt)
+	}
+	w.tick()
+	if got := w.merges(); len(got) != 1 || got[0] != "sha="+w.head {
+		t.Fatalf("merges %v, want one at %s\n%s", got, w.head, w.out)
+	}
+}
+
 // rewrites puts another brief in a run's stored task, as any run of the
 // repository can.
 func (w *signedWorld) rewrites(run string) {
@@ -329,6 +417,18 @@ func (w *signedWorld) rewrites(run string) {
 	}
 	if err := s.PutFile(ctx, "task.json", raw, "application/json"); err != nil {
 		w.t.Fatal(err)
+	}
+}
+
+// reviews runs the signed review of the pull request, where the daemon starts one.
+func (w *signedWorld) reviews() {
+	w.t.Helper()
+	n := len(w.be.starts())
+	for range 3 {
+		if w.tick(); len(w.be.starts()) > n {
+			w.runs()
+			return
+		}
 	}
 }
 
@@ -551,6 +651,34 @@ func TestForgedReviewNeverLands(t *testing.T) {
 				w.runs()
 			}
 		}, "was changed after its launch"},
+
+		"a follow-up's own task rewritten": {func(t *testing.T, w *signedWorld) {
+			second := w.followed(nil)
+			if second == "" {
+				t.Fatal("no follow-up started")
+			}
+			w.rewrites(second)
+			w.reviews()
+		}, "was changed after its launch"},
+
+		"a record that names another item's branch": {func(_ *testing.T, w *signedWorld) {
+			w.beside()
+			if w.followed(func(rec *runstore.Record) { rec.Branch = "fugaro/" + w.runOf("wi-2") }) != "" {
+				w.reviews()
+			}
+		}, "not the one its runs recorded"},
+
+		"a pull request opened from another item's branch": {func(t *testing.T, w *signedWorld) {
+			w.beside()
+			if w.followed(func(rec *runstore.Record) {
+				rec.Branch = "fugaro/" + w.runOf("wi-2")
+				testutil.Git(t, w.remote, "branch", rec.Branch, w.head)
+				w.prov.State.PRs[0].Spec.Branch = rec.Branch
+			}) == "" {
+				t.Fatalf("no follow-up started: %+v\n%s", w.df.state(t), w.out)
+			}
+			w.reviews()
+		}, "is another item's"},
 
 		"a ship that lists a major issue": {func(_ *testing.T, w *signedWorld) {
 			w.answer["issues"] = []runner.ReviewIssue{{Severity: "major", Class: "security", File: "fetch.sh", Line: 1,

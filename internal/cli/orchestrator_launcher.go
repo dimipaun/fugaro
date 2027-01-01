@@ -713,7 +713,7 @@ type orchestratorLauncher struct {
 	// chain is set on the copy a follow-up launches with
 	// (orchestratorFollowUpLauncher), and nil for an item's own launch.
 	chain *prChain
-	// pullRequest reads a pull request from its host. With none, a retry waits.
+	// pullRequest reads a pull request from its host. With none, a follow-up waits.
 	pullRequest func(ctx context.Context, repo string, pr int) (gitprov.PRInfo, error)
 	// ladderRuns is every rebase and escalate the ladder's log names for an item,
 	// its other runs being reviews and evaluations: its state holds
