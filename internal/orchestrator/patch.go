@@ -865,6 +865,10 @@ func commitBeside(s *State, w *WorkItem, op IntentOp, a Actor, what string, from
 	}
 	appendIntent(s, op, at, a)
 	w.Attempts = IntentAttempt(op.ID)
+	if op.Kind == IntentReview {
+		// What a person was asked before it is asked anew once it ends.
+		w.Landing = nil
+	}
 	if runs {
 		spendRun(s, w)
 	}

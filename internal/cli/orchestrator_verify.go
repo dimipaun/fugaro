@@ -62,7 +62,7 @@ func verifyDaemonReview(ctx context.Context, lc *localcfg.Config, id orchestrato
 	}
 	taskSig, err := read(runner.ReviewTaskSignName)
 	if errors.Is(err, runstore.ErrNotFound) {
-		return none, fmt.Errorf("%w: run %s does not say which task it was launched with", runner.ErrReviewArtifact, run)
+		return none, fmt.Errorf("%w: run %s does not say which task it was launched with (a job image older than this release does not)", runner.ErrReviewArtifact, run)
 	}
 	if err != nil {
 		return none, fmt.Errorf("the task signature of run %s cannot be read: %w", run, err)
@@ -88,7 +88,7 @@ func verifyDaemonReview(ctx context.Context, lc *localcfg.Config, id orchestrato
 	// The signature does not say which base the daemon expects, so a pull
 	// request moved to another base after its review is caught here.
 	if art.Base != base {
-		return none, fmt.Errorf("%w: it was made against base %q, and the pull request's is %q", runner.ErrReviewArtifact, art.Base, base)
+		return none, fmt.Errorf("%w: %w: it was made against base %q, and the pull request's is %q", runner.ErrReviewArtifact, runner.ErrReviewMoved, art.Base, base)
 	}
 	return art, nil
 }
