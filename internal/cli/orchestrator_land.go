@@ -87,6 +87,10 @@ func (l *orchestratorLand) LandFacts(ctx context.Context, repo, runID string) (o
 	if rec.FinishedAt != nil {
 		f.PushedAt = *rec.FinishedAt
 	}
+	if rec.Outcome != runstore.OutcomeReady {
+		f.NoOpenMajor = triageFindingsRead(ctx, store, rec.RunID).NoMajor()
+	}
+	f.DraftsByHand = l.env.repoProvider(repo, nil) == gitprov.KindBitbucket
 	if rec.PR == nil || rec.PR.Number <= 0 {
 		return f, nil
 	}

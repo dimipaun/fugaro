@@ -846,12 +846,21 @@ func (p *Provider) MergeMintExemption() error { return gitprov.ErrMintNotApplica
 // answered "yes, that head" for a head nobody recorded would let a test pass
 // a gate the real provider never would.
 func (p *Provider) MarkReady(ctx context.Context, number int, expectedHeadSHA string) error {
+	return p.mark(ctx, "MarkReady", number, expectedHeadSHA, false)
+}
+
+// MarkDraft implements gitprov.DraftMarker.
+func (p *Provider) MarkDraft(ctx context.Context, number int, expectedHeadSHA string) error {
+	return p.mark(ctx, "MarkDraft", number, expectedHeadSHA, true)
+}
+
+func (p *Provider) mark(ctx context.Context, op string, number int, expectedHeadSHA string, draft bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := p.load(); err != nil {
 		return err
 	}
-	p.logLocked(Call{Op: "MarkReady", PR: number, Detail: "sha=" + expectedHeadSHA})
+	p.logLocked(Call{Op: op, PR: number, Detail: "sha=" + expectedHeadSHA})
 	defer func() { _ = p.save() }()
 	st, err := p.findLocked(number)
 	if err != nil {
@@ -863,7 +872,7 @@ func (p *Provider) MarkReady(ctx context.Context, number int, expectedHeadSHA st
 	if err := p.checkHeadLocked(ctx, st, expectedHeadSHA); err != nil {
 		return err
 	}
-	p.setDraftLocked(st, false)
+	p.setDraftLocked(st, draft)
 	return nil
 }
 

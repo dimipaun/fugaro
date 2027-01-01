@@ -26,6 +26,10 @@ const (
 	LandStepMerge   = "merge"   // the intent is committed, and the merge may have been asked for
 	LandStepPerson  = "person"  // the gates need a person
 	LandStepRefused = "refused" // the host refused to merge; only a person's answer tries again
+	// A draft the judge lands (move_land.go): its intent is committed and it may
+	// have been marked ready, and then it was seen ready.
+	LandStepReadying = "readying"
+	LandStepReady    = "ready"
 )
 
 const (
@@ -58,6 +62,13 @@ type LandHost interface {
 	// ErrReviewUnread may pass on a later try, and ErrReviewMoved is a genuine
 	// review of another commit or base; any other error is no review.
 	LandReview(ctx context.Context, ask ReviewAsk) (LandReview, error)
+	// LandJudged is the judge's signed word to land, once verified for the run, the
+	// task, the pull request, the head and the base ask names. ErrJudgeUnread may
+	// pass on a later try; any other error is no word.
+	LandJudged(ctx context.Context, ask ReviewAsk) (LandJudged, error)
+	// SetDraft marks the pull request a draft, or ready for review, while it is at
+	// m's head. ErrMergeRefused is as Merge's.
+	SetDraft(ctx context.Context, m LandMerge, draft bool) error
 	// Merge merges at exactly m's head. ErrMergeRefused is the host's own word that
 	// it will not; any other error leaves the outcome unknown.
 	Merge(ctx context.Context, m LandMerge) (gitprov.MergeOutcome, error)
@@ -74,11 +85,11 @@ type LandSeams struct {
 
 // landMemory is when each item was last read and last merged. A restart forgets
 // it, which costs one read.
-type landMemory struct{ read, merged map[string]time.Time }
+type landMemory struct{ read, merged, readied map[string]time.Time }
 
 func (s *LandSeams) memory() *landMemory {
 	if s.kept == nil {
-		s.kept = &landMemory{read: map[string]time.Time{}, merged: map[string]time.Time{}}
+		s.kept = &landMemory{read: map[string]time.Time{}, merged: map[string]time.Time{}, readied: map[string]time.Time{}}
 	}
 	return s.kept
 }
@@ -113,7 +124,7 @@ func (c *cycle) landError(w WorkItem, err error) {
 		n.held, n.asks = "the hourly limit of merges", true
 	}
 	var room *LaunchHeld
-	n.asks = n.asks || errors.As(err, &room) && room.AskPerson || errors.Is(err, ErrReviewUnread)
+	n.asks = n.asks || errors.As(err, &room) && room.AskPerson || errors.Is(err, ErrReviewUnread) || errors.Is(err, ErrJudgeUnread)
 	c.noteWait(w, n)
 }
 
@@ -218,6 +229,7 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 		c.noteWait(w, landNote{held: stopped})
 		return nil
 	}
+	readied := false // this turn marked the draft ready
 	for {
 		f, err := c.landFacts(ctx, w)
 		if err != nil {
@@ -233,6 +245,10 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 			return nil
 		}
 		unreviewed := c.readReview(ctx, w, &f)
+		if c.readJudged(ctx, w, &f); errors.Is(f.JudgeErr, ErrJudgeUnread) {
+			c.landError(w, f.JudgeErr)
+			return nil
+		}
 		// Last, so that nothing changed since is missed: what may stop it, then the node.
 		policy, stopped, err := host.LandStanding(ctx, w.Repo)
 		if err != nil {
@@ -247,7 +263,7 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 		if policy.Effective() == projectpolicy.LandingManual && w.Land == nil {
 			// Nobody is asked: the pull request is in review again, as under manual.
 			if open {
-				return c.endLanding(ctx, w, it, OutcomeCancelled, false, &Landing{}, "the landing policy went back to manual")
+				return c.callOffLanding(ctx, w, it, f, "the landing policy went back to manual")
 			}
 			return nil
 		}
@@ -260,6 +276,10 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 			if back.Rev != c.state.Rev {
 				c.state, c.etag = back, etag
 				delete(mem.read, key)
+				if now, _ := openIntentOf(back, w.ID); readied && now.ID != it.ID {
+					// Another daemon ended the landing, and may not know it is ready.
+					c.redraft(ctx, w, it, f)
+				}
 				return nil
 			}
 		}
@@ -269,13 +289,22 @@ func (c *cycle) landItem(ctx context.Context, w WorkItem) error {
 			return nil
 		}
 		if verdict == LandNeedsReview && open {
-			return c.endLanding(ctx, w, it, OutcomeCancelled, false, &Landing{}, why)
+			return c.callOffLanding(ctx, w, it, f, why)
 		}
 		if verdict == LandNeedsReview {
 			return c.seekReview(ctx, w, f, unreviewed)
 		}
 		if verdict != LandNow {
 			return c.notLanded(ctx, w, it, open, f, verdict, why)
+		}
+		if open && (f.Read.PR.Draft || landingOf(c.state, w).Step == LandStepReadying) {
+			on, err := c.readyLanding(ctx, w, it, f)
+			if err != nil || !on {
+				return err
+			}
+			readied = true
+			w, _ = c.state.Item(w.ID)
+			continue
 		}
 		if open {
 			return c.mergeLanding(ctx, w, it, f)
@@ -376,8 +405,12 @@ func (c *cycle) beginLanding(ctx context.Context, w WorkItem, f LandFacts) (bool
 	approved, _ := ladderCoveredAt(w)
 	digest := SpecDigest(w)
 	id := IntentID(w.ID, attemptsCommitted(c.state, w.ID)+1)
+	step := LandStepMerge
+	if f.Read.PR.Draft {
+		step = LandStepReadying
+	}
 	ok, err := c.writeLanding(ctx, WorkItemOp{ID: w.ID,
-		Landing: &Landing{Step: LandStepMerge, At: c.now},
+		Landing: &Landing{Step: step, At: c.now},
 		Intent:  &IntentOp{ID: id, RunID: &run, SpecDigest: &digest, ApprovalAt: &approved, Kind: IntentLand, PR: f.Read.PR.Number, Base: f.Read.PR.Base}})
 	if ok {
 		c.auditLanding(ctx, run, "land-gates", fmt.Sprintf("%s: every gate passed for pull request %d at %s", w.ID, f.Read.PR.Number, f.PushedHead))
@@ -439,7 +472,8 @@ func (c *cycle) notLanded(ctx context.Context, w WorkItem, it Intent, open bool,
 			n.held, n.asks = "its running checks", true
 		}
 		c.noteWait(w, n)
-		if open {
+		// One marked ready stays so until it lands or a person is asked.
+		if open && !(markedReady(at) && f.Read.PR.State == gitprov.PROpen) {
 			return c.endLanding(ctx, w, it, OutcomeCancelled, false, &Landing{}, why)
 		}
 		return nil
@@ -465,6 +499,8 @@ func (c *cycle) landed(ctx context.Context, w WorkItem, it Intent, f LandFacts) 
 	outcome, said := OutcomeSucceeded, "merged at "+f.PushedHead
 	if f.PushedHead == "" || !gitprov.SameCommit(f.Read.PR.HeadSHA, f.PushedHead) {
 		outcome, said = OutcomeCancelled, "somebody else merged it, at another commit"
+	} else if filed, err := c.fileFollowUps(ctx, w, it, f); err != nil || !filed {
+		return err
 	}
 	return c.endLanding(ctx, w, it, outcome, true, &Landing{}, said)
 }
@@ -476,10 +512,12 @@ func (c *cycle) closeLanding(ctx context.Context, w WorkItem, it Intent) error {
 	switch {
 	case err == nil && f.Read.PR.State == gitprov.PRMerged:
 		return c.landed(ctx, w, it, f)
-	case err == nil && f.Read.PR.Number > 0, c.now.Sub(it.At) >= c.tick.Deadlines.LandingDeadline():
-		return c.endLanding(ctx, w, it, OutcomeCancelled, false, &Landing{}, "the landing was called off")
+	case err == nil && f.Read.PR.Number > 0, c.now.Sub(it.At) >= c.tick.Deadlines.LandingDeadline() && !markedReady(landingOf(c.state, w)):
+		return c.callOffLanding(ctx, w, it, f, "the landing was called off")
 	case err != nil:
 		c.landError(w, err)
+	case markedReady(landingOf(c.state, w)):
+		c.landError(w, errors.New("its pull request could not be read from its host"))
 	}
 	return nil
 }
@@ -546,7 +584,7 @@ func (c *cycle) landWait(w WorkItem, was map[string]WaitingItem) wait {
 	if !read {
 		n = landNote{reason: prev.Reason, held: prev.HeldBy}
 	}
-	x.Reason, x.HeldBy, x.asks = n.reason, n.held, n.asks
+	x.Reason, x.HeldBy, x.asks = n.reason, n.held, n.asks || markedReady(at)
 	id, why := safetext.Field(w.ID), strings.TrimSuffix(brief(n.reason), ".")
 	switch {
 	case why == "" && at.Step == LandStepRefused:
@@ -556,6 +594,8 @@ func (c *cycle) landWait(w WorkItem, was map[string]WaitingItem) wait {
 	case why == "" && at.Step == LandStepPerson:
 		// The next read says why; this asks only if none does before the deadline.
 		x.ask = id + " needs a person to land. Look at its pull request, then answer to try again."
+	case why == "" && markedReady(at):
+		x.ask = id + " was marked ready for review and has not landed. Look at its pull request; it lands by itself once nothing holds it."
 	case why == "":
 	case handed(at):
 		x.deadline, x.HeldBy, x.asks = 0, "", false

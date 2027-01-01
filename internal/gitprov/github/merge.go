@@ -72,6 +72,20 @@ func (p *Provider) withToken(token string) *httpjson.Client {
 // GitHub's GraphQL markPullRequestReadyForReview, or the title prefix where
 // the repository's plan has no draft pull requests at all.
 func (p *Provider) MarkReady(ctx context.Context, number int, expectedHeadSHA string) error {
+	return p.setDraft(ctx, number, expectedHeadSHA, false)
+}
+
+// MarkDraft implements gitprov.DraftMarker: MarkReady undone, with the same
+// credential and at the head named.
+func (p *Provider) MarkDraft(ctx context.Context, number int, expectedHeadSHA string) error {
+	return p.setDraft(ctx, number, expectedHeadSHA, true)
+}
+
+func (p *Provider) setDraft(ctx context.Context, number int, expectedHeadSHA string, draft bool) error {
+	what := "ready"
+	if draft {
+		what = "a draft"
+	}
 	c, err := p.mergeToken(ctx, number, expectedHeadSHA)
 	if err != nil {
 		return err
@@ -94,14 +108,14 @@ func (p *Provider) MarkReady(ctx context.Context, number int, expectedHeadSHA st
 	// about the same pull request, and a push landing between them is exactly
 	// what the second read catches.
 	if err := gitprov.CheckExpectedHead(d.Head.SHA, expectedHeadSHA); err != nil {
-		return fmt.Errorf("marking pull request #%d ready: %w", number, err)
+		return fmt.Errorf("marking pull request #%d %s: %w", number, what, err)
 	}
-	if !d.Draft && !strings.HasPrefix(d.Title, gitprov.DraftPrefix) {
-		// Already ready: nothing to write, and no write that could fail.
+	if info.Draft == draft {
+		// Nothing to write, and no write that could fail.
 		return nil
 	}
-	if _, err := p.update(ctx, c, d.pull, false); err != nil {
-		return fmt.Errorf("marking pull request #%d ready: %w", number, err)
+	if _, err := p.update(ctx, c, d.pull, draft); err != nil {
+		return fmt.Errorf("marking pull request #%d %s: %w", number, what, err)
 	}
 	return nil
 }

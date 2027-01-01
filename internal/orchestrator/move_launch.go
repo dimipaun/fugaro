@@ -54,35 +54,46 @@ type MoveFacts struct {
 // moveNoRuns is PlanMove's answer at the task's limit.
 const moveNoRuns = "its approval has no runs left"
 
+// pickStands is why m may not act on w any more, as far as the state alone says,
+// and the approval it acts under.
+func pickStands(s State, w WorkItem, m Move) (at time.Time, covered Digest, why string) {
+	at, approved := ladderCoveredAt(w)
+	covered, known := ladderCoveredDigest(s, w, at)
+	open, going := openIntentOf(s, w.ID)
+	switch {
+	case s.SchemaVersion < 10:
+		return at, covered, "its node waits for fugaro update"
+	case s.Holds(w.ID):
+		return at, covered, "a person put it on hold"
+	case going && open.Kind == IntentLand, landingOf(s, w).Step == LandStepMerge:
+		return at, covered, "it is landing"
+	case going:
+		return at, covered, "a run of it is going"
+	case w.Phase != PhaseFailed && w.Phase != PhaseBlocked && w.Phase != PhaseReview:
+		return at, covered, "it is " + string(w.Phase)
+	case !approved || !known:
+		return at, covered, "it has no approval"
+	case covered != SpecDigest(w):
+		return at, covered, "it was edited since its approval"
+	case m.At.IsZero() || !at.Before(m.At):
+		return at, covered, "it was approved after the move was picked"
+	case slices.ContainsFunc(s.Intents, func(it Intent) bool {
+		return IntentItem(it.ID) == w.ID && !it.Judges() && it.Kind != IntentLand && !it.At.Before(stamp(m.At))
+	}):
+		return at, covered, "a run was started since the move was picked"
+	}
+	return at, covered, ""
+}
+
 // PlanMove is the one launch m comes to, or why it starts nothing. It reads the
 // item and not the caps, which are the cycle's.
 func PlanMove(s State, other crossPhases, w WorkItem, m Move, f MoveFacts) (a Action, why string) {
 	no := func(why string) (Action, string) { return Action{}, why }
-	at, approved := ladderCoveredAt(w)
-	covered, known := ladderCoveredDigest(s, w, at)
-	open, going := openIntentOf(s, w.ID)
+	at, covered, why := pickStands(s, w, m)
 	last := landRun(s, w.ID)
 	switch {
-	case s.SchemaVersion < 10:
-		return no("its node waits for fugaro update")
-	case s.Holds(w.ID):
-		return no("a person put it on hold")
-	case going && open.Kind == IntentLand, landingOf(s, w).Step == LandStepMerge:
-		return no("it is landing")
-	case going:
-		return no("a run of it is going")
-	case w.Phase != PhaseFailed && w.Phase != PhaseBlocked && w.Phase != PhaseReview:
-		return no("it is " + string(w.Phase))
-	case !approved || !known:
-		return no("it has no approval")
-	case covered != SpecDigest(w):
-		return no("it was edited since its approval")
-	case m.At.IsZero() || !at.Before(m.At):
-		return no("it was approved after the move was picked")
-	case slices.ContainsFunc(s.Intents, func(it Intent) bool {
-		return IntentItem(it.ID) == w.ID && !it.Judges() && it.Kind != IntentLand && !it.At.Before(stamp(m.At))
-	}):
-		return no("a run was started since the move was picked")
+	case why != "":
+		return no(why)
 	case f.PR == 0 && m.HeadSHA != "", f.PR > 0 && !gitprov.SameCommit(m.HeadSHA, f.HeadSHA):
 		return no("its pull request is at another head than the move was picked for")
 	case f.PR > 0 && !f.PROpen:
