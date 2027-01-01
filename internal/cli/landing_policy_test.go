@@ -74,10 +74,10 @@ func TestSettingsLandingPolicyLoosensOnPublish(t *testing.T) {
 		"first publish": {nil, landingNode("in-job")},
 		"dropped":       {landingNode("manual"), landingNode("")},
 	} {
-		if err := refuseLandingPolicyInAnAgentSession("CLAUDECODE", tc.old, tc.new); err == nil {
+		if err := refuseOrchestratorPolicyInAnAgentSession("CLAUDECODE", tc.old, tc.new); err == nil {
 			t.Errorf("%s: not refused", name)
 		}
-		if err := refuseLandingPolicyInAnAgentSession("", tc.old, tc.new); err != nil {
+		if err := refuseOrchestratorPolicyInAnAgentSession("", tc.old, tc.new); err != nil {
 			t.Errorf("%s: the owner was refused: %v", name, err)
 		}
 		if tc.old != nil && len(policyLooseningBetween(tc.old, tc.new, nil)) != 1 {
@@ -261,7 +261,8 @@ func TestUpdatePolicyBehindWithASettingTheNodeLacks(t *testing.T) {
 		extra string
 		held  func(*projectpolicy.Policy) bool
 	}{
-		"landing_policy": {"landing_policy: signed-all\n", func(p *projectpolicy.Policy) bool { return p.LandingPolicy == "signed-all" }},
+		"landing_policy":             {"landing_policy: signed-all\n", func(p *projectpolicy.Policy) bool { return p.LandingPolicy == "signed-all" }},
+		"orchestrator_runs_per_task": {"orchestrator_runs_per_task: 3\n", func(p *projectpolicy.Policy) bool { return p.RunsPerTask == 3 }},
 		"orchestrator_deadlines": {"orchestrator_deadlines: {review: 45m}\n", func(p *projectpolicy.Policy) bool {
 			return p.OrchestratorDeadlines != nil && p.OrchestratorDeadlines.Review == "45m"
 		}},

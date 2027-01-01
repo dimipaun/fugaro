@@ -199,6 +199,9 @@ func policyValues(p *projectpolicy.Policy) map[string]string {
 	if p.LandingPolicy != "" {
 		out["landing_policy"] = string(p.LandingPolicy)
 	}
+	if p.RunsPerTask != 0 {
+		out["orchestrator_runs_per_task"] = strconv.Itoa(int(p.RunsPerTask.Effective()))
+	}
 	if p.LocalRuns != nil && p.LocalRuns.Mode != "" {
 		out["local_runs.mode"] = string(p.LocalRuns.Mode)
 	}

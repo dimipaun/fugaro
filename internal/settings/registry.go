@@ -1882,6 +1882,7 @@ var localRows = []Row{
 	// local_runs (D4535, D4539): the mode and its per-repository tightenings are
 	// what a publish writes into the policy node; max_jobs is this machine's own.
 	{Key: "landing_policy", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("manual: a person lands every pull request"), Owner: "settings set", Doc: docReliability},
+	{Key: "orchestrator_runs_per_task", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("5: the runs one approval of a task covers, split pieces included (projectpolicy.DefaultRunsPerTask)"), Owner: "settings set", Doc: docReliability},
 	{Key: "local_runs.max_jobs", Layers: []string{LayerLocal}, Merge: Replace, Default: unset("0: every launch goes to the cloud"), Owner: "settings set", Doc: docLocalRuns},
 	{Key: "local_runs.mode", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("off: nothing runs on a person's own machine"), Owner: "settings set", Doc: docLocalRuns},
 	{Key: "local_runs.repos.*", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("the project's local_runs.mode; an entry only tightens it"), Owner: "settings set", Doc: docLocalRuns},

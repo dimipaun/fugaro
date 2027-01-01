@@ -1169,6 +1169,8 @@ func addsOnly(node *projectpolicy.Policy, drift []policyDrift) bool {
 		switch d.Member {
 		case "landing_policy":
 			return node.LandingPolicy != ""
+		case "orchestrator_runs_per_task":
+			return node.RunsPerTask != 0
 		case "orchestrator_deadlines":
 			return node.OrchestratorDeadlines != nil
 		case "local_runs":

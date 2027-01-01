@@ -4453,7 +4453,7 @@ func TestPolicyLooseningFailsClosedOnAnUnknownMember(t *testing.T) {
 	classified := []string{"budget", "orchestrator", "image_egress", "pause", "followup", "default_claude_account",
 		"claude_account_stages", "crafts", "craft_credentials", "craft_pools", "credentials", "bitbucket_project_pins",
 		"image_catalog", "image_map", "repo_images", "workflow_images", "local_runs",
-		"landing_policy"}
+		"landing_policy", "orchestrator_runs_per_task"}
 	fields := map[string]int{}
 	typ := reflect.TypeFor[projectpolicy.Policy]()
 	for i := range typ.NumField() {

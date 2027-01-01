@@ -596,6 +596,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	}
 	add("orchestrator_deadlines", lc.OrchestratorDeadlinesEffective(p.OrchestratorDeadlines), p.OrchestratorDeadlines, false)
 	add("landing_policy", lc.LandingPolicyEffective(p.LandingPolicy), p.LandingPolicy, true)
+	add("orchestrator_runs_per_task", lc.RunsPerTaskEffective(p.RunsPerTask), p.RunsPerTask, true)
 	// The triage switch reaches a run off this node too (D1854), so a config
 	// that states it where the node states the other answer is a difference a
 	// publish closes, and it is compared the bake switch's way: the node's value
@@ -1501,7 +1502,7 @@ type policyCeiling struct {
 var policyCeilingMembers = func() []string {
 	out := []string{
 		"budget.mode", "budget.per_run_usd", "budget.max_run_tokens", "budget.allowed_models",
-		"local_runs.mode", "landing_policy",
+		"local_runs.mode", "landing_policy", "orchestrator_runs_per_task",
 		"orchestrator.max_running", "orchestrator.batch_size", "orchestrator.spawn_per_minute",
 		"orchestrator.spawn_per_hour", "orchestrator.spawn_per_day",
 	}
@@ -1560,6 +1561,7 @@ func policyCeilingValues(p *projectpolicy.Policy) map[string]string {
 	if p.LandingPolicy != "" {
 		out["landing_policy"] = string(p.LandingPolicy)
 	}
+	out["orchestrator_runs_per_task"] = strconv.Itoa(int(p.RunsPerTask.Effective()))
 	out["budget.mode"] = p.Budget.Mode
 	out["budget.per_run_usd"] = formatFloat(p.Budget.PerRunUSD)
 	out["budget.max_run_tokens"] = strconv.FormatInt(p.Budget.MaxRunTokens, 10)
@@ -2428,7 +2430,7 @@ func unreadPools(pools, other []config.Pool) []config.Pool {
 func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
 	c := *p
 	c.Budget = projectpolicy.Budget{}
-	c.LandingPolicy = ""
+	c.LandingPolicy, c.RunsPerTask = "", 0
 	c.ImageEgress = nil
 	// Which repository an image is for moves on most updates (D4850).
 	c.ImageCatalog, c.ImageMap, c.RepoImages, c.WorkflowImages = nil, nil, nil, nil
@@ -3458,6 +3460,13 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 			})
 		case "landing_policy":
 			set(member, []string{"landing_policy"}, string(p.LandingPolicy), func() { lc.LandingPolicy = p.LandingPolicy })
+		case "orchestrator_runs_per_task":
+			value := ""
+			if p.RunsPerTask != 0 {
+				// The file takes only what a person may write.
+				value = strconv.Itoa(int(p.RunsPerTask.Effective()))
+			}
+			set(member, []string{member}, value, func() { lc.RunsPerTask = p.RunsPerTask.Effective() })
 		case "orchestrator_deadlines":
 			if lc.OrchestratorDeadlines == nil {
 				continue
@@ -3546,7 +3555,7 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 // file leaves out. No machine can then have dropped it from the node, so one the
 // node does not hold is one nobody has published yet, and the file's stays.
 func publishOverlays(member string) bool {
-	return member == "landing_policy" || member == "orchestrator_deadlines" || member == "local_runs"
+	return orchestratorPolicyKey(member) || member == "orchestrator_deadlines" || member == "local_runs"
 }
 
 // reseedKept is the settings a re-seeded config still states and the node does

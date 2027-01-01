@@ -195,6 +195,7 @@ var settingsGenericKeys = map[string]bool{
 	"orchestrator_deadlines.review":  true,
 	"orchestrator_deadlines.landing": true,
 	"landing_policy":                 true,
+	"orchestrator_runs_per_task":     true,
 	// The pattern above is the registry's shape and this is every stage of the
 	// closed set beside it, one spelling per config.RunStages name: the registry
 	// carries a row for each (internal/settings' stageAccountRows), and a row no
@@ -2083,7 +2084,7 @@ var settingsCeilingAgentKeys = []string{"agent.max_budget_usd", "agent.max_run_t
 // branches start — which is what D846 guards.
 func settingsCeilingKey(key string) bool {
 	key = strings.TrimPrefix(key, "layer.")
-	if settingsLocalRunsModeKey(key) || key == "landing_policy" {
+	if settingsLocalRunsModeKey(key) || orchestratorPolicyKey(key) {
 		return true
 	}
 	if strings.HasPrefix(key, "budget.") || strings.HasPrefix(key, "governance.") || strings.HasPrefix(key, "orchestrator.") {
@@ -2211,6 +2212,9 @@ func settingsPublishedCeiling(ctx context.Context, lc *localcfg.Config, key stri
 // settingsStrictest is what a write is measured against where the published
 // value cannot be read: only the strictest value is then sure to loosen nothing.
 func settingsStrictest(key string) string {
+	if key == "orchestrator_runs_per_task" {
+		return "1"
+	}
 	return string(projectpolicy.LandingManual)
 }
 
@@ -2245,6 +2249,9 @@ func settingsCeilingBuiltIn(key string) string {
 	}
 	if key == "landing_policy" {
 		return string(projectpolicy.DefaultLandingPolicy)
+	}
+	if key == "orchestrator_runs_per_task" {
+		return strconv.Itoa(int(projectpolicy.DefaultRunsPerTask))
 	}
 	if strings.TrimPrefix(key, "defaults.") == "agent.max_budget_usd" {
 		return strconv.Itoa(config.DefaultMaxBudgetUSD)
@@ -2390,6 +2397,12 @@ func settingsLoosens(key, oldValue, newValue string) bool {
 	if key == "landing_policy" {
 		// An unstated value is compared as the default, a first node's included.
 		return projectpolicy.LandingPolicy(newValue).Looser(projectpolicy.LandingPolicy(oldValue))
+	}
+	if key == "orchestrator_runs_per_task" {
+		// What is no number is 0 here, which is compared as the default too.
+		was, _ := strconv.Atoi(oldValue)
+		now, _ := strconv.Atoi(newValue)
+		return projectpolicy.RunsPerTask(now).Looser(projectpolicy.RunsPerTask(was))
 	}
 	if key == "budget.mode" {
 		if oldValue == "" {
@@ -2924,6 +2937,12 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 		}
 		return ""
 	}
+	if key == "orchestrator_runs_per_task" {
+		if mode == "unset" || settingsLoosens(key, oldValue, newValue) {
+			return fmt.Sprintf("refusing %s: what one approval of a task covers is the owner's to raise", key)
+		}
+		return ""
+	}
 	if settingsLocalRunsModeKey(key) {
 		if mode == "unset" || settingsLoosens(key, oldValue, newValue) {
 			return fmt.Sprintf("refusing %s: this widens what a laptop may hold, and that is the owner's to decide", safetext.Field(key))
@@ -3413,7 +3432,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// to that: offline, a tightening of a published value reads as a loosening
 	// of the default.
 	var unread bool
-	if changed && checked.Key == "landing_policy" && checkedOld == "" && settingsGateMarker(settingsWriteOwnTerminal(cmd)) != "" {
+	if changed && orchestratorPolicyKey(checked.Key) && checkedOld == "" && settingsGateMarker(settingsWriteOwnTerminal(cmd)) != "" {
 		if base, err = settingsPublishedCeiling(cmd.Context(), lc, checked.Key); err != nil {
 			unread, base = true, settingsStrictest(checked.Key)
 		}
