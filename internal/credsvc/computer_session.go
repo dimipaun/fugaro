@@ -142,7 +142,9 @@ func (c *Computers) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 // end removes the family and then the node: a node left without a family admits no
-// refresh, and the next one removes it.
+// refresh, and the next one removes it. A caller who hangs up does not stop it.
 func (c *Computers) end(ctx context.Context, uid string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mobileUndoTimeout)
+	defer cancel()
 	return errors.Join(c.refresh.Revoke(ctx, c.Project.ProjectID, uid), c.nodes.remove(ctx, uid))
 }

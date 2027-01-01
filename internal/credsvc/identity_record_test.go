@@ -194,6 +194,19 @@ func TestTicketRecordRefusesAnotherCallersRecord(t *testing.T) {
 	}
 }
 
+// TestTicketRecordReplacesItsOwnCallersInAnotherCase: a retry across an upgrade
+// may spell its caller as the roster does.
+func TestTicketRecordReplacesItsOwnCallersInAnotherCase(t *testing.T) {
+	_, _, store := ticketStore(t)
+	run := ticketTestRun()
+	if err := store.Put(t.Context(), ticketTestSlug, run, ticketRecord(testLauncherAccount)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(t.Context(), ticketTestSlug, run, ticketRecord(strings.ToUpper(testLauncherAccount), identitywire.Digest("the-retry"))); err != nil {
+		t.Errorf("the same caller's retry is refused: %v", err)
+	}
+}
+
 // TestTicketRecordRefusesToReplaceAClaimedRecord is the other half of R5: after
 // the claim the record is what the identity was signed from, and no ask — the
 // same caller's included — may replace it. A new attempt takes a new run id.

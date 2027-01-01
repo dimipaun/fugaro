@@ -31,3 +31,10 @@ fugaro settings mobile.enabled
 ```
 
 The state says when the service does not obey the switch until the next `fugaro update`. `fugaro doctor` says so too.
+
+## After a break-in at the public service (**per installation**)
+
+Whoever ran code in the public service may hold its own database sign-in, which may outlive the break-in. Once the service is clean:
+
+1. In the Firebase console, open **Authentication → Users** and delete the user `s~mobile`. That revokes its refresh token. An ID token already taken works for up to an hour.
+2. Do nothing else: the service signs in again by itself.

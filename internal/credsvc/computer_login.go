@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // ComputerDeployment is what `fugaro update` publishes for `fugaro login`. While a
@@ -174,6 +175,8 @@ func (c *Computers) login(w http.ResponseWriter, r *http.Request, dep ComputerDe
 		Audience: c.audience, Challenge: computersession.Binding(req.Challenge, req.DevicePublicKey),
 	})
 	if err != nil {
+		// The cause names no part of the assertion (assertion.Refusal).
+		c.Log.Warn("credsvc: a computer sign-in's assertion was not verified", "error", err)
 		computerError(w, http.StatusForbidden, computersession.CodeSignInAgain, computerStale)
 		return
 	}
@@ -221,12 +224,16 @@ func (c *Computers) login(w http.ResponseWriter, r *http.Request, dep ComputerDe
 		c.fault(ctx, w, act, err)
 		return
 	}
-	strict, err := c.strict(ctx)
+	policy, err := c.policy(ctx)
 	if err != nil {
 		c.fault(ctx, w, act, err)
 		return
 	}
-	invite, recorded, code, err := c.prove(ctx, r, req.Nonce, person, strict, closed)
+	if c.Now().Sub(time.Unix(claims.AuthTime, 0)) > policy.MobileMaxAuthAge() {
+		c.refuse(ctx, w, act, computersession.CodeSignInAgain)
+		return
+	}
+	invite, recorded, code, err := c.prove(ctx, r, req.Nonce, person, policy.MobileStrictNewDevice(), closed)
 	if err != nil {
 		c.fault(ctx, w, act, err)
 		return
@@ -389,11 +396,11 @@ func (c *Computers) admit(ctx context.Context, dep ComputerDeployment, req compu
 		// Disconnected meanwhile, which deleted the record this sign-in may have rewritten.
 		return none, computersession.CodeNeedsLink, c.members.Remove(ctx, project, p.member)
 	}
-	strict, err := c.strict(ctx)
+	policy, err := c.policy(ctx)
 	if err != nil {
 		return none, "", err
 	}
-	if strict && (a.invite == nil || a.invite.Slot != mobilesession.InviteSlotAdmin) {
+	if policy.MobileStrictNewDevice() && (a.invite == nil || a.invite.Slot != mobilesession.InviteSlotAdmin) {
 		return none, computersession.CodeStrictNeedsLink, nil
 	}
 
@@ -449,16 +456,13 @@ func (c *Computers) roster(ctx context.Context, address string) (member string, 
 	return "", access.RoleNone, computersession.CodeNotAMember, nil
 }
 
-// strict reports whether every new computer needs an admin's link.
-func (c *Computers) strict(ctx context.Context) (bool, error) {
+// policy is the published policy, which the phones' routes read too.
+func (c *Computers) policy(ctx context.Context) (*projectpolicy.Policy, error) {
 	policy, published, err := c.Policy.Shared(ctx)
-	if err != nil {
-		return false, err
+	if err == nil && !published {
+		err = errMobileUnpublished
 	}
-	if !published {
-		return false, errMobileUnpublished
-	}
-	return policy.MobileStrictNewDevice(), nil
+	return policy, err
 }
 
 // lend mints what a sign-in and a refresh answer beside the refresh token.

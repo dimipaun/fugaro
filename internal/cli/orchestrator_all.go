@@ -220,6 +220,8 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		s.wg.Add(1)
 		go s.drive(loopCtx, name, config)
 	}
+	var opted []*localcfg.Config
+	hosts := map[string]string{}
 	for _, name := range names {
 		lc, _, err := localcfg.LoadProject(s.getenv, name)
 		if err != nil {
@@ -229,8 +231,27 @@ func (s *orchestratorSupervisor) cycle(ctx context.Context) error {
 		if !lc.OrchestratorDaemon {
 			continue
 		}
+		opted = append(opted, lc)
+		if host := addressHost(configuredCredentialsServiceURL(lc)); host != "" {
+			if gcp, named := hosts[host]; named && gcp != lc.GCPProject {
+				hosts[host] = ""
+			} else {
+				hosts[host] = lc.GCPProject
+			}
+		}
+	}
+	sharedAddressesMu.Lock()
+	localAddresses = hosts
+	sharedAddressesMu.Unlock()
+	for _, lc := range opted {
+		host := addressHost(configuredCredentialsServiceURL(lc))
+		if host != "" && hosts[host] != lc.GCPProject {
+			// Nobody can say whose token belongs there.
+			s.warnf("project "+lc.Name, "another project on this machine names the same service %s: fix the wrong config", safetext.Field(host))
+			continue
+		}
 		registerSession(lc)
-		serve(name, "", func(context.Context) (*localcfg.Config, error) { return lc, nil })
+		serve(lc.Name, "", func(context.Context) (*localcfg.Config, error) { return lc, nil })
 	}
 	for name, gcp := range joined {
 		if slices.Contains(names, name) {

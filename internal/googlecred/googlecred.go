@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -38,10 +39,26 @@ type Provider interface {
 	PersonToken(ctx context.Context) (string, error)
 }
 
+// askAgain is how long the answer "no session" stands: a daemon notices a later
+// sign-in, and a command does not read the keychain at every call. A variable for
+// tests.
+var askAgain = time.Minute
+
 type entry struct {
 	open func() Provider
-	once sync.Once
-	p    Provider
+
+	mu    sync.Mutex
+	p     Provider
+	asked time.Time
+}
+
+func (e *entry) provider() Provider {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.p == nil && (e.asked.IsZero() || time.Since(e.asked) >= askAgain) {
+		e.p, e.asked = e.open(), time.Now()
+	}
+	return e.p
 }
 
 var (
@@ -52,8 +69,8 @@ var (
 )
 
 // Register makes a project's session findable by its GCP project and by its
-// addresses (gs:// and https:// URLs). open is asked once, when a credential is
-// first wanted, and answers nil where the project has no session.
+// addresses (gs:// and https:// URLs). open is asked when a credential is first
+// wanted, and again later while it answers nil, for a project with no session.
 func Register(gcpProject string, open func() Provider, addresses ...string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -103,8 +120,16 @@ func For(address string) Provider {
 	if e == nil {
 		return nil
 	}
-	e.once.Do(func() { e.p = e.open() })
-	return e.p
+	return e.provider()
+}
+
+// Contested is whether two projects name the address, so that nobody can say
+// whose credential belongs there.
+func Contested(address string) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	e, named := entries[key(address)]
+	return named && e == nil
 }
 
 // TokenSource answers tokens for address. A session's outlives ctx, as Google's

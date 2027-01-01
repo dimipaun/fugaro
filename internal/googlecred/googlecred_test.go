@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"testing"
+	"time"
 
 	"golang.org/x/oauth2"
 )
@@ -97,6 +98,38 @@ func TestAuthorize(t *testing.T) {
 		}
 		if a, p := r.Header.Get("Authorization"), r.Header.Get(PersonHeader); a != "Bearer "+c.door || p != c.token {
 			t.Errorf("%s: Authorization %q, person %q", name, a, p)
+		}
+	}
+}
+
+func TestALaterSignInIsNoticed(t *testing.T) {
+	t.Setenv(EnvFile, "")
+	t.Cleanup(Reset)
+	old := askAgain
+	t.Cleanup(func() { askAgain = old })
+	var session Provider
+	asked := 0
+	Register("one", func() Provider { asked++; return session })
+	askAgain = time.Hour
+	if For("one") != nil || For("one") != nil || asked != 1 {
+		t.Errorf("no session was asked about %d times within the hour", asked)
+	}
+	session, askAgain = fake{"one"}, 0
+	if For("one") == nil {
+		t.Error("a session made later is not seen")
+	}
+	session = nil
+	if For("one") == nil || asked != 2 {
+		t.Errorf("a session in use was asked for again (%d)", asked)
+	}
+}
+
+func TestContested(t *testing.T) {
+	register(t, "one", nil, "https://one.example", "https://shared.example")
+	register(t, "two", nil, "https://shared.example")
+	for address, want := range map[string]bool{"https://shared.example/x": true, "https://one.example": false, "https://other.example": false, "one": false} {
+		if Contested(address) != want {
+			t.Errorf("%s: want %v", address, want)
 		}
 	}
 }

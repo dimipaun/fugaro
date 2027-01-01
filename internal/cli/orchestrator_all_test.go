@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -705,5 +706,68 @@ func TestARefusedAddressIsNotAnotherProjects(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+const sharedServiceURL = "https://fugaro-credentials-111111111111.us-east5.run.app"
+
+// namedServices writes projects that name one credentials service.
+func namedServices(t *testing.T, names ...string) {
+	t.Helper()
+	forgetEveryAddress(t)
+	t.Cleanup(func() {
+		forgetEveryAddress(t)
+		localAddresses = nil
+		googlecred.Reset()
+	})
+	for _, name := range names {
+		writeProjectConfig(t, name, "orchestrator_daemon: true\ncredentials_service:\n    url: "+sharedServiceURL+"\n")
+	}
+}
+
+func TestSupervisorServesNoAddressTwoProjectsName(t *testing.T) {
+	r := newSupervisorRig(t)
+	namedServices(t, "alpha", "beta")
+	writeProjectConfig(t, "gamma", "orchestrator_daemon: true\n")
+	r.run(t)
+	if got := r.ranNames(); !slices.Equal(got, []string{"gamma"}) {
+		t.Errorf("the daemon served %v", got)
+	}
+	if w := r.warn.String(); strings.Count(w, "names the same service") != 2 {
+		t.Errorf("want one line for each:\n%s", w)
+	}
+	// It serves the one that stays once the other's config is fixed.
+	writeProjectConfig(t, "beta", "")
+	r.run(t)
+	if got := r.ranNames(); !slices.Equal(got, []string{"alpha", "gamma"}) || googlecred.Contested(sharedServiceURL) {
+		t.Errorf("after the fix the daemon served %v", got)
+	}
+}
+
+// A joined project whose service cannot be read, and which names a local
+// project's, is refused alone.
+func TestAnUnreadJoinedServiceStopsNoLocalProject(t *testing.T) {
+	r := newSupervisorRig(t)
+	namedServices(t, "alpha")
+	run := gcpfake.NewRun(t)
+	run.Project, run.Region = "proj-1234", "us-east5"
+	endpoint := "http://127.0.0.1:1/"
+	joinedShared(t, func() (*localcfg.Config, error) {
+		lc, _ := publishedAurora()
+		lc.Endpoints = localcfg.Endpoints{Run: endpoint, NoAuth: true}
+		lc.CredentialsService = &localcfg.CredentialsService{URL: sharedServiceURL}
+		return lc, nil
+	})
+	// Unreadable first, then a refusal.
+	r.cycles(t, 2, func() { r.s.wg.Wait(); endpoint = run.URL + "/" })
+	r.s.wg.Wait()
+	if got := r.ranNames(); !slices.Equal(got, []string{"alpha"}) {
+		t.Errorf("the daemon served %v, want alpha alone", got)
+	}
+	if err := checkSharedAddress(t.Context(), sharedServiceURL); err != nil || googlecred.Contested(sharedServiceURL) {
+		t.Errorf("alpha's own service is refused: %v", err)
+	}
+	if !strings.Contains(r.warn.String(), "project aurora") {
+		t.Errorf("aurora's refusal is not said:\n%s", r.warn.String())
 	}
 }

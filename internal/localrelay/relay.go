@@ -60,8 +60,8 @@ func Handler(service *url.URL, token, alternate Token) http.Handler {
 		ErrorLog:      quiet,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			msg := "the relay could not reach the credentials service"
-			if errors.Is(err, errMint) {
-				msg = errMint.Error()
+			if errors.Is(err, errMint) || errors.Is(err, errSession) {
+				msg = err.Error()
 			}
 			http.Error(w, msg, http.StatusBadGateway)
 		},
@@ -114,7 +114,18 @@ func localHost(hostport string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-var errMint = errors.New("the relay could not mint your Google ID token: run gcloud auth application-default login")
+var (
+	errMint    = errors.New("the relay could not mint your Google ID token: run gcloud auth application-default login")
+	errSession = errors.New("the relay could not use your sign-in: run fugaro login")
+)
+
+// unminted is what a person does about a token the relay could not get for req.
+func unminted(req *http.Request) error {
+	if googlecred.For(req.URL.String()) != nil {
+		return errSession
+	}
+	return errMint
+}
 
 // door adds the person's token. A RoundTripper follows no redirect.
 type door struct {
@@ -125,10 +136,10 @@ type door struct {
 func (d door) RoundTrip(req *http.Request) (*http.Response, error) {
 	tok, err := d.token(req.Context())
 	if err != nil {
-		return nil, errMint
+		return nil, unminted(req)
 	}
 	if err := googlecred.Authorize(req, tok); err != nil {
-		return nil, errMint
+		return nil, unminted(req)
 	}
 	resp, err := d.base.RoundTrip(req)
 	if err != nil || (resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != credsvc.StatusUnverified) || runEnded(resp) {
@@ -148,7 +159,7 @@ func (d door) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	resp.Body.Close()
 	if err := googlecred.Authorize(again, alt); err != nil {
-		return nil, errMint
+		return nil, unminted(req)
 	}
 	return d.base.RoundTrip(again)
 }

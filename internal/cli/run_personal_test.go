@@ -486,9 +486,8 @@ func TestTheLaunchSaysWhichTokenItDrawsOn(t *testing.T) {
 // with is read first, and the grant is never called. Nothing is said about it —
 // a daemon's or a coordinator's launch is the ordinary state of that machine,
 // and a line on every one of them would be noise about a fact its owner set.
-// A gcloud naming no account at all is the same answer: there is no credential
-// to mint the person's token with, so the launch asks for nothing and says
-// nothing rather than warning about a login this machine never had.
+// A gcloud naming no account at all asks for nothing either, and says so
+// (TestASkippedGrantSaysWhy).
 //
 // Mutation (run, restored): ask before reading the account and this fails on
 // the grant call a service-account launcher makes.
@@ -502,11 +501,6 @@ func TestAServiceAccountLaunchAsksForNoGrant(t *testing.T) {
 			`{"core":{"account":"fugaro-run@proj-1234.iam.gserviceaccount.com"}}`, "a service account"},
 		{"gcloud is impersonating a service account",
 			`{"core":{"account":"someone@example.com"},"auth":{"impersonate_service_account":"fugaro-run@proj-1234.iam.gserviceaccount.com"}}`, "an impersonated account"},
-		// A machine whose gcloud names no account at all has nothing to mint
-		// with either, and the same silence: it is the state of every daemon
-		// whose gcloud was never logged in, and a line on each of its launches
-		// would be a warning about a credential the machine never had.
-		{"gcloud names no account", `{}`, "a machine with no account at all"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newPersonalLaunchRig(t, personalRouteRecord(fakeWorkspaceAddress), true)
@@ -525,6 +519,29 @@ func TestAServiceAccountLaunchAsksForNoGrant(t *testing.T) {
 			}
 			if w := r.warned.String(); strings.Contains(w, "gcloud") || strings.Contains(w, "personal") {
 				t.Errorf("the launch said %q, want nothing about the login: this machine's launch is what it always was", w)
+			}
+		})
+	}
+}
+
+// A launch that skips the grant for want of a gcloud login says so; one on a
+// service account's machine has nothing to say.
+func TestASkippedGrantSaysWhy(t *testing.T) {
+	for name, c := range map[string]struct {
+		stub *personGcloudStub
+		says string
+	}{
+		"no account":        {&personGcloudStub{configOut: `{"core":{}}`}, "needs a gcloud login"},
+		"no answer":         {&personGcloudStub{configOut: `not json`}, "could not be read"},
+		"a service account": {&personGcloudStub{configOut: `{"core":{"account":"ci@p.iam.gserviceaccount.com"}}`}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newPersonalLaunchRig(t, personalRouteRecord(fakeWorkspaceAddress), true)
+			c.stub.use(t)
+			r.launch(t, personalGrantHeld)
+			said := r.warned.String()
+			if r.calls != 0 || (c.says == "") != (said == "") || !strings.Contains(said, c.says) {
+				t.Errorf("%d calls, said %q, want %q", r.calls, said, c.says)
 			}
 		})
 	}

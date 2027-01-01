@@ -91,8 +91,8 @@ func projectRecorded(getenv func(string) string, dir, gcp string) (bool, error) 
 }
 
 // CheckLinkedCheckout refuses to act on c, a config a sign-in link wrote, for a
-// checkout that names it by its project name alone: anyone can take a name. flag is
-// --gcp-project as typed.
+// checkout that names it by its project name alone, or names another GCP project:
+// anyone can take a name. flag is --gcp-project as typed.
 func CheckLinkedCheckout(getenv func(string) string, co *Checkout, c *Config, flag string) error {
 	if co == nil || c == nil || co.GCPProject == c.GCPProject || flag == c.GCPProject {
 		return nil
@@ -100,6 +100,8 @@ func CheckLinkedCheckout(getenv func(string) string, co *Checkout, c *Config, fl
 	switch linked, err := LinkWritten(getenv, c.GCPProject); {
 	case err != nil:
 		return fmt.Errorf("checking how %s's config got here: %w", c.Name, err)
+	case linked && co.GCPProject != "":
+		return &SelectError{Msg: fmt.Sprintf("fugaro.yaml says gcp_project %s, but a sign-in link says %s is %s: fix the wrong one", co.GCPProject, c.Name, c.GCPProject)}
 	case linked:
 		return &SelectError{Msg: fmt.Sprintf("a sign-in link says %s is GCP project %s: if that is right, add `gcp_project: %s` to fugaro.yaml", c.Name, c.GCPProject, c.GCPProject)}
 	}

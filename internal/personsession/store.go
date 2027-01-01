@@ -22,9 +22,11 @@ const (
 	recordVersion = 1
 	// itemMax is what Windows' credential store holds, the least of the platforms.
 	itemMax = 2560
-	// putTimeout bounds a write that a cancelled command must still finish.
-	putTimeout = 30 * time.Second
 )
+
+// keychainTimeout bounds one call of the keychain's program: a locked keyring may
+// wait on a desktop prompt nobody answers. A variable for tests.
+var keychainTimeout = 30 * time.Second
 
 var errTooLarge = errors.New("the value is over what a keychain item holds")
 
@@ -95,7 +97,8 @@ func put(ctx context.Context, store keychain.Store, gcpProject, kind string, v a
 	if len(value) > itemMax {
 		return errTooLarge
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), putTimeout)
+	// A cancelled command must still finish its write.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keychainTimeout)
 	defer cancel()
 	return store.Put(ctx, item, keychain.NewKey([]byte(value)))
 }
@@ -106,6 +109,8 @@ func get(ctx context.Context, store keychain.Store, gcpProject, kind string, v a
 	if err != nil {
 		return false, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, keychainTimeout)
+	defer cancel()
 	key, err := store.Key(ctx, item)
 	if errors.Is(err, keychain.ErrNoKey) {
 		return false, nil
@@ -122,6 +127,8 @@ func remove(ctx context.Context, store keychain.Store, gcpProject, kind string) 
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, keychainTimeout)
+	defer cancel()
 	return store.Delete(ctx, item)
 }
 

@@ -408,10 +408,14 @@ func TestSeamUpdateLogin(t *testing.T) {
 		flag    string
 		linked  bool
 		session bool
+		why     string
 	}{
-		"a lapsed gcloud login":          {login: lapsed, role: accesslib.RoleOperator, session: true},
-		"a login with no access":         {gcloud: unread, role: accesslib.RoleOperator, session: true},
-		"a project only a link names":    {gcloud: owner, role: accesslib.RoleOperator, linked: true, session: true},
+		"a lapsed gcloud login": {login: lapsed, role: accesslib.RoleOperator, session: true,
+			why: "your gcloud login has ended"},
+		"a login with no access": {gcloud: unread, role: accesslib.RoleOperator, session: true,
+			why: "your gcloud login could not read a role on this project"},
+		"a project only a link names": {gcloud: owner, role: accesslib.RoleOperator, linked: true, session: true,
+			why: "a sign-in link named this project, and you have not confirmed it for gcloud"},
 		"an owner with no admin grant":   {gcloud: owner, role: accesslib.RoleOperator},
 		"an admin's lapsed login":        {login: lapsed, role: accesslib.RoleAdmin},
 		"a flag the machine cannot take": {login: lapsed, role: accesslib.RoleOperator, flag: "repo"},
@@ -451,7 +455,7 @@ func TestSeamUpdateLogin(t *testing.T) {
 			if (who != nil) != c.session || (sessionOf(lc) != nil) != c.session {
 				t.Fatalf("update acts as %+v, on a session %v; want %v", who, sessionOf(lc) != nil, c.session)
 			}
-			if c.session && *who != (callerRoleAnswer{Member: "user:ana@example.com", Role: "operator"}) {
+			if c.session && *who != (callerRoleAnswer{Member: "user:ana@example.com", Role: "operator", Why: c.why}) {
 				t.Errorf("update acts as %+v", who)
 			}
 		})
@@ -593,4 +597,42 @@ func usesDefaultCredentials(f *ast.File) (uses bool) {
 		return true
 	})
 	return uses
+}
+
+func TestAnAddressTwoProjectsNameGetsNoToken(t *testing.T) {
+	lc, _, _ := seamWorld(t)
+	(&personGcloudStub{configOut: personGcloudLoggedIn, tokenOut: gcloudTokenFixture}).use(t)
+	registerSession(lc)
+	if _, err := personIdentity(t.Context(), lc.CredentialsService.URL, "x"); err != nil {
+		t.Fatal(err)
+	}
+	registerSession(seamConfig("other", "other-project", lc.CredentialsService.URL))
+	if _, err := personIdentity(t.Context(), lc.CredentialsService.URL, "x"); err == nil || !strings.Contains(err.Error(), "two projects") {
+		t.Errorf("a token was minted for it: %v", err)
+	}
+	if err := launchAskRefusal(t, lc.CredentialsService.URL); err == nil || !strings.Contains(err.Error(), "two projects") {
+		t.Errorf("a launch asked it: %v", err)
+	}
+}
+
+// Whoever signed in with `fugaro login` is told to do that again, and never to
+// run gcloud, by the daemon and the verifier.
+func TestAnEndedSessionNamesFugaroLogin(t *testing.T) {
+	lc, svc, _ := seamWorld(t)
+	svc.lifetime = time.Minute // under the margin a token is renewed at
+	seamSignIn(t)
+	registerSession(lc)
+	(&orchestratorMintStub{sourceErr: errors.New("refused")}).use(t)
+	id := orchestratorIdentity{url: lc.CredentialsService.URL, account: "daemon@" + seamProject + ".iam.gserviceaccount.com"}
+	if _, err := orchestratorIDToken(t.Context(), id); err == nil || !strings.Contains(err.Error(), "admin") {
+		t.Errorf("a sign-in that may not act as the daemon: %v", err)
+	}
+	svc.refused = true
+	_, daemon := orchestratorIDToken(t.Context(), id)
+	_, verifier := impersonateVerifier(t.Context(), sessionOf(lc).TokenSource(t.Context()), "verifier@example.com", nil)
+	for who, err := range map[string]error{"the daemon": daemon, "the verifier": verifier} {
+		if err == nil || !strings.Contains(err.Error(), "run fugaro login") || strings.Contains(err.Error(), "gcloud") {
+			t.Errorf("%s: %v", who, err)
+		}
+	}
 }

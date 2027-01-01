@@ -58,6 +58,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/personsession"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -188,6 +189,9 @@ var orchestratorIDToken = func(ctx context.Context, id orchestratorIdentity) (st
 	defer cancel()
 	src, err := orchestratorIDTokenSource(cctx, id)
 	if err != nil {
+		if serr := orchestratorSessionRefusal(cctx, id); serr != nil {
+			return "", serr
+		}
 		// One refusal names the one login that answers both a machine with no
 		// application-default credentials and a source that could not be built
 		// from them; the impersonation's own refusal is the other, below.
@@ -198,6 +202,9 @@ var orchestratorIDToken = func(ctx context.Context, id orchestratorIdentity) (st
 	}
 	tok, err := src.Token()
 	if err != nil {
+		if serr := orchestratorSessionRefusal(cctx, id); serr != nil {
+			return "", serr
+		}
 		return "", userErr("the daemon's own Google ID token could not be minted as %s for the installation's credentials service at %s, and the service admits that identity and no other: run `gcloud auth application-default login` on the machine the daemon runs on, and, if the impersonation itself is what was refused, your Google account is not one of the installation's operators, who are the only members `fugaro update` grants roles/iam.serviceAccountTokenCreator on that account: add it to the operators and run `fugaro update`",
 			pluginwire.Printable(id.account), safetext.Field(id.url))
 	}
@@ -206,6 +213,19 @@ var orchestratorIDToken = func(ctx context.Context, id orchestratorIdentity) (st
 		return "", userErr("the daemon's own Google ID token could not be minted as %s: no usable token was answered, so run `gcloud auth application-default login`", pluginwire.Printable(id.account))
 	}
 	return t, nil
+}
+
+// orchestratorSessionRefusal is a failed mint in the words of one signed in with
+// `fugaro login`, whom gcloud's command would not help; nil without a session.
+func orchestratorSessionRefusal(ctx context.Context, id orchestratorIdentity) error {
+	s := googlecred.For(orchestratorInstallationProject(id.account))
+	if s == nil {
+		return nil
+	}
+	if _, err := s.TokenSource(ctx).Token(); errors.Is(err, personsession.ErrSignInAgain) {
+		return userErr("the daemon is not signed in: run fugaro login on this machine")
+	}
+	return userErr("your sign-in could not act as the daemon's account: that needs an admin's `gcloud auth application-default login`")
 }
 
 // orchestratorADCScope is the scope the base credentials are looked up with: the

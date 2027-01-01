@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/personsession"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // registerSession lets a selected project's calls use its `fugaro login`
@@ -111,7 +112,15 @@ var updateOnSession = func(cmd *cobra.Command, lc *localcfg.Config) *callerRoleA
 	ctx, cancel := context.WithTimeout(cmd.Context(), googleLoginTimeout)
 	defer cancel()
 	// Before gcloudRole, which sends gcloud's token to the project's database.
-	if checkLinkedProject(lc) == nil && !googleLoginRefused(googleToken(ctx)) && gcloudRole(cmd.Context(), lc).Role != "" {
+	why := ""
+	switch {
+	case checkLinkedProject(lc) != nil:
+		why = "a sign-in link named this project, and you have not confirmed it for gcloud"
+	case googleLoginRefused(googleToken(ctx)):
+		why = "your gcloud login has ended"
+	case gcloudRole(cmd.Context(), lc).Role == "":
+		why = "your gcloud login could not read a role on this project"
+	default:
 		return nil
 	}
 	email, _ := s.Person()
@@ -122,7 +131,7 @@ var updateOnSession = func(cmd *cobra.Command, lc *localcfg.Config) *callerRoleA
 	convergeRun.Store(false)
 	googlecred.Reset()
 	registerSession(lc)
-	return &callerRoleAnswer{Member: member, Role: userLsMeRoleWord(s.Role())}
+	return &callerRoleAnswer{Member: member, Role: userLsMeRoleWord(s.Role()), Why: why}
 }
 
 func haveADCFile() bool {
@@ -193,6 +202,9 @@ func sessionFor(ctx context.Context, service string) googlecred.Provider {
 // checkTokenTrust is checkTokenProjects for a person's call to service. A session
 // was given by that very project, so its own token needs no trust there.
 func checkTokenTrust(ctx context.Context, service string) error {
+	if googlecred.Contested(service) {
+		return userErr("two projects on this computer name %s as their own service: fix the wrong config", safetext.Field(hostOf(service)))
+	}
 	if sessionFor(ctx, service) != nil {
 		return nil
 	}
@@ -222,6 +234,15 @@ type signInAgain struct{}
 
 func (signInAgain) Error() string        { return "not signed in: run fugaro login" }
 func (signInAgain) Is(target error) bool { return target == personsession.ErrSignInAgain }
+
+// refuseSessionEnrolment stops an enrolment before its first write where only a
+// session would serve it: its last step is Terraform, which needs gcloud's login.
+func refuseSessionEnrolment(lc *localcfg.Config) error {
+	if sessionOf(lc) == nil || haveADCFile() {
+		return nil
+	}
+	return userErr("enrolling a repository needs your gcloud login: run `gcloud auth application-default login`; nothing was enrolled")
+}
 
 // checkSignIn is checkGoogleLogin for a command that a session can serve.
 func checkSignIn(ctx context.Context, lc *localcfg.Config) error {

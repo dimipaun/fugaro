@@ -28,6 +28,7 @@ type computerWorld struct {
 	computers map[string]computersession.Computer
 	grants    []accesslib.Grant
 	unwritten bool
+	migrated  bool
 	readErr   error
 	nodeErr   error
 }
@@ -45,7 +46,7 @@ func (w *computerWorld) Read(context.Context) (accesslib.Node, error) {
 	return accesslib.Node{Found: !w.unwritten, Grants: w.grants}, w.readErr
 }
 
-func (w *computerWorld) Migrated(context.Context) (bool, error) { return false, nil }
+func (w *computerWorld) Migrated(context.Context) (bool, error) { return w.migrated, nil }
 
 func projectGrant(address string, role accesslib.Role) accesslib.Grant {
 	return accesslib.Grant{User: "user:" + address, Role: role, Scope: accesslib.Scope{Kind: accesslib.ScopeProject}}
@@ -194,6 +195,42 @@ func TestVerifyLauncherWithNoRosterToRead(t *testing.T) {
 		t.Errorf("an unmigrated installation's launcher was refused: %v", err)
 	}
 	refusedLauncher(t, f, f.computerToken(testComputerUID), ErrUnverifiedJob)
+}
+
+// A roster emptied since it was written refuses the people still on the deployed list.
+func TestVerifyLauncherAfterTheRosterWasEmptied(t *testing.T) {
+	w := newComputerWorld(accesslib.RoleOperator)
+	w.grants, w.unwritten, w.migrated = nil, true, true
+	f := newFixtureWith(t, func(cfg *AuthConfig) {
+		w.configure(cfg)
+		cfg.LauncherAccounts = []string{testLauncherAccount}
+	})
+	refusedLauncher(t, f, f.googleToken(testLauncherAccount), ErrUnverifiedJob)
+}
+
+func TestVerifyLauncherAdmitsAnImplicitAdmin(t *testing.T) {
+	w := newComputerWorld(accesslib.RoleOperator)
+	w.grants = nil
+	f := newFixtureWith(t, func(cfg *AuthConfig) {
+		w.configure(cfg)
+		cfg.Computers.Implicit = []string{"user:" + testComputerPerson}
+	})
+	for class, tok := range map[string]string{"computer": f.computerToken(testComputerUID), "gcloud": f.googleToken(testComputerPerson)} {
+		if got, err := f.verifyLauncher(tok); err != nil || got.Account != testComputerPerson {
+			t.Errorf("%s: answered %+v, %v", class, got, err)
+		}
+	}
+}
+
+func TestVerifyIntakeChecksTheAudience(t *testing.T) {
+	f := newFixtureWith(t, newComputerWorld(accesslib.RoleOperator).configure)
+	if got, err := f.auth.VerifyIntake(t.Context(), f.intakeToken()); err != nil || got != testIntakeAccount {
+		t.Fatalf("answered %q, %v", got, err)
+	}
+	elsewhere := f.jobToken(func(c map[string]any) { c["email"], c["aud"] = testIntakeAccount, "https://other.example" })
+	if got, err := f.auth.VerifyIntake(t.Context(), elsewhere); got != "" || !errors.Is(err, ErrUnverifiedJob) {
+		t.Errorf("another service's token answered %q, %v", got, err)
+	}
 }
 
 func TestVerifyLauncherReadsAPersonFromTheLiveRoster(t *testing.T) {
