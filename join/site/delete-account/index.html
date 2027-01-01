@@ -13,15 +13,18 @@
 <main>
 <img src="/icon.png" alt="" width="64" height="64">
 <h1>Delete your Fugaro account</h1>
-<p>This deletes the account you sign in to the Fugaro app with, and its saved project list. You don’t need the app.</p>
+<p>This deletes the account you sign in to the Fugaro app or <code>fugaro login</code> with, and its saved project list. You don’t need the app.</p>
 <h2>What stays</h2>
 <ul>
 <li>Your projects and everything in them.</li>
 <li>What each project recorded about you, until its admin removes you.</li>
 <li>Access from phones you paired, until you remove the project in the app or its admin revokes the phone.</li>
+<li>Access from computers signed in with <code>fugaro login</code>, until you run <code>fugaro logout</code> there, leave it unused for 30 days, or an admin removes you.</li>
 </ul>
 <noscript><p>This page needs JavaScript to sign you in.</p></noscript>
 <form id="sign-in" method="post" hidden>
+<button class="button" id="google" type="button">Sign in with Google</button>
+<p>Or use the password you chose in the app.</p>
 <label for="email">Email address</label>
 <input id="email" type="email" autocomplete="username" required>
 <label for="password">Password</label>
