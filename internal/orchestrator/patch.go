@@ -921,6 +921,9 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 			}
 			break
 		}
+		if w.Phase == PhaseReview {
+			return fmt.Errorf("%w: %q is in review: merge or close its pull request, and the daemon settles it", ErrInvalid, safetext.OneLine(w.ID))
+		}
 		return fmt.Errorf("%w: %q is %s and a run is in flight: stop the run with `fugaro cancel`", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
 	default:
 		return fmt.Errorf("%w: %q is already %s, and there is nothing to stop", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
