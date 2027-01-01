@@ -129,8 +129,8 @@ Read together, that table says who can do what today:
 ## 2. The role model
 
 **viewer ⊂ operator ⊂ admin.** The rank order is not new: `internal/access` already encodes it
-as a closed set (`RoleViewer`, `RoleOperator`, `RoleAdmin`, `internal/access/access.go:67`), with
-`Rank` (`:106`) and `AtLeast` (`:119`) over it, and `ParseRole` (`:89`) refusing every other spelling.
+as a closed set (`RoleViewer`, `RoleOperator`, `RoleAdmin`, `internal/access/access.go:68`), with
+`Rank` (`:107`) and `AtLeast` (`:120`) over it, and `ParseRole` (`:90`) refusing every other spelling.
 `internal/mobileauth` re-exports the type (`mobileauth.go:80`). This
 document proposes nothing about that type; it fixes what each rank would *hold*, which is the part no
 code states today.
