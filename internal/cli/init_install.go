@@ -3108,6 +3108,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	}
 	if !r.o.planOnly {
 		r.publishSharedConfig(ctx, &next)
+		*lc = next // the publish can have merged another publisher's keys into it
 	}
 	return nil
 }
@@ -3202,13 +3203,23 @@ func (r *initRun) publishSharedNow(ctx context.Context, lc *localcfg.Config) str
 	}
 	unchanged, why := false, "skipped"
 	ctx = context.WithValue(withConfigPin(ctx, r.pin), sharedUnchangedKey{}, &unchanged)
+	before, _ := lc.Marshal()
 	written, publishedOptIn, err := publishSharedWarn(ctx, lc, func(m string) { why = m; r.warn(m) })
 	if err != nil {
 		r.warn("could not publish the shared config: " + err.Error() + " (teammates will need fugaro setup until it is published)")
 		return "not published: " + report.Short(oneLineCLI(err.Error()))
 	}
+	after, _ := lc.Marshal()
+	moved := movedProjectKeys(before, after)
 	if r.lc != nil && lc != r.lc && lc.ProjectConfigGeneration != "" {
 		r.lc.ProjectConfigGeneration = lc.ProjectConfigGeneration
+		r.lc.TakeProjectKeys(lc, moved)
+	}
+	if len(moved) > 0 {
+		r.policyStage.forget() // its plan read the values before the merge
+		if r.workspaceStage != nil {
+			r.workspaceStage.forget()
+		}
 	}
 	if written {
 		if !unchanged {

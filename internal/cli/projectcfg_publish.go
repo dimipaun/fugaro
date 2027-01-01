@@ -250,6 +250,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		}
 		res.LostBase = gen
 	}
+	stated := ours // what lc holds, before the published access lists go in
 	if baseGen > 0 && !lost {
 		theirs = guardMovedKeys(ctx, b, baseGen, base, ours, theirs, warn)
 		// apply settles this before its first step; a write since is settled here.
@@ -306,7 +307,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	}
 	if same {
 		res.Generation = gen
-		return res, gen, false, recordProjectConfig(lc, ours, merged, gen, o.Out)
+		return res, gen, false, recordProjectConfig(lc, stated, merged, gen, o.Out)
 	}
 	if o.AtGeneration != 0 && exists && gen != o.AtGeneration {
 		res.Moved = true
@@ -332,7 +333,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		return res, gen, false, remote(fmt.Errorf("nothing was published: writing %s: %w", infra.ProjectConfigObject, err))
 	}
 	res.Written, res.Generation = true, newGen
-	if err := recordProjectConfig(lc, ours, merged, newGen, o.Out); err != nil {
+	if err := recordProjectConfig(lc, stated, merged, newGen, o.Out); err != nil {
 		return res, gen, false, fmt.Errorf("the project config was published, and this step failed after it: %w", err)
 	}
 	return res, gen, false, nil
@@ -1166,8 +1167,34 @@ func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w 
 	}
 	if gen > 0 {
 		lc.ProjectConfigGeneration = strconv.FormatInt(gen, 10)
+		// The merged keys move with the generation: a later publish of lc would
+		// else read its old values as new edits, and write them over the merge.
+		if moved := movedProjectKeys(ours, merged); len(moved) > 0 {
+			fresh, err := localcfg.Load(path)
+			if err != nil {
+				return userErr("reading back the published project config in %s: %v", path, err)
+			}
+			lc.TakeProjectKeys(fresh, moved)
+		}
 	}
 	return nil
+}
+
+// movedProjectKeys is the project's top-level keys whose values differ.
+func movedProjectKeys(old, doc []byte) []string {
+	a, b := projectKeyTexts(old), projectKeyTexts(doc)
+	var keys []string
+	for k := range a {
+		if _, ok := b[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	for k, v := range b {
+		if was, ok := a[k]; !ok || was != v {
+			keys = append(keys, k)
+		}
+	}
+	return keys
 }
 
 // keepNeverWritten puts back into project the derived keys the file already
@@ -1316,16 +1343,7 @@ func rerenderedWith(data, pair []byte) []byte {
 // projectKeysMoved is whether a write changes a project key's value, not just
 // the bytes it is spelled in.
 func projectKeysMoved(old, doc []byte) bool {
-	a, b := projectKeyTexts(old), projectKeyTexts(doc)
-	if len(a) != len(b) {
-		return true
-	}
-	for k, v := range a {
-		if b[k] != v {
-			return true
-		}
-	}
-	return false
+	return len(movedProjectKeys(old, doc)) > 0
 }
 
 // setTopLevelKey sets one top-level key to node. A scalar is set in place when
