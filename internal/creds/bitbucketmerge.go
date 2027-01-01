@@ -39,7 +39,8 @@ var (
 	// ErrBitbucketMerge is a merge that was not made, with the reason beside it.
 	ErrBitbucketMerge = errors.New("creds: nothing was merged")
 	// ErrBitbucketMergeUnknown is a merge that may have been made, or is still
-	// being made: read the pull request before anything else, and never ask again.
+	// being made: read the pull request before anything else, and ask again only
+	// where it is still open.
 	ErrBitbucketMergeUnknown = errors.New("creds: whether the merge happened is unknown")
 	// ErrBitbucketDraft is a draft that was not changed, as far as is known.
 	ErrBitbucketDraft = errors.New("creds: the draft could not be changed")
