@@ -507,6 +507,15 @@ func launchBackend(be backend.Backend) string {
 	return ""
 }
 
+// tagCompute tags err as Cloud Run's. Cloud Batch has no breaker, so its failure
+// must not hold what Cloud Run serves.
+func (e *cloudEnv) tagCompute(err error) error {
+	if err == nil || e.onBatch() {
+		return err
+	}
+	return orchestrator.TagDep(orchestrator.DepCloudRun, err)
+}
+
 // budgetScopes are the OAuth scopes the Realtime Database REST API takes
 // from a person's Application Default Credentials (plan A2).
 var budgetScopes = []string{"https://www.googleapis.com/auth/firebase.database", "https://www.googleapis.com/auth/userinfo.email"}
@@ -1001,7 +1010,7 @@ func (e *cloudEnv) checkExecution(ctx context.Context, x *backend.Execution, nam
 		case errors.Is(err, backend.ErrNotFound):
 			return nil, nil
 		case err != nil:
-			return nil, orchestrator.TagDep(orchestrator.DepCloudRun, err)
+			return nil, e.tagCompute(err)
 		}
 		x = &got
 	}

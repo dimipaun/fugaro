@@ -308,7 +308,7 @@ func TestDocsSecurityStatesTheLaunchRoute(t *testing.T) {
 		"is the only way anyone but a project owner starts a Cloud Run job-shape job",
 		"a launcher holds neither (D4615)",
 		"**A CLI ahead of `fugaro update` cannot launch:**",
-		"**Batch launches are out of scope (D4617):**",
+		"**Batch launches take the same route:**",
 	} {
 		if !strings.Contains(doc, s) {
 			t.Errorf("SECURITY.md no longer says %q", s)

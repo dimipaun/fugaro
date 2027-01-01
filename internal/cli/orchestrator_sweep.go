@@ -51,7 +51,7 @@ type launchedExecutions struct{ env *cloudEnv }
 func (f launchedExecutions) RunGoing(ctx context.Context, runID string) (bool, error) {
 	horizon, err := activeHorizon(ctx, f.env)
 	if err != nil {
-		return false, orchestrator.TagDep(orchestrator.DepCloudRun, err)
+		return false, f.env.tagCompute(err)
 	}
 	backends := []backend.Backend{f.env.be}
 	if f.env.ranLocal || f.env.lc.LocalRuns.MaxJobs > 0 {
@@ -61,7 +61,7 @@ func (f launchedExecutions) RunGoing(ctx context.Context, runID string) (bool, e
 		active, err := be.List(ctx, backend.ListFilter{ActiveOnly: true, Since: time.Now().Add(-horizon)})
 		if err != nil {
 			if i == 0 {
-				err = orchestrator.TagDep(orchestrator.DepCloudRun, err)
+				err = f.env.tagCompute(err)
 			}
 			return false, err
 		}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -19,9 +18,9 @@ import (
 // Four facts, and every one of them is read from a document rather than
 // decided here: the checkout's own fugaro.yaml for the two repository lines
 // (a pin the price table cannot charge, D3020; the word that is not a mode any
-// more, D3022), and the installation for the two lines about it (the database's
-// mode and caps where this machine's local off is being removed, D3024; the
-// Cloud Batch backend, D3021). None of the four is a refusal this file invents:
+// more, D3022), and the installation for the line about it (the database's mode
+// and caps where this machine's local off is being removed, D3024). None of
+// the three is a refusal this file invents:
 // each is a rule another task states, named here first because the update is
 // the one command the upgrade is (CLAUDE.md's HARD RULE) and a person is owed
 // what will stop before it does.
@@ -54,11 +53,10 @@ type budgetStopFacts struct {
 	dbMode   string
 	dbCaps   string
 	dbWhy    string
-	batch    bool
 }
 
 // budgetStops is R8's lines, in the order R8 states them: the repository's
-// two and then the installation's two. An empty result is a release that
+// two and then the installation's one. An empty result is a release that
 // stops nothing here, which is the ordinary case and prints nothing.
 func budgetStops(f budgetStopFacts) []budgetStop {
 	var stops []budgetStop
@@ -74,9 +72,6 @@ func budgetStops(f budgetStopFacts) []budgetStop {
 			where = fmt.Sprintf("the database's mode and caps, which could not be read (%s)", f.dbWhy)
 		}
 		stops = append(stops, budgetStop{line: fmt.Sprintf("this machine's local config says budget.mode: off, which is removed: the update rewrites it to observe, and this machine's runs come under %s", where)})
-	}
-	if f.batch {
-		stops = append(stops, budgetStop{line: fmt.Sprintf("this installation launches runs on %s, and this release refuses every launch there until a run's token has a carrier on that backend", backend.CloudBatch)})
 	}
 	return stops
 }
@@ -98,7 +93,6 @@ func (e *initEngine) budgetStopFacts(ctx context.Context) budgetStopFacts {
 			f.localOff = true
 			e.readBudgetDatabase(ctx, &f)
 		}
-		f.batch = e.lc.Backend() == backend.CloudBatch
 	}
 	root, err := gitRead(ctx, ".", "rev-parse", "--show-toplevel")
 	if err != nil {
