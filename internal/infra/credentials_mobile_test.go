@@ -547,37 +547,55 @@ func TestMobileAttemptMovesOneLabel(t *testing.T) {
 	}
 }
 
-// The credentials service's attempt is the same one label, and none leaves the service
-// as an earlier release made it.
-func TestCredentialsAttemptMovesOneLabel(t *testing.T) {
+// Each service's attempt is the same one label, and none leaves the service as an
+// earlier release made it.
+func TestAnAttemptMovesOneLabelOfEachService(t *testing.T) {
 	spec := credentialsMobileSpecOf(t)
-	plan := func(attempt any) map[string]any {
+	image := spec.CredentialsService.Image
+	blocks := map[string]any{
+		"credentials_service": spec.CredentialsService,
+		"intake":              Intake(image),
+		"voice_service":       VoiceServiceSpec{AccountID: VoiceAccountID, Service: VoiceServiceName, Image: image},
+		OrchestratorKey:       orchestratorBlock(t, spec, spec.CredentialsService.FirebaseProject),
+	}
+	plan := func(attempt any) map[string]map[string]any {
 		t.Helper()
-		var block map[string]any
-		b, err := json.Marshal(spec.CredentialsService)
-		if err == nil {
-			err = json.Unmarshal(b, &block)
+		extra := map[string]any{}
+		for key, spec := range blocks {
+			var block map[string]any
+			b, err := json.Marshal(spec)
+			if err == nil {
+				err = json.Unmarshal(b, &block)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if attempt != nil {
+				block[mobileAttempt] = attempt
+			}
+			extra[key] = block
 		}
-		if err != nil {
-			t.Fatal(err)
+		_, rows := installationPlanWith(t, spec, extra)
+		templates := map[string]map[string]any{}
+		for key, addr := range attemptServices {
+			templates[key] = rows[addr].After["template"].([]any)[0].(map[string]any)
 		}
-		if attempt != nil {
-			block[mobileAttempt] = attempt
+		return templates
+	}
+	firsts, agains := plan(nil), plan(1)
+	for key, role := range map[string]string{"credentials_service": "credentials", "intake": "intake", "voice_service": "voice", OrchestratorKey: "orchestrator"} {
+		first, again := firsts[key], agains[key]
+		if want := map[string]any{"fugaro": "managed", "fugaro_role": role}; !reflect.DeepEqual(first["labels"], any(want)) {
+			t.Errorf("%s: a first try has the labels %v, want %v", key, first["labels"], want)
 		}
-		_, rows := installationPlanWith(t, spec, map[string]any{"credentials_service": block})
-		return rows[credentialsServiceAddress].After["template"].([]any)[0].(map[string]any)
-	}
-	first, again := plan(nil), plan(1)
-	if want := map[string]any{"fugaro": "managed", "fugaro_role": "credentials"}; !reflect.DeepEqual(first["labels"], any(want)) {
-		t.Errorf("a first try has the labels %v, want %v", first["labels"], want)
-	}
-	if want := map[string]any{"fugaro": "managed", "fugaro_role": "credentials", mobileAttemptLabel: "1"}; !reflect.DeepEqual(again["labels"], any(want)) {
-		t.Errorf("another attempt has the labels %v, want %v", again["labels"], want)
-	}
-	delete(first, "labels")
-	delete(again, "labels")
-	if !reflect.DeepEqual(first, again) {
-		t.Error("another attempt changes more of the template than its labels")
+		if want := map[string]any{"fugaro": "managed", "fugaro_role": role, mobileAttemptLabel: "1"}; !reflect.DeepEqual(again["labels"], any(want)) {
+			t.Errorf("%s: another attempt has the labels %v, want %v", key, again["labels"], want)
+		}
+		delete(first, "labels")
+		delete(again, "labels")
+		if !reflect.DeepEqual(first, again) {
+			t.Errorf("%s: another attempt changes more of the template than its labels", key)
+		}
 	}
 }
 

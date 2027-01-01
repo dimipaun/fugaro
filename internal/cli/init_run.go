@@ -199,14 +199,14 @@ type initRun struct {
 	// the root may make of it (infra.SettleMobileService).
 	mobileStep  bool
 	mobileDrops []string
-	// credentialsRetry makes the apply under way start a new revision of the
-	// credentials service at the image its state already holds.
-	credentialsRetry bool
-	// credentialsMove is whether the last plan of the installation root moved that
-	// service to an image its state did not hold.
-	credentialsMove bool
-	// credentialsStuck is a retry that did not bring the service up, so the stage
-	// does not say it was updated.
+	// servicesRetry makes the apply under way start a new revision of each of these
+	// services (releaseService.key) at the image its state already holds.
+	servicesRetry []string
+	// servicesMoved are those the last plan of the installation root moved to an
+	// image its state did not hold.
+	servicesMoved []string
+	// credentialsStuck is a retry that did not bring the credentials service up, or
+	// was of other services alone, so the stage does not say it was updated.
 	credentialsStuck bool
 	// mobileAccount is the apply that makes that service's account ahead of it, and
 	// mobileReached the one that takes its database role away.

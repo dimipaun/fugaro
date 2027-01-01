@@ -820,6 +820,7 @@ variable "intake" {
     image      = string
     url        = optional(string)
     people     = optional(list(string), [])
+    attempt    = optional(number)
   })
   default = null
 
@@ -844,6 +845,7 @@ variable "voice_service" {
     account_id = string
     service    = string
     image      = string
+    attempt    = optional(number)
   })
   default = null
 
@@ -888,6 +890,7 @@ variable "orchestrator" {
     rtdb_url          = string
     scheduler_job     = string
     scheduler_region  = string
+    attempt           = optional(number)
   })
   default = null
 
