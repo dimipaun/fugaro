@@ -51,6 +51,24 @@ A plan whose footprints would take its node over 24 KB is imported without them.
 
 The task is stored first, and the intent is committed with its `base` and `task_digest`. A crash between the two leaves a stored task that nothing starts. A re-issue starts the stored task only while its bytes still have that digest. A `run` or `follow-up` whose task could not be stored is committed without them and takes them once, before its run starts; a `rebase`, `review` or `judge` is not committed at all.
 
+## What the service holds a run to
+
+The credentials service looks the run ID up in every node of the project: the state node and each imported plan of every orchestrator, and the backlog. Its launch and ticket routes then decide. The comparison is `Spec.Mismatch`, the resident launcher's own.
+
+| The run ID's open intent | A person or a service account | The orchestrator |
+| --- | --- | --- |
+| none | starts: it is their own run | refused |
+| states no kind and no digest (from before version 10) | starts, in the item's repository only | as before: the item and its approval still stand |
+| states a kind or a digest | starts only as it says | the same |
+| states a kind and no digest | refused until its daemon commits the digest | the same |
+| could not be looked up | starts, and the service logs it | a 503: asked again |
+
+A resume's new run ID is in no intent, so the orchestrator's `resumes` ask is judged as a person's is: one that a readable node names is held to that intent, whatever else is unreadable, and one that could not be looked up starts, and the service logs it. Otherwise one broken node would hold every paused run. The whole lookup has 8 seconds; what it has not read by then is unreadable.
+
+"As it says" is: the item and its approval still stand, the stored task has the intent's digest, and its kind, pull request, recipe, engine and base agree. A repository's own copy of a recipe is that recipe; an item that names no recipe states none. A ticket's ask must also name the stored task's branch, pull requests, workflow and context.
+
+A refusal carries one of the `intent-…` words of `internal/identitywire/launch.go`, in the answer's `reason` and in its audit line.
+
 ## Moves between phases
 
 From version 10, `State.CanMove` also allows failed or blocked to review, review to queued, and blocked to done. `Phase.CanMoveTo` does not, so the report of a late run never reopens a stopped item.

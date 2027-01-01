@@ -409,19 +409,21 @@ func TestIdentityEndToEnd(t *testing.T) {
 
 	// The orchestrator's ask for a run its record does not carry is refused
 	// (LM24): the class is bound to its own record, and the record here holds
-	// no attempt at all. The code is the launch scope's — the ticket route
-	// answers every scope refusal that is not a fault with it — and the
-	// orchestrator's check is composed behind the same hook, which is what I1
-	// wires.
+	// no attempt at all. The refusal names its reason, and the orchestrator's
+	// check is composed behind the launch scope's hook, which is what I1 wires.
 	lines = len(e.lines(t))
 	orchestrated := ask
 	orchestrated.Run = branchRun
+	reads := e.record.reads
 	orchestrated.Attempt = identitywire.AttemptID("wi-1:1")
 	orchestrated.Launcher = "orchestrator"
 	resp, body = e.post(t, identitywire.TicketPath, mustBody(t, orchestrated), e.orchestratorToken())
-	e.refused(t, lines, resp, body, http.StatusForbidden, identitywire.RefusalNoLaunchScope)
-	if e.record.reads != 1 {
-		t.Errorf("the orchestrator's record was read %d times, want 1: the class's judgement IS that record", e.record.reads)
+	e.refused(t, lines, resp, body, http.StatusBadRequest, identitywire.RefusalIdentityRefused)
+	if got := refusal(t, resp.StatusCode, body).Reason; got != identitywire.IntentNone {
+		t.Errorf("the refusal's reason is %q, want %q", got, identitywire.IntentNone)
+	}
+	if got := e.record.reads - reads; got != 1 {
+		t.Errorf("the orchestrator's record was read %d times, want 1: the class's judgement IS that record", got)
 	}
 
 	// The pairing, which is the act a phone completes in two halves: the

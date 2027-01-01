@@ -813,9 +813,10 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		// the operator's — the fact, and the update that renders it into the
 		// service — so it is named FIRST, because a person sent to launch
 		// another run id by an installation that has not opted in would launch
-		// again and be refused again. A resume has causes of its own, so it
-		// prints the service's reason.
-		if req.Job != "" && req.Resumes == "" {
+		// again and be refused again. A resume has causes of its own, and a
+		// refusal by the run's intent states its reason's word, so each prints
+		// the service's reason.
+		if req.Job != "" && req.Resumes == "" && e.Reason == "" {
 			return fmt.Errorf("%w: %s — %s's ticket was refused: no Batch opt-in (an operator runs '%s backends use cloud-batch' then '%s update'), or the record is taken", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand(), selfCommand())
 		}
 		// The service's own reason is what a person acts on: a fixed list of

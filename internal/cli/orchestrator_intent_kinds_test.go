@@ -193,6 +193,10 @@ func TestIntentKindDaemonStartsTheStoredTask(t *testing.T) {
 				t.Error("the task has no title")
 			}
 			spec.Base, spec.TaskDigest = stored.Base, stored.Digest
+			// The credentials service holds the start to this.
+			if what := spec.Mismatch(readSpec(t, f.cloudFixture, fuID), task.Digest(before)); what != "" {
+				t.Errorf("the daemon's own task is not its intent's: %s", what)
+			}
 
 			other := spec
 			other.TaskDigest = orchestrator.Digest(task.Digest([]byte("x")))
