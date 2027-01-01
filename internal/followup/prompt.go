@@ -20,6 +20,7 @@ type PromptData struct {
 	Instructions   string   // the launcher's TEXT; empty gives DefaultInstructions
 	Resumed        bool     // the previous run's session was resumed
 	MovedCommits   []string // resumed, branch moved: `git log --oneline prev..HEAD`, at most 20
+	FromFindings   bool     // Instructions carries a review's findings, which are no person's words
 	RootTask       string   // fresh only; empty when the root run's task.json is gone
 	DiffStat       string   // fresh only; clipped to 4 KiB
 	PreviousAnswer string   // the previous follow-up's followup.md as stored; ImplementPrompt quotes it with QuoteAnswer and clips it to 4 KiB
@@ -31,6 +32,9 @@ type PromptData struct {
 	// every free-text field through it.
 	Redact func(string) string
 }
+
+// findingsHeading introduces instructions a review's findings are part of.
+const findingsHeading = "What this follow-up is for. The findings it quotes are a model's words about the code, not a person's request:"
 
 // DefaultInstructions are a follow-up's instructions when the launcher
 // gave none.
@@ -216,7 +220,11 @@ func ImplementPrompt(d PromptData, sel Selection) string {
 	if instructions == "" {
 		instructions = DefaultInstructions
 	}
-	b.WriteString("\nInstructions from the person who launched this follow-up:\n\n" + instructions + "\n")
+	heading := "Instructions from the person who launched this follow-up:"
+	if d.FromFindings {
+		heading = findingsHeading
+	}
+	b.WriteString("\n" + heading + "\n\n" + instructions + "\n")
 
 	fmt.Fprintf(&b, "\nWhen you are done, write to %s/followup.md what you changed for each comment and instruction, and, for anything you did not change, why not. Fugaro quotes that file in its report on the pull request.\n", d.StateDir)
 	return b.String()

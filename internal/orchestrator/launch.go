@@ -1099,6 +1099,11 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		if (beside || move) && unstored == nil && stored.Digest == "" {
 			unstored = fmt.Errorf("%w: item %q: no task was stored for run %s", ErrInvalid, safetext.OneLine(a.ItemID), runID)
 		}
+		var deferred *DeferredRefusal
+		if move && errors.As(unstored, &deferred) {
+			// It writes the item, so the caller's state is behind the node.
+			return s, fmt.Errorf("%w (%w)", deferred.Settle(ctx), ErrStateMoved)
+		}
 		if (beside || move) && unstored != nil {
 			return s, unstored
 		}

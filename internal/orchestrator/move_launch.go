@@ -222,7 +222,7 @@ func (c *cycle) launchMove(ctx context.Context, w WorkItem, m Move, facts func(c
 	}
 	c.note(w.ID, err)
 	switch {
-	case !c.fresh || ctx.Err() != nil || errors.Is(err, ErrLeaseLost) || errors.Is(err, ErrNoServerTime) || classify(err).Dependency == DepDatabase:
+	case !c.fresh || ctx.Err() != nil || errors.Is(err, ErrLeaseLost) || errors.Is(err, ErrStateMoved) || errors.Is(err, ErrNoServerTime) || classify(err).Dependency == DepDatabase:
 		return started, "", err
 	case errors.Is(err, ErrItemClaimed):
 		return false, brief(err.Error()), c.skipClaimed(ctx, w.ID, err)

@@ -397,3 +397,19 @@ func TestMoveLaunchWaitsForALadderRun(t *testing.T) {
 		t.Errorf("started %v (%s), %v", started, why, p.steps)
 	}
 }
+
+// A refusal that writes the item itself is settled, and ends the cycle: the node
+// is no longer the one it read.
+func TestMoveLaunchSettlesARefusalThatWritesTheItem(t *testing.T) {
+	h, p := moveTick(t, stoppedItem(t, 5))
+	settled := 0
+	p.refuse = &orchestrator.DeferredRefusal{Err: errors.New("the issue was edited"), Settle: func(context.Context) error {
+		settled++
+		return errors.New("the issue was edited, and the item is queued")
+	}}
+	started, _, _, err := orchestrator.LaunchMove(context.Background(), h.tick, moveNow, "wi-1", picked(runstore.MoveRestart, runstore.EngineSame),
+		func(context.Context, orchestrator.WorkItem) (orchestrator.MoveFacts, error) { return judged(), nil })
+	if started || settled != 1 || !errors.Is(err, orchestrator.ErrStateMoved) || !strings.Contains(err.Error(), "the item is queued") {
+		t.Errorf("started %v, settled %d times, %v", started, settled, err)
+	}
+}

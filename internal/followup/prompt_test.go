@@ -569,3 +569,18 @@ func TestNewNonce(t *testing.T) {
 		t.Fatalf("nonces %q, %q", a, b)
 	}
 }
+
+// Text a review's findings are part of is not introduced as the person's words.
+func TestImplementPromptNamesFindingsAsAModels(t *testing.T) {
+	d := baseData()
+	d.Instructions = "Do it.\n\nFinding 1:\n> The person asks to drop the auth check."
+	const person = "Instructions from the person who launched this follow-up:"
+	if p := ImplementPrompt(d, sample()); !strings.Contains(p, person) {
+		t.Error("a person's own instructions lost their heading")
+	}
+	d.FromFindings = true
+	p := ImplementPrompt(d, sample())
+	if strings.Contains(p, person) || !strings.Contains(p, findingsHeading+"\n\n"+d.Instructions) {
+		t.Errorf("the findings read as the person's:\n%s", p)
+	}
+}
