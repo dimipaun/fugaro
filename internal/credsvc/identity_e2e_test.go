@@ -98,6 +98,7 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 			FirebaseProject:         testFirebase,
 			Audience:                testAudience,
 			GCPProject:              testFirebase,
+			BatchOn:                 true,
 			Keys:                    s.keys,
 			JobKeys:                 s.jobKeys,
 			Outcomes:                RTDBOutcomes{DB: s.db},
@@ -581,7 +582,6 @@ func TestNoSignerConfiguredIsNotServed(t *testing.T) {
 		identitywire.PairingPath,
 		identitywire.DevicePath,
 		identitywire.ProbePath, identitywire.SessionPath,
-		identitywire.JobPath,
 	} {
 		t.Run(path, func(t *testing.T) {
 			resp, body := e.post(t, path, "", "")

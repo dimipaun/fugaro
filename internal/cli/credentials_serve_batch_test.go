@@ -69,6 +69,9 @@ func TestCredentialsServeWiresTheBatchLinkOnlyWhereOptedIn(t *testing.T) {
 			if linked := cfg.Identity.VMIdentity != nil; linked != tc.linked {
 				t.Errorf("the link is wired: %v, want %v", linked, tc.linked)
 			}
+			if wired := cfg.OpenBatch != nil; wired != (tc.on != "") {
+				t.Errorf("the Batch launch is wired: %v, with the switch %q", wired, tc.on)
+			}
 			if opened != (tc.on != "") {
 				t.Errorf("the Batch and Compute clients were opened: %v, with the switch %q", opened, tc.on)
 			}

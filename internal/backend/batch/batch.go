@@ -205,40 +205,15 @@ type Options struct {
 	// into the task's environment beside the identity entries, each reserved
 	// against the launch's own entries bar the credentials service's URL, which
 	// a switched launch is itself the writer of (env.go), and a run can write
-	// its results and open its session where it could not before (F8). Empty
-	// means the
-	// installation's values are not passed in, which is every launch today;
-	// the values are the launcher's to read, because a backend that read them
-	// itself would be the config repos this seam deliberately is not.
+	// its results and open its session where it could not before (F8). The
+	// credentials service reads them off the deployed job at launch; empty is a
+	// backend opened to watch or cancel.
 	JobEnv map[string]string
-	// Image is the container image a run's job runs: the workflow's derived
-	// image. New refuses an empty one -- a job with no runnable image would
-	// be created and fail on the VM, after the launcher had reported it
-	// started. Task 7/8 resolve it per (slug, workflow); here it is one
-	// installation's.
+	// Image is the container image a run's job runs: the one the deployed job
+	// it stands in for runs, filled in by the credentials service. New refuses
+	// an empty one -- a job with no runnable image would be created and fail on
+	// the VM, after the launcher had reported it started.
 	Image string
-	// ServiceAccount is the email of the dedicated service account an
-	// installation's block carries (design §3.2). New still refuses an empty
-	// one and the default Compute Engine service account: that account is
-	// Editor, "not recommended for production", and shared with everything
-	// else in the project, so a run on it would hold far more than its own
-	// resources. **No launch reads it for a job's identity any more** (BR10,
-	// D3103): a run's VMs run as the account of the deployed job it stands in
-	// for (account.go), and JobAccounts below is where those are named.
-	ServiceAccount string
-	// JobAccounts is the account each deployed job runs as, keyed by that
-	// job's own name -- gcp.ProfileJobName(profile, entry) for a profile job.
-	// **BR10 reads it** (account.go): a profile job's name is written, never
-	// parsed (R2-5), so the (profile, entry) pair it hashes cannot be recovered
-	// and its account has to be named. **No caller fills it yet**, so a profile
-	// job's launch is refused rather than run under the wrong identity
-	// (account.go): the launcher resolves which job a run lands on from the
-	// project's published policy, per launch, after this backend was opened --
-	// so the account has to reach the launch through a field the launch
-	// carries, which is the contract change BR10 raises
-	// (`R-C1-project-job-account`). Empty costs a launch nothing, and it is the
-	// state every launch is in today.
-	JobAccounts map[string]string
 	// Secrets maps an environment variable name to a Secret Manager secret
 	// name -- never a value. Nothing is mounted from it (BR11, D3104): a Batch
 	// job carries no secret, and a run's credentials come from the credentials
@@ -374,31 +349,10 @@ func CheckOptions(o *Options) error {
 	case o.Timeouts == nil:
 		return errors.New("the Batch backend needs a source for the workflow timeouts")
 	}
-	if err := checkServiceAccount(o.ServiceAccount); err != nil {
-		return err
-	}
 	if err := checkSecrets(o.Secrets); err != nil {
 		return err
 	}
 	return checkVM(o)
-}
-
-// defaultComputeServiceAccountRE is the default Compute Engine service
-// account's email: <project number>-compute@developer.gserviceaccount.com.
-var defaultComputeServiceAccountRE = regexp.MustCompile(`^[0-9]+-compute@developer\.gserviceaccount\.com$`)
-
-// checkServiceAccount refuses a service account a job's VMs must not run as
-// (design §3.2, C6/C21): empty means "let Batch choose", which is the
-// default Compute Engine account, and that account is Editor on the whole
-// project.
-func checkServiceAccount(email string) error {
-	switch {
-	case email == "":
-		return errors.New("the Batch backend needs the dedicated service account's email: left unset, Batch runs the job's VMs as the default Compute Engine service account, which is Editor on the project")
-	case defaultComputeServiceAccountRE.MatchString(email):
-		return fmt.Errorf("the Batch backend must not run a job's VMs as the default Compute Engine service account (%s): use the repository's dedicated account", email)
-	}
-	return nil
 }
 
 // checkVM validates and completes the VM half of a job definition (design

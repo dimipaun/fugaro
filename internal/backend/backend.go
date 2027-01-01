@@ -202,6 +202,9 @@ type ExecutionRef struct {
 	Name   string // the platform's full resource name
 	Job    string
 	LogURL string
+	// ID is the id the platform gave the execution, where that is not in its
+	// name: a Batch job's uid.
+	ID string
 }
 
 // JobOf is the name of the job an execution was launched from: the field the

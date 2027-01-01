@@ -2584,6 +2584,61 @@ func TestLocalRecordRoutesOnly(t *testing.T) {
 	}
 }
 
+// Each platform's account serves only its own platform's runs, on every call
+// after the claim, and the Batch account serves nothing where Batch is off.
+func TestEachPlatformsAccountServesItsOwnRuns(t *testing.T) {
+	batchRun := identitywire.Record{Job: testJobName, JobID: testJobID}
+	for _, tc := range []struct {
+		name, account string
+		off, missing  bool
+		rec           identitywire.Record
+		want          error
+	}{
+		{name: "the Batch account, a Batch run", account: testBatchSA, rec: batchRun},
+		{name: "the Batch account, a Cloud Run run", account: testBatchSA, want: ErrUnverified},
+		{name: "the Batch account, no record", account: testBatchSA, missing: true, want: ErrUnverified},
+		{name: "the Batch account, a Batch run, Batch off", account: testBatchSA, off: true, rec: batchRun, want: ErrUnverifiedJob},
+		{name: "the profile account, a Cloud Run run", account: testJobSA},
+		{name: "the profile account, no record", account: testJobSA, missing: true},
+		{name: "the profile account, a Batch run", account: testJobSA, rec: batchRun, want: ErrUnverified},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLocalFixture(t)
+			l.rec, l.found = tc.rec, !tc.missing
+			cfg := l.auth.cfg
+			cfg.GCPProject, cfg.BatchOn = testFirebase, !tc.off
+			auth, err := NewAuthenticator(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l.auth = auth
+			id, err := l.call(MessagesPath, l.personToken(tc.account))
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+			if tc.want == nil && (id.JobAccount != tc.account || id.JobClass != ClassProfileJob) {
+				t.Errorf("the identity is %q of class %q, want %q of the run-job class", id.JobAccount, id.JobClass, tc.account)
+			}
+		})
+	}
+}
+
+// A Batch run's record is the only thing that admits it, so a service that reads
+// none refuses it.
+func TestTheBatchAccountNeedsARecordReader(t *testing.T) {
+	l := newLocalFixture(t)
+	cfg := l.auth.cfg
+	cfg.GCPProject, cfg.BatchOn, cfg.LocalRecords = testFirebase, true, nil
+	auth, err := NewAuthenticator(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.auth = auth
+	if _, err := l.call(MessagesPath, l.personToken(testBatchSA)); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("err = %v, want unavailable", err)
+	}
+}
+
 func TestLocalRecordSecretsOnlyUnderAll(t *testing.T) {
 	l := newLocalFixture(t)
 	person := l.personToken(testPersonAddress)

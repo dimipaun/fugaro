@@ -191,6 +191,8 @@ func newAttestedClaimFixture(t *testing.T) (*claimFixture, *fakeVMLink) {
 	f := newClaimFixture(t)
 	link := newFakeVMLink()
 	f.server.cfg.Identity.VMIdentity = link
+	f.server.cfg.GCPProject = testFirebase
+	f.account = testBatchSA
 	return f, link
 }
 
@@ -200,7 +202,7 @@ func newAttestedClaimFixture(t *testing.T) (*claimFixture, *fakeVMLink) {
 func (f *claimFixture) batch(t *testing.T, job identitywire.JobName, jobID string, mutate ...func(*identitywire.Record)) (string, identitywire.Record) {
 	t.Helper()
 	return f.issued(t, append([]func(*identitywire.Record){
-		func(rec *identitywire.Record) { rec.Job, rec.JobID = job, jobID },
+		func(rec *identitywire.Record) { rec.Job, rec.JobID, rec.ExpectedAccount = job, jobID, testBatchSA },
 	}, mutate...)...)
 }
 
@@ -291,6 +293,7 @@ func TestTheIdentityIsServedToTheJobsOwnVM(t *testing.T) {
 
 	t.Run("a Cloud Run run's claim is served and asks the link nothing", func(t *testing.T) {
 		f, link := newAttestedClaimFixture(t)
+		f.account = testJobSA
 		ticket, _ := f.issued(t)
 
 		f.claimOK(t, identityClaimBody(t, ticket, testNonce))
