@@ -83,10 +83,7 @@ type mobileE2EFixture struct {
 func newMobileE2E(t *testing.T) *mobileE2EFixture {
 	t.Helper()
 	db := gcpfake.NewRTDB(t)
-	client, err := rtdb.New(db.URL, rtdb.Auth{IDToken: func() string { return "" }})
-	if err != nil {
-		t.Fatalf("the fake database's client: %v", err)
-	}
+	client := newMobileDB(t, db)
 
 	signPub, signKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -676,10 +673,7 @@ func TestMobileE2ETheMountIsCrossClass(t *testing.T) {
 // passes every one of them; this is what makes that break fail.
 func TestMobileE2ETheClaimStoreSpendsOnce(t *testing.T) {
 	db := gcpfake.NewRTDB(t)
-	client, err := rtdb.New(db.URL, rtdb.Auth{IDToken: func() string { return "" }})
-	if err != nil {
-		t.Fatalf("the fake database's client: %v", err)
-	}
+	client := newMobileDB(t, db)
 	now := time.Now()
 	store := RTDBClaimStore{DB: client, Now: func() time.Time { return now }}
 

@@ -153,6 +153,9 @@ const (
 	// nodes, which are the rules' half of D165 — the node a phone writes before
 	// it holds anything else.
 	MaxPublicKey = 4096
+	// maxNodeString bounds a string of the public service's own nodes: an address,
+	// a key or a time.
+	maxNodeString = 512
 	// MaxBootLength bounds a heartbeat's boot id: the schema's BOOT_MAX.
 	MaxBootLength = 64
 )
@@ -551,6 +554,32 @@ const userClaim = "(auth != null && auth.token.mu != null && auth.token.mu == au
 // the request node below.
 const pairingClaim = "(auth != null && auth.token.pu != null && auth.token.pu == auth.uid && auth.uid.beginsWith('p~'))"
 
+// PublicServiceUID and PublicServiceClaim are the identity the installation's
+// internet-facing service reaches the database as. Its claim names the project.
+// The service signs that token itself, so these rules and not the signer bound
+// what a break-in there can write: its session nodes, and never the roster, the
+// policy, a cap or a switch.
+const (
+	PublicServiceUID   = "s~mobile"
+	PublicServiceClaim = "ms"
+)
+
+const publicServiceClaim = "(auth != null && auth.uid == '" + PublicServiceUID + "' && auth.token." + PublicServiceClaim + " != null && auth.token." + PublicServiceClaim + " == root.child('fugaro/project').val())"
+
+// onlyMarks holds an invitation to what an admin wrote but for its two used
+// marks. One is taken back only while the phone or computer it names is not there.
+func onlyMarks() string {
+	out := "data.exists()"
+	for _, f := range []string{"v", "email", "nonce_hash", "expires_at", "issued_by", "added"} {
+		out += " && newData.child('" + f + "').val() == data.child('" + f + "').val()"
+	}
+	for _, m := range [][2]string{{"used_by", "devices"}, {"computer_used_by", "computers"}} {
+		mark := "child('" + m[0] + "')"
+		out += " && (newData." + mark + ".exists() || !data." + mark + ".exists() || !root.child('config/admin/" + m[1] + "').child(data." + mark + ".val()).exists())"
+	}
+	return "(" + out + ")"
+}
+
 // wordMacro expands a macro word that takes no path.
 func wordMacro(m string, depth int) (string, error) {
 	switch m {
@@ -570,6 +599,29 @@ func wordMacro(m string, depth int) (string, error) {
 		// $mb is in scope at the config and spend nodes it is used at — and
 		// it names no mailbox, so it cannot be used to reach one.
 		return userClaim, nil
+	case "SERVICE":
+		return publicServiceClaim, nil
+	case "SESSIONUID":
+		// A phone's or a computer's uid, as token.MintDevice draws one.
+		return "($uid.length == 24 && $uid.matches(/^m~[A-Za-z0-9_-]+$/))", nil
+	case "NODESTR":
+		return fmt.Sprintf("(newData.isString() && newData.val().length > 0 && newData.val().length <= %d)", maxNodeString), nil
+	case "HEXVAL":
+		return "newData.val().matches(" + patternHex + ")", nil
+	case "GOOGLEID":
+		return "(newData.isString() && newData.val().length <= 21 && newData.val().matches(/^[0-9]+$/))", nil
+	case "ROLEOK":
+		return "(newData.val() == 'viewer' || newData.val() == 'operator' || newData.val() == 'admin')", nil
+	case "SAMEMEMBER":
+		// The first identity an address was accepted with is never replaced in place.
+		return "(data.child('sub').val() == null || data.child('sub').val() == '' || (newData.child('sub').val() == data.child('sub').val() && newData.child('provider').val() == data.child('provider').val()))", nil
+	case "MARKOK":
+		return "(newData.isString() && newData.val().length > 0 && newData.val().length <= 128 && (!data.exists() || newData.val() == data.val()))", nil
+	case "ONLYMARKS":
+		return onlyMarks(), nil
+	case "NEWCODE":
+		// The code a member asks for: nobody has used it, and it names no admin.
+		return "(root.child('config/admin/mobile/enabled').val() == true && newData.child('v').val() == 2 && newData.hasChildren(['email', 'nonce_hash', 'expires_at']) && !newData.child('used_by').exists() && !newData.child('computer_used_by').exists())", nil
 	case "PAIRING":
 		// The pairing session (D165): the pu claim, plus $uid naming the same
 		// uid. Both halves are needed for MAILBOX's reason — the first says the
