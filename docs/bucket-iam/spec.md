@@ -191,6 +191,8 @@ A condition known only after apply is not covered. `grantRules` moves `objectUse
 - `<m>` is a launcher and not an operator;
 - the same plan creates both `runs_reader["<m>"]` and `runs_launcher["<m>"]`.
 
+The other direction, a launcher made an operator, is `infra.PromotionAllowDelete`: it returns the `runs_reader["<m>"]` and `runs_launcher["<m>"]` deletes when the same plan creates or keeps `runs["<m>"]` with `roles/storage.objectAdmin`.
+
 Nothing else is allowed: a member dropped from both lists still needs `--allow-delete`, with today's hint. The installation stage passes `append(r.o.allowDelete, HardeningAllowDelete(...)...)` to `guard`.
 
 A delete is never covered (`Cover.NotCovered` refuses every action but create, update, no-op and read), so this step asks its own typed project name after a banner:
