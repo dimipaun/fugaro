@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -48,6 +50,8 @@ func (p *landCalls) RoundTrip(r *http.Request) (resp *http.Response, err error) 
 		return err
 	})
 	if err != nil && resp != nil {
+		// Read to its end, or the connection is not used again.
+		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 		resp = nil
 	}
@@ -138,6 +142,23 @@ var (
 	landHosts = []string{"github", "bitbucket", "bitbucket, which merges later"}
 	landKinds = []string{"ordinary", "signed review", "judged draft"}
 )
+
+// landWorlds makes the same world again and again over one database server: one
+// each would use up the machine's ports.
+func landWorlds(t *testing.T, kind, where string) func() *landWorld {
+	t.Helper()
+	first := newLandWorld(t, kind, where)
+	db, host := first.db.Value(""), *first.host
+	return func() *landWorld {
+		first.db.Set("", db)
+		fresh := host
+		fresh.facts = maps.Clone(host.facts)
+		h := *first.harness
+		h.reader, h.sink = &tickReader{}, &tickSink{}
+		sweep := &sweepHarness{harness: &h, clock: &mergeClock{at: o6Now()}, health: first.health}
+		return &landWorld{landHarness: &landHarness{sweep, &fresh}, jobs: &preparing{}, where: where, review: first.review}
+	}
+}
 
 func newLandWorld(t *testing.T, kind, where string) *landWorld {
 	t.Helper()
@@ -313,7 +334,8 @@ func TestRestartDuringLanding(t *testing.T) {
 		"failed at":    func(*landCalls, func() error) error { return errLandCall },
 	}
 	eachLanding(t, func(t *testing.T, kind, where string) {
-		w := newLandWorld(t, kind, where)
+		world := landWorlds(t, kind, where)
+		w := world()
 		whole := w.daemon()
 		whole.cycle()
 		w.finish(whole)
@@ -322,7 +344,7 @@ func TestRestartDuringLanding(t *testing.T) {
 		}
 		for k := range whole.names {
 			for how, stop := range stops {
-				w := newLandWorld(t, kind, where)
+				w := world()
 				d := w.daemon()
 				d.at = func(n int, do func() error) error {
 					if n == k+1 {
@@ -424,14 +446,14 @@ const toTheEnd = 1 << 20
 // first one dies there.
 func TestTwoOrchestratorsOneLanding(t *testing.T) {
 	eachLanding(t, func(t *testing.T, kind, where string) {
-		w := newLandWorld(t, kind, where)
-		alone := w.daemon()
+		world := landWorlds(t, kind, where)
+		alone := world().daemon()
 		alone.cycle()
 		calls := len(slices.DeleteFunc(alone.names, func(name string) bool { return !shared(name) }))
 		for i := range calls + 1 {
 			for j, over := 0, false; !over; j++ {
 				for _, dies := range []bool{false, true} {
-					w := newLandWorld(t, kind, where)
+					w := world()
 					first, second := w.daemon(), w.daemon()
 					a, b := first.turns(), second.turns()
 					a.step(i)
@@ -461,15 +483,15 @@ func TestTwoOrchestratorsOneLanding(t *testing.T) {
 // landing while it read a draft.
 func TestTwoOrchestratorsOneLandingCalledOff(t *testing.T) {
 	t.Parallel()
-	w := newLandWorld(t, "judged draft", "github")
-	alone := w.daemon()
+	world := landWorlds(t, "judged draft", "github")
+	alone := world().daemon()
 	alone.cycle()
 	calls := len(slices.DeleteFunc(alone.names, func(name string) bool { return !shared(name) }))
 	named := 0
 	for i := range calls + 1 {
 		for j, over := 0, false; !over; j++ {
 			for _, dies := range []bool{false, true} {
-				w := newLandWorld(t, "judged draft", "github")
+				w := world()
 				first := w.daemon()
 				a := first.turns()
 				a.step(i)

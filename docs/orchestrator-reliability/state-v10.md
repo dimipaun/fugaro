@@ -42,9 +42,9 @@ A landing that ends in `readying` or `ready` without a merge names a person, or 
 
 One case stays open: with two daemons running, one that stops right after it marked a draft ready, while the other ended that landing, leaves the pull request ready and tells nobody.
 
-One landing at a time goes into a base. The next one goes once the first is settled, or once a person has it: a question asked since it began is open, or it is past the landing deadline under a person's hold.
+One landing at a time goes into a base. The next one goes once the first is settled, or once a person has it: a question asked since it began is open, or it is past the landing deadline under a person's hold. Two daemons that begin at the same moment, for items of different nodes, can still land two: each reads the other nodes only at the start of its cycle.
 
-A person's cancel of an item with an open `land` intent leaves the intent open. The daemon merges nothing more and asks the host: merged is `done`, and anything else stays cancelled. After a merge that may still be under way it waits for the landing deadline first. Until it has asked, the item can read cancelled with its pull request merged, and it cannot be archived.
+A person's cancel of an item with an open `land` intent leaves the intent open. The daemon merges nothing more and asks the host: merged is `done`, and anything else stays cancelled. After a merge that may still be under way it waits first, for the landing deadline from when it saw the cancel. Until it has asked, the item can read cancelled with its pull request merged, and it cannot be archived.
 
 An answer to a landing's question starts its deadline again: one that then still only waits asks once more after it.
 

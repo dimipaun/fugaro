@@ -83,14 +83,15 @@ type LandSeams struct {
 	kept   *landMemory
 }
 
-// landMemory is when each item was last read and last merged. A restart forgets
-// it, which costs one read.
-type landMemory struct{ read, merged, readied, redrafted map[string]time.Time }
+// landMemory is when each item was last read and last merged, and when it was
+// first seen cancelled. A restart forgets it, which costs one read, or for a
+// cancelled one another wait.
+type landMemory struct{ read, merged, readied, redrafted, cancelled map[string]time.Time }
 
 func (s *LandSeams) memory() *landMemory {
 	if s.kept == nil {
 		s.kept = &landMemory{read: map[string]time.Time{}, merged: map[string]time.Time{},
-			readied: map[string]time.Time{}, redrafted: map[string]time.Time{}}
+			readied: map[string]time.Time{}, redrafted: map[string]time.Time{}, cancelled: map[string]time.Time{}}
 	}
 	return s.kept
 }
@@ -407,12 +408,13 @@ func (c *cycle) landingInto(w WorkItem, base string) string {
 
 // personHas reports whether a begun landing waits on a person: a question asked
 // since it began is open, or it is old and stopped by what nobody is asked about.
+// An older question is not about this one: its ID has the item's attempts in it.
 func (c *cycle) personHas(s State, w WorkItem, it Intent) bool {
 	if c.now.Sub(it.At) >= c.tick.Deadlines.LandingDeadline() && (s.Holds(w.ID) || OverCap(s) || c.tick.Caps.notMine(w) != "") {
 		return true
 	}
 	return slices.ContainsFunc(c.nodes[0].state.Decisions, func(d Decision) bool {
-		return !d.Resolved() && d.At.After(it.At) && asksAbout(d.ID, s.AgentID, w)
+		return !d.Resolved() && asksAbout(d.ID, s.AgentID, w)
 	})
 }
 
@@ -532,21 +534,24 @@ func (c *cycle) landed(ctx context.Context, w WorkItem, it Intent, f LandFacts) 
 func (c *cycle) closeLanding(ctx context.Context, w WorkItem, it Intent) error {
 	f, err := c.landFacts(ctx, w)
 	step, cancelled := landingOf(c.state, w), w.Phase == PhaseCancelled
-	asked := it.At
-	if last := c.tick.Land.memory().merged[sweepKey(c.state.AgentID, w)]; last.After(asked) {
-		asked = last
+	key, mem := sweepKey(c.state.AgentID, w), c.tick.Land.memory()
+	if _, seen := mem.cancelled[key]; cancelled && !seen {
+		// Nothing says when the last merge was asked for, but it was before this.
+		mem.cancelled[key] = c.now
 	}
 	late := func(since time.Time) bool { return c.now.Sub(since) >= c.tick.Deadlines.LandingDeadline() }
 	switch {
 	case err == nil && f.Read.PR.State == gitprov.PRMerged:
 		return c.landed(ctx, w, it, f)
-	case err == nil && cancelled && f.Read.PR.State == gitprov.PROpen && step.Step != LandStepReadying && !late(asked):
+	case err == nil && cancelled && f.Read.PR.State == gitprov.PROpen && step.Step != LandStepReadying && !late(mem.cancelled[key]):
 		c.noteLanding(w, landNote{reason: "it was cancelled, and a merge may still be under way", held: "the host's last answer"})
 	case err == nil && f.Read.PR.Number > 0, late(it.At) && !markedReady(step) && !cancelled:
 		return c.callOffLanding(ctx, w, it, f, "the landing was called off")
+	case cancelled:
+		c.landError(w, fmt.Errorf("whether it merged cannot be read yet: %w", cmp.Or(err, f.ReadErr, errors.New("its host named no pull request"))))
 	case err != nil:
 		c.landError(w, err)
-	case cancelled, markedReady(step):
+	case markedReady(step):
 		c.landError(w, errors.New("its pull request could not be read from its host"))
 	}
 	return nil
@@ -631,7 +636,7 @@ func (c *cycle) landWait(w WorkItem, was map[string]WaitingItem) wait {
 	}
 	switch {
 	case w.Phase == PhaseCancelled:
-		x.ask = id + " was cancelled while it landed, and whether it merged cannot be read yet. Look at its pull request."
+		x.ask = fmt.Sprintf("%s was cancelled while it landed: %s.", id, cmp.Or(why, "what became of it is not known yet"))
 	case why == "" && at.Step == LandStepRefused:
 		// The step was stored and its reason was not: a cycle may end between them.
 		x.deadline = 0

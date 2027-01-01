@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -189,6 +190,7 @@ func TestLandCancelledByAPerson(t *testing.T) {
 			}
 		}
 		h.turn(0)
+		h.turn(time.Minute)
 		settled(h, "then", orchestrator.PhaseCancelled, 0)
 	})
 	t.Run("hours into a landing that waits", func(t *testing.T) {
@@ -222,6 +224,42 @@ func TestLandCancelledByAPerson(t *testing.T) {
 		h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.PR.State = gitprov.PRMerged })
 		settled(h, "then", orchestrator.PhaseDone, 1)
 	})
+	for name, restarts := range map[string]bool{"late in an old landing": false, "late in an old landing, then a restart": true} {
+		t.Run(name, func(t *testing.T) {
+			h := oneReady(t)
+			h.host.lands, h.host.answer = false, ""
+			h.host.err = httpjson.NewServiceAnswer(http.StatusServiceUnavailable, nil, []byte(`{"reason":"rate-limited"}`))
+			h.turn(0)
+			h.host.answer, h.host.err = gitprov.MergeStarted, nil
+			h.turn(time.Hour)
+			h.writes(orchestrator.Person, cancel)
+			if restarts {
+				h.restart()
+			}
+			h.turn(time.Minute)
+			h.turn(2 * time.Minute)
+			h.wants("while the host merges", "wi-1", orchestrator.PhaseCancelled, orchestrator.LandStepMerge, 2)
+			h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.PR.State = gitprov.PRMerged })
+			settled(h, "then", orchestrator.PhaseDone, 2)
+		})
+	}
+	t.Run("merged, and what is left cannot be filed", func(t *testing.T) {
+		h, _ := oneJudged(t)
+		withFollowUps(h)
+		h.pick(landPick())
+		h.host.merging = func() { h.writes(orchestrator.Person, cancel) }
+		_ = h.cycle(0)
+		backlog := h.tick.Nodes
+		h.tick.Nodes = nil
+		for range 3 {
+			h.turn(10 * time.Minute)
+		}
+		if q := h.asks("unfiled", "wi-1", "cancelled", "is merged", "backlog"); strings.Contains(q.Question, "cannot be read") {
+			t.Errorf("it says the merge is not known: %q", q.Question)
+		}
+		h.tick.Nodes = backlog
+		settled(h, "then", orchestrator.PhaseDone, 1)
+	})
 	t.Run("while nothing can be read", func(t *testing.T) {
 		h := oneReady(t)
 		h.host.lands, h.host.answer = false, gitprov.MergeStarted
@@ -231,7 +269,7 @@ func TestLandCancelledByAPerson(t *testing.T) {
 		for range 5 {
 			h.turn(10 * time.Minute)
 		}
-		h.asks("unread", "wi-1", "cancelled")
+		h.asks("unread", "wi-1", "cancelled", "whether it merged cannot be read", "no answer")
 		if h.landings()[0].Outcome != "" {
 			t.Error("it was settled with the host unread")
 		}
