@@ -19,6 +19,7 @@ package cli
 // outcome.
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -32,9 +33,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/apply"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -60,6 +63,9 @@ first and does nothing when there is nothing to do, so running this command
 again costs nothing. A step that fails leaves its change saved and the step
 owed: this command says so and exits non-zero, and running it again finishes
 the job.
+
+A bare --ours still takes the published list of who has access, such as
+terraform.budget_admins; --ours=KEY keeps yours.
 
 With --status it prints what is owed and changes nothing.
 `
@@ -350,6 +356,12 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 	if len(pending.Names()) == 0 {
 		return applyNothing(cmd, lc, path, pending, recorded, o)
 	}
+	if resolve.All == configmerge.SideOurs {
+		if lc, err = settlePublishedAccess(cmd.Context(), lc, path, resolve, cmd.ErrOrStderr()); err != nil {
+			return err
+		}
+		r.setProject(lc)
+	}
 	// The run's account is the reporter's, filed under this command's name
 	// (D1351, D1354): the steps it runs are the loop's, and a command that ran
 	// a converge without a reporter of its own would print a second account of
@@ -360,6 +372,66 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 	run := stepRunFor(cmd, "apply", cmd.ErrOrStderr())
 	defer run.close()
 	return applyRunRecord(cmd, r, run, lc, path, pending, recorded, pending.Names(), o)
+}
+
+// settlePublishedAccess writes the published access lists into this machine's
+// config under a bare --ours and returns the config to run. It runs before the
+// first step, because the Terraform and policy steps read the lists too.
+func settlePublishedAccess(ctx context.Context, lc *localcfg.Config, path string, resolve configmerge.Resolution, out io.Writer) (*localcfg.Config, error) {
+	if path == "" || fakeEndpointsOnGS(lc, lc.BucketURL()) {
+		return lc, nil
+	}
+	s, err := cfgSessionFor(ctx, lc)
+	if err != nil {
+		return nil, err
+	}
+	defer s.b.Close()
+	d := s.project
+	if d == nil {
+		return lc, nil
+	}
+	if err := s.read(ctx, d); err != nil {
+		return nil, err
+	}
+	if !d.exists || d.gen == 0 {
+		return lc, nil
+	}
+	if err := s.check(d, d.theirs); err != nil {
+		return nil, err
+	}
+	base, known, err := s.base(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	if !known {
+		base = []byte("{}\n")
+	}
+	ours, err := s.workingCopy(d, base)
+	if err != nil {
+		return nil, err
+	}
+	if hasAnchorsOrTags(ours) {
+		return lc, nil // the publish refuses it by name
+	}
+	next, err := withPublishedAccess(base, ours, currentProject(d.theirs), resolve, out)
+	if err != nil {
+		return nil, userErr("nothing was applied: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+	}
+	if bytes.Equal(next, ours) {
+		return lc, nil
+	}
+	if err := checkProjectDocument(next, s.anchor); err != nil {
+		return nil, userErr("nothing was applied: the merged project config is invalid: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+	}
+	// Generation 0: the base stays, as this machine's other changes are not published yet.
+	if err := recordProjectConfig(lc, ours, next, 0, out); err != nil {
+		return nil, err
+	}
+	fresh, err := localcfg.Load(path)
+	if err != nil {
+		return nil, userErr("%s does not read back after the published access lists were written: %v", path, err)
+	}
+	return fresh, nil
 }
 
 // applyRunRecord is the run itself: names, each once, in the order the record
