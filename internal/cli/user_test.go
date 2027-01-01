@@ -197,7 +197,7 @@ func TestUserAddWritesOperator(t *testing.T) {
 	if len(admins) != 1 || admins[0] != "user:person-1@example.com" {
 		t.Errorf("the admins list was changed: %v", admins)
 	}
-	if !strings.Contains(out, "user:person-2@example.com") || !strings.Contains(out, "now an operator") {
+	if !strings.Contains(out, "person-2@example.com is now an operator") {
 		t.Errorf("the command does not say what it did:\n%s", out)
 	}
 	// The write is what the read above it allowed: the installation's own
@@ -935,49 +935,27 @@ func TestUserRefusedInAgentSession(t *testing.T) {
 	}
 }
 
-// TestUserInviteHasNoSecret: the invite is text for a person to paste. It
-// carries the project's name, the install line and where the project is
-// named; it carries no credential of any kind — no token, key or secret is
-// minted, read or printed, and no email is sent.
-func TestUserInviteHasNoSecret(t *testing.T) {
-	userRigFor(t, nil, nil)
-	out, _, err := userCommand(t, "add", "user:person-1@example.com", "--role", "operator")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	// The invite itself is the text a person pastes, and the words are looked
-	// for in it alone: the lines above it name this test's own temporary
-	// directory, which carries the test's name.
-	at := strings.Index(out, "invite for")
-	if at < 0 {
-		t.Fatalf("no invite was printed:\n%s", out)
-	}
-	invite := out[at:]
-	for _, material := range []string{"secret", "token", "key", "password", "credential", "oauth", "private", "BEGIN "} {
-		if strings.Contains(strings.ToLower(invite), material) {
-			t.Errorf("the invite carries %q:\n%s", material, invite)
-		}
-	}
-	for _, material := range []string{"-----BEGIN", "password", "oauth", "token"} {
-		if strings.Contains(strings.ToLower(out), material) {
-			t.Errorf("the command printed %q:\n%s", material, out)
-		}
-	}
-	for _, want := range []string{
-		initProjectName,
-		"install: brew install dimipaun/tap/fugaro",
-		"the repository's fugaro.yaml names the project; no setup is needed",
-		"fugaro update",
-		"no email is sent",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the invite does not hold %q:\n%s", want, out)
-		}
+// TestUserAddPointsToTheInstructions: where the config's lists are the roles,
+// add names the same next steps a grant does.
+func TestUserAddPointsToTheInstructions(t *testing.T) {
+	for role, phrase := range map[string]string{"operator": "an operator", "admin": "an admin"} {
+		t.Run(role, func(t *testing.T) {
+			stubSelfCommand(t)
+			userRigFor(t, nil, nil)
+			out, _, err := userCommand(t, "add", "user:new@example.com", "--role", role)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			want := "new@example.com is now " + phrase + " of " + initProjectName + ".\nNext:\n  fugaro update\n  fugaro user onboarding-instructions new@example.com\n"
+			if !strings.HasSuffix(out, want) || strings.Contains(out, "invite for") || strings.Contains(out, "no setup is needed") {
+				t.Errorf("got:\n%swant it to end:\n%s", out, want)
+			}
+		})
 	}
 }
 
-// TestUserInstallLineMatchesREADME: the invite hands a person the command that
-// installs fugaro, and the README hands a person the same one. Nothing else
+// TestUserInstallLineMatchesREADME: the onboarding instructions hand a person
+// the command that installs fugaro, and the README hands a person the same one. Nothing else
 // ties the two copies together (reconciliation item 21 counts them as a drift
 // risk), so this does.
 func TestUserInstallLineMatchesREADME(t *testing.T) {
@@ -986,7 +964,7 @@ func TestUserInstallLineMatchesREADME(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(readme), userInstallLine) {
-		t.Errorf("README.md does not carry the invite's install line %q: the invite is a person's first instruction and the README is where they check it", userInstallLine)
+		t.Errorf("README.md does not carry the instructions' install line %q: it is a person's first instruction and the README is where they check it", userInstallLine)
 	}
 }
 

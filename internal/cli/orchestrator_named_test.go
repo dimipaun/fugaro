@@ -394,6 +394,12 @@ func TestAQueueIsNeverNamedByTheCheckout(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "add `user: <email>` to the local config") || len(err.Error()) > 140 {
 		t.Errorf("resolved %q (%v), want one line naming the user setting", id, err)
 	}
+	shared := *lc
+	shared.MarkPublished()
+	if _, err := orchestratorID(t.Context(), &shared); err == nil || !strings.Contains(err.Error(), "`git config --global user.email <address>`") ||
+		strings.Contains(err.Error(), "local config") || len(err.Error()) > 140 {
+		t.Errorf("joined, with no local config: %v, want one line naming the git setting", err)
+	}
 	if id, err := orchestratorIDFor(t.Context(), lc, "night"); err != nil || id != orchestratorTestProject+"~night" {
 		t.Errorf("--name night resolved to %q (%v), and it needs no person", id, err)
 	}

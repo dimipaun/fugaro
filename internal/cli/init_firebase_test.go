@@ -1198,7 +1198,7 @@ func TestInitFirebaseFlagsRefused(t *testing.T) {
 		}
 	}
 	// Another Firebase project than the one the config records.
-	r.appendConfig(t, "budget: { firebase_project: other-fp }\n")
+	r.appendConfig(t, "budget: { firebase_project: other-fp, rtdb_url: \"https://other-fp-default-rtdb.firebaseio.com\" }\n")
 	_, _, err := executeStdin(t, "us-east5\n", "setup", "--firebase-project", fpID)
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "other-fp") {
 		t.Errorf("exit %d, err %v", ExitCode(err), err)

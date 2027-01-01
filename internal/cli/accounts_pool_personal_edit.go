@@ -47,7 +47,7 @@ func personalPoolEdit(cmd *cobra.Command, req credsvc.PersonalPoolEditRequest) e
 			return userErr("%s", msg)
 		}
 	}
-	lc, err := personalPoolConfig(cmd)
+	lc, err := personalPoolConfig(cmd, "")
 	if err != nil {
 		return err
 	}

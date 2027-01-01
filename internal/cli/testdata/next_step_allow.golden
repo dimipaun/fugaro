@@ -166,6 +166,8 @@ project_job.go	run fugaro update
 project_job.go	with fugaro update
 project_job_shape.go	fugaro update, which publishes it
 project_job_shape.go	with fugaro update
+project_join.go	run fugaro update
+project_join.go	then sets this machine up as fugaro update
 project_orchestrator.go	run fugaro project policy publish
 project_repos_rm.go	Run jobs are — fugaro update
 project_repos_set.go	run would ever read this selection: fugaro update
@@ -229,9 +231,11 @@ update_workflowsecrets.go	run fugaro update
 user.go	Run %s to keep those (a plain fugaro update
 user.go	fugaro update applies this
 user.go	next fugaro update
+user.go	next steps: fugaro update
 user_grant.go	next fugaro update
 user_grant.go	run fugaro update
 user_ls.go	next fugaro update
+user_onboarding.go	run fugaro update
 validate.go	rerun fugaro update
 validate.go	run fugaro update
 validate.go	run. Fix that in %s and run fugaro project policy publish

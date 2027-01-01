@@ -10,7 +10,7 @@ package cli
 // is the composite the slice is for: what a person running `fugaro update`
 // twice in a row actually costs. A repeat run makes no plan, no apply, no
 // mutating Cloud Run admin call, and no bucket or RTDB write other than its own
-// update lease (UP1b) — the one write the acceptance names as the exception,
+// update lease (UP1b) and hold on new runs — the lease is the acceptance's exception,
 // because a run that finds nothing to do takes the lease like any other.
 //
 // Reads are not writes: a run with nothing to do still reads the world it
@@ -32,8 +32,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 )
 
@@ -176,7 +178,7 @@ func noopMutatedNoRunAdmin(t *testing.T, surfaces []noopSurface, out string) {
 }
 
 // noopWritesOnlyTheLease fails on every write the repeat run made to any fake
-// that is not the door's own update lease. The lease is the run's and not a
+// that is not the door's own update lease or hold on new runs. The lease is the run's and not a
 // step's: it is taken before the first stage and given back after the last, and
 // a run that finds nothing to do takes it like any other (UP1b), which is the
 // exception the acceptance names. It returns how many lease writes it excused.
@@ -195,7 +197,12 @@ func noopWritesOnlyTheLease(t *testing.T, surfaces []noopSurface, out string) in
 				leases++
 				continue
 			}
-			t.Errorf("the repeat run wrote %s to %s (body %.160s): a repeat update writes no bucket or RTDB object other than its own lease, and nothing else at all (D3464, NU3)\n%s",
+			// The hold on new runs, set before the first stage and lifted after the
+			// last, whatever there is to do.
+			if strings.HasSuffix(rq.Path, budget.PathHoldGlobal+".json") {
+				continue
+			}
+			t.Errorf("the repeat run wrote %s to %s (body %.160s): a repeat update writes no bucket or RTDB object other than its own lease and hold, and nothing else at all (D3464, NU3)\n%s",
 				rq.Method, s.name+" "+rq.Path, rq.Body, out)
 		}
 	}

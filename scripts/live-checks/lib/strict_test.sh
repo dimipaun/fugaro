@@ -55,9 +55,9 @@ test_fugaro_accepts_the_real_surface() {
 }
 
 test_fugaro_refuses_an_unknown_flag() {
-  run_fugaro accounts add --project x
+  run_fugaro accounts add --nope x
   expect_status "$?" 1 "an unknown flag"
-  expect_contains "$(cat "$work/err")" "unknown flag: --project" "the CLI's own wording"
+  expect_contains "$(cat "$work/err")" "unknown flag: --nope" "the CLI's own wording"
   run_fugaro accounts pool add --nope
   expect_status "$?" 1 "an unknown flag on a real command"
 }

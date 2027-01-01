@@ -330,8 +330,8 @@ func newOrchestratorUninstallCmd() *cobra.Command {
 			"unit takes away code that runs at every login rather than adding it, and\n" +
 			"`fugaro orchestrator install` writes it back, asking nothing too.\n\n" +
 			"One unit per name, so --name removes the named one's unit and no --name\n" +
-			"your own; a unit of another name is left running. The daemon a\n" +
-			"unit starts serves every project this machine opts in, so removing one\n" +
+			"your own; a unit of another name is left running. The daemon a unit starts\n" +
+			"serves every project this machine opts in or joined, so removing one\n" +
 			"stops that daemon for all of them.\n\n" +
 			"Nothing else is touched: the project's orchestrator state, its lease and\n" +
 			"its audit log are in the database and not in the unit, `fugaro orchestrator\n" +

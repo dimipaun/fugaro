@@ -353,37 +353,100 @@ func (r *initRun) refuseOtherGCPProject(ctx context.Context, id string) error {
 	return fmt.Errorf("fugaro.yaml says gcp_project %s, not %s: fix that line or the ID", co.GCPProject, pluginwire.Printable(id))
 }
 
-// takeCheckoutInstallation is `fugaro update` on a machine with no local
-// config, in a checkout whose fugaro.yaml names the project and its GCP
+// joinedProject is the project every other command would select, when it is
+// joined here and has no local config, "" for none. A run that may create a
+// config ignores the joined projects, so where it would go on with a project set
+// up here that no other command would select, other names that project.
+func (r *initRun) joinedProject(co *localcfg.Checkout) (name, gcp, other string, err error) {
+	joined, bad, err := localcfg.ReadJoined(os.Getenv)
+	if err != nil || len(joined)+len(bad) == 0 {
+		return "", "", "", err
+	}
+	o := r.o
+	in := localcfg.SelectInput{
+		Config: o.cloud.config, Project: o.cloud.project, Checkout: co,
+		Origin:     func() (string, string) { return checkoutOriginAt(o.cloud.originDir) },
+		EnvProject: os.Getenv("FUGARO_PROJECT"), EnvConfig: os.Getenv("FUGARO_CONFIG"),
+		Getenv: os.Getenv, Terminal: processTerminal(),
+		Shared: func(name, gcp string) (*localcfg.Config, string, error) {
+			return &localcfg.Config{Name: name, GCPProject: gcp}, "", nil
+		},
+	}
+	if co == nil {
+		in.Project = cmp.Or(in.Project, o.name)
+	}
+	sel, lc, err := localcfg.Select(in)
+	var mismatch *localcfg.MismatchError
+	var unread *localcfg.BadJoinError
+	if errors.As(err, &mismatch) || errors.As(err, &unread) {
+		return "", "", "", err
+	}
+	if err == nil && (sel.From != "shared config" || joined[lc.Name] != lc.GCPProject) {
+		return "", "", "", nil
+	}
+	if _, here, herr := selectNamed(o.cloud, co, true, o.name); herr == nil && here != nil {
+		if o.cloud.gcpProject == here.GCPProject {
+			return "", "", "", nil // the person named it
+		}
+		other = here.Name
+	}
+	if err != nil {
+		if other == "" {
+			err = nil // the run asks, or refuses it in its own words
+		}
+		return "", "", "", err
+	}
+	return lc.Name, lc.GCPProject, other, nil
+}
+
+// takeCheckoutInstallation is `fugaro update` on a machine with no local config
+// for a project it joined, or that a checkout's fugaro.yaml names with its GCP
 // project: the published config answers, so nothing is asked. `setup` creates
-// an installation and never takes either from the file.
+// an installation and never takes either.
 func (r *initRun) takeCheckoutInstallation(ctx context.Context) (bool, error) {
 	o := r.o
+	if o.door != updateDoor.name {
+		return false, nil
+	}
+	co, err := checkoutProject(ctx, "")
+	if err != nil {
+		return false, nil // loadInitConfig reports it
+	}
+	project, gcp, other, err := r.joinedProject(co)
+	if err != nil {
+		return false, userErr("%w", err)
+	}
+	name, fromCheckout, _, creating := r.firstRunMissing(ctx)
 	// --forget removes what it names and --firebase-project and --budget write
 	// to the cloud, so a file never names their target; --print-vars
 	// keeps stdout to itself; and a run whose flags answer everything, or name
 	// another runs bucket, needs no fetch.
-	if o.door != updateDoor.name || o.forget || o.firebase != "" || o.budget != 0 || o.printVars || o.runsBucket != "" ||
+	if o.forget || o.firebase != "" || o.budget != 0 || o.printVars || o.runsBucket != "" ||
 		(o.cloud.gcpProject != "" && o.cloud.region != "") {
+		if other != "" {
+			return false, userErr("the default project %s is joined here, not set up: pass --project %s", project, other)
+		}
 		return false, nil
 	}
-	name, fromCheckout, _, creating := r.firstRunMissing(ctx)
-	if !creating {
-		return false, nil
+	fromFile := ""
+	if project == "" {
+		// --name or --project that says another project than the file does is
+		// left to the questions.
+		if !creating || co == nil || co.GCPProject == "" || cmp.Or(name, fromCheckout) != co.Project {
+			return false, nil
+		}
+		project, gcp, fromFile = co.Project, co.GCPProject, co.GCPProject
 	}
-	co, err := checkoutProject(ctx, "")
-	// --name or --project that says another project than the file does is
-	// left to the questions.
-	if err != nil || co == nil || co.GCPProject == "" || cmp.Or(name, fromCheckout) != co.Project || (o.cloud.gcpProject != "" && o.cloud.gcpProject != co.GCPProject) {
+	if o.cloud.gcpProject != "" && o.cloud.gcpProject != gcp || o.name != "" && o.name != project {
 		return false, nil
 	}
 	// The fetch refuses an installation whose marker names another project.
-	lc, note, err := sharedFetch(ctx, os.Getenv, time.Now(), co.Project, co.GCPProject)
+	lc, note, err := sharedFetch(ctx, os.Getenv, time.Now(), project, gcp)
 	if err != nil {
-		return false, fmt.Errorf("can't read project %s (or pass --name %s --gcp-project %s --region <r>): %w", co.Project, co.Project, co.GCPProject, err)
+		return false, fmt.Errorf("can't read project %s (or pass --name %s --gcp-project %s --region <r>): %w", project, project, gcp, err)
 	}
 	// The config this writes would make the project a known one (#6691).
-	if err := noteSharedProject(o.cloud.gcpProject, co.GCPProject); err != nil {
+	if err := noteSharedProject(o.cloud.gcpProject, fromFile); err != nil {
 		return false, err
 	}
 	if err := checkTokenProjects(); err != nil {
@@ -397,9 +460,8 @@ func (r *initRun) takeCheckoutInstallation(ctx context.Context) (bool, error) {
 		r.warn(note)
 	}
 	o.name, o.cloud.gcpProject = lc.Name, lc.GCPProject
-	// The file named the project and nothing else did: the installation stage
-	// keeps a project a checkout named where the installation is not there
-	// (#6929).
+	// The file or the join named the project and nothing else did: the
+	// installation stage refuses it where the installation is not there (#6929).
 	r.projectFromCheckout = true
 	if o.cloud.region == "" {
 		o.cloud.region = lc.Region
