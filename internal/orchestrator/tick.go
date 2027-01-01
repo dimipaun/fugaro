@@ -191,6 +191,8 @@ type Tick struct {
 	// an item whose pull request is never read stays in `review`, and nothing
 	// about a merge fails a cycle.
 	Merge MergeWaitSeams
+	// Land is the landing step's: what it asks, and through what it merges.
+	Land LandSeams
 	// Issues is what this cycle ingests the project's open issues through
 	// (B4, D2718–D2720, D2728, D2742): the repositories `issue_sync` names,
 	// read at most once per cadence, as the items the standing backlog's node
@@ -293,6 +295,8 @@ type Report struct {
 	// request is still open, or because the read did not happen, is not
 	// counted.
 	Merged int
+	// Landed is the items whose pull request the landing step merged.
+	Landed int
 	// Carried is how many of the plan's actions the starter carried out — a
 	// launch, a retry, a re-issue or an abandonment.
 	Carried int
@@ -378,6 +382,8 @@ type Report struct {
 	// LadderErr is what the ladder could not do for some items: a read, a
 	// launch, a hook or a comment. None fails the cycle.
 	LadderErr error
+	// LandErr is what the landing step could not do for an item. It ends no cycle.
+	LandErr error
 	// ResumeErr is the pauses the cycle would not resume and why: a node this
 	// release cannot read, and a pause a launcher would not start. It never
 	// fails the cycle — the pause is still due at the next tick, and one pause
@@ -610,6 +616,8 @@ type cycle struct {
 	refused    string
 	refusedRun string
 	now        time.Time
+	// landing is what the landing step learned this cycle, by sweepKey.
+	landing map[string]landNote
 	// counts is what the caps are read against: the intents of every node as
 	// this cycle's folds and merge left them. It is read once and not per node,
 	// so that a launch this cycle has already decided is counted by the tally
@@ -1705,6 +1713,10 @@ func (c *cycle) run(ctx context.Context) error {
 	// D2022 (a)) — and a workspace's refusal folded above is one this same cycle
 	// has to stop on, which is why the reading is here and not at the load.
 	c.paused = c.anyNode(func(s State) bool { return BreakerOpen(s, c.now) })
+	// Before the launches, so what waited for a landing starts in this cycle.
+	if err := c.land(ctx); err != nil {
+		return c.settled(err)
+	}
 	if err := c.upstream(ctx); err != nil {
 		return c.settled(err)
 	}
@@ -2464,7 +2476,7 @@ func (c *cycle) resume(ctx context.Context) error {
 // the intent its refused launch left is not a run (openIntentElsewhere).
 func (c *cycle) outcome() CycleOutcome {
 	switch {
-	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0 || c.rep.Closed > 0 || c.rep.Swept > 0:
+	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Landed > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0 || c.rep.Closed > 0 || c.rep.Swept > 0:
 		return CycleProgress
 	case c.rep.DecideOutcome != "":
 		return c.rep.DecideOutcome
@@ -2738,6 +2750,9 @@ func (c *cycle) triage(ctx context.Context) error {
 		return nil
 	}
 	for _, target := range triageDue(c.state, c.now, TriageAfter(rigor.Default)) {
+		if c.landsItself(target.Item) {
+			continue
+		}
 		// A run is judged once: a paused one not before it could resume.
 		if c.reports[target.RunID].Pause != nil {
 			it, _ := attemptOf(c.state, target.RunID)
@@ -3349,6 +3364,9 @@ func (c *cycle) decide(ctx context.Context, view RunView) error {
 		return nil
 	}
 	for _, k := range judgementCases(c.state, view, c.now) {
+		if w, ok := c.state.Item(k.ItemID); ok && c.landsItself(w) {
+			continue
+		}
 		judged, err := c.tick.Decide.Log.Judged(ctx, DecideAuditID(k))
 		if err != nil {
 			return err

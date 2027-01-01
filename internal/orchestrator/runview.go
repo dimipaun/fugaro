@@ -201,7 +201,8 @@ func noticeForRun(runID, title string, r RunReport, outcome Outcome) Notificatio
 func openRunIDs(s State) []string {
 	var ids []string
 	for _, it := range s.Intents {
-		if it.Outcome == "" {
+		// A landing starts no run.
+		if it.Outcome == "" && it.Kind != IntentLand {
 			ids = append(ids, it.RunID)
 		}
 	}

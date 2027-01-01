@@ -18,14 +18,25 @@ None is part of what a person approves, so none moves the approval digest.
 
 | Field | Meaning | Written by | Read by |
 | --- | --- | --- | --- |
-| `landing` | `step`, and `at`, when it began | LD7, LD8 | LD7 after a restart |
+| `landing` | `step`, and `at`, when it began | LD7 | LD7 after a restart |
 | `last_move` | `move`, `at`, and `head_sha`, the head it was picked for | MV4, MV5 | MV2 |
 | `runs_left` | what is left of the task's limit; 0 is spent, absent is unknown | MV3 | MV2, MV5, MV6 |
 | `split_from` | the item this one is a piece of | MV6 | MV3, MV6, the landing gate |
 | `land` | a person's word: `by`, `at`, and `head_sha`, the only head it is good for | AI2 | LD6 |
 | `footprint` | the plan's globs for the task; absent is unknown, never "nothing" | the plan import | MV6, the landing gate |
 
-`move` is one of the names in [next-move.md](next-move.md). `step` is checked as a name only; LD7 owns its vocabulary.
+`move` is one of the names in [next-move.md](next-move.md). `step` is checked as a name only: a word this release does not know is one a newer release wrote.
+
+`landing.step` is one of:
+
+| `step` | Meaning |
+| --- | --- |
+| absent | the pull request is still at the gates |
+| `merge` | the intent is committed and the merge may have been asked for: after a restart the host is asked first |
+| `person` | the gates need a person; the step still reads the pull request, and lands it once they pass |
+| `refused` | the host refused the merge; only a person's answer or a new word to land tries again |
+
+A `land` intent needs a run ID like every other, so the daemon mints one. No run, task or record exists under it and it takes no run slot: it names the landing in the audit log.
 
 A plan whose footprints would take its node over 24 KB is imported without them. A re-import that leaves a footprint out clears the old one; an item already launched keeps what it has.
 

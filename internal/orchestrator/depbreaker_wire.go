@@ -546,6 +546,44 @@ func tagHost(forge Dependency, err error) error {
 	return err
 }
 
+// Land counts an outage of the host or the service on its breaker, whichever
+// landing met it.
+func (b *Breakers) Land(h LandHost) LandHost {
+	if b == nil || h == nil {
+		return h
+	}
+	return gatedLand{h, b}
+}
+
+type gatedLand struct {
+	LandHost
+	b *Breakers
+}
+
+func (g gatedLand) LandFacts(ctx context.Context, repo, runID string) (f LandFacts, err error) {
+	held := g.b.Call(func() error {
+		f, err = g.LandHost.LandFacts(ctx, repo, runID)
+		forge := g.b.forge(repo)
+		err, f.ReadErr = tagHost(forge, err), tagHost(forge, f.ReadErr)
+		if err != nil {
+			return err
+		}
+		return f.ReadErr
+	}, DepCredentialsService, g.b.forge(repo))
+	if errors.Is(held, ErrHeld) {
+		return LandFacts{}, held
+	}
+	return f, err
+}
+
+func (g gatedLand) Merge(ctx context.Context, m LandMerge) (out gitprov.MergeOutcome, err error) {
+	err = g.b.Call(func() (err error) {
+		out, err = g.LandHost.Merge(ctx, m)
+		return tagHost(g.b.forge(m.Repo), err)
+	}, DepCredentialsService, g.b.forge(m.Repo))
+	return out, err
+}
+
 func (b *Breakers) resumeLauncher(l ResumeLauncher) ResumeLauncher {
 	if b == nil || l == nil {
 		return l

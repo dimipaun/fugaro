@@ -247,6 +247,10 @@ func TestSweepUnreadableExecutionGoesToAPerson(t *testing.T) {
 	if w, _ := h.state().Item("wi-1"); w.Phase != orchestrator.PhaseFailed {
 		t.Errorf("the item is %s after the answer", w.Phase)
 	}
+	// Abandoned is a run that never started, and the landing gate reads it so.
+	if it := h.state().Intents[0]; it.Outcome != orchestrator.OutcomeCancelled {
+		t.Errorf("a run that started ended %s", it.Outcome)
+	}
 	if len(h.launcher.asked) != 0 {
 		t.Errorf("a launch followed: %v", h.launcher.asked)
 	}

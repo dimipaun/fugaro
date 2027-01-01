@@ -30,8 +30,9 @@ const (
 // never lands.
 type LandFacts struct {
 	Now time.Time
-	// Running is that the orchestrator may act: its kill switch is off and no
-	// question pauses the project. Leave it false where either cannot be read.
+	// Running is that the orchestrator may act: its kill switch is off, no
+	// question pauses the project and no hold is on it. Leave it false where one of
+	// them cannot be read.
 	Running bool
 
 	// State is the node that carries the item, and Cross the phases of what its
@@ -125,15 +126,7 @@ func LandGate(f LandFacts) (LandVerdict, string) {
 	default:
 		return LandWait, "The host has not said yet whether the pull request conflicts with its base."
 	}
-	open, unbumped := upstreamHolds(f.State, item)
-	waits := slices.Concat(open, unbumped, unmetDependencies(f.State, f.Cross, item))
-	// A run may start on an upstream still in review; a landing needs it landed.
-	for _, id := range item.Upstreams() {
-		if up, ok := f.State.Item(id); !ok || up.Phase != PhaseDone {
-			waits = append(waits, id)
-		}
-	}
-	if len(waits) > 0 {
+	if waits := landUpstreams(f, item); len(waits) > 0 {
 		return LandWait, "It waits for " + clip(waits[0]) + " to be merged and released."
 	}
 	unreported := ""
@@ -175,6 +168,19 @@ func LandGate(f LandFacts) (LandVerdict, string) {
 		return LandNeedsReview, "It lands once a separate signed review of this commit passes." + unreported
 	}
 	return LandNow, "Every landing gate passed." + unreported
+}
+
+// landUpstreams is what the item waits for.
+func landUpstreams(f LandFacts, item WorkItem) []string {
+	open, unbumped := upstreamHolds(f.State, item)
+	waits := slices.Concat(open, unbumped, unmetDependencies(f.State, f.Cross, item))
+	// A run may start on an upstream still in review; a landing needs it landed.
+	for _, id := range item.Upstreams() {
+		if up, ok := f.State.Item(id); !ok || up.Phase != PhaseDone {
+			waits = append(waits, id)
+		}
+	}
+	return waits
 }
 
 // landIsTheRuns answers "" where the pull request is the one the item's run left

@@ -552,7 +552,8 @@ type WorkItem struct {
 	Footprint []string `json:"footprint,omitempty"`
 }
 
-// Landing is where an item's landing stands, and since when.
+// Landing is where an item's landing stands, one of the LandStep names, and since
+// when.
 type Landing struct {
 	Step string    `json:"step"`
 	At   time.Time `json:"at"`
