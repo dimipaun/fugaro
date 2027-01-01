@@ -2303,10 +2303,9 @@ func TestAGrantTheInstallationNeverHeldNamesItself(t *testing.T) {
 // role stays listed and silent, which is the control.
 //
 // The plan the fixture holds is the grant itself, one create: a real promotion's
-// plan also deletes the member's two `launchers_only` grants (iam.tf:274), and
-// tf.Guard asks about a delete on its own account — HardeningAllowDelete allows
-// the pair only in the other direction, a demotion. What is pinned here is the
-// cover and the banner, which is where the announcement is decided.
+// plan also deletes the member's two `launchers_only` grants
+// (TestUpdateAppliesAPromotion). What is pinned here is the cover and the
+// banner, which is where the announcement is decided.
 func TestAPromotionInTheNodeNamesItself(t *testing.T) {
 	const ops = "user:ops@example.com"
 	// The node holds the member at the role the ticket is about, and the outputs do not.

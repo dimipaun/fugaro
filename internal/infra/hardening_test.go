@@ -484,6 +484,40 @@ func TestHardeningAllowDelete(t *testing.T) {
 	}
 }
 
+// A launcher made an operator loses the launchers' two rows to the whole-bucket one.
+func TestPromotionAllowDelete(t *testing.T) {
+	const a, o = "user:a@example.com", "user:o@example.com"
+	reader := rc(grantAddr("runs_reader", o), "roles/storage.objectViewer", "delete")
+	launcher := rc(grantAddr("runs_launcher", o), "roles/storage.objectUser", "delete")
+	admin := func(m, role string, actions ...string) tf.ResourceChange {
+		return tf.ResourceChange{Address: grantAddr("runs", m), Type: "google_storage_bucket_iam_member",
+			Change: tf.Change{Actions: actions, After: map[string]any{"role": role}}}
+	}
+	const objectAdmin = "roles/storage.objectAdmin"
+	both := []string{launcher.Address, reader.Address}
+	for _, tc := range []struct {
+		name    string
+		changes []tf.ResourceChange
+		want    []string
+	}{
+		{"the promotion", []tf.ResourceChange{reader, launcher, admin(o, objectAdmin, "create")}, both},
+		{"a retry after the grant landed", []tf.ResourceChange{reader, launcher, admin(o, objectAdmin, "no-op")}, both},
+		{"no grant in its place", []tf.ResourceChange{reader, launcher}, nil},
+		{"the grant goes too", []tf.ResourceChange{reader, launcher, rc(grantAddr("runs", o), objectAdmin, "delete")}, nil},
+		{"a lesser grant", []tf.ResourceChange{reader, launcher, admin(o, "roles/storage.objectViewer", "create")}, nil},
+		{"another person's grant", []tf.ResourceChange{reader, launcher, admin(a, objectAdmin, "create")}, nil},
+		{"not an operator", []tf.ResourceChange{rc(grantAddr("runs_reader", a), "roles/storage.objectViewer", "delete"), admin(a, objectAdmin, "create")}, nil},
+		{"a replace", []tf.ResourceChange{rc(grantAddr("runs_reader", o), "roles/storage.objectViewer", "delete", "create"), admin(o, objectAdmin, "create")}, nil},
+		{"another resource", []tf.ResourceChange{rc(grantAddr("state", o), objectAdmin, "delete"), admin(o, objectAdmin, "create")}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := PromotionAllowDelete(&tf.Plan{ResourceChanges: tc.changes}, []string{o}); !slices.Equal(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHardeningBanner(t *testing.T) {
 	if HardeningBanner(nil) != "" {
 		t.Fatal("a banner with nothing allowed")
