@@ -801,7 +801,7 @@ step_installation() {
   # An invalid fugaro.yaml launches no run: say so before anything is written.
   run_bounded "$CLI_TIMEOUT" validate-clean "$SANDBOX" "$FUGARO_BIN" validate
   if [ "$BOUNDED_STATUS" != 0 ]; then
-    stop "fugaro validate exited ${BOUNDED_STATUS} in ${SANDBOX}, so no run could launch and nothing was written: $(last_lines "$SCRATCH/validate-clean.out")"
+    stop "fugaro validate exited ${BOUNDED_STATUS} in ${SANDBOX}, so no run could launch and nothing was written: $(last_lines "$SCRATCH/validate-clean.out") $(last_lines "$SCRATCH/validate-clean.err")"
   fi
   CONFIG_PATH=$HOME/.config/fugaro/projects/${PROJECT}.yaml
   if [ ! -f "$CONFIG_PATH" ]; then
