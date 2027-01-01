@@ -632,6 +632,15 @@ func TestMoveLandFilesFollowUpsOfAMergeByHand(t *testing.T) {
 	}
 	h.turn(0)
 	h.wants("with the answer unread", "wi-1", orchestrator.PhaseReview, "", 0)
+	h.host.judged = func(a orchestrator.ReviewAsk) (orchestrator.LandJudged, error) {
+		t.Errorf("the judge's answer was asked for with the host down: %+v", a)
+		return orchestrator.LandJudged{}, errors.New("no such pull request")
+	}
+	up := h.host.facts[landRunA].Read
+	h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read, f.ReadErr = gitprov.LandRead{}, errors.New("HTTP 502") })
+	h.turn(2 * time.Minute)
+	h.wants("with the host down", "wi-1", orchestrator.PhaseReview, "", 0)
+	h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read, f.ReadErr = up, nil })
 	withFollowUps(h)
 	for range 2 {
 		h.turn(2 * time.Minute)

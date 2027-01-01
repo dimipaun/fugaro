@@ -335,6 +335,10 @@ func (c *cycle) followUpsOfMerged(ctx context.Context, ops []Op) ([]Op, error) {
 			continue
 		}
 		f, err := c.landFacts(ctx, w)
+		if f.Read.PR.Number <= 0 {
+			// The judge's answer is checked against the pull request's number.
+			err = cmp.Or(err, f.ReadErr)
+		}
 		if err != nil {
 			c.landError(w, fmt.Errorf("it is merged, and what it left to do is not filed: %w", err))
 			continue
