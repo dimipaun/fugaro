@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"path"
 	"slices"
@@ -337,7 +338,8 @@ func TestABatchLaunchOnAnOlderServiceNamesUpdate(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), selfCommand()+" update") || ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v, want a user error that names update", err)
 	}
-	wantShortLine(t, err)
+	// The test binary's own path is not what a person reads.
+	wantShortLine(t, errors.New(strings.ReplaceAll(err.Error(), selfCommand(), "fugaro")))
 	if len(w.starts()) != 0 || w.claimed() {
 		t.Errorf("%d starts, claim held %v: want nothing started", len(w.starts()), w.claimed())
 	}
