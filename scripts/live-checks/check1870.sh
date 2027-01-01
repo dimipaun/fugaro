@@ -110,9 +110,10 @@ GCP=$(sed -n 's/^gcp_project: *["'"'"']\{0,1\}\([a-z0-9-]*\).*/\1/p' "$SCRATCH/f
 [ -n "$GCP" ] || stop "origin/$BASE_REF's fugaro.yaml names no gcp_project"
 named=$(sed -n 's/^project: *["'"'"']\{0,1\}\([a-z0-9-]*\).*/\1/p' "$SCRATCH/fugaro.yaml")
 case "$(tr '[:upper:]' '[:lower:]' <<<"$named $GCP $origin $PROJECT $endpoint")" in
-*belong* | *edge-devel-dimi* | *edgeappinc*) stop "$PROJECT ($GCP, $origin) is not a sandbox: Check 1870 never runs there" ;;
+*belong* | *edge-devel-dimi* | *edgeappinc*) INVITED=""; stop "$PROJECT ($GCP, $origin) is not a sandbox: Check 1870 never runs there" ;;
 esac
-[ "$named" = "$PROJECT" ] || stop "the link is for $PROJECT, and $CHECKOUT's project is ${named:-not named}: nothing was signed in"
+# No undo line for a project this check may not touch: the person may be a real teammate there.
+[ "$named" = "$PROJECT" ] || { INVITED=""; stop "the link is for $PROJECT, and $CHECKOUT's project is ${named:-not named}: nothing was signed in"; }
 fact target PASS "$PROJECT ($GCP), $origin, and no gcloud here"
 
 curl -sS --max-time 20 -D "$SCRATCH/page" -o /dev/null "$JOIN_PAGE/computer/" || stop "$JOIN_PAGE/computer/ did not answer"

@@ -168,6 +168,9 @@ test_refusals() { # each stops before the sign-in
     other-project) expect_text "the link is for other" "no-$name" ;;
     page) expect_text "$cancel_line" "no-$name"; expect_text "$revoke_line" "no-$name" ;;
     esac
+    case "$name" in
+    belong* | other-project) ! grep -qE 'user revoke|invite cancel' <<<"$out" || fail "no-$name: it names an undo for a project it may not touch" ;;
+    esac
   done
 }
 test_login_fails() {
