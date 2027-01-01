@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -599,7 +600,7 @@ func TestPullShowsWhatTheNextPublishSends(t *testing.T) {
 	a.mustPublish()
 	b.edit("user:gone@example.com", "user:gone@example.com', 'user:new@example.com")
 	b.edit("max_parallel: 20\n", "max_parallel: 20\nsecret_rotation_days: 60\n")
-	out, err := b.run("config", "pull", "--ours")
+	out, err := b.run("config", "pull", "--ours", "--ours=terraform.budget_admins")
 	if err != nil {
 		t.Fatalf("pull: %v\n%s", err, out)
 	}
@@ -615,6 +616,142 @@ func TestPullShowsWhatTheNextPublishSends(t *testing.T) {
 	}
 	if strings.Contains(out, "kept@example.com") {
 		t.Errorf("the pull lists a person both sides hold:\n%s", out)
+	}
+}
+
+// accountIDs stand for the people in followup.trusted, which takes no address.
+var accountIDs = map[string]string{"kept": `"8881"`, "gone": `"8882"`, "new": `"8883"`}
+
+// accessYAML is one access list holding people, in its block's text.
+func accessYAML(key string, people ...string) string {
+	items := slices.Clone(people)
+	for i, p := range people {
+		switch top, _, _ := strings.Cut(key, "."); top {
+		case "terraform":
+			items[i] = "user:" + p + "@example.com"
+		case "mobile_allow":
+			items[i] = "{address: " + p + "@example.com, role: admin}"
+		case "verifier_accounts":
+			items[i] = p + "@example.com"
+		case "followup":
+			items[i] = accountIDs[p]
+		}
+	}
+	list := ": [" + strings.Join(items, ", ") + "]\n"
+	if top, sub, nested := strings.Cut(key, "."); nested {
+		return top + ":\n  " + sub + list
+	}
+	return key + list
+}
+
+// setBlock replaces the top-level block of this machine's file, or adds it.
+func (m *cfgMachine) setBlock(top, text string) {
+	m.use()
+	if _, rest, ok := strings.Cut(m.fileText(), "\n"+top+":"); ok {
+		lines := strings.SplitAfter(rest, "\n")
+		n := 1
+		for n < len(lines) && strings.HasPrefix(lines[n], " ") {
+			n++
+		}
+		m.edit("\n"+top+":"+strings.Join(lines[:n], ""), "\n"+text)
+		return
+	}
+	m.edit("max_parallel:", text+"max_parallel:")
+}
+
+// A bare --ours never brings back a person the published list dropped; naming the
+// key does, and with no base a list the published config lacks is not emptied.
+func TestPullOursTakesThePublishedAccessList(t *testing.T) {
+	// Written out, so a list dropped from accessKeys fails here.
+	for _, key := range []string{"terraform.operators", "terraform.admins", "terraform.budget_admins", "mobile_allow", "verifier_accounts", "followup.trusted"} {
+		top, _, _ := strings.Cut(key, ".")
+		took, gone := "took the published "+key, "gone@example.com"
+		if top == "followup" {
+			gone = "8882"
+		}
+		both, short := accessYAML(key, "kept", "gone"), accessYAML(key, "kept")
+		more := accessYAML(key, "kept", "gone", "new")
+		type pullCase struct {
+			args                  []string
+			base, mine, published string
+			noBase, gone          bool
+			says                  string
+		}
+		cases := map[string]pullCase{
+			"a shorter list":   {[]string{"--ours"}, both, more, short, false, false, took + "; to keep yours, copy only that list back from the backup\n"},
+			"named":            {[]string{"--ours", "--ours=" + key}, both, more, short, false, true, "kept from this machine"},
+			"no base":          {[]string{"--ours"}, both, more, short, true, false, took + ";"},
+			"deleted":          {[]string{"--ours"}, both, more, "", false, false, took + " (none);"},
+			"absent, no base":  {[]string{"--ours"}, both, more, "", true, true, "kept from this machine"},
+			"deleted, no flag": {nil, both, more, "", false, true, ""},
+			"a list, no flag":  {nil, both, more, short, false, true, ""},
+		}
+		// Another key of the block changed here, and the whole block left the bucket.
+		if other := map[string][2]string{
+			"terraform": {"  alert_email: a@example.com\n", "  alert_email: b@example.com\n"},
+			"followup":  {"  allow_public: false\n", "  allow_public: true\n"},
+		}[top]; other[0] != "" {
+			cases["the block deleted, the list unchanged here"] = pullCase{[]string{"--ours"}, both + other[0], both + other[1], "", false, false, took + " (none);"}
+			cases["only another key left"] = pullCase{[]string{"--ours"}, both, more, top + ":\n" + other[0], false, false, took + " (none);"}
+		}
+		for name, tc := range cases {
+			t.Run(key+"/"+name, func(t *testing.T) {
+				a, b := newCfgMachines(t)
+				a.setBlock(top, tc.base)
+				a.mustPublish()
+				if out, err := b.run("config", "pull"); err != nil {
+					t.Fatalf("pull: %v\n%s", err, out)
+				}
+				b.setBlock(top, tc.mine)
+				b.edit("max_parallel: 20", "max_parallel: 25")
+				a.setBlock(top, tc.published)
+				a.edit("max_parallel: 20", "max_parallel: 40")
+				a.mustPublish()
+				if tc.noBase {
+					old := cfgReadGeneration
+					t.Cleanup(func() { cfgReadGeneration = old })
+					cfgReadGeneration = func(context.Context, *blobx.Bucket, string, int64) ([]byte, error) { return nil, blobx.ErrNotExist }
+				}
+				out, err := b.run(append([]string{"config", "pull"}, tc.args...)...)
+				if (err != nil) != (tc.args == nil) {
+					t.Fatalf("pull: %v\n%s", err, out)
+				}
+				f := b.fileText()
+				if strings.Contains(f, gone) != tc.gone || !strings.Contains(f, "max_parallel: 25") {
+					t.Errorf("the pulled file:\n%s\n%s", f, out)
+				}
+				if !strings.Contains(out, tc.says) || strings.Contains(out, took) != strings.HasPrefix(tc.says, took) {
+					t.Errorf("the pull does not say %q:\n%s", tc.says, out)
+				}
+			})
+		}
+	}
+}
+
+// The way back the pull prints sends the one list and reverts nothing else.
+func TestPullOursWayBackSendsOnlyThatList(t *testing.T) {
+	a, b := newCfgMachines(t)
+	const key = "terraform.budget_admins"
+	a.setBlock("terraform", accessYAML(key, "kept", "gone"))
+	a.mustPublish()
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	b.setBlock("terraform", accessYAML(key, "kept", "gone", "new"))
+	a.setBlock("terraform", accessYAML(key, "kept"))
+	a.edit("max_parallel: 20", "max_parallel: 40")
+	a.mustPublish()
+	before, _ := a.r.object()
+	out, err := b.run("config", "pull", "--ours")
+	if err != nil || !strings.Contains(out, "copy only that list back from the backup") {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	b.setBlock("terraform", accessYAML(key, "kept", "gone", "new"))
+	b.mustPublish()
+	after, _ := b.r.object()
+	changes, err := configmerge.Diff([]byte(before), []byte(after))
+	if err != nil || len(changes) != 1 || changes[0].Key() != key {
+		t.Errorf("the publish changed %+v, %v, want %s alone", changes, err, key)
 	}
 }
 
