@@ -80,11 +80,18 @@ curl -sSi https://join.fugaro.dev/computer/
 
 `fugaro login` opens `https://join.fugaro.dev/computer/#…`. The page names the project's service and sends nothing until the person presses **Sign in with Google**. It then goes to Google, trades Google's answer for a session of `fugaro-identity`, asks the identity service for an assertion, and hands that to the CLI at `http://127.0.0.1:<port>/done`. It builds that address itself, and takes only the port from the link.
 
-Between the two halves it keeps the link's values and a session id in `sessionStorage`, and clears them when Google answers. Google's answer is a single-use code, which is useless without the client's secret; the page takes it out of the address bar first. Hosting's request logs may hold that code. No token is ever in an address, except the assertion on the loopback one.
+Between the two halves it keeps the link's values and a session id in `sessionStorage`, and clears them when Google answers or the page opens again in that tab. Google's answer is a single-use code. Firebase trades it for anyone who has the public API key and that session id, so what protects it is the session id, which stays in the tab, and the single use; the page takes it out of the address bar first. Hosting's request logs may hold that code. No token is ever in an address, except the assertion on the loopback one.
 
 Its `Content-Security-Policy` lets its script reach Google's sign-in API and the identity service's `/assertion`. `upgrade-insecure-requests` stays: it changes no navigation to another host, so the loopback address still opens.
 
-When a sign-in fails after the click, the CLI gets `error` in place of `assertion`: `cancelled`, `refused` or `unavailable`.
+When a sign-in fails after the click, the CLI gets `error` in place of `assertion`: `cancelled`, `refused`, `unavailable` or `other_sign_in`.
+
+`other_sign_in` means the address already has an account with another sign-in, such as the phone app's password. Accounts are never linked. The person has two ways on:
+
+- An admin invites another Google address of theirs.
+- They delete the old account on [the account page](#the-account-page), which needs its password. Its saved project list is lost. Phones already paired keep working, but pairing one again under that address needs an admin to remove and invite the person again ([R17](pairing-rules.md#rules)).
+
+Only a person who has just signed in to Google as that address is told.
 
 **Before the first deploy of it**, in this order, in project `fugaro-identity`:
 
