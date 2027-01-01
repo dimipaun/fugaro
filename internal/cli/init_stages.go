@@ -1212,6 +1212,8 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// After the services are deployed: the ones of the release behind refuse the
 	// version this allows.
 	e.tailStep("Raising the orchestrator state", func() { e.raiseOrchestratorState(ctx) })
+	// After the service is deployed, which answers for the App.
+	e.tailStep(landingPermissionsStep, func() { e.nameLandingPermissions(ctx) })
 	// And RI5's: the run index an installation of an earlier release has never
 	// built, marked for a rebuild and started once (update_runindex.go). It is
 	// here for the reason the six above are -- the converge has applied

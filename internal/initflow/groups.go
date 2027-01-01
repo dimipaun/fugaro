@@ -37,6 +37,7 @@ var groups = map[string]string{
 	"Deploying the mobile service":                     GroupCredentials,
 	"Publishing the phones' reply key":                 GroupCredentials,
 	"Retiring unused phone keys":                       GroupCredentials,
+	"Checking the GitHub App's permissions":            GroupCredentials,
 	"Checking the orchestrator state's size":           GroupCredentials,
 	"Copying workflow secrets":                         GroupCredentials,
 	"Recording the credentials service's first deploy": GroupCredentials,

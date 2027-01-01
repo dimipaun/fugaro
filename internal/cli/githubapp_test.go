@@ -3,6 +3,8 @@ package cli
 //fugaro:labels githubapp
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -102,27 +104,78 @@ func TestGitHubAppPreCheck(t *testing.T) {
 	})
 }
 
-// The ladder's permissions are named only where the ladder is on; Actions keeps
-// its test_selection line either way.
-func TestDoctorNamesLadderPermissionsOnlyWhenOn(t *testing.T) {
-	newAppCheckerRig(t, &creds.PersonCheckInstallation{Installed: true, Optional: []string{"Actions: Read", "Administration: Read", "Checks: Read", "Commit statuses: Read"}})
-	for _, on := range []bool{false, true} {
-		lc := &localcfg.Config{Name: "aurora", GCPProject: initProject, Escalation: &localcfg.Escalation{Enabled: &on},
-			Repos: map[string]localcfg.Repo{"acme/app": {Provider: gitprov.KindGitHub, GitHubAppID: "12345"}}}
-		t.Chdir(t.TempDir())
-		lines := map[string]string{}
-		for _, c := range doctorGitHubApps(t.Context(), lc) {
-			if c.Severity == "info" {
-				lines[c.ID] = c.Problem
+// What landing needs is named whether or not the ladder is on, with what the
+// owner does; an answer nobody could read names no permission.
+func TestDoctorNamesMissingPermissions(t *testing.T) {
+	g := newAppCheckerRig(t, &creds.PersonCheckInstallation{Installed: true, Optional: []string{"Actions: Read", "Administration: Read", "Checks: Read", "Commit statuses: Read"}})
+	lc := &localcfg.Config{Name: "aurora", GCPProject: initProject,
+		Repos: map[string]localcfg.Repo{"acme/app": {Provider: gitprov.KindGitHub, GitHubAppID: "12345"}}}
+	t.Chdir(t.TempDir())
+	lines := map[string]string{}
+	for _, c := range doctorGitHubApps(t.Context(), lc) {
+		if c.Severity == "info" {
+			lines[c.ID] = c.Problem
+			if len(c.Problem) > 140 || !strings.Contains(c.Fix, "accept it on the installation") {
+				t.Errorf("%s: %q, fix %q", c.ID, c.Problem, c.Fix)
 			}
 		}
-		want := map[string]string{"github-app-optional:acme/app": "GitHub App 12345 on acme/app lacks Actions: Read, for test_selection only"}
-		if on {
-			want["github-app-ladder:acme/app"] = "GitHub App 12345 on acme/app lacks Administration: Read, Checks: Read, Commit statuses: Read, for the ladder"
+	}
+	want := map[string]string{
+		"github-app-optional:acme/app": "GitHub App 12345 on acme/app lacks Actions: Read, for test_selection only",
+		"github-app-landing:acme/app":  "GitHub App 12345 on acme/app lacks Administration: Read, Checks: Read, Commit statuses: Read, for landing",
+	}
+	if !maps.Equal(lines, want) {
+		t.Errorf("%q", lines)
+	}
+	g.status = http.StatusServiceUnavailable
+	for _, c := range doctorGitHubApps(t.Context(), lc) {
+		if c.OK || !c.unread || strings.Contains(c.Problem, "lacks") {
+			t.Errorf("unread: %+v", c)
 		}
-		if !maps.Equal(lines, want) {
-			t.Errorf("on=%v: %q", on, lines)
-		}
+	}
+}
+
+// An update names the same gaps once per owner in one short line, says an
+// unread answer is unread, and never fails over either.
+func TestUpdateNamesMissingLandingPermissions(t *testing.T) {
+	gaps := []string{"Administration: Read", "Checks: Read", "Commit statuses: Read"}
+	if l := landingPermissionsLine("1234567", strings.Repeat("o", 39), gaps); len(l) > 140 {
+		t.Errorf("%d characters: %s", len(l), l)
+	}
+	for name, tc := range map[string]struct {
+		in     *creds.PersonCheckInstallation
+		status int
+		door   string
+		want   string
+		asked  int
+	}{
+		"missing":      {in: &creds.PersonCheckInstallation{Installed: true, Optional: append([]string{"Actions: Read"}, gaps...)}, want: "GitHub App 12345 on acme: to land, add read of Administration, Checks, Commit statuses and accept it\n", asked: 1},
+		"one missing":  {in: &creds.PersonCheckInstallation{Installed: true, Optional: gaps[1:2]}, want: "GitHub App 12345 on acme: to land, add read of Checks and accept it\n", asked: 1},
+		"all granted":  {in: &creds.PersonCheckInstallation{Installed: true}, asked: 1},
+		"unread":       {status: http.StatusServiceUnavailable, want: "was not checked", asked: 2},
+		"another door": {in: &creds.PersonCheckInstallation{Installed: true, Optional: gaps}, door: "setup"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newAppCheckerRig(t, tc.in)
+			g.status = cmp.Or(tc.status, http.StatusOK)
+			clearAgentEnv(t)
+			var out bytes.Buffer
+			e := &initEngine{r: &initRun{o: &initOptions{door: cmp.Or(tc.door, updateDoor.name)}, w: &out},
+				lc: &localcfg.Config{Name: "aurora", GCPProject: initProject, CredentialsService: &localcfg.CredentialsService{URL: "https://creds.example.com"},
+					Repos: map[string]localcfg.Repo{
+						"acme/app": {Provider: gitprov.KindGitHub, GitHubAppID: "12345"},
+						"Acme/web": {Provider: gitprov.KindGitHub, GitHubAppID: "12345"},
+						"acme/bb":  {Provider: gitprov.KindBitbucket},
+					}}}
+			e.nameLandingPermissions(t.Context())
+			got := out.String()
+			if len(g.asked) != tc.asked || (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) || strings.Count(got, "\n") > 1 || len(got) > 160 {
+				t.Errorf("asked %d times, said %q", len(g.asked), got)
+			}
+			if tc.status != 0 && strings.Contains(got, "to land") {
+				t.Errorf("an unread answer names a permission: %q", got)
+			}
+		})
 	}
 }
 
