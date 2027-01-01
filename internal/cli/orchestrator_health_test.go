@@ -112,8 +112,8 @@ func TestOrchestratorHealthSaysTheSwitch(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Switch != want || doc.State != "healthy" {
 			t.Errorf("switch = %q and state %q, want %q: %v %s", doc.Switch, doc.State, want, err, out)
 		}
-		out, _, err = runOrchestrator(t, "", "orchestrator", "health")
-		says := map[string]string{"off": "fugaro project orchestrator on", "unknown": "switch: unknown"}[want]
+		out, _, err = runOrchestrator(t, "", "orchestrator", "health", "--project", "aurora")
+		says := map[string]string{"off": "`fugaro project orchestrator on --project aurora`", "unknown": "`fugaro project policy show --project aurora`"}[want]
 		if err != nil || !strings.Contains(out, says) || want == "on" && strings.Contains(out, "switch") {
 			t.Errorf("%s: %v: %s", want, err, out)
 		}

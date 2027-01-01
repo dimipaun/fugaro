@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/watch"
 )
 
@@ -84,12 +83,12 @@ func runOrchestratorHealth(cmd *cobra.Command, o *orchestratorHealthOptions) err
 	switch p, _, err := projectPolicyRead(ctx, t.lc); {
 	case err != nil:
 		doc.Switch = "unknown"
-		note = "switch: unknown, the policy could not be read: " + safetext.OneLine(err.Error())
+		note = "switch: unknown, the policy could not be read; `fugaro project policy show" + o.flagsGiven() + "` says why"
 	case p.OrchestratorOn():
 		doc.Switch = "on"
 	default:
 		doc.Switch = "off"
-		note = "switched off: it launches nothing until `fugaro project orchestrator on`"
+		note = "switched off: it launches nothing until `fugaro project orchestrator on" + o.flagsGiven() + "`"
 	}
 	if o.json {
 		return writeJSON(cmd.OutOrStdout(), doc)
