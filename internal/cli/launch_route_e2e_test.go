@@ -171,7 +171,8 @@ func newJoinWorldOn(t *testing.T, f *cloudFixture, open func(*testing.T, *cloudF
 	w.db = cfg.DB.(*rtdb.Client)
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project: "aurora", FirebaseProject: "aurora-fp", GCPProject: "proj-1234", Audience: w.svc.address(),
-		Keys: w.google.runs, JobKeys: w.google.jobs, Outcomes: credsvc.RTDBOutcomes{DB: w.db},
+		BatchOn: cfg.Identity.BatchEnabled,
+		Keys:    w.google.runs, JobKeys: w.google.jobs, Outcomes: credsvc.RTDBOutcomes{DB: w.db},
 		LauncherAccounts:        []string{joinLauncher, joinViewer},
 		LauncherServiceAccounts: []string{joinRosterSA, joinOverlapSA},
 		VerifierAccounts:        []string{joinOverlapSA},

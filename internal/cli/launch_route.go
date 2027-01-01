@@ -134,13 +134,8 @@ func errLaunchRouteAbsent() error {
 // routeRefusal is routeRefusalErr, in the words of this launch's backend. A
 // service behind this release refuses the backend field itself as a bad ask.
 func (e *cloudEnv) routeRefusal(typOrReason string) error {
-	if e.onBatch() {
-		switch typOrReason {
-		case identitywire.LaunchBadAsk:
-			return userErr("the credentials service refused a Cloud Batch launch; nothing started: run %s update, then launch again", selfCommand())
-		case identitywire.LaunchRejected:
-			return remote(errors.New(identitywire.LaunchRefusalMessage("Cloud Batch refused it")))
-		}
+	if e.onBatch() && typOrReason == identitywire.LaunchBadAsk {
+		return userErr("the credentials service refused a Cloud Batch launch; nothing started: run %s update, then launch again", selfCommand())
 	}
 	return routeRefusalErr(typOrReason)
 }

@@ -22,12 +22,14 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
+	batchpkg "github.com/dimipaun/fugaro/internal/backend/batch"
 	"github.com/dimipaun/fugaro/internal/backend/docker"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -431,10 +433,83 @@ func TestAPersonCannotTakeOverTheOrchestratorsAttempt(t *testing.T) {
 	}
 }
 
-// TestAContextRunResumesLocally: the ticket route, where the grant comes before
-// the ticket. The person resumes on their own machine.
-func TestAContextRunResumesLocally(t *testing.T) {
+// TestAContextRunResumesOnBatchAndLocally: the daemon's resume on Cloud Batch goes
+// through the launch route and is claimed by the run's own VM alone; the person's
+// own machine takes the ticket route, where the grant comes before the ticket.
+func TestAContextRunResumesOnBatchAndLocally(t *testing.T) {
 	ctx := context.Background()
+	t.Run("the daemon on Batch", func(t *testing.T) {
+		bf := gcpfake.NewBatch(t)
+		bf.Project, bf.Region = "proj-1234", "us-east5"
+		f := newCloudFixture(t, "batch: "+bf.URL+"/")
+		f.appendConfig(t, batchBlockOptedIn)
+		t.Setenv(envBatchEnabled, credsvc.BatchOnValue)
+		cf := fakeVMLinkClients(t, bf)
+		var link *credsvc.VMJobLink
+		prevOpen := openBatchBackendFn
+		t.Cleanup(func() { openBatchBackendFn = prevOpen })
+		openBatchBackendFn = func(ctx context.Context, o batchpkg.Options) (*batchpkg.Backend, error) {
+			o.Endpoints = batchpkg.Endpoints{Batch: bf.URL + "/", NoAuth: true}
+			return batchpkg.New(ctx, o)
+		}
+		w := newResumeWorld(t, f, func(c *credsvc.Config) {
+			link, _ = c.Identity.VMIdentity.(*credsvc.VMJobLink)
+			// The service reads the deployed job off the real Cloud Run backend.
+			c.Backend = c.Backend.(*joinBackend).Backend
+		})
+		if link == nil {
+			t.Fatal("the service was built with no link from a VM to its Batch job")
+		}
+		link.Keys = w.google.jobs
+		w.paused(t)
+
+		openers := cloudOpeners(w.env.lc, gcp.Options{})
+		be, err := backend.Open(ctx, backend.CloudBatch, openers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.env.be = be
+		f.run.SetJob(gcp.ProfileJobName("standard", joinEntry), nil, "us-east5-docker.pkg.dev/proj-1234/fugaro/base@sha256:abc")
+		if err := w.env.bucket.WriteAll(ctx, "fugaro/project-config.yaml", []byte("name: aurora\n"+batchBlockOptedIn), nil); err != nil {
+			t.Fatal(err)
+		}
+		run, err := w.daemon()
+		if err != nil {
+			t.Fatalf("the resume: %v\n%s", err, w.audit.buf.String())
+		}
+		if run != w.resumer(t) || len(bf.Creates()) != 1 {
+			t.Fatalf("resumed as %s with %d jobs, want the index's run and one job", run, len(bf.Creates()))
+		}
+		w.continues(t, run)
+		rec := w.record(t, &task.Spec{RunID: run})
+		if l, err := w.store(t, run).ReadLaunch(ctx); err != nil || l.Execution != string(rec.Job) {
+			t.Errorf("launch.json names %+v (%v), want the whole name of the run's Batch job, %s", l, err, rec.Job)
+		}
+		vmToken := w.tokenFor(identitywire.BatchJobAccount("proj-1234"), w.svc.address())
+		const zone = "us-east5-b"
+		cf.AddInstance(zone, "run-vm", map[string]string{"batch-job-uid": rec.JobID})
+		cf.AddInstance(zone, "other-vm", map[string]string{"batch-job-uid": "another-job"})
+		attest := func(vm string) identitywire.Attestation {
+			return identitywire.Attestation(w.google.jobs.sign(t, map[string]any{
+				"iss": "https://accounts.google.com", "iat": w.now.Unix(), "exp": w.now.Add(time.Hour).Unix(),
+				"google": map[string]any{"compute_engine": map[string]any{"instance_id": cf.InstanceID(zone, vm), "instance_name": vm,
+					"project_id": "proj-1234", "zone": "projects/1/zones/" + zone}},
+			}))
+		}
+		vars, _ := at(bf.Creates()[0].Job, "taskGroups", 0, "taskSpec", "environment", "variables").(map[string]any)
+		ticket, _ := vars[identitywire.TicketEnv].(string)
+		if code, _ := w.claim(t, vmToken, identitywire.ClaimRequest{Ticket: ticket, Attestation: attest("other-vm")}); code != credsvc.StatusUnverified {
+			t.Errorf("another job's VM claimed the run: %d, want %d", code, credsvc.StatusUnverified)
+		}
+		job := bf.Creates()[0].JobID
+		bf.SetUID(job, "another-job")
+		if code, _ := w.claim(t, vmToken, identitywire.ClaimRequest{Ticket: ticket, Attestation: attest("other-vm")}); code != credsvc.StatusUnverified {
+			t.Errorf("a VM of a job created again under the run's name claimed it: %d, want %d", code, credsvc.StatusUnverified)
+		}
+		bf.SetUID(job, rec.JobID)
+		code, reads := w.claim(t, vmToken, identitywire.ClaimRequest{Ticket: ticket, Attestation: attest("run-vm")})
+		onlyContext(t, code, reads)
+	})
 	t.Run("the person on this machine", func(t *testing.T) {
 		f := newCloudFixture(t)
 		w := newResumeWorld(t, f)

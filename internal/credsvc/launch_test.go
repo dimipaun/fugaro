@@ -442,13 +442,13 @@ func TestLaunchAuthenticatorWithoutTheOverlapAnswerIsUnavailable(t *testing.T) {
 
 const testBaseURL = "https://creds.example.invalid"
 
-func TestABatchAskIsRefusedUntilItIsServed(t *testing.T) {
+func TestOnlyBatchMayBeAskedForByName(t *testing.T) {
 	if identitywire.LaunchBackendBatch != backend.CloudBatch {
 		t.Errorf("LaunchBackendBatch is %q, want %q", identitywire.LaunchBackendBatch, backend.CloudBatch)
 	}
 	r := newLaunchRig(t)
 	a := r.ask()
-	a.Backend = identitywire.LaunchBackendBatch
+	a.Backend = backend.CloudRun
 	r.answered(t, r.launcherToken(), a, StatusRequestRefused, identitywire.LaunchBadAsk)
 	a.Backend, a.Docker = "", true
 	r.answered(t, r.launcherToken(), a, StatusRequestRefused, identitywire.LaunchBadAsk)

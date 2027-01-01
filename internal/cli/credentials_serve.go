@@ -27,6 +27,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
+	batchpkg "github.com/dimipaun/fugaro/internal/backend/batch"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget/token"
@@ -344,8 +345,8 @@ const (
 	// envBatchEnabled is the installation's own opt-in fact for Cloud Batch as
 	// this process reads it (R17, D3112, BR22): credsvc's BatchEnabledEnv, on
 	// for the one value credsvc.BatchOnValue names and off for anything else or
-	// nothing, so a service whose deploy forgot the input refuses an ask that
-	// names a job and a registration rather than admitting them. The module
+	// nothing, so a service whose deploy forgot the input starts no Batch run and
+	// admits none. The module
 	// renders it from the block's own `batch_on`, which the update writes out
 	// of the published fact, and it is read as an OPTIONAL value by the rule of
 	// every class-specific entry here: the entry's absence is the fail-closed
@@ -489,6 +490,19 @@ func openLaunchBackend(ctx context.Context, project, region string, errw io.Writ
 		return nil
 	}
 	return be
+}
+
+// openBatchBackendFn is a seam: the default is Cloud Batch on the service's own
+// account, which a hermetic test has none of.
+var openBatchBackendFn = batchpkg.New
+
+// openBatchLaunch opens Cloud Batch for one launch, always in this deployment's
+// own project and region.
+func openBatchLaunch(project, region string) func(context.Context, batchpkg.Options) (*batchpkg.Backend, error) {
+	return func(ctx context.Context, o batchpkg.Options) (*batchpkg.Backend, error) {
+		o.GCPProject, o.Region = project, region
+		return openBatchBackendFn(ctx, o)
+	}
 }
 
 // openVMLinkClients is a seam: the default reads Batch and Compute Engine as the
@@ -771,7 +785,9 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 	}
 
 	var vmIdentity identitywire.VMIdentity
+	var openBatch func(context.Context, batchpkg.Options) (*batchpkg.Backend, error)
 	if workspace == "" && batchEnabled {
+		openBatch = openBatchLaunch(env[envGCPProject], env[envRegion])
 		vmIdentity = openVMLink(ctx, env[envGCPProject], env[envRegion], errw)
 	}
 	log := runner.NewLogger(errw)
@@ -818,6 +834,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// derived from it, so a converged installation whose job tables the
 		// switch retired (J5c) still serves the class that runs its runs.
 		GCPProject:     env[envGCPProject],
+		BatchOn:        workspace == "" && batchEnabled,
 		Audience:       env[envCredentialsServiceURL],
 		MemberAccounts: emails,
 		// The verify route's own class (C3.9f, D1068): the accounts that may
@@ -944,6 +961,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// act answers 503 and nothing is read.
 		ConfigObjects: openConfigObjects(ctx, runsBucket, errw),
 		Backend:       openLaunchBackend(ctx, env[envGCPProject], env[envRegion], errw),
+		OpenBatch:     openBatch,
 		// Every audited act goes to the process's log, which is the stream
 		// Cloud Logging reads; the one auditor that redacts is built inside
 		// NewServer (NewProbeAuditor arms it with this service's loader).

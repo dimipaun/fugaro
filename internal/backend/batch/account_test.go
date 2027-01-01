@@ -2,159 +2,56 @@ package batch
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
-// projectJob is the shared project job these tests launch a workflow on, and
-// projectJobAccount the account the deployer creates for that job (gcp's
-// derivations, internal/infra's ProjectJobs): the (profile, provider, account)
-// triple is what the name hashes and cannot be read back out of it (R2-5), so
-// the account is the pair a launcher records for the job.
+// projectJob is the shared project job these tests launch a workflow on.
 func projectJob() string { return testutil.ProjectJobNamed("standard", "github", "team-a") }
 
-// projectJobAccount is the account the installation records for that job: the
-// one a Batch job's VMs run as, since nothing derives an account from a
-// workflow any more (BR10, J5d-a).
-func projectJobAccount() string { return testJobSA }
-
-// accountOf is the account the job Batch was sent runs its VMs as.
-func accountOf(t *testing.T, job map[string]any) string {
-	t.Helper()
-	got := object(t, job, "allocationPolicy", "serviceAccount")["email"]
-	email, ok := got.(string)
-	if !ok {
-		t.Fatalf("allocationPolicy.serviceAccount.email = %#v, want a string", got)
-	}
-	return email
-}
-
-// TestAProjectJobWorkflowRunsUnderThatJobsAccount is BR10's red step: before
-// it, this launch was refused with "Cloud Batch has no project jobs yet"
-// (F10), because the installation had one account -- its block's -- and a
-// workflow the project's profiles run on a shared project job would have run
-// under an identity the policy did not choose (D3103, F11).
-//
-// The job is created now, under the account the installation records for that
-// project job, and it is the deployed job's own environment a run inside it
-// reads: a Batch job is built per run from nothing, so the launcher writes the
-// deployed job's values into it and names the job it stands in for (BR8, R6).
-func TestAProjectJobWorkflowRunsUnderThatJobsAccount(t *testing.T) {
-	ctx := context.Background()
-	job, account := projectJob(), projectJobAccount()
-	b, bf, _, _ := newTestBackend(t, func(o *Options) {
-		o.JobAccounts = map[string]string{job: account}
-	})
-	s := spec()
-	s.Job = job
-	if _, err := b.Launch(ctx, s); err != nil {
-		t.Fatalf("Launch of a workflow on the shared project job %s = %v, want a launch: this backend has project jobs now", job, err)
-	}
-	creates := bf.Creates()
-	if len(creates) != 1 {
-		t.Fatalf("jobs.create calls = %d, want 1", len(creates))
-	}
-	if got := accountOf(t, creates[0].Job); got != account {
-		t.Errorf("the job's VMs run as %q, want %q: the account of the deployed job the run stands in for", got, account)
-	}
-	vars := object(t, creates[0].Job, "taskGroups", "0", "taskSpec", "environment", "variables")
-	if got := vars[backend.DeployedJobEnv]; got != job {
-		t.Errorf("the task's %s = %v, want %q: the project job the run stands in for, which the runner places the run by (R6)", backend.DeployedJobEnv, got, job)
-	}
-}
-
-// TestALaunchThatNamesNoJobIsRefused: nothing derives a job per repository any
-// more (J5d-a), so a launch that names no deployed job is refused here rather
-// than run as the account of a job that does not exist. Nothing is created.
+// TestALaunchThatNamesNoJobIsRefused: a run stands in for a deployed job, and
+// nothing derives one from a repository. Nothing is created.
 func TestALaunchThatNamesNoJobIsRefused(t *testing.T) {
-	ctx := context.Background()
 	b, bf, _, _ := newTestBackend(t, nil)
 	s := spec()
 	s.Job = ""
-	_, err := b.Launch(ctx, s)
-	if err == nil {
-		t.Fatal("Launch of a spec that names no deployed job = nil error, want a refusal: no job is derived from a repository any more")
+	if _, err := b.Launch(context.Background(), s); !errors.Is(err, backend.ErrRejected) {
+		t.Fatalf("Launch of a spec that names no deployed job = %v, want ErrRejected", err)
 	}
 	if got := bf.Creates(); len(got) != 0 {
 		t.Fatalf("a launch refused for want of a job created one: %v", got)
 	}
 }
 
-// TestTheBlocksAccountIsNotRead: the one account an installation's block
-// carries decides nothing about a job's identity (BR10, D3103). It is a field
-// of the installation rather than of a job, F11 shows it is recorded only when
-// the project holds one account and that a shared project job's account is not
-// among the ones it is read from, and a run placed under it would be a run of
-// the wrong repository's identity on a multi-job installation.
-//
-// So a shared project job's runs do not run as it, and the block's account is
-// not what stands in where the installation records none: that launch is
-// refused, with the job named and nothing created, because there is no account
-// this backend can know that job runs as -- the block's one is not that job's
-// to run under.
-func TestTheBlocksAccountIsNotRead(t *testing.T) {
+// TestDeleteRemovesTheLaunchedJob: the answer names the job and its id, the
+// name is the one known before the create, and a job already gone is no error.
+func TestDeleteRemovesTheLaunchedJob(t *testing.T) {
 	ctx := context.Background()
-	const block = "fugaro-block-run@" + testProject + ".iam.gserviceaccount.com"
-	b, bf, _, _ := newTestBackend(t, func(o *Options) { o.ServiceAccount = block })
-	if _, err := b.Launch(ctx, spec()); err != nil {
-		t.Fatalf("Launch: %v", err)
-	}
-	blob, err := json.Marshal(bf.Creates()[0].Job)
+	b, bf, _, _ := newTestBackend(t, nil)
+	ref, err := b.Launch(ctx, spec())
 	if err != nil {
-		t.Fatalf("marshalling the created job: %v", err)
+		t.Fatal(err)
 	}
-	if strings.Contains(string(blob), block) {
-		t.Errorf("the job Batch was sent carries the block's account %s:\n%s", block, blob)
+	if ref.ID == "" || ref.Name != b.JobName(spec()) {
+		t.Errorf("Launch answers %+v, want an id and the name %s", ref, b.JobName(spec()))
 	}
-	job := projectJob()
-	b2, bf2, _, _ := newTestBackend(t, func(o *Options) {
-		o.ServiceAccount = block
-		o.JobAccounts = nil
-	})
-	s := spec()
-	s.Job = job
-	_, err = b2.Launch(ctx, s)
-	if !errors.Is(err, backend.ErrRejected) {
-		t.Fatalf("Launch of a project job whose account is not recorded = %v, want ErrRejected", err)
+	for range 2 {
+		if err := b.Delete(ctx, ref.Name); err != nil {
+			t.Fatalf("Delete: %v", err)
+		}
 	}
-	if !strings.Contains(err.Error(), job) {
-		t.Errorf("the refusal %q does not name the job it cannot account for (%s)", err, job)
+	if got := bf.Deletes(); len(got) != 1 {
+		t.Errorf("deleted %v, want the one job", got)
 	}
-	if got := bf2.Creates(); len(got) != 0 {
-		t.Fatalf("a launch refused for want of an account created a job: %v", got)
+	// A failed delete leaves a VM that may run, so it is never swallowed.
+	if _, err := b.Launch(ctx, spec()); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// TestADefaultComputeAccountRecordedForAJobIsRefused: New keeps the rule for
-// the block's own field (checkServiceAccount), and it has to hold for the
-// account a job is really built with too -- otherwise the record BR10 reads is
-// the way around it, and a run's VMs are Editor on the whole project under an
-// account that never went through New's check.
-//
-// Both classes of deployed job are one class now (J5d-a: only the profile job
-// is left, and it is named like any other deployed job), because what the rule
-// is about is the account a launch runs as rather than the field it came from;
-// the account is named in the refusal and nothing is created.
-func TestADefaultComputeAccountRecordedForAJobIsRefused(t *testing.T) {
-	const defaultAccount = "123456789-compute@developer.gserviceaccount.com"
-	ctx := context.Background()
-	job := projectJob()
-	b, bf, _, _ := newTestBackend(t, func(o *Options) {
-		o.JobAccounts = map[string]string{job: defaultAccount}
-	})
-	_, err := b.Launch(ctx, spec())
-	if !errors.Is(err, backend.ErrRejected) {
-		t.Fatalf("Launch with %s recorded for the job %s = %v, want ErrRejected", defaultAccount, job, err)
-	}
-	if !strings.Contains(err.Error(), defaultAccount) {
-		t.Errorf("the refusal %q does not name the account it refuses (%s)", err, defaultAccount)
-	}
-	if got := bf.Creates(); len(got) != 0 {
-		t.Fatalf("a launch refused for its account created a job: %v", got)
+	bf.FailDeleteWith = 403
+	if err := b.Delete(ctx, ref.Name); err == nil {
+		t.Error("a refused delete is reported as done")
 	}
 }

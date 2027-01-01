@@ -61,13 +61,11 @@ func (s *Server) checkClaimVM(ctx context.Context, rec identitywire.Record, atte
 		return nil
 	}
 	if rec.JobID == "" {
-		// The launcher's two calls are the ask and the registration, and the id
-		// is the registration's write (R19). A record that names a job and
-		// carries no id is a launcher that died between them: there is no id to
-		// hold the VM's job to, so the question has no answer and the run
-		// stops, which is the safe side (C1's Record.JobID).
+		// The launch writes the job's name before the create and its id after
+		// (launch_batch.go). No id is a launch that ended between the two: there
+		// is nothing to hold the VM's job to, so the run stops.
 		return &claimVMRefusal{status: StatusUnverified, code: identitywire.RefusalIdentityRefused,
-			message: "the job this run was launched on is not registered: a launcher names the job it is about to create, creates it and registers its id before the run claims, and this record carries no id — the run must be launched again"}
+			message: "the job this run was launched on is not registered: its launch did not finish, so the run must be launched again"}
 	}
 	link := s.cfg.Identity.VMIdentity
 	if link == nil {

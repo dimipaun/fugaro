@@ -77,8 +77,8 @@ func launchMarkExit(m *launchMark, caller string, now time.Time) launchExit {
 	return exitLaunched
 }
 
-// LaunchMarks is the launch's side of the store, as JobRegistration is the
-// Batch registration's: a store without it is one that serves no launch.
+// LaunchMarks is the launch's side of the store: a store without it is one that
+// serves no launch.
 type LaunchMarks interface {
 	GetLaunchMark(ctx context.Context, slug, run string) (m launchMark, etag string, found bool, err error)
 	CreateLaunchMark(ctx context.Context, slug, run string, m launchMark) error
@@ -86,6 +86,7 @@ type LaunchMarks interface {
 	DeleteLaunchMark(ctx context.Context, slug, run, etag string) error
 	PutLaunch(ctx context.Context, slug, run string, rec identitywire.Record, mark launchMark) error
 	Withdraw(ctx context.Context, slug, run, ticketHash string) error
+	RegisterJob(ctx context.Context, slug, run string, job identitywire.JobName, jobID, ticketHash string) error
 }
 
 var _ LaunchMarks = rtdbIssuanceStore{}

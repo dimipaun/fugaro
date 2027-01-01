@@ -605,7 +605,7 @@ func TestMobileE2ETheMountIsCrossClass(t *testing.T) {
 		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PersonalPoolEditPath,
 		PauseCancelPath, runstore.PausePath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath,
-		identitywire.DevicePath, identitywire.ProbePath, identitywire.SessionPath, identitywire.JobPath,
+		identitywire.DevicePath, identitywire.ProbePath, identitywire.SessionPath,
 	}
 	mobileRoutes := mobilesession.Routes()
 
