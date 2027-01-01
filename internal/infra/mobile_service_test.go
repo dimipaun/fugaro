@@ -274,3 +274,48 @@ func TestNextMobileAttempt(t *testing.T) {
 		t.Error("a document with no service has an attempt")
 	}
 }
+
+// The credentials service's attempt is the state's, whatever the tfvars say, and one
+// more only where the state already holds the image the tfvars name.
+func TestSettleCredentialsAttempt(t *testing.T) {
+	state := func(label string) *tf.State {
+		var st tf.State
+		raw := `{"format_version":"1.0","values":{"root_module":{"child_modules":[{"resources":[{"address":"` + credentialsServiceAddress + `","values":{"template":[{"labels":{` +
+			label + `},"containers":[{"image":"new"}]}]}}]}]}}}`
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			t.Fatal(err)
+		}
+		return &st
+	}
+	const at2 = `"fugaro_attempt":"2"`
+	for name, tc := range map[string]struct {
+		state *tf.State
+		svc   string
+		again bool
+		want  any
+	}{
+		"none anywhere":                {state(""), `{"image":"new"}`, false, nil},
+		"a first retry":                {state(""), `{"image":"new"}`, true, 1.0},
+		"another machine's tfvars":     {state(at2), `{"image":"new"}`, false, 2.0},
+		"tfvars of a try that was not": {state(""), `{"image":"new","attempt":5}`, false, nil},
+		"counts on from the state":     {state(at2), `{"image":"new","attempt":1}`, true, 3.0},
+		"a new image needs no try":     {state(at2), `{"image":"newer"}`, true, 2.0},
+		"a state without the service":  {&tf.State{}, `{"image":"new","attempt":5}`, true, 5.0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			next, move, err := SettleCredentialsAttempt([]byte(`{"credentials_service":`+tc.svc+`}`), tc.state, tc.again)
+			var doc struct {
+				S map[string]any `json:"credentials_service"`
+			}
+			if move != strings.Contains(tc.svc, "newer") {
+				t.Errorf("move = %v for %s", move, tc.svc)
+			}
+			if err != nil || json.Unmarshal(next, &doc) != nil || doc.S["attempt"] != tc.want {
+				t.Errorf("attempt %v, %v; want %v", doc.S["attempt"], err, tc.want)
+			}
+		})
+	}
+	if next, _, err := SettleCredentialsAttempt([]byte(`{}`), state(at2), true); err != nil || string(next) != `{}` {
+		t.Errorf("tfvars with no service became %s, %v", next, err)
+	}
+}

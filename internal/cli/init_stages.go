@@ -698,6 +698,9 @@ func (e *initEngine) converge(ctx context.Context) error {
 	if err := e.requireManagedInstallation(); err != nil {
 		return err
 	}
+	if err := e.refuseNewAdminsNotPeople(ctx); err != nil {
+		return err
+	}
 	// A layer file that is broken, or that nothing says the origin of, refuses
 	// the run here, before it writes anything (settleUnrecordedLayer).
 	if _, _, _, err := localLayer(e.lc); err != nil {
@@ -1696,7 +1699,7 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 		return initflow.Outcome{Changed: true, Detail: s.did(), Summary: "set up this machine"}, nil
 	case !s.applied:
 		return initflow.Outcome{Detail: "No changes"}, nil
-	case s.name == initflow.CredentialsService:
+	case s.name == initflow.CredentialsService && !s.e.r.credentialsStuck:
 		detail := "applied"
 		if s.changes != nil {
 			detail += ": " + s.changes.String()
@@ -1805,13 +1808,6 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 		return err
 	}
 	if doc == nil { // no credentials_service in the installation's tfvars: this run deploys it
-		// The intake first, and whatever the service's own facts answer below:
-		// the two are one released image, and the intake needs neither a
-		// repository job nor a Firebase database (IntakeSpec), so an
-		// installation that cannot carry the service still gets the intake.
-		if err := e.ensureIntakeBlock(ctx); err != nil {
-			return err
-		}
 		if e.credentialsServiceRecorded() {
 			// Another machine may have moved the live service past this binary, and
 			// a fresh workdir has no recorded image to say so: never roll it back.
@@ -1820,8 +1816,18 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 				return e.notDeployed("the credentials service", true, why)
 			}
 			if deployed && newer(infra.CredentialsServiceImageRelease(image), releaseVersion()) {
+				if err := e.ensureIntakeBlock(ctx, image); err != nil {
+					return err
+				}
 				return e.writeCredentialsBlock(image)
 			}
+		}
+		// The intake first, and whatever the service's own facts answer below:
+		// the two are one released image, and the intake needs neither a
+		// repository job nor a Firebase database (IntakeSpec), so an
+		// installation that cannot carry the service still gets the intake.
+		if err := e.ensureIntakeBlock(ctx, ""); err != nil {
+			return err
 		}
 		return e.deployCredentialsService(ctx)
 	}
@@ -2472,7 +2478,10 @@ func (e *initEngine) installationVars() ([]byte, error) {
 // leaves the block as it stands and prints one line, as the deploy path's own
 // resolve does: nothing is left stale — an absent block stays absent — and the
 // rest of the upgrade carries on, so the next run tries again.
-func (e *initEngine) ensureIntakeBlock(ctx context.Context) error {
+//
+// live, when set, is the newer release's image the credentials service runs: the
+// intake is written at it, and not at this older binary's own release.
+func (e *initEngine) ensureIntakeBlock(ctx context.Context, live string) error {
 	if e.images == nil {
 		// A run whose engine carries no images stage (a converge always builds
 		// one) has no image source, no mirror and no reader grant to resolve
@@ -2488,12 +2497,15 @@ func (e *initEngine) ensureIntakeBlock(ctx context.Context) error {
 	if err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
-	if have && !credentialsImageStale(releaseVersion(), spec.Image) {
+	ver := cmp.Or(infra.CredentialsServiceImageRelease(live), releaseVersion())
+	if have && !credentialsImageStale(ver, spec.Image) {
 		return nil
 	}
-	pinned, err := e.credentialsResolve(ctx)
-	if err != nil {
-		return e.notDeployed("the secrets intake", e.intakeDeployedHere(), err.Error())
+	pinned := live
+	if pinned == "" {
+		if pinned, err = e.credentialsResolve(ctx); err != nil {
+			return e.notDeployed("the secrets intake", e.intakeDeployedHere(), err.Error())
+		}
 	}
 	next := base
 	if have {
@@ -3769,6 +3781,17 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			if err := e.setup(ctx); err != nil {
 				return err
 			}
+			if st.skip() != "" {
+				// Only a revision that never started brought the run here.
+				if started, err := e.retryCredentials(ctx); err != nil || !started {
+					return err
+				}
+				e.serviceMoves()
+				if _, err := e.fillCredentialsAudience(ctx); err != nil {
+					return err
+				}
+				return e.finishServices(ctx)
+			}
 			if doc, _, err := e.recordedCredentialsImage(); err != nil {
 				return err
 			} else if doc == nil {
@@ -3820,9 +3843,16 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					fmt.Fprintf(e.r.screen(), "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
+			e.r.credentialsMove = false
 			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
 			if err := e.orchestratorApplied(wrote, err); err != nil {
 				return err
+			}
+			// A move of the image is its own first try; its failure was returned above.
+			if !e.r.credentialsMove && !e.r.rootDeferred {
+				if _, err := e.retryCredentials(ctx); err != nil {
+					return err
+				}
 			}
 			e.serviceMoves()
 			if _, err := e.fillCredentialsAudience(ctx); err != nil {
@@ -3839,7 +3869,75 @@ func newCredentialsStage(e *initEngine) *engineStage {
 		},
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),
 	}
+	st.check = func(ctx context.Context) (initflow.Status, error) {
+		if why := st.skip(); why != "" && !e.credentialsBehind(ctx) {
+			return initflow.Status{State: initflow.Skipped, Detail: why, Idle: true}, nil
+		}
+		return initflow.Status{State: initflow.Todo, Detail: "plans when applied"}, nil
+	}
 	return st
+}
+
+// credentialsBehind reports whether the credentials service certainly serves another
+// image than this release's, which the tfvars already name: a revision that never
+// started is in the state as if it had, so only another attempt moves it. What cannot
+// be read moves nothing, and is said.
+func (e *initEngine) credentialsBehind(ctx context.Context) bool {
+	if agentMarker(os.Getenv, e.r.stdinTerminal()) != "" || releaseVersion() == "" {
+		return false
+	}
+	doc, image, err := e.recordedCredentialsImage()
+	if err != nil || doc == nil || credentialsImageStale(releaseVersion(), image) {
+		return false
+	}
+	behind, err := e.serviceServes(ctx, infra.CredentialsServiceName, "credentials service", image)
+	if err != nil && !behind && !errors.Is(err, errNoService) {
+		if w := oneLineCLI("the credentials service's running image was not checked: " + err.Error()); !slices.Contains(e.r.res.Warnings, w) {
+			e.r.warn(w)
+		}
+	}
+	return behind
+}
+
+// retryCredentials tries the revision of the credentials service that never started
+// once more, in an apply of its own, and reports whether it serves now. The service
+// has run its earlier image since an update before this one, so a failure is one
+// warning and stops no later stage; only a cancelled run is an error.
+func (e *initEngine) retryCredentials(ctx context.Context) (started bool, err error) {
+	r := e.r
+	if !e.credentialsBehind(ctx) {
+		return false, nil
+	}
+	before, err := e.wd.Vars()
+	if err != nil {
+		return false, userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	changes := r.res.Changes
+	r.credentialsStuck = true
+	r.credentialsRetry, r.installLabel = true, " (the credentials service, tried again)"
+	_, _, err = r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+	r.credentialsRetry = false
+	if err != nil {
+		r.res.Changes = changes
+		err = errors.Join(err, e.wd.WriteVars(before))
+		if ctx.Err() != nil {
+			return false, err
+		}
+		r.warn(oneLineCLI("the credentials service still runs its earlier image: " + mobileCause(err)))
+		return false, nil
+	}
+	if changes != nil {
+		r.countExtra(*changes)
+	}
+	if r.o.planOnly || r.rootDeferred {
+		return false, nil
+	}
+	if e.credentialsBehind(ctx) {
+		r.warn("the credentials service still runs its earlier image, the new one did not start: run `fugaro update` again")
+		return false, nil
+	}
+	r.credentialsStuck = false
+	return true, nil
 }
 
 // finishServices is what a run that just deployed the services still owes in

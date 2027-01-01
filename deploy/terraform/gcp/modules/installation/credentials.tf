@@ -631,10 +631,12 @@ resource "google_cloud_run_v2_service" "credentials" {
   deletion_protection = false
 
   template {
-    labels = {
+    # As the mobile service's (mobile_service.tf): only a template that differs makes
+    # Cloud Run try a revision that never started again.
+    labels = merge({
       fugaro      = "managed"
       fugaro_role = "credentials"
-    }
+    }, var.credentials_service.attempt == null ? {} : { fugaro_attempt = tostring(var.credentials_service.attempt) })
     service_account = google_service_account.credentials[0].email
     timeout         = "3600s"
 

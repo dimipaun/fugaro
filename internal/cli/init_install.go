@@ -2051,7 +2051,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// plan read (F29), and the run says "unchanged" rather than "No changes"
 	// because it truly planned nothing. What an apply aside changes is settled
 	// below this, so its inputs look unmoved.
-	if stored, ok := r.rootUnchanged(ctx, c, spec.StateBucket, wd); ok && !aside {
+	if stored, ok := r.rootUnchanged(ctx, c, spec.StateBucket, wd); ok && !aside && !r.credentialsRetry {
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(stored.Outputs, &raw); err != nil {
 			return outs, false, remote(fmt.Errorf("reading the cached installation outputs: %w", err))
@@ -2526,7 +2526,11 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 		return slices.ContainsFunc(st.Addresses(), func(a string) bool { return strings.HasPrefix(a, "module.installation."+prefix+"[") })
 	}
 	orchestrator := holds("google_service_account.orchestrator") && !retiring
-	doc := found
+	doc, move, err := infra.SettleCredentialsAttempt(found, st, r.credentialsRetry)
+	if err != nil {
+		return userErr("settling the credentials service in the installation's %s: %v", infra.VarsFile, err)
+	}
+	r.credentialsMove = move
 	image, ok, err := infra.CredentialsServiceImageOf(doc)
 	if err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)

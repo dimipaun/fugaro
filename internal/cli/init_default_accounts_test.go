@@ -3,7 +3,9 @@ package cli
 //fugaro:labels init
 
 import (
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -193,5 +195,42 @@ func TestSetupWarnsInOneShortLineWhenTheRemovalFails(t *testing.T) {
 	}
 	if !r.holdsPrimitive(defCompute) {
 		t.Error("the grant was removed despite the conflicts")
+	}
+}
+
+// A first setup takes a group as an admin, and so does the rerun of one that stopped
+// at its first apply.
+func TestAFirstSetupTakesAnAdminGroup(t *testing.T) {
+	const dev, group = "user:dev@example.com", "group:eng@example.com"
+	members := []string{"--operator", dev, "--admin", dev, "--admin", group}
+	for name, run := range map[string]func(*testing.T, *projectRig) (string, string, error){
+		"a first setup": func(t *testing.T, r *projectRig) (string, string, error) {
+			r.bill.AddAccount(billingAcc, true)
+			r.installable(t, gcpfake.FirstCreatedProjectNumber)
+			return r.run(t, true, newProj+"\n"+billingAcc+"\n", append([]string{"--create-project", "--link-billing", billingAcc}, members...)...)
+		},
+		"the rerun of a half-done one": func(t *testing.T, r *projectRig) (string, string, error) {
+			r.existing(true)
+			r.pending(t)
+			r.installable(t, 424242)
+			return r.run(t, true, string(rigor.Critical)+"\n"+resumedBudget+"\n"+initProjectName+"\n"+initProjectName+"\n"+newProj+"\n", members...)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newProjectRig(t)
+			out, errOut, err := run(t, r)
+			if err != nil || len(r.ran(t, "apply")) == 0 {
+				t.Fatalf("setup with a group did not apply: %v\n%s", err, refusalText(out, errOut, err))
+			}
+			dir, err := infra.InstallationWorkdir(os.Getenv, newProj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var vars struct{ Operators []string }
+			raw := readFileString(t, filepath.Join(dir, "gcp", "roots", "installation", infra.VarsFile))
+			if err := json.Unmarshal([]byte(raw), &vars); err != nil || !slices.Contains(vars.Operators, group) {
+				t.Errorf("the applied admins are %v (%v), want %s among them", vars.Operators, err, group)
+			}
+		})
 	}
 }

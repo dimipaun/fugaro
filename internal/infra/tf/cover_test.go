@@ -2032,22 +2032,25 @@ func TestCoverRefusesAMobileServiceThatIsNotTheModules(t *testing.T) {
 
 // Another try at a revision that never started is one label of the template, which the
 // review covers and a managed project's gate prices at nothing more.
-func TestAnotherMobileAttemptIsCovered(t *testing.T) {
+func TestAnotherAttemptIsCovered(t *testing.T) {
+	other := "us-east5-docker.pkg.dev/proj-1234/fugaro-base/x:1@sha256:" + strings.Repeat("a", 64)
 	for name, tc := range map[string]struct {
-		image   string
-		covered bool
+		service, image string
+		covered        bool
 	}{
-		"the installation's own image": {covered: true},
-		"another image beside it":      {image: "us-east5-docker.pkg.dev/proj-1234/fugaro-base/x:1@sha256:" + strings.Repeat("a", 64)},
+		"mobile, the installation's own image":      {service: "mobile", covered: true},
+		"mobile, another image beside it":           {service: "mobile", image: other},
+		"credentials, the installation's own image": {service: "credentials", covered: true},
+		"credentials, another image beside it":      {service: "credentials", image: other},
 	} {
 		t.Run(name, func(t *testing.T) {
-			golden := goldenPlan(t, "installation-mobile")
-			svc := resource(t, golden, "module.installation.google_cloud_run_v2_service.mobile[0]")
-			acct := resource(t, golden, "module.installation.google_service_account.mobile[0]")
+			golden := goldenPlan(t, "installation-"+tc.service)
+			svc := resource(t, golden, "module.installation.google_cloud_run_v2_service."+tc.service+"[0]")
+			acct := resource(t, golden, "module.installation.google_service_account."+tc.service+"[0]")
 			acct.Change.Actions = []string{"no-op"}
 			svc.Change.Actions, svc.Change.Before = []string{"update"}, maps.Clone(svc.Change.After)
 			template := maps.Clone(svc.Change.After["template"].([]any)[0].(map[string]any))
-			template["labels"] = map[string]any{"fugaro": "managed", "fugaro_role": "mobile", "fugaro_attempt": "1"}
+			template["labels"] = map[string]any{"fugaro": "managed", "fugaro_role": tc.service, "fugaro_attempt": "1"}
 			if tc.image != "" {
 				c := maps.Clone(template["containers"].([]any)[0].(map[string]any))
 				c["image"] = tc.image

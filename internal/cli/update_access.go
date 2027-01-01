@@ -301,17 +301,10 @@ func (e *initEngine) readInstalled(ctx context.Context) {
 	if e.accessInstalled != nil || e.firstRun() {
 		return
 	}
-	var spec infra.InstallationSpec
-	err := e.environment()
+	outs, err := e.installedOutputs(ctx)
 	if err == nil {
-		spec, err = infra.Installation(e.lc, infra.InstallOptions{StateBucket: e.r.o.stateBucket})
-	}
-	if err == nil {
-		var outs infra.InstallationOutputs
-		if outs, err = e.r.installationOutputs(ctx, e.lc, e.bin, spec.StateBucket); err == nil {
-			e.accessInstalled = &outs
-			return
-		}
+		e.accessInstalled = &outs
+		return
 	}
 	cause, _, _ := strings.Cut(err.Error(), "\n")
 	msg := fmt.Sprintf(accessUnread, report.Short(safetext.Field(cause)))
@@ -324,6 +317,89 @@ func (e *initEngine) readInstalled(ctx context.Context) {
 	}
 	e.r.warn(msg)
 }
+
+func (e *initEngine) installedOutputs(ctx context.Context) (infra.InstallationOutputs, error) {
+	if err := e.environment(); err != nil {
+		return infra.InstallationOutputs{}, err
+	}
+	spec, err := infra.Installation(e.lc, infra.InstallOptions{StateBucket: e.r.o.stateBucket})
+	if err != nil {
+		return infra.InstallationOutputs{}, err
+	}
+	return e.r.installationOutputs(ctx, e.lc, e.bin, spec.StateBucket)
+}
+
+// refuseNewAdminsNotPeople refuses --admin with a group, a domain or a service account
+// that is no admin of the installation yet (#7671), on `fugaro update` and on a `fugaro
+// setup` over an installation that is there. Only the applied state says who is one:
+// this machine's config may name anybody, and the grants node holds people alone.
+func (e *initEngine) refuseNewAdminsNotPeople(ctx context.Context) error {
+	switch door := e.r.o.doorName(); {
+	case len(legacyMembers(e.r.o.admins)) == 0, door != updateDoor.name && door != setupDoor.name, door == setupDoor.name && e.firstSetup(ctx):
+		return nil
+	}
+	return e.refuseAddedAdmins(ctx)
+}
+
+// refuseAddedAdmins is that refusal where the installation is known to be there.
+func (e *initEngine) refuseAddedAdmins(ctx context.Context) error {
+	named := legacyMembers(e.r.o.admins)
+	if len(named) == 0 {
+		return nil
+	}
+	outs, err := e.installedOutputs(ctx)
+	if err == nil && outs.Operators == nil { // an output this installation does not have
+		err = nothingAppliedError{errors.New("its outputs list none")}
+	}
+	if e.r.o.doorName() == setupDoor.name && errors.As(err, new(nothingAppliedError)) {
+		return nil
+	}
+	if err != nil {
+		cause, _, _ := strings.Cut(err.Error(), "\n")
+		return userErr(accessAdminsUnread, report.Short(safetext.Field(cause)), spelledApart(named))
+	}
+	added := slices.DeleteFunc(named, func(m string) bool {
+		return slices.ContainsFunc(outs.Operators, func(held string) bool { return strings.EqualFold(held, m) })
+	})
+	if len(added) > 0 {
+		return userErr(accessAdminNotAPerson, spelledApart(added))
+	}
+	return nil
+}
+
+// firstSetup is whether this setup creates the installation, or resumes one whose first
+// apply never finished: only after that apply is a project marked managed. With no local
+// config it is newMachineConfig that finds out, before it writes one.
+func (e *initEngine) firstSetup(ctx context.Context) bool {
+	if e.old == nil {
+		return true
+	}
+	if g := readUpdateGate(e, e.r); e.lc.SetupPending != "" && g.readErr == nil && !g.managed {
+		return true
+	}
+	if e.c == nil {
+		return false
+	}
+	// A read that fails is reported by the read of the outputs after it.
+	there, err := e.r.installationExists(ctx, e.c, e.spec)
+	return err == nil && !there
+}
+
+// spelledApart lists members as "group eng@example.com": an error's redaction reads
+// "group:eng@example.com" as a login and drops all but the domain.
+func spelledApart(members []string) string {
+	out := make([]string, len(members))
+	for i, m := range members {
+		out[i] = strings.Replace(m, ":", " ", 1)
+	}
+	return safetext.FieldListLine(out)
+}
+
+// accessAdminNotAPerson is a new admin that is not one person.
+const accessAdminNotAPerson = "--admin adds people only, and %s is not an admin yet: name a person, user:<email>"
+
+// accessAdminsUnread is the same flag where nothing says who is an admin already.
+const accessAdminsUnread = "the installation's admins are unreadable (%s): rerun, or leave %s out of --admin"
 
 // heldAccess records the members the installation's own outputs (readInstalled)
 // hold AT EACH OF THE TWO ROLES, so that the review screen announces this run's
