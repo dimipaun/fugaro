@@ -338,6 +338,21 @@ func diffMappings(path []string, b, o *yaml.Node, out *[]Change) {
 		case ov == nil:
 			kind = ChangeRemoved
 		}
-		*out = append(*out, Change{Path: child, Kind: kind, Base: nodeText(bv), Ours: nodeText(ov)})
+		*out = append(*out, Change{Path: child, Kind: kind, Base: nodeText(bv), Ours: nodeText(ov),
+			Gained: itemsNotIn(ov, bv), Lost: itemsNotIn(bv, ov)})
 	}
+}
+
+// itemsNotIn is the items of list a that list b does not hold, as nodeText.
+func itemsNotIn(a, b *yaml.Node) []string {
+	if a == nil || a.Kind != yaml.SequenceNode {
+		return nil
+	}
+	var out []string
+	for _, item := range a.Content {
+		if b == nil || b.Kind != yaml.SequenceNode || !slices.ContainsFunc(b.Content, func(x *yaml.Node) bool { return nodeEqual(x, item) }) {
+			out = append(out, nodeText(item))
+		}
+	}
+	return out
 }

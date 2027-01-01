@@ -406,10 +406,44 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 	if err != nil {
 		return nil, err
 	}
+	if pull && out != nil {
+		if err := printKept(out, theirs, merged); err != nil {
+			return nil, err
+		}
+	}
 	if n := projectKeyNodes(merged)[images]; n != nil && n.Kind == yaml.MappingNode && len(n.Content) == 0 {
 		merged, _, err = withoutTopLevel(merged, func(k string) bool { return k == images })
 	}
 	return merged, err
+}
+
+// printKept lists where a pulled document still differs from the published one:
+// the next publish meets no conflict there, so nothing later says it. A
+// list shows each item it adds or drops, which one capped line could hide.
+func printKept(out io.Writer, theirs, merged []byte) error {
+	_, theirs = matchCacheSpellings(theirs, merged, theirs)
+	changes, err := configmerge.Diff(theirs, merged)
+	if err != nil {
+		return userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
+	}
+	if len(changes) > 0 {
+		fmt.Fprintln(out, "kept from this machine; the next publish sends:")
+	}
+	for _, c := range changes {
+		line := func(format, v string) {
+			fmt.Fprintln(out, cappedLine("  "+pluginwire.Printable(c.ShownKey()+": "+fmt.Sprintf(format, v))))
+		}
+		for _, v := range c.Gained {
+			line("adds %s", v)
+		}
+		for _, v := range c.Lost {
+			line("removes %s", v)
+		}
+		if len(c.Gained)+len(c.Lost) == 0 {
+			line(string(c.Kind)+" %s", diffValues(c))
+		}
+	}
+	return nil
 }
 
 // oneModelForm settles each craft the merge left with both a model from one side
@@ -536,9 +570,6 @@ func mergeProjectKeys(base, ours, theirs []byte, resolve configmerge.Resolution,
 				fmt.Fprintln(out, cappedLine(pluginwire.Printable(fmt.Sprintf("kept the published %s; this machine's %s was %s", c.ShownKey(), c.Ours, fate))))
 			case side == configmerge.SideTheirs:
 				fmt.Fprintf(out, "kept the published %s\n", cappedLine(pluginwire.Printable(c.ShownKey())))
-			case pull:
-				// The next publish replaces the published value with it.
-				fmt.Fprintf(out, "kept this machine's %s, not the published one\n", cappedLine(pluginwire.Printable(c.ShownKey())))
 			}
 		}
 		return merged, nil
