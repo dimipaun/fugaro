@@ -35,3 +35,18 @@ The judge writes it (MV1); the daemon reads it with `DecodeMove` against the bri
 | `pieces` | on `split`: `title` and `brief` | MV6 | 2 to 5; 200 and 2000 characters |
 
 No text may be blank or hold control, bidirectional or invisible characters; a piece's brief may hold newlines and tabs.
+
+## The signed answer
+
+The launch leaves the brief at `merge-judge/input.json` under the judge run's prefix, where a merge brief goes; `kind` tells them apart. The run writes `merge-judge/move.json`: `kind` (`next_move_answer`), `version`, `run`, `repository`, `pr`, `head`, `brief_sha256` and `answer`. `merge-judge/move.json.sig` is the sign route's signature over those bytes and the digest of the run's `task.json`; the plain signature is not stored.
+
+MV4 reads them with `VerifyNextMove`: its own run, repository slug, pull request and head, the exact brief bytes it wrote, and a verifier whose `TaskDigest` is the digest of the task it wrote. The record's `next_move` is for people, never for a decision.
+
+| The judge run ended | Means |
+| --- | --- |
+| `succeeded`, a `next_move.answer` | there is a signed answer |
+| `failed`, `review_unread`, `next_move.unreadable` | the answer was refused |
+| `failed`, `infra_error` | it could not be signed, or the service states no task digest |
+| `failed`, `stage_timeout` or another stage class; `halted`; `cancelled` | the judge did not answer |
+| `failed`, `config_invalid`, a reason that holds `unknown field "kind"` | the job image is older than this brief |
+| `failed`, `config_invalid`, any other reason | the brief is at fault |

@@ -193,6 +193,15 @@ type MovePiece struct {
 	Brief string `json:"brief"`
 }
 
+// NextMove is a judge run's answer as its record holds it.
+type NextMove struct {
+	// Answer is absent where it could not be accepted.
+	Answer *MoveAnswer `json:"answer,omitempty"`
+	Model  string      `json:"model,omitempty"`
+	// Unreadable is an answer DecodeMove refused. The run failed.
+	Unreadable bool `json:"unreadable,omitempty"`
+}
+
 // DecodeMove reads the judge's answer to b. Any fault refuses the whole answer:
 // there is no default move.
 func DecodeMove(data []byte, b MoveBrief) (MoveAnswer, error) {

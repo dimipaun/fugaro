@@ -2176,6 +2176,11 @@ type Record struct {
 	// this field existed: the field is additive, so an old reader sees the
 	// record it always saw and the format's version stays 1.
 	MergeJudge *MergeJudge `json:"merge_judge,omitempty"`
+	// NextMove is what a judge asked for an item's next move answered (D4972).
+	// Absent for every other run, and for a judge run whose stage did not finish
+	// or whose answer was not signed. The daemon acts on the signed answer
+	// (NextMoveAnswerName) and never on this.
+	NextMove *NextMove `json:"next_move,omitempty"`
 	// OwnerDecisions is what the run's review left for the repository's owner
 	// to settle (OD1): the findings a reviewer marked needs_owner, which no
 	// code change can fix, so the run spent no fix round on them — it stopped
@@ -2357,6 +2362,13 @@ const MergeJudgeInputName = "merge-judge/input.json"
 const (
 	MergeJudgeVerdictName = "merge-judge/verdict.json"
 	MergeJudgeSignName    = "merge-judge/verdict.json.sig"
+)
+
+// NextMoveAnswerName is the signed next move of a judge run, and
+// NextMoveSignName the signature over its exact bytes and the run's task.
+const (
+	NextMoveAnswerName = "merge-judge/move.json"
+	NextMoveSignName   = "merge-judge/move.json.sig"
 )
 
 // VerdictsName is where a judge run writes what it decided, under its own
