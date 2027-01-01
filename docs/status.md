@@ -118,7 +118,6 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| login-without-gcloud | 8/11 | merged to `integration/login-without-gcloud`, not yet `main`; paused by the owner 2026-12-31: T8 (#7692) and T9 (#7701) open, T10 (onboarding) has no PR yet, then one PR to `main`; docs/superpowers/specs/2026-12-31-login-without-gcloud-design.md on that branch |
 | mobile-identity-pairing | about 58/59 | S5 (Google, Microsoft and Apple sign-in) waits on owner-run Check 733; owner-run Checks 731 to 736; pairing opens in the release that ships the app |
 
 ## Work in progress (WIP)
