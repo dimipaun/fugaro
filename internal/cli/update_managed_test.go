@@ -195,7 +195,7 @@ func TestUpdateManagedOutOfTableGrantAppliesAndIsRecorded(t *testing.T) {
 		name string
 		plan planChange
 	}{
-		{"a create of a grant no list holds", grantChange("state", a, "roles/storage.objectAdmin", "create")},
+		{"a create of a grant no list holds", grantChange("runs", a, "roles/storage.objectAdmin", "create")},
 		{"a create whose member no list holds", outsiderCreate()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
