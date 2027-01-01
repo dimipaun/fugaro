@@ -665,11 +665,11 @@ var accessKeys = [][]string{
 	{"mobile_allow"}, {"verifier_accounts"}, {"followup", "trusted"},
 }
 
-// withPublishedAccess is ours with the published value of each access list both
-// sides changed, unless --ours names it: a bare --ours would give a removed person
-// access again at the next publish. A list the base held and the published config
-// lacks was deleted, as every release publishes these keys; with no base that is
-// not known, so this machine's list stays.
+// withPublishedAccess is ours with the published value of each access list the
+// merge would otherwise settle for this machine, unless --ours names it: a bare
+// --ours would give a removed person access again at the next publish. A list the
+// base held and the published config lacks was deleted, as every release publishes
+// these keys; with no base that is not known, so this machine's list stays.
 func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer) ([]byte, error) {
 	var docs [3]yaml.Node
 	for i, data := range [][]byte{base, ours, theirs} {
@@ -691,7 +691,11 @@ func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resoluti
 	for _, path := range accessKeys {
 		key := strings.Join(path, ".")
 		b, o, t := at(0, path), at(1, path), at(2, path)
-		if resolve.Keys[key] == configmerge.SideOurs || configmerge.NodeEqual(o, t) || configmerge.NodeEqual(o, b) || configmerge.NodeEqual(t, b) {
+		// A block the bucket dropped and this machine edited merges as one value, which
+		// would keep a list this machine never touched.
+		untouched := configmerge.NodeEqual(o, b) &&
+			(len(path) == 1 || at(2, path[:1]) != nil || configmerge.NodeEqual(at(1, path[:1]), at(0, path[:1])))
+		if resolve.Keys[key] == configmerge.SideOurs || configmerge.NodeEqual(o, t) || untouched || configmerge.NodeEqual(t, b) {
 			continue
 		}
 		parent, last := docs[1].Content[0], path[len(path)-1]
@@ -710,7 +714,7 @@ func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resoluti
 		if t == nil || len(t.Content) == 0 {
 			none = " (none)"
 		}
-		fmt.Fprintf(out, "took the published %s%s; to keep yours, restore the backup and add --ours=%s\n", key, none, key)
+		fmt.Fprintf(out, "took the published %s%s; to keep yours, copy only that list back from the backup\n", key, none)
 	}
 	if !changed {
 		return ours, nil
