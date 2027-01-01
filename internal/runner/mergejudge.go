@@ -134,15 +134,48 @@ type MergeJudgeFinding struct {
 // ladder reads this run's record, and a record with no judge block on it is a
 // head rung 3 did not clear.
 func (r *run) mergeJudge(ctx context.Context) (error, failure.Class) {
-	in, briefDigest, err := r.readMergeJudgeInput(ctx)
+	data, err := r.d.Store.ReadFile(ctx, runstore.MergeJudgeInputName)
+	if err != nil {
+		return errors.New("reading the brief this judge run's launch left at " + runstore.MergeJudgeInputName + ": " + err.Error()), failure.ConfigInvalid
+	}
+	if isNextMoveBrief(data) {
+		return r.nextMove(ctx, data)
+	}
+	in, err := decodeMergeJudgeInput(data)
 	if err != nil {
 		return err, failure.ConfigInvalid
 	}
-	// The signature is for the pull request the task names, so a brief about
-	// another one is not this launch's.
-	if prs := r.spec.ReviewPRs; len(prs) == 1 && prs[0] != in.PR {
-		return fmt.Errorf("the brief is for pull request #%d and the task names #%d", in.PR, prs[0]), failure.ConfigInvalid
+	if err := r.briefNamesTask(in.PR); err != nil {
+		return err, failure.ConfigInvalid
 	}
+	res, err, class := r.judgeStage(ctx, JudgePrompt(in), MergeJudgeSchema)
+	if err != nil {
+		return err, class
+	}
+	rec, decodeErr := readJudgeVerdict(res, in, r.stageModel(stageMergeJudge), r.redact)
+	if err := r.signMergeJudge(ctx, *rec, in, sha256Hex(string(data))); err != nil {
+		return fmt.Errorf("the merge judge's verdict could not be signed, so there is none: %w", err), failure.InfraError
+	}
+	r.rec.MergeJudge = rec
+	if decodeErr != nil {
+		r.d.Log.Warn("the merge judge's answer could not be read as a verdict; the head is blocked",
+			"failed", false, "pr", in.PR, "head", in.Head, "err", decodeErr)
+	}
+	return nil, ""
+}
+
+// briefNamesTask refuses a brief about another pull request than the task's:
+// the signature is for the one the task names, so it is not this launch's.
+func (r *run) briefNamesTask(pr int) error {
+	if prs := r.spec.ReviewPRs; len(prs) == 1 && prs[0] != pr {
+		return fmt.Errorf("the brief is for pull request #%d and the task names #%d", pr, prs[0])
+	}
+	return nil
+}
+
+// judgeStage runs the judge's one stage, for a merge verdict or a next move. A
+// nil error is a stage that answered.
+func (r *run) judgeStage(ctx context.Context, prompt, schema string) (agent.Result, error, failure.Class) {
 	// The stage's own working directory holds nothing of the run, as the triage
 	// judge's does (F25): the brief is text, and a stage whose cwd were the
 	// checkout would be a stage with the artifact under review in reach. This
@@ -150,16 +183,16 @@ func (r *run) mergeJudge(ctx context.Context) (error, failure.Class) {
 	// what keeps that true whatever a later change does about the checkout.
 	dir, err := os.MkdirTemp("", "fugaro-merge-judge-")
 	if err != nil {
-		return errors.New("the merge judge stage's own working directory could not be made: " + err.Error()), failure.InfraError
+		return agent.Result{}, errors.New("the merge judge stage's own working directory could not be made: " + err.Error()), failure.InfraError
 	}
 	defer os.RemoveAll(dir)
 
 	res, ok, err := r.stage(ctx, stageMergeJudge, agent.Request{
-		Prompt: JudgePrompt(in),
+		Prompt: prompt,
 		// A session of its own: nothing resumes it, and this run has no other
 		// stage for it to be confused with.
 		SessionID:  agent.NewSessionID(),
-		JSONSchema: MergeJudgeSchema,
+		JSONSchema: schema,
 		// The posture (spec §"Merge judge", D2031): no setting source at all —
 		// not the user's, not the project's, not the repository's — and no
 		// built-in tool. Both are the empty list and not nil, which is why
@@ -189,47 +222,34 @@ func (r *run) mergeJudge(ctx context.Context) (error, failure.Class) {
 		// finalize's failed case).
 		if err != nil {
 			if class := r.failureClass(); class != failure.Unclassified {
-				return err, class
+				return res, err, class
 			}
-			return err, failure.StageErrorUnexplained
+			return res, err, failure.StageErrorUnexplained
 		}
 		if reason := r.failure(); reason != "" {
-			return errors.New(reason), r.failureClass()
+			return res, errors.New(reason), r.failureClass()
 		}
-		return errors.New("the merge judge stage did not run"), failure.StageErrorUnexplained
+		return res, errors.New("the merge judge stage did not run"), failure.StageErrorUnexplained
 	}
-	rec, decodeErr := readJudgeVerdict(res, in, r.stageModel(stageMergeJudge), r.redact)
-	if err := r.signMergeJudge(ctx, *rec, in, briefDigest); err != nil {
-		return fmt.Errorf("the merge judge's verdict could not be signed, so there is none: %w", err), failure.InfraError
-	}
-	r.rec.MergeJudge = rec
-	if decodeErr != nil {
-		r.d.Log.Warn("the merge judge's answer could not be read as a verdict; the head is blocked",
-			"failed", !ok, "pr", in.PR, "head", in.Head, "err", decodeErr)
-	}
-	return nil, ""
+	return res, nil, ""
 }
 
-// readMergeJudgeInput reads the brief from the run's own prefix.
-func (r *run) readMergeJudgeInput(ctx context.Context) (MergeJudgeInput, string, error) {
-	data, err := r.d.Store.ReadFile(ctx, runstore.MergeJudgeInputName)
-	if err != nil {
-		return MergeJudgeInput{}, "", errors.New("reading the brief this judge run's launch left at " + runstore.MergeJudgeInputName + ": " + err.Error())
-	}
+// decodeMergeJudgeInput reads the brief of a merge verdict.
+func decodeMergeJudgeInput(data []byte) (MergeJudgeInput, error) {
 	var in MergeJudgeInput
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&in); err != nil {
-		return MergeJudgeInput{}, "", errors.New("the brief at " + runstore.MergeJudgeInputName + " is not one this build reads: " + err.Error())
+		return MergeJudgeInput{}, errors.New("the brief at " + runstore.MergeJudgeInputName + " is not one this build reads: " + err.Error())
 	}
 	if in.Version != MergeJudgeInputVersion {
-		return MergeJudgeInput{}, "", errors.New("the brief at " + runstore.MergeJudgeInputName + " is version " + strconv.Itoa(in.Version) +
+		return MergeJudgeInput{}, errors.New("the brief at " + runstore.MergeJudgeInputName + " is version " + strconv.Itoa(in.Version) +
 			", and this build reads version " + strconv.Itoa(MergeJudgeInputVersion))
 	}
 	if len(in.Rules) == 0 {
-		return MergeJudgeInput{}, "", errors.New("the brief at " + runstore.MergeJudgeInputName + " carries no merge rules, and nothing merges without one")
+		return MergeJudgeInput{}, errors.New("the brief at " + runstore.MergeJudgeInputName + " carries no merge rules, and nothing merges without one")
 	}
-	return in, sha256Hex(string(data)), nil
+	return in, nil
 }
 
 // readJudgeVerdict is the whole of the run's reading of one answer: the verdict
@@ -349,6 +369,9 @@ func DecodeMergeJudgeVerdict(data []byte, rules []string) (runstore.MergeJudge, 
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&d); err != nil {
+		return runstore.MergeJudge{}, err
+	}
+	if err := runstore.ExactKeys(data); err != nil {
 		return runstore.MergeJudge{}, err
 	}
 	if d.Version != MergeJudgeInputVersion {
