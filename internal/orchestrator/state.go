@@ -630,6 +630,20 @@ type Intent struct {
 // approval's attempts and is never the item's own newest run.
 func (it Intent) isBump() bool { return len(it.ReleaseBump) > 0 }
 
+// Judges reports whether the intent's run only reads the pull request: what it
+// found is its record's to say, and nothing it reports is about the item's work.
+func (it Intent) Judges() bool { return it.Kind == IntentReview || it.Kind == IntentJudge }
+
+// besides reports whether the intent goes beside the item's own work, as the
+// ladder's runs do: however it ends the item stays in its phase, and it is none
+// of the approval's attempts.
+func (it Intent) besides() bool {
+	return it.Judges() || it.Kind == IntentRebase || it.Kind == IntentLand
+}
+
+// ownRun reports whether the intent is a run of the item's own work.
+func (it Intent) ownRun() bool { return !it.isBump() && !it.besides() }
+
 // PublicationInput is one upstream version handed to a run.
 type PublicationInput struct {
 	Name    string `json:"name"`
@@ -930,11 +944,12 @@ func attemptsCommitted(s State, itemID string) int {
 // under the approval made at approvalAt. It is the count G4 reads: the first
 // attempt and its retry carry the approval's own At, so a later approval
 // cannot inherit an earlier one's attempts, and the plan compares it against
-// Approval.Attempts rather than against a counter. A bump is not one.
+// Approval.Attempts rather than against a counter. A run beside the item's own
+// work, a bump included, is not one.
 func AttemptsUnder(s State, itemID string, approvalAt time.Time) int {
 	n := 0
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(approvalAt) && !it.isBump() {
+		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(approvalAt) && it.ownRun() {
 			n++
 		}
 	}

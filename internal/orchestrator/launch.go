@@ -72,6 +72,15 @@ type Spec struct {
 	// continues a pull request and on a bump, ReleaseBump on a bump alone.
 	PR          int
 	ReleaseBump []ReleaseBump
+	// Kind, Engine, Base and TaskDigest are the intent's too (schema 10). With a
+	// TaskDigest a launcher starts the stored task of that digest and builds none.
+	Kind       IntentKind
+	Engine     string
+	Base       string
+	TaskDigest Digest
+	// JustStored is set on the start that follows the commit of a task stored in
+	// the same step: its checks were just passed. A re-issue never carries it.
+	JustStored bool
 }
 
 // SpecOf is the launch spec of a work item. It reads the item's own fields and
@@ -96,12 +105,27 @@ func SpecOf(w WorkItem) Spec {
 // attemptSpec is the spec of the attempt runID records: the item's, with what
 // that attempt's intent pinned.
 func attemptSpec(s State, w WorkItem, runID string) Spec {
+	if it, ok := attemptOf(s, runID); ok && IntentItem(it.ID) == w.ID {
+		return intentSpec(w, it)
+	}
+	return SpecOf(w)
+}
+
+// kindRecipes is the recipe of a kind that does not run the item's own.
+var kindRecipes = map[IntentKind]string{
+	IntentRebase: RecipeRebase,
+	IntentReview: RecipeReview,
+	IntentJudge:  RecipeMergeJudge,
+}
+
+// intentSpec is the item's spec with what one intent of it pinned.
+func intentSpec(w WorkItem, it Intent) Spec {
 	spec := SpecOf(w)
-	for _, it := range s.Intents {
-		if it.RunID == runID && IntentItem(it.ID) == w.ID {
-			spec.Context, spec.PublicationInputs = it.Context, it.PublicationInputs
-			spec.PR, spec.ReleaseBump = it.PR, it.ReleaseBump
-		}
+	spec.Context, spec.PublicationInputs = it.Context, it.PublicationInputs
+	spec.PR, spec.ReleaseBump = it.PR, it.ReleaseBump
+	spec.Kind, spec.Engine, spec.Base, spec.TaskDigest = it.Kind, it.Engine, it.Base, it.TaskDigest
+	if r := kindRecipes[it.Kind]; r != "" {
+		spec.Recipe = r
 	}
 	return spec
 }
@@ -130,6 +154,34 @@ type Launcher interface {
 type LaunchChecker interface {
 	CheckLaunch(ctx context.Context, spec Spec) error
 }
+
+// StoredTask is the task a launcher stored for a run: its base branch, and the
+// digest of its exact bytes (task.Digest).
+type StoredTask struct {
+	Base   string
+	Digest Digest
+}
+
+// TaskPreparer is a Launcher that can store an attempt's task without starting
+// it, so that the intent names the very task the run starts on. It answers the
+// zero StoredTask for a run that already went. Preparing again under one run id
+// before its intent names a task is safe: nothing has started on it. It never
+// writes the node, which would move under the commit that follows: a refusal
+// that has to is a DeferredRefusal.
+type TaskPreparer interface {
+	PrepareTask(ctx context.Context, spec Spec, runID string) (StoredTask, error)
+}
+
+// DeferredRefusal is a refusal to store a task whose launcher writes the item
+// itself. Settle makes that write, once the intent is committed, and answers what
+// the launch came to.
+type DeferredRefusal struct {
+	Err    error
+	Settle func(context.Context) error
+}
+
+func (e *DeferredRefusal) Error() string { return e.Err.Error() }
+func (e *DeferredRefusal) Unwrap() error { return e.Err }
 
 // Run is what a tick's read-only view of the runs knows about one run id.
 type Run struct {
@@ -272,6 +324,10 @@ const (
 	// an upstream's prerelease pin. Its Spec carries the PR, ReleaseBump,
 	// Context and PublicationInputs the intent records.
 	ActionBump ActionKind = "bump"
+	// ActionBeside starts a run beside the item's own work: its Spec carries the
+	// Kind (a rebase, a review or a judge), the PR, and the Engine and Context
+	// where it has any. It is committed only with its task stored.
+	ActionBeside ActionKind = "beside"
 	// ActionAbandon closes an attempt nothing may start.
 	ActionAbandon ActionKind = "abandon"
 )
@@ -680,7 +736,7 @@ func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (S
 		return s, fmt.Errorf("%w: the item %q carries context or publications_from, and this starter cannot read its upstream", ErrInvalid, safetext.OneLine(w.ID))
 	}
 	switch a.Kind {
-	case ActionLaunch, ActionRetry, ActionBump:
+	case ActionLaunch, ActionRetry, ActionBump, ActionBeside:
 		if err := d.claim(ctx, s, a.ItemID); err != nil {
 			return s, err
 		}
@@ -692,11 +748,29 @@ func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (S
 		}
 		spec := attemptSpec(s, w, a.RunID)
 		// An intent with no pins would start the run without its inputs.
-		if pinsNothing(spec, w) {
+		if !(Intent{Kind: spec.Kind}).besides() && pinsNothing(spec, w) {
 			return s, fmt.Errorf("%w: item %q: the recorded attempt pins nothing for its context or publications_from; cancel it and file it again", ErrContextPin, safetext.OneLine(w.ID))
 		}
 		if err := d.claim(ctx, s, w.ID); err != nil {
 			return s, err
+		}
+		if spec.TaskDigest == "" && d.Commit != nil && d.preparer(s, spec) != nil {
+			stored, err := d.prepare(ctx, s, spec, a.RunID, a.IntentID)
+			if err != nil {
+				return d.unprepared(ctx, s, spec, a.IntentID, now, err)
+			}
+			if stored.Digest != "" {
+				op := WorkItemOp{ID: w.ID, Intent: &IntentOp{ID: a.IntentID, Base: stored.Base, TaskDigest: stored.Digest}}
+				next, err := Apply(s, Patch{BaseRev: s.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: &op}}}, Actor{Class: Daemon, Now: now})
+				if err != nil {
+					return s, err
+				}
+				if err := d.Commit(ctx, next); err != nil {
+					return s, err
+				}
+				s, spec = next, attemptSpec(next, w, a.RunID)
+				spec.JustStored = true
+			}
 		}
 		return d.launch(ctx, s, spec, a.RunID, a.IntentID, now)
 	case ActionAbandon:
@@ -793,7 +867,7 @@ func heldByTwin(s State, w WorkItem) error {
 		}
 		ended := o.Phase == PhaseReview || o.Phase.Done()
 		if slices.ContainsFunc(s.Intents, func(it Intent) bool {
-			return IntentItem(it.ID) == o.ID && !it.isBump() && !at.After(it.At) && (ended || it.Outcome == OutcomeSucceeded)
+			return IntentItem(it.ID) == o.ID && it.ownRun() && !at.After(it.At) && (ended || it.Outcome == OutcomeSucceeded)
 		}) {
 			return endedSince(w.ID)
 		}
@@ -847,7 +921,7 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 	if d.Mint == nil || d.Commit == nil || d.Launcher == nil {
 		return s, errors.New("orchestrator: the starter carries no launcher, no commit or no mint, and a start it cannot record is one it must not make")
 	}
-	bump := a.Kind == ActionBump
+	bump, beside := a.Kind == ActionBump, a.Kind == ActionBeside
 	var pins []string
 	var inputs []PublicationInput
 	var pr int
@@ -858,6 +932,11 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 			return s, fmt.Errorf("%w: item %q: a bump needs a pull request, a release_bump, its pins and a follow-up launcher", ErrInvalid, safetext.OneLine(a.ItemID))
 		}
 		pins, inputs, pr, releases = a.Spec.Context, a.Spec.PublicationInputs, a.Spec.PR, a.Spec.ReleaseBump
+	} else if beside {
+		if !(Intent{Kind: a.Spec.Kind}).besides() || a.Spec.Kind == IntentLand || d.preparer(s, a.Spec) == nil {
+			return s, fmt.Errorf("%w: item %q: this starter starts no %q run", ErrInvalid, safetext.OneLine(a.ItemID), safetext.OneLine(string(a.Spec.Kind)))
+		}
+		pins, inputs, pr = a.Spec.Context, a.Spec.PublicationInputs, a.Spec.PR
 	} else if w, ok := s.Item(a.ItemID); ok && !d.unpinned {
 		if pr = a.Spec.PR; pr != 0 && d.FollowUp == nil {
 			return s, fmt.Errorf("%w: item %q: this starter has no follow-up launcher", ErrInvalid, safetext.OneLine(w.ID))
@@ -880,10 +959,10 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		ID:     a.ItemID,
 		Intent: &IntentOp{ID: a.IntentID, RunID: &runID, SpecDigest: &a.Digest, ApprovalAt: &a.ApprovalAt, Context: pins, PublicationInputs: inputs, PR: pr, ReleaseBump: releases},
 	}
-	if !bump {
+	if !bump && !beside {
 		op.RunID = &runID
 	}
-	if w, ok := s.Item(a.ItemID); ok && !bump && w.Phase != PhaseQueued {
+	if w, ok := s.Item(a.ItemID); ok && !bump && !beside && w.Phase != PhaseQueued {
 		// failed and blocked reach queued on their way to an attempt, and the
 		// phase table has no direct edge from either: the same write that
 		// declares the attempt moves the item first.
@@ -895,18 +974,116 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 			op.Note = &none
 		}
 	}
-	next, err := Apply(s, Patch{BaseRev: s.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: &op}}}, Actor{Class: Daemon, Now: now})
+	declare := func() (State, error) {
+		return Apply(s, Patch{BaseRev: s.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: &op}}}, Actor{Class: Daemon, Now: now})
+	}
+	// The task is stored before the intent is committed, so the intent names it.
+	// One that could not be stored is recorded without it, as before schema 10:
+	// its refusal is settled the same way, and a re-issue stores the task first.
+	var unstored error
+	if d.preparer(s, a.Spec) != nil {
+		op.Intent.Kind, op.Intent.Engine = a.Spec.Kind, a.Spec.Engine
+		if op.Intent.Kind == "" {
+			op.Intent.Kind = IntentRun
+			if pr != 0 {
+				op.Intent.Kind = IntentFollowUp
+			}
+		}
+		// Declared on paper first, under a digest that stands in for the task's: an
+		// intent the patch layer refuses must leave no task behind.
+		op.Intent.Base, op.Intent.TaskDigest = "main", a.Digest
+		paper, err := declare()
+		if err != nil {
+			return s, err
+		}
+		op.Intent.Base, op.Intent.TaskDigest = "", ""
+		w, _ := paper.Item(a.ItemID)
+		spec := attemptSpec(paper, w, runID)
+		spec.Base, spec.TaskDigest = "", ""
+		var stored StoredTask
+		stored, unstored = d.prepare(ctx, paper, spec, runID, a.IntentID)
+		if beside && unstored == nil && stored.Digest == "" {
+			unstored = fmt.Errorf("%w: item %q: no task was stored for run %s", ErrInvalid, safetext.OneLine(a.ItemID), runID)
+		}
+		if beside && unstored != nil {
+			return s, unstored
+		}
+		op.Intent.Base, op.Intent.TaskDigest = stored.Base, stored.Digest
+	}
+	next, err := declare()
 	if err != nil {
 		return s, err
 	}
 	if err := d.Commit(ctx, next); err != nil {
+		if unstored != nil {
+			// A launcher that wrote the item itself moved the node: say why.
+			err = fmt.Errorf("%w (its task was not stored: %v)", err, unstored)
+		}
 		return s, err
 	}
 	w, ok := next.Item(a.ItemID)
 	if !ok {
 		return next, fmt.Errorf("%w: the attempt of %q was committed for no item the state carries, and a start whose spec cannot be read is one it must not make", ErrInvalid, safetext.OneLine(a.ItemID))
 	}
-	return d.launch(ctx, next, attemptSpec(next, w, runID), runID, a.IntentID, now)
+	if unstored != nil {
+		return d.unprepared(ctx, next, attemptSpec(next, w, runID), a.IntentID, now, unstored)
+	}
+	spec := attemptSpec(next, w, runID)
+	spec.JustStored = spec.TaskDigest != ""
+	return d.launch(ctx, next, spec, runID, a.IntentID, now)
+}
+
+// unprepared settles a committed attempt whose task could not be stored.
+func (d Starter) unprepared(ctx context.Context, s State, spec Spec, intentID string, now time.Time, err error) (State, error) {
+	var deferred *DeferredRefusal
+	if errors.As(err, &deferred) {
+		err = deferred.Settle(ctx)
+	}
+	return d.settle(ctx, s, spec, intentID, now, err)
+}
+
+// preparer is the launcher of spec's run where its task is stored before its
+// intent, and nil where it is not: the launcher cannot, or the node is not at
+// schema 10 yet and has no room for what the intent would say.
+func (d Starter) preparer(s State, spec Spec) any {
+	if s.SchemaVersion < 10 {
+		return nil
+	}
+	if spec.followsUp() {
+		if p, ok := d.FollowUp.(FollowUpPreparer); ok {
+			return p
+		}
+		return nil
+	}
+	if p, ok := d.Launcher.(TaskPreparer); ok {
+		return p
+	}
+	return nil
+}
+
+// prepare stores the task of one attempt the state s declares.
+func (d Starter) prepare(ctx context.Context, s State, spec Spec, runID, intentID string) (StoredTask, error) {
+	switch p := d.preparer(s, spec).(type) {
+	case FollowUpPreparer:
+		return p.PrepareFollowUp(ctx, followUpOf(s, spec, runID, intentID))
+	case TaskPreparer:
+		return p.PrepareTask(ctx, spec, runID)
+	}
+	return StoredTask{}, fmt.Errorf("%w: this starter stores no task", ErrInvalid)
+}
+
+// followsUp reports whether the run continues its pull request. A review or a
+// judge only reads the one it names.
+func (s Spec) followsUp() bool { return s.PR != 0 && !(Intent{Kind: s.Kind}).Judges() }
+
+func followUpOf(s State, spec Spec, runID, intentID string) FollowUpRequest {
+	w, _ := s.Item(spec.ItemID)
+	own := runIDsOf(s, w)
+	if w.Escalation != nil {
+		own = append(own, w.Escalation.RunID)
+	}
+	first := retried(s, spec.ItemID, intentID)
+	return FollowUpRequest{Item: w, RunID: runID, Spec: spec, Retry: first != "", First: first, Own: own}
 }
 
 // ItemRefused is a launch refused for what the item itself says, such as a
@@ -923,20 +1100,17 @@ func (e *ItemRefused) Unwrap() error { return e.Err }
 // Launcher. A follow-up refused is abandoned, which blocks the item with the
 // reason, so a permanent refusal is not re-issued for ever.
 func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID string, now time.Time) (State, error) {
-	if spec.PR == 0 {
-		err := d.start(ctx, spec, runID)
-		return d.refused(ctx, s, spec, intentID, now, err)
+	if !spec.followsUp() {
+		return d.settle(ctx, s, spec, intentID, now, d.start(ctx, spec, runID))
 	}
 	if d.FollowUp == nil {
 		return s, fmt.Errorf("%w: item %q: this starter has no follow-up launcher", ErrInvalid, safetext.OneLine(spec.ItemID))
 	}
-	w, _ := s.Item(spec.ItemID)
-	own := runIDsOf(s, w)
-	if w.Escalation != nil {
-		own = append(own, w.Escalation.RunID)
-	}
-	first := retried(s, spec.ItemID, intentID)
-	err := d.FollowUp.LaunchFollowUp(ctx, FollowUpRequest{Item: w, RunID: runID, Spec: spec, Retry: first != "", First: first, Own: own})
+	return d.settle(ctx, s, spec, intentID, now, d.FollowUp.LaunchFollowUp(ctx, followUpOf(s, spec, runID, intentID)))
+}
+
+// settle is what a committed attempt's launch came to.
+func (d Starter) settle(ctx context.Context, s State, spec Spec, intentID string, now time.Time, err error) (State, error) {
 	if errors.Is(err, ErrFollowUpRefused) {
 		return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpRefused.Error()+": "))}, now)
 	}
@@ -1106,7 +1280,11 @@ func (d Starter) abandon(ctx context.Context, s State, a Action, now time.Time) 
 	}
 	outcome := OutcomeAbandoned
 	op := WorkItemOp{ID: a.ItemID, Intent: &IntentOp{ID: a.IntentID, Outcome: &outcome}}
-	if w, ok := s.Item(a.ItemID); ok && !w.Phase.Done() && w.Phase != PhaseBlocked && w.Phase != PhaseFailed && a.Reason != abandonBumpReapproved {
+	w, ok := s.Item(a.ItemID)
+	// What goes beside the item's work ends alone: a stopped item also keeps the
+	// note that says why it stopped.
+	beside := slices.ContainsFunc(s.Intents, func(it Intent) bool { return it.ID == a.IntentID && it.besides() })
+	if ok && !beside && !w.Phase.Done() && w.Phase != PhaseBlocked && w.Phase != PhaseFailed && a.Reason != abandonBumpReapproved {
 		blocked := PhaseBlocked
 		op.Phase = &blocked
 	}
@@ -1120,7 +1298,7 @@ func (d Starter) abandon(ctx context.Context, s State, a Action, now time.Time) 
 			op.Bump = &b
 		}
 	}
-	if a.Reason != "" {
+	if a.Reason != "" && !(beside && w.Phase != PhaseReview) {
 		note := a.Reason
 		op.Note = &note
 	}

@@ -241,7 +241,8 @@ func viewOf(reports []RunReport) RunView {
 // by somebody else while the run was going, and the outcome is still the thing
 // to record, because it is what stops the attempt from being re-issued.
 //
-// A bump's end is foldBump's: its item waits in review throughout. folded
+// A bump's end is foldBump's: its item waits in review throughout. What goes
+// beside the item's work (besides) records its outcome and no more. folded
 // counts the attempts, which a draft bump's question makes fewer than the ops.
 func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int, notes []Notification, err error) {
 	byRun := make(map[string]RunReport, len(reports))
@@ -273,6 +274,7 @@ func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int,
 		op := WorkItemOp{ID: w.ID, Intent: &IntentOp{ID: it.ID, Outcome: &outcome}}
 		var question *DecisionOp
 		switch {
+		case it.besides():
 		case !it.isBump():
 			if !w.Phase.Done() && w.Phase.CanMoveTo(phase) {
 				op.Phase = &phase

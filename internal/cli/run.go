@@ -4650,20 +4650,26 @@ func resolveWorkflow(env *cloudEnv, repo, flag string, checkout func() *config.C
 // retrySpec loads the stored task of an existing run for --retry. The
 // slug is where the run is stored, so no provider lookup is needed.
 func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Spec, error) {
+	slug, spec, _, err := retrySpecDigest(ctx, env, ref)
+	return slug, spec, err
+}
+
+// retrySpecDigest is retrySpec with the digest of the very bytes it read.
+func retrySpecDigest(ctx context.Context, env *cloudEnv, ref string) (string, *task.Spec, string, error) {
 	slug, runID, err := locateRun(ctx, env, ref)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	s := runstore.Open(env.bucket.Bucket, slug, runID)
-	spec, err := s.ReadTask(ctx)
+	spec, digest, err := s.ReadTaskDigest(ctx)
 	if errors.Is(err, runstore.ErrNotFound) {
-		return "", nil, userErr("run %s/%s has no task.json", slug, runID)
+		return "", nil, "", userErr("run %s/%s has no task.json", slug, runID)
 	}
 	if err != nil {
-		return "", nil, remote(err)
+		return "", nil, "", remote(err)
 	}
 	if spec.RunID != runID {
-		return "", nil, userErr("run %s/%s holds the task of run %s; it can't be retried", slug, runID, spec.RunID)
+		return "", nil, "", userErr("run %s/%s holds the task of run %s; it can't be retried", slug, runID, spec.RunID)
 	}
 	// An arm is one half of a pair whose other half is a run of its own, and
 	// the pair is judged from both records (A3.0, D571): replaying one arm as
@@ -4671,7 +4677,7 @@ func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Sp
 	// sampling rules never chose. Refused, like the report run below, rather
 	// than launched as it stands.
 	if spec.AB != nil {
-		return "", nil, userErr("run %s/%s is an A/B %s, and --retry launches the task of a first launch as it stands: a pair is judged from both arms' records, so an arm is never retried alone — launch a new run", slug, runID, spec.AB.Arm)
+		return "", nil, "", userErr("run %s/%s is an A/B %s, and --retry launches the task of a first launch as it stands: a pair is judged from both arms' records, so an arm is never retried alone — launch a new run", slug, runID, spec.AB.Arm)
 	}
 	// A stored task this old may name no workflow at all, and the reader below
 	// is a reader of the launch's document like any other: the ref is this
@@ -4680,7 +4686,7 @@ func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Sp
 	checkout := checkoutOf(ctx, spec.Repo)
 	if spec.Workflow == "" {
 		if spec.Workflow, err = resolveWorkflow(env, spec.Repo, "", checkout); err != nil {
-			return "", nil, err
+			return "", nil, "", err
 		}
 	}
 	// The stored account is a recorded name, which chooses nothing (the routing
@@ -4689,7 +4695,7 @@ func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Sp
 	// it resolves is not written back: --retry launches the stored task as it
 	// stands.
 	if _, err := claudeAccountFor(ctx, env, spec.Repo, spec.OAuthToken, "", spec.Ref, checkout(), nameRecorded); err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	// A report run is refused, the way a follow-up carrying one is
 	// (refuseFollowUpReportMode): --retry launches the task of a first
@@ -4705,9 +4711,9 @@ func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Sp
 	// repository recipe, and the recipe's text, for a report run whose
 	// manifest came out empty.
 	if spec.Recipe != nil && (len(spec.DigestRuns) > 0 || digestRecipe(spec.Recipe)) {
-		return "", nil, userErr("run %s/%s is a report run, and --retry launches the task of its first launch as it stands: its manifest is stale by now, and a repository has one report run at a time, because both would write the same reports — launch a new report run with fugaro run --recipe %s", slug, runID, spec.Recipe.Name)
+		return "", nil, "", userErr("run %s/%s is a report run, and --retry launches the task of its first launch as it stands: its manifest is stale by now, and a repository has one report run at a time, because both would write the same reports — launch a new report run with fugaro run --recipe %s", slug, runID, spec.Recipe.Name)
 	}
-	return slug, spec, nil
+	return slug, spec, digest, nil
 }
 
 // horizonMargin is added to the longest job timeout for the max_parallel
@@ -4848,9 +4854,8 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 		if err := heldByClaimedLaunch(ctx, env, s, s.RunID()); err != nil {
 			return err
 		}
-		next := *spec
-		next.CLIVersion = have.CLIVersion
-		if err := s.WriteTask(ctx, &next); err != nil {
+		spec.CLIVersion = have.CLIVersion
+		if err := s.WriteTask(ctx, spec); err != nil {
 			return remote(err)
 		}
 		return nil

@@ -3253,8 +3253,9 @@ func retriesExhausted(s State, w WorkItem) (Intent, bool) {
 // the same answer recovery acts on.
 func stuckAttempt(s State, view RunView, w WorkItem, now time.Time) (Intent, bool) {
 	it, ok := openIntentOf(s, w.ID)
-	// A bump that has not started waits, and is blocked by its own limit.
-	if !ok || it.isBump() || view.Run(it.RunID).Started {
+	// A bump that has not started waits, and is blocked by its own limit. What
+	// goes beside the item's work is not the item being stuck.
+	if !ok || !it.ownRun() || view.Run(it.RunID).Started {
 		return Intent{}, false
 	}
 	if now.Sub(it.At) < ClaimTTL {
@@ -3301,7 +3302,7 @@ func ambiguousResult(s State, w WorkItem) (Intent, bool) {
 func newestAttempt(s State, itemID string) (Intent, bool) {
 	newest, found := Intent{}, false
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) != itemID || it.isBump() {
+		if IntentItem(it.ID) != itemID || !it.ownRun() {
 			continue
 		}
 		if !found || IntentAttempt(it.ID) > IntentAttempt(newest.ID) {

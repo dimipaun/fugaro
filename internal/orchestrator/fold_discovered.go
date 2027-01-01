@@ -165,7 +165,7 @@ func foldDiscovered(s State, reports []RunReport, feet Footprints, room int, now
 		byRun[r.RunID] = r
 	}
 	for _, it := range s.Intents {
-		if it.Outcome != "" {
+		if it.Outcome != "" || it.Judges() {
 			continue
 		}
 		w, ok := s.Item(IntentItem(it.ID))

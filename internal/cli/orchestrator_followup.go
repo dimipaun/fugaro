@@ -23,22 +23,40 @@ import (
 // launcher's own path, on the chain `fugaro run --pr` resolves.
 type orchestratorFollowUpLauncher struct{ base *orchestratorLauncher }
 
-var _ orchestrator.FollowUpLauncher = (*orchestratorFollowUpLauncher)(nil)
+var (
+	_ orchestrator.FollowUpLauncher = (*orchestratorFollowUpLauncher)(nil)
+	_ orchestrator.FollowUpPreparer = (*orchestratorFollowUpLauncher)(nil)
+)
 
-func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req orchestrator.FollowUpRequest) (err error) {
+func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req orchestrator.FollowUpRequest) error {
+	if req.Spec.JustStored {
+		// Its task was stored a moment ago, over every check below.
+		_, err := f.base.attempt(ctx, req.Spec, req.RunID, true)
+		return followUpAttemptErr(err)
+	}
+	_, err := f.follow(ctx, req, true)
+	return err
+}
+
+// PrepareFollowUp is every step of LaunchFollowUp but the start.
+func (f *orchestratorFollowUpLauncher) PrepareFollowUp(ctx context.Context, req orchestrator.FollowUpRequest) (orchestrator.StoredTask, error) {
+	return f.follow(ctx, req, false)
+}
+
+func (f *orchestratorFollowUpLauncher) follow(ctx context.Context, req orchestrator.FollowUpRequest, start bool) (named orchestrator.StoredTask, err error) {
 	if req.Spec.PR <= 0 {
-		return followUpRefused(userErr("the follow-up of item %s names no pull request", oneLine(req.Spec.ItemID)))
+		return named, followUpRefused(userErr("the follow-up of item %s names no pull request", oneLine(req.Spec.ItemID)))
 	}
 	ctx = withServiceReadCache(withoutCheckout(ctx))
 	l, err := f.base.forLaunch(ctx)
 	if err != nil {
 		// Held, not busy: a config nobody could read must not block the item at 24h.
-		return err
+		return named, err
 	}
 	slug, err := l.env.repoSlug(ctx, req.Spec.Repo, checkoutOf(ctx, req.Spec.Repo))
 	if err != nil {
 		// Busy, so a repository gone from the local config reaches the 24h block.
-		return followUpBusy(err)
+		return named, followUpBusy(err)
 	}
 	defer func() {
 		if held := l.refusedOverCutLaunch(ctx, req.Spec.Repo, req.RunID, err); held != nil {
@@ -51,47 +69,54 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	case errors.Is(err, runstore.ErrNotFound):
 		stored = nil
 	case err != nil:
-		return followUpBusy(remote(err))
+		return named, followUpBusy(remote(err))
 	}
 	// Asked before resolvePR, which would refuse a started run for the branch
 	// lock it holds itself.
 	if started, err := followUpStarted(ctx, l.env, s, slug, &task.Spec{RunID: req.RunID, PlanTask: req.Spec.PlanTask}, stored); err != nil {
-		return followUpBusy(err)
+		return named, followUpBusy(err)
 	} else if started {
-		return nil
+		return named, nil
 	}
 	if ctx, err = l.clearHold(ctx, req.Spec.Repo, req.Spec.PlanTask, req.RunID); err != nil {
-		return followUpBusy(err)
+		return named, followUpBusy(err)
 	}
 	l.chain, err = resolvePR(ctx, l.env, req.Spec.Repo, slug, req.Spec.PR, req.RunID, false, l.stderr)
 	if err != nil {
 		var ee *ExitError
 		var busy busyFollowUp
 		if !errors.As(err, &busy) && errors.As(err, &ee) && ee.Code == ExitUserError {
-			return followUpRefused(err)
+			return named, followUpRefused(err)
 		}
-		return followUpBusy(err)
+		return named, followUpBusy(err)
 	}
 	if req.Retry {
 		if err := l.checkUntouched(ctx, slug, req); err != nil {
-			return err
+			return named, err
 		}
 	}
 	// createTask keeps the stored task, so one whose chain has moved would be
 	// refused as "a different task" on every re-issue.
 	if stored != nil && (stored.Branch != l.chain.Branch || stored.PR != req.Spec.PR || stored.PreviousRun != l.chain.Previous.RunID) {
-		return followUpRefused(staleRunID{userErr("PR #%d was updated since run %s was stored", req.Spec.PR, task.ShortRun(req.RunID))})
+		return named, followUpRefused(staleRunID{userErr("PR #%d was updated since run %s was stored", req.Spec.PR, task.ShortRun(req.RunID))})
 	}
 	if stored != nil && stored.PreviousRunNewest && !l.chain.PreviousNewest {
 		// A newer run stays newer, while a doubt of the listing passes by itself.
 		if newest := l.chain.newest(); newest.RunID != l.chain.Previous.RunID {
-			return followUpRefused(staleRunID{userErr("run %s on PR #%d is newer than the one run %s follows", task.ShortRun(newest.RunID), req.Spec.PR, task.ShortRun(req.RunID))})
+			return named, followUpRefused(staleRunID{userErr("run %s on PR #%d is newer than the one run %s follows", task.ShortRun(newest.RunID), req.Spec.PR, task.ShortRun(req.RunID))})
 		}
-		return followUpBusy(userErr("a run on PR #%d may be newer than the one run %s follows", req.Spec.PR, task.ShortRun(req.RunID)))
+		return named, followUpBusy(userErr("a run on PR #%d may be newer than the one run %s follows", req.Spec.PR, task.ShortRun(req.RunID)))
 	}
-	// A failed launch is asked again, and blocked after 24h, rather than
-	// failing every cycle for ever.
-	_, err = l.Launch(ctx, req.Spec, req.RunID)
+	if req.Spec.TaskDigest != "" && (stored == nil || stored.Ref != l.chain.Ref || stored.BaseBranch != specBaseBranch(l.chain.Ref)) {
+		return named, followUpRefused(staleRunID{userErr("PR #%d is on another base since run %s was stored", req.Spec.PR, task.ShortRun(req.RunID))})
+	}
+	named, err = l.attempt(ctx, req.Spec, req.RunID, start)
+	return named, followUpAttemptErr(err)
+}
+
+// followUpAttemptErr sorts what an attempt came to. A failed launch is asked
+// again, and blocked after 24h, rather than failing every cycle for ever.
+func followUpAttemptErr(err error) error {
 	if errors.Is(err, errDifferentTask) {
 		err = staleRunID{err}
 	}

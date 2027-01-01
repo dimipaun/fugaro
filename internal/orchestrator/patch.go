@@ -173,6 +173,20 @@ type IntentOp struct {
 	// ReleaseBump is a bump's alone. Both travel with the declaration too.
 	PR          int           `json:"pr,omitempty"`
 	ReleaseBump []ReleaseBump `json:"release_bump,omitempty"`
+	// Kind and Engine travel with the declaration alone (schema 10). So do Base
+	// and TaskDigest, which an open intent that names no task may also take once,
+	// before its run starts.
+	Kind       IntentKind `json:"kind,omitempty"`
+	Engine     string     `json:"engine,omitempty"`
+	Base       string     `json:"base,omitempty"`
+	TaskDigest Digest     `json:"task_digest,omitempty"`
+}
+
+// declares reports whether the op carries anything of a declaration, beside the
+// base and the digest of its task.
+func (op IntentOp) declares() bool {
+	return op.RunID != nil || op.SpecDigest != nil || op.ApprovalAt != nil || op.Context != nil || op.PublicationInputs != nil ||
+		op.PR != 0 || op.ReleaseBump != nil || op.Kind != "" || op.Engine != ""
 }
 
 // ApproveOp is a person's go for one work item. It carries the digest the
@@ -358,8 +372,7 @@ func foldWrite(class Class, s State, ops []Op) bool {
 // somebody decides a fold writes it.
 func outcomesOnly(s State, w *WorkItemOp) bool {
 	if w == nil || w.Intent == nil || w.Intent.Outcome == nil ||
-		w.Intent.RunID != nil || w.Intent.SpecDigest != nil || w.Intent.ApprovalAt != nil ||
-		w.Intent.Context != nil || w.Intent.PublicationInputs != nil || w.Intent.PR != 0 || w.Intent.ReleaseBump != nil {
+		w.Intent.declares() || w.Intent.Base != "" || w.Intent.TaskDigest != "" {
 		return false
 	}
 	// A bump's fold also writes its bookkeeping, note and stop.
@@ -643,7 +656,8 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 // write, while the first attempt clears nothing, so a second failure needs a
 // person's new approval.
 //
-// A bump (one carrying a release_bump) is commitBump's instead.
+// A bump (one carrying a release_bump), a rebase, a review, a judge and a
+// landing go beside the item's work and are commitBeside's instead.
 //
 // A declaration is refused unless the item is queued and no attempt of it is
 // still in flight: an intent is the record of a run, so one without an outcome
@@ -659,14 +673,19 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 		if s.Intents[j].ID != op.ID {
 			continue
 		}
-		if op.RunID != nil || op.SpecDigest != nil || op.ApprovalAt != nil || op.Context != nil || op.PublicationInputs != nil || op.PR != 0 || op.ReleaseBump != nil {
+		names := op.Base != "" || op.TaskDigest != ""
+		if op.declares() || names && (op.Outcome != nil || s.Intents[j].Outcome != "" || s.Intents[j].TaskDigest != "") {
 			return fmt.Errorf("%w: the intent %q is declared once, and re-declaring it would mint a second launch under it", ErrIntentDeclared, safetext.OneLine(op.ID))
 		}
-		if op.Outcome == nil {
+		if op.Outcome == nil && op.TaskDigest == "" {
 			return fmt.Errorf("%w: the intent %q carries neither a declaration nor an outcome", ErrInvalid, safetext.OneLine(op.ID))
 		}
 		if s.Intents[j].Outcome != "" {
 			return fmt.Errorf("%w: the intent %q already ended %s", ErrIntentDeclared, safetext.OneLine(op.ID), s.Intents[j].Outcome)
+		}
+		if names {
+			s.Intents[j].Base, s.Intents[j].TaskDigest = op.Base, op.TaskDigest
+			return nil
 		}
 		s.Intents[j].Outcome = *op.Outcome
 		return nil
@@ -677,8 +696,29 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	if op.Outcome != nil {
 		return fmt.Errorf("%w: an intent is declared before the run reports anything", ErrInvalid)
 	}
-	if op.ReleaseBump != nil {
-		return commitBump(s, w, op, a)
+	if op.ReleaseBump != nil && (op.Kind == "" || op.Kind == IntentFollowUp) {
+		if op.PR <= 0 || len(op.ReleaseBump) == 0 {
+			return fmt.Errorf("%w: a bump's intent carries both its pull request and its release_bump", ErrInvalid)
+		}
+		return commitBeside(s, w, op, a, "bump", PhaseReview)
+	}
+	switch op.Kind {
+	case IntentRebase, IntentReview, IntentJudge, IntentLand:
+		if op.PR <= 0 || op.ReleaseBump != nil {
+			return fmt.Errorf("%w: a %s's intent names its pull request and bumps nothing", ErrInvalid, op.Kind)
+		}
+		if op.Kind != IntentLand && (op.Base == "" || op.TaskDigest == "") {
+			return fmt.Errorf("%w: a %s's intent names the base and the digest of the task stored for it", ErrInvalid, op.Kind)
+		}
+		from := []Phase{PhaseReview}
+		if op.Kind == IntentJudge {
+			// The judge is what picks the next move of a stopped item.
+			from = append(from, PhaseFailed, PhaseBlocked)
+		}
+		return commitBeside(s, w, op, a, string(op.Kind), from...)
+	}
+	if op.ReleaseBump != nil || op.Kind == IntentRun && op.PR != 0 || op.Kind == IntentFollowUp && op.PR <= 0 {
+		return fmt.Errorf("%w: a follow-up's intent names its pull request, and a run's names none and bumps nothing", ErrInvalid)
 	}
 	if w.Approved == nil {
 		return fmt.Errorf("%w: %q has no standing approval, and a cycle launches nothing else", ErrActorNotAllowed, w.ID)
@@ -738,24 +778,26 @@ func appendIntent(s *State, op IntentOp, approvalAt time.Time, a Actor) {
 		PublicationInputs: slices.Clone(op.PublicationInputs),
 		PR:                op.PR,
 		ReleaseBump:       slices.Clone(op.ReleaseBump),
+		Kind:              op.Kind,
+		Engine:            op.Engine,
+		Base:              op.Base,
+		TaskDigest:        op.TaskDigest,
 	})
 }
 
-// commitBump records a bump, the item's own follow-up on its pull request. It
-// runs under the approval standing or spent, as a ladder run does, spends none
-// of its attempts and leaves the item in review. The item's run_id stays the
-// run that opened the pull request: the merge read finds the number there, and
-// a bump that never starts would otherwise lose it.
-func commitBump(s *State, w *WorkItem, op IntentOp, a Actor) error {
-	if op.PR <= 0 || len(op.ReleaseBump) == 0 {
-		return fmt.Errorf("%w: a bump's intent carries both its pull request and its release_bump", ErrInvalid)
-	}
+// commitBeside records what goes beside the item's work on its pull request: a
+// bump, a rebase, a review, a judge or a landing. It runs under the approval
+// standing or spent, as a ladder run does, spends none of its attempts and
+// leaves the item in its phase. The item's run_id stays the run that opened the
+// pull request: the merge read finds the number there, and a run that never
+// starts would otherwise lose it.
+func commitBeside(s *State, w *WorkItem, op IntentOp, a Actor, what string, from ...Phase) error {
 	at, ok := ladderCoveredAt(*w)
 	if !ok {
 		return fmt.Errorf("%w: %q was never approved, or its approval was cleared", ErrActorNotAllowed, w.ID)
 	}
 	if !at.Equal(*op.ApprovalAt) {
-		return fmt.Errorf("%w: the bump names the approval from %s and the item's is from %s", ErrDigestMismatch, stamp(*op.ApprovalAt).Format(time.RFC3339), at.Format(time.RFC3339))
+		return fmt.Errorf("%w: the %s names the approval from %s and the item's is from %s", ErrDigestMismatch, what, stamp(*op.ApprovalAt).Format(time.RFC3339), at.Format(time.RFC3339))
 	}
 	if covered, ok := ladderCoveredDigest(*s, *w, at); !ok || covered != *op.SpecDigest || SpecDigest(*w) != covered {
 		return fmt.Errorf("%w: the launch spec is not the one the approval covers, so nothing may start under it", ErrDigestMismatch)
@@ -763,8 +805,8 @@ func commitBump(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	if next := attemptsCommitted(*s, w.ID) + 1; IntentAttempt(op.ID) != next {
 		return fmt.Errorf("%w: attempt %d is being declared and the item's next attempt is %d", ErrInvalid, IntentAttempt(op.ID), next)
 	}
-	if w.Phase != PhaseReview {
-		return fmt.Errorf("%w: the item is %s, and a bump starts from %s", ErrInvalid, w.Phase, PhaseReview)
+	if !slices.Contains(from, w.Phase) {
+		return fmt.Errorf("%w: the item is %s, and a %s starts from %s", ErrInvalid, w.Phase, what, from[0])
 	}
 	if open := openIntent(s.Intents, w.ID); open != "" {
 		return fmt.Errorf("%w: the attempt %s has not reported how it went, and one run at a time carries an item", ErrInvalid, safetext.OneLine(open))

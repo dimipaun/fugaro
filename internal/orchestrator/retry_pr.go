@@ -14,7 +14,7 @@ import (
 func attemptToContinue(s State, itemID string, digest Digest) (Intent, bool) {
 	newest, found := Intent{}, false
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) != itemID || it.SpecDigest != digest || it.isBump() || it.Outcome == OutcomeAbandoned && it.PR == 0 {
+		if IntentItem(it.ID) != itemID || it.SpecDigest != digest || !it.ownRun() || it.Outcome == OutcomeAbandoned && it.PR == 0 {
 			continue
 		}
 		if !found || IntentAttempt(it.ID) > IntentAttempt(newest.ID) {

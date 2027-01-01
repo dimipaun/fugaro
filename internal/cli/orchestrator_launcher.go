@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -294,7 +295,7 @@ func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, ru
 	// read, and the refusals a stored task meets — an A/B arm, a report run,
 	// an account the repository may no longer use — are the command's own,
 	// in the command's words.
-	slug, ts, err := retrySpec(ctx, env, runID)
+	slug, ts, digest, err := retrySpecDigest(ctx, env, runID)
 	if err != nil {
 		return "", err
 	}
@@ -312,7 +313,7 @@ func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, ru
 			return "", err
 		}
 	}
-	if err := residentRunIsTheItems(spec, slug, ts, chain); err != nil {
+	if err := residentRunIsTheItems(spec, slug, ts, digest, chain); err != nil {
 		return "", err
 	}
 	// The repository's document is deliberately NOT installed here, and the
@@ -384,8 +385,9 @@ func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, ru
 	// read CI, so it carries no list of its own — only the fix_ci mark is
 	// inherited, as any launcher inherits it (D5407, D5413) — and it is written
 	// back, not merely cleared from the in-memory spec: the runner reads the
-	// stored task.
-	if prior == nil && ts.KnownFailures != nil {
+	// stored task. One the intent names by its digest is the daemon's own writing,
+	// and rewriting it would make it another task.
+	if prior == nil && ts.KnownFailures != nil && spec.TaskDigest == "" {
 		fix := ts.KnownFailures.FixCI
 		ts.KnownFailures = nil
 		if fix {
@@ -474,7 +476,10 @@ func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, ru
 // resolvePR says of the intent's pull request, nil for an item's own launch,
 // and the task's pr, branch, previous_run, ref and base_branch must be exactly
 // those (resolvePR never answers an empty ref).
-func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, chain *prChain) error {
+//
+// AN INTENT THAT NAMES ITS TASK'S DIGEST settles all of it at once
+// (residentRunIsTheIntents): the bytes are the daemon's own.
+func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, digest string, chain *prChain) error {
 	want, err := task.CanonicalRepo(spec.Repo)
 	if err != nil {
 		return userErr("the item of run %s/%s names no repository this release can read (%v), and a resident launch starts what the item and the run's own task agree on", slug, ts.RunID, err)
@@ -486,20 +491,16 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 	if got != want {
 		return userErr("the item of run %s/%s is %s's, and the run's stored task is %s's: a resident launch starts the attempt the node recorded, and the record it acts on is the item and the run id together — nothing was started", slug, ts.RunID, oneLine(spec.Repo), oneLine(ts.Repo))
 	}
+	if spec.Kind != "" || spec.TaskDigest != "" {
+		return residentRunIsTheIntents(spec, slug, ts, digest, chain)
+	}
 	// The recipe is one of the two fields whose sides are not the same shape (the
 	// ticket below is the other): an item NAMES a recipe, and a task carries what
 	// the launch resolved it to — nil for the catalog default, which
 	// taskRecipeEmbedding stores as no recipe at all so that a default run needs
 	// no newer runner (recipes_resolve.go) — so the default is the name both
 	// sides stand for when neither says one.
-	wantRecipe := recipe.DefaultName
-	if spec.Recipe != "" {
-		wantRecipe = spec.Recipe
-	}
-	gotRecipe := recipe.DefaultName
-	if ts.Recipe != nil {
-		gotRecipe = ts.Recipe.Name
-	}
+	wantRecipe, gotRecipe := cmp.Or(spec.Recipe, recipe.DefaultName), storedRecipe(ts)
 	// The external ticket is the other such pair, with a THIRD state, and it is
 	// not a bug in the launch that writes it: the daemon's launch copies the
 	// item's id into the task, and a launch that could not carry it drops it
@@ -619,10 +620,71 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 			return userErr("run %s/%s holds a task carrying %s, and no launch of the item writes that: a resident pass starts the attempt the item was approved as, and the task the runs bucket holds for it is the run's own to write, so a task carrying a field the item cannot declare is one no launch of the item made — nothing was started", slug, ts.RunID, f.what)
 		}
 	}
-	if spec.PR != 0 && (chain == nil || ts.PR != spec.PR || ts.Branch != chain.Branch || ts.PreviousRun != chain.Previous.RunID ||
-		ts.PreviousRunNewest && !chain.PreviousNewest ||
-		ts.Ref != chain.Ref || ts.BaseBranch != specBaseBranch(chain.Ref)) {
-		return userErr("run %s/%s: the stored task does not follow up PR #%d as its runs stand; nothing was started", slug, ts.RunID, spec.PR)
+	if spec.PR != 0 && !followsChain(ts, spec.PR, chain) {
+		return errNotItsChain(slug, ts.RunID, spec.PR)
+	}
+	return nil
+}
+
+func errNotItsChain(slug, runID string, pr int) error {
+	return userErr("run %s/%s: the stored task does not follow up PR #%d as its runs stand; nothing was started", slug, runID, pr)
+}
+
+// storedRecipe is the name of a task's recipe: a task that carries none runs the
+// catalog's default.
+func storedRecipe(ts *task.Spec) string {
+	if ts.Recipe == nil {
+		return recipe.DefaultName
+	}
+	return ts.Recipe.Name
+}
+
+// followsChain reports whether the task follows pr up as its runs stand.
+func followsChain(ts *task.Spec, pr int, chain *prChain) bool {
+	return chain != nil && ts.PR == pr && ts.Branch == chain.Branch && ts.PreviousRun == chain.Previous.RunID &&
+		(!ts.PreviousRunNewest || chain.PreviousNewest) &&
+		ts.Ref == chain.Ref && ts.BaseBranch == specBaseBranch(chain.Ref)
+}
+
+// residentRunIsTheIntents refuses a stored task that is not the one its intent
+// names: its digest first, and then, in the task's own fields, the kind, the
+// pull request, the recipe, the engine and the base the intent states.
+func residentRunIsTheIntents(spec orchestrator.Spec, slug string, ts *task.Spec, digest string, chain *prChain) error {
+	if spec.TaskDigest == "" {
+		return userErr("run %s/%s: its intent names no stored task, so its own daemon starts it; nothing was started", slug, ts.RunID)
+	}
+	if digest != string(spec.TaskDigest) {
+		return userErr("run %s/%s: the stored task is not the one its intent names; nothing was started", slug, ts.RunID)
+	}
+	if ts.TitleLine() == "" {
+		return userErr("run %s/%s: the stored task has no title; nothing was started", slug, ts.RunID)
+	}
+	follows := ts.Branch != "" || ts.PR != 0 || ts.PreviousRun != ""
+	reads := !follows && len(ts.ReviewPRs) == 1 && ts.ReviewPRs[0] == spec.PR
+	kind := false
+	switch spec.Kind {
+	case orchestrator.IntentReview:
+		kind = ts.Mode == recipe.ModeReview && reads
+	case orchestrator.IntentJudge:
+		kind = ts.Mode == recipe.ModeEvaluate && reads
+	case "", orchestrator.IntentRun, orchestrator.IntentFollowUp, orchestrator.IntentRebase:
+		kind = follows == (spec.PR != 0) && (spec.Kind == "" || follows == (spec.Kind != orchestrator.IntentRun)) && len(ts.ReviewPRs) == 0 && ts.Mode != recipe.ModeReview && ts.Mode != recipe.ModeEvaluate
+		if kind && follows && !followsChain(ts, spec.PR, chain) {
+			return errNotItsChain(slug, ts.RunID, spec.PR)
+		}
+	}
+	for _, f := range []struct {
+		same bool
+		what string
+	}{
+		{kind, "kind and pull request"},
+		{storedRecipe(ts) == cmp.Or(spec.Recipe, recipe.DefaultName), "recipe"},
+		{ts.Engine == spec.Engine, "engine"},
+		{spec.Base == taskBase(ts), "base branch"},
+	} {
+		if !f.same {
+			return userErr("run %s/%s: the stored task and its intent disagree about the %s; nothing was started", slug, ts.RunID, f.what)
+		}
 	}
 	return nil
 }
@@ -685,6 +747,9 @@ type orchestratorLauncher struct {
 	ladderRuns func(ctx context.Context, item string) ([]string, error)
 	// engine is set on the copy the ladder's escalate launches with.
 	engine string
+	// deferred is set while a task is prepared, and takes the write of the item a
+	// refusal needs (writeItem): no intent is committed yet.
+	deferred *func(context.Context) error
 	// ciReads and ciLeft are one cycle's (newCycle), shared by its follow-ups.
 	ciReads map[string]ciRead
 	ciLeft  *time.Duration
@@ -819,17 +884,51 @@ func holdForCI(err error) error {
 	return &orchestrator.LaunchHeld{By: over.by, Err: err, CycleGoesOn: true}
 }
 
+var _ orchestrator.TaskPreparer = (*orchestratorLauncher)(nil)
+
+// PrepareTask is orchestrator.TaskPreparer: every step of Launch but the start.
+func (l *orchestratorLauncher) PrepareTask(ctx context.Context, spec orchestrator.Spec, runID string) (orchestrator.StoredTask, error) {
+	if (orchestrator.Intent{Kind: spec.Kind}).Judges() {
+		return orchestrator.StoredTask{}, userErr("item %s: this daemon builds no task for a %s run", oneLine(spec.ItemID), spec.Kind)
+	}
+	if spec.PR != 0 && l.chain == nil {
+		return orchestrator.StoredTask{}, userErr("item %s follows up PR #%d; the item launcher starts no follow-up", oneLine(spec.ItemID), spec.PR)
+	}
+	var write func(context.Context) error
+	l.deferred = &write
+	defer func() { l.deferred = nil }()
+	stored, err := l.attempt(ctx, spec, runID, false)
+	if err != nil && write != nil {
+		return stored, &orchestrator.DeferredRefusal{Err: err, Settle: func(ctx context.Context) error {
+			if werr := write(ctx); werr != nil {
+				return fmt.Errorf("%w: writing the item did not land: %w", werr, err)
+			}
+			return err
+		}}
+	}
+	return stored, err
+}
+
 // Launch starts the run recorded as runID for one attempt, over the path
-// `fugaro run` takes.
+// `fugaro run` takes. A spec that names a stored task starts that very task
+// (startStored).
 //
 // It returns the run id it started, which is the one it was handed: the task
 // it stores is named by that id, and launchRun's answer for a run that already
 // went is that same id, so a re-issued intent after a crash reports the run
 // that exists rather than starting a second one.
-func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spec, runID string) (_ string, err error) {
-	if spec.PR != 0 && l.chain == nil {
+func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spec, runID string) (string, error) {
+	if spec.PR != 0 && l.chain == nil && !(orchestrator.Intent{Kind: spec.Kind}).Judges() {
 		return "", userErr("item %s follows up PR #%d; the item launcher starts no follow-up", oneLine(spec.ItemID), spec.PR)
 	}
+	if _, err := l.attempt(ctx, spec, runID, true); err != nil {
+		return "", err
+	}
+	return runID, nil
+}
+
+// attempt stores the task of one attempt and, where start is set, starts it.
+func (l *orchestratorLauncher) attempt(ctx context.Context, spec orchestrator.Spec, runID string, start bool) (stored orchestrator.StoredTask, err error) {
 	l.started.begin()
 	defer l.started.done()
 	// The launch reads no checkout, and never the one the daemon happens to run
@@ -863,7 +962,7 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	// the same place and for the same reason (finishLaunch).
 	ctx = withServiceReadCache(ctx)
 	if l, err = l.forLaunch(ctx); err != nil {
-		return "", err
+		return stored, err
 	}
 	defer func() {
 		if held := l.refusedOverCutLaunch(ctx, spec.Repo, runID, err); held != nil {
@@ -872,7 +971,13 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	}()
 	ctx, err = l.clearHold(ctx, spec.Repo, spec.PlanTask, runID)
 	if err != nil {
-		return "", repoLaunchRefusal(spec, tagLaunchError(err))
+		return stored, repoLaunchRefusal(spec, tagLaunchError(err))
+	}
+	if start && spec.TaskDigest != "" {
+		if err := l.startStored(ctx, spec, runID); err != nil {
+			return stored, holdForPool(repoLaunchRefusal(spec, tagLaunchError(err)))
+		}
+		return stored, nil
 	}
 	// The brief is built before anything else of the launch, and for an item
 	// that came from a GitHub issue that means the ticket is read back and
@@ -885,20 +990,102 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	// A run that already went is told apart by briefForAttempt.
 	brief, err := l.briefForAttempt(ctx, spec, runID)
 	if errors.Is(err, errRunLaunched) {
-		return runID, nil
+		return stored, nil
 	}
 	if err != nil {
-		return "", repoLaunchRefusal(spec, tagLaunchError(err))
+		return stored, repoLaunchRefusal(spec, tagLaunchError(err))
 	}
 	slug, ts, err := l.prepare(ctx, spec, brief, runID)
 	if err != nil {
-		return "", holdForPool(repoLaunchRefusal(spec, tagLaunchError(err)))
+		return stored, holdForPool(repoLaunchRefusal(spec, tagLaunchError(err)))
 	}
-	res, err := launchRun(ctx, l.env, slug, ts, time.Now())
+	if !start {
+		stored, err = taskStored(ctx, runstore.Open(l.env.bucket.Bucket, slug, runID), ts)
+		return stored, tagLaunchError(err)
+	}
+	if _, err := launchRun(ctx, l.env, slug, ts, time.Now()); err != nil {
+		return stored, holdForPool(repoLaunchRefusal(spec, tagLaunchError(err)))
+	}
+	return stored, nil
+}
+
+// taskStored names the task createTask just stored. The digest is of the bytes
+// this daemon wrote, and the bucket has to hold those: a run of the repository
+// could have written others there, or an earlier launch of it may be starting.
+func taskStored(ctx context.Context, s *runstore.Store, ts *task.Spec) (orchestrator.StoredTask, error) {
+	raw, err := ts.Marshal()
 	if err != nil {
-		return "", holdForPool(repoLaunchRefusal(spec, tagLaunchError(err)))
+		return orchestrator.StoredTask{}, err
 	}
-	return res.RunID, nil
+	digest := task.Digest(raw)
+	_, got, err := s.ReadTaskDigest(ctx)
+	if err != nil && !errors.Is(err, runstore.ErrCorrupt) {
+		return orchestrator.StoredTask{}, remote(err)
+	}
+	if got != digest {
+		return orchestrator.StoredTask{}, &orchestrator.LaunchHeld{By: "its stored task", CycleGoesOn: true,
+			Err: fmt.Errorf("run %s: its stored task is not the one just written: the next cycle looks again", task.ShortRun(ts.RunID))}
+	}
+	return orchestrator.StoredTask{Base: taskBase(ts), Digest: orchestrator.Digest(digest)}, nil
+}
+
+// taskBase is the base branch a task is launched on. Its own field is empty for
+// the default one, which the ref then names.
+func taskBase(ts *task.Spec) string {
+	return cmp.Or(ts.BaseBranch, ts.Ref, config.DefaultBaseBranch)
+}
+
+// startStored starts the stored task the attempt's intent names, as it stands:
+// building one anew could differ from it. A re-issue passes the gates again, over
+// a copy.
+func (l *orchestratorLauncher) startStored(ctx context.Context, spec orchestrator.Spec, runID string) error {
+	beside := (orchestrator.Intent{Kind: spec.Kind}).Judges() || spec.Kind == orchestrator.IntentRebase
+	if !spec.JustStored && !beside {
+		// For an issue edited since the approval, which stops the attempt.
+		if _, err := l.briefForAttempt(ctx, spec, runID); errors.Is(err, errRunLaunched) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
+	slug, err := l.env.repoSlug(ctx, spec.Repo, checkoutOf(ctx, spec.Repo))
+	if err != nil {
+		return err
+	}
+	s := runstore.Open(l.env.bucket.Bucket, slug, runID)
+	ts, digest, err := s.ReadTaskDigest(ctx)
+	if err != nil && !errors.Is(err, runstore.ErrNotFound) && !errors.Is(err, runstore.ErrCorrupt) {
+		return remote(err)
+	}
+	named := err == nil && digest == string(spec.TaskDigest)
+	run := &task.Spec{RunID: runID, PlanTask: spec.PlanTask}
+	if named {
+		run.PlanTask = ts.PlanTask
+	}
+	prior, err := existingLaunch(ctx, l.env, s, run)
+	if err != nil || prior != nil {
+		return err
+	}
+	if !named {
+		return &orchestrator.ItemRefused{Err: userErr("run %s: its stored task is not the one its intent names", task.ShortRun(runID))}
+	}
+	if ts.TitleLine() == "" {
+		return &orchestrator.ItemRefused{Err: userErr("run %s: its stored task has no title", task.ShortRun(runID))}
+	}
+	if !spec.JustStored {
+		gate := *ts
+		o := &runOptions{repo: ts.Repo, recipe: spec.Recipe, tier: string(ts.Tier), runID: runID, title: ts.Title, planTask: ts.PlanTask, engine: ts.Engine}
+		compression, _ := compressionRequested(ctx, l.env, &gate)
+		if _, err := freshLaunchGates(ctx, l.env, o, slug, s, &gate, compression || ts.CompressionOff, l.stderr, false); err != nil {
+			return err
+		}
+		l.shareCI(o)
+		if err := knownFailuresGate(ctx, l.env, o, slug, &gate, l.stderr); err != nil {
+			return holdForCI(err)
+		}
+	}
+	_, err = launchRun(ctx, l.env, slug, ts, time.Now())
+	return err
 }
 
 // holdForPool marks a pool, slip or routing refusal as one that holds the launch
@@ -1044,7 +1231,8 @@ func (l *orchestratorLauncher) briefForAttempt(ctx context.Context, spec orchest
 	if err != nil {
 		return "", err
 	}
-	if ts.Task != brief {
+	// A task the intent names by its digest is held to that, not to this text.
+	if spec.TaskDigest == "" && ts.Task != brief {
 		return "", &orchestrator.ItemRefused{Err: userErr("run %s: its stored task is not the text the item was approved with", runID)}
 	}
 	return brief, nil
@@ -1166,9 +1354,10 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 
 // attemptTask is the task of one attempt, built as `fugaro run` builds it.
 func (l *orchestratorLauncher) attemptTask(ctx context.Context, spec orchestrator.Spec, brief, runID string) (*runOptions, string, *task.Spec, error) {
+	engine := cmp.Or(spec.Engine, l.engine)
 	// The item's rigor_tier is the expectation tier (trivial to large) and not
 	// the rigor mode: a daemon declares no paths and asks for no mode.
-	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: launchTitle(spec.Title), planTask: spec.PlanTask, engine: l.engine}
+	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: launchTitle(spec.Title), planTask: spec.PlanTask, engine: engine}
 	// A follow-up keeps its chain's base branch and workflow.
 	if l.chain != nil {
 		o.ref, o.workflow = l.chain.Ref, l.chain.Workflow
@@ -1182,6 +1371,6 @@ func (l *orchestratorLauncher) attemptTask(ctx context.Context, spec orchestrato
 	if err != nil {
 		return nil, "", nil, &orchestrator.ItemRefused{Err: err}
 	}
-	ts.Engine = l.engine
+	ts.Engine = engine
 	return o, slug, ts, nil
 }
