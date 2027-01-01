@@ -187,6 +187,17 @@ func TestLandReadShowsAnotherHead(t *testing.T) {
 	}
 }
 
+// The host's 12 digits are no head to compare a full commit with.
+func TestLandReadNamesNoHeadItDidNotRead(t *testing.T) {
+	for name, replies := range map[string][]string{"at once": {"502"}, "later": {landBranch("fugaro/x", head), "502"}} {
+		all := landReplies()
+		all["branch fugaro/x"] = replies
+		if got, err := landReadOf(t, all); err == nil || got.PR.HeadSHA != "" || got.PR.Number != 12 {
+			t.Errorf("%s: LandRead = %+v, %v; want an error and no head", name, got, err)
+		}
+	}
+}
+
 func TestLandReadOfAClosedPullRequest(t *testing.T) {
 	replies := map[string][]string{"/pullrequests/12": {strings.Replace(landPull(head, "main", "acme/web", ""), "OPEN", "MERGED", 1)}}
 	if got, err := landReadOf(t, replies); !errors.Is(err, gitprov.ErrPRNotOpen) || got.PR.State != gitprov.PRMerged {

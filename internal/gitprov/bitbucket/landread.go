@@ -94,6 +94,8 @@ func (p *Provider) landHead(ctx context.Context, number int, sha string, out *gi
 	if out.Fork {
 		return d, errors.New("its head is in a fork, which this repository's credential cannot read")
 	}
+	// Until the tip is read no head is known: 12 digits read as another commit.
+	out.PR.HeadSHA = ""
 	tip, err := p.branchHash(ctx, info.SourceBranch)
 	if err != nil {
 		return d, err

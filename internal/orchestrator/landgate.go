@@ -30,6 +30,9 @@ const (
 // never lands.
 type LandFacts struct {
 	Now time.Time
+	// Running is that the orchestrator may act: its kill switch is off and no
+	// question pauses the project. Leave it false where either cannot be read.
+	Running bool
 
 	// State is the node that carries the item, and Cross the phases of what its
 	// dependencies name in other nodes.
@@ -42,7 +45,8 @@ type LandFacts struct {
 	// manual. The local file never counts.
 	Policy projectpolicy.LandingPolicy
 
-	// RunID is the run whose work would land, as its intent names it. The rest
+	// RunID is the run whose work would land, as its intent names it: the item's
+	// newest one that is no review, judge or landing and was not abandoned. The rest
 	// of this group is from its record. TestsPassed is runner.VerifiedAt at
 	// PushedHead, and PushedAt any time at or after the push.
 	RunID       string
@@ -91,6 +95,10 @@ func LandGate(f LandFacts) (LandVerdict, string) {
 		return LandNeedsPerson, "The orchestrator has no record of this item: merge its pull request by hand."
 	case item.Phase != PhaseReview:
 		return LandWait, "The item is not in review, so there is nothing to land yet."
+	case f.State.Holds(item.ID):
+		return LandWait, "The item is paused: release it to let it land."
+	case !f.Running:
+		return LandWait, "The orchestrator is switched off or paused: turn it on to let this land."
 	case pr.Number <= 0:
 		return LandWait, "The pull request could not be read from its host; it will be asked again."
 	// A fork's read also ends in an error, and that one never passes.
@@ -118,7 +126,13 @@ func LandGate(f LandFacts) (LandVerdict, string) {
 		return LandWait, "The host has not said yet whether the pull request conflicts with its base."
 	}
 	open, unbumped := upstreamHolds(f.State, item)
-	waits := slices.Concat(unmetDependencies(f.State, f.Cross, item), open, unbumped)
+	waits := slices.Concat(open, unbumped, unmetDependencies(f.State, f.Cross, item))
+	// A run may start on an upstream still in review; a landing needs it landed.
+	for _, id := range item.Upstreams() {
+		if up, ok := f.State.Item(id); !ok || up.Phase != PhaseDone {
+			waits = append(waits, id)
+		}
+	}
 	if len(waits) > 0 {
 		return LandWait, "It waits for " + clip(waits[0]) + " to be merged and released."
 	}
@@ -178,6 +192,12 @@ func landIsTheRuns(f LandFacts, item WorkItem) (LandVerdict, string) {
 	made, named := task.BranchRunID(pr.SourceBranch)
 	known := slices.Contains(f.Authors, pr.AuthorID) && pr.AuthorID != "" ||
 		slices.Contains(f.Authors, f.Read.AuthorUUID) && f.Read.AuthorUUID != ""
+	// A later run may have left a finding the named one knows nothing of. An
+	// abandoned one never started.
+	stale := slices.ContainsFunc(f.State.Intents, func(later Intent) bool {
+		return IntentItem(later.ID) == item.ID && !later.Judges() && later.Kind != IntentLand &&
+			later.Outcome != OutcomeAbandoned && IntentAttempt(later.ID) > IntentAttempt(it.ID)
+	})
 	moving := slices.ContainsFunc(f.State.Intents, func(it Intent) bool {
 		return IntentItem(it.ID) == item.ID && it.Outcome == "" && !it.Judges() && it.Kind != IntentLand
 	})
@@ -193,12 +213,16 @@ func landIsTheRuns(f LandFacts, item WorkItem) (LandVerdict, string) {
 		return LandNeedsPerson, "It now targets " + clip(pr.Base) + ", not " + clip(it.Base) + ": move it back, or merge it by hand."
 	case moving:
 		return LandWait, "A run is still going on this pull request."
+	case stale:
+		return LandNeedsPerson, "A later run worked on this pull request: read how it ended, then merge it by hand."
 	case f.Outcome == "":
 		return LandWait, "The run's record does not say yet how it ended."
 	case f.Outcome == runstore.OutcomeReleasePending:
 		return LandWait, "It waits for an upstream's release."
 	case f.Outcome != runstore.OutcomeReady || pr.Draft:
 		return LandNeedsPerson, "The pull request is a draft or was not left ready: finish it, or merge it by hand."
+	case pr.HeadSHA == "" && f.ReadErr != nil:
+		return LandWait, "The pull request's commit could not be read from its host; it will be asked again."
 	case f.PushedHead == "" || f.PushedHead != pr.HeadSHA:
 		return LandNeedsPerson, "The pull request is not at the commit its run pushed: review the new commits and merge it by hand."
 	}

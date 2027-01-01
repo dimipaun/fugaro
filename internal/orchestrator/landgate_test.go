@@ -35,7 +35,7 @@ var (
 // on the run's own tests. Its item depends on another node's.
 func landFacts() orchestrator.LandFacts {
 	return orchestrator.LandFacts{
-		Now: gateNow,
+		Now: gateNow, Running: true,
 		State: orchestrator.State{
 			WorkItems: []orchestrator.WorkItem{{ID: "wi-1", Phase: orchestrator.PhaseReview, RunID: gateRun, DependsOn: []string{"other/wi-9"}}},
 			Intents: []orchestrator.Intent{
@@ -85,6 +85,23 @@ const (
 	review = orchestrator.LandNeedsReview
 	person = orchestrator.LandNeedsPerson
 )
+
+func hold(f *orchestrator.LandFacts, id string) {
+	f.State.Facts = map[string]orchestrator.Fact{orchestrator.HoldFactKey(id): {}}
+}
+
+// upstream makes the item build on wi-2 through @item:, with wi-2 in phase.
+func upstream(f *orchestrator.LandFacts, phase orchestrator.Phase) {
+	f.State.WorkItems[0].Context = []string{"acme/lib@item:wi-2"}
+	f.State.WorkItems = append(f.State.WorkItems, orchestrator.WorkItem{ID: "wi-2", Repo: "acme/lib", Phase: phase})
+}
+
+// later adds a finished intent newer than the run whose work would land.
+func later(kind orchestrator.IntentKind, outcome orchestrator.Outcome) func(*orchestrator.LandFacts) {
+	return func(f *orchestrator.LandFacts) {
+		f.State.Intents = append(f.State.Intents, orchestrator.Intent{ID: "wi-1:10", RunID: "r10", Outcome: outcome, Kind: kind, Base: "main", PR: 7})
+	}
+}
 
 type landCase struct {
 	name string
@@ -140,6 +157,28 @@ func TestLandGateInputs(t *testing.T) {
 		{"its own landing intent open", func(f *F) {
 			f.State.Intents = append(f.State.Intents, orchestrator.Intent{ID: "wi-1:3", RunID: "r3", Kind: orchestrator.IntentLand, PR: 7})
 		}, land, ""},
+		{"a paused item", func(f *F) { hold(f, "wi-1") }, wait, "release it"},
+		{"a paused item beside a person's word", func(f *F) {
+			hold(f, "wi-1")
+			f.Policy = projectpolicy.LandingManual
+			f.State.WorkItems[0].Land = &orchestrator.LandWord{By: "dimi", At: gateNow, HeadSHA: gateHead}
+		}, wait, "release it"},
+		{"another item paused", func(f *F) { hold(f, "wi-2") }, land, ""},
+		{"an orchestrator that is switched off or paused", func(f *F) { f.Running = false }, wait, "orchestrator"},
+		{"an @item upstream in review", func(f *F) { upstream(f, orchestrator.PhaseReview) }, wait, "wi-2"},
+		{"an @item upstream cancelled", func(f *F) { upstream(f, orchestrator.PhaseCancelled) }, wait, "wi-2"},
+		{"an @item upstream nobody knows", func(f *F) { upstream(f, "") }, wait, "wi-2"},
+		{"an @item upstream missing", func(f *F) {
+			upstream(f, orchestrator.PhaseDone)
+			f.State.WorkItems = f.State.WorkItems[:1]
+		}, wait, "wi-2"},
+		{"an @item upstream landed", func(f *F) { upstream(f, orchestrator.PhaseDone) }, land, ""},
+		{"a later follow-up that left a finding", later(orchestrator.IntentFollowUp, orchestrator.OutcomeSucceeded), person, "later run"},
+		{"a later rebase", later(orchestrator.IntentRebase, orchestrator.OutcomeFailed), person, "later run"},
+		{"a later follow-up from before kinds", later("", orchestrator.OutcomeFailed), person, "later run"},
+		{"a later follow-up that never started", later(orchestrator.IntentFollowUp, orchestrator.OutcomeAbandoned), land, ""},
+		{"a later judge", later(orchestrator.IntentJudge, orchestrator.OutcomeSucceeded), land, ""},
+		{"an outage before the head was read", func(f *F) { f.Read.PR.HeadSHA, f.ReadErr = "", errors.New("502") }, wait, "asked again"},
 		{"a dependency not done", func(f *F) { f.Cross["other/wi-9"] = orchestrator.PhaseReview }, wait, "waits for"},
 		{"an upstream not merged", func(f *F) {
 			f.State.WorkItems[0].PublicationsFrom = []string{"wi-2:lib"}
@@ -360,7 +399,7 @@ func TestLandGateZeroInputNeverLands(t *testing.T) {
 		}
 		walk("", func(f *orchestrator.LandFacts) reflect.Value { return reflect.ValueOf(f).Elem() })
 	}
-	for _, path := range []string{"Now", "State", "ItemID", "Cross", "Policy", "RunID", "Outcome", "PushedHead", "PushedAt", "TestsPassed",
+	for _, path := range []string{"Now", "Running", "State", "ItemID", "Cross", "Policy", "RunID", "Outcome", "PushedHead", "PushedAt", "TestsPassed",
 		"Read", "Authors", "SecurityRead", "Review", "Review.RunID", "Read.Paths", "Read.PathsComplete", "Read.BaseWithoutChecks"} {
 		if !seen[path] {
 			t.Errorf("%s at its zero value was never refused", path)
