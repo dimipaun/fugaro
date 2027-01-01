@@ -196,6 +196,9 @@ func policyValues(p *projectpolicy.Policy) map[string]string {
 	if m := p.Budget.Mode; m != "" {
 		out["budget.mode"] = policy.Mode(m).Effective()
 	}
+	if p.LandingPolicy != "" {
+		out["landing_policy"] = string(p.LandingPolicy)
+	}
 	if p.LocalRuns != nil && p.LocalRuns.Mode != "" {
 		out["local_runs.mode"] = string(p.LocalRuns.Mode)
 	}

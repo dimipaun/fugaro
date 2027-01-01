@@ -154,6 +154,7 @@ func (c *Config) Shared() *Config {
 	// and the credentials service read.
 	s.Pause = nil
 	s.OrchestratorDeadlines = nil
+	s.LandingPolicy = ""
 	s.ProjectSecrets = nil
 	s.WorkflowSecrets = nil
 	// BitbucketAPIRoots is the owner's policy as well, and it travels the same

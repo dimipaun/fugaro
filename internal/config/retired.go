@@ -180,6 +180,9 @@ func misplacedKeyProblems(data []byte) []Problem {
 	}
 	root := doc.Content[0]
 	plain("", tree, root)
+	if _, ok := tree["landing_policy"]; ok {
+		ps = append(ps, Problem{Path: "landing_policy", Line: keyLine(root, "landing_policy"), Message: "is the project's setting: remove it and run fugaro settings set landing_policy"})
+	}
 	check("", tree, root, "profile", "template")
 	wm, _ := tree["workflows"].(map[string]any)
 	for _, name := range sortedKeys(wm) {
