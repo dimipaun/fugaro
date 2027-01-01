@@ -1293,8 +1293,8 @@ discover:
    payload, the phone's key, the typed eight-character code, and the device node it writes —
    `internal/budget/token/device.go:176` (`MintDevice`) mints the device's custom token, and
    the pairing session's own claim is `PAIRING` (`internal/budget/rules/rules.go:555`, read at
-   `:573`) over the device allowlist `PathDevices` (`:470`) that the `USER` claim already requires
-   (`:529`). **This is why D923's answer can name a signer that is not the coordinator:** the
+   `:625`) over the device allowlist `PathDevices` (`:473`) that the `USER` claim already requires
+   (`:532`). **This is why D923's answer can name a signer that is not the coordinator:** the
    repository already has a flow where a person approves something from a device that is paired to
    the installation, and the principal that mints a custom token is deliberately **not** a resident
    service — `internal/budget/rules/rules.go:497-502` records that whoever can sign for the project chooses the uid and
