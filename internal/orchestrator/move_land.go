@@ -229,8 +229,8 @@ func (c *cycle) redraft(ctx context.Context, w WorkItem, subject string, f LandF
 	return err == nil
 }
 
-// takeBackDraft is for a draft this daemon marked ready in a landing that
-// another daemon ended, which may not know it is ready.
+// takeBackDraft is for a draft marked ready in a landing that has ended, by a
+// daemon that did not see it end or did not live to.
 func (c *cycle) takeBackDraft(ctx context.Context, w WorkItem) error {
 	key, mem := sweepKey(c.state.AgentID, w), c.tick.Land.memory()
 	if last, ok := mem.read[key]; ok && c.now.Before(last.Add(landEvery)) {
@@ -242,8 +242,14 @@ func (c *cycle) takeBackDraft(ctx context.Context, w WorkItem) error {
 		c.landError(w, cmp.Or(err, f.ReadErr, errors.New("its pull request could not be read from its host")))
 		return nil
 	}
-	if c.redraft(ctx, w, w.ID, f) {
-		delete(mem.readied, key)
+	if !c.redraft(ctx, w, w.ID, f) {
+		return nil
+	}
+	delete(mem.readied, key)
+	// The caller's w can be from before the landing ended.
+	if now, ok := c.state.Item(w.ID); ok && landingOf(c.state, now).Step == LandStepCalledOff {
+		_, err = c.writeLanding(ctx, WorkItemOp{ID: w.ID, Landing: &Landing{}})
+		return err
 	}
 	return nil
 }
@@ -251,10 +257,14 @@ func (c *cycle) takeBackDraft(ctx context.Context, w WorkItem) error {
 // callOffLanding ends a landing that asks nobody. Its draft goes back first, so
 // that a crash in between does it again.
 func (c *cycle) callOffLanding(ctx context.Context, w WorkItem, it Intent, f LandFacts, said string) error {
-	if markedReady(landingOf(c.state, w)) && !c.redraft(ctx, w, it.RunID, f) {
+	step, at := &Landing{}, landingOf(c.state, w)
+	if markedReady(at) && !c.redraft(ctx, w, it.RunID, f) {
 		return nil
 	}
-	return c.endLanding(ctx, w, it, OutcomeCancelled, false, &Landing{}, said)
+	if at.Step == LandStepReadying && f.Read.PR.State == gitprov.PROpen {
+		step = &Landing{Step: LandStepCalledOff, At: c.now}
+	}
+	return c.endLanding(ctx, w, it, OutcomeCancelled, false, step, said)
 }
 
 // fileFollowUps files what the judge left to do of a merged pull request in the
@@ -310,6 +320,34 @@ func (c *cycle) fileFollowUps(ctx context.Context, w WorkItem, it Intent, f Land
 	}
 	c.auditLanding(ctx, it.RunID, "land-follow-ups", fmt.Sprintf("%s: pull request %d left %d to do, filed in the backlog", w.ID, pr, len(judged.FollowUps)))
 	return true, nil
+}
+
+// followUpsOfMerged takes out of ops, the bound node's, the items somebody merged
+// by hand whose judge left something to do that is not filed yet: they stay in
+// review, and the next read comes back to them.
+func (c *cycle) followUpsOfMerged(ctx context.Context, ops []Op) ([]Op, error) {
+	var out []Op
+	for _, op := range ops {
+		w, _ := c.state.Item(op.WorkItem.ID)
+		judge, picked := landJudge(c.state, w)
+		if c.tick.Land.Host == nil || *op.WorkItem.Phase != PhaseDone || !picked {
+			out = append(out, op)
+			continue
+		}
+		f, err := c.landFacts(ctx, w)
+		if err != nil {
+			c.landError(w, fmt.Errorf("it is merged, and what it left to do is not filed: %w", err))
+			continue
+		}
+		filed, err := c.fileFollowUps(ctx, w, Intent{RunID: judge.RunID, Base: judge.Base}, f)
+		if err != nil {
+			return nil, err
+		}
+		if filed {
+			out = append(out, op)
+		}
+	}
+	return out, nil
 }
 
 // file writes ops to the bound node in one patch.

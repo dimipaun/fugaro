@@ -478,16 +478,13 @@ func TestTwoOrchestratorsOneLanding(t *testing.T) {
 
 // The policy goes back to manual between two calls of the first daemon, and the
 // second calls the landing off. Nobody may be left with a pull request that reads
-// ready and was not asked about, but for the one case state-v10.md names: the
-// first died right after it marked the draft ready, and the second ended the
-// landing while it read a draft.
+// ready and was not asked about.
 func TestTwoOrchestratorsOneLandingCalledOff(t *testing.T) {
 	t.Parallel()
 	world := landWorlds(t, "judged draft", "github")
 	alone := world().daemon()
 	alone.cycle()
 	calls := len(slices.DeleteFunc(alone.names, func(name string) bool { return !shared(name) }))
-	named := 0
 	for i := range calls + 1 {
 		for j, over := 0, false; !over; j++ {
 			for _, dies := range []bool{false, true} {
@@ -502,8 +499,6 @@ func TestTwoOrchestratorsOneLandingCalledOff(t *testing.T) {
 				over = b.ended
 				// The call the first was about to make still goes out.
 				a.step(1)
-				made := slices.DeleteFunc(slices.Clone(first.names), func(name string) bool { return !shared(name) })
-				last := made[min(i, len(made)-1)]
 				a.dead = dies
 				b.step(toTheEnd)
 				a.step(toTheEnd)
@@ -529,14 +524,8 @@ func TestTwoOrchestratorsOneLandingCalledOff(t *testing.T) {
 				if w.merged == 1 || w.host.facts[landRunA].Read.PR.Draft || len(w.sink.got) > 0 {
 					continue
 				}
-				if !dies || !strings.HasPrefix(last, "SetDraft") {
-					t.Errorf("%s: it is left ready in silence after %s", when, last)
-				}
-				named++
+				t.Errorf("%s: it is left ready in silence", when)
 			}
 		}
-	}
-	if named == 0 {
-		t.Error("the case state-v10.md names no longer happens: take it out there and here")
 	}
 }

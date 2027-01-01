@@ -137,6 +137,14 @@ func (c *cycle) merge(ctx context.Context) error {
 			continue
 		}
 		c.bind(i)
+		ops, err := c.followUpsOfMerged(ctx, ops)
+		if err != nil {
+			return err
+		}
+		if len(ops) == 0 {
+			c.settle()
+			continue
+		}
 		// The merge is a write like the fold's: a node whose size fence refuses
 		// it is compacted and the patch applied once more (applyOrCompact), and
 		// a node that still will not take it is named (Overflow) and left for

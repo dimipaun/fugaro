@@ -436,7 +436,9 @@ func TestMoveLandDraftIsNeverLeftReadyInSilence(t *testing.T) {
 		}
 		h.drafted("within the retry", false, true)
 		h.turn(11 * time.Minute)
-		h.wants("taken back", "wi-1", orchestrator.PhaseReview, "", 0)
+		h.wants("taken back", "wi-1", orchestrator.PhaseReview, orchestrator.LandStepCalledOff, 0)
+		h.turn(11 * time.Minute)
+		h.wants("looked at once more", "wi-1", orchestrator.PhaseReview, "", 0)
 		h.drafted("then", false, true, true)
 		if !h.host.facts[landRunA].Read.PR.Draft {
 			t.Error("it is still ready for review")
@@ -611,7 +613,32 @@ func TestMoveLandFilesFollowUpsOnceItMergedAtTheHead(t *testing.T) {
 	})
 	h.turn(11 * time.Minute)
 	h.wants("merged at another commit", "wi-1", orchestrator.PhaseDone, "", 1)
-	if n := len(shardState(t, backlog).WorkItems); n != 0 {
-		t.Errorf("%d filed for a commit nobody judged", n)
+	if n := len(shardState(t, backlog).WorkItems); n != 2 {
+		t.Errorf("%d filed", n)
+	}
+}
+
+// A person merges before a landing begins: the merge read ends the item, once
+// what the judge left to do is filed.
+func TestMoveLandFilesFollowUpsOfAMergeByHand(t *testing.T) {
+	h, backlog := oneJudged(t)
+	h.pick(landPick())
+	h.host.policy, h.tick.Land.Policy = projectpolicy.LandingManual, projectpolicy.LandingManual
+	h.host.set(landRunA, func(f *orchestrator.LandFacts) { f.Read.PR.State = gitprov.PRMerged })
+	h.reader.reports = []orchestrator.RunReport{mergeReport(landRunA, 7)}
+	h.tick.Merge = orchestrator.MergeWaitSeams{Log: &mergeLines{}, Reader: &mergeReader{
+		open: map[string]map[int]bool{mergeRepo: {}}, states: map[string]orchestrator.MergeState{mergeKey(mergeRepo, 7): orchestrator.MergeMerged}}}
+	h.host.judged = func(orchestrator.ReviewAsk) (orchestrator.LandJudged, error) {
+		return orchestrator.LandJudged{}, orchestrator.ErrJudgeUnread
+	}
+	h.turn(0)
+	h.wants("with the answer unread", "wi-1", orchestrator.PhaseReview, "", 0)
+	withFollowUps(h)
+	for range 2 {
+		h.turn(2 * time.Minute)
+		h.wants("merged by hand", "wi-1", orchestrator.PhaseDone, "", 0)
+		if n := len(shardState(t, backlog).WorkItems); n != 2 {
+			t.Fatalf("%d filed", n)
+		}
 	}
 }
