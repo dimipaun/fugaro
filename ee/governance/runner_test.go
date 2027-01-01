@@ -102,7 +102,7 @@ func layerSpec(text string) *task.Spec {
 // finishedAtTheBound is implement's work done, whose result the stage returns
 // as the bound that ends it fires: the race the runner must read as work done
 // rather than as a stop. Which bound it is is the test's own configuration.
-// The work itself runs outside the bound, or a slow machine has its git killed.
+// The work itself ignores the bound: a slow machine would else lose it half done.
 func finishedAtTheBound(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
 	res, err := runnertest.Implement("feature")(t, context.WithoutCancel(ctx), req)
 	<-ctx.Done()
@@ -371,7 +371,7 @@ func TestStageTimeoutStandsWhenTheRunBoundIsReached(t *testing.T) {
 func TestStageTimeoutKeepsAnAgentFailureOfItsOwn(t *testing.T) {
 	cfg := stageTimeoutCfg(t,
 		"timeouts: { total: 1m, stage: 10s, verify: 5s, finalize_reserve: 5s }",
-		"governance:\n  stage_timeout: { implement: 9s }\n")
+		"governance:\n  stage_timeout: { implement: 1s }\n")
 	h := runnertest.New(t, cfg, nil)
 	rec, err := h.Run(t, failedOnItsOwn)
 	if err != nil {
