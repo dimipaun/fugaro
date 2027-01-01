@@ -3108,6 +3108,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	}
 	if !r.o.planOnly {
 		r.publishSharedConfig(ctx, &next)
+		*lc = next // the publish can have merged another publisher's keys into it
 	}
 	return nil
 }

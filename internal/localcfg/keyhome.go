@@ -122,6 +122,9 @@ func (c *Config) withProjectKeys(pub *Config, skip func(key string, v reflect.Va
 // TakeProjectKeys sets c's named project keys to what from holds, and leaves
 // every other key, and a local sub-field of a taken one, as c has it.
 func (c *Config) TakeProjectKeys(from *Config, keys []string) {
+	if slices.Contains(keys, "base_branch") {
+		c.SetBaseBranch(from.BaseBranch) // entries filled with the old one follow it
+	}
 	*c = *c.withProjectKeys(from, func(key string, _ reflect.Value) bool { return !slices.Contains(keys, key) })
 }
 

@@ -250,6 +250,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		}
 		res.LostBase = gen
 	}
+	stated := ours // what lc holds, before the published access lists go in
 	if baseGen > 0 && !lost {
 		theirs = guardMovedKeys(ctx, b, baseGen, base, ours, theirs, warn)
 		// apply settles this before its first step; a write since is settled here.
@@ -306,7 +307,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	}
 	if same {
 		res.Generation = gen
-		return res, gen, false, recordProjectConfig(lc, ours, merged, gen, o.Out)
+		return res, gen, false, recordProjectConfig(lc, stated, merged, gen, o.Out)
 	}
 	if o.AtGeneration != 0 && exists && gen != o.AtGeneration {
 		res.Moved = true
@@ -332,7 +333,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		return res, gen, false, remote(fmt.Errorf("nothing was published: writing %s: %w", infra.ProjectConfigObject, err))
 	}
 	res.Written, res.Generation = true, newGen
-	if err := recordProjectConfig(lc, ours, merged, newGen, o.Out); err != nil {
+	if err := recordProjectConfig(lc, stated, merged, newGen, o.Out); err != nil {
 		return res, gen, false, fmt.Errorf("the project config was published, and this step failed after it: %w", err)
 	}
 	return res, gen, false, nil
