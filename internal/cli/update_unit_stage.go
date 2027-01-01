@@ -117,7 +117,7 @@ func (s *updateUnitStage) Apply(ctx context.Context, _ initflow.Env) (initflow.O
 	// The load runs before the opt-in is written, always: the config must not
 	// name a daemon the manager never loaded. A changed file is loaded here as
 	// before; a file already this release's is loaded too when the manager does
-	// not have the unit — a previous run wrote the file and the load failed, or
+	// not run the unit — a previous run wrote the file and the load failed, or
 	// a unit booted out by hand — so the re-run the last failure's line sends the
 	// person to resumes the load rather than opting the project in behind it. A
 	// healthy unit is left alone: booting it out and back in for the opt-in alone
@@ -128,7 +128,7 @@ func (s *updateUnitStage) Apply(ctx context.Context, _ initflow.Env) (initflow.O
 		if err != nil {
 			return initflow.Outcome{}, err
 		}
-		load = !status.Loaded
+		load = status.NeedsLoad()
 	}
 	fmt.Fprintf(s.e.r.w, "%s\n", st.Detail)
 	if load {

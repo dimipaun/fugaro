@@ -2603,3 +2603,16 @@ func TestDoctorBrokeringStopsReadingJobsInAnOutage(t *testing.T) {
 		})
 	}
 }
+
+func TestRotateFixNamesNoRefusedCommand(t *testing.T) {
+	for name, want := range map[string]bool{
+		config.BitbucketSecret:    false,
+		"claude-oauth-token":      false,
+		"claude-oauth-token-work": false,
+		"deepseek-api-key":        true,
+	} {
+		if got := strings.Contains(rotateFix(name), "secrets set"); got != want {
+			t.Errorf("%s: names secrets set = %v, want %v", name, got, want)
+		}
+	}
+}

@@ -23,12 +23,12 @@ func join(t *testing.T, g func(string) string, name, gcp string) {
 
 func TestJoinedRoundTrips(t *testing.T) {
 	g := sharedEnv(t)
-	if j, err := Joined(g); err != nil || len(j) != 0 {
+	if j, _, err := ReadJoined(g); err != nil || len(j) != 0 {
 		t.Fatalf("nothing joined: %v, %v", j, err)
 	}
 	join(t, g, "acme", "acme-fugaro")
 	join(t, g, "acme", "acme-fugaro")
-	if j, err := Joined(g); err != nil || !maps.Equal(j, map[string]string{"acme": "acme-fugaro"}) {
+	if j, _, err := ReadJoined(g); err != nil || !maps.Equal(j, map[string]string{"acme": "acme-fugaro"}) {
 		t.Fatalf("%v, %v", j, err)
 	}
 	p := joinedFile(t, g, "acme")
@@ -59,7 +59,7 @@ func TestSaveJoinedRefusesAnotherGCPProject(t *testing.T) {
 		if err := SaveJoined(g, "acme", "other-fugaro"); err == nil || !strings.Contains(err.Error(), mustPath(t, g, "acme")) {
 			t.Fatalf("err = %v", err)
 		}
-		if j, err := Joined(g); err != nil || len(j) != 0 {
+		if j, _, err := ReadJoined(g); err != nil || len(j) != 0 {
 			t.Fatalf("a refused join was saved: %v, %v", j, err)
 		}
 	})
@@ -78,13 +78,14 @@ func TestJoinedReadsOnlyWhatItCanTrust(t *testing.T) {
 	g := sharedEnv(t)
 	join(t, g, "acme", "acme-fugaro")
 	writeFile(t, joinedFile(t, g, ".DS_Store"), "x")
-	if j, err := Joined(g); err != nil || len(j) != 1 {
+	if j, _, err := ReadJoined(g); err != nil || len(j) != 1 {
 		t.Fatalf("%v, %v", j, err)
 	}
 	p := joinedFile(t, g, "zeta")
 	writeFile(t, p, "")
-	if _, err := Joined(g); err == nil || !strings.Contains(err.Error(), p) {
-		t.Fatalf("err = %v, want %s in it", err, p)
+	j, bad, err := ReadJoined(g)
+	if err != nil || len(j) != 1 || bad["zeta"] == nil || !strings.Contains(bad["zeta"].Error(), p) {
+		t.Fatalf("%v, %v, %v, want %s in zeta's error", j, bad, err, p)
 	}
 }
 
@@ -124,7 +125,7 @@ func TestForgetProjectDropsTheJoin(t *testing.T) {
 	if err := ForgetProject(env, "acme"); err != nil {
 		t.Fatal(err)
 	}
-	if j, err := Joined(env); err != nil || !maps.Equal(j, map[string]string{"zeta": "zeta-fugaro"}) {
+	if j, _, err := ReadJoined(env); err != nil || !maps.Equal(j, map[string]string{"zeta": "zeta-fugaro"}) {
 		t.Fatalf("%v, %v", j, err)
 	}
 }

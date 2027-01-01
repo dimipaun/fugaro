@@ -2095,9 +2095,13 @@ func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, retired []stri
 		// The state of every installation that has not run update --firebase-project:
 		// there is no node to read, and the runs take their ceiling from the
 		// job environment, exactly as they did before this model (P3).
+		fix := "fugaro update --firebase-project " + firebaseProjectIDWord(lc.GCPProject) + " --name " + lc.Name + " adds the backend the policy is published to."
+		if _, foreign := foreignFirebaseState(ctx, lc); foreign != "" {
+			fix = foreign
+		}
 		checks := []doctorCheck{{ID: "policy-published", Severity: "info",
 			Problem: fmt.Sprintf("project %s has no Firebase budget backend, so it cannot publish a project policy: runs take their ceiling from the job environment", lc.Name),
-			Fix:     "fugaro update --firebase-project " + firebaseProjectIDWord(lc.GCPProject) + " --name " + lc.Name + " adds the backend the policy is published to." + adoptOwnFirebaseProject(lc)}}
+			Fix:     fix}}
 		return append(checks, doctorRoutingChecks(lc, nil,
 			fmt.Sprintf("project %s has no Firebase budget backend, so there is no policy node to read a switch from", lc.Name), layer)...)
 	}
@@ -2908,8 +2912,12 @@ func doctorPolicyVsJobs(lc *localcfg.Config) *doctorCheck {
 // rules are the states reported here — to a refusal and no repair. The two
 // values to drop are the config's own (budget.firebase_project and the
 // budget.rtdb_url beside it, which is that project's database), and with them
-// gone the same command adopts the installation's own project.
+// gone the same command adopts the installation's own project. Without a
+// database URL nothing is refused, so there is nothing to say.
 func adoptOwnFirebaseProject(lc *localcfg.Config) string {
+	if lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return ""
+	}
 	return fmt.Sprintf(" If the config records another project in budget.firebase_project, that command is refused while it does: drop it and budget.rtdb_url beside it first, and `fugaro update --firebase-project %s` then adopts this installation's own project (which is the case the sentence above is about).", firebaseProjectIDWord(lc.GCPProject))
 }
 

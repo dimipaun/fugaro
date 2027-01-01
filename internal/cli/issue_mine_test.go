@@ -924,3 +924,26 @@ func mineSchema(t *testing.T) *jsonschema.Schema {
 	}
 	return sch
 }
+
+// A joined default has no local config, and the one project set up here is not
+// taken in its place: sync and submit write to the store this answers with.
+func TestMineProjectIsNotAnotherThanAJoinedDefault(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	t.Chdir(t.TempDir())
+	writeProject(t, "aurora", "proj-1234")
+	if lc, err := mineProject(t.Context()); err != nil || lc.Name != "aurora" {
+		t.Fatalf("the only project: %v, %v", lc, err)
+	}
+	if err := localcfg.SaveJoined(os.Getenv, "borealis", "proj-5678"); err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteDefaultProject(os.Getenv, "borealis"); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range agentMarkers {
+		t.Setenv(k, "")
+	}
+	if lc, err := mineProject(t.Context()); err == nil || !strings.Contains(err.Error(), "borealis is joined here") {
+		t.Errorf("a joined default: %v, %v, want it refused by name", lc, err)
+	}
+}

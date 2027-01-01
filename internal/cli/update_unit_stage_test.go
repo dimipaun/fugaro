@@ -868,6 +868,7 @@ func TestUpdateLoadsAnOptedInProjectsUnit(t *testing.T) {
 		reloads int
 	}{
 		"not loaded":             {want: initflow.Changed, reloads: 1},
+		"stopped":                {status: service.Status{Loaded: true, Stopped: true}, want: initflow.Changed, reloads: 1},
 		"loaded":                 {status: service.Status{Loaded: true}, want: initflow.Done},
 		"unread":                 {err: errors.New("no answer"), want: initflow.Done},
 		"nobody at the terminal": {nobody: true, want: initflow.Done},

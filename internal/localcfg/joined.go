@@ -26,18 +26,6 @@ func joinedPath(getenv func(string) string) (string, error) {
 	return filepath.Join(d, CheckoutsDir, joinedDir), nil
 }
 
-// Joined is the GCP project ID of each project this machine joined, by name.
-func Joined(getenv func(string) string) (map[string]string, error) {
-	joined, bad, err := ReadJoined(getenv)
-	if err != nil {
-		return nil, err
-	}
-	if len(bad) > 0 {
-		return nil, bad[slices.Sorted(maps.Keys(bad))[0]]
-	}
-	return joined, nil
-}
-
 // BadJoinError is one project's join that cannot be read.
 type BadJoinError struct{ err error }
 
@@ -54,8 +42,8 @@ func joinedAs(getenv func(string) string, name string) (string, error) {
 	return joined[name], bad[name]
 }
 
-// ReadJoined is Joined for a listing: a join that cannot be read is in bad by
-// name and hides no other.
+// ReadJoined is the GCP project ID of each project this machine joined, by name.
+// A join that cannot be read is in bad by name and hides no other.
 func ReadJoined(getenv func(string) string) (joined map[string]string, bad map[string]error, err error) {
 	dir, err := joinedPath(getenv)
 	if err != nil {
@@ -105,7 +93,7 @@ func SaveJoined(getenv func(string) string, name, gcp string) error {
 	if err == nil && c.GCPProject != gcp {
 		return fmt.Errorf("project %s is set up here as %s, not %s: if that is stale, remove %s", name, c.GCPProject, gcp, path)
 	}
-	joined, err := Joined(getenv)
+	was, err := joinedAs(getenv, name)
 	if err != nil {
 		return err
 	}
@@ -114,7 +102,7 @@ func SaveJoined(getenv func(string) string, name, gcp string) error {
 		return err
 	}
 	p := filepath.Join(dir, name)
-	switch was := joined[name]; was {
+	switch was {
 	case gcp:
 		return nil
 	case "":

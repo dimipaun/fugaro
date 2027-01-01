@@ -123,3 +123,13 @@ func TestParseSystemdStatusWithoutAnExit(t *testing.T) {
 		t.Error("a failed unit is read as running")
 	}
 }
+
+// systemd answers for every unit, one it never read too, so an answer alone does
+// not say that the unit runs or will.
+func TestParseSystemdStatusNeedsLoad(t *testing.T) {
+	for state, want := range map[string]bool{"active": false, "activating": false, "deactivating": false, "": false, "inactive": true, "failed": true} {
+		if st := parseSystemdStatus("ActiveState=" + state + "\nSubState=x\n"); st.NeedsLoad() != want {
+			t.Errorf("%q: needs a load: %v, want %v", state, !want, want)
+		}
+	}
+}

@@ -273,7 +273,7 @@ type bitbucketStateWriters struct {
 // bitbucketWriters opens them, or refuses before the bundle is touched.
 func bitbucketWriters(ctx context.Context, sel localcfg.Selection, lc *localcfg.Config) (*bitbucketStateWriters, error) {
 	if sel.Path == "" {
-		return nil, userErr("nothing was written: a typed Bitbucket token's record belongs to this machine's project config, and project %s was selected from the shared config, which carries none and is nobody's here to write. Run fugaro setup on this machine first", safetext.Field(sel.Name))
+		return nil, noLocalConfigErr(sel.Name)
 	}
 	_, db, err := budgetDBFor(ctx, lc)
 	if err != nil {

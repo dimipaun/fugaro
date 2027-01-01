@@ -547,7 +547,7 @@ func TestPullWithAGoneBaseAdoptsTheirs(t *testing.T) {
 // With no recorded base a clashing key goes to the side the flag names, and a key
 // only the bucket holds is still taken.
 func TestPullWithNoBaseHonoursTheNamedSide(t *testing.T) {
-	const kept, keptRegion = "kept this machine's max_parallel, not the published one", "kept the published scheduler_region"
+	const kept, keptRegion = "  max_parallel: changed 40 -> 25\n", "kept the published scheduler_region"
 	for name, tc := range map[string]struct {
 		args   []string
 		mine   bool
@@ -582,6 +582,39 @@ func TestPullWithNoBaseHonoursTheNamedSide(t *testing.T) {
 				t.Errorf("the pull does not say what it kept:\n%s", out)
 			}
 		})
+	}
+}
+
+// What a pull keeps of this machine's is what the next publish sends, so it is
+// shown with its values: a person the bucket dropped, and a key only this file holds.
+func TestPullShowsWhatTheNextPublishSends(t *testing.T) {
+	a, b := newCfgMachines(t)
+	both := "max_parallel: 20\nterraform:\n  budget_admins: [user:kept@example.com, user:gone@example.com]\n"
+	a.edit("max_parallel: 20\n", both)
+	a.mustPublish()
+	if out, err := b.run("config", "pull"); err != nil || strings.Contains(out, "kept from this machine") {
+		t.Fatalf("a pull that keeps nothing: %v\n%s", err, out)
+	}
+	a.edit(", 'user:gone@example.com'", "")
+	a.mustPublish()
+	b.edit("user:gone@example.com", "user:gone@example.com', 'user:new@example.com")
+	b.edit("max_parallel: 20\n", "max_parallel: 20\nsecret_rotation_days: 60\n")
+	out, err := b.run("config", "pull", "--ours")
+	if err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"kept from this machine; the next publish sends:\n",
+		"  terraform.budget_admins: adds user:gone@example.com\n",
+		"  terraform.budget_admins: adds user:new@example.com\n",
+		"  secret_rotation_days: added 60\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the pull does not say %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "kept@example.com") {
+		t.Errorf("the pull lists a person both sides hold:\n%s", out)
 	}
 }
 

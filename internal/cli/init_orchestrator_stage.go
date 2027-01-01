@@ -318,7 +318,7 @@ func unitStepRead(ctx context.Context, e *initEngine, door unitDoor) (service.Un
 		// An earlier run wrote the file and its load failed (Apply makes it).
 		if door == unitDoorUpdate && initflow.PersonAtTheTerminal(e.r.conditions()) && unitNotLoaded(ctx, u) {
 			return u, unitStepLoadable(ctx, initflow.Status{State: initflow.Todo, Detail: "loads the login unit at " + safetext.Field(u.Path) +
-				": the file is this release's, and " + u.Platform + " does not have it"}), nil
+				": the file is this release's, and " + u.Platform + " is not running it"}), nil
 		}
 		return u, initflow.Status{State: initflow.Done, Detail: "No changes: the login unit at " + safetext.Field(u.Path) +
 			" is this release's template"}, nil
@@ -489,7 +489,7 @@ func unitStepLoadable(ctx context.Context, st initflow.Status) initflow.Status {
 	return st
 }
 
-// unitNotLoaded is whether the login service says it does not have u; one that
+// unitNotLoaded is whether the login service says it does not run u; one that
 // cannot be asked has not said so.
 func unitNotLoaded(ctx context.Context, u service.Unit) bool {
 	m, err := orchestratorService()
@@ -497,7 +497,7 @@ func unitNotLoaded(ctx context.Context, u service.Unit) bool {
 		return false
 	}
 	st, err := m.Status(ctx, u)
-	return err == nil && !st.Loaded
+	return err == nil && st.NeedsLoad()
 }
 
 // unitAbsentDetail is the one line for a login with no service manager, "" for

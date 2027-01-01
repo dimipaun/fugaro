@@ -3486,9 +3486,16 @@ func (r *initRun) splitOneFile(path string, joined []byte) error {
 }
 
 // noteSecondProject says, once a new project config is written beside
-// another, what that means for commands run outside a checkout.
+// another project, set up or joined here, what that means for commands run
+// outside a checkout.
 func (r *initRun) noteSecondProject() {
-	if names, err := localcfg.Projects(os.Getenv); err == nil && len(names) > 1 {
+	names, err := localcfg.KnownProjects(os.Getenv)
+	if err != nil || len(names) < 2 {
+		return
+	}
+	if def, err := localcfg.ReadDefaultProject(os.Getenv); err == nil && slices.Contains(names, def) {
+		fmt.Fprintf(r.w, "note: commands outside a checkout use your default project %s; pass --project <name> for another\n", safetext.Field(def))
+	} else {
 		fmt.Fprintln(r.w, "note: two project configs now exist; commands outside a checkout need FUGARO_PROJECT=<name> or --project <name> (a checkout's fugaro.yaml project: selects by itself)")
 	}
 }
