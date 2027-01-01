@@ -1098,8 +1098,8 @@ type CustomToken struct {
 
 // Minter mints the one-hour custom token a session's app exchanges for an ID
 // token. It is separate from the refresh store because what it holds is the
-// signer grant — the separate device-only signer account of O8 — and a store
-// that could mint would be a store that needs the grant.
+// way to the signer — the credentials service's session route — and a store
+// needs none.
 //
 // What it signs is a Firebase custom token and never an assertion: a token
 // signed by this account is a session for one device's uid, and the assertion

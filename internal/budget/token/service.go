@@ -11,17 +11,37 @@ import (
 const (
 	serviceRenewBefore = 5 * time.Minute
 	serviceRetryEvery  = 10 * time.Second
-	serviceMintTimeout = 10 * time.Second
+	// The signer may have to start first: it keeps no instance warm.
+	serviceMintTimeout = 30 * time.Second
 )
 
-// ServiceSession is a service's own sign-in to the database: a custom token it
-// signs for its one uid, exchanged for an ID token. It renews on use, because
-// Cloud Run gives an idle instance no time to do it in.
+// MintService signs the custom token of a service's own sign-in to the database:
+// its one uid, whose one claim names project.
+func MintService(ctx context.Context, signer Signer, uid, claim, project string, now time.Time) (string, error) {
+	payload, err := json.Marshal(map[string]any{
+		"iss": signer.Email(), "sub": signer.Email(), "aud": Audience,
+		"iat": now.Unix(), "exp": now.Add(Lifetime).Unix(),
+		"uid": uid, "claims": map[string]any{claim: project},
+	})
+	if err != nil {
+		return "", err
+	}
+	custom, err := signer.SignJWT(ctx, payload)
+	if err != nil {
+		return "", err
+	}
+	if got, err := parseJWT(custom); err != nil || claimString(got, "uid") != uid {
+		return "", errors.New("budget token: the signer returned a token for another uid")
+	}
+	return custom, nil
+}
+
+// ServiceSession is a service's own sign-in to the database: a custom token
+// another service signs for it, exchanged for an ID token. It renews on use,
+// because Cloud Run gives an idle instance no time to do it in.
 type ServiceSession struct {
-	cfg        Config
-	signer     Signer
-	uid, claim string
-	project    string
+	cfg  Config
+	mint func(context.Context) (string, error)
 
 	mu      sync.Mutex
 	session *Session
@@ -29,12 +49,12 @@ type ServiceSession struct {
 	secrets []string
 }
 
-// NewServiceSession is the session of uid, whose one claim names project.
-func NewServiceSession(cfg Config, signer Signer, uid, claim, project string) *ServiceSession {
+// NewServiceSession is the session of the custom tokens mint answers.
+func NewServiceSession(cfg Config, mint func(context.Context) (string, error)) *ServiceSession {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &ServiceSession{cfg: cfg, signer: signer, uid: uid, claim: claim, project: project}
+	return &ServiceSession{cfg: cfg, mint: mint}
 }
 
 // Renew signs in again now.
@@ -45,22 +65,10 @@ func (s *ServiceSession) Renew(ctx context.Context) error {
 }
 
 func (s *ServiceSession) renew(ctx context.Context) error {
-	now := s.cfg.Now()
-	s.tried = now
-	payload, err := json.Marshal(map[string]any{
-		"iss": s.signer.Email(), "sub": s.signer.Email(), "aud": Audience,
-		"iat": now.Unix(), "exp": now.Add(Lifetime).Unix(),
-		"uid": s.uid, "claims": map[string]any{s.claim: s.project},
-	})
+	s.tried = s.cfg.Now()
+	custom, err := s.mint(ctx)
 	if err != nil {
 		return err
-	}
-	custom, err := s.signer.SignJWT(ctx, payload)
-	if err != nil {
-		return err
-	}
-	if got, err := parseJWT(custom); err != nil || claimString(got, "uid") != s.uid {
-		return errors.New("budget token: the signer returned a token for another uid")
 	}
 	cfg, secrets := s.cfg, []string(nil)
 	cfg.Register = func(secret string) { secrets = append(secrets, secret) }

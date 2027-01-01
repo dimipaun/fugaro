@@ -182,6 +182,20 @@ resource "google_cloud_run_v2_service_iam_member" "credentials_invoker" {
   depends_on = [google_cloud_run_v2_service.credentials, google_service_account.person_operator]
 }
 
+# The public service has its tokens signed here (credsvc's session route): it
+# holds no signing right of its own. With its account, so before its revision.
+resource "google_cloud_run_v2_service_iam_member" "credentials_invoker_mobile" {
+  count = local.mobile_on["account"] ? 1 : 0
+
+  project  = var.project
+  location = var.region
+  name     = var.credentials_service.service
+  role     = "roles/run.invoker"
+  member   = google_service_account.mobile[0].member
+
+  depends_on = [google_cloud_run_v2_service.credentials]
+}
+
 # ... and the roster's own SERVICE ACCOUNTS (D3123, LM12), which are neither
 # people nor any account this module creates: a pipeline's identity, named on
 # the installation's roster as a `serviceAccount:` member. Until this grant such

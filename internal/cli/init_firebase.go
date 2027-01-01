@@ -215,7 +215,7 @@ func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd 
 		// is named with the switch read as off — the only reading this root has
 		// left — so the guard and the managed gate judge every other delete of
 		// this plan exactly as they always have.
-		identity := infra.IdentityAllowDelete(plan, false)
+		identity := append(infra.IdentityAllowDelete(plan, false), infra.AllowDeletesAt(plan, r.signerDrops)...)
 		// The managed gate first, and the guard and the confirmation only when it
 		// does not admit this plan (D1016, update_managed.go).
 		gated, err := r.gateStep(ctx, t, imports, r.coverOfFirebase(), nil, identity, nil)
@@ -584,10 +584,10 @@ type firebaseRootInputs struct {
 	issuer   string
 	dbExists bool
 	dbKnown  bool
-	// mobile is the mobile service's own step asking for its signer and grant.
-	// Every other apply only keeps what the state holds of the two, so a grant
-	// that cannot be made never stops an update.
-	mobile bool
+	// mobileProven is the mobile service's own step taking away the signer and the
+	// grant an earlier release made. Every other apply keeps what the state holds of
+	// the two, and none makes them.
+	mobileProven bool
 }
 
 // applyFirebaseRoot builds the Firebase project's tfvars and applies the
@@ -668,10 +668,15 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 		if !in.dbKnown {
 			fspec.FirestoreDatabaseExists = runIndexIndexesManaged(managed)
 		}
-		if in.mobile || managed[mobileGrantAddress] {
-			fspec.MobileAccount = in.outs.MobileServiceAccount
+		r.signerDrops = nil
+		if in.mobileProven {
+			r.signerDrops = []string{mobileGrantAddress, mobileSignerAddress}
+		} else {
+			if managed[mobileGrantAddress] {
+				fspec.MobileAccount = in.outs.MobileServiceAccount
+			}
+			fspec.MobileSignerHeld = fspec.MobileAccount == "" && managed[mobileSignerAddress]
 		}
-		fspec.MobileSignerHeld = fspec.MobileAccount == "" && managed[mobileSignerAddress]
 		vars, err := infra.FirebaseVars(fspec)
 		if err != nil {
 			return err

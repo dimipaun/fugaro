@@ -3397,11 +3397,10 @@ func TestOrchestratorAccountIsItsOwnPrincipalKind(t *testing.T) {
 
 // TestMobileAccountIsItsOwnPrincipalKind is the public mobile service's account
 // (mobile plan task P5; D2782 as amended by F31, O8) held to the same shape the
-// resident orchestrator's is: a kind of its own, two pinned cells, and every
+// resident orchestrator's is: a kind of its own, three pinned cells, and every
 // other role refused.
 //
-// The two cells are P5's acceptance as a property of the table, and the second
-// of them is the reason the test exists at all: iam.serviceAccounts.signJwt is
+// The minter cell, an earlier release's, is the reason the test exists at all: iam.serviceAccounts.signJwt is
 // the widest grant of this tree, so the cell is opened to this kind by its ROLE
 // alone — the row cannot see which account a grant is on — and mobileMinterGrant
 // is what closes it again to the devices' signer. Every case below the two
@@ -3419,8 +3418,9 @@ func TestMobileAccountIsItsOwnPrincipalKind(t *testing.T) {
 	}
 
 	want := []string{
-		"google_service_account_iam_member|" + customKey + "fugaroTokenMinter",
-		"google_service_account_iam_member|" + DeployerTokenCreatorRole, // on the two person accounts alone
+		"google_cloud_run_v2_service_iam_member|roles/run.invoker",             // on the credentials service alone
+		"google_service_account_iam_member|" + customKey + "fugaroTokenMinter", // what an earlier release left
+		"google_service_account_iam_member|" + DeployerTokenCreatorRole,        // on the two person accounts alone
 	}
 	var got []string
 	for typ, row := range grantRules {
@@ -3433,7 +3433,7 @@ func TestMobileAccountIsItsOwnPrincipalKind(t *testing.T) {
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("the cells carrying toMobile are %v, want exactly %v: the account's whole reach is the signJwt on the devices' signer and the token creator on the two person accounts, and a cell beside them is a grant nobody priced (P5)", got, want)
+		t.Errorf("the cells carrying toMobile are %v, want exactly %v: the account's whole reach is the credentials service's invoker, the token creator on the two person accounts and an earlier release's signJwt on the devices' signer, and a cell beside them is a grant nobody priced (P5)", got, want)
 	}
 
 	for _, tc := range []struct {

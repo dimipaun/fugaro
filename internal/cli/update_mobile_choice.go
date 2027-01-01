@@ -218,8 +218,8 @@ func setMobileServing(ctx context.Context, db *rtdb.Client, on bool) error {
 	return setDeploymentMember(ctx, db, "serving", on)
 }
 
-// mobileSignerUnproven marks a deployment whose signer's grant the last update could
-// not make or check. The rest of the node stays: computers already signed in read it.
+// mobileSignerUnproven is an earlier release's mark of a deployment whose signer's
+// grant it could not make or check, which a completed update removes. The rest of the node stays: computers already signed in read it.
 const mobileSignerUnproven = "signer_unproven"
 
 func setDeploymentMember(ctx context.Context, db *rtdb.Client, key string, on bool) error {

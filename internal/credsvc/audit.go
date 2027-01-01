@@ -485,7 +485,7 @@ const (
 	PurposeMobilePair = "mobile_pair"
 	// PurposeMobileRefresh is a phone's session refresh: the device-key-bound
 	// refresh token rotated, membership and role re-checked, and a one-hour
-	// custom token minted through the device-only signer account (D2783, O8).
+	// custom token signed by the credentials service (D2783).
 	PurposeMobileRefresh = "mobile_refresh"
 	// PurposeMobileRestore is a new device restoring a session without a QR:
 	// the single-use challenge consumed, the assertion bound to it verified and

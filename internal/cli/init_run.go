@@ -199,6 +199,9 @@ type initRun struct {
 	// the root may make of it (infra.SettleMobileService).
 	mobileStep  bool
 	mobileDrops []string
+	// signerDrops are the deletes the Firebase root's apply may make of what an
+	// earlier release let that service sign with.
+	signerDrops []string
 	// servicesRetry makes the apply under way start a new revision of each of these
 	// services (releaseService.key) at the image its state already holds.
 	servicesRetry []string

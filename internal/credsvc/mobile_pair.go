@@ -62,7 +62,7 @@ import (
 //     request named as its predecessor.
 //  7. the SESSION: the policy asked again now that the device is written, so a
 //     person removed meanwhile keeps no phone (R9), a refresh family (P4's store) and a first custom token
-//     (P4's minter, the device-only signer account of O8), and the answer that
+//     (the minter, signed by the credentials service), and the answer that
 //     carries them with the consumer public key and the project's own two
 //     bootstrap values. Last, the mark an admin's disconnect left on the person is
 //     cleared, so they may restore again (pairing-rules.md, R16).
@@ -450,8 +450,7 @@ type MobileProjectConfig struct {
 // NewMobilePairDeps builds the four that are this service's own over the
 // database; the three a deployment supplies are the verifier, the refresh store
 // and the minter, because each holds a grant or a key this service's own code
-// does not have (the identity project's keys, the device-only signer account of
-// O8).
+// does not have (the identity project's keys, the credentials service's signer).
 type MobilePairDeps struct {
 	// Verifier is C1's assertion verifier (P1): the identity project's signed
 	// claim set, checked against the audience this route derives.
@@ -466,7 +465,7 @@ type MobilePairDeps struct {
 	// Refresh is C1's RefreshStore (P4): the family this pairing starts.
 	Refresh mobilesession.RefreshStore
 	// Minter is C1's Minter (P4): the one-hour custom token, signed by the
-	// device-only signer account (O8).
+	// credentials service.
 	Minter mobilesession.Minter
 	// DeviceTokens verifies the prior device's Firebase ID token, and a nil one is
 	// a deployment that cannot retire a device: a request carrying one is refused
