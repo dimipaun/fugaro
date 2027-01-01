@@ -104,6 +104,11 @@ func TestOnboardingReadiness(t *testing.T) {
 		{name: "no bucket access yet", grants: []accesslib.Grant{onboardOperator(t)},
 			setup: func(_ *testing.T, r *initRig) { r.gcs.SetBucketPolicy(initRunsBucket, nil) },
 			note:  "new@example.com has no access yet: run fugaro update before you send this\n"},
+		{name: "only their domain has bucket access", grants: []accesslib.Grant{onboardOperator(t)},
+			setup: func(_ *testing.T, r *initRig) {
+				r.gcs.SetBucketPolicy(initRunsBucket, []gcpfake.Binding{{Role: "roles/storage.objectViewer", Members: []string{"domain:example.com"}}})
+			},
+			note: "new@example.com has no access yet: run fugaro update before you send this\n"},
 		{name: "bucket policy unreadable", grants: []accesslib.Grant{onboardOperator(t)},
 			setup: func(_ *testing.T, r *initRig) { r.gcs.RefuseBucketPolicy(initRunsBucket) },
 			note:  "could not check whether new@example.com has access yet: run fugaro update first if you just granted the role\n"},
@@ -159,17 +164,24 @@ func TestOnboardingReadsDomainsAndGroupsWithNoBudget(t *testing.T) {
 	const person = "new@corp.example"
 	for name, tc := range map[string]struct {
 		operators []string
+		holders   []string
 		refused   bool
 		note      string
 	}{
 		"their domain":           {operators: []string{"domain:corp.example"}},
 		"another domain":         {operators: []string{"domain:example"}, refused: true},
 		"a group":                {operators: []string{"group:team@corp.example"}, note: "is on neither list: the steps work only for a member of group:team@corp.example\n"},
+		"two groups":             {operators: []string{"group:team@corp.example", "group:ops@corp.example"}, note: "only for a member of group:ops@corp.example, group:team@corp.example\n"},
+		"a group with no access": {operators: []string{"group:team@corp.example"}, holders: []string{"user:boss@example.com"}, note: "new@corp.example has no access yet: run fugaro update before you send this\n"},
 		"a group and the domain": {operators: []string{"group:team@corp.example", "domain:corp.example"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := userRigFor(t, tc.operators, nil)
-			r.gcs.SetBucketPolicy(initRunsBucket, []gcpfake.Binding{{Role: "roles/storage.objectViewer", Members: tc.operators}})
+			holders := tc.holders
+			if holders == nil {
+				holders = tc.operators
+			}
+			r.gcs.SetBucketPolicy(initRunsBucket, []gcpfake.Binding{{Role: "roles/storage.objectViewer", Members: holders}})
 			out, errOut, err := onboard(t, person)
 			if tc.refused {
 				if out != "" || !strings.Contains(ErrorText(err), "has no role in aurora") {
@@ -177,7 +189,7 @@ func TestOnboardingReadsDomainsAndGroupsWithNoBudget(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || !strings.Contains(out, "Sign in to Google as "+person) || !strings.Contains(errOut, tc.note) || strings.Contains(errOut, "access") {
+			if err != nil || !strings.Contains(out, "Sign in to Google as "+person) || !strings.Contains(errOut, tc.note) || strings.Contains(errOut, "access") != (tc.holders != nil) {
 				t.Errorf("error %v, stdout\n%s\nstderr %q", err, out, errOut)
 			}
 		})
@@ -294,7 +306,7 @@ func TestOnboardingWithASignInLink(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := SignInText(onboardNew, "aurora", url, pairT0.Add(mobilesession.InviteLinkLifetime), token); out != want {
+			if want := SignInText(onboardNew, "aurora", url, pairT0.Add(mobilesession.InviteLinkLifetime), token, false); out != want {
 				t.Errorf("the message is\n%s\nwant\n%s", out, want)
 			}
 			if strings.Contains(out, "gcloud") || strings.Contains(out, "project join") || strings.Contains(out, "accounts add") != token {
@@ -312,6 +324,19 @@ func TestOnboardingWithASignInLink(t *testing.T) {
 				t.Errorf("again: %v\n%s", err, errOut)
 			}
 		})
+	}
+}
+
+func TestSignInTextNamesThePhoneWherePhonesAreOn(t *testing.T) {
+	for phone, want := range map[bool]string{false: "The link works on one computer, until ", true: "The link works on one computer and one phone, until "} {
+		if got := SignInText(onboardNew, "aurora", "https://example.com/i", pairT0, true, phone); !strings.Contains(got, want) {
+			t.Errorf("phone %v: no %q in\n%s", phone, want, got)
+		}
+	}
+	f, _ := signInOnboardRig(t, pairGrant(t, onboardNew, accesslib.RoleOperator, "project"))
+	f.db.Set(mobilesession.EnabledPath, true)
+	if out, _, err := onboard(t, onboardNew); err != nil || !strings.Contains(out, "one computer and one phone") {
+		t.Errorf("phones on: %v\n%s", err, out)
 	}
 }
 

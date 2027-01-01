@@ -121,8 +121,8 @@ leaves you the prompt.
 
 Run it at your own terminal. This command stores the token itself, so in a
 project whose marks say it is managed the token is written for YOU and nobody
-else: before the token prompt it says that a job on any admitted repository can
-read it. Nothing is asked — the terminal is what makes a run yours, and no flag
+else: before the token prompt it says that runs on any admitted repository are
+served it. Nothing is asked — the terminal is what makes a run yours, and no flag
 stands in for one — so a pipe and a run with no terminal are refused before a
 byte is written. A coding agent's session is refused on a managed project.`,
 		Args: cobra.ExactArgs(1),

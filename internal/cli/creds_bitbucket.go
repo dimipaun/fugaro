@@ -273,7 +273,7 @@ type bitbucketStateWriters struct {
 // bitbucketWriters opens them, or refuses before the bundle is touched.
 func bitbucketWriters(ctx context.Context, sel localcfg.Selection, lc *localcfg.Config) (*bitbucketStateWriters, error) {
 	if sel.Path == "" {
-		return nil, noLocalConfigErr(sel.Name)
+		return nil, noLocalConfigErr(sel.Name, lc)
 	}
 	_, db, err := budgetDBFor(ctx, lc)
 	if err != nil {

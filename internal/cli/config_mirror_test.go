@@ -267,12 +267,16 @@ func TestApplyRunsTheOwedMirror(t *testing.T) {
 	svc := newMirrorService(t, nil)
 	rig, _ := applyWorld(t)
 	rig.appendConfig(t, "credentials_service: { url: "+svc.srv.URL+" }\n")
-	b := gcpfake.NewGCS(t).Bucket(t, "fugaro-runs-"+initProject)
+	gcs := gcpfake.NewGCS(t)
+	b := gcs.Bucket(t, "fugaro-runs-"+initProject)
 	if _, err := b.Create(context.Background(), config.ReposKey, []byte(testProjectLayer), "application/yaml"); err != nil {
 		t.Fatal(err)
 	}
 	old, oldPub := sharedBucketOpener, configMirrorPublished
-	sharedBucketOpener = func(context.Context, string) (*blobx.Bucket, error) { return b, nil }
+	// Each open is its own handle, as the real one is: apply closes what it opens.
+	sharedBucketOpener = func(context.Context, string) (*blobx.Bucket, error) {
+		return gcs.Bucket(t, "fugaro-runs-"+initProject), nil
+	}
 	configMirrorPublished = func(context.Context, *localcfg.Config) (*projectpolicy.Policy, error) {
 		return &projectpolicy.Policy{ConfigMirror: &projectpolicy.ConfigMirror{Repo: "acme/config"}}, nil
 	}

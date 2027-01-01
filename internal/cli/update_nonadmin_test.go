@@ -135,12 +135,12 @@ func TestUpdateNonAdminOnSession(t *testing.T) {
 	db.DenyRead(accesslib.PathNode)
 	old := updateOnSession
 	updateOnSession = func(*cobra.Command, *localcfg.Config) *callerRoleAnswer {
-		return &callerRoleAnswer{Member: nonAdmin, Role: "operator"}
+		return &callerRoleAnswer{Member: nonAdmin, Role: "operator", Why: "your gcloud login has ended"}
 	}
 	t.Cleanup(func() { updateOnSession = old })
 	before, seeded := db.Value("/"), len(r.gcs.Requests())
 	out, errOut, err := executeStdin(t, "", "update")
-	if err != nil || !saysMachineOnly(out) {
+	if err != nil || !saysMachineOnly(out) || !strings.Contains(out, "your gcloud login has ended") {
 		t.Fatalf("update: %v\n%s%s", err, out, errOut)
 	}
 	nothingWritten(t, r, db, before, seeded)

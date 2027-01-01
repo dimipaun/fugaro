@@ -63,7 +63,7 @@ func TestSecretsSetRefusesAClaudeToken(t *testing.T) {
 	selfCommand = func() string { return "fugaro" }
 	t.Cleanup(func() { selfCommand = old })
 	for name, want := range map[string]string{
-		config.ClaudeOAuthToken:                   "accounts add NAME --shared",
+		config.ClaudeOAuthToken:                   "fugaro creds set claude-oauth-token",
 		config.ClaudeOAuthTokenPrefix + "team-a":  "accounts add team-a --shared",
 		config.ClaudeOAuthTokenPrefix + "unknown": "accounts add unknown --shared",
 	} {

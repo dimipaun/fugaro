@@ -60,7 +60,8 @@ you are with your gcloud login if you have one.
 
 It also installs the Claude Code plugin, which ` + "`fugaro update`" + ` keeps up to date.
 
-The session is kept in the operating system's keychain and never in a file. It
+The session is kept in the operating system's keychain and never in a file. On
+Windows Fugaro has no keychain store yet: use a gcloud login there. The session
 ends after 30 days without use, or with ` + "`fugaro logout`" + `.
 
 An agent session is refused: a person runs it at their own terminal.`,
@@ -111,6 +112,11 @@ func runLogin(cmd *cobra.Command, o cloudOptions, link string) error {
 		return userErr("fugaro login needs a terminal and a browser: run it at your own computer")
 	}
 	target, err := loginTargetOf(ctx, o, link)
+	if errors.Is(err, personsession.ErrSignInAgain) {
+		// The ended session could not check the published address. Without it the
+		// check is made, or noted, as for one who never signed in.
+		return userErr("your last sign-in has ended: run fugaro logout, then fugaro login")
+	}
 	if err != nil {
 		return err
 	}
@@ -170,7 +176,7 @@ func loginTargetOf(ctx context.Context, o cloudOptions, link string) (loginTarge
 	}
 	sel, lc, err := selectProject(ctx, o)
 	if err != nil {
-		if names, lerr := localcfg.Projects(os.Getenv); lerr == nil && len(names) == 0 {
+		if names, lerr := localcfg.Projects(os.Getenv); lerr == nil && len(names) == 0 && !errors.Is(err, personsession.ErrSignInAgain) {
 			return loginTarget{}, userErr("this computer has no project yet: run fugaro login with the link an admin sent you")
 		}
 		return loginTarget{}, err
@@ -292,7 +298,7 @@ func loginAssertion(q url.Values) (string, error) {
 	case "refused":
 		return "", userErr("the sign-in page refused that account: run fugaro login again with your Google account")
 	case "other_sign_in":
-		return "", userErr("this address has another Fugaro sign-in: have another address invited, or delete it and its project list at join.fugaro.dev/delete-account/")
+		return "", userErr("another Fugaro sign-in has this address: use another, or delete it and its project list (join.fugaro.dev/delete-account/) and be re-invited")
 	case "unavailable":
 		return "", remote(errors.New("signing in is not available right now: try again in a few minutes"))
 	default:
@@ -366,7 +372,7 @@ func loginConfig(ctx context.Context, t loginTarget, a computersession.LoginResp
 				if !sameHost(own, t.endpoint) {
 					return userErr("%s here has another sign-in address than this link: ask an admin for a new link", n)
 				}
-				return nil
+				return markLinkedAgain(t, gcp, isJoined)
 			}
 			exists = true
 		}
@@ -418,6 +424,22 @@ func loginConfig(ctx context.Context, t loginTarget, a computersession.LoginResp
 	}
 	if err := localcfg.WriteConfigFile(path, data); err != nil {
 		return userErr("writing the project's config: %w", err)
+	}
+	return nil
+}
+
+// markLinkedAgain puts back the mark of a config that a sign-in wrote and a link
+// names again, where the mark was deleted by hand. A person's own config gets none.
+func markLinkedAgain(t loginTarget, gcp string, isJoined bool) error {
+	if t.lc != nil || isJoined {
+		return nil
+	}
+	wrote, err := localcfg.LoginWritten(os.Getenv, gcp)
+	if err == nil && wrote {
+		err = localcfg.NoteLinkWritten(os.Getenv, gcp)
+	}
+	if err != nil {
+		return userErr("recording that a link names GCP project %s: %w", gcp, err)
 	}
 	return nil
 }

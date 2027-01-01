@@ -75,6 +75,40 @@ func ForgetLoginWritten(getenv func(string) string, gcp string) error {
 	return errors.Join(forgetProject(getenv, linkProjectsDir, gcp), forgetProject(getenv, loginProjectsDir, gcp))
 }
 
+// ForgetGoneLogins drops both records of every GCP project no config here names. A
+// config that does not load may be any project's, so it keeps them all.
+func ForgetGoneLogins(getenv func(string) string) error {
+	names, err := Projects(getenv)
+	if err != nil {
+		return err
+	}
+	kept := map[string]bool{}
+	for _, name := range names {
+		c, _, err := LoadProject(getenv, name)
+		if err != nil {
+			return nil
+		}
+		kept[c.GCPProject] = true
+	}
+	var errs []error
+	for _, dir := range []string{linkProjectsDir, loginProjectsDir} {
+		d, err := stateDir(getenv, dir)
+		if err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(d)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+		for _, e := range entries {
+			if gcp := e.Name(); config.GCPProjectRE.MatchString(gcp) && !kept[gcp] {
+				errs = append(errs, forgetProject(getenv, dir, gcp))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func projectRecorded(getenv func(string) string, dir, gcp string) (bool, error) {
 	if !config.GCPProjectRE.MatchString(gcp) {
 		return false, nil
@@ -91,8 +125,8 @@ func projectRecorded(getenv func(string) string, dir, gcp string) (bool, error) 
 }
 
 // CheckLinkedCheckout refuses to act on c, a config a sign-in link wrote, for a
-// checkout that names it by its project name alone: anyone can take a name. flag is
-// --gcp-project as typed.
+// checkout that names it by its project name alone, or names another GCP project:
+// anyone can take a name. flag is --gcp-project as typed.
 func CheckLinkedCheckout(getenv func(string) string, co *Checkout, c *Config, flag string) error {
 	if co == nil || c == nil || co.GCPProject == c.GCPProject || flag == c.GCPProject {
 		return nil
@@ -100,6 +134,8 @@ func CheckLinkedCheckout(getenv func(string) string, co *Checkout, c *Config, fl
 	switch linked, err := LinkWritten(getenv, c.GCPProject); {
 	case err != nil:
 		return fmt.Errorf("checking how %s's config got here: %w", c.Name, err)
+	case linked && co.GCPProject != "":
+		return &SelectError{Msg: fmt.Sprintf("fugaro.yaml says gcp_project %s, but a sign-in link says %s is %s: fix the wrong one", co.GCPProject, c.Name, c.GCPProject)}
 	case linked:
 		return &SelectError{Msg: fmt.Sprintf("a sign-in link says %s is GCP project %s: if that is right, add `gcp_project: %s` to fugaro.yaml", c.Name, c.GCPProject, c.GCPProject)}
 	}

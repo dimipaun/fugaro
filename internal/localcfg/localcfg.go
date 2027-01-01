@@ -1454,7 +1454,8 @@ func (c *Config) RunsOnDefaultClaudeAccount() bool {
 
 // NeedsDefaultClaudeToken reports whether a missing claude-oauth-token is still
 // a step for the person. Its fix is adding a named account, so an installation
-// that declares one is done with it.
+// that declares one is done with it: whether that account's own token is stored
+// is the copy stage's warning and doctor's check, by its name.
 func (c *Config) NeedsDefaultClaudeToken() bool {
 	if !c.RunsOnDefaultClaudeAccount() {
 		return false

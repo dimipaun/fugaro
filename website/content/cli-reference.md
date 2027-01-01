@@ -262,8 +262,8 @@ leaves you the prompt.
 
 Run it at your own terminal. This command stores the token itself, so in a
 project whose marks say it is managed the token is written for YOU and nobody
-else: before the token prompt it says that a job on any admitted repository can
-read it. Nothing is asked — the terminal is what makes a run yours, and no flag
+else: before the token prompt it says that runs on any admitted repository are
+served it. Nothing is asked — the terminal is what makes a run yours, and no flag
 stands in for one — so a pipe and a run with no terminal are refused before a
 byte is written. A coding agent's session is refused on a managed project.
 
@@ -1141,6 +1141,11 @@ first and does nothing when there is nothing to do, so running this command
 again costs nothing. A step that fails leaves its change saved and the step
 owed: this command says so and exits non-zero, and running it again finishes
 the job.
+
+A published list of who has access, such as terraform.budget_admins, is taken
+before the first step where only it changed. Where yours changed too, nothing
+runs until you pick a side: a bare --ours or --theirs takes the published list,
+and --ours=KEY keeps yours.
 
 With --status it prints what is owed and changes nothing.
 
@@ -6515,8 +6520,8 @@ search rates default from them. On an entry the file already carries, any one
 of the six leaves can be changed on its own.
 
 Only the model_prices block is written: a model a provider route does not
-serve yet is claimed by `fugaro models add`. `fugaro update` publishes the
-policy node, which is what a run reads prices from.
+serve yet is claimed by `fugaro models add`. The price is published too, so
+the next run reads it.
 
 Usage: `fugaro models price set <id>`
 

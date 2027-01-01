@@ -985,7 +985,7 @@ func (r *initRun) planRepo(ctx context.Context, c *infra.Clients, t *tf.TF, wd *
 			if !first {
 				what += ", deploying the images just built"
 			}
-			if err := r.confirmPlanned(what, "nothing was applied", plan, r.notCovered(plan, im.Keys())); err != nil {
+			if err := r.confirmPlanned(what, r.nothingApplied(), plan, r.notCovered(plan, im.Keys())); err != nil {
 				return plan, err
 			}
 		}

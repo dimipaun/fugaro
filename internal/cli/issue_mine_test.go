@@ -947,3 +947,17 @@ func TestMineProjectIsNotAnotherThanAJoinedDefault(t *testing.T) {
 		t.Errorf("a joined default: %v, %v, want it refused by name", lc, err)
 	}
 }
+
+// The issue commands have no --project, so no refusal of theirs names it.
+func TestMineProjectNamesNoFlagItLacks(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	t.Chdir(t.TempDir())
+	writeProject(t, "aurora", "proj-1234")
+	writeProject(t, "borealis", "proj-5678")
+	agentSession(t)
+	_, err := mineProject(t.Context())
+	var sel *localcfg.SelectError
+	if !errors.As(err, &sel) || !strings.Contains(err.Error(), "export FUGARO_PROJECT=<name>") || strings.Contains(err.Error(), "--project") {
+		t.Errorf("err = %v", err)
+	}
+}

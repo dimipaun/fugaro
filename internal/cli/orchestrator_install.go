@@ -189,6 +189,15 @@ func writeUnit(u service.Unit) error {
 	return nil
 }
 
+// unitUnmaskFix is the fix for a unit its person masked, "" for any other. Masking
+// links the file to the null device, where a write would be lost.
+func unitUnmaskFix(u service.Unit) string {
+	if to, err := os.Readlink(u.Path); err != nil || to != os.DevNull {
+		return ""
+	}
+	return "run `systemctl --user unmask " + u.Name + "`, then `" + selfCommand() + " update`"
+}
+
 // installUnit is the one installer `fugaro orchestrator install` and the two
 // converge steps share: it writes the unit's file and reloads the login service
 // so the manager reads it. It confirms nothing and prints nothing — the

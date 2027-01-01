@@ -16,6 +16,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gcloudexec"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 )
@@ -43,6 +44,13 @@ func pairRunSelfCode(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev
 			fmt.Errorf("the address of %s's mobile service is unknown: ask an admin to run `fugaro update`", lc.Name))
 	}
 	mint, err := pairIdentity(ctx, endpoint)
+	// The route takes a Google sign-in alone, never a `fugaro login` session.
+	if err != nil && ExitCode(err) != ExitRemoteError && !haveADCFile() && !errors.Is(err, gcloudexec.ErrReauth) && checkTokenTrust(ctx, endpoint) == nil {
+		err = userErr("pairing by yourself needs gcloud: run `gcloud auth application-default login`, or ask an admin for an invitation")
+	}
+	if err == nil && anotherPersons(lc, mint.Token) {
+		err = userErr("gcloud is signed in as someone else than `fugaro login`: sign in to gcloud as yourself, or ask an admin for an invitation")
+	}
 	if err != nil {
 		return pairRefuse(ev, o, pairRefusalCode(err, pairRefusedSelfSignIn), err)
 	}
@@ -80,6 +88,18 @@ func pairRunSelfCode(ctx context.Context, cmd *cobra.Command, o *pairOptions, ev
 	}
 	fmt.Fprintf(out, "scan this in the mobile app, signed in as %s, before %s\n", answer.Email, expiresAt)
 	return nil
+}
+
+// anotherPersons is whether token names someone else than the person signed in to
+// lc's project here: the code would pair the phone as them.
+func anotherPersons(lc *localcfg.Config, token string) bool {
+	s := sessionOf(lc)
+	if s == nil {
+		return false
+	}
+	email, _ := s.Person()
+	named := personTokenEmail(token)
+	return named != "" && !strings.EqualFold(named, email)
 }
 
 // pairAskSelfCode makes the one call. The token travels in the person header
@@ -128,7 +148,7 @@ func pairSelfCodeRefusal(project string, status int, body []byte) (string, error
 	case said.Code == mobilesession.CodeMobileDisabled:
 		return pairRefusedSelfOff, fmt.Errorf("phone access is off for %s: ask an admin to run `fugaro settings set mobile.enabled true`", project)
 	case said.Error == credsvc.ErrorUnverifiedJobIdentity:
-		return pairRefusedSelfSignIn, errors.New("your Google sign-in was not accepted: run `gcloud auth application-default login`, then try again")
+		return pairRefusedSelfSignIn, errors.New("your Google sign-in was not accepted: run `gcloud auth application-default login`, or ask an admin for an invitation")
 	}
 	return pairRefusedUnreachable, remote(fmt.Errorf("%s's mobile service answered %d: try again, or ask an admin if it goes on", project, status))
 }

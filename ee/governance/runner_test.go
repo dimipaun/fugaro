@@ -102,8 +102,9 @@ func layerSpec(text string) *task.Spec {
 // finishedAtTheBound is implement's work done, whose result the stage returns
 // as the bound that ends it fires: the race the runner must read as work done
 // rather than as a stop. Which bound it is is the test's own configuration.
+// The work itself ignores the bound: a slow machine would else lose it half done.
 func finishedAtTheBound(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
-	res, err := runnertest.Implement("feature")(t, ctx, req)
+	res, err := runnertest.Implement("feature")(t, context.WithoutCancel(ctx), req)
 	<-ctx.Done()
 	return res, err
 }

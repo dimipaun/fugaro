@@ -948,7 +948,7 @@ func (r *initRun) guard(ctx context.Context, c *infra.Clients, plan *tf.Plan, ow
 		// the execution has finished. The job is named rather than the address,
 		// because the job is what the reader has to wait for.
 		r.rootDeferred = true
-		r.rootDeferredLine = "nothing was applied: " + tf.InFlightReason(facts.InFlight[0])
+		r.rootDeferredLine = r.nothingApplied() + ": " + tf.InFlightReason(facts.InFlight[0])
 		return errRootDeferred
 	}
 	if err := infra.RefuseProjectJobDeletes(plan); err != nil {
@@ -986,7 +986,7 @@ func (r *initRun) fenced(plan *tf.Plan) bool {
 		return false
 	}
 	r.rootDeferred, r.fenceHeld = true, true
-	r.rootDeferredLine = fmt.Sprintf("nothing was applied: the plan removes %d %s; run `fugaro update`", n, plural(n, "resource", "resources"))
+	r.rootDeferredLine = fmt.Sprintf("%s: the plan removes %d %s; run `fugaro update`", r.nothingApplied(), n, plural(n, "resource", "resources"))
 	if r.rootApplied {
 		r.rootDeferredLine = fmt.Sprintf("applied, except %d %s; run `fugaro update`", n, plural(n, "removal", "removals"))
 	}
@@ -1029,7 +1029,7 @@ func (r *initRun) removalFacts(ctx context.Context, c *infra.Clients, plan *tf.P
 	for _, j := range planJobRemovals(plan) {
 		busy, answered, warning := infra.JobInFlight(ctx, c, r.gcpProject, r.region, j.name)
 		if !answered {
-			return tf.RemovalFacts{}, remote(fmt.Errorf("whether an execution is running on job %s could not be read: %s; nothing was applied", safetext.Field(j.name), warning))
+			return tf.RemovalFacts{}, remote(fmt.Errorf("whether an execution is running on job %s could not be read: %s; %s", safetext.Field(j.name), warning, r.nothingApplied()))
 		}
 		if busy {
 			facts.InFlight = append(facts.InFlight, tf.InFlightJob{Name: j.name, Account: j.account})
@@ -2015,7 +2015,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 			} else if r.gateLeavesTheIAMCall() {
 				r.warn(r.gateNamesAnIAMCall("gs://" + spec.StateBucket))
 			} else {
-				if err := r.confirmOrdinary(what, "nothing was applied", ""); err != nil {
+				if err := r.confirmOrdinary(what, r.nothingApplied(), ""); err != nil {
 					return outs, false, err
 				}
 				if err := infra.RemoveProjectViewers(ctx, c, spec.StateBucket, p); err != nil {
@@ -2302,7 +2302,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 				return plan, nil
 			}
 			// 6. Confirm, 7. apply the plan shown.
-			if err := r.confirmPlanned(counts.Brief()+r.installLabel, "nothing was applied", plan, r.notCovered(plan, im.Keys())); err != nil {
+			if err := r.confirmPlanned(counts.Brief()+r.installLabel, r.nothingApplied(), plan, r.notCovered(plan, im.Keys())); err != nil {
 				return plan, err
 			}
 		}

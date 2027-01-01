@@ -518,6 +518,9 @@ type initRun struct {
 	// unsetOrchestratorBlock).
 	rootPlanEmpty bool
 	rootApplied   bool
+	// reachedApply is whether any root of this run reached an apply, one that
+	// failed too: what nothingApplied may still say.
+	reachedApply bool
 	// beforeFirstApply runs once, after the confirmation and before the
 	// installation root's first apply: a creating first run records its
 	// members there, so a failed apply resumes (writeFirstApplyPending).
@@ -2066,6 +2069,15 @@ func (r *initRun) confirmNow(question string) (bool, error) {
 // step is the user's and the sentence names the flag that reaches it.
 func (r *initRun) notConfirmed(undone string) error {
 	return userErr("%s; %s", r.unconfirmedWhy(), undone)
+}
+
+// nothingApplied is what a step that is not applied leaves, true also where this run
+// applied something before it: a root can be planned more than once in one run.
+func (r *initRun) nothingApplied() string {
+	if r.reachedApply {
+		return "nothing more was applied"
+	}
+	return "nothing was applied"
 }
 
 // unconfirmedWhy is that sentence's own clause, for the one caller whose

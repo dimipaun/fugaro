@@ -189,6 +189,9 @@ func inviteServed(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, s m
 	return err
 }
 
+// inviteAdmitsBoth is inviteAdmits' answer where phones are on.
+const inviteAdmitsBoth = "one computer and one phone"
+
 // inviteAdmits refuses while the link would admit neither a phone nor a computer, and
 // says which it admits.
 func inviteAdmits(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) (admits string, err error) {
@@ -198,7 +201,7 @@ func inviteAdmits(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) (ad
 	}
 	switch {
 	case s.on() && s.signIn:
-		admits = "one computer and one phone"
+		admits = inviteAdmitsBoth
 	case s.on():
 		// A service no update has published for computers yet.
 		admits = "one phone"

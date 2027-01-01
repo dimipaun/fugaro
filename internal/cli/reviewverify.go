@@ -31,6 +31,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/personsession"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -172,6 +173,9 @@ func impersonateVerifier(ctx context.Context, ts oauth2.TokenSource, account str
 		return nil, errors.New("assuming the verifier account: no credential to make the call with")
 	}
 	tok, err := ts.Token()
+	if errors.Is(err, personsession.ErrSignInAgain) {
+		return nil, userErr("assuming the verifier account: %w", errSignInAgain)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("assuming the verifier account: fetching your own credential failed (%v): run gcloud auth application-default login", safetext.FieldErr(err))
 	}

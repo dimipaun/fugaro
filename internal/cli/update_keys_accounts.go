@@ -8,6 +8,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -128,6 +129,9 @@ func (p *copyPlan) readAccounts(ctx context.Context, e *initEngine, accounts []a
 		if err != nil {
 			return err
 		}
+		if row.state == copyAbsent && ac.account == config.DefaultClaudeAccount && !e.lc.NeedsDefaultClaudeToken() {
+			continue
+		}
 		p.accounts = append(p.accounts, row)
 	}
 	return nil
@@ -219,8 +223,12 @@ func (p *copyPlan) warnAbsent(r *initRun) {
 		if row.state != copyAbsent {
 			continue
 		}
-		r.warn(fmt.Sprintf("%s: its token is not in the credentials bundle; %s doctor prints the fix",
-			safetext.Field(row.source.account), selfCommand()))
+		fix := infra.ClaudeTokenFix(selfCommand(), row.source.entry, quoteWord)
+		if row.source.account == config.DefaultClaudeAccount {
+			fix = selfCommand() + " creds set " + row.source.entry
+		}
+		r.warn(fmt.Sprintf("Claude account %s has no stored token, so no run can use it; run `%s`",
+			safetext.Field(row.source.account), fix))
 		// The read names the container the token lives in — gcloud reads Secret
 		// Manager, which knows the derived ID and not the logical entry — and
 		// the write names the entry, which is the name `creds set` writes into

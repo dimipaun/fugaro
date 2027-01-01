@@ -660,7 +660,7 @@ func TestUpdateTriesNothingAgainOnADoubt(t *testing.T) {
 		}, "its traffic is split between images"},
 		"a failed read": {func(r *imagesRig) {
 			r.run.FailServiceOf = map[string]int{tf.MobileServiceName: http.StatusForbidden}
-		}, "fugaro login may not work yet: the read of the service"},
+		}, "fugaro login may not work yet: the read of the public service failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := mobileRig(t)
@@ -723,6 +723,44 @@ func putProjectDocument(t *testing.T, r *imagesRig, lc *localcfg.Config) {
 	t.Helper()
 	if err := r.gcs.Bucket(t, initRunsBucket).Put(t.Context(), infra.ProjectConfigObject, projectDocOf(t, lc), "application/yaml"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A revision that changed only settings and never started leaves the earlier one, of
+// the same image, serving.
+func TestUpdateTriesFailedSettingsAgain(t *testing.T) {
+	r := mobileRig(t)
+	signInDocument(t, r, nil)
+	holdSigner(t, r)
+	servePublicly(r)
+	mobileRunningAsWritten(t, r, "")
+	r.run.SetServiceImages(tf.MobileServiceName, r.credentialsRef())
+	r.run.StalledServiceOf = map[string]bool{tf.MobileServiceName: true}
+	attempt := func() any {
+		config, _ := r.tfvars(t)["mobile_service_config"].(map[string]any)
+		return config["attempt"]
+	}
+	for _, want := range []float64{1, 2} {
+		if out := mobileUpdate(t); attempt() != want || !strings.Contains(out, "still runs its earlier settings") {
+			t.Fatalf("attempt %v, want %v:\n%s", attempt(), want, out)
+		}
+		mobileRunningAsWritten(t, r, fmt.Sprint(want))
+	}
+	r.run.StalledServiceOf = nil
+	if out := mobileUpdate(t); attempt() != float64(2) || strings.Contains(out, "earlier settings") {
+		t.Errorf("attempt %v once it serves:\n%s", attempt(), out)
+	}
+}
+
+func TestPublicRefusedIsTheMemberPolicyAlone(t *testing.T) {
+	for text, want := range map[string]bool{
+		"One or more users named in the policy do not belong to a\n│ permitted customer.": true,
+		"violates constraint constraints/iam.managed.allowedPolicyMembers":                true,
+		"Organization Policy: constraints/gcp.resourceLocations violated":                 false,
+	} {
+		if got := publicRefused(errors.New(text)); got != want {
+			t.Errorf("%q = %v, want %v", text, got, want)
+		}
 	}
 }
 

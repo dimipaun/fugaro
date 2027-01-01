@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -251,6 +252,12 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	}
 	if baseGen > 0 && !lost {
 		theirs = guardMovedKeys(ctx, b, baseGen, base, ours, theirs, warn)
+		// apply settles this before its first step; a write since is settled here.
+		if resolve.All == configmerge.SideOurs {
+			if ours, err = withPublishedAccess(base, ours, theirs, resolve, false, cmp.Or[io.Writer](o.Out, io.Discard)); err != nil {
+				return res, gen, false, userErr("nothing was published: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+			}
+		}
 	}
 	var merged []byte
 	if !exists {
@@ -406,21 +413,27 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 	if err != nil {
 		return nil, err
 	}
-	if pull && out != nil {
-		if err := printKept(out, theirs, merged); err != nil {
-			return nil, err
-		}
+	return withoutEmptyImages(merged)
+}
+
+// withoutEmptyImages cuts a workflow_images that holds no entry.
+func withoutEmptyImages(doc []byte) ([]byte, error) {
+	const images = "workflow_images"
+	if n := projectKeyNodes(doc)[images]; n == nil || n.Tag != "!!null" && (n.Kind != yaml.MappingNode || len(n.Content) > 0) {
+		return doc, nil
 	}
-	if n := projectKeyNodes(merged)[images]; n != nil && n.Kind == yaml.MappingNode && len(n.Content) == 0 {
-		merged, _, err = withoutTopLevel(merged, func(k string) bool { return k == images })
-	}
-	return merged, err
+	doc, _, err := withoutTopLevel(doc, func(k string) bool { return k == images })
+	return doc, err
 }
 
 // printKept lists where a pulled document still differs from the published one:
 // the next publish meets no conflict there, so nothing later says it. A
 // list shows each item it adds or drops, which one capped line could hide.
 func printKept(out io.Writer, theirs, merged []byte) error {
+	theirs, err := withoutEmptyImages(theirs)
+	if err != nil {
+		return userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
+	}
 	_, theirs = matchCacheSpellings(theirs, merged, theirs)
 	changes, err := configmerge.Diff(theirs, merged)
 	if err != nil {

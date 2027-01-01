@@ -37,8 +37,8 @@ import (
 //     to "a managed project asks nothing" (the owner's rulings of 2026-11-04 and
 //     2026-11-09): a secret is money or permanent (D1026), so the token is
 //     written for the owner, and only for the owner. What the owner's own run
-//     prints, before the token prompt, is the sentence saying a job on any
-//     admitted repository can read the token. It asks nothing: the
+//     prints, before the token prompt, is the sentence saying runs on
+//     any admitted repository are served the token. It asks nothing: the
 //     owner's ruling of 2026-11-09 dropped the typed project name the first
 //     release of this door asked for, because the name is not a secret and the
 //     terminal is the guard.
@@ -115,7 +115,7 @@ func accountsAddOwnTerminal(cmd *cobra.Command, marker string, yes bool) bool {
 // because the name is not a secret and the terminal the run stands at is the
 // guard (accountsAddOwnTerminal).
 func accountsAddTokenConfirmation(cmd *cobra.Command, name string) {
-	fmt.Fprintf(cmd.OutOrStdout(), "claude_accounts.%s serves every repository this project admits.\nA job on any of them can read this token.\n",
+	fmt.Fprintf(cmd.OutOrStdout(), "claude_accounts.%s serves every repository this project admits.\nRuns on any of them are served this token.\n",
 		pluginwire.Printable(name))
 }
 

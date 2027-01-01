@@ -99,7 +99,7 @@ func replaceRecord(cur identitywire.Record, found bool, rec identitywire.Record)
 		// rewrite an identity already in a run's hands or leave a claimed
 		// node whose claims are the new ask's (R5, R6).
 		return cur, false, identitywire.ErrClaimed
-	case cur.Caller != rec.Caller:
+	case !sameAccount(cur.Caller, rec.Caller):
 		// The recorded caller is the verified address (R3), so this is the
 		// re-issue fence of R5 read the other way round: the caller on the
 		// record is the only one it may be re-issued to.

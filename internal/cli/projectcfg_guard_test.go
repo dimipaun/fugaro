@@ -119,7 +119,7 @@ func TestGuardKeepsOursWhenListFails(t *testing.T) {
 // keeps the key in the file too.
 func TestOldWriterDeletionKeptOnPull(t *testing.T) {
 	r, _ := guardRig(t, "0.44.0")
-	_, errOut, err := execute(t, "config", "pull")
+	out, errOut, err := execute(t, "config", "pull")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,6 +128,9 @@ func TestOldWriterDeletionKeptOnPull(t *testing.T) {
 	}
 	if !strings.Contains(errOut, "kept secret_rotation_days") {
 		t.Errorf("stderr = %q", errOut)
+	}
+	if want := "the next publish sends:\n  secret_rotation_days: added 30\n"; !strings.Contains(out, want) {
+		t.Errorf("the pull does not list the kept key:\n%s", out)
 	}
 }
 

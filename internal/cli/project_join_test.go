@@ -521,14 +521,52 @@ func TestJoinWhereThereIsNoUserSession(t *testing.T) {
 	}
 }
 
-// An installed unit that needs a new text fails as it did.
-func TestUpdateRerenderWithNoUserSessionFails(t *testing.T) {
+// An installed unit that needs a new text gets it, and loads at a later login.
+func TestUpdateRerenderWithNoUserSessionWarns(t *testing.T) {
 	m := joinRigAs(t, accesslib.RoleOperator)
 	joinAurora(t)
+	loads := len(m.unit.reloads)
 	unitFileAt(t, strings.Replace(currentUnit(t).Text, "orchestrator", "orchestrator ", 1), time.Now())
-	m.unit.absent, m.unit.reloadErr = "this login has no systemd user session", errors.New("no bus")
-	if _, _, err := execute(t, "update"); err == nil || !strings.Contains(err.Error(), "no bus") {
-		t.Errorf("err = %v, want the failed reload", err)
+	m.unit.absent, m.unit.reloadErr = "this login has no desktop session", errors.New("no bus")
+	out, errOut, err := execute(t, "update")
+	if all := out + errOut; err != nil || !strings.Contains(all, "written but not loaded: this login has no desktop session; log in there, or run `") || strings.Contains(all, "reloaded") {
+		t.Errorf("err = %v:\n%s", err, all)
+	}
+	m.wantUnit(t, currentUnit(t).Text, loads)
+}
+
+// A masked unit is its person's choice: the update says so and goes on.
+func TestUpdateLeavesAMaskedUnitAlone(t *testing.T) {
+	m := joinRigAs(t, accesslib.RoleOperator)
+	joinAurora(t)
+	loads, path := len(m.unit.reloads), currentUnit(t).Path
+	if err := errors.Join(os.RemoveAll(path), os.MkdirAll(filepath.Dir(path), 0o700), os.Symlink(os.DevNull, path)); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, err := execute(t, "update")
+	if err != nil || !strings.Contains(out+errOut, "the login unit is masked") {
+		t.Errorf("err = %v:\n%s%s", err, out, errOut)
+	}
+	if c := doctorOrchestratorUnit(t.Context()); c.OK || !strings.Contains(c.Fix, "systemctl --user unmask") {
+		t.Errorf("doctor: %+v", c)
+	}
+	if to, err := os.Readlink(path); err != nil || to != os.DevNull || len(m.unit.reloads) != loads {
+		t.Errorf("the mask is %q (%v), %d loads, want %d", to, err, len(m.unit.reloads), loads)
+	}
+}
+
+func TestUpdateStartsAStoppedUnitOnAJoinedMachine(t *testing.T) {
+	m := joinRigAs(t, accesslib.RoleOperator)
+	joinAurora(t)
+	loads := len(m.unit.reloads)
+	m.unit.status = func() (service.Status, error) {
+		return service.Status{Loaded: true, Stopped: len(m.unit.reloads) == loads}, nil
+	}
+	for range 2 {
+		if out, errOut, err := execute(t, "update"); err != nil {
+			t.Fatalf("%v\n%s%s", err, out, errOut)
+		}
+		m.wantUnit(t, currentUnit(t).Text, loads+1)
 	}
 }
 

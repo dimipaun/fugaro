@@ -14,8 +14,10 @@ Only a Google account can sign in. **These still need gcloud** (`gcloud auth app
 
 - A person whose only roles are on some repositories: signing in takes a project-wide role.
 - Windows: there is no sign-in there yet. Linux needs `secret-tool`.
-- Pairing a phone with your own code, and a workspace's personal grants (#7688). An admin's link pairs a phone without it.
+- Pairing a phone with your own code, and a workspace's personal grants. An admin's invitation pairs a phone without it.
 - Everyone, where an organization's policy refuses a public Cloud Run service: `fugaro update` says so.
+
+To take access away: `fugaro user revoke <email>`, then `fugaro update`. The revoke ends the role, and the `fugaro login` session within minutes. The service that stores secrets judges a gcloud login by the list the last update deployed, so it admits that login until the update.
 
 ## No local config
 
@@ -63,7 +65,7 @@ A caller whose role is not `admin` and who cannot write the Terraform state buck
 
 - `fugaro doctor` does not check Terraform. An admin's findings are not shown and do not fail. A problem only an admin can fix that would stop your runs is listed under `Ask an admin`, and an error there still makes `doctor` exit 1. An admin's checks, and those listed there, that could not be read are counted on one line and do not fail.
 - `fugaro doctor --all` shows everything.
-- `fugaro update` updates this machine only: the plugin, and the orchestrator login unit. The unit is added only for an operator who joined the project; otherwise an installed one is re-rendered. It does not update the project and makes no cloud write. Rewriting a unit that served one project also writes `orchestrator_daemon: true` into that project's local config. With any flag other than `--project`, `--config`, `--json` or `--verbose`, `update` runs as usual.
+- `fugaro update` updates this machine only: the plugin, and the orchestrator login unit. The unit is added only for an operator who joined the project; otherwise an installed one is re-rendered. For an operator who joined, it also starts a unit you stopped or disabled. It does not update the project and makes no cloud write. Rewriting a unit that served one project also writes `orchestrator_daemon: true` into that project's local config. With any flag other than `--project`, `--config`, `--json` or `--verbose`, `update` runs as usual.
 
 If the role cannot be read, both commands behave as for an admin.
 

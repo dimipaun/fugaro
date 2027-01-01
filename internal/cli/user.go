@@ -421,7 +421,7 @@ func sameUserMemberFold(a, b string) bool {
 // would be a lie, and a change has nowhere to go.
 func userLocalConfig(sel localcfg.Selection, lc *localcfg.Config) error {
 	if sel.Path == "" {
-		return noLocalConfigErr(sel.Name)
+		return noLocalConfigErr(sel.Name, lc)
 	}
 	if lc == nil {
 		return userErr("no project config was read")
@@ -430,10 +430,15 @@ func userLocalConfig(sel localcfg.Selection, lc *localcfg.Config) error {
 }
 
 // noLocalConfigErr refuses a command that needs the local config of project
-// name, which is installed and known here only by its shared config.
-func noLocalConfigErr(name string) error {
+// name, which is installed and known here only by lc, its shared config. An update
+// finds the GCP project of a joined one alone.
+func noLocalConfigErr(name string, lc *localcfg.Config) error {
+	flags := ""
+	if joined, _, err := localcfg.ReadJoined(os.Getenv); lc != nil && (err != nil || joined[name] != lc.GCPProject) {
+		flags = " --gcp-project " + safetext.Field(lc.GCPProject) + " --region " + safetext.Field(lc.Region)
+	}
 	name = safetext.Field(name)
-	return userErr("%s has no local config on this machine: as an admin, run fugaro update --project %s to write it", name, name)
+	return userErr("%s has no local config on this machine: as an admin, run fugaro update --project %s%s to write it", name, name, flags)
 }
 
 // userEdit is add and rm's body: one member, one list, one direction.

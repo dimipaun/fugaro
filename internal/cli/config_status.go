@@ -555,6 +555,11 @@ func newConfigPullCmd() *cobra.Command {
 				if err := s.applyPull(p, cmd.OutOrStdout()); err != nil {
 					return err
 				}
+				if p.published != nil {
+					if err := printKept(cmd.OutOrStdout(), p.published, p.merged); err != nil {
+						return err
+					}
+				}
 			}
 			if len(plan) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "nothing is published yet")
@@ -570,6 +575,8 @@ type pullPlan struct {
 	d      *cfgDoc
 	ours   []byte
 	merged []byte
+	// published is what the bucket holds, where merged may keep some of ours.
+	published []byte
 	// replaces: merged is the published document whole, with none of ours.
 	replaces bool
 }
@@ -635,11 +642,12 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	} else if mine, _, err = withoutBuildAccount(ours); err != nil {
 		return nil, userErr("nothing was pulled: %v", err)
 	}
+	published := theirs
 	if baseGen, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docProject && known && perr == nil {
 		theirs = guardMovedKeys(ctx, s.b, baseGen, base, ours, theirs, s.warnLine)
 	}
 	if d.name == docProject && resolve.All == configmerge.SideOurs {
-		if mine, err = withPublishedAccess(base, mine, theirs, resolve, out); err != nil {
+		if mine, err = withPublishedAccess(base, mine, theirs, resolve, false, out); err != nil {
 			return nil, userErr("nothing was pulled: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 		}
 	}
@@ -654,7 +662,7 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if err := s.check(d, merged); err != nil {
 		return nil, userErr("nothing was pulled: the merged %s is invalid", d.name)
 	}
-	return &pullPlan{d: d, ours: ours, merged: merged}, nil
+	return &pullPlan{d: d, ours: ours, merged: merged, published: published}, nil
 }
 
 // accessKeys are the lists of the project config that say who has access.
@@ -670,7 +678,9 @@ var accessKeys = [][]string{
 // --ours would give a removed person access again at the next publish. A list the
 // base held and the published config lacks was deleted, as every release publishes
 // these keys; with no base that is not known, so this machine's list stays.
-func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer) ([]byte, error) {
+// noMerge does what a merge does by itself: it takes a list only the bucket changed
+// too, and returns a projectConflictError for one no flag settles.
+func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resolution, noMerge bool, out io.Writer) ([]byte, error) {
 	var docs [3]yaml.Node
 	for i, data := range [][]byte{base, ours, theirs} {
 		if err := yaml.Unmarshal(data, &docs[i]); err != nil {
@@ -688,6 +698,7 @@ func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resoluti
 		return n
 	}
 	changed := false
+	var unsettled []string
 	for _, path := range accessKeys {
 		key := strings.Join(path, ".")
 		b, o, t := at(0, path), at(1, path), at(2, path)
@@ -695,7 +706,11 @@ func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resoluti
 		// would keep a list this machine never touched.
 		untouched := configmerge.NodeEqual(o, b) &&
 			(len(path) == 1 || at(2, path[:1]) != nil || configmerge.NodeEqual(at(1, path[:1]), at(0, path[:1])))
-		if resolve.Keys[key] == configmerge.SideOurs || configmerge.NodeEqual(o, t) || untouched || configmerge.NodeEqual(t, b) {
+		if resolve.Keys[key] == configmerge.SideOurs || configmerge.NodeEqual(o, t) || untouched && !noMerge || configmerge.NodeEqual(t, b) {
+			continue
+		}
+		if noMerge && resolve.All == "" && resolve.Keys[key] == "" && !configmerge.NodeEqual(o, b) {
+			unsettled = append(unsettled, key)
 			continue
 		}
 		parent, last := docs[1].Content[0], path[len(path)-1]
@@ -714,7 +729,14 @@ func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resoluti
 		if t == nil || len(t.Content) == 0 {
 			none = " (none)"
 		}
-		fmt.Fprintf(out, "took the published %s%s; to keep yours, copy only that list back from the backup\n", key, none)
+		keep := "copy only that list back from the backup"
+		if noMerge { // until apply publishes, a list copied back clashes again
+			keep = "copy it from the backup and run fugaro apply --ours=" + key
+		}
+		fmt.Fprintf(out, "took the published %s%s; to keep yours, %s\n", key, none, keep)
+	}
+	if len(unsettled) > 0 {
+		return nil, &projectConflictError{keys: unsettled}
 	}
 	if !changed {
 		return ours, nil

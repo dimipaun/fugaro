@@ -22,6 +22,8 @@ type callerRoleAnswer struct {
 	Role string
 	// Converges is false only for a caller known to be unable to.
 	Converges bool
+	// Why is why an update acts on the session and not on gcloud's login.
+	Why string
 }
 
 // runsAQueue is whether the caller's role is known to be one that queues work,

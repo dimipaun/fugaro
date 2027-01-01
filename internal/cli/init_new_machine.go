@@ -40,7 +40,15 @@ func (r *initRun) installationExists(ctx context.Context, c *infra.Clients, spec
 		return false, initErr(err)
 	}
 	has, err := infra.InstallationStateExists(ctx, c, spec.StateBucket)
-	return has, initErr(err)
+	if err != nil || has {
+		return has, initErr(err)
+	}
+	// Nothing can be applied over it: stop before this run writes anything.
+	lock, err := infra.StateLock(ctx, c, spec.StateBucket, infra.StatePrefixInstallation)
+	if err == nil && lock != "" {
+		return false, userErr("the installation is locked: only if no other setup or update runs, a project owner runs `gcloud storage rm gs://%s/%s`", spec.StateBucket, lock)
+	}
+	return false, initErr(err)
 }
 
 // resumesFirstApply is whether the installation that exists is one this setup's
@@ -316,6 +324,12 @@ func copyBudgetBlock(other string) string {
 func unusedFirebaseState(other, stateBucket string) (when, move string) {
 	return "only if no machine uses project " + pluginwire.Printable(other) + "'s database any more (the state cannot show it), run this, then `fugaro update`:",
 		fmt.Sprintf("`gcloud storage mv gs://%[1]s/%[2]s/default.tfstate gs://%[1]s/%[2]s.old`", stateBucket, infra.StatePrefixFirebase)
+}
+
+// staleLockFix is what clears a lock no command holds any more. Removing one that is
+// held lets two applies write one state, so it is a project owner's to judge.
+func staleLockFix(stateBucket, lock string) string {
+	return fmt.Sprintf("only if no other update is running, a project owner runs this, then `%s update`:\n  `gcloud storage rm gs://%s/%s`", selfCommand(), stateBucket, lock)
 }
 
 // foreignFirebaseState is the other project lc's Firebase state names and the

@@ -199,14 +199,14 @@ func eachInstallationState(ctx context.Context, c *Clients, stateBucket string, 
 	return nil
 }
 
-// StateExists reports whether the state bucket holds any object under the
-// root's state prefix (StatePrefixInstallation, StatePrefixFirebase).
-// Read-only.
+// StateExists reports whether the state bucket holds a state object under the
+// root's state prefix (StatePrefixInstallation, StatePrefixFirebase); a lock an
+// apply left behind is not one (isState). Read-only.
 func StateExists(ctx context.Context, c *Clients, stateBucket, statePrefix string) (bool, error) {
 	found := false
 	prefix := statePrefix + "/"
 	err := c.Storage.Objects.List(stateBucket).Prefix(prefix).Pages(ctx, func(o *storage.Objects) error {
-		if len(o.Items) > 0 {
+		if slices.ContainsFunc(o.Items, func(it *storage.Object) bool { return isState(it.Name) }) {
 			found = true
 			return errFound
 		}
@@ -216,6 +216,21 @@ func StateExists(ctx context.Context, c *Clients, stateBucket, statePrefix strin
 		return false, fmt.Errorf("listing gs://%s/%s: %w", stateBucket, prefix, err)
 	}
 	return found, nil
+}
+
+// StateLock is the lock object on the root's state, "" for none: a command holds it,
+// or one that died left it, and terraform refuses to plan that root meanwhile.
+// Read-only.
+func StateLock(ctx context.Context, c *Clients, stateBucket, statePrefix string) (string, error) {
+	name := statePrefix + "/default.tflock"
+	_, err := c.Storage.Objects.Get(stateBucket, name).Context(ctx).Do()
+	switch {
+	case notFound(err):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("reading gs://%s/%s: %w", stateBucket, name, err)
+	}
+	return name, nil
 }
 
 // RepoStateObjects are the repository's state objects in the state

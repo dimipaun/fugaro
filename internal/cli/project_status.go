@@ -788,6 +788,9 @@ func reposStatusRowBrokerOf(ctx context.Context, lc *localcfg.Config, row reposV
 			Fix:     "check in your own terminal: " + selfCommand() + " doctor"}
 	}
 	for _, account := range brokerJudgedAccounts(lc) {
+		if account == config.DefaultClaudeAccount && !lc.NeedsDefaultClaudeToken() {
+			continue
+		}
 		if !names[account] {
 			return doctorCheck{ID: reposStatusRowBroker,
 				Problem: fmt.Sprintf("the credentials service does not serve %s: the account %s is not in the credentials bundle", p, pluginwire.Printable(account)),

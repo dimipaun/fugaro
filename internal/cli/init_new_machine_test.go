@@ -526,3 +526,22 @@ func TestFirstRunFirebaseStageWithoutTheFlagIsNotANewMachine(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 }
+
+// A first apply that died leaves a lock and no state: the run names it and writes
+// nothing.
+func TestALeftoverInstallationLockIsNamed(t *testing.T) {
+	r := newFBRig(t)
+	const lock = infra.StatePrefixInstallation + "/default.tflock"
+	r.gcs.Put(initStateBucket, lock, []byte("{}"))
+	e := newMachineEngine(t, r.initRig, &initOptions{yes: true})
+	res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}, e.options())
+	if err != nil || res.Cause == nil || !strings.Contains(res.Cause.Error(), "`gcloud storage rm gs://"+initStateBucket+"/"+lock+"`") {
+		t.Fatalf("%v, %+v, want the lock named", err, res)
+	}
+	if n := len(r.ran(t, "apply")) + len(r.ran(t, "plan")); n != 0 {
+		t.Errorf("applied or planned: %q", r.calls(t))
+	}
+	if _, err := os.Stat(e.path); !os.IsNotExist(err) {
+		t.Errorf("a config was written: %v", err)
+	}
+}

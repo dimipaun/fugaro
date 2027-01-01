@@ -655,10 +655,10 @@ const (
 )
 GO_EOF
   case "$bend" in
-  no-ticket-env) sed -i 's|^const TicketEnv = "FUGARO_IDENTITY_TICKET"$|const TicketEnvGone = "FUGARO_IDENTITY_TICKET"|' "$dir/internal/identitywire/wire.go" ;;
-  key-other-set) sed -i "s|c == '/' ||" "$dir/internal/budget/model.go" ;;
-  no-run-var) sed -i 's|^	vars\["FUGARO_RUN"\] = spec.Repo.Slug + "/" + spec.RunID$|	_ = full|' "$dir/internal/backend/batch/env.go" ;;
-  run-var-other) sed -i 's|vars\["FUGARO_RUN"\] = spec.Repo.Slug + "/" + spec.RunID|vars["FUGARO_RUN"] = spec.Repo.Slug + "-" + spec.RunID|' "$dir/internal/backend/batch/env.go" ;;
+  no-ticket-env) sed -i.bak 's|^const TicketEnv = "FUGARO_IDENTITY_TICKET"$|const TicketEnvGone = "FUGARO_IDENTITY_TICKET"|' "$dir/internal/identitywire/wire.go" ;;
+  key-other-set) sed -i.bak "s|c == '/' ||" "$dir/internal/budget/model.go" ;;
+  no-run-var) sed -i.bak 's|^	vars\["FUGARO_RUN"\] = spec.Repo.Slug + "/" + spec.RunID$|	_ = full|' "$dir/internal/backend/batch/env.go" ;;
+  run-var-other) sed -i.bak 's|vars\["FUGARO_RUN"\] = spec.Repo.Slug + "/" + spec.RunID|vars["FUGARO_RUN"] = spec.Repo.Slug + "-" + spec.RunID|' "$dir/internal/backend/batch/env.go" ;;
   esac
 }
 
@@ -961,7 +961,7 @@ run_check() { # run_check [K=V ...] [-- ARGS...]
   [ "$RUN_OWNER" = yes ] && base+=(CHK831_OWNER_RUN=yes)
   set +e
   out=$(cd "$dir" && env -i "${base[@]}" ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} \
-    "${envs[@]}" bash $BASH_FLAGS "$dir/tree/scripts/live-checks/check-831.sh" \
+    ${envs[@]+"${envs[@]}"} bash $BASH_FLAGS "$dir/tree/scripts/live-checks/check-831.sh" \
     ${args[@]+"${args[@]}"} 2>"$dir/stderr")
   status=$?
   set -e

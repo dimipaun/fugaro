@@ -65,7 +65,7 @@ Each is one pull request with one independent review. **R** marks a security rev
 | S2 **R** | Email and password sign-in | S1 |
 | S3 | Register the iPhone and Android apps with the identity project. The owner applies it | |
 | S4 | Accounts screen | |
-| S5 **R** | Google, Microsoft and Apple sign-in sheets | Check 733 |
+| S5 **R** | Google, Microsoft and Apple sign-in sheets, with separate messages for a cancel, a duplicate account and a different person | Check 733 |
 | S6 **R** | Pairing screens: open a link and accept, or scan a code | S0a, S2 or S5 |
 | S7 | Projects list and relaunch | S6 |
 | S8 **R** | Restore on a new phone | S7 |

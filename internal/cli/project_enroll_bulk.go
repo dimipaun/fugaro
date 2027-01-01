@@ -57,6 +57,9 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	if err != nil {
 		return err
 	}
+	if err := refuseSessionEnrolment(lc); err != nil {
+		return err
+	}
 	if err := accessGateProject(ctx, lc, db, "nothing was enrolled", "enrolling repositories"); err != nil {
 		return err
 	}

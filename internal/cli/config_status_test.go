@@ -619,6 +619,55 @@ func TestPullShowsWhatTheNextPublishSends(t *testing.T) {
 	}
 }
 
+// What a pull drops of the published list is shown too, and a publish lists nothing.
+func TestPullListsRemovedItemsAndAPublishListsNothing(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.setBlock("terraform", accessYAML("terraform.budget_admins", "kept", "gone"))
+	a.mustPublish()
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	b.setBlock("terraform", accessYAML("terraform.budget_admins", "kept"))
+	out, err := b.run("config", "pull")
+	if err != nil || !strings.Contains(out, "  terraform.budget_admins: removes user:gone@example.com\n") {
+		t.Errorf("the pull does not show the removed item: %v\n%s", err, out)
+	}
+	b.use()
+	var published strings.Builder
+	if res, err := b.r.publish(projectPublishOptions{Out: &published}); err != nil || !res.Written {
+		t.Fatalf("publish = %+v, %v", res, err)
+	}
+	if strings.Contains(published.String(), "kept from this machine") {
+		t.Errorf("a publish prints the pull's list:\n%s", published.String())
+	}
+}
+
+// A bare workflow_images is never sent, so it is no change the publish makes.
+func TestPullListsNoEmptyImages(t *testing.T) {
+	_, b := newCfgMachines(t)
+	b.edit("max_parallel: 20\n", "max_parallel: 25\nworkflow_images:\n")
+	out, err := b.run("config", "pull")
+	if err != nil || !strings.Contains(out, "max_parallel: changed 20 -> 25") || strings.Contains(out, "workflow_images") {
+		t.Errorf("pull: %v\n%s", err, out)
+	}
+}
+
+// The list says what the next publish sends, so a pull refused over the second
+// document prints none.
+func TestPullListsNothingBeforeARefusal(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.writeLayer(strings.Replace(belongLayer(), "max_parallel: 3", "max_parallel: 4", 1))
+	if err := a.publishReposFile(); err != nil {
+		t.Fatal(err)
+	}
+	b.writeLayer("not: [a layer\n")
+	b.edit("max_parallel: 20\n", "max_parallel: 25\n")
+	out, err := b.run("config", "pull")
+	if err == nil || strings.Contains(out, "kept from this machine") {
+		t.Errorf("pull = %v, want a refusal with no list:\n%s", err, out)
+	}
+}
+
 // accountIDs stand for the people in followup.trusted, which takes no address.
 var accountIDs = map[string]string{"kept": `"8881"`, "gone": `"8882"`, "new": `"8883"`}
 
