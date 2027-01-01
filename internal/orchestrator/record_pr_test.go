@@ -240,7 +240,13 @@ func TestWhoWaitsForARunWithNoPullRequest(t *testing.T) {
 		want   orchestrator.Phase
 	}{
 		"a task its piece is part of": {func(_, _, other *orchestrator.WorkItem) { other.DependsOn = []string{"wi-p"} }, orchestrator.PhaseBlocked},
-		"nothing":                     {func(_, _, _ *orchestrator.WorkItem) {}, orchestrator.PhaseDone},
+		"a reference by its plan task": {func(a, _, other *orchestrator.WorkItem) {
+			a.Spec, a.PlanTask = "demo", "demo/T1"
+			other.DependsOn = []string{tickState(t, now, nil, nil).AgentID + "/demo/T1"}
+		}, orchestrator.PhaseBlocked},
+		"an item that builds on it":    {func(_, _, other *orchestrator.WorkItem) { other.Context = []string{"owner/repo@item:wi-a"} }, orchestrator.PhaseBlocked},
+		"an item that takes a release": {func(_, _, other *orchestrator.WorkItem) { other.PublicationsFrom = []string{"wi-a:lib"} }, orchestrator.PhaseBlocked},
+		"nothing":                      {func(_, _, _ *orchestrator.WorkItem) {}, orchestrator.PhaseDone},
 		"an item that is over": {func(_, _, other *orchestrator.WorkItem) {
 			other.DependsOn, other.Phase, other.Approved = []string{"wi-a"}, orchestrator.PhaseCancelled, nil
 		}, orchestrator.PhaseDone},

@@ -294,7 +294,7 @@ func foldOps(s State, reports []RunReport, now time.Time, waited func(WorkItem) 
 			if op.Phase = &phase; phase == PhaseDone && waited(w) {
 				blocked, off, note := PhaseBlocked, true, noPRNote
 				op.Phase, op.Note, op.ClearApproval = &blocked, &note, &off
-				told = append(told, Notification{Kind: NotifyDecisionNeeded, Subject: w.ID, Text: w.ID + ": " + note})
+				told = append(told, Notification{Kind: NotifyDecisionNeeded, Subject: it.RunID, Text: w.ID + ": " + note})
 			}
 		case w.Phase == PhaseReview:
 			// An item whose pull request merged or closed meanwhile is past this.
@@ -334,7 +334,7 @@ func foldOps(s State, reports []RunReport, now time.Time, waited func(WorkItem) 
 }
 
 // A cancelled item holds nothing that only depends on it (dependenciesMet).
-const noPRNote = "its run names no pull request: cancel it to let what depends on it start, or approve it to run again"
+const noPRNote = "its run names no pull request: cancel it to go on, or approve it again"
 
 // waitedOn reports whether an unfinished item of this orchestrator depends on w,
 // of the node the cycle has bound, or on the task w is a piece of.
