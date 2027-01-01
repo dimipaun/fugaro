@@ -1198,6 +1198,7 @@ func TestReposAddOnASessionAloneWritesNothing(t *testing.T) {
 	r := enrolRig(t)
 	t.Setenv(personADCPathEnv, "")
 	t.Setenv("CLOUDSDK_CONFIG", t.TempDir())
+	googlecred.Reset() // an earlier test may have registered the project
 	t.Cleanup(googlecred.Reset)
 	googlecred.Register("proj-1234", func() googlecred.Provider { return adminSession{} })
 	beforeCfg, beforeNode := readFileString(t, r.cfg), r.nodeText(t)

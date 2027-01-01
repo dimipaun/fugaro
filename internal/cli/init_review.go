@@ -477,6 +477,9 @@ func (e *initEngine) accessLists(ctx context.Context) []access {
 		{what: "operators", members: e.announced(e.spec.Launchers), source: src(o.operatorsChanged), note: "start runs; also mint run tokens when --firebase-project's token signer is applied"},
 		{what: "admins", members: e.announced(e.spec.Operators), source: src(o.adminsChanged), note: "onboard repositories and submit builds"},
 	}
+	if viewers := e.announced(e.spec.Viewers); len(viewers) > 0 {
+		out = append(out, access{what: "viewers", members: viewers, source: src(false), note: "read every run, its logs and the spend"})
+	}
 	// F29: the budget admins' review follows the budget backend's presence, not
 	// the flag that used to be the only way to build one: a plain update of an
 	// installation whose database this run created or adopted shows them — and

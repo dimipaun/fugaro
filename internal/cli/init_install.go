@@ -2120,6 +2120,14 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if err := r.keepVoiceHop(wd, prior, havePrior); err != nil {
 		return outs, false, err
 	}
+	// Only the roster and the outputs name the viewers, so a run that read no
+	// roster keeps the installation's.
+	if r.accessDerive == nil && len(prior.Viewers) > 0 {
+		spec.Viewers = prior.Viewers
+		if err := writeRoster(wd, spec); err != nil {
+			return outs, false, err
+		}
+	}
 	// Both blocks only exist beside a credentials service, so an installation
 	// without one has nothing to keep and the state read is skipped, unless the
 	// tfvars speak of the mobile service.
@@ -2374,17 +2382,17 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	return outs, false, nil
 }
 
-// rosterOfNow puts the two lists the node holds now in spec, and leaves it as it
+// rosterOfNow puts the lists the node holds now in spec, and leaves it as it
 // is when the run has no roster to read.
 func (r *initRun) rosterOfNow(ctx context.Context, spec *infra.InstallationSpec) error {
 	if r.accessDerive == nil {
 		return nil
 	}
-	operators, admins, ok, err := r.accessDerive(ctx)
+	operators, admins, viewers, ok, err := r.accessDerive(ctx)
 	if err != nil || !ok {
 		return err
 	}
-	spec.Launchers, spec.Operators = operators, admins
+	spec.Launchers, spec.Operators, spec.Viewers = operators, admins, viewers
 	r.appliedRoster = &infra.InstallationSpec{Launchers: operators, Operators: admins}
 	return nil
 }
@@ -2395,11 +2403,16 @@ func (r *initRun) rosterForRetry(ctx context.Context, wd *infra.Workdir, spec *i
 	if err := r.rosterOfNow(ctx, spec); err != nil {
 		return err
 	}
+	return writeRoster(wd, *spec)
+}
+
+// writeRoster puts spec's lists in the installation's written tfvars.
+func writeRoster(wd *infra.Workdir, spec infra.InstallationSpec) error {
 	vars, err := wd.Vars()
 	if err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
-	if vars, err = infra.SetRoster(vars, spec.Launchers, spec.Operators); err != nil {
+	if vars, err = infra.SetRoster(vars, spec.Launchers, spec.Operators, spec.Viewers); err != nil {
 		return userErr("setting the roster in the installation's %s: %v", infra.VarsFile, err)
 	}
 	return wd.WriteVars(vars)

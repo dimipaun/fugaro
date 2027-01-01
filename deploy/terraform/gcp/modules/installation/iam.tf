@@ -348,15 +348,10 @@ resource "google_storage_bucket_iam_member" "runs" {
 locals {
   # A launcher who is also an operator needs nothing more (H4).
   launchers_only = setsubtract(toset(var.launchers), toset(var.operators))
-  # The viewers the lists above do not already hold. A launcher reads the whole
-  # bucket through runs_reader below, and an operator reads and writes all of
-  # it, so a viewer on either list is dropped here rather than bound twice: two
-  # member resources with the same bucket, role and member would fight over one
-  # binding, which is the churn run IAM members are used to avoid. The project
-  # role above is not deduplicated this way — fugaroViewer is a role of its own,
-  # granted to the list whole.
-  viewers_only   = setsubtract(local.viewer_grantees, setunion(toset(var.launchers), toset(var.operators)))
-  bucket_readers = setunion(local.launchers_only, local.viewers_only, local.person_operator_members)
+  # One set, so a member on two lists has one row. A viewer who becomes an
+  # operator keeps theirs: an update refuses to remove a person's grant that
+  # nobody recorded taking away.
+  bucket_readers = setunion(local.launchers_only, local.viewer_grantees, local.person_operator_members)
 
   # The roster's service accounts as the MEMBERS a Cloud Run grant takes
   # (D3123, LM12): the bare addresses the update hands over in
