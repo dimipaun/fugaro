@@ -51,9 +51,9 @@ type mobileChoice struct {
 	local *bool
 	// running is a public service this run read in the state.
 	running bool
-	// signIn is a service an update deployed for computers too, so that it runs says
+	// everywhere is a service an update deployed for computers too, so that it runs says
 	// nothing about phones.
-	signIn bool
+	everywhere bool
 }
 
 // importedMobileChoice is an older release's choice: any off anyone wrote wins, and
@@ -113,7 +113,7 @@ func (r *initRun) readMobileChoice(ctx context.Context, lc *localcfg.Config, loc
 	if err != nil {
 		return err
 	}
-	c.etag, c.wanted, c.signIn = s.etag, s.chosen, s.signIn
+	c.etag, c.wanted, c.everywhere = s.etag, s.chosen, s.everywhere
 	if c.wanted != nil {
 		return nil
 	}
@@ -123,7 +123,7 @@ func (r *initRun) readMobileChoice(ctx context.Context, lc *localcfg.Config, loc
 			return err
 		}
 	}
-	c.wanted = importedMobileChoice(running && !s.signIn, older...)
+	c.wanted = importedMobileChoice(running && !s.everywhere, older...)
 	c.publish = c.wanted != nil
 	return nil
 }

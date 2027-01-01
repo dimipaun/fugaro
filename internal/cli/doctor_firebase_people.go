@@ -59,7 +59,7 @@ func doctorFirebasePeople(ctx context.Context, lc *localcfg.Config, c *crm.Servi
 		// A person `fugaro update` never granted anything signs in through the public
 		// service, which reads the database for them.
 		granted := slices.Concat(lc.Terraform.Operators, lc.Terraform.Admins, admins)
-		if public, err := mobileServicePublic(ctx, lc); err == nil && public {
+		if works, err := signInWorks(ctx, lc); err == nil && works {
 			missing = slices.DeleteFunc(missing, func(m string) bool {
 				return !slices.ContainsFunc(granted, func(g string) bool { return strings.EqualFold(g, m) })
 			})

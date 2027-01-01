@@ -238,7 +238,7 @@ func TestInviteJSONCarriesTheLinkInOneField(t *testing.T) {
 // phonesOff is a service an update deployed on a project whose phones are off.
 func (f *pairFixture) phonesOff() {
 	f.db.Set(mobilesession.EnabledPath, false)
-	f.db.Set(mobileDeploymentPath, map[string]any{"serving": true, "config": "project: aurora"})
+	f.db.Set(mobileDeploymentPath, map[string]any{"serving": true, "config": "project: aurora", "services": []any{credentialsServiceURL}})
 }
 
 // With phones off the link still signs in a computer. A service that knows no
@@ -260,20 +260,30 @@ func TestInviteWithPhonesOff(t *testing.T) {
 	}
 }
 
-// A link a computer used is a used link: not listed, not cancelled, and no longer
-// proof that inviting added the person.
-func TestInviteUsedByAComputer(t *testing.T) {
-	f := inviteRig(t)
-	inviteMust(t, inviteNew, "--role", "viewer")
-	f.db.Set(mobilesession.InvitePath(pairAddressKey(t, inviteNew), mobilesession.InviteSlotAdmin)+"/computer_used_by", "c~1")
-	if out := inviteMust(t, "ls"); strings.Contains(out, inviteNew) {
-		t.Errorf("ls lists a used link:\n%s", out)
-	}
-	if _, _, err := inviteRun(t, "cancel", inviteNew); err == nil || !strings.Contains(err.Error(), "a computer of "+inviteNew+" has already used it") {
-		t.Errorf("cancel: %v", err)
-	}
-	if out := inviteMust(t, inviteNew); strings.Contains(out, inviteReplacedText) || f.inviteSlot(t, inviteNew)["added"] != nil {
-		t.Errorf("a new link treats the used one as open:\n%s", out)
+// A link one of the two used still admits the other: it is listed and can be voided,
+// which keeps the person, and a new link replaces it and forgets that it added them.
+func TestInviteHalfUsed(t *testing.T) {
+	for _, by := range []string{"used_by", "computer_used_by"} {
+		t.Run(by, func(t *testing.T) {
+			f := inviteRig(t)
+			slot := mobilesession.InvitePath(pairAddressKey(t, inviteNew), mobilesession.InviteSlotAdmin)
+			inviteMust(t, inviteNew, "--role", "viewer")
+			f.db.Set(slot+"/"+by, "m~1")
+			if out := inviteMust(t, "ls"); !strings.Contains(out, inviteNew) {
+				t.Errorf("ls hides a link that still admits somebody:\n%s", out)
+			}
+			if out := inviteMust(t, inviteNew); !strings.Contains(out, inviteReplacedText) || f.inviteSlot(t, inviteNew)["added"] != nil {
+				t.Errorf("a new link does not replace it:\n%s", out)
+			}
+			f.db.Set(slot+"/"+by, "m~1")
+			f.db.Set(slot+"/added", true)
+			if out := inviteMust(t, "cancel", inviteNew); !strings.Contains(out, "may have joined already") || !inviteHas(t, f, "user:"+inviteNew+" (viewer) at project") {
+				t.Errorf("the person was removed:\n%s", out)
+			}
+			if f.db.Value(slot) != nil {
+				t.Error("what is left of the link still works")
+			}
+		})
 	}
 }
 
@@ -388,7 +398,9 @@ func TestInviteLsShowsOnlyOpenInvitations(t *testing.T) {
 		f.db.Set(mobilesession.InvitePath(pairAddressKey(t, email), mobilesession.InviteSlotAdmin), node)
 	}
 	with(pairLauncher, "v", 2)
+	spent := mobilesession.InvitePath(pairAddressKey(t, "used@example.com"), mobilesession.InviteSlotAdmin)
 	with("used@example.com", "used_by", "m~A")
+	f.db.Set(spent+"/computer_used_by", "c~A")
 	with("expired@example.com", "expires_at", pairT0.Add(-time.Second).Format(time.RFC3339))
 	with("newer@example.com", "v", 3)
 	f.db.Set(mobilesession.InviteRoot+"/"+pairAddressKey(t, "older@example.com"), map[string]any{"v": 1, "email": "older@example.com"})
@@ -484,6 +496,7 @@ func TestInviteCancelRefusesWhatIsNotThere(t *testing.T) {
 	}
 	inviteMust(t, inviteNew, "--role", "viewer")
 	f.db.Set(mobilesession.InvitePath(pairAddressKey(t, inviteNew), mobilesession.InviteSlotAdmin)+"/used_by", "m~A")
+	f.db.Set(mobilesession.InvitePath(pairAddressKey(t, inviteNew), mobilesession.InviteSlotAdmin)+"/computer_used_by", "c~A")
 	if _, _, err := inviteRun(t, "cancel", inviteNew); err == nil || !strings.Contains(err.Error(), "already used it") {
 		t.Errorf("cancelling a used invitation: %v", err)
 	}

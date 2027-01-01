@@ -200,7 +200,7 @@ func TestUpdateMobileTakesOverAnOlderChoice(t *testing.T) {
 				mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
 				servePublicly(r)
 				// What an update of that release published.
-				r.db.Set(mobileDeploymentPath+"/config", nil)
+				r.db.Set(mobileDeploymentPath+"/gcp_project", nil)
 			}
 			r.db.Set(mobilesession.EnabledPath, nil)
 			if tc.tfvars != nil {

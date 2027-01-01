@@ -1201,11 +1201,11 @@ func (e *initEngine) newToInstallation(member string) bool {
 // grant is made, and the reason said.
 func (e *initEngine) signInServes(ctx context.Context) bool {
 	if e.signIn == nil {
-		public, err := mobileServicePublic(ctx, e.lc)
+		works, err := signInWorks(ctx, e.lc)
 		if err != nil {
 			e.r.warn(oneLineCLI(accessSignInUnread + err.Error()))
 		}
-		e.signIn = &public
+		e.signIn = &works
 	}
 	return *e.signIn
 }
@@ -1392,7 +1392,7 @@ const accessSignsIn = "no cloud access for %s: they use fugaro login, and fugaro
 
 // accessSignInUnread is a run that gave a new operator cloud access for want of an
 // answer.
-const accessSignInUnread = "new operators get cloud access: who may call the sign-in service could not be read: "
+const accessSignInUnread = "new operators get cloud access: whether fugaro login works could not be read: "
 
 // accessListsRecorded is the one line that says a named list was written, which
 // the installation stage's "unchanged" does not.

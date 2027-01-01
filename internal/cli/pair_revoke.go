@@ -656,6 +656,14 @@ func pairRemoveMember(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 			out.Wrote = append(out.Wrote, invites)
 		}
 	}
+	// Before the devices, whose listing can fail: a sign-in in flight reads the roster again once
+	// its computer is written, and undoes itself.
+	computers, wrote, err := pairEndComputers(ctx, lc, db, email)
+	out.Computers, out.Wrote = computers, append(out.Wrote, wrote...)
+	if err != nil {
+		out.Failed = append(out.Failed, fmt.Sprintf("their computers could not be signed out: %s", oneLine(err.Error())))
+	}
+
 	rows, err := pairListDevices(ctx, lc, db)
 	if err != nil {
 		if len(out.Failed) > 0 {
@@ -680,14 +688,6 @@ func pairRemoveMember(ctx context.Context, lc *localcfg.Config, db *rtdb.Client,
 		out.Devices = append(out.Devices, r.UID)
 		out.Wrote = append(out.Wrote, fp.Wrote...)
 		out.Failed = append(out.Failed, pairFootprintFailures(fp)...)
-	}
-
-	// After the grant, as the devices: a sign-in in flight reads the roster again once
-	// its computer is written, and undoes itself.
-	computers, wrote, err := pairEndComputers(ctx, lc, db, email)
-	out.Computers, out.Wrote = computers, append(out.Wrote, wrote...)
-	if err != nil {
-		out.Failed = append(out.Failed, fmt.Sprintf("their computers could not be signed out: %s", oneLine(err.Error())))
 	}
 
 	// The record last, and by its own key: the devices above are found by the

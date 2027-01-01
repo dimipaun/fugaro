@@ -72,6 +72,7 @@ func TestDoctorLeavesOutAPersonWhoOnlySignsIn(t *testing.T) {
 	run.SetServicePolicy(tf.MobileServiceName, gcpfake.Binding{Role: "roles/run.invoker", Members: []string{"allUsers"}})
 	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: "us-east5", Budget: &localcfg.Budget{FirebaseProject: "proj-1234", RTDBURL: db.URL}, Endpoints: localcfg.Endpoints{NoAuth: true, Run: run.URL}}
 	lc.Terraform.Operators = []string{"user:Old@Example.com"}
+	db.Set(mobileDeploymentPath, map[string]any{"serving": true, "config": "project: aurora", "services": []any{credentialsServiceURL}})
 	db.Set(accesslib.PathNode, accessNodeDoc(
 		userStored(t, "user:old@example.com", accesslib.RoleOperator, "project"),
 		userStored(t, "user:new@example.com", accesslib.RoleOperator, "project"),

@@ -34,8 +34,9 @@ type mobileSwitch struct {
 	serving bool
 	// older is a service that does not read the switch.
 	older bool
-	// signIn is a deployment an update published for computers too.
-	signIn bool
+	// signIn is a deployment an update completed for computers too, and everywhere one
+	// whose update knows phones and computers apart.
+	signIn, everywhere bool
 }
 
 func (s mobileSwitch) on() bool { return s.chosen != nil && *s.chosen }
@@ -50,8 +51,10 @@ func readMobileSwitch(ctx context.Context, db *rtdb.Client) (mobileSwitch, error
 	// A node an earlier release wrote has no such member, and that release wrote the
 	// node only where it deployed the service.
 	node := struct {
-		Serving *bool  `json:"serving"`
-		Config  string `json:"config"`
+		Serving    *bool    `json:"serving"`
+		Config     string   `json:"config"`
+		Services   []string `json:"services"`
+		GCPProject string   `json:"gcp_project"`
 	}{}
 	found, err := db.Get(ctx, mobileDeploymentPath, &node)
 	if err != nil {
@@ -59,7 +62,8 @@ func readMobileSwitch(ctx context.Context, db *rtdb.Client) (mobileSwitch, error
 	}
 	s.older = found && node.Serving == nil
 	s.serving = s.older || found && *node.Serving
-	s.signIn = node.Config != ""
+	s.signIn = node.Config != "" && len(node.Services) > 0
+	s.everywhere = node.GCPProject != ""
 	var raw json.RawMessage
 	if s.etag, found, err = db.GetETag(ctx, mobilesession.EnabledPath, &raw); err != nil || !found {
 		return s, err
