@@ -124,15 +124,6 @@ func walkRepositories(ctx context.Context, o ListOptions, each func(listedRepo))
 	if o.Token == "" {
 		return errors.New("bitbucket: an access token is required to list a workspace's repositories")
 	}
-	if o.BaseURL == "" {
-		o.BaseURL = DefaultBaseURL
-	}
-	api := &httpjson.Client{
-		BaseURL: strings.TrimSuffix(o.BaseURL, "/"),
-		HTTP:    o.HTTP,
-		Header:  http.Header{"Accept": {"application/json"}},
-		Auth:    func(context.Context) (string, error) { return "Bearer " + o.Token, nil },
-	}
 	q := url.Values{"pagelen": {strconv.Itoa(listPageSize)}}
 	if o.Project != "" {
 		// BBQL, Bitbucket's query language: the project filter is the one the
@@ -142,33 +133,55 @@ func walkRepositories(ctx context.Context, o ListOptions, each func(listedRepo))
 		q.Set("q", `project.key="`+escapeBBQL(o.Project)+`"`)
 	}
 	path := "/repositories/" + url.PathEscape(o.Workspace) + "?" + q.Encode()
-	for pages := 0; path != ""; pages++ {
-		if pages == maxListPages {
-			return fmt.Errorf("listing the repositories of %s: %w", o.Workspace, ErrListTooLong)
-		}
-		var page struct {
-			Values []listedRepo `json:"values"`
-			Next   string       `json:"next"`
-		}
-		if err := api.Do(ctx, "GET", path, nil, &page); err != nil {
-			return fmt.Errorf("listing the repositories of %s: %w", o.Workspace, err)
-		}
-		for _, r := range page.Values {
-			each(r)
-		}
-		path = ""
-		if page.Next != "" {
-			// The body's "next" is an absolute URL, and it is followed only on
-			// the API's own scheme, host and path: a bearer token is on this
-			// request, and a next page anywhere else would take it there.
-			next, err := api.PagePath(page.Next)
-			if err != nil {
-				return fmt.Errorf("listing the repositories of %s: %w", o.Workspace, err)
-			}
-			path = next
-		}
+	more, err := walkPages(ctx, o, path, maxListPages, each)
+	if err == nil && more {
+		err = ErrListTooLong
+	}
+	if err != nil {
+		return fmt.Errorf("listing the repositories of %s: %w", o.Workspace, err)
 	}
 	return nil
+}
+
+// listClient is the API client the listings are read with.
+func listClient(o ListOptions) *httpjson.Client {
+	if o.BaseURL == "" {
+		o.BaseURL = DefaultBaseURL
+	}
+	return &httpjson.Client{
+		BaseURL: strings.TrimSuffix(o.BaseURL, "/"),
+		HTTP:    o.HTTP,
+		Header:  http.Header{"Accept": {"application/json"}},
+		Auth:    func(context.Context) (string, error) { return "Bearer " + o.Token, nil },
+	}
+}
+
+// walkPages hands each value of the listing at path to each, over at most max
+// pages; more reports that the listing goes on past them.
+func walkPages[T any](ctx context.Context, o ListOptions, path string, max int, each func(T)) (more bool, err error) {
+	api := listClient(o)
+	for range max {
+		var page struct {
+			Values []T    `json:"values"`
+			Next   string `json:"next"`
+		}
+		if err := api.Do(ctx, "GET", path, nil, &page); err != nil {
+			return false, err
+		}
+		for _, v := range page.Values {
+			each(v)
+		}
+		if page.Next == "" {
+			return false, nil
+		}
+		// The body's "next" is an absolute URL, and it is followed only on
+		// the API's own scheme, host and path: a bearer token is on this
+		// request, and a next page anywhere else would take it there.
+		if path, err = api.PagePath(page.Next); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // repoName is one listed repository's name, "<workspace>/<slug>".
