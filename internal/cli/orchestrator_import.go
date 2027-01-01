@@ -4,13 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/plan"
-	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -124,6 +124,8 @@ type orchestratorPlanImportDoc struct {
 	Rev     int64                     `json:"rev"`
 	Ops     int                       `json:"ops"`
 	Items   []orchestratorPlanItemDoc `json:"items"`
+	// FootprintsDropped is a graph whose file lists the node had no room for.
+	FootprintsDropped bool `json:"footprints_dropped,omitempty"`
 }
 
 // orchestratorPlanItemDoc is one item of the plan: the item's id in the node,
@@ -209,7 +211,6 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	in := orchestrator.PlanImportInput{
 		Plan:     name,
 		Repo:     repo,
-		Recipe:   recipe.DefaultName,
 		Commit:   commit,
 		PlanText: string(text),
 		Nodes:    make([]orchestrator.PlanImportNode, 0, len(doc.Nodes)),
@@ -240,6 +241,7 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	if err := requireOwnBudgetDB(ctx, lc, db, "nothing was written"); err != nil {
 		return err
 	}
+	in.Recipe = filedRecipe(ctx, lc, repo, cmd.ErrOrStderr())
 	id, err := orchestratorIDFor(ctx, lc, o.name)
 	if err != nil {
 		return err
@@ -278,11 +280,12 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		logPersonWrite(cmd, db, id, node.Path(), s, next, p)
 	}
 	items, unapproved := planImportItems(next, ids)
+	dropped := footprintsDropped(next, in, ids)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPlanImportDoc{
 			Version: orchestratorOutputVersion, Kind: "plan_import", ID: id,
-			Plan: name, Commit: commit, Rev: next.Rev, Ops: len(p.Ops), Items: items,
+			Plan: name, Commit: commit, Rev: next.Rev, Ops: len(p.Ops), Items: items, FootprintsDropped: dropped,
 		})
 	}
 	if len(p.Ops) == 0 {
@@ -292,11 +295,22 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		fmt.Fprintf(w, "imported %d %s into %s's node as a session: orchestrator %s is at rev %d\n",
 			len(p.Ops), plural(len(p.Ops), "op", "ops"), safetext.Field(name), safetext.Field(id), next.Rev)
 	}
+	if dropped {
+		fmt.Fprintln(w, "the tasks' file lists were left out, for want of room: no task of this plan can be split. A smaller plan keeps them.")
+	}
 	if unapproved > 0 {
 		fmt.Fprintf(w, "%d of the plan's %d %s unapproved: %s lists them\n",
 			unapproved, len(ids), plural(len(ids), "task", "tasks"), o.approveCommand(o.name, name))
 	}
 	return nil
+}
+
+// footprintsDropped reports whether the graph sizes its tasks' files and the node,
+// which could hold them, holds none.
+func footprintsDropped(s orchestrator.State, in orchestrator.PlanImportInput, ids []string) bool {
+	return s.SchemaVersion >= 10 &&
+		slices.ContainsFunc(in.Nodes, func(n orchestrator.PlanImportNode) bool { return len(n.Footprint) > 0 }) &&
+		!slices.ContainsFunc(ids, func(id string) bool { w, _ := s.Item(id); return len(w.Footprint) > 0 })
 }
 
 // planImportItems reads the plan's items back out of the node the import left,

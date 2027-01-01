@@ -361,10 +361,10 @@ func TestKnownFailuresDaemonKeepsACancel(t *testing.T) {
 		t.Fatalf("%v\n%s", err, errOut)
 	}
 	tests = []string{"b"}
-	if _, err := tick.Step(context.Background()); err == nil || !strings.Contains(err.Error(), "was cancelled") {
+	if _, err := tick.Step(context.Background()); err != nil {
 		t.Errorf("err = %v", err)
 	}
-	if it := f.intent(t, "wi-1:1"); it.RunID != fuID || len(f.run.Executions()) != 0 {
+	if it := f.intent(t, "wi-1:1"); it.RunID != fuID || it.Outcome != orchestrator.OutcomeAbandoned || len(f.run.Executions()) != 0 {
 		t.Fatalf("intent %+v, %d executions", it, len(f.run.Executions()))
 	}
 }

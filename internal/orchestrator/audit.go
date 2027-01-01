@@ -143,6 +143,17 @@ func ReadAudit(ctx context.Context, db Reader, agentID string, since time.Durati
 	return AuditRead{Entries: kept, Since: cut}, nil
 }
 
+// Logged reports whether the log holds the one event of subject and transition.
+func Logged(ctx context.Context, db Reader, agentID, subject, transition string) (bool, error) {
+	path, err := PathAudit(agentID)
+	if err != nil {
+		return false, err
+	}
+	var e Entry
+	_, err = db.Get(ctx, path+"/"+EntryID(subject, transition), &e)
+	return e.ID != "", err
+}
+
 // SortEntries puts a log in the order it is read in, in place: the server's
 // stamp first and the derived id second, so the order is total rather than
 // merely stable. Both readers of this log sort the same way, which is why it is

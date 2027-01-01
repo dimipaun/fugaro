@@ -94,7 +94,7 @@ Which run opened the pull request is read from its branch. The runs' records nam
 
 Under `manual`, a person's word for this commit lands it whatever a review says: that policy asks for the word and for no review (D4980). Every other gate still applies.
 
-A review from before the item's newest run is not read. An answer or a new approval starts a new round. Committing a review clears `landing`.
+A review from before the item's newest run is not read. An answer or a new approval starts a new round, but a review of this commit that asked for changes stands. Committing a review clears `landing`.
 
 ## What the service holds a run to
 
