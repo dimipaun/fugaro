@@ -337,7 +337,7 @@ func (r *initRun) projectWords() string {
 // projectRoles is the grants an update derives IAM from (deriveAccess).
 func projectRoles(grants []accesslib.Grant) []accesslib.Grant {
 	return slices.DeleteFunc(slices.Clone(grants), func(g accesslib.Grant) bool {
-		return g.Scope.Kind != accesslib.ScopeProject || !g.Role.AtLeast(accesslib.RoleOperator)
+		return g.Scope.Kind != accesslib.ScopeProject || !g.Role.Valid()
 	})
 }
 

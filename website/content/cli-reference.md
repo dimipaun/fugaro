@@ -5885,7 +5885,8 @@ you are with your gcloud login if you have one.
 
 It also installs the Claude Code plugin, which `fugaro update` keeps up to date.
 
-The session is kept in the operating system's keychain and never in a file. It
+The session is kept in the operating system's keychain and never in a file. On
+Windows Fugaro has no keychain store yet: use a gcloud login there. The session
 ends after 30 days without use, or with `fugaro logout`.
 
 An agent session is refused: a person runs it at their own terminal.
@@ -13463,8 +13464,8 @@ message then carries a new link, issued as fugaro invite does: it is shown only
 now, an earlier link of theirs stops working, and an agent's session is refused.
 
 Anyone else signs in with gcloud and runs fugaro project join. Nothing is written
-then. It refuses a person whose role gives no cloud access, because the steps
-would fail for them, and says when fugaro update has to run first.
+then. It refuses a person with no project-wide role, because other roles give no
+cloud access, and says when fugaro update has to run first.
 
 Only the message goes to stdout; notes for you go to stderr. It sends nothing. It
 needs this machine's own project config, as fugaro user grant does.
@@ -13513,7 +13514,7 @@ re-read and re-judged rather than overwritten. It refuses:
     take it;
   - a revoke that would take the installation's last project admin away.
 
-Revoking operator or admin at project scope, or a person's last pair, also takes
+Revoking a role at project scope, or a person's last pair, also takes
 their IAM roles on the installation's project at once, which needs a project
 Owner. Only roles Fugaro grants are taken: one granted by hand, such as
 roles/owner, stays and is named, and a role held through a group stays.

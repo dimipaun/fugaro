@@ -34,8 +34,8 @@ message then carries a new link, issued as fugaro invite does: it is shown only
 now, an earlier link of theirs stops working, and an agent's session is refused.
 
 Anyone else signs in with gcloud and runs fugaro project join. Nothing is written
-then. It refuses a person whose role gives no cloud access, because the steps
-would fail for them, and says when fugaro update has to run first.
+then. It refuses a person with no project-wide role, because other roles give no
+cloud access, and says when fugaro update has to run first.
 
 Only the message goes to stdout; notes for you go to stderr. It sends nothing. It
 needs this machine's own project config, as fugaro user grant does.`,
@@ -100,8 +100,8 @@ func userOnboarding(cmd *cobra.Command, o cloudOptions, arg string) error {
 	if role == accesslib.RoleViewer && signInErr != nil {
 		return remote(fmt.Errorf("could not check whether %s can use fugaro login: %w", address, signInErr))
 	}
-	if !role.AtLeast(accesslib.RoleOperator) {
-		return userErr("%s's role gives no cloud access yet, so these steps would fail: only a project-wide operator or admin has it", address)
+	if role == accesslib.RoleNone {
+		return userErr("%s's role gives no cloud access: only a project-wide role does", address)
 	}
 	holders, unread := runsBucketMembers(ctx, lc)
 	// Their own role is granted to them by name, whatever their domain holds.
@@ -128,9 +128,11 @@ func userOnboarding(cmd *cobra.Command, o cloudOptions, arg string) error {
 	case !ready:
 		fmt.Fprintf(notes, "%s has no access yet: run fugaro update%s before you send this\n", address, same)
 	}
-	token := tokenStep(ctx, notes, lc)
+	// A viewer launches nothing and runs no queue.
+	launches := role.AtLeast(accesslib.RoleOperator)
+	token := launches && tokenStep(ctx, notes, lc)
 	fmt.Fprintf(notes, "Send these instructions to %s:\n\n", address)
-	_, err = fmt.Fprint(cmd.OutOrStdout(), OnboardingText(address, lc.Name, lc.GCPProject, token, !policyNodeUnreachable(lc)))
+	_, err = fmt.Fprint(cmd.OutOrStdout(), OnboardingText(address, lc.Name, lc.GCPProject, token, launches && !policyNodeUnreachable(lc)))
 	return err
 }
 
@@ -217,9 +219,9 @@ func SignInText(address, project, link string, expires time.Time, token, phone b
 	)
 }
 
-// OnboardingText is the message a new admin or operator with a gcloud login follows
-// on a machine with no Fugaro. token is whether it asks for their Claude token, queue
-// whether the project has the database an orchestrator keeps its queue in.
+// OnboardingText is the message a new person with a gcloud login follows on a machine
+// with no Fugaro. token is whether it asks for their Claude token, queue whether they
+// run an orchestrator.
 func OnboardingText(address, project, gcp string, token, queue bool) string {
 	installs := "the Claude Code plugin"
 	if queue {

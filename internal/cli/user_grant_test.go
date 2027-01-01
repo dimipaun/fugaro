@@ -181,6 +181,33 @@ func TestGrantWherePeopleSignIn(t *testing.T) {
 	}
 }
 
+// Where nobody can sign in, a viewer's access comes from the next update. A role on
+// some repositories gives none, which is said only to who has no other.
+func TestGrantSaysWhatAccessItGives(t *testing.T) {
+	const me, them = "user:root@example.com", "user:new@example.com"
+	const none = "This role gives no cloud access: only a project-wide role does.\n"
+	held := them + " now holds operator at \"github/acme/api\" in project " + initProjectName + ".\n"
+	for name, tc := range map[string]struct {
+		role, scope, want string
+		has               []accesslib.Grant
+	}{
+		"a viewer": {role: "viewer", scope: "project", want: "new@example.com is now a viewer of " + initProjectName +
+			".\nNext:\n  fugaro update\n  fugaro user onboarding-instructions new@example.com\n" + onboardWho},
+		"a repository":                     {role: "operator", scope: "github/acme/api", want: held + none},
+		"a repository beside project-wide": {role: "operator", scope: "github/acme/api", want: held, has: []accesslib.Grant{userStored(t, them, accesslib.RoleViewer, "project")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stubSelfCommand(t)
+			userPairRig(t, userPairLists{}, append(tc.has, userStored(t, me, accesslib.RoleAdmin, "project"))...)
+			userPairAs(t, me)
+			out, errOut, err := userCommand(t, "grant", them, "--role", tc.role, "--scope", tc.scope)
+			if err != nil || out != tc.want {
+				t.Errorf("%v\n%sgot:\n%swant:\n%s", err, errOut, out, tc.want)
+			}
+		})
+	}
+}
+
 // TestGrantMustBeSubsetOfGrantorScope is RS5's red step at the command level: a
 // grant is a subset of the grantor's own scope at that role or higher (F17.1),
 // so a repository admin holding github/acme/api cannot grant github/acme/*

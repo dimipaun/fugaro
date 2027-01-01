@@ -278,6 +278,8 @@ An account deleted and made again under the same address is a new identity, whic
 
 **An operator or a viewer signs in with `fugaro login` and needs no gcloud.** The public service `fugaro-mobile` checks the person against the roster and lends their computer tokens of one of two shared accounts: `fugaro-person-operator` or `fugaro-person-viewer`. An admin who signs in gets the operator one; an admin's commands need gcloud.
 
+**Where `fugaro login` cannot work**, as where an organisation forbids public services, `fugaro update` gives each project-wide operator and viewer Google Cloud access of their own. **Such a viewer reads every repository's runs and logs directly with gcloud**, whatever Fugaro itself would refuse them, and keeps that until their role is revoked.
+
 **What a break-in at the public service reaches.** It holds no model or git credential, and the only Google accounts it mints tokens of are those two. Whoever holds it can:
 
 - **Act as any operator of that installation**: launch and cancel runs, and read their records and logs.
