@@ -85,8 +85,6 @@ func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
 	if len(op.Items) == 0 {
 		return fmt.Errorf("%w: an approval of %s carries the items it approves", ErrInvalid, safetext.OneLine(node))
 	}
-	at := stamp(a.Now)
-	by := cleanLine(a.Name, MaxActorNameRunes)
 	for _, item := range op.Items {
 		i, ok := s.indexOf(item.ID)
 		if !ok {
@@ -114,12 +112,7 @@ func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
 		if Approvable(*s, *w) != nil {
 			continue
 		}
-		w.Approved = &Approval{By: by, At: at, SpecDigest: item.Digest, Attempts: ApprovalAttempts}
-		// The spent marker belongs to the approval it was spent on, so a new
-		// one clears it — applyApprove's rule, for the same reason.
-		w.SpentApprovalAt = nil
-		w.SpentApprovalBy = ""
-		reopenBump(w)
+		approve(*s, w, a)
 	}
 	return nil
 }

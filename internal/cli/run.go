@@ -1415,6 +1415,7 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 	item := orchestrator.LaunchItem{
 		RunID: spec.RunID, Title: spec.TitleLine(), Repo: spec.Repo, Brief: spec.Task,
 		Recipe: recipeName, RigorTier: tierName, PlanTask: spec.PlanTask, By: by,
+		RunsPerTask: publishedRunsPerTask(ctx, t.lc),
 	}
 	next, itemID, err := orchestrator.RegisterLaunch(state, item, now)
 	if err != nil {

@@ -262,12 +262,8 @@ func TestImportanceRuleSecurityOrImpact5IsImportant(t *testing.T) {
 // ladder spends are counted apart from the attempts a person's approval covers.
 // A run of another recipe the ladder launched — rung 0's rebase, the one rung
 // 2, the judge — is the ledger's count and never one of the approval's two, so
-// it neither spends the allowance nor answers the retry; and the attempt that
-// does answer it is the item's own last run of the spec the approval covers.
-//
-// Mutation: count every intent under the approval (AttemptsUnder) where the
-// allowance is read, and the item whose rebase run came back is one the plan
-// holds nothing for.
+// it does not answer the retry. One recorded as an intent does take one of the
+// task's runs.
 func TestApprovalAttemptsCountNormalRunsOnly(t *testing.T) {
 	now := o6Now()
 	at := now.Add(-time.Hour)
@@ -288,11 +284,8 @@ func TestApprovalAttemptsCountNormalRunsOnly(t *testing.T) {
 	}
 
 	// The same item with a ladder run the daemon recorded as an intent: a rebase
-	// the executor launched under the same approval. It is not a run of the spec
-	// the approval covers, so the person's second attempt is still what the plan
-	// holds — the approval's allowance is read off its own runs. The write side
-	// counts the wider way and refuses that retry until it counts this one
-	// (TestRetryOverALadderRunIsRefusedByTheWriteSide).
+	// the executor launched under the same approval. Every run counts, so the two
+	// runs an approval from before the limit covers are used.
 	rebase := item
 	rebase.Recipe = "rebase"
 	s.Intents = append(s.Intents, orchestrator.Intent{
@@ -306,9 +299,8 @@ func TestApprovalAttemptsCountNormalRunsOnly(t *testing.T) {
 	if got := orchestrator.LadderRuns(s, item); got != 4 {
 		t.Fatalf("LadderRuns is %d, and the rebase beside the ledger's three is the ladder's too", got)
 	}
-	a = onlyAction(t, orchestrator.Plan(s, orchestrator.RunView{}, o6Caps(), now))
-	if a.Kind != orchestrator.ActionRetry || a.Attempt != 3 {
-		t.Fatalf("the plan is %+v, and the approval's own last run is the one a retry answers", a)
+	if got := orchestrator.Plan(s, orchestrator.RunView{}, o6Caps(), now); len(got) != 0 {
+		t.Fatalf("the plan holds %+v past the approval's two runs", got)
 	}
 
 	// And a rung 1 resume: a run of the item's own recipe past the two the
@@ -329,21 +321,8 @@ func TestApprovalAttemptsCountNormalRunsOnly(t *testing.T) {
 	}
 }
 
-// TestRetryOverALadderRunIsRefusedByTheWriteSide is the other half of the gap
-// this task reports, read at the allowance. The plan's count is the rule D2042
-// states — the runs of the item's own recipe a person's approval pays for
-// (normalRunsUnder, G15) — and the write that records an attempt still spends
-// the allowance by every attempt under the approval, whichever recipe ran it
-// (patch.go's commitIntent, via AttemptsUnder). The two differ exactly where a
-// ladder run sits under the approval as an intent, and there the plan holds a
-// retry the state refuses: the plan is right and the write side owes the count,
-// so what this pins is that nothing starts — no run id is used, nothing is
-// committed — and the item waits rather than spending a person's attempt on a
-// run the ladder launched.
-//
-// It is the same gap as TestLadderResumeIsRefusedByTheWriteSide and it closes
-// the same way: the write side counts normal runs only (attempts whose digest
-// is the approval's), and this test changes with it.
+// A ladder run recorded under an approval from before the limit is the second of
+// its two runs: the plan and the write that records an attempt count it alike.
 func TestRetryOverALadderRunIsRefusedByTheWriteSide(t *testing.T) {
 	now := o6Now()
 	at := now.Add(-time.Hour)
@@ -365,10 +344,11 @@ func TestRetryOverALadderRunIsRefusedByTheWriteSide(t *testing.T) {
 		Outcome:    orchestrator.OutcomeSucceeded,
 	}}
 
-	a := onlyAction(t, orchestrator.Plan(s, orchestrator.RunView{}, o6Caps(), now))
-	if a.Kind != orchestrator.ActionRetry || a.Attempt != 3 {
-		t.Fatalf("the plan is %+v, and the approval's own last run is the one a retry answers", a)
+	if got := orchestrator.Plan(s, orchestrator.RunView{}, o6Caps(), now); len(got) != 0 {
+		t.Fatalf("the plan holds %+v past the approval's two runs", got)
 	}
+	a := launchAction(s)
+	a.Kind, a.IntentID, a.Attempt, a.ApprovalAt = orchestrator.ActionRetry, orchestrator.IntentID("wi-1", 3), 3, at
 	if got := orchestrator.AttemptsUnder(s, "wi-1", at); got != 2 {
 		t.Fatalf("AttemptsUnder is %d, and the two attempts under the approval are what the write side counts", got)
 	}

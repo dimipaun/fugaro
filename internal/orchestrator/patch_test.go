@@ -659,7 +659,9 @@ func TestIntentCarriesTheApprovalItSpends(t *testing.T) {
 	// A third attempt under a spent approval is refused, and so is declaring
 	// the same attempt twice.
 	third := intentDeclareOp("wi-1:3", "20261107-110000-abcd", digest, now)
-	if _, err := applyAs(t, retried, orchestrator.Daemon, "orchestrator-a", now.Add(2*time.Minute), third); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
+	old := retried.Clone()
+	old.WorkItems[0].RunsLeft = nil // an approval from before the limit
+	if _, err := applyAs(t, old, orchestrator.Daemon, "orchestrator-a", now.Add(2*time.Minute), third); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
 		t.Fatalf("a third attempt started under a spent approval: err = %v, want %v", err, orchestrator.ErrActorNotAllowed)
 	}
 	if _, err := applyAs(t, retried, orchestrator.Daemon, "orchestrator-a", now.Add(2*time.Minute), intentDeclareOp("wi-1:2", second, digest, now)); !errors.Is(err, orchestrator.ErrIntentDeclared) {

@@ -53,6 +53,15 @@
         },
         {
           "type": "object",
+          "required": ["op", "inherit"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "work_item_inherit", "description": "The daemon's split alone: puts a new piece under its parent's approval and the parent's one count of runs. Refused from every other class." },
+            "inherit": { "$ref": "#/$defs/inherit_op" }
+          }
+        },
+        {
+          "type": "object",
           "required": ["op", "cancel"],
           "additionalProperties": false,
           "properties": {
@@ -362,6 +371,15 @@
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "The digest of the spec the person read, as the import printed it. Apply skips the item unless it is the item's digest right then, which is what binds the approval to what was approved."
         }
+      }
+    },
+    "inherit_op": {
+      "type": "object",
+      "required": ["id", "from"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "The new piece." },
+        "from": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "The item it is a piece of." }
       }
     },
     "cancel_op": {

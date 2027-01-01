@@ -226,7 +226,7 @@
           "description": "Schema 10. The last move picked for the item, and the head it was picked for.",
           "properties": { "move": { "enum": ["land", "rework", "restart", "split", "ask_person", "rebase", "retry"] }, "at": { "type": "string", "format": "date-time" }, "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" } }
         },
-        "runs_left": { "type": "integer", "minimum": 0, "description": "Schema 10. What is left of the task's limit of runs: 0 is spent, absent is unknown." },
+        "runs_left": { "type": "integer", "minimum": 0, "description": "Schema 10. What is left of the limit of runs the approval stored: 0 is spent. Absent is an approval from before the limit (two runs), or a piece, whose count is its parent's." },
         "split_from": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "Schema 10. The item this one is a piece of." },
         "land": {
           "type": "object",
@@ -324,7 +324,7 @@
         },
         "attempts": {
           "const": 2,
-          "$comment": "orchestrator.ApprovalAttempts: the approved attempt and one automatic retry."
+          "$comment": "orchestrator.ApprovalAttempts: the approved attempt and one automatic retry. The task's limit is the item's runs_left."
         }
       }
     },

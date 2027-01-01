@@ -772,6 +772,7 @@ var opPayloads = map[OpKind]string{
 	OpWorkItemUpsert:  "work_item",
 	OpWorkItemApprove: "approve",
 	OpPlanApprove:     "plan_approve",
+	OpWorkItemInherit: "inherit",
 	OpWorkItemCancel:  "cancel",
 	OpWorkItemArchive: "archive",
 	OpDecisionAdd:     "decision",
@@ -793,6 +794,7 @@ func validateOp(op Op) error {
 		{"work_item", op.WorkItem != nil},
 		{"approve", op.Approve != nil},
 		{"plan_approve", op.PlanApprove != nil},
+		{"inherit", op.Inherit != nil},
 		{"cancel", op.Cancel != nil},
 		{"archive", op.Archive != nil},
 		{"decision", op.Decision != nil},
@@ -851,6 +853,10 @@ func validateOp(op Op) error {
 			if !DigestKnown(it.Digest) {
 				return fmt.Errorf("%w: an approval carries the digest of the spec the person read, and %q carries none", ErrInvalid, safetext.OneLine(it.ID))
 			}
+		}
+	case OpWorkItemInherit:
+		if !idRE.MatchString(op.Inherit.ID) || !idRE.MatchString(op.Inherit.From) || op.Inherit.ID == op.Inherit.From {
+			return fmt.Errorf("%w: %q cannot take the approval of %q", ErrInvalid, safetext.OneLine(op.Inherit.ID), safetext.OneLine(op.Inherit.From))
 		}
 	case OpWorkItemCancel:
 		if !idRE.MatchString(op.Cancel.ID) {

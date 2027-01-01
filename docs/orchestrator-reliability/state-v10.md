@@ -20,8 +20,8 @@ None is part of what a person approves, so none moves the approval digest.
 | --- | --- | --- | --- |
 | `landing` | `step`, and `at`, when it began | LD7 | LD7 after a restart |
 | `last_move` | `move`, `at`, and `head_sha`, the head it was picked for | MV4, MV5 | MV2 |
-| `runs_left` | what is left of the task's limit; 0 is spent, absent is unknown | MV3 | MV2, MV5, MV6 |
-| `split_from` | the item this one is a piece of | MV6 | MV3, MV6, the landing gate |
+| `runs_left` | what is left of the limit the approval stored; 0 is spent, absent is below | MV3 | MV2, MV5, MV6 |
+| `split_from` | the item this one is a piece of | `work_item_inherit`, sent by MV6 | MV3, MV6, the landing gate |
 | `land` | a person's word: `by`, `at`, and `head_sha`, the only head it is good for | AI2 | LD6 |
 | `footprint` | the plan's globs for the task; absent is unknown, never "nothing" | the plan import | MV6, the landing gate |
 
@@ -51,14 +51,14 @@ A plan whose footprints would take its node over 24 KB is imported without them.
 
 `pr` was there already. An intent stores no recipe: it follows from the kind.
 
-| Kind | Recipe | Starts from | Spends an attempt | Its end moves the phase |
-| --- | --- | --- | --- | --- |
-| `run`, `follow-up` | the item's | queued | yes | yes |
-| `follow-up` with `release_bump` | the item's | review | no | only as a bump's does |
-| `rebase` | `rebase` | review | no | no |
-| `review` | `review-only` | review | no | no |
-| `judge` | `merge-judge` | review, failed or blocked | no | no |
-| `land` | none, it starts no run | review | no | no |
+| Kind | Recipe | Starts from | One of the plan's two attempts | Spends a run | Its end moves the phase |
+| --- | --- | --- | --- | --- | --- |
+| `run`, `follow-up` | the item's | queued | yes | yes | yes |
+| `follow-up` with `release_bump` | the item's | review | no | yes | only as a bump's does |
+| `rebase` | `rebase` | review | no | yes | no |
+| `review` | `review-only` | review | no | yes | no |
+| `judge` | `merge-judge` | review, failed or blocked | no | yes | no |
+| `land` | none, it starts no run | review | no | no | no |
 
 The task is stored first, and the intent is committed with its `base` and `task_digest`. A crash between the two leaves a stored task that nothing starts. A re-issue starts the stored task only while its bytes still have that digest. A `run` or `follow-up` whose task could not be stored is committed without them and takes them once, before its run starts; a `rebase`, `review` or `judge` is not committed at all.
 
@@ -84,6 +84,21 @@ A refusal carries one of the `intent-…` words of `internal/identitywire/launch
 
 From version 10, `State.CanMove` also allows failed or blocked to review, review to queued, and blocked to done. `Phase.CanMoveTo` does not, so the report of a late run never reopens a stopped item.
 
-## Not here yet
+## How many runs an approval covers
 
-An approval still covers exactly two attempts at both versions. MV3 changes that, for version 10 only.
+An approval stores the project's published `orchestrator_runs_per_task` in `runs_left`: 5 where it is unset or cannot be read. A later change of the setting does not reach it. The approval's own `attempts` stays 2, the first run and the one blind retry, whatever the limit: every reader takes only 2 there, and one that does not know the limit ignores `runs_left` and starts no more than those.
+
+| The approval | Covers |
+| --- | --- |
+| given at version 10 | `runs_left` runs |
+| given at version 9, or before this release, also after the node is raised | 2 runs; a release bump is beside them, as before |
+| a piece's, passed on by the split | its parent's `runs_left`; the piece has none of its own |
+| a piece's own, given by a person | its own `runs_left` |
+
+- The write that commits the intent takes the run off the count, so a crash, a re-issue and a new run ID for a stale task spend nothing more. A run of the old ladder takes one too.
+- The retry spends the approval (`spent_approval_at`), so no plan starts a third run. What `runs_left` still holds is committed under the spent approval, by MV5's moves.
+- The last run spends every approval on the same count. Two pieces started in one cycle cannot both take it.
+- An edit, `clear_approval` and the end of the item set `runs_left` to 0, for its pieces too.
+- An item that waits for a run with none left is blocked once, with the count and what to do. A new approval starts a new count.
+- `work_item_inherit` is the daemon's alone. The piece must be new, in the parent's repository, recipe and rigor, and read and publish nothing more. It spends the parent's approval.
+- The credentials service counts nothing: it admits the run of an intent that is committed, and no intent is committed past the limit.

@@ -655,7 +655,7 @@ func ladderAllowed(s State, w WorkItem) bool {
 		// read, or nothing at all.
 		return false
 	}
-	return LadderRuns(s, w) < MaxOuterAttempts
+	return LadderRuns(s, w) < MaxOuterAttempts && (!counted(w) || runsLeft(s, w) > 0)
 }
 
 // ladderOuter is the launch rungs 0 and 2 ask for, and false where the ladder

@@ -1697,6 +1697,9 @@ func (c *cycle) run(ctx context.Context) error {
 	if err := c.blockTwins(ctx); err != nil {
 		return c.settled(err)
 	}
+	if err := c.blockSpent(ctx); err != nil {
+		return c.settled(err)
+	}
 	// The counts are read once, here, and held for every node the cycle plans —
 	// the state node and the plan and backlog nodes after it. Reading them again
 	// per node would count the launches this cycle has itself committed, which
@@ -2230,6 +2233,14 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			bump := a.Kind == ActionBump || a.Kind == ActionReissue && reissued
 			slot := a.Kind == ActionLaunch || a.Kind == ActionRetry || bump
 			if asked[a.ItemID] {
+				continue
+			}
+			if w, ok := c.state.Item(a.ItemID); ok && slot && a.Kind != ActionReissue && runsLeft(c.state, w) == 0 && (!bump || counted(w)) {
+				// A piece started in this cycle took the last run they share.
+				asked[a.ItemID] = true
+				c.held[claimKey(c.state.AgentID, w)] = true
+				c.planned--
+				skipped = true
 				continue
 			}
 			if c.repoIsUnreadable(a) {

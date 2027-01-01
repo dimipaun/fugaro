@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/tier"
@@ -351,5 +352,22 @@ func TestTheLastAttemptPromisesNoRetry(t *testing.T) {
 	}
 	if strings.Contains(errOut, "retries it once") {
 		t.Errorf("the launch promises a retry nothing makes:\n%s", errOut)
+	}
+}
+
+// A launch is its item's approval, so it stores the published limit too.
+func TestARunLaunchRecordsAnItemWithTheRunsPerTask(t *testing.T) {
+	f := newCloudFixture(t)
+	adoptedBudget(t, f)
+	node, _ := f.ledgerDB.Value(projectpolicy.PathShared()).(map[string]any)
+	if node == nil {
+		node = map[string]any{"version": projectpolicy.Version}
+	}
+	node["orchestrator_runs_per_task"] = 3
+	f.ledgerDB.Set(projectpolicy.PathShared(), node)
+	f.ledgerDB.Set(orchestrator.RaisedPath, orchestrator.SchemaVersion)
+	runWithTitle(t, f, "20261201-120000-a1b2", nil, "Fix the flaky test\n\nIt fails on CI.")
+	if w := launchItems(t, f).WorkItems[0]; w.RunsLeft == nil || *w.RunsLeft != 2 {
+		t.Errorf("after the launch itself: %+v, want 2 of 3 runs left", w)
 	}
 }

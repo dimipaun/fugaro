@@ -375,7 +375,7 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		if err != nil {
 			return userErr("an approval is recorded with the name of the person whose credentials sent it, and this run could not read who they belong to: %v", err)
 		}
-		actor.Name = name
+		actor.Name, actor.RunsPerTask = name, publishedRunsPerTask(ctx, t.lc)
 	}
 	next, err := orchestrator.Apply(s, p, actor)
 	if err != nil {

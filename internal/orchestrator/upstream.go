@@ -76,7 +76,7 @@ func attemptLeft(s State, w WorkItem) bool {
 		return true
 	}
 	a := w.Approved
-	if a == nil || SpecDigest(w) != a.SpecDigest {
+	if a == nil || SpecDigest(w) != a.SpecDigest || runsLeft(s, w) == 0 {
 		return false
 	}
 	under := normalRunsUnder(s, w, *a)

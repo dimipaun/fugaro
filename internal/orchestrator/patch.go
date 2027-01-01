@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -50,6 +51,7 @@ const (
 	OpWorkItemUpsert  OpKind = "work_item_upsert"
 	OpWorkItemApprove OpKind = "work_item_approve"
 	OpPlanApprove     OpKind = "plan_approve"
+	OpWorkItemInherit OpKind = "work_item_inherit"
 	OpWorkItemCancel  OpKind = "work_item_cancel"
 	OpWorkItemArchive OpKind = "work_item_archive"
 	OpDecisionAdd     OpKind = "decision_add"
@@ -62,11 +64,11 @@ const (
 
 // OpKinds is the whole vocabulary.
 var OpKinds = []OpKind{
-	OpWorkItemUpsert, OpWorkItemApprove, OpPlanApprove, OpWorkItemCancel, OpWorkItemArchive,
+	OpWorkItemUpsert, OpWorkItemApprove, OpPlanApprove, OpWorkItemInherit, OpWorkItemCancel, OpWorkItemArchive,
 	OpDecisionAdd, OpDecisionResolve, OpFactSet, OpFactDelete, OpGoalSet, OpCompact,
 }
 
-// Known reports whether k is one of the eleven ops.
+// Known reports whether k is one of the ops.
 func (k OpKind) Known() bool {
 	for _, o := range OpKinds {
 		if o == k {
@@ -85,6 +87,7 @@ type Op struct {
 	WorkItem    *WorkItemOp    `json:"work_item,omitempty"`
 	Approve     *ApproveOp     `json:"approve,omitempty"`
 	PlanApprove *PlanApproveOp `json:"plan_approve,omitempty"`
+	Inherit     *InheritOp     `json:"inherit,omitempty"`
 	Cancel      *CancelOp      `json:"cancel,omitempty"`
 	Archive     *ArchiveOp     `json:"archive,omitempty"`
 	Decision    *DecisionOp    `json:"decision,omitempty"`
@@ -269,6 +272,9 @@ type Actor struct {
 	// LostRuns is the ended ones nothing will ever report on, so the cancel
 	// closes their attempt itself.
 	LostRuns []string
+	// RunsPerTask is the project's published limit, which a new approval stores.
+	// Unset, and one that could not be read, is the default.
+	RunsPerTask projectpolicy.RunsPerTask
 	// Unreferenced is the review items the caller read every orchestrator to
 	// find no dependency on; a compaction drops no other review item.
 	Unreferenced []string
@@ -429,6 +435,8 @@ func applyOp(s *State, op Op, a Actor) error {
 		return applyApprove(s, *op.Approve, a)
 	case OpPlanApprove:
 		return applyPlanApprove(s, *op.PlanApprove, a)
+	case OpWorkItemInherit:
+		return applyInherit(s, *op.Inherit, a)
 	case OpWorkItemCancel:
 		return applyCancel(s, *op.Cancel, a)
 	case OpWorkItemArchive:
@@ -581,7 +589,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		// The person approved the spec they read. An edit makes this another
 		// spec, so the approval is off — one digest covers every declarative
 		// field, and this is the only place that has to remember it.
-		w.Approved = nil
+		w.revoke()
 	}
 
 	if op.Phase != nil {
@@ -592,7 +600,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		if w.Phase.Done() {
 			// A standing approval never outlives the item it approves: a
 			// finished item left with one is one a later tick could relaunch.
-			w.Approved = nil
+			w.revoke()
 		}
 	}
 	if op.Note != nil {
@@ -628,7 +636,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		// not taken the approval off, and a stop that left it standing is one
 		// nextAttempt would launch the follow-up from. What opens another
 		// attempt is a person's new approval.
-		w.Approved = nil
+		w.revoke()
 	}
 	if op.Bump != nil {
 		b := *op.Bump
@@ -649,6 +657,9 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		}
 	}
 	if op.Escalation != nil {
+		if w.Escalation == nil && op.Escalation.OuterAttempts > 0 || w.Escalation != nil && op.Escalation.OuterAttempts > w.Escalation.OuterAttempts {
+			spendRun(s, &w)
+		}
 		if err := appendEscalation(&w, *op.Escalation); err != nil {
 			return err
 		}
@@ -672,11 +683,12 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 // the start re-issues the same launch instead of minting a second one.
 //
 // It is also the whole of the retry rule. An attempt may only be the next one
-// under the standing approval, the launch spec must be the one that approval
-// covers, and the attempt the approval covers last — its retry — spends the
-// allowance: Approved is cleared and SpentApprovalAt is set in this same
-// write, while the first attempt clears nothing, so a second failure needs a
-// person's new approval.
+// under the approval, the launch spec must be the one that approval covers, and
+// the retry spends it: Approved is cleared and SpentApprovalAt is set in this
+// same write, while the first attempt clears nothing. That keeps the blind retry
+// at one, since a plan starts only what a standing approval covers. What the
+// task's limit leaves past the retry (runsLeft) is committed under the spent
+// approval, by the daemon's own move alone.
 //
 // A bump (one carrying a release_bump), a rebase, a review, a judge and a
 // landing go beside the item's work and are commitBeside's instead.
@@ -751,21 +763,20 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	if op.ReleaseBump != nil || op.Kind == IntentRun && op.PR != 0 || op.Kind == IntentFollowUp && op.PR <= 0 {
 		return fmt.Errorf("%w: a follow-up's intent names its pull request, and a run's names none and bumps nothing", ErrInvalid)
 	}
-	if w.Approved == nil {
+	at, ok := ladderCoveredAt(*w)
+	if !ok || w.Approved == nil && !counted(*w) {
 		return fmt.Errorf("%w: %q has no standing approval, and a cycle launches nothing else", ErrActorNotAllowed, w.ID)
 	}
-	approval := *w.Approved
-	if !approval.At.Equal(*op.ApprovalAt) {
-		return fmt.Errorf("%w: the intent spends the approval from %s and the one standing is from %s", ErrDigestMismatch, stamp(*op.ApprovalAt).Format(time.RFC3339), approval.At.Format(time.RFC3339))
+	if !at.Equal(*op.ApprovalAt) {
+		return fmt.Errorf("%w: the intent spends the approval from %s and the one standing is from %s", ErrDigestMismatch, stamp(*op.ApprovalAt).Format(time.RFC3339), at.Format(time.RFC3339))
 	}
 	if next := attemptsCommitted(*s, w.ID) + 1; attempt != next {
 		return fmt.Errorf("%w: attempt %d is being declared and the item's next attempt is %d", ErrInvalid, attempt, next)
 	}
-	under := AttemptsUnder(*s, w.ID, approval.At)
-	if under >= approval.Attempts {
-		return fmt.Errorf("%w: the approval covers %d attempt(s) and %d of them are committed", ErrActorNotAllowed, approval.Attempts, under)
+	if runsLeft(*s, *w) == 0 {
+		return noRunsLeft(*s, *w)
 	}
-	if approval.SpecDigest != *op.SpecDigest || SpecDigest(*w) != *op.SpecDigest {
+	if covered, ok := ladderCoveredDigest(*s, *w, at); !ok || covered != *op.SpecDigest || SpecDigest(*w) != *op.SpecDigest {
 		return fmt.Errorf("%w: the launch spec is not the one the approval covers, so nothing may start under it", ErrDigestMismatch)
 	}
 	// One attempt at a time, started from queued and nowhere else. The phase
@@ -780,7 +791,8 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	if open := openIntent(s.Intents, w.ID); open != "" {
 		return fmt.Errorf("%w: the attempt %s has not reported how it went, and one run at a time carries an item", ErrInvalid, safetext.OneLine(open))
 	}
-	appendIntent(s, op, approval.At, a)
+	under := AttemptsUnder(*s, w.ID, at)
+	appendIntent(s, op, at, a)
 	if w.Bump != nil && (!w.Bump.Bumped || len(op.PublicationInputs) > 0) {
 		// A pinned attempt takes the prerelease again, so its bump starts over.
 		w.Bump = nil
@@ -788,12 +800,10 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	w.RunID = *op.RunID
 	w.Attempts = attempt
 	w.Phase = PhaseRunning
-	if under+1 >= approval.Attempts {
-		spent := approval.At
-		w.SpentApprovalAt = &spent
-		w.SpentApprovalBy = approval.By
-		w.Approved = nil
+	if under+1 >= ApprovalAttempts {
+		w.spendApproval()
 	}
+	spendRun(s, w)
 	return nil
 }
 
@@ -818,10 +828,12 @@ func appendIntent(s *State, op IntentOp, approvalAt time.Time, a Actor) {
 
 // commitBeside records what goes beside the item's work on its pull request: a
 // bump, a rebase, a review, a judge or a landing. It runs under the approval
-// standing or spent, as a ladder run does, spends none of its attempts and
-// leaves the item in its phase. The item's run_id stays the run that opened the
-// pull request: the merge read finds the number there, and a run that never
-// starts would otherwise lose it.
+// standing or spent, as a ladder run does, and leaves the item in its phase. It
+// takes none of the plan's two attempts but one of the task's runs, except a
+// landing, which starts no run, and a bump under an approval from before the
+// limit, which keeps what it covered. The item's run_id stays the run that
+// opened the pull request: the merge read finds the number there, and a run
+// that never starts would otherwise lose it.
 func commitBeside(s *State, w *WorkItem, op IntentOp, a Actor, what string, from ...Phase) error {
 	at, ok := ladderCoveredAt(*w)
 	if !ok {
@@ -842,8 +854,15 @@ func commitBeside(s *State, w *WorkItem, op IntentOp, a Actor, what string, from
 	if open := openIntent(s.Intents, w.ID); open != "" {
 		return fmt.Errorf("%w: the attempt %s has not reported how it went, and one run at a time carries an item", ErrInvalid, safetext.OneLine(open))
 	}
+	runs := op.Kind != IntentLand
+	if runs && runsLeft(*s, *w) == 0 && (op.ReleaseBump == nil || counted(*w)) {
+		return noRunsLeft(*s, *w)
+	}
 	appendIntent(s, op, at, a)
 	w.Attempts = IntentAttempt(op.ID)
+	if runs {
+		spendRun(s, w)
+	}
 	return nil
 }
 
@@ -926,20 +945,29 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	if got := SpecDigest(s.WorkItems[i]); got != op.SpecDigest {
 		return fmt.Errorf("%w: the item's spec digest is %s and the approval carries %s: read the item again and approve what it says now", ErrDigestMismatch, got, op.SpecDigest)
 	}
-	s.WorkItems[i].Approved = &Approval{
+	approve(*s, &s.WorkItems[i], a)
+	return nil
+}
+
+// approve puts a's approval on w as it stands now. The spent marker belongs to
+// the approval it was spent on, so a new one clears it. What a new approval gets
+// is a fresh allowance: the two attempts read off the intents stamped with its
+// own At (AttemptsUnder), and the project's limit as it is now. At version 9
+// there is no room for the limit, so the approval keeps two runs, also after the
+// node is raised.
+func approve(s State, w *WorkItem, a Actor) {
+	w.Approved = &Approval{
 		By:         cleanLine(a.Name, MaxActorNameRunes),
 		At:         stamp(a.Now),
-		SpecDigest: op.SpecDigest,
+		SpecDigest: SpecDigest(*w),
 		Attempts:   ApprovalAttempts,
 	}
-	// The spent marker belongs to the approval it was spent on, so a new one
-	// clears it. What a new approval gets is a fresh allowance, which is read
-	// off the intents stamped with its own At (AttemptsUnder) and not off the
-	// item's count, which runs on.
-	s.WorkItems[i].SpentApprovalAt = nil
-	s.WorkItems[i].SpentApprovalBy = ""
-	reopenBump(&s.WorkItems[i])
-	return nil
+	w.SpentApprovalAt, w.SpentApprovalBy, w.RunsLeft = nil, "", nil
+	if s.SchemaVersion >= 10 {
+		n := int(a.RunsPerTask.Effective())
+		w.RunsLeft = &n
+	}
+	reopenBump(w)
 }
 
 // reopenBump returns to review an item a bump blocked, when a person approves
@@ -1011,7 +1039,7 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 	// nextAttempt could still launch under: the same clearing the daemon's own
 	// phase write to a Done phase does (applyUpsert).
 	w.Phase = PhaseCancelled
-	w.Approved = nil
+	w.revoke()
 	w.Note = reason
 	s.WorkItems[i] = w
 	// The item is stopped for good, so a pause on it has nothing left to hold.

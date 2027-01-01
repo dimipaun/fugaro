@@ -80,6 +80,8 @@ func TestMoves(t *testing.T) {
 		{"conflict", stalledPR, func(s *S) { s.Conflict = true }, false, "rebase"},
 		{"ready with a conflict", stalledPR, func(s *S) { s.Class, s.Ready, s.Conflict = "", true, true }, false, "rebase"},
 		{"conflict with no runs", stalledPR, func(s *S) { s.Conflict, s.RunsLeft = true, new(0) }, false, "ask_person"},
+		{"a rebase that failed on infrastructure", stalledPR, func(s *S) { s.Conflict, s.Class, s.RunsLeft = true, failure.InfraError, new(1) }, false, "rebase"},
+		{"the same with no runs", stalledPR, func(s *S) { s.Conflict, s.Class, s.RunsLeft = true, failure.InfraError, new(0) }, false, "ask_person"},
 		{"conflict with runs unknown", stalledPR, func(s *S) { s.Conflict, s.RunsLeft = true, nil }, false, "ask_person"},
 		{"infrastructure", stalledPR, func(s *S) { s.Class = failure.TransportFailed }, false, "retry:same"},
 		{"infrastructure, one retry spent", stalledPR, func(s *S) { s.Class, s.InfraRetries = failure.InfraError, new(1) }, false, "retry:same"},
@@ -97,6 +99,7 @@ func TestMoves(t *testing.T) {
 		{"a security path", stalledPR, func(s *S) { s.NoSecurityPath = false }, true, noLand},
 		{"manual landing", stalledPR, func(s *S) { s.LandingPolicy = "manual" }, true, noLand},
 		{"landing policy unknown", stalledPR, func(s *S) { s.LandingPolicy = "" }, true, noLand},
+		{"a landing policy of a newer release", stalledPR, func(s *S) { s.LandingPolicy = "signed-by-two" }, true, noLand},
 		{"in-job landing", stalledPR, func(s *S) { s.LandingPolicy = "in-job" }, true, allMoves},
 		{"signed-all landing", stalledPR, func(s *S) { s.LandingPolicy = "signed-all" }, true, allMoves},
 
@@ -112,6 +115,8 @@ func TestMoves(t *testing.T) {
 		{"already on the highest", stalledPR, func(s *S) { s.Engine = "big" }, true, "land rework:same restart:same split ask_person"},
 		{"highest and both spent", stalledPR, func(s *S) { s.Engine, s.ReworkedSame, s.RestartedSame = "big", new(true), new(true) }, true, "land split ask_person"},
 
+		{"two runs left still split", stalledPR, func(s *S) { s.RunsLeft = new(2) }, true, allMoves},
+		{"one run left is no split", stalledPR, func(s *S) { s.RunsLeft = new(1) }, true, strings.Replace(allMoves, "split ", "", 1)},
 		{"split already", stalledPR, func(s *S) { s.WasSplit = new(true) }, true, strings.Replace(allMoves, "split ", "", 1)},
 		{"split history unknown", stalledPR, func(s *S) { s.WasSplit = nil }, true, strings.Replace(allMoves, "split ", "", 1)},
 		{"a piece", stalledPR, func(s *S) { s.SplitFrom = "parent" }, true, strings.Replace(allMoves, "split ", "", 1)},
@@ -120,6 +125,7 @@ func TestMoves(t *testing.T) {
 	for _, c := range []failure.Class{
 		failure.HaltedBudget, failure.HaltedGovernance, failure.TimeBudgetExhausted, failure.HaltedCredential,
 		failure.NoCredential, failure.NoClaudeToken, failure.HaltedKillSwitch, failure.ProviderAuthRefused,
+		failure.Cancelled, failure.Environment, failure.ConfigInvalid,
 	} {
 		cases = append(cases, movesCase{fmt.Sprintf("stop %s", c), stalledPR, func(s *S) { s.Class, s.Conflict = c, true }, false, "ask_person"})
 	}
@@ -140,6 +146,33 @@ func TestMovesWithNoPullRequest(t *testing.T) {
 		{"nothing failed", noPR, func(s *S) { s.Class = "" }, false, "ask_person"},
 		{"infrastructure retries first", noPR, func(s *S) { s.Class = failure.GitProviderError }, false, "retry:same"},
 	})
+}
+
+// A class added to internal/failure needs a row here: without a decision it
+// would fall through to a paid restart.
+func TestMovesDecideEveryClass(t *testing.T) {
+	const person, retry, restart = "ask_person", "retry:same", "restart:higher"
+	want := map[failure.Class]string{
+		failure.ReviewNotConverged: restart, failure.ReviewUnread: restart, failure.TestsFailed: restart,
+		failure.VerifyTimeout: restart, failure.UnverifiedFinalCommit: restart, failure.NoCommits: restart,
+		failure.StageTimeout: restart, failure.BranchMoved: restart,
+
+		failure.StageErrorUnexplained: retry, failure.TransportFailed: retry, failure.StageNoResult: retry, failure.Crash: retry,
+		failure.PreflightFailed: retry, failure.GitProviderError: retry, failure.InfraError: retry,
+
+		failure.HaltedBudget: person, failure.HaltedGovernance: person, failure.TimeBudgetExhausted: person,
+		failure.HaltedCredential: person, failure.NoCredential: person, failure.NoClaudeToken: person,
+		failure.HaltedKillSwitch: person, failure.ProviderAuthRefused: person, failure.Cancelled: person,
+		failure.Environment: person, failure.ConfigInvalid: person, failure.Unclassified: person,
+	}
+	for _, c := range failure.Classes() {
+		s := noPR()
+		s.Class = c
+		offers, judge := orchestrator.Moves(s)
+		if got := offersText(offers); want[c] == "" || got != want[c] || judge {
+			t.Errorf("%s: Moves = %q judge %v, want %q", c, got, judge, want[c])
+		}
+	}
 }
 
 func TestMovesNoEngineIsBelowTheLowest(t *testing.T) {
