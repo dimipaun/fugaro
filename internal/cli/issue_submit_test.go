@@ -607,6 +607,42 @@ func TestIssueSubmitRefusesWithProjectsAndNoneSelected(t *testing.T) {
 	refused("one local, one joined, no default")
 }
 
+// The refusal names the step that works: one to set a joined project up, the
+// misspelt name, or the line the checkout lacks.
+func TestIssueSubmitSaysWhyNoProjectIsSelected(t *testing.T) {
+	store := issueSubmitStoreWithoutAProject(t)
+	for _, k := range agentMarkers {
+		t.Setenv(k, "")
+	}
+	if err := store.Save(savedIssue("48214", issues.StatusPending, false)); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(want string) {
+		t.Helper()
+		_, _, err := executeStdin(t, "", "issue", "submit")
+		if err == nil || !strings.Contains(err.Error(), want) || len(err.Error()) > 140 {
+			t.Errorf("issue submit: %v, want a short refusal with %q", err, want)
+		}
+	}
+	for name, gcpProject := range map[string]string{"borealis": "proj-5678", "corona": "proj-9012"} {
+		if err := localcfg.SaveJoined(os.Getenv, name, gcpProject); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused("only joined; run `fugaro setup --config-only --gcp-project <id>`")
+	writeProject(t, "aurora", "proj-1234")
+	t.Setenv("FUGARO_PROJECT", "arora")
+	refused("FUGARO_PROJECT names arora, which has no config here; the projects are: aurora")
+	t.Setenv("FUGARO_PROJECT", "")
+	checkout := t.TempDir()
+	testutil.Git(t, checkout, "init", "-q")
+	if err := os.WriteFile(filepath.Join(checkout, "fugaro.yaml"), []byte("version: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(checkout)
+	refused("this checkout's fugaro.yaml has no `project:` line")
+}
+
 // TestIssueSubmitWithoutGhPrintsFallback: with no `gh` on PATH nothing is
 // filed, the machine is told how to get it, and the person is handed the
 // new-issue link with the post already in it and the command that prints the

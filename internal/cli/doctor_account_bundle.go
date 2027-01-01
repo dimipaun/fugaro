@@ -82,7 +82,7 @@ func doctorAccountBundleChecks(ctx context.Context, lc *localcfg.Config, projSec
 	}
 	var out []doctorCheck
 	for _, a := range accounts {
-		if names[a.account] {
+		if names[a.account] || a.account == config.DefaultClaudeAccount && !lc.NeedsDefaultClaudeToken() {
 			continue
 		}
 		fix := selfCommand() + " creds set " + safetext.Field(a.entry)

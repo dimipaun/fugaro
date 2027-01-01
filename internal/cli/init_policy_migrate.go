@@ -3417,7 +3417,7 @@ func (e *initEngine) createDefaultJobShapes(ctx context.Context) {
 		r.withheld(
 			withheldLine("no default job shape written: this config cannot compose ",
 				jobShapeNames(created),
-				fmt.Sprintf("; a later %s writes it once fixed", selfCommand()+" update")),
+				"; the log says why"),
 			fmt.Sprintf("no default job shape was written (%s): %s",
 				defaultJobShapeNames(created), oneLineCLI(err.Error())))
 		return
@@ -3527,7 +3527,7 @@ func (e *initEngine) writeDefaultCatalogEntryAt(ctx context.Context, again bool)
 	p, _, err := r.policyMemo().read(ctx, e.lc)
 	if err != nil && !olderPolicyNode(err) {
 		e.withholdDefaultCatalogEntry(
-			fmt.Sprintf("no default catalog entry written: the project's policy could not be read; a later %s retries", selfCommand()+" update"),
+			"no default catalog entry written: the project's policy could not be read; the log says why",
 			fmt.Sprintf("the project's published policy could not be read (%s)", oneLineCLI(policyReadErr(err).Error())))
 		return
 	}
@@ -3564,8 +3564,8 @@ func (e *initEngine) writeDefaultCatalogEntryAt(ctx context.Context, again bool)
 	if slices.ContainsFunc(catalogEntries(cat), func(x config.Entry) bool { return x.Name == entry.Name }) {
 		e.withholdDefaultCatalogEntry(
 			fmt.Sprintf("no default catalog entry written: the catalog already has an entry named %s; mark the entry you want as the default", entry.Name),
-			fmt.Sprintf("this project's catalog already has an entry named %s, and an entry of the operator's is never written over: mark the entry you want as the default in the project config, or rename that one, and a later %s writes this entry",
-				entry.Name, selfCommand()+" update"))
+			fmt.Sprintf("this project's catalog already has an entry named %s, and an entry of the operator's is never written over: mark the entry you want as the default in the project config, or rename that one",
+				entry.Name))
 		return
 	}
 	if line, why := e.defaultCatalogEntryRefusal(ctx, cat, entry, p); why != "" {

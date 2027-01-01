@@ -555,6 +555,11 @@ func newConfigPullCmd() *cobra.Command {
 				if err := s.applyPull(p, cmd.OutOrStdout()); err != nil {
 					return err
 				}
+				if p.published != nil {
+					if err := printKept(cmd.OutOrStdout(), p.published, p.merged); err != nil {
+						return err
+					}
+				}
 			}
 			if len(plan) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "nothing is published yet")
@@ -570,6 +575,8 @@ type pullPlan struct {
 	d      *cfgDoc
 	ours   []byte
 	merged []byte
+	// published is what the bucket holds, where merged may keep some of ours.
+	published []byte
 	// replaces: merged is the published document whole, with none of ours.
 	replaces bool
 }
@@ -635,6 +642,7 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	} else if mine, _, err = withoutBuildAccount(ours); err != nil {
 		return nil, userErr("nothing was pulled: %v", err)
 	}
+	published := theirs
 	if baseGen, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docProject && known && perr == nil {
 		theirs = guardMovedKeys(ctx, s.b, baseGen, base, ours, theirs, s.warnLine)
 	}
@@ -654,7 +662,7 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if err := s.check(d, merged); err != nil {
 		return nil, userErr("nothing was pulled: the merged %s is invalid", d.name)
 	}
-	return &pullPlan{d: d, ours: ours, merged: merged}, nil
+	return &pullPlan{d: d, ours: ours, merged: merged, published: published}, nil
 }
 
 // accessKeys are the lists of the project config that say who has access.
@@ -715,7 +723,11 @@ func withPublishedAccess(base, ours, theirs []byte, resolve configmerge.Resoluti
 		if t == nil || len(t.Content) == 0 {
 			none = " (none)"
 		}
-		fmt.Fprintf(out, "took the published %s%s; to keep yours, copy only that list back from the backup\n", key, none)
+		keep := "copy only that list back from the backup"
+		if noMerge { // until apply publishes, a list copied back clashes again
+			keep = "copy it from the backup and run fugaro apply --ours=" + key
+		}
+		fmt.Fprintf(out, "took the published %s%s; to keep yours, %s\n", key, none, keep)
 	}
 	if !changed {
 		return ours, nil
