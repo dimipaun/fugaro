@@ -741,6 +741,8 @@ type Server struct {
 	personChecks *personCheckRate
 	// bitbucketLists is the workspace listing's own limit (repos-add-bulk R4).
 	bitbucketLists *personCheckRate
+	// accountLists is the accounts listing's own limit (docs/followup-trust, R12).
+	accountLists *personCheckRate
 	// projectReads is the person project route's budget (D4749).
 	projectReads *personCheckRate
 	// personNones holds that route's "none" answers.
@@ -910,7 +912,7 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), configMirrors: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, bitbucketLists: &personCheckRate{now: cfg.Now}, projectReads: &personCheckRate{now: cfg.Now, max: personProjectReadsPerHour}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now), projects: bitbucketTokens{client: upstreamClient(cfg.Client)}}
+	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), configMirrors: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, bitbucketLists: &personCheckRate{now: cfg.Now}, accountLists: &personCheckRate{now: cfg.Now, max: accountListsPerHour}, projectReads: &personCheckRate{now: cfg.Now, max: personProjectReadsPerHour}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now), projects: bitbucketTokens{client: upstreamClient(cfg.Client)}}
 	// The scope resolver (C1): the deployment's own, unless the configuration
 	// named one. An installation's is built from this same Config — the one
 	// database, the one table, the bundle — so that the front door and the

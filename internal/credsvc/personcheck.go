@@ -21,6 +21,8 @@ package credsvc
 // as reaching "a single project and any repositories in that project", so a
 // workspace held only by project tokens is listed with each and the union
 // answered (U2).
+//
+// The accounts listing (docs/followup-trust, R12) is personaccounts.go's.
 
 import (
 	"cmp"
@@ -133,6 +135,7 @@ func (s *Server) personCheck(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 	workspace := ""
+	var accountsOf bodyRepo
 	switch req.Check {
 	case creds.PersonCheckApp:
 		if req.Repository == "" && req.AppID == "" {
@@ -153,8 +156,15 @@ func (s *Server) personCheck(ctx context.Context, w http.ResponseWriter, r *http
 			refuse("", StatusRequestRefused, ErrorRequestRefused, requestRefused+"the listing takes one Bitbucket workspace slug and nothing else")
 			return
 		}
+	case creds.PersonCheckGitAccounts:
+		var ok bool
+		accountsOf, credential, ok = gitAccountsRepo(req.Repository)
+		if !ok || req.AppID != "" {
+			refuse("", StatusRequestRefused, ErrorRequestRefused, requestRefused+"the accounts listing takes one repository (provider/owner/name) and nothing else")
+			return
+		}
 	default:
-		refuse("", StatusRequestRefused, ErrorRequestRefused, requestRefused+"the call names no check this route answers: it answers github-app, bitbucket-tokens and bitbucket-repositories")
+		refuse("", StatusRequestRefused, ErrorRequestRefused, requestRefused+"the call names no check this route answers: it answers github-app, bitbucket-tokens, bitbucket-repositories and git-accounts")
 		return
 	}
 	on, which, err := s.cfg.Kills.Stop(ctx, "")
@@ -174,7 +184,11 @@ func (s *Server) personCheck(ctx context.Context, w http.ResponseWriter, r *http
 	}
 	b, err := s.cfg.Bundles.Load(ctx)
 	if err != nil {
-		refuse("", StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
+		msg := BundleRefusal(err)
+		if req.Check == creds.PersonCheckGitAccounts {
+			msg += passAccountID
+		}
+		refuse("", StatusUnavailable, ErrorStateUnavailable, msg)
 		return
 	}
 	var ans creds.PersonCheckAnswer
@@ -193,6 +207,15 @@ func (s *Server) personCheck(ctx context.Context, w http.ResponseWriter, r *http
 		var status int
 		var typ, msg string
 		ans, repo, status, typ, msg = s.checkGitHubApp(ctx, b, shared, req)
+		if typ != "" {
+			refuse(repo, status, typ, msg)
+			return
+		}
+	case creds.PersonCheckGitAccounts:
+		repo = accountsOf.slug
+		var status int
+		var typ, msg string
+		ans, credential, status, typ, msg = s.listGitAccounts(ctx, b, shared, caller, credential, accountsOf)
 		if typ != "" {
 			refuse(repo, status, typ, msg)
 			return
@@ -361,19 +384,10 @@ func (p listedProject) RepoProject(context.Context, string) (projectpolicy.RepoP
 	return projectpolicy.RepoProject(p), nil
 }
 
-// listBitbucketWorkspace answers the workspace listing: credential names the
-// tokens used, and typ is the refusal's type, or empty when ans is the answer.
-func (s *Server) listBitbucketWorkspace(ctx context.Context, b *Bundle, shared *projectpolicy.Policy, ws string) (ans creds.PersonCheckAnswer, credential string, status int, typ, msg string) {
-	credential = config.BitbucketSecret
-	fail := func(status int, typ, msg string) (creds.PersonCheckAnswer, string, int, string, string) {
-		return creds.PersonCheckAnswer{}, credential, status, typ, msg
-	}
-	if !workspaceNamed(shared.AllowRepos, ws) {
-		return fail(StatusRequestRefused, ErrorRequestRefused, requestRefused+"no allow_repos entry names the workspace "+ws)
-	}
-	held := bundleTokensOf(b)
+// workspaceTokenRecords are the held tokens that cover the whole workspace ws:
+// wide the workspace tokens, project the project ones.
+func workspaceTokenRecords(held bundleTokens, shared *projectpolicy.Policy, ws string) (wide, project []bbtokens.Record) {
 	whole := "bitbucket/" + ws + "/*"
-	var wide, project []bbtokens.Record
 	for _, rec := range bitbucketRecords(held, shared) {
 		// A pattern covers the workspace when it admits every repository of it:
 		// "*", "bitbucket/*/*" or "bitbucket/<ws>/*".
@@ -390,6 +404,21 @@ func (s *Server) listBitbucketWorkspace(ctx context.Context, b *Bundle, shared *
 			wide = append(wide, rec)
 		}
 	}
+	return wide, project
+}
+
+// listBitbucketWorkspace answers the workspace listing: credential names the
+// tokens used, and typ is the refusal's type, or empty when ans is the answer.
+func (s *Server) listBitbucketWorkspace(ctx context.Context, b *Bundle, shared *projectpolicy.Policy, ws string) (ans creds.PersonCheckAnswer, credential string, status int, typ, msg string) {
+	credential = config.BitbucketSecret
+	fail := func(status int, typ, msg string) (creds.PersonCheckAnswer, string, int, string, string) {
+		return creds.PersonCheckAnswer{}, credential, status, typ, msg
+	}
+	if !workspaceNamed(shared.AllowRepos, ws) {
+		return fail(StatusRequestRefused, ErrorRequestRefused, requestRefused+"no allow_repos entry names the workspace "+ws)
+	}
+	held := bundleTokensOf(b)
+	wide, project := workspaceTokenRecords(held, shared, ws)
 	use := project
 	if len(wide) > 0 {
 		use = wide[:1]
