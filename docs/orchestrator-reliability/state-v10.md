@@ -38,7 +38,18 @@ A plan whose footprints would take its node over 24 KB is imported without them.
 | `base` | the base branch | ST1 | ST2, LD6 |
 | `task_digest` | `sha256:` and the digest of the task the daemon wrote | ST1 | ST2, LD8 |
 
-`pr` was there already. The recipe is the item's; an intent does not store one.
+`pr` was there already. An intent stores no recipe: it follows from the kind.
+
+| Kind | Recipe | Starts from | Spends an attempt | Its end moves the phase |
+| --- | --- | --- | --- | --- |
+| `run`, `follow-up` | the item's | queued | yes | yes |
+| `follow-up` with `release_bump` | the item's | review | no | only as a bump's does |
+| `rebase` | `rebase` | review | no | no |
+| `review` | `review-only` | review | no | no |
+| `judge` | `merge-judge` | review, failed or blocked | no | no |
+| `land` | none, it starts no run | review | no | no |
+
+The task is stored first, and the intent is committed with its `base` and `task_digest`. A crash between the two leaves a stored task that nothing starts. A re-issue starts the stored task only while its bytes still have that digest. A `run` or `follow-up` whose task could not be stored is committed without them and takes them once, before its run starts; a `rebase`, `review` or `judge` is not committed at all.
 
 ## Moves between phases
 

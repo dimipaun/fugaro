@@ -302,6 +302,10 @@
             "properties": { "name": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" } }
           }
         },
+        "kind": { "enum": ["run", "follow-up", "rebase", "review", "judge", "land"], "description": "Schema 10. What the intent starts." },
+        "engine": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,32}$", "description": "Schema 10. The engine the run is started on; absent is the project's default." },
+        "base": { "type": "string", "pattern": "^[A-Za-z0-9._][A-Za-z0-9._/-]*$", "description": "Schema 10. The base branch of the stored task." },
+        "task_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Schema 10. The digest of the stored task. An open intent that names none takes it once, with the base, on a later patch." },
         "outcome": {
           "enum": ["succeeded", "failed", "refused", "cancelled", "abandoned", "release_pending"],
           "description": "Sent alone, on a later patch, to record how an already declared attempt ended: a declaration carries no outcome, and an outcome alone re-declares nothing."

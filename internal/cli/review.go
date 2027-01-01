@@ -14,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -64,7 +65,7 @@ var reviewJobAdmitted = true
 // so the reviewer's own prompt stays one file (recipe/catalog/review-only.yaml)
 // and a project or agent recipe may shadow it deliberately, exactly as it may
 // for fugaro run.
-const reviewOnlyRecipe = "review-only"
+const reviewOnlyRecipe = orchestrator.RecipeReview
 
 // retiredReviewToken is the flag CS15 removed from this command, written once:
 // the SetFlagErrorFunc below refuses that spelling by name, and the test that

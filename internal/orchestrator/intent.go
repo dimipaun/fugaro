@@ -157,7 +157,7 @@ func WaitsFor(ctx context.Context, r CrossReader, nodes []State) func(State, Wor
 func approvalAttempts(s State, itemID string, at time.Time) ([]Intent, Digest, bool) {
 	var attempts []Intent
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(at) && !it.isBump() {
+		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(at) && it.ownRun() {
 			attempts = append(attempts, it)
 		}
 	}
@@ -190,7 +190,7 @@ func approvalAts(s State, itemID string) []time.Time {
 func normalRunsUnder(s State, w WorkItem, approval Approval) int {
 	n := 0
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == w.ID && it.ApprovalAt.Equal(approval.At) && it.SpecDigest == approval.SpecDigest && !it.isBump() {
+		if IntentItem(it.ID) == w.ID && it.ApprovalAt.Equal(approval.At) && it.SpecDigest == approval.SpecDigest && it.ownRun() {
 			n++
 		}
 	}
@@ -205,7 +205,7 @@ func normalRunsUnder(s State, w WorkItem, approval Approval) int {
 func newestUnder(s State, itemID string, at time.Time, digest Digest) (Intent, bool) {
 	newest, found := Intent{}, false
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) != itemID || !it.ApprovalAt.Equal(at) || it.SpecDigest != digest || it.isBump() {
+		if IntentItem(it.ID) != itemID || !it.ApprovalAt.Equal(at) || it.SpecDigest != digest || !it.ownRun() {
 			continue
 		}
 		if !found || IntentAttempt(it.ID) > IntentAttempt(newest.ID) {
@@ -376,7 +376,8 @@ func nextAttempt(s State, other crossPhases, w WorkItem) (Action, bool) {
 // under it, and so is a finished item, whatever its spec and whichever approval
 // the attempt spent. Each leaves the note that says which of the three it was.
 func recovery(s State, view RunView, w WorkItem, it Intent, now time.Time) (Action, bool) {
-	if view.Run(it.RunID).Started {
+	if it.Kind == IntentLand || view.Run(it.RunID).Started {
+		// A landing starts no run: the landing step takes it up again itself.
 		return Action{}, false
 	}
 	if now.Sub(it.At) < ClaimTTL {
@@ -491,7 +492,7 @@ func openAttempt(s State, itemID, intentID, runID string) (WorkItem, Intent, err
 	if !open || it.ID != intentID || it.RunID != runID {
 		return WorkItem{}, Intent{}, fmt.Errorf("%w: %q carries no attempt recorded as %q under run %q", ErrInvalid, safetext.OneLine(itemID), safetext.OneLine(intentID), safetext.OneLine(runID))
 	}
-	if w.Phase.Done() || SpecDigest(w) != it.SpecDigest || !(approvalCovers(w, it) || spentBy(w, it)) {
+	if it.Kind == IntentLand || w.Phase.Done() || SpecDigest(w) != it.SpecDigest || !(approvalCovers(w, it) || spentBy(w, it)) {
 		return WorkItem{}, Intent{}, fmt.Errorf("%w: the attempt %q of %q is not one to start", ErrInvalid, safetext.OneLine(it.ID), safetext.OneLine(itemID))
 	}
 	return w, it, nil

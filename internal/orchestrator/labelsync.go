@@ -242,7 +242,8 @@ func labelRuns(s State, w WorkItem) []labelRun {
 			continue
 		}
 		seen[it.RunID] = true
-		if it.Outcome == OutcomeAbandoned {
+		// What goes beside the item's work says nothing of the pull request's state.
+		if it.Outcome == OutcomeAbandoned || it.besides() {
 			continue
 		}
 		if it.Outcome == "" {

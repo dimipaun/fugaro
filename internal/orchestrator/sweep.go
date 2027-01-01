@@ -307,13 +307,18 @@ func (c *cycle) mayBeGoing(ctx context.Context, itemID, runID string) bool {
 
 // giveUp ends the bound node's attempt as abandoned and its item as failed. The
 // outcome is not `failed`, which a standing approval would retry with a paid run.
+// An attempt beside the item's work ends alone.
 func (c *cycle) giveUp(ctx context.Context, w WorkItem, it *Intent, note string) (bool, error) {
 	op := WorkItemOp{ID: w.ID, Note: &note}
 	if it != nil {
 		outcome := OutcomeAbandoned
 		op.Intent = &IntentOp{ID: it.ID, Outcome: &outcome}
 	}
-	if failed := PhaseFailed; w.Phase.CanMoveTo(failed) {
+	what, run := w.ID+" failed", w.RunID
+	if it != nil && it.besides() {
+		// Its end is not the item's: the item keeps its phase and its note.
+		what, run, op.Note = fmt.Sprintf("the %s run of %s ended", it.Kind, w.ID), it.RunID, nil
+	} else if failed := PhaseFailed; w.Phase.CanMoveTo(failed) {
 		op.Phase = &failed
 	}
 	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{{Op: OpWorkItemUpsert, WorkItem: &op}}}, Actor{Class: Daemon, Now: c.now})
@@ -324,7 +329,7 @@ func (c *cycle) giveUp(ctx context.Context, w WorkItem, it *Intent, note string)
 		return false, err
 	}
 	c.rep.Swept++
-	c.say(ctx, Notification{Kind: NotifyRunFinished, Subject: w.RunID, Text: fmt.Sprintf("%s failed: %s", w.ID, note)})
+	c.say(ctx, Notification{Kind: NotifyRunFinished, Subject: run, Text: what + ": " + note})
 	return true, nil
 }
 
@@ -391,6 +396,9 @@ func (c *cycle) sweep(ctx context.Context) error {
 				continue
 			}
 			x.Key, x.Item, x.Run = overdueID(c.state.AgentID, w, x.State), w.ID, w.RunID
+			if hasOpen && it.besides() {
+				x.Run = it.RunID
+			}
 			x.clock(was, c.now)
 			if x.asks && c.now.Sub(x.Since) >= max(heldLaunchLimit, x.deadline) {
 				x.HeldBy = ""
@@ -483,7 +491,7 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 	it, open := openIntentOf(c.state, w.ID)
 	why := c.why[sweepKey(c.state.AgentID, w)]
 	switch {
-	case open && it.isBump():
+	case open && (it.isBump() || it.Kind == IntentLand):
 		return x, false
 	case open:
 		r := c.reports[it.RunID]
@@ -612,6 +620,10 @@ func (c *cycle) runs(w WorkItem, it Intent, r RunReport) (wait, bool) {
 	over := !c.now.Before(end.Add(c.tick.Deadlines.RunningDeadline(0)))
 	x.base, x.fixed = end, true
 	id := safetext.Field(w.ID)
+	closes := "mark the item failed"
+	if it.besides() {
+		closes = "close that run"
+	}
 	switch {
 	case !over && r.Pause != nil:
 		x.base = it.At
@@ -623,11 +635,11 @@ func (c *cycle) runs(w WorkItem, it Intent, r RunReport) (wait, bool) {
 		x.HeldBy = "launches are switched off"
 	case r.Pause != nil:
 		x.Reason = "it paused, and its resume has not finished"
-		x.ask = fmt.Sprintf("Run %s of %s paused, and its resume has not finished. Look at the run; answer to mark the item failed.", it.RunID, id)
+		x.ask = fmt.Sprintf("Run %s of %s paused, and its resume has not finished. Look at the run; answer to %s.", it.RunID, id, closes)
 		x.lost = true
 	case r.ExecutionErr != nil:
 		x.HeldBy, x.Reason = c.heldBy(w.Repo, r.ExecutionErr), brief(r.ExecutionErr.Error())
-		x.ask = fmt.Sprintf("Run %s of %s is past its deadline and cannot be read: %s. Stop it, then answer to mark the item failed.", it.RunID, id, x.Reason)
+		x.ask = fmt.Sprintf("Run %s of %s is past its deadline and cannot be read: %s. Stop it, then answer to %s.", it.RunID, id, x.Reason, closes)
 		x.lost = true
 	default:
 		x.Reason = "it still runs past its own limit"

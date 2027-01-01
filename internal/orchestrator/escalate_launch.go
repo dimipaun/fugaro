@@ -42,6 +42,8 @@ import (
 const (
 	RecipeRebase   = "rebase"
 	RecipeEscalate = "escalate"
+	// RecipeReview is the catalog's review of a pull request.
+	RecipeReview = "review-only"
 )
 
 // LadderSeams is what one cycle walks the ladder through (E10a): the table the
@@ -1019,7 +1021,7 @@ func ladderAttempts(s State, w WorkItem) int {
 	digest := SpecDigest(w)
 	n := 0
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == w.ID && it.SpecDigest == digest && !it.isBump() {
+		if IntentItem(it.ID) == w.ID && it.SpecDigest == digest && it.ownRun() {
 			n++
 		}
 	}

@@ -40,3 +40,9 @@ var ErrFollowUpBusy = errors.New("orchestrator: the follow-up cannot start yet")
 type FollowUpLauncher interface {
 	LaunchFollowUp(ctx context.Context, req FollowUpRequest) error
 }
+
+// FollowUpPreparer is TaskPreparer for a FollowUpLauncher. It refuses what
+// LaunchFollowUp refuses, in the same errors.
+type FollowUpPreparer interface {
+	PrepareFollowUp(ctx context.Context, req FollowUpRequest) (StoredTask, error)
+}

@@ -362,7 +362,8 @@ type escalationSpend struct {
 	read    bool
 	cost    float64
 	started time.Time
-	// records are the ones read, in run id order.
+	// records are the ones read, in run id order, but for a review's or a judge's:
+	// they cost, and their rounds are not the item's.
 	records []*runstore.Record
 }
 
@@ -382,6 +383,10 @@ func (v *escalationView) spend(ctx context.Context, w orchestrator.WorkItem) (es
 // itemSpend is that reading, shared with the daemon's ladder.
 func itemSpend(ctx context.Context, bucket *blob.Bucket, s orchestrator.State, w orchestrator.WorkItem) (escalationSpend, error) {
 	out := escalationSpend{read: true}
+	judging := map[string]bool{}
+	for _, it := range s.Intents {
+		judging[it.RunID] = it.Judges()
+	}
 	for _, runID := range itemRunIDs(s, w) {
 		slug, run, err := runstore.Locate(ctx, bucket, runID)
 		if err != nil {
@@ -403,7 +408,9 @@ func itemSpend(ctx context.Context, bucket *blob.Bucket, s orchestrator.State, w
 			out.read = false
 			continue
 		}
-		out.records = append(out.records, rec)
+		if !judging[runID] {
+			out.records = append(out.records, rec)
+		}
 		out.cost += escalationBilled(rec)
 		if !rec.StartedAt.IsZero() && (out.started.IsZero() || rec.StartedAt.Before(out.started)) {
 			out.started = rec.StartedAt.UTC()

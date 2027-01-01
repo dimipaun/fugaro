@@ -49,11 +49,12 @@ type upstreamAnswer struct {
 	err error
 }
 
-// runIDsOf is every run id the state records for one item.
+// runIDsOf is every run id the state records for one item's code: a review or a
+// judge run leaves none to build on.
 func runIDsOf(s State, w WorkItem) []string {
 	var ids []string
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == w.ID {
+		if IntentItem(it.ID) == w.ID && !it.Judges() {
 			ids = append(ids, it.RunID)
 		}
 	}
@@ -269,7 +270,7 @@ func supersededPairs(s State, w WorkItem, read map[string]upstreamAnswer) ([]str
 	}
 	pinned := map[string]PublicationInput{}
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) != w.ID || it.isBump() {
+		if IntentItem(it.ID) != w.ID || !it.ownRun() {
 			continue
 		}
 		for _, in := range it.PublicationInputs {
