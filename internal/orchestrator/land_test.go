@@ -141,7 +141,7 @@ func landPR(run string, number int) orchestrator.LandFacts {
 	f.Read.PR.Number, f.Read.PR.SourceBranch = number, "fugaro/"+run+"--a-title"
 	f.PushedAt = o6Now().Add(-time.Hour)
 	return orchestrator.LandFacts{Outcome: f.Outcome, PushedHead: f.PushedHead, PushedAt: f.PushedAt, TestsPassed: true,
-		Read: f.Read, Authors: f.Authors, SecurityRead: true}
+		Read: f.Read, Authors: f.Authors, SecurityRead: true, Rigor: f.Rigor}
 }
 
 // readyItem is an item in review whose run left its pull request ready.

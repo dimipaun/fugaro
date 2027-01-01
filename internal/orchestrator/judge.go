@@ -406,7 +406,7 @@ func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, Mov
 	checks, _ := landChecks(f.Land)
 	now.TestsPassed = checks == "" && f.Land.TestsPassed
 	now.NoOpenBlocker = f.Land.HeadReviewed && f.Land.NoOpenMajor && !now.ReviewRefused
-	// What only a person may land (D5461) is never offered to the judge.
+	// What only a person may land (D2037, D5461) is never offered to the judge.
 	_, person := personReads(f.Land)
 	now.NoSecurityPath = !person && !touchesSecurity(f.Land)
 	return f, now, nil

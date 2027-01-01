@@ -7159,7 +7159,7 @@ Say that an item's pull request may land
 Give your word to land one item's pull request, in any node: where the landing
 policy is `manual`, or the pull request waits for you. Under every policy, one that
 changes agent instructions, fugaro.yaml, .fugaro/, CI files, CODEOWNERS or
-SECURITY.md does. The word is for the commit the pull request is at now, and a
+SECURITY.md does, and so does one whose rigor is critical. The word is for the commit the pull request is at now, and a
 later commit voids it. Every other gate still applies: the orchestrator merges
 once they pass, and this prints what it waits for.
 

@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -102,6 +103,10 @@ func recordFacts(ctx context.Context, store *runstore.Store, rec *runstore.Recor
 	if rec.FinishedAt != nil {
 		f.PushedAt = *rec.FinishedAt
 	}
+	// The run can write its record, so the record only raises the rigor.
+	if rec.Rigor.LevelOf() == rigor.Critical {
+		f.Rigor = rigor.Critical
+	}
 	if rec.Outcome != runstore.OutcomeReady {
 		found := triageFindingsRead(ctx, store, rec.RunID)
 		runnerSeverities(found.List)
@@ -126,8 +131,25 @@ func (l *orchestratorLand) openFacts(ctx context.Context, repo string, prov gitp
 	if f.ReadErr != nil || f.Read.PR.State != gitprov.PROpen {
 		return f, nil
 	}
-	f.RepoSecurity, f.Layer, f.SecurityRead, err = l.security(ctx, repo, f.Read.BaseSHA)
-	return f, err
+	cfg, layer, read, err := l.security(ctx, repo, f.Read.BaseSHA)
+	if err != nil {
+		return f, err
+	}
+	f.Layer, f.SecurityRead = layer, read
+	if read {
+		f.RepoSecurity = cfg.Security
+		if f.Rigor == "" {
+			f.Rigor = landRigor(cfg.RigorConfig(), repo, f.Read.Paths)
+		}
+	}
+	return f, nil
+}
+
+// landRigor is the level of a change to paths. A run resolves its own without the
+// repository's name, which skips what the project says of that repository, so the
+// stricter of the two readings holds.
+func landRigor(cfg rigor.Config, repo string, paths []string) rigor.Rigor {
+	return rigor.Strictest(rigor.Resolve(cfg, rigor.Request{Paths: paths}).Level, rigor.Resolve(cfg, rigor.Request{Repo: repo, Paths: paths}).Level)
 }
 
 // authors are the host accounts Fugaro opens repo's pull requests as.
@@ -159,10 +181,10 @@ func (l *orchestratorLand) authors(ctx context.Context, repo string, prov gitpro
 	return []string{bot.ID}, nil
 }
 
-// security is the security: block of repo's fugaro.yaml at base and the
-// project's published layer. read is false where one of them cannot be known; an
+// security is repo's fugaro.yaml at base over the project's published layer, which
+// answers alone where there is no file, and that layer. read is false where one of them cannot be known; an
 // error is a read to try again.
-func (l *orchestratorLand) security(ctx context.Context, repo, base string) (own *config.Security, layer *config.ProjectRepos, read bool, err error) {
+func (l *orchestratorLand) security(ctx context.Context, repo, base string) (own *config.Config, layer *config.ProjectRepos, read bool, err error) {
 	found, err := freshLayer(ctx, l.lc)
 	if err != nil {
 		return nil, nil, false, err
@@ -170,7 +192,7 @@ func (l *orchestratorLand) security(ctx context.Context, repo, base string) (own
 	data, err := readRepoConfigAtRef(ctx, l.env, repo, base)
 	switch {
 	case errors.Is(err, github.ErrFileNotFound):
-		return nil, found.Layer, true, nil
+		return &config.Config{Layer: found.Layer}, found.Layer, true, nil
 	case errors.Is(err, bitbucket.ErrFileNotFound):
 		// Bitbucket answers so for a file it will not show, too.
 		return nil, found.Layer, false, nil
@@ -187,7 +209,7 @@ func (l *orchestratorLand) security(ctx context.Context, repo, base string) (own
 	if rf.Cfg == nil {
 		return nil, found.Layer, false, nil
 	}
-	return rf.Cfg.Security, found.Layer, true, nil
+	return rf.Cfg, found.Layer, true, nil
 }
 
 // freshLayer is the project's published layer as it is now, never a cached copy.

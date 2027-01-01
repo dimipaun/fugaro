@@ -159,6 +159,50 @@ func TestLandFactsAreReadFromTheRunAndTheHost(t *testing.T) {
 	}
 }
 
+// The rigor is the base branch's and the project's word for the files that
+// changed. The run's own record may only raise it.
+func TestLandFactsReadTheRigor(t *testing.T) {
+	const file = minimalAnchored
+	area := "  rigor:\n    areas:\n      - name: money\n        match: 'pay/**'\n        level: critical\n"
+	for name, tc := range map[string]struct {
+		file, defaults string
+		fileErr        error
+		record         rigor.Rigor
+		path           string
+		want           rigor.Rigor
+	}{
+		"nothing says":                    {file: file, want: rigor.Pro},
+		"the project":                     {file: file, defaults: "  rigor:\n    default: critical\n", want: rigor.Critical},
+		"the project, and no file":        {fileErr: github.ErrFileNotFound, defaults: "  rigor:\n    default: critical\n", want: rigor.Critical},
+		"the project, for the repository": {file: file, defaults: "  rigor:\n    repos:\n      acme/app: critical\n", want: rigor.Critical},
+		"an area that it touches":         {file: file, defaults: area, path: "pay/a.go", want: rigor.Critical},
+		"an area that it does not":        {file: file, defaults: area, path: "src/a.go", want: rigor.Pro},
+		"the record alone":                {file: file, record: rigor.Critical, want: rigor.Critical},
+		"a record that says less":         {file: file, defaults: "  rigor:\n    default: critical\n", record: rigor.POC, want: rigor.Critical},
+		"a file nobody can read":          {file: "version: [", want: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLandFixture(t)
+			publishedLayer(t, f.cloudFixture, strings.Replace(testProjectLayer, "defaults:\n", "defaults:\n"+tc.defaults, 1))
+			f.l.lc.RunsBucket = "fugaro-runs-proj-1234"
+			f.file, f.fileErr = tc.file, tc.fileErr
+			if tc.path == "" {
+				tc.path = "src/a.go"
+			}
+			f.prov.State.LandReads = map[string]gitprov.LandRead{triageHeadSHA: {BaseSHA: "base-tip", Paths: []string{tc.path}, PathsComplete: true}}
+			f.run(t, triageRunID, nil, func(r *runstore.Record) {
+				r.Outcome, r.PushedHead, r.Rigor = runstore.OutcomeReady, triageHeadSHA, nil
+				if tc.record != "" {
+					r.Rigor = &runstore.RigorRecord{Level: tc.record}
+				}
+			})
+			if got, err := f.l.LandFacts(context.Background(), "acme/app", triageRunID); err != nil || got.Rigor != tc.want {
+				t.Errorf("the rigor is %q, want %q: %v", got.Rigor, tc.want, err)
+			}
+		})
+	}
+}
+
 func TestLandStandingStopsEveryLanding(t *testing.T) {
 	ctx := context.Background()
 	f := newLandFixture(t)
