@@ -4,7 +4,7 @@ import test from 'node:test'
 
 import { DELETE_ACCOUNT_PAGE } from '../mobile/src/pairing/index.js'
 import { LIST_URL } from './build.mjs'
-import { NOTICES, start } from './site/delete-account/page.js'
+import { NOTICES, refusedFor, start } from './site/delete-account/page.js'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const HTML = read('site/delete-account/index.html')
@@ -231,17 +231,20 @@ test('a Google sign-in that cannot start stays on the page and keeps nothing', a
     [null, 'OFFLINE'],
     [[503, null], 'OFFLINE'],
     [[200, null], 'OFFLINE'],
-    [refused('OPERATION_NOT_ALLOWED'), 'GOOGLE_REFUSED'],
+    [refused('OPERATION_NOT_ALLOWED'), 'GOOGLE_REFUSED', 'OPERATION_NOT_ALLOWED'],
+    [refused('INVALID_CONTINUE_URI : The domain is elsewhere.'), 'GOOGLE_REFUSED', 'INVALID_CONTINUE_URI'],
+    [refused('<b>'), 'GOOGLE_REFUSED'],
     [[200, { authUri: AUTH }], 'GOOGLE_REFUSED'],
     [[200, { authUri: 'https://accounts.google.com.evil.example/', sessionId: 's' }], 'GOOGLE_REFUSED'],
     [[200, { authUri: 'javascript:alert(1)', sessionId: 's' }], 'GOOGLE_REFUSED'],
   ]
-  for (const [createAuthUri, name] of cases) {
+  for (const [createAuthUri, name, reason] of cases) {
     const page = open({ createAuthUri })
     await page.parts.google.click()
-    assert.equal(page.said(), NOTICES[name], JSON.stringify(createAuthUri))
+    assert.equal(page.said(), reason ? refusedFor(reason) : NOTICES[name], JSON.stringify(createAuthUri))
     assert.deepEqual([page.went.length, page.store.size, page.parts['sign-in'].hidden], [0, 0, false])
   }
+  assert.equal(refusedFor('INVALID_CONTINUE_URI'), 'The Google sign-in didn’t work (INVALID_CONTINUE_URI). Try again.')
   const blocked = open({}, { store: { get: () => null, delete() {}, set() { throw new Error('blocked') } } })
   await blocked.parts.google.click()
   assert.deepEqual([blocked.said(), blocked.went.length], [NOTICES.GOOGLE_REFUSED, 0])
@@ -250,23 +253,24 @@ test('a Google sign-in that cannot start stays on the page and keeps nothing', a
 test('every other end of a Google sign-in says one sentence and leaves no session', async () => {
   const cases = [
     [{}, 'CANCELLED', `${PAGE}?error=access_denied&state=google-state`],
-    [{}, 'GOOGLE_REFUSED', `${PAGE}?error=server_error&state=google-state`],
+    [{}, 'GOOGLE_REFUSED', `${PAGE}?error=server_error&state=google-state`, 'server_error'],
+    [{}, 'GOOGLE_REFUSED', `${PAGE}?error=call+this+number&state=google-state`],
     [{}, 'ENDED', PAGE],
     [{ signInWithIdp: null }, 'OFFLINE'],
     [{ signInWithIdp: [502, null] }, 'OFFLINE'],
     [{ signInWithIdp: [200, null] }, 'OFFLINE'],
     [{ signInWithIdp: refused('TOO_MANY_ATTEMPTS_TRY_LATER', 429) }, 'OFFLINE'],
-    [{ signInWithIdp: refused('INVALID_IDP_RESPONSE : synthetic') }, 'GOOGLE_REFUSED'],
-    [{ signInWithIdp: refused('USER_DISABLED') }, 'GOOGLE_REFUSED'],
+    [{ signInWithIdp: refused('INVALID_IDP_RESPONSE : synthetic') }, 'GOOGLE_REFUSED', undefined, 'INVALID_IDP_RESPONSE'],
+    [{ signInWithIdp: refused('USER_DISABLED') }, 'GOOGLE_REFUSED', undefined, 'USER_DISABLED'],
     [{ signInWithIdp: [200, {}] }, 'GOOGLE_REFUSED'],
     [{ signInWithIdp: [200, { idToken: TOKEN }] }, 'GOOGLE_REFUSED'],
     [{ signInWithIdp: [200, { needConfirmation: true, email: EMAIL }] }, 'OTHER_SIGN_IN'],
     [{ signInWithIdp: refused('USER_NOT_FOUND') }, 'NO_ACCOUNT'],
     [{ signInWithIdp: refused('EMAIL_NOT_FOUND') }, 'NO_ACCOUNT'],
   ]
-  for (const [answers, name, back] of cases) {
+  for (const [answers, name, back, reason] of cases) {
     const page = await throughGoogle(answers, back)
-    assert.equal(page.said(), NOTICES[name], JSON.stringify(answers))
+    assert.equal(page.said(), reason ? refusedFor(reason) : NOTICES[name], JSON.stringify(answers))
     assert.deepEqual([page.asks(), page.parts['sign-in'].hidden, page.store.size], [false, false, 0])
     await page.parts.delete.click()
     assert.ok(page.names().every((called) => called === 'signInWithIdp'), 'there is no session to delete with')

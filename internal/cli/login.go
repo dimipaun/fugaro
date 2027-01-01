@@ -290,12 +290,19 @@ func loginPageURL(endpoint, challenge, state string, port int) (string, error) {
 	return loginPage + "#" + base64.RawURLEncoding.EncodeToString(doc), nil
 }
 
+// loginReasonRE is a code such as INVALID_CONTINUE_URI: any page on this computer
+// can send the answer, so nothing else is printed.
+var loginReasonRE = regexp.MustCompile(`^[A-Za-z_]{3,60}$`)
+
 func loginAssertion(q url.Values) (string, error) {
 	switch q.Get("error") {
 	case "":
 	case "cancelled":
 		return "", userErr("the sign-in was cancelled: run fugaro login to try again")
 	case "refused":
+		if why := q.Get("reason"); loginReasonRE.MatchString(why) {
+			return "", userErr("Google refused the sign-in (%s): run fugaro login again", why)
+		}
 		return "", userErr("the sign-in page refused that account: run fugaro login again with your Google account")
 	case "other_sign_in":
 		return "", userErr("another Fugaro sign-in has this address: use another, or delete it and its project list (join.fugaro.dev/delete-account/) and be re-invited")

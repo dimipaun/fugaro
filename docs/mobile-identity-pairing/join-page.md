@@ -1,6 +1,6 @@
 # The pages of `join.fugaro.dev`
 
-**Status: live since 2026-12-29.** Every step below is the owner's. The page is [`join/`](../../join/): one HTML file with no script, on its own Firebase Hosting site in `fugaro-prod`, apart from the website's. The same site serves [the page that deletes an account](#the-account-page) and [the page that signs a computer in](#the-computer-page), live since 2027-01-01.
+**Status: live since 2026-12-29.** Every step below is the owner's. The page is [`join/`](../../join/): one HTML file with no script, on its own Firebase Hosting site in `fugaro-identity`, the project that holds the accounts: Google signs nobody in on a Firebase site of another project (`INVALID_CONTINUE_URI`). The same site serves [the page that deletes an account](#the-account-page) and [the page that signs a computer in](#the-computer-page), live since 2027-01-01.
 
 A browser never sends the part of a link after the `#`, so Hosting's request logs cannot hold an invitation. With no script, nothing on the page can read it either. The page's button only opens the app: the invitation reaches the app when the person opens the link again.
 
@@ -9,18 +9,20 @@ A browser never sends the part of a link after the `#`, so Hosting's request log
 1. Create the site:
 
    ```sh
-   firebase hosting:sites:create fugaro-join --project fugaro-prod
+   firebase hosting:sites:create fugaro-identity-join --project fugaro-identity
    ```
 
    If the name is taken, choose another and change `site` in `join/firebase.json`.
-2. In the Firebase console, open `fugaro-prod`, Hosting, the site `fugaro-join`, **Add custom domain**, and enter `join.fugaro.dev`. Do not choose a redirect.
+2. In the Firebase console, open `fugaro-identity`, Hosting, the site `fugaro-identity-join`, **Add custom domain**, and enter `join.fugaro.dev`. Do not choose a redirect.
 3. Where `fugaro.dev`'s DNS is kept, add the records the console shows. For a subdomain that is normally one:
 
    | Type | Name | Value |
    | --- | --- | --- |
-   | `CNAME` | `join` | `fugaro-join.web.app` |
+   | `CNAME` | `join` | `fugaro-identity-join.web.app` |
 
    If the zone has `CAA` records, they must allow the authorities the console names. Wait until the console says **Connected**.
+
+**Moving it from `fugaro-prod`**, where it was until this change: do step 1 and [deploy](#deploy) first. Then remove `join.fugaro.dev` from the site `fugaro-join`, and do steps 2 and 3. The host may not answer until its new certificate is issued, which Firebase says can take up to 24 hours. Delete the site `fugaro-join` once [the checks](#check) pass.
 
 ## The two values
 
@@ -38,7 +40,7 @@ The identity project's API key is committed, in `mobile/src/identity/config.js`.
 From the repository root, with `firebase login` done and the two values exported in the shell:
 
 ```sh
-firebase deploy --only hosting --config join/firebase.json --project fugaro-prod
+firebase deploy --only hosting --config join/firebase.json --project fugaro-identity
 ```
 
 It runs the page's tests and the build first, and stops if either fails. Run it again whenever the page or a value changes. Phones may keep an old link file for days, so deploy before the first app build that names this host is installed.
@@ -54,6 +56,14 @@ curl -sSi https://join.fugaro.dev/computer/
 ```
 
 - Each answers `200` with no redirect, and carries the `Content-Security-Policy` in `join/firebase.json`.
+- Google accepts the host: this prints an `authUri`, not `INVALID_CONTINUE_URI`. The key is the public one in `mobile/src/identity/config.js`.
+
+  ```sh
+  key=$(curl -sS https://join.fugaro.dev/computer/main.js | sed -n 's/.*apiKey: "\([^"]*\)".*/\1/p')
+  curl -sS "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=$key" \
+    -H 'Content-Type: application/json' \
+    -d '{"providerId":"google.com","continueUri":"https://join.fugaro.dev/computer/","authFlowType":"CODE_FLOW"}'
+  ```
 - The two `.well-known` files are `application/json` and hold the real identifiers.
 - With the app installed, opening `https://join.fugaro.dev/#test` from a message opens the app. The app does not read the invitation until task S6.
 

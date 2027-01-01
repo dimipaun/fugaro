@@ -26,6 +26,9 @@ export const NOTICES = {
   SIGN_IN_AGAIN: 'Your saved project list is deleted, but your account isn’t yet. Sign in again to finish.',
 }
 
+/** `GOOGLE_REFUSED` with the reason given for it. An address can carry one too, so only a bare code is shown. */
+export const refusedFor = (reason) => (/^[A-Za-z_]{3,60}$/.test(reason) ? NOTICES.GOOGLE_REFUSED.replace('.', ` (${reason}).`) : NOTICES.GOOGLE_REFUSED)
+
 /** What Firebase answers a reset with when only the address is why. None of them is told apart. */
 const ABOUT_THE_ADDRESS = ['EMAIL_NOT_FOUND', 'USER_DISABLED', 'RESET_PASSWORD_EXCEED_LIMIT', 'TOO_MANY_ATTEMPTS_TRY_LATER']
 
@@ -124,7 +127,7 @@ export function start(document, { apiKey, listUrl, fetch }) {
   function googleFailure(answer) {
     if (!answer || answer.status === 429 || answer.status >= 500) return NOTICES.OFFLINE
     if (answer.status === 200) return answer.body ? null : NOTICES.OFFLINE
-    return NOBODY.includes(answer.reason) ? NOTICES.NO_ACCOUNT : NOTICES.GOOGLE_REFUSED
+    return NOBODY.includes(answer.reason) ? NOTICES.NO_ACCOUNT : refusedFor(answer.reason)
   }
 
   async function goToGoogle() {
@@ -154,7 +157,7 @@ export function start(document, { apiKey, listUrl, fetch }) {
   async function comeBack(sessionId, returned) {
     const mine = visit
     const error = new URL(returned).searchParams.get('error')
-    if (error) return error === 'access_denied' ? NOTICES.CANCELLED : NOTICES.GOOGLE_REFUSED
+    if (error) return error === 'access_denied' ? NOTICES.CANCELLED : refusedFor(error)
     // `autoCreate` is described only in the reference of this method's v3: it refuses a person with no account.
     const answer = await ask('signInWithIdp', { requestUri: returned, sessionId, returnSecureToken: true, autoCreate: false })
     const failure = googleFailure(answer)
