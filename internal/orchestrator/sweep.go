@@ -150,6 +150,10 @@ func overdueID(agentID string, w WorkItem, state string) string {
 	return overduePrefix + state + "-" + hex.EncodeToString(sum[:6])
 }
 
+// WaitKey is the key of w's wait in the node of agentID. Two nodes may hold one
+// item id.
+func WaitKey(agentID string, w WorkItem, state string) string { return overdueID(agentID, w, state) }
+
 // questionID is the wait's own: a new wait asks again, and an answer about a run
 // that still goes is not one about a run nothing can read.
 func (x wait) questionID() string {
@@ -411,7 +415,8 @@ func (c *cycle) sweep(ctx context.Context) error {
 			}
 			// An item the cycle did not reach is judged only by what is known of
 			// it anyway: its run, or why it was not started.
-			if started := hasOpen && c.reports[it.RunID].Started; !c.fresh || !c.carried[i] && !started && c.why[sweepKey(c.state.AgentID, w)] == nil {
+			if started := hasOpen && c.reports[it.RunID].Started; !c.fresh || was[overdueID(c.state.AgentID, w, WaitJudge)].Item != "" && c.judgeStands(w) ||
+				!c.carried[i] && !started && c.why[sweepKey(c.state.AgentID, w)] == nil {
 				for _, state := range []string{WaitReady, WaitStarting, WaitRunning, WaitReview, WaitUpstream, WaitLanding, WaitJudge} {
 					key := overdueID(c.state.AgentID, w, state)
 					live[key] = true

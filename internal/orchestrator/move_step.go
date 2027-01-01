@@ -167,7 +167,7 @@ func (c *cycle) splitMerged(ctx context.Context, w WorkItem) error {
 	}
 	mem.read[key] = c.now
 	f, now, err := c.stalledFacts(ctx, w)
-	if now.PR <= 0 || f.Land.Read.PR.State != gitprov.PRMerged {
+	if err != nil || now.PR <= 0 || f.Land.Read.PR.State != gitprov.PRMerged {
 		// An open one is the person's to close, and a failed read is tried again.
 		if err != nil && !errors.As(err, new(*judgeNeedsPerson)) {
 			c.note(w.ID, err)

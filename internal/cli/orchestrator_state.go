@@ -196,13 +196,16 @@ type orchestratorStatePin struct {
 
 // orchestratorWaits is what each waiting item waits for, by item. With no health
 // node to read, nothing is known to wait.
-func orchestratorWaits(ctx context.Context, t *orchestratorTarget) map[string]string {
+func orchestratorWaits(ctx context.Context, t *orchestratorTarget, s orchestrator.State) map[string]string {
 	waits := map[string]string{}
 	h, _, err := orchestrator.ReadHealth(ctx, t.db, t.id)
 	if err != nil {
 		return waits
 	}
 	for _, w := range h.Waiting {
+		if item, ok := s.Item(w.Item); !ok || w.Key != orchestrator.WaitKey(s.AgentID, item, w.State) {
+			continue
+		}
 		why := safetext.Field(w.Reason)
 		switch {
 		case w.HeldBy != "" && why != "":
@@ -301,7 +304,7 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 	if o.json {
 		doc := orchestratorStateDoc{
 			Version: orchestratorOutputVersion, Kind: "state", ID: t.id, Source: "node",
-			Rev: &s.Rev, SchemaVersion: s.SchemaVersion, Brief: text, Items: orchestratorStateItems(s, orchestratorWaits(ctx, t)),
+			Rev: &s.Rev, SchemaVersion: s.SchemaVersion, Brief: text, Items: orchestratorStateItems(s, orchestratorWaits(ctx, t, s)),
 		}
 		if o.sizes {
 			sizes := measureOrchestratorState(s)
@@ -322,7 +325,7 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 	// --brief stays the summary alone, the form the daemon caches.
 	if !o.brief {
 		fmt.Fprint(w, o.approvalHints(s, o.name, orchestrator.ShardName(shard)))
-		waits := orchestratorWaits(ctx, t)
+		waits := orchestratorWaits(ctx, t, s)
 		for _, item := range s.WorkItems {
 			if why := waits[item.ID]; why != "" {
 				fmt.Fprintf(w, "%s waits: %s\n", safetext.Field(item.ID), why)
@@ -348,7 +351,7 @@ func printOrchestratorItem(cmd *cobra.Command, o *orchestratorStateOptions, t *o
 		return err
 	}
 	s.WorkItems = []orchestrator.WorkItem{w}
-	waits := orchestratorWaits(ctx, t)
+	waits := orchestratorWaits(ctx, t, s)
 	out, items := cmd.OutOrStdout(), orchestratorStateItems(s, waits)
 	items[0].Brief = brief
 	if o.json {

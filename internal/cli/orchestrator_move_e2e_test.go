@@ -130,8 +130,13 @@ func TestStalledItemMovesAreShownInTheState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.db.Set(path, map[string]any{"last_cycle": orchestratorTestNow, "waiting": []any{map[string]any{"key": "k", "item": "wi-1", "state": "judge",
-		"since": orchestratorTestNow, "reason": "its next move is rework", "held_by": "a cap on running or started runs"}}})
+	wait := func(key, reason string) map[string]any {
+		return map[string]any{"key": key, "item": "wi-1", "state": "judge", "since": orchestratorTestNow, "reason": reason, "held_by": "a cap on running or started runs"}
+	}
+	f.db.Set(path, map[string]any{"last_cycle": orchestratorTestNow, "waiting": []any{
+		wait(orchestrator.WaitKey(orchestratorTestID, s.WorkItems[0], orchestrator.WaitJudge), "its next move is rework"),
+		// Another node holds an item of the same id.
+		wait(orchestrator.WaitKey("another~node", s.WorkItems[0], orchestrator.WaitJudge), "another item's")}})
 
 	const waits = "its next move is rework (held by a cap on running or started runs)"
 	out, _, err := runOrchestrator(t, "", "orchestrator", "state", "--json")

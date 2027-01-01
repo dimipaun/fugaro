@@ -43,6 +43,8 @@ type Situation struct {
 	// ChecksFail and ReviewRefused are what a ready pull request is reworked for:
 	// a check that failed, and a signed review that does not ship.
 	ChecksFail, ReviewRefused bool
+	// RebaseFailed says a rebase under this approval did not end well.
+	RebaseFailed bool
 	// TestsPassed, NoOpenBlocker and NoSecurityPath are about its head.
 	// NoOpenBlocker is no open high correctness or security finding.
 	TestsPassed, NoOpenBlocker, NoSecurityPath bool
@@ -88,8 +90,8 @@ func Moves(s Situation) (offers []runstore.MoveOffer, judge bool) {
 			failure.HaltedKillSwitch, failure.ProviderAuthRefused,
 			failure.Cancelled, failure.Environment, failure.ConfigInvalid}, s.Class):
 		return person()
-	case s.Conflict:
-		if hasPR && canRun {
+	case s.Conflict && !(s.RebaseFailed && hasPR && !RunsAgain(s.Class)):
+		if hasPR && canRun && (!s.RebaseFailed || s.InfraRetries != nil && *s.InfraRetries < maxInfraRetries) {
 			return only(runstore.MoveRebase)
 		}
 		return person()
@@ -100,7 +102,7 @@ func Moves(s Situation) (offers []runstore.MoveOffer, judge bool) {
 			return only(runstore.MoveRetry, runstore.EngineSame)
 		}
 		return person()
-	case s.Ready && hasPR && !s.ChecksFail && !s.ReviewRefused:
+	case s.Ready && hasPR && !s.Conflict && !s.ChecksFail && !s.ReviewRefused:
 		return only(runstore.MoveLand)
 	case s.HasPR != nil && !*s.HasPR && s.Class != "" && canRun:
 		if higher {
@@ -122,7 +124,7 @@ func Moves(s Situation) (offers []runstore.MoveOffer, judge bool) {
 		return []runstore.MoveOffer{rework, {Move: runstore.MoveAskPerson}}, true
 	}
 
-	if s.TestsPassed && s.NoOpenBlocker && s.NoSecurityPath && slices.Contains(landingByItself, s.LandingPolicy) {
+	if !s.Conflict && s.TestsPassed && s.NoOpenBlocker && s.NoSecurityPath && slices.Contains(landingByItself, s.LandingPolicy) {
 		offers = append(offers, runstore.MoveOffer{Move: runstore.MoveLand})
 	}
 	if canRun {

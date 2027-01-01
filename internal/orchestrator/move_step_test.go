@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -912,5 +913,308 @@ func TestStalledItemMovesKeepTheCount(t *testing.T) {
 	h.turn(time.Minute)
 	if err := again(orchestrator.Session); *h.item().RunsLeft != 0 || err == nil {
 		t.Errorf("a session starts a new count: %v, %+v", err, h.item())
+	}
+}
+
+// strangers is somebody else's pull request from the run's branch, as the host
+// names it when it is the newest there.
+func strangers(state gitprov.PRState) gitprov.PRInfo {
+	return gitprov.PRInfo{Number: 99, State: state, Base: "sandbox", AuthorID: "a-stranger", HeadSHA: head("9"), SourceBranch: "fugaro/" + landRunA + "--a-title"}
+}
+
+// Somebody else's pull request, or one into another base, ends no item, and what
+// waits for the item does not start.
+func TestStalledItemMovesAStrangersMergeIsNotTheItems(t *testing.T) {
+	for name, change := range map[string]func(*gitprov.PRInfo){
+		"a stranger's":   func(pr *gitprov.PRInfo) { *pr = strangers(gitprov.PRMerged) },
+		"another base":   func(pr *gitprov.PRInfo) { pr.State, pr.Base = gitprov.PRMerged, "sandbox" },
+		"another author": func(pr *gitprov.PRInfo) { pr.State, pr.AuthorID = gitprov.PRMerged, "a-stranger" },
+		"a closed one":   func(pr *gitprov.PRInfo) { *pr = strangers(gitprov.PRClosed) },
+	} {
+		w, it := stalledItem(t)
+		d, _ := stalledItem(t)
+		four, five := 4, 5
+		w.Phase, w.RunsLeft, it.Outcome = orchestrator.PhaseFailed, &four, orchestrator.OutcomeFailed
+		d.ID, d.Phase, d.RunID, d.Attempts, d.RunsLeft, d.DependsOn = "wi-2", orchestrator.PhaseQueued, "", 0, &five, []string{"wi-1"}
+		d.Approved.SpecDigest = orchestrator.SpecDigest(d)
+		h := newMoves(t, landState(t, []orchestrator.WorkItem{w, d}, []orchestrator.Intent{it}))
+		h.reads(landRunA, func(f *orchestrator.LandFacts) { change(&f.Read.PR) })
+		for range 3 {
+			h.turn(11 * time.Minute)
+		}
+		if h.asks(name, "is not this item's own work"); h.item().Phase != orchestrator.PhaseFailed || h.starts() != 1 {
+			t.Errorf("%s: %s after %d runs", name, h.item().Phase, h.starts())
+		}
+	}
+	h, _ := splitWorld(t)
+	h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.PR = strangers(gitprov.PRMerged) })
+	h.turn(11 * time.Minute)
+	if h.item().Phase != orchestrator.PhaseBlocked {
+		t.Errorf("the split task is %s", h.item().Phase)
+	}
+}
+
+// A landing under way ends the item only with the pull request it was begun for.
+func TestStalledItemMovesLandOnlyWhatTheLandingBegan(t *testing.T) {
+	for name, change := range map[string]func(*gitprov.PRInfo){
+		"another number": func(pr *gitprov.PRInfo) { pr.Number = 99 },
+		"another base":   func(pr *gitprov.PRInfo) { pr.Base = "sandbox" },
+		"another author": func(pr *gitprov.PRInfo) { pr.AuthorID = "a-stranger" },
+	} {
+		h := ready(t)
+		h.host.before = func(read int) {
+			if read == 2 {
+				h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.PR.State = gitprov.PRMerged; change(&f.Read.PR) })
+			}
+		}
+		for range 3 {
+			h.turn(11 * time.Minute)
+		}
+		if w := h.item(); w.Phase == orchestrator.PhaseDone || len(h.host.merges) != 0 || len(h.questions()) != 1 {
+			t.Errorf("%s: %s, asked %+v", name, w.Phase, h.questions())
+		}
+	}
+}
+
+func (h *moveWorld) told() (n int) {
+	for _, g := range h.sink.got {
+		if g.Kind == orchestrator.NotifyDecisionNeeded {
+			n++
+		}
+	}
+	return n
+}
+
+// A wait that passes, and a switch that goes off and on, ask nobody again.
+func TestStalledItemMovesAskOnceThroughAPassingWait(t *testing.T) {
+	h := stopped(t, 4)
+	h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.PR.State = gitprov.PRClosed })
+	for range 3 {
+		h.turn(11 * time.Minute)
+		h.reads(landRunA, func(f *orchestrator.LandFacts) {
+			f.Read.PR.State, f.Read.Conflict = gitprov.PROpen, gitprov.LandConflictComputing
+		})
+		h.turn(11 * time.Minute)
+		h.reads(landRunA, func(f *orchestrator.LandFacts) {
+			f.Read.PR.State, f.Read.Conflict = gitprov.PRClosed, gitprov.LandConflictNone
+		})
+		h.tick.Caps.KillSwitch = true
+		h.turn(11 * time.Minute)
+		h.tick.Caps.KillSwitch = false
+	}
+	if h.told() != 1 {
+		t.Errorf("a person was told %d times: %+v", h.told(), h.sink.got)
+	}
+	// An answer takes the question back, so what it waits for next is said.
+	h.clock.at = h.clock.at.Add(time.Minute)
+	h.sweepHarness.answer(h.questions()[0].ID)
+	h.reads(landRunA, func(f *orchestrator.LandFacts) {
+		f.Read.PR.State, f.Read.Conflict = gitprov.PROpen, gitprov.LandConflictComputing
+	})
+	h.turn(time.Minute)
+	if w := h.sweepHarness.waiting("wi-1"); h.told() != 1 || !strings.Contains(w.Reason, "conflicts") {
+		t.Errorf("told %d times, waits %+v", h.told(), w)
+	}
+}
+
+// A restart that starts a run first closes no question of the items behind it.
+func TestStalledItemMovesAskOnceThroughARestart(t *testing.T) {
+	var items []orchestrator.WorkItem
+	var intents []orchestrator.Intent
+	for i := range 3 {
+		w, it := readyItem(fmt.Sprintf("wi-%d", i+1), fmt.Sprintf("20261107-09010%d-b0b%d", i, i))
+		left := 4
+		w.Phase, w.RunsLeft, it.Outcome = orchestrator.PhaseFailed, &left, orchestrator.OutcomeFailed
+		items, intents = append(items, w), append(intents, it)
+	}
+	h := newMoves(t, landState(t, items, intents))
+	mended := false
+	h.judge.byRun = func(run string) orchestrator.StalledFacts {
+		f := h.judge.facts
+		f.Classes, f.Land.Read.PR = []failure.Class{failure.Environment}, gitprov.PRInfo{}
+		if mended && run == intents[0].RunID {
+			f.Classes = []failure.Class{failure.NoCommits}
+		}
+		return f
+	}
+	h.turn(time.Minute)
+	h.turn(11 * time.Minute)
+	if h.told() != 3 {
+		t.Fatalf("told %d times", h.told())
+	}
+	mended = true
+	h.restart()
+	h.tick.Judge = orchestrator.JudgeSeams{Host: h.judge}
+	for range 3 {
+		h.turn(time.Minute)
+	}
+	if h.starts() != 4 || h.told() != 3 || len(h.questions()) != 2 {
+		t.Errorf("%d runs, told %d times, %d questions", h.starts(), h.told(), len(h.questions()))
+	}
+}
+
+// A new daemon whose first read meets a passing wait keeps the person's question,
+// and closes it once the item does move.
+func TestStalledItemMovesAskOnceThroughARestartAndAWait(t *testing.T) {
+	h := stopped(t, 4)
+	h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.PR.State = gitprov.PRClosed })
+	h.turn(time.Minute)
+	for range 2 {
+		h.restart()
+		h.tick.FollowUp, h.tick.Judge = h.p, orchestrator.JudgeSeams{Host: h.judge}
+		h.reads(landRunA, func(f *orchestrator.LandFacts) {
+			f.Read.PR.State, f.Read.Conflict = gitprov.PROpen, gitprov.LandConflictComputing
+		})
+		h.turn(11 * time.Minute)
+		h.reads(landRunA, func(f *orchestrator.LandFacts) {
+			f.Read.PR.State, f.Read.Conflict = gitprov.PRClosed, gitprov.LandConflictNone
+		})
+		h.turn(11 * time.Minute)
+	}
+	if h.told() != 1 || len(h.questions()) != 1 {
+		t.Errorf("told %d times: %+v", h.told(), h.sink.got)
+	}
+	h.restart()
+	h.tick.FollowUp, h.tick.Judge = h.p, orchestrator.JudgeSeams{Host: h.judge}
+	h.reads(landRunA, func(f *orchestrator.LandFacts) {
+		f.Read.PR.State, f.Read.Conflict = gitprov.PROpen, gitprov.LandConflictFound
+	})
+	h.turn(11 * time.Minute)
+	if h.going(orchestrator.IntentRebase); len(h.questions()) != 0 {
+		t.Errorf("still asked: %+v", h.questions())
+	}
+}
+
+// A rebase that ended badly is not made again while the host still reports the
+// conflict: the judge is asked for another move, and never offered a landing.
+func TestStalledItemMovesRebaseAConflictOnce(t *testing.T) {
+	h := stopped(t, 4)
+	h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.Conflict = gitprov.LandConflictFound })
+	h.turn(time.Minute)
+	run := h.going(orchestrator.IntentRebase).RunID
+	h.pushed(orchestrator.IntentRebase, head("c"), runstore.OutcomeDraft, failure.TestsFailed)
+	h.reads(run, func(f *orchestrator.LandFacts) { f.Read.Conflict = gitprov.LandConflictFound })
+	h.turn(time.Minute)
+	h.going(orchestrator.IntentJudge)
+	if got := fmt.Sprint(h.brief(len(h.p.specs) - 2).Offered); strings.Contains(got, "land") || !strings.Contains(got, "rework") {
+		t.Errorf("offered %s", got)
+	}
+	h.judge.answer = answers(runstore.MoveRework, runstore.EngineSame, nil)
+	h.over(orchestrator.IntentJudge, orchestrator.OutcomeSucceeded)
+	h.turn(time.Minute)
+	h.going(orchestrator.IntentFollowUp)
+
+	// One that an outage stopped is made again.
+	h = stopped(t, 4)
+	h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.Conflict = gitprov.LandConflictFound })
+	h.turn(time.Minute)
+	run = h.going(orchestrator.IntentRebase).RunID
+	h.pushed(orchestrator.IntentRebase, head("c"), runstore.OutcomeDraft, failure.Crash)
+	h.reads(run, func(f *orchestrator.LandFacts) { f.Read.Conflict = gitprov.LandConflictFound })
+	h.turn(time.Minute)
+	h.going(orchestrator.IntentRebase)
+}
+
+// The old stalled step's question holds the item until it is answered, or until an
+// approval after it.
+func TestStalledItemMovesGoOnAfterAnOldQuestion(t *testing.T) {
+	for _, approve := range []bool{false, true} {
+		h := stopped(t, 4)
+		h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.Conflict = gitprov.LandConflictFound })
+		id := orchestrator.StalledQuestionID("wi-1")
+		h.edit(func(now *orchestrator.State) {
+			*now = mustApply(t, *now, orchestrator.Daemon, "d", h.clock.at, orchestrator.Op{Op: orchestrator.OpDecisionAdd, Decision: &orchestrator.DecisionOp{ID: id, Question: "stop?", WaitingOn: orchestrator.OnPerson}})
+		})
+		if h.turn(time.Minute); h.starts() != 1 {
+			t.Fatalf("%d runs before the answer", h.starts())
+		}
+		if approve {
+			h.clock.at = h.clock.at.Add(time.Minute)
+			h.edit(func(now *orchestrator.State) {
+				*now = mustApply(t, *now, orchestrator.Person, "owner", h.clock.at, approveOp("wi-1", orchestrator.SpecDigest(itemNow(t, *now, "wi-1"))))
+			})
+		} else {
+			h.clock.at = h.clock.at.Add(time.Minute)
+			h.sweepHarness.answer(id)
+		}
+		h.turn(time.Minute)
+		h.turn(time.Minute)
+		if h.starts() != 2 {
+			t.Errorf("approved %v: %d runs", approve, h.starts())
+		}
+		if approve {
+			// The approval's own first run is the plan's; the move is what follows it.
+			its := h.state().Intents
+			h.pushed(its[len(its)-1].Kind, head("c"), runstore.OutcomeDraft, failure.TestsFailed)
+			h.turn(time.Minute)
+			h.going(orchestrator.IntentRebase)
+		}
+	}
+}
+
+// A draft a person made of a ready pull request is theirs, whatever else it has.
+func TestStalledItemMovesNoneForAPersonsDraft(t *testing.T) {
+	h := ready(t)
+	h.reads(landRunA, func(f *orchestrator.LandFacts) { f.Read.PR.Draft, f.Read.Conflict = true, gitprov.LandConflictFound })
+	for range 3 {
+		h.turn(11 * time.Minute)
+	}
+	if h.asks("a draft in conflict", "pull request 7"); h.starts() != 1 {
+		t.Errorf("%d runs", h.starts())
+	}
+}
+
+// The pieces that run are the judge's own.
+func TestStalledItemMovesSplitIntoTheJudgesPieces(t *testing.T) {
+	h, ids := splitWorld(t)
+	for i, id := range ids {
+		if w := itemNow(t, h.state(), id); !strings.Contains(w.Title, pieces(2)[i].Title) || !strings.Contains(w.Brief, fmt.Sprintf("Do part %d.", i+1)) {
+			t.Errorf("piece %d is %q: %q", i+1, w.Title, w.Brief)
+		}
+	}
+}
+
+// An item whose runs are not counted stays with the landing step, which asks.
+func TestStalledItemMovesLeaveAnUncountedLandingAlone(t *testing.T) {
+	h := ready(t)
+	h.put("wi-1", func(w *orchestrator.WorkItem) { w.RunsLeft = nil })
+	h.host.before = func(read int) {
+		if read == 2 {
+			h.reads(landRunA, red("unit", ""))
+		}
+	}
+	h.turn(time.Minute)
+	if w := h.item(); w.Landing == nil || w.Landing.Step != orchestrator.LandStepPerson || h.starts() != 1 {
+		t.Errorf("%+v after %d runs", w.Landing, h.starts())
+	}
+}
+
+// A secret that a check printed reaches no judge.
+func TestStalledItemMovesRedactACheck(t *testing.T) {
+	h := ready(t)
+	secret := strings.Repeat("A1b2C3d4", 5)
+	h.reads(landRunA, red("unit ghp"+"_"+secret, "token ghp"+"_"+secret))
+	h.turn(time.Minute)
+	if said := h.brief(0).Untrusted.LastFailure.Text; strings.Contains(said, secret) || !strings.Contains(said, "unit") {
+		t.Errorf("the brief says %q", said)
+	}
+}
+
+// The ladder climbs nothing beside the step, not even what the step leaves alone.
+func TestStalledItemMovesClimbNoLadder(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, nil)
+	for _, wired := range []bool{false, true} {
+		j := newJudge(t, stack(t, now, []orchestrator.WorkItem{w}, its))
+		l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{"wi-1": reading(rigor.Pro, time.Hour, headA)},
+			strengths: map[string]int{engineStrong: 10, engineStrongest: 20}}
+		j.tick.Ladder = l.seams(escalation.DefaultThresholds())
+		if !wired {
+			j.tick.Judge = orchestrator.JudgeSeams{}
+		}
+		j.turn(time.Minute)
+		if got := len(l.launched) > 0; got == wired {
+			t.Errorf("wired %v: the ladder launched %+v", wired, l.launched)
+		}
 	}
 }

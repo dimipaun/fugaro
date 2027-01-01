@@ -128,10 +128,7 @@ func (j orchestratorJudge) StalledFacts(ctx context.Context, ask orchestrator.St
 		pr = info.Number
 	}
 	out.Land.Read.PR = info
-	if info.State != gitprov.PROpen {
-		return out, nil
-	}
-	if !gitops.ValidCommitSHA(info.HeadSHA) {
+	if info.State == gitprov.PROpen && !gitops.ValidCommitSHA(info.HeadSHA) {
 		// Bitbucket names a pull request's head by 12 digits.
 		head, err := prov.FetchPRHead(ctx, pr)
 		if err != nil {
@@ -143,6 +140,12 @@ func (j orchestratorJudge) StalledFacts(ctx context.Context, ask orchestrator.St
 	out.Land.Read, out.Land.ReadErr = prov.LandRead(ctx, pr, info.HeadSHA)
 	if out.Land.Read.PR.Number == 0 {
 		out.Land.Read.PR = info
+	}
+	if errors.Is(out.Land.ReadErr, gitprov.ErrPRNotOpen) {
+		// It is read for its author alone, whom Bitbucket names only there.
+		out.Land.ReadErr = nil
+	} else if info.State != gitprov.PROpen && out.Land.ReadErr != nil {
+		return out, out.Land.ReadErr
 	}
 	out.Land, err = j.openFacts(ctx, repo, prov, out.Land)
 	return out, err

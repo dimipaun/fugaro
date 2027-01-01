@@ -535,6 +535,11 @@ func (c *cycle) notLanded(ctx context.Context, w WorkItem, it Intent, open bool,
 // landed writes a merge down. It is this landing's only at the head the gates
 // passed; the item is done either way.
 func (c *cycle) landed(ctx context.Context, w WorkItem, it Intent, f LandFacts) error {
+	if why := notTheItems(f, w, landRun(c.state, w.ID)); f.Read.PR.Number != it.PR || why != "" {
+		why = fmt.Sprintf("pull request %d is merged, and is not what was to land: settle it by hand", f.Read.PR.Number)
+		c.noteLanding(w, landNote{reason: why})
+		return c.endLanding(ctx, w, it, OutcomeCancelled, false, &Landing{Step: LandStepPerson, At: c.now}, why)
+	}
 	outcome, said := OutcomeSucceeded, "merged at "+f.PushedHead
 	if f.PushedHead == "" || !gitprov.SameCommit(f.Read.PR.HeadSHA, f.PushedHead) {
 		outcome, said = OutcomeCancelled, "somebody else merged it, at another commit"

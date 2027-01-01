@@ -125,8 +125,9 @@ func (s *JudgeSeams) memory() *judgeMemory {
 // judgeNote is why an item has no next move yet, for the sweep.
 type judgeNote struct {
 	landNote
-	// person is that nothing more happens without one.
+	// person is that nothing more happens without one, since at.
 	person bool
+	at     time.Time
 }
 
 // Judged is an item's next move. Move has no name while there is none, and Why
@@ -288,7 +289,7 @@ func (c *cycle) notJudged(w WorkItem) string {
 		return "it is a teammate's"
 	case c.state.split(w):
 		return "its pieces do its work"
-	case w.Phase == PhaseBlocked && strings.HasPrefix(w.Note, blockNoteMark), stalledAsked(c.state, w):
+	case w.Phase == PhaseBlocked && strings.HasPrefix(w.Note, blockNoteMark), stalledOpen(c.state, w):
 		return "it waits for a person"
 	case landingOf(c.state, w).Step != "":
 		return "its landing has it"
@@ -371,6 +372,10 @@ func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, Mov
 	hasPR := pr.Number > 0
 	now.HasPR = &hasPR
 	if now.PR, now.PROpen, now.HeadSHA = pr.Number, pr.State == gitprov.PROpen, pr.HeadSHA; !now.PROpen {
+		// The host names the branch's newest pull request, whoever opened it.
+		if hasPR && notTheItems(f.Land, w, last) != "" {
+			return f, now, &judgeNeedsPerson{fmt.Sprintf("Pull request %d is %s, and is not this item's own work: settle it by hand.", now.PR, pr.State)}
+		}
 		return f, now, nil
 	}
 	// Before any move: a rebase and a retry write to the pull request too.
@@ -393,6 +398,10 @@ func (c *cycle) stalledFacts(ctx context.Context, w WorkItem) (StalledFacts, Mov
 	now.Conflict = f.Land.Read.Conflict == gitprov.LandConflictFound
 	now.Ready = last.Outcome == OutcomeSucceeded && f.Land.Outcome == runstore.OutcomeReady
 	now.ChecksFail, now.ReviewRefused = checksFail(f.Land), reviewRefused(f.Land)
+	if now.Ready && pr.Draft {
+		// A person made it a draft: the landing gates ask them, whatever else it has.
+		now.Conflict, now.ReviewRefused = false, false
+	}
 	checks, _ := landChecks(f.Land)
 	now.TestsPassed = checks == "" && f.Land.TestsPassed
 	now.NoOpenBlocker = f.Land.HeadReviewed && f.Land.NoOpenMajor && !now.ReviewRefused
@@ -426,6 +435,10 @@ func (c *cycle) history(s *Situation, w WorkItem, own []Intent, f StalledFacts) 
 		return f.Engine
 	}
 	s.Engine = engine(own[len(own)-1])
+	at, _ := ladderCoveredAt(w)
+	s.RebaseFailed = slices.ContainsFunc(own, func(it Intent) bool {
+		return it.Kind == IntentRebase && it.ApprovalAt.Equal(at) && it.Outcome != OutcomeSucceeded
+	})
 	known := 0
 	for _, it := range c.state.Intents {
 		if IntentItem(it.ID) == w.ID {
@@ -435,7 +448,6 @@ func (c *cycle) history(s *Situation, w WorkItem, own []Intent, f StalledFacts) 
 	if known != attemptsCommitted(c.state, w.ID) {
 		return
 	}
-	at, _ := ladderCoveredAt(w)
 	reworked, reworkedReady, runs := false, false, 0
 	for i, it := range own {
 		if i > 0 && it.ApprovalAt.Equal(at) && it.PR > 0 && it.Kind == IntentFollowUp && own[i-1].Outcome == OutcomeSucceeded && own[i-1].Kind != IntentRebase {
@@ -624,12 +636,17 @@ func judgeEnded(pr int, it Intent, cause string) string {
 }
 
 func (c *cycle) judgeWaits(w WorkItem, n judgeNote) Judged {
-	c.tick.Judge.memory().said[sweepKey(c.state.AgentID, w)] = n
+	key, mem := sweepKey(c.state.AgentID, w), c.tick.Judge.memory()
+	if approved, _ := ladderCoveredAt(w); !n.person && mem.said[key].person && !approved.After(mem.said[key].at) && !c.saidSince(w, mem.said[key].at) {
+		// A wait that passes takes no question back, which would ask it again.
+		return Judged{Why: cmp.Or(n.reason, n.held)}
+	}
+	mem.said[key] = n
 	return Judged{Why: cmp.Or(n.reason, n.held)}
 }
 
 func (c *cycle) judgePerson(w WorkItem, why string) Judged {
-	return c.judgeWaits(w, judgeNote{landNote: landNote{reason: why}, person: true})
+	return c.judgeWaits(w, judgeNote{landNote: landNote{reason: why}, person: true, at: c.now})
 }
 
 func (c *cycle) judgeError(w WorkItem, err error) Judged {
@@ -646,6 +663,25 @@ func (c *cycle) judgeHas(w WorkItem) bool {
 	}
 	_, ok := c.tick.Judge.kept.said[sweepKey(c.state.AgentID, w)]
 	return ok
+}
+
+// judgeStands reports whether what the item waited for before this daemon started
+// still stands: the step has not read it since, or has met only a passing wait
+// while a person's question about it is open.
+func (c *cycle) judgeStands(w WorkItem) bool {
+	key, mem := sweepKey(c.state.AgentID, w), c.tick.Judge.memory()
+	if !c.movesOn() || c.notJudged(w) != "" {
+		return false
+	}
+	if _, read := mem.read[key]; !read {
+		return true
+	}
+	at, _ := ladderCoveredAt(w)
+	n, waits := mem.said[key]
+	return waits && !n.person && slices.ContainsFunc(c.nodes[0].state.Decisions, func(d Decision) bool {
+		return !d.Resolved() && !at.After(d.At) && strings.HasPrefix(d.ID, overdueID(c.state.AgentID, w, WaitJudge)+"-") &&
+			strings.HasPrefix(d.Question, safetext.Field(w.ID)+": ")
+	})
 }
 
 // judgeWait is waits for an item judgeHas.
