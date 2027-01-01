@@ -21,9 +21,8 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/oauth2/google"
-
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 var _ backend.Backend = (*Backend)(nil)
@@ -163,7 +162,7 @@ func (b *Backend) pullAs(ctx context.Context, dir, host string) ([]string, error
 	}
 	token := b.o.Token
 	if token == nil {
-		token = adcToken
+		token = b.personToken
 	}
 	tok, err := token(ctx)
 	if err != nil {
@@ -181,8 +180,8 @@ func (b *Backend) pullAs(ctx context.Context, dir, host string) ([]string, error
 	return []string{"DOCKER_CONFIG=" + dir, "DOCKER_HOST=" + strings.TrimSpace(string(daemon)), "DOCKER_CONTEXT="}, nil
 }
 
-func adcToken(ctx context.Context) (string, error) {
-	src, err := google.DefaultTokenSource(ctx, "https://www.googleapis.com/auth/cloud-platform")
+func (b *Backend) personToken(ctx context.Context) (string, error) {
+	src, err := googlecred.TokenSource(ctx, b.o.GCPProject, "https://www.googleapis.com/auth/cloud-platform")
 	if err != nil {
 		return "", err
 	}

@@ -17,7 +17,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/oauth2/google"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/batch"
@@ -26,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -201,6 +201,7 @@ func (e *cloudEnv) readConfig(ctx context.Context) (*localcfg.Config, error) {
 			return nil, err
 		}
 	}
+	registerSession(lc)
 	return lc, nil
 }
 
@@ -391,7 +392,7 @@ var openCloudBucket = blobx.Open
 // same question itself (requireManaged); one whose clients are opened here gets
 // the fence by construction, and cannot forget it.
 func openCloudFor(ctx context.Context, lc *localcfg.Config) (*cloudEnv, error) {
-	if err := checkGoogleLogin(ctx, lc); err != nil {
+	if err := checkSignIn(ctx, lc); err != nil {
 		return nil, err
 	}
 	if err := requireManaged(ctx, managedCommandFrom(ctx), lc); err != nil {
@@ -566,7 +567,7 @@ func openBudgetFor(ctx context.Context, lc *localcfg.Config) (*rtdb.Client, erro
 // (requireManaged), which is what makes this safe to ask at a seam the
 // read-only commands open too.
 func budgetDBFor(ctx context.Context, lc *localcfg.Config) (*localcfg.Config, *rtdb.Client, error) {
-	if err := checkGoogleLogin(ctx, lc); err != nil {
+	if err := checkSignIn(ctx, lc); err != nil {
 		return nil, nil, err
 	}
 	if err := requireManaged(ctx, managedCommandFrom(ctx), lc); err != nil {
@@ -583,7 +584,7 @@ func budgetDBFor(ctx context.Context, lc *localcfg.Config) (*localcfg.Config, *r
 }
 
 // newBudgetClient is the client of the budget database at url, acting as the
-// person (ADC with the budget scopes); noAuth (fakes only) sends no
+// person (googlecred, with the budget scopes); noAuth (fakes only) sends no
 // credentials. The URL is validated first.
 func newBudgetClient(ctx context.Context, url string, noAuth bool) (*rtdb.Client, error) {
 	if err := rtdb.ValidateURL(url, noAuth); err != nil {
@@ -591,7 +592,7 @@ func newBudgetClient(ctx context.Context, url string, noAuth bool) (*rtdb.Client
 	}
 	auth := rtdb.Auth{IDToken: func() string { return "" }}
 	if !noAuth {
-		ts, err := google.DefaultTokenSource(ctx, budgetScopes...)
+		ts, err := googlecred.TokenSource(ctx, url, budgetScopes...)
 		if err != nil {
 			return nil, userErr("no Google credentials to reach the budget database: run gcloud auth application-default login (%v)", err)
 		}

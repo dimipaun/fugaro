@@ -474,7 +474,10 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 	in := localcfg.SelectInput{
 		Config: o.config, Project: o.project, Checkout: co, Name: name, Origin: func() (string, string) { return checkoutOriginAt(o.originDir) },
 		EnvProject: os.Getenv("FUGARO_PROJECT"), EnvConfig: os.Getenv("FUGARO_CONFIG"),
-		Creating: creating, Getenv: os.Getenv, Terminal: processTerminal(),
+		Creating: creating, Getenv: os.Getenv, Terminal: processTerminal(), GCPFlag: o.gcpProject,
+	}
+	if err := trustNamedLink(o.gcpProject); err != nil {
+		return localcfg.Selection{}, nil, err
 	}
 	if o.sharedOK && !creating {
 		// The GCP project is the checkout's committed gcp_project: or
@@ -526,8 +529,15 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 	// project config it is not remembered anywhere else (#7291). A record that
 	// cannot be written fails no command.
 	if sel.From == "--config" && lc != nil {
-		_ = localcfg.TrustTokenProject(os.Getenv, lc.GCPProject)
+		if linked, err := localcfg.LinkWritten(os.Getenv, lc.GCPProject); err == nil && !linked {
+			_ = localcfg.TrustTokenProject(os.Getenv, lc.GCPProject)
+		}
 	}
+	// Only a cloud command acts on what it selected.
+	if o.sharedOK {
+		noteLinkedProject(lc)
+	}
+	registerSession(lc)
 	return sel, lc, nil
 }
 

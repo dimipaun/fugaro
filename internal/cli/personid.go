@@ -179,7 +179,7 @@ type personMint struct {
 // (checkSharedAddress): every person token starts here, so none leaves for an
 // address that is not the installation's own.
 func personIdentity(ctx context.Context, url, what string) (personMint, error) {
-	if err := checkTokenProjects(); err != nil {
+	if err := checkTokenTrust(ctx, url); err != nil {
 		return personMint{}, err
 	}
 	if err := checkSharedAddress(ctx, url); err != nil {
@@ -187,6 +187,9 @@ func personIdentity(ctx context.Context, url, what string) (personMint, error) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, reviewIdentityTimeout)
 	defer cancel()
+	if s := sessionFor(ctx, url); s != nil {
+		return sessionMint(cctx, s, url, what)
+	}
 	if doc := personADCDocument(); len(doc) != 0 {
 		if tok, ok := personADCExchange(cctx, doc); ok {
 			return personMint{Token: tok, Gcloud: func(ctx context.Context) (string, error) {

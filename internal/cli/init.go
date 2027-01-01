@@ -230,6 +230,9 @@ type initOptions struct {
 	door string
 	// machineOnly is set when a non-admin's update left the project alone.
 	machineOnly bool
+	// onSession is who a signed-in update acts as where gcloud's login does not
+	// answer (updateOnSession): that run updates this machine alone.
+	onSession *callerRoleAnswer
 
 	// resolvedPrinted is what this run has already said about its own issues,
 	// by the pair that names one project's issue (F8): the ones whose fixed

@@ -17,6 +17,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/dimipaun/fugaro/internal/googlecred"
 )
 
 // PersonCheckPath is the path the checks are asked on, spelled as the service
@@ -181,8 +183,9 @@ func (s *ServicePersonCheck) call(ctx context.Context, req PersonCheckRequest) (
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+id)
-	httpReq.Header.Set(PersonIdentityHeader, id)
+	if err := googlecred.Authorize(httpReq, id); err != nil {
+		return PersonCheckAnswer{}, fmt.Errorf("%w: %w", ErrPersonCheck, err)
+	}
 	resp, err := serviceCallClient(s.HTTP).Do(httpReq)
 	if err != nil {
 		return PersonCheckAnswer{}, fmt.Errorf("%w: the credentials service could not be reached", ErrPersonCheck)
