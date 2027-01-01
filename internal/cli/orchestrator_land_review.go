@@ -189,8 +189,8 @@ func (l *orchestratorLauncher) recordedReviewSpec(ctx context.Context, spec orch
 	}
 	rs := runReviewSpec(rootID, root)
 	// A later run of the same brief adds only what a model found in the pull request.
-	if rs.Source == task.ReviewSpecRun && !strings.HasPrefix(last.Task, root.Task) {
-		rs.Followup = clipReviewSpecText(redact.Text(followUpSpecText(last), nil))
+	if said := last.PersonText(); rs.Source == task.ReviewSpecRun && !strings.HasPrefix(said, root.PersonText()) {
+		rs.Followup = clipReviewSpecText(redact.Text(said, nil))
 	}
 	return rs, nil
 }

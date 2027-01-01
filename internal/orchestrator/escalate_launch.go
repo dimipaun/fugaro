@@ -347,6 +347,7 @@ func (c *cycle) ladderStarted(w WorkItem) {
 	key := claimKey(c.state.AgentID, w)
 	c.tick.ladderGoing[key] = c.now
 	delete(c.tick.ladderSeen, key)
+	delete(c.tick.ladderUnreadAt, key)
 	c.counts.Running++
 }
 
@@ -411,6 +412,7 @@ func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]time
 		c.rep.Waited++
 		going[key] = c.now
 		delete(c.tick.ladderSeen, key)
+		delete(c.tick.ladderUnreadAt, key)
 		if !read.RunningSince.IsZero() && c.now.Sub(waitedSince(c.tick.ClearSince, read.RunningSince, w.Repo)) >= followUpBusyLimit {
 			return none, false, c.askLadder(ctx, w, ladderHeldQuestion(w, read.Running))
 		}
@@ -424,17 +426,30 @@ func (c *cycle) ladderRead(ctx context.Context, id string, going map[string]time
 }
 
 // ladderUnread reports whether the ladder has a run of w going, or one that
-// ended and that it has not read yet. With the ladder off nothing ever reads it.
+// ended and that it has not read yet. With the ladder off nothing ever reads it,
+// and a day after the last read that found it going nothing waits for it.
+//
+// shortcut: the clock is this process's, as ladderWait's is.
 func (c *cycle) ladderUnread(w WorkItem) bool {
 	if !c.tick.Ladder.Set() || w.Phase != PhaseFailed || w.Escalation == nil || w.Escalation.OuterAttempts == 0 ||
 		c.tick.ladderSeen[claimKey(c.state.AgentID, w)] {
 		return false
 	}
 	if on := c.tick.Ladder.Enabled; on != nil {
-		ok, err := on()
-		return ok || err != nil
+		if ok, err := on(); !ok && err == nil {
+			return false
+		}
 	}
-	return true
+	key := claimKey(c.state.AgentID, w)
+	since, ok := c.tick.ladderUnreadAt[key]
+	if !ok {
+		if c.tick.ladderUnreadAt == nil {
+			c.tick.ladderUnreadAt = map[string]time.Time{}
+		}
+		since = c.now
+		c.tick.ladderUnreadAt[key] = since
+	}
+	return c.now.Sub(waitedSince(c.tick.ClearSince, since, w.Repo)) < followUpBusyLimit
 }
 
 // ladderItem walks one item one step. The item is looked up again rather than

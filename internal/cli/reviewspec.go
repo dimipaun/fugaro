@@ -303,7 +303,7 @@ func launchSpecForPR(ctx context.Context, env *cloudEnv, slug string, pr int, re
 			// review's, not a brief (the root loop's own exclusion).
 			continue
 		}
-		if t := followUpSpecText(fu); t != "" {
+		if t := fu.PersonText(); t != "" {
 			rs.Followup = clipReviewSpecText(redact.Text(t, nil))
 		}
 		break
@@ -323,7 +323,7 @@ func runReviewSpec(rootID string, root *task.Spec) *task.ReviewSpec {
 	rs := &task.ReviewSpec{
 		Source: task.ReviewSpecRun,
 		Run:    rootID,
-		Text:   clipReviewSpecText(redact.Text(root.Task, nil)),
+		Text:   clipReviewSpecText(redact.Text(root.PersonText(), nil)),
 	}
 	// The plan task is a copy of the root task's, held to the rule the field
 	// carries everywhere (R2). A root task that fails it is quoted without the
@@ -334,17 +334,6 @@ func runReviewSpec(rootID string, root *task.Spec) *task.ReviewSpec {
 		rs.PlanTask = p
 	}
 	return rs
-}
-
-// followUpSpecText is what a follow-up run contributes to a review's spec: its
-// own text, and for one launched from a review's findings the person's own
-// words alone (Spec.OwnText) — the rest of its text is the reviewer's report,
-// and a reviewer's words are no brief (F25, F30).
-func followUpSpecText(fu *task.Spec) string {
-	if fu.FromFindings {
-		return fu.OwnText
-	}
-	return fu.Task
 }
 
 // ownStepRecipe reports whether rcp is a recipe whose first step is one of the
@@ -372,7 +361,8 @@ func clipReviewSpecText(text string) string {
 		return text
 	}
 	note := fmt.Sprintf("\n\n[the text above is %d bytes; a review's spec carries at most %d, so the end of it was dropped]", len(text), task.MaxReviewSpecBytes)
-	keep := text[:task.MaxReviewSpecBytes-len(note)]
+	// A character cut in two would be stored as a longer one, over the cap.
+	keep := strings.ToValidUTF8(text[:task.MaxReviewSpecBytes-len(note)], "")
 	// Half a line is worse than none of it: the cut lands on the last line
 	// boundary that fits, and on the cap itself when the text is one line
 	// longer than the room there is for it.

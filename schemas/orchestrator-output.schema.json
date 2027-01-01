@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/orchestrator-output.schema.json",
-  "title": "fugaro orchestrator --json documents (ls, state, events, patch, plan_import, compact, breaker_reset, health, approvals)",
-  "description": "The nine documents `fugaro orchestrator ls`, `state`, `events`, `patch`, `import --plan`, `compact`, `breaker reset`, `health` and `approve` print with --json (the stateless-orchestrator plan's O5 and the cli-output-console-graph plan's CG4, D1223, D1358). They are the CLI's own contract with whatever reads them — the console, a session, a script — and they are additives-only under version 1: a field never changes meaning, a new one is added, and a renamed one is a new version. The state document carries the generated summary rather than the raw state, because the summary is what the state model itself calls the state as a person or a session reads it and it is capped (internal/orchestrator.Summarize), so a consumer that reads it pays a bounded cost whatever the node grew to; `rev` is the revision the node was at, which is the `base_rev` a patch built from that read carries. The listing document is the orchestrators an installation has, and it is the one that reads two things rather than one: the database's subtree and this machine's cached briefs. The events document is the audit log in the order the server stamped it, oldest first, and it is what `internal/orchestrator.Entry` marshals: the id and the stamp are the log's own, derived on append and never by the caller. The patch document reports the write that landed — which class of actor made it among them. That class is `session` or `person` and never `daemon` or `decision-agent`: no flag, environment variable or field of the document makes the CLI act as either (G1). Every timestamp field the commands format themselves is second-precision UTC RFC 3339 — state's and patch's, and the listing's `updated_at` and `cached_at`; the audit's own stamps are too, because internal/orchestrator.audit's Append truncates them (stamp). The brief and the event texts carry stored text, already cleaned and, for the brief, fenced by the summary that generated it (G3).",
+  "title": "fugaro orchestrator --json documents (ls, state, events, patch, plan_import, compact, breaker_reset, health, approvals, task)",
+  "description": "The ten documents `fugaro orchestrator ls`, `state`, `events`, `patch`, `import --plan`, `compact`, `breaker reset`, `health`, `approve` and the four of one task (`submit`, `pause`, `resume`, `land`) print with --json (the stateless-orchestrator plan's O5 and the cli-output-console-graph plan's CG4, D1223, D1358). They are the CLI's own contract with whatever reads them — the console, a session, a script — and they are additives-only under version 1: a field never changes meaning, a new one is added, and a renamed one is a new version. The state document carries the generated summary rather than the raw state, because the summary is what the state model itself calls the state as a person or a session reads it and it is capped (internal/orchestrator.Summarize), so a consumer that reads it pays a bounded cost whatever the node grew to; `rev` is the revision the node was at, which is the `base_rev` a patch built from that read carries. The listing document is the orchestrators an installation has, and it is the one that reads two things rather than one: the database's subtree and this machine's cached briefs. The events document is the audit log in the order the server stamped it, oldest first, and it is what `internal/orchestrator.Entry` marshals: the id and the stamp are the log's own, derived on append and never by the caller. The patch document reports the write that landed — which class of actor made it among them. That class is `session` or `person` and never `daemon` or `decision-agent`: no flag, environment variable or field of the document makes the CLI act as either (G1). Every timestamp field the commands format themselves is second-precision UTC RFC 3339 — state's and patch's, and the listing's `updated_at` and `cached_at`; the audit's own stamps are too, because internal/orchestrator.audit's Append truncates them (stamp). The brief and the event texts carry stored text, already cleaned and, for the brief, fenced by the summary that generated it (G3).",
   "oneOf": [
     { "$ref": "#/$defs/ls" },
     { "$ref": "#/$defs/state" },
@@ -12,7 +12,8 @@
     { "$ref": "#/$defs/compact" },
     { "$ref": "#/$defs/breaker_reset" },
     { "$ref": "#/$defs/health" },
-    { "$ref": "#/$defs/approvals" }
+    { "$ref": "#/$defs/approvals" },
+    { "$ref": "#/$defs/task" }
   ],
   "$defs": {
     "version": {
@@ -280,7 +281,7 @@
           "description": "The revision the write landed at, one past the revision the run read: the document is a report of a write that happened, and there is no refusal here because a refusal is an error and not a document."
         },
         "actor": {
-          "description": "Which class of actor made the write. `session` is a run that landed the patch, and a session lands every op of the vocabulary — approving a work item or a plan's items, setting the goal and closing a decision included — because it acts for the person whose credentials it holds (D1225 as amended 2026-11-29); an approval records that person's name. `person` is a write an earlier release landed behind a typed confirmation. The two other classes are not here on purpose: nothing a caller passes makes this command the daemon or the decision agent.",
+          "description": "Which class of actor made the write. `session` is a run that landed the patch, and a session lands every op of the vocabulary but work_item_land — approving a work item or a plan's items, setting the goal and closing a decision included — because it acts for the person whose credentials it holds (D1225 as amended 2026-11-29); an approval records that person's name. `person` is a write an earlier release landed behind a typed confirmation. The two other classes are not here on purpose: nothing a caller passes makes this command the daemon or the decision agent.",
           "enum": ["session", "person"]
         },
         "ops": {
@@ -488,6 +489,28 @@
         "last_error": {
           "type": "string"
         }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "kind", "id", "action", "item", "node", "phase", "approved", "held", "changed"],
+      "description": "What `fugaro orchestrator submit`, `pause`, `resume` and `land` print with --json: the one item, as it stands after the command.",
+      "properties": {
+        "version": { "$ref": "#/$defs/version" },
+        "kind": { "const": "task" },
+        "id": { "$ref": "#/$defs/id" },
+        "action": { "enum": ["submit", "pause", "resume", "land"] },
+        "item": { "type": "string", "minLength": 1, "description": "The work item's id." },
+        "node": { "type": "string", "minLength": 1, "description": "`state`, `backlog` or a plan's folder name." },
+        "phase": { "enum": ["queued", "running", "review", "done", "failed", "blocked", "cancelled", "archived"], "description": "The item's phase. `archived` is an item submitted before that has ended and left the work list." },
+        "approved": { "type": "boolean", "description": "Whether a person's approval covers what the item does next." },
+        "held": { "type": "boolean", "description": "Whether the item is paused." },
+        "changed": { "type": "boolean", "description": "Whether the command wrote anything: false for a brief submitted before, and for an item already paused or not paused." },
+        "pull_request": { "type": "integer", "minimum": 1, "description": "The pull request the word to land is for. `land` alone." },
+        "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$", "description": "The only commit the word is good for. `land` alone." },
+        "gate": { "enum": ["land", "wait", "needs-review", "conflict", "needs-person"], "description": "What the landing gates say now. `land` alone, and absent where they could not be read." },
+        "reason": { "type": "string", "description": "The gates' reason, for a person. Beside `gate`." }
       }
     },
     "approvals": {
