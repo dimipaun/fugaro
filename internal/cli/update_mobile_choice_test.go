@@ -89,6 +89,13 @@ func TestUpdateMobileOffKeepsTheService(t *testing.T) {
 	}
 }
 
+// leftByAnOlderRelease is a running service whose release wrote no switch, and a node
+// that says nothing of computers.
+func leftByAnOlderRelease(r *imagesRig) {
+	r.db.Set(mobilesession.EnabledPath, nil)
+	r.db.Set(mobileDeploymentPath+"/gcp_project", nil)
+}
+
 // servePublicly is the public service as Cloud Run answers for it, open to anyone.
 func servePublicly(r *imagesRig) {
 	r.run.SetServicePolicy(tf.MobileServiceName, gcpfake.Binding{Role: "roles/run.invoker", Members: []string{"allUsers"}})
@@ -199,8 +206,7 @@ func TestUpdateMobileTakesOverAnOlderChoice(t *testing.T) {
 				mobileUpdate(t)
 				mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
 				servePublicly(r)
-				// What an update of that release published.
-				r.db.Set(mobileDeploymentPath+"/gcp_project", nil)
+				leftByAnOlderRelease(r)
 			}
 			r.db.Set(mobilesession.EnabledPath, nil)
 			if tc.tfvars != nil {
@@ -258,7 +264,7 @@ func TestUpdateKeepsAPhoneConnectedAcrossTheSwitchRule(t *testing.T) {
 				r := mobileRig(t)
 				mobileUpdate(t)
 				mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
-				r.db.Set(mobilesession.EnabledPath, nil)
+				leftByAnOlderRelease(r)
 				r.db.SetRules(previous)
 				r.db.Set(projectpolicy.PathRulesMarker(), 13)
 				tc.fail(t, r)
@@ -315,7 +321,7 @@ func TestUpdateWritesTheSwitchWhenTheApplyIsLeft(t *testing.T) {
 	r := mobileRig(t)
 	mobileUpdate(t)
 	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
-	r.db.Set(mobilesession.EnabledPath, nil)
+	leftByAnOlderRelease(r)
 	r.db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
 	r.db.Set(projectpolicy.PathRulesMarker(), 13)
 	r.setPlanAt(t, "installation", planChange{"address": `module.project["` + testutil.ProjectJobNamed("standard", "github", "") + `"].google_cloud_run_v2_job.this`,
@@ -342,7 +348,7 @@ func TestUpdateWritesTheSwitchFromAMachineWithNoDatabase(t *testing.T) {
 	r := mobileRig(t)
 	mobileUpdate(t)
 	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
-	r.db.Set(mobilesession.EnabledPath, nil)
+	leftByAnOlderRelease(r)
 	r.db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
 	r.db.Set(projectpolicy.PathRulesMarker(), 13)
 	rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget = nil })
