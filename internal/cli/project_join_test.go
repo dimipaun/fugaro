@@ -240,6 +240,7 @@ func TestJoinAndLeaveBesideAnUnreadableJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	joinAurora(t)
+	wantDefault(t, "aurora")
 	leaveAurora(t)
 	if _, _, err := execute(t, "project", "leave", "zeta"); err == nil || !strings.Contains(err.Error(), bad) {
 		t.Errorf("leaving the unreadable one: %v, want %s named", err, bad)

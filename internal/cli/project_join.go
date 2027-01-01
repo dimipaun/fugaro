@@ -101,8 +101,20 @@ func setUpForJoin(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, 
 // saveJoin records the join, and returns the default project it saved, "" for
 // none. known are the projects this machine knew before: one alone is saved as
 // the default before the join, so a failure in between never leaves two
-// projects and no default.
+// projects and no default. One that is only a join that cannot be read is never
+// the default: every command with no --project would fail on it.
 func saveJoin(known []string, name, gcp string) (string, error) {
+	local, err := localcfg.Projects(os.Getenv)
+	if err != nil {
+		return "", err
+	}
+	_, bad, err := localcfg.ReadJoined(os.Getenv)
+	if err != nil {
+		return "", err
+	}
+	known = slices.DeleteFunc(slices.Clone(known), func(n string) bool {
+		return bad[n] != nil && !slices.Contains(local, n)
+	})
 	def, err := localcfg.ReadDefaultProject(os.Getenv)
 	if err != nil {
 		return "", err

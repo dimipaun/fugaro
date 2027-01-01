@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/issues"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // filedIssueURL is what the fake `gh` answers with: the shape `gh issue
@@ -512,6 +514,46 @@ func TestIssueSubmitWithNoProjectSelectedLeavesStampedIssuesAlone(t *testing.T) 
 	if got := len(spy.creates()); got != 1 {
 		t.Errorf("a refused submit filed %d issue(s), want the 1 that names no installation", got)
 	}
+}
+
+// A joined default, readable or not, is a selected project whose names this
+// machine does not have: even an unstamped record is not previewed.
+func TestIssueSubmitRefusesAJoinedDefault(t *testing.T) {
+	store := issueSubmitStoreWithoutAProject(t)
+	t.Chdir(t.TempDir())
+	withTerminal(t, true)
+	spy := &ghSpy{url: filedIssueURL}
+	installIssueGH(t, spy)
+	writeProject(t, "aurora", "proj-1234")
+	if err := localcfg.SaveJoined(os.Getenv, "borealis", "proj-5678"); err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteDefaultProject(os.Getenv, "borealis"); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range agentMarkers {
+		t.Setenv(k, "")
+	}
+	i := savedIssue("48214", issues.StatusPending, false)
+	if err := store.Save(i); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(want string) {
+		t.Helper()
+		out, _, err := executeStdin(t, "y\n", "issue", "submit", "--ask")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("issue submit: %v, want a refusal with %q", err, want)
+		}
+		if strings.Contains(out, i.Summary) || len(spy.creates()) != 0 {
+			t.Errorf("a refused submit previewed or filed the issue:\n%s", out)
+		}
+	}
+	refused("borealis is joined here")
+	p := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "state", "joined-projects", "borealis")
+	if err := os.WriteFile(p, []byte("Not An ID"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refused("does not hold a GCP project ID")
 }
 
 // TestIssueSubmitWithoutGhPrintsFallback: with no `gh` on PATH nothing is
