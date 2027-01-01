@@ -779,6 +779,108 @@ func TestUpdateMobileSaysWhyItWasNotDeployed(t *testing.T) {
 	}
 }
 
+// A config an older release left without a field the public service starts from is
+// completed and recorded by the one update, before any job's environment is written.
+func TestUpdateCompletesAnOlderConfigForTheMobileService(t *testing.T) {
+	for name, edit := range map[string]func(*localcfg.Config){
+		"no web API key":      func(lc *localcfg.Config) { lc.Budget.FirebaseAPIKey = "" },
+		"no Firebase project": func(lc *localcfg.Config) { lc.Budget.FirebaseProject = "" },
+		"the database's address alone": func(lc *localcfg.Config) {
+			lc.Budget.FirebaseProject, lc.Budget.FirebaseAPIKey, lc.Budget.TokenSigner = "", "", ""
+		},
+		"no database address":    func(lc *localcfg.Config) { lc.Budget.RTDBURL = "" },
+		"no credentials service": func(lc *localcfg.Config) { lc.CredentialsService = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mobileRig(t)
+			holdSigner(t, r)
+			signInDocument(t, r, nil)
+			rewriteRigConfig(t, r, edit)
+			var first map[string]any
+			for i := range 2 {
+				out, errOut, err := executeStdin(t, "", "update")
+				if err != nil {
+					t.Fatalf("%v\n%s%s", err, out, errOut)
+				}
+				if all := out + errOut; strings.Contains(all, "⚠ Deploying the mobile service") || strings.Contains(all, "the mobile service was") {
+					t.Fatalf("update %d left the service out:\n%s", i+1, all)
+				}
+				lc := localConfigOf(t, r)
+				if b := lc.Budget; b.FirebaseAPIKey != fpAPIKey || b.FirebaseProject != fpID || b.RTDBURL != r.db.URL ||
+					lc.CredentialsService == nil || lc.CredentialsService.URL != credentialsServiceURL {
+					t.Errorf("update %d recorded %+v and %+v", i+1, b, lc.CredentialsService)
+				}
+				node := deploymentNode(r)
+				if node["api_key"] != fpAPIKey || node["endpoint"] != mobileTestURL || node["config"] == nil ||
+					node["signer_account"] != "fugaro-device-signer@"+fpID+".iam.gserviceaccount.com" {
+					t.Errorf("update %d left the node %v", i+1, node)
+				}
+				if i == 0 {
+					first = r.tfvars(t)
+				} else if !reflect.DeepEqual(r.tfvars(t), first) {
+					t.Errorf("the second update moved the tfvars:\n%v\n%v", first, r.tfvars(t))
+				}
+			}
+		})
+	}
+}
+
+// A config that moves under the update keeps both the other edit and the fill.
+func TestUpdateCompletesAConfigThatMoves(t *testing.T) {
+	r := mobileRig(t)
+	holdSigner(t, r)
+	signInDocument(t, r, nil)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget.FirebaseAPIKey = "" })
+	moved := false
+	serve := r.gcs.Config.Handler
+	r.gcs.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasPrefix(req.URL.Query().Get("prefix"), infra.StatePrefixFirebase) {
+			moved = true
+			data, err := os.ReadFile(r.cfg)
+			if err == nil {
+				err = os.WriteFile(r.cfg, append(data, "\n# moved\n"...), 0o600)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		}
+		serve.ServeHTTP(w, req)
+	})
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if !moved {
+		t.Fatal("the config never moved")
+	}
+	if got := localConfigOf(t, r).Budget.FirebaseAPIKey; got != fpAPIKey {
+		t.Errorf("the config holds the key %q", got)
+	}
+	if deploymentNode(r)["api_key"] != fpAPIKey {
+		t.Errorf("the service was left out:\n%s%s", out, errOut)
+	}
+}
+
+// Another database's Firebase root completes nothing: the key would sign phones in there.
+func TestUpdateTakesNoKeyOfAnotherDatabase(t *testing.T) {
+	r := mobileRig(t)
+	holdSigner(t, r)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget.FirebaseAPIKey = "" })
+	outputs := strings.ReplaceAll(r.firebaseOutputs(t), r.db.URL, "http://127.0.0.1:1")
+	r.script["output@firebase"] = map[string]any{"stdout": outputs}
+	r.save(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if got := localConfigOf(t, r).Budget; got.FirebaseAPIKey != "" || got.RTDBURL != r.db.URL {
+		t.Errorf("the config took %+v", got)
+	}
+	if !strings.Contains(out+errOut, "the project config records no budget.firebase_api_key") {
+		t.Errorf("the run does not say what is missing:\n%s%s", out, errOut)
+	}
+}
+
 // The image a service would run must be this release's: an earlier one has no
 // mobile mode. A fresh setup's step reads the database block its own later stage
 // wrote to the file, so it gets as far.
