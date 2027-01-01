@@ -336,7 +336,7 @@ and doctor. No capability map is needed.
     | `no_title` | `the task has no title` |
     | `launched` | `this run was already launched` |
     | `not_deployed` | `its profile job is not deployed; run fugaro update` |
-    | `rejected` | `Cloud Run refused it` |
+    | `rejected` | `Google Cloud refused it` |
     | `rejected` (403) | `denied; a new job's grant can take minutes` (103 characters with the prefix) |
 
     `unknown` is not a refusal. It keeps today's "outcome unknown" line, which points at `--retry`.

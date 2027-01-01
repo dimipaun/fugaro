@@ -21,15 +21,15 @@ import (
 //
 //   - the ONE answer of an installation with no issuer. `fugaro update` gives a
 //     deployment its signer (LM11, LM12) and every installation without one
-//     keeps the bridge R7 leaves it: the contract's "not served", on all six
+//     keeps the bridge R7 leaves it: the contract's "not served", on all its
 //     paths, before anything of the call is read and so with no audit line
 //     (audit.go's rule starts once a caller IS verified). It is asked here
 //     rather than in each handler because it is a property of the INSTALLATION
 //     and not of a route, and because a handler reached with a caller the door
 //     had already verified owes that caller a line — which is the state an
 //     installation with no issuer must never be put in.
-//   - the caller's own class, for the two routes whose caller is a launcher
-//     (LM3): the ticket ask and the registration it is the first half of.
+//   - the caller's own class, for the route whose caller is a launcher
+//     (LM3): the ticket ask.
 //   - the runs' signer, for the two routes that mint a phone's token (LM4).
 //   - the refusal of a path the contract admits and this switch does not name:
 //     this service and the contract disagreeing, which is this service's own
@@ -37,7 +37,7 @@ import (
 //     (a launcher would read that as the bridge, R7).
 //
 // Nothing of the contract is decided here. Every refusal past the caller's
-// verification is the handler's (refuseTicket, refuseRegister), which is what
+// verification is the handler's (refuseTicket), which is what
 // keeps "exactly one audit line per refusal" a property of one function per
 // route rather than of the door.
 func (s *Server) identityRoute(ctx context.Context, w http.ResponseWriter, r *http.Request) {
@@ -56,20 +56,12 @@ func (s *Server) identityRoute(ctx context.Context, w http.ResponseWriter, r *ht
 		s.identityMintRoute(ctx, w, r, s.identityDevice)
 	case identitywire.SessionPath:
 		s.identityMintRoute(ctx, w, r, s.identitySession)
-	case identitywire.TicketPath, identitywire.JobPath:
-		// The two routes a launcher calls, and one caller for both: the
-		// registration is the ticket ask's second half and admits the same
-		// classes (identitywire.Routes), so the two may not be verified
-		// differently.
+	case identitywire.TicketPath:
 		caller, ok := s.identityLauncherCaller(ctx, w, r)
 		if !ok {
 			return
 		}
-		if r.URL.Path == identitywire.TicketPath {
-			s.identityTicket(ctx, w, caller, r)
-			return
-		}
-		s.identityJobRegister(ctx, w, caller, r)
+		s.identityTicket(ctx, w, caller, r)
 	default:
 		// A path identitywire.RouteFor admits and this switch names nowhere is
 		// this build and the contract disagreeing — a route added to the wire
@@ -131,13 +123,13 @@ func (s *Server) identityLauncherCaller(ctx context.Context, w http.ResponseWrit
 	if !ok {
 		s.log.Error("credsvc: the configured authenticator does not answer the ticket route's classes")
 		s.refuse(w, StatusUnavailable, ErrorStateUnavailable,
-			"this service cannot verify the caller of a ticket ask or a registration: the authenticator it was deployed with answers none of the three classes those routes admit")
+			"this service cannot verify the caller of a ticket ask: the authenticator it was deployed with answers none of the three classes the route admits")
 		return IdentityCaller{}, false
 	}
 	callers, err := NewIdentityCallers(classes)
 	if err != nil {
 		s.log.Error("credsvc: the ticket route's caller classes could not be read", "error", err)
-		s.refuse(w, StatusUnavailable, ErrorStateUnavailable, "this service cannot verify the caller of a ticket ask or a registration")
+		s.refuse(w, StatusUnavailable, ErrorStateUnavailable, "this service cannot verify the caller of a ticket ask")
 		return IdentityCaller{}, false
 	}
 	// PersonBearerFromHTTP and not bearerFromHTTP: the launcher class already

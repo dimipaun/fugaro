@@ -75,7 +75,7 @@ const (
 	LaunchUnknown = "unknown"
 )
 
-// LaunchRejectedForbidden is the reason of a 403 from Cloud Run, which differs
+// LaunchRejectedForbidden is the reason of a 403 from the platform, which differs
 // from the plain rejected reason because a fresh binding can take minutes.
 const LaunchRejectedForbidden = "denied; a new job's grant can take minutes"
 
@@ -92,7 +92,7 @@ var launchReasons = map[string]string{
 	LaunchNoTitle:     "the task has no title",
 	LaunchLaunched:    "this run was already launched",
 	LaunchNotDeployed: "its job-shape job is not deployed; run fugaro update",
-	LaunchRejected:    "Cloud Run refused it",
+	LaunchRejected:    "Google Cloud refused it",
 
 	LaunchResumeRefused: "its pause or its context repositories do not allow it",
 	LaunchHeld:          "new runs are on hold",

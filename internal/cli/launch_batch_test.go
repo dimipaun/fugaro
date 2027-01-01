@@ -277,16 +277,7 @@ func newBatchLaunchWorld(t *testing.T, answers map[string]ticketAnswer) *batchLa
 	f.appendConfig(t, batchBlockOptedIn+"credentials_service:\n  url: "+svc.serviceURL()+"\n")
 
 	env := fileEnv(t, f.cloudFixture)
-	// Nothing fills the backend's job accounts yet (batch/account.go), so the
-	// world records the profile job's, the job every launch stands in for (J5d-a).
 	openers := cloudOpeners(env.lc, gcp.Options{})
-	openers[backend.CloudBatch] = func(ctx context.Context) (backend.Backend, error) {
-		o := batchOptions(env.lc)
-		o.JobAccounts = map[string]string{
-			gcp.ProfileJobName("standard", projectJobMappedEntry): identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com",
-		}
-		return batchpkg.New(ctx, o)
-	}
 	be, err := backend.Open(context.Background(), backend.CloudBatch, openers)
 	if err != nil {
 		t.Fatalf("opening the Batch backend the world's config selects: %v", err)

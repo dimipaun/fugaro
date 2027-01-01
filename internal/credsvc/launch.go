@@ -72,8 +72,10 @@ type launchedAsk struct {
 	Spec    task.Spec
 	// Canonical is the repository the run belongs to, as the policy names it.
 	Canonical string
-	Job       string
-	Account   string
+	// Job is the deployed Cloud Run job, which a Batch run stands in for.
+	Job string
+	// Account is the one the run's platform runs it as.
+	Account string
 	// Generation is the task.json generation every check was made from.
 	Generation int64
 	// ContextRepos is the list the run's identity is signed.
@@ -221,6 +223,12 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		refuse(StatusRequestRefused, identitywire.LaunchNoTitle)
 		return
 	}
+	// The mapping above and below is asked of the deployed job's account; the run
+	// itself is its platform's.
+	runsAs := account
+	if req.Backend != "" {
+		runsAs = identitywire.BatchJobAccount(s.cfg.GCPProject)
+	}
 	job := gcp.ProfileJobName(req.Profile, req.Entry)
 	mapped, _, err := s.ticketAccountAdmitted(ctx, sc, canonical, spec.Workflow, account, job)
 	if err != nil {
@@ -243,7 +251,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 			unavailable("the slip could not be read", err)
 			return
 		}
-		if !found || !slipIsThisLaunchs(held, caller, req, account) {
+		if !found || !slipIsThisLaunchs(held, caller, req, runsAs) {
 			refuse(StatusRequestRefused, identitywire.LaunchBadAsk)
 			return
 		}
@@ -267,7 +275,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		return
 	}
 	s.startLaunch(ctx, w, launchedAsk{
-		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: account, Generation: gen,
+		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: runsAs, Generation: gen,
 		ContextRepos: contextRepos, Caller: caller,
 	})
 }
@@ -402,8 +410,9 @@ func launchShapeOK(req identitywire.LaunchRequest, class identitywire.CallerClas
 		return false
 	case req.TimeoutSeconds <= 0:
 		return false
-	// No Batch start is served yet, and it must never run on Cloud Run instead.
-	case req.Backend != "" || req.Docker:
+	// A backend this service does not know must never run on Cloud Run instead,
+	// and only a Batch run has a daemon to ask for.
+	case req.Backend != "" && req.Backend != identitywire.LaunchBackendBatch, req.Docker && req.Backend == "":
 		return false
 	case req.Slip != "" && !creds.SlipIDUsable(req.Slip), req.PersonSlip != "" && !creds.SlipIDUsable(req.PersonSlip):
 		return false
@@ -446,8 +455,8 @@ func launchRepoOf(slug, repo string) (string, bool) {
 	return "", false
 }
 
-// slipIsThisLaunchs holds a named slip to this run, this profile-job account
-// and this caller. The orchestrator's slip for a resumed run was granted from
+// slipIsThisLaunchs holds a named slip to this run, the account the run will
+// run as and this caller. The orchestrator's slip for a resumed run was granted from
 // the pause record, whose launcher is the original one, so for that class the
 // run and the account are the whole binding.
 func slipIsThisLaunchs(sl creds.Slip, caller grantCaller, req identitywire.LaunchRequest, account string) bool {

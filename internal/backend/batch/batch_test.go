@@ -23,15 +23,8 @@ import (
 const (
 	testProject = "fake-project"
 	testRegion  = "fake-region"
-	// testSA is the one account an installation's block carries
-	// (Options.ServiceAccount). Since BR10 nothing a launch creates runs as it:
-	// a job's VMs run as the account of the deployed job the run stands in for.
-	testSA = "fugaro-job-acme-app@fake-project.iam.gserviceaccount.com"
-	// testJobSA is the account of the deployed job these tests' launches stand
-	// in for: the account the installation records for that job, which is what
-	// its VMs run as (BR10, D3103). Nothing derives it from a workflow any more
-	// (J5d-a).
-	testJobSA = "fugaro-acme-app-web-2dc53d2b@fake-project.iam.gserviceaccount.com"
+	// testJobSA is the one account every Batch run's VM runs as.
+	testJobSA = "fugaro-batch-job@fake-project.iam.gserviceaccount.com"
 	testImage = "fake-region-docker.pkg.dev/fake-project/fugaro-acme-app/acme-app:1"
 	// testSecret is a Secret Manager secret *name*, never a value: the job
 	// definition carries names only.
@@ -76,28 +69,19 @@ func testOptions(t *testing.T) Options {
 	bf, lf := gcpfake.NewBatch(t), gcpfake.NewLogging(t)
 	network, subnetwork := testNetwork()
 	return Options{
-		GCPProject:     testProject,
-		Region:         testRegion,
-		FugaroProject:  "acme",
-		Image:          testImage,
-		ServiceAccount: testSA,
-		MachineType:    testMachineType,
-		BootImage:      testBootImage,
-		Network:        network,
-		Subnetwork:     subnetwork,
+		GCPProject:    testProject,
+		Region:        testRegion,
+		FugaroProject: "acme",
+		Image:         testImage,
+		MachineType:   testMachineType,
+		BootImage:     testBootImage,
+		Network:       network,
+		Subnetwork:    subnetwork,
 		// The installation's socket: the gid the VM reported, and the path
 		// Batch mounts it at (design §2.2). A run asks for it with
 		// LaunchSpec.Docker.
-		Docker:   Docker{SocketGID: testSocketGID},
-		Timeouts: testTimeouts{longest: 30 * time.Minute},
-		// The deployed job the suite's spec names, with the account the
-		// installation records for it: a Batch job's VMs run as the account of
-		// the deployed job the run stands in for, and nothing derives one from
-		// a workflow any more (J5d-a, BR10).
-		JobAccounts: map[string]string{
-			projectJob():    testJobSA,
-			backendtest.Job: testJobSA,
-		},
+		Docker:    Docker{SocketGID: testSocketGID},
+		Timeouts:  testTimeouts{longest: 30 * time.Minute},
 		Endpoints: Endpoints{Batch: bf.URL + "/", Logging: lf.URL + "/", NoAuth: true},
 	}
 }
@@ -469,21 +453,15 @@ func TestJobDefinitionIsTheDesignsJob(t *testing.T) {
 	if got := object(t, call.Job, "allocationPolicy", "instances", "0")["blockProjectSshKeys"]; got != true {
 		t.Errorf("blockProjectSshKeys = %v, want true", got)
 	}
-	// Never the default Compute Engine account (design §3.2, C6/C21), and
-	// never the block's single account either (BR10, D3103): it is the account
-	// of the deployed job this launch stands in for.
+	// Never the default Compute Engine account (design §3.2, C6/C21).
 	if got := object(t, call.Job, "allocationPolicy", "serviceAccount")["email"]; got != testJobSA {
 		t.Errorf("serviceAccount.email = %v, want %s", got, testJobSA)
-	}
-	if testJobSA == testSA {
-		t.Error("the job's account and the block's are the same string, so this assertion cannot tell them apart")
 	}
 }
 
 // TestTheSplitBuildsTheSameJob is BRS's pin: the job definition of one run,
-// built through the four helpers four later tasks each own one of -- the
-// task's environment (env.go, BR8), the sealed launch (seal.go, BR1), the
-// account a run's VMs are (account.go, BR10) and the secrets a job mounts
+// built through the helpers that each own one part -- the
+// task's environment (env.go, BR8), the sealed launch (seal.go, BR1) and the secrets a job mounts
 // (secrets.go, BR11) -- is byte for byte the job it was before the split, as
 // Batch receives it.
 //
@@ -491,8 +469,8 @@ func TestJobDefinitionIsTheDesignsJob(t *testing.T) {
 // them from the request. That is what makes the split a move rather than a
 // rewrite: a helper that stops contributing shows up as a difference here
 // rather than in a reviewer's head. Hand mutation, one per helper: empty
-// jobVariables' map (or drop its reservation of the launch's own entries) or
-// return "" from jobAccount -- each changes a golden and fails here.
+// jobVariables' map (or drop its reservation of the launch's own entries) --
+// each changes a golden and fails here.
 // sealedVars contributes no variable to either golden, because a launch
 // carrying a secret entry is what it refuses today: emptying it shows up
 // instead as a launch that is no longer refused, which is
@@ -589,7 +567,7 @@ const (
       ]
     },
     "serviceAccount": {
-      "email": "fugaro-acme-app-web-2dc53d2b@fake-project.iam.gserviceaccount.com"
+      "email": "fugaro-batch-job@fake-project.iam.gserviceaccount.com"
     }
   },
   "labels": {
@@ -664,7 +642,7 @@ const (
       ]
     },
     "serviceAccount": {
-      "email": "fugaro-acme-app-web-2dc53d2b@fake-project.iam.gserviceaccount.com"
+      "email": "fugaro-batch-job@fake-project.iam.gserviceaccount.com"
     }
   },
   "labels": {
@@ -928,22 +906,6 @@ func TestLaunchNeedsARun(t *testing.T) {
 	}
 }
 
-// TestLaunchRefusesAProjectJob: a spec that names a shared project job
-// (LaunchSpec.Job, phase 3) is refused before anything is created. This
-// backend has no project jobs, and launching the repository's own job in its
-// place would run the workflow under an identity the project's policy did not
-// pick (the merge of main into next-0.8.5 surfaced the gap).
-func TestLaunchRefusesAProjectJob(t *testing.T) {
-	b, bf, _, _ := newTestBackend(t, nil)
-	_, err := b.Launch(context.Background(), backend.LaunchSpec{Repo: backend.RepoRef{Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd", Job: "fugaro-p-standard-github"})
-	if err == nil || !errors.Is(err, backend.ErrRejected) {
-		t.Fatalf("Launch of a project job = %v, want ErrRejected", err)
-	}
-	if got := bf.Creates(); len(got) != 0 {
-		t.Fatalf("a job was created for a project-job launch: %v", got)
-	}
-}
-
 // TestLaunchRefusalIsRejected: a 4xx other than 408, 429 and 499 created
 // nothing and says so, so the launcher may undo its own bookkeeping. A
 // conflict is the same run id launched twice: a Batch job is created per run
@@ -966,39 +928,17 @@ func TestLaunchRefusalIsRejected(t *testing.T) {
 // §3.2), and that nothing is launched without a timeout to bound it.
 func TestNewRefusesAnUnsafeConfiguration(t *testing.T) {
 	for name, tweak := range map[string]func(*Options){
-		"no image":                func(o *Options) { o.Image = "" },
-		"no service account":      func(o *Options) { o.ServiceAccount = "" },
-		"the default compute one": func(o *Options) { o.ServiceAccount = "123456789-compute@developer.gserviceaccount.com" },
-		"no Fugaro project":       func(o *Options) { o.FugaroProject = "" },
-		"no GCP project":          func(o *Options) { o.GCPProject = "" },
-		"no region":               func(o *Options) { o.Region = "" },
-		"no timeout source":       func(o *Options) { o.Timeouts = nil },
+		"no image":          func(o *Options) { o.Image = "" },
+		"no Fugaro project": func(o *Options) { o.FugaroProject = "" },
+		"no GCP project":    func(o *Options) { o.GCPProject = "" },
+		"no region":         func(o *Options) { o.Region = "" },
+		"no timeout source": func(o *Options) { o.Timeouts = nil },
 	} {
 		o := testOptions(t)
 		tweak(&o)
 		if b, err := New(context.Background(), o); err == nil {
 			t.Errorf("New accepted %s: %+v", name, b)
 		}
-	}
-}
-
-// TestCheckServiceAccountMatchesTheDefaultAccountOnly: the rule is about the
-// default Compute Engine account's own domain, not about anything that merely
-// looks like it. A near miss must be allowed, or the check would refuse
-// accounts an installation is entitled to use.
-func TestCheckServiceAccountMatchesTheDefaultAccountOnly(t *testing.T) {
-	for _, ok := range []string{
-		testSA,
-		"fugaro-job@other-project.iam.gserviceaccount.com",
-		"123456789-compute@developer.example.com",
-		"compute@developer.gserviceaccount.com",
-	} {
-		if err := checkServiceAccount(ok); err != nil {
-			t.Errorf("checkServiceAccount(%q) = %v, want nil", ok, err)
-		}
-	}
-	if err := checkServiceAccount("123456789-compute@developer.gserviceaccount.com"); err == nil {
-		t.Error("checkServiceAccount accepted the default Compute Engine account")
 	}
 }
 
@@ -2685,7 +2625,6 @@ func TestCheckOptionsIsTheValidationNewRuns(t *testing.T) {
 	}{
 		{"no network", func(o *Options) { o.Network = "" }, "network and a subnetwork"},
 		{"no image", func(o *Options) { o.Image = "" }, "the image a run's job runs"},
-		{"the default compute account", func(o *Options) { o.ServiceAccount = "123456789012-compute@developer.gserviceaccount.com" }, "default Compute Engine"},
 		{"an unpriceable machine type", func(o *Options) { o.MachineType = "e2-micro" }, "machine type"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
