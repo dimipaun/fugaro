@@ -445,6 +445,17 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
 				Changed: strings.Join(changed, ", ") + " merged with this machine's entries"})
 		}
+		// So do the settings the node holds no value for.
+		for _, add := range settingsTheNodeLacks(lc, old) {
+			patched, err := patchPolicyJSON(base, add.key, add.v)
+			if err != nil {
+				return nil, true, userErr("editing %s: %v; nothing was written", projectpolicy.PathShared(), err)
+			}
+			add.set()
+			moved, base, m.moved = patched, patched, patched
+			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
+				Changed: fmt.Sprintf("%s is now %s, with this machine's values where none was published", add.key, jsonText(add.v))})
+		}
 		// The engines land the same way (D5103 as amended): the file's merged
 		// over the node's, and no other member of the node is touched. It asks
 		// the file and the node alone, so an update that stopped before this
@@ -1139,7 +1150,7 @@ func publishPlanFor(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, m
 	if m.path == "" {
 		return nil
 	}
-	if lc.PolicyGeneration != "" && lc.PolicyGeneration != m.etag && !m.migratesTheNodesOwnMap() && !addsOnly(old, m.drift) {
+	if lc.PolicyGeneration != "" && lc.PolicyGeneration != m.etag && !m.migratesTheNodesOwnMap() {
 		m.generations = &policyGenerationState{recorded: lc.PolicyGeneration, published: m.etag}
 		return nil
 	}
@@ -1159,25 +1170,6 @@ func publishPlanFor(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, m
 	m.pub = &policyPublish{body: body, pol: pol, drift: drift, sources: sources,
 		adopted: lc.PolicyGeneration == "", warns: warns}
 	return nil
-}
-
-// addsOnly is whether the file differs from the node only in settings the node
-// holds nothing for: publishing them overwrites no newer value, so a machine
-// behind the node has nothing to re-seed first.
-func addsOnly(node *projectpolicy.Policy, drift []policyDrift) bool {
-	return len(drift) > 0 && !slices.ContainsFunc(drift, func(d policyDrift) bool {
-		switch d.Member {
-		case "landing_policy":
-			return node.LandingPolicy != ""
-		case "orchestrator_runs_per_task":
-			return node.RunsPerTask != 0
-		case "orchestrator_deadlines":
-			return node.OrchestratorDeadlines != nil
-		case "local_runs":
-			return node.LocalRuns != nil
-		}
-		return true
-	})
 }
 
 // publishWaits is a publish refused while the update holds a pool: what the
@@ -1863,13 +1855,7 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 	// member that write set is not the node's yet and the step it owed is owed:
 	// the caller reports it as such rather than as a policy the node carries.
 	m.keptOwnEdit = kept
-	if len(written) > 0 {
-		fmt.Fprintf(w, "re-seeded %s from the published policy node: %s\n", m.path, strings.Join(written, ", "))
-	}
-	if left := reseedKept(m.lc, m.node); len(left) > 0 {
-		m.keptOwnEdit = true
-		fmt.Fprintf(w, "kept %s: the published policy holds no value for it; run %s again to publish it\n", strings.Join(left, ", "), selfCommand()+" update")
-	}
+	fmt.Fprintf(w, "re-seeded %s from the published policy node: %s\n", m.path, strings.Join(written, ", "))
 	if !m.writesNode() {
 		// Nothing was written to the node, so the generation recorded is the one
 		// the file's policy keys now come from: the node as this run read it, and

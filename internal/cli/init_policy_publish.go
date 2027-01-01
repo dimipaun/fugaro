@@ -3302,9 +3302,6 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 	// — would read as drift and publish over the newer node the re-seed exists
 	// to protect.
 	set := func(member string, keyPath []string, value string, apply func()) {
-		if value == "" && publishOverlays(member) {
-			return // the file's value stays for a publish to carry (reseedKept)
-		}
 		if value == "" {
 			// A member the node leaves out is a key the file must drop, which
 			// one splice cannot state without the value it would have to know.
@@ -3551,22 +3548,38 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 	return out, written, hand
 }
 
-// publishOverlays is whether a publish keeps the node's value of a setting its
-// file leaves out. No machine can then have dropped it from the node, so one the
-// node does not hold is one nobody has published yet, and the file's stays.
-func publishOverlays(member string) bool {
-	return orchestratorPolicyKey(member) || member == "orchestrator_deadlines" || member == "local_runs"
+// nodeSetting is a member a machine behind the node adds to it: the value to
+// write and how the decoded node takes it.
+type nodeSetting struct {
+	key string
+	v   any
+	set func()
 }
 
-// reseedKept is the settings a re-seeded config still states and the node does
-// not hold.
-func reseedKept(lc *localcfg.Config, p *projectpolicy.Policy) []string {
-	var out []string
-	for _, d := range policyConfigDrift(lc, p, nil) {
-		if publishOverlays(d.Member) {
-			out = append(out, d.Member)
+// settingsTheNodeLacks is what the file states of the settings every publish
+// keeps, where the node states nothing. No machine can have dropped one of them
+// from the node, so nobody has published it yet. The node's value wins, field
+// by field.
+func settingsTheNodeLacks(lc *localcfg.Config, node *projectpolicy.Policy) []nodeSetting {
+	// The publisher's own overlays, with the two sides exchanged.
+	held := &localcfg.Config{LandingPolicy: node.LandingPolicy, RunsPerTask: node.RunsPerTask, OrchestratorDeadlines: node.OrchestratorDeadlines}
+	if node.LocalRuns != nil {
+		held.LocalRuns = localcfg.LocalRuns{Mode: node.LocalRuns.Mode, Repos: node.LocalRuns.Repos}
+	}
+	landing := held.LandingPolicyEffective(lc.LandingPolicy)
+	runs := held.RunsPerTaskEffective(lc.RunsPerTask)
+	deadlines := held.OrchestratorDeadlinesEffective(lc.OrchestratorDeadlines)
+	local := localRunsForPublish(held, &projectpolicy.LocalRuns{Mode: lc.LocalRuns.Mode, Repos: lc.LocalRuns.Repos})
+	var out []nodeSetting
+	add := func(key string, v, was any, set func()) {
+		if jsonText(v) != jsonText(was) {
+			out = append(out, nodeSetting{key, v, set})
 		}
 	}
+	add("landing_policy", landing, node.LandingPolicy, func() { node.LandingPolicy = landing })
+	add("orchestrator_runs_per_task", runs, node.RunsPerTask, func() { node.RunsPerTask = runs })
+	add("orchestrator_deadlines", deadlines, node.OrchestratorDeadlines, func() { node.OrchestratorDeadlines = deadlines })
+	add("local_runs", local, node.LocalRuns, func() { node.LocalRuns = local })
 	return out
 }
 

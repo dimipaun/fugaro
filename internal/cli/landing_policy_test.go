@@ -3,6 +3,8 @@ package cli
 //fugaro:labels orchestrator,project
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -250,13 +252,10 @@ func TestLandingPolicyStaysOffTheSharedFile(t *testing.T) {
 	}
 }
 
-// A machine behind the published policy publishes a setting the node holds no
-// value for, and one behind on other members too keeps it and says so.
+// A machine behind the published policy adds a setting the node holds no value
+// for in one update, beside a re-seed or alone, and puts nothing else of its
+// older config on the node.
 func TestUpdatePolicyBehindWithASettingTheNodeLacks(t *testing.T) {
-	behind := func(s string) string {
-		kept := slices.DeleteFunc(strings.SplitAfter(s, "\n"), func(l string) bool { return strings.HasPrefix(l, "policy_generation:") })
-		return strings.Join(kept, "") + "policy_generation: etag-from-an-earlier-publish\n"
-	}
 	for name, tc := range map[string]struct {
 		extra string
 		held  func(*projectpolicy.Policy) bool
@@ -270,46 +269,137 @@ func TestUpdatePolicyBehindWithASettingTheNodeLacks(t *testing.T) {
 			return p.LocalRuns != nil && p.LocalRuns.Mode == "no-secrets"
 		}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			f := newProjectFixture(t, "")
-			pinStdinTerminal(t, true)
-			if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
-				t.Fatalf("%v\n%s", err, out)
-			}
-			setConfig(t, f, func(s string) string { return s + tc.extra })
-			setConfigJoined(t, f.path, behind)
-			out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true)
-			if err != nil {
-				t.Fatalf("the update stopped: %v\n%s", err, out)
-			}
-			if !tc.held(publishedPolicy(t, f)) {
-				t.Errorf("%s was not published:\n%s", name, out)
-			}
+		for _, budget := range []float64{5, 9} {
+			t.Run(fmt.Sprintf("%s/%v", name, budget), func(t *testing.T) {
+				f := behindATeammate(t, tc.extra, func(node map[string]any) {
+					node["budget"].(map[string]any)["per_run_usd"] = budget
+				})
+				out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true)
+				if err != nil {
+					t.Fatalf("the update stopped: %v\n%s", err, out)
+				}
+				p := publishedPolicy(t, f)
+				if !tc.held(p) {
+					t.Errorf("one update did not publish %s:\n%s", name, out)
+				}
+				if p.Budget.PerRunUSD != budget {
+					t.Errorf("the node's ceiling is %v, want the teammate's %v", p.Budget.PerRunUSD, budget)
+				}
+				theirs := p.Providers["openrouter"]
+				if !slices.Contains(theirs.Models, "qwen/*") || theirs.BaseURL != "https://eu.openrouter.ai/api/v1" || theirs.RequireZDR == nil || !*theirs.RequireZDR {
+					t.Errorf("the teammate's provider is now %+v", theirs)
+				}
+				if _, ok := p.Providers["theirs"]; !ok {
+					t.Error("the provider only the node holds is gone")
+				}
+				lc, err := localcfg.Load(f.path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if lc.Budget.PerRunUSD != budget || lc.PolicyGeneration != nodeETag(t, f) {
+					t.Errorf("the file states %v at %q, want %v at %q", lc.Budget.PerRunUSD, lc.PolicyGeneration, budget, nodeETag(t, f))
+				}
+			})
+		}
+	}
+}
 
-			f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
-			blockBudgetConfig(t, f)
-			setConfigJoined(t, f.path, behind)
-			out, err = newMigrationRig(t, f, &initOptions{}).apply(t, true)
-			if err != nil || !strings.Contains(out, "kept "+name) {
-				t.Fatalf("want the setting kept: %v\n%s", err, out)
+// Where the node states a value it wins, member by member, and the file takes it.
+func TestUpdatePolicyBehindKeepsThePublishedSettings(t *testing.T) {
+	f := behindATeammate(t, "landing_policy: signed-all\norchestrator_runs_per_task: 9\n"+
+		"orchestrator_deadlines:\n  ready: 1h\n  review: 45m\nlocal_runs:\n  mode: all\n  repos:\n    github/acme/app: \"off\"\n",
+		func(node map[string]any) {
+			node["landing_policy"], node["orchestrator_runs_per_task"] = "manual", 2
+			node["orchestrator_deadlines"] = map[string]any{"review": "1d"}
+			node["local_runs"] = map[string]any{"mode": "no-secrets"}
+		})
+	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	p := publishedPolicy(t, f)
+	if p.LandingPolicy != "manual" || p.RunsPerTask != 2 || p.LocalRuns.Mode != "no-secrets" || p.LocalRuns.Repos["github/acme/app"] != "off" ||
+		*p.OrchestratorDeadlines != (projectpolicy.OrchestratorDeadlines{Ready: "1h", Review: "1d"}) {
+		t.Errorf("the node is %q %d %+v %+v\n%s", p.LandingPolicy, p.RunsPerTask, p.LocalRuns, p.OrchestratorDeadlines, out)
+	}
+	lc, err := localcfg.Load(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lc.LandingPolicy != "manual" || lc.RunsPerTask != 2 || lc.LocalRuns.Mode != "no-secrets" || lc.OrchestratorDeadlines.Review != "1d" {
+		t.Errorf("the file is %q %d %+v %+v", lc.LandingPolicy, lc.RunsPerTask, lc.LocalRuns, lc.OrchestratorDeadlines)
+	}
+}
+
+// A loosening stays the owner's own step on this path too.
+func TestUpdatePolicyBehindCutsALoosening(t *testing.T) {
+	for name, tc := range map[string]struct {
+		extra  string
+		agent  bool
+		budget float64
+	}{
+		"no terminal":            {"landing_policy: in-job\n", false, 5},
+		"no terminal, re-seed":   {"orchestrator_runs_per_task: 9\n", false, 9},
+		"agent session":          {"orchestrator_runs_per_task: 9\n", true, 5},
+		"agent session, re-seed": {"landing_policy: in-job\n", true, 9},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := behindATeammate(t, tc.extra, func(node map[string]any) {
+				node["budget"].(map[string]any)["per_run_usd"] = tc.budget
+			})
+			before := nodeOf(t, f.db)
+			pinStdinTerminal(t, false)
+			h := newMigrationRig(t, f, &initOptions{})
+			if tc.agent {
+				t.Setenv("CLAUDECODE", "1")
 			}
-			if got := nodeCeiling(t, f); got != 9 {
-				t.Errorf("the node's ceiling is %v, want 9", got)
+			out, err := h.apply(t, true)
+			if tc.agent && err == nil {
+				t.Errorf("the session was not refused:\n%s", out)
 			}
-			if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true); err != nil {
-				t.Fatalf("the next update: %v\n%s", err, out)
+			if !tc.agent && !strings.Contains(out, "a widening needs a terminal") {
+				t.Errorf("the cut is not said: %v\n%s", err, out)
 			}
-			if !tc.held(publishedPolicy(t, f)) {
-				t.Errorf("%s was not published after the re-seed", name)
+			if nodeOf(t, f.db) != before {
+				t.Errorf("the loosening reached the node:\n%s", out)
 			}
 		})
 	}
 }
 
+// behindATeammate is a machine whose config adds extra and was written from an
+// older node than the published one, where a teammate changed a provider, added
+// another and made edit.
+func behindATeammate(t *testing.T, extra string, edit func(node map[string]any)) *projectFixture {
+	t.Helper()
+	f := newProjectFixture(t, "")
+	pinStdinTerminal(t, true)
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	blockBudgetConfig(t, f)
+	setConfigJoined(t, f.path, func(s string) string {
+		kept := slices.DeleteFunc(strings.SplitAfter(s, "\n"), func(l string) bool { return strings.HasPrefix(l, "policy_generation:") })
+		return strings.Join(kept, "") + "policy_generation: etag-from-an-earlier-publish\n" + extra
+	})
+	node := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	providers := node["providers"].(map[string]any)
+	providers["theirs"] = maps.Clone(providers["openrouter"].(map[string]any))
+	theirs := maps.Clone(providers["openrouter"].(map[string]any))
+	theirs["models"] = []any{"deepseek/*", "qwen/*"}
+	theirs["base_url"], theirs["require_zdr"] = "https://eu.openrouter.ai/api/v1", true
+	providers["openrouter"] = theirs
+	providers["theirs"].(map[string]any)["models"] = []any{"mistral/*"}
+	providers["theirs"].(map[string]any)["secret"] = "theirs-key"
+	edit(node)
+	f.db.Set(projectpolicy.PathShared(), node)
+	return f
+}
+
 func TestReseedOrchestratorDeadlinesTakesTheNodesValue(t *testing.T) {
 	doc := []byte("orchestrator_deadlines:\n  ready: 1h\n  review: 45m\n")
 	lc := &localcfg.Config{OrchestratorDeadlines: &projectpolicy.OrchestratorDeadlines{Ready: "1h", Review: "45m"}}
-	node := &projectpolicy.Policy{OrchestratorDeadlines: &projectpolicy.OrchestratorDeadlines{Review: "1d", Landing: "5m"}}
+	node := &projectpolicy.Policy{OrchestratorDeadlines: &projectpolicy.OrchestratorDeadlines{Ready: "1h", Review: "1d", Landing: "5m"}}
 	out, _, hand := reseedPolicyKeys(doc, lc, node, []string{"orchestrator_deadlines"}, reseedOwnEdit{})
 	if len(hand) != 0 || !strings.Contains(string(out), "review: 1d") || !strings.Contains(string(out), "ready: 1h") {
 		t.Errorf("hand=%v\n%s", hand, out)
