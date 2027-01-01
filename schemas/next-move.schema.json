@@ -56,7 +56,7 @@
           "type": "object",
           "description": "The item's own declaration, which a person approved.",
           "required": ["title", "brief"],
-          "properties": { "title": { "type": "string" }, "brief": { "type": "string" } }
+          "properties": { "title": { "type": "string", "maxLength": 200 }, "brief": { "type": "string", "maxLength": 16384 }, "truncated": { "type": "boolean" } }
         },
         "untrusted": {
           "type": "object",
@@ -70,7 +70,7 @@
                 "type": "object",
                 "required": ["key", "summary"],
                 "properties": {
-                  "key": { "type": "string" },
+                  "key": { "type": "string", "maxLength": 500 },
                   "summary": { "type": "string", "maxLength": 500 },
                   "file": { "type": "string", "maxLength": 500 },
                   "needs_owner": { "type": "boolean" },
@@ -87,7 +87,7 @@
     },
     "answer": {
       "type": "object",
-      "description": "The judge's pick. Refused as a whole on any fault; there is no default move. The reader also refuses a move the brief did not offer, an engine step the offer does not list, control and bidirectional characters, blank text, and blocking issues, follow-ups or pieces on a move that carries none.",
+      "description": "The judge's pick. Refused as a whole on any fault; there is no default move. The reader also refuses a move the brief did not offer, an engine step the offer does not list, a repeated or differently cased member, control, bidirectional and invisible characters, blank text, and blocking issues, follow-ups or pieces on a move that carries none.",
       "additionalProperties": false,
       "required": ["version", "move", "reason"],
       "properties": {

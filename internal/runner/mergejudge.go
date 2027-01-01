@@ -351,6 +351,9 @@ func DecodeMergeJudgeVerdict(data []byte, rules []string) (runstore.MergeJudge, 
 	if err := dec.Decode(&d); err != nil {
 		return runstore.MergeJudge{}, err
 	}
+	if err := runstore.ExactKeys(data); err != nil {
+		return runstore.MergeJudge{}, err
+	}
 	if d.Version != MergeJudgeInputVersion {
 		return runstore.MergeJudge{}, errors.New("the verdict is version " + strconv.Itoa(d.Version) +
 			", and this build reads version " + strconv.Itoa(MergeJudgeInputVersion))

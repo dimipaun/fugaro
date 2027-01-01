@@ -8,8 +8,9 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // MoveName is one move on an orchestrator item (D4972). The set is closed: the
@@ -29,6 +30,9 @@ const (
 
 // MoveNames is every move.
 var MoveNames = []MoveName{MoveLand, MoveRework, MoveRestart, MoveSplit, MoveAskPerson, MoveRebase, MoveRetry}
+
+// judgeMoves are the moves a judge may answer, whatever a brief offers.
+var judgeMoves = []MoveName{MoveLand, MoveRework, MoveRestart, MoveSplit, MoveAskPerson}
 
 // Valid reports whether m is a move.
 func (m MoveName) Valid() bool { return slices.Contains(MoveNames, m) }
@@ -58,7 +62,10 @@ const (
 	MaxMovePieces     = 5
 	MaxMoveFindings   = 32
 	MaxMoveFailure    = 4000
-	MaxMoveDiffBytes  = 200 << 10
+	// MaxMoveTask bounds the task's own brief, in runes: one over an item's
+	// limit is stored beside it and can be far longer.
+	MaxMoveTask      = 16 << 10
+	MaxMoveDiffBytes = 200 << 10
 )
 
 // MoveBrief is what the judge reads to pick a move. The daemon writes it; the
@@ -104,8 +111,9 @@ type MoveFacts struct {
 
 // MoveTask is what the item asks for.
 type MoveTask struct {
-	Title string `json:"title"`
-	Brief string `json:"brief"`
+	Title     string `json:"title"`
+	Brief     string `json:"brief"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 // MoveUntrusted is what a model or anyone who can push wrote.
@@ -140,6 +148,8 @@ func NewMoveBrief(b MoveBrief) MoveBrief {
 	if b.Facts.Blocks == nil {
 		b.Facts.Blocks = []string{}
 	}
+	title, brief := clipRunes(b.Task.Title, MaxMoveTitle), clipRunes(b.Task.Brief, MaxMoveTask)
+	b.Task = MoveTask{Title: title, Brief: brief, Truncated: b.Task.Truncated || title != b.Task.Title || brief != b.Task.Brief}
 	u := &b.Untrusted
 	if len(u.Findings) > MaxMoveFindings {
 		u.Findings, u.FindingsTruncated = u.Findings[:MaxMoveFindings], true
@@ -147,9 +157,9 @@ func NewMoveBrief(b MoveBrief) MoveBrief {
 	u.Findings = append([]MoveFinding{}, u.Findings...)
 	for i := range u.Findings {
 		f := &u.Findings[i]
-		summary, file := clipRunes(f.Summary, MaxMoveLine), clipRunes(f.File, MaxMoveLine)
-		f.Truncated = f.Truncated || summary != f.Summary || file != f.File
-		f.Summary, f.File = summary, file
+		key, summary, file := clipRunes(f.Key, MaxMoveLine), clipRunes(f.Summary, MaxMoveLine), clipRunes(f.File, MaxMoveLine)
+		f.Truncated = f.Truncated || key != f.Key || summary != f.Summary || file != f.File
+		f.Key, f.Summary, f.File = key, summary, file
 	}
 	if cut := clipRunes(u.LastFailure.Text, MaxMoveFailure); cut != u.LastFailure.Text {
 		u.LastFailure = MoveText{Text: cut, Truncated: true}
@@ -211,17 +221,20 @@ func decodeMove(data []byte, b MoveBrief) (MoveAnswer, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return a, errors.New("it holds more than one JSON value")
 	}
+	if err := ExactKeys(data); err != nil {
+		return a, err
+	}
 	if a.Version != MoveVersion {
 		return a, fmt.Errorf("it is version %d, and this release reads %d", a.Version, MoveVersion)
 	}
 	i := slices.IndexFunc(b.Offered, func(o MoveOffer) bool { return o.Move == a.Move })
-	if i < 0 {
+	if i < 0 || !slices.Contains(judgeMoves, a.Move) {
 		return a, fmt.Errorf("the move %q was not offered", a.Move)
 	}
-	switch engines := b.Offered[i].Engines; {
-	case len(engines) == 0 && a.Engine != "":
+	switch takesEngine := a.Move == MoveRework || a.Move == MoveRestart; {
+	case !takesEngine && a.Engine != "":
 		return a, fmt.Errorf("%s takes no engine step", a.Move)
-	case len(engines) > 0 && !slices.Contains(engines, a.Engine):
+	case takesEngine && (a.Engine != EngineSame && a.Engine != EngineHigher || !slices.Contains(b.Offered[i].Engines, a.Engine)):
 		return a, fmt.Errorf("the engine step %q is not one offered for %s", a.Engine, a.Move)
 	}
 	if !moveText(a.Reason, MaxTriageLine, false) {
@@ -261,13 +274,49 @@ func decodeMove(data []byte, b MoveBrief) (MoveAnswer, error) {
 	return a, nil
 }
 
-// moveText reports whether s is non-blank, at most max runes and free of control
-// and bidirectional characters; lines also allows newlines and tabs.
-func moveText(s string, max int, lines bool) bool {
-	return strings.TrimSpace(s) != "" && utf8.RuneCountInString(s) <= max && !strings.ContainsFunc(s, func(r rune) bool {
-		if lines && (r == '\n' || r == '\t') {
-			return false
+// ExactKeys refuses a key that is repeated in its object or is not plain lower
+// case. encoding/json folds case and keeps the last of two, so without this the
+// same bytes read differently here and in another reader. data is valid JSON.
+func ExactKeys(data []byte) error {
+	return exactKeys(json.NewDecoder(bytes.NewReader(data)))
+}
+
+func exactKeys(dec *json.Decoder) error {
+	t, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	open, ok := t.(json.Delim)
+	if !ok {
+		return nil
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		if open == '{' {
+			t, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			key, _ := t.(string)
+			if key == "" || strings.Trim(key, "abcdefghijklmnopqrstuvwxyz0123456789_") != "" {
+				return fmt.Errorf("the member %q is not spelled exactly", key)
+			}
+			if seen[key] {
+				return fmt.Errorf("the member %q is there twice", key)
+			}
+			seen[key] = true
 		}
-		return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029'
-	})
+		if err := exactKeys(dec); err != nil {
+			return err
+		}
+	}
+	_, err = dec.Token()
+	return err
+}
+
+// moveText reports whether s is non-blank, at most max runes and free of control,
+// bidirectional and invisible characters; lines also allows newlines and tabs.
+func moveText(s string, max int, lines bool) bool {
+	return strings.TrimSpace(s) != "" && utf8.RuneCountInString(s) <= max && safetext.MultiLine(s) == s &&
+		(lines || !strings.ContainsAny(s, "\n\t"))
 }
