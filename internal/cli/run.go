@@ -4844,6 +4844,10 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 		return err
 	}
 	if !started {
+		// A stale claim may still have an execution that has not reported.
+		if err := heldByClaimedLaunch(ctx, env, s, s.RunID()); err != nil {
+			return err
+		}
 		next := *spec
 		next.CLIVersion = have.CLIVersion
 		if err := s.WriteTask(ctx, &next); err != nil {

@@ -48,6 +48,9 @@ type launchMark struct {
 	State  string    `json:"state"`
 	At     time.Time `json:"at"`
 	Nonce  string    `json:"nonce"`
+	// TaskDigest is the task.json this launch was checked against. It waits here
+	// for the claim because every release reads this node leniently.
+	TaskDigest string `json:"task_digest,omitempty"`
 }
 
 type launchExit int

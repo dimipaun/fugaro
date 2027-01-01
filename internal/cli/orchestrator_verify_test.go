@@ -3,9 +3,11 @@ package cli
 //fugaro:labels orchestrator
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,10 +15,12 @@ import (
 
 	"gocloud.dev/blob"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 const (
@@ -31,16 +35,24 @@ type daemonVerify struct {
 	id                    orchestratorIdentity
 	run, slug, head, base string
 	pr                    int
+	task                  string
 }
 
 func newDaemonVerify(t *testing.T) *daemonVerify {
 	t.Helper()
-	f := &daemonVerify{cloudFixture: newCloudFixture(t), run: daemonReviewRun, slug: appSlug, pr: 7, head: strings.Repeat("a", 40), base: "main"}
+	f := &daemonVerify{cloudFixture: newCloudFixture(t), run: daemonReviewRun, slug: appSlug, pr: 7, head: strings.Repeat("a", 40), base: "main", task: task.Digest([]byte("the task the daemon wrote"))}
 	svc := fixBriefVerifyStart()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != credsvc.VerifyPath || r.Header.Get("Authorization") != "Bearer "+labelIdentity {
 			t.Errorf("%s was called without the daemon's own identity", r.URL.Path)
 		}
+		body, _ := io.ReadAll(r.Body)
+		var req credsvc.VerifyRequest
+		// The sign route signs under the default account, whatever the task names.
+		if err := json.Unmarshal(body, &req); err != nil || req.Account != config.DefaultClaudeAccount {
+			t.Errorf("the verify names account %q, want the default: %v", req.Account, err)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		svc.srv.Config.Handler.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
@@ -58,7 +70,14 @@ func (f *daemonVerify) review(t *testing.T, of, by string) {
 	art := fixFirstArtifact(of)
 	art.Verdict, art.Issues = "ship", []runner.ReviewIssue{}
 	data := putReviewObject(t, f.cloudFixture, daemonReviewRun, art)
+	f.sign(t, by, data)
+}
+
+// sign stores both signatures of data, made by run by of the intent's task.
+func (f *daemonVerify) sign(t *testing.T, by string, data []byte) {
+	t.Helper()
 	putReviewSignature(t, f.cloudFixture, daemonReviewRun, appSlug, by, data)
+	putBuildObject(t, f.cloudFixture, f.object(runner.ReviewTaskSignName), []byte(fixBriefSignTask(appSlug, by, data, f.task)+"\n"))
 }
 
 func (f *daemonVerify) verify(t *testing.T) (runner.ReviewArtifact, error) {
@@ -68,7 +87,7 @@ func (f *daemonVerify) verify(t *testing.T) (runner.ReviewArtifact, error) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	return verifyDaemonReview(context.Background(), &localcfg.Config{}, f.id, b, f.run, f.slug, f.pr, f.head, f.base)
+	return verifyDaemonReview(context.Background(), &localcfg.Config{}, f.id, b, f.run, f.slug, f.pr, f.head, f.base, f.task)
 }
 
 func (f *daemonVerify) refuses(t *testing.T, why string) error {
@@ -166,8 +185,75 @@ func TestDaemonRefusesAnotherBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	putBuildObject(t, f.cloudFixture, f.object(runner.ReviewArtifactName), data)
-	putReviewSignature(t, f.cloudFixture, daemonReviewRun, appSlug, daemonReviewRun, data)
+	f.sign(t, daemonReviewRun, data)
 	f.refuses(t, "no base")
 	f.base = "main"
 	f.refuses(t, "no base")
+}
+
+func TestArtifactCarriesTaskDigestTheDaemonWrote(t *testing.T) {
+	f := newDaemonVerify(t)
+	if _, err := f.verify(t); err != nil {
+		t.Fatalf("the intent's own task: %v", err)
+	}
+	written := f.task
+	for _, bad := range []string{"", strings.TrimPrefix(written, "sha256:")} {
+		f.task = bad
+		f.refuses(t, "no task digest")
+	}
+	f.task = task.Digest([]byte("a task somebody rewrote"))
+	if err := f.refuses(t, "the task the daemon wrote"); errors.Is(err, runner.ErrReviewVerifyUnavailable) {
+		t.Errorf("another task reads as an outage: %v", err)
+	}
+
+	// A run of the release behind states no task.
+	f = newDaemonVerify(t)
+	b, err := blob.OpenBucket(context.Background(), f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := b.Delete(context.Background(), f.object(runner.ReviewTaskSignName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.refuses(t, "which task"); errors.Is(err, runner.ErrReviewVerifyUnavailable) {
+		t.Errorf("an unstated task reads as an outage: %v", err)
+	}
+}
+
+// Only a read that failed may pass on a later try: an object that is missing or
+// not one a reader takes never will.
+func TestDaemonTellsAnOutageFromARefusal(t *testing.T) {
+	t.Run("storage", func(t *testing.T) {
+		f := newDaemonVerify(t)
+		b, err := blob.OpenBucket(context.Background(), f.bucket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = b.Close()
+		_, err = verifyDaemonReview(context.Background(), &localcfg.Config{}, f.id, b, f.run, f.slug, f.pr, f.head, f.base, f.task)
+		if !errors.Is(err, runner.ErrReviewVerifyUnavailable) {
+			t.Errorf("a bucket that cannot be read: %v", err)
+		}
+	})
+	t.Run("policy", func(t *testing.T) {
+		f := newDaemonVerify(t)
+		b, err := blob.OpenBucket(context.Background(), f.bucket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer b.Close()
+		lc := &localcfg.Config{Budget: &localcfg.Budget{RTDBURL: "http://127.0.0.1:1"}, Endpoints: localcfg.Endpoints{NoAuth: true}}
+		_, err = verifyDaemonReview(context.Background(), lc, f.id, b, f.run, f.slug, f.pr, f.head, f.base, f.task)
+		if !errors.Is(err, runner.ErrReviewVerifyUnavailable) {
+			t.Errorf("a policy that cannot be read: %v", err)
+		}
+	})
+	t.Run("missing", func(t *testing.T) {
+		f := newDaemonVerify(t)
+		f.run = daemonOtherRun
+		if err := f.refuses(t, "no review artifact"); errors.Is(err, runner.ErrReviewVerifyUnavailable) {
+			t.Errorf("a missing review reads as an outage: %v", err)
+		}
+	})
 }

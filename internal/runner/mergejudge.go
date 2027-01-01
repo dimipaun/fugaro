@@ -472,13 +472,13 @@ func (r *run) signMergeJudge(ctx context.Context, v runstore.MergeJudge, in Merg
 	if err != nil {
 		return err
 	}
-	if !reviewSignatureRE.MatchString(sig) {
+	if !reviewSignatureRE.MatchString(sig.Artifact) {
 		return fmt.Errorf("%w: the service's answer carries no signature of the shape this code stores", ErrReviewSignature)
 	}
 	if err := r.d.Store.PutFile(ctx, runstore.MergeJudgeVerdictName, data, "application/json"); err != nil {
 		return err
 	}
-	return r.d.Store.PutFile(ctx, runstore.MergeJudgeSignName, []byte(sig+"\n"), "text/plain")
+	return r.d.Store.PutFile(ctx, runstore.MergeJudgeSignName, []byte(sig.Artifact+"\n"), "text/plain")
 }
 
 // SignedMergeJudge is a verdict whose signature held, and the digest of the

@@ -194,6 +194,7 @@ type run struct {
 	d          Deps
 	rec        *runstore.Record
 	spec       *task.Spec
+	taskDigest string // of the task.json bytes spec was parsed from
 	// pluginDirs are the laid-out plugin folders of the task's pinned skill
 	// set (skills.go), passed to coding stages; nil when it pins none.
 	pluginDirs []string
@@ -3908,11 +3909,11 @@ func (r *run) checkBakedCheckoutOrigin(ctx context.Context, kind string, repo *g
 }
 
 func (r *run) bootstrap(ctx context.Context) error {
-	spec, err := r.d.Store.ReadTask(ctx)
+	spec, digest, err := r.d.Store.ReadTaskDigest(ctx)
 	if err != nil {
 		return fmt.Errorf("reading task spec: %w", err)
 	}
-	r.spec = spec
+	r.spec, r.taskDigest = spec, digest
 	r.rec.RunID, r.rec.Repo = spec.RunID, spec.Repo
 	// Set, not appended: a resumed run bootstraps over its own record.
 	r.rec.WaitsOn = nil

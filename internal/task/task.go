@@ -2670,6 +2670,13 @@ func (s *Spec) Validate() error {
 // Marshal encodes the spec as indented JSON.
 func (s *Spec) Marshal() ([]byte, error) { return json.MarshalIndent(s, "", "  ") }
 
+// Digest names a stored task.json by its exact bytes. Never take it over a
+// re-encoding: a task written by another release does not encode back to itself.
+func Digest(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
 // Apply writes the overrides into the repository config and selected workflow.
 func (s *Spec) Apply(c *config.Config, w *config.Workflow) error {
 	o := s.Overrides

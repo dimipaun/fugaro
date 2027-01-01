@@ -35,6 +35,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -120,7 +121,15 @@ const (
 	// without its table. It sits beside fs, the slug, which stays the
 	// data-isolation key.
 	ClaimRepo = "frp"
+	// ClaimTaskDigest is the digest of the task.json the service checked at the
+	// launch (ftd, task.Digest's form).
+	ClaimTaskDigest = "ftd"
 )
+
+var taskDigestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// ValidTaskDigest reports whether s is a digest as task.Digest writes it.
+func ValidTaskDigest(s string) bool { return taskDigestRE.MatchString(s) }
 
 // PurposeCode and PurposeReview are the two things a run can be for, and they
 // are the values of the purpose claim (fpu, RS7): a run codes, or it reviews.
@@ -198,6 +207,10 @@ type Claims struct {
 	// name to sign — such a token stays valid and reads back empty, exactly as
 	// Branch's own note says, and the service falls back to its table for it.
 	Repo string `json:"Repo,omitempty"`
+	// TaskDigest is the digest of the task.json the launch was checked against
+	// (ftd); empty means not stated. It is never in the stored record, which a
+	// service one release behind decodes strictly: it waits on the launch mark.
+	TaskDigest string `json:"-"`
 }
 
 // UID is the Firebase uid of the run: r~<slug>~<run>.
@@ -258,6 +271,9 @@ func (c Claims) claimSet() map[string]any {
 	}
 	if c.Repo != "" {
 		extra[ClaimRepo] = c.Repo
+	}
+	if c.TaskDigest != "" {
+		extra[ClaimTaskDigest] = c.TaskDigest
 	}
 	return extra
 }
@@ -325,6 +341,8 @@ func (c Claims) ValidateAt(now time.Time) error {
 		// evaluate launch — and it is refused rather than signed and answered
 		// with the write set its launch may not have.
 		return errors.New("budget token: the identity names the code purpose and no branch, and a launcher with read access only is not a coding run")
+	case c.TaskDigest != "" && !ValidTaskDigest(c.TaskDigest):
+		return errors.New("budget token: invalid task digest claim")
 	case !ValidSegment(c.Slug):
 		return errors.New("budget token: invalid slug")
 	case !ValidSegment(c.Run):
