@@ -514,10 +514,10 @@ func signatureMatches(want []byte, presented string) bool {
 	return verifyEqual(want, got)
 }
 
-// auditVerify writes one verify line: the verifier as its caller and the
-// review-signing key as its credential, and NEITHER a run nor a job (§5.5) —
-// a verifier holds no run identity and is not a job of this installation, so
-// there is nothing else the line could say. It does not go through
+// auditVerify writes one verify line: the verifier or the orchestrator as its
+// caller and the review-signing key as its credential, and NEITHER a run nor a
+// job (§5.5) — neither caller holds a run identity or is a job of this
+// installation, so there is nothing else the line could say. It does not go through
 // Identity.Audit because there is no Identity: the verify path is answered
 // ahead of Verify, which is the only thing that builds one.
 func (s *Server) auditVerify(ctx context.Context, caller, purpose, credential, status string) error {
@@ -605,6 +605,15 @@ func (s *Server) verify(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return
 	}
 	caller, err := s.cfg.Auth.VerifyVerifier(ctx, tok)
+	if errors.Is(err, ErrUnverifiedJob) {
+		// The daemon checks a review before it lands on it: admitted here as
+		// the orchestrator, so the verifier list never has to hold its account.
+		if o, oerr := s.cfg.Auth.VerifyOrchestrator(ctx, tok); oerr == nil {
+			caller, err = o, nil
+		} else if !errors.Is(oerr, ErrUnverifiedJob) {
+			err = oerr
+		}
+	}
 	if err != nil {
 		s.refuseVerifier(w, err)
 		return
