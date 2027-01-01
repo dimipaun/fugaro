@@ -1274,7 +1274,7 @@ step_renewal() {
 # says so. No key list is read: the entitlement's revocation IS the whole
 # withdrawal (F29).
 step_refund() {
-  manual "refund IN FULL the renewal you just billed for $SUB_ID in the Paddle SANDBOX (the sandbox dashboard's screen for that transaction, or Paddle's sandbox API — this check names no command it cannot verify). The check waits up to ${WAIT_WINDOW}s for the entitlement to read 'revoked'. What to paste back: the refund you made and Paddle's own answer"
+  manual "refund IN FULL the renewal you just billed for $SUB_ID in the Paddle SANDBOX (the sandbox dashboard's screen for that transaction, or Paddle's sandbox API — this check names no command it cannot verify). If the first purchase's period has not ended yet, refund that one in full too. The check waits up to ${WAIT_WINDOW}s for the entitlement to read 'revoked'. What to paste back: the refund you made and Paddle's own answer"
   poll_reset
   local revoked=no ent_id="" status="" ends_at=""
   while :; do

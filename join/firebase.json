@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "site": "fugaro-join",
+    "site": "fugaro-identity-join",
     "public": "dist",
     "predeploy": "node --test && node build.mjs",
     "ignore": [],

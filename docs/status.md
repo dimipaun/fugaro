@@ -58,7 +58,6 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Check 500 (501 waived 2026-12-27) |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
-| issue-6687 | 7/7 | Check 1770 again, after `fugaro update` on 0.53.0 or later (carries #7447): a resume on a public repository ended at bootstrap on 0.52.0; docs/issue-6687 |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed; 1452 waived 2026-12-27); CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
 | keys-through-service | 17/17 | owner-run Check 50 again, after the release carrying #7356, which serves a switched Claude model through a provider; `R-entry-name` is a conditional amendment, not counted |
@@ -130,7 +129,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 
 | Spec | State |
 | --- | --- |
-| followup-trust | 0/9 merged; planned 2026-12-30, no task approved; D5530 and D5531 answered; owner-run Check 1850 before T3, 1851 and 1852 after its release; docs/followup-trust |
+| followup-trust | 0/11 merged; planned 2026-12-30, picking an account added 2027-01-01, no task approved; D5530–D5534 answered; owner-run Check 1850 before T3, 1851 and 1852 after its release; docs/followup-trust |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
@@ -210,6 +209,7 @@ As of 2026-12-31 (US Eastern), after release 0.54.0: read from `main` at `edc6f8
 | issue-6658 | none (2/2; released in 0.49.0); docs/issue-6658 |
 | issue-6668 | none (2/2; Check 1710 passed 2026-12-25); docs/issue-6668 |
 | issue-6677 | none (3/3); docs/issue-6677 |
+| issue-6687 | none (7/7; Check 1770 passed 2027-01-01); docs/issue-6687 |
 | issues-5984-6464-6432 | none (19/19; Check 1600 passed 2026-12-24, push half waived; #6432 out, D4927); docs/issues-5984-6464-6432 |
 | issues-6115-6138-6154-5928 | none (15/15; Check 1590 passed 2026-12-24, run step waived); docs/issues-6115-6138-6154-5928 |
 | issues-resolved-on-update | none |
