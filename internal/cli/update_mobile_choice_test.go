@@ -36,6 +36,7 @@ func mobileRunning(t *testing.T, r *imagesRig, image string, parts ...string) {
 	t.Helper()
 	container := map[string]any{"image": image, "env": []any{
 		map[string]any{"name": "FUGARO_FIREBASE_PROJECT", "value": fpID}, map[string]any{"name": "FUGARO_RTDB_URL", "value": r.db.URL},
+		map[string]any{"name": envFirebaseAPIKey, "value": fpAPIKey},
 		map[string]any{"name": "FUGARO_CREDENTIALS_SERVICE_URL", "value": credentialsServiceURL}, map[string]any{"name": "FUGARO_JOB_ACCOUNTS", "value": "[]"}}}
 	var res []any
 	for _, a := range parts {

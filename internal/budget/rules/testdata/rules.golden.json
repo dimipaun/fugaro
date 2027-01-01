@@ -129,7 +129,7 @@
           "$address": {
             ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
             ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
-            ".validate": "newData.hasChildren(['v', 'email', 'provider', 'sub', 'at']) && (!data.child('sub').exists() || (newData.child('sub').val() == data.child('sub').val() && newData.child('provider').val() == data.child('provider').val()))",
+            ".validate": "newData.hasChildren(['v', 'email', 'provider', 'sub', 'at']) && (data.child('sub').val() == null || data.child('sub').val() == '' || (newData.child('sub').val() == data.child('sub').val() && newData.child('provider').val() == data.child('provider').val()))",
             "v": {
               ".validate": "newData.val() == 1"
             },
@@ -303,7 +303,7 @@
           "$address": {
             ".read": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
             ".write": "(auth != null && auth.uid == 's~mobile' && auth.token.ms != null && auth.token.ms == root.child('fugaro/project').val())",
-            ".validate": "newData.hasChildren(['v', 'email', 'provider', 'sub', 'at']) && (!data.child('sub').exists() || (newData.child('sub').val() == data.child('sub').val() && newData.child('provider').val() == data.child('provider').val()))",
+            ".validate": "newData.hasChildren(['v', 'email', 'provider', 'sub', 'at']) && (data.child('sub').val() == null || data.child('sub').val() == '' || (newData.child('sub').val() == data.child('sub').val() && newData.child('provider').val() == data.child('provider').val()))",
             "v": {
               ".validate": "newData.val() == 1"
             },

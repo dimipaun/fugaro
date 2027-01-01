@@ -2035,7 +2035,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 
 	// Before the fingerprint, so that a switch another machine moved is a
 	// document that moved.
-	if !r.mobileStep {
+	if !r.mobileStep && !r.mobileAccount && !r.mobileReached {
 		if err := r.settleMobileChoice(ctx, wd, lc, false); err != nil {
 			return outs, false, err
 		}
@@ -2579,10 +2579,15 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 		}
 		if doc, r.mobileDrops, err = infra.SettleMobileService(doc, infra.MobileFacts{State: held, Tainted: st.Tainted(),
-			Running: infra.RunningMobileConfig(st), Prior: prior, OrchestratorStays: stays && !retiring}); err != nil {
+			Running: infra.RunningMobileConfig(st), Prior: prior, Account: r.mobileAccount, OrchestratorStays: stays && !retiring}); err != nil {
 			return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
 		}
 	}
+	doc, drops, err := infra.KeepMobileDatabase(doc, st.Addresses(), r.mobileReached)
+	if err != nil {
+		return userErr("settling the mobile service in the installation's %s: %v", infra.VarsFile, err)
+	}
+	r.mobileDrops = append(r.mobileDrops, drops...)
 	if bytes.Equal(doc, found) {
 		return nil
 	}

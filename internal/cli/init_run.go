@@ -197,8 +197,12 @@ type initRun struct {
 	// mobileStep is the mobile service's own apply under way, the only one that
 	// plans that service whole; mobileDrops are the deletes every other apply of
 	// the root may make of it (infra.SettleMobileService).
-	mobileStep       bool
-	mobileDrops      []string
+	mobileStep  bool
+	mobileDrops []string
+	// mobileAccount is the apply that makes that service's account ahead of it, and
+	// mobileReached the one that takes its database role away.
+	mobileAccount    bool
+	mobileReached    bool
 	mobileChoice     mobileChoice
 	historyNoted     bool
 	coordinatorNoted bool

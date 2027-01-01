@@ -69,8 +69,8 @@ func goldenMobileRows(t *testing.T, image string) []planChange {
 			rows = append(rows, rc)
 		}
 	}
-	if len(rows) != 7 {
-		t.Fatalf("the golden plan holds %d mobile rows, want 7", len(rows))
+	if len(rows) != 6 {
+		t.Fatalf("the golden plan holds %d mobile rows, want 6", len(rows))
 	}
 	return rows
 }
@@ -98,8 +98,9 @@ func mobileConvergeRig(t *testing.T) *convergeRig {
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
 		"credentials_service":    credentialsServiceOutput(),
 		"intake":                 intakeServiceOutput(),
-		"mobile_service_account": mobileTestAccount,
+		"mobile_service_account": mobileTestAccount, "history_service_account": historyAccount, "history_job": nil,
 	})}
+	holdSigner(t, r.imagesRig)
 	r.save(t)
 	return r
 }
@@ -191,6 +192,7 @@ func TestUpdateLetsTheAdminsSignOnThePreviousVersion(t *testing.T) {
 	})...)
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
 		"credentials_service": credentialsServiceOutput(), "intake": intakeServiceOutput(), "mobile_service_account": mobileTestAccount,
+		"history_service_account": historyAccount, "history_job": nil,
 		"launchers": []string{admin}, "operators": []string{admin},
 	})}
 	r.save(t)
@@ -255,7 +257,7 @@ func mobileState(t *testing.T, r *imagesRig, tainted string, parts ...string) {
 	r.save(t)
 }
 
-var mobileWhole = []string{"google_service_account.mobile", "google_project_iam_member.mobile_database", "google_cloud_run_v2_service.mobile",
+var mobileWhole = []string{"google_service_account.mobile", "google_cloud_run_v2_service.mobile",
 	"google_cloud_run_v2_service_iam_member.mobile_public", "google_kms_key_ring.mailbox", "google_kms_crypto_key.mailbox_consumer", "google_project_iam_custom_role.mailbox_signer"}
 
 // refuseMobileApply makes the installation root's apply fail wherever it would
@@ -300,6 +302,7 @@ func mobileRig(t *testing.T) *imagesRig {
 	mobileOutputs(t, r)
 	r.db.Set(mobilesession.EnabledPath, true)
 	r.run.SetServiceImages(tf.MobileServiceName, r.credentialsRef())
+	holdSigner(t, r)
 	return r
 }
 
@@ -445,6 +448,14 @@ func holdSigner(t *testing.T, r *imagesRig) {
 	r.save(t)
 }
 
+// loseSigner is a Firebase root without the service's signer, in a project whose IAM
+// this account may not change.
+func loseSigner(t *testing.T, r *imagesRig) {
+	t.Helper()
+	r.crm.SetHeldPermissions(fpID)
+	r.fbPlan(t, nil, nil, runIndexAddresses())
+}
+
 func deploymentNode(r *imagesRig) map[string]any {
 	node, _ := r.db.Value(mobileDeploymentPath).(map[string]any)
 	return node
@@ -533,7 +544,7 @@ func TestUpdateGrantsWhileNobodyCanSignIn(t *testing.T) {
 			holdSigner(t, r)
 			refuseMobileApply(t, r)
 		}, "mobile service not deployed"},
-		"its signer is not granted": {func(*testing.T, *imagesRig) {}, "the mobile service cannot sign anyone in yet"},
+		"its signer is not granted": {loseSigner, "the mobile service cannot sign anyone in yet"},
 		"its new revision never started": {func(t *testing.T, r *imagesRig) {
 			holdSigner(t, r)
 			mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
@@ -590,6 +601,7 @@ func TestUpdateGrantsWhileTheSignerIsUnproven(t *testing.T) {
 	r.db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(admin, accesslib.RoleAdmin), projectGrant(added, accesslib.RoleOperator)))
 	r.save(t)
 
+	loseSigner(t, r)
 	mobileUpdate(t)
 	out := mobileUpdate(t)
 	if got := members(r.tfvars(t)["launchers"]); !slices.Contains(got, added) {
@@ -788,6 +800,7 @@ func TestUpdateMobileInTheRunThatFirstDeploysTheCredentialsService(t *testing.T)
 		return resolve(ctx, source, kind, version)
 	}
 	t.Cleanup(func() { resolvePinnedBase = resolve })
+	holdSigner(t, r)
 	applies := r.captureApplies(t)
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {

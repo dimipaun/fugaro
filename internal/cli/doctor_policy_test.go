@@ -986,6 +986,19 @@ func TestDoctorPolicyChecks(t *testing.T) {
 		}
 	})
 
+	t.Run("a marker at the phone-access switch's generation names only the public service", func(t *testing.T) {
+		_, db := doctorPolicyRig(t, doctorPolicy(nil), "")
+		db.Set(projectpolicy.PathRulesMarker(), rulesPhoneSwitchGeneration)
+		db.SetRules([]byte(`{"rules":{".read":false,".write":false}}`))
+		c, ok := doctorChecksByID(t)["policy-rules-skew"]
+		if !ok || c.Severity != "warning" {
+			t.Fatalf("policy-rules-skew = %+v (present %v), want a warning", c, ok)
+		}
+		if !strings.Contains(c.Problem, "the public sign-in service") || strings.Contains(c.Problem, "phone access") || !strings.Contains(c.Fix, "adds the public sign-in service's own identity") {
+			t.Errorf("the finding does not name the public service alone: %q, %q", c.Problem, c.Fix)
+		}
+	})
+
 	t.Run("a marker at the live runs' generation names only the phone-access switch", func(t *testing.T) {
 		_, db := doctorPolicyRig(t, doctorPolicy(nil), "")
 		db.Set(projectpolicy.PathRulesMarker(), rulesLiveRunsGeneration)
