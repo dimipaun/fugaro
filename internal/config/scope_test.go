@@ -168,9 +168,6 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"git.pr.title_pattern":         InProject | InRepo,
 		"git.pr.title_fallback_prefix": InProject | InRepo,
 		"readonly_paths":               InRepo,
-		"merge.rules":                  InRepo,
-		"merge.tests":                  InRepo,
-		"merge.method":                 InRepo,
 
 		"agent.auth": InProject | InRepo,
 		// D3237 lifted the model choice to the project, and release B took the

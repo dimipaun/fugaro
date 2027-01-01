@@ -248,20 +248,8 @@
       "items": { "type": "string", "minLength": 1 }
     },
     "merge": {
-      "type": ["object", "null"],
-      "additionalProperties": false,
-      "description": "What the orchestrator may merge in this repository, read from the base branch. The file is decoded strictly, so Fugaro before 0.52.0, a job image included, refuses the key.",
-      "properties": {
-        "rules": {
-          "type": ["array", "null"],
-          "minItems": 1,
-          "maxItems": 50,
-          "description": "One-line sentences saying what may merge and what must ask a person. The project's shared rules go before them; with no rules in either, nothing merges.",
-          "items": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "^[^\n\r\u0085\u2028\u2029]*$" }
-        },
-        "tests": { "enum": ["ci", "run"], "description": "What proves the tests: ci (default), the host's checks; run, the run's own final tests on that commit as well." },
-        "method": { "enum": ["merge", "squash", "rebase"], "description": "The merge method; merge is the default." }
-      }
+      "deprecated": true,
+      "description": "Retired: read and ignored. Delete it; the project's landing_policy says what may land."
     },
     "workflows": {
       "type": "object",

@@ -285,8 +285,12 @@ type IgnoredKeyNote struct {
 // names that template rather than a defaults: path.
 func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 	out := copyTree(tree)
-	wm, _ := out["workflows"].(map[string]any)
 	var notes []IgnoredKeyNote
+	if _, ok := out["merge"]; ok {
+		delete(out, "merge")
+		notes = append(notes, IgnoredKeyNote{Path: "merge", Why: "merge is ignored: delete it; the project's landing_policy says what may land"})
+	}
+	wm, _ := out["workflows"].(map[string]any)
 	for _, name := range sortedKeys(wm) {
 		w, ok := wm[name].(map[string]any)
 		if !ok {

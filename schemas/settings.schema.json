@@ -1644,15 +1644,6 @@
           "$comment": "localcfg.DefaultMaxParallel",
           "default": "20"
         },
-        "merge.method": {
-          "default": "unset = merge"
-        },
-        "merge.rules": {
-          "default": "unset = none: nothing merges"
-        },
-        "merge.tests": {
-          "default": "unset = ci"
-        },
         "mobile.enabled": {
           "default": "unset = false: no phone can join or connect"
         },
