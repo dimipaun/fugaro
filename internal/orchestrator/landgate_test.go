@@ -392,7 +392,7 @@ func TestLandGateZeroInputNeverLands(t *testing.T) {
 		"Read.PR.URL": "not a fact", "Read.PR.Title": "not a fact", "Read.PR.Body": "not a fact", "Read.PR.Draft": "false already",
 		"Read.PR.SourceRepo": "Read.Fork answers it",
 		"Review":             "no security path", "SecurityRead": "reviewed", "Read.Paths": "reviewed", "Read.PathsComplete": "reviewed",
-		"NoOpenMajor": "the run left it ready", "HeadReviewed": "the run left it ready", "Judged": "the run left it ready", "JudgeErr": "no error", "DraftsByHand": "false already",
+		"NoOpenMajor": "the run left it ready", "HeadReviewed": "the run left it ready", "Judged": "the run left it ready", "JudgeErr": "no error",
 		"Judged.FollowUps": "nothing left to do",
 	}
 	seen := map[string]bool{}

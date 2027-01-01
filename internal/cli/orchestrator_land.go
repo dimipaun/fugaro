@@ -84,7 +84,6 @@ func (l *orchestratorLand) LandFacts(ctx context.Context, repo, runID string) (o
 		return f, err
 	}
 	recordFacts(ctx, store, rec, &f)
-	f.DraftsByHand = l.env.repoProvider(repo, nil) == gitprov.KindBitbucket
 	if rec.PR == nil || rec.PR.Number <= 0 {
 		return f, nil
 	}
@@ -106,10 +105,11 @@ func recordFacts(ctx context.Context, store *runstore.Store, rec *runstore.Recor
 		found := triageFindingsRead(ctx, store, rec.RunID)
 		runnerSeverities(found.List)
 		f.NoOpenMajor = found.NoMajor()
-		// A round with no verdict leaves the findings empty, as a clean one does.
+		// A round with no verdict leaves the findings empty, as a clean one does. A
+		// first-line round is the coder's own model: the senior review never came.
 		if n := len(rec.Reviews); n > 0 && rec.PushedHead != "" {
 			last := rec.Reviews[n-1]
-			f.HeadReviewed = last.Head == rec.PushedHead && (last.Verdict == runstore.VerdictShip || last.Verdict == "changes")
+			f.HeadReviewed = last.Head == rec.PushedHead && last.Tier != runstore.TierFirst && (last.Verdict == runstore.VerdictShip || last.Verdict == "changes")
 		}
 	}
 }
@@ -205,8 +205,8 @@ func freshLayer(ctx context.Context, lc *localcfg.Config) (foundLayer, error) {
 
 func (l *orchestratorLand) Merge(ctx context.Context, m orchestrator.LandMerge) (gitprov.MergeOutcome, error) {
 	if l.env.repoProvider(m.Repo, nil) == gitprov.KindBitbucket {
-		service := creds.ServiceBitbucketMerge{URL: l.identity.url, IDToken: orchestratorIdentityToken(l.identity)}
-		out, err := service.Merge(ctx, creds.BitbucketMergeRequest{Repository: m.Repo, Number: m.Number, HeadSHA: m.HeadSHA, Base: m.Base, Branch: m.Branch})
+		service, call := l.bitbucket(m)
+		out, err := service.Merge(ctx, call)
 		return out, landMergeError(err)
 	}
 	prov, err := l.provider(ctx, m.Repo)
@@ -217,6 +217,11 @@ func (l *orchestratorLand) Merge(ctx context.Context, m orchestrator.LandMerge) 
 		return "", landMergeError(err)
 	}
 	return gitprov.MergeDone, nil
+}
+
+func (l *orchestratorLand) bitbucket(m orchestrator.LandMerge) (*creds.ServiceBitbucketMerge, creds.BitbucketMergeRequest) {
+	return &creds.ServiceBitbucketMerge{URL: l.identity.url, IDToken: orchestratorIdentityToken(l.identity)},
+		creds.BitbucketMergeRequest{Repository: m.Repo, Number: m.Number, HeadSHA: m.HeadSHA, Base: m.Base, Branch: m.Branch}
 }
 
 // landMergeError marks the credentials service's refusals that stay until a
@@ -231,6 +236,7 @@ func landMergeError(err error) error {
 		creds.MergeReasonMayBypass:  "the GitHub App may bypass the base branch's rules: take it off their bypass lists",
 		bitbucket.MergeNotPermitted: "the Bitbucket token may not merge: give it write access to pull requests",
 		bitbucket.MergeHostRefused:  "Bitbucket refused: look at the merge checks on the pull request",
+		bitbucket.MergeDraftRefused: "Bitbucket would not change the draft: change it by hand",
 		bitbucket.MergeQueued:       "the base branch has a merge queue: merge it there",
 		bitbucket.MergeOtherAuthor:  "no account known as Fugaro's own opened it: merge it by hand",
 		bitbucket.MergeDraft:        "it is a draft: mark it ready",

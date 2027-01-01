@@ -6,13 +6,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 
 	"gocloud.dev/blob"
 
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -127,7 +132,7 @@ func TestMoveLandFactsAndDrafts(t *testing.T) {
 		}
 		return got
 	}
-	if got := facts(); got.NoOpenMajor || got.DraftsByHand {
+	if got := facts(); got.NoOpenMajor {
 		t.Errorf("a ready pull request on GitHub: %+v", got)
 	}
 	m := orchestrator.LandMerge{Repo: "acme/app", Number: triagePRNumber, HeadSHA: triageHeadSHA, Base: "main"}
@@ -140,11 +145,46 @@ func TestMoveLandFactsAndDrafts(t *testing.T) {
 	if err := f.l.SetDraft(ctx, m, true); !errors.Is(err, gitprov.ErrHeadMoved) {
 		t.Errorf("at another head: %v", err)
 	}
+}
+
+// On Bitbucket the credentials service changes the draft, and its reasons reach
+// the landing as the errors it acts on.
+func TestMoveLandDraftsOnBitbucket(t *testing.T) {
+	f := newLandFixture(t)
+	status, body := http.StatusOK, ""
+	var sent creds.BitbucketDraftRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil || r.URL.Path != creds.BitbucketDraftPath {
+			t.Errorf("asked %s: %v", r.URL.Path, err)
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer srv.Close()
+	withLabelIdentity(t)
+	f.l.identity = orchestratorIdentity{account: "orch@example.invalid", url: srv.URL}
 	repo := f.d.env.lc.Repos["acme/app"]
 	repo.Provider = gitprov.KindBitbucket
 	f.d.env.lc.Repos["acme/app"] = repo
-	if got := facts(); !got.DraftsByHand {
-		t.Error("the daemon may not mark a Bitbucket draft ready")
+	m := orchestrator.LandMerge{Repo: "acme/app", Number: 7, HeadSHA: triageHeadSHA, Base: "main", Branch: "fugaro/x"}
+	for state, draft := range map[string]bool{"draft": true, "ready": false} {
+		body = `{"repository":"acme/app","number":7,"outcome":"` + state + `"}`
+		if err := f.l.SetDraft(t.Context(), m, draft); err != nil || sent.State != state || sent.HeadSHA != m.HeadSHA || sent.Base != "main" || sent.Branch != m.Branch {
+			t.Errorf("%s: %v, sent %+v", state, err, sent)
+		}
+	}
+	status = http.StatusBadRequest
+	for reason, want := range map[string]error{bitbucket.MergeHeadMoved: gitprov.ErrHeadMoved, bitbucket.MergeNotOpen: gitprov.ErrPRNotOpen,
+		bitbucket.MergeDraftRefused: gitprov.ErrMergeRefused, bitbucket.MergeNotPermitted: gitprov.ErrMergeRefused, bitbucket.MergeOtherAuthor: gitprov.ErrMergeRefused} {
+		body = `{"error":"request_refused","reason":"` + reason + `"}`
+		if err := f.l.SetDraft(t.Context(), m, false); !errors.Is(err, want) {
+			t.Errorf("%s: %v", reason, err)
+		}
+	}
+	// A service of the release before has no such route: that is asked again.
+	status, body = http.StatusNotFound, `{"error":"not_found"}`
+	if err := f.l.SetDraft(t.Context(), m, false); err == nil || errors.Is(err, gitprov.ErrMergeRefused) {
+		t.Errorf("a service with no such route: %v", err)
 	}
 }
 
@@ -173,6 +213,7 @@ func TestMoveLandFactsReadOpenFindings(t *testing.T) {
 		"one head, its last review unparsed": {reviews: []runstore.ReviewSummary{round("changes", head), round("none", head)}, noMajor: true},
 		"the only review unreadable":         {reviews: []runstore.ReviewSummary{round("none", head)}, noMajor: true},
 		"the review skipped":                 {reviews: []runstore.ReviewSummary{round("skipped", head)}, noMajor: true},
+		"a fix only the coder's model read":  {reviews: []runstore.ReviewSummary{round("changes", before), {Verdict: runstore.VerdictShip, Head: head, Tier: runstore.TierFirst}}, noMajor: true},
 		"no review":                          {noMajor: true},
 		"a fix pushed after the last review": {reviews: []runstore.ReviewSummary{round("ship", before)}, noMajor: true},
 		"a review that names no head":        {reviews: []runstore.ReviewSummary{round("ship", "")}, noMajor: true},

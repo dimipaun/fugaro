@@ -27,7 +27,7 @@ The judge run's task names the pull request, its head and the SHA-256 of the bri
 Code: `internal/orchestrator/judge.go`. Nothing calls it until MV11.
 
 - It asks for a `review`, `failed` or `blocked` item of any node that has an open pull request, an approval that still covers it, and no run, hold, landing, release or question for a person, where `Moves` leaves a choice.
-- One judge run for each head and approval. One that gave no answer, or none that counts, gets one retry; a halted or cancelled one gets none. Then a person is asked once, with the reason; the item itself does not change. Their answer to that question starts another round.
+- One judge run for each head and approval. One that gave no answer, or none that counts, gets one retry; a halted one, or one cancelled after it started, gets none. Then a person is asked once, with the reason; the item itself does not change. Their answer to that question starts another round.
 - The offers are computed with one run fewer, which is the judge's own. Where none is left for the move, a person is asked and no judge runs.
 - The pull request is the intent's, or the one the host has on the branch of the run's pinned task, never the record's. One that is a fork, not Fugaro's, or on another branch or base goes to a person before any move, `rebase` and `retry` included, and again at the launch.
 - `land` is offered on what the landing gates take (D4974): passed checks, or the run's own pass where neither the pull request nor its base has checks; a last review round that read this head and left no major finding; no security path; a policy other than `manual`. A signed review of this head that does not ship takes it away. Running checks are waited for first.

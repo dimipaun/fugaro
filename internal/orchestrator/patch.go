@@ -409,7 +409,7 @@ func outcomesOnly(s State, w *WorkItemOp) bool {
 		w.SpentApprovalAt != nil || w.Attempts != nil || w.Escalation != nil ||
 		w.External != nil || w.Adopted != nil ||
 		w.Context != nil || w.Publish != nil || w.PublicationsFrom != nil || w.Footprint != nil ||
-		w.LastMove != nil || w.Landing != nil && w.Landing.Step != "" {
+		w.LastMove != nil || w.Landing != nil && w.Landing.Step != "" && w.Landing.Step != LandStepCalledOff {
 		return false
 	}
 	if _, ok := s.Item(w.ID); !ok {

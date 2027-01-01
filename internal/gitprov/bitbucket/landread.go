@@ -1,6 +1,7 @@
 package bitbucket
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -88,8 +89,9 @@ func (p *Provider) landHead(ctx context.Context, number int, sha string, out *gi
 	}
 	out.PR, out.AuthorUUID = info, d.Author.uuid()
 	out.Fork = !strings.EqualFold(info.SourceRepo, p.o.Workspace+"/"+p.o.Slug)
-	if err := gitprov.CheckLandHead(info, sha); err != nil {
-		return d, err
+	moved := gitprov.CheckLandHead(info, sha)
+	if moved != nil && (out.Fork || !errors.Is(moved, gitprov.ErrHeadMoved)) {
+		return d, moved
 	}
 	if out.Fork {
 		return d, errors.New("its head is in a fork, which this repository's credential cannot read")
@@ -98,9 +100,13 @@ func (p *Provider) landHead(ctx context.Context, number int, sha string, out *gi
 	out.PR.HeadSHA = ""
 	tip, err := p.branchHash(ctx, info.SourceBranch)
 	if err != nil {
-		return d, err
+		return d, cmp.Or(moved, err)
 	}
+	// Full also where it moved: making it a draft again names the head in full.
 	out.PR.HeadSHA = tip
+	if moved != nil {
+		return d, moved
+	}
 	return d, gitprov.CheckExpectedHead(tip, sha)
 }
 

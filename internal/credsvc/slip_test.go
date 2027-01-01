@@ -1355,6 +1355,7 @@ func TestServedRoutesCensus(t *testing.T) {
 		{http.MethodPost, PersonActionsTokenPath},
 		{http.MethodPost, MergeMintPath},
 		{http.MethodPost, BitbucketMergePath},
+		{http.MethodPost, BitbucketDraftPath},
 		{http.MethodPost, LabelPath},
 		{http.MethodPost, LadderCommentPath},
 		{http.MethodPost, IssuePath},

@@ -10,6 +10,8 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -95,9 +97,23 @@ func (l *orchestratorLand) LandJudged(ctx context.Context, ask orchestrator.Revi
 	return orchestrator.LandJudged{RunID: ask.RunID, HeadSHA: ask.HeadSHA, Base: ask.Base, FollowUps: answer.FollowUps}, nil
 }
 
-// SetDraft is orchestrator.LandHost's. On Bitbucket the daemon may not write to
-// a pull request, and the gates send a draft there to a person (DraftsByHand).
+// SetDraft is orchestrator.LandHost's. On Bitbucket the credentials service
+// writes: the daemon holds no token that may.
 func (l *orchestratorLand) SetDraft(ctx context.Context, m orchestrator.LandMerge, draft bool) error {
+	if l.env.repoProvider(m.Repo, nil) == gitprov.KindBitbucket {
+		service, call := l.bitbucket(m)
+		err := service.SetDraft(ctx, call, draft)
+		var a *httpjson.ServiceAnswer
+		if errors.As(err, &a) {
+			switch a.Reason {
+			case bitbucket.MergeHeadMoved:
+				return fmt.Errorf("%w: %w", gitprov.ErrHeadMoved, err)
+			case bitbucket.MergeNotOpen:
+				return fmt.Errorf("%w: %w", gitprov.ErrPRNotOpen, err)
+			}
+		}
+		return landMergeError(err)
+	}
 	prov, err := l.provider(ctx, m.Repo)
 	if err != nil {
 		return err
