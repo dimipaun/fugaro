@@ -6596,6 +6596,9 @@ func TestMobileServiceNamesAreTheGoSpellings(t *testing.T) {
 	for _, blk := range resourceBlocks(t, path, b, "google_cloud_run_v2_service") {
 		if blk.name == "google_cloud_run_v2_service.mobile" {
 			service = firstAttr(blk.body, "name")
+			if !strings.Contains(squash(blk.body), "depends_on = [google_cloud_run_v2_service_iam_member.credentials_invoker_mobile]") {
+				t.Errorf("%s: the public service's revision can come before its grant on the credentials service, and it does not start without one", path)
+			}
 		}
 	}
 	if service == "" {

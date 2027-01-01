@@ -287,7 +287,7 @@ An account deleted and made again under the same address is a new identity, whic
 - **Write phones' and computers' own records**: pair a device as a person on the roster, forge a phone's messages, replace the sign-in an address is tied to, and undo a disconnect.
 - **Hold a local run**, where `local_runs.mode` is on (it is off by default): its model calls, its GitHub token and, under `all`, the workflow's secrets.
 
-**It cannot sign as a run, so it cannot forge a run's records or its spending. Nor can it change the roster, a role, the policy, a cap or a switch, or make an admin's invitation.** It holds no role on the database: it signs in there as an identity of its own, which the database rules hold to those records. An installation from an earlier release loses the old role once `fugaro update` has seen the new version reach the database without it.
+**It cannot sign as a cloud run, so in the database it cannot change that run's spending, reservations or state.** As an operator it can still overwrite run records in the bucket. **It cannot change the roster, a role, the policy, a cap or a switch, or make an admin's invitation.** It holds no role on the database: it signs in there as an identity of its own, which the database rules hold to those records. An installation from an earlier release loses the old role once `fugaro update` has seen the new version reach the database without it.
 
 **Google's logs name the shared account; Fugaro's own records name the person.** The run record holds who asked. The service writes one audit line per sign-in, renewal, refusal and sign-out, with the person, the computer and the role, and never a token. A call refused before its caller is verified writes none.
 

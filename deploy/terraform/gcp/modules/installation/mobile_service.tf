@@ -213,11 +213,9 @@ resource "google_cloud_run_v2_service" "mobile" {
       #
       # What the mobile routes use of them is a subset — the Firebase project
       # whose identity project signs a device's assertion, the database the
-      # device nodes live in, and the project the signer belongs to — and FUGARO_CREDENTIALS_SERVICE_URL is deliberately the
-      # PRIVATE service's URL rather than this one: it is the audience the
-      # private routes' Google ID tokens are minted for, nothing on the mobile
-      # routes reads it, and this service's own URL cannot be written here (a
-      # resource cannot read its own uri). The mobile routes derive their
+      # device nodes live in, and the project the signer belongs to — and FUGARO_CREDENTIALS_SERVICE_URL is the
+      # PRIVATE service's URL: this process asks that service to sign, and the
+      # URL is also the audience of the token it asks with. The mobile routes derive their
       # audience from the caller's own assertion instead (P3).
       #
       # No name here is a credential, and no entry takes its value from a source
@@ -294,6 +292,9 @@ resource "google_cloud_run_v2_service" "mobile" {
       error_message = "the mobile service is the credentials image in its mobile mode, and every name it is configured with — the Firebase project, the database URL, the image and the job table — is var.credentials_service's own members: write this service's block beside var.credentials_service, which every 'fugaro update' writes, and apply again."
     }
   }
+
+  # Its revision starts only once the credentials service has signed for it.
+  depends_on = [google_cloud_run_v2_service_iam_member.credentials_invoker_mobile]
 }
 
 # The public reach, and the whole of it: roles/run.invoker to allUsers, on this
