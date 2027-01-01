@@ -18,7 +18,7 @@
         "repos": { "$slug": { ".read": "(TOKEN && auth.token.fs == $slug) || USER" } }
       },
       "policy": {
-        "shared": { ".read": "TOKEN", ".write": false },
+        "shared": { ".read": "TOKEN || SERVICE", ".write": false },
         "launch": {
           "recipe": { ".read": "USER", ".write": false },
           "devices": {
@@ -43,8 +43,148 @@
       "admin": {
         ".read": false,
         ".write": false,
+        "access": { ".read": "SERVICE", ".write": false },
+        "mailbox_key": { ".read": "SERVICE", ".write": false },
         "devices": {
-          "$uid": { ".read": false, ".write": false }
+          "$uid": {
+            ".read": "SERVICE",
+            ".write": "SERVICE && SESSIONUID && (!newData.exists() || root.child('config/admin/mobile/enabled').val() == true)",
+            ".validate": "newData.hasChildren(['email', 'role'])",
+            "email": { ".validate": "NODESTR" },
+            "role": { ".validate": "ROLEOK" },
+            "public_key": { ".validate": "NODESTR" },
+            "at": { ".validate": "NODESTR" },
+            "$other": { ".validate": "newData.val() == data.val()" }
+          }
+        },
+        "members": {
+          "$address": {
+            ".read": "SERVICE",
+            ".write": "SERVICE",
+            ".validate": "newData.hasChildren(['v', 'email', 'provider', 'sub', 'at']) && SAMEMEMBER",
+            "v": { ".validate": "newData.val() == 1" },
+            "email": { ".validate": "NODESTR" },
+            "provider": { ".validate": "NODESTR" },
+            "sub": { ".validate": "NODESTR" },
+            "at": { ".validate": "NODESTR" },
+            "$other": { ".validate": false }
+          }
+        },
+        "invites": {
+          ".read": "SERVICE",
+          "$address": {
+            "admin": {
+              ".write": "SERVICE && data.exists() && newData.exists()",
+              ".validate": "ONLYMARKS",
+              "v": { ".validate": "newData.isNumber()" },
+              "email": { ".validate": "NODESTR" },
+              "nonce_hash": { ".validate": "newData.isString() && newData.val().length == 64 && HEXVAL" },
+              "expires_at": { ".validate": "NODESTR" },
+              "used_by": { ".validate": "MARKOK" },
+              "computer_used_by": { ".validate": "MARKOK" },
+              "issued_by": { ".validate": "NODESTR" },
+              "added": { ".validate": "newData.isBoolean()" },
+              "$other": { ".validate": "newData.val() == data.val()" }
+            },
+            "self": {
+              ".write": "SERVICE && newData.exists()",
+              ".validate": "ONLYMARKS || NEWCODE",
+              "v": { ".validate": "newData.isNumber()" },
+              "email": { ".validate": "NODESTR" },
+              "nonce_hash": { ".validate": "newData.isString() && newData.val().length == 64 && HEXVAL" },
+              "expires_at": { ".validate": "NODESTR" },
+              "used_by": { ".validate": "MARKOK" },
+              "computer_used_by": { ".validate": "MARKOK" },
+              "$other": { ".validate": "newData.val() == data.val()" }
+            }
+          }
+        },
+        "mobile": {
+          "enabled": { ".read": "SERVICE", ".write": false },
+          "deployment": { ".read": "SERVICE", ".write": false },
+          "keyset-seq": {
+            ".read": "SERVICE",
+            ".write": "SERVICE && newData.exists()",
+            ".validate": "TIMESTAMP && NEW >= OLD"
+          },
+          "claims": {
+            "$namespace": {
+              "$hash": {
+                ".read": "SERVICE",
+                ".write": "SERVICE && newData.exists()",
+                ".validate": "($namespace == 'jti' || $namespace == 'challenge') && $hash.length == 64 && newData.hasChildren(['expires'])",
+                "expires": { ".validate": "NODESTR" },
+                "$other": { ".validate": false }
+              }
+            }
+          },
+          "refresh": {
+            "$uid": {
+              ".read": "SERVICE",
+              ".write": "SERVICE && SESSIONUID",
+              ".validate": "newData.hasChildren(['live', 'expires'])",
+              "live": { ".validate": "NODESTR" },
+              "prev": { ".validate": "NODESTR" },
+              "expires": { ".validate": "NODESTR" },
+              "spent": {
+                "$hash": { ".validate": "TIMESTAMP" }
+              },
+              "$other": { ".validate": false }
+            }
+          },
+          "restore_closed": {
+            "$address": {
+              ".read": "SERVICE",
+              ".write": "SERVICE && data.exists() && !newData.exists()"
+            }
+          }
+        },
+        "computers": {
+          "$uid": {
+            ".read": "SERVICE",
+            ".write": "SERVICE && SESSIONUID",
+            ".validate": "newData.hasChildren(['email', 'sub', 'role', 'public_key', 'at'])",
+            "email": { ".validate": "NODESTR" },
+            "sub": { ".validate": "GOOGLEID" },
+            "role": { ".validate": "ROLEOK" },
+            "public_key": { ".validate": "NODESTR" },
+            "label": { ".validate": "NODESTR" },
+            "at": { ".validate": "NODESTR" },
+            "$other": { ".validate": "newData.val() == data.val()" }
+          }
+        },
+        "computer_members": {
+          "$address": {
+            ".read": "SERVICE",
+            ".write": "SERVICE",
+            ".validate": "newData.hasChildren(['v', 'email', 'provider', 'sub', 'at']) && SAMEMEMBER",
+            "v": { ".validate": "newData.val() == 1" },
+            "email": { ".validate": "NODESTR" },
+            "provider": { ".validate": "newData.val() == 'google.com'" },
+            "sub": { ".validate": "GOOGLEID" },
+            "at": { ".validate": "NODESTR" },
+            "$other": { ".validate": false }
+          }
+        },
+        "computer_refresh": {
+          "$uid": {
+            ".read": "SERVICE",
+            ".write": "SERVICE && SESSIONUID",
+            ".validate": "newData.hasChildren(['live', 'expires'])",
+            "live": { ".validate": "NODESTR" },
+            "prev": { ".validate": "NODESTR" },
+            "expires": { ".validate": "NODESTR" },
+            "spent": {
+              "$hash": { ".validate": "TIMESTAMP" }
+            },
+            "$other": { ".validate": false }
+          }
+        },
+        "computer_closed": {
+          "$address": {
+            ".read": "SERVICE",
+            ".write": "SERVICE && data.exists() && !newData.exists()"
+          }
         }
       }
     },

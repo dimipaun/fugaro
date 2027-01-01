@@ -208,7 +208,7 @@ func userOffboard(cmd *cobra.Command, o cloudOptions, email string) error {
 	if err := checkDBProject(ctx, db, lc); err != nil {
 		return err
 	}
-	me, err := offboardCaller(ctx)
+	me, err := callerOf(ctx, lc, offboardCaller)
 	if err != nil {
 		return userErr("nothing was offboarded: offboarding is an admin's act and the roster records who the admins are, so the command has to know which member this invocation runs as, and it could not read the identity the Google credential belongs to: %v", err)
 	}

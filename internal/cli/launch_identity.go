@@ -71,6 +71,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -658,7 +659,7 @@ func (i *launchIssuer) askRetry(ctx context.Context, req identitywire.TicketRequ
 func (i *launchIssuer) ask(ctx context.Context, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
 	var out identitywire.TicketResponse
 	// Final, unlike a mint that failed: a retry cannot answer it.
-	if err := checkTokenProjects(); err != nil {
+	if err := checkTokenTrust(ctx, i.service); err != nil {
 		return out, err
 	}
 	actx, cancel := context.WithTimeout(ctx, slipGrantTimeout)
@@ -687,8 +688,9 @@ func (i *launchIssuer) ask(ctx context.Context, req identitywire.TicketRequest) 
 		}
 		hreq.Header.Set("Content-Type", "application/json")
 		hreq.Header.Set("Accept", "application/json")
-		hreq.Header.Set("Authorization", "Bearer "+token)
-		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
+		if err := googlecred.Authorize(hreq, token); err != nil {
+			return nil, err
+		}
 		return slipClient().Do(hreq)
 	})
 	if err != nil {

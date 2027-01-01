@@ -185,7 +185,7 @@ func TestPairSelfCodeRefusals(t *testing.T) {
 		"strict":           {refuse(403, `{"code":"strict_needs_admin"}`), nil, pairRefusedSelfStrict, ExitUserError, "ask your admin for a code"},
 		"mobile off":       {refuse(403, `{"code":"mobile_disabled"}`), nil, pairRefusedSelfOff, ExitUserError, "fugaro settings set mobile.enabled true"},
 		"sign-in refused":  {refuse(403, `{"error":"unverified_job_identity"}`), nil, pairRefusedSelfSignIn, ExitUserError, "gcloud auth application-default login"},
-		"an older service": {refuse(404, `{"error":"not_found"}`), nil, pairRefusedSelfService, ExitUserError, "mobile.enabled true`, then `fugaro update`"},
+		"an older service": {refuse(404, `{"error":"not_found"}`), nil, pairRefusedSelfService, ExitUserError, "ask an admin to run `fugaro update`"},
 		"a failure":        {refuse(503, `{"code":"not_a_member"}`), nil, pairRefusedUnreachable, ExitRemoteError, "try again"},
 		"another 403":      {refuse(403, `<html>`), nil, pairRefusedUnreachable, ExitRemoteError, "answered 403"},
 		"unreachable":      {noAnswer, nil, pairRefusedUnreachable, ExitRemoteError, "could not be reached"},

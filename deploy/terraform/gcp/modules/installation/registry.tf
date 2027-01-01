@@ -155,13 +155,15 @@ resource "google_artifact_registry_repository" "shared" {
 # A local run pulls the job's image to the launcher's machine
 # (docs/local-runs). Read only, and on this repository alone.
 resource "google_artifact_registry_repository_iam_member" "shared_launchers" {
-  for_each = toset(var.launchers)
+  for_each = local.launcher_grantees
 
   project    = var.project
   location   = var.region
   repository = google_artifact_registry_repository.shared.repository_id
   role       = "roles/artifactregistry.reader"
   member     = each.value
+
+  depends_on = [google_service_account.person_operator]
 }
 
 # The public Fugaro images from ghcr.io, cached for this installation's

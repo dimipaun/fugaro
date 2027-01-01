@@ -634,6 +634,12 @@ type AuthConfig struct {
 	// the identity that may knock and the identity that is served are one value
 	// read twice rather than two derivations that agree by luck.
 	BuildAccounts []string
+	// Computers is what the launcher class reads of the signed-in computers and
+	// the live roster.
+	Computers ComputerCallers
+	// IntakeAccount is the secrets intake's own service account, the one caller
+	// of PersonVerifyPath. Empty admits nobody there.
+	IntakeAccount string
 	// Now is the clock, for tests; nil means time.Now.
 	Now func() time.Time
 }
@@ -1576,6 +1582,9 @@ type LauncherCaller struct {
 	// email, so a configured id would be a second spelling of who the caller
 	// is, and the one Google signed is the only one a caller cannot write.
 	Sub string
+	// Computer is set for a person on a signed-in computer. An admin's act
+	// refuses one: it takes the admin's own Google login.
+	Computer bool
 }
 
 // maxLauncherSubDigits is gateway.MaxCredentialOwnerDigits: the width of a Google account id, which
@@ -1637,7 +1646,10 @@ func (a *Authenticator) VerifyLauncher(ctx context.Context, tok string) (Launche
 	// The body is verifyLauncherCaller's, because the intake verifies this
 	// class too and over a construction that holds only what the class reads
 	// (launchers.go): one body, so a rule added to it reaches both.
-	return verifyLauncherCaller(ctx, a.cfg.JobKeys, a.launcherAccounts, a.cfg.Audience, a.now(), tok)
+	if issuedByFirebase(tok) {
+		return a.VerifyComputer(ctx, tok)
+	}
+	return verifyLauncherCaller(ctx, a.cfg.JobKeys, a.launcherAccount, a.cfg.Audience, a.now(), tok)
 }
 
 // VerifyServiceAccountLauncher admits a caller of the roster's service-account

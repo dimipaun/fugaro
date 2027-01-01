@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/computersession"
 	"github.com/dimipaun/fugaro/internal/mobilesession"
 )
 
@@ -44,6 +45,8 @@ type MobileConfig struct {
 	Session *MobileSession
 	// Restore serves the restore challenge and restore routes (mobile_restore.go).
 	Restore *MobileRestore
+	// Computers serves `fugaro login`'s routes (computer_login.go).
+	Computers *Computers
 	// Audit is the service's auditor, the same writer the rest of the service
 	// uses (C1.13): the mobile purposes are its own (P0). The mobile service
 	// builds it over a no-op scrub — its container holds no credential value the
@@ -63,6 +66,8 @@ func (m MobileConfig) validate() error {
 		return errors.New("credsvc: the mobile service has no session routes, so it would answer no refresh and no revoke-self")
 	case m.Restore == nil:
 		return errors.New("credsvc: the mobile service has no restore routes, so it would answer no challenge and no restore")
+	case m.Computers == nil:
+		return errors.New("credsvc: the mobile service has no computer routes, so nobody could sign in on a computer")
 	case m.Audit == nil:
 		return errors.New("credsvc: the mobile service has no auditor, and an act it could not record is not made")
 	case m.Pair.Verifier == nil:
@@ -117,9 +122,10 @@ func newMobileServer(cfg Config) (*Server, error) {
 		now:   cfg.Now,
 		audit: cfg.Mobile.Audit,
 		mobile: &mobileMount{
-			pair:    cfg.Mobile.Pair,
-			session: cfg.Mobile.Session,
-			restore: cfg.Mobile.Restore,
+			pair:      cfg.Mobile.Pair,
+			session:   cfg.Mobile.Session,
+			restore:   cfg.Mobile.Restore,
+			computers: cfg.Mobile.Computers,
 		},
 	}
 	return s, nil
@@ -128,9 +134,10 @@ func newMobileServer(cfg Config) (*Server, error) {
 // mobileMount is the three handlers a mobile-mode Server dispatches to. It is
 // built once, at NewServer, and read per call.
 type mobileMount struct {
-	pair    MobilePairDeps
-	session *MobileSession
-	restore *MobileRestore
+	pair      MobilePairDeps
+	session   *MobileSession
+	restore   *MobileRestore
+	computers *Computers
 }
 
 // mobileNotFound is the one answer a mobile-mode service gives a path it does
@@ -140,7 +147,7 @@ type mobileMount struct {
 // is a map of a service it cannot reach (D143's "no admin surface", read the
 // other way round).
 func mobileNotFound() string {
-	routes := mobilesession.Routes()
+	routes := append(mobilesession.Routes(), computersession.Routes()...)
 	slices.Sort(routes)
 	return "this service serves the mobile routes " + strings.Join(routes, ", ") + " and nothing else: the credentials routes are served by the installation's private service, whose URL is not this one"
 }
@@ -148,7 +155,7 @@ func mobileNotFound() string {
 // serveMobile answers one call to a mobile-mode service.
 //
 // The route is decided first and the whole set is closed: a path outside
-// mobilesession.Routes() is a 404 and reaches no handler. Every route of the set
+// mobilesession.Routes() and computersession.Routes() is a 404 and reaches no handler. Every route of the set
 // then takes the same caller shape (mobileCallShape): no bearer (but on the
 // self-code route), no run identity and no job header — the three ways an existing caller class presents itself —
 // and a POST. That shape check is asked here, once for the set, so that a route
@@ -158,7 +165,8 @@ func (s *Server) serveMobile(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case mobilesession.RoutePair, mobilesession.RouteRefresh, mobilesession.RouteRestoreChallenge,
 		mobilesession.RouteRestore, mobilesession.RouteRevokeSelf, mobilesession.RouteInvite,
-		mobilesession.RouteSelfCode:
+		mobilesession.RouteSelfCode,
+		computersession.RouteChallenge, computersession.RouteLogin, computersession.RouteRefresh, computersession.RouteLogout:
 	default:
 		s.refuse(w, http.StatusNotFound, "not_found", mobileNotFound())
 		return
@@ -181,5 +189,7 @@ func (s *Server) serveMobile(w http.ResponseWriter, r *http.Request) {
 		s.mobile.restore.ServeChallenge(w, r)
 	case mobilesession.RouteRestore:
 		s.mobile.restore.ServeRestore(w, r)
+	default:
+		s.mobile.computers.ServeHTTP(w, r)
 	}
 }

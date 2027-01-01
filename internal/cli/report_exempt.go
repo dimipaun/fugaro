@@ -318,6 +318,8 @@ var exemptAnswers = map[string]string{
 	"orchestrator uninstall":     "removes the login unit that runs the daemon, and prints what it dropped",
 	"invite":                     "invites one person, and prints the link to send them",
 	"invite cancel":              "voids one invitation, and prints what it removed",
+	"login":                      "signs this computer in through the browser, and prints who signed in",
+	"logout":                     "ends this computer's sign-in, and prints that it did",
 	"pair":                       "prints the code a phone types to pair, which is one answer rather than a run's account",
 	"pair revoke":                "revokes one paired device, and prints the device it dropped",
 	"pause":                      "asks a running run to suspend itself and prints the instant it is resumed at, which is the whole answer: what became of the ask is the run's own record",
@@ -409,7 +411,7 @@ var exemptAnswers = map[string]string{
 	"routing set":                "writes one entry of this machine's project config's routing table, and prints the entry it wrote",
 	"routing rm":                 "removes one entry from this machine's project config's routing table, and prints what it dropped",
 
-	"user onboarding-instructions": "prints the setup steps to paste to a new operator, which is the whole answer",
+	"user onboarding-instructions": "prints the setup steps to paste to a new person, which is the whole answer",
 }
 
 // noLogCommands never open an invocation log: each prints a secret, runs in a
@@ -429,6 +431,7 @@ var noLogCommands = map[string]string{
 	"invite":               "prints an invitation link, which nothing may keep",
 	"local":                "hidden; a bare call prints help, and its relay child handles tokens",
 	"local relay":          "hidden; the relay runs while local runs do and handles tokens",
+	"login":                "its argument may be an invitation link, which nothing may keep",
 	"mailbox":              "runs the mailbox consumer loop, which streams forever",
 	"mailbox sweep":        "hidden; the mailbox sweep, in a cloud job",
 	"orchestrator run":     "runs the daemon in the foreground and streams its own log",
@@ -439,6 +442,8 @@ var noLogCommands = map[string]string{
 	"voice":                "hidden; a bare call prints help, and its serve child runs forever",
 	"voice serve":          "hidden; the voice service runs forever",
 	"watch":                "draws a live screen of spend and running agents",
+
+	"user onboarding-instructions": "may print an invitation link, which nothing may keep",
 }
 
 // noLogFlags are commands that log, except when one of these flags streams

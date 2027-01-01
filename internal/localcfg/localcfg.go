@@ -29,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/mailbox/keychain"
 	"github.com/dimipaun/fugaro/internal/mirror"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
@@ -4764,8 +4765,13 @@ func (c *Config) Backend() string {
 	return c.BackendName
 }
 
-// Me is who runs are requested by: user, else git config user.email.
+// Me is who runs are requested by: the person signed in to the project, else
+// user, else git config user.email.
 func (c *Config) Me(ctx context.Context) (string, error) {
+	if s := googlecred.For(c.GCPProject); s != nil {
+		email, _ := s.Person()
+		return email, nil
+	}
 	if c.User != "" {
 		return c.User, nil
 	}

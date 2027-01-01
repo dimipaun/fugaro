@@ -620,8 +620,11 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 // phrase is this role with its article, because the sentences this command
 // prints name it: "a operator" is not one of them.
 func (r userRole) phrase() string {
-	if r == userAdminRole {
+	switch r {
+	case userAdminRole:
 		return "an admin"
+	case userRole(accesslib.RoleViewer):
+		return "a viewer"
 	}
 	return "an operator"
 }

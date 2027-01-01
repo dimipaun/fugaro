@@ -40,7 +40,7 @@ func newLeaseRig(t *testing.T) *leaseRig {
 	r := &leaseRig{h: h}
 	r.iam = gcpfake.NewIAMCredentials(t)
 	r.iam.AddSigner(leaseSigner)
-	r.itk = gcpfake.NewIdentityToolkit(t, r.iam, "AIzaSyFakeWebApiKeyForTests000000000", projectID)
+	r.itk = gcpfake.NewIdentityToolkit(t, r.iam, "AIzaSyFakeWebApiKeyForTests000000000", "aurora-fp")
 	h.set("config/mode", "enforce")
 	h.set("config/limits", map[string]any{"maxReserveMicros": 5_000_000})
 	h.set("config/caps/global", map[string]any{"dailyMicros": 150_000_000, "perRunMicros": 20_000_000})

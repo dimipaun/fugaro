@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -60,8 +61,9 @@ func postLaunchRoute(ctx context.Context, i *launchIssuer, req identitywire.Laun
 		}
 		hreq.Header.Set("Content-Type", "application/json")
 		hreq.Header.Set("Accept", "application/json")
-		hreq.Header.Set("Authorization", "Bearer "+token)
-		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
+		if err := googlecred.Authorize(hreq, token); err != nil {
+			return nil, err
+		}
 		return client.Do(hreq)
 	})
 	if err != nil {

@@ -139,6 +139,11 @@ func runIssueMine(cmd *cobra.Command, asJSON, all bool) error {
 		Getenv: os.Getenv,
 		GOOS:   runtime.GOOS,
 	}
+	// The project is resolved first: its session names the person.
+	lc, projectErr := mineProject(ctx)
+	if projectErr == nil {
+		deps.Lookup = func(ctx context.Context) (string, error) { return callerOf(ctx, lc, mineCaller) }
+	}
 	id, err := issues.ResolveIdentity(ctx, deps)
 	if err != nil {
 		notes = append(notes, "note: who \"me\" is could not be resolved ("+oneLine(err.Error())+"), so the project's store cannot be read; the rows are this machine's own")
@@ -149,7 +154,6 @@ func runIssueMine(cmd *cobra.Command, asJSON, all bool) error {
 	// The project is resolved whether or not the store is read: the name it
 	// gives is what this machine's own records and snapshots are filed under
 	// (F8b), and an offline run needs it to find the last read it cached (F9).
-	lc, projectErr := mineProject(ctx)
 	if projectErr != nil {
 		notes = append(notes, "note: the project's runs bucket could not be found ("+oneLine(projectErr.Error())+"), so the project's issues cannot be read; the rows are this machine's own")
 	} else {

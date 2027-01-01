@@ -23,10 +23,11 @@
 // neither the installation's job accounts nor its Firebase key set nor any
 // database role (D1940). Everything it can do is in internal/intake.
 //
-// The environment is five names, and intakeServiceConfig below is the one
+// The environment is six names, and intakeServiceConfig below is the one
 // place they are read: FUGARO_GCP_PROJECT, FUGARO_REGION, FUGARO_INTAKE_URL,
-// FUGARO_LAUNCHER_ACCOUNTS and FUGARO_RUNS_BUCKET. An installation whose
-// deployment names one of them twice, or names a sixth, is DS2.2's business
+// FUGARO_LAUNCHER_ACCOUNTS, FUGARO_RUNS_BUCKET and
+// FUGARO_CREDENTIALS_SERVICE_URL. An installation whose
+// deployment names one of them twice, or names a seventh, is DS2.2's business
 // (the Terraform half of this feature): nothing here reads a variable it does
 // not need, and nothing here prints one.
 
@@ -139,7 +140,7 @@ var intakeTest *intakeWiring
 //
 // WHAT IT READS, AND WHY EACH NAME IS THERE.
 //
-// The set is five, and every one of them is a fact of the installation that
+// The set is six, and every one of them is a fact of the installation that
 // cannot be derived from the others, and none of them is a credential:
 //
 //   - FUGARO_GCP_PROJECT is the GCP project the containers live in: the Secret
@@ -178,6 +179,9 @@ var intakeTest *intakeWiring
 //     Secret Manager and it is an object read: the intake holds no database
 //     role (D1940), so the roster reaches it as the document `fugaro update`
 //     publishes rather than over the database.
+//   - FUGARO_CREDENTIALS_SERVICE_URL is the service that says who the person
+//     behind a signed-in computer is, since that is a database read. It is READ
+//     AS OPTIONAL: without it a computer is refused and everyone else is served.
 //
 // WHAT IT DOES NOT READ is as much of the design as what it does. The job
 // accounts, the Firebase project and key set, the database URL and the policy
@@ -224,6 +228,13 @@ func intakeServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	// than resolved into a URL.
 	if !gcp.ValidBucketName(bucketName) {
 		return intake.Config{}, userErr("%s is not the runs bucket's name: the installation module passes the bucket's own name (fugaro-runs-<gcp-project>), never a URL", envRunsBucket)
+	}
+
+	service := getenv(envCredentialsServiceURL)
+	if service != "" {
+		if service, err = checkBuildServiceURL(service); err != nil {
+			return intake.Config{}, userErr("%s: %v", envCredentialsServiceURL, err)
+		}
 	}
 
 	secrets := func(ctx context.Context, project, region string) (intake.SecretStore, error) {
@@ -282,7 +293,8 @@ func intakeServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	if err != nil {
 		return intake.Config{}, userErr("the secrets intake cannot audit its calls, so it will not start: %v", err)
 	}
-	return intake.Config{Callers: callers, Admins: list, Secrets: store, Audit: audit}, nil
+	people := credsvc.RemoteCallers{Local: callers, URL: service, Token: buildIdentityToken, Log: log}
+	return intake.Config{Callers: people, Admins: list, Secrets: store, Audit: audit}, nil
 }
 
 // intakeServiceAudience checks the service's own URL, which is the audience

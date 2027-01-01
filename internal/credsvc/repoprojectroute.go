@@ -29,10 +29,19 @@ type callerNamer interface {
 // refuseOutsider refuses a caller of another class, with one line where its
 // token proves who called.
 func (s *Server) refuseOutsider(ctx context.Context, w http.ResponseWriter, r *http.Request, purpose, typ, message string) {
-	refuse := func() { s.refuse(w, StatusUnverified, typ, message) }
 	tok, err := PersonBearerFromHTTP(r)
+	if err != nil {
+		s.refuse(w, StatusUnverified, typ, message)
+		return
+	}
+	s.refuseOutsiderToken(ctx, w, tok, purpose, typ, message)
+}
+
+// refuseOutsiderToken is refuseOutsider for a token the route has read.
+func (s *Server) refuseOutsiderToken(ctx context.Context, w http.ResponseWriter, tok, purpose, typ, message string) {
+	refuse := func() { s.refuse(w, StatusUnverified, typ, message) }
 	namer, ok := s.cfg.Auth.(callerNamer)
-	if err != nil || !ok {
+	if !ok {
 		refuse()
 		return
 	}

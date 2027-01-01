@@ -33,6 +33,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/googlecred"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -2534,7 +2535,7 @@ func warnImageDigestDrift(ctx context.Context, env *cloudEnv, slug string, spec 
 	if rec.ImageDigest == "" {
 		return
 	}
-	live, err := checkRegistry().AMD64Digest(ctx, image+":latest")
+	live, err := registryOf(env.lc).AMD64Digest(ctx, image+":latest")
 	switch {
 	// A launchers-only identity holds no artifactregistry read (the
 	// operator role has it): every launch would otherwise warn about a
@@ -6646,8 +6647,9 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 		}
 		hreq.Header.Set("Content-Type", "application/json")
 		hreq.Header.Set("Accept", "application/json")
-		hreq.Header.Set("Authorization", "Bearer "+token)
-		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
+		if err := googlecred.Authorize(hreq, token); err != nil {
+			return nil, err
+		}
 		return slipClient().Do(hreq)
 	})
 	if err != nil {

@@ -161,6 +161,10 @@
     "owner": [
       "internal/cli/owner*.go"
     ],
+    "login": [
+      "internal/cli/login*.go",
+      "internal/cli/signed_in*.go"
+    ],
     "pair": [
       "internal/cli/pair*.go"
     ],

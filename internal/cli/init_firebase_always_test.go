@@ -961,6 +961,91 @@ func TestAPlainUpdateGrantsANewOperatorTheFirebaseRoles(t *testing.T) {
 	}
 }
 
+// TestAnUpgradeGrantsTheSharedAccountsTheirFirebaseRolesOnce: the installation's
+// outputs name the accounts signed-in people act as and the Firebase root's
+// state has no row of theirs, so one update applies that root; the next one,
+// with the rows held, plans nothing there and calls neither account stale.
+func TestAnUpgradeGrantsTheSharedAccountsTheirFirebaseRolesOnce(t *testing.T) {
+	const owner = "user:owner@example.com"
+	accounts := []string{"fugaro-person-operator@proj-1234.iam.gserviceaccount.com", "fugaro-person-viewer@proj-1234.iam.gserviceaccount.com"}
+	r := alwaysRig(t)
+	convergedFirebase(t, r)
+	mayCreate(t, r)
+	r.db.Set(accesslib.PathNode, accessNodeDoc(accesslib.Grant{User: owner, Role: accesslib.RoleAdmin, Scope: accesslib.Scope{Kind: accesslib.ScopeProject}}))
+	base := r.crm.Policy(fpID)
+	hold := func(members ...string) {
+		policy := slices.Clone(base)
+		for _, role := range infra.FirebasePersonRoles {
+			policy = append(policy, gcpfake.Binding{Role: role, Members: members})
+		}
+		r.crm.SetPolicy(fpID, policy...)
+	}
+	hold(owner)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"history_service_account": historyAccount, "history_job": nil,
+		"person_operator_account": accounts[0], "person_viewer_account": accounts[1]})}
+	r.fbPlan(t, nil, nil, runIndexAddresses())
+	r.script["plan@firebase"] = map[string]any{"exit": 2, "stdout": planJSON(t, planChange{
+		"address": `module.firebase.google_project_iam_member.viewer["serviceAccount:` + accounts[0] + `"]`, "type": "google_project_iam_member",
+		"change": map[string]any{"actions": []string{"create"}, "before": nil, "after": map[string]any{}}})}
+	r.save(t)
+	fakeTerminal(t)
+
+	applied := func() (n int) {
+		for _, root := range r.applies(t) {
+			if root == "firebase" {
+				n++
+			}
+		}
+		return n
+	}
+	out, err := updateRun(t, r.initRig, "update")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if applied() != 1 {
+		t.Fatalf("the upgrade applied the Firebase root %d times, want once\n%s", applied(), out)
+	}
+	if got := r.fbVars(t)["person_operator_account"]; got != accounts[0] {
+		t.Errorf("the Firebase root's person_operator_account = %v, want %s", got, accounts[0])
+	}
+
+	managed, held := runIndexAddresses(), []string{owner}
+	for _, a := range accounts {
+		held = append(held, "serviceAccount:"+a)
+		for _, row := range []string{"viewer", "datastore_viewer", "usage_consumer"} {
+			managed = append(managed, `module.firebase.google_project_iam_member.`+row+`["serviceAccount:`+a+`"]`)
+		}
+	}
+	hold(held...)
+	r.fbPlan(t, nil, nil, managed)
+	r.save(t)
+	before := len(tfRan(t, r.initRig, "firebase", "plan"))
+	out, err = updateRun(t, r.initRig, "update")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := len(tfRan(t, r.initRig, "firebase", "plan")); got != before {
+		t.Errorf("a converged update planned the Firebase root again\n%s", out)
+	}
+	if strings.Contains(out, "the removal of the Firebase roles") {
+		t.Errorf("a converged update calls a shared account's roles stale:\n%s", out)
+	}
+
+	// One row short is owed, and unread outputs make neither account stale.
+	outs := &infra.InstallationOutputs{PersonOperatorAccount: accounts[0], PersonViewerAccount: accounts[1]}
+	state := map[string]bool{}
+	for _, m := range managed[:len(managed)-1] {
+		state[m] = true
+	}
+	if _, owed := sharedAccountRows(initProject, outs, state); !owed {
+		t.Error("a missing usage_consumer row is not owed")
+	}
+	if members, owed := sharedAccountRows(initProject, nil, state); owed || !slices.Equal(members, held[1:]) {
+		t.Errorf("unread outputs: members %v, owed %v", members, owed)
+	}
+}
+
 // TestADomainOperatorIsNotMissingFirebaseRoles: the Firebase root refuses a
 // domain, so one on the roster must not call for its apply on every update.
 func TestADomainOperatorIsNotMissingFirebaseRoles(t *testing.T) {
