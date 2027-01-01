@@ -52,8 +52,8 @@ const (
 	macSweepStep      = "Retiring unused phone keys"
 )
 
-// The Firebase root's two resources of this service, which are its own step's
-// to create.
+// The Firebase root's two resources an earlier release made for this service, which
+// its own step deletes.
 const (
 	mobileSignerAddress = "module.firebase.google_service_account.device_signer[0]"
 	mobileGrantAddress  = "module.firebase.google_service_account_iam_member.mobile_token_minter[0]"
@@ -68,9 +68,8 @@ func (e *initEngine) mobileWanted() bool {
 }
 
 // deployMobileService is the service's own step: the deployment node its
-// process starts from, its account and the grant on its signer, which it signs in
-// to the database with, then the switch and its apply, and last the database role
-// an earlier release gave the account.
+// process starts from, its account, then the switch and its apply, and last the
+// database role and the signing right an earlier release gave the account.
 func (e *initEngine) deployMobileService(ctx context.Context) {
 	r := e.r
 	// A fresh setup's own copy never saw the database block a later stage wrote.
@@ -152,13 +151,6 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 			return
 		}
 	}
-	if err := e.grantMobileSigner(ctx, outs); err != nil {
-		r.warn(oneLineCLI("the mobile service cannot sign anyone in yet: " + mobileCause(err)))
-		if err := setDeploymentMember(ctx, db, mobileSignerUnproven, true); err != nil {
-			r.warn(oneLineCLI("that was not recorded: " + err.Error()))
-		}
-		return
-	}
 	after, err := infra.SetMobileServiceOn(before, e.lc.Budget.FirebaseAPIKey)
 	if err != nil {
 		leftOff(err.Error())
@@ -191,7 +183,7 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		}
 	}
 	if !bytes.Equal(before, after) {
-		if outs, err = e.applyMobileService(ctx, before, after); err != nil {
+		if err = e.applyMobileService(ctx, before, after); err != nil {
 			var wrong *mailboxKeyWrong
 			if errors.As(err, &wrong) {
 				r.warn(oneLineCLI("mobile service not deployed: " + wrong.why))
@@ -201,6 +193,7 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 				_ = setMobileServing(ctx, db, false)
 			}
 			e.dropMobileDatabaseRole(ctx, db, after)
+			e.dropMobileSigner(ctx, db, after, outs)
 			if publicRefused(err) {
 				r.warn("your organisation's policy refuses the public sign-in service: people keep using gcloud, and no phone can join")
 				return
@@ -210,6 +203,7 @@ func (e *initEngine) deployMobileService(ctx context.Context) {
 		}
 	}
 	e.dropMobileDatabaseRole(ctx, db, after)
+	e.dropMobileSigner(ctx, db, after, outs)
 	if err := setMobileServing(ctx, db, true); err != nil {
 		r.warn(oneLineCLI("the mobile service runs, but that was not recorded: " + err.Error()))
 		return
@@ -277,6 +271,55 @@ func (e *initEngine) dropMobileDatabaseRole(ctx context.Context, db *rtdb.Client
 	fmt.Fprintln(r.w, "took the database role away from the mobile service")
 }
 
+// dropMobileSigner takes away the signing right an earlier release gave the public
+// service, with the account it signed as: whoever broke into the service could sign
+// as a run. A revision of this release starts only once the credentials service has
+// signed for it, so the proof is the database role's own.
+func (e *initEngine) dropMobileSigner(ctx context.Context, db *rtdb.Client, vars []byte, outs infra.InstallationOutputs) {
+	r := e.r
+	fp := cmp.Or(r.o.firebaseProject(), e.lc.Budget.FirebaseProject, e.lc.GCPProject)
+	held := func() (bool, error) {
+		managed, ok := r.firebaseIndexesInState(ctx, e.c, e.bin, e.spec.StateBucket, fp)
+		if !ok {
+			return false, errors.New("the Firebase root's state could not be read")
+		}
+		return managed[mobileGrantAddress] || managed[mobileSignerAddress], nil
+	}
+	still, err := held()
+	if err == nil && !still {
+		return
+	}
+	if err == nil {
+		_, err = e.mobileServes(ctx, vars)
+	}
+	if err == nil {
+		err = mobileReached(ctx, e.lc, db)
+	}
+	if err == nil {
+		var may bool
+		if may, err = infra.CanMakeIAMChanges(ctx, e.c, fp); err == nil && !may {
+			err = errors.New("removing it takes an account that may change the IAM of project " + fp)
+		}
+	}
+	if err == nil {
+		issuer := ""
+		if outs.CredentialsService != nil {
+			issuer = outs.CredentialsService.Account
+		}
+		err = e.applyFirebaseAgain(ctx, firebaseRootInputs{fp: fp, outs: outs, issuer: issuer, mobileProven: true})
+	}
+	if err == nil {
+		if still, err = held(); err == nil && still {
+			err = errors.New("the plan that takes it away was not applied")
+		}
+	}
+	if err != nil {
+		r.warn(oneLineCLI("the public service keeps its signing right: " + mobileCause(err)))
+		return
+	}
+	fmt.Fprintln(r.w, "took the signing right away from the mobile service")
+}
+
 // mobileStarted is mobileServes, and an error too where the newest revision never
 // started: one that changed only settings has the image that still serves.
 func (e *initEngine) mobileStarted(ctx context.Context, vars []byte) (earlier bool, err error) {
@@ -308,7 +351,7 @@ func mobileReached(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) er
 		if found, err := db.Get(ctx, credsvc.MobileReachPath(revisionShort(rev)), nil); err != nil {
 			return err
 		} else if !found {
-			return errors.New("revision " + safetext.Field(revisionShort(rev)) + " has not reached the database without it")
+			return errors.New("revision " + safetext.Field(revisionShort(rev)) + " has not reached the database with its own token")
 		}
 	}
 	return nil
@@ -328,24 +371,24 @@ func (e *initEngine) applyMobileAside(ctx context.Context, label string) (infra.
 
 // applyMobileService applies the installation root with after for its tfvars,
 // and puts before back when that apply did not finish.
-func (e *initEngine) applyMobileService(ctx context.Context, before, after []byte) (infra.InstallationOutputs, error) {
+func (e *initEngine) applyMobileService(ctx context.Context, before, after []byte) error {
 	r := e.r
 	if err := e.wd.WriteVars(after); err != nil {
-		return infra.InstallationOutputs{}, err
+		return err
 	}
 	r.mobileStep, r.installLabel = true, " (the mobile service)"
-	outs, stop, err := r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
+	_, stop, err := r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
 	r.mobileStep = false
 	if err == nil && (stop || !r.rootApplied && !r.rootPlanEmpty) {
 		err = errors.New("its plan was not applied")
 	}
 	if err != nil {
-		return outs, errors.Join(err, e.wd.WriteVars(before))
+		return errors.Join(err, e.wd.WriteVars(before))
 	}
 	if r.rootApplied {
 		fmt.Fprintf(r.w, "deployed the mobile service %s, a public address people sign in to\n", tf.MobileServiceName)
 	}
-	return outs, nil
+	return nil
 }
 
 // mobileCause is the line of an apply's failure that says what went wrong:
@@ -357,36 +400,6 @@ func mobileCause(err error) string {
 		}
 	}
 	return err.Error()
-}
-
-// grantMobileSigner applies the Firebase root where its state leaves out the
-// service's signer or the one grant on it.
-func (e *initEngine) grantMobileSigner(ctx context.Context, outs infra.InstallationOutputs) error {
-	if outs.MobileServiceAccount == "" {
-		return errors.New("the installation's outputs do not name its account")
-	}
-	fp := cmp.Or(e.r.o.firebaseProject(), e.lc.Budget.FirebaseProject, e.lc.GCPProject)
-	managed, ok := e.r.firebaseIndexesInState(ctx, e.c, e.bin, e.spec.StateBucket, fp)
-	if !ok {
-		return errors.New("the Firebase root's state could not be read")
-	}
-	if managed[mobileGrantAddress] {
-		return nil
-	}
-	if may, err := infra.CanMakeIAMChanges(ctx, e.c, fp); err != nil {
-		return err
-	} else if !may {
-		return errors.New("its grant takes an account that may change the IAM of project " + fp)
-	}
-	issuer := ""
-	if outs.CredentialsService != nil {
-		issuer = outs.CredentialsService.Account
-	}
-	if err := e.applyFirebaseAgain(ctx, firebaseRootInputs{fp: fp, outs: outs, issuer: issuer, mobile: true}); err != nil {
-		return err
-	}
-	fmt.Fprintln(e.r.w, "granted the mobile service its signer")
-	return nil
 }
 
 // publicRefused reports Google's refusal of an allUsers binding by a policy of the

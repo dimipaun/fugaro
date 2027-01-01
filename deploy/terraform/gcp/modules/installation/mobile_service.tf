@@ -60,25 +60,16 @@
 # ITS GRANTS, and the whole of them. The runtime account (below) holds
 # roles/iam.serviceAccountTokenCreator on the two shared accounts signed-in
 # people act as, on those accounts and never on the project (person_accounts.tf),
-# and iam.serviceAccounts.signJwt on
-# the DEVICE-ONLY signer account of the Firebase project — a second signer
-# created beside the runs' own (modules/firebase/iam.tf), because Firebase
-# accepts a custom token only from an account of the Firebase project and an
-# installation can span two. That signJwt is NOT written here: it is written in
-# the file that creates the signer and the account it signs as, handed over as
-# var.mobile_account, because `fugaro update` applies this root BEFORE the
-# Firebase stage (internal/cli/init_stages.go) and a plan that bound a role on
-# an account of another root would fail the update that first carried it
-# (mobile_token_minter's comment in iam.tf states the ordering and what closing
-# it cost). O8's correction is what a reader of this file has to take away:
-# signJwt is the widest grant in this tree, it signs ANY claim set for ANY uid,
-# and IAM cannot limit which claims a signer signs. What makes this account's
-# reach the devices' is the process's route allowlist (no route takes a
-# caller-chosen uid or claim) and the tests over it; the account's own
-# separation buys a key that can be disabled alone and an audit trail of its
-# own, and nothing more. SECURITY.md states the residual risk (D1).
+# and roles/run.invoker on the credentials service (iam.tf), which signs the
+# tokens this one hands out.
 #
-# NO DATABASE ROLE. It reaches the database with a Firebase token it signs for its
+# NO SIGNING RIGHT. signJwt signs ANY claim set for ANY uid, so an account that
+# held it here could forge a run's token. The credentials service signs a phone's
+# or a computer's session for this account and nothing else (credsvc's session
+# route). An earlier release's grant stays until the revision that needs none
+# serves (modules/firebase/iam.tf).
+#
+# NO DATABASE ROLE. It reaches the database with a Firebase token signed for its
 # own identity, and the database's rules give that identity its session nodes alone
 # (internal/budget/rules, PublicServiceUID). An IAM role there bypasses the rules,
 # so a break-in would write the roster. credentials.tf keeps an earlier release's
@@ -115,7 +106,7 @@ locals {
 # its grants are the ones listed above, and that is the whole of its reach. Nobody
 # is granted actAs on it
 # (history.tf's rule, and credentials.tf's for the same reason): whoever could
-# deploy a revision as this account could mint a device token for any uid.
+# deploy a revision as this account could have any device's session signed.
 resource "google_service_account" "mobile" {
   count = local.mobile_on["account"] ? 1 : 0
 
@@ -137,8 +128,8 @@ resource "google_service_account" "mobile" {
 # the ONE public service of this installation.
 #
 # The name and the account are literals of this file rather than members of
-# var.credentials_service. The account is the one that may mint a device token
-# for any uid, and a name an operator's hand-edited tfvars could move is a name
+# var.credentials_service. The account is the one that may ask for a device token
+# of any uid, and a name an operator's hand-edited tfvars could move is a name
 # a review screen cannot read; the service follows the same rule so that a
 # reader of a plan knows which public endpoint they are looking at.
 resource "google_cloud_run_v2_service" "mobile" {
@@ -326,18 +317,3 @@ resource "google_cloud_run_v2_service_iam_member" "mobile_public" {
   role     = "roles/run.invoker"
   member   = "allUsers"
 }
-
-# WHERE THE RUNTIME ACCOUNT'S OWN signJwt IS. Not here. The role and the
-# account it is bound on both belong to the FIREBASE root, and this root is
-# applied BEFORE that one on every `fugaro update` (internal/cli/init_stages.go:
-# preflight, installation, Firebase, images, ...), so a plan written here would
-# name an account the Firebase root had not created yet on the first update that
-# carried it, and the IAM call would 404 and fail the apply. The row therefore
-# lives in modules/firebase/iam.tf, beside the device-only signer it is on and
-# the account of the installation it admits — handed over as var.mobile_account,
-# which that root's tfvars carry exactly when this switch is on. What the
-# account may do with that grant, and the sentence the task's acceptance
-# requires, is stated there (mobile_token_minter in iam.tf); nothing in this
-# file reaches the Firebase project's signer, and that is the property
-# internal/infra's TestCredentialsMobileIsOneServiceAcrossTwoRoots reads off
-# both plans.

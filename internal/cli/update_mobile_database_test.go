@@ -3,6 +3,8 @@ package cli
 //fugaro:labels update
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -75,6 +77,114 @@ func roleDropped(t *testing.T, r *imagesRig) bool {
 // reached is the mark the revision the fake serves leaves once it signed in.
 func reached(r *imagesRig) {
 	r.db.Set(credsvc.MobileReachPath("rev-0"), map[string]any{"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+}
+
+// holdSigner is a Firebase root whose state has the device signer and its grant, as the
+// previous release left them, and whose plan deletes both where its document keeps
+// neither. It logs that plan's apply, after which the state holds neither.
+func holdSigner(t *testing.T, r *imagesRig) {
+	t.Helper()
+	mayCreate(t, r.fbRig)
+	r.firebaseState(t)
+	r.fbPlan(t, nil, nil, runIndexAddresses())
+	path := filepath.Join(r.dir, "bin", "terraform")
+	old, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var resources []map[string]any
+	for _, a := range append(runIndexAddresses(), mobileSignerAddress, mobileGrantAddress) {
+		resources = append(resources, map[string]any{"address": a})
+	}
+	state, err := json.Marshal(map[string]any{"format_version": "1.2", "values": map[string]any{"root_module": map[string]any{
+		"child_modules": []any{map[string]any{"address": "module.firebase", "resources": resources}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer := "fugaro-device-signer@" + fpID + ".iam.gserviceaccount.com"
+	plan := planJSON(t,
+		planChange{"address": mobileGrantAddress, "type": "google_service_account_iam_member", "mode": "managed",
+			"change": map[string]any{"actions": []string{"delete"}, "after": nil, "before": map[string]any{"service_account_id": "projects/" + fpID + "/serviceAccounts/" + signer,
+				"role": "projects/" + fpID + "/roles/fugaroTokenMinter", "member": "serviceAccount:" + mobileTestAccount}}},
+		planChange{"address": mobileSignerAddress, "type": "google_service_account", "mode": "managed",
+			"change": map[string]any{"actions": []string{"delete"}, "after": nil, "before": map[string]any{"project": fpID, "account_id": "fugaro-device-signer", "email": signer}}})
+	stateFile, planFile := filepath.Join(r.dir, "signer-state.json"), filepath.Join(r.dir, "signer-plan.json")
+	if err := errors.Join(os.WriteFile(stateFile, state, 0o600), os.WriteFile(planFile, []byte(plan), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.SplitN(string(old), "\n", 2)
+	wrap := `if [ "$(basename "$(pwd)")" = firebase ] && [ ! -f '` + r.dir + `/signer-dropped' ]; then
+for last; do :; done
+if [ "$1" = show ] && { [ "${last#-}" != "$last" ] || [ "$last" = show ]; }; then cat '` + stateFile + `'; exit 0; fi
+if [ -f ` + infra.VarsFile + ` ] && ! grep -q '"mobile_account"' ` + infra.VarsFile + ` && ! grep -q mobile_signer_held ` + infra.VarsFile + `; then
+if [ "$1" = show ]; then cat '` + planFile + `'; exit 0; fi
+if [ "$1" = plan ]; then for a; do case "$a" in -out=*) echo fake > "${a#-out=}";; esac; done; exit 2; fi
+if [ "$1" = apply ]; then touch '` + r.dir + `/signer-dropped'; fi
+fi
+fi
+`
+	if err := os.WriteFile(path, []byte(lines[0]+"\n"+wrap+lines[1]), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// signerDropped reports whether an apply took the signer away since holdSigner.
+func signerDropped(r *imagesRig) bool {
+	_, err := os.Stat(filepath.Join(r.dir, "signer-dropped"))
+	return err == nil
+}
+
+// One plain update from the previous release takes the signing right, once its new
+// revision is proven, and says so once; the next changes nothing.
+func TestUpdateTakesTheSigningRightFromThePublicService(t *testing.T) {
+	r := mobileConvergeRig(t)
+	mobileOnThePreviousRelease(t, r.imagesRig, oldCredentialsRef(convergePrev))
+	holdSigner(t, r.imagesRig)
+	r.run.SetServiceImages(tf.MobileServiceName, r.credentialsRef())
+	reached(r.imagesRig)
+	run := startRunInFlight(t, r)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	if !signerDropped(r.imagesRig) || !strings.Contains(out, "took the signing right away from the mobile service") {
+		t.Fatalf("the public service still signs:\n%s", out)
+	}
+	if node := deploymentNode(r.imagesRig); node["signer_account"] == nil {
+		t.Errorf("an earlier revision cannot start from %v", node)
+	}
+	run.laterWrites(t, r)
+}
+
+// The signing right stays, with its cause, until the revision that serves is this
+// release's and reached the database with a token the credentials service signed.
+func TestUpdateKeepsTheSigningRightUntilTheNewRevisionIsProven(t *testing.T) {
+	r := mobileRig(t)
+	recordMobileService(t, r, true)
+	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
+	servePublicly(r)
+	holdSigner(t, r)
+	r.save(t)
+	keeps := func(why string) {
+		t.Helper()
+		out := mobileUpdate(t)
+		if signerDropped(r) || !strings.Contains(out, "the public service keeps its signing right: "+why) {
+			t.Fatalf("want the right kept for %q:\n%s", why, out)
+		}
+	}
+	r.run.SetServiceImages(tf.MobileServiceName, oldCredentialsRef(convergePrev))
+	keeps("the public service still runs its earlier image")
+	r.run.SetServiceImages(tf.MobileServiceName, r.credentialsRef())
+	r.db.Set(credsvc.MobileReachPath("rev-0"), nil)
+	keeps("revision rev-0 has not reached the database")
+	reached(r)
+	r.crm.SetHeldPermissions(fpID)
+	keeps("removing it takes an account that may change the IAM of project " + fpID)
+	mayCreate(t, r.fbRig)
+	if out := mobileUpdate(t); !signerDropped(r) {
+		t.Fatalf("the proven revision kept the right:\n%s", out)
+	}
+	if out := mobileUpdate(t); strings.Contains(out, "signing right") {
+		t.Errorf("the next update speaks of it again:\n%s", out)
+	}
 }
 
 // One plain update from the previous release: the rules that know the public service

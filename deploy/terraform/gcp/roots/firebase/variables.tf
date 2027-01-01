@@ -92,11 +92,8 @@ variable "issuer_account" {
   default = ""
 }
 
-# The public mobile service's runtime account (mobile plan task P5; D2782 as
-# amended by F31, O1, O8): the account the installation root creates, handed
-# over here because the signer it signs AS is created here. `fugaro update`
-# passes the installation root's own output; empty, while that service is off,
-# creates neither the device-only signer nor a grant naming anyone.
+# The public mobile service's runtime account, set only to keep the signing right an
+# earlier release gave it. Empty creates neither the device signer nor the grant.
 variable "mobile_account" {
   type    = string
   default = ""

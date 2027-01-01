@@ -339,9 +339,8 @@ func TestCredentialsMobileSignerIsInTheFirebaseProject(t *testing.T) {
 }
 
 // The runtime account holds no role on any project: what the installation plan
-// grants it is the token creator on the two accounts signed-in people act as. The
-// signJwt on the device-only signer is the Firebase root's
-// (TestCredentialsMobileSignerIsInTheFirebaseProject).
+// grants it is the token creator on the two accounts signed-in people act as and the
+// call to the credentials service, which signs for it.
 func TestCredentialsMobileAccountHoldsNoProjectRole(t *testing.T) {
 	p := credentialsMobilePlanOf(t)
 	var grants []string
@@ -352,6 +351,7 @@ func TestCredentialsMobileAccountHoldsNoProjectRole(t *testing.T) {
 	}
 	slices.Sort(grants)
 	want := []string{
+		"module.installation.google_cloud_run_v2_service_iam_member.credentials_invoker_mobile[0]",
 		"module.installation.google_service_account_iam_member.person_operator_token_creator[0]",
 		"module.installation.google_service_account_iam_member.person_viewer_token_creator[0]"}
 	if !slices.Equal(grants, want) {

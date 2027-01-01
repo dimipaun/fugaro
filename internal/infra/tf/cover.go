@@ -198,10 +198,10 @@ const (
 	// amended by F31, O8), appended rather than inserted for the reports job's
 	// reason. MobileAccountID says why it is a kind of its own.
 	//
-	// It carries exactly two rows, and both are on an account and never on a
-	// project (mobileProjectGrant): the token creator on the two shared person
-	// accounts, and iam.serviceAccounts.signJwt on the device-only signer of the
-	// Firebase project, which mobileMinterGrant holds to this run's own. The
+	// It carries three rows, none on a project (mobileProjectGrant): the invoker of
+	// the credentials service, which signs for it (namedInvokerGrant), the token
+	// creator on the two shared person accounts, and the signJwt an earlier release
+	// gave it on the device signer, kept until `fugaro update` takes it. The
 	// account's remaining reach is its PUBLIC invoker binding, whose member is
 	// allUsers: that is deliberately not a kind here, for the hop's own reason
 	// (toVoice) — a plan that grants to everybody is a plan with a principal
@@ -664,7 +664,7 @@ var grantRules = map[string]map[string]who{
 		// the account a run claims its identity with (RS1). It is the whole of
 		// that account's reach, and its own kind rather than toAccounts, so a
 		// plan that gave it a second role is refused.
-		"roles/run.invoker": toAccounts | toPeople | toCoordinator | toVerifier | toBuildIdentity | toOrchestrator | toProfileJob | toIntake | toPersonOperator,
+		"roles/run.invoker": toAccounts | toPeople | toCoordinator | toVerifier | toBuildIdentity | toOrchestrator | toProfileJob | toIntake | toPersonOperator | toMobile,
 	},
 	"google_logging_log_view_iam_member": {
 		"roles/logging.viewAccessor": toPeople | toPersonOperator | toPersonViewer,
@@ -1188,10 +1188,8 @@ const VoiceAccountID = "fugaro-voice"
 // reason and the same one twice over: as one of them every toAccounts row would
 // have accepted it, and this account runs the tree's other service anyone on
 // the internet may call — holding, unlike the hop, iam.serviceAccounts.signJwt
-// on a signer account, which mints an identity for any uid. It is a kind of its
-// own (toMobile), and it holds no role on any project (mobileProjectGrant): the
-// signJwt mobileMinterGrant narrows to the Firebase project's device-only signer,
-// and the token creator on the two person accounts.
+// on a signer account where an earlier release's grant is still there. It is a kind
+// of its own (toMobile), and it holds no role on any project (mobileProjectGrant).
 //
 // The ID is a LITERAL in the module (mobile_service.tf's account_id) — the
 // service's name and the account's are the same word there, so that a reader of
@@ -1206,21 +1204,10 @@ const (
 	PersonViewerAccountID   = computersession.ViewerAccountID
 )
 
-// DeviceSignerAccountID is the devices' own signer in the FIREBASE project
-// (mobile plan task P5; O1, O8), the second google_service_account
-// modules/firebase/iam.tf creates beside the runs' own signer (FugaroAccounts'
-// "fugaro-token-signer"). There are two because Firebase accepts a custom token
-// only from an account OF the Firebase project and an installation can span
-// two, and this one is the account the public mobile service holds signJwt on —
-// iam.serviceAccounts.signJwt and not roles/iam.serviceAccountTokenCreator,
-// whose holder could also mint access tokens as it (the role is the Firebase
-// root's fugaroTokenMinter, the same role the runs' signer is minted through).
-//
-// What the second account buys is a key that can be disabled alone and an audit
-// trail of its own, and NO narrowing of what may be signed: signJwt signs any
-// claim set for any uid, IAM cannot express "device claims only", and what
-// holds the service to device tokens is the route allowlist its mobile mode
-// mounts and the tests over it. SECURITY.md states the residual risk.
+// DeviceSignerAccountID is the signer an earlier release let the public mobile
+// service sign as, in the Firebase project. No installation gets it any more, and
+// `fugaro update` deletes it. The deployment node still names it for a revision of
+// that release.
 //
 // The literal is the module's own (firebase/iam.tf's account_id), pinned to
 // this constant by deploy/terraform's TestDeviceSignerIsOneSpelling, which also
@@ -3515,14 +3502,12 @@ func (c Cover) checkGrant(typ string, ch Change, hasSA, createsRole, createsDepl
 			kind = toVoice
 		case c.isMobileMember(m):
 			// ... and the public mobile service's own account (mobile plan
-			// task P5): its own kind, whose grants are the signJwt on the
-			// Firebase project's device-only signer, which mobileMinterGrant
-			// narrows to that account, and the token creator on the two person
-			// accounts. Every other grant it is given is refused and the update
+			// task P5): its own kind, whose grants are toMobile's three
+			// rows. Every other grant it is given is refused and the update
 			// that carries one asks its owner. Read here, before the review
 			// screen's list, for the deployer's reason, and with this account
 			// most of all: it runs the tree's other service anyone on the
-			// internet may call, and it mints an identity for any uid, so a
+			// internet may call, so a
 			// plan that listed its address would otherwise be able to grant it
 			// any toAccounts row's role on top of that.
 			kind = toMobile
@@ -3935,15 +3920,15 @@ func (c Cover) deployerTokenCreator(ch Change) string {
 	return fmt.Sprintf("grants %s on %s, which is not %s: the operators' impersonation is on those three accounts alone", DeployerTokenCreatorRole, id, want)
 }
 
-// namedInvokerGrant says why an invoker grant to the intake's account or to the
-// signed-in operators' is on a service it does not call. The names are
+// namedInvokerGrant says why an invoker grant to the intake's account, the public
+// service's or the signed-in operators' is on a service it does not call. The names are
 // internal/infra's CredentialsServiceName and IntakeServiceName, which no
 // installation chooses.
 func (c Cover) namedInvokerGrant(ch Change) string {
 	m := str(ch.After["member"])
 	var services []string
 	switch {
-	case c.isIntakeMember(m):
+	case c.isIntakeMember(m), c.isMobileMember(m):
 		services = []string{"fugaro-credentials"}
 	case c.isPersonMember(m, PersonOperatorAccountID):
 		services = []string{"fugaro-credentials", "fugaro-intake"}
@@ -4035,7 +4020,8 @@ func (c Cover) buildIdentityOpenIDGrant(ch Change) string {
 	return fmt.Sprintf("grants roles/iam.serviceAccountOpenIdTokenCreator on %s to the build identity: it may mint an identity token as itself and as no other account", id)
 }
 
-// mobileMinterGrant is orchestratorMinterGrant's rule for the public mobile
+// mobileMinterGrant is orchestratorMinterGrant's rule for the grant an earlier
+// release gave the public mobile
 // service's own account (mobile plan task P5, O1, O8), and it is the function
 // that makes P5's acceptance sentence a property of a plan rather than of the
 // module's text: the account's signJwt is on the DEVICE-ONLY signer of the
@@ -5660,7 +5646,7 @@ func (c Cover) voiceAccount(a map[string]any, unk any, pre string, plans service
 // mobile_service.tf writes into the template and which the same rules hold.
 //
 // It is a check of its own for intakeAccount's reason, and its stakes are the
-// hop's and one more: this identity holds iam.serviceAccounts.signJwt on the
+// hop's and one more: this identity may hold an earlier release's signJwt on the
 // devices' signer, so a plan that ran the credentials service's container as
 // it would put the reach of minting an identity for any uid behind the private
 // service's own routes, and one that ran this container as the credentials
@@ -5897,7 +5883,7 @@ func (c Cover) voiceServiceChange(rc ResourceChange, a map[string]any, unk any, 
 //     every service of this image's does: the image's entrypoint is the binary.
 //   - the account, which is this service's own google_service_account.mobile[0]
 //     (mobileAccount) and never a sibling's, for mobileAccount's reason: it
-//     holds signJwt on the devices' signer, so running the credentials service
+//     may hold an earlier release's signJwt, so running the credentials service
 //     as it — or this container as the account that reads every model
 //     credential in the bundle — is a pairing nothing announced.
 //

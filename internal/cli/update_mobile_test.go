@@ -101,7 +101,7 @@ func mobileConvergeRig(t *testing.T) *convergeRig {
 		"intake":                 intakeServiceOutput(),
 		"mobile_service_account": mobileTestAccount, "history_service_account": historyAccount, "history_job": nil,
 	})}
-	holdSigner(t, r.imagesRig)
+	firebaseSettled(t, r.imagesRig)
 	r.save(t)
 	return r
 }
@@ -303,7 +303,7 @@ func mobileRig(t *testing.T) *imagesRig {
 	mobileOutputs(t, r)
 	r.db.Set(mobilesession.EnabledPath, true)
 	r.run.SetServiceImages(tf.MobileServiceName, r.credentialsRef())
-	holdSigner(t, r)
+	firebaseSettled(t, r)
 	return r
 }
 
@@ -333,39 +333,6 @@ func TestUpdateMobileKeepsTheDeploymentNode(t *testing.T) {
 	got, _ := r.db.Value(mobileDeploymentPath).(map[string]any)
 	if got["challenge_key"] != key || got["later"] != "kept" || got["endpoint"] != mobileTestURL {
 		t.Errorf("the second update left %v", got)
-	}
-}
-
-// A service whose signer grant is missing gets it from its own step, and one
-// that holds it applies no Firebase root for it.
-func TestUpdateMobileAppliesTheMissingSignerGrant(t *testing.T) {
-	for name, tc := range map[string]struct {
-		managed []string
-		want    bool
-	}{
-		"missing": {runIndexAddresses(), true},
-		"held":    {append(runIndexAddresses(), mobileSignerAddress, mobileGrantAddress), false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := mobileRig(t)
-			r.firebaseState(t)
-			mayCreate(t, r.fbRig)
-			r.fbPlan(t, nil, nil, tc.managed)
-			r.script["plan@firebase"] = map[string]any{"exit": 2, "stdout": planJSON(t, planChange{
-				"address": mobileGrantAddress, "type": "google_service_account_iam_member",
-				"change": map[string]any{"actions": []string{"create"}, "before": nil, "after": map[string]any{}}})}
-			r.save(t)
-			out, errOut, err := executeStdin(t, "", "update")
-			if err != nil {
-				t.Fatalf("%v\n%s%s", err, out, errOut)
-			}
-			if got := strings.Contains(out, "granted the mobile service its signer") || slices.Contains(r.applies(t), "firebase"); got != tc.want {
-				t.Fatalf("the grant was applied = %v, want %v\n%s%s", got, tc.want, out, errOut)
-			}
-			if tc.want && r.fbVars(t)["mobile_account"] != mobileTestAccount {
-				t.Errorf("mobile_account = %v", r.fbVars(t)["mobile_account"])
-			}
-		})
 	}
 }
 
@@ -440,21 +407,14 @@ func signInDocument(t *testing.T, r *imagesRig, edit func(*localcfg.Config)) {
 	putProjectDocument(t, r, &lc)
 }
 
-// holdSigner is a Firebase root whose state has the service's signer and its grant.
-func holdSigner(t *testing.T, r *imagesRig) {
+// firebaseSettled is a Firebase root as this release leaves it, with no signer of the
+// service's own.
+func firebaseSettled(t *testing.T, r *imagesRig) {
 	t.Helper()
 	r.firebaseState(t)
 	mayCreate(t, r.fbRig)
-	r.fbPlan(t, nil, nil, append(runIndexAddresses(), mobileSignerAddress, mobileGrantAddress))
-	r.save(t)
-}
-
-// loseSigner is a Firebase root without the service's signer, in a project whose IAM
-// this account may not change.
-func loseSigner(t *testing.T, r *imagesRig) {
-	t.Helper()
-	r.crm.SetHeldPermissions(fpID)
 	r.fbPlan(t, nil, nil, runIndexAddresses())
+	r.save(t)
 }
 
 func deploymentNode(r *imagesRig) map[string]any {
@@ -467,7 +427,7 @@ func deploymentNode(r *imagesRig) map[string]any {
 func TestLoginProvesTheNodeUpdateWrites(t *testing.T) {
 	r := mobileRig(t)
 	signInDocument(t, r, nil)
-	holdSigner(t, r)
+	firebaseSettled(t, r)
 	out := mobileUpdate(t)
 	node := deploymentNode(r)
 	config, _ := node["config"].(string)
@@ -533,8 +493,8 @@ func TestTheDeploymentNodeStaysConsistent(t *testing.T) {
 	}
 }
 
-// A public service that cannot sign a computer in yet, because its own apply or its
-// signer's grant fails, leaves a new operator their cloud access at every update.
+// A public service that cannot sign a computer in yet, because its own apply fails,
+// leaves a new operator their cloud access at every update.
 func TestUpdateGrantsWhileNobodyCanSignIn(t *testing.T) {
 	const admin, added = "user:root@example.com", "user:new@example.com"
 	for name, tc := range map[string]struct {
@@ -542,17 +502,16 @@ func TestUpdateGrantsWhileNobodyCanSignIn(t *testing.T) {
 		says string
 	}{
 		"the service's apply fails": {func(t *testing.T, r *imagesRig) {
-			holdSigner(t, r)
+			firebaseSettled(t, r)
 			refuseMobileApply(t, r)
 		}, "mobile service not deployed"},
-		"its signer is not granted": {loseSigner, "the mobile service cannot sign anyone in yet"},
 		"its new revision never started": {func(t *testing.T, r *imagesRig) {
-			holdSigner(t, r)
+			firebaseSettled(t, r)
 			mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
 			r.run.SetServiceImages(tf.MobileServiceName, oldCredentialsRef(convergePrev))
 		}, "the new one did not start"},
 		"its revision cannot be read": {func(t *testing.T, r *imagesRig) {
-			holdSigner(t, r)
+			firebaseSettled(t, r)
 			r.run.SetServiceImages(tf.MobileServiceName)
 		}, "Cloud Run has no service"},
 	} {
@@ -590,7 +549,7 @@ func TestUpdateGrantsWhileNobodyCanSignIn(t *testing.T) {
 func TestUpdateTriesARevisionThatNeverStartedAgain(t *testing.T) {
 	r := mobileRig(t)
 	signInDocument(t, r, nil)
-	holdSigner(t, r)
+	firebaseSettled(t, r)
 	servePublicly(r)
 	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
 	r.run.SetServiceImages(tf.MobileServiceName, oldCredentialsRef(convergePrev))
@@ -665,7 +624,7 @@ func TestUpdateTriesNothingAgainOnADoubt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := mobileRig(t)
 			signInDocument(t, r, nil)
-			holdSigner(t, r)
+			firebaseSettled(t, r)
 			servePublicly(r)
 			mobileUpdate(t)
 			mobileRunningAsWritten(t, r, "")
@@ -684,40 +643,6 @@ func TestUpdateTriesNothingAgainOnADoubt(t *testing.T) {
 	}
 }
 
-// A signer's grant that is lost takes nothing from computers already signed in, and a new
-// operator gets cloud access until an update has the grant again.
-func TestUpdateGrantsWhileTheSignerIsUnproven(t *testing.T) {
-	const admin, added = "user:root@example.com", "user:new@example.com"
-	r := mobileRig(t)
-	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
-		"credentials_service": credentialsServiceOutput(), "intake": intakeServiceOutput(), "mobile_service_account": mobileTestAccount,
-		"history_service_account": historyAccount, "history_job": nil, "launchers": []string{admin}, "operators": []string{admin},
-	})}
-	mobileRunning(t, r, r.credentialsRef(), mobileWhole...)
-	servePublicly(r)
-	signInDocument(t, r, nil)
-	r.db.Set(mobileDeploymentPath, map[string]any{"endpoint": mobileTestURL, "api_key": fpAPIKey, "serving": true, "config": "project: aurora",
-		"services": []any{credentialsServiceURL}, "signer_account": "fugaro-device-signer@" + initProject + ".iam.gserviceaccount.com"})
-	r.db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(admin, accesslib.RoleAdmin), projectGrant(added, accesslib.RoleOperator)))
-	r.save(t)
-
-	loseSigner(t, r)
-	mobileUpdate(t)
-	out := mobileUpdate(t)
-	if got := members(r.tfvars(t)["launchers"]); !slices.Contains(got, added) {
-		t.Errorf("the second update grants %v, want %s too:\n%s", got, added, out)
-	}
-	if node := deploymentNode(r); node["config"] == nil || node["services"] == nil || node[mobileSignerUnproven] != true {
-		t.Errorf("the node is %v", node)
-	}
-
-	holdSigner(t, r)
-	out = mobileUpdate(t)
-	if node := deploymentNode(r); node["config"] == nil || node[mobileSignerUnproven] != nil {
-		t.Errorf("the grant is back and the node is %v\n%s", node, out)
-	}
-}
-
 // putProjectDocument publishes lc as the project config of the rig's runs bucket.
 func putProjectDocument(t *testing.T, r *imagesRig, lc *localcfg.Config) {
 	t.Helper()
@@ -731,7 +656,7 @@ func putProjectDocument(t *testing.T, r *imagesRig, lc *localcfg.Config) {
 func TestUpdateTriesFailedSettingsAgain(t *testing.T) {
 	r := mobileRig(t)
 	signInDocument(t, r, nil)
-	holdSigner(t, r)
+	firebaseSettled(t, r)
 	servePublicly(r)
 	mobileRunningAsWritten(t, r, "")
 	r.run.SetServiceImages(tf.MobileServiceName, r.credentialsRef())
@@ -844,7 +769,7 @@ func TestUpdateCompletesAnOlderConfigForTheMobileService(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := mobileRig(t)
-			holdSigner(t, r)
+			firebaseSettled(t, r)
 			signInDocument(t, r, nil)
 			rewriteRigConfig(t, r, edit)
 			var first map[string]any
@@ -879,7 +804,7 @@ func TestUpdateCompletesAnOlderConfigForTheMobileService(t *testing.T) {
 // A config that moves under the update keeps both the other edit and the fill.
 func TestUpdateCompletesAConfigThatMoves(t *testing.T) {
 	r := mobileRig(t)
-	holdSigner(t, r)
+	firebaseSettled(t, r)
 	signInDocument(t, r, nil)
 	rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget.FirebaseAPIKey = "" })
 	moved := false
@@ -915,7 +840,7 @@ func TestUpdateCompletesAConfigThatMoves(t *testing.T) {
 // Another database's Firebase root completes nothing: the key would sign phones in there.
 func TestUpdateTakesNoKeyOfAnotherDatabase(t *testing.T) {
 	r := mobileRig(t)
-	holdSigner(t, r)
+	firebaseSettled(t, r)
 	rewriteRigConfig(t, r, func(lc *localcfg.Config) { lc.Budget.FirebaseAPIKey = "" })
 	outputs := strings.ReplaceAll(r.firebaseOutputs(t), r.db.URL, "http://127.0.0.1:1")
 	r.script["output@firebase"] = map[string]any{"stdout": outputs}
@@ -1043,7 +968,7 @@ func TestUpdateMobileInTheRunThatFirstDeploysTheCredentialsService(t *testing.T)
 		return resolve(ctx, source, kind, version)
 	}
 	t.Cleanup(func() { resolvePinnedBase = resolve })
-	holdSigner(t, r)
+	firebaseSettled(t, r)
 	applies := r.captureApplies(t)
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
